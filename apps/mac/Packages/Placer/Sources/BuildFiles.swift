@@ -64,6 +64,12 @@ public struct BuildFiles: Sendable {
     try settled()
   }
 
+  /// Into the empty place of the app, and never over one that lies there after all.
+  func fill(from: Place) throws {
+    guard renamex_np(path(url(from)), path(app), UInt32(RENAME_EXCL)) == 0 else { throw here() }
+    try settled()
+  }
+
   /// Both change places in one step, so there is no moment without an app.
   func swap(_ a: Place, _ b: Place) throws {
     guard renamex_np(path(url(a)), path(url(b)), UInt32(RENAME_SWAP)) == 0 else { throw here() }

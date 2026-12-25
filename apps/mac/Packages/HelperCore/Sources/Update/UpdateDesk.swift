@@ -11,6 +11,8 @@ public final class UpdateDesk: Sendable {
   public enum Change: Sendable, Equatable {
     case place(digest: String)
     case back(version: String)
+    /// The newer build once more, while this one waits for the owner.
+    case again(version: String)
   }
   public struct Parts: Sendable {
     public var state: StateBox
@@ -83,6 +85,7 @@ public final class UpdateDesk: Sendable {
         try await install(try fromJSON(UpdateBuildParams.self, params).digest)
       case .systemUpdateBack:
         try await back(try fromJSON(UpdateBackParams.self, params).authority)
+      case .systemUpdateAgain: try await again()
       default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
       }
     } catch let fault as PlaceFault {
@@ -101,7 +104,7 @@ public final class UpdateDesk: Sendable {
     return UpdateSeen(
       state: UpdateSeen.State(rawValue: now.state.rawValue), updater: true,
       updaterVersion: now.updater, repository: parts.repository, from: now.from, to: now.to,
-      reason: now.reason?.rawValue, previous: now.previous)
+      reason: now.reason?.rawValue, previous: now.previous, again: now.again)
   }
 
   private func order(_ p: UpdateOrderParams) async throws {
@@ -173,6 +176,15 @@ public final class UpdateDesk: Sendable {
     }
     // It went back by itself, and only the data is left to go the same way.
     if !isHere { try begin(.back(version: body.version)) }
+  }
+
+  /// Both builds were signed for, both stay, and no data goes: so this needs no signature.
+  private func again() async throws {
+    guard let version = try await parts.placer.placement().again else {
+      throw PlaceFault.noPrevious
+    }
+    try await needsLogin()
+    try begin(.again(version: version))
   }
 
   private func begin(_ change: Change) throws {

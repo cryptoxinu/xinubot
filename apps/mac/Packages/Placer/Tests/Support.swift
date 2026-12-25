@@ -73,9 +73,13 @@ final class StubCheck: BuildChecking {
 
 final class StubStarter: Starting {
   let isLoggedIn = Mutex(true)
+  /// Switched off at launchd, as Stop leaves it.
+  let isOff = Mutex(false)
   /// For each start whether the one that ran was ended.
   let starts = Mutex<[Bool]>([])
-  func readiness() async -> Readiness { isLoggedIn.withLock { $0 } ? .ready : .nobody }
+  func readiness() async -> Readiness {
+    isOff.withLock { $0 } ? .off : isLoggedIn.withLock { $0 } ? .ready : .nobody
+  }
   func start(ends: Bool) async -> Bool {
     starts.withLock { $0.append(ends) }
     return true
@@ -101,7 +105,11 @@ final class Site: Sendable {
   /// The disk has no room for the journal while the spare bytes lie there, or whatever is given up.
   let isFullUntilSpared = Mutex(false)
   let isFull = Mutex(false)
+  /// The step from which on it is full.
+  let fillsAt = Mutex<String?>(nil)
   let free = Mutex<Int>(100_000_000_000)
+  /// Which start of the Mac it is.
+  let boot = Mutex("one")
 
   var app: URL { root.appending(path: "Applications/Xinu Host.app") }
   var work: URL { root.appending(path: "work") }
@@ -140,8 +148,10 @@ final class Site: Sendable {
     }
     var parts = Placer.Parts(
       files: files, journal: journal, check: check, starter: starter, clock: clock, version: "7")
+    parts.boot = { [self] in boot.withLock { $0 } }
     parts.reached = { [self] step in
       if takesShots { try takeShot(step) }
+      if fillsAt.withLock({ $0 }) == step { isFull.withLock { $0 = true } }
       let isBroken = breaks.withLock { breaks in
         guard let left = breaks[step], left > 0 else { return false }
         breaks[step] = left - 1

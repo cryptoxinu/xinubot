@@ -611,7 +611,9 @@ public actor SyncEngine {
   }
 
   /// What a daemon answers while an unfinished update waits for the owner.
-  private static let whileWaiting: Set<String> = ["GET /update", "POST /update/back"]
+  private static let whileWaiting: Set<String> = [
+    "GET /update", "POST /update/back", "POST /update/again",
+  ]
   private func takes(_ route: String) -> Bool {
     current.isLive || (current == .updateWaits && Self.whileWaiting.contains(route))
   }

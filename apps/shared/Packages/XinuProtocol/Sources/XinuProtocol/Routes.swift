@@ -186,7 +186,7 @@ public struct UpdatePrevious: Codable, Sendable, Equatable {
   }
 }
 
-/// ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces.
+/// ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner.
 public struct UpdateStatus: Codable, Sendable, Equatable {
   public var current: UpdateCurrent
   public var available: UpdateOffer?
@@ -195,9 +195,10 @@ public struct UpdateStatus: Codable, Sendable, Equatable {
   public var checkedAt: Millis?
   public var ways: Ways
   public var updater: String?
+  public var again: String?
   public var aside: [UpdateAside]?
 
-  public init(current: UpdateCurrent, available: UpdateOffer? = nil, previous: UpdatePrevious? = nil, state: UpdateState? = nil, checkedAt: Millis? = nil, ways: Ways, updater: String? = nil, aside: [UpdateAside]? = nil) {
+  public init(current: UpdateCurrent, available: UpdateOffer? = nil, previous: UpdatePrevious? = nil, state: UpdateState? = nil, checkedAt: Millis? = nil, ways: Ways, updater: String? = nil, again: String? = nil, aside: [UpdateAside]? = nil) {
     self.current = current
     self.available = available
     self.previous = previous
@@ -205,6 +206,7 @@ public struct UpdateStatus: Codable, Sendable, Equatable {
     self.checkedAt = checkedAt
     self.ways = ways
     self.updater = updater
+    self.again = again
     self.aside = aside
   }
 
@@ -3609,6 +3611,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/update", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/update/start", auth: .device, approvalKey: ["release"], mutation: true, transient: false),
     Route(method: "POST", path: "/update/back", auth: .device, approvalKey: ["rollback"], mutation: true, transient: false),
+    Route(method: "POST", path: "/update/again", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "DELETE", path: "/update/aside/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/blobs", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/blobs/{sha}", auth: .device, approvalKey: nil, mutation: false, transient: false),

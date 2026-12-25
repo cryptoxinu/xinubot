@@ -83,6 +83,25 @@ private struct Signed: BuildChecking {
   func app(_ app: URL, _ release: ReleaseEntry, over runs: URL) async throws {}
 }
 
+/// Time that a test can let run.
+private final class Hurry: HostClock {
+  private let isFast = Mutex(false)
+  private let passed = Mutex(0.0)
+  func now() -> Date { Date().addingTimeInterval(passed.withLock { $0 }) }
+  func sleep(seconds: Double) async throws {
+    let isFast = isFast.withLock { $0 }
+    try await Task.sleep(for: .seconds(isFast ? 0.01 : seconds))
+    if isFast { passed.withLock { $0 += seconds } }
+  }
+  /// The next sleep of whoever waits here is the first fast one.
+  func hurry(minutes: Double) async throws {
+    let until = now().addingTimeInterval(minutes * 60)
+    isFast.withLock { $0 = true }
+    defer { isFast.withLock { $0 = false } }
+    while now() < until { try await Task.sleep(for: .milliseconds(20)) }
+  }
+}
+
 /// One Mac: what root does, what lies in the Applications folder, and the app that runs from there with its daemon. Every
 /// part is the real one but for launchd, the notary and the signature of Apple, which no test has.
 private actor JoinedMac: Starting {
@@ -99,6 +118,9 @@ private actor JoinedMac: Starting {
   private(set) var started: [String] = []
   private var core: HostCore?
   private var judge: Task<Void, Never>?
+  private var builds: BuildSwitch?
+  private var isOff = false
+  private let rootsClock = Hurry()
   private var placer: Placer?
 
   private var root: URL { scratch.url }
@@ -123,7 +145,7 @@ private actor JoinedMac: Starting {
     let placer = Placer(
       .init(
         files: BuildFiles(app: app, work: work, owner: getuid(), commands: Images(inside: inside)),
-        journal: JournalFile(folder: work), check: Signed(), starter: self, clock: SystemClock(),
+        journal: JournalFile(folder: work), check: Signed(), starter: self, clock: rootsClock,
         version: "1.0.0"))
     self.placer = placer
     try await placer.begin()
@@ -141,12 +163,27 @@ private actor JoinedMac: Starting {
   var version: String { text("CFBundleShortVersionString", of: app) ?? "" }
 
   // What launchd does.
-  func readiness() async -> Readiness { .ready }
+  func readiness() async -> Readiness { isOff ? .off : .ready }
   func start(ends: Bool) async -> Bool {
     if core != nil && !ends { return true }
     await close()
     await open()
     return true
+  }
+  /// The menu of Xinu Host: "Stop everything", or "Quit Xinu Host". Then ten minutes pass for the program of root.
+  func quits(isStop: Bool) async throws {
+    if isStop { isOff = true }
+    judge?.cancel()
+    guard let core else { return }
+    self.core = nil
+    await core.end()
+    if !isStop { await builds?.rests() }
+    try await rootsClock.hurry(minutes: 10)
+  }
+  /// The owner opens it again.
+  func opens() async {
+    isOff = false
+    await open()
   }
   func close() async {
     judge?.cancel()
@@ -195,10 +232,9 @@ private actor JoinedMac: Starting {
     self.core = core
     let builds = BuildSwitch(
       core: core, placer: placer, clock: clock, version: version,
-      hasWayBack: { [kept = data.appending(path: "update/kept.json")] in
-        FileManager.default.fileExists(atPath: kept.path)
-      },
+      wayBack: { [kept = data.appending(path: "update/kept.json")] in .init(kept) },
       leave: { await core.end() })
+    self.builds = builds
     desk.changes { change in Task { await builds.make(change) } }
     await core.begin()
     judge = Task { await builds.judge() }
@@ -275,6 +311,26 @@ struct JoinedTests {
         try await Task.sleep(for: .milliseconds(100))
       }
       #expect(try await mac.kept().isEmpty)
+    }
+  }
+
+  /// UP-12: whoever ends it in the trial keeps the update, and nothing opens by itself.
+  @Test(arguments: [true, false])
+  func whatTheOwnerEndsInTheTrialStaysEndedAndStaysThere(isStop: Bool) async throws {
+    let mac = try await JoinedMac(
+      node: #require(node), faults: ["1.1.0": ["--trial", "5000"]])
+    try await on(mac) {
+      try await mac.pair()
+      try await mac.phone.does("sign", ["version": "1.1.0"])
+      try await mac.phone.does("rests", ["state": "trial"])
+      try await mac.quits(isStop: isStop)
+      #expect(await mac.version == "1.1.0")
+      #expect(await mac.started == ["1.0.0", "1.1.0"])
+      #expect(try await mac.kept() == ["1.0.0"])
+      await mac.opens()
+      let status = try await mac.phone.does("rests", ["state": "good"])
+      #expect(status["current"]?.fields["version"] == .string("1.1.0"))
+      #expect(await mac.started == ["1.0.0", "1.1.0", "1.1.0"])
     }
   }
 

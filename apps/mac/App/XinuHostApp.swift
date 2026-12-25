@@ -144,8 +144,12 @@ final class HostDelegate: NSObject, NSApplicationDelegate {
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard let core = assembly?.model.core, !isEnding else { return .terminateNow }
     isEnding = true
+    // Nobody judges this build any more. What it asks from now on would say that it is still there.
+    work?.cancel()
+    let builds = assembly?.builds
     Task {
       await core.end()
+      await builds?.rests()
       sender.reply(toApplicationShouldTerminate: true)
     }
     return .terminateLater

@@ -129,7 +129,7 @@
       }
     },
     "UpdateStatus": {
-      "description": "ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces.",
+      "description": "ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner.",
       "type": "object",
       "additionalProperties": false,
       "required": ["current", "ways"],
@@ -141,6 +141,7 @@
         "checkedAt": { "$ref": "common.json#/$defs/Millis" },
         "ways": { "type": "string", "enum": ["ready", "no_updater", "no_source"] },
         "updater": { "type": "string" },
+        "again": { "type": "string", "maxLength": 40 },
         "aside": { "type": "array", "items": { "$ref": "#/$defs/UpdateAside" } }
       }
     },
@@ -2393,6 +2394,12 @@
       "mutation": true,
       "approvalKey": ["rollback"],
       "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
+    "POST /update/again": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
       "response": { "x-json": true }
     },
     "DELETE /update/aside/{id}": {

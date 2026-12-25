@@ -97,6 +97,32 @@ import XinuSync
     try await eventually("live again") { workspace.link.isLive }
   }
 
+  /// The way back costs the owner data, so the page offers first what costs nothing.
+  @Test func theNewerVersionIsTriedAgainByOneTapWhileTheMacWaits() async throws {
+    let previous = UpdatePrevious(version: "1.0.0", until: 2, dataFrom: 1_700_000_000_000)
+    let (demo, workspace, stage, model) = try await page {
+      $0.state = UpdateState(state: .waitsForOwner, at: 1, version: "2.0.0", reason: "not_good")
+      $0.previous = previous
+      $0.again = "2.0.0"
+    }
+    await demo.daemon.turn {
+      $0.waitsForUpdate = true
+      $0.cut()
+    }
+    try await eventually("it waits") { workspace.link == .updateWaits }
+    try await eventually("it is told") {
+      await model.read()
+      return model.status != nil
+    }
+    #expect(model.look.step == .again("2.0.0") && model.look.other == previous)
+    #expect(model.look.added != nil)
+    #expect(model.look.text?.contains("nothing is lost") == true)
+    await model.take(.again("2.0.0"))
+    #expect(model.problem == nil && stage.signing == nil)
+    #expect(await demo.daemon.update.state?.state == .installing)
+    #expect(model.look.isBusy)
+  }
+
   @Test func whatWasPutAsideIsCountedAndGoesOnlyByTheOwnersWord() async throws {
     let from = 1_700_000_000_000
     let (demo, _, _, model) = try await page {

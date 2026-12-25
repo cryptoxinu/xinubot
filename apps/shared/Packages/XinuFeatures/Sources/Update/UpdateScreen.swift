@@ -62,16 +62,18 @@ final class UpdateModel {
           OwnerRollback(
             expiresAt: 0, epoch: 0, deviceId: "", nonce: "", version: previous.version,
             dataFrom: previous.dataFrom)))
+    case .again: await ask("POST /update/again")
     case .release(let url): _ = await stage.host.browse(url)
     }
   }
 
   /// The owner has said yes to it. What went wrong is said on the page.
-  func delete(_ aside: UpdateLook.Aside) async {
+  func delete(_ aside: UpdateLook.Aside) async { await ask("DELETE /update/aside/\(aside.id)") }
+
+  private func ask(_ route: String) async {
     problem = nil
     do {
-      _ = try await stage.host.now(
-        Mutation(kind: .other, route: "DELETE /update/aside/\(aside.id)"))
+      _ = try await stage.host.now(Mutation(kind: .other, route: route))
       await read()
     } catch { problem = Words.problem(error) }
   }
@@ -178,6 +180,7 @@ struct UpdateScreen: View {
     switch step {
     case .install(let offer): "Update to \(offer.version)"
     case .back(let previous): "Go back to \(previous.version)"
+    case .again(let version): "Try \(version) again"
     case .release: "Open the download"
     }
   }

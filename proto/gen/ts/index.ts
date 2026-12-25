@@ -2225,7 +2225,7 @@ export interface UpdatePrevious {
   added?: UpdateAdded;
 }
 
-/** ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. */
+/** ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. */
 export interface UpdateStatus {
   current: UpdateCurrent;
   available?: UpdateOffer;
@@ -2234,6 +2234,7 @@ export interface UpdateStatus {
   checkedAt?: Millis;
   ways: "ready" | "no_updater" | "no_source";
   updater?: string;
+  again?: string;
   aside?: UpdateAside[];
 }
 
@@ -3523,7 +3524,7 @@ export interface UpdateBackParams {
   authority: OwnerSigned;
 }
 
-/** What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere. */
+/** What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere. again: the newer build, which is still kept while the one before waits. */
 export interface UpdateSeen {
   state: "none" | "staged" | "placing" | "watching" | "good" | "returned" | "rescue" | "back";
   updater: boolean;
@@ -3533,6 +3534,7 @@ export interface UpdateSeen {
   to?: string;
   reason?: string;
   previous?: string;
+  again?: string;
 }
 
 /** A rule as the policy keeps it, with the text that the owner signed. value null: the owner took it away. diff: the text whose digest was signed; a limit has none. action: of a bot that came by an approval. kind denial: the owner takes one "Never" back; key is its id and value is null. earlier: what was signed for this rule before it, when some of that was not told. */
@@ -4508,6 +4510,7 @@ export const ROUTES = {
   "GET /update": {"method":"GET","path":"/update","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /update/start": {"method":"POST","path":"/update/start","auth":"device","approvalKey":["release"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /update/back": {"method":"POST","path":"/update/back","auth":"device","approvalKey":["rollback"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /update/again": {"method":"POST","path":"/update/again","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /update/aside/{id}": {"method":"DELETE","path":"/update/aside/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /blobs": {"method":"POST","path":"/blobs","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /blobs/{sha}": {"method":"GET","path":"/blobs/{sha}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
@@ -4559,6 +4562,7 @@ export interface HelperParams {
   "system.update.verify": UpdateBuildParams;
   "system.update.install": UpdateBuildParams;
   "system.update.back": UpdateBackParams;
+  "system.update.again": Nothing;
   "system.policy_known": Nothing;
   "system.policy_seen": PolicyRule;
   "system.policy_closed": PolicyClosed;
@@ -4655,6 +4659,7 @@ export interface HelperResults {
   "system.update.verify": Done;
   "system.update.install": Done;
   "system.update.back": Done;
+  "system.update.again": Done;
   "system.policy_known": PolicyKnown;
   "system.policy_seen": PolicyVerdict;
   "system.policy_closed": PolicyVerdict;

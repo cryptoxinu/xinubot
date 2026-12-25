@@ -19,6 +19,8 @@ final class StubPlacer: Placing {
   func stage(_ release: ReleaseEntry, image: FileHandle) async throws {}
   func place(_ digest: String) async throws { try call("place \(digest)") }
   func back(to version: String) async throws { try call("back \(version)") }
+  func again(_ version: String) async throws { try call("again \(version)") }
+  func rests(_ version: String) async throws { try call("rests \(version)") }
   func alive(_ version: String) async throws { try call("alive \(version)") }
   func good(_ version: String) async throws { try call("good \(version)") }
   func failed(_ version: String, _ why: PlaceFault) async throws {
@@ -34,11 +36,11 @@ final class StubPlacer: Placing {
 
   private func builds(
     _ bench: HostBench, _ placer: StubPlacer, _ left: Left, version: String = "1.1.0",
-    hasWayBack: Bool = true
+    wayBack: BuildSwitch.WayBack = .free
   ) -> BuildSwitch {
     BuildSwitch(
       core: bench.core, placer: placer, clock: bench.clock, version: version,
-      hasWayBack: { hasWayBack },
+      wayBack: { wayBack },
       leave: { left.count.withLock { $0 += 1 } })
   }
 
@@ -121,7 +123,7 @@ final class StubPlacer: Placing {
     let bench = try HostBench(launcher, table: launcher.table)
     let (placer, left) = (StubPlacer(), Left())
     placer.now.withLock { $0 = .init(.good, from: "1.0.0", to: "1.1.0", previous: "1.0.0") }
-    let builds = builds(bench, placer, left, hasWayBack: isKept)
+    let builds = builds(bench, placer, left, wayBack: isKept ? .free : .none)
     await bench.core.begin()
     let task = Task { await builds.judge() }
     await finish(bench.clock) {
@@ -132,6 +134,75 @@ final class StubPlacer: Placing {
     #expect(left.count.withLock { $0 } == (isKept ? 1 : 0))
     task.cancel()
     await finish(bench.clock) { await bench.core.end() }
+  }
+
+  // MARK: The way back that costs the owner data is the last step (UP-13)
+
+  @Test func aGoodBuildWhoseWayBackCostsDataGivesWayOnlyWhenItFellTooOftenTwice() async throws {
+    let launcher = StubLauncher()
+    launcher.endsAtOnce.withLock { $0 = DaemonExit(code: 1) }
+    let bench = try HostBench(launcher, table: launcher.table)
+    let (placer, left) = (StubPlacer(), Left())
+    placer.now.withLock { $0 = .init(.good, from: "1.0.0", to: "2.0.0", previous: "1.0.0") }
+    let builds = builds(bench, placer, left, version: "2.0.0", wayBack: .costsData)
+    await bench.core.begin()
+    let began = bench.clock.now()
+    await finish(bench.clock) { await builds.judge() }
+    #expect(placer.calls.withLock { $0 } == ["failed 2.0.0 not_good"])
+    #expect(left.count.withLock { $0 } == 1)
+    // Five starts, ten minutes in which it says what is wrong, and five more.
+    #expect(launcher.rescues.withLock { $0.filter { !$0 }.count } == 2 * Supervisor.mostStarts)
+    #expect(launcher.rescues.withLock { $0.contains(true) })
+    #expect(bench.clock.now().timeIntervalSince(began) >= Supervisor.rescueLasts)
+  }
+
+  @Test func aGoodBuildThatFellForAPassingReasonComesBackByItself() async throws {
+    let launcher = StubLauncher()
+    launcher.endsAtOnce.withLock { $0 = DaemonExit(code: 1) }
+    let bench = try HostBench(launcher, table: launcher.table)
+    let (placer, left) = (StubPlacer(), Left())
+    placer.now.withLock { $0 = .init(.good, from: "1.0.0", to: "2.0.0", previous: "1.0.0") }
+    let builds = builds(bench, placer, left, version: "2.0.0", wayBack: .costsData)
+    await bench.core.begin()
+    let task = Task { await builds.judge() }
+    let isLeft = { @Sendable in left.count.withLock { $0 } > 0 }
+    await finish(bench.clock) {
+      while !launcher.rescues.withLock({ $0.contains(true) }), !isLeft() { await Task.yield() }
+      launcher.endsAtOnce.withLock { $0 = nil }
+      while launcher.rescues.withLock({ $0.last }) == true, !isLeft() {
+        await Task.yield()
+      }
+    }
+    #expect(placer.calls.withLock { $0.isEmpty })
+    #expect(!isLeft())
+    task.cancel()
+    await finish(bench.clock) { await bench.core.end() }
+  }
+
+  @Test func whatAWayBackCostsStandsInTheFileOfTheDaemon() throws {
+    let scratch = try Scratch()
+    let file = scratch.url.appending(path: "kept.json")
+    let says = { (text: String) in
+      try Data(text.utf8).write(to: file)
+      return BuildSwitch.WayBack(file)
+    }
+    #expect(BuildSwitch.WayBack(file) == .none)
+    #expect(try says(#"{"v":1,"newSchema":false}"#) == .free)
+    #expect(try says(#"{"v":1,"newSchema":true}"#) == .costsData)
+    // Whoever does not know what it costs takes the dear way last.
+    #expect(try says(#"{"v":1}"#) == .costsData)
+  }
+
+  @Test func aQuitIsToldAndTheNewerBuildCanBeTriedAgain() async throws {
+    let bench = try HostBench(StubLauncher())
+    let (placer, left) = (StubPlacer(), Left())
+    placer.now.withLock { $0 = Self.watched }
+    let builds = builds(bench, placer, left)
+    await builds.rests()
+    #expect(placer.calls.withLock { $0 } == ["rests 1.1.0"])
+    await finish(bench.clock) { await builds.make(.again(version: "1.2.0")) }
+    #expect(placer.calls.withLock { $0.last } == "again 1.2.0")
+    #expect(left.count.withLock { $0 } == 1)
   }
 
   @Test func whenNobodyPutsTheOtherOneThereThisOneGoesOnAndSaysWhatIsWrong() async throws {

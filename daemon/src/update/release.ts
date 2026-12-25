@@ -26,6 +26,7 @@ export const WHY = {
   no_login_item:
     'macOS does not start Xinu Host at login, so nothing would start it after the update. Allow Xinu Host at the Mac first: System Settings, General, Login Items.',
   by_hand: 'Somebody has installed another build at the Mac, and that one stays.',
+  gone: 'Somebody had taken Xinu Host away from its place at the Mac.',
   no_previous: 'The build before is not on the Mac any more.',
   no_copy:
     'The copy of your data from before the update is not whole, and the build before cannot read the data of now.',
@@ -49,7 +50,7 @@ export const whyOf = (e: unknown, otherwise: Why): Why => {
   return e instanceof XinuError && e.code === 'disk_low' ? 'disk_low' : otherwise;
 };
 
-/** While a newer build has changed the database and did not come up, all but two routes answer this. */
+/** While a newer build has changed the database and did not come up, all but a few routes answer this. */
 export const waitsForWord = (): XinuError =>
   new XinuError('conflict', 'an update did not finish. Go back to the build before first', {
     reason: 'update_waits',

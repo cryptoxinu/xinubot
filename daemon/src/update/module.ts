@@ -131,6 +131,13 @@ function mountUpdate(updates: () => Updates, settled: () => Promise<unknown>): v
       return { status: 200, response: { started: true } };
     },
   });
+  mount<RouteInput<Operation>, { started: true }>('POST /update/again', {
+    prepare,
+    handle(t) {
+      updates().acceptAgain(t);
+      return { status: 200, response: { started: true } };
+    },
+  });
   mount<RouteInput<Operation>, { deleted: true }>('DELETE /update/aside/{id}', {
     prepare: () => settled().then(() => undefined),
     handle(t, { params }) {

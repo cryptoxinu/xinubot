@@ -23,6 +23,8 @@ private final class StubPlacer: Placing {
   }
   func place(_ digest: String) async throws {}
   func back(to version: String) async throws {}
+  func again(_ version: String) async throws {}
+  func rests(_ version: String) async throws {}
   func alive(_ version: String) async throws {}
   func good(_ version: String) async throws {}
   func failed(_ version: String, _ why: PlaceFault) async throws {}
@@ -233,6 +235,23 @@ private struct Bench {
       await b.why(.systemUpdateBack, UpdateBackParams(authority: try b.backWord("0.9.0"))) == nil)
     #expect(b.made.changes.withLock { $0 } == [.back(version: "0.9.0")])
     #expect(b.host.state.now.returnsUntil == nil)
+  }
+
+  @Test func theNewerBuildThatIsStillKeptIsTriedAgainWithoutASignature() async throws {
+    let b = try Bench()
+    defer { b.end() }
+    let again = { await b.why(.systemUpdateAgain, JSONValue.object([:])) }
+    #expect(await again() == "no_previous")
+    b.placer.now.withLock {
+      $0 = .init(.returned, from: "1.0.0", to: "1.1.0", awaits: "1.0.0", again: "1.1.0")
+    }
+    let seen = try await b.desk.answer(.systemUpdateState, .object([:])).fields
+    #expect(seen["again"]?.text == "1.1.0")
+    b.made.startsAtLogin.withLock { $0 = false }
+    #expect(await again() == "no_login_item")
+    b.made.startsAtLogin.withLock { $0 = true }
+    #expect(await again() == nil)
+    #expect(b.made.changes.withLock { $0 } == [.again(version: "1.1.0")])
   }
 
   /// The build went back by itself; the data goes the same way, under a new epoch.

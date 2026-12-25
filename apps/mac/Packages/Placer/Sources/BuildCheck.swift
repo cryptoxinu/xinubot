@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import HelperCore
 import XinuProtocol
@@ -69,6 +70,8 @@ public enum Readiness: Sendable, Equatable {
   case nobody
   /// Somebody is, and macOS does not know the job of Xinu Host there.
   case noJob
+  /// The owner has switched it off, as Stop does. It starts again only by their own hand.
+  case off
   case ready
 }
 
@@ -93,7 +96,14 @@ public struct LaunchdStarter: Starting {
   private func launchctl(_ words: String...) async -> Bool {
     await commands.run("/bin/launchctl", words)?.status == 0
   }
+  /// What nobody can say counts as on: then the time goes on as if nobody had switched it off.
+  private func isOff() async -> Bool {
+    let answer = await commands.run("/bin/launchctl", ["print-disabled", "user/\(account)"])
+    guard let answer, answer.status == 0 else { return false }
+    return LaunchdWords.isDisabled(label, in: answer.output) == true
+  }
   public func readiness() async -> Readiness {
+    if await isOff() { return .off }
     if await launchctl("print", "gui/\(account)/\(label)") { return .ready }
     return await launchctl("print", "gui/\(account)") ? .noJob : .nobody
   }
@@ -107,4 +117,12 @@ public struct LaunchdStarter: Starting {
     return await launchctl(
       "asuser", String(account), "/usr/bin/sudo", "-u", "#\(account)", "/usr/bin/open", "-g", app)
   }
+}
+
+/// Another one after each start of the Mac.
+@Sendable func bootSession() -> String {
+  var bytes = [UInt8](repeating: 0, count: 64)
+  var size = bytes.count
+  guard sysctlbyname("kern.bootsessionuuid", &bytes, &size, nil, 0) == 0 else { return "" }
+  return String(decoding: bytes.prefix(size).prefix { $0 != 0 }, as: UTF8.self)
 }

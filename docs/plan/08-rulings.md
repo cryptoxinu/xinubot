@@ -6763,7 +6763,8 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
 
 1. **A build is good only after the bots have worked on it for ten minutes.** They start as soon as its parts are ready.
    A fall in that time leads back like one before it. Time in which the owner has everything paused does not count. A build
-   that was good and later falls five times in ten minutes also gives way to the one before, for as long as that is kept.
+   that was good and later falls five times in ten minutes also gives way to the one before, for as long as that is kept and
+   can read the data (point 15).
 2. **The copy of the data that the way back needs is held by the update.** A purge in that time takes the content out of
    everything that Xinu Bot works with and leaves the copy; a notice says so. The copy goes when the update is over. If the
    data comes back from it, the ledger takes the same things out of it again.
@@ -6775,7 +6776,8 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
    wrong, and the one before is tried again after 10 minutes, then after twice that, up to 4 hours. A disk without room
    gives up a file that is kept for this.
 5. **A build that an administrator has installed by hand is never replaced.** It is known by its folder, not by its version,
-   and it ends the watch and the way back.
+   and it ends the watch and the way back. An app that is missing is not such a build (point 18). Nobody writes a build over
+   the app in its own folder, with `ditto` or `cp -R`: the installer lays a new folder in its place.
 6. **The login item is checked before Xinu Host closes:** when the update is ordered, before the install, and before a way
    back that changes the build. Without it the update does not start, and the page says what to do.
 7. **The signature is checked when the update is ordered, before anything is fetched.** From then on the digest in it
@@ -6804,9 +6806,21 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
     never by a value: a device of the home, the whole house, and a message out of which a value went into the vault, which
     then goes for good (R-545). The part that owns the kind does it, and is asked each hour until it is done, as a device
     can be out of reach. What could not be read in the newer data is said in the notice.
+15. **A way back that costs the owner data is the last step, never the first.** Where the build before cannot read the data of
+    now, a build that was good stays, says what is wrong (point 3) and is started as usual again after 10 minutes. It gives way
+    only when that has failed too. While the one before then waits for the owner's word, the page offers "Try [version] again"
+    beside the way back: that costs nothing, so it needs a tap and no signature.
+16. **"Stop" and "Quit Xinu Host" are no fall.** While the job is switched off, as "Stop" leaves it, the time of the trial
+    stands still and nothing is opened. Before an orderly quit Xinu Host tells the program of root, and the time stands still
+    until it is there again, after a new login or after a new start of the Mac. A crash tells nobody, so it still counts.
+17. **Only a fall counts as one.** A daemon that ends as it was told to takes its start off the count. The count begins at
+    nought when the build has worked for its time, and when it lies there because neither build would run.
+18. **An app that is missing is put back.** The kept build is never deleted then. After five minutes it goes into the empty
+    place, and never over something that has come there meanwhile. After a "Stop" nothing is put there.
+19. **What lies in place is started also when the next step cannot be written down,** as on a full disk.
 
-Tests: `trial.test.ts`, `rescue.test.ts`, `running.test.ts`, `folders.test.ts`, `aside.test.ts` and `taken.test.ts` (L86), `WayBackTests`, `BuildSwitchTests`,
-`SupervisorTests`, and `JoinedTests`, in which the real Xinu Host and the real daemon meet.
+Tests: `trial.test.ts`, `rescue.test.ts`, `running.test.ts`, `folders.test.ts`, `aside.test.ts`, `taken.test.ts` and
+`again.test.ts` (L86), `WayBackTests`, `BuildSwitchTests`, `SupervisorTests`, and `JoinedTests`, in which the real Xinu Host and the real daemon meet.
 
 **R-547. A bot does what the owner tells it.** The owner's words of 2026-12-25: a bot should carry out a task when it is
 told to, and come back only for what it needs, such as a missing password, never with "I will not do that because the

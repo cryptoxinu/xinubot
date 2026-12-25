@@ -35,6 +35,8 @@ struct Journal: Codable, Equatable, Sendable {
   var toMark: UInt64?
   var digest: String?
   var reason: PlaceFault?
+  /// Somebody has quit Xinu Host in this start of the Mac, and it is not there again.
+  var rests: String?
   /// Since when, in milliseconds.
   var since: Int
   /// How often neither of the two came up.

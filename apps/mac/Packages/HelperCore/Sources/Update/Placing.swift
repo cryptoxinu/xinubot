@@ -18,6 +18,8 @@ public enum PlaceFault: String, Error, Codable, Sendable {
   case byHand = "by_hand"
   case signatureLate = "signature_late"
   case noLoginItem = "no_login_item"
+  /// The app was taken from its place, and nobody has put one there since.
+  case gone
 
   public var failure: HelperFailure {
     let (code, text): (ErrorCode, String) =
@@ -37,6 +39,7 @@ public enum PlaceFault: String, Error, Codable, Sendable {
       case .byHand: (.conflict, "somebody has installed another build at the Mac")
       case .signatureLate: (.badSignature, "the signature came too late")
       case .noLoginItem: (.unsupported, "macOS does not start Xinu Host at login")
+      case .gone: (.notFound, "somebody has taken the app away")
       }
     return HelperFailure(code, text, details: ["reason": .string(rawValue)])
   }
@@ -60,12 +63,15 @@ public struct Placement: Codable, Sendable, Equatable {
   public var previous: String?
   /// The version that lies in its place and has yet to say whether it is good.
   public var awaits: String?
+  /// The newer version, which is still kept while the one before waits.
+  public var again: String?
   /// The version of the program that says this. It changes only when an administrator installs it.
   public var updater: String?
 
   public init(
     _ state: State, from: String? = nil, to: String? = nil, reason: PlaceFault? = nil,
-    previous: String? = nil, awaits: String? = nil, updater: String? = nil
+    previous: String? = nil, awaits: String? = nil, again: String? = nil,
+    updater: String? = nil
   ) {
     self.state = state
     self.from = from
@@ -73,6 +79,7 @@ public struct Placement: Codable, Sendable, Equatable {
     self.reason = reason
     self.previous = previous
     self.awaits = awaits
+    self.again = again
     self.updater = updater
   }
 }
@@ -86,6 +93,10 @@ public protocol Placing: Sendable {
   /// Puts the build with this digest in place, starts it, and goes back by itself unless it is called good.
   func place(_ digest: String) async throws
   func back(to version: String) async throws
+  /// The newer build once more, while the one before lies there and waits. Both are kept.
+  func again(_ version: String) async throws
+  /// Xinu Host ends because somebody quits it. Until it is there again no time counts against it.
+  func rests(_ version: String) async throws
   /// It works, so the time in which it has to say so begins again.
   func alive(_ version: String) async throws
   func good(_ version: String) async throws
@@ -102,6 +113,8 @@ public struct NoPlacer: Placing {
   }
   public func place(_ digest: String) async throws { throw PlaceFault.updaterMissing }
   public func back(to version: String) async throws { throw PlaceFault.updaterMissing }
+  public func again(_ version: String) async throws { throw PlaceFault.updaterMissing }
+  public func rests(_ version: String) async throws { throw PlaceFault.updaterMissing }
   public func alive(_ version: String) async throws { throw PlaceFault.updaterMissing }
   public func good(_ version: String) async throws { throw PlaceFault.updaterMissing }
   public func failed(_ version: String, _ why: PlaceFault) async throws {

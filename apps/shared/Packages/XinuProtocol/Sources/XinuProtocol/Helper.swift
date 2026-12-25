@@ -564,7 +564,7 @@ public struct UpdateBackParams: Codable, Sendable, Equatable {
   }
 }
 
-/// What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere.
+/// What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere. again: the newer build, which is still kept while the one before waits.
 public struct UpdateSeen: Codable, Sendable, Equatable {
   public var state: State
   public var updater: Bool
@@ -574,8 +574,9 @@ public struct UpdateSeen: Codable, Sendable, Equatable {
   public var to: String?
   public var reason: String?
   public var previous: String?
+  public var again: String?
 
-  public init(state: State, updater: Bool, updaterVersion: String? = nil, repository: String, from: String? = nil, to: String? = nil, reason: String? = nil, previous: String? = nil) {
+  public init(state: State, updater: Bool, updaterVersion: String? = nil, repository: String, from: String? = nil, to: String? = nil, reason: String? = nil, previous: String? = nil, again: String? = nil) {
     self.state = state
     self.updater = updater
     self.updaterVersion = updaterVersion
@@ -584,6 +585,7 @@ public struct UpdateSeen: Codable, Sendable, Equatable {
     self.to = to
     self.reason = reason
     self.previous = previous
+    self.again = again
   }
 
   public enum State: OpenEnum {
@@ -2435,6 +2437,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemUpdateVerify = "system.update.verify"
   case systemUpdateInstall = "system.update.install"
   case systemUpdateBack = "system.update.back"
+  case systemUpdateAgain = "system.update.again"
   case systemPolicyKnown = "system.policy_known"
   case systemPolicySeen = "system.policy_seen"
   case systemPolicyClosed = "system.policy_closed"

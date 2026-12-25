@@ -19,6 +19,8 @@ public actor Placer: Placing {
   /// How long the new build answers alone before the one before is tried again: this, then twice that, up to the longest.
   static let rescueLasts: Double = 10 * 60
   static let longestRescue: Double = 4 * 60 * 60
+  /// How long the app may be missing before the kept build comes in its place. Whoever installs one by hand has this time.
+  static let goneLasts: Double = 5 * 60
   /// The daemon offers the way back for 7 days. A day more, so that what it offers is always there.
   static let kept = 8 * 24 * 60 * 60 * 1000
   static let floor = 1_000_000_000
@@ -31,6 +33,8 @@ public actor Placer: Placing {
     public var clock: any HostClock
     /// Of this program, which only an administrator replaces.
     public var version: String
+    /// This start of the Mac.
+    var boot: @Sendable () -> String = bootSession
     /// For tests, which end it there.
     var reached: @Sendable (String) throws -> Void = { _ in }
 
@@ -52,6 +56,13 @@ public actor Placer: Placing {
   private var loop: Task<Void, Never>?
   /// What lies in the place of the app has to be started. True: the one that runs is ended first.
   private var starts: Bool?
+  /// The build that was started last from here. It is not ended once more because its line is written only later.
+  private var started: UInt64?
+  /// The start of the Mac in which somebody has quit Xinu Host, until it is there again. Its silence is no fault then.
+  private var rested: String?
+  private var restedAt: Date?
+  /// For how long nothing lies in the place of the app.
+  private var gone = 0.0
   /// How long the build in place may still be silent.
   private var left = patience
   /// Why the build in place is given up. It stays until that is written down.
@@ -62,8 +73,16 @@ public actor Placer: Placing {
   // MARK: What Xinu Host asks for
 
   public func placement() throws -> Placement {
+    // A question that was on its way when it said that it ends is not one of the next.
+    if restedAt.map({ parts.clock.now().timeIntervalSince($0) > Self.glance }) ?? true { wakes() }
+    return try stands()
+  }
+
+  private func stands() throws -> Placement {
     var j = try parts.journal.read()
-    if j.step == .good, !isBusy, wayBack(j) == nil {
+    if parts.files.its(.app) == nil {
+      watchTheGap(j)
+    } else if j.step == .good, !isBusy, wayBack(j) == nil {
       // Over, or an administrator has installed another build by hand since: that one has no way back here.
       try parts.files.remove(.other)
       j = Journal(.none)
@@ -89,7 +108,7 @@ public actor Placer: Placing {
     return Placement(
       state, from: j.failed?.from ?? j.from, to: j.failed?.to ?? j.to,
       reason: j.failed?.reason ?? j.reason, previous: isLeavable(j) ? j.from : wayBack(j)?.from,
-      awaits: awaits,
+      awaits: awaits, again: isKept(j) ? j.to : nil,
       updater: parts.version)
   }
 
@@ -141,7 +160,11 @@ public actor Placer: Placing {
       var j = try parts.journal.read()
       guard j.step == .staged, j.digest == digest else { throw PlaceFault.notSigned }
       let files = parts.files
-      guard files.its(.app) == j.fromMark else {
+      guard let lies = files.its(.app) else {
+        watchTheGap(j)
+        throw PlaceFault.notPlaced
+      }
+      guard lies == j.fromMark else {
         try letBe(j, starts: false)
         throw PlaceFault.byHand
       }
@@ -168,7 +191,7 @@ public actor Placer: Placing {
   }
 
   public func alive(_ version: String) throws {
-    guard try placement().awaits == version, lost == nil else { throw PlaceFault.running }
+    guard try stands().awaits == version, lost == nil else { throw PlaceFault.running }
     left = Self.patience
   }
 
@@ -182,6 +205,7 @@ public actor Placer: Placing {
     case .watching where j.to == version, .rescue where j.to == version:
       guard parts.files.its(.app) == j.toMark else { throw PlaceFault.byHand }
       (j.step, j.reason, j.falls, j.since) = (.good, nil, 0, parts.clock.millis())
+      j.rests = nil
       try parts.journal.write(j)
     case .returned where j.from == version:
       guard parts.files.its(.app) == j.fromMark else { throw PlaceFault.byHand }
@@ -192,7 +216,7 @@ public actor Placer: Placing {
           since: parts.clock.millis()))
     default: throw PlaceFault.running
     }
-    rest()
+    ends()
   }
 
   public func failed(_ version: String, _ why: PlaceFault) async throws {
@@ -228,18 +252,49 @@ public actor Placer: Placing {
     try leave(j, nil)
   }
 
+  public func again(_ version: String) async throws {
+    let j = try parts.journal.read()
+    guard !isBusy, lost == nil else { throw PlaceFault.running }
+    guard isKept(j), j.to == version, parts.files.its(.app) == j.fromMark else {
+      throw PlaceFault.noPrevious
+    }
+    defer { goOn(starts: starts) }
+    try leave(j, nil)
+  }
+
+  public func rests(_ version: String) throws {
+    // The one that leaves for another build ends in the same way, and is not the one that is awaited.
+    guard try stands().awaits == version, lost == nil else { throw PlaceFault.running }
+    (rested, restedAt, starts) = (parts.boot(), parts.clock.now(), nil)
+    var j = try parts.journal.read()
+    j.rests = rested
+    try parts.journal.write(j)
+  }
+  /// It is there again, or macOS starts it at the next login.
+  private func wakes() {
+    guard rested != nil else { return }
+    (rested, restedAt) = (nil, nil)
+    left = max(left, Self.patience)
+    guard var j = try? parts.journal.read() else { return }
+    j.rests = nil
+    try? parts.journal.write(j)
+  }
+
   // MARK: What a start finds
 
   /// Finishes what the last process, or the last boot, left. It throws only when nobody can tell what that was.
-  public func begin() throws {
+  public func begin() async throws {
     var j = try parts.journal.read()
     parts.files.removeImage()
     if !j.step.isOpen {
       if j.step != .staged { try? parts.files.remove(.staged) }
+      if parts.files.its(.app) == nil { watchTheGap(j) }
       return
     }
+    if let boot = j.rests, !boot.isEmpty, boot == parts.boot() { rested = boot }
+    let isHeld = await parts.starter.readiness() == .off || rested != nil
     parts.journal.keepSpare()
-    if j.step == .rescue, !isStrange(j) {
+    if j.step == .rescue, !isHeld, !isStrange(j) {
       j.step = .returning
       try? parts.journal.write(j)
     }
@@ -266,14 +321,18 @@ public actor Placer: Placing {
     return one
   }
 
+  /// While the one before lies there and is awaited, the newer one lies beside it.
+  private func isKept(_ j: Journal) -> Bool {
+    j.step == .returned && j.toMark != nil && parts.files.its(.other) == j.toMark
+  }
   /// While a new build is watched the one before lies beside it, and the owner may sign for it (`back`).
   private func isLeavable(_ j: Journal) -> Bool {
     j.step == .watching && j.fromMark != nil && parts.files.its(.other) == j.fromMark
   }
 
-  /// Somebody else has put a build there, or taken the app away. That is theirs to do.
+  /// Somebody else has put a build there. That is theirs to do. Where nothing lies nobody has done so.
   private func isStrange(_ j: Journal) -> Bool {
-    guard let its = parts.files.its(.app) else { return true }
+    guard let its = parts.files.its(.app) else { return false }
     return its != j.fromMark && its != j.toMark
   }
 
@@ -299,6 +358,10 @@ public actor Placer: Placing {
   private func settle() throws -> Journal {
     var j = try parts.journal.read()
     let files = parts.files
+    if files.its(.app) == nil {
+      guard let filled = try fillsTheGap(j) else { return j }
+      j = filled
+    }
     guard j.step.isOpen else { return j }
     if isStrange(j) {
       try letBe(j)
@@ -310,6 +373,7 @@ public actor Placer: Placing {
         try giveUp(j, .power)
         return try parts.journal.read()
       }
+      startsAnew()
       if files.its(.staged) == j.fromMark {
         try files.remove(.other)
         try reached("cleared")
@@ -317,20 +381,20 @@ public actor Placer: Placing {
         try reached("moved")
       }
       (j.step, j.earlier) = (.watching, [])
-      starts = true
     case .returning:
       guard try change(to: j.fromMark) else {
         // Nobody can put back what is not there, so what lies there stays.
         try letBe(j, .noPrevious)
         return try parts.journal.read()
       }
+      startsAnew()
       try reached("swapped_back")
       j.step = .returned
-      starts = true
     case .rescuing:
       j.step = try change(to: j.toMark) ? .rescue : .returned
       j.falls += 1
-      starts = true
+      // Where only one is left, that one is started once more.
+      if j.step == .returned { starts = true } else { startsAnew() }
     default: return j
     }
     left = j.step == .rescue ? Self.rescue(after: j.falls) : Self.patience
@@ -339,12 +403,45 @@ public actor Placer: Placing {
     if j.step == .watching { try reached("watching") }
     return j
   }
+  /// Whatever becomes of its line: what has just come to its place runs.
+  private func startsAnew() {
+    if started == nil || started != parts.files.its(.app) { starts = true }
+  }
+
   /// False when the build that should lie in the place of the app is nowhere.
   private func change(to mark: UInt64?) throws -> Bool {
     if parts.files.its(.app) == mark { return true }
     guard parts.files.its(.other) == mark else { return false }
     try parts.files.swap(.app, .other)
     return true
+  }
+
+  // MARK: The app is missing
+
+  /// Somebody took the app away, and no other one lies there. Nothing that is kept is deleted for that.
+  private func watchTheGap(_ j: Journal) {
+    if loop == nil, [.good, .staged].contains(j.step) { goOn(starts: nil) }
+  }
+  /// Puts the kept build where nothing has lain for some minutes. Nil: not yet, or none is kept.
+  private func fillsTheGap(_ given: Journal) throws -> Journal? {
+    let files = parts.files
+    guard gone >= Self.goneLasts, given.step.isOpen || [.good, .staged].contains(given.step) else {
+      return nil
+    }
+    let isReady = given.step == .staged
+    guard var j = isReady ? given.earlier.first : given else { return nil }
+    let places: [BuildFiles.Place] = given.step == .placing ? [.other, .staged] : [.other]
+    guard
+      let from = places.first(where: { [j.fromMark, j.toMark].contains(files.its($0) ?? 0) }),
+      let mark = files.its(from)
+    else { return nil }
+    if isReady { try files.remove(.staged) }
+    (j.step, j.reason) = (mark == j.fromMark ? .returning : .rescuing, .gone)
+    (j.failed, j.rests) = (nil, nil)
+    try parts.journal.write(j)
+    // Should an app lie there after all, this fails, and the next look sees whose it is.
+    try files.fill(from: from)
+    return j
   }
   static func rescue(after falls: Int) -> Double {
     min(rescueLasts * Double(1 << min(max(falls - 1, 0), 10)), longestRescue)
@@ -362,18 +459,19 @@ public actor Placer: Placing {
     } else {
       (j.step, j.reason) = (.returning, why ?? (j.step == .rescue ? j.reason : nil))
     }
+    j.rests = nil
     try reached("before_returning")
     try parts.journal.write(j)
-    lost = nil
+    (lost, rested, restedAt) = (nil, nil, nil)
     try reached("returning")
     _ = try settle()
   }
 
   // MARK: The loop
 
-  private func rest() {
+  private func ends() {
     loop?.cancel()
-    (loop, starts, lost) = (nil, nil, nil)
+    (loop, starts, lost, rested, restedAt) = (nil, nil, nil, nil, nil)
   }
   private func goOn(starts: Bool?) {
     self.starts = starts
@@ -383,7 +481,7 @@ public actor Placer: Placing {
       var pause = Self.glance
       while !Task.isCancelled {
         do {
-          guard try await self.turn() else { return }
+          guard try await self.turn() else { return self.isOver() }
           pause = Self.glance
         } catch {
           pause = min(pause * 2, Self.longestPause)
@@ -393,27 +491,47 @@ public actor Placer: Placing {
     }
   }
 
+  /// Not of one that another has replaced.
+  private func isOver() { if !Task.isCancelled { loop = nil } }
+
   /// One look every few seconds. False when nothing is left to do or to wait for.
   private func turn() async throws -> Bool {
     if left <= 0, lost == nil { lost = .notGood }
-    if let lost {
-      let j = try parts.journal.read()
-      if [.watching, .returned, .rescue].contains(j.step) { try leave(j, lost) }
-      self.lost = nil
-    }
-    let j = try settle()
+    let (j, problem) = next()
     let readiness = await parts.starter.readiness()
     if Task.isCancelled { return false }
-    if let ends = starts, readiness != .nobody {
+    if readiness == .nobody { wakes() }
+    let isGone = parts.files.its(.app) == nil
+    // Somebody has ended it on purpose. Until they start it again nothing is opened here, and no time counts.
+    let isHeld = readiness == .off || rested != nil
+    if isHeld { starts = nil }
+    gone = isGone && !isHeld ? gone + Self.glance : 0
+    if let ends = starts, !isGone, readiness != .nobody {
+      let its = parts.files.its(.app)
       let isStarted = await parts.starter.start(ends: ends)
       // Meanwhile another one may have become the one to start.
       if Task.isCancelled { return false }
-      if isStarted { starts = nil }
+      if isStarted { (starts, started) = (nil, its) }
     }
-    guard j.step.isOpen else { return starts != nil }
+    // Only now: what lies there is started also when its line cannot be written yet (UP-15).
+    if let problem { throw problem }
+    guard let j, j.step.isOpen else {
+      return starts != nil || isGone && [.good, .staged].contains(j?.step)
+    }
     // Without a login at the screen nothing of it can run, so that time does not count against it.
-    if readiness != .nobody { left -= Self.glance }
+    if readiness != .nobody, !isHeld, !isGone { left -= Self.glance }
     return true
+  }
+  /// What the journal says comes next, as far as it could be done.
+  private func next() -> (Journal?, (any Error)?) {
+    do {
+      if let lost {
+        let j = try parts.journal.read()
+        if [.watching, .returned, .rescue].contains(j.step) { try leave(j, lost) }
+        self.lost = nil
+      }
+      return (try settle(), nil)
+    } catch { return (nil, error) }
   }
 
   private func reached(_ step: String) throws { try parts.reached(step) }
@@ -437,6 +555,8 @@ public struct AfterStart: Placing {
   }
   public func place(_ digest: String) async throws { try await ready().place(digest) }
   public func back(to version: String) async throws { try await ready().back(to: version) }
+  public func again(_ version: String) async throws { try await ready().again(version) }
+  public func rests(_ version: String) async throws { try await ready().rests(version) }
   public func alive(_ version: String) async throws { try await ready().alive(version) }
   public func good(_ version: String) async throws { try await ready().good(version) }
   public func failed(_ version: String, _ why: PlaceFault) async throws {

@@ -273,8 +273,11 @@ import XinuProtocol
     #expect(try await client.placement().state == .watching)
     try await client.alive("1.1.0")
     #expect(await fault { try await client.alive("1.0.0") } == .running)
+    try await client.rests("1.1.0")
     try await client.failed("1.1.0", .notGood)
     #expect(try await client.placement().reason == .notGood)
+    try await client.again("1.1.0")
+    #expect(try await client.placement().state == .rescue)
 
     // Another place, and another account.
     let elsewhere = PlaceService(service: nil, caller: caller, placer: placer)

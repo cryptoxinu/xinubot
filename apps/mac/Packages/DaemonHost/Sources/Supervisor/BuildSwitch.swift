@@ -13,23 +13,44 @@ public struct BuildSwitch: Sendable {
   /// The row of the daemon that says how the parts of a new build are.
   static let row = "update"
 
+  /// Whether a good build can be left for the one before.
+  public enum WayBack: Sendable {
+    case none
+    /// Nothing is lost with it.
+    case free
+    /// The one before cannot read the data of now, so the owner loses what came since the update.
+    case costsData
+
+    /// `update/kept.json`, which the daemon keeps while there is a way back.
+    public init(_ file: URL) {
+      guard let data = try? Data(contentsOf: file) else {
+        self = .none
+        return
+      }
+      // Whoever does not know what it costs takes the dear way last.
+      self =
+        (try? JSONDecoder().decode(Kept.self, from: data))?.newSchema == false ? .free : .costsData
+    }
+    private struct Kept: Decodable { let newSchema: Bool }
+  }
+
   private let core: HostCore
   private let placer: any Placing
   private let clock: any HostClock
   private let version: String
-  /// Whether the daemon still has what the build before needs.
-  private let hasWayBack: @Sendable () -> Bool
+  /// What the daemon says about the build before.
+  private let wayBack: @Sendable () -> WayBack
   private let leave: @Sendable () async -> Void
 
   public init(
     core: HostCore, placer: any Placing, clock: any HostClock, version: String,
-    hasWayBack: @escaping @Sendable () -> Bool, leave: @escaping @Sendable () async -> Void
+    wayBack: @escaping @Sendable () -> WayBack, leave: @escaping @Sendable () async -> Void
   ) {
     self.core = core
     self.placer = placer
     self.clock = clock
     self.version = version
-    self.hasWayBack = hasWayBack
+    self.wayBack = wayBack
     self.leave = leave
   }
 
@@ -43,12 +64,17 @@ public struct BuildSwitch: Sendable {
       switch change {
       case .place(let digest): try await placer.place(digest)
       case .back(let version): try await placer.back(to: version)
+      case .again(let version): try await placer.again(version)
       }
     } catch {
       return await core.supervisor.start()
     }
     await leave()
   }
+
+  /// Xinu Host ends because somebody quits it: until it is there again no time counts against this build. One that nobody
+  /// awaits, or that has just made way for another, is not heard.
+  public func rests() async { try? await placer.rests(version) }
 
   enum Verdict: Equatable { case good, alive, failed, open }
 
@@ -90,8 +116,10 @@ public struct BuildSwitch: Sendable {
           // The data comes back out of its copy, which takes as long as it takes.
           case .open where now.state == .returned && quiet < Self.restoreLasts:
             try await placer.alive(version)
-          // In a rescue it stays, and says what is wrong. The other one is tried again from outside.
-          case .failed where now.state != .rescue && (isAwaited || hasWayBack()):
+          case .failed:
+            // In a rescue it stays, and says what is wrong. The other one is tried again from outside.
+            guard now.state != .rescue else { break }
+            if !isAwaited, await !isWorthIt() { break }
             if await makesWay(after: tries) { return }
             tries += 1
           default: break
@@ -107,6 +135,17 @@ public struct BuildSwitch: Sendable {
         // It did not answer, and is asked again.
       }
       guard (try? await clock.sleep(seconds: pause)) != nil else { return }
+    }
+  }
+
+  /// Whether a build that was good is left. A way back that costs the owner data is the last step and never the first
+  /// (R-542): what made it fall may be over after the ten minutes in which it only said what was wrong.
+  private func isWorthIt() async -> Bool {
+    switch wayBack() {
+    case .none: false
+    case .free: true
+    case .costsData:
+      await core.supervisor.condition == .notOurs ? true : await core.supervisor.rescues > 1
     }
   }
 

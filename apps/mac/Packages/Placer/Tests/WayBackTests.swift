@@ -143,6 +143,230 @@ import XinuProtocol
     #expect(program(site.app) == "1.0.0")
   }
 
+  // MARK: Somebody ends it on purpose (UP-12)
+
+  @Test func aStopInTheTrialNeitherOpensItAgainNorTakesTheBuildAway() async throws {
+    let site = try Site()
+    let placer = site.placer()
+    try await site.update(placer)
+    try await site.pass { site.starter.count == 1 }
+    site.starter.isOff.withLock { $0 = true }
+    await wait(site, minutes: 120)
+    #expect(program(site.app) == "1.1.0")
+    #expect(try await placer.placement().state == .watching)
+    #expect(site.starter.count == 1)
+    // Also after a start of the Mac, where the job stays off.
+    site.boot.withLock { $0 = "two" }
+    let next = site.placer()
+    try await next.begin()
+    await wait(site, minutes: 60)
+    #expect(try await next.placement().state == .watching)
+    #expect(site.starter.count == 1)
+    // The owner has started it again, and from now on its silence counts.
+    site.starter.isOff.withLock { $0 = false }
+    try await at(.returned, site, next)
+  }
+
+  @Test func whetherItIsSwitchedOffSaysLaunchd() async {
+    struct Says: CommandRunner {
+      let word: String?
+      func run(_ path: String, _ arguments: [String]) async -> CommandResult? {
+        guard arguments.first == "print-disabled" else { return .init(status: 0, output: "") }
+        guard let word else { return .init(status: 1, output: "") }
+        return .init(
+          status: 0, output: "\tdisabled services = {\n\t\t\"our.job\" => \(word)\n\t}\n")
+      }
+    }
+    for (word, readiness) in [("disabled", Readiness.off), ("enabled", .ready), (nil, .ready)] {
+      let starter = LaunchdStarter(
+        account: 501, label: "our.job", app: "/Applications/Xinu Host.app",
+        commands: Says(word: word))
+      #expect(await starter.readiness() == readiness)
+    }
+  }
+
+  @Test func aStopRightAfterTheChangeOpensNothingEither() async throws {
+    let site = try Site()
+    let placer = site.placer()
+    site.starter.isOff.withLock { $0 = true }
+    try await site.update(placer)
+    await wait(site, minutes: 60)
+    #expect(site.starter.count == 0)
+    #expect(program(site.app) == "1.1.0")
+  }
+
+  @Test func aQuitInTheTrialStopsTheTimeUntilItIsThereAgain() async throws {
+    let site = try Site()
+    let placer = site.placer()
+    try await site.update(placer)
+    try await site.pass { site.starter.count == 1 }
+    try await placer.rests("1.1.0")
+    await wait(site, minutes: 120)
+    #expect(program(site.app) == "1.1.0" && site.starter.count == 1)
+    // The program of root starts anew, and still knows it.
+    let next = site.placer()
+    try await next.begin()
+    await wait(site, minutes: 60)
+    #expect(program(site.app) == "1.1.0" && site.starter.count == 1)
+    // It is there again and asks. Then it falls silent.
+    #expect(try await next.placement().state == .watching)
+    try await at(.returned, site, next)
+    #expect(program(site.app) == "1.0.0")
+  }
+
+  @Test(arguments: [true, false])
+  func theTimeGoesOnAfterANewStartOrANewLogin(isNewStart: Bool) async throws {
+    let site = try Site()
+    var placer = site.placer()
+    try await site.update(placer)
+    try await site.pass { site.starter.count == 1 }
+    try await placer.rests("1.1.0")
+    await wait(site, minutes: 10)
+    #expect(program(site.app) == "1.1.0")
+    if isNewStart {
+      site.boot.withLock { $0 = "two" }
+      placer = site.placer()
+      try await placer.begin()
+    } else {
+      site.starter.isLoggedIn.withLock { $0 = false }
+      await wait(site, minutes: 10)
+      site.starter.isLoggedIn.withLock { $0 = true }
+    }
+    // macOS starts it at the login. That it says nothing is a fault now.
+    try await at(.returned, site, placer)
+  }
+
+  /// The one that leaves for the other one ends in the same way, and its word must not hold up the time of the other.
+  @Test func onlyTheOneThatIsAwaitedMayRest() async throws {
+    let site = try Site()
+    let placer = site.placer()
+    try await site.update(placer)
+    #expect(await fault { try await placer.rests("1.0.0") } == .running)
+    try await at(.returned, site, placer)
+  }
+
+  // MARK: The newer build once more (UP-13)
+
+  @Test func theOwnerMayTryTheNewerBuildAgainWhileTheOneBeforeWaits() async throws {
+    let site = try Site()
+    let placer = site.placer()
+    try await site.update(placer)
+    try await site.pass { site.starter.count == 1 }
+    try await placer.good("1.1.0")
+    #expect(await fault { try await placer.again("1.1.0") } == .noPrevious)
+    try await placer.failed("1.1.0", .notGood)
+    try await site.pass { site.starter.count == 2 }
+    #expect(await fault { try await placer.again("1.2.0") } == .noPrevious)
+    #expect(try await placer.placement().again == "1.1.0")
+    try await placer.again("1.1.0")
+    #expect(program(site.app) == "1.1.0")
+    #expect(try site.kept() == ["other.app"])
+    let now = try await placer.placement()
+    #expect(now.state == .rescue && now.awaits == "1.1.0")
+    try await site.pass { site.starter.count == 3 }
+    try await placer.good("1.1.0")
+    #expect(try await placer.placement().previous == "1.0.0")
+  }
+
+  @Test func theNewerBuildThatFallsOnceMoreGivesWayAgain() async throws {
+    let site = try Site()
+    let placer = site.placer()
+    try await site.update(placer)
+    try await placer.failed("1.1.0", .notGood)
+    try await placer.again("1.1.0")
+    try await at(.returned, site, placer)
+    #expect(program(site.app) == "1.0.0")
+  }
+
+  // MARK: What lies there is started, whatever cannot be written (UP-15)
+
+  @Test func theNewBuildIsStartedOnceAlsoWhenTheDiskIsFull() async throws {
+    let site = try Site()
+    let placer = site.placer()
+    try await site.stage(placer)
+    // From the change on nothing can be written.
+    site.fillsAt.withLock { $0 = "swapped" }
+    try? await placer.place(site.release.sha256)
+    #expect(program(site.app) == "1.1.0")
+    await wait(site, minutes: 60)
+    #expect(site.starter.starts.withLock { $0 } == [true])
+    site.isFull.withLock { $0 = false }
+    try await at(.watching, site, placer)
+    await wait(site, minutes: 1)
+    // It runs already and is not ended for the line that can be written now.
+    #expect(site.starter.starts.withLock { $0 } == [true])
+  }
+
+  // MARK: The app is gone (UP-16)
+
+  @Test(arguments: [
+    ("watching", "1.0.0"), ("good", "1.0.0"), ("returned", "1.1.0"), ("rescue", "1.0.0"),
+  ])
+  func aMissingAppIsReplacedByTheKeptBuildAfterAWhile(step: String, comes: String) async throws {
+    let site = try Site()
+    let placer = site.placer()
+    try await site.update(placer)
+    try await site.pass { site.starter.count == 1 }
+    if step == "good" { try await placer.good("1.1.0") }
+    if ["returned", "rescue"].contains(step) { try await placer.failed("1.1.0", .notGood) }
+    if step == "rescue" { try await placer.failed("1.0.0", .notGood) }
+    try FileManager.default.removeItem(at: site.app)
+    let began = site.clock.now()
+    // Whoever installs by hand has time for it.
+    for _ in 0..<2 {
+      _ = try await placer.placement()
+      await wait(site, minutes: 1)
+    }
+    #expect(!exists(site.app) && exists(site.work.appending(path: "other.app")))
+    let starts = site.starter.count
+    try await site.pass { program(site.app) == comes }
+    #expect(site.clock.now().timeIntervalSince(began) >= 4 * 60)
+    try await site.pass { site.starter.count > starts }
+    #expect(try await placer.placement().reason == .gone)
+  }
+
+  @Test func nothingComesInThePlaceOfAnAppThatWasTakenAwayAfterAStop() async throws {
+    let site = try Site()
+    let placer = site.placer()
+    try await site.update(placer)
+    try await site.pass { site.starter.count == 1 }
+    site.starter.isOff.withLock { $0 = true }
+    try FileManager.default.removeItem(at: site.app)
+    await wait(site, minutes: 120)
+    #expect(!exists(site.app))
+    // Nothing is lost either: it comes when the owner wants it to run again.
+    #expect(exists(site.work.appending(path: "other.app")))
+  }
+
+  @Test(arguments: [false, true])
+  func aBuildByHandInThePlaceOfTheMissingOneStays(isGood: Bool) async throws {
+    let site = try Site()
+    let placer = site.placer()
+    try await site.update(placer)
+    if isGood { try await placer.good("1.1.0") }
+    try FileManager.default.removeItem(at: site.app)
+    _ = try await placer.placement()
+    await wait(site, minutes: 2)
+    try makeApp(site.app, "1.3.0", build: 9)
+    _ = try await placer.placement()
+    await wait(site, minutes: 20)
+    #expect(program(site.app) == "1.3.0")
+    #expect(try await placer.placement().state == .none)
+    #expect(try site.kept().isEmpty)
+  }
+
+  @Test func aReadyUpdateIsNotPutOverAMissingAppAndTheKeptBuildStays() async throws {
+    let site = try Site()
+    let placer = site.placer()
+    try await site.update(placer)
+    try await placer.good("1.1.0")
+    try site.next("1.2.0", build: 3)
+    try await site.stage(placer) { $0.version = "1.2.0" }
+    try FileManager.default.removeItem(at: site.app)
+    #expect(await fault { try await placer.place(site.release.sha256) } == .notPlaced)
+    try await site.pass { program(site.app) == "1.0.0" }
+  }
+
   // MARK: What an administrator puts there stays (UP-5)
 
   @Test(

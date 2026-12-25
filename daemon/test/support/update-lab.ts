@@ -123,12 +123,14 @@ export class UpdateMac {
   /** What lies in the place of the app, and the builds that a release may turn out to be. */
   placed: Build = { version: '1.0.0' };
   previous: Build | null = null;
+  /** The newer one, which is kept while the one before waits. */
+  newer: Build | null = null;
   readonly builds = new Map<string, Build>();
   seen: UpdateSeen = { state: 'none', updater: true, repository: REPOSITORY };
   /** Every call that Xinu Host got for an update. */
   readonly calls: { method: string; params: Json }[] = [];
   /** What the helper answers in place of its yes. */
-  refuses: Partial<Record<'order' | 'verify' | 'install' | 'back', string>> = {};
+  refuses: Partial<Record<'order' | 'verify' | 'install' | 'back' | 'again', string>> = {};
   /** Whether macOS starts Xinu Host at login. */
   startsAtLogin = true;
   daemon!: DaemonProcess;
@@ -176,7 +178,7 @@ export class UpdateMac {
 
   #fixtures(): FixtureMap {
     const on =
-      (name: 'order' | 'verify' | 'install' | 'back', fn: (p: JsonObject) => void) =>
+      (name: 'order' | 'verify' | 'install' | 'back' | 'again', fn: (p: JsonObject) => void) =>
       async (params: Json): Promise<Json> => {
         this.calls.push({ method: name, params });
         const reason = this.refuses[name];
@@ -216,10 +218,19 @@ export class UpdateMac {
         };
         this.#end();
       }),
+      'system.update.again': on('again', () => {
+        this.#next = () => {
+          const { from = '', to = '' } = this.seen;
+          this.#sees({ state: 'rescue', from, to });
+          [this.previous, this.placed] = [this.placed, this.newer ?? this.placed];
+          this.newer = null;
+        };
+        this.#end();
+      }),
     };
   }
   /** What it says from now on; what is not named here it no longer says. */
-  #sees(now: Pick<UpdateSeen, 'state' | 'from' | 'to' | 'reason' | 'previous'>): void {
+  #sees(now: Pick<UpdateSeen, 'state' | 'from' | 'to' | 'reason' | 'previous' | 'again'>): void {
     const { updater, repository } = this.seen;
     this.seen = { updater, repository, ...now };
   }
@@ -332,12 +343,18 @@ export class UpdateMac {
       ...(previous === undefined ? {} : { previous }),
     });
   }
+  /** Somebody installs a build at the Mac in the middle of an update, and that one stays. */
+  byHand(build: Build): void {
+    const { from = '', to = '' } = this.seen;
+    [this.placed, this.previous] = [build, null];
+    this.#sees({ state: 'none', from, to, reason: 'by_hand' });
+  }
   /** The build before comes back, as the new one did not come up or fell again and again after it was good. */
   async returns(): Promise<void> {
     const { from = '', to = '' } = this.seen;
-    if (this.previous !== null) this.placed = this.previous;
+    if (this.previous !== null) [this.newer, this.placed] = [this.placed, this.previous];
     this.previous = null;
-    this.#sees({ state: 'returned', from, to, reason: 'not_good' });
+    this.#sees({ state: 'returned', from, to, reason: 'not_good', again: to });
     await this.up();
   }
   /** As the watch of Xinu Host judges it: it serves, and its row `update` is well, which takes the time of its trial. */

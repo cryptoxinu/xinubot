@@ -157,6 +157,7 @@ export class Updates {
     const offer = waits === null ? rows.offerIn(r) : null;
     const previous = this.#previous(r);
     const aside = this.#asides();
+    const again = this.#newer();
     return {
       current: { version: version(), commit: COMMIT },
       ...(offer === null || !isNewer(offer.version, version())
@@ -168,6 +169,7 @@ export class Updates {
             },
           }),
       ...(previous === null ? {} : { previous: this.#counted(r, previous) }),
+      ...(again === null ? {} : { again }),
       ...(state === null ? {} : { state }),
       ...(at === null ? {} : { checkedAt: at }),
       ways: this.#ways(),
@@ -216,6 +218,12 @@ export class Updates {
     if (!newSchema) return { version, until };
     const note = snapshotNote(this.#p.root);
     return note?.version === version ? { version, until, dataFrom: note.at } : null;
+  }
+
+  /** The newer build, while this one waits and Xinu Host still has it. */
+  #newer(): string | null {
+    const to = this.#p.waits?.journal.to;
+    return to !== undefined && this.#seen?.state === 'returned' && this.#seen.again === to ? to : null;
   }
 
   #keptNow(r: Reader): rows.Kept | null {
@@ -469,6 +477,8 @@ export class Updates {
       const about = seen?.to === j.to ? seen.state : 'none';
       // None: somebody has put this very build here by hand while the journal lay. It runs, and it is the one.
       if (seen !== null && (about === 'good' || about === 'none')) return this.#isGood(j, seen);
+      // Nothing else runs any more, so nothing is won by counting what fell before.
+      if (about === 'rescue') this.files.forgetStarts(j.to);
       const now = clock.elapsed();
       if (this.#trial === null) {
         if (this.#parts(j, false).every((p) => p.state === 'ready')) await this.#beginTrial(j);
@@ -486,7 +496,10 @@ export class Updates {
     const parts = this.#parts(j, true);
     const off = parts.find((p) => p.state === 'degraded');
     if (off !== undefined) this.#trial = { ...trial, verdict: 'failed', why: off.reason ?? off.module };
-    else if (parts.every((p) => p.state === 'ready')) this.#trial = { ...trial, verdict: 'good' };
+    else if (parts.every((p) => p.state === 'ready')) {
+      this.#trial = { ...trial, verdict: 'good' };
+      this.files.forgetStarts(j.to);
+    }
   }
   async #beginTrial(j: UpdateJournal): Promise<void> {
     FAULT: await faultAt('before_update_tried');
@@ -503,22 +516,34 @@ export class Updates {
 
   async #giveUp(why: Why, version: string): Promise<void> {
     const note = snapshotNote(this.#p.root);
-    const owes = this.files.owesPurge();
-    // The copy of an earlier update, which its own way back needs, has another version.
-    if (owes || note === null || note.version === this.#p.version()) dropSnapshot(this.#p.root);
-    if (owes) this.#wayGone();
+    const isByHand = why === 'by_hand';
+    // What somebody installs at the Mac takes the place of the build before too, so no way back is left.
+    if (isByHand) this.files.keep(null);
+    // The copy of an earlier update stays as long as the way back of that one needs it.
+    if (note === null || this.files.kept()?.from !== note.version) dropSnapshot(this.#p.root);
     this.#h.store.tx((t) => {
+      if (isByHand) rows.putKept(t, null, this.#h.clock.now());
       this.#say(t, { state: 'refused', version, reason: why });
       this.#audit(t, { what: 'refused', version, reason: why });
       const text = FORGED.has(why)
         ? `A build that called itself version ${version} was refused. ${WHY[why]} Nothing was changed.`
-        : `Version ${version} was not installed. ${WHY[why]} Nothing was changed.`;
+        : isByHand
+          ? `Version ${version} is not there any more. ${WHY[why]}`
+          : `Version ${version} was not installed. ${WHY[why]} Nothing was changed.`;
       putNotice(t, { code: FORGED.has(why) ? 'update_forged' : 'update_refused', text });
       if (FORGED.has(why))
         t.append({ type: 'health.changed', payload: { component: 'update', state: 'refused', detail: why } });
       this.#goOn(t);
     });
     await this.#h.port('pauseSwitch').after();
+    this.#over();
+  }
+  /** The bots work again already, so a purge may have come in the last moment: nothing may lie between the two. */
+  #over(): void {
+    if (this.files.owesPurge()) {
+      dropSnapshot(this.#p.root);
+      this.#wayGone();
+    }
     this.files.done('journal');
   }
 
@@ -536,7 +561,7 @@ export class Updates {
     });
     await this.#h.port('pauseSwitch').after();
     this.files.keep(null);
-    this.files.done('journal');
+    this.#over();
   }
 
   async #isGood(j: UpdateJournal, seen: UpdateSeen): Promise<void> {
@@ -562,10 +587,10 @@ export class Updates {
     FAULT: await faultAt('after_update_settled');
     await this.#h.port('pauseSwitch').after();
     if (owes || !hasWay) dropSnapshot(this.#p.root);
-    this.files.keep(hasWay ? j : null);
+    this.files.keep(hasWay ? { ...j, newSchema } : null);
     this.#trial = null;
     this.#h.log.info('update.good', { version: j.to, ms: this.#h.clock.now() - j.startedAt });
-    this.files.done('journal');
+    this.#over();
   }
 
   /** Back to how it was before, unless the owner has paused it meanwhile, or something else speaks against it. */
@@ -609,6 +634,29 @@ export class Updates {
         if (isTrial && j !== null && !this.#stop.signal.aborted) await this.#tryOut(j);
       });
     });
+  }
+
+  /** The build before waits, and the newer one gets one more try. That costs no data, so it needs no signature. */
+  acceptAgain(t: Tx): void {
+    const version = this.#newer();
+    if (version === null)
+      throw new XinuError('not_found', 'there is no newer build to try again', { reason: 'no_previous' });
+    this.#free(t);
+    this.#say(t, { state: 'installing', version });
+    this.#audit(t, { what: 'again', version });
+    openOf(t).afterCommit.push(() => this.#begin(() => this.#tryAgain()));
+  }
+  async #tryAgain(): Promise<void> {
+    let why: Why = 'not_placed';
+    try {
+      await this.#h.port('helper').call('system.update.again', {});
+      await this.#wait(HANDOVER_MS);
+    } catch (e) {
+      this.#h.log.error('update.again', e);
+      why = whyOf(e, why);
+      if (e instanceof XinuError && e.code === 'outcome_unknown') await this.#wait(HANDOVER_MS);
+    }
+    if (!this.#stop.signal.aborted) this.sayWaits(why);
   }
 
   async #back(to: string, dataFrom: number | undefined, authority: OwnerSigned): Promise<void> {
@@ -667,10 +715,10 @@ export class Updates {
 
   // -- At a start
 
-  sayWaits(): void {
+  sayWaits(why?: Why): void {
     const { waits } = this.#p;
     if (waits === null) return;
-    const reason = isWhy(this.#seen?.reason) ? this.#seen.reason : 'not_good';
+    const reason = why ?? (isWhy(this.#seen?.reason) ? this.#seen.reason : 'not_good');
     this.#h.store.tx((t) => this.#say(t, { state: 'waits_for_owner', version: waits.journal.to, reason }));
   }
 
@@ -685,6 +733,7 @@ export class Updates {
       if (back !== null) this.files.done('back');
       return this.sayWaits();
     }
+    this.files.dropListener();
     if (back !== null) {
       if (!isTaken(back, this.#p.version())) await this.#stays(back.to, 'interrupted');
       else this.#isBack(back);
@@ -756,12 +805,16 @@ export class Updates {
     this.#doing = this.#doing.then(work).catch((e: unknown) => log.error('update.again', e));
   }
 
-  /** Each hour: the time of the build before is over. */
+  /** Each hour: the time of the build before is over, or a copy lies there that nothing needs. */
   tidy(): void {
     if (this.#p.waits === null) this.takeAgain();
     const { store, clock } = this.#h;
+    if (this.#work !== null) return;
+    const { files } = this;
+    const isNeeded = [files.kept(), files.journal(), files.back()].some((j) => j !== null);
+    if (this.#p.waits === null && !isNeeded) dropSnapshot(files.root);
     const kept = store.readTx((r) => rows.keptIn(r));
-    if (kept === null || kept.until > clock.now() || this.#work !== null) return;
+    if (kept === null || kept.until > clock.now()) return;
     if (snapshotNote(this.#p.root)?.version === kept.version) dropSnapshot(this.#p.root);
     this.files.keep(null);
     store.tx((t) => rows.putKept(t, null, clock.now()));

@@ -10,6 +10,8 @@ struct UpdateLook: Equatable {
   enum Step: Equatable {
     case install(UpdateOffer)
     case back(UpdatePrevious)
+    /// The newer version once more, while the one before waits. Nothing is lost with it, so it needs no signature.
+    case again(String)
     /// The Mac app never replaces itself (L33, rule 16): the release opens in the browser.
     case release(URL)
   }
@@ -173,11 +175,17 @@ struct UpdateLook: Equatable {
 
   private static func waiting(_ status: UpdateStatus) -> UpdateLook {
     let version = status.state?.version.map { "Version \($0)" } ?? "The new version"
-    return UpdateLook(
+    var look = UpdateLook(
       title: "\(version) did not come up",
       text:
         "It had already changed your data, so nothing was switched back without you. Your bots are stopped until you go back.",
       tone: .warn, step: status.previous.map(Step.back))
+    if let again = status.again {
+      look.text =
+        "It had already changed your data, so nothing was switched back without you. Your bots are stopped until you choose. If you try it again, nothing is lost."
+      (look.step, look.other) = (.again(again), status.previous)
+    }
+    return look
   }
 
   private static func resting(_ status: UpdateStatus, at time: Date) -> UpdateLook {
@@ -258,6 +266,7 @@ struct UpdateLook: Equatable {
     case "snapshot_failed": "The copy of your data could not be made."
     case "not_placed": "It could not be put in its place."
     case "interrupted": "It was interrupted before anything was replaced."
+    case "gone": "Somebody took Xinu Host away from its place on your Mac."
     case "not_good": "It did not come up, or it fell while your bots worked on it."
     case "signature_late": "Your signature came too late to be used. Sign once more."
     case "no_login_item":

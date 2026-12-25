@@ -14,8 +14,8 @@ import { type SnapshotNote, isReadable, snapshotNote } from './snapshot.ts';
 
 /**
  * A newer build has changed the database and did not come up, so this one, which runs again, cannot read it. Nothing is
- * switched by itself then (R-334): it works on a copy of the data from before, and answers two routes until the owner has
- * signed the way back.
+ * switched by itself then (R-334): it works on a copy of the data from before, and answers a few routes until the owner has
+ * signed the way back, or has the newer build tried once more.
  */
 export interface Waits {
   /** The data folder itself, which stays as the newer build left it. */
@@ -26,7 +26,7 @@ export interface Waits {
 }
 
 export const OPEN_WHILE_WAITING: ReadonlySet<RouteId> = new Set<RouteId>([
-  ...(['POST /hello', 'GET /update', 'POST /update/back'] as const),
+  ...(['POST /hello', 'GET /update', 'POST /update/back', 'POST /update/again'] as const),
 ]);
 
 /** Null: this is a start like any other. It only reads. */

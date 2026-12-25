@@ -325,7 +325,7 @@
       "properties": { "authority": { "$ref": "signing.json#/$defs/OwnerSigned" } }
     },
     "UpdateSeen": {
-      "description": "What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere.",
+      "description": "What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere. again: the newer build, which is still kept while the one before waits.",
       "type": "object",
       "additionalProperties": false,
       "required": ["state", "updater", "repository"],
@@ -340,7 +340,8 @@
         "from": { "type": "string" },
         "to": { "type": "string" },
         "reason": { "type": "string" },
-        "previous": { "type": "string" }
+        "previous": { "type": "string" },
+        "again": { "type": "string" }
       }
     },
     "PolicyRule": {
@@ -1485,6 +1486,12 @@
       "from": "daemon",
       "changes": true,
       "params": { "$ref": "#/$defs/UpdateBackParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "system.update.again": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/Nothing" },
       "result": { "$ref": "#/$defs/Done" }
     },
     "system.policy_known": {

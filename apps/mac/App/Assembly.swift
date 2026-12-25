@@ -110,9 +110,8 @@ struct Assembly {
         }, notices: notices, labels: [config.agentLabel]))
     builds = BuildSwitch(
       core: core, placer: outside.placer, clock: clock, version: config.version,
-      hasWayBack: { [kept = data.appending(path: "update/kept.json")] in
-        FileManager.default.fileExists(atPath: path(kept))
-      }, leave: outside.leave)
+      wayBack: { [kept = data.appending(path: "update/kept.json")] in .init(kept) },
+      leave: outside.leave)
     let builds = builds
     desk.changes { change in Task { await builds.make(change) } }
     model = HostModel(core: core, available: Set(handlers.keys))

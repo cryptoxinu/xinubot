@@ -41974,7 +41974,7 @@ return errors === 0;
 }
 
 const checkUpdateStatus = validate1123;
-const schema365 = {"type":"object","additionalProperties":false,"required":["current","ways"],"properties":{"current":{"$ref":"#/$defs/UpdateCurrent"},"available":{"$ref":"#/$defs/UpdateOffer"},"previous":{"$ref":"#/$defs/UpdatePrevious"},"state":{"$ref":"#/$defs/UpdateState"},"checkedAt":{"$ref":"#/$defs/Millis"},"ways":{"type":"string","enum":["ready","no_updater","no_source"]},"updater":{"type":"string"},"aside":{"type":"array","items":{"$ref":"#/$defs/UpdateAside"}}}};
+const schema365 = {"type":"object","additionalProperties":false,"required":["current","ways"],"properties":{"current":{"$ref":"#/$defs/UpdateCurrent"},"available":{"$ref":"#/$defs/UpdateOffer"},"previous":{"$ref":"#/$defs/UpdatePrevious"},"state":{"$ref":"#/$defs/UpdateState"},"checkedAt":{"$ref":"#/$defs/Millis"},"ways":{"type":"string","enum":["ready","no_updater","no_source"]},"updater":{"type":"string"},"again":{"type":"string","maxLength":40},"aside":{"type":"array","items":{"$ref":"#/$defs/UpdateAside"}}}};
 
 function validate1123(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -41989,7 +41989,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((((((key0 === "current") || (key0 === "available")) || (key0 === "previous")) || (key0 === "state")) || (key0 === "checkedAt")) || (key0 === "ways")) || (key0 === "updater")) || (key0 === "aside"))){
+if(!(func2.call(schema365.properties, key0))){
 validate1123.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -42085,20 +42085,41 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.aside !== undefined){
-let data7 = data.aside;
+if(data.again !== undefined){
+let data7 = data.again;
 const _errs11 = errors;
 if(errors === _errs11){
-if(Array.isArray(data7)){
-var valid1 = true;
-const len0 = data7.length;
-for(let i0=0; i0<len0; i0++){
+if(typeof data7 === "string"){
+if(data7.length > 40){
+validate1123.errors = [{instancePath:instancePath+"/again",schemaPath:"#/properties/again/maxLength",keyword:"maxLength",params:{limit: 40},message:"must NOT have more than 40 characters"}];
+return false;
+}
+}
+else {
+validate1123.errors = [{instancePath:instancePath+"/again",schemaPath:"#/properties/again/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid0 = _errs11 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.aside !== undefined){
+let data8 = data.aside;
 const _errs13 = errors;
-if(!(validate1115(data7[i0], {instancePath:instancePath+"/aside/" + i0,parentData:data7,parentDataProperty:i0,rootData}))){
+if(errors === _errs13){
+if(Array.isArray(data8)){
+var valid1 = true;
+const len0 = data8.length;
+for(let i0=0; i0<len0; i0++){
+const _errs15 = errors;
+if(!(validate1115(data8[i0], {instancePath:instancePath+"/aside/" + i0,parentData:data8,parentDataProperty:i0,rootData}))){
 vErrors = vErrors === null ? validate1115.errors : vErrors.concat(validate1115.errors);
 errors = vErrors.length;
 }
-var valid1 = _errs13 === errors;
+var valid1 = _errs15 === errors;
 if(!valid1){
 break;
 }
@@ -42109,10 +42130,11 @@ validate1123.errors = [{instancePath:instancePath+"/aside",schemaPath:"#/propert
 return false;
 }
 }
-var valid0 = _errs11 === errors;
+var valid0 = _errs13 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }
@@ -67354,7 +67376,7 @@ return errors === 0;
 }
 
 const checkUpdateSeen = validate1747;
-const schema588 = {"type":"object","additionalProperties":false,"required":["state","updater","repository"],"properties":{"state":{"type":"string","enum":["none","staged","placing","watching","good","returned","rescue","back"]},"updater":{"type":"boolean"},"updaterVersion":{"type":"string"},"repository":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"},"reason":{"type":"string"},"previous":{"type":"string"}}};
+const schema588 = {"type":"object","additionalProperties":false,"required":["state","updater","repository"],"properties":{"state":{"type":"string","enum":["none","staged","placing","watching","good","returned","rescue","back"]},"updater":{"type":"boolean"},"updaterVersion":{"type":"string"},"repository":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"},"reason":{"type":"string"},"previous":{"type":"string"},"again":{"type":"string"}}};
 
 function validate1747(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -67369,7 +67391,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((((((key0 === "state") || (key0 === "updater")) || (key0 === "updaterVersion")) || (key0 === "repository")) || (key0 === "from")) || (key0 === "to")) || (key0 === "reason")) || (key0 === "previous"))){
+if(!(func2.call(schema588.properties, key0))){
 validate1747.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -67475,6 +67497,19 @@ var valid0 = _errs16 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.again !== undefined){
+const _errs18 = errors;
+if(typeof data.again !== "string"){
+validate1747.errors = [{instancePath:instancePath+"/again",schemaPath:"#/properties/again/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+var valid0 = _errs18 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -88120,6 +88155,7 @@ export const helperMethods: {
   'system.update.verify': { from: 'daemon', changes: true, params: validateUpdateBuildParams, result: validateDone },
   'system.update.install': { from: 'daemon', changes: true, params: validateUpdateBuildParams, result: validateDone },
   'system.update.back': { from: 'daemon', changes: true, params: validateUpdateBackParams, result: validateDone },
+  'system.update.again': { from: 'daemon', changes: true, params: validateNothing, result: validateDone },
   'system.policy_known': { from: 'daemon', changes: false, params: validateNothing, result: validatePolicyKnown },
   'system.policy_seen': { from: 'daemon', changes: true, params: validatePolicyRule, result: validatePolicyVerdict },
   'system.policy_closed': { from: 'daemon', changes: true, params: validatePolicyClosed, result: validatePolicyVerdict },

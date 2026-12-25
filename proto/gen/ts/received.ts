@@ -1854,7 +1854,7 @@ export interface UpdatePrevious {
   added?: UpdateAdded;
 }
 
-/** ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. */
+/** ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. */
 export interface UpdateStatus {
   current: UpdateCurrent;
   available?: UpdateOffer;
@@ -1863,6 +1863,7 @@ export interface UpdateStatus {
   checkedAt?: Millis;
   ways: "ready" | "no_updater" | "no_source" | "unknown";
   updater?: string;
+  again?: string;
   aside?: UpdateAside[];
 }
 
@@ -3152,7 +3153,7 @@ export interface UpdateBackParams {
   authority: OwnerSigned;
 }
 
-/** What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere. */
+/** What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere. again: the newer build, which is still kept while the one before waits. */
 export interface UpdateSeen {
   state: "none" | "staged" | "placing" | "watching" | "good" | "returned" | "rescue" | "back" | "unknown";
   updater: boolean;
@@ -3162,6 +3163,7 @@ export interface UpdateSeen {
   to?: string;
   reason?: string;
   previous?: string;
+  again?: string;
 }
 
 /** A rule as the policy keeps it, with the text that the owner signed. value null: the owner took it away. diff: the text whose digest was signed; a limit has none. action: of a bot that came by an approval. kind denial: the owner takes one "Never" back; key is its id and value is null. earlier: what was signed for this rule before it, when some of that was not told. */

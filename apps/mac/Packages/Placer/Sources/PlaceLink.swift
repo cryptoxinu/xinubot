@@ -7,7 +7,7 @@ import XinuProtocol
 /// The words between Xinu Host and the program of root. A message is a dictionary with `call`, its parameters as JSON in
 /// `body`, and for `stage` the image as an open file in `image`. The answer has `body`, or the reason in `fault`.
 enum PlaceCall: String, Sendable {
-  case placement, stage, place, back, good, alive, failed
+  case placement, stage, place, back, again, good, alive, failed, rests
 }
 struct PlaceWords: Codable, Sendable {
   var release: ReleaseEntry?
@@ -118,6 +118,8 @@ public final class PlaceService: Sendable {
         try await placer.stage(release, image: image)
       case (.place, let digest?): try await placer.place(digest)
       case (.back, let version?): try await placer.back(to: version)
+      case (.again, let version?): try await placer.again(version)
+      case (.rests, let version?): try await placer.rests(version)
       case (.good, let version?): try await placer.good(version)
       case (.alive, let version?): try await placer.alive(version)
       case (.failed, let version?): try await placer.failed(version, words.fault ?? .notGood)
@@ -196,6 +198,12 @@ public final class PlacerClient: Placing {
   }
   public func back(to version: String) async throws {
     _ = try await ask(.back, .init(name: version))
+  }
+  public func again(_ version: String) async throws {
+    _ = try await ask(.again, .init(name: version))
+  }
+  public func rests(_ version: String) async throws {
+    _ = try await ask(.rests, .init(name: version))
   }
   public func good(_ version: String) async throws {
     _ = try await ask(.good, .init(name: version))

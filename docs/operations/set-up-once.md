@@ -18,6 +18,8 @@ up once. After that it asks you nothing about it.
    your password manager. Do not sign this user in to an Apple Account or to iCloud.
 3. **Install as administrator.** From your administrator account, install Xinu Host and a copy of Chrome for it. The
    installer asks for the administrator password. That is on purpose: Xinu Bot's own user cannot replace the app.
+   Never copy a newer build over the app in its folder, with `ditto` or `cp -R`: run the installer of that version, which
+   lays a new one in its place.
 4. **Sign in as Xinu Bot's user, once.** Open Xinu Host. It leads you through three things:
    - the locked volume for its data, which may ask for the administrator password one time;
    - starting by itself when this user signs in;

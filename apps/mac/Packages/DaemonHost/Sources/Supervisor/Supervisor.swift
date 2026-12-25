@@ -107,7 +107,7 @@ public actor Supervisor {
   private var starts: [Date] = []
   private var isEnding = false
   /// How often in a row it fell too often.
-  private var rescues = 0
+  private(set) var rescues = 0
   /// While it only says what is wrong.
   private var rescue: Rescue?
   private struct Rescue {

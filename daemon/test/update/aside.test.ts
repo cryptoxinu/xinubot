@@ -9,7 +9,8 @@ import { watchFaults } from '../../src/engine/fault.ts';
 import { RestoreFiles } from '../../src/restore/journal.ts';
 import { place } from '../../src/restore/place.ts';
 import { asideOf, asidesIn, dropAside, notePurge, writeAside } from '../../src/update/aside.ts';
-import { makeSnapshot } from '../../src/update/snapshot.ts';
+import { UpdateFiles } from '../../src/update/journal.ts';
+import { makeSnapshot, snapshotNote } from '../../src/update/snapshot.ts';
 import { says } from '../support/used-daemon.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
@@ -115,4 +116,32 @@ test('R-542: what lies aside is told also without a readable note, is marked by 
   for (const id of ['..', '', '7/..', '../../home']) assert.throws(() => dropAside(root, id), TypeError);
   assert.deepEqual([dropAside(root, '8'), dropAside(root, '7'), dropAside(root, '12')], [false, true, true]);
   assert.equal(existsSync(join(root, 'previous', 'aside')), false);
+});
+
+test('R-542: a purge in the very moment in which an update ends still takes the copy with it', async (t) => {
+  const d = await wholeDaemon(t, []);
+  const { root } = d;
+  await d.host.need('bots');
+  const history = (commit: string): Promise<Uint8Array> => d.host.port('homeRepo').exportAt(commit);
+  // The way back of an earlier update, and a later update that was given up before it changed anything.
+  await makeSnapshot({
+    ...{ root, blobs: join(root, 'blobs'), store: d.store, history, now: AT, version: '0.9.0' },
+  });
+  const files = new UpdateFiles(root);
+  const journal = { v: 1 as const, startedAt: AT, digest: 'd', migrations: 1, off: [], allowed: [] };
+  files.keep({ ...journal, step: 'trial', from: '0.9.0', to: '1.0.0' });
+  files.write({ ...journal, step: 'preparing', from: '1.0.0', to: '1.1.0' });
+  const updates = d.host.port('updates');
+  const pause = d.host.port('pauseSwitch');
+  const after = pause.after.bind(pause);
+  let held = false;
+  pause.after = async () => {
+    await after();
+    held = snapshotNote(root) !== null;
+    updates.purged('tomb_00000000000000000000000001');
+  };
+  await updates.settle();
+  assert.equal(held, true, 'the way back of the earlier update stays until then');
+  assert.equal(snapshotNote(root), null);
+  assert.deepEqual([files.journal(), files.owesPurge()], [null, false]);
 });

@@ -47,6 +47,8 @@ export interface UpdateJournal {
   allowed: string[];
   /** How often the new build was started. One that falls again and again has no more tries than that. */
   starts?: number;
+  /** In `kept.json`: the way back costs data. Xinu Host reads it, and takes that way last (R-542). */
+  newSchema?: boolean;
 }
 
 /** `update/back.json`: the owner has signed the way back. */
@@ -79,6 +81,7 @@ const isUpdate = (v: unknown): v is UpdateJournal =>
   v['v'] === 1 &&
   ['preparing', 'installing', 'trial'].some((s) => s === v['step']) &&
   (v['starts'] === undefined || isCount(v['starts'])) &&
+  (v['newSchema'] === undefined || typeof v['newSchema'] === 'boolean') &&
   [v['from'], v['to'], v['digest']].every(isText) &&
   [v['startedAt'], v['migrations']].every(isCount) &&
   [v['off'], v['allowed']].every(Array.isArray);
@@ -132,11 +135,23 @@ export class UpdateFiles {
     if (j !== null) this.#put('kept', j);
     else this.#drop('kept.json');
   }
-  /** Before anything can fall over: this start of a build that is still being judged. */
-  countStart(version: string): void {
+  /** Before anything can fall over: this start of a build that is still being judged. False: there is nothing to judge. */
+  countStart(version: string): boolean {
+    return this.#count(version, (starts) => starts + 1);
+  }
+  /** It has ended as it was told to, so that start was no fall. */
+  uncountStart(version: string): void {
+    this.#count(version, (starts) => Math.max(0, starts - 1));
+  }
+  /** What fell before says nothing any more. */
+  forgetStarts(version: string): void {
+    if ((this.journal()?.starts ?? 0) > 0) this.#count(version, () => 0);
+  }
+  #count(version: string, next: (starts: number) => number): boolean {
     const j = this.journal();
-    if (j !== null && j.step !== 'preparing' && j.to === version)
-      this.write({ ...j, starts: (j.starts ?? 0) + 1 });
+    if (j === null || j.step === 'preparing' || j.to !== version) return false;
+    this.write({ ...j, starts: next(j.starts ?? 0) });
+    return true;
   }
   /** Something was purged that the copy of the data still has. */
   owesPurge(): boolean {
@@ -149,6 +164,10 @@ export class UpdateFiles {
   emptyStaging(): void {
     rmSync(this.staging, { recursive: true, force: true });
     mkdirSync(this.staging, { recursive: true, mode: 0o700 });
+  }
+  /** The build that waited runs no more. */
+  dropListener(): void {
+    rmSync(this.listener, { recursive: true, force: true });
   }
   /**
    * An update that has ended leaves nothing here, and its journal goes last. A way back that was not taken leaves the

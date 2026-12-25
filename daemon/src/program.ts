@@ -65,12 +65,27 @@ export async function runProgram(o: ProgramOptions): Promise<void> {
   };
   let daemon: Running | null = null;
   let stopping = false;
+  let counted: string | null = null;
+  /** An end that was asked for is no fall of the build that is still being judged. */
+  const orderly = (): void => {
+    try {
+      if (counted !== null) new UpdateFiles(own.root).uncountStart(counted);
+    } catch (e) {
+      log.error('update.uncount', e);
+    }
+  };
   const stop = (code: number): void => {
     if (stopping) return;
-    if (daemon === null) process.exit(code);
+    if (daemon === null) {
+      if (code === 0) orderly();
+      process.exit(code);
+    }
     stopping = true;
     daemon.stop().then(
-      () => process.exit(code),
+      () => {
+        if (code === 0) orderly();
+        process.exit(code);
+      },
       () => process.exit(1),
     );
   };
@@ -125,7 +140,8 @@ export async function runProgram(o: ProgramOptions): Promise<void> {
       },
       helper: async () => {
         const undo = await helper();
-        new UpdateFiles(own.root).countStart(opened().health.appVersion);
+        const version = opened().health.appVersion;
+        if (new UpdateFiles(own.root).countStart(version)) counted = version;
         return undo;
       },
       restore: async () => {

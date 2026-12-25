@@ -401,7 +401,8 @@
         throw Refusal(body: body)
       }
       if waitsForUpdate,
-        !["GET /update", "POST /update/back"].contains("\(request.method) \(path)")
+        !["GET /update", "POST /update/back", "POST /update/again"].contains(
+          "\(request.method) \(path)")
       {
         throw refusal(.conflict, ["reason": .string("update_waits")])
       }
@@ -569,6 +570,10 @@
         else { throw refusal(.approvalMismatch) }
       case ("update", "start"): updates.append(try owner(fields, [.release], device))
       case ("update", "back"): updates.append(try owner(fields, [.rollback], device))
+      case ("update", "again"):
+        guard let version = update.again else { throw refusal(.notFound) }
+        update.again = nil
+        update.state = UpdateState(state: .installing, at: now().millis, version: version)
       case ("update", let name):
         guard let asides = update.aside, asides.contains(where: { $0.id == name }) else {
           throw refusal(.notFound)
