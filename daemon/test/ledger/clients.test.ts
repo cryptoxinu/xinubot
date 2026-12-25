@@ -120,6 +120,39 @@ test('ledger_port.clients: a device that pairs after a restore says first what i
   assert.equal(x.ledger.pending(quiet.deviceId), false, 'also after a start');
 });
 
+test('ledger_port.clients: one that the restore revoked and the owner gives up ends all that hangs on it', async (t) => {
+  const old = identityOf(newKey());
+  const x = await ledgerLab(t, { identity: old });
+  const phone = x.p.device('phone', { kind: 'phone' });
+  await restored(x, old);
+  const told: string[][] = [];
+  const devices = x.p.port('devices');
+  devices.onRevoked((_, id, { approvalOnly, keyIds }) => told.push([id, String(approvalOnly), ...keyIds]));
+  devices.revoke(phone.deviceId, 'owner');
+  assert.deepEqual(told, [[phone.deviceId, 'false', phone.keyId]]);
+  assert.equal(x.ledger.revoked(phone.deviceId, ''), true);
+  const lines = x.ledger.head();
+  devices.revoke(phone.deviceId, 'owner');
+  assert.equal(x.ledger.head(), lines, 'one line is enough');
+});
+
+test('ledger_port.clients: one whose end the ledger has already ends for the listeners too', async (t) => {
+  const old = identityOf(newKey());
+  const x = await ledgerLab(t, { identity: old });
+  const phone = x.p.device('phone', { kind: 'phone' });
+  x.p.port('devices').revoke(phone.deviceId, 'owner');
+  // An older backup brings it back, and the restore revokes it like every other device.
+  await restored(x, old);
+  assert.equal(x.ledger.revoked(phone.deviceId, ''), true);
+  const lines = x.ledger.head();
+  const told: string[][] = [];
+  const devices = x.p.port('devices');
+  devices.onRevoked((_, id, { approvalOnly, keyIds }) => told.push([id, String(approvalOnly), ...keyIds]));
+  devices.revoke(phone.deviceId, 'owner');
+  assert.deepEqual(told, [[phone.deviceId, 'false', phone.keyId]]);
+  assert.equal(x.ledger.head(), lines, 'without a second line');
+});
+
 test('ledger_port.clients: a kill or a failure before it is done is made good before anything listens', async (t) => {
   const old = identityOf(newKey());
   const x = await ledgerLab(t, { identity: old });

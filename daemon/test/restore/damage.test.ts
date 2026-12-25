@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { reasonOf } from '../../src/backup/destination.ts';
 import { sealBytes, withTag } from '../../src/backup/seal.ts';
 import type { Whereabouts } from '../../src/backup/whereabouts.ts';
 import { XinuError } from '../../src/errors.ts';
@@ -205,4 +206,41 @@ test('restore.old_ledger: with a newest set that nobody can read, or a claim tha
   await asks('ok', 'a newer set says more than one in the middle');
   flip(manifest(third), -20);
   await asks('missing', 'nobody knows what the newest one had known');
+});
+
+test('restore.files_unread: a file that cannot be read just now is no damaged one, and another try brings it', async (t) => {
+  const lab = await backupLab(t);
+  const first = String(await lab.say('the mill', 3000));
+  const second = String(await lab.say('the bridge', 3000));
+  await lab.runner.run('nightly');
+  const [set = ''] = lab.sets();
+  const [mill, bridge] = [await storedAt(lab, set, first), await storedAt(lab, set, second)];
+  chmodSync(mill, 0);
+  flip(bridge, -100);
+  const mac = newMac(t, { disk: lab.to.root, key: lab.key, set });
+  await assert.rejects(step3(mac), (e: unknown) => reasonOf(e) === 'files_unread');
+  assert.deepEqual([mac.files.journal()?.step, mac.files.journal()?.error], ['begun', 'files_unread']);
+  assert.deepEqual(new Set(lostIn(mac).map((l) => l.sha256)), new Set([first, second]));
+  // What is damaged is asked about only once the rest is there.
+  chmodSync(mill, 0o600);
+  await assert.rejects(step3(mac), filesLost);
+  assert.deepEqual(
+    lostIn(mac).map((l) => l.sha256),
+    [second],
+  );
+  goOnWithout(mac, [second]);
+  await step3(mac);
+  assert.deepEqual(readdirSync(join(mac.root, 'blobs')), [first]);
+});
+
+test('restore.unread_list: a ledger or another set that the disk refuses holds up no restore, and counts as missing', async (t) => {
+  const lab = await backupLab(t);
+  await lab.runner.run('nightly');
+  await lab.clock.advance(DAY);
+  await lab.runner.run('nightly');
+  const [old = '', set = ''] = lab.sets();
+  chmodSync(join(lab.to.root, 'sets', old, 'manifest.age'), 0);
+  const mac = newMac(t, { disk: lab.to.root, key: lab.key, set });
+  await step3(mac);
+  assert.equal(mac.files.found().ledgerCopy, 'missing');
 });

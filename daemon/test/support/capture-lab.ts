@@ -115,7 +115,7 @@ export function captureLab(t: TestContext, o: { stream?: ModelClient['stream'] }
       sinks: {
         teaching: (_, m) => void s.taught.push(m),
         ownerWords: (_, m) => void s.heard.push(m),
-        promises: null,
+        ...{ promises: null, elsewhere: null },
       },
       shared: (space, predicate) => s.sharedKinds.has(`${space}/${predicate}`),
       forget: (refs) => {

@@ -431,5 +431,53 @@
     "commits": [
       "3ee48c7f0890694525e2a0cd00099b6d26f8a1ae"
     ]
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/tasks/file.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}",
+    "values": [
+      "8807af14467c587c"
+    ]
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/tasks/mail.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}",
+    "values": [
+      "8807af14467c587c"
+    ]
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/tasks/message.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}",
+    "values": [
+      "8807af14467c587c"
+    ]
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/tasks/basic.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}",
+    "values": [
+      "8807af14467c587c"
+    ]
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/tasks/page.yaml",
+    "reason": "The same, before the file was named basic.yaml",
+    "values": [
+      "8807af14467c587c"
+    ]
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/tasks/title.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}",
+    "values": [
+      "8807af14467c587c"
+    ]
   }
 ]
