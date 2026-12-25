@@ -443,6 +443,13 @@ const itemOf = (p: RowPlace, row: Row, text: string, digest: Digest): PlaceItem 
   ...(typeof row['title_text'] === 'string' ? { title: row['title_text'] } : {}),
 });
 
+/** The refs of the rows for which a condition holds. It is given `ids` as `?1` and knows a row as `x`. */
+export const refsWhere = (r: Reader, p: RowPlace, where: string, ids: string, digest: Digest): string[] =>
+  r
+    .prepare(`SELECT ${selectOf(p)} FROM ${p.table} x WHERE ${where}`)
+    .all([ids])
+    .map((row) => refOf(p, row, digest));
+
 /** The rows that these refs name, with what is said in them. */
 export function rowsOf(
   r: Reader,

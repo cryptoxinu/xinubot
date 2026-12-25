@@ -222,6 +222,7 @@ export interface HomeHit {
   all: string[];
 }
 export const homeRef = (digest: Digest, path: string): string => `home:${digest(path)}`;
+export const pathRef = (digest: Digest, path: string): string => `path:${digest(path)}`;
 /** One line of a file, by itself. */
 const lineRef = (digest: Digest, path: string, line: string): string =>
   `${homeRef(digest, path)}:${digest(line)}`;
@@ -274,7 +275,7 @@ export async function searchHome(
   const alone = new Map<string, HomeLine>();
   if (own.words.length + few.words.length === 0) return { hits: [], lines: [] };
   for await (const { path, blobId, text } of home.versions()) {
-    const name = `path:${digest(path)}`;
+    const name = pathRef(digest, path);
     if (own.find(path) !== null) {
       const hit = hits.get(name) ?? {
         ref: name,
@@ -383,7 +384,7 @@ export async function removeFromHome(
   const paths = new Set<string>();
   await home.rebuildHistory(
     (path, blobId, text) => {
-      if (refs.has(`path:${digest(path)}`)) {
+      if (refs.has(pathRef(digest, path))) {
         paths.add(path);
         return null;
       }
@@ -480,6 +481,14 @@ const filesIn = (root: string, p: FolderPlace, told: Told): string[] =>
     enter: (folder) => openUp(p, folder, 0o500),
     cannot: (folder, e) => told.closed(relative(root, folder), e),
   }).flatMap((f) => (f.isFile ? [f.path] : []));
+/** The files of these runs, as `removeFiles` knows them. */
+export function filesOfRuns(root: string, runs: readonly string[], digest: Digest): string[] {
+  return runs.flatMap((run) =>
+    filesIn(root, { name: join('workspaces', run), jobs: true }, throws).map((path) =>
+      fileRef(digest, root, path),
+    ),
+  );
+}
 const fileRef = (digest: Digest, root: string, path: string): string =>
   `file:${digest(relative(root, path))}`;
 

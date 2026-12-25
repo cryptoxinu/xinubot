@@ -51,7 +51,7 @@ export const JOURNEYS: readonly Journey[] = [
   // The answer comes back and no fact out of scope crosses.
   {
     ...{ id: 'S8', title: 'One bot consults another', owner: 'L14', phase: 2 },
-    needsTools: ['consult_bot'],
+    ...{ needsTools: ['consult_bot'], whole: true },
   },
   // One approval makes a bot folder that is valid.
   {

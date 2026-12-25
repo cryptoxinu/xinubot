@@ -27,6 +27,7 @@ import { NOT_ME, linesGone } from '../forget.ts';
 import { note, noted } from '../ledger.ts';
 import { type Match, digests, matchOf, putTombstone } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
+import { accountsIn, cameFrom, letGoOfThreads, runsOf, writtenBy } from './accounts.ts';
 import {
   BLOBS,
   FOLDERS,
@@ -36,6 +37,7 @@ import {
   blobsWith,
   conversations,
   homeItem,
+  filesOfRuns,
   homeRef,
   removeBlobs,
   removeFiles,
@@ -114,6 +116,10 @@ interface Going {
   short: string[];
   /** Of the index. No line of a file is found by them. */
   passages: string[];
+  /** Runs that have read in an account that was named. Null: none was named. */
+  runs: string[] | null;
+  /** What facts among them say. */
+  facts: string[];
 }
 interface Rest {
   left: Gathered['elsewhere'];
@@ -216,11 +222,14 @@ export class DataPurger implements Purger {
     const read = <T>(fn: (r: Reader) => T): T => this.#p.store().readTx(fn);
     const others = new Set<string>();
     const theirs = new Map<string, PlaceItem>();
+    const accounts = accountsIn(given);
+    const runs = read((r) => runsOf(r, accounts));
     const stay = read(askedAbout);
-    let refs = [...new Set(given)].filter((ref) => !stay.has(ref));
+    const going = (some: Iterable<string>): string[] => [...new Set(some)].filter((ref) => !stay.has(ref));
+    let refs = going([...given, ...filesOfRuns(this.#p.root, runs, digest)]);
     for (let size = 0; size !== refs.length;) {
       size = refs.length;
-      const more = new Set([...refs, ...read((r) => this.#with(r, refs))].filter((ref) => !stay.has(ref)));
+      const more = new Set(going([...refs, ...read((r) => this.#with(r, refs))]));
       for (const p of this.#given) {
         const with_ = await p.derived?.(refs);
         for (const item of with_?.items ?? []) theirs.set(item.ref, item);
@@ -235,6 +244,11 @@ export class DataPurger implements Purger {
     const sought = said
       .filter((x) => !x.item.ref.startsWith('chk_'))
       .flatMap((x) => (x.isValue ? [{ text: x.said, isShort: false }] : soughtIn(x.said)));
+    // The files that the bots begin with may repeat what a fact says.
+    const facts = said.filter((x) => x.item.ref.startsWith('fct_')).map((x) => x.said);
+    // It is there to be named, also when its row has gone already or nothing was read.
+    for (const id of accounts)
+      theirs.set(`from:${id}`, { ref: `from:${id}`, kind: 'account', at: 0, preview: '' });
     // What another place says goes with it has no other text than what it shows, unless it is read there.
     const unread = new Set(theirs.keys());
     for (const p of this.#given)
@@ -246,6 +260,7 @@ export class DataPurger implements Purger {
     const shown = [...unread].map((ref) => theirs.get(ref)?.preview ?? '');
     return {
       ...{ refs, items: [...rows.map((x) => x.item), ...theirs.values()], others: [...others], passages },
+      ...{ runs: accounts.length > 0 ? runs : null, facts },
       texts: [...sought.flatMap((x) => (x.isShort ? [] : [x.text])), ...shown],
       short: sought.flatMap((x) => (x.isShort ? [x.text] : [])),
     };
@@ -256,11 +271,15 @@ export class DataPurger implements Purger {
     const read = <T>(fn: (r: Reader) => T): T => store().readTx(fn);
     const digest = read(digests);
     const own = await this.#all(given, digest);
-    const { texts, short } = own;
+    // What came from an account is known by where it came from. The same words elsewhere are somebody else's.
+    const isAccount = own.runs !== null;
+    const [texts, short, passages] = isAccount ? [[], [], []] : [own.texts, own.short, own.passages];
     const base = read((r) => matchOf(r, own.refs, { said: false }));
-    const there = await this.#search([...texts, ...own.passages]);
+    const there = await this.#search([...texts, ...passages]);
     const near = short.length === 0 ? null : await this.#search(short);
-    const { hits, lines } = await searchHome(home(), { texts, short }, digest);
+    // Of a chat no line is looked for in a note: with the news of an account it may hold any other words.
+    const { hits, lines } = await searchHome(home(), { texts: isAccount ? own.facts : texts, short }, digest);
+    const written = await writtenBy(read, home(), own.runs ?? [], digest);
     const { found, files, notOpened, closed, links } = there;
 
     // A session is written again without them, and so are the files that the bots begin with, with their notes here.
@@ -276,7 +295,12 @@ export class DataPurger implements Purger {
     const ownChat = near === null ? [] : read((r) => sessionsOf(r, own.refs, digest));
     const sessions = [...files, ...(near?.files ?? []).filter((f) => ownChat.includes(f.item.ref))];
     const refs = [
-      ...new Set([...own.refs, ...sessions.flatMap((f) => (f.session ? [f.item.ref] : [])), ...inFiles]),
+      ...new Set([
+        ...own.refs,
+        ...sessions.flatMap((f) => (f.session ? [f.item.ref] : [])),
+        ...inFiles,
+        ...written.map((h) => h.ref),
+      ]),
     ];
     const all = new Set(refs);
     const stay = read(askedAbout);
@@ -307,16 +331,19 @@ export class DataPurger implements Purger {
     };
     const { left, shown } = rest(
       found,
-      hits.map((h) => ({ item: homeItem(h), path: h.path })),
+      isAccount ? [] : hits.map((h) => ({ item: homeItem(h), path: h.path })),
     );
     const may = rest(near?.found ?? [], lines).shown;
     const goesToo = may.length === 0 ? null : await this.#ifTicked(given, shown, own, digest);
     const mayHold = may.filter((i) => !shown.some((x) => x.ref === i.ref) && goesToo?.(i.ref) !== true);
-    const goes = hits.filter((h) => all.has(h.ref));
+    const goes = [...hits, ...written].filter((h) => all.has(h.ref));
     return {
       named: items.filter((i) => asked.has(i.ref)),
       stay: [...asked].filter((ref) => stay.has(ref)),
-      going: [...items.filter((i) => !asked.has(i.ref)), ...goes.map(homeItem)],
+      going: [
+        ...items.filter((i) => !asked.has(i.ref)),
+        ...new Map(goes.map((h) => [h.ref, homeItem(h)])).values(),
+      ],
       elsewhere: shown,
       match: {
         ...{ refs, keyDigests: base.keyDigests, valueDigests: base.valueDigests },
@@ -365,7 +392,8 @@ export class DataPurger implements Purger {
       void found.push(...items.map((i) => ({ ...i, place })));
     for (const p of this.#mine()) add(p.table, await searchRows(read, p, find, digest, breath));
     for (const p of this.#given)
-      for (const text of new Set(texts)) add(p.name, p.clearOnly === true ? [] : await p.find(text));
+      for (const text of new Set(accounts.length > 0 ? [] : texts))
+        add(p.name, p.clearOnly === true ? [] : await p.find(text));
     const files = await searchBlobs(read, blobs(), find, digest);
     add(
       'blobs/',
@@ -393,10 +421,13 @@ export class DataPurger implements Purger {
   /** Rows of ours that go with these, without the events, which are found when all is known. */
   #with(r: Reader, refs: readonly string[]): string[] {
     const ids = JSON.stringify(refs);
-    return this.#mine()
-      .filter((p) => p.goes !== undefined && p.table !== 'events')
-      .flatMap((p) => r.prepare(p.goes ?? '').all([ids]))
-      .map((x) => String(x['ref']));
+    return [
+      ...this.#mine()
+        .filter((p) => p.goes !== undefined && p.table !== 'events')
+        .flatMap((p) => r.prepare(p.goes ?? '').all([ids]))
+        .map((x) => String(x['ref'])),
+      ...cameFrom(r, accountsIn(refs), { places: this.#mine(), digest: digests(r) }),
+    ];
   }
   /** These, what goes with them, and what goes with that, but nothing of `stay`. */
   #withAll(r: Reader, given: readonly string[], stay: ReadonlySet<string> = new Set()): string[] {
@@ -607,15 +638,18 @@ export class DataPurger implements Purger {
   async #removeAll(id: string): Promise<void> {
     const { store, blobs, engine, root, clock } = this.#p;
     const { match } = this.#read(id);
-    for (const threadId of store().readTx((r) => conversations(r, match.refs).map((c) => c.threadId)))
-      for (const run of store().readTx((r) =>
-        r
-          .prepare(
-            "SELECT id FROM runs WHERE thread_id = ? AND state IN ('queued', 'running', 'needs_owner')",
-          )
-          .all([threadId]),
-      ))
-        engine()?.cancel(String(run['id']), 'purge');
+    const active = store().readTx((r) =>
+      r
+        .prepare(
+          `SELECT id FROM runs WHERE state IN ('queued', 'running', 'needs_owner')
+             AND (thread_id IN (SELECT value FROM json_each(?)) OR id IN (SELECT value FROM json_each(?)))`,
+        )
+        .all([
+          JSON.stringify(conversations(r, match.refs).map((c) => c.threadId)),
+          JSON.stringify(runsOf(r, accountsIn(match.refs))),
+        ]),
+    );
+    for (const run of active) engine()?.cancel(String(run['id']), 'purge');
     for (const p of this.#given) await p.remove(match.refs, id, [...match.others, ...asDigests(match)]);
     const digest = store().readTx(digests);
     const closed = new Set(match.closed);
@@ -655,6 +689,7 @@ export class DataPurger implements Purger {
       );
       for (const p of events) removeRows(t, p, { ...about, refs: seqs });
       this.#withoutTarget(t, refs);
+      letGoOfThreads(t, accountsIn(refs));
       clearState(t, refs);
       const proof = this.#p.revocations()?.proof(id);
       t.append({

@@ -3,6 +3,7 @@ import { askOwnerTool } from '../../../daemon/src/tools/cards/ask-owner.ts';
 import { registerOwnKinds } from '../../../daemon/src/tools/cards/own-kinds.ts';
 import { sendCardTool } from '../../../daemon/src/tools/cards/send-card.ts';
 import { toolCall } from '../../../daemon/src/tools/call.ts';
+import { consultBotTool } from '../../../daemon/src/tools/consult-bot/index.ts';
 import { filesWriteTool } from '../../../daemon/src/tools/files/files-write.ts';
 import { filesTool } from '../../../daemon/src/tools/files/files.ts';
 import { memoryTool } from '../../../daemon/src/tools/memory/index.ts';
@@ -11,6 +12,8 @@ import { toolSearch } from '../../../daemon/src/tools/search.ts';
 import { sessionSearch } from '../../../daemon/src/tools/session-search/index.ts';
 import { developerTools } from '../../../daemon/src/tools/shell/developer.ts';
 import { shellTool } from '../../../daemon/src/tools/shell/tool.ts';
+import { spawnTaskTool } from '../../../daemon/src/tools/spawn-task/index.ts';
+import { taskTool } from '../../../daemon/src/tools/task/index.ts';
 import { TOOL_ORDER } from '../../../daemon/src/tools/tool-order.ts';
 import type { Tool } from '../../../daemon/src/tools/types.ts';
 import { draftTool } from '../../../daemon/src/voices/tool.ts';
@@ -53,6 +56,9 @@ const built: readonly Tool[] = [
   searchTool(unused()),
   fetchTool(unused()),
   draftTool(unused()),
+  taskTool(unused()),
+  consultBotTool(unused),
+  spawnTaskTool(unused),
 ];
 
 const text = (description?: string): Json => ({
@@ -78,28 +84,6 @@ const PLANNED: Record<string, { about: string; operations: Record<string, Record
   sign_in: {
     about: 'Have the owner signed in to a site in the browser. You never see the password.',
     operations: { sign_in: { account: text() } },
-  },
-  task: {
-    about: 'The list of open work: see it, add to it, change it, hand it to another bot.',
-    operations: {
-      list: {},
-      create: { title: text(), notes: text() },
-      update: { id: text(), state: text() },
-      handoff: { id: text(), bot: text() },
-    },
-  },
-  consult_bot: {
-    about: 'Ask another bot of this space a question and get its answer.',
-    operations: { consult: { bot: text(), question: text() } },
-  },
-  spawn_task: {
-    about: 'Start a piece of work that goes on beside this conversation, look how it goes, and stop it.',
-    operations: {
-      spawn: { brief: text() },
-      check: { id: text() },
-      message: { id: text(), text: text() },
-      stop: { id: text() },
-    },
   },
 };
 const planned: readonly Tool[] = Object.entries(PLANNED).map(([name, { about, operations }]) => ({
