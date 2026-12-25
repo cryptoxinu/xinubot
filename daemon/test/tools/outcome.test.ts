@@ -446,6 +446,59 @@ test('executor.draft_stands: while its card is open, a send that came to nothing
   });
 });
 
+const ON_ITS_WAY = /is on its way at this moment.*Do not make this call again/;
+const LOOKED_UP = /is being looked up.*Do not make this call again/;
+
+test('executor.under_way: a send that is still out, or still looked up, is told as that and never as one of which nobody knows', async (t) => {
+  const m = await mailOnCard(t);
+  const { x, id } = m;
+  const out = Promise.withResolvers<void>();
+  x.service.gate = out.promise;
+  x.service.mode = 'lose';
+  x.service.canLook = false;
+  x.approve(id);
+  x.tx((tx) => x.e.states.release(tx, id));
+  x.e.queue.pulse();
+  await until('it is out', () => states(x)[0] === 'dispatched');
+  // The run that made it, which is told once, and the one after it.
+  for (const text of [textIn(await m.now()), m.later()]) {
+    assert.match(text, ON_ITS_WAY);
+    assert.doesNotMatch(text, /nobody knows|outcome_unknown|is_?error":true/i);
+  }
+  out.resolve();
+  await until('its answer is lost', () => states(x)[0] === 'unconfirmed');
+  await rest();
+  assert.match(m.later(), LOOKED_UP);
+  assert.doesNotMatch(m.later(), /nobody knows|outcome_unknown|is_?error":true/i);
+  // Only when it was looked up to the end, and the owner has the card, does nobody know.
+  await x.clock.advance(40_000);
+  await rest();
+  assert.equal(x.cards('notice')[0]?.body['code'], 'outcome_unknown');
+  assert.match(m.later(), /nobody knows whether it was done/);
+  await m.w.end();
+});
+
+test('executor.under_way: a run that goes on after a crash looks first, and is told what came of its send', async (t) => {
+  for (const [mode, says, state] of [
+    ['ok', /^done: read_back$/, 'confirmed'],
+    ['refuse', /it was not done/, 'failed'],
+  ] as const) {
+    // It takes its time, so the run is there before the answer.
+    const lookup: Tool['lookup'] = () => rest(40).then(() => (mode === 'ok' ? 'applied' : 'not_applied'));
+    const x = await toolStart(t, [fakeTool('desk', { go: { effect: 'external_effect' } }, { lookup })]);
+    const w = await atWork(x);
+    await x.call(w.ctx, 'desk', { op: 'go' });
+    const id = x.store.readTx((r) => String(r.prepare('SELECT id FROM actions').get()?.['id']));
+    x.approve(id);
+    // As the start after a crash leaves it: it was out, and its receipt is lost.
+    x.tx((tx) => tx.prepare("UPDATE actions SET state = 'unconfirmed', state_reason = 'crash'").run([]));
+    const [mine] = await x.executor.resume({ ...w.ctx, resumed: { ref: '', by: 'crash' } });
+    assert.match(textIn(mine?.result ?? words('')), says);
+    assert.deepEqual(states(x), [state]);
+    await w.end();
+  }
+});
+
 const TO = {
   channel: 'mail',
   account: 'acc_0000000000000000000000MAIL',
