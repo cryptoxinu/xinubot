@@ -50,10 +50,11 @@ private final class Bench: Sendable {
 }
 
 @Suite("supervision") struct SupervisionTests {
-  /// Lets it fall as often as it is started, up to the fifth time.
-  private func fallsFiveTimes(_ b: Bench, _ exit: DaemonExit = DaemonExit(code: 1)) async {
+  /// Lets it fall as often as it is started, up to the fifth time. `before`: how often it was started until then.
+  private func fallsFiveTimes(
+    _ b: Bench, before: Int = 0, _ exit: DaemonExit = DaemonExit(code: 1)
+  ) async {
     let (launcher, clock) = (b.launcher, b.clock)
-    let before = launcher.count
     for (n, pause) in [1.0, 2, 4, 8].enumerated() {
       await until { launcher.count == before + n + 1 }
       launcher.last.end(exit)
@@ -75,7 +76,7 @@ private final class Bench: Sendable {
     var count = 0
     // It is given up for 10 minutes, then for 20, 40 and 60, and never for good.
     for lasts in [600.0, 1200, 2400, 3600, 3600] {
-      await fallsFiveTimes(b, DaemonExit(code: 1, failure: failure))
+      await fallsFiveTimes(b, before: count, DaemonExit(code: 1, failure: failure))
       count += 6
       await until { [count] in launcher.count == count }
       #expect(launcher.rescues.withLock { $0.filter { $0 }.count } == count / 6)
@@ -103,14 +104,14 @@ private final class Bench: Sendable {
     for n in 6...9 {
       await until { launcher.count == n }
       launcher.last.end(DaemonExit(code: 1))
-      await until { clock.waits(10) }
-      clock.advance(10)
+      await until { clock.waits(15) }
+      clock.advance(15)
     }
     await until { launcher.count == 10 }
     #expect(launcher.rescues.withLock { $0.suffix(5) } == [true, true, true, true, true])
     // A Stop in the pause between two of them ends it too.
     launcher.last.end(DaemonExit(code: 1))
-    await until { clock.waits(10) }
+    await until { clock.waits(15) }
     await b.supervisor.stop()
     #expect(await b.supervisor.condition == .stopped)
     #expect(clock.sleepers == 0)

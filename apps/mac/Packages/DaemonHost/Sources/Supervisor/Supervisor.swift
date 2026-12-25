@@ -59,6 +59,8 @@ public actor Supervisor {
   /// How long it only says what is wrong: this, then twice that, up to the longest.
   static let rescueLasts: Double = 10 * 60
   static let longestRescue: Double = 60 * 60
+  /// Before one that fell while it said so is started again.
+  static let rescuePause: Double = 15
   /// The way the daemon ends when another program holds its port or its data folder.
   static let busy: Int32 = 75
   static let orderly: Double = 10
@@ -233,7 +235,7 @@ public actor Supervisor {
       _ = await runOnce(rescues: true)
       guard mayRun, rescue?.isOver == false else { break }
       // Also this one may fall, on a disk that is full for example.
-      let pause = Task { _ = try? await clock.sleep(seconds: Self.busyPause) }
+      let pause = Task { _ = try? await clock.sleep(seconds: Self.rescuePause) }
       rescue?.pause = pause
       await pause.value
     }

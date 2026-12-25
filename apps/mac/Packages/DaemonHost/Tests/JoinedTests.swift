@@ -235,7 +235,7 @@ private actor JoinedMac: Starting {
 struct JoinedTests {
   private func on(_ mac: JoinedMac, _ work: () async throws -> Void) async throws {
     do { try await work() } catch {
-      Issue.record("\(error)\n\(await mac.log.text.suffix(3000))")
+      Issue.record("\(error)\n\(mac.log.text.suffix(3000))")
     }
     await mac.end()
   }
