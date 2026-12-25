@@ -750,7 +750,11 @@
       "columns": {
         "n": { "type": "integer", "mark": "metadata" },
         "id": { "type": "text", "mark": "metadata" },
-        "kind": { "type": "text", "values": ["fact", "decision", "promise", "preference"], "mark": "metadata" },
+        "kind": {
+          "type": "text",
+          "values": ["fact", "decision", "promise", "preference"],
+          "mark": "metadata"
+        },
         "scope": { "type": "text", "mark": "metadata" },
         "space": { "type": "text", "optional": true, "mark": "metadata" },
         "subject": { "type": "text", "mark": "content" },
@@ -1417,7 +1421,20 @@
         "space": { "type": "text", "mark": "metadata" },
         "kind": {
           "type": "text",
-          "values": ["login", "card", "identity", "bank", "wifi", "code", "licence", "key", "recovery", "note", "address", "membership"],
+          "values": [
+            "login",
+            "card",
+            "identity",
+            "bank",
+            "wifi",
+            "code",
+            "licence",
+            "key",
+            "recovery",
+            "note",
+            "address",
+            "membership"
+          ],
           "mark": "metadata"
         },
         "title": { "type": "text", "mark": "content" },
@@ -1783,7 +1800,7 @@
         "level": { "type": "text", "values": ["passive", "active", "time_sensitive"], "mark": "metadata" },
         "state": {
           "type": "text",
-          "values": ["waiting", "sent", "taken_back", "ended", "refused"],
+          "values": ["waiting", "sending", "sent", "taken_back", "ended", "refused"],
           "mark": "metadata"
         },
         "reason": { "type": "text", "optional": true, "mark": "metadata" },

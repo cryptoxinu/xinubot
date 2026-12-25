@@ -5,7 +5,7 @@ const VENDORS: Readonly<Record<string, string>> = {
 export const vendorName = (slug: string): string =>
   VENDORS[slug] ?? slug.replaceAll(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
-/** The name of a model as its maker writes it: `claude-opus-5-6` is "Claude Opus 5.6". The apps say it in the same way. */
+/** The name of a model as its maker writes it, with a dot in its version (`a-model-5-6` is "A Model 5.6"). The apps say it in the same way. */
 export function modelName(id: string): string {
   const words: string[] = [];
   for (const part of (id.split('/').at(-1) ?? id).split(/[-_ ]/).filter((p) => p !== '')) {
