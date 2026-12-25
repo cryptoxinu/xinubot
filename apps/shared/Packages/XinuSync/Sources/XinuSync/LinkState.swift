@@ -3,8 +3,15 @@ import Foundation
 public enum LinkState: Sendable, Equatable {
   case live, connecting
   case noInternet
-  /// There is internet, and the bot's computer cannot be reached.
+  /// The network has a page on which its guests sign in first.
+  case signInPage
+  /// There is internet, and nothing on the way to the bot's computer answers.
+  case unreachable
+  /// The way answers, and the bot's computer has not since then.
   case hostSilent(Date)
+  /// The bot's computer has this device no longer on its list, without the signed word that it was revoked. That is so
+  /// after a restore. Nothing here is lost, and pairing again helps.
+  case notListed
   /// The host did not prove that it is the one this device was paired with. Nothing was sent.
   case notVerified
   case daemonDown

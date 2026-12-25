@@ -1,5 +1,6 @@
 import SwiftUI
 import XinuFeatures
+import XinuLink
 import XinuPlatform
 import XinuSecurity
 import XinuSync
@@ -10,7 +11,8 @@ struct XinuPhoneApp: App {
   /// The Keychain entries and the store of this app.
   static let service = "xinu-bot"
 
-  @State private var client = Client(platform: .phone, identities: Self.identities)
+  @State private var client = Client(
+    platform: .phone, identities: Self.identities, transport: AppWays.standard)
 
   var body: some Scene {
     WindowGroup {

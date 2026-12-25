@@ -266,7 +266,9 @@ test('secret.not_kept: a code, a password or a key that the vault did not take, 
   for (const [text] of secrets) await x.tell(thread, text);
   await x.wait(20 * MINUTE);
   for (const table of ['facts', 'chunks', 'memory_audit', 'recall_log', 'proposals']) {
-    const rows = JSON.stringify(x.store.readTx((r) => r.prepare(`SELECT * FROM ${table}`).all()));
+    const all = JSON.stringify(x.store.readTx((r) => r.prepare(`SELECT * FROM ${table}`).all()));
+    // An id may hold any four digits by chance, and the third group of a random one always begins with a 4.
+    const rows = all.replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, 'id');
     for (const [text, s] of secrets)
       assert.ok(!new RegExp(`(?<!\\w)${s}(?!\\w)`).test(rows), `${table}: ${text}`);
   }

@@ -442,6 +442,28 @@ private func findings(
     inputs.startedWith = inputs.address
     #expect(row(inputs)?.state == "ok")
   }
+
+  /// With the link there is nothing for the owner to set up, and no text names a private network.
+  @Test func theLinkTakesThePlaceOfTheAddress() {
+    var inputs = HealthInputs()
+    inputs.address.route = .notPublished
+    let states: [(LinkHealth, String, HealthRow.Weight)] = [
+      (.waiting, "waiting", .notice), (.starting, "starting", .notice), (.on, "ok", .fine),
+      (.noRelay, "no_relay", .fault), (.down, "down", .fault), (.blocked, "blocked", .fault),
+      (.isolated, "isolated", .notice),
+    ]
+    for (link, state, weight) in states {
+      inputs.link = link
+      let row = healthRows(inputs).first { $0.component == "address" }
+      #expect(row?.state == state && row?.weight == weight)
+      let step = setupSteps(inputs, startsAtLogin: true).first { $0.id == "address" }
+      #expect(step?.isDone == (link == .on))
+      for text in [row?.sentence, step?.title, step?.sentence] {
+        #expect(text?.lowercased().contains("private network") == false)
+        #expect(text?.contains("serve") == false)
+      }
+    }
+  }
 }
 
 @Suite("health-states") struct HealthStateTests {
