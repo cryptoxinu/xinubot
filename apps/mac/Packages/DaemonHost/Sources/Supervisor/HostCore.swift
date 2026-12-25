@@ -369,6 +369,10 @@ public final class HostCore: Sendable {
   public func resume() async throws -> Bool {
     let daemon = try daemon()
     guard try await service.confirm(.resume) else { return false }
+    // What the owner has read here after a restore. The daemon may have been away then, and refuses until it knows.
+    if let epoch = service.acceptedRestore {
+      let _: Done? = try? await daemon.call(.daemonRestoreSeen, RestoreSeenParams(epoch: epoch))
+    }
     do {
       let done: Done = try await daemon.call(.daemonResume, Nothing())
       return done.ok

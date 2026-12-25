@@ -403,11 +403,16 @@ final class RestoreFlow {
     } catch { fault = sentence(error) }
   }
 
-  /// Read by the owner. The system stays paused all the same.
+  /// Read by the owner. The system stays paused all the same, but may go on now (R-564). A daemon that is away just now
+  /// hears it with the next "Resume" at this Mac.
   func accept(_ report: RestoreReport) async {
     fault = nil
     do {
-      if try await parts.service.acceptRestore(epoch: report.epoch) { stage = .none }
+      guard try await parts.service.acceptRestore(epoch: report.epoch) else { return }
+      stage = .none
+      let daemon = try? parts.control.daemon()
+      let _: Done? = try? await daemon?.call(
+        .daemonRestoreSeen, RestoreSeenParams(epoch: report.epoch))
     } catch { fault = sentence(error) }
   }
 }

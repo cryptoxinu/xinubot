@@ -155,7 +155,9 @@ struct RestoreView: View {
   private func read(_ report: RestoreReport) -> some View {
     Page(
       title: "Xinu Bot is back",
-      line: "As it was \(BackupModel.day(report.setAt)). It is paused, and nothing was sent.",
+      line:
+        "As it was \(BackupModel.day(report.setAt)). What came after that is gone, and your iPhone can show "
+        + "how much. It is paused, and nothing was sent.",
       fault: flow.fault
     ) {
       VStack(alignment: .leading, spacing: 12) {

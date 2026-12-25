@@ -63,6 +63,8 @@ extension HelperService {
     try secrets.forgetAside()
     return true
   }
+  /// The last restore whose report the owner has read at this Mac.
+  public var acceptedRestore: Int? { parts.state.now.acceptedRestore }
   /// One that this Mac is past needs no word any more.
   public func hasAccepted(epoch: Int) -> Bool {
     parts.state.now.acceptedRestore == epoch || epoch < parts.state.now.epoch ?? 0

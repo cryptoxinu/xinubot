@@ -90,6 +90,7 @@ private struct Bench {
   let scratch: Scratch
   let run: RunFolder
   let memory = Memory()
+  let state: StateBox
   let keeper: LinkKeeper?
 
   init(
@@ -100,7 +101,7 @@ private struct Bench {
     scratch = try Scratch()
     run = RunFolder(data: scratch.url)
     let quiet = Quiet(yes: yes)
-    let state = try StateBox(storage: memory)
+    state = try StateBox(storage: memory)
     let posture = Posture(
       commands: quiet, home: scratch.url.path, privateFolders: [], programs: [], browsers: [],
       administrators: { nil })
@@ -112,7 +113,7 @@ private struct Bench {
         state: state, secrets: Secrets(vault: memory), mac: quiet, sleep: quiet, notices: quiet,
         prompts: quiet, permissions: quiet, clock: clock, appVersion: "1",
         posture: { monitor.postureRows() }, dates: { monitor.dateRows() }, wantsEnclave: true))
-    keeper = link.map { [memory, run, clock, scratch] link in
+    keeper = link.map { [memory, run, clock, scratch, state] link in
       var parts = LinkKeeper.Parts(
         program: "/bin/x", data: scratch.url, isOurs: { true }, state: state,
         secrets: Secrets(vault: memory), commands: WithLibrary(), run: run, table: link.table,
@@ -413,6 +414,29 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
       case .failure(let failure):
         #expect((failure as? HelperFailure)?.code == .outcomeUnknown && paused)
       }
+      b.kill()
+    }
+  }
+
+  /// What the owner read after a restore while the daemon was away is said before it is asked to go on (R-564).
+  @Test func aResumeSaysFirstWhichRestoreTheOwnerHasRead() async throws {
+    for read in [nil, 9] {
+      let log = Lines()
+      let results = [
+        "daemon.restore_seen": #"{"ok":true}"#, "daemon.resume": #"{"ok":true}"#,
+        "daemon.status": status(),
+      ]
+      let b = try Bench(daemon(missing: "nothing.at.all", results, log))
+      try b.state.change { $0.acceptedRestore = read }
+      await b.core.begin()
+      await b.running()
+      #expect(try await b.core.resume())
+      await until { log.text.contains("daemon.resume") }
+      let lines = log.text.split(separator: "\n")
+      let seen = lines.firstIndex { $0.contains("daemon.restore_seen") && $0.contains("9") }
+      let resumed = lines.firstIndex { $0.contains("daemon.resume") }
+      #expect((seen == nil) == (read == nil))
+      if let seen, let resumed { #expect(seen < resumed) }
       b.kill()
     }
   }

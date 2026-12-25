@@ -503,9 +503,12 @@ private let older = "20261223T033000Z-e7-s1100"
     await flow.accept(report)
     #expect(flow.stage == .report(report))
     #expect(bench.state.now.epoch == nil)
+    #expect(bench.control.params(.daemonRestoreSeen).isEmpty)
+    try bench.control.says(.daemonRestoreSeen, #"{"ok":true}"#)
     bench.owner.agrees.withLock { $0 = true }
     await flow.accept(report)
     #expect(bench.state.now.epoch == 1_798_100_000)
+    #expect(bench.control.params(.daemonRestoreSeen) == [["epoch": .integer(1_798_100_000)]])
     #expect(bench.control.params(.daemonResume).isEmpty, "reading is not resuming")
     await flow.look()
     #expect(flow.stage == .none)
@@ -514,6 +517,20 @@ private let older = "20261223T033000Z-e7-s1100"
     try bench.state.change { $0.epoch = 1_798_100_001 }
     await flow.accept(report)
     #expect(flow.fault != nil)
+  }
+
+  /// It counts here all the same, and the next "Resume" at this Mac tells it.
+  @Test func aReportThatIsReadWhileTheDaemonIsAwayCounts() async throws {
+    try bench.control.says(.daemonRestoreStatus, Self.report())
+    await flow.look()
+    guard case .report(let report) = flow.stage else {
+      Issue.record("no report: \(flow.stage)")
+      return
+    }
+    bench.control.now.withLock { $0.isRunning = false }
+    await flow.accept(report)
+    #expect(flow.stage == .none && flow.fault == nil)
+    #expect(bench.service.acceptedRestore == 1_798_100_000)
   }
 
   static func report(ledger: String = "missing") -> String {
