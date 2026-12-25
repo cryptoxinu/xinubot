@@ -211,6 +211,7 @@ export interface HomeHit {
   lines: string[];
 }
 export const homeRef = (digest: Digest, path: string): string => `home:${digest(path)}`;
+export const pathRef = (digest: Digest, path: string): string => `path:${digest(path)}`;
 
 export async function searchHome(
   home: Pick<HomeRepo, 'versions'>,
@@ -223,7 +224,7 @@ export async function searchHome(
   if (old.length === 0) return [];
   for await (const { path, blobId, text } of home.versions()) {
     if (find(path) !== null) {
-      const ref = `path:${digest(path)}`;
+      const ref = pathRef(digest, path);
       const hit = hits.get(ref) ?? { ref, path, preview: path, versions: [], lines: [] };
       hits.set(ref, { ...hit, versions: [...hit.versions, blobId] });
     }
@@ -253,7 +254,7 @@ export async function removeFromHome(
   const paths = new Set<string>();
   await home.rebuildHistory(
     (path, blobId, text) => {
-      if (refs.has(`path:${o.digest(path)}`)) {
+      if (refs.has(pathRef(o.digest, path))) {
         paths.add(path);
         return null;
       }
@@ -319,6 +320,15 @@ const filesIn = (root: string, p: FolderPlace, told: Told): string[] =>
     enter: (folder) => openUp(p, folder, 0o500),
     cannot: (folder, e) => told.closed(relative(root, folder), e),
   }).flatMap((f) => (f.isFile ? [f.path] : []));
+/** The files of these runs, as `removeFiles` knows them. What is closed is told by the search of the folders. */
+export function filesOfRuns(root: string, runs: readonly string[], digest: Digest): string[] {
+  const told = { closed: () => undefined };
+  return runs.flatMap((run) =>
+    filesIn(root, { name: join('workspaces', run), jobs: true }, told).map((path) =>
+      fileRef(digest, root, path),
+    ),
+  );
+}
 const fileRef = (digest: Digest, root: string, path: string): string =>
   `file:${digest(relative(root, path))}`;
 

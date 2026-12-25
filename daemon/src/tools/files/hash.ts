@@ -8,11 +8,11 @@ export const MAX_READ_BYTES = 50 * 1024 * 1024;
 
 export const sha256 = (data: Uint8Array): string => createHash('sha256').update(data).digest('hex');
 
-/** The whole of a real path that is a plain file, with its mode and number of names. */
+/** The whole of a real path that is a plain file, with its mode, its number of names and when it was last changed. */
 export async function readWhole(
   real: string,
   max = MAX_READ_BYTES,
-): Promise<{ data: Buffer; mode: number; links: number }> {
+): Promise<{ data: Buffer; mode: number; links: number; modifiedAt: number }> {
   const file = await openReal(real, constants.O_RDONLY);
   try {
     const s = await file.stat();
@@ -23,7 +23,8 @@ export async function readWhole(
         'invalid_argument',
         `${real} has ${s.size} bytes and at most ${max} can be read at once; take a part of it with a command`,
       );
-    return { data: await file.readFile(), mode: s.mode & 0o7777, links: s.nlink };
+    const modifiedAt = Math.trunc(s.mtimeMs);
+    return { data: await file.readFile(), mode: s.mode & 0o7777, links: s.nlink, modifiedAt };
   } finally {
     await file.close();
   }

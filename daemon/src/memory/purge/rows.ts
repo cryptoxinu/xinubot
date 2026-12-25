@@ -339,7 +339,10 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'accounts.label accounts.config', table: 'accounts', kind: 'account', ids: 'acc_' },
     ...{ key: 'x.id', at: 'x.created_at' },
-    remove: "UPDATE accounts SET label = '', config = '{}' WHERE id = :key",
+    // What a removal needs stays: which service it is, and which of its keys count.
+    remove: `UPDATE accounts SET label = '', config = iif(json_type(config, '$.connection') = 'object',
+               json_object('connection', json_remove(config -> '$.connection',
+                 '$.shown', '$.entries', '$.told', '$.use', '$.guide', '$.setupStep')), '{}') WHERE id = :key`,
   },
   {
     name: `telegram_messages.sender telegram_messages.chat_title telegram_messages.text
@@ -419,6 +422,13 @@ const refOf = (p: RowPlace, row: Row, digest: Digest): string =>
 const itemOf = (p: RowPlace, row: Row, text: string, digest: Digest): PlaceItem => ({
   ...{ ref: refOf(p, row, digest), kind: p.kind, at: Number(row['at_ms']), preview: preview(text) },
 });
+
+/** The refs of the rows for which a condition holds. It is given `ids` as `?1` and knows a row as `x`. */
+export const refsWhere = (r: Reader, p: RowPlace, where: string, ids: string, digest: Digest): string[] =>
+  r
+    .prepare(`SELECT ${selectOf(p)} FROM ${p.table} x WHERE ${where}`)
+    .all([ids])
+    .map((row) => refOf(p, row, digest));
 
 /** The rows that these refs name, with what is said in them. */
 export function rowsOf(

@@ -267,6 +267,7 @@ export interface GrantBody {
   issuedAt: number;
   notAfter: number;
   epoch: number;
+  toolDigest?: string;
   codeSource?: string;
   deviceId: string;
   nonce: string;
@@ -2011,6 +2012,8 @@ export interface ChallengeCard {
 export interface SignInCard {
   accountId: AccountId;
   reason: string;
+  name?: string;
+  ahead?: Millis;
 }
 
 export interface ProposalCard {
@@ -2032,7 +2035,7 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "not_me";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me";
 
 export interface NoticeCard {
   code: string;
@@ -2636,7 +2639,7 @@ export interface ProposalResolveAnswer {
   countsLater?: boolean;
 }
 
-/** All items are of one kind and count as one change (R-143). */
+/** All items are of one kind and count as one change (R-143), at most 20 of them. Only those of one connector with the lists of the bots that get it may be more, and of two kinds (L28a). */
 export interface PolicyPendingRequest {
   clientOpId: ClientOpId;
   items: Json[];
@@ -2885,15 +2888,58 @@ export interface ConnectionView {
   rev: number;
   words: "working" | "needs_you" | "paused" | "not_finished" | "removing";
   reason?: string;
+  leadsTo?: string;
+  address?: string;
   paused: boolean;
   step?: ConnectionStep;
   next?: "guide" | "sign_in" | "key" | "code" | "mac" | "live_view" | "signature" | "choose" | "resume";
+  pendingId?: ProposalId;
+  own?: ServiceView;
+  settings?: string;
   deadlines: ConnectionDeadline[];
   lastSync?: Millis;
   bots: string[];
   can: ConnectionCan;
   canAdd?: string[];
   parts?: ConnectionPart[];
+  on?: string;
+  note?: string;
+  noteWhere?: string;
+}
+
+export interface ServicePart {
+  id: string;
+  name: string;
+  can: ConnectionCan;
+}
+
+/** One value that the owner types for a service with a key. */
+export interface ServiceEntry {
+  name: string;
+  label: string;
+  secret: boolean;
+  default?: string;
+  optional?: boolean;
+}
+
+/** One sentence and one button. text: what is copied there, or the request to an administrator. */
+export interface GuideStep {
+  say: string;
+  kind: "open" | "copy" | "enter" | "check" | "sign" | "admin";
+  url?: string;
+  text?: string;
+  entry?: string;
+  secret?: boolean;
+  fromFile?: "google_client_json";
+  key?: string;
+}
+
+/** A set-up that is done once. It holds nothing of any account. */
+export interface ServiceGuide {
+  id: string;
+  name: string;
+  ownedBy: "personal_account" | "organisation";
+  steps: GuideStep[];
 }
 
 export interface ServiceView {
@@ -2908,6 +2954,14 @@ export interface ServiceView {
   signInLasts?: number;
   available: boolean;
   note?: string;
+  workNote?: string;
+  signIn?: "oauth" | "key" | "code" | "mac_permission" | "live_view" | "none";
+  redirect?: "app_scheme" | "loopback";
+  can?: ConnectionCan;
+  parts?: ServicePart[];
+  entries?: ServiceEntry[];
+  keyPage?: string;
+  guide?: ServiceGuide;
 }
 
 export interface ConnectionChoice {
@@ -2986,6 +3040,7 @@ export interface SignInAnswer {
   choiceId?: string;
   why?: "space" | "other_account";
   shown?: string;
+  takenIn?: Slug;
   until?: Millis;
   choices?: SignInChoice[];
 }

@@ -4,6 +4,7 @@
   import Foundation
   import XinuProtocol
   import XinuSigning
+  import XinuSync
   import XinuVerify
 
   /// Invented cards of every kind, for the harness, the demo and the UI tests. No name or address in here is real.
@@ -218,14 +219,19 @@
           pinnedUntil: at(minutes: 9)))
     }
 
+    public static let lostConnection = CardRecord.Body.signIn(
+      SignInCard(accountId: "acc_google", reason: "expired", name: "Google"))
     public static let signIn = CardRecord.Body.signIn(
       SignInCard(accountId: "me@example.com", reason: "expired"))
 
     /// A change of the rules that waits for the owner's signature.
     public static let rules = OwnerBody.policy(
       OwnerPolicy(
-        expiresAt: 0, epoch: 1, deviceId: "", nonce: "", pendingId: "prp_1",
-        diffDigest: sha256Hex(diff), policyVersion: 3))
+        expiresAt: 0, epoch: 1, deviceId: "", nonce: "", pendingId: change.pendingId,
+        diffDigest: change.diffDigest, policyVersion: 3))
+    /// The same change as the daemon lists it.
+    public static let change = PolicyNow.Change(
+      pendingId: "prp_1", diff: diff, diffDigest: sha256Hex(diff), policyVersion: 3)
 
     public static let diff = """
       - Prefers a window seat
@@ -357,6 +363,8 @@
       case .signIn:
         return [
           Self.signIn, .signIn(SignInCard(accountId: word, reason: long)),
+          Self.lostConnection, .signIn(SignInCard(accountId: word, reason: long, name: trick)),
+          .signIn(SignInCard(accountId: "acc_1", reason: "expired", name: "", ahead: 0)),
           .signIn(SignInCard(accountId: "", reason: "")),
           .signIn(SignInCard(accountId: trick, reason: Self.lookAlike)),
         ]
