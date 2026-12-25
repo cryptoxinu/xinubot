@@ -87,7 +87,7 @@ export class SignIns {
     this.#o = o;
   }
 
-  /** Asks those that wait for a key once more, as it can have been handed over since. */
+  /** Asks them for their lists, as a key can have been handed over since. */
   async look(ids: readonly string[]): Promise<Looked> {
     const facts = this.#o.facts();
     const looked = await Promise.all(
@@ -102,7 +102,10 @@ export class SignIns {
     );
     return new Map(looked.flat());
   }
-  waiting = (r: Reader): string[] => rowsOf(r).flatMap((x) => (x.waitsForKey && !x.isPaused ? [x.id] : []));
+  waitsForKey = (r: Reader, id: string): boolean => rowAt(r, id).waitsForKey;
+  /** Those of which nobody knows yet whether they work. */
+  waiting = (r: Reader): string[] =>
+    rowsOf(r).flatMap((x) => (!x.isPaused && (x.waitsForKey || this.#o.facts().isNew(x.id)) ? [x.id] : []));
 
   list(r: Reader, deviceId: string, looked: Looked): ModelSignIn[] {
     return rowsOf(r).map((x) => this.#view(r, x, deviceId, looked));
@@ -158,9 +161,9 @@ export class SignIns {
     if (bad !== null) return { state: 'failed', text: `Its settings are no good: ${bad.fault}` };
     const refused = { state: 'lost', text: 'The key was refused. Hand over another one' } as const;
     const silent = { state: 'failed', text: 'Its address does not answer' } as const;
+    const code = looked.get(x.id)?.code;
+    if (code === 'provider_auth') return refused;
     if (x.waitsForKey) {
-      const code = looked.get(x.id)?.code;
-      if (code === 'provider_auth') return refused;
       return code === undefined || code === 'not_found'
         ? { state: 'needs_key', text: 'Waits for its key' }
         : code === 'invalid_argument'

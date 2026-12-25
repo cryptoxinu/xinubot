@@ -7,6 +7,7 @@ import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';
 import { type DaemonModule, type Host, start } from '../../src/host.ts';
 import { createLogger } from '../../src/log.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
+import type { PushOptions } from '../../src/gateway/push/module.ts';
 import type { Clock } from '../../src/ports.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { placeRestore } from '../../src/restore/place.ts';
@@ -164,6 +165,8 @@ export async function wholeDaemon(
     /** The internet that the module `web` reaches, and the keys of the services on it. */
     web?: Pick<FixtureWeb, 'net' | 'ca'>;
     secrets?: Record<string, string>;
+    /** Who plays Apple's push service. Its key is the secret `push.apns`. */
+    apple?: PushOptions;
     /** What Xinu Host answers. */
     fixtures?: FixtureMap;
     /** The module of this name throws when it starts to work. */
@@ -247,7 +250,11 @@ export async function wholeDaemon(
   const setUp = (tx: Tx, by?: Signer): void => {
     const first = (o.spaces ?? ['personal']).map((space, n): Omit<SignIn, 'baseUrl' | 'keyName'> => ({
       ...{ id: n === 0 ? '' : String(n), space, label: 'A key', slug: 'fake', wire: 'anthropic' },
-      ...{ model: 'main', role: 'primary', ...(o.background === true ? { background: BACKGROUND } : {}) },
+      ...{
+        model: 'main',
+        role: 'primary',
+        ...(o.background === true && o.real === undefined ? { background: BACKGROUND } : {}),
+      },
     }));
     for (const s of [...first, ...more]) {
       const isFirst = first.includes(s);
@@ -283,7 +290,14 @@ export async function wholeDaemon(
   const running = await start({
     ...{ clock, log },
     entries: [
-      ...shipped({ dir, redactor, address, ...(web === undefined ? {} : { web }) }, () => link)
+      ...shipped(
+        {
+          ...{ dir, redactor, address },
+          ...(web === undefined ? {} : { web }),
+          ...(o.apple === undefined ? {} : { apple: o.apple }),
+        },
+        () => link,
+      )
         .filter((e) => !(o.without ?? []).includes(e.module.name))
         .map((e) => {
           const module = { ...(o.swap?.(e.module, root) ?? e.module) };

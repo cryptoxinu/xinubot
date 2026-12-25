@@ -3,6 +3,7 @@ import SwiftUI
 import XinuCards
 import XinuCompat
 import XinuProtocol
+import XinuRooms
 import XinuSync
 
 /// The whole app, the same for both platforms: paired or not, locked or open, and covered when it is not in front.
@@ -22,12 +23,13 @@ public struct AppView: View {
       .cover(item: pairing) { item in
         PairingScreen(pairing: item.pairing, scanner: scanner) {
           Task { await client.endPairing() }
-        } remove: {
-          Task { await client.wipe() }
+        } leave: {
+          await client.leave(about: $0)
         }
         .tint(Tint.ink)
       }
       .task { await client.start() }
+      .onOpenURL { url in client.destination = AppLink(url) ?? client.destination }
   }
 
   private struct PairingItem: Identifiable {
@@ -46,7 +48,7 @@ public struct AppView: View {
       WelcomeScreen(wasRevoked: client.wasRevoked) { client.beginPairing(.first) }
     case .locked: LockScreen { Task { await client.unlock() } }
     case .open(let workspace):
-      WorkspaceView(workspace: workspace).environment(client)
+      WorkspaceView(workspace: workspace, scanner: scanner).environment(client)
         .id(ObjectIdentifier(workspace))
     case .broken:
       Steps {
@@ -56,7 +58,7 @@ public struct AppView: View {
             "Close the app and open it again. If this stays, pair this \(Compat.deviceWord) again.")
         )
       } buttons: {
-        Unpair(id: "broken.wipe") { Task { await client.wipe() } }
+        Unpair(id: "broken.wipe") { await client.leave(about: $0) }
       }
     case .notRemoved:
       Steps {
@@ -104,38 +106,73 @@ struct LockScreen: View {
 /// The open app, and the layer above it for sheets and questions.
 struct WorkspaceView: View {
   let workspace: Workspace
+  private let scanner: CodeScanner
   @State private var stage: Stage
   @State private var roster: RosterModel
+  @State private var rooms: RoomsModel
   @State private var opened: Place?
+  @State private var jump: Place?
+  @Environment(Client.self) private var client
 
-  init(workspace: Workspace) {
+  init(workspace: Workspace, scanner: CodeScanner) {
     self.workspace = workspace
+    self.scanner = scanner
     let catalog = Catalog(registrations)
     catalog.check()
     _stage = State(initialValue: Stage(host: workspace, catalog: catalog))
     _roster = State(initialValue: RosterModel(workspace: workspace))
+    _rooms = State(initialValue: RoomsModel(host: workspace))
   }
 
   var body: some View {
     Group {
       if Compat.isPhone {
-        PhoneShell(workspace: workspace, stage: stage, roster: roster)
+        PhoneShell(
+          workspace: workspace, stage: stage, roster: roster, rooms: rooms, jump: $jump)
       } else {
         window
       }
     }
     .task { await roster.follow() }
-    .task { await stage.listen(to: workspace.notices) }
+    .task { await rooms.follow() }
+    .rereads(workspace, stage, on: workspace.news.health) {
+      await roster.setUp.read(from: workspace)
+    }
+    .onChange(of: client.destination, initial: true) { follow(client.destination) }
+    .modifier(HouseLayer(rooms: rooms, scanner: scanner))
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))
+    .environment(rooms)
+  }
+
+  /// A notice was tapped, or an address of the app. It opens something and does nothing else. What a sheet asks at that
+  /// moment is not answered by it, and goes.
+  private func follow(_ link: AppLink?) {
+    guard let link else { return }
+    client.destination = nil
+    stage.endSigning()
+    stage.surface = nil
+    stage.open(nil)
+    (rooms.opened, rooms.showsConnected, rooms.isAdding) = (nil, false, false)
+    switch link {
+    case .thread(let id): jump = .thread(id)
+    case .card(let id, let thread):
+      jump = .thread(thread)
+      stage.open(id, in: thread)
+    case .device, .phone: jump = .device
+    case .mac: jump = .mac
+    }
+    if !Compat.isPhone { opened = jump }
   }
 
   /// Bots and talk side by side.
   private var window: some View {
     NavigationSplitView {
-      RosterScreen(model: roster, stage: stage) { opened = $0 }
+      RosterScreen(model: roster, rooms: rooms, stage: stage) { opened = $0 }
     } detail: {
       if let opened {
-        PlaceView(place: opened, workspace: workspace, stage: stage, roster: roster) {
+        PlaceView(
+          place: opened, workspace: workspace, stage: stage, roster: roster, rooms: rooms
+        ) {
           self.opened = $0
         } replace: {
           self.opened = $0
@@ -144,6 +181,37 @@ struct WorkspaceView: View {
         ContentUnavailableView("Choose a bot", systemImage: "bubble.left.and.text.bubble.right")
       }
     }
+  }
+}
+
+/// A thing of the house that is held, a device that is added, and what is connected.
+struct HouseLayer: ViewModifier {
+  @Bindable var rooms: RoomsModel
+  let scanner: CodeScanner
+
+  private struct Held: Identifiable { let id: PartId }
+  private struct Adding: Identifiable { let id = 0 }
+
+  func body(content: Content) -> some View {
+    content
+      .sheet(item: held) { RoomsPartSheet(model: rooms, id: $0.id).sheetLook() }
+      .sheet(isPresented: $rooms.showsConnected) { RoomsConnected(model: rooms).sheetLook() }
+      .cover(item: adding) { _ in
+        RoomsAdd(rooms: rooms, camera: Compat.isPhone ? scanner.view : nil) {
+          rooms.isAdding = false
+        }
+        .tint(Tint.ink)
+      }
+  }
+
+  private var held: Binding<Held?> {
+    Binding(
+      get: { rooms.opensOnPage ? nil : rooms.opened.map(Held.init) },
+      set: { rooms.opened = $0?.id })
+  }
+
+  private var adding: Binding<Adding?> {
+    Binding(get: { rooms.isAdding ? Adding() : nil }, set: { rooms.isAdding = $0 != nil })
   }
 }
 
@@ -156,7 +224,11 @@ struct StageLayer: ViewModifier {
   func body(content: Content) -> some View {
     content
       .sheet(item: opened) { item in
-        OpenedCard(id: item.id, stage: stage, workspace: workspace, roster: roster).sheetLook()
+        OpenedCard(
+          id: item.id, thread: stage.openedThread, stage: stage, workspace: workspace,
+          roster: roster
+        )
+        .sheetLook()
       }
       .sheet(item: $stage.surface) { route in
         stage.catalog.screen(route, stage).sheetLook()
@@ -188,7 +260,7 @@ struct StageLayer: ViewModifier {
   private var opened: Binding<OpenedItem?> {
     Binding(
       get: { stage.signing == nil ? stage.opened.map(OpenedItem.init) : nil },
-      set: { stage.opened = $0?.id })
+      set: { stage.open($0?.id) })
   }
 
   private var signing: Binding<SigningItem?> {
@@ -203,6 +275,8 @@ struct StageLayer: ViewModifier {
 /// A card on its own, kept up to date while it is open.
 struct OpenedCard: View {
   let id: CardId
+  /// Where a link says that it is. Its older events are read when the card is not here.
+  var thread: ThreadId?
   let stage: Stage
   let workspace: Workspace
   let roster: RosterModel
@@ -221,7 +295,12 @@ struct OpenedCard: View {
               fullScreen: true),
             title: Words.kind(card.kind))
         } else if isGone {
-          ContentUnavailableView("This item is no longer here", systemImage: "tray")
+          VStack {
+            Hero(
+              .app, state: .idle, title: Text("This item is no longer here"),
+              line: Text("It was answered, or it ran out."))
+          }
+          .frame(maxHeight: .infinity).accessibilityIdentifier("card.gone")
         } else {
           ProgressView()
         }
@@ -229,20 +308,20 @@ struct OpenedCard: View {
       .inlineTitle()
       .toolbar {
         ToolbarItem(placement: .confirmationAction) {
-          Button("Done") { stage.opened = nil }.accessibilityIdentifier("card.done")
+          Button("Done") { stage.open(nil) }.accessibilityIdentifier("card.done")
         }
       }
     }
     .environment(
       \.openURL,
       OpenURLAction { url in
-        stage.opened = nil
+        stage.open(nil)
         stage.follow(url)
         return .handled
       }
     )
     .task {
-      guard let card = try? await workspace.store.card(id) else {
+      guard let card = await workspace.find(id, in: thread) else {
         isGone = true
         return
       }

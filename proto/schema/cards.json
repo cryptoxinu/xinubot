@@ -508,7 +508,7 @@
       }
     },
     "HouseCardPart": {
-      "description": "state is what the card did to it.",
+      "description": "state is what it was when the card was written, with its time and who said so. How it is now stands in the house, not here.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "name", "kind", "icon"],
@@ -518,7 +518,9 @@
         "kind": { "$ref": "entities.json#/$defs/HouseKind" },
         "icon": { "type": "string", "maxLength": 40 },
         "room": { "type": "string", "maxLength": 64 },
-        "state": { "$ref": "entities.json#/$defs/HouseSetting" }
+        "state": { "$ref": "entities.json#/$defs/HouseSetting" },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "source": { "type": "string", "enum": ["told", "read", "set", "assumed"] }
       }
     },
     "HouseUndo": {
@@ -531,13 +533,15 @@
       }
     },
     "HouseBefore": {
+      "description": "at: when the thing last said so, only of a value that was old already when the act began.",
       "type": "object",
       "additionalProperties": false,
       "required": ["part", "ability", "value"],
       "properties": {
         "part": { "$ref": "common.json#/$defs/PartId" },
         "ability": { "$ref": "entities.json#/$defs/HouseAbility" },
-        "value": { "x-json": true, "x-maxSize": 500 }
+        "value": { "x-json": true, "x-maxSize": 500 },
+        "at": { "$ref": "common.json#/$defs/Millis" }
       }
     },
     "HouseAsk": {

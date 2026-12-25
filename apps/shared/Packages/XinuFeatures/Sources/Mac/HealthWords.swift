@@ -1,0 +1,65 @@
+import XinuProtocol
+
+/// A part of the Mac in plain words: what it is for the owner, whether it works, and where it is put right.
+struct HealthLine: Identifiable, Equatable {
+  let id: String
+  let title: String
+  let line: String?
+  let isFine: Bool
+  /// Only somebody at the Mac can help.
+  let needsMac: Bool
+
+  init(_ part: HealthComponent) {
+    let (group, name) = Self.split(part.component)
+    id = part.component
+    isFine = ["ok", "ready", "not_needed"].contains(part.state)
+    needsMac = !isFine && ["host", "helper", "permission", "posture"].contains(group)
+    title = part.title ?? Self.names[part.component] ?? Self.title(group, name, isFine)
+    line = isFine ? nil : Self.sentence(part, group)
+  }
+
+  /// `permission.mail` names a permission; `models/anthropic` a part of a part.
+  private static func split(_ component: String) -> (group: String, name: String) {
+    let parts = component.split(maxSplits: 1) { $0 == "." || $0 == "/" }.map(String.init)
+    return (parts.first ?? component, parts.count > 1 ? parts[1] : "")
+  }
+
+  private static let names = [
+    "store": "What your bots remember", "helper": "Xinu Host", "host": "Xinu Host",
+    "models": "The models", "model-control": "Which model answers", "agent-loop": "Your bots",
+    "claude-plan": "Your Claude plan", "bots": "Your bots’ homes", "core-tools": "Their tools",
+    "core-shell": "Commands on your Mac", "skills": "What they learned", "web": "Reading the web",
+    "policy": "Your rules", "engine": "Their work", "views": "What they draw for you",
+    "gateway": "This connection", "push": "Notices to your phone",
+    "push.key": "The key for notices", "audit": "The log of what was done",
+    "disk": "Room on your Mac", "pairing": "Adding a device",
+  ]
+
+  private static func title(_ group: String, _ name: String, _ isFine: Bool) -> String {
+    let words = name.replacing("_", with: " ").replacing("-", with: " ").firstUpper
+    switch group {
+    case "permission": return "\(isFine ? "May use" : "May not use") \(words)"
+    case "posture": return words
+    case "dates": return "Dates of \(words)"
+    case "models": return SpendingWords.provider(name)
+    default:
+      return (name.isEmpty ? group : "\(group) \(name)").replacing("-", with: " ").replacing(
+        "_", with: " "
+      ).firstUpper
+    }
+  }
+
+  private static func sentence(_ part: HealthComponent, _ group: String) -> String {
+    if let detail = part.detail, !detail.isEmpty { return detail }
+    switch (group, part.state) {
+    case ("permission", "missing"):
+      return "macOS does not allow it. Switch it on in the settings of your Mac."
+    case ("permission", _): return "macOS has not been asked for it yet."
+    case ("host", _): return "Xinu Host did not answer. Open it on your Mac."
+    case ("posture", "unknown"): return "It could not be looked at."
+    case ("posture", _): return "It is not as it should be. Xinu Host on your Mac says what to do."
+    case (_, "starting"): return "It is starting."
+    default: return "It is off right now. The rest works."
+    }
+  }
+}

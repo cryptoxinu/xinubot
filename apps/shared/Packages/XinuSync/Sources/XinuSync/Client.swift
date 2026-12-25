@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import Synchronization
 import XinuPlatform
 import XinuProtocol
 import XinuSecurity
@@ -39,9 +40,20 @@ public final class Client {
   @ObservationIgnored private let now: @Sendable () -> Date
   @ObservationIgnored private var leftAt: Date?
   @ObservationIgnored private var asking = false
+  /// The owner ends the pairing here. The word of the Mac that it is over comes back on the way, and is no news then.
+  @ObservationIgnored private var isLeaving = false
+  /// Behind another app, or the screen is dark: the connection is closed, and what is sent opens it for a moment.
+  @ObservationIgnored private var isAway = false
+  /// So many answers of notices are on their way over it.
+  @ObservationIgnored private var carrying = 0
   /// Closing the Face ID prompt makes the app active again. That must not bring the next prompt.
   @ObservationIgnored private var hasAsked = false
   @ObservationIgnored private var watching: Task<Void, Never>?
+  /// The store is open at most once at a time.
+  @ObservationIgnored private var storeTurn: Task<Void, Never>?
+  /// Where the owner wants to go: a notice was tapped, or an address of the app. It waits here while the app is locked,
+  /// and the open app takes it out.
+  public var destination: AppLink?
 
   public init(
     platform: Platform, identities: any IdentityStore,
@@ -90,17 +102,20 @@ public final class Client {
   }
 
   private func openWorkspace(former: DeviceId? = nil) async throws {
+    try await alone { try await self.openNow(former: former) }
+  }
+
+  private func openNow(former: DeviceId?) async throws {
     guard let identity = try identities.identity(), identity.isBound else {
       throw KeyVaultError.noKeys
     }
-    // Without a way what is here can still be read, and the owner is asked to pair again.
-    let secret = try? platform.keys.linkSecret(identity.keys)
-    let transport = transport(identity.place, secret) ?? NoWay()
-    let store = try Store(platform.mirror.open(identity.pairing), of: identity.pairing)
+    let transport = way(of: identity)
+    let store = try store(of: identity)
     try await store.speak(as: identity.deviceId, former: former, at: now().millis)
     let workspace = try Workspace(
-      platform: platform, store: store, identity: identity, transport: transport, clock: clock,
-      now: now, onEpoch: { [weak self] in await self?.epochChanged($0, for: identity.keys) },
+      platform: platform, store: store, identity: identity, identities: identities,
+      transport: transport, clock: clock, now: now,
+      onEpoch: { [weak self] in await self?.epochChanged($0, for: identity.keys) },
       onRevoked: { [weak self] in await self?.revoked(identity.keys) })
     // A wipe may have begun while the store was opened.
     guard isPresent(identity.keys) else {
@@ -110,6 +125,104 @@ public final class Client {
     leftAt = nil
     phase = .open(workspace)
     await workspace.open()
+  }
+
+  /// Without a way what is here can still be read, and the owner is asked to pair again.
+  private func way(of identity: Identity) -> any Transport {
+    transport(identity.place, try? platform.keys.linkSecret(identity.keys)) ?? NoWay()
+  }
+
+  /// The name of the pairing before a restore stays noted, for this can be cut off at any step and done again.
+  private func store(of identity: Identity) throws -> Store {
+    if let former = identity.formerPairing {
+      try platform.mirror.rename(former, to: identity.pairing)
+    }
+    return try Store(
+      platform.mirror.open(identity.pairing), of: identity.pairing, after: identity.formerPairing,
+      isAnotherMac: identity.isAnotherMac == true)
+  }
+
+  /// One after the other: two that open the store at the same moment would each see half of what the other does.
+  private func alone(_ work: @escaping @MainActor () async throws -> Void) async throws {
+    let before = storeTurn
+    let mine = Task {
+      await before?.value
+      try await work()
+    }
+    storeTurn = Task { _ = await mine.result }
+    try await mine.value
+  }
+
+  // MARK: From a notice
+
+  /// So long the system lets the app work after an answer on a notice.
+  public static let answerLimit: Duration = .seconds(25)
+  private static let sendLimit: Duration = .seconds(18)
+
+  /// Puts into the outbox what the owner answered on a notice. A locked or closed app does it too: it opens the store
+  /// for a moment, sends what is there and closes it again. It shows nothing and asks for no face, so nothing that has
+  /// to be signed can go this way.
+  ///
+  /// Returns false when it could not reach the Mac in this time. Then it waits here and goes when the app is opened.
+  public func carry(_ mutation: Mutation) async throws -> Bool {
+    guard mutation.kind != .decision else { throw WorkspaceError.cannotApprove }
+    if case .open(let workspace) = phase { return try await carry(mutation, over: workspace) }
+    var (wasRevoked, isSent) = (false, false)
+    try await alone {
+      if case .open(let workspace) = self.phase {
+        isSent = try await self.carry(mutation, over: workspace)
+      } else {
+        (wasRevoked, isSent) = try await self.carryQuietly(mutation)
+      }
+    }
+    if wasRevoked { await wipe(revoked: true) }
+    return isSent
+  }
+
+  private func carry(_ mutation: Mutation, over workspace: Workspace) async throws -> Bool {
+    let id = try await workspace.outbox.enqueue(mutation)
+    // In front of the owner the app itself shows what waits.
+    guard isAway else { return true }
+    carrying += 1
+    await workspace.resumeForAMoment()
+    let isSent = await workspace.sent(id, within: Self.sendLimit)
+    carrying -= 1
+    if isAway, carrying == 0 { await workspace.pauseSync() }
+    return isSent
+  }
+
+  /// Also returns whether the daemon ended this pairing meanwhile.
+  private func carryQuietly(_ mutation: Mutation) async throws -> (wasRevoked: Bool, isSent: Bool) {
+    guard let record = try identities.load(), let identity = record.identity, identity.isBound
+    else { throw KeyVaultError.noKeys }
+    let transport = way(of: identity)
+    let store = try store(of: identity)
+    try await store.speak(as: identity.deviceId, former: nil, at: now().millis)
+    let revoked = Mutex(false)
+    let workspace = try Workspace(
+      platform: platform, store: store, identity: identity, identities: identities,
+      transport: transport, clock: clock, now: now,
+      onEpoch: { [weak self] in await self?.epochChanged($0, for: identity.keys) },
+      onRevoked: { revoked.withLock { $0 = true } })
+    var isSent = false
+    do {
+      let id = try await workspace.outbox.enqueue(mutation)
+      await workspace.open(isInFront: false)
+      isSent = await workspace.sent(id, within: Self.sendLimit)
+    } catch {
+      await workspace.close()
+      throw error
+    }
+    await workspace.close()
+    platform.mirror.lock()
+    return (revoked.withLock { $0 }, isSent)
+  }
+
+  /// A push that shows nothing: it takes notices away that were answered on another device.
+  public func tookBack(_ body: PushBody) async {
+    guard body.kind == PushReader.withdraw else { return }
+    await platform.notifier.withdraw(body.ids ?? [])
+    if let badge = body.badge { await platform.notifier.setBadge(badge) }
   }
 
   private func closeWorkspace() async {
@@ -131,10 +244,12 @@ public final class Client {
       if case .open(let workspace) = phase { await workspace.touched() }
     case .sleep:
       isCovered = true
+      isAway = true
       leftAt = leftAt ?? now()
       hasAsked = false
-      if case .open(let workspace) = phase { await workspace.pauseSync() }
+      if case .open(let workspace) = phase, carrying == 0 { await workspace.pauseSync() }
     case .active, .wake:
+      isAway = false
       await comeBack()
       isCovered = false
     case .locked: await closeWorkspace()
@@ -198,7 +313,9 @@ public final class Client {
     switch try identities.load() {
     case .unpaired, nil: try identities.save(.unpaired(to: keys))
     case .paired(let identity), .refreshing(let identity, _):
-      guard identity.pairing == keys.pairing else { throw PairingFailure.alreadyPaired }
+      guard identity.pairing == keys.pairing || pairing.reason == .afterRestore else {
+        throw PairingFailure.alreadyPaired
+      }
       try identities.save(.refreshing(identity, to: keys))
     case .wiping: throw PairingFailure.alreadyPaired
     }
@@ -224,12 +341,13 @@ public final class Client {
   /// after it the next opening does what is left, also when the app was ended in between.
   private func accept(_ identity: Identity, from pairing: Pairing) async throws {
     let present = try identities.load()
-    guard self.pairing === pairing, follows(identity, present) else {
+    guard self.pairing === pairing, follows(identity, present, pairing.reason) else {
       throw PairingFailure.declined
     }
-    let former = present?.identity?.deviceId
+    // A restore ended the old device id by itself, and another Mac never had it.
+    let former = pairing.reason == .afterRestore ? nil : present?.identity?.deviceId
     try identities.save(.paired(identity))
-    wasRevoked = false
+    (wasRevoked, isLeaving) = (false, false)
     // An old key that stays belongs to a device that is about to be revoked. The next start tries again.
     try? platform.keys.destroy(allBut: identity.keys)
     if case .open(let workspace) = phase { await workspace.close() }
@@ -239,12 +357,17 @@ public final class Client {
     self.pairing = nil
   }
 
-  /// Only the keys that the record announced can become the present ones, and only for the same daemon.
-  private func follows(_ identity: Identity, _ present: PairingRecord?) -> Bool {
+  /// Only the keys that the record announced can become the present ones, and only for the same daemon, or for the one
+  /// that the owner calls their restored Mac.
+  private func follows(
+    _ identity: Identity, _ present: PairingRecord?, _ reason: PairingReason
+  ) -> Bool {
     switch present {
     case .unpaired(let keys): keys == identity.keys && identity.isBound
     case .refreshing(let old, let keys):
-      keys == identity.keys && old.daemonPub == identity.daemonPub
+      keys == identity.keys && identity.isBound
+        && (old.daemonPub == identity.daemonPub
+          || reason == .afterRestore && identity.formerPairing == old.pairing)
     case .paired, .wiping, nil: false
     }
   }
@@ -265,6 +388,25 @@ public final class Client {
   }
 
   // MARK: Wipe
+
+  /// "Unpair". The Mac hears it first, so that it forgets this device and where its notices went. Where it cannot be
+  /// reached, or does not take it, this device goes all the same: the owner may be about to give it away.
+  ///
+  /// Gives the devices that only this one could still be asked about (R-541). Then nothing has happened yet, and the
+  /// next call says of them what the owner said.
+  public func leave(about: [WhoseDevice] = []) async -> [OpenDevice] {
+    if case .open(let workspace) = phase, workspace.link.isLive {
+      isLeaving = true
+      do { try await workspace.leave(about: about) } catch DaemonError.refused(let body) {
+        isLeaving = false
+        if !body.whoseFirst.isEmpty { return body.whoseFirst }
+        // Another device was faster with an answer. What is open now is asked anew.
+        if !about.isEmpty { return await leave() }
+      } catch {}
+    }
+    await wipe()
+    return []
+  }
 
   /// Ends the pairing and removes keys, store, files and notifications. It needs no network. First the record says that
   /// the pairing is over, so a wipe that is cut off goes on at the next start.
@@ -308,7 +450,7 @@ public final class Client {
       phase = .notRemoved
       return
     }
-    wasRevoked = revoked
+    wasRevoked = revoked && !isLeaving
     phase = .unpaired
   }
 
@@ -317,6 +459,7 @@ public final class Client {
   private func removeNotices() async {
     let (done, finish) = AsyncStream<Void>.makeStream()
     Task { [notifier = platform.notifier] in
+      await notifier.unregister()
       await notifier.withdraw(notifier.delivered() + notifier.pending())
       await notifier.setBadge(0)
       finish.finish()

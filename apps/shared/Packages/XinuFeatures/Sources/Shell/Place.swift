@@ -3,6 +3,7 @@ import SwiftUI
 import XinuCards
 import XinuCompat
 import XinuProtocol
+import XinuRooms
 import XinuSync
 
 /// Where the owner can go from the list of bots.
@@ -10,9 +11,20 @@ public enum Place: Hashable, Sendable {
   case thread(ThreadId)
   case bot(Slug)
   case inbox
+  /// The owner's devices at home.
+  case rooms
   case you
   case mac
   case device
+  case setUp
+  case key
+  case limits
+  case models
+  /// Changes of the rules that wait for a signature, and a folder to share.
+  case waiting
+  case folder
+  /// What was written for a Mac before this one.
+  case kept
   /// A page of another lane, by its line in `Registrations.swift`.
   case surface(SurfaceRoute)
 }
@@ -22,18 +34,24 @@ struct PhoneShell: View {
   let workspace: Workspace
   let stage: Stage
   let roster: RosterModel
+  let rooms: RoomsModel
+  /// Where a link leads. The way back from there is to the bots.
+  @Binding var jump: Place?
   @State private var path: [Place] = []
   @State private var showsYou = false
+  @State private var hasOffered = false
   #if DEBUG
     @Environment(\.opensAtStart) private var opensAtStart
   #endif
 
   var body: some View {
     NavigationStack(path: $path) {
-      RosterScreen(model: roster, stage: stage) { go($0) }
+      RosterScreen(model: roster, rooms: rooms, stage: stage) { go($0) }
         .withoutBars()
         .navigationDestination(for: Place.self) { place in
-          PlaceView(place: place, workspace: workspace, stage: stage, roster: roster) {
+          PlaceView(
+            place: place, workspace: workspace, stage: stage, roster: roster, rooms: rooms
+          ) {
             go($0)
           } replace: {
             // Another thread takes the place of this one, so that "back" always leads to the bots.
@@ -49,12 +67,26 @@ struct PhoneShell: View {
       }
       .presentationDetents([.large]).sheetLook()
     }
+    .onChange(of: jump, initial: true) {
+      guard let place = jump else { return }
+      jump = nil
+      showsYou = false
+      path = [place]
+    }
+    .onChange(of: roster.setUp.isUnfinished, initial: true) { openSetUp() }
     #if DEBUG
       .task(id: roster.threads.count) {
         if let place = asked { go(place) }
         await signAtStart()
       }
     #endif
+  }
+
+  /// After the pairing, and at each opening until a bot answered once. It never takes the place of another page.
+  private func openSetUp() {
+    guard roster.setUp.isUnfinished, !hasOffered, path.isEmpty, !showsYou else { return }
+    hasOffered = true
+    path = [.setUp]
   }
 
   private func go(_ place: Place) {
@@ -84,9 +116,17 @@ struct PhoneShell: View {
       let name = Self.signs(asked) ?? asked
       switch name {
       case "inbox": return .inbox
+      case "rooms": return .rooms
       case "you": return showsYou ? nil : .you
       case "mac": return .mac
       case "device": return .device
+      case "setup": return .setUp
+      case "key": return .key
+      case "limits": return .limits
+      case "models": return .models
+      case "waiting": return .waiting
+      case "folder": return .folder
+      case "kept": return .kept
       case _ where stage.catalog.hasSurface(name): return .surface(SurfaceRoute(surface: name))
       case _ where name.hasPrefix("bot."): return .bot(String(name.dropFirst(4)))
       default: return roster.entry(name)?.toOpen.map { .thread($0.id) }
@@ -97,8 +137,8 @@ struct PhoneShell: View {
 
 #if DEBUG
   extension EnvironmentValues {
-    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "you", "mac", "device",
-    /// the name of a surface,
+    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "rooms", "you", "mac", "device",
+    /// "setup", "key", "limits", "models", "waiting", "folder", "kept", the name of a surface,
     /// or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
   }
@@ -110,6 +150,7 @@ struct PlaceView: View {
   let workspace: Workspace
   let stage: Stage
   let roster: RosterModel
+  let rooms: RoomsModel
   let go: (Place) -> Void
   let replace: (Place) -> Void
 
@@ -119,16 +160,33 @@ struct PlaceView: View {
       ThreadScreen(
         id, bot: roster.face(of: id), state: roster.state(of: id),
         threads: roster.siblings(of: id), stage: stage, workspace: workspace,
-        openThread: { replace(.thread($0)) }
+        isBlocked: roster.setUp.isBlocked, openThread: { replace(.thread($0)) }, go: go
       ) {
         if let bot = roster.threads[id]?.thread.bot { go(.bot(bot)) }
       }
       .id(id)
     case .inbox: InboxScreen(model: roster, stage: stage, go: go)
+    case .rooms:
+      let keeper = roster.keeper
+      RoomsPage(model: rooms, bot: keeper?.face.name) {
+        guard let keeper else { return }
+        Task {
+          do { go(.thread(try await roster.talk(with: keeper))) } catch {
+            stage.problem = Words.problem(error)
+          }
+        }
+      }
     case .bot(let bot): BotPage(bot: bot, model: roster, stage: stage, go: go)
     case .you: YouPage(workspace: workspace, roster: roster, go: go)
-    case .mac: MacPage(workspace: workspace, roster: roster)
-    case .device: DevicePage(workspace: workspace)
+    case .mac: MacPage(workspace: workspace, roster: roster, stage: stage, go: go)
+    case .device: DevicePage(workspace: workspace, stage: stage)
+    case .setUp: SetUpPage(workspace: workspace, roster: roster, stage: stage, go: go)
+    case .key: ModelKeyPage(workspace: workspace, roster: roster, stage: stage)
+    case .limits: LimitsPage(workspace: workspace, roster: roster, stage: stage)
+    case .models: ModelsPage(workspace: workspace, roster: roster, stage: stage, go: go)
+    case .waiting: WaitingRulePage(workspace: workspace, stage: stage, go: go)
+    case .folder: FolderPage(workspace: workspace, stage: stage)
+    case .kept: KeptPage(workspace: workspace, stage: stage)
     case .surface(let route): stage.catalog.screen(route, stage)
     }
   }

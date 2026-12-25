@@ -34,6 +34,8 @@ public struct HeaderBar<Leading: View, Middle: View, Trailing: View>: View {
         trailing
       }
     }
+    // Without this a button that stands alone in the glass has the frame of the whole bar for VoiceOver.
+    .accessibilityElement(children: .contain)
     // The name grows downwards while its bot works, and the page below stays where it is.
     .frame(minHeight: Compat.isPhone ? Size.headerLive : Size.header, alignment: .top)
     .padding(.horizontal, Space.l).padding(.top, Size.headerTop)

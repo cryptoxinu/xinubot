@@ -53,6 +53,20 @@ enum Composition {
     return [words, files].filter { !$0.isEmpty }.joined(separator: "\n")
   }
 
+  static func moved(_ ranges: [TextSpan], by lead: String) -> [TextSpan] {
+    let offset = lead.utf16.count
+    return ranges.map { TextSpan(start: $0.start + offset, end: $0.end + offset, kind: $0.kind) }
+  }
+
+  /// With the task in front that the words change, as a person would say it.
+  static func addressed(
+    _ text: String, _ ranges: [TextSpan], to task: String?
+  ) -> (String, [TextSpan]) {
+    guard let task, !text.isEmpty else { return (text, ranges) }
+    let lead = "\(TaskWords.changes(task)): "
+    return (lead + text, moved(ranges, by: lead))
+  }
+
   /// Without the empty space around the text, and with the spans moved to fit.
   static func trimmed(_ text: String, _ ranges: [TextSpan]) -> (String, [TextSpan]) {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)

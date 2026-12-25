@@ -11,8 +11,10 @@ public enum PairingReason: Sendable, Equatable {
   /// The enrolled face changed. The daemon adds an approval key only together with a new device, so both keys are new
   /// and the old device is revoked afterwards. Outbox, ledger and audit head stay.
   case newKeys
-  /// The daemon came back from a backup with a new key. Only a proof by the old key could say that it is the same one,
-  /// and lane L34 adds that. Until then the answer is `alreadyPaired`.
+  /// The Mac came back from a backup, with a new key. It proves that with the secret that this device once gave it, and
+  /// the owner compares the digits. The device key stays, by which the daemon knows what it took before; the approval
+  /// key is new. Outbox, ledger and audit head stay, and nothing goes out by itself. A Mac that has no proof gets none
+  /// of it, and is told nothing of a pairing before (R-544).
   case afterRestore
 }
 
@@ -36,6 +38,9 @@ public enum PairingFailure: Error, Equatable {
 public final class Pairing {
   public enum Step: Equatable {
     case scan, claiming
+    /// After a restore: the Mac could not prove that it is the same. It was told nothing, and the owner decides whether
+    /// this device begins anew there.
+    case unproven
     case match(digits: String)
     /// This side said yes; the Mac has not yet.
     case waiting
@@ -59,6 +64,7 @@ public final class Pairing {
   /// Makes the new identity the one that counts, or refuses.
   @ObservationIgnored private let onDone: @MainActor (Pairing, Identity) async throws -> Void
   @ObservationIgnored private var claim: Claim?
+  @ObservationIgnored private var offer: Offer?
   @ObservationIgnored private var keys: KeyRef?
   /// The owner left. Whatever is still on its way ends without effect.
   @ObservationIgnored private var isOver = false
@@ -67,6 +73,16 @@ public final class Pairing {
   @ObservationIgnored private var ways: [any Transport] = []
   /// Ends the question that is on its way, so that it is asked again over the new network.
   @ObservationIgnored private var askAgain: (() -> Void)?
+
+  /// A code that was read, and who shall be named there.
+  private struct Offer {
+    let code: PairingCode
+    let place: HostPlace
+    let transport: any Transport
+    let name: String
+    let kind: DeviceKind
+    var isAnotherMac = false
+  }
 
   private struct Claim {
     /// Over the link this goes with the key of the code, which no longer counts once both sides have said yes.
@@ -111,19 +127,22 @@ public final class Pairing {
     }
     // Nobody else gets a word, a greeting included.
     guard
-      reason == .first || reason == .newKeys && current.map({ code.names($0.daemonPub) }) == true
+      reason == .first
+        || current.map({ code.names($0.daemonPub) == (reason == .newKeys) }) == true
     else {
       step = .failed(.alreadyPaired)
       return
     }
-    step = .claiming
     listen(to: transport)
-    do {
-      try await claim(code, at: place, transport, name: deviceName, kind: kind)
-    } catch {
-      closeWays()
-      fail(error)
-    }
+    await claim(
+      Offer(code: code, place: place, transport: transport, name: deviceName, kind: kind))
+  }
+
+  /// The Mac proved nothing, and the owner wants this device there all the same: as a new one, that brings nothing.
+  public func goOnAsNewDevice() async {
+    guard step == .unproven, var offer else { return }
+    offer.isAnotherMac = true
+    await claim(offer)
   }
 
   private func listen(to way: any Transport) {
@@ -168,32 +187,54 @@ public final class Pairing {
     }
   }
 
-  private func claim(
-    _ code: PairingCode, at place: HostPlace, _ transport: any Transport, name: String,
-    kind: DeviceKind
-  ) async throws {
+  private func claim(_ offer: Offer) async {
+    step = .claiming
+    self.offer = offer
+    do { try await claimed(offer) } catch {
+      closeWays()
+      fail(error)
+    }
+  }
+
+  private func claimed(_ offer: Offer) async throws {
+    let (code, place, transport) = (offer.code, offer.place, offer.transport)
     // The code is spent only at the host that owns the key in it.
     let hello = try await ask(twice: true) { try await Daemon.hello(transport) }
     let daemonPub = hello.daemonPub
     guard code.names(daemonPub) else { throw PairingFailure.wrongKey }
     if let side = hello.tooOld { throw DaemonError.tooOld(side) }
+    let former = reason == .afterRestore ? current : nil
+    if let former, !offer.isAnotherMac {
+      guard try await proves(transport, daemonPub, that: former) else {
+        try checkOwnerIsHere()
+        step = .unproven
+        return
+      }
+    }
     try checkOwnerIsHere()
-    let keys = current.map { KeyRef(for: $0.pairing) } ?? KeyRef(with: daemonPub)
+    let restored = offer.isAnotherMac ? nil : former
+    let keys =
+      reason == .newKeys
+      ? current.map { KeyRef(for: $0.pairing) } ?? KeyRef(with: daemonPub)
+      : KeyRef(with: daemonPub)
     try onKeys(self, keys)
     self.keys = keys
-    let signer = try vault.makeDeviceKey(keys)
+    let signer =
+      try restored.map { try vault.keepDeviceKey(of: $0.keys, as: keys) }
+      ?? vault.makeDeviceKey(keys)
     let approval = try vault.makeApprovalKey(keys)
     // A host with a name has no use for a link key, and one from before the link refuses what it does not know.
     var linkPub: String?
     if case .link = place { linkPub = try vault.makeLinkKey(keys) }
-    guard let kind = PairingBody.DeviceKind(rawValue: kind.rawValue) else {
+    guard let kind = PairingBody.DeviceKind(rawValue: offer.kind.rawValue) else {
       throw PairingFailure.refused
     }
     let body = PairingBody(
-      code: code.code, daemonKeyHash: code.daemonKeyHash, name: name, deviceKind: kind,
+      code: code.code, daemonKeyHash: code.daemonKeyHash, name: offer.name, deviceKind: kind,
       signPub: signer.publicKey, approvePub: approval.publicKey,
       linkPub: linkPub,
-      approveKeyKind: PairingBody.ApproveKeyKind(rawValue: vault.approvalKeyKind), rePair: nil)
+      approveKeyKind: PairingBody.ApproveKeyKind(rawValue: vault.approvalKeyKind),
+      rePair: restored.map { RePair(deviceId: $0.deviceId, epoch: $0.epoch) })
     let now = now
     let speaks = { (way: any Transport) in
       Daemon(
@@ -220,6 +261,20 @@ public final class Pairing {
     claim = Claim(
       daemon: daemon, paired: paired, place: place, deviceId: deviceId, keyHash: code.daemonKeyHash)
     step = .match(digits: digits)
+  }
+
+  /// Whether the daemon there has the secret that this device gave to the one it knew. It is asked with a number that
+  /// means nothing, and without a word about who asks.
+  private func proves(
+    _ transport: any Transport, _ daemonPub: String, that former: Identity
+  ) async throws -> Bool {
+    let nonce = Wire.nonce()
+    guard let secret = former.continuity?.secret, let hash = Wire.keyHash(daemonPub),
+      let proof = try successorProof(secret: secret, nonce: nonce, daemonKeyHash: hash)
+    else { return false }
+    return try await ask(twice: true) {
+      try await Daemon.successorProofs(transport, nonce: nonce)
+    }.contains(proof)
   }
 
   private func signed(_ body: some Encodable, by signer: any DeviceSigner) throws -> SignedPairing {
@@ -292,8 +347,19 @@ public final class Pairing {
     var identity = Identity(
       place: claim.place, daemonPub: status.daemonPub, deviceId: status.deviceId,
       epoch: status.epoch, keys: keys)
-    identity.auditN = current?.auditN
-    identity.auditHash = current?.auditHash
+    if let current, reason == .afterRestore {
+      identity.formerPairing = current.pairing
+      if offer?.isAnotherMac == true { identity.isAnotherMac = true }
+    }
+    // What this device knows of the log and of the other devices holds for the Mac that it knew.
+    if let current, identity.isAnotherMac != true {
+      identity.previews = current.previews
+      identity.auditN = current.auditN
+      identity.auditHash = current.auditHash
+      identity.auditEpoch = current.auditEpoch
+      identity.auditNote = current.auditNote
+      identity.knownDevices = current.knownDevices
+    }
     try await onDone(self, identity)
     step = .done
   }
@@ -304,7 +370,7 @@ public final class Pairing {
 
   private func fail(_ error: any Error) {
     if let keys { onFailed(keys) }
-    (claim, keys) = (nil, nil)
+    (claim, keys, offer) = (nil, nil, nil)
     step = .failed(Self.failure(error))
   }
 

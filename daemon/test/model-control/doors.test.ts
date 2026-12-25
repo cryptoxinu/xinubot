@@ -62,6 +62,36 @@ test('doors.key: a key is handed to Xinu Host and never to a route, works once i
   assert.equal(d.lines.join('').includes('the-right-key'), false);
 });
 
+test('doors.handed: the key that a device hands over is tried first, and says at once what became of it', async (t) => {
+  const d = await wholeDaemon(t, [], { signIns: [SECOND] });
+  const address = d.server.baseUrl('openai_compatible');
+  const { id, keyName = '' } = await open(d, 'address', { ...GATEWAY, address });
+  const hand = (value: string) => d.phone.change('POST', `/secrets/${keyName}`, { value });
+
+  d.server.catalogue = 401;
+  await assert.rejects(hand('refused-from-the-start'), { code: 'provider_auth' });
+  assert.equal(d.mac.secrets.has(keyName), false);
+  assert.equal((await at(d, id)).state, 'needs_key');
+
+  // Its company shows a key only once, so the first one is kept, and nobody says that it works.
+  d.server.catalogue = 500;
+  await hand('kept-although-untried');
+  assert.equal(d.mac.secrets.get(keyName), 'kept-although-untried');
+  assert.deepEqual(
+    [(await at(d, id)).state, (await at(d, id)).text],
+    ['failed', 'Its address does not answer'],
+  );
+
+  d.server.catalogue = 'ok';
+  await hand('the-good-one');
+  assert.deepEqual([(await at(d, id)).state, (await at(d, id)).text], ['works', 'Works']);
+  d.server.catalogue = 401;
+  await assert.rejects(hand('a-worse-one'), { code: 'provider_auth' });
+  assert.equal(d.mac.secrets.get(keyName), 'the-good-one');
+  assert.equal((await at(d, id)).state, 'works');
+  assert.doesNotMatch(d.lines.join(''), /refused-from-the-start|kept-although|a-worse-one/);
+});
+
 test('doors.ways: one for each company, and what is asked wrongly makes nothing', async (t) => {
   const d = await wholeDaemon(t, []);
   const { doors: ways, signIns } = await doors(d);

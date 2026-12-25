@@ -69,6 +69,21 @@ struct Daemon: Sendable {
     return hello
   }
 
+  /// Asks a daemon that this device does not know whether it is a restored one. It says no more than a random number, and
+  /// what comes back is worth something only to who has the secret, so nobody has to sign it.
+  static func successorProofs(_ transport: any Transport, nonce: String) async throws -> [String] {
+    let body = try JSONEncoder().encode(SuccessorRequest(nonce: nonce))
+    let answer = try await transport.send(
+      WireRequest(method: "POST", path: prefix + "/pair/successor", headers: json, body: body))
+    if (502...504).contains(answer.status) { throw DaemonError.down }
+    // One from before this question has no proof to give.
+    if answer.status == 404 { return [] }
+    guard answer.status == 200,
+      let found = try? JSONDecoder().decode(SuccessorAnswer.self, from: answer.body)
+    else { throw DaemonError.unreadable }
+    return found.proofs
+  }
+
   private static let json = ["Content-Type": "application/json"]
 
   func get<A: Decodable>(_ path: String, as type: A.Type = A.self) async throws -> A {

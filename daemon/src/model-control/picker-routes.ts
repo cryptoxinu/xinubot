@@ -72,7 +72,7 @@ export function mountPickerRoutes(p: PickerRouteParts): void {
       response: { id: signIns.open(t, params['id'] ?? '', body) },
     }),
     async after({ id }) {
-      if (read((r) => signIns.waiting(r).includes(id))) return;
+      if (read((r) => signIns.waitsForKey(r, id))) return;
       await signIns.look([id]);
     },
     present: (t, { id }, c) => ({ signIn: signIns.view(t, id, c.deviceId) }) as unknown as Json,

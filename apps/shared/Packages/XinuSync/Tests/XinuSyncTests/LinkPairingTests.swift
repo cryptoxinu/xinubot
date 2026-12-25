@@ -11,7 +11,8 @@ import XinuVerify
 
 /// Pairing with a code that names the link. The host lets a key in only while it is on the list, as `xinu-link` does.
 @MainActor @Suite("link.code_key") struct LinkPairingTests {
-  private let daemon = FakeDaemon()
+  private let daemon: FakeDaemon
+  private let mac: Mac
   private let vault = SoftwareVault()
   private let identities = MemoryIdentityStore()
   private let door = Door()
@@ -20,15 +21,20 @@ import XinuVerify
     id: LinkKeys.publicKey(of: LinkKeys.newSecret()) ?? "",
     relays: [LinkRelay(kind: .free, url: "https://relay.example.net")])
 
-  private func code() async throws -> (text: String, key: String) {
-    let given = try #require(PairingCode(scanned: daemon.qr))
+  init() {
+    daemon = FakeDaemon()
+    mac = Mac(daemon)
+  }
+
+  private func code(of daemon: FakeDaemon? = nil) async throws -> (text: String, key: String) {
+    let given = try #require(PairingCode(scanned: (daemon ?? self.daemon).qr))
     let code = PairingCode(.link(place), daemonKeyHash: given.daemonKeyHash, code: given.code)
     let secret = LinkKeys.secret(ofCode: try #require(bytes(ofBase64url: given.code)))
     return (try canonicalJson(code), try #require(LinkKeys.publicKey(of: secret)))
   }
 
   private func client(_ mirror: any MirrorVault = MemoryVault()) -> Client {
-    let (daemon, door, place, line) = (daemon, door, place, line)
+    let (mac, door, place, line) = (mac, door, place, line)
     return Client(
       platform: Platform(
         keys: vault, mirror: mirror, notifier: TestNotifier(), links: TestLinks(),
@@ -38,7 +44,7 @@ import XinuVerify
         guard asked == .link(place), let key = secret.flatMap(LinkKeys.publicKey(of:)) else {
           return nil
         }
-        return Listed(inner: daemon.transport, key: key, door: door, line: line)
+        return Listed(inner: mac.daemon.transport, key: key, door: door, line: line)
       }, clock: QuickClock())
   }
 
@@ -131,6 +137,62 @@ import XinuVerify
     await third.close()
   }
 
+  /// R-544 over the link: the Mac is asked with the key of its code alone, and the phone brings a link key of its own to
+  /// the daemon that comes from a backup, whether it is known there or begins anew.
+  @Test("after a restore the Mac proves itself over the link first", arguments: [true, false])
+  func afterARestore(isProven: Bool) async throws {
+    let code = try await code()
+    door.list([code.key])
+    let client = client()
+    try await pair(client, .first, code.text)
+    try await eventually("the Mac knows how to prove itself") {
+      await daemon.continuity.count == 1
+    }
+    let former = try #require(door.told)
+    let restored = FakeDaemon(host: "b.example.net")
+    let secrets = isProven ? await Array(daemon.continuity.values) : [Continuity().secret]
+    await restored.turn { ($0.epoch, $0.restoredSecrets, $0.macSaysYes) = (9, secrets, nil) }
+    mac.daemon = restored
+    let next = try await self.code(of: restored)
+    door.forget()
+    door.list([next.key])
+    client.beginPairing(.afterRestore)
+    let pairing = try #require(client.pairing)
+    await pairing.scanned(next.text, deviceName: "Test phone")
+    if !isProven {
+      #expect(pairing.step == .unproven)
+      #expect(await restored.seen.map(\.path) == ["/pair/successor"])
+      #expect(door.told == nil)
+      await pairing.goOnAsNewDevice()
+    }
+    guard case .match = pairing.step else {
+      Issue.record("no digits: \(pairing.step)")
+      return
+    }
+    let own = try #require(door.told)
+    #expect(own != former && own != next.key)
+    #expect(door.callers == [next.key])
+    #expect(await (restored.rePair != nil) == isProven)
+    let answer = Task { await pairing.answer(match: true) }
+    // The key of the code stays on the list until the phone has given its answer.
+    try await eventually("it asks") {
+      await restored.seen.contains { $0.path == "/pair/status" }
+    }
+    door.list([own])
+    await restored.turn { $0.macSaysYes = true }
+    await answer.value
+    #expect(pairing.step == .done)
+    guard case .open(let workspace) = client.phase else {
+      Issue.record("not open")
+      return
+    }
+    try await eventually("live") { workspace.link.isLive }
+    let identity = try #require(try identities.identity())
+    #expect(identity.place == .link(place))
+    #expect(vault.state.withLock { Array($0.link.keys) } == [identity.keys])
+    await workspace.close()
+  }
+
   /// The Mac says yes as soon as it is asked, and lets in the key that the phone named.
   private func pair(_ client: Client, _ reason: PairingReason, _ code: String) async throws {
     await daemon.turn { $0.macSaysYes = nil }
@@ -210,6 +272,16 @@ import XinuVerify
   }
 }
 
+/// The daemon behind the link: another one after a restore.
+private final class Mac: Sendable {
+  private let state: Mutex<FakeDaemon>
+  init(_ daemon: FakeDaemon) { state = Mutex(daemon) }
+  var daemon: FakeDaemon {
+    get { state.withLock { $0 } }
+    set { state.withLock { $0 = newValue } }
+  }
+}
+
 /// The list of the host, and who called.
 private final class Door: Sendable {
   private let state = Mutex<(list: Set<String>, callers: Set<String>, told: String?)>(([], [], nil))
@@ -219,7 +291,7 @@ private final class Door: Sendable {
   var told: String? { state.withLock { $0.told } }
   func list(_ keys: Set<String>) { state.withLock { $0.list = keys } }
   func add(_ key: String) { state.withLock { _ = $0.list.insert(key) } }
-  func forget() { state.withLock { $0.callers = [] } }
+  func forget() { state.withLock { ($0.callers, $0.told) = ([], nil) } }
 
   func enter(_ key: String, _ request: WireRequest) throws {
     try state.withLock { state in

@@ -20,6 +20,7 @@ import { FakeClock } from '../../support/fake-clock.ts';
 import { FakeHelper } from '../../support/fake-helper.ts';
 import { HostMemory } from '../../support/host-memory.ts';
 import { PUBLIC } from '../../support/fake-network.ts';
+import { FakePush, PUSH_SECRET, PhoneBox } from '../../support/fake-push.ts';
 import { type FixtureWeb, startFixtureWeb } from '../../support/fixture-web.ts';
 import { freePort } from '../../support/program.ts';
 import { quickStore } from '../../support/quick-store.ts';
@@ -76,6 +77,9 @@ export class Installation {
   model!: { script: ScriptedProvider; server: WireServer; clock: FakeClock };
   /** All of the internet that this daemon can reach. It writes down what it is asked. */
   web!: FixtureWeb;
+  /** Its push service, and what its phone opens a push with. */
+  apple!: FakePush;
+  readonly box = new PhoneBox();
   phone!: ScriptedDevice;
   helper!: FakeHelper;
   process: ChildProcess | null = null;
@@ -120,9 +124,14 @@ export class Installation {
     const server = await wireServer(this.#t, { script, clock, provider: { anthropic: 'fake' } });
     this.model = { script, server, clock };
     this.web = await startFixtureWeb(this.#t);
+    this.apple = await new FakePush().open(this.#t);
     writeFileSync(this.#authority, this.web.ca);
     this.backupKey = await deriveBundle(randomBytes(32));
-    this.#secrets = { [KEY]: `the-key-of-${this.id}`, 'backup.key': JSON.stringify(this.backupKey) };
+    this.#secrets = {
+      [KEY]: `the-key-of-${this.id}`,
+      'backup.key': JSON.stringify(this.backupKey),
+      'push.apns': PUSH_SECRET,
+    };
 
     openDataDir(this.dir.root);
     const redactor = new PatternRedactor();
@@ -214,7 +223,10 @@ export class Installation {
       plant.search = new URLSearchParams({ name: o.plant, shared: this.shared }).toString();
     const way = new URL('./way.ts', import.meta.url);
     const site = String(this.web.net.places.get(PUBLIC.a));
-    way.search = new URLSearchParams({ port: site, address: PUBLIC.a }).toString();
+    way.search = new URLSearchParams({
+      ...{ port: site, address: PUBLIC.a },
+      apple: String(this.apple.port),
+    }).toString();
     const args = [
       ...['--permission-audit', '--allow-child-process', '--allow-net', '--allow-worker', '--no-warnings'],
       ...[ROOT, ...own].map((path) => `--allow-fs-read=${path}`),
@@ -294,6 +306,9 @@ export class Installation {
   async pair(): Promise<void> {
     this.phone = this.clients().device('phone');
     await this.phone.pair((await this.helper.call('daemon.pairing_begin', {})).qr);
+    const address = { kind: 'alert', environment: 'production', topic: 'bot.xinu.test' };
+    const { pushKey } = this.box;
+    await this.phone.change('POST', '/push/register', { ...address, token: `push-${this.id}`, pushKey });
   }
 
   /** What the disk holds, read from a copy: the daemon lets nobody else open its database. */

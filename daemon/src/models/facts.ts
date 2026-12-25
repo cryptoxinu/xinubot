@@ -53,6 +53,8 @@ export interface ModelFacts {
   signIn(profile: string): Profile | { fault: string } | null;
   /** Reads its catalogue again, with the key that it has now. Throws what stood in the way. */
   look(profile: string): Promise<void>;
+  /** Whether its list was not asked for yet with the key that it has now. */
+  isNew(profile: string): boolean;
 }
 
 /** The name without the word that all models of the vendor begin with. */
@@ -124,6 +126,10 @@ export function modelFacts(o: {
       return (
         profiles.find((p) => p.profile === profile) ?? (fault === undefined ? null : { fault: fault.why })
       );
+    },
+    isNew(profile) {
+      const p = o.profiles.read().profiles.find((x) => x.profile === profile);
+      return p !== undefined && o.catalogue.isNew(p);
     },
     async look(profile) {
       const p = o.profiles.read().profiles.find((x) => x.profile === profile);

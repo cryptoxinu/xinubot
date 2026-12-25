@@ -1,4 +1,5 @@
 import type { Labels, MessageBlock, ViewActionBlock } from '@xinu/proto';
+import { Strangers } from '../engine/in-question.ts';
 import { storedInputs, type StoredInput } from '../engine/run-states.ts';
 import { hearsOwner, wasStopped } from '../engine/links.ts';
 import { findRun } from '../engine/rows.ts';
@@ -39,7 +40,7 @@ export function messageParts(
   about: Labels = NONE,
 ): Part[] {
   return blocks.flatMap((b): Part[] => {
-    if (b.type === 'card') return [];
+    if (b.type === 'card' || b.type === 'receipt') return [];
     if (b.type === 'text') {
       const strange = strangeIn(b);
       const labels = strange.length === 0 ? about : unionLabels(about, { ...NONE, untrusted: true });
@@ -116,14 +117,26 @@ const blocksOf = (row: Record<string, unknown>): MessageBlock[] =>
 const ownersParts = (row: Record<string, unknown>): Part[] =>
   messageParts(blocksOf(row), 'owner', madeOutside(row['origin']));
 
-/** Whether a session of this time has words of a device that the owner has since said was never theirs. */
-export const heardStranger = (r: Reader, threadId: string, startedAt: number): boolean =>
-  r
+/**
+ * Whether what this run would go on from holds what a device wrote that the owner has since said was never theirs, or what
+ * was answered to it: `startedAt` is the time of its session. For a run that had begun before, one new session is enough,
+ * and it stays under question all the same. The first that begins after it takes nothing over from such a run, whose
+ * compaction may have made a session since.
+ */
+export function heardStranger(r: Reader, run: Run, startedAt: number): boolean {
+  const out = new Strangers(r).lastOut(run.threadId);
+  if (out === null) return false;
+  if (startedAt <= out) return true;
+  if (run.createdAt <= out) return false;
+  const last = r
     .prepare(
-      `SELECT 1 AS n FROM messages m JOIN devices d ON d.id = m.device_id
-       WHERE m.thread_id = ? AND d.disowned_at >= ? LIMIT 1`,
+      `SELECT created_at AS at FROM runs WHERE thread_id = ? AND EXISTS (
+         SELECT 1 FROM steps s WHERE s.run_id = runs.id AND s.session_id IS NOT NULL)
+       ORDER BY created_at DESC LIMIT 1`,
     )
-    .get([threadId, startedAt]) !== undefined;
+    .get([run.threadId])?.['at'];
+  return typeof last === 'number' && last <= out;
+}
 
 /** The last event that a run has read. */
 export const readTo = (r: Reader, runId: string): number =>
@@ -186,6 +199,21 @@ function answeredPart(r: Reader, runId: string): Part {
     const words = kind === 'text' && markdown !== undefined ? markdown : String(fallback ?? body);
     return `card (${String(kind)}, ${String(state)}): ${words}`;
   });
+  // What code said itself, for an answer that needs no card.
+  const said = r
+    .prepare("SELECT blocks FROM messages WHERE run_id = ? AND role = 'bot' ORDER BY id")
+    .all([runId]);
+  lines.push(
+    ...said.flatMap((m) =>
+      blocksOf(m).flatMap((b) =>
+        b.type === 'text'
+          ? [b.text]
+          : b.type === 'receipt'
+            ? [[b.title ?? '', ...b.lines.map((l) => l.text)].join('\n')]
+            : [],
+      ),
+    ),
+  );
   const labels = cards.map((c) => JSON.parse(String(c['labels'])) as Labels).reduce(unionLabels, NONE);
   return noted('answered', `${ANSWERED}\n${shorter(lines.join('\n'), ANSWERED_TOKENS)}`, labels);
 }
@@ -361,12 +389,14 @@ interface Since {
 const ROWS = 200;
 /**
  * What was said in a thread, from its rows: after a purge has taken the steps, or once they have expired. `about`: the labels that the bot's words
- * may have. It leaves out what `leftOver` leaves out, and what no model has read.
+ * may have. It leaves out what `leftOver` leaves out, what no model has read, and what a bot said after a word of a device
+ * that was never the owner's.
  */
 export function entriesFromRows(
   r: Reader,
   o: { threadId: string; after: number; upTo: number; about: Labels; since?: Since },
 ): Entry[] {
+  const strangers = new Strangers(r);
   return r
     .prepare(
       `SELECT m.role, m.blocks, m.origin, m.run_id, m.created_at, r.state, r.state_reason, r.handled_by
@@ -384,6 +414,7 @@ export function entriesFromRows(
     .reverse()
     .flatMap((m): Entry[] => {
       const isBot = m['role'] === 'bot';
+      if (isBot && strangers.heardBy(String(m['run_id']), Number(m['created_at']), 'out')) return [];
       const parts = isBot
         ? blocksOf(m).flatMap((b) =>
             b.type === 'text' && b.text !== '' ? [textPart('bot', b.text, o.about)] : [],

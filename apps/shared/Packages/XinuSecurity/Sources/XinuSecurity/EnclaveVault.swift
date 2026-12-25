@@ -10,10 +10,13 @@ import XinuSigning
 public struct EnclaveVault: KeyVault {
   private let service: String
   private let group: String?
+  /// The group that the notification extension reads too. Only the key of the pushes lies there.
+  private let shared: String?
 
-  public init(service: String, group: String? = nil) {
+  public init(service: String, group: String? = nil, shared: String? = nil) {
     self.service = service
     self.group = group
+    self.shared = shared
   }
 
   /// The kinds of entries for each device id. `faces` is the enrolment that the approval key was made under.
@@ -21,11 +24,13 @@ public struct EnclaveVault: KeyVault {
     case device = "device-key"
     case approval = "approval-key"
     case faces = "approval-key-faces"
+    case push = "push-key"
     case link = "link-key"
   }
 
   private func item(_ part: Part, _ ref: KeyRef) -> KeychainItem {
-    KeychainItem(service: service, account: "\(part.rawValue).\(ref)", group: group)
+    KeychainItem(
+      service: service, account: "\(part.rawValue).\(ref)", group: part == .push ? shared : group)
   }
 
   public var approvalKeyKind: String { "enclave" }
@@ -47,6 +52,14 @@ public struct EnclaveVault: KeyVault {
       kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, .privateKeyUsage)
     let key = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access)
     try item(.device, ref).write(key.dataRepresentation)
+    return EnclaveDeviceSigner(key: key)
+  }
+
+  /// The blob opens the same key of the Enclave under each name, and removing one leaves the other.
+  public func keepDeviceKey(of old: KeyRef, as ref: KeyRef) throws -> any DeviceSigner {
+    guard let sealed = try item(.device, old).read() else { throw KeyVaultError.noKeys }
+    let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: sealed)
+    try item(.device, ref).write(sealed)
     return EnclaveDeviceSigner(key: key)
   }
 
@@ -90,15 +103,29 @@ public struct EnclaveVault: KeyVault {
     return EnclaveApprovalSigner(key: key, access: access)
   }
 
+  // The extension opens a push in its own process, where a key of the Enclave that this app made may not work. So this
+  // one is kept by the Keychain. It opens the words of a notice and nothing else.
+  public func pushKey(_ ref: KeyRef) throws -> (any PushKey)? {
+    try item(.push, ref).read().map { AgreementKey(try .init(rawRepresentation: $0)) }
+  }
+
+  public func makePushKey(_ ref: KeyRef) throws -> any PushKey {
+    let key = P256.KeyAgreement.PrivateKey()
+    try item(.push, ref).write(key.rawRepresentation)
+    return AgreementKey(key)
+  }
+
   public func destroy(_ ref: KeyRef) throws {
     for part in Part.allCases { try item(part, ref).delete() }
   }
 
   public func destroy(allBut ref: KeyRef?) throws {
-    for account in try KeychainItem.accounts(service: service, group: group)
-    where Part.allCases.contains(where: { account.hasPrefix($0.rawValue + ".") }) {
-      if let ref, account.hasSuffix(".\(ref)") { continue }
-      try KeychainItem(service: service, account: account, group: group).delete()
+    for group in Set([group, shared]) {
+      for account in try KeychainItem.accounts(service: service, group: group)
+      where Part.allCases.contains(where: { account.hasPrefix($0.rawValue + ".") }) {
+        if let ref, account.hasSuffix(".\(ref)") { continue }
+        try KeychainItem(service: service, account: account, group: group).delete()
+      }
     }
   }
 

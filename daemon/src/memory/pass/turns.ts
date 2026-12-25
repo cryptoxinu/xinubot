@@ -1,5 +1,5 @@
 import type { Labels, MessageBlock } from '@xinu/proto';
-import { inQuestion } from '../../engine/in-question.ts';
+import { Strangers } from '../../engine/in-question.ts';
 import { masked } from '../secrets.ts';
 import { HIDDEN } from '../tombstones.ts';
 import type { Tx } from '../../store/index.ts';
@@ -112,14 +112,14 @@ export function lastOfBot(r: Reader, threadId: string, before: number): { id: st
   for (const m of rows) {
     const text = textOf(JSON.parse(String(m['blocks'])) as MessageBlock[]);
     if (text === '') continue;
-    return isTheirs(r, m) ? null : { id: String(m['id']), text: masked(text) };
+    return isTheirs(new Strangers(r), m) ? null : { id: String(m['id']), text: masked(text) };
   }
   return null;
 }
 
 /** Whether a bot said this where a device in question had a word before. */
-const isTheirs = (r: Reader, m: Row): boolean =>
-  typeof m['run_id'] === 'string' && inQuestion(r, m['run_id'], Number(m['created_at']));
+const isTheirs = (s: Strangers, m: Row): boolean =>
+  typeof m['run_id'] === 'string' && s.heardBy(m['run_id'], Number(m['created_at']));
 
 const PROMISES = /(?<!\p{L})(?:i['’]ll|i will|i['’]m going to|i am going to|i promise)(?!\p{L})/iu;
 export const promisesOf = (said: string): string =>
@@ -163,7 +163,8 @@ export function sessionDue(
       ...{ m, id: String(m['id']) },
       text: masked(textOf(JSON.parse(String(m['blocks'])) as MessageBlock[])),
     }));
-  const promised = bot.find(({ m, text }) => PROMISES.test(text) && !isTheirs(r, m));
+  const strangers = new Strangers(r);
+  const promised = bot.find(({ m, text }) => PROMISES.test(text) && !isTheirs(strangers, m));
   return {
     group: { ...found.group, messages, previousId: promised?.id ?? null },
     key: `${threadId}:${String(session?.['id'] ?? '')}:${first.id}-${last.id}`,

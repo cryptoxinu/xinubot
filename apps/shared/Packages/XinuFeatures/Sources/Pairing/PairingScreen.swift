@@ -1,6 +1,7 @@
 import Look
 import SwiftUI
 import XinuCompat
+import XinuProtocol
 import XinuSync
 
 /// The camera of the platform. It hands over each text it reads and nothing else: there is no field to paste into.
@@ -13,32 +14,24 @@ public struct CodeScanner {
   }
 }
 
-/// The camera of the platform says with it that it may not look.
-public struct CameraRefused: PreferenceKey {
-  public static let defaultValue = false
-  public static func reduce(value: inout Bool, nextValue: () -> Bool) {
-    value = value || nextValue()
-  }
-}
-
 public struct PairingScreen: View {
   private let pairing: Pairing
   private let scanner: CodeScanner
   private let close: () -> Void
-  private let remove: () -> Void
+  private let leave: ([WhoseDevice]) async -> [OpenDevice]
   /// Then the camera says what helps, and there is no code to look for.
   @State private var isRefused = false
   @Environment(\.colorScheme) private var scheme
 
-  /// `remove` ends the present pairing with everything it left on this device.
+  /// `leave` ends the present pairing with everything it left on this device.
   public init(
     pairing: Pairing, scanner: CodeScanner, close: @escaping () -> Void,
-    remove: @escaping () -> Void
+    leave: @escaping ([WhoseDevice]) async -> [OpenDevice]
   ) {
     self.pairing = pairing
     self.scanner = scanner
     self.close = close
-    self.remove = remove
+    self.leave = leave
   }
 
   public var body: some View {
@@ -69,6 +62,7 @@ public struct PairingScreen: View {
         Hero(.app, state: .working, title: Text("Checking that this is your Mac"))
       } buttons: {
       }
+    case .unproven: unproven
     case .match(let digits): match(digits)
     case .waiting:
       Steps {
@@ -153,6 +147,21 @@ public struct PairingScreen: View {
 
   // MARK: When it does not work
 
+  /// The code was right, but the Mac behind it does not know this device.
+  private var unproven: some View {
+    Steps {
+      Hero(.app, state: .waiting, title: Text("This Mac does not know this \(Compat.deviceWord)"))
+      Text(
+        "It was told nothing. Maybe you paired after the backup was made, or this is another Mac. You can pair as a new device. What you have not sent stays here for you to copy."
+      )
+      .foregroundStyle(Tint.text2).accessibilityIdentifier("pairing.unproven")
+    } buttons: {
+      Pill("Pair as a new device", size: .large, id: "pairing.as_new") {
+        Task { await pairing.goOnAsNewDevice() }
+      }
+    }
+  }
+
   private func failed(_ failure: PairingFailure) -> some View {
     Steps {
       Hero(.app, state: .asleep, title: Text("Not paired"))
@@ -170,7 +179,7 @@ public struct PairingScreen: View {
         .accessibilityIdentifier("pairing.failure")
     } buttons: {
       Pill("Scan another code", size: .large, id: "pairing.again") { pairing.again() }
-      Unpair(id: "pairing.remove", remove: remove)
+      Unpair(id: "pairing.remove", leave: leave)
     }
   }
 
@@ -190,25 +199,5 @@ public struct PairingScreen: View {
       "Xinu Host on your bot’s computer is too old for this app. Update it there first."
     case .refused: "Your Mac did not take this code. Show a new one and try again."
     }
-  }
-}
-
-/// Ends the pairing and removes what it left here, after one question.
-struct Unpair: View {
-  let id: String
-  let remove: () -> Void
-  @State private var asks = false
-
-  var body: some View {
-    WordButton("Unpair this \(Compat.deviceWord)", .danger, id: id) { asks = true }
-      .frame(minHeight: Size.touch)
-      .confirmationDialog(
-        "Unpair and remove everything from this \(Compat.deviceWord)?", isPresented: $asks,
-        titleVisibility: .visible
-      ) {
-        Button("Remove everything", role: .destructive, action: remove)
-      } message: {
-        Text("What you have not sent yet is lost. Your bots and your talks stay on the Mac.")
-      }
   }
 }

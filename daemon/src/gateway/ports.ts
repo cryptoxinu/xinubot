@@ -19,6 +19,7 @@ import type {
   PairingOffer,
   Proof,
   RouteId,
+  SetupRow,
   SignedAuthority,
   SignedPairing,
 } from '@xinu/proto';
@@ -207,7 +208,7 @@ export type OnRevoked = (t: Tx, deviceId: string, o: { approvalOnly: boolean; ke
 export interface DeviceService {
   /** Revoked ones too, with `state` and `revokedAt`. */
   list(): DeviceRecord[];
-  /** Returns once it is committed. A device that is revoked already is done: nothing changes. */
+  /** Returns once it is committed. For a device that is revoked already only `onRevoked` is told once more. */
   revoke(deviceId: string, by: string): void;
   dropApproval(deviceId: string, keyId: string, by: string, hostInstalled?: true): void;
   /**
@@ -218,7 +219,10 @@ export interface DeviceService {
     t: Tx,
     o: { deviceId: string; notMe?: readonly string[]; key?: { id: string; why: 'dropped' | 'replaced' } },
   ): void;
-  /** In `wire`, through `Host.extend`: runs in the transaction that takes the trust away. */
+  /**
+   * In `wire`, through `Host.extend`: runs in the transaction that takes the trust away. It may hear of the same device
+   * again, as when the owner ends one that a restore brought back, and then does what is left to do.
+   */
   onRevoked(fn: OnRevoked): void;
   /**
    * In `wire`, through `Host.extend`: runs in the transaction of "This was not me", after every one of these devices has
@@ -257,6 +261,15 @@ export interface HostApproval {
 }
 export interface Presence {
   active(): { deviceId: string; canApprove: boolean; since: number }[];
+  /** Whether a stream of the device is open: what is committed reaches it without a push. */
+  connected(deviceId: string): boolean;
+}
+export type SetupName = SetupRow['name'];
+/** What a row says at this moment, read from what is stored. */
+export type SetupRead = () => Omit<SetupRow, 'name'>;
+/** The screen "Set up" (R-118). In `wire`, through `Host.extend`: a lane fills its own rows, each once. */
+export interface SetupRows {
+  fill(row: SetupName, read: SetupRead): void;
 }
 /** L09b. */
 export interface NotifyPort {
@@ -271,7 +284,7 @@ export interface NotifyPort {
  * them, so who keeps the bots refuses one that would go beyond.
  */
 export interface BotList {
-  list(t: Tx): BotRecord[];
+  list(r: Pick<Tx, 'prepare'>): BotRecord[];
 }
 /** L08: what the daemon knows of the Mac it runs on. */
 export interface HostStatus {
@@ -379,6 +392,7 @@ declare module '../host.ts' {
     devices: DeviceService;
     ownerSigned: OwnerSignedCheck;
     presence: Presence;
+    setupRows: SetupRows;
     pairing: PairingService;
     openStreams: OpenStreams;
     deltas: DeltaSink;

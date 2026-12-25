@@ -45,3 +45,7 @@ xcuserdata/
 
 # Who signs the Mac app: names of the builder, never published
 apps/*/Config/*.local.xcconfig
+
+# `pnpm xcode:generate` writes them from apps/ios/project.yml
+apps/ios/Config/*.plist
+apps/ios/Config/*.entitlements

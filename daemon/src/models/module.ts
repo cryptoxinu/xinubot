@@ -1,4 +1,5 @@
 import type { DaemonModule, Host } from '../host.ts';
+import { idMaker } from '../ids.ts';
 import { onPolicyChange, onPolicyConfirm } from '../policy/registries.ts';
 import type { AuditSink } from '../ports.ts';
 import type { Store } from '../store/index.ts';
@@ -18,6 +19,7 @@ import { Profiles } from './profiles.ts';
 import { quietLog } from './quiet-log.ts';
 import { mountRoutes } from './routes.ts';
 import type { AllowedChain, ModelClient, ModelControl, Prices, SecretSource, Wire } from './types.ts';
+import { type KeptSecret, vendorKeys } from './vendor-keys.ts';
 import { SHIPPED, type VendorList } from './vendor-list.ts';
 import type { AdapterLoader } from './wire.ts';
 
@@ -31,6 +33,7 @@ declare module '../host.ts' {
     /** What kind of model each is, for the part that chooses between them (R-563). */
     modelFacts: ModelFacts;
     secretSource: SecretSource;
+    keptSecret: KeptSecret;
     /** Optional here: without it prices cannot be entered, and redactions are counted in the log alone. */
     audit: AuditSink;
   }
@@ -98,6 +101,14 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
       h.provide('allowedChain', filter.allowed);
       h.provide('modelControl', control({ ...parts, catalogue, chain, client }));
       h.provide('modelFacts', modelFacts({ store, profiles, catalogue, prices, covering, list, wires }));
+      const released = o.wires ?? RELEASED;
+      h.provide(
+        'keptSecret',
+        vendorKeys({
+          ...{ released, newId: idMaker(clock), now: () => clock.now(), profiles },
+          list: (p, key) => catalogue.look(p, key),
+        }),
+      );
       mountRoutes({ clock, profiles, catalogue, prices, audit });
     },
     work(_h, t) {

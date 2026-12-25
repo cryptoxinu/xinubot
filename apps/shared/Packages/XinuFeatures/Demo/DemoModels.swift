@@ -91,7 +91,9 @@
     private func answer(_ method: String, _ path: String, _ body: JSONObject) throws -> Data? {
       let parts = path.split(separator: "?", maxSplits: 1).map(String.init)
       let words = parts[0].split(separator: "/").map(String.init)
-      let isSecret = words.first == "secrets" && words.last?.hasPrefix("provider.") == true
+      // The key of one of these sign-ins, whose id its name ends with.
+      let isSecret =
+        words.first == "secrets" && words.last?.wholeMatch(of: /provider\..+\.acc_.+/) != nil
       guard words.first == "models" || isSecret else { return nil }
       let query = URLComponents(string: "x://x?" + (parts.count > 1 ? parts[1] : ""))?.queryItems
       let text = { (name: String) -> String? in

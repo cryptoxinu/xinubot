@@ -21,6 +21,14 @@ struct YouPage: View {
           } mark: {
             AvatarStack(bots: roster.needing, size: Size.Avatar.sentence)
           }
+          if let next = roster.setUp.next, roster.setUp.isUnfinished {
+            PageCard(
+              "checklist", "Set up", line: SetUpWords(next).title, id: "you.setup"
+            ) { go(.setUp) }
+          }
+          PageCard("dollarsign.circle", "Models", line: "What they cost", id: "you.models") {
+            go(.models)
+          }
           PageCard("link", "Connections", line: "What your bots may read", id: "you.connections") {
             go(.surface(SurfaceRoute(surface: ConnectionsSurface.id)))
           }
@@ -38,7 +46,7 @@ struct YouPage: View {
 
   private var needs: String {
     switch roster.needsCount {
-    case 0: "Nothing waits"
+    case 0: workspace.newDevices.isEmpty ? "Nothing waits" : "A new device was added"
     case 1: "1 thing waits"
     case let count: "\(count) things wait"
     }
@@ -46,7 +54,7 @@ struct YouPage: View {
 
   private var mac: String {
     switch workspace.link {
-    case .live: "Everything works."
+    case .live: "Connected"
     case .connecting: "Connecting"
     case .paused: "Paused"
     case .tooOld, .clock, .notVerified, .notListed, .revoked: "Needs a look"

@@ -114,8 +114,14 @@ export class Chain {
     }
     if (p.paused) return skip('paused', 'the owner has paused it');
     if (isSignedOut(p)) return skip('auth', 'it needs a new sign-in');
-    if (req !== undefined && p.kind === 'plan_login')
+    if (req !== undefined && p.kind === 'plan_login') {
+      // A plan is run by the vendor's own program, not asked here — but when its limit has just held it at a breaker,
+      // the owner's next model must say so (the limit and its reset), not the generic "its program runs it" line, which
+      // would read as the wrong reason for the switch (LN-6).
+      const held = breakers.hold(p);
+      if (held !== null) return skip(...HELD[held.cause], held.until);
       return skip('unsupported', 'a plan is used by the program of its vendor alone');
+    }
     const found = catalogue.lookup(p, ref.model);
     if (found.state === 'retired') return skip('model', found.detail);
     if (found.state === 'unknown') return skip('model', `nothing is known about ${ref.model} there`);

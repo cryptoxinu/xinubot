@@ -38,6 +38,10 @@ public final class ThreadModel {
   private(set) var attachments: [AttachmentBlock] = []
   private(set) var other: UnsentText?
   var problem: String?
+  /// The task that is being changed. Its name goes in front of what is sent.
+  private(set) var about: String?
+  /// Grows each time the field should be ready to write in.
+  private(set) var calls = 0
   /// Files that are being read and copied. The message waits for them.
   private var attaching = 0
 
@@ -159,14 +163,9 @@ public final class ThreadModel {
   /// Puts earlier words before what is in the field.
   private func showFirst(_ earlier: UnsentText) {
     let lead = earlier.text.isEmpty || text.isEmpty ? earlier.text : earlier.text + "\n"
-    let offset = lead.utf16.count
     show(
       UnsentText(
-        text: lead + text,
-        ranges: earlier.ranges
-          + ranges.map {
-            TextSpan(start: $0.start + offset, end: $0.end + offset, kind: $0.kind)
-          },
+        text: lead + text, ranges: earlier.ranges + Composition.moved(ranges, by: lead),
         attachments: earlier.attachments + attachments))
     changed()
   }
@@ -259,6 +258,17 @@ public final class ThreadModel {
     text += lead + quoted + "\n"
   }
 
+  /// What a screen left for the field. What is written there already stays.
+  func take(_ wish: Wish) {
+    about = wish.about
+    if !wish.words.isEmpty, !text.hasPrefix(wish.words) {
+      ranges = Composition.moved(ranges, by: wish.words)
+      text = wish.words + text
+    }
+    calls += 1
+  }
+  func dropAbout() { about = nil }
+
   func attach(_ data: Data, name: String, mediaType: String) async {
     await attach { [workspace] in
       try await workspace.attach(data, name: name, mediaType: mediaType)
@@ -310,7 +320,8 @@ public final class ThreadModel {
   /// The blocks of what is typed, or nil when there is nothing.
   private func blocks() -> [MessageBlock]? {
     guard canSend else { return nil }
-    let (words, spans) = Composition.trimmed(text, ranges)
+    let (typed, typedSpans) = Composition.trimmed(text, ranges)
+    let (words, spans) = Composition.addressed(typed, typedSpans, to: about)
     var blocks: [MessageBlock] = attachments.map(MessageBlock.attachment)
     if !words.isEmpty {
       blocks.append(
@@ -325,6 +336,8 @@ public final class ThreadModel {
     // Words from before came into the field just now. The owner has not seen them with these.
     guard text == seen, let blocks = blocks() else { return }
     let kept = UnsentText(text: text, ranges: ranges, attachments: attachments)
+    let task = about
+    about = nil
     show(UnsentText(text: "", ranges: [], attachments: []))
     do {
       try await save { [id] in
@@ -332,6 +345,7 @@ public final class ThreadModel {
       }.value
     } catch {
       showFirst(kept)
+      about = task
       problem = Words.problem(error)
     }
   }
@@ -354,6 +368,25 @@ public final class ThreadModel {
   var isStopping: Bool {
     content.outbox.contains {
       $0.mutation.kind == .cancel && [.queued, .sending, .accepted].contains($0.state)
+    }
+  }
+
+  /// The Mac left the run alone after a Stop, because the owner asked it something more since.
+  var goesOn: Bool {
+    canStop
+      && content.outbox.last { $0.mutation.kind == .cancel }.map {
+        $0.state == .refused
+          && $0.lastError?.rawValue == CancelAnswer.Reason.newerMessage.rawValue
+      } ?? false
+  }
+
+  /// The last thing the owner wrote had a key in it, and the Mac took it out before anybody read it.
+  var hidKey: Bool {
+    guard let last = content.messages.last(where: { $0.role == .owner }) else { return false }
+    // What the daemon puts in the place of a key or a password (`redact/patterns.ts`).
+    let takenOut = /\[removed: (?:api_key|password|token|private_key)\]/
+    return last.blocks.contains {
+      if case .text(let text) = $0 { text.text.contains(takenOut) } else { false }
     }
   }
 

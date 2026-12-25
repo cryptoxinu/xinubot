@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { AccountsAnswer, ConnectionView, JsonObject, OAuthStart, SignInAnswer } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { systemClock } from '../../src/clock.ts';
 import { googleGuide } from '../../src/connections/guides/google.ts';
 import { registerConnectGuard, sourceRef } from '../../src/connections/registry.ts';
 import type { Connections } from '../../src/connections/service.ts';
+import type { Host } from '../../src/host.ts';
+import { draftOfSkill } from '../../src/skills/vouch.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { GOOGLE_CLIENT } from '../support/connections-start.ts';
 import type { DaemonProcess } from '../support/daemon-process.ts';
@@ -84,6 +88,37 @@ const reads = (port: () => Connections, account: () => string): Tool => ({
   },
 });
 
+/** Suggests texts of skills, as a bot does that has learned something from what it read. */
+const teaches = (host: () => Host, texts: Record<string, string>): Tool => ({
+  ...{ name: 'fixture_teach', description: 'Suggests skills.', load: 'always' },
+  operations: {
+    suggest: {
+      schema: {
+        ...{ type: 'object', additionalProperties: false, required: ['names'] },
+        properties: { names: { type: 'array', items: { type: 'string' } } },
+      },
+      ...{ effect: 'internal_write', labels: { returnsUntrusted: false, readsPrivate: false } },
+    },
+  },
+  run(_op, args, ctx) {
+    const { names } = args as { names: string[] };
+    const parts = { home: host().port('homeRepo'), roster: host().port('roster') };
+    const source = { bot: ctx.bot, runId: ctx.runId, threadId: ctx.threadId };
+    const done = ctx.commit((t) => {
+      for (const name of names)
+        host()
+          .port('proposals')
+          .queue(t, {
+            ...{ kind: 'skill', origin: 'agent', tainted: true, source },
+            ...draftOfSkill(t, parts, [{ path: skillAt(name), text: texts[name] ?? '' }]),
+          });
+      return { content: [{ type: 'text', text: 'The owner is asked.' }], origin: 'system' };
+    });
+    return Promise.resolve(done);
+  },
+});
+const skillAt = (name: string): string => `bots/primary/skills/${name}/SKILL.md`;
+
 const READ: Turn = {
   events: [{ tool_call: { name: 'fixture_mail', args: { op: 'newest' } } }, { stop: 'tool_calls' }],
 };
@@ -100,6 +135,7 @@ async function journey(
   t: TestContext,
   turns: Turn[] = [],
   account: () => string = () => '',
+  more: Tool[] = [],
 ): Promise<Journey> {
   const web = await startFixtureWeb(t);
   const google = startAuth(web, systemClock, PROFILES.google);
@@ -109,7 +145,7 @@ async function journey(
   const port = (): Connections => made.port ?? assert.fail('the daemon is not wired yet');
   const d = await wholeDaemon(t, turns, {
     web,
-    tools: turns.length === 0 ? [] : [reads(port, account)],
+    tools: turns.length === 0 ? [] : [reads(port, account), ...more],
     rules() {
       registerFakes((q) => port().ask(q), { told: [], waits: { stop: none, catchUp: none, proof: none } });
       registerConnectGuard('test', () => null);
@@ -259,6 +295,88 @@ test('daemon.connections_forgotten: after a removal the owner has everything for
     'messages_fts',
   ])
     assert.doesNotMatch(JSON.stringify(d.rows(`SELECT * FROM ${table}`)), /Pelican|Dinner on/, table);
+});
+
+test('daemon.connections_skills: a skill suggested from what was read there is forgotten with it; what the owner wrote or signed stays', async (t) => {
+  const skill = (name: string, about: string, body: string, more = ''): string =>
+    `---\nname: ${name}\ndescription: ${about}\nmetadata:\n  xinu-spaces: personal\n${more}---\n${body}`;
+  const trips = skill('trips', 'Plans my trips.', 'By train.\n');
+  const texts = {
+    dinners: skill('dinners', 'Books a table at the Pelican.', 'Call the Pelican.\n'),
+    menus: skill('menus', 'Reads the menu of the Heron.', 'Ask the Heron.\n'),
+    trips: skill(
+      'trips',
+      'Plans my trips.',
+      'By train.\nDine at the Pelican.\n',
+      '  xinu-when: a trip to the Pelican\n',
+    ),
+    walks: skill('walks', 'Finds a walk.', 'Look at the map.\n'),
+  };
+  const suggest = (...names: string[]): Turn => ({
+    events: [
+      { tool_call: { name: 'fixture_teach', args: { op: 'suggest', names } } },
+      { stop: 'tool_calls' },
+    ],
+  });
+  const turns = [
+    ...[READ, suggest('dinners', 'menus', 'trips'), says('I suggest three.')],
+    ...[suggest('walks'), says('I suggest one.')],
+  ];
+  const made: { host?: Host } = {};
+  const teach = teaches(() => made.host ?? assert.fail('the daemon is not there yet'), texts);
+  let mail = '';
+  const { d, google } = await journey(t, turns, () => mail, [teach]);
+  made.host = d.host;
+  assert.equal(await d.host.need('skills'), 'ready', d.lines.slice(-8).join(''));
+  const a = app(d.phone);
+  const { id } = await a.add('google', 'personal');
+  await a.setUp(id);
+  await a.finish(id, google.consent((await a.open(id)).url, { as: sam }));
+  const parts = ((await a.view(id))?.parts ?? []).map((p) => p.id);
+  mail = parts[0] ?? '';
+  await d.phone.change('POST', '/home/file', { path: skillAt('trips'), text: trips, baseCommit: '' });
+
+  for (const words of ['What is new?', 'Where can I walk?'])
+    assert.equal(await d.ask(await d.thread(), words), 'succeeded', d.lines.slice(-8).join(''));
+  for (const name of Object.keys(texts)) {
+    const [p] = d.rows("SELECT id, diff FROM proposals WHERE state = 'open' AND target = ?", skillAt(name));
+    const diffDigest = sha256Hex(String(p?.['diff']));
+    const proposalId = String(p?.['id']);
+    const yes = d.phone.own({ kind: 'proposal', proposalId, diffDigest, confirmReplace: false });
+    const authority = yes as unknown as JsonObject;
+    await d.phone.change('POST', `/proposals/${proposalId}/resolve`, {
+      decision: 'accept',
+      ...(name === 'menus' ? { authority } : {}),
+    });
+  }
+  const now = (name: string): string | null => {
+    const path = join(d.root, 'home', skillAt(name));
+    return existsSync(path) ? readFileSync(path, 'utf8') : null;
+  };
+  const listed = async (): Promise<string[]> =>
+    (await d.host.port('skills').listFor('primary', 'personal'))
+      .filter((s) => s.name in texts)
+      .map((s) => `${s.name}${s.trusted ? ', as my own words' : ''}`)
+      .sort();
+  for (const [name, text] of Object.entries(texts)) assert.equal(now(name), text);
+  assert.deepEqual(await listed(), ['dinners', 'menus, as my own words', 'trips', 'walks']);
+
+  await d.phone.change('DELETE', `/accounts/${id}`);
+  await until('the row is gone', () => d.rows('SELECT id FROM accounts WHERE id = ?', id).length === 0);
+  const refs = [id, ...parts].map((x) => `from:${x}`);
+  const authority = d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
+  await d.phone.change('POST', '/memory/purge', { refs, authority });
+  await d.host.port('purger').idle();
+
+  // It is in no older version either.
+  assert.deepEqual([now('dinners'), now('menus')], [null, texts.menus]);
+  assert.deepEqual([now('trips'), now('walks')], [trips, texts.walks]);
+  for await (const { path, text } of d.host.port('homeRepo').versions())
+    assert.doesNotMatch(text, /Pelican/, path);
+  for (const table of ['proposals', 'client_ops', 'cards', 'events', 'messages', 'home_changes'])
+    assert.doesNotMatch(JSON.stringify(d.rows(`SELECT * FROM ${table}`)), /Pelican/, table);
+  const [first, second, ...others] = await listed();
+  assert.deepEqual([first, second?.split(',')[0], others], ['menus, as my own words', 'trips', ['walks']]);
 });
 
 test('daemon.connections_stranger: a device that the owner is still asked about enters nothing into a connection, and nothing of it comes in later', async (t) => {

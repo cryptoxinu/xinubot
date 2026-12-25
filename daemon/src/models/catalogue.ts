@@ -118,6 +118,8 @@ export class Catalogue {
   readonly #running = new Map<string, Promise<void>>();
   readonly #timers = new Map<string, { cancel(): void }>();
   readonly #failures = new Map<string, number>();
+  /** The key, by its number, with which each was last asked for its list. */
+  readonly #asked = new Map<string, number>();
   /** Models that a provider said it does not have, by profile. */
   readonly #denied = new Map<string, Map<string, Denial>>();
   #signal: AbortSignal = AbortSignal.abort();
@@ -168,6 +170,12 @@ export class Catalogue {
       );
   }
 
+  /** Whether nobody has asked for its list yet with the key that it has now. */
+  isNew(p: Profile): boolean {
+    const key = profileKey(p);
+    return p.kind === 'endpoint' && !this.#listed.has(key) && this.#asked.get(key) !== p.binding;
+  }
+
   /** Fetches when no list was read yet. */
   want(p: Profile): void {
     if (!this.#listed.has(profileKey(p))) this.soon(p);
@@ -192,23 +200,35 @@ export class Catalogue {
     return run;
   }
 
+  /** What this key opens. Nothing of it is kept, and the health list is not told. */
+  async look(p: EndpointProfile, key: string): Promise<FoundModel[]> {
+    const abort = new AbortController();
+    try {
+      return await this.#read(p, Promise.resolve(key), AbortSignal.any([abort.signal, this.#signal]));
+    } finally {
+      abort.abort();
+    }
+  }
+
+  #read(p: EndpointProfile, key: Promise<string | null>, signal: AbortSignal): Promise<FoundModel[]> {
+    const { clock } = this.#o;
+    const work = (async () => fetchCatalogue(p, await key, signal, clock.now()))();
+    const late = (): XinuError => new XinuError('timeout', 'its catalogue took longer than 10 seconds');
+    return withDeadline(clock, FETCH_MS, work, late);
+  }
+
   async #fetch(p: EndpointProfile): Promise<void> {
     const key = profileKey(p);
     const { clock, health, breakers } = this.#o;
     const began = clock.now();
     this.#timers.get(key)?.cancel();
+    this.#asked.set(key, p.binding);
     this.#publish(p);
     const abort = new AbortController();
     const stop = (): void => abort.abort();
     this.#signal.addEventListener('abort', stop, { once: true });
     try {
-      const work = (async () => fetchCatalogue(p, await this.#o.key(p), abort.signal, clock.now()))();
-      const found = await withDeadline(
-        clock,
-        FETCH_MS,
-        work,
-        () => new XinuError('timeout', 'its catalogue took longer than 10 seconds'),
-      );
+      const found = await this.#read(p, this.#o.key(p), abort.signal);
       this.#listed.set(key, { models: new Map(found.map((m) => [m.id, m])), at: clock.now() });
       this.#failures.delete(key);
       this.#o.onRead?.(p);

@@ -8,6 +8,7 @@ import { engineModule } from './engine/module.ts';
 import { waysIn } from './gateway/link.ts';
 import type { Address } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
+import { type PushOptions, pushModule } from './gateway/push/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import { connectionsModule } from './connections/module.ts';
 import type { ModuleEntry } from './host.ts';
@@ -27,6 +28,7 @@ import { claudePlanModule } from './runtime/claude-plan/index.ts';
 import { skillsModule } from './skills/module.ts';
 import type { DataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
+import { tasksModule } from './tasks/module.ts';
 import { coreToolsModule } from './tools/core-tools.ts';
 import { coreShellModule } from './tools/shell/module.ts';
 import { vaultModule } from './vault/module.ts';
@@ -48,6 +50,8 @@ export const modules = (o: {
   parts: () => Health[];
   /** Only a test gives it: an internet of its own. */
   web?: Pick<WebOptions, 'net' | 'ca'>;
+  /** Only a test gives it: its stand-in for Apple's push service. */
+  apple?: PushOptions;
   /** Only a test gives it: its server on this Mac stands for one of a vendor. */
   models?: Pick<ModelsOptions, 'vendorHere'>;
 }): ModuleEntry[] => [
@@ -59,13 +63,16 @@ export const modules = (o: {
   { module: modelControlModule() },
   { module: agentLoopModule() },
   // Claude on the owner's subscription (L39). A second runtime beside the native loop, chosen by the bot's model.
-  { module: claudePlanModule() },
+  // The login and per-thread work folders live under the data folder, by absolute path (R-147, audit N1).
+  { module: claudePlanModule({ dataDir: o.dir.root }) },
   { module: botsModule({ dir: o.dir }), whenPaused: true },
   { module: coreToolsModule({ folder: o.dir.root }) },
   { module: coreShellModule({ folder: o.dir.root }) },
   // A switch on the wall and its tile stay in step while the bots are paused.
   { module: houseModule({ dir: o.dir }), whenPaused: true },
   { module: skillsModule({ folder: o.dir.root }) },
+  // What the owner teaches a bot by talking (L89a), above skills and memory.
+  { module: tasksModule() },
   { module: webModule({ folder: o.dir.root, ...o.web }) },
   // The accounts of the owner. A pause and a removal of one count while Xinu Bot is paused as well.
   {
@@ -97,4 +104,6 @@ export const modules = (o: {
       release: BUILD_KIND === 'release',
     }),
   },
+  // What waits for the owner is told while paused too.
+  { module: pushModule({ apple: o.apple }), whenPaused: true },
 ];

@@ -103,7 +103,7 @@ struct LinkHelp: View {
     case .notVerified, .notListed:
       Pill("Pair again", size: .large, id: "link.pair_again") {
         done()
-        client?.beginPairing(.newKeys)
+        client?.beginPairing(.afterRestore)
       }
       retry(.pale)
     default: EmptyView()
