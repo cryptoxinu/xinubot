@@ -28,7 +28,7 @@ final class MemoryStorage: StateStorage {
 
 struct NoPlace: PlaceMemory {
   func load() -> BackupPlace? { nil }
-  func save(_ place: BackupPlace) {}
+  func save(_ place: BackupPlace?) {}
 }
 
 struct NoCommands: CommandRunner {
