@@ -321,7 +321,7 @@ const vaultWraps = (n: number): JsonObject[] =>
   }));
 const choice = (extra: JsonObject): JsonObject =>
   owner('vault_choice', {
-    ...{ item: id('itm'), version: 3, choice: 'ask', places: [], everyBot: true, bots: [], ...extra },
+    ...{ item: id('itm'), version: 3, count: 4, choice: 'ask', places: [], everyBot: true, bots: [], ...extra },
   });
 good('owner, vault set up', 'OwnerBody', owner('vault_setup', { ownerPub: publicKey, wraps: vaultWraps(1) }));
 good(

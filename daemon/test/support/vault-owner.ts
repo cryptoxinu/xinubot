@@ -3,13 +3,20 @@ import type {
   OwnerSigned,
   VaultChoice,
   VaultEnvelopeAnswer,
+  VaultItem,
   VaultKeysAnswer,
   VaultLock,
   VaultLocksAnswer,
   VaultNewLock,
   VaultSaid,
 } from '@xinu/proto';
-import { canonicalJson, parseSignedBody, parseVaultSaid, sha256Hex, verifySignature } from '@xinu/proto/signing';
+import {
+  canonicalJson,
+  parseSignedBody,
+  parseVaultSaid,
+  sha256Hex,
+  verifySignature,
+} from '@xinu/proto/signing';
 import { locksText } from '../../src/vault/rekey.ts';
 import { type FakeVault, VaultRefusal, textOf, wrapOf } from './fake-vault.ts';
 import type { ScriptedDevice } from './scripted-client.ts';
@@ -69,10 +76,13 @@ export function vaultOwner(phone: ScriptedDevice, vault: FakeVault): VaultOwner 
     },
     async signChoice(item, choice, change = {}) {
       const { envelope, ownerWrap, hostPub } = await envelopeFor(item);
+      const { item: now } = (await phone.call('GET', `/vault/items/${item}`)) as unknown as {
+        item?: VaultItem;
+      };
       const key = PairOfKeys.of(chip.open(ownerWrap));
       const hostWrap = sealFor(hostPub ?? '', key.open(textOf(envelope.owner)));
       return phone.own({
-        ...{ kind: 'vault_choice', item, version: envelope.version, choice },
+        ...{ kind: 'vault_choice', item, version: envelope.version, count: (now?.count ?? 0) + 1, choice },
         ...{ places: [], everyBot: true, bots: [] },
         ...(choice === 'always' ? { hostWrap } : {}),
         ...change,
@@ -117,7 +127,9 @@ export function vaultOwner(phone: ScriptedDevice, vault: FakeVault): VaultOwner 
     },
     async rekey(change) {
       const next = await x.prepareRekey(change);
-      await phone.change('POST', '/vault/rekey', { authority: phone.own(next.body) as unknown as JsonObject });
+      await phone.change('POST', '/vault/rekey', {
+        authority: phone.own(next.body) as unknown as JsonObject,
+      });
       return next.owner;
     },
     async open(item) {

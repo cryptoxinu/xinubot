@@ -809,7 +809,14 @@ export interface VaultFieldShown {
   value?: string;
 }
 
-/** An item as its owner's devices list it. It never holds a secret value. `everyBot`: every bot of the space may ask for it; else those in `bots`. `isProvisional`: the Mac seals it for the owner once the vault is set up. */
+/** The places and bots of a choice that the owner signed. */
+export interface VaultSignedScope {
+  places: VaultPlace[];
+  everyBot: boolean;
+  bots: string[];
+}
+
+/** An item as its owner's devices list it. It never holds a secret value. `everyBot`: every bot of the space may ask for it; else those in `bots`. `isProvisional`: the Mac seals it for the owner once the vault is set up. `count`: how often the choice was changed; the next one signed has one more. `closing`: it is no longer on "Always", or for less, and Xinu Host has not answered yet. `lastSigned`: what the owner's last signature for "Always" covered. */
 export interface VaultItem {
   id: ItemId;
   space: Slug;
@@ -824,6 +831,9 @@ export interface VaultItem {
   version: number;
   choice: VaultChoice;
   limit?: CardLimit;
+  count: number;
+  closing?: boolean;
+  lastSigned?: VaultSignedScope;
   isProvisional: boolean;
   uses: number;
   lastUse?: VaultUse;
@@ -2867,6 +2877,7 @@ export interface VaultLock {
   version: number;
   space: Slug;
   kind: VaultKind;
+  title?: string;
   fields: VaultFieldName[];
   owner: VaultWrap;
 }
@@ -2950,10 +2961,12 @@ export interface VaultAddRequest {
   words?: VaultGivenWords;
 }
 
+/** `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written. */
 export interface VaultAddAnswer {
   chip: VaultChip;
   messageId?: MessageId;
   runId?: RunId;
+  leftOut?: string[];
 }
 
 /** entry names one value inside a bundle. */
@@ -3782,7 +3795,7 @@ export interface VaultWrap {
   sealed: string;
 }
 
-/** One version of an item. Everything beside `sealed` and `owner` is bound into the seal. `installation`: the random name of the vault that made it. Without `owner` it is provisional; `recovery` is then its key for the paper key, so that it opens on another Mac. */
+/** One version of an item. Everything beside `sealed` and `owner` is bound into the seal. `installation`: the random name of the vault that made it. Without `owner` it is provisional; `recovery` is then its key for the paper key, so that it opens on another Mac. `title`: what the item was called when it was sealed; a device compares it before the owner signs. */
 export interface VaultEnvelope {
   v: 1;
   installation: string;
@@ -3790,6 +3803,7 @@ export interface VaultEnvelope {
   version: number;
   space: Slug;
   kind: VaultKind;
+  title?: string;
   fields: VaultFieldName[];
   sealed: string;
   owner?: VaultWrap;
@@ -3808,6 +3822,7 @@ export interface VaultKnown {
 export interface VaultSealItem {
   item: ItemId;
   kind: VaultKind;
+  title?: string;
   fields: VaultField[];
   said: string[];
   known: VaultKnown[];
@@ -3861,10 +3876,17 @@ export interface VaultSetupParams {
   owner: OwnerSigned;
 }
 
-/** With `nonce` the answer has `said`, for a device that checks it. `asks`: the devices that want to be let in. */
+/** With `nonce` the answer has `said`, for a device that checks it. `asks`: the devices that want to be let in. `item`: the answer has `chosen`, what Xinu Host holds for that item. */
 export interface VaultKeysParams {
   nonce?: string;
   asks?: VaultWord[];
+  item?: ItemId;
+}
+
+/** The choice for an item as Xinu Host holds it, which is what a release is checked against. */
+export interface VaultHeld {
+  choice: VaultChoice;
+  count: number;
 }
 
 /** The first device after the paper key was typed at Xinu Host (rule 31). */
@@ -3889,6 +3911,7 @@ export interface VaultKeysResult {
   hostPub: string;
   ownerPub?: string;
   recoveryPub?: string;
+  chosen?: VaultHeld;
   said?: VaultWord;
 }
 
@@ -3900,10 +3923,11 @@ export interface VaultScope {
   limit?: CardLimit;
 }
 
-/** With `owner` the choice is the signed one. Without it only what is narrower than the choice in force is taken. `envelope`: the version that `always` opens. `open`: the versions with a wrap for this Mac, which are sealed anew when `always` ends. */
+/** With `owner` the choice is the signed one. Without it only what is narrower than the choice in force is taken. `count`: only a newer choice than the one in force is taken; of two with the same count the narrower one holds. `envelope`: the version that `always` opens. `open`: the versions with a wrap for this Mac, which are sealed anew when `always` ends. */
 export interface VaultChooseParams {
   item: ItemId;
   choice: VaultChoice;
+  count: number;
   scope: VaultScope;
   owner?: OwnerSigned;
   envelope?: VaultEnvelope;
@@ -4334,6 +4358,7 @@ export interface ReceivedTypes {
   "VaultUseEnd": VaultUseEnd;
   "VaultUse": VaultUse;
   "VaultFieldShown": VaultFieldShown;
+  "VaultSignedScope": VaultSignedScope;
   "VaultItem": VaultItem;
   "TextBlock": TextBlock;
   "AttachmentBlock": AttachmentBlock;
@@ -4810,6 +4835,7 @@ export interface ReceivedTypes {
   "VaultSettleItem": VaultSettleItem;
   "VaultSetupParams": VaultSetupParams;
   "VaultKeysParams": VaultKeysParams;
+  "VaultHeld": VaultHeld;
   "VaultLetInParams": VaultLetInParams;
   "VaultLetInResult": VaultLetInResult;
   "VaultPaperResult": VaultPaperResult;

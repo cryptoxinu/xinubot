@@ -9,11 +9,14 @@ import type {
 import { metaOf, putMeta } from '../backup/claim.ts';
 import { XinuError } from '../errors.ts';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
+import { onBotRemoved } from '../bots/ends.ts';
 import { HealthReports } from '../engine/health.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { HOST_KEY, asksIn } from './asks.ts';
+import { type Wanted, withoutBot } from './choice.ts';
+import { type Chosen, Choices } from './choices.ts';
 import { keptInFiles, leaveFiles, withoutItem } from './files.ts';
 import { type Rename, forgetAgain, forgottenIn, keptWords, leftOpen, rename, writeSettled } from './items.ts';
 import { dropRekey, finishRekey, noteRekey, sealsFor, waitingRekey } from './rekey.ts';
@@ -38,6 +41,8 @@ export interface VaultPort {
   setUp(body: Setup, signed: OwnerSigned): Promise<void>;
   /** Another key of the owner for everything in the vault (rule 33). A stop in between is finished at the next start. */
   rekey(body: Rekey, signed: OwnerSigned): Promise<void>;
+  /** What the owner wants of one item, from the row to Xinu Host. `writeChoice` ends it. */
+  choose(by: string, read: (t: Tx) => Wanted): Promise<Chosen>;
   /** What Xinu Host says of the public halves, signed for the device that sent the nonce. */
   keysFor(nonce: string): Promise<VaultWord>;
   /** Asks Xinu Host to let a device in with the paper key, if that was typed there (rule 31). */
@@ -51,6 +56,8 @@ declare module '../host.ts' {
   }
 }
 
+/** How long until Xinu Host is asked again, once it did not answer. */
+const WAITS = [2_000, 5_000, 15_000, 60_000] as const;
 /** Items in one call. Each brings its versions, and what the owner said of each. */
 const AT_ONCE = 10;
 
@@ -71,9 +78,37 @@ export function vaultModule(): DaemonModule {
   let host: Host;
   const health = new HealthReports();
   let follows = false;
+  let hasStopped = false;
+
+  const choices = new Choices({
+    ...{ store: () => host.store, helper: () => host.optional('helper'), clock: () => host.clock },
+    ...{ audit: () => host.port('audit'), log: () => host.log, later: () => later(WAITS[0]) },
+  });
+  let timer: { cancel(): void } | null = null;
+  let tries = 0;
+  /** What Xinu Host does not hold yet is brought to it as soon as it answers again. */
+  function later(ms: number): void {
+    if (timer !== null || hasStopped) return;
+    timer = host.clock.setTimer(ms, () => {
+      timer = null;
+      void settle().then(
+        () => (tries = 0),
+        (e: unknown) => {
+          host.log.error('vault.settle_failed', e);
+          later(WAITS[Math.min(++tries, WAITS.length - 1)] ?? ms);
+        },
+      );
+    });
+  }
+
+  /** The choices first: which versions this Mac may still open hangs on them. */
+  async function settle(): Promise<void> {
+    await choices.settle();
+    await settleVersions();
+  }
 
   /** Each start tries all of them again, so what this Mac cannot open now is sealed once it can. */
-  async function settle(): Promise<void> {
+  async function settleVersions(): Promise<void> {
     const helper = host.optional('helper');
     // Before the set-up nobody has a key, after the last device went nobody has it any more, and what is sealed for a
     // key that is about to go would open for nobody.
@@ -234,7 +269,11 @@ export function vaultModule(): DaemonModule {
       );
       h.provide('vault', {
         ...{ settle, setUp, rekey, keysFor, letIn },
+        choose: (by, read) => choices.choose(by, read),
         rename: (t, o) => rename(t, { ...o, clock: h.clock, audit: h.port('audit') }),
+      });
+      onBotRemoved((t, { slug }) => {
+        if (withoutBot(t, slug, { clock: h.clock, audit: h.port('audit') })) later(0);
       });
       h.extend('revocationLedger', (ledger) =>
         ledger.onPurged('itm_', {
@@ -259,7 +298,15 @@ export function vaultModule(): DaemonModule {
       if (!follows) h.store.onCommit((events) => health.saw(events));
       follows = true;
       await sameKey().catch((e: unknown) => h.log.error('vault.keys_failed', e));
-      await settle().catch((e: unknown) => h.log.error('vault.settle_failed', e));
+      await settle().catch((e: unknown) => {
+        h.log.error('vault.settle_failed', e);
+        later(WAITS[0]);
+      });
+    },
+    stop() {
+      hasStopped = true;
+      timer?.cancel();
+      return Promise.resolve();
     },
   };
 }

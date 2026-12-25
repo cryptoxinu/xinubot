@@ -1930,7 +1930,7 @@ public struct VaultWrap: Codable, Sendable, Equatable {
   }
 }
 
-/// One version of an item. Everything beside `sealed` and `owner` is bound into the seal. `installation`: the random name of the vault that made it. Without `owner` it is provisional; `recovery` is then its key for the paper key, so that it opens on another Mac.
+/// One version of an item. Everything beside `sealed` and `owner` is bound into the seal. `installation`: the random name of the vault that made it. Without `owner` it is provisional; `recovery` is then its key for the paper key, so that it opens on another Mac. `title`: what the item was called when it was sealed; a device compares it before the owner signs.
 public struct VaultEnvelope: Codable, Sendable, Equatable {
   public let v: Int
   public var installation: String
@@ -1938,18 +1938,20 @@ public struct VaultEnvelope: Codable, Sendable, Equatable {
   public var version: Int
   public var space: Slug
   public var kind: VaultKind
+  public var title: String?
   public var fields: [VaultFieldName]
   public var sealed: String
   public var owner: VaultWrap?
   public var recovery: VaultWrap?
 
-  public init(installation: String, item: ItemId, version: Int, space: Slug, kind: VaultKind, fields: [VaultFieldName], sealed: String, owner: VaultWrap? = nil, recovery: VaultWrap? = nil) {
+  public init(installation: String, item: ItemId, version: Int, space: Slug, kind: VaultKind, title: String? = nil, fields: [VaultFieldName], sealed: String, owner: VaultWrap? = nil, recovery: VaultWrap? = nil) {
     self.v = 1
     self.installation = installation
     self.item = item
     self.version = version
     self.space = space
     self.kind = kind
+    self.title = title
     self.fields = fields
     self.sealed = sealed
     self.owner = owner
@@ -1957,7 +1959,7 @@ public struct VaultEnvelope: Codable, Sendable, Equatable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, installation, item, version, space, kind, fields, sealed, owner, recovery
+    case v, installation, item, version, space, kind, title, fields, sealed, owner, recovery
   }
 
   public init(from decoder: any Decoder) throws {
@@ -1969,6 +1971,7 @@ public struct VaultEnvelope: Codable, Sendable, Equatable {
     self.version = try values.decode(Int.self, forKey: .version)
     self.space = try values.decode(Slug.self, forKey: .space)
     self.kind = try values.decode(VaultKind.self, forKey: .kind)
+    self.title = try values.decodeIfPresent(String.self, forKey: .title)
     self.fields = try values.decode([VaultFieldName].self, forKey: .fields)
     self.sealed = try values.decode(String.self, forKey: .sealed)
     self.owner = try values.decodeIfPresent(VaultWrap.self, forKey: .owner)
@@ -1995,13 +1998,15 @@ public struct VaultKnown: Codable, Sendable, Equatable {
 public struct VaultSealItem: Codable, Sendable, Equatable {
   public var item: ItemId
   public var kind: VaultKind
+  public var title: String?
   public var fields: [VaultField]
   public var said: [String]
   public var known: [VaultKnown]
 
-  public init(item: ItemId, kind: VaultKind, fields: [VaultField], said: [String], known: [VaultKnown]) {
+  public init(item: ItemId, kind: VaultKind, title: String? = nil, fields: [VaultField], said: [String], known: [VaultKnown]) {
     self.item = item
     self.kind = kind
+    self.title = title
     self.fields = fields
     self.said = said
     self.known = known
@@ -2131,14 +2136,27 @@ public struct VaultSetupParams: Codable, Sendable, Equatable {
   }
 }
 
-/// With `nonce` the answer has `said`, for a device that checks it. `asks`: the devices that want to be let in.
+/// With `nonce` the answer has `said`, for a device that checks it. `asks`: the devices that want to be let in. `item`: the answer has `chosen`, what Xinu Host holds for that item.
 public struct VaultKeysParams: Codable, Sendable, Equatable {
   public var nonce: String?
   public var asks: [VaultWord]?
+  public var item: ItemId?
 
-  public init(nonce: String? = nil, asks: [VaultWord]? = nil) {
+  public init(nonce: String? = nil, asks: [VaultWord]? = nil, item: ItemId? = nil) {
     self.nonce = nonce
     self.asks = asks
+    self.item = item
+  }
+}
+
+/// The choice for an item as Xinu Host holds it, which is what a release is checked against.
+public struct VaultHeld: Codable, Sendable, Equatable {
+  public var choice: VaultChoice
+  public var count: Int
+
+  public init(choice: VaultChoice, count: Int) {
+    self.choice = choice
+    self.count = count
   }
 }
 
@@ -2179,12 +2197,14 @@ public struct VaultKeysResult: Codable, Sendable, Equatable {
   public var hostPub: String
   public var ownerPub: String?
   public var recoveryPub: String?
+  public var chosen: VaultHeld?
   public var said: VaultWord?
 
-  public init(hostPub: String, ownerPub: String? = nil, recoveryPub: String? = nil, said: VaultWord? = nil) {
+  public init(hostPub: String, ownerPub: String? = nil, recoveryPub: String? = nil, chosen: VaultHeld? = nil, said: VaultWord? = nil) {
     self.hostPub = hostPub
     self.ownerPub = ownerPub
     self.recoveryPub = recoveryPub
+    self.chosen = chosen
     self.said = said
   }
 }
@@ -2204,18 +2224,20 @@ public struct VaultScope: Codable, Sendable, Equatable {
   }
 }
 
-/// With `owner` the choice is the signed one. Without it only what is narrower than the choice in force is taken. `envelope`: the version that `always` opens. `open`: the versions with a wrap for this Mac, which are sealed anew when `always` ends.
+/// With `owner` the choice is the signed one. Without it only what is narrower than the choice in force is taken. `count`: only a newer choice than the one in force is taken; of two with the same count the narrower one holds. `envelope`: the version that `always` opens. `open`: the versions with a wrap for this Mac, which are sealed anew when `always` ends.
 public struct VaultChooseParams: Codable, Sendable, Equatable {
   public var item: ItemId
   public var choice: VaultChoice
+  public var count: Int
   public var scope: VaultScope
   public var owner: OwnerSigned?
   public var envelope: VaultEnvelope?
   public var open: [VaultSettleItem]
 
-  public init(item: ItemId, choice: VaultChoice, scope: VaultScope, owner: OwnerSigned? = nil, envelope: VaultEnvelope? = nil, open: [VaultSettleItem]) {
+  public init(item: ItemId, choice: VaultChoice, count: Int, scope: VaultScope, owner: OwnerSigned? = nil, envelope: VaultEnvelope? = nil, open: [VaultSettleItem]) {
     self.item = item
     self.choice = choice
+    self.count = count
     self.scope = scope
     self.owner = owner
     self.envelope = envelope

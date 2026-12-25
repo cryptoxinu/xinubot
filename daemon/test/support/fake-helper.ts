@@ -177,6 +177,7 @@ export class FakeHelper {
       if (this.#o.delayMs !== undefined) await new Promise((resolve) => setTimeout(resolve, this.#o.delayMs));
       this.raw(`${JSON.stringify({ jsonrpc: '2.0', id, result: answer })}\n`);
     } catch (e) {
+      if (e instanceof VaultRefusal) return this.#refuse(id, new Refusal(e.code, e.message));
       this.#refuse(id, e instanceof Refusal ? e : new Refusal('tool_failed', 'the fixture failed'));
     }
   }

@@ -226,5 +226,10 @@
     "path": "daemon/test/house/find.test.ts",
     "reason": "The public type of a service, `_shelly._tcp`, and invented names under it, put together from parts since",
     "commits": ["3ee48c7f0890694525e2a0cd00099b6d26f8a1ae"]
+  },
+  {
+    "rule": "private-ip",
+    "path": "proto/vectors/origins-v1.json",
+    "reason": "Invented addresses in the ranges that every home network has: the one rule for origins takes http there and nowhere else"
   }
 ]

@@ -56,7 +56,7 @@ export class FakeVault {
   ownerPub: string | null = null;
   /** Checks who signed, as the real one does with its own keys. */
   verify: (s: OwnerSigned) => OwnerBody = (s) => JSON.parse(s.body) as OwnerBody;
-  readonly chosen = new Map<string, { choice: VaultChoice; body?: string }>();
+  readonly chosen = new Map<string, { choice: VaultChoice; count: number; body?: string; isGone?: true }>();
   readonly #used = new Set<string>();
   readonly #undo = new Map<string, { key: Buffer; opened: Map<string, string> }>();
   seals = 0;
@@ -124,6 +124,7 @@ export class FakeVault {
     const [item, version] = [of?.envelope.item ?? g.item, (of?.newest ?? 0) + 1];
     const envelope: VaultEnvelope = {
       ...{ v: 1, installation: this.installation, item, version, space, kind: g.kind },
+      ...(g.title === undefined ? {} : { title: g.title }),
       fields: fields.map(({ name, secret }) => ({ name, secret })),
       sealed: lock(key, JSON.stringify(fields)),
       ...(owner === null ? {} : { owner: wrap(key, owner) }),
@@ -166,7 +167,7 @@ export class FakeVault {
 
   forget(item: string): { ok: boolean } {
     this.forgets.push(item);
-    this.chosen.delete(item);
+    this.chosen.set(item, { choice: 'never', count: this.chosen.get(item)?.count ?? 0, isGone: true });
     for (const name of this.#undo.keys()) if (name.startsWith(`${item} `)) this.#undo.delete(name);
     return { ok: true };
   }
@@ -178,13 +179,15 @@ export class FakeVault {
   /** The signing key of a device, as Xinu Host has it from the pairing. */
   signPubOf: (deviceId: string) => string | undefined = () => undefined;
 
-  keys({ nonce, asks = [] }: VaultKeysParams = {}): VaultKeysResult {
+  keys({ nonce, asks = [], item }: VaultKeysParams = {}): VaultKeysResult {
+    const held = this.chosen.get(item ?? '') ?? { choice: 'ask' as const, count: 0 };
+    const chosen = { choice: held.choice, count: held.count };
     const pubs = {
       hostPub: this.#host.pub,
       ...(this.ownerPub === null ? {} : { ownerPub: this.ownerPub }),
       ...(this.recoveryPub === null ? {} : { recoveryPub: this.recoveryPub }),
     };
-    if (nonce === undefined) return pubs;
+    if (nonce === undefined) return { ...pubs, ...(item === undefined ? {} : { chosen }) };
     const devices = asks.flatMap(({ body, signature }) => {
       const { deviceId, vaultPub } = JSON.parse(body) as VaultAsk;
       const known = verifySignature(body, signature, this.signPubOf(deviceId) ?? '');
@@ -228,12 +231,25 @@ export class FakeVault {
     return { ownerPub: key.pub, let: key.letIn(deviceId, vaultPub) };
   }
 
-  /** As `Choice.swift` has it: more needs the signature, less holds before the answer and gives a new key. */
+  /**
+   * As `Choice.swift` has it: more needs the signature, less holds before the answer and gives a new key, and of two
+   * with the same number the narrower one holds.
+   */
   choose(p: VaultChooseParams): VaultChooseResult {
-    const old = this.chosen.get(p.item) ?? { choice: 'ask' as const };
+    const old = this.chosen.get(p.item) ?? { choice: 'ask' as const, count: 0 };
+    if (old.isGone === true) throw new VaultRefusal('it was removed', 'not_found');
+    const isRepeat = p.owner !== undefined && old.body === p.owner.body;
+    if (!isRepeat && (p.owner === undefined ? p.count < old.count : p.count <= old.count))
+      throw new VaultRefusal('a newer choice holds', 'conflict');
+    const { count } = p;
     if (p.owner !== undefined) {
       const body = this.verify(p.owner);
-      if (body.kind !== 'vault_choice' || body.item !== p.item || body.choice !== p.choice)
+      if (
+        body.kind !== 'vault_choice' ||
+        body.item !== p.item ||
+        body.choice !== p.choice ||
+        body.count !== count
+      )
         throw new VaultRefusal('another choice was signed', 'approval_mismatch');
       if (old.body !== p.owner.body) this.#once(p.owner);
       if (p.choice === 'always') {
@@ -241,13 +257,13 @@ export class FakeVault {
         const { envelope } = p;
         if (envelope?.version !== body.version) throw new VaultRefusal('another item', 'approval_mismatch');
         this.#open(envelope, hostWrap);
-        this.chosen.set(p.item, { choice: 'always', body: p.owner.body });
+        this.chosen.set(p.item, { choice: 'always', count, body: p.owner.body });
         return { hostWrap, items: [] };
       }
-      this.chosen.set(p.item, { choice: p.choice, body: p.owner.body });
+      this.chosen.set(p.item, { choice: p.choice, count, body: p.owner.body });
     } else {
       if (RANK[p.choice] > RANK[old.choice]) throw new VaultRefusal('the owner signs it', 'needs_approval');
-      this.chosen.set(p.item, p.choice === 'always' ? old : { choice: p.choice });
+      this.chosen.set(p.item, p.choice === 'always' ? { ...old, count } : { choice: p.choice, count });
     }
     if (p.choice === 'always' || this.ownerPub === null) return { items: [] };
     return this.settle({ items: p.open });
@@ -261,7 +277,6 @@ export class FakeVault {
         const { item, version } = envelope;
         if (envelope.installation !== this.installation) return { item, version };
         const old = this.#open(envelope, hostWrap);
-        if (this.chosen.get(item)?.choice === 'always') this.chosen.delete(item);
         const key = randomBytes(32);
         const name = `${envelope.item} ${envelope.version}`;
         if (this.#undo.delete(name)) this.#hold(envelope.item, envelope.version, key);

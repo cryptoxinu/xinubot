@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, describe, test } from 'node:test';
 import type { JsonObject, VaultEnvelope, VaultItem, VaultWrap } from '@xinu/proto';
+import { withoutBot } from '../../src/vault/choice.ts';
 import { KINDS, type Kind } from '../../src/vault/kinds.ts';
 import { live, rowsOf } from '../support/lived.ts';
 import { textOf } from '../support/fake-vault.ts';
@@ -136,6 +137,145 @@ test('choice.back_at_once: what is asked about or shut can be made narrower or w
   await change({ choice: 'never' });
   await assert.rejects(change({ choice: 'ask' }), { code: 'needs_approval' });
   await assert.rejects(change({ choice: 'ask', authority: {} }), { code: 'invalid_argument' });
+});
+
+const always = (x: VaultLab, id: string): Promise<JsonObject> => x.choose(id, 'always');
+const itemOf = async (x: VaultLab, id: string): Promise<VaultItem | undefined> =>
+  (await listed(x)).find((i) => i.id === id);
+
+test('choice.last_word: "Ask me" wins against an "Always" that is under way, in either order', async (t) => {
+  for (const order of ['the "Always" is held first', 'the "Ask me" is held first']) {
+    const { x, id } = await ready(t);
+    const authority = (await x.signChoice(id, 'always')) as unknown as JsonObject;
+    const real = x.mac.vault.choose.bind(x.mac.vault);
+    const ask = (): Promise<JsonObject> =>
+      x.phone.change('POST', `/vault/items/${id}/choice`, { choice: 'ask' });
+    let isFirst = true;
+    x.mac.vault.choose = (p) => {
+      if (!isFirst) return real(p);
+      isFirst = false;
+      // The answer to "Always" is on its way while "Ask me" goes all the way through.
+      if (order.startsWith('the "Always"')) {
+        const held = real(p);
+        return ask().then(() => held) as never;
+      }
+      return ask().then(() => real(p)) as never;
+    };
+    await assert.rejects(
+      x.phone.change('POST', `/vault/items/${id}/choice`, { authority }),
+      { code: 'conflict' },
+      order,
+    );
+    await x.g.host.port('vault').settle();
+    const item = await itemOf(x, id);
+    assert.deepEqual([item?.choice, item?.closing], ['ask', undefined], order);
+    assert.equal(x.mac.vault.chosen.get(id)?.choice, 'ask', order);
+    assert.equal(wrapIn(x), null, order);
+    // And the next word of the owner counts again.
+    x.mac.vault.choose = real;
+    await always(x, id);
+    assert.equal((await itemOf(x, id))?.choice, 'always');
+  }
+});
+
+test('choice.closing: while Xinu Host is away the list says that it is still closing, and the tap goes through', async (t) => {
+  const { x, id } = await ready(t);
+  await always(x, id);
+  const real = x.mac.vault.choose.bind(x.mac.vault);
+  x.mac.vault.choose = () => {
+    throw new Error('it does not answer');
+  };
+  const answer = await x.choose(id, 'ask', null);
+  const its = answer['item'] as unknown as VaultItem;
+  assert.deepEqual([its.choice, its.closing], ['ask', true]);
+  assert.equal(x.mac.vault.chosen.get(id)?.choice, 'always');
+  // The same tap once more, and what lets bots do more is not taken meanwhile.
+  assert.equal(((await x.choose(id, 'ask', null))['item'] as unknown as VaultItem).closing, true);
+  await assert.rejects(always(x, id));
+  await assert.rejects(x.g.host.port('vault').settle());
+  assert.equal((await itemOf(x, id))?.choice, 'ask');
+
+  x.mac.vault.choose = real;
+  await x.g.host.port('vault').settle();
+  const now = await itemOf(x, id);
+  assert.deepEqual([now?.choice, now?.closing], ['ask', undefined]);
+  assert.equal(x.mac.vault.chosen.get(id)?.choice, 'ask');
+  assert.equal(wrapIn(x), null);
+});
+
+test('choice.left_behind: an "Always" that Xinu Host took and the daemon never wrote is closed again', async (t) => {
+  const { x, id } = await ready(t);
+  const authority = (await x.signChoice(id, 'always')) as unknown as JsonObject;
+  const real = x.mac.vault.choose.bind(x.mac.vault);
+  x.mac.vault.choose = (p) => {
+    real(p);
+    x.mac.vault.choose = real;
+    throw new Error('the answer was lost');
+  };
+  await assert.rejects(x.phone.change('POST', `/vault/items/${id}/choice`, { authority }));
+  assert.deepEqual([(await itemOf(x, id))?.choice, (await itemOf(x, id))?.closing], ['ask', undefined]);
+  await x.g.host.port('vault').settle();
+  assert.equal(x.mac.vault.chosen.get(id)?.choice, 'ask');
+});
+
+test('choice.removed: nothing is chosen any more for an item that was removed, also when Xinu Host was away', async (t) => {
+  const { x, id } = await ready(t);
+  await always(x, id);
+  const real = x.mac.vault.forget.bind(x.mac.vault);
+  x.mac.vault.forget = () => {
+    throw new Error('it does not answer');
+  };
+  await x.phone.change('POST', `/vault/items/${id}/forget`);
+  assert.equal(x.mac.vault.chosen.get(id)?.choice, 'always');
+  x.mac.vault.forget = real;
+  await x.g.host.port('vault').settle();
+  assert.equal(x.mac.vault.chosen.get(id)?.isGone, true);
+});
+
+test('choice.places: only an address in the one form is signed or taken', async (t) => {
+  const { x, id } = await ready(t);
+  for (const origin of [
+    'http://shop.example',
+    'https://SHOP.example',
+    'https://bücher.example',
+    'shop.example',
+  ]) {
+    const places = [{ kind: 'site', origin }];
+    await assert.rejects(x.choose(id, 'always', { places }), { code: 'invalid_argument' }, origin);
+    await assert.rejects(
+      x.phone.change('POST', `/vault/items/${id}/choice`, { choice: 'ask', places }),
+      { code: 'invalid_argument' },
+      origin,
+    );
+  }
+  const places = [{ kind: 'site', origin: 'http://printer.example.local' }];
+  await x.choose(id, 'always', { places });
+  const signed = { places, everyBot: true, bots: [] };
+  assert.deepEqual((await itemOf(x, id))?.lastSigned, signed);
+  // What was slipped in since then can be told from it.
+  await x.choose(id, 'ask', null);
+  await x.phone.change('POST', `/vault/items/${id}/choice`, {
+    ...{ choice: 'ask', places: [...places, { kind: 'site', origin: 'https://shop.example' }] },
+  });
+  const now = await itemOf(x, id);
+  assert.deepEqual([now?.places.length, now?.lastSigned], [2, signed]);
+});
+
+test('choice.bot_removed: a bot that is gone is in no choice any more, and nothing stays open for it', async (t) => {
+  const { x, id } = await ready(t);
+  await x.say(x.g.thread(), 'my netflix login is sam@example.com / Trout77!x');
+  const other = x.items().find((i) => i.id !== id)?.id ?? '';
+  await x.choose(id, 'always', { everyBot: false, bots: ['ada'] });
+  await x.choose(other, 'always', { everyBot: false, bots: ['ada', 'primary'] });
+  x.g.host.store.tx((t) => withoutBot(t, 'ada', { clock: x.g.host.clock, audit: x.g.host.port('audit') }));
+  await x.g.host.port('vault').settle();
+  const [one, two] = [await itemOf(x, id), await itemOf(x, other)];
+  assert.deepEqual([one?.choice, one?.everyBot, one?.bots, one?.closing], ['ask', true, [], undefined]);
+  assert.deepEqual([two?.choice, two?.everyBot, two?.bots], ['always', false, ['primary']]);
+  assert.deepEqual(
+    [id, other].map((i) => x.mac.vault.chosen.get(i)?.choice),
+    ['ask', 'always'],
+  );
 });
 
 describe('the started daemon', { concurrency: 2 }, () => {

@@ -579,10 +579,10 @@
       }
     },
     "OwnerVaultChoice": {
-      "description": "`everyBot`: every bot of the item's space, and `bots` is empty. `hostWrap` only with `always`: the key of this version for the key of the Mac.",
+      "description": "`count`: one more than the choice of this item in force had, so that an older one never wins. `everyBot`: every bot of the item's space, and `bots` is empty. `hostWrap` only with `always`: the key of this version for the key of the Mac.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "item", "version", "choice", "places", "everyBot", "bots"],
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "item", "version", "count", "choice", "places", "everyBot", "bots"],
       "properties": {
         "v": { "const": 1 },
         "kind": { "const": "vault_choice" },
@@ -592,6 +592,7 @@
         "nonce": { "type": "string", "maxLength": 128 },
         "item": { "type": "string", "maxLength": 128 },
         "version": { "type": "integer", "minimum": 1 },
+        "count": { "type": "integer", "minimum": 1 },
         "choice": { "type": "string", "enum": ["always", "ask", "never"] },
         "places": { "type": "array", "items": { "$ref": "#/$defs/VaultPlace" }, "maxItems": 100 },
         "everyBot": { "type": "boolean" },

@@ -84,8 +84,19 @@
         "value": { "type": "string" }
       }
     },
+    "VaultSignedScope": {
+      "description": "The places and bots of a choice that the owner signed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["places", "everyBot", "bots"],
+      "properties": {
+        "places": { "type": "array", "items": { "$ref": "signing.json#/$defs/VaultPlace" } },
+        "everyBot": { "type": "boolean" },
+        "bots": { "type": "array", "items": { "type": "string", "maxLength": 64 } }
+      }
+    },
     "VaultItem": {
-      "description": "An item as its owner's devices list it. It never holds a secret value. `everyBot`: every bot of the space may ask for it; else those in `bots`. `isProvisional`: the Mac seals it for the owner once the vault is set up.",
+      "description": "An item as its owner's devices list it. It never holds a secret value. `everyBot`: every bot of the space may ask for it; else those in `bots`. `isProvisional`: the Mac seals it for the owner once the vault is set up. `count`: how often the choice was changed; the next one signed has one more. `closing`: it is no longer on \"Always\", or for less, and Xinu Host has not answered yet. `lastSigned`: what the owner's last signature for \"Always\" covered.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -100,6 +111,7 @@
         "bots",
         "version",
         "choice",
+        "count",
         "isProvisional",
         "uses",
         "createdAt",
@@ -119,6 +131,9 @@
         "version": { "type": "integer", "minimum": 1 },
         "choice": { "$ref": "#/$defs/VaultChoice" },
         "limit": { "$ref": "signing.json#/$defs/CardLimit" },
+        "count": { "type": "integer", "minimum": 0 },
+        "closing": { "type": "boolean" },
+        "lastSigned": { "$ref": "#/$defs/VaultSignedScope" },
         "isProvisional": { "type": "boolean" },
         "uses": { "type": "integer", "minimum": 0 },
         "lastUse": { "$ref": "#/$defs/VaultUse" },

@@ -12,3 +12,13 @@ CREATE TABLE vault_asks (
   ask TEXT NOT NULL CHECK (json_valid(ask)),
   created_at INTEGER NOT NULL
 ) STRICT;
+
+-- How often the choice for an item was changed. Xinu Host keeps the same number and takes only a newer choice, so that an
+-- "Always" that comes late never wins over the "Ask me" that followed it.
+ALTER TABLE vault_items ADD COLUMN choice_count INTEGER NOT NULL DEFAULT 0 CHECK (choice_count >= 0);
+-- `closing`: this row says less than Xinu Host may still hold. `asked`: a signed choice went there and is not written yet.
+ALTER TABLE vault_items ADD COLUMN choice_state TEXT NOT NULL DEFAULT 'held'
+  CHECK (choice_state IN ('held', 'closing', 'asked'));
+-- The places and bots of the last "Always" that the owner signed.
+ALTER TABLE vault_items ADD COLUMN signed_scope TEXT CHECK (json_valid(signed_scope));
+CREATE INDEX vault_items_unsettled ON vault_items (id) WHERE choice_state <> 'held';

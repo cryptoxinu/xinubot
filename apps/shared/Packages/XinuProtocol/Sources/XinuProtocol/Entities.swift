@@ -218,7 +218,20 @@ public struct VaultFieldShown: Codable, Sendable, Equatable {
   }
 }
 
-/// An item as its owner's devices list it. It never holds a secret value. `everyBot`: every bot of the space may ask for it; else those in `bots`. `isProvisional`: the Mac seals it for the owner once the vault is set up.
+/// The places and bots of a choice that the owner signed.
+public struct VaultSignedScope: Codable, Sendable, Equatable {
+  public var places: [VaultPlace]
+  public var everyBot: Bool
+  public var bots: [String]
+
+  public init(places: [VaultPlace], everyBot: Bool, bots: [String]) {
+    self.places = places
+    self.everyBot = everyBot
+    self.bots = bots
+  }
+}
+
+/// An item as its owner's devices list it. It never holds a secret value. `everyBot`: every bot of the space may ask for it; else those in `bots`. `isProvisional`: the Mac seals it for the owner once the vault is set up. `count`: how often the choice was changed; the next one signed has one more. `closing`: it is no longer on "Always", or for less, and Xinu Host has not answered yet. `lastSigned`: what the owner's last signature for "Always" covered.
 public struct VaultItem: Codable, Sendable, Equatable {
   public var id: ItemId
   public var space: Slug
@@ -233,13 +246,16 @@ public struct VaultItem: Codable, Sendable, Equatable {
   public var version: Int
   public var choice: VaultChoice
   public var limit: CardLimit?
+  public var count: Int
+  public var closing: Bool?
+  public var lastSigned: VaultSignedScope?
   public var isProvisional: Bool
   public var uses: Int
   public var lastUse: VaultUse?
   public var createdAt: Millis
   public var updatedAt: Millis
 
-  public init(id: ItemId, space: Slug, kind: VaultKind, title: String, person: String? = nil, hint: VaultHint, fields: [VaultFieldShown], places: [VaultPlace], everyBot: Bool, bots: [String], version: Int, choice: VaultChoice, limit: CardLimit? = nil, isProvisional: Bool, uses: Int, lastUse: VaultUse? = nil, createdAt: Millis, updatedAt: Millis) {
+  public init(id: ItemId, space: Slug, kind: VaultKind, title: String, person: String? = nil, hint: VaultHint, fields: [VaultFieldShown], places: [VaultPlace], everyBot: Bool, bots: [String], version: Int, choice: VaultChoice, limit: CardLimit? = nil, count: Int, closing: Bool? = nil, lastSigned: VaultSignedScope? = nil, isProvisional: Bool, uses: Int, lastUse: VaultUse? = nil, createdAt: Millis, updatedAt: Millis) {
     self.id = id
     self.space = space
     self.kind = kind
@@ -253,6 +269,9 @@ public struct VaultItem: Codable, Sendable, Equatable {
     self.version = version
     self.choice = choice
     self.limit = limit
+    self.count = count
+    self.closing = closing
+    self.lastSigned = lastSigned
     self.isProvisional = isProvisional
     self.uses = uses
     self.lastUse = lastUse

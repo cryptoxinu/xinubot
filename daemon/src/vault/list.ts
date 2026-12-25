@@ -5,6 +5,7 @@ import type {
   VaultHint,
   VaultItem,
   VaultKind,
+  VaultSignedScope,
 } from '@xinu/proto';
 import type { Row, SqlDriver } from '../store/index.ts';
 import { choiceOf, scopeOf } from './choice.ts';
@@ -13,6 +14,8 @@ import { noItem } from './items.ts';
 type Reader = Pick<SqlDriver, 'prepare'>;
 
 const parsed = <T>(v: unknown): T => JSON.parse(String(v)) as T;
+
+const signedScope = (text: unknown): VaultSignedScope => parsed<VaultSignedScope>(text);
 
 /** An item with its fields. A secret one has its name alone. */
 function record(r: Reader, row: Row): VaultItem {
@@ -27,7 +30,9 @@ function record(r: Reader, row: Row): VaultItem {
     ...(row['person'] === null ? {} : { person: String(row['person']) }),
     ...{ hint: parsed<VaultHint>(row['hint']), fields, ...scopeOf(row) },
     ...{ version: Number(row['version']), choice: choiceOf(r, row) },
-    isProvisional: row['state'] === 'provisional',
+    ...{ count: Number(row['choice_count']), isProvisional: row['state'] === 'provisional' },
+    ...(row['choice_state'] === 'closing' ? { closing: true } : {}),
+    ...(row['signed_scope'] === null ? {} : { lastSigned: signedScope(row['signed_scope']) }),
     // L82 counts a use where it releases one. Until then nothing uses an item.
     uses: 0,
     ...{ createdAt: Number(row['created_at']), updatedAt: Number(row['updated_at']) },

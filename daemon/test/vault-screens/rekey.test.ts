@@ -78,7 +78,10 @@ test('revoke.wrap_gone: after another key took the place of the old one, no lock
     [{ recipient: x.phone.id, owner_pub: next.pub, state: 'in_force' }],
   );
   // "Always" is a promise to the owner's bots, and the owner has not taken it back.
-  assert.equal((await x.phone.call('GET', `/vault/items/${office}`).then((a) => a['item'] as JsonObject))['choice'], 'always');
+  assert.equal(
+    (await x.phone.call('GET', `/vault/items/${office}`).then((a) => a['item'] as JsonObject))['choice'],
+    'always',
+  );
   assert.notEqual(after.find((v) => v['item_id'] === office)?.['host_wrap'], null);
   const places = new Map<string, Buffer | string>([
     ...filesIn(x.g.dir.root),
@@ -192,7 +195,12 @@ test('rekey: when no device opens the vault any more, a new key begins it again,
 });
 
 describe('the started daemon', { concurrency: 2 }, () => {
-  for (const point of ['vault.rekey_noted:1', 'vault.rekey_held:1', 'before_accept_commit:1', 'after_accept_commit:1'])
+  for (const point of [
+    'vault.rekey_noted:1',
+    'vault.rekey_held:1',
+    'before_accept_commit:1',
+    'after_accept_commit:1',
+  ])
     void test(`rekey.interrupted: killed at ${point}, every item opens with one key, and the next start finishes`, async (t) => {
       const x = await live(t);
       const first = await x.start();
@@ -217,7 +225,8 @@ describe('the started daemon', { concurrency: 2 }, () => {
       const items = (await x.phone.call('GET', '/vault/items'))['items'] as { id: string }[];
       await third.logged('vault.same_key');
       assert.equal(items.length, 2);
-      for (const { id } of items) assert.match((await owner.open(id))['password'] ?? '', /quillmast-lake-77|fjord-lamp-31/);
+      for (const { id } of items)
+        assert.match((await owner.open(id))['password'] ?? '', /quillmast-lake-77|fjord-lamp-31/);
       await x.end(third);
       assert.deepEqual(now(), [[1], [1]], 'and in the end it is the new one');
       assert.deepEqual(rowsOf(x.data, "SELECT value FROM meta WHERE key = 'vault_rekey'"), []);

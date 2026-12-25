@@ -398,7 +398,9 @@ function drop(t: Tx, item: string): void {
   t.prepare(
     `UPDATE vault_items SET title = '', person = NULL, places = '[]', hint = '{}', plain = '{}', choice = 'ask',
        choice_body = NULL, choice_key_id = NULL, choice_signature = NULL, card_limit = NULL, seen_by = NULL,
-       readable = NULL, state = 'removed' WHERE id = ?`,
+       readable = NULL, signed_scope = NULL, state = 'removed',
+       -- Until Xinu Host has its mark that nothing is chosen for this id any more.
+       choice_state = 'closing' WHERE id = ?`,
   ).run([item]);
 }
 

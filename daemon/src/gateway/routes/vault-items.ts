@@ -6,7 +6,6 @@ import type {
   VaultAskAnswer,
   VaultAskRequest,
   VaultChoiceRequest,
-  VaultChooseResult,
   VaultEnvelopeAnswer,
   VaultGivenItem,
   VaultItemAnswer,
@@ -19,14 +18,15 @@ import type {
   VaultWord,
 } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
-import { fault } from '../../engine/fault.ts';
+import { originOf } from '@xinu/proto/origin';
 import { XinuError } from '../../errors.ts';
 import { SPACES } from '../../bots/names.ts';
 import type { CallContext } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { SqlDriver } from '../../store/index.ts';
 import { asksIn, hostHas, noteAsk } from '../../vault/asks.ts';
-import { type Wanted, noteNarrower, wanted, writeChoice } from '../../vault/choice.ts';
+import { noAddress, wanted, writeChoice } from '../../vault/choice.ts';
+import type { Chosen } from '../../vault/choices.ts';
 import { chip } from '../../vault/chip.ts';
 import type { Taken, Typed } from '../../vault/intake.ts';
 import { mustShow } from '../../vault/items.ts';
@@ -52,12 +52,11 @@ const cannotOpen = (): XinuError =>
   new XinuError('needs_device', 'This device cannot open the vault. Use one that approves.');
 const gone = (): XinuError => new XinuError('conflict', 'This form is no longer open.');
 
-/** The site that the owner typed, as an origin: `shop.example` is `https://shop.example`. */
-function originOf(site: string): string {
-  const url = URL.parse(/^[a-z][a-z\d+.-]*:/i.test(site) ? site : `https://${site}`);
-  if (url === null || !['http:', 'https:'].includes(url.protocol) || !url.hostname.includes('.'))
-    throw new XinuError('invalid_argument', 'This is no address of a site. Write it like shop.example.');
-  return url.origin;
+/** The site that the owner typed, as every part here writes it. */
+function siteOf(site: string): string {
+  const its = originOf(site);
+  if ('fault' in its) throw noAddress(its.fault);
+  return its.origin;
 }
 
 /** The fields as the kind has them. Those that were left empty are not kept. */
@@ -72,7 +71,7 @@ function typedOf(o: VaultGivenItem): Typed {
   const site = o.site?.trim() ?? '';
   return {
     ...{ kind: o.kind, title: o.title?.trim() ?? '', fields },
-    ...(site === '' ? {} : { site: originOf(site) }),
+    ...(site === '' ? {} : { site: siteOf(site) }),
   };
 }
 
@@ -214,27 +213,21 @@ export function mountVaultItems(p: Parts): void {
     after: () => h().port('vault').settle(),
   });
 
-  type Chosen = { want: Wanted; held: VaultChooseResult };
   mount<RouteInput<VaultChoiceRequest>, { item: string }>('POST /vault/items/{id}/choice', {
-    async prepare({ params, body }, c): Promise<Chosen> {
+    prepare({ params, body }, c): Promise<Chosen> {
       const item = params['id'] ?? '';
-      const helper = h().optional('helper');
-      if (helper === null)
-        throw new XinuError('vault_unavailable', 'The vault on your Mac does not answer. Try again later.');
-      const want = h().store.tx((t) => {
-        shown(t, item, c);
-        const want = wanted(t, item, body, signedAs(c, 'vault_choice'));
-        noteNarrower(t, want);
-        return want;
-      });
-      FAULT: fault('vault.choice_noted');
-      const held = await helper.call('vault.choose', want.call);
-      FAULT: fault('vault.choice_held');
-      return { want, held };
+      return h()
+        .port('vault')
+        .choose(c.deviceId, (t) => {
+          shown(t, item, c);
+          return wanted(t, item, body, signedAs(c, 'vault_choice'));
+        });
     },
     handle(t, _, c, prepared) {
       const { want, held } = prepared as Chosen;
-      writeChoice(t, want, held, { clock: h().clock, audit: h().port('audit'), by: c.deviceId });
+      // Without an answer of Xinu Host the row is marked as closing, and that is what the owner sees.
+      if (held !== null)
+        writeChoice(t, want, held, { clock: h().clock, audit: h().port('audit'), by: c.deviceId });
       p.devices.ownerActed(t, c.deviceId);
       return { status: 200, response: { item: want.item } };
     },

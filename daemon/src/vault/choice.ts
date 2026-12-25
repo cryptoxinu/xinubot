@@ -7,9 +7,11 @@ import type {
   VaultChooseParams,
   VaultChooseResult,
   VaultEnvelope,
+  VaultHeld,
   VaultPlace,
   VaultScope,
 } from '@xinu/proto';
+import { type NoOrigin, faultOf, originOf } from '@xinu/proto/origin';
 import { parseSignedBody } from '@xinu/proto/signing';
 import { defineFaultPoints } from '../engine/fault.ts';
 import { XinuError } from '../errors.ts';
@@ -17,7 +19,7 @@ import { checkSigned } from '../policy/keys.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Row, SqlDriver, Tx } from '../store/index.ts';
 import { chip } from './chip.ts';
-import { noItem, openVersions, writeSettled } from './items.ts';
+import { type Open, noItem, openVersions, writeSettled } from './items.ts';
 import { sealsFor } from './rekey.ts';
 
 FAULT: defineFaultPoints('vault_choice', ['vault.choice_noted', 'vault.choice_held']);
@@ -40,7 +42,8 @@ export function choiceOf(r: Reader, row: Row): VaultChoice {
   try {
     const signed = parseSignedBody(body, ['vault_choice']);
     checkSigned(r, { body, keyId, signature }, signed);
-    return signed.item === row['id'] && signed.choice === 'always' ? 'always' : 'ask';
+    const isIts = signed.item === row['id'] && signed.count <= Number(row['choice_count']);
+    return isIts && signed.choice === 'always' ? 'always' : 'ask';
   } catch {
     return 'ask';
   }
@@ -62,8 +65,12 @@ export interface Wanted {
   item: string;
   version: number;
   choice: VaultChoice;
+  /** One more than the row had. Whatever comes with a lower number later is out of date (VK-4, VK-13). */
+  count: number;
   scope: VaultScope;
   signed?: OwnerSigned;
+  /** The versions that this Mac opens and that the choice closes. */
+  closes: Open[];
   call: VaultChooseParams;
 }
 
@@ -78,6 +85,35 @@ const envelopeOf = (r: Reader, item: string, version: number): VaultEnvelope =>
       'envelope'
     ],
   );
+const changed = (): XinuError =>
+  new XinuError('conflict', 'This changed since you opened it. Look at it again.');
+
+/** Every address in the one form that a page is compared with, or "Always" would hold for a place that nobody ever sees. */
+function checkPlaces({ places, limit }: VaultScope): void {
+  const origins = places.flatMap((p) => (p.kind === 'site' || p.kind === 'service' ? [p.origin] : []));
+  for (const origin of [...origins, ...(limit?.shops ?? [])]) {
+    const fault = faultOf(origin);
+    if (fault !== null) throw noAddress(fault);
+  }
+  for (const p of places)
+    if (p.kind === 'site' && p.loginUrl !== undefined) {
+      const at = originOf(p.loginUrl);
+      if (!('origin' in at) || at.origin !== p.origin) throw noAddress('no_site');
+    }
+}
+/** Why an address is not taken, for the owner. */
+export const noAddress = (fault: NoOrigin): XinuError =>
+  new XinuError(
+    'invalid_argument',
+    fault === 'no_site'
+      ? 'This is no address of a site. Write it like shop.example.'
+      : 'This address is not protected, so others could read along. Use one with https. Only a device in your home network may have http.',
+  );
+
+/** The versions that this Mac opens. For a key that nobody holds they would be closed for good, so they wait. */
+const toClose = (r: Reader, item: string, choice: VaultChoice): Open[] =>
+  choice === 'always' || sealsFor(r) === undefined ? [] : openVersions(r, item);
+const calls = (closes: readonly Open[]): VaultChooseParams['open'] => closes.map((o) => o.call);
 
 /** Reads the request against the item as it is. */
 export function wanted(
@@ -88,87 +124,164 @@ export function wanted(
 ): Wanted {
   const row = itemRow(r, item);
   const version = Number(row['version']);
-  // For a key that no device holds it would be closed for good, so it waits for one that opens.
-  const open = sealsFor(r) === undefined ? [] : openVersions(r, item).map((o) => o.call);
+  const count = Number(row['choice_count']) + 1;
   if (signed !== undefined && body.authority !== undefined) {
     if (signed.item !== item)
       throw new XinuError('approval_mismatch', 'The choice was signed for another item.');
     const { choice, places, everyBot, bots, limit } = signed;
-    if (choice === 'always' && signed.version !== version)
-      throw new XinuError('conflict', 'This changed since you opened it. Look at it again.');
+    if (signed.count !== count || (choice === 'always' && signed.version !== version)) throw changed();
     const scope = { places, everyBot, bots, ...(limit === undefined ? {} : { limit }) };
+    checkPlaces(scope);
     const { authority: owner } = body;
     const envelope = choice === 'always' ? { envelope: envelopeOf(r, item, version) } : {};
+    const closes = toClose(r, item, choice);
     return {
-      ...{ item, version, choice, scope, signed: owner },
-      call: { item, choice, scope, owner, ...envelope, open: choice === 'always' ? [] : open },
+      ...{ item, version, choice, count, scope, signed: owner, closes },
+      call: { item, choice, count, scope, owner, ...envelope, open: calls(closes) },
     };
   }
   const now = choiceOf(r, row);
   const { choice = now, places, everyBot, bots, limit } = body;
-  const old = scopeOf(row);
   const scope: VaultScope = {
-    ...old,
+    ...scopeOf(row),
     ...(places === undefined ? {} : { places }),
     ...(everyBot === undefined ? {} : { everyBot }),
     ...(bots === undefined ? {} : { bots }),
     ...(limit === undefined ? {} : { limit }),
   };
+  if (places !== undefined || limit !== undefined) checkPlaces(scope);
   if (RANK[choice] > RANK[now])
     throw new XinuError(
       'needs_approval',
       'This lets your bots do more, so it needs your Face ID or Touch ID.',
     );
+  const closes = toClose(r, item, choice);
   return {
-    ...{ item, version, choice, scope },
-    call: { item, choice, scope, open: choice === 'always' ? [] : open },
+    ...{ item, version, choice, count, scope, closes },
+    call: { item, choice, count, scope, open: calls(closes) },
   };
 }
 
-/**
- * Before Xinu Host is asked to end "Always": from here on the row says so. A stop in between leaves the way in for the
- * Mac to the next start, which seals each item that is not on "Always" again.
- */
-export function noteNarrower(t: Tx, w: Wanted): void {
-  if (w.choice === 'always') return;
-  t.prepare(
-    `UPDATE vault_items SET choice = ?, choice_body = NULL, choice_key_id = NULL, choice_signature = NULL
-     WHERE id = ? AND choice = 'always'`,
-  ).run([w.choice, w.item]);
+interface Parts {
+  clock: Clock;
+  audit: AuditSink;
+  by: string;
 }
 
-/** Writes the choice once it holds at Xinu Host, with what that sealed anew. */
-export function writeChoice(
-  t: Tx,
-  w: Wanted,
-  held: VaultChooseResult,
-  o: { clock: Clock; audit: AuditSink; by: string },
-): void {
+function write(t: Tx, w: Wanted, state: 'held' | 'closing', o: Parts): void {
   const row = itemRow(t, w.item);
-  if (Number(row['version']) !== w.version && w.choice === 'always')
-    throw new XinuError('conflict', 'This changed at the same moment. Look at it again.');
   const { places, everyBot, bots, limit } = w.scope;
   // What "Always" covers may be made narrower without a new signature: the old one goes on to prove "Always".
   const keeps = w.signed === undefined && w.choice === 'always';
   const proof = keeps
     ? [row['choice_body'], row['choice_key_id'], row['choice_signature']]
     : [w.signed?.body, w.signed?.keyId, w.signed?.signature];
+  const isNew = w.signed !== undefined && w.choice === 'always';
   t.prepare(
     `UPDATE vault_items SET choice = ?, choice_body = ?, choice_key_id = ?, choice_signature = ?, places = ?, bots = ?,
-       card_limit = ?, updated_at = ? WHERE id = ?`,
+       card_limit = ?, choice_count = ?, choice_state = ?, signed_scope = ifnull(?, signed_scope), updated_at = ?
+     WHERE id = ?`,
   ).run([
     ...[w.choice, ...proof.map((x) => (x === undefined || x === null ? null : String(x)))],
     ...[JSON.stringify(places), JSON.stringify(everyBot ? 'space' : bots)],
-    ...[limit === undefined ? null : JSON.stringify(limit), o.clock.now(), w.item],
+    ...[limit === undefined ? null : JSON.stringify(limit), w.count, state],
+    ...[isNew ? JSON.stringify({ places, everyBot, bots }) : null, o.clock.now(), w.item],
   ]);
+  const body = { item: w.item, kind: String(row['kind']), by: o.by, what: 'choice', choice: w.choice };
+  o.audit.append(t, { kind: 'vault', body: { ...body, signed: w.signed !== undefined } });
+  tell(t, w.item);
+}
+function tell(t: Tx, item: string): void {
+  const [shown, row] = [chip(t, item), itemRow(t, item)];
+  if (shown !== null)
+    t.append({ type: 'vault.changed', payload: { chip: shown, version: Number(row['version']) } });
+}
+
+/**
+ * Before Xinu Host is asked. What lets bots do less stands in the row from here on, marked as `closing` until Xinu Host
+ * holds it too. Of a signed choice only stands that it is on its way: a stop in between leaves both to `settle`.
+ */
+export function noteChoice(t: Tx, w: Wanted, o: Parts): void {
+  if (w.signed === undefined) return write(t, w, 'closing', o);
+  t.prepare("UPDATE vault_items SET choice_state = 'asked' WHERE id = ? AND choice_state = 'held'").run([
+    w.item,
+  ]);
+}
+
+/**
+ * Writes that the choice holds at Xinu Host, with what that sealed anew. A signed one only when nothing else was chosen
+ * since: the later word of the owner counts, and Xinu Host has that too.
+ */
+export function writeChoice(t: Tx, w: Wanted, held: VaultChooseResult, o: Parts): void {
+  const row = itemRow(t, w.item);
+  const count = Number(row['choice_count']);
+  if (w.signed !== undefined) {
+    if (count !== w.count - 1 || (w.choice === 'always' && Number(row['version']) !== w.version))
+      throw changed();
+    write(t, w, 'held', o);
+  } else if (count <= w.count) {
+    t.prepare("UPDATE vault_items SET choice_state = 'held', choice_count = ? WHERE id = ?").run([
+      ...[w.count, w.item],
+    ]);
+    tell(t, w.item);
+  }
   if (held.hostWrap !== undefined)
     t.prepare('UPDATE vault_versions SET host_wrap = ? WHERE item_id = ? AND version = ?').run([
       ...[JSON.stringify(held.hostWrap), w.item, w.version],
     ]);
-  if (w.choice !== 'always' && held.items.length > 0) writeSettled(t, openVersions(t, w.item), held.items);
-  const body = { item: w.item, kind: String(row['kind']), by: o.by, what: 'choice', choice: w.choice };
-  o.audit.append(t, { kind: 'vault', body: { ...body, signed: w.signed !== undefined } });
-  const shown = chip(t, w.item);
-  if (shown !== null)
-    t.append({ type: 'vault.changed', payload: { chip: shown, version: Number(row['version']) } });
+  if (w.closes.length > 0) writeSettled(t, w.closes, held.items);
+}
+
+/** The items whose choice Xinu Host may not hold yet, those that were removed among them. */
+export const unsettled = (r: Reader): { item: string; isGone: boolean }[] =>
+  r
+    .prepare("SELECT id, state FROM vault_items WHERE choice_state <> 'held' ORDER BY id")
+    .all()
+    .map((x) => ({ item: String(x['id']), isGone: x['state'] === 'removed' }));
+
+/** What the row says, once more for Xinu Host. It is never more than what holds there: that needs a signature. */
+export function again(r: Reader, item: string): Wanted {
+  const row = itemRow(r, item);
+  const [choice, scope] = [choiceOf(r, row), scopeOf(row)];
+  const count = Math.max(1, Number(row['choice_count']));
+  const closes = toClose(r, item, choice);
+  return {
+    ...{ item, version: Number(row['version']), choice, count, scope, closes },
+    call: { item, choice, count, scope, open: calls(closes) },
+  };
+}
+
+/** Xinu Host has a newer choice, or a narrower one. The row takes its number, and its choice where that is less. */
+export function adopt(t: Tx, item: string, held: VaultHeld): void {
+  const row = itemRow(t, item);
+  const count = Math.max(held.count, Number(row['choice_count']));
+  t.prepare('UPDATE vault_items SET choice_count = ? WHERE id = ?').run([count, item]);
+  if (RANK[held.choice] < RANK[choiceOf(t, row)])
+    t.prepare(
+      `UPDATE vault_items SET choice = ?, choice_body = NULL, choice_key_id = NULL, choice_signature = NULL
+       WHERE id = ?`,
+    ).run([held.choice, item]);
+}
+
+/**
+ * A bot is gone, so nothing in the vault speaks of it any more, also not once it is brought back (VK-11). An item that
+ * was for this bot alone is at "Ask me".
+ */
+export function withoutBot(t: Tx, slug: string, o: Omit<Parts, 'by'>): boolean {
+  const rows = t
+    .prepare(
+      `SELECT id FROM vault_items i WHERE state <> 'removed' AND json_type(bots) = 'array'
+         AND EXISTS (SELECT 1 FROM json_each(i.bots) WHERE value = ?) ORDER BY id`,
+    )
+    .all([slug]);
+  for (const { id } of rows) {
+    const row = itemRow(t, String(id));
+    const [now, scope] = [choiceOf(t, row), scopeOf(row)];
+    const bots = scope.bots.filter((b) => b !== slug);
+    const left = bots.length > 0;
+    const choice = left || now !== 'always' ? now : 'ask';
+    const w = wanted(t, String(id), { clientOpId: '', choice, bots, everyBot: !left }, undefined);
+    write(t, w, 'closing', { ...o, by: 'bot_removed' });
+  }
+  return rows.length > 0;
 }

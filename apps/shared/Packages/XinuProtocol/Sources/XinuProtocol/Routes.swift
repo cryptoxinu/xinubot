@@ -3174,15 +3174,17 @@ public struct VaultLock: Codable, Sendable, Equatable {
   public var version: Int
   public var space: Slug
   public var kind: VaultKind
+  public var title: String?
   public var fields: [VaultFieldName]
   public var owner: VaultWrap
 
-  public init(installation: String, item: ItemId, version: Int, space: Slug, kind: VaultKind, fields: [VaultFieldName], owner: VaultWrap) {
+  public init(installation: String, item: ItemId, version: Int, space: Slug, kind: VaultKind, title: String? = nil, fields: [VaultFieldName], owner: VaultWrap) {
     self.installation = installation
     self.item = item
     self.version = version
     self.space = space
     self.kind = kind
+    self.title = title
     self.fields = fields
     self.owner = owner
   }
@@ -3392,15 +3394,18 @@ public struct VaultAddRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.
 public struct VaultAddAnswer: Codable, Sendable, Equatable {
   public var chip: VaultChip
   public var messageId: MessageId?
   public var runId: RunId?
+  public var leftOut: [String]?
 
-  public init(chip: VaultChip, messageId: MessageId? = nil, runId: RunId? = nil) {
+  public init(chip: VaultChip, messageId: MessageId? = nil, runId: RunId? = nil, leftOut: [String]? = nil) {
     self.chip = chip
     self.messageId = messageId
     self.runId = runId
+    self.leftOut = leftOut
   }
 }
 

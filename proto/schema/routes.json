@@ -1639,6 +1639,7 @@
         "version": { "type": "integer", "minimum": 1 },
         "space": { "$ref": "common.json#/$defs/Slug" },
         "kind": { "$ref": "entities.json#/$defs/VaultKind" },
+        "title": { "type": "string", "maxLength": 200 },
         "fields": { "type": "array", "items": { "$ref": "helper.json#/$defs/VaultFieldName" }, "maxItems": 40 },
         "owner": { "$ref": "helper.json#/$defs/VaultWrap" }
       }
@@ -1767,13 +1768,15 @@
       }
     },
     "VaultAddAnswer": {
+      "description": "`leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.",
       "type": "object",
       "additionalProperties": false,
       "required": ["chip"],
       "properties": {
         "chip": { "$ref": "entities.json#/$defs/VaultChip" },
         "messageId": { "$ref": "common.json#/$defs/MessageId" },
-        "runId": { "$ref": "common.json#/$defs/RunId" }
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "leftOut": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 40 }
       }
     },
     "SecretRequest": {

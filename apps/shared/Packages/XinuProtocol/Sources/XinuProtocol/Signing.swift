@@ -1591,7 +1591,7 @@ public struct OwnerVaultSetup: Codable, Sendable, Equatable {
   }
 }
 
-/// `everyBot`: every bot of the item's space, and `bots` is empty. `hostWrap` only with `always`: the key of this version for the key of the Mac.
+/// `count`: one more than the choice of this item in force had, so that an older one never wins. `everyBot`: every bot of the item's space, and `bots` is empty. `hostWrap` only with `always`: the key of this version for the key of the Mac.
 public struct OwnerVaultChoice: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
@@ -1601,6 +1601,7 @@ public struct OwnerVaultChoice: Codable, Sendable, Equatable {
   public var nonce: String
   public var item: String
   public var version: Int
+  public var count: Int
   public var choice: Choice
   public var places: [VaultPlace]
   public var everyBot: Bool
@@ -1608,7 +1609,7 @@ public struct OwnerVaultChoice: Codable, Sendable, Equatable {
   public var limit: CardLimit?
   public var hostWrap: String?
 
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, item: String, version: Int, choice: Choice, places: [VaultPlace], everyBot: Bool, bots: [String], limit: CardLimit? = nil, hostWrap: String? = nil) {
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, item: String, version: Int, count: Int, choice: Choice, places: [VaultPlace], everyBot: Bool, bots: [String], limit: CardLimit? = nil, hostWrap: String? = nil) {
     self.v = 1
     self.kind = "vault_choice"
     self.expiresAt = expiresAt
@@ -1617,6 +1618,7 @@ public struct OwnerVaultChoice: Codable, Sendable, Equatable {
     self.nonce = nonce
     self.item = item
     self.version = version
+    self.count = count
     self.choice = choice
     self.places = places
     self.everyBot = everyBot
@@ -1626,11 +1628,11 @@ public struct OwnerVaultChoice: Codable, Sendable, Equatable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce, item, version, choice, places, everyBot, bots, limit, hostWrap
+    case v, kind, expiresAt, epoch, deviceId, nonce, item, version, count, choice, places, everyBot, bots, limit, hostWrap
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "item", "version", "choice", "places", "everyBot", "bots", "limit", "hostWrap"])
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "item", "version", "count", "choice", "places", "everyBot", "bots", "limit", "hostWrap"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -1648,6 +1650,8 @@ public struct OwnerVaultChoice: Codable, Sendable, Equatable {
     try decoder.require(self.item.utf16.count <= 128, "item")
     self.version = try values.decode(Int.self, forKey: .version)
     try decoder.require((1...9007199254740991).contains(self.version), "version")
+    self.count = try values.decode(Int.self, forKey: .count)
+    try decoder.require((1...9007199254740991).contains(self.count), "count")
     self.choice = try values.decode(Choice.self, forKey: .choice)
     self.places = try values.decode([VaultPlace].self, forKey: .places)
     try decoder.require(self.places.count <= 100, "places")
