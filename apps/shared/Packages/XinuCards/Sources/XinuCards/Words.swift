@@ -134,7 +134,10 @@ public enum Words {
     // It left, so nobody may say that nothing was done.
     case HouseError.noWord: "Not known whether it was done."
     case HouseError.refused(let code): refusal(code)
-    case TransportError.noInternet: "No internet. Nothing was done."
+    case TransportError.noInternet:
+      "This \(Compat.deviceWord) is offline. Nothing was done."
+    case TransportError.signInPage: "This network wants you to sign in first. Nothing was done."
+    case TransportError.unreachable: "Your Mac cannot be reached from here. Nothing was done."
     case is TransportError, is DaemonError: "Cannot reach your bot’s computer. Nothing was done."
     default: "That did not work. Nothing was done."
     }

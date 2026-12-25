@@ -2,6 +2,7 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Duplex } from 'node:stream';
+import type { LinkPlace } from '@xinu/proto';
 import { FakeHelper } from './fake-helper.ts';
 
 /**
@@ -10,14 +11,20 @@ import { FakeHelper } from './fake-helper.ts';
  * approval with each message, on a port of its own. For a line `house` a simulated house starts beside it, and the code
  * of its desk lamp is printed, for `door` that of its front door. `door locks`, `door sticks`, `door stays` and
  * `door opens` go to that door, and are printed when they are done.
+ *
+ * With `--link` the word `pair` is followed by the place that the code names, as JSON, and each list of who may call
+ * over the link is printed too, after the word `admit`.
  */
 if (process.argv.includes('--asks')) await import('./asking-server.ts');
 const MAIN = join(import.meta.dirname, '../../src/main.ts');
-const daemon = spawn(process.execPath, [MAIN, ...process.argv.slice(2)], {
+const isLinked = process.argv.includes('--link');
+const args = process.argv.slice(2).filter((a) => a !== '--link');
+const daemon = spawn(process.execPath, [MAIN, ...args], {
   stdio: ['ignore', 'ignore', 'inherit', 'pipe'],
   env: { HOME: '/var/empty', TMPDIR: process.env['TMPDIR'] },
 });
 const mac = new FakeHelper({ fixtures: {}, stream: daemon.stdio[3] as Duplex });
+if (isLinked) mac.onAdmitted = () => console.log(`admit ${JSON.stringify(mac.admitted)}`);
 let house: ChildProcess | undefined;
 const end = (): void => {
   house?.kill('SIGTERM');
@@ -54,7 +61,10 @@ async function tellDoor(word: string): Promise<string> {
 }
 
 for await (const line of createInterface(process.stdin)) {
-  if (line === 'pair') console.log((await mac.call('daemon.pairing_begin', {})).qr);
+  if (line.startsWith('pair')) {
+    const link = isLinked ? { link: JSON.parse(line.slice('pair '.length)) as LinkPlace } : {};
+    console.log((await mac.call('daemon.pairing_begin', link)).qr);
+  }
   if (line === 'house') {
     await startHouse();
     console.log(codes.get('Desk lamp'));

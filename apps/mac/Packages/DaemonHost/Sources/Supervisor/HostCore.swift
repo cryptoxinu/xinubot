@@ -68,12 +68,14 @@ public final class HostCore: Sendable {
     public var notices: any Notifying
     /// The jobs of launchd that a Stop turned off.
     public var labels: [String]
+    /// The way in for the owner's devices.
+    public var link: LinkKeeper?
 
     public init(
       service: HelperService, monitor: HealthMonitor, state: StateBox, clock: any HostClock,
       run: RunFolder, table: any ProcessTable, launchd: any Launchd,
       launcher: any DaemonLaunching, isOurs: @escaping @Sendable () -> Bool,
-      notices: any Notifying, labels: [String]
+      notices: any Notifying, labels: [String], link: LinkKeeper? = nil
     ) {
       self.service = service
       self.monitor = monitor
@@ -86,6 +88,7 @@ public final class HostCore: Sendable {
       self.isOurs = isOurs
       self.notices = notices
       self.labels = labels
+      self.link = link
     }
   }
 
@@ -153,11 +156,13 @@ public final class HostCore: Sendable {
     _ = Self.writeDown(parts)
     // Before the daemon can ask for a credential, every protection was looked at.
     await parts.monitor.check()
+    await parts.link?.look()
     await supervisor.start()
   }
 
   /// The orderly end of the app: the daemon ends first.
   public func end() async {
+    await parts.link?.stop()
     await supervisor.stop()
     parts.run.remove(pid: getpid())
   }
@@ -175,10 +180,12 @@ public final class HostCore: Sendable {
     guard let tool = try? start() else {
       line.stopFailed.withLock { $0 = true }
       try? parts.run.markStopped(.incomplete)
+      await parts.link?.stop()
       return await supervisor.stop()
     }
     await tool.noted()
     let ending = Task {
+      await parts.link?.stop()
       await supervisor.stop()
       tool.goOn()
     }
@@ -200,6 +207,10 @@ public final class HostCore: Sendable {
     await supervisor.start()
     return true
   }
+
+  /// Cuts this Mac off from every device, and keeps it so until `rejoin` (SEC-129). What runs goes on.
+  public func isolate() async throws { try await parts.link?.isolate() }
+  public func rejoin() async throws { try await parts.link?.rejoin() }
 
   /// The daemon, while it can be asked.
   public func daemon() throws -> any DaemonCalling {
@@ -275,6 +286,7 @@ public final class HostCore: Sendable {
       case .notOurs: .down("Xinu Bot was not started.")
       }
     inputs.signatureFault = state == .notOurs
+    inputs.link = parts.link?.health
     return HostView(
       state: state, status: status, inputs: inputs,
       pendingRevocations: service.enrolment.pendingRevocations)

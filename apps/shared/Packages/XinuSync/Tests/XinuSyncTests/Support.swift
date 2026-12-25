@@ -5,6 +5,7 @@ import XinuPlatform
 import XinuProtocol
 import XinuSecurity
 import XinuStore
+import XinuVerify
 
 @testable import XinuSync
 
@@ -101,7 +102,8 @@ struct Device {
     await daemon.enrol(id, signPub: signer.publicKey, approvePub: approval.publicKey)
     identities = MemoryIdentityStore(
       Identity(
-        host: "mac.example.net", daemonPub: daemon.publicKey, deviceId: id, epoch: 1, keys: keys))
+        place: .name("mac.example.net"), daemonPub: daemon.publicKey, deviceId: id, epoch: 1,
+        keys: keys))
     self.daemon = daemon
     self.mirror = mirror
     self.clock = clock
@@ -126,7 +128,7 @@ struct Device {
     Client(
       platform: Platform(
         keys: vault, mirror: mirror, notifier: notifier, links: TestLinks(), session: session),
-      identities: identities, transport: { _ in daemon.transport }, clock: clock, now: now)
+      identities: identities, transport: { _, _ in daemon.transport }, clock: clock, now: now)
   }
 
   /// Starts the app and waits until its link is live.
