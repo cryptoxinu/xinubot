@@ -19,6 +19,7 @@ import {
   STARTUP_SEC,
   TOOL_SEC,
 } from './config.ts';
+import { isScript } from './launch.ts';
 import {
   type Server,
   type SignedServer,
@@ -144,6 +145,8 @@ function check(t: Tx, { key, value }: ChangedItem, all: readonly ChangedItem[]):
     wrong('a tool reads, or it does something outside');
   if (setting !== undefined && setting !== 'allow' && setting !== 'always_ask' && setting !== 'block')
     wrong('a setting is allow, always_ask or block');
+  if (setting === 'allow' && effect !== 'read')
+    wrong('"Always" on the question of a call lets a tool act without asking, and no setting does');
   if (typeof readsPrivate !== 'boolean') wrong('it says whether the tool reads something private');
   const offered = s.tools?.list.find((x) => x.name === at.tool);
   if (offered === undefined || offered.digest !== toolDigest)
@@ -224,6 +227,12 @@ function localWords(r: Reader, d: LocalServer): string[] {
     ...(d.writePaths.length === 0 ? [] : [`Writes: ${d.writePaths.map(place).join(', ')}`]),
     ...pairs('Set', d.env),
     ...(d.envSecretKeys.length === 0 ? [] : [`Gets these secrets of its own: ${d.envSecretKeys.join(', ')}`]),
+    ...(d.envSecretKeys.length === 0 || isScript(d)
+      ? []
+      : [
+          `Finds each only in a file: ${d.envSecretKeys.map((name) => `${name}_FILE`).join(', ')}. ` +
+            'A program that does not know this will say that its key is missing',
+        ]),
   ];
 }
 function remoteWords(s: Server, d: RemoteServer): string[] {

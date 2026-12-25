@@ -37,7 +37,7 @@ export interface HubPart {
 
 const can = {
   reads: ['what its tools bring'],
-  asks: ['changes anything with a tool, unless you allowed that tool'],
+  asks: ['changes anything with a tool, unless you said "Always" for that tool'],
 };
 const REMOVE_BY = 'On the page of the service, under connected apps or API keys';
 
@@ -48,7 +48,7 @@ function common(hub: HubPart): Omit<ConnectionDescriptor, 'id' | 'name' | 'signI
     return s === null ? Promise.resolve(none) : fn(s);
   };
   return {
-    ...{ group: 'other', accountKind: 'mcp', route: 'mcp', can, removeBy: REMOVE_BY },
+    ...{ group: 'other', accountKind: 'mcp', route: 'mcp', can },
     async proof(a, c): Promise<Proof> {
       const s = serverOf(a);
       const n = s === null ? 0 : await hub.prove(s, c);
@@ -102,11 +102,12 @@ function personOf(claims: JsonObject | null): Pick<Identity, 'principal' | 'tena
 export const addressDescriptor = (hub: HubPart): ConnectionDescriptor => ({
   ...{ ...common(hub), id: 'mcp_address', name: 'Add by address' },
   aliases: ['mcp', 'connector', 'server', 'add by address'],
-  ...{ signIn: 'oauth', redirect: 'loopback', oauth: () => ({}) },
+  ...{ signIn: 'oauth', redirect: 'loopback', oauth: () => ({}), removeBy: REMOVE_BY },
 });
 /** A service of our own list, as the page offers it. What becomes a row of it is looked at first (`McpHub.begin`). */
 export const listedDescriptor = (hub: HubPart, l: Listed): ConnectionDescriptor => ({
   ...{ ...common(hub), id: l.entry.id, name: l.entry.name, group: l.group, signIn: l.signIn },
+  removeBy: REMOVE_BY,
   ...(l.signIn === 'oauth' ? { redirect: 'loopback' as const, oauth: () => ({}) } : { entries: [] }),
   ...(l.aliases === undefined ? {} : { aliases: l.aliases }),
   ...(l.note === undefined ? {} : { note: l.note }),
@@ -118,7 +119,13 @@ export function descriptorOfRow(hub: HubPart, a: Account): ConnectionDescriptor 
   const s = serverOf(a);
   if (s === null) return null;
   const { service } = stateOf(a);
-  const d = { ...common(hub), id: service, name: a.label, ...s.entry?.words };
+  // Without a sign-in and without a key there is nothing at the service that the owner could end.
+  const hasAccess = s.signIn !== undefined || (s.asks ?? []).length > 0;
+  const d = {
+    ...{ ...common(hub), id: service, name: a.label },
+    ...(hasAccess ? { removeBy: REMOVE_BY } : {}),
+    ...s.entry?.words,
+  };
   // Before the owner has signed for the server there is nothing to sign in to.
   if (!hub.mayAsk(s) && stateOf(a).inForce === 0) return { ...d, signIn: 'none' };
   const { signIn, definition, asks = [] } = s;

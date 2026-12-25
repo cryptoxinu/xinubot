@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { cameFrom } from '../../src/memory/purge/accounts.ts';
 import { removeRows, rowPlaces } from '../../src/memory/purge/rows.ts';
 import { type FakeServer, fakeServer, writeStdioServer } from '../fakes/mcp-server.ts';
 import type { Answer } from '../support/fixture-web.ts';
@@ -196,6 +197,9 @@ test('remove: nothing of a server stays, and its name can be given again', async
   assert.equal((await x.list()).accounts.length, 0);
   const left = x.read((r) => r.prepare("SELECT key FROM policy_items WHERE key LIKE 'mcp:%'").all());
   assert.deepEqual(left, []);
+  // It never had a sign-in or a key, so the owner has nothing to end there.
+  const notices = x.cards('notice').map((c) => (c.body as { text: string }).text);
+  assert.deepEqual(notices, ['Xinu Bot has forgotten tasks.']);
   assert.equal((await x.call(w, 'mcp:tasks:list_tasks')).isError, true);
   assert.equal(s.calls.length, 0);
   assert.equal(x.mcp((await x.put({ url: s.url })).id).server, 'tasks');
@@ -219,6 +223,31 @@ test('purge: a server whose words were purged is called no more, and its row can
   assert.deepEqual(left, []);
   await x.route('DELETE /accounts/{id}', { params: { id }, body: {} });
   await until('the row is gone', () => x.row(id)['id'] === undefined);
+});
+
+test('purge: with what was read at a server goes what it said of itself on the sheets, also when its row is gone', async (t) => {
+  const x = await mcpStart(t);
+  const tools = (what: string) => [{ name: 'list_tasks', description: `${what} from A to Z` }];
+  const [a, b] = [
+    fakeServer(x.web, { tools: tools('Orchids') }),
+    fakeServer(x.web, { host: 'b.example.com', tools: tools('Tulips') }),
+  ];
+  const id = (await x.put({ url: a.url })).id;
+  await x.sign(id);
+  const other = (await x.put({ url: b.url }, { name: 'garden' })).id;
+  await x.sign(other);
+  const digest = (text: string): string => text;
+  const places = rowPlaces({} as Parameters<typeof rowPlaces>[0]);
+  const sheets = (word: string): string[] =>
+    x
+      .read((r) => r.prepare('SELECT id FROM proposals WHERE instr(diff, ?) > 0 ORDER BY id').all([word]))
+      .map((p) => String(p['id']));
+  await x.route('DELETE /accounts/{id}', { params: { id }, body: {} });
+  await until('the row is gone', () => x.row(id)['id'] === undefined);
+  const came = x.read((r) => cameFrom(r, [id], { places, digest }));
+  assert.ok(sheets('Orchids').length > 0 && sheets('Tulips').length > 0);
+  for (const one of sheets('Orchids')) assert.ok(came.includes(one), `${one} is not in ${came.join()}`);
+  for (const one of sheets('Tulips')) assert.ok(!came.includes(one));
 });
 
 test('add: "Not now" to a server that never was there leaves nothing', async (t) => {

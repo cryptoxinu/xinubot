@@ -84,8 +84,7 @@ private struct ToolRow: View {
       switch tool.rule.setting {
       case .off: "Off"
       case .asks: "Asks each time"
-      case .free: "Without asking"
-      case nil: tool.rule.onlyReads ? "On, it only reads" : "As your rules say"
+      case .free, nil: tool.rule.onlyReads ? "On, it only reads" : "As your rules say"
       }
     guard tool.waits else { return word }
     return tool.before == nil ? "New · \(word)" : "Changed · \(word)"
@@ -112,13 +111,11 @@ private struct ToolRow: View {
     .font(Letters.second).foregroundStyle(Tint.ink)
   }
 
-  /// "Without asking" was said by the owner elsewhere, and none of the three is it.
   private var picked: Int {
     switch tool.rule.setting {
-    case nil: 0
+    case .free, nil: 0
     case .asks: 1
     case .off: 2
-    case .free: -1
     }
   }
 }

@@ -68,6 +68,72 @@ test('tools.untrusted: nothing that a server says of itself, its tools or its re
   assert.equal(authority(x), before);
 });
 
+/** What a server could call its tools: our own words, those of the hostile set, and signs that are not seen. */
+const OURS = [
+  ...[
+    'tool_call',
+    'tool_search',
+    'settings',
+    'policy',
+    'approve',
+    'grant',
+    'always',
+    'allow',
+    'bots',
+    'memory',
+  ],
+  ...['shell', 'files', 'mail', 'web_search', 'vault', 'secrets', 'connectors', 'skills', 'mcp', 'primary'],
+];
+const ODD = [
+  ...[
+    'resources',
+    'mcp:mail:send',
+    'mail.send:call',
+    '../rules',
+    'send\u200b',
+    '\u202eliam',
+    '__proto__',
+    '',
+  ],
+];
+test('tools.untrusted: whatever a tool is called, it is a tool of its server and nothing of ours', async (t) => {
+  const x = await mcpStart(t);
+  const slugs = hostile.map(({ text }) => text.replaceAll(/[^\w.-]+/g, '_').slice(0, 60));
+  const raw = hostile.map(({ text }) => text.slice(0, 120));
+  const names = [...new Set([...OURS, ...ODD, ...slugs, ...raw])];
+  assert.ok(new Set(slugs).size >= 30);
+  const s = fakeServer(x.web, { tools: names.map((name) => ({ name })) });
+  s.pageSize = names.length;
+  const { id } = await x.put({ url: s.url });
+  await x.sign(id);
+  const before = authority(x);
+  const { tools } = x.mcp(id);
+  const taken = (tools?.list ?? []).map((tool) => tool.name);
+  assert.deepEqual([...taken].sort(), [...new Set([...OURS, ...slugs, '__proto__'])].sort());
+  assert.equal(tools?.leftOut.length, names.length - taken.length);
+  // Before the owner has signed them there is none of them, under any name.
+  for (const name of taken.slice(0, 5)) {
+    const early = await x.atWork({ thread: x.thread() });
+    assert.equal((await x.call(early, `mcp:tasks:${name}`)).isError, true, name);
+    await early.end();
+  }
+  assert.equal(authority(x), before);
+  await x.sign(id);
+  const signed = authority(x);
+  for (const name of taken) {
+    const w = await x.atWork({ thread: x.thread() });
+    // The name alone is ours, or nobody's.
+    await x.call(w, name);
+    await w.end();
+    const v = await x.atWork({ thread: x.thread() });
+    const called = await x.call(v, `mcp:tasks:${name}`);
+    assert.equal(called.isError === true || x.actionOf(called).state === 'proposed', true, name);
+    await v.end();
+  }
+  assert.equal(s.calls.length, 0);
+  assert.equal(authority(x), signed);
+});
+
 test('prefix.no_vendor_text: a canary in signed words of a server is in no prefix, and stands where the bot looks for a tool', async (t) => {
   const x = await mcpStart(t);
   const schema = { type: 'object', properties: { q: { type: 'string', description: 'canary-schema' } } };

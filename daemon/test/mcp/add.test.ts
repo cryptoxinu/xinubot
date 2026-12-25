@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { nameOf } from '../../src/connections/words.ts';
-import { fakeServer } from '../fakes/mcp-server.ts';
+import { fakeServer, writeStdioServer } from '../fakes/mcp-server.ts';
 import { mcpStart, words } from '../support/mcp-start.ts';
+import { tempRoot } from '../support/temp-store.ts';
 
 test('add.two_signatures: nothing is asked before the first one, and no tool is there before the second', async (t) => {
   const x = await mcpStart(t);
@@ -77,6 +80,26 @@ test('add.who: the first sheet says which bots get the server, and all else that
   const { diff = '' } = (await x.sheet(plain.id)) ?? {};
   assert.match(diff, /\n {2}For: primary\n/);
   assert.doesNotMatch(diff, /Time for|Never offered|through the app/);
+});
+
+test('add.who: of a program that we cannot help to its key the sheet says how it gets it', async (t) => {
+  const x = await mcpStart(t);
+  const program = tempRoot(t);
+  writeStdioServer(program);
+  writeFileSync(join(program, 'run'), '#!/bin/sh\n', { mode: 0o755 });
+  const folder = { folderId: await x.addFolder(program, 'read'), relPath: '' };
+  const sheetOf = async (name: string, command: string): Promise<string> => {
+    const config = {
+      command,
+      args: command === 'node' ? ['server.js'] : [],
+      envSecretKeys: ['A_KEY', 'B_KEY'],
+    };
+    return (await x.sheet((await x.put(config, { name, folder })).id))?.diff ?? '';
+  };
+  const itself = await sheetOf('itself', './run');
+  assert.match(itself, /\n {2}Gets these secrets of its own: A_KEY, B_KEY$/m);
+  assert.match(itself, /\n {2}Finds each only in a file: A_KEY_FILE, B_KEY_FILE\. .*key is missing$/m);
+  assert.doesNotMatch(await sheetOf('script', 'node'), /only in a file/);
 });
 
 test('add: the row of a server says itself what it wants of the owner, for it is in no list', async (t) => {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { descriptorOfRow } from '../../src/mcp/descriptors.ts';
 import { fakeServer, said } from '../fakes/mcp-server.ts';
 import { refused } from '../support/connections-start.ts';
 import { alex, sam } from '../support/fake-auth/profiles.ts';
@@ -192,9 +193,12 @@ test('identity.unknown: whoever signs in again unnamed may be somebody else, so 
   const { x, desk, id, s } = await lab(t);
   await x.signIn(id, desk.auth, sam);
   await x.rest();
-  await x.sign(id, withTool('make_task', { setting: 'allow' }));
-  const w = await x.atWork({ mode: 'run_everything' });
-  assert.match(words(await x.call(w, 'mcp:tasks:make_task')), /is done/);
+  await x.sign(id, withTool('list_tasks', { effect: 'read', setting: 'allow' }));
+  // Here there is an access that a removal may leave at the service, so the owner is told where to end it.
+  assert.match(descriptorOfRow(x.hub, x.mcp(id).account)?.removeBy ?? '', /On the page of the service/);
+  const w = await x.atWork();
+  await x.answer(w, await x.call(w, 'mcp:tasks:make_task'), 'always');
+  assert.match(words(await x.call(w, 'mcp:tasks:list_tasks')), /is done/);
   const { binding } = x.mcp(id).account;
 
   const { url } = await x.transient<{ url: string }>('POST /accounts/{id}/reauth', id, {
@@ -203,9 +207,12 @@ test('identity.unknown: whoever signs in again unnamed may be somebody else, so 
   await x.finish(id, desk.auth.consent(url, { as: alex }));
   await x.rest();
   assert.ok(x.mcp(id).account.binding > binding);
-  const asks = await x.call(w, 'mcp:tasks:make_task');
-  assert.equal(x.actionOf(asks).state, 'proposed', words(asks));
-  assert.equal(s.calls.length, 1);
+  for (const name of ['mcp:tasks:make_task', 'mcp:tasks:list_tasks']) {
+    const later = await x.atWork({ thread: x.thread() });
+    const asks = await x.call(later, name);
+    assert.equal(x.actionOf(asks).state, 'proposed', words(asks));
+  }
+  assert.equal(s.calls.length, 2);
   // The owner confirms that it still may, and then it does.
-  assert.match((await x.sheet(id))?.diff ?? '', /make_task/);
+  assert.match((await x.sheet(id))?.diff ?? '', /list_tasks/);
 });

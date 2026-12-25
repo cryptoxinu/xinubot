@@ -123,8 +123,8 @@ enum ConnectorWords {
     switch rule.setting {
     case .off: "May not use it"
     case .asks: "Ask you each time"
-    case .free: "Use it without asking"
-    case nil:
+    // To set a tool free counts only for one that reads. "Always" on a question is what lets another one act.
+    case .free, nil:
       rule.onlyReads
         ? "Use it, because it only reads"
         : "Ask you as your rules say, because it can change something"

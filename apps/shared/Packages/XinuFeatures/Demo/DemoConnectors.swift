@@ -98,7 +98,7 @@
       setup: .none, available: true, signIn: .oauth, redirect: .loopback, can: toolsCan)
     private static let toolsCan = ConnectionCan(
       reads: ["what its tools bring"],
-      asks: ["changes anything with a tool, unless you allowed that tool"])
+      asks: ["changes anything with a tool, unless you said \"Always\" for that tool"])
 
     /// Asks for a signature, as `POST /policy/pending` does.
     @discardableResult

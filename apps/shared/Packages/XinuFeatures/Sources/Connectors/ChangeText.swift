@@ -106,7 +106,11 @@ struct ToolRule: Equatable {
   }
   var onlyReads: Bool {
     get { fields["effect"] == .string("read") }
-    set { fields["effect"] = newValue ? .string("read") : nil }
+    set {
+      fields["effect"] = newValue ? .string("read") : nil
+      // Nothing that acts can be set free.
+      if !newValue, setting == .free { setting = nil }
+    }
   }
   var readsPrivate: Bool {
     get { fields["readsPrivate"] != .bool(false) }

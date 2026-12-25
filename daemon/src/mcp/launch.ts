@@ -70,6 +70,10 @@ else:
 /** Switches of Python that take the next argument with them. */
 const WITH_VALUE = new Set(['-W', '-X']);
 
+/** For these the lines above put its secrets where it looks. Any other program has to open the files itself. */
+export const isScript = (d: Pick<LocalServer, 'command'>): boolean =>
+  d.command === 'node' || d.command === 'python3';
+
 /** Writes what one start needs into its own folder. */
 export function prepare(p: LaunchParts): Launch {
   const { definition: d, copy, folder, secrets } = p;
@@ -81,9 +85,8 @@ export function prepare(p: LaunchParts): Launch {
     return at;
   };
   const env: Record<string, string> = { ...jobEnvironment(home, p.developer), ...d.env };
-  const isScript = d.command === 'node' || d.command === 'python3';
   const hasSecrets = Object.keys(secrets).length > 0;
-  if (hasSecrets && isScript)
+  if (hasSecrets && isScript(d))
     env['XINU_SECRETS'] = write(join(home, 'secrets.json'), JSON.stringify(secrets));
   else
     for (const [name, value] of Object.entries(secrets))

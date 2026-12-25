@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { signedTool } from '../../src/mcp/rows.ts';
 import { fakeServer } from '../fakes/mcp-server.ts';
+import type { JsonObject } from '@xinu/proto';
+import { confirm, stage } from '../support/policy-changes.ts';
 import { type McpTest, mcpStart, withTool, words } from '../support/mcp-start.ts';
 import { TAINTED } from '../support/policy-start.ts';
 
@@ -112,6 +114,24 @@ test('always.settings: "Ask me" asks at every call, and the wider "Always" at no
     assert.deepEqual(ask(x, c).choices, ['once', 'deny']);
     assert.equal((await x.answer(w, c)).isError, false);
   }
+});
+
+test('always.settings: what would change nothing is not signed: only a tool that reads can be set to go without asking', async (t) => {
+  const { x, chat } = await lab(t);
+  const signed = x.read((r) => signedTool(r, 'tasks', 'make_task')) ?? assert.fail('it is not signed');
+  const set = (more: JsonObject) =>
+    stage(x, { kind: 'thing_setting', key: make, value: { ...signed, ...more } });
+  for (const more of [{ setting: 'allow' }, { setting: 'allow', effect: 'external_effect' }])
+    await assert.rejects(set(more), { code: 'invalid_argument', message: /^"Always" on the question/ });
+  await confirm(x, await set({ setting: 'allow', effect: 'read' }));
+  const w = await chat();
+  assert.equal((await x.call(w, make, { q: 'a' })).isError, false);
+  // The page of the connector promises what is so.
+  const { services } = await x.list();
+  assert.match(
+    services.find((s) => s.id === 'mcp_address')?.can?.asks.join() ?? '',
+    /unless you said "Always"/,
+  );
 });
 
 test('card.names: a question names the service by the word of the owner, its host and who is signed in', async (t) => {
