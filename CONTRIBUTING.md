@@ -38,4 +38,5 @@ machine. Commits need a no-reply author address, such as the one that GitHub giv
 ## Pull requests
 
 Branches are named after their lane, such as `lane/L07-policy`. Commit messages are `<type>: <description>`. The checks
-`ci` and `mac` must pass. Report a security problem privately through GitHub's security tab, not in an issue.
+`ci` and `mac` must pass. The Mac jobs start when the pull request is ready for review: as long as it is a draft, `mac`
+stays red. Report a security problem privately through GitHub's security tab, not in an issue.
