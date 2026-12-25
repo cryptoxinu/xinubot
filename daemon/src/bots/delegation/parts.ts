@@ -55,7 +55,7 @@ export const partsOf = (h: Host, o: Pick<DelegationParts, 'newId' | 'blob'>): De
   pickModels: () => h.port('pickModels'),
   allowed: () => h.port('allowedChain'),
   taskBlock: () => h.optional('taskBlock'),
-  ...{ holdsBack: holdsBack(h), telling: new Telling() },
+  ...{ holdsBack: holdsBack(h), telling: new Telling(o.blob) },
 });
 
 const MOST_FOUND = 10;

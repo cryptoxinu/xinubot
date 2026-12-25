@@ -12,6 +12,7 @@ import type { ActionFacts, ToolContext, ToolResult } from '../../tools/types.ts'
 import { cycle, modeBelow, requireBot, requireTaskRoom, requireTop } from './limits.ts';
 import { callerOf, labelsOfCaller, nameOfBot, openThread, originOf, requireModel, say } from './links.ts';
 import type { DelegationParts } from './parts.ts';
+import { asksToSendOn } from './sent-on.ts';
 import { type Task, findTask, isHandedOn, writeTask } from './tasks.ts';
 
 export interface HandoffArgs {
@@ -46,7 +47,7 @@ interface Parcel {
   origin: Task['origin'];
   /** Something other than the owner's own words goes from one space to another. */
   crosses: boolean;
-  /** Something sensitive that the other bot has not been told (R-526). */
+  /** Something sensitive that the other bot has not been told, and the owner has not asked for just that (R-543). */
   tells: boolean;
 }
 
@@ -58,14 +59,14 @@ export class Handoff {
     this.#p = p;
   }
 
-  /** What the owner is asked about when it crosses or tells: both spaces by name, and the whole text (SEC-029, R-526). */
+  /** What the owner is asked about when it crosses or tells: both spaces by name, and the whole text (SEC-029, R-543). */
   async facts(a: HandoffArgs, ctx: ToolContext): Promise<ActionFacts> {
     const { parcel, run } = this.#read((r) => ({ parcel: this.#pack(r, a, ctx), run: callerOf(r, ctx) }));
     // Before the owner is asked about something that could not be done.
     await requireModel(this.#p, { role: 'talk', bot: a.bot, space: parcel.space, labels: parcel.labels });
     const target = targetOf(a.bot, run.space, parcel);
     if (parcel.tells)
-      return this.#p.telling.asks(ctx, { bot: a.bot, space: parcel.space }, wholeOf(parcel), target);
+      return this.#p.telling.asks({ bot: a.bot, space: parcel.space }, wholeOf(parcel), target);
     return {
       ...{ subject: null, risks: [], account: null, machine: 'host' },
       target,
@@ -148,8 +149,29 @@ export class Handoff {
       ...{ ...what, space, existing, labels },
       origin: isPure ? 'owner' : originOf(labels),
       crosses: crossing && !isPure,
-      tells: !isPure && this.#p.telling.tells(r, run, { bot: a.bot, space }, wholeOf(what)),
+      tells:
+        !(isPure && this.#isWished(r, run, a.bot, forwarded)) &&
+        this.#p.telling.tells(r, run, { bot: a.bot, space }, wholeOf(what)),
     };
+  }
+
+  /**
+   * "Tell Post this" is the owner's yes for these words and that bot (R-543): said in what this run was given, of that
+   * message itself or of the one right before it.
+   */
+  #isWished(r: Reader, run: Run, bot: string, { id }: Forwarded): boolean {
+    const names = [bot, nameOfBot(this.#p, r, bot)];
+    const given = r
+      .prepare("SELECT id, n FROM messages WHERE thread_id = ? AND run_id = ? AND role = 'owner'")
+      .all([run.threadId, run.id]);
+    const before = r.prepare(
+      "SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND n < ? ORDER BY n DESC LIMIT 1",
+    );
+    return given.some((m) => {
+      if (m['id'] !== id && before.get([run.threadId, m['n'] ?? 0])?.['id'] !== id) return false;
+      const said = forwardedIn(r, run, String(m['id']));
+      return said.isPure && asksToSendOn(said.text, names);
+    });
   }
 }
 

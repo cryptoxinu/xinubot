@@ -1,4 +1,4 @@
-import type { Mode } from '@xinu/proto';
+import type { JsonObject, Mode } from '@xinu/proto';
 import { intentOrNone } from '../../engine/intent.ts';
 import { cancelledBy } from '../../engine/fence.ts';
 import { type Reader, findRun, isActive } from '../../engine/rows.ts';
@@ -22,6 +22,7 @@ import {
 } from './links.ts';
 import type { DelegationParts } from './parts.ts';
 import { type KnownOperation, childTools } from './rights.ts';
+import { type Saying, leftOutOf } from './sensitive.ts';
 import { sliceOf } from './slices.ts';
 
 export interface SpawnArgs {
@@ -33,8 +34,10 @@ export interface SpawnArgs {
   deadlineSeconds?: number;
   budgetMicro?: number;
 }
+type Added = { text: string };
 const SECONDS = 900;
-const textOf = (a: SpawnArgs): string => `${a.title}\n\n${a.instructions}`;
+type Words = Pick<SpawnArgs, 'title' | 'instructions'>;
+const textOf = (a: Words): string => `${a.title}\n\n${a.instructions}`;
 
 /** A part of the work goes on in a run of its own, beside the talk (rules 5, 22 to 25, 40). */
 export class Spawn {
@@ -44,29 +47,36 @@ export class Spawn {
     this.#p = p;
   }
 
-  /** Of work for another bot: the owner is asked only when it tells that one something sensitive (R-526). */
+  /** Of work for another bot: the owner is asked only when it tells that one something sensitive (R-543). */
   async facts(a: SpawnArgs, ctx: ToolContext): Promise<ActionFacts> {
     const p = this.#p;
-    const text = textOf(a);
     const before = p.store().readTx((r) => {
       const run = callerOf(r, ctx);
       const bot = a.bot ?? run.bot;
-      if (!p.telling.tells(r, run, { bot, space: run.space }, text)) return null;
+      if (!p.telling.said(r, this.#saying(a, run, ctx)).tells) return null;
       requireBot(r, p.roster(), bot, run.space);
       this.#tools(r, a, run.bot, bot);
       return { labels: labelsOfCaller(r, run), space: run.space, bot };
     });
     if (before === null) return wordsOnly(a);
     await requireModel(p, { role: a.tier === 'primary' ? 'talk' : 'background', ...before });
-    return p.telling.asks(ctx, before, text);
+    return p.telling.asks(before, textOf(a));
+  }
+  #saying(a: SpawnArgs, from: Run, { attended }: Pick<ToolContext, 'attended'>): Saying<Words> {
+    const { title, instructions } = a;
+    const to = { bot: a.bot ?? from.bot, space: from.space };
+    return { from, to, attended, parts: { title, instructions }, textOf };
+  }
+  #adding(text: string, from: Run, to: Run, { attended }: Pick<ToolContext, 'attended'>): Saying<Added> {
+    return { from, to, attended, parts: { text }, textOf: (x) => x.text };
   }
   messageFacts(a: { childRunId: string; text: string }, ctx: ToolContext): ActionFacts {
     const { telling } = this.#p;
     return this.#p.store().readTx((r) => {
       const child = this.#mine(r, ctx, a.childRunId);
       const isOver = !isActive(stateOf(child));
-      if (isOver || !telling.tells(r, callerOf(r, ctx), child, a.text)) return wordsOnly(a);
-      return telling.asks(ctx, child, a.text);
+      const said = isOver ? null : telling.said(r, this.#adding(a.text, callerOf(r, ctx), child, ctx));
+      return said?.tells === true ? telling.asks(child, a.text) : wordsOnly(a);
     });
   }
 
@@ -89,13 +99,14 @@ export class Spawn {
       requireTop(run);
       requireBot(t, p.roster(), bot, run.space);
       const tools = this.#tools(t, a, run.bot, bot);
-      p.telling.requireAsked(t, ctx, { from: run, to: { bot, space: run.space }, text: textOf(a) });
+      const said = p.telling.toSay(t, ctx, this.#saying(a, run, ctx));
+      const { title, instructions } = said.parts;
       requireRoom(t, run);
       const budgetMicro = sliceOf(t, p.linked(), run.id, a.budgetMicro);
       const deadlineAt = deadlineFor(p.clock.now(), a.deadlineSeconds ?? SECONDS, run);
       const origin = originOf(labelsOfCaller(t, run));
       const threadId = openThread(p, t, {
-        ...{ bot, space: run.space, title: a.title, caller: run, labels: 'caller' },
+        ...{ bot, space: run.space, title, caller: run, labels: 'caller' },
       });
       const requestRef = intentOrNone(t, run);
       const mode: Mode = modeBelow(t, run.mode, bot);
@@ -104,11 +115,11 @@ export class Spawn {
         ...{ attended: run.attended, budgetMicro, deadlineAt, tools, tier, answers: 'input' },
         ...(requestRef === null ? {} : { requestRef }),
       });
-      say(p, t, { threadId, runId, text: a.instructions, origin });
+      say(p, t, { threadId, runId, text: instructions, origin });
       const who = bot === run.bot ? '' : ` with ${nameOfBot(p, t, bot)}`;
-      say(p, t, { threadId: run.threadId, runId, text: `Started${who}: ${a.title}`, origin });
+      say(p, t, { threadId: run.threadId, runId, text: `Started${who}: ${title}`, origin });
       return {
-        content: facts({ childRunId: runId, deadlineAt }),
+        content: facts({ childRunId: runId, deadlineAt, ...leftOutOf(said, nameOfBot(p, t, bot)) }),
         ...{ origin: 'system', labels: labelsOfRun(t, { threadId, space: run.space }) },
       };
     });
@@ -175,16 +186,19 @@ export class Spawn {
       const run = callerOf(t, ctx);
       const state = stateOf(child);
       const delivered = isActive(state);
+      let more: JsonObject = delivered ? {} : { state };
       if (delivered) {
-        p.telling.requireAsked(t, ctx, { from: run, to: child, text: a.text });
+        const said = p.telling.toSay(t, ctx, this.#adding(a.text, run, child, ctx));
+        const { text } = said.parts;
+        more = leftOutOf(said, nameOfBot(p, t, child.bot));
         // Whoever writes has read more by now than when the child began.
         p.labels().inherit(t, child.threadId, run.threadId);
         const origin = originOf(labelsOfCaller(t, run));
-        const messageId = say(p, t, { threadId: child.threadId, runId: child.id, text: a.text, origin });
+        const messageId = say(p, t, { threadId: child.threadId, runId: child.id, text, origin });
         p.linked().tell(t, child.id, { kind: 'peer', messageId });
       }
       return {
-        content: facts({ delivered, ...(delivered ? {} : { state }) }),
+        content: facts({ delivered, ...more }),
         ...{ origin: 'system', labels: labelsOfRun(t, child) },
       };
     });
