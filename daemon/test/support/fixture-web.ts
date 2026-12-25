@@ -34,7 +34,7 @@ export interface FixtureWeb {
   /** For a site of a test's own, under the same authority. */
   identity: { key: string; cert: string };
   url(host: string, path: string): string;
-  /** `/path` for every host, or `host/path` for one. */
+  /** `/path` for every host, or `host/path` for one. `host/*`: all that this host has no other answer for. */
   set(path: string, b: Behaviour): void;
   hits(path?: string): number;
   asked: Asked[];
@@ -49,6 +49,8 @@ const SERVICES = ['tavily.com', 'exa.ai', 'grok.com', 'jina.ai', 'anthropic.com'
 const SIGN_INS = [
   ...['accounts.google.com', 'oauth2.googleapis.com', 'login.microsoftonline.com', 'slack.com'],
   ...['auth.example.com', 'own.example.com', 'key.example.com', 'api.example.com'],
+  // Their files (`fake-cloud.ts`).
+  ...['www.googleapis.com', 'graph.microsoft.com', 'files.1drv.com', 'files.sharepoint.com'],
 ];
 
 let made: { key: string; cert: string } | null = null;
@@ -108,7 +110,7 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
       };
       asked.push(one);
       const plain = path.replace(/[?#].*$/, '');
-      const b = [host + path, host + plain, path, plain]
+      const b = [host + path, host + plain, path, plain, `${host}/*`]
         .map((k) => behaviours.get(k))
         .find((x) => x !== undefined);
       const n = asked.filter((x) => x.host === host && x.path.replace(/[?#].*$/, '') === plain).length;

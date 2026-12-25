@@ -51,6 +51,11 @@ test('file_labels.placed', async (t) => {
   const script = await ws.place(RUN, { quarantine: 'one' }, 'run.sh');
   assert.equal(ws.labelsOf(RUN, script).origin, 'untrusted');
   assert.deepEqual(ws.untrusted(RUN), [script]);
+  // What is known of where a download came from stays with it, and no label makes it a trusted one.
+  const from = { spaces: ['work'], private: true, untrusted: false, privateSources: ['acc_1/f1'] };
+  const known = await ws.place(RUN, { quarantine: 'one', labels: from }, 'known.txt');
+  const { origin, labels: noted } = ws.labelsOf(RUN, known);
+  assert.deepEqual([origin, noted], ['untrusted', { ...from, untrusted: true }]);
   assert.equal(statSync(join(root, script)).mode & 0o111, 0, 'a download cannot be started');
   await assert.rejects(ws.place(RUN, { quarantine: '../xinu.db' }, 'a'), codeIs('invalid_argument'));
 });

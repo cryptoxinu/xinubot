@@ -146,6 +146,8 @@ async function journey(
   const d = await wholeDaemon(t, turns, {
     web,
     tools: turns.length === 0 ? [] : [reads(port, account), ...more],
+    // The made-up services bring both suites themselves.
+    without: ['cloud-files'],
     rules() {
       registerFakes((q) => port().ask(q), { told: [], waits: { stop: none, catchUp: none, proof: none } });
       registerConnectGuard('test', () => null);

@@ -38,7 +38,10 @@ process.once('SIGTERM', stop);
 daemon = await start({
   ...{ clock: systemClock, log },
   entries: [
-    ...shipped({ dir, redactor, address: { port: Number(port) }, web: { net, ca } }, () => link),
+    // The made-up services bring both suites themselves.
+    ...shipped({ dir, redactor, address: { port: Number(port) }, web: { net, ca } }, () => link).filter(
+      (e) => e.module.name !== 'cloud-files',
+    ),
     {
       module: fakeModule('fake-connectors', {
         core: true,

@@ -146,6 +146,8 @@ export async function connectionsStart(
     /** Where the document of this program is published. */
     document?: string;
     more?: (h: Host, ask: AskService) => void;
+    /** Without the made-up services: the modules `beside` bring connectors of their own. */
+    fakes?: false;
     /** Modules that work beside it. With them `more` provides the labels and the tools. */
     beside?: (dir: DataDir, web: FixtureWeb) => DaemonModule[];
   } = {},
@@ -192,7 +194,7 @@ export async function connectionsStart(
         dialer.connect = (...a) => (mine.alive ? connect(...a) : new Promise(() => undefined));
         h.provide('guardedDialer', dialer);
         const ask: AskService = (q) => h.port('connections').ask(q);
-        registerFakes(ask, { told, waits });
+        if (o.fakes !== false) registerFakes(ask, { told, waits });
         if (o.isTest !== false) registerConnectGuard('test', (...a) => o.guard?.(...a) ?? guard.reason);
         o.more?.(h, ask);
       },
