@@ -1,10 +1,9 @@
 import type { MessageBlock } from '@xinu/proto';
 import { dropRef } from './blob-rows.ts';
-import type { SqlDriver } from './driver.ts';
 import { mirrorMessage } from './fts.ts';
 import type { Store, Tx } from './index.ts';
 import { openOf } from './index.ts';
-import { json } from './tx.ts';
+import { type Open, json } from './tx.ts';
 
 export const REMOVED = '[removed]';
 const LEFT: MessageBlock[] = [{ type: 'text', text: REMOVED }];
@@ -30,30 +29,32 @@ const NOT_YET = "json_extract(%, '$.purged') IS NULL";
 /** The tables that only the store writes, each with how the content of a row goes. Doing it again changes nothing. */
 const OWN = {
   /** Clients drop an event by its number, so the row stays without its payload. */
-  events: (db: SqlDriver, seq: string, id: string) =>
+  events: ({ db }: Open, seq: string, id: string) =>
     void db
       .prepare(`UPDATE events SET payload = ? WHERE seq = ? AND ${NOT_YET.replace('%', 'payload')}`)
       .run([marker(id), Number(seq)]),
-  messages(db: SqlDriver, message: string) {
+  messages(o: Open, message: string) {
+    const { db } = o;
     const row = db.prepare('SELECT blocks FROM messages WHERE id = ?').get([message]);
     if (row === undefined) return;
     for (const b of json(row, 'blocks') as unknown as MessageBlock[])
-      if (b.type === 'attachment') letGo(db, b.blob);
+      if (b.type === 'attachment') letGo(o, b.blob);
     db.prepare('UPDATE messages SET blocks = ? WHERE id = ?').run([NOTHING_LEFT, message]);
     mirrorMessage(db, message, LEFT);
   },
-  cards(db: SqlDriver, card: string, id: string) {
+  cards(o: Open, card: string, id: string) {
+    const { db } = o;
     const row = db
       .prepare(`SELECT kind, body FROM cards WHERE id = ? AND ${NOT_YET.replace('%', 'body')}`)
       .get([card]);
     if (row === undefined) return;
     const body = json(row, 'body') as { blob?: unknown };
-    if (row['kind'] === 'file' && typeof body.blob === 'string') letGo(db, body.blob);
+    if (row['kind'] === 'file' && typeof body.blob === 'string') letGo(o, body.blob);
     db.prepare(
       "UPDATE cards SET body = ?, fallback = NULL, state = iif(state = 'open', 'superseded', state) WHERE id = ?",
     ).run([marker(id), card]);
   },
-  client_ops: (db: SqlDriver, op: string, id: string) =>
+  client_ops: ({ db }: Open, op: string, id: string) =>
     void db
       .prepare(
         `UPDATE client_ops SET response = ? WHERE device_id || ':' || client_op_id = ? AND response IS NOT NULL`,
@@ -65,14 +66,15 @@ export type OwnTable = keyof typeof OWN;
 /** Takes the content of rows that belong to the store, in the caller's transaction (L12's purge alone). */
 export function purgeOwn(t: Tx, table: OwnTable, keys: readonly string[], tombstoneId: string): void {
   const o = openOf(t);
-  for (const key of keys) OWN[table](o.db, key, tombstoneId);
+  for (const key of keys) OWN[table](o, key, tombstoneId);
   if (table === 'cards' || table === 'messages') o.inboxTouched = true;
 }
 
 /** A purge that began before a crash may have dropped it already, or deleted the file. */
-function letGo(db: SqlDriver, sha256: string): void {
-  const row = db.prepare('SELECT refs FROM blobs WHERE sha256 = ?').get([sha256]);
-  if (row !== undefined && Number(row['refs']) > 0) dropRef(db, sha256);
+function letGo(o: Open, sha256: string): void {
+  const row = o.db.prepare('SELECT refs FROM blobs WHERE sha256 = ?').get([sha256]);
+  if (row !== undefined && Number(row['refs']) > 0) dropRef(o, sha256);
 }
 
-export const letGoIn = (t: Tx, sha256: string): void => letGo(openOf(t).db, sha256);
+/** Drops a reference that a purge may have taken already. */
+export const letGoIn = (t: Tx, sha256: string): void => letGo(openOf(t), sha256);

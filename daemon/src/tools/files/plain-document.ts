@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import { folded, isHome } from '../paths/sensitive.ts';
 import { gainsFormula } from './formulas.ts';
@@ -58,8 +58,17 @@ const BUILDS = [
  */
 export function isBesideBuild(real: string): boolean {
   for (let at = dirname(real); ; at = dirname(at)) {
-    if (BUILDS.some((name) => existsSync(join(at, name)))) return true;
+    if (BUILDS.some((name) => isFile(join(at, name)))) return true;
     if (at === dirname(at) || isHome(dirname(at))) return false;
+  }
+}
+
+/** On a disk where case makes no difference, a folder `build` answers to the name `BUILD`. */
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
   }
 }
 

@@ -1,4 +1,5 @@
 import type { NewUsage, Refusal, Reservation } from '../engine/types.ts';
+import { dearestSearch } from '../engine/usage-months.ts';
 import { XinuError } from '../errors.ts';
 import type { Cost, Prices, TokenUsage } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
@@ -146,15 +147,7 @@ export class ServiceRung implements Rung, SearchProvider {
     };
   }
   #dearest({ bill: { provider } }: Ready): number {
-    const row = this.#p.store().readTx((r) =>
-      r
-        .prepare(
-          `SELECT max(cost_micro) AS n FROM usage WHERE provider = ? AND estimated = 0
-               AND (json_extract(units, '$.x_post') > 0 OR json_extract(units, '$.search_call') > 0)`,
-        )
-        .get([provider]),
-    );
-    return Number(row?.['n'] ?? 0);
+    return this.#p.store().readTx((r) => dearestSearch(r, provider));
   }
 
   async attempt(q: Question, leaving: () => void): Promise<Found> {

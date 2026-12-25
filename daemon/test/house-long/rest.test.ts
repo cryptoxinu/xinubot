@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -13,6 +12,7 @@ import { usageOf } from '../house/support/usage.ts';
 import { startDaemon } from '../support/daemon-process.ts';
 import { until } from '../support/model-lab.ts';
 import { ScriptedClients } from '../support/scripted-client.ts';
+import { childrenOf, shownOf } from '../support/shown.ts';
 import { tempRoot } from '../support/temp-store.ts';
 
 const MINUTES = Number(process.env['XINU_REST_MINUTES'] ?? 10);
@@ -21,11 +21,9 @@ const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 const sizeOf = (file: string): number => statSync(file, { throwIfNoEntry: false })?.size ?? 0;
 /** The process that the daemon started for the house. */
 const programOf = (daemon: number): number => {
-  const all = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,args='], { encoding: 'utf8' }).split('\n');
-  const its = all.map((l) => l.trim().split(/\s+/)).filter(([, parent]) => Number(parent) === daemon);
-  const found = its.find((words) => words.some((w) => /xinu-house\.mjs$/.test(w)));
+  const found = childrenOf(daemon).find((pid) => shownOf(pid)('xinu-house.mjs'));
   assert.ok(found !== undefined, 'the program of the house was not found');
-  return Number(found[0]);
+  return found;
 };
 
 test('house-long.rest: with 40 devices at rest neither memory nor store nor log grows from minute to minute', async (t) => {
