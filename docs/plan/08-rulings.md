@@ -6736,6 +6736,74 @@ Settled:
 
 Tests: `AppGroupTests`, `daemon.share` (L25c), `share.no_trace` (L84a).
 
+**R-530. While the question about a device is open, that device can do nothing that "This was not me" could not take
+back.** A device that another one let in works at once, and the owner may see the card only hours later. Until then a
+stranger who holds it could purge the card about itself and the way back of a rule, and end the phone that would have
+said no. Settled:
+
+1. Each route that changes something has one way for such a device, in the table `WHILE_ASKED` of the gateway
+   (`daemon/src/gateway/under-question.ts`): the tap takes it back (`back`); it is about the device itself or leaves
+   nothing (`own`); no code takes it back, so it is noted with the device and the card names it (`named`); or it is
+   refused (`refused`, and `kept` where later runs would read it as the owner's words, R-541) with `policy_blocked` and
+   the plain line "First say on your other device that this Mac is yours". A route without an entry does not compile, and is refused.
+2. Refused are above all: a purge, going on after a pause, the prices, deleting a bot, an import, the extensions, the
+   way back of a file, the vault's own acts, how the house is set up, and every route that no lane serves yet. The
+   lane that builds one decides its way, with the part that takes it back or the line that names it.
+3. It ends no device but itself and those that came in through it.
+4. What it did meanwhile is kept as the route and the name or id of the thing, never what it said, and is forgotten
+   when the owner says OK.
+5. No purge takes out a card with an open question about a device, whoever asks (`conflict`). The search for the
+   places of a thing shows a device nothing that is kept from it elsewhere.
+6. What was learnt from a stranger goes from memory, but no file of `home/` is touched for it: the owner may have
+   written the same words there. The card names those files and offers no deletion.
+7. The audit log gets the name of every secret that is put in and the device that did it, also in ordinary use, and
+   never the value.
+8. A device that was paired at Xinu Host itself has no open question of this kind, so a first set-up is not held up.
+
+Tests: `under_question.*`, `newcomer.purge`, `named.*`, `disowned.*`, `house.disowned`, `forget.not_me`.
+
+**R-541. While the owner is still asked about a device, none of its words and none of its signatures allows anything.**
+Sharpens R-530, whose table let such a device sign a yes, a rule or a higher limit that the tap took back later. By
+then the mail was sent. Settled:
+
+1. A yes to a card or a proposal, a rule, a limit and every other signed act of such a device are refused with
+   `policy_blocked`, `details.reason` `not_yours_yet` and the line that names where the owner answers: "First say on
+   your other device that this Mac is yours. Open “Needs you” on your phone". Its "no" and its stop count, as they only
+   make things safer. The check stands where a signature is looked at (`requireTheirs`), so no route can forget it.
+   Only the offer of a further device may carry its signature: that one is asked about as well.
+2. Xinu Host holds the same: a key that another device enrolled signs nothing there until `system.device_vouched`.
+3. A secret that is there is not replaced by it. A new one waits aside at Xinu Host, where no operation reads it, comes
+   into use with "It was me", and is deleted with "This was not me".
+4. A run that has heard such a device, by a message or an answer on a card, asks before each effect outside, whatever
+   the owner has allowed without asking (`device_cap`), as runs from a command line do (R-264). Reading, thinking and
+   answering in the talk go on. Of a device that was never the owner's this stays so until the chat is reset.
+5. The question reaches the owner without a talk: it opens the first one with the primary bot. A device that was paired
+   at Xinu Host is held up by nothing, but what it does while its question is open is noted for the card like the rest.
+6. "This was not me" outlives the database. Its line in the ledger names every device of that tap, and an older copy or a
+   restored set does the whole tap again. An open question passes to the device that is paired next when none of those
+   that were asked is left. Only a phone or a Mac that is the owner's can answer. A command line cannot, nor can a
+   device that is in question itself. Where two let each other in, and nobody else is left, either of them answers.
+7. It does not hold against a daemon that is taken over: that one could say `device_vouched` itself, and Xinu Host then
+   trusts a key that the owner's own device had signed in. What the owner never let in counts there in no case.
+8. **Whose a device is has one source**, `devices.is_owners`. Every device for which it is 1 is vouched for at Xinu Host,
+   whatever way it came in, and again after each enrolment.
+9. **What such a device writes is kept aside.** It does not write files of `home/` or of a bot, nor a fact by hand: later runs
+   would read those as the owner's words. Its messages stay unread by memory, no round that heard it is kept, and
+   `session_search` finds neither them nor what a bot said to it. With "It was me" all of that comes in, with "This was
+   not me" it never does. A run that heard it, and every run of the same work, also asks before it keeps something for
+   later: a routine, a note, a fact, a rule. Files of the work, a command in the sandbox and a question to the owner go
+   on. The list is `STAYS` in `policy/steps.ts`, and a tool that is not on it asks.
+10. Its time zone sets no hour of the owner's either, until the answer.
+11. **Nobody is left alone with a device in question without a word.** The last phone or Mac that could answer does not
+    remove itself before the owner has said, in that same request, whose the others are: `mine`, `not_me` or `later`.
+    Whoever removes another device is not held up, as that one may be stolen; the answer names who is left. When the
+    last one is gone all the same, each phone or Mac in question shows one sentence with the way out: "No device is left on
+    which you could say that this phone is yours, so pair it again at Xinu Host."
+
+Tests: `unanswered.*`, `again.*`, `whose.every_way`, `aside.*`, `last.*`, `newcomer.no_thread`, `newcomer.no_talk`,
+`newcomer.passed_on`, `newcomer.nobody_able`, `named.paired`,
+`ledger.not_me`, `proposal.not_yours_yet`, and in HelperCore `device-enrol`, `secrets` and `policy-rules`.
+
 **R-534. What a program was started with is closed by the rules of each sandbox.** An audit read a planted key out of
 the environment of another program with the rules of the shell (LK-10). Measured on macOS 27.3 (26C62, Apple silicon):
 
@@ -6819,7 +6887,7 @@ connected a site as well. Settled:
    said it, with the way back. Code reads both by a reviewed list in English, German, French and Spanish. A list that
    he signed is his to change, so no sentence ends that.
 5. "His own message" is the message that began the root run. A tap on a view is stored under his name and is not his
-   word (R-414), and a talk in which a command line had a word is not his alone (R-264): neither gets the login of a
+   word (R-414), and a talk in which a command line, or a device in question (R-541), had a word is not his alone (R-264): neither gets the login of a
    site that he only named. A bot on a list that he signed keeps it.
 
 Tests: `signin.by_site`, `signin.only_own_runs`, `signin.forbidden_words` (L17).
@@ -6835,8 +6903,8 @@ something up on a site goes without a card when the owner's yes for the task is 
    lookup, and it is judged as before.
 2. **Whose yes.** One of three: the owner named the site, by its address or by its name as a place to look, in a message
    of this task, and that is their last word on it; they are signed in there and began the task themselves; or they gave
-   a grant. A doubt, a tap on a view, an automation without a grant and a talk in which a command line had a word are no
-   yes (R-531, points 4 and 5).
+   a grant. A doubt, a tap on a view, an automation without a grant and a talk in which a command line, or a device that
+   the owner has not called theirs, had a word are no yes, for a press as for typing (R-531, points 4 and 5; R-541).
 3. **A site that nobody named asks once** for the task, not for each act: "Let Primary search on <site>?", with "For the
    rest of this task", "Always on this site", "Never" and "No". It covers lookups on that site and nothing else. After a
    "No" the bot goes on with another source and says that this one is left out.

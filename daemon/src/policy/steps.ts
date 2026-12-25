@@ -1,5 +1,6 @@
 import { sha256Hex, canonicalJson } from '@xinu/proto/signing';
 import type { JsonObject } from '@xinu/proto';
+import { inQuestion } from '../engine/in-question.ts';
 import { type Reader, findRun, readRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import type { Case } from './case.ts';
@@ -84,30 +85,34 @@ function silence(c: Case): Fired | null {
   return unattendedGate()(c.run) ? null : fired(3, 'silence_limit');
 }
 
+/** What a run has heard that could have come from somebody else, by the rule that then asks. */
+export type Doubt = 'cli_cap' | 'device_cap';
+
 /**
- * Whether a message of a command line began or steered this run, one above it, or stands in what their threads still
- * hold. Any program of that account could have written it, so such a run is never trusted like one from a device with a
- * screen (R-264). A device that nobody knows counts as one.
+ * Whether somebody who may not be the owner had a word in this run, in one above it, or in what their threads still hold.
+ * `cli_cap`: a command line, where any program of that account could have written it, so such a run is never trusted like
+ * one from a device with a screen (R-264). A device that nobody knows counts as one. `device_cap`: a device that the
+ * owner has not called theirs, or has said is not (R-541).
  */
-export function isFromCli(r: Reader, run: Run): boolean {
+export function doubtOf(r: Reader, run: Run): Doubt | null {
   for (
     let at: Run | null = run;
     at !== null;
     at = at.parentId === undefined ? null : findRun(r, at.parentId)
   ) {
-    // Only a new chat or a reset starts empty: the other sessions open with what the one before them left.
-    const found = r
+    // Only a reset starts empty: the other sessions open with what the one before them left. The first one of a chat
+    // begins after the words that began the chat, so its time says nothing.
+    const row = r
       .prepare(
         `SELECT 1 AS n FROM messages m LEFT JOIN devices d ON d.id = m.device_id
-         WHERE m.role = 'owner' AND ifnull(d.kind, 'cli') = 'cli' AND (m.run_id = ? OR (m.thread_id = ? AND
-           m.created_at >= ifnull((SELECT max(started_at) FROM sessions WHERE thread_id = m.thread_id
-                                   AND reason IN ('new', 'reset')), 0)))
-         LIMIT 1`,
+         WHERE m.role = 'owner' AND ifnull(d.kind, 'cli') = 'cli' AND (m.run_id = ?1 OR (m.thread_id = ?2
+           AND m.created_at >= ifnull((SELECT max(started_at) FROM sessions WHERE thread_id = ?2
+             AND reason = 'reset'), 0))) LIMIT 1`,
       )
       .get([at.id, at.threadId]);
-    if (found !== undefined) return true;
+    if (row !== undefined) return 'cli_cap';
   }
-  return false;
+  return inQuestion(r, run.id) ? 'device_cap' : null;
 }
 
 /**
@@ -121,17 +126,37 @@ export function isBegunByOwner(r: Reader, root: Run): boolean {
     .get([root.id]);
   return first?.['source'] === 'owner';
 }
-/** The same, and no command line had a word in it (R-264). */
+/** The same, and nobody else had a word in it: no command line, and no device that is not theirs (R-264, R-541). */
 export const isFromOwner = (r: Reader, run: Run): boolean =>
-  isBegunByOwner(r, readRun(r, run.rootId)) && !isFromCli(r, run);
+  isBegunByOwner(r, readRun(r, run.rootId)) && doubtOf(r, run) === null;
+
+/**
+ * Writes of a run that stay in its own talk or workspace, and those that only bring the owner something to decide. By the
+ * tool, or by the tool and its operation. Any other is read in other talks later.
+ */
+const STAYS = new Set([
+  ...['ask_owner', 'send_card', 'files_write', 'shell', 'house.act'],
+  ...['memory.forget_request', 'bot_admin.propose_edit', 'bot_admin.export', 'skill_admin.propose'],
+]);
+
+/**
+ * Whether what this action leaves behind would carry the words of a device in question into other talks, which know
+ * nothing of that device (R-541). The owner reads it on a card first.
+ */
+export const carriesOn = (c: Case): boolean =>
+  c.a.effect !== 'read' &&
+  !c.external &&
+  !STAYS.has(c.a.tool) &&
+  !STAYS.has(`${c.a.tool}.${c.a.operation}`) &&
+  inQuestion(c.t, c.run.id);
 
 /**
  * Step 5. A run that nobody attends, or that the owner did not start, asks like one in `ask` (SEC-022). What is on the
  * free list goes in every mode that reaches this step (R-155).
  */
-export function startOf(c: Case, fromCli: boolean): { answer: 'allow' | 'ask'; rules: Fired[] } {
+export function startOf(c: Case, doubt: Doubt | null): { answer: 'allow' | 'ask'; rules: Fired[] } {
   const { a, run, external } = c;
-  if (fromCli) return { answer: 'ask', rules: [fired(5, 'cli_cap')] };
+  if (doubt !== null) return { answer: 'ask', rules: [fired(5, doubt)] };
   if (asksForDesktop(c)) return { answer: 'ask', rules: [fired(5, 'mode.computer')] };
   // Looking into the account of another space sends nothing, but it is not this bot's to do unasked.
   if (!external && c.account !== null && c.account.space !== run.space && mcpServer(a.tool) === null)

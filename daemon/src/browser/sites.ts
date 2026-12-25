@@ -3,7 +3,7 @@ import { type Reader, readRun } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { isControlSite, isPrivateHost } from '../policy/hard-blocks.ts';
 import { findItem, itemsInForce } from '../policy/signed-items.ts';
-import { isBegunByOwner, isFromCli } from '../policy/steps.ts';
+import { type Doubt, doubtOf, isBegunByOwner } from '../policy/steps.ts';
 import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import type { SiteRule } from './classify.ts';
@@ -298,7 +298,10 @@ export class Sites {
 
 const WHY_NOT = {
   ask: 'the owner has not said yet whether a run that begins by itself may use their login there; what is public opens without `account`',
-  cli: 'a command line had a word in this chat, so the owner’s login is not used in it: they can ask in a new chat, or put this bot on the list of the site in Settings',
+  cli_cap:
+    'a command line had a word in this chat, so the owner’s login is not used in it: they can ask in a new chat, or put this bot on the list of the site in Settings',
+  device_cap:
+    'a device that the owner has not called theirs yet had a word in this chat, so their login is not used in it: they answer the question about that device under “Needs you”, or ask in a new chat',
   no: 'this bot may not use the login there yet: the owner puts it on the list of the site in Settings. What is public there opens without `account`',
 } as const;
 
@@ -326,7 +329,7 @@ export function namedTo(r: Reader, account: string): string[] {
  * use it, in what their own message began: they signed in there for that (R-498, R-531). `ask`: it is that bot, in an
  * automation, for which only a signed list is enough.
  */
-function mayUse(r: Reader, account: string, runId: string): 'yes' | 'no' | 'ask' | 'cli' {
+function mayUse(r: Reader, account: string, runId: string): 'yes' | 'no' | 'ask' | Doubt {
   const run = readRun(r, runId);
   const { bot, rootId } = run;
   const list = listOf(r, account);
@@ -335,7 +338,7 @@ function mayUse(r: Reader, account: string, runId: string): 'yes' | 'no' | 'ask'
   const root = readRun(r, rootId);
   if (root.automation !== undefined) return 'ask';
   if (!isBegunByOwner(r, root)) return 'no';
-  return isFromCli(r, run) ? 'cli' : 'yes';
+  return doubtOf(r, run) ?? 'yes';
 }
 
 function siteOf(row: Record<string, unknown>): Site {

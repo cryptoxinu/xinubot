@@ -648,7 +648,8 @@ export class Executor implements ToolExecutor {
 
   #howItEnded(at: At, wait: ToolWait, by: WaitEnd['by']): Outcome {
     const plain = (text: string): Outcome => ({ ...said(text), isError: false });
-    if (by === 'owner_message') return plain('the owner has written a message in place of an answer');
+    if (by === 'owner_message')
+      return plain('there was no answer: the owner did something else, which follows');
     if (by === 'expired') return plain('the time for an answer has passed');
     if (wait.needs === 'question' && by === 'answer') {
       const card = this.#p.store().readTx((r) =>

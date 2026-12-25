@@ -128,7 +128,7 @@ test(
     };
     assert.match(summary, /^Let .+ search on www\.example\.org\? .*Booking, paying and sending still ask\.$/);
     assert.deepEqual(choices, ['task', 'always', 'never', 'deny']);
-    const run = await daemon.approve(undefined, 'task');
+    const run = await daemon.approve(undefined, daemon.phone, 'task');
     assert.equal(await daemon.settled(run, 'needs_owner'), 'succeeded', sent(daemon).slice(-3000));
     daemon.script.check();
     assert.equal(cards(daemon, 'approval').length, 1);

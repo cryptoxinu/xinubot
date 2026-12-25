@@ -177,6 +177,24 @@ test('errand.last_word: what the owner said last of a site counts, and a command
   await rest();
   assert.match(said(await judge(press(CARS), BOTH)), /^ask cli_cap/);
   assert.match(said(await judge(press(FLY), BOTH)), /^ask cli_cap/);
+  // Typing alone is no effect outside, and a page can read it all the same.
+  assert.match(said(await judge(typing(FLY, 'cars'), BOTH)), /^ask .*tight\.disclosure/);
+});
+
+test('errand.in_question: a device that the owner has not called theirs names no site, and no yes counts beside it', async (t) => {
+  const { p, w, judge } = await lab(t, 'Compare cars, look at flywell.com too');
+  assert.equal(said(await judge(press(FLY), BOTH)), 'allow errand.named');
+  assert.match(said(await judge(typing(FLY, 'cars'), BOTH)), /^allow/);
+  const other = p.device('other', { kind: 'phone' });
+  p.tx((x) =>
+    x.prepare('UPDATE devices SET let_in_by = ? WHERE id = ?').run([p.phone.deviceId, other.deviceId]),
+  );
+  p.say(w.run.threadId, 'And wheelhire.com', other);
+  await rest();
+  for (const site of [FLY, CARS]) {
+    assert.match(said(await judge(press(site), BOTH)), /^ask device_cap/, site);
+    assert.match(said(await judge(typing(site, 'cars'), BOTH)), /^ask .*tight\.disclosure/, site);
+  }
 });
 
 test('errand.tap: what a tap on a view began has no yes from the talk, and neither has a doubt', async (t) => {

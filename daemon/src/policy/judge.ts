@@ -5,7 +5,7 @@ import { floorOf } from './floor.ts';
 import { type Match, type Which, coversDisclosureTo, matchGrant } from './grants.ts';
 import type { Outward } from './composed.ts';
 import { type Errand, errandOf } from './errand.ts';
-import { type Fired, blockOf, isFromCli, startOf } from './steps.ts';
+import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
 import { type Tight, tightenersOf } from './tighteners.ts';
 import type { Decision } from './types.ts';
 
@@ -39,9 +39,9 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   const blocked = blockOf(c, { dataRoot: o.dataRoot, signed: false });
   if (blocked !== null) return blockedBy(blocked);
 
-  // A program could have written its words, so nothing signed beforehand lets it reach outside (R-264).
-  const fromCli = c.external && isFromCli(c.t, c.run);
-  const errand = errandOf(c, fromCli);
+  // Somebody else could have written its words, so nothing signed beforehand lets it reach outside (R-264, R-541).
+  const doubt = c.external ? doubtOf(c.t, c.run) : carriesOn(c) ? 'device_cap' : null;
+  const errand = errandOf(c);
   const before = tightenersOf(c);
   const tight = errand === null ? before : tightenersOf(c, errand);
   if (tight.address === 'masked') return blockedBy({ step: 7, ruleId: 'tight.address' });
@@ -50,7 +50,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   if (tight.typed === 'refused') return blockedBy({ step: 7, ruleId: 'tight.typed_refused' }, tight.outward);
 
   const floor = floorOf(c);
-  const start = errand === null ? startOf(c, fromCli) : startOfErrand(c, errand, before);
+  const start = errand === null ? startOf(c, doubt) : startOfErrand(c, errand, before);
   if (start === null) return blockedBy({ step: 5, ruleId: 'errand.refused' }, tight.outward);
   const log: Judged['log'] = [
     ...floor.rules.map((r) => ({ ...r, answer: 'ask' as const })),
@@ -59,9 +59,9 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
 
   const onFloor = floor.rules.some((r) => !signedAheadCovers(r.ruleId));
   // What a server may be told is covered by a grant of its own, which covers nothing else.
-  const told = tight.disclosure === 'ask' && !onFloor && !fromCli && coversDisclosureTo(c);
+  const told = tight.disclosure === 'ask' && !onFloor && doubt === null && coversDisclosureTo(c);
   const need = { tainted: tight.untrusted, disclosure: tight.disclosure === 'ask' && !told };
-  const uncovered = tight.typed === 'ask' || tight.control || fromCli;
+  const uncovered = tight.typed === 'ask' || tight.control || doubt !== null;
   const wanted = start.answer === 'ask' || need.tainted || need.disclosure;
   const match: Match =
     onFloor || uncovered || !wanted ? { grant: null, limited: null } : matchGrant(c, need, o.grant);
@@ -118,7 +118,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
  */
 function startOfErrand(c: Case, errand: Errand, before: Tight): ReturnType<typeof startOf> | null {
   if (errand.yes !== null) return { answer: 'allow', rules: [{ step: 5, ruleId: `errand.${errand.yes}` }] };
-  const mode = startOf(c, false);
+  const mode = startOf(c, null);
   const isOver = before.typed === 'ask' || before.typed === 'refused';
   if (mode.answer === 'allow' && !before.untrusted && !isOver && before.disclosure !== 'ask') return mode;
   return errand.isRefused ? null : { answer: 'ask', rules: [{ step: 5, ruleId: 'errand.site' }] };

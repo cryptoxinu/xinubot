@@ -6,7 +6,7 @@ import { sameJson } from './case.ts';
 import { withAddress } from './errand-names.ts';
 import { checkGrant, readGrant } from './grants.ts';
 import { isConnected, siteKey } from './named-sites.ts';
-import { isBegunByOwner } from './steps.ts';
+import { doubtOf, isBegunByOwner } from './steps.ts';
 import { isTold, ownTexts } from './told.ts';
 
 /** The one tool that looks something up on a site by pressing and typing. */
@@ -36,12 +36,13 @@ export function siteOfLookup(target: JsonObject): Subject[] {
 
 /**
  * Whether this only looks something up on a site, and whether the owner's yes for the task is there. Null for whatever
- * is judged as before: another act, a text that the owner did not give, a run in which a command line had a word.
+ * is judged as before: another act, a text that the owner did not give, a run in which a command line or a device that is
+ * not theirs had a word.
  */
-export function errandOf(c: Case, fromCli: boolean): Errand | null {
+export function errandOf(c: Case): Errand | null {
   const [subject] = c.subjects;
   if (c.where.tool !== TOOL || c.where.operation !== OPERATION || subject?.kind !== 'site') return null;
-  if (fromCli || c.a.risks.length > 0) return null;
+  if (c.a.risks.length > 0 || doubtOf(c.t, c.run) !== null) return null;
   const { typed } = c.a;
   const { origin } = subject;
   if (typed !== undefined && (toldTo(c, origin) + typed.text.length > MOST_TOLD || !isTold(c, typed)))
