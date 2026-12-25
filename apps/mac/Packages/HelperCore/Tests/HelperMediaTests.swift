@@ -398,6 +398,7 @@ private func colour(_ data: Data, _ x: Int, _ y: Int) -> (red: CGFloat, blue: CG
   }
 
   /// Asks the system about this very process, as a picture that took our program over would, and says what it got.
+  /// It joins the group of this process first: a command is started with a group of its own.
   private static let look = #"""
     sub ask { my ($n, @name) = @_; my $room = $name[2] ? 65536 : 4000000;
       my ($text, $size) = ("\0" x $room, pack("Q", $room));
@@ -405,6 +406,7 @@ private func colour(_ data: Data, _ x: Int, _ y: Int) -> (red: CGFloat, blue: CG
     sub info { my ($pid, $flavor) = @_; my $text = "\0" x 4096;
       return syscall(336, 2, $pid, $flavor, 0, $text, 4096) >= 0 }
     my $pid = $ARGV[0] + 0;
+    setpgrp(0, getpgrp($pid));
     print "own\n" if ask(3, 1, 49, $$);
     print "same group\n" if getpgrp($pid) == getpgrp(0);
     print "arguments\n" if ask(3, 1, 49, $pid);
