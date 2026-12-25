@@ -1,11 +1,12 @@
 import { canonicalJson } from '@xinu/proto/signing';
 import type { Json } from '@xinu/proto';
 import { findRow } from '../connections/rows.ts';
+import type { Reader } from '../engine/rows.ts';
 import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import { type McpClient } from './client.ts';
-import { type Server, type ToolsNow, changeServer, serverById } from './rows.ts';
-import { readTools } from './tools.ts';
+import { type Server, type ToolsNow, changeServer, serverById, signedTool } from './rows.ts';
+import { type OfferedTool, readTools } from './tools.ts';
 
 const MINUTE = 60_000;
 /** After so long without a call it counts as a new connection (rule 20). */
@@ -58,10 +59,23 @@ export class Lists {
       const row = findRow(t, s.id);
       if (row === null || row.state === 'removing') return null;
       const now = serverById(t, s.id);
-      if (now !== null && !isAsBefore(now.tools, tools)) changeServer(t, this.#clock, s.id, { tools });
+      if (now === null) return null;
+      const seen = { ...tools, list: list.map((x) => withBefore(t, now, x)) };
+      if (!isAsBefore(now.tools, seen)) changeServer(t, this.#clock, s.id, { tools: seen });
       return serverById(t, s.id);
     });
   }
+}
+/** The tool with what the owner has signed under its name, so that the sheet can say what became of it. */
+function withBefore(r: Reader, s: Server, tool: OfferedTool): OfferedTool {
+  const signed = signedTool(r, s.server, tool.name)?.toolDigest;
+  if (signed === undefined || signed === tool.digest) return tool;
+  const last = s.tools?.list.find((x) => x.name === tool.name);
+  if (last === undefined) return tool;
+  const { before = last, ...its } = last;
+  const old = its.digest === signed ? its : before;
+  if (old.digest !== signed) return tool;
+  return { ...tool, before: old };
 }
 const isAsBefore = (a: ToolsNow | undefined, b: ToolsNow): boolean =>
   a !== undefined &&

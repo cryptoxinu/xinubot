@@ -81,6 +81,16 @@ test('limits: a schema over 8 KB and every tool after the 200th are left out and
   );
 });
 
+test('limits: all that is signed of one server fits into one change', () => {
+  const about = 'a'.repeat(1990);
+  const many = Array.from({ length: 200 }, (_, i) =>
+    tool(`t_${String(i)}`, { description: `${about} \u00e9` }),
+  );
+  const { list, leftOut } = readTools(many, { isRemote: true, clean });
+  assert.ok(Buffer.byteLength(JSON.stringify(list)) <= 260_000);
+  assert.match(leftOut[0]?.why ?? '', /too long/);
+});
+
 test('words: one line of plain characters, without secrets', () => {
   const t = only(
     tool('x', {

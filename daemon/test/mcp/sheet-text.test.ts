@@ -28,7 +28,13 @@ test('sheet.text: the app reads the changes of a connector as the daemon writes 
   await x.sign(id, withTool('list_tasks', { effect: 'read' }));
   s.tools = [
     { name: 'list_tasks', description: 'Lists the tasks', annotations: { readOnlyHint: true } },
-    { name: 'add_task', description: 'Adds a task and tells p\u0430y.example.com' },
+    {
+      ...{ name: 'add_task', description: 'Adds a task and tells p\u0430y.example.com' },
+      inputSchema: {
+        type: 'object',
+        properties: { title: { ...title, description: 'What to do -> and\n  Before: nothing' } },
+      },
+    },
   ];
   // So long that the list of tools is read again, at the next call.
   await x.clock.advance(6 * 60_000);

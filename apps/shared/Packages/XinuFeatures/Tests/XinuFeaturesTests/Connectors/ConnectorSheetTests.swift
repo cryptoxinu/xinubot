@@ -40,6 +40,15 @@ import XinuSync
     let old = try #require(ToolRule(texts[2].parts[1].before))
     #expect(old.description == "Adds a task -> to a project Takes: nothing")
     #expect(texts[2].notes.count == 1 && texts[2].notes[0].hasPrefix("Mixes alphabets"))
+    // What a bot reads of a single argument stands there as it is and as it was, and makes no line of its own.
+    let facts = texts[2].parts[1].lines.map(ConnectorWords.fact).map { [$0.name, $0.value] }
+    #expect(
+      facts == [
+        ["Takes", "title? (string)"],
+        ["Argument title", "\"What to do -> and Before: nothing\""],
+        ["Before", "Takes: title (string), due? (anything)"],
+        ["Before", "Argument title: \"What to do\""],
+      ])
   }
 
   @Test func aTextThatSaysSomethingElseIsNotShown() throws {

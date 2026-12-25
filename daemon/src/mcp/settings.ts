@@ -19,6 +19,7 @@ import {
   isSame,
   openTool,
   partsOfKey,
+  signedTool,
 } from './rows.ts';
 import { type OfferedTool, RESOURCES, isSummary } from './tools.ts';
 
@@ -145,7 +146,10 @@ function words(r: Reader, { key, value }: ChangedItem): string[] {
       ...(s.tools?.leftOut ?? []).map((x) => `Left out: ${x.name}, because ${x.why}`),
     ];
   const tool = s.tools?.list.find((x) => x.name === at.tool);
-  return tool === undefined ? [] : toolWords(tool);
+  if (tool === undefined) return [];
+  const was = signedTool(r, s.server, tool.name);
+  const isLost = was !== null && was.toolDigest !== tool.digest && tool.before === undefined;
+  return [...toolWords(tool), ...(isLost ? ['Before: more than its description is not known any more'] : [])];
 }
 const list = (all: readonly string[], none: string): string => (all.length === 0 ? none : all.join(', '));
 
@@ -182,21 +186,69 @@ const CLAIMS = {
   idempotent: 'twice is the same as once',
   closed_world: 'it stays inside the service',
 };
+/** All that a bot will read of it, a line for each argument, so that nothing new hides behind the same names. */
 export function toolWords(tool: OfferedTool): string[] {
-  const fields = isObject(tool.schema['properties']) ? tool.schema['properties'] : {};
-  const required = Array.isArray(tool.schema['required']) ? tool.schema['required'] : [];
-  const shape = (v: Json): string => {
-    const type = isObject(v) ? v['type'] : undefined;
-    const all = (Array.isArray(type) ? type : [type]).filter((x) => typeof x === 'string');
-    return all.length === 0 ? 'anything' : all.join(' or ');
-  };
-  const takes = Object.entries(fields).map(
-    ([name, v]) => `${name}${required.includes(name) ? '' : '?'} (${shape(v)})`,
-  );
+  const { before, ...now } = tool;
+  const lines = linesOf(now);
+  if (before === undefined) return lines;
+  const old = linesOf(before);
+  const heads = new Set(old.map(headOfLine));
+  const was = [
+    ...old.filter((x) => !lines.includes(x)).map((x) => `Before: ${x}`),
+    ...lines.flatMap((x) => (heads.has(headOfLine(x)) ? [] : [`Before: nothing of "${headOfLine(x)}"`])),
+  ];
+  const isShown = was.length > 0 || now.description !== before.description;
+  return [...lines, ...was, ...(isShown ? [] : ['Something changed that cannot be shown here.'])];
+}
+const headOfLine = (line: string): string => line.split(': ', 1)[0] ?? line;
+function linesOf(tool: OfferedTool): string[] {
+  const { properties, required, ...rest } = tool.schema;
+  delete rest['type'];
+  const fields = isObject(properties) ? properties : {};
+  const needed = Array.isArray(required) ? required : [];
+  const nameOf = (name: string): string => `${plainName(name)}${needed.includes(name) ? '' : '?'}`;
   return [
-    `Takes: ${list(takes, 'nothing')}`,
+    ...(tool.title === undefined ? [] : [`Calls itself: ${tool.title}`]),
+    `Takes: ${list(
+      Object.entries(fields).map(([name, v]) => `${nameOf(name)} (${shapeOf(v)})`),
+      'nothing',
+    )}`,
+    ...Object.entries(fields).flatMap(([name, v]) => argumentLines(plainName(name), v)),
+    ...(Object.keys(rest).length === 0 ? [] : [`Of its arguments: ${JSON.stringify(rest)}`]),
     ...(tool.claims === undefined
       ? []
       : [`It says of itself: ${tool.claims.map((c) => CLAIMS[c]).join(', ')}`]),
+    ...(tool.isCut === true ? ['It says more than is shown here. No bot sees the rest.'] : []),
+  ];
+}
+const plainName = (name: string): string => (/^[\w-]+$/.test(name) ? name : JSON.stringify(name));
+function shapeOf(v: Json): string {
+  const type = isObject(v) ? v['type'] : undefined;
+  const all = (Array.isArray(type) ? type : [type]).filter((x) => typeof x === 'string');
+  return all.length === 0 ? 'anything' : all.join(' or ');
+}
+/** What the server says of one argument and of those inside it. An argument with a name and a type alone has no line. */
+function argumentLines(path: string, v: Json, isInner = false): string[] {
+  if (!isObject(v)) return v === true ? [] : [`Argument ${path}: ${JSON.stringify(v)}`];
+  const { description, title, enum: choices, default: standard, properties, items, ...rest } = v;
+  delete rest['type'];
+  const said = [
+    ...(title === undefined ? [] : [JSON.stringify(title)]),
+    ...(description === undefined ? [] : [JSON.stringify(description)]),
+    ...(choices === undefined ? [] : [`one of ${JSON.stringify(choices)}`]),
+    ...(standard === undefined ? [] : [`${JSON.stringify(standard)} when nothing is given`]),
+    ...(Object.keys(rest).length === 0 ? [] : [JSON.stringify(rest)]),
+  ];
+  const inside = [
+    ...(isObject(properties)
+      ? Object.entries(properties).map(([k, x]) => [`${path}.${plainName(k)}`, x] as const)
+      : []),
+    ...(items === undefined ? [] : [[`${path}[]`, items] as const]),
+  ];
+  // The type of an argument itself stands in the line before, and that of an inner one stands here.
+  const its = isInner ? [shapeOf(v)] : [];
+  return [
+    ...([...its, ...said].length === 0 ? [] : [`Argument ${path}: ${[...its, ...said].join(', ')}`]),
+    ...inside.flatMap(([k, x]) => argumentLines(k, x, true)),
   ];
 }

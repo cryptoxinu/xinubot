@@ -17,6 +17,10 @@ export interface OfferedTool {
   headers?: { path: string[]; header: string }[];
   /** What the server says of its effect. It sets nothing. */
   claims?: ('read_only' | 'destructive' | 'idempotent' | 'closed_world')[];
+  /** Something of it is left out here, so no bot sees it either. The digest covers it. */
+  isCut?: true;
+  /** What the owner has signed under this name, when this is another one. */
+  before?: Omit<OfferedTool, 'before'>;
 }
 export interface LeftOut {
   name: string;
@@ -26,7 +30,8 @@ export interface LeftOut {
 /** Rule 20. */
 export const MAX_TOOLS = 200;
 export const MAX_SCHEMA_BYTES = 8 * 1024;
-const MAX_LIST_BYTES = 1_000_000;
+/** The sheet shows it once as it is and once as it was, and a change of the policy ends at 1 MB in all. */
+const MAX_LIST_BYTES = 250_000;
 export const MAX_DESCRIPTION = 2000;
 const MAX_TEXT = 200;
 const MAX_LEFT_OUT = 50;
@@ -78,7 +83,7 @@ export function readTools(
       names.add(same);
       if (list.length >= MAX_TOOLS) throw new Unfit(`only the first ${MAX_TOOLS} tools are used`);
       const read = offered(name, tool, o);
-      bytes += JSON.stringify(read).length;
+      bytes += Buffer.byteLength(JSON.stringify(read));
       if (bytes > MAX_LIST_BYTES) throw new Unfit('the list of tools is too long');
       list.push(read);
     } catch (e) {
@@ -103,14 +108,22 @@ function offered(
   const headers = o.isRemote ? headersOf(raw) : [];
   const title = words(tool['title'], MAX_TEXT);
   const claims = claimsOf(tool['annotations']);
+  const { schema, isCut } = plainSchema(raw, o.clean);
+  const isMore =
+    isCut ||
+    tool['outputSchema'] !== undefined ||
+    isLonger(tool['title'], MAX_TEXT) ||
+    isLonger(tool['description'], MAX_DESCRIPTION);
   return {
     ...{ name, digest: toolDigest(tool), description: words(tool['description'], MAX_DESCRIPTION) },
     ...(title === '' ? {} : { title }),
-    schema: { ...plainSchema(raw, o.clean), type: 'object' },
+    schema: { ...schema, type: 'object' },
     ...(headers.length === 0 ? {} : { headers }),
     ...(claims.length === 0 ? {} : { claims }),
+    ...(isMore ? { isCut: true as const } : {}),
   };
 }
+const isLonger = (v: Json | undefined, most: number): boolean => oneLine(v, Infinity).length > most;
 
 function claimsOf(v: Json | undefined): NonNullable<OfferedTool['claims']> {
   if (!isObject(v)) return [];
@@ -177,9 +190,16 @@ const VALUES = new Set(['enum', 'const', 'examples', 'default']);
  * and one that leads out of the schema stand for anything: the server looks at its arguments itself. A schema that grows
  * beyond all bounds is none.
  */
-function plainSchema(root: JsonObject, clean: (text: string) => string): JsonObject {
+function plainSchema(
+  root: JsonObject,
+  clean: (text: string) => string,
+): { schema: JsonObject; isCut: boolean } {
   let parts = 0;
-  const words = (v: Json, most = MAX_TEXT): string => clean(oneLine(v, most));
+  let isCut = false;
+  function words(v: string): string {
+    isCut ||= isLonger(v, MAX_TEXT);
+    return clean(oneLine(v, MAX_TEXT));
+  }
   const isLong = (v: Json): boolean =>
     typeof v === 'string' ? v.length > MAX_TEXT || clean(v) !== v : JSON.stringify(v).length > 2000;
 
@@ -197,7 +217,8 @@ function plainSchema(root: JsonObject, clean: (text: string) => string): JsonObj
         own[k] = Object.fromEntries(Object.entries(x).map(([name, s]) => [name, plain(s, inside)]));
       } else if (VALUES.has(k)) {
         // One that is cut would be another value, so a long one is left to the server.
-        if (!(Array.isArray(x) ? x : [x]).some(isLong)) own[k] = x;
+        if ((Array.isArray(x) ? x : [x]).some(isLong)) isCut = true;
+        else own[k] = x;
       } else own[k] = plain(x, inside);
     }
     const ref = REFERENCES.map((k) => v[k]).find((x) => x !== undefined);
@@ -212,7 +233,7 @@ function plainSchema(root: JsonObject, clean: (text: string) => string): JsonObj
   }
 
   const made = plain(root, ['#']);
-  return isObject(made) ? made : {};
+  return { schema: isObject(made) ? made : {}, isCut };
 }
 function targetOf(root: JsonObject, ref: string): Json | undefined {
   if (!ref.startsWith('#/')) return undefined;
