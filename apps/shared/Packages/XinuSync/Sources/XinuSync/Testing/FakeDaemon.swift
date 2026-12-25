@@ -93,6 +93,9 @@
     public private(set) var seen: [Seen] = []
     /// Greetings carry nothing but a random number, so they are only counted.
     public private(set) var greetings = 0
+    /// Requests that came after the impostor had answered a greeting. What was on its way before that is in `seen` alone.
+    public private(set) var givenAway = 0
+    private var hasGreetedFalsely = false
 
     private var devices: [String: String] = [:]
     private var policy = FakePolicy()
@@ -320,6 +323,7 @@
       }
       let nonce = request.headers["X-Xinu-Nonce"] ?? ""
       let device = request.headers["X-Xinu-Device"] ?? ""
+      if hasGreetedFalsely { givenAway += 1 }
       seen.append(
         Seen(
           method: request.method, path: path, nonce: nonce, body: try request.body.whole(),
@@ -345,6 +349,7 @@
     private func hello(_ request: WireRequest) throws -> WireAnswer {
       let greeting = try JSONDecoder().decode(HelloRequest.self, from: request.body.whole())
       ranges.hello = greeting.protocol
+      hasGreetedFalsely = impostor
       let nonce = greeting.nonce
       let pair = impostor ? P256.Signing.PrivateKey() : pair
       let refused: HelloAnswer.Refused? =

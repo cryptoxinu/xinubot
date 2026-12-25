@@ -35,7 +35,13 @@
       try await soon("all of it is there, once and in order") {
         let waiting = try await workspace.store.outbox()
         return try await workspace.texts(talk, of: .owner) == sent && waiting.isEmpty
+          && !cuts.isBusy
       }
+      // The last answer may have been lost while its message came back over the stream. That cut is over first, for what
+      // has no place in the outbox is refused without a link.
+      await workspace.pauseSync()
+      await workspace.resumeSync()
+      try await soon("live") { await workspace.engine.isLive }
       cuts.loseAnswer()
       let other = try await workspace.newThread(bot: "primary", space: "work").id
       let page: SyncPage = try await workspace.engine.daemon.get("/sync?after=0&epoch=1")
@@ -197,7 +203,8 @@
       app.vault.state.withLock { $0.changeFaces() }
       await workspace.pauseSync()
       await workspace.resumeSync()
-      try await soon("live") { workspace.link.isLive }
+      // What the screen shows is a moment behind, and from before the pause it still says "live".
+      try await soon("live") { await workspace.engine.isLive }
       #expect(!workspace.canApprove)
       let answer = try await workspace.now(
         Mutation(
@@ -307,8 +314,18 @@
 
   /// Loses answers, closes streams and greets as an app of another age, on request.
   private final class Cuts: Sendable {
-    private let state = Mutex<(losses: Int, sockets: [any Socket], range: ProtocolRange?)>(
-      (0, [], nil))
+    private struct State {
+      var losses = 0
+      var sockets: [any Socket] = []
+      var range: ProtocolRange?
+      var underWay = 0
+    }
+    private let state = Mutex(State())
+
+    /// A request has no answer yet.
+    var isBusy: Bool { state.withLock { $0.underWay > 0 } }
+    func begins() { state.withLock { $0.underWay += 1 } }
+    func ends() { state.withLock { $0.underWay -= 1 } }
 
     var range: ProtocolRange? { state.withLock { $0.range } }
     func greet(as range: ProtocolRange?) { state.withLock { $0.range = range } }
@@ -337,6 +354,8 @@
     var pathChanges: AsyncStream<PathState> { inner.pathChanges }
 
     func send(_ request: WireRequest) async throws -> WireAnswer {
+      cuts.begins()
+      defer { cuts.ends() }
       var request = request
       if request.path.hasSuffix("/hello"), let range = cuts.range {
         let hello = try JSONDecoder().decode(HelloRequest.self, from: request.body.whole())

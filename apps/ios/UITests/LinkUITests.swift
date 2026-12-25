@@ -38,11 +38,11 @@ final class LinkUITests: DemoCase {
     start("talks")
     open("poppy")
     send("impostor")
+    // From here the other one has answered a greeting. What was on its way to the Mac before that does not count.
     banner("This is not your Mac")
-    let before = fact("requests")
     send("a secret")
     seeText("Waiting to send")
-    XCTAssertEqual(fact("requests"), before)
+    stays("given_away", 0)
     XCTAssertEqual(fact("messages"), 1)
   }
 
