@@ -376,7 +376,8 @@ test('host_rules.refused: what Xinu Host does not take is not called saved, and 
   // The word that its key counts now is on its way, and Xinu Host is slow to take it.
   let arrives = (): void => undefined;
   const slow = new Promise<void>((resolve) => (arrives = resolve));
-  await x.p.port('trust').attach('host', async () => {
+  await x.p.port('trust').attach('host', async (c) => {
+    if (c.kind !== 'device_enrol') return;
     await slow;
     x.memory.trust(second);
   });

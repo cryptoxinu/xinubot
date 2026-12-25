@@ -20,6 +20,7 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   actions: { state: 'confirmed', expires_at: 8e15 },
   grants: { state: 'revoked' },
   policy_items: { state: 'pending', kind: 'text_rule' },
+  rule_changes: { kind: 'text_rule' },
   outward_text: { how: 'learned' },
   facts: { scope: 'owner' },
   // Text is kept of what was said, and a file of what was added: each has a row.
@@ -91,9 +92,12 @@ export function fill(db: DatabaseSync, mark: Mark, inv: Inventory): void {
     const sql = String(
       (db.prepare('SELECT sql FROM sqlite_schema WHERE name = ?').get(table) as { sql: string }).sql,
     );
+    // What the store works out itself takes no value.
+    const derived = db.prepare('SELECT name FROM pragma_table_xinfo(?) WHERE hidden > 1').all(table);
     const refs = db.prepare(`PRAGMA foreign_key_list("${table}")`).all() as unknown as Reference[];
     const row: Record<string, Cell> = Object.fromEntries(
       Object.entries(columns).flatMap(([name, c]) => {
+        if (derived.some((d) => d['name'] === name)) return [];
         const set = more[name] ?? SETTLED[table]?.[name];
         if (set !== undefined || Object.hasOwn(more, name)) return [[name, set ?? null]];
         const ref = refs.find((r) => r.from === name);

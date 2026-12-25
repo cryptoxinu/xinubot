@@ -11,7 +11,7 @@ const POINTS = [
 /** The owner names the fact, and ticks every other place that the card shows. */
 async function purge(x: MemoryTest, fact: string): Promise<string> {
   const p = x.port('purger');
-  const { places } = await p.card([fact]);
+  const { places } = await p.card([fact], '');
   const g = await p.gather([fact, ...places.map((i) => i.ref)]);
   assert.deepEqual(g.elsewhere, [], 'nothing is left over');
   return x.tx((t) => p.begin(t, g, false));
