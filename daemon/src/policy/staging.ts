@@ -5,7 +5,7 @@ import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import type { Bots } from './bots.ts';
 import { findAccount } from './case.ts';
-import { accountOf, bindingOf, longestGrant } from './grants.ts';
+import { accountOf, bindingOf, longestGrant, toolDigestOf } from './grants.ts';
 import { mint } from './minting.ts';
 import { oddCharacters } from './odd-characters.ts';
 import { applierOf, changeRulesOf } from './registries.ts';
@@ -195,9 +195,13 @@ export function mintFrom(
   }
   o.bots.require(t, bot, space);
   const kind = accountOf(subject) === null ? null : (findAccount(t, accountOf(subject) ?? '')?.kind ?? null);
+  const toolDigest = toolDigestOf(t, { tool, operation });
+  if (toolDigest === null)
+    throw new XinuError('superseded', 'this tool is not what you have signed, so there is nothing to allow');
   const minted = mint({
     ...{ grantId: o.grantId, tool, operation, subject, bot, space, epoch: epochOf(t) },
     ...{ binding: bindingOf(t, subject), notAfter: o.now + longestGrant({ tool, operation, kind }) },
+    toolDigest,
     ...(codeSource === undefined ? {} : { codeSource }),
   });
   try {
@@ -266,6 +270,7 @@ export function grantText(body: GrantBody, covers: { tainted: boolean; disclosur
     ...(covers.tainted ? ['Also after reading something from outside, if you turn that on.'] : []),
     ...(covers.disclosure ? ['Also when it tells something private, if you turn that on.'] : []),
     ...(body.codeSource === undefined ? [] : [`Codes are read from the account ${body.codeSource}`]),
+    ...(body.toolDigest === undefined ? [] : ['It ends as soon as the tool is another one.']),
     `It ends on ${new Date(body.notAfter).toISOString().slice(0, 10)}`,
   ];
 }

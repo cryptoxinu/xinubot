@@ -78,6 +78,11 @@ import XinuProtocol
     #expect(shown.prefix(3).map(\.name) == ["Service", "Address", "Signed in as"])
     #expect(Set(shown.map(\.id)) == Set(target.keys), "nothing that is signed is left out")
 
+    var makes = samples.grant(content, .account(AccountSubject(account: "acc_1")))
+    makes.toolDigest = "ab12"
+    let ends = GrantWords.fields(makes, target: target, bot: nil, now: Date(), saysCovers: false)
+    #expect(ends.first { $0.id == "Changes" }?.value.contains("ends as soon as") == true)
+
     // "Always" on a reading is about telling the server, and names it and not one of its tools (rule 22).
     var tells = samples.grant(content, .account(AccountSubject(account: "acc_1")))
     tells.tool = "mcp:notion"

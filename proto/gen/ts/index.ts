@@ -264,6 +264,7 @@ export interface GrantBody {
   issuedAt: number;
   notAfter: number;
   epoch: number;
+  toolDigest?: string;
   codeSource?: string;
   deviceId: string;
   nonce: string;

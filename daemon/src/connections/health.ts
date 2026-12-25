@@ -21,7 +21,7 @@ import {
   stateOf,
   stillHolds,
 } from './rows.ts';
-import type { Account, ConnectionReason, Credentials } from './types.ts';
+import { type Account, type ConnectionReason, type Credentials, mayPass } from './types.ts';
 import { movedIssuer, nameOf } from './words.ts';
 
 const MINUTE = 60_000;
@@ -98,7 +98,7 @@ export class Health {
 
   #met(id: string, reason: ConnectionReason): void {
     if (this.#stopped) return;
-    if (reason === 'server_unreachable') return this.#again(id);
+    if (mayPass(reason)) return this.#again(id);
     this.#p.store().tx((t) => this.lost(t, id, reason));
   }
 
@@ -143,8 +143,8 @@ export class Health {
       this.look(id).then(
         (reason) => {
           // Whatever it was, it is known now; `look` has written it.
-          if (reason !== 'server_unreachable') return void this.#tries.delete(id);
-          if (n + 1 === TRIES) this.#p.store().tx((t) => this.lost(t, id, 'server_unreachable'));
+          if (reason === null || !mayPass(reason)) return void this.#tries.delete(id);
+          if (n + 1 === TRIES) this.#p.store().tx((t) => this.lost(t, id, reason));
           if (!this.#stopped) this.#plan(id, n + 1);
         },
         (e: unknown) => {
@@ -171,7 +171,7 @@ export class Health {
     const met = await this.#calls.run([a.id, root.id], (s) => this.#ask(a, root, s));
     if (met.reason !== null) {
       const holds = p.store().readTx((r) => stillHolds(r, stamp));
-      if (holds && met.reason === 'server_unreachable') this.#again(id);
+      if (holds && mayPass(met.reason)) this.#again(id);
       else if (holds) p.store().tx((t) => this.lost(t, id, met.reason ?? 'expired'));
       return met.reason;
     }

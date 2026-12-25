@@ -1,7 +1,7 @@
 import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { ConnectionError } from '../connections/oauth.ts';
 import { type Connections, OTHER_ACCOUNT } from '../connections/service.ts';
-import type { Credentials } from '../connections/types.ts';
+import { type Credentials, mayPass } from '../connections/types.ts';
 import type { Action } from '../engine/types.ts';
 import type { Workspace } from '../engine/workspace.ts';
 import { XinuError } from '../errors.ts';
@@ -247,7 +247,7 @@ export class McpCalls {
             account: s.id,
             machine: 'host',
           },
-          target: { ...targetOf(s, `${RESOURCES}.${op}`, '') },
+          target: { ...targetOf(s, `${RESOURCES}.${op}`, s.digest) },
           payload: Buffer.from(argsText(args as Json)),
         }),
       summary: () => `Reading from ${s.label}`,
@@ -336,12 +336,17 @@ export class McpCalls {
       return new XinuError('tool_failed', `${s.label} does not answer. Go on without it, and say so`, {
         reason: 'server_unreachable',
       });
+    if (isTurnedAway(e))
+      return new XinuError('tool_failed', `${s.label} lets nobody in for now. Go on without it, and say so`, {
+        reason: 'turned_away',
+      });
     return e;
   }
   #report(s: Server, e: unknown): void {
     const met = connectionReason(e);
     // What stopped by itself, or was never connected, is no news of the service.
-    if (met === null || e instanceof ConnectionError) return;
+    // Nor is one that has had too many questions asked once more.
+    if (met === null || e instanceof ConnectionError || isBusy(e)) return;
     this.#p.connections().reportFailure(s.id, met.reason);
   }
   #waits(s: Server): ToolResult {
@@ -451,11 +456,11 @@ class SaidNo extends XinuError {
     this.words = words;
   }
 }
-/** The owner has paused or removed the connector while this call was under way. */
+/** The connector was paused, by the owner or because its tools never stood still, or was removed while this call was under way. */
 class Ended extends XinuError {
   readonly wasBefore: boolean;
   constructor(wasBefore: boolean) {
-    super('tool_failed', 'the owner has paused or removed this connector', STOPPED);
+    super('tool_failed', 'this connector is paused or was removed', STOPPED);
     this.wasBefore = wasBefore;
   }
 }
@@ -464,7 +469,7 @@ const isSignIn = (e: unknown): boolean => {
   if (reason === 'more_access_needed') return false;
   return (
     e instanceof Challenge ||
-    (e instanceof ConnectionError && reason !== 'server_unreachable') ||
+    (e instanceof ConnectionError && !mayPass(e.reason)) ||
     (e instanceof XinuError && e.code === 'needs_sign_in')
   );
 };
@@ -474,6 +479,8 @@ const isOther = (e: unknown): boolean =>
 /** The owner has signed in, and it is proved to be the account that the call was looked at for. */
 const isSame = (s: Server, { by, wait }: WaitEnd): boolean =>
   by === 'answer' && wait.needs === 'sign_in' && wait.binding === s.account.binding;
+const isTurnedAway = (e: unknown): boolean => connectionReason(e)?.reason === 'turned_away';
+const isBusy = (e: unknown): boolean => e instanceof XinuError && e.details?.['reason'] === 'busy';
 const isWorthAnother = (e: unknown): boolean => {
   const reason = connectionReason(e)?.reason;
   return reason === 'server_unreachable' || (e instanceof Challenge && reason === 'expired');

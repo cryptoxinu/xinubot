@@ -3905,7 +3905,7 @@ return errors === 0;
 }
 
 const checkGrantBody = validate106;
-const schema72 = {"type":"object","additionalProperties":false,"required":["v","kind","grantId","tool","operation","subject","binding","bot","space","coversTainted","coversDisclosure","scope","issuedAt","notAfter","epoch","deviceId","nonce"],"properties":{"v":{"type":"integer","const":1},"kind":{"type":"string","const":"grant"},"grantId":{"type":"string","maxLength":128},"tool":{"type":"string","maxLength":256},"operation":{"type":"string","maxLength":128},"subject":{"$ref":"#/$defs/Subject"},"binding":{"type":"integer","minimum":0,"maximum":9007199254740991},"bot":{"type":"string","maxLength":64},"space":{"type":"string","maxLength":64},"coversTainted":{"type":"boolean"},"coversDisclosure":{"type":"boolean"},"scope":{"type":"string","enum":["standing","task"]},"runId":{"type":"string","maxLength":128},"maxUses":{"type":"integer","minimum":0,"maximum":9007199254740991},"issuedAt":{"type":"integer","minimum":0,"maximum":9007199254740991},"notAfter":{"type":"integer","minimum":0,"maximum":9007199254740991},"epoch":{"type":"integer","minimum":0,"maximum":9007199254740991},"codeSource":{"type":"string","maxLength":128},"deviceId":{"type":"string","maxLength":128},"nonce":{"type":"string","maxLength":128}}};
+const schema72 = {"type":"object","additionalProperties":false,"required":["v","kind","grantId","tool","operation","subject","binding","bot","space","coversTainted","coversDisclosure","scope","issuedAt","notAfter","epoch","deviceId","nonce"],"properties":{"v":{"type":"integer","const":1},"kind":{"type":"string","const":"grant"},"grantId":{"type":"string","maxLength":128},"tool":{"type":"string","maxLength":256},"operation":{"type":"string","maxLength":128},"subject":{"$ref":"#/$defs/Subject"},"binding":{"type":"integer","minimum":0,"maximum":9007199254740991},"bot":{"type":"string","maxLength":64},"space":{"type":"string","maxLength":64},"coversTainted":{"type":"boolean"},"coversDisclosure":{"type":"boolean"},"scope":{"type":"string","enum":["standing","task"]},"runId":{"type":"string","maxLength":128},"maxUses":{"type":"integer","minimum":0,"maximum":9007199254740991},"issuedAt":{"type":"integer","minimum":0,"maximum":9007199254740991},"notAfter":{"type":"integer","minimum":0,"maximum":9007199254740991},"epoch":{"type":"integer","minimum":0,"maximum":9007199254740991},"toolDigest":{"type":"string","maxLength":64},"codeSource":{"type":"string","maxLength":128},"deviceId":{"type":"string","maxLength":128},"nonce":{"type":"string","maxLength":128}}};
 
 function validate106(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -4275,18 +4275,18 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.codeSource !== undefined){
-let data17 = data.codeSource;
+if(data.toolDigest !== undefined){
+let data17 = data.toolDigest;
 const _errs35 = errors;
 if(errors === _errs35){
 if(typeof data17 === "string"){
-if(data17.length > 128){
-validate106.errors = [{instancePath:instancePath+"/codeSource",schemaPath:"#/properties/codeSource/maxLength",keyword:"maxLength",params:{limit: 128},message:"must NOT have more than 128 characters"}];
+if(data17.length > 64){
+validate106.errors = [{instancePath:instancePath+"/toolDigest",schemaPath:"#/properties/toolDigest/maxLength",keyword:"maxLength",params:{limit: 64},message:"must NOT have more than 64 characters"}];
 return false;
 }
 }
 else {
-validate106.errors = [{instancePath:instancePath+"/codeSource",schemaPath:"#/properties/codeSource/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate106.errors = [{instancePath:instancePath+"/toolDigest",schemaPath:"#/properties/toolDigest/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 }
@@ -4296,18 +4296,18 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.deviceId !== undefined){
-let data18 = data.deviceId;
+if(data.codeSource !== undefined){
+let data18 = data.codeSource;
 const _errs37 = errors;
 if(errors === _errs37){
 if(typeof data18 === "string"){
 if(data18.length > 128){
-validate106.errors = [{instancePath:instancePath+"/deviceId",schemaPath:"#/properties/deviceId/maxLength",keyword:"maxLength",params:{limit: 128},message:"must NOT have more than 128 characters"}];
+validate106.errors = [{instancePath:instancePath+"/codeSource",schemaPath:"#/properties/codeSource/maxLength",keyword:"maxLength",params:{limit: 128},message:"must NOT have more than 128 characters"}];
 return false;
 }
 }
 else {
-validate106.errors = [{instancePath:instancePath+"/deviceId",schemaPath:"#/properties/deviceId/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate106.errors = [{instancePath:instancePath+"/codeSource",schemaPath:"#/properties/codeSource/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 }
@@ -4317,12 +4317,33 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.nonce !== undefined){
-let data19 = data.nonce;
+if(data.deviceId !== undefined){
+let data19 = data.deviceId;
 const _errs39 = errors;
 if(errors === _errs39){
 if(typeof data19 === "string"){
 if(data19.length > 128){
+validate106.errors = [{instancePath:instancePath+"/deviceId",schemaPath:"#/properties/deviceId/maxLength",keyword:"maxLength",params:{limit: 128},message:"must NOT have more than 128 characters"}];
+return false;
+}
+}
+else {
+validate106.errors = [{instancePath:instancePath+"/deviceId",schemaPath:"#/properties/deviceId/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid0 = _errs39 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.nonce !== undefined){
+let data20 = data.nonce;
+const _errs41 = errors;
+if(errors === _errs41){
+if(typeof data20 === "string"){
+if(data20.length > 128){
 validate106.errors = [{instancePath:instancePath+"/nonce",schemaPath:"#/properties/nonce/maxLength",keyword:"maxLength",params:{limit: 128},message:"must NOT have more than 128 characters"}];
 return false;
 }
@@ -4332,10 +4353,11 @@ validate106.errors = [{instancePath:instancePath+"/nonce",schemaPath:"#/properti
 return false;
 }
 }
-var valid0 = _errs39 === errors;
+var valid0 = _errs41 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }

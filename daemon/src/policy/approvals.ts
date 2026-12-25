@@ -12,7 +12,7 @@ import { askedBy, placeOf, wordsFor } from './card-words.ts';
 import { findAccount, sameJson } from './case.ts';
 import { type Copy, type SendId, earlierCopies } from './duplicates.ts';
 import { floodOf, holdBehind, noteLimit } from './flood.ts';
-import { DISCLOSE, accountOf, bindingOf, longestGrant, toldServer } from './grants.ts';
+import { DISCLOSE, accountOf, bindingOf, longestGrant, toldServer, toolDigestOf } from './grants.ts';
 import { MAX_SHOWN_BYTES, shownText } from './judge.ts';
 import { labelsAround } from './labels.ts';
 import { mint } from './minting.ts';
@@ -257,6 +257,7 @@ function grantFor(
   return mint({
     ...{ ...o, ...what, subject, bot: a.bot, space: a.space },
     ...{ binding: accountOf(subject) === null ? 0 : bindingOf(t, subject), epoch: epochOf(t) },
+    toolDigest: toolDigestOf(t, what),
   });
 }
 

@@ -125,6 +125,7 @@ typealias Seen = FakeDaemon.Seen
       "Google changed where it signs people in. Xinu Bot stopped until you have looked."
     ),
     ("server_unreachable", "Google has not answered since 9:12. Xinu Bot keeps trying."),
+    ("turned_away", "Google has let nobody in since 9:12. Xinu Bot keeps trying."),
     ("key_missing", "Google needs a key."),
     ("key_rejected", "Google did not accept that key."),
     ("restore_not_proven", "Finish the backup step first. Then connect your accounts."),
@@ -161,6 +162,8 @@ typealias Seen = FakeDaemon.Seen
     about.isNew = true
     #expect(
       Words.reason("server_unreachable", about) == "Lists does not answer. Try it again later.")
+    #expect(
+      Words.reason("turned_away", about) == "Lists lets nobody in for now. Try it again later.")
   }
 
   @Test func aKeyThatWorksStaysAndSeveralValuesArePlural() {

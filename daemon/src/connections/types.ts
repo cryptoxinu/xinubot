@@ -19,8 +19,13 @@ export const CONNECTION_REASONS = [
   // Of an address or a program that the owner has entered: there is no such server, its address leads to another host
   // (`leadsTo`), nobody can read what it answers, a folder that it needs is not open to it, or its files have changed.
   ...(['no_server', 'moved', 'bad_answer', 'folder_closed', 'files_changed'] as const),
+  // It answers that it lets nobody in, or nobody for now.
+  ...(['turned_away'] as const),
 ] as const;
 export type ConnectionReason = (typeof CONNECTION_REASONS)[number];
+/** It can be over by itself, so it is tried again before the owner hears of it. */
+export const mayPass = (reason: ConnectionReason | null): boolean =>
+  reason === 'server_unreachable' || reason === 'turned_away';
 
 export type SignInLasts = { days: number; counted: 'from_sign_in' | 'from_last_renewal' };
 export type Use = 'read' | 'read_write';

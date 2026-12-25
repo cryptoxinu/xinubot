@@ -170,6 +170,11 @@ export interface ServerWords {
 export interface ServerTools {
   /** For `mcp:<server>:<tool>`. What nobody has signed is `block`. */
   settingOf(r: Reader, tool: string): Setting;
+  /**
+   * The digest of this tool as the owner has signed it and as its server offers it now. Null when that is not the same,
+   * or when there is no such tool.
+   */
+  digestOf(r: Reader, tool: string): string | null;
   /** How `Labels.privateSources` names what this server has told, for its account as it is now. Null when it is unknown. */
   sourceOf(r: Reader, tool: string): string | null;
   /** Of `mcp:<server>[:<tool>]`, or of the source that `sourceOf` gave. Null for anything else and for what is gone. */

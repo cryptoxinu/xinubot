@@ -232,7 +232,7 @@ export class McpHub implements DeferredSource, HubPart {
       // Without a sandbox this Mac runs no server, and the row says so.
       if (e.code === 'sandbox_unavailable') return new ConnectionError('not_supported');
       if (e instanceof NotSent && e.code === 'not_found') return new ConnectionError('folder_closed');
-      if (reason === 'busy' || reason === 'redirect') return new ConnectionError('server_unreachable');
+      if (reason === 'redirect') return new ConnectionError('server_unreachable');
       // The guarded way out goes to no such address.
       if (e instanceof NotSent && e.code === 'policy_blocked') return new ConnectionError('no_server');
     }
@@ -381,7 +381,7 @@ export class McpHub implements DeferredSource, HubPart {
   #dropSigned(t: Tx, server: string): void {
     const key = keyOf(server);
     this.#p.changes().offer(t, key, []);
-    dropNews(t, server);
+    dropNews(t, [server]);
     dropSettings(t, settingKeysOf(t, key));
     const its = [key, key.length + 1, `${key}:`];
     this.#endGrants(t, '(tool = ? OR substr(tool, 1, ?) = ?)', its, 'connector_removed');
@@ -411,6 +411,7 @@ export class McpHub implements DeferredSource, HubPart {
   /** "Always" was said of what the tool was, and so was every question that still waits (R-539). */
   #isOther(t: Tx, tool: string): void {
     this.#endGrants(t, 'tool = ?', [tool], 'tool_changed');
+    this.#p.changes().endTool(t, tool);
     const waiting = t.prepare("SELECT id FROM actions WHERE tool = ? AND state = 'proposed' ORDER BY id");
     for (const { id } of waiting.all([tool])) this.#p.states().supersede(t, String(id), 'tool_changed');
   }
@@ -463,6 +464,12 @@ export class McpHub implements DeferredSource, HubPart {
       const all = allServers(t).filter((s) => accounts?.has(s.id) ?? true);
       for (const s of all) if (!this.#isGivenUp(t, s, isStart)) sheets.settle(t, s);
       for (const server of this.#orphans(t)) this.#dropSigned(t, server);
+      // The owner has let it go on.
+      dropNews(
+        t,
+        all.filter((s) => !s.account.paused).map((s) => s.server),
+        ['connector_restless'],
+      );
     });
   }
   /** A sign-in that waits for its one signature is given up after an hour and at a start (rule 4, L36 rule 34). */

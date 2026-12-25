@@ -80,6 +80,7 @@ enum GrantWords {
         grant.scope == .task ? "For this task only, and no longer than until \(end)" : end
       ), ("At most", grant.maxUses.map { $0 == 1 ? "Once" : "\($0) times" }),
       ("Code from", grant.codeSource),
+      ("Changes", grant.toolDigest.map { _ in "It ends as soon as the service changes this tool" }),
     ]
     if saysCovers {
       pairs.append(

@@ -90,6 +90,7 @@ public enum SignInModule: CardModule {
     case "more_access_needed": "The bot needs one more permission for this."
     case "client_not_accepted", "issuer_changed": "The service does not accept this connection."
     case "server_unreachable": "The service cannot be reached."
+    case "turned_away": "The service lets nobody in for now."
     case "key_missing", "key_rejected": "The key for this account is missing or not accepted."
     case "admin_must_approve": "An administrator has to allow this first."
     case "setup_incomplete": "The set-up of this account is not finished."

@@ -185,6 +185,18 @@ const REFERENCES = ['$ref', '$dynamicRef', '$recursiveRef'];
 const NAMED = new Set(['properties', 'patternProperties', 'dependentSchemas']);
 const VALUES = new Set(['enum', 'const', 'examples', 'default']);
 
+const TYPES = new Set(['string', 'number', 'integer', 'boolean', 'object', 'array', 'null']);
+const isType = (v: Json): boolean => typeof v === 'string' && TYPES.has(v);
+/**
+ * Whether a part that the sheet shows in words of its own is what it has to be. In any other form it could hold words
+ * that a bot reads and the owner does not see, and it says nothing of the arguments.
+ */
+function isInForm(k: string, v: Json): boolean {
+  if (k === 'type') return isType(v) || (Array.isArray(v) && v.length > 0 && v.every(isType));
+  if (k === 'required') return Array.isArray(v) && v.every((x) => typeof x === 'string');
+  return !NAMED.has(k) || isObject(v);
+}
+
 /**
  * The schema without references, so that nothing is ever fetched and no reader has to follow one. A reference to itself
  * and one that leads out of the schema stand for anything: the server looks at its arguments itself. A schema that grows
@@ -210,7 +222,8 @@ function plainSchema(
     const own: JsonObject = {};
     for (const [k, x] of Object.entries(v)) {
       if (DROPPED.has(k) || REFERENCES.includes(k)) continue;
-      if (NAMED.has(k) && isObject(x)) {
+      if (!isInForm(k, x)) isCut = true;
+      else if (NAMED.has(k) && isObject(x)) {
         for (const name of Object.keys(x))
           if (name.length > 64 || oneLine(name) !== name || clean(name) !== name)
             throw new Unfit('an argument has an odd name');

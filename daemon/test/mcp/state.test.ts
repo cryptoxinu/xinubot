@@ -87,6 +87,12 @@ test('add.wrong_address: whatever stands at an address that is no server, the ro
       'www.example.com',
     ],
     [() => ({ status: 302, headers: { location: 'http://' } }), 'no_server'],
+    // To the page for a sign-in, or round in a circle: the host is the one that the owner has typed.
+    [() => ({ status: 302, headers: { location: '/login?next=mcp' } }), 'no_server'],
+    [() => ({ status: 307, headers: { location: '/mcp?again=1' } }), 'no_server'],
+    // It is there, and does not want this visitor or none for now.
+    [() => ({ status: 403 }), 'turned_away'],
+    [() => ({ status: 429 }), 'turned_away'],
     // It is one, and it cannot be read.
     [(m) => list(m, json('{"jsonrpc":')), 'bad_answer'],
     [(m) => list(m, json(`{"jsonrpc":"2.0","id":1,"result":{"tools":${deep}}}`)), 'bad_answer'],

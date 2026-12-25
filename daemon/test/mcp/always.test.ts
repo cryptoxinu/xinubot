@@ -100,14 +100,15 @@ test('always.act: "Always" holds while the chat has read nothing, and then asks 
 
 test('always.settings: "Ask me" asks at every call, and the wider "Always" at none', async (t) => {
   const { x, s, id, chat } = await lab(t);
+  const signed = x.read((r) => signedTool(r, 'tasks', 'make_task')) ?? assert.fail('it is not signed');
   x.grant({
     ...{ tool: make, operation: 'call', subject: { kind: 'account', account: id }, coversTainted: true },
+    toolDigest: signed.toolDigest,
   });
   const w = await chat();
   assert.equal((await x.call(w, find)).isError, false);
   for (const q of ['a', 'b']) assert.equal((await x.call(w, make, { q })).isError, false);
   assert.equal(s.calls.length, 3);
-  const signed = x.read((r) => signedTool(r, 'tasks', 'make_task')) ?? assert.fail('it is not signed');
   x.item('thing_setting', make, { ...signed, setting: 'always_ask' });
   for (const q of ['c', 'd']) {
     const c = await x.call(w, make, { q });

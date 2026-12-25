@@ -164,7 +164,7 @@ export class Sheets {
       return typeof toolDigest === 'string' ? [`${key} ${toolDigest}`] : [];
     });
     if (tools.length === 0 || s.toolsBinding === undefined || s.toolsBinding !== s.account.binding) {
-      if (tools.length === 0) dropNews(t, s.server, ['connector_changed']);
+      if (tools.length === 0) dropNews(t, [s.server], ['connector_changed']);
       return;
     }
     const told = sha256Hex(tools.join('\n'));

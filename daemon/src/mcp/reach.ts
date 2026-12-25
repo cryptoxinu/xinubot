@@ -160,6 +160,7 @@ export function connectionReason(e: unknown): ConnectionError | null {
   if (!(e instanceof XinuError)) return null;
   const reason = e.details?.['reason'];
   if (reason === 'issuer_changed' || reason === 'not_supported') return new ConnectionError(reason);
+  if (reason === 'busy' || e.details?.['status'] === 403) return new ConnectionError('turned_away');
   if (reason === 'server_unreachable' || e.code === 'timeout')
     return new ConnectionError('server_unreachable');
   return e.code === 'unsupported' ? new ConnectionError('not_supported') : null;

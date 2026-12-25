@@ -289,6 +289,7 @@ import XinuSync
     for (reason, act) in [
       ("bad_answer", ConnectionFlow.Act.tryNow), ("interrupted", .tryNow),
       ("folder_closed", .tryNow), ("server_unreachable", .tryNow), ("files_changed", .remove),
+      ("turned_away", .tryNow),
       ("no_server", .changeAddress),
     ] {
       let row = broken(reason)

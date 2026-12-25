@@ -42,10 +42,10 @@ const openOf = (r: Reader, codes: readonly string[]): string[] =>
     .all([JSON.stringify(codes)])
     .map((x) => String(x['id']));
 /** What the card spoke of is over. */
-export function dropNews(t: Tx, server: string, kinds: readonly News[] = NEWS): void {
+export function dropNews(t: Tx, servers: readonly string[], kinds: readonly News[] = NEWS): void {
   for (const id of openOf(
     t,
-    kinds.map((k) => codeOf(k, server)),
+    servers.flatMap((server) => kinds.map((k) => codeOf(k, server))),
   ))
     t.updateCard(id, { state: 'resolved', resolvedBy: null });
 }

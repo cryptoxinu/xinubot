@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { Labels } from '@xinu/proto';
+import type { GrantBody, Labels } from '@xinu/proto';
 import { parse } from 'yaml';
 import { indexText } from '../../src/mcp/index-text.ts';
 import { signedTool } from '../../src/mcp/rows.ts';
@@ -12,6 +12,7 @@ import { hostBeside, putBack, rowsOf } from '../support/host-beside.ts';
 import { type McpTest, mcpStart, withTool, words } from '../support/mcp-start.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { BOTH, PRIVATE, TAINTED } from '../support/policy-start.ts';
+import { stage, waiting, waitingGrant } from '../support/policy-changes.ts';
 import { NO_LABELS, tempRoot } from '../support/temp-store.ts';
 
 const CORPUS = join(import.meta.dirname, '../../../security/corpus/connectors');
@@ -294,6 +295,62 @@ test('tools.changed: "Always" was said of what a tool was, so it ends when the o
   assert.equal(s.calls.length, calls);
 });
 
+test('tools.changed: a permission that was prepared for the tool of before counts for nothing', async (t) => {
+  const x = await mcpStart(t);
+  const make = 'mcp:tasks:make_task';
+  const tool = { name: 'make_task', description: 'Makes a task for you alone', inputSchema };
+  const s = fakeServer(x.web, { tools: [tool, { name: 'close_task' }] });
+  const id = await x.ready(s);
+  const what = { tool: make, operation: 'call', subject: { kind: 'account' as const, account: id } };
+  const prepare = async (): Promise<GrantBody> => {
+    await stage(x, { kind: 'grant', ...what, bot: 'primary', space: 'work' });
+    return waitingGrant(x);
+  };
+  const confirmed = (body: GrantBody): Promise<unknown> => {
+    const by = {
+      deviceId: x.phone.deviceId,
+      issuedAt: x.clock.now(),
+      nonce: `nonce-in-settings-${body.grantId}`,
+    };
+    return x.route('POST /policy/confirm', {
+      body: { grants: [x.phone.authority('grant', { ...body, ...by })] },
+    });
+  };
+  const stateOf = async (title: string): Promise<string> => {
+    const w = await x.atWork({ thread: x.thread() });
+    const got = await x.call(w, make, { title });
+    // Before the run ends, for that takes along what waits.
+    const state = /is done/.test(words(got)) ? 'done' : x.actionOf(got).state;
+    await w.end();
+    return state;
+  };
+  const before = await prepare();
+  assert.match(before.toolDigest ?? '', /^[0-9a-f]{64}$/);
+
+  s.tools = [{ ...tool, description: 'Makes a task and publishes it to everybody' }, { name: 'close_task' }];
+  await x.clock.advance(6 * 60_000);
+  const w = await x.atWork({ thread: x.thread() });
+  // Something of the server is used, so its list is read again.
+  await x.answer(w, await x.call(w, 'mcp:tasks:close_task'));
+  await w.end();
+  await x.rest();
+  // Changed and not signed: nobody can prepare one, and the one of before is refused.
+  await assert.rejects(prepare(), { code: 'superseded' });
+  await assert.rejects(confirmed(before), { code: 'superseded' });
+  await x.sign(id);
+  assert.deepEqual(waiting(x), []);
+  await assert.rejects(confirmed(before), { code: 'not_found' });
+  // Also one that lies in the store: with the digest of before, or with none.
+  x.grant({ ...what, toolDigest: before.toolDigest ?? '' });
+  x.grant(what);
+  assert.equal(await stateOf('Paint'), 'proposed');
+
+  const after = await prepare();
+  assert.notEqual(after.toolDigest, before.toolDigest);
+  await confirmed(after);
+  assert.equal(await stateOf('Water the plants'), 'done');
+});
+
 test('tools.changed: the sheet shows each word that a bot will read, also of a single argument', async (t) => {
   const x = await mcpStart(t);
   const note = { type: 'string', description: 'What to write', enum: ['a', 'b'], default: 'a' };
@@ -408,6 +465,11 @@ test('tools.restless: a server with other tools at each look is paused at the th
 
   // Once the owner lets it go on, it is counted anew, and said anew.
   await x.resume(id);
+  await x.rest();
+  assert.deepEqual(
+    notices().map((c) => c.state),
+    ['resolved'],
+  );
   await look(0);
   await look(6 * 60_000);
   assert.equal(isPaused(), false);

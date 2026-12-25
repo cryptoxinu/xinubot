@@ -19,6 +19,7 @@ const start = (t: Parameters<typeof changesStart>[0], words = ['It says: hello']
     onPolicyConfirm('bot_permission', 'xinu.reads', () => undefined);
     registerServerTools({
       settingOf: (r, name) => (itemOfRow(r, name) ? 'allow' : 'block'),
+      digestOf: () => null,
       sourceOf: () => null,
       wordsOf: () => null,
       loosens: (_key, value) => value !== null,

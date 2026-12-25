@@ -50,13 +50,13 @@ export class Challenge extends XinuError {
 export class Forgotten extends XinuError {}
 /** The answer leads to another address, where nobody follows. What the server did before that it does not say. */
 export class Elsewhere extends XinuError {
-  /** Whose address it is. Null: no address that can be read. */
+  /** Whose address it is. Null: no address that can be read, or another place at the same host. */
   readonly host: string | null;
-  constructor(to: URL | null, key?: OwnKey) {
+  constructor(to: URL | null, from: URL, key?: OwnKey) {
     super('policy_blocked', 'the server sends its visitors elsewhere, and nobody follows there', {
       reason: 'redirect',
     });
-    this.host = to === null || key?.isIn(to.host) === true ? null : to.host;
+    this.host = to === null || to.host === from.host || key?.isIn(to.host) === true ? null : to.host;
   }
 }
 
@@ -194,7 +194,7 @@ export class RemoteLine implements Line {
   #sameOrigin(location: string | undefined, from: URL, status: number, n: number): URL {
     const to = URL.parse(location ?? '', from);
     if (to === null || to.origin !== this.#origin || (status !== 307 && status !== 308) || n >= MAX_REDIRECTS)
-      throw new Elsewhere(to, this.#p.key);
+      throw new Elsewhere(to, from, this.#p.key);
     to.hash = '';
     return to;
   }

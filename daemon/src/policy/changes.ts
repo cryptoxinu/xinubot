@@ -22,6 +22,7 @@ import { proposalRecord } from '../gateway/records.ts';
 import { closeRule } from './closed.ts';
 import { policyVersion } from './earlier.ts';
 import { checkSigned, requireHost } from './keys.ts';
+import { toolDigestOf } from './grants.ts';
 import { loosenedBy } from './loosens.ts';
 import { checkMinted, putGrant } from './minting.ts';
 import { type ChangeRule, applierOf, changeRulesOf } from './registries.ts';
@@ -412,6 +413,13 @@ export class PolicyChanges {
     const names = (i: SettingItem): boolean => i.key.startsWith(`${bot}/`) || i.key.startsWith(`${bot}.`);
     for (const { id, w } of this.#waitingRows(t))
       if (grantsOf(w).some((g) => g.body.bot === bot) || itemsOf(w).some(names))
+        this.#settle(t, id, 'lapsed', null);
+  }
+
+  /** This tool is another one now, so a permission that was prepared for it can no longer be signed. */
+  endTool(t: Tx, tool: string): void {
+    for (const { id, w } of this.#waitingRows(t))
+      if (w.of === 'grant' && w.body.tool === tool && toolDigestOf(t, w.body) !== w.body.toolDigest)
         this.#settle(t, id, 'lapsed', null);
   }
 

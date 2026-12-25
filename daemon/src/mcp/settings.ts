@@ -85,6 +85,13 @@ export function registerSettings(o: {
   onPolicyConfirm('thing_setting', 'mcp:', () => undefined);
   registerServerTools({
     settingOf,
+    digestOf(r, name) {
+      const at = partsOfKey(name);
+      const s = at === null ? null : findServer(r, at.server);
+      if (at === null || at.tool === null || s === null || !isInForce(r, s)) return null;
+      // What a server publishes changes at any time. Signed is that the server may be read.
+      return at.tool === RESOURCES ? s.digest : (openTool(r, s, at.tool)?.offered.digest ?? null);
+    },
     sourceOf(r, name) {
       const at = partsOfKey(name);
       const s = at === null ? null : findServer(r, at.server);
@@ -282,7 +289,8 @@ function linesOf(tool: OfferedTool): string[] {
   const { properties, required, ...rest } = tool.schema;
   delete rest['type'];
   const fields = isObject(properties) ? properties : {};
-  const needed = Array.isArray(required) ? required : [];
+  const needed = (Array.isArray(required) ? required : []).map(String);
+  const unknown = needed.filter((name) => !Object.hasOwn(fields, name));
   const nameOf = (name: string): string => `${plainName(name)}${needed.includes(name) ? '' : '?'}`;
   return [
     ...(tool.title === undefined ? [] : [`Calls itself: ${tool.title}`]),
@@ -290,6 +298,9 @@ function linesOf(tool: OfferedTool): string[] {
       Object.entries(fields).map(([name, v]) => `${nameOf(name)} (${shapeOf(v)})`),
       'nothing',
     )}`,
+    ...(unknown.length === 0
+      ? []
+      : [`Needs too, and does not say what it is: ${unknown.map(plainName).join(', ')}`]),
     ...Object.entries(fields).flatMap(([name, v]) => argumentLines(plainName(name), v)),
     ...(Object.keys(rest).length === 0 ? [] : [`Of its arguments: ${JSON.stringify(rest)}`]),
     ...(tool.claims === undefined
@@ -306,7 +317,8 @@ function shapeOf(v: Json): string {
 }
 /** What the server says of one argument and of those inside it. An argument with a name and a type alone has no line. */
 function argumentLines(path: string, v: Json, isInner = false): string[] {
-  if (!isObject(v)) return v === true ? [] : [`Argument ${path}: ${JSON.stringify(v)}`];
+  if (v === true) return isInner ? [`Argument ${path}: anything`] : [];
+  if (!isObject(v)) return [`Argument ${path}: ${JSON.stringify(v)}`];
   const { description, title, enum: choices, default: standard, properties, items, ...rest } = v;
   delete rest['type'];
   const said = [

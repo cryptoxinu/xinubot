@@ -409,6 +409,7 @@ const shownProof = (p: Proof, i: Identity | null): Proof => ({
 const ONE_KEY: Entry = { name: 'key', label: 'Key', secret: true };
 const SAYS_NOTHING_OF_THE_KEY: ReadonlySet<ConnectionReason> = new Set([
   ...(['server_unreachable', 'no_server', 'moved', 'bad_answer', 'folder_closed'] as const),
+  'turned_away',
   // It wants a sign-in as well, and the values go along with that.
   'setup_incomplete',
 ]);

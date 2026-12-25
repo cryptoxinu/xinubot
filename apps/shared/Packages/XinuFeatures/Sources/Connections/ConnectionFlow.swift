@@ -141,7 +141,8 @@ final class ConnectionFlow {
     if row.pendingId != nil, row.reason == nil { return await lookAtTools() }
     switch row.reason {
     case "issuer_changed": show(.detail)
-    case "server_unreachable", "bad_answer", "interrupted", "folder_closed": await check()
+    case "server_unreachable", "turned_away", "bad_answer", "interrupted", "folder_closed":
+      await check()
     case "no_server", "moved", "files_changed": trouble(about: row.reason ?? "")
     case "admin_must_approve": trouble(about: "admin_must_approve")
     case "more_access_needed":
@@ -667,7 +668,7 @@ final class ConnectionFlow {
     case "already_connected": details["accountId"]?.text.map(Act.show)
     case "setup_incomplete": .startSetup
     case "client_not_accepted": row?.step == nil ? .tryAgain : .seeWhy
-    case "server_unreachable", "bad_answer", "interrupted", "folder_closed": .tryNow
+    case "server_unreachable", "turned_away", "bad_answer", "interrupted", "folder_closed": .tryNow
     case "no_server", "moved": row?.address == nil ? .remove : .changeAddress
     case "files_changed": .remove
     case "key_missing", "key_rejected": .enterKey

@@ -164,6 +164,10 @@ enum ConnectionWords {
     case "server_unreachable":
       x.since.map { "\(s) has not answered since \($0). Xinu Bot keeps trying." }
         ?? "\(s) does not answer. Xinu Bot keeps trying."
+    case "turned_away" where x.isNew: "\(s) lets nobody in for now. Try it again later."
+    case "turned_away":
+      x.since.map { "\(s) has let nobody in since \($0). Xinu Bot keeps trying." }
+        ?? "\(s) lets nobody in for now. Xinu Bot keeps trying."
     case "key_missing": x.wants.isEmpty ? "\(s) needs a key." : "\(s) needs your \(list(x.wants))."
     case "key_rejected":
       (x.hasEntries ? "\(s) did not accept these." : "\(s) did not accept that key.")
@@ -217,14 +221,15 @@ extension ConnectionWords {
   /// Why a server that the owner has added never worked.
   static let ofServers: Set<String> = [
     "server_unreachable", "no_server", "moved", "bad_answer", "interrupted", "folder_closed",
-    "files_changed",
+    "files_changed", "turned_away",
   ]
 
   /// What stands on the one button that helps, on the row and on the card.
   static func repair(_ reason: String?) -> LocalizedStringResource {
     switch reason {
     case "issuer_changed": "Review"
-    case "server_unreachable", "bad_answer", "interrupted", "folder_closed": "Try now"
+    case "server_unreachable", "turned_away", "bad_answer", "interrupted", "folder_closed":
+      "Try now"
     case "no_server", "moved", "files_changed": "Look"
     case "key_missing", "key_rejected": "Paste key"
     case "more_access_needed": "Allow"
