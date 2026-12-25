@@ -9,6 +9,7 @@ import type { EgressProxy } from '../web/egress/proxy.ts';
 import { McpClient, NotSent, STOPPED } from './client.ts';
 import type { LocalServer } from './config.ts';
 import { type LaunchParts, prepare } from './launch.ts';
+import { OwnKey } from './own-key.ts';
 import { StdioLine } from './stdio.ts';
 
 /** Rule 13. */
@@ -162,7 +163,7 @@ export class LocalServers {
         },
         end.signal,
       );
-      const line = new StdioLine(child, clock);
+      const line = new StdioLine(child, clock, new OwnKey(s.secrets));
       line.onNotice = (method) => {
         if (method === 'notifications/tools/list_changed') this.#p.onChanged(server);
       };

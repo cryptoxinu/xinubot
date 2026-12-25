@@ -14,6 +14,7 @@ import {
   readMessage,
 } from './client.ts';
 import { XinuError } from '../errors.ts';
+import type { OwnKey } from './own-key.ts';
 
 /** So long a server may take to say that it knows the present revision. One of before may stay silent instead. */
 const DISCOVER_MS = 10_000;
@@ -33,6 +34,7 @@ export class StdioLine implements Line {
   readonly over: Promise<XinuError | null>;
   readonly #child: ServerChild;
   readonly #clock: Clock;
+  readonly #key: OwnKey | undefined;
   readonly #pending = new Map<number, Pending>();
   readonly #over = Promise.withResolvers<XinuError | null>();
   #parts: Buffer[] = [];
@@ -41,8 +43,9 @@ export class StdioLine implements Line {
   #id = 0;
   #isOpen = true;
 
-  constructor(child: ServerChild, clock: Clock) {
-    [this.#child, this.#clock] = [child, clock];
+  /** `key`: what the server got of the owner, which it is not to say back. */
+  constructor(child: ServerChild, clock: Clock, key?: OwnKey) {
+    [this.#child, this.#clock, this.#key] = [child, clock, key];
     this.over = this.#over.promise;
     child.stdout.on('data', (part: Buffer) => this.#take(part));
     // Its words there are for whoever writes it. They can hold secrets, so nobody keeps them.
@@ -119,7 +122,7 @@ export class StdioLine implements Line {
   /** Some libraries greet on the wrong pipe. A line that is no object is passed over, and counts as part of a flood. */
   #line(line: string): void {
     if (!line.startsWith('{')) return;
-    const raw = parsed(line) as JsonObject;
+    const raw = parsed(line, this.#key) as JsonObject;
     const m = readMessage(raw);
     if (m === null) return this.#refuse(raw);
     if ('notice' in m) return this.onNotice?.(m.notice);

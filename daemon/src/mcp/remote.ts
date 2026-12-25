@@ -16,6 +16,7 @@ import {
   parsed,
   readMessage,
 } from './client.ts';
+import type { OwnKey } from './own-key.ts';
 import { originOf, type RemoteServer } from './config.ts';
 
 /** The server wants to know who asks, or wants more than this sign-in may do. */
@@ -51,11 +52,11 @@ export class Forgotten extends XinuError {}
 export class Elsewhere extends XinuError {
   /** Whose address it is. Null: no address that can be read. */
   readonly host: string | null;
-  constructor(to: URL | null) {
+  constructor(to: URL | null, key?: OwnKey) {
     super('policy_blocked', 'the server sends its visitors elsewhere, and nobody follows there', {
       reason: 'redirect',
     });
-    this.host = to === null ? null : to.host;
+    this.host = to === null || key?.isIn(to.host) === true ? null : to.host;
   }
 }
 
@@ -69,6 +70,8 @@ export interface RemoteParts {
   secrets: Record<string, string>;
   /** Null for a server without a sign-in. Asked before each request, so that a renewed one is used. */
   token: (() => Promise<string>) | null;
+  /** What the server got of the owner, which it is not to say back. */
+  key?: OwnKey;
   runId?: string;
   /** The name of the conversation that a server of before has given. */
   session?: string | null;
@@ -152,7 +155,7 @@ export class RemoteLine implements Line {
     let url = new URL(address);
     for (let n = 0; ; n++) {
       let stands = false;
-      const reader = new BodyReader(on);
+      const reader = new BodyReader(on, this.#p.key);
       try {
         const got = await http.ask({
           ...{ url, method: 'POST', headers, body: JSON.stringify(message), signal: o.signal },
@@ -191,7 +194,7 @@ export class RemoteLine implements Line {
   #sameOrigin(location: string | undefined, from: URL, status: number, n: number): URL {
     const to = URL.parse(location ?? '', from);
     if (to === null || to.origin !== this.#origin || (status !== 307 && status !== 308) || n >= MAX_REDIRECTS)
-      throw new Elsewhere(to);
+      throw new Elsewhere(to, this.#p.key);
     to.hash = '';
     return to;
   }
@@ -201,9 +204,11 @@ export class RemoteLine implements Line {
     const isModern = version === MODERN;
     const target = r.params['name'] ?? r.params['uri'];
     const own = { ...definition.headers, ...secrets };
+    const bearer = token === null ? null : headerValue(await token());
+    if (bearer !== null) this.#p.key?.add(bearer);
     return {
       ...Object.fromEntries(Object.entries(own).map(([k, v]) => [k.toLowerCase(), v])),
-      ...(token === null ? {} : { authorization: `Bearer ${headerValue(await token())}` }),
+      ...(bearer === null ? {} : { authorization: `Bearer ${bearer}` }),
       ...{ 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
       ...(r.method === 'initialize' ? {} : { 'mcp-protocol-version': version }),
       ...(isModern ? { 'mcp-method': r.method } : {}),
@@ -249,8 +254,10 @@ class BodyReader {
   #rest = '';
   #isDone = false;
 
-  constructor(on: (m: ReturnType<typeof readMessage>) => boolean) {
-    this.#on = on;
+  readonly #key: OwnKey | undefined;
+
+  constructor(on: (m: ReturnType<typeof readMessage>) => boolean, key?: OwnKey) {
+    [this.#on, this.#key] = [on, key];
   }
 
   /** False when no more is needed. */
@@ -282,7 +289,7 @@ class BodyReader {
     }
     const data = this.#data.join('\n');
     this.#data = [];
-    if (data !== '') this.#isDone = !this.#on(readMessage(parsed(data)));
+    if (data !== '') this.#isDone = !this.#on(readMessage(parsed(data, this.#key)));
   }
 
   /** After the last byte. The body of a refusal can be anything; that of an answer is a message. */
@@ -291,7 +298,7 @@ class BodyReader {
     const text = this.#parts.join('');
     if (text === '') return;
     try {
-      this.#on(readMessage(parsed(text)));
+      this.#on(readMessage(parsed(text, this.#key)));
     } catch (e) {
       if (status >= 200 && status < 300 && status !== 202) throw e;
     }

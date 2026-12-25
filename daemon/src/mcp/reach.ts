@@ -10,6 +10,7 @@ import { wholeAddress } from './address.ts';
 import { McpClient, type Met, NotSent } from './client.ts';
 import type { LocalServer, Place, RemoteServer } from './config.ts';
 import type { LocalServers, LocalSpec } from './local.ts';
+import { OwnKey } from './own-key.ts';
 import type { PinnedCopies } from './pinned-copy.ts';
 import { Challenge, Forgotten, RemoteLine } from './remote.ts';
 import type { Server } from './rows.ts';
@@ -59,6 +60,10 @@ export class Reach {
       return this.#over(s, d, c, o, fn);
     }
   }
+  /** What a server gets of the owner, for whoever reads something that it says. */
+  keyOf({ asks = [] }: Pick<Server, 'asks'>, c: Pick<Credentials, 'entry'>): OwnKey {
+    return new OwnKey(Object.fromEntries(asks.map((name) => [name, c.entry(name) ?? ''])));
+  }
   forget(server: string): void {
     this.#met.delete(server);
   }
@@ -76,6 +81,7 @@ export class Reach {
     const line = new RemoteLine({
       ...{ http: this.#p.http, server: s.server, definition, secrets: headersOf(definition, c) },
       address: addressOf(definition, c),
+      key: this.keyOf(s, c),
       token: s.signIn === undefined ? null : () => c.token(),
       ...(o.runId === undefined ? {} : { runId: o.runId }),
       ...(before === undefined ? {} : { session: before.session }),

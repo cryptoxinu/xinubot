@@ -247,7 +247,7 @@ export class McpHub implements DeferredSource, HubPart {
       return (await this.#refresh(s, c, this.#end.signal))?.tools?.list.length ?? 0;
     } catch (e) {
       if (e instanceof Challenge && s.signIn === undefined) {
-        const wantsBoth = await this.#wantsSignIn(s, e.metadata);
+        const wantsBoth = await this.#wantsSignIn(s, c, e.metadata);
         throw new ConnectionError(
           wantsBoth || (s.asks ?? []).length === 0 ? 'setup_incomplete' : 'key_rejected',
         );
@@ -278,7 +278,7 @@ export class McpHub implements DeferredSource, HubPart {
    * It said that nobody has to sign in, and now it wants that. The owner is shown where, before anything goes there.
    * With a key it does so only when it names the place itself and has never worked: else the key is wrong.
    */
-  async #wantsSignIn(s: Server, named: string | null): Promise<boolean> {
+  async #wantsSignIn(s: Server, c: Credentials, named: string | null): Promise<boolean> {
     const { definition, asks = [] } = s;
     if (definition.kind !== 'remote') return false;
     if (asks.length > 0 && (named === null || hasWorked(s) || !asks.every(isOfAddress))) return false;
@@ -287,7 +287,8 @@ export class McpHub implements DeferredSource, HubPart {
       if (asks.length === 0) throw e;
       return null;
     });
-    if (signIn === null) return false;
+    // It has the key by now, and what it says here is stored and shown.
+    if (signIn === null || this.#p.reach.keyOf(s, c).isIn(JSON.stringify(signIn))) return false;
     this.#p.reach.forget(s.server);
     this.#p.store().tx((t) => {
       if (findRow(t, s.id) !== null)
@@ -310,7 +311,7 @@ export class McpHub implements DeferredSource, HubPart {
       return null;
     } catch (e) {
       if (e instanceof Challenge && s.signIn === undefined) {
-        await this.#wantsSignIn(s, e.metadata);
+        await this.#wantsSignIn(s, c, e.metadata);
         return (s.asks ?? []).length > 0 ? 'key_rejected' : 'setup_incomplete';
       }
       const met = connectionReason(e);

@@ -1,5 +1,6 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
+import type { OwnKey } from './own-key.ts';
 import { READ_BYTES } from './results.ts';
 import { MAX_TOOLS } from './tools.ts';
 
@@ -341,18 +342,20 @@ export interface Answered {
   result?: JsonObject;
   error?: RpcError;
 }
-/** The text of a message as JSON. A server can put a million empty lists into a few letters, and that is none. */
-export function parsed(text: string): unknown {
+/** The text of a message as JSON, without what it says back of the server's own `key`. A server can put a million empty lists into a few letters, and that is none. */
+export function parsed(text: string, key?: OwnKey): unknown {
   let brackets = 0;
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i);
     if ((c === 0x5b || c === 0x7b) && (brackets += 1) > MAX_BRACKETS) throw broken();
   }
+  let read: unknown;
   try {
-    return JSON.parse(text) as unknown;
+    read = JSON.parse(text) as unknown;
   } catch {
     throw broken();
   }
+  return key === undefined ? read : key.outOf(text, read);
 }
 /** One message of a server: an answer, something that it tells by itself, or something that it asks, which is null. */
 export function readMessage(raw: unknown): Answered | { notice: string } | null {

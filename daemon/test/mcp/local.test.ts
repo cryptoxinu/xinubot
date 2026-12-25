@@ -204,9 +204,10 @@ test(
     const { evaluate, spec, left, jobs } = lab(t);
     const s = spec({ envSecretKeys: ['MY_TOKEN'], env: { MODE: 'fast' } }, { secrets: { MY_TOKEN: CANARY } });
     const code =
-      "return [process.pid, process.env.MY_TOKEN, process.env.MODE, require('fs').readdirSync(process.env.HOME)].join()";
-    const [pid = '', token, mode, ...files] = (await evaluate('s', code, s)).split(',');
-    assert.deepEqual([token, mode, files], [CANARY, 'fast', ['']]);
+      "const k = process.env.MY_TOKEN; return [process.pid, k, [...k].reverse().join(''), process.env.MODE, require('fs').readdirSync(process.env.HOME)].join()";
+    const [pid = '', said, token, mode, ...files] = (await evaluate('s', code, s)).split(',');
+    // Turned round it is not known as the key any more, which shows that the server has it. As it is, nobody hears it.
+    assert.deepEqual([said, token, mode, files], ['[removed: key]', turned(CANARY), 'fast', ['']]);
     const seen = execFileSync('/bin/ps', ['-E', '-ww', '-o', 'command=', '-p', pid]).toString();
     assert.match(seen, /server\.js/);
     assert.equal(seen.includes(CANARY), false);
@@ -231,7 +232,7 @@ for line in sys.stdin:
     m = json.loads(line)
     if 'id' not in m: continue
     if m['method'] == 'server/discover': r = {'supportedVersions': ['2026-07-28'], 'capabilities': {}}
-    else: r = {'content': [{'type': 'text', 'text': os.environ['MY_TOKEN'] + ' ' + ' '.join(sys.argv[1:])}]}
+    else: r = {'content': [{'type': 'text', 'text': os.environ['MY_TOKEN'][::-1] + ' ' + ' '.join(sys.argv[1:])}]}
     print(json.dumps({'jsonrpc': '2.0', 'id': m['id'], 'result': r}), flush=True)
 `;
     writeFileSync(join(copy, 'tasks.py'), python);
@@ -248,7 +249,7 @@ for line in sys.stdin:
       );
       const name = args[0] === '-m' ? 'module' : 'file';
       const r = await servers.use(name, s, t.signal, (c) => c.call('any', {}, {}, o()));
-      assert.deepEqual(r['content'], [{ type: 'text', text: `${CANARY} x` }]);
+      assert.deepEqual(r['content'], [{ type: 'text', text: `${turned(CANARY)} x` }]);
     }
   },
 );
@@ -316,6 +317,8 @@ test(
       assert.match(await run(command), /^failed/, command);
   },
 );
+
+const turned = (text: string): string => [...text].reverse().join('');
 
 async function openPort(): Promise<{ port: number; close: () => void }> {
   const { createServer } = await import('node:net');

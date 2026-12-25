@@ -140,6 +140,8 @@ const ID_PIECES = new Set([
   ...['id', 'ref', 'uuid', 'guid', 'project', 'workspace', 'team', 'org', 'organization', 'organisation'],
   ...['account', 'tenant', 'site', 'app', 'region', 'client', 'user', 'profile', 'database', 'db'],
 ]);
+/** Its name says that it is a number of something, and nothing in it that it is a key. */
+export const isIdOnly = (name: string): boolean => isIdName(name) && !namesSecret(name);
 const isIdName = (name: string | null): boolean =>
   name !== null && piecesOf(name).some((piece) => ID_PIECES.has(piece));
 
