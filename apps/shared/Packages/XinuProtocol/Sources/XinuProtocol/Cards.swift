@@ -1080,15 +1080,18 @@ public struct HouseUndo: Codable, Sendable, Equatable {
   }
 }
 
+/// at: when the thing last said so, only of a value that was old already when the act began.
 public struct HouseBefore: Codable, Sendable, Equatable {
   public var part: PartId
   public var ability: HouseAbility
   public var value: JSONValue
+  public var at: Millis?
 
-  public init(part: PartId, ability: HouseAbility, value: JSONValue) {
+  public init(part: PartId, ability: HouseAbility, value: JSONValue, at: Millis? = nil) {
     self.part = part
     self.ability = ability
     self.value = value
+    self.at = at
   }
 }
 

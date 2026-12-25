@@ -1946,7 +1946,7 @@ public struct HouseDevice: Codable, Sendable, Equatable {
   }
 }
 
-/// names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs.
+/// names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day.
 public struct HouseView: Codable, Sendable, Equatable {
   public var asOf: Millis
   public var place: Place
@@ -1958,9 +1958,10 @@ public struct HouseView: Codable, Sendable, Equatable {
   public var candidates: [HouseCandidate]
   public var names: [HouseName]
   public var bare: [HouseDevice]?
+  public var often: [PartId]?
   public var counts: HouseCounts
 
-  public init(asOf: Millis, place: Place, line: String, rooms: [HouseRoom], parts: [HousePart], groups: [HouseGroup], links: [HouseLink], candidates: [HouseCandidate], names: [HouseName], bare: [HouseDevice]? = nil, counts: HouseCounts) {
+  public init(asOf: Millis, place: Place, line: String, rooms: [HouseRoom], parts: [HousePart], groups: [HouseGroup], links: [HouseLink], candidates: [HouseCandidate], names: [HouseName], bare: [HouseDevice]? = nil, often: [PartId]? = nil, counts: HouseCounts) {
     self.asOf = asOf
     self.place = place
     self.line = line
@@ -1971,6 +1972,7 @@ public struct HouseView: Codable, Sendable, Equatable {
     self.candidates = candidates
     self.names = names
     self.bare = bare
+    self.often = often
     self.counts = counts
   }
 

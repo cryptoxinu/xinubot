@@ -510,13 +510,15 @@
       }
     },
     "HouseBefore": {
+      "description": "at: when the thing last said so, only of a value that was old already when the act began.",
       "type": "object",
       "additionalProperties": false,
       "required": ["part", "ability", "value"],
       "properties": {
         "part": { "$ref": "common.json#/$defs/PartId" },
         "ability": { "$ref": "entities.json#/$defs/HouseAbility" },
-        "value": { "x-json": true, "x-maxSize": 500 }
+        "value": { "x-json": true, "x-maxSize": 500 },
+        "at": { "$ref": "common.json#/$defs/Millis" }
       }
     },
     "HouseAsk": {

@@ -41,6 +41,7 @@ import {
   readRooms,
   shownPart,
 } from './rows.ts';
+import { Use } from './use.ts';
 import { changed, isUsable } from './values.ts';
 import * as words from './words.ts';
 
@@ -51,8 +52,6 @@ const PAIR_MS = 95_000;
 const HEARD_MS = 10_000;
 const READ_MS = 6_000;
 const REMOVE_MS = 12_000;
-/** A part that cannot tell is read when a screen opens and what is known of it is older than this (rule 21). */
-const OLD_MS = 60_000;
 /** Two networks at most are called home (R-464). */
 const MOST_MARKS = 2;
 
@@ -75,6 +74,7 @@ export class House {
   readonly keeper: Keeper;
   readonly #o: HouseOptions;
   readonly #heard: HeardThings;
+  readonly #use = new Use();
   /** Parts that are being read, so that two open screens ask a device once. */
   readonly #reading = new Set<string>();
   /** What is another than it was, and not told yet to who looks at it. Null: more than the values of parts. */
@@ -218,10 +218,12 @@ export class House {
     const candidates = this.#heard.list(r);
     const on = parts.filter(isOn).length;
     const { hubs, speakers } = this.#heard.counted;
+    const often = this.#use.often(r, this.#o.clock.now(), new Set(parts.map((p) => p.id)));
     return {
       ...{ asOf: this.#o.clock.now(), place: this.keeper.place, parts, candidates },
       line: this.#line(r, parts, on),
       bare: readBare(r),
+      ...(often.length === 0 ? {} : { often }),
       ...{ rooms: readRooms(r), groups: readGroups(r), links: readLinks(r), names: readNames(r) },
       counts: {
         ...{ on, candidates: candidates.length, hubs, speakers },
@@ -254,10 +256,9 @@ export class House {
   /** Rule 21: for a screen that opens, and for no other reason. */
   refresh(r: Reader): void {
     if (this.keeper.reach !== 'here') return;
-    const before = this.#o.clock.now() - OLD_MS;
     for (const p of readParts(r)) {
       if (p.tells || p.reach === 'away' || this.#reading.has(p.id)) continue;
-      if (p.state.length > 0 && p.state.every((s) => s.at > before)) continue;
+      if (p.state.length > 0 && !p.state.some((s) => this.acts.isOld(p, s))) continue;
       void this.read(p.id).catch(() => undefined);
     }
   }

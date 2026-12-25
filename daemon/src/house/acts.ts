@@ -42,6 +42,8 @@ const REST_MS = 300;
 const LATE_MS = 10 * 60_000;
 /** What one act moves besides comes within this: a lamp that is switched on tells its level too. */
 const FOLLOWS_MS = 3_000;
+/** What a part that cannot tell by itself last said is old after this. A screen that opens has it read (rule 21). */
+const OLD_MS = 60_000;
 /** The log of the house keeps the numbers of a part this often at most. */
 const NUMBERS_MS = 15 * 60_000;
 const STEADY: readonly Ability[] = ['power', 'lock', 'mode'];
@@ -120,6 +122,8 @@ export class Acts {
   readonly #recent = new Map<string, Pick<Pending, 'cause' | 'ability' | 'value'> & { at: number }>();
   /** When each device last touched a part, by its own clock. */
   readonly #taps = new Map<string, number>();
+  /** When a thing last said each value, also one that it had before. A state keeps since when it is so. */
+  readonly #heard = new Map<string, number>();
   /** When a number of a part was last put in the log, and who moved it. */
   readonly #noted = new Map<string, { at: number; cause: Cause }>();
   readonly #turns: Turns;
@@ -227,9 +231,18 @@ export class Acts {
       const state = this.#pending.get(key(part.id, a))?.before ?? stateOf(part.state, a);
       if (state === undefined || state.source === 'assumed') continue;
       if (started.before.some((b) => b.part === part.id && b.ability === a)) continue;
-      started.before.push({ part: part.id, ability: a, value: state.value });
+      started.before.push({
+        ...{ part: part.id, ability: a, value: state.value },
+        ...(this.isOld(part, state) ? { at: this.#heardAt(part, state) } : {}),
+      });
     }
   }
+
+  /** Whether a thing may be another by now: it cannot tell by itself, and has not been asked for a while. */
+  isOld = (part: Pick<PartRow, 'id' | 'tells'>, state: HouseState): boolean =>
+    !part.tells && this.#heardAt(part, state) <= this.#o.clock.now() - OLD_MS;
+  #heardAt = ({ id }: Pick<PartRow, 'id'>, { ability, at }: HouseState): number =>
+    Math.max(at, this.#heard.get(key(id, ability)) ?? 0);
 
   /** The same again, while it is under way and nothing else was asked of the part since: it is one act. */
   #isSame(was: Pending, { value, quiet }: Target): boolean {
@@ -371,6 +384,7 @@ export class Acts {
     const part = readPart(t, s.part);
     if (part === null || !part.abilities.includes(s.ability)) return;
     const { ability, at } = s;
+    if (!isOld) this.#heard.set(key(s.part, ability), at);
     const hasSaid = part.reach !== 'unconfirmed' || isAnswerTo(lastSilence(t, part.device), s);
     if (!isOld && setReach(t, part.device, 'ok', at, hasSaid)) this.#o.moved(s.part);
     const before = stateOf(part.state, ability);
@@ -464,6 +478,8 @@ export class Acts {
       if (parts.includes(p.part)) this.#settleIn(t, p, 'no_answer');
     for (const p of [...this.#late.values()])
       if (parts.includes(p.part)) this.#late.delete(key(p.part, p.ability));
+    for (const k of [...this.#heard.keys()])
+      if (parts.some((p) => k.startsWith(key(p, '')))) this.#heard.delete(k);
     for (const part of parts) {
       this.#recent.delete(part);
       this.#noted.delete(part);

@@ -91,13 +91,18 @@ export function houseCard(r: Reader, c: CardParts): { body: HouseCard; labels: L
 
 /** One thing that was asked of a part, and what came of it. Null while nobody knows. */
 export interface Happened {
-  part: Pick<PartRow, 'name' | 'kind' | 'limits'>;
+  part: Pick<PartRow, 'id' | 'name' | 'kind' | 'limits'>;
   ability: Ability;
   value: Value;
   outcome: HouseActOutcome | null;
 }
+/** One sentence for things that were done by one wish. `done` is told what has been confirmed. */
+export interface Says {
+  sent: string;
+  done: string | ((confirmed: readonly Happened[]) => string);
+}
 /** What was done, then what nothing has confirmed yet, and then by name what was not. */
-export function outcomeLine(all: readonly Happened[], says?: { sent: string; done: string }): string {
+export function outcomeLine(all: readonly Happened[], says?: Says): string {
   const isOpen = (h: Happened): boolean => h.outcome === null || h.outcome.result === 'sent';
   const isDone = (h: Happened): boolean => h.outcome?.result === 'confirmed';
   const failed = all.filter((h) => !isOpen(h) && !isDone(h));
@@ -124,7 +129,7 @@ export function outcomeLine(all: readonly Happened[], says?: { sent: string; don
       : all.some(isOpen)
         ? [says.sent]
         : all.some(isDone)
-          ? [says.done]
+          ? [typeof says.done === 'string' ? says.done : says.done(all.filter(isDone))]
           : [];
   // Those that were silent in one sentence, and each other fault by itself.
   const isSilent = (h: Happened): boolean => h.outcome?.words === noAnswer(h.part.name);
@@ -132,4 +137,23 @@ export function outcomeLine(all: readonly Happened[], says?: { sent: string; don
   const words = [...new Set(failed.filter((h) => !isSilent(h)).flatMap((h) => h.outcome?.words ?? []))];
   if (silent.length > 0) lines.push(noAnswer(together(silent)));
   return [...lines, ...(words.length > 3 ? [`${words.length} things did not do it.`] : words)].join(' ');
+}
+
+/** "Undo" was done. `old`: what of it went back to a value that was old when the act began, and so was not seen. */
+export function setBackLine(old: readonly Happened[]): string {
+  const parts = [...new Map(old.map((h) => [h.part.id, h.part])).values()];
+  if (parts.length === 0) return 'Set back as it was.';
+  if (parts.length > 3) return `Set back. ${together(parts)}: as last heard.`;
+  const lines = parts.map((part) => {
+    const mine = old.filter((h) => h.part.id === part.id);
+    // One word for a thing: that it is off, or else how much of it is on.
+    const [first] = [
+      ...mine.filter((h) => h.ability === 'power' && h.value === 'off'),
+      ...mine.filter((h) => h.ability === 'level'),
+      ...mine.filter((h) => h.ability !== 'power'),
+      ...mine,
+    ];
+    return first === undefined ? '' : done(part.name, first.ability, first.value);
+  });
+  return `Set back as last heard. ${lines.join(' ')}`;
 }

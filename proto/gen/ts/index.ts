@@ -1536,7 +1536,7 @@ export interface HouseDevice {
   room?: RoomId;
 }
 
-/** names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. */
+/** names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day. */
 export interface HouseView {
   asOf: Millis;
   place: "here" | "away" | "unknown";
@@ -1548,6 +1548,7 @@ export interface HouseView {
   candidates: HouseCandidate[];
   names: HouseName[];
   bare?: HouseDevice[];
+  often?: PartId[];
   counts: HouseCounts;
 }
 
@@ -2094,10 +2095,12 @@ export interface HouseUndo {
   before: HouseBefore[];
 }
 
+/** at: when the thing last said so, only of a value that was old already when the act began. */
 export interface HouseBefore {
   part: PartId;
   ability: HouseAbility;
   value: Json;
+  at?: Millis;
 }
 
 /** which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. steps, when it is more than one thing: what is done, in this order, instead of set. */
