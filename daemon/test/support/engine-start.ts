@@ -41,8 +41,8 @@ export function fixtureEffects(
   const common = {
     tool: 'fixture',
     timeoutMs: o.timeoutMs ?? 20_000,
-    run: (_: Action, key: string, __: AbortSignal, payload: Uint8Array) =>
-      service.effect(key, decoder.decode(payload), now()),
+    run: (_: Action, key: string, signal: AbortSignal, payload: Uint8Array) =>
+      service.effect(key, decoder.decode(payload), now(), signal),
     lookup: (a: Action) => service.look(a.id),
     precheck: (a: Action) => o.precheck?.(a) ?? Promise.resolve(),
   };

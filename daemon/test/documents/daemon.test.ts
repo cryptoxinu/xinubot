@@ -22,7 +22,7 @@ import { ScriptedClients } from '../support/scripted-client.ts';
 import { ScriptedProvider, type Turn, nothingToKeep } from '../support/scripted-provider/script.ts';
 import { wireServer } from '../support/scripted-provider/wire-server.ts';
 import { tempRoot } from '../support/temp-store.ts';
-import { signed } from '../support/engine-start.ts';
+import { owner, signed } from '../support/engine-start.ts';
 import { putSignIn } from '../support/sign-in.ts';
 import { KEY, type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import { oneSheet } from '../fixtures/workbooks/book.ts';
@@ -320,6 +320,7 @@ test(
     const port = await freePort();
     const p = program(t, root, port, { main: join(built, 'xinud.mjs') });
     p.helper.secrets.set(KEY, 'a-key-of-the-test');
+    p.helper.memory.trust(owner);
     await p.says('"step":"work"');
     const phone = await new ScriptedClients(t, { port, clock: systemClock })
       .device('phone')

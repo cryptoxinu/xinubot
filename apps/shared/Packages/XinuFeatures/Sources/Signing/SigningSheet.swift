@@ -321,7 +321,10 @@ struct SigningFoot: View {
   var body: some View {
     VStack(spacing: Space.tight) {
       notes
-      if case .refused = model.content {
+      if let note = model.note {
+        NoteLine(symbol: "clock", text: Text(note)).accessibilityIdentifier("signing.note")
+        Pill("Done", size: .large, id: "signing.done") { model.dismiss() }
+      } else if case .refused = model.content {
         Pill("Close", size: .large, id: "signing.not_now") { model.dismiss() }
       } else {
         Pill(size: .large, id: "signing.approve") {

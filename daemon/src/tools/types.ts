@@ -70,6 +70,11 @@ export interface Tool {
   run(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult>;
   /** Subject, target, account, risks. A tool without it cannot have an external effect. */
   facts?(op: string, args: unknown, ctx: ToolContext): Promise<ActionFacts>;
+  /**
+   * Arguments that only the call itself needs. They go from its step when it has ended, and from the step of the model once
+   * its session is over; the payload of an action that a card showed stays, as it is what the owner approved.
+   */
+  forgets?: readonly string[];
   /** All that this tool may say of what it cannot do, by a name of its own. */
   notYet?: Readonly<Record<string, Unsupported>>;
   /** A read-only check of the outcome. */
@@ -95,7 +100,13 @@ export interface ToolContext {
   bot: string;
   space: string;
   attended: boolean;
+  /** Ends what is on its way. In an external effect it leaves a request that is out two seconds after a stop. */
   signal: AbortSignal;
+  /**
+   * Fires as soon as the owner stops the run, pauses, or the daemon ends. A tool looks at it right before each step
+   * outside, the first one too, so that nothing new begins in those two seconds (`requireGoing`).
+   */
+  stopping: AbortSignal;
   clock: Clock;
   cards: BotCards;
   blobs: BlobStore;

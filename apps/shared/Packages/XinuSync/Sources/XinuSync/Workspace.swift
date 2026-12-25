@@ -358,10 +358,12 @@ public final class Workspace {
     try await now(Mutation(kind: .other, route: "POST /policy/pending/\(id)/decline"))
   }
 
-  /// Signs an owner's request and sends it to the one route that takes its kind.
+  /// Signs an owner's request and sends it to the one route that takes its kind. False: it was taken, and counts only as
+  /// soon as Xinu Host answers.
+  @discardableResult
   public func submit(
     _ body: OwnerBody, reason: String, ifStill isAsked: StillAsked = { true }
-  ) async throws {
+  ) async throws -> Bool {
     let epoch = try await store.link().epoch
     let filled = try fill(body, epoch: epoch)
     let route = try Self.route(of: filled)
@@ -370,7 +372,11 @@ public final class Workspace {
     }
     var fields = route.body
     fields["authority"] = try json(signed)
-    try await now(Mutation(kind: .other, route: route.path, body: fields))
+    do {
+      let answer = try await now(Mutation(kind: .other, route: route.path, body: fields))
+      guard case .object(let said) = answer else { return true }
+      return said["countsLater"] != .bool(true)
+    } catch DaemonError.refused(let body) where body.countsLater { return false }
   }
 
   /// Who signs, when and in which epoch is set at the moment of signing.
