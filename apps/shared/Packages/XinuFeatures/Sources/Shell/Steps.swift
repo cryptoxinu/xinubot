@@ -1,46 +1,41 @@
+import Look
 import SwiftUI
-import XinuCards
 
 /// A calm page: a few words in the middle and its buttons at the bottom.
 struct Steps<Content: View, Buttons: View>: View {
   @ViewBuilder let content: Content
   @ViewBuilder let buttons: Buttons
+  @Environment(\.dynamicTypeSize) private var textSize
 
   var body: some View {
     GeometryReader { room in
       ScrollView {
-        VStack(spacing: Space.l) { content }
-          .multilineTextAlignment(.center)
-          .padding(Space.xl)
-          .frame(maxWidth: Size.reading)
-          .frame(maxWidth: .infinity, minHeight: room.size.height)
+        VStack(spacing: Space.card) {
+          content
+          if textSize.isAccessibilitySize { StepButtons { buttons }.padding(.top, Space.l) }
+        }
+        .font(Letters.message).multilineTextAlignment(.center).foregroundStyle(Tint.ink)
+        .padding(.horizontal, Space.xl).padding(.vertical, Space.page)
+        .frame(maxWidth: Size.column)
+        .frame(maxWidth: .infinity, minHeight: room.size.height)
       }
       .scrollBounceBehavior(.basedOnSize)
     }
     .safeAreaInset(edge: .bottom) {
-      VStack(spacing: Space.s) { buttons }
-        .padding(.horizontal, Space.xl).padding(.bottom, Space.l)
-        .frame(maxWidth: Size.reading)
+      if !textSize.isAccessibilitySize { StepButtons { buttons } }
     }
     .background(Tint.canvas)
   }
 }
 
-/// The one symbol of such a page.
-struct StepMark: View {
-  let symbol: String
-  let tint: Color
+/// The buttons at the foot of such a page, the main one on top. With large letters they come after the words instead,
+/// because both would not fit.
+struct StepButtons<Buttons: View>: View {
+  @ViewBuilder let buttons: Buttons
 
   var body: some View {
-    Image(systemName: symbol).font(Letters.largeSymbol).imageScale(.large).foregroundStyle(tint)
-      .accessibilityHidden(true)
+    VStack(spacing: Space.ten) { buttons }
+      .padding(.horizontal, Space.composer)
+      .frame(maxWidth: Size.column)
   }
-}
-
-struct StepTitle: View {
-  let words: LocalizedStringKey
-
-  init(_ words: LocalizedStringKey) { self.words = words }
-
-  var body: some View { Text(words).font(Letters.page).accessibilityAddTraits(.isHeader) }
 }

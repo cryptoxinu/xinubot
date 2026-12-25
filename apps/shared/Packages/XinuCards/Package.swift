@@ -4,8 +4,12 @@ import PackageDescription
 let package = Package(
   name: "XinuCards",
   platforms: [.iOS("27.0"), .macOS("27.0")],
-  products: [.library(name: "XinuCards", targets: ["XinuCards"])],
+  products: [
+    .library(name: "XinuCards", targets: ["XinuCards"]),
+    .library(name: "XinuCardsTesting", targets: ["XinuCardsTesting"]),
+  ],
   dependencies: [
+    .package(path: "../Look"), .package(path: "../XinuSeal"),
     .package(path: "../XinuProtocol"), .package(path: "../XinuPlatform"),
     .package(path: "../XinuSecurity"), .package(path: "../XinuStore"),
     .package(path: "../XinuSync"),
@@ -14,11 +18,17 @@ let package = Package(
     .target(
       name: "XinuCards",
       dependencies: [
-        "XinuProtocol", "XinuStore", "XinuSync",
+        "Look", "XinuProtocol", "XinuStore", "XinuSync",
         .product(name: "XinuCompat", package: "XinuPlatform"),
         .product(name: "XinuPlatform", package: "XinuPlatform"),
         .product(name: "XinuVerify", package: "XinuSecurity"),
       ]),
-    .testTarget(name: "XinuCardsTests", dependencies: ["XinuCards"]),
+    // Draws every card of a module and looks for the colour of the mark on it. Empty in a release build.
+    .target(
+      name: "XinuCardsTesting",
+      dependencies: ["XinuCards", "Look", "XinuSeal", "XinuProtocol", "XinuStore", "XinuSync"],
+      path: "Testing"),
+    .testTarget(
+      name: "XinuCardsTests", dependencies: ["XinuCards", "XinuCardsTesting", "XinuSeal"]),
   ],
   swiftLanguageModes: [.v6])
