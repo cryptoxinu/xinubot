@@ -13,15 +13,15 @@ enum PeopleKind: String, CaseIterable, Sendable {
   var key: String { "send.\(rawValue)" }
 }
 
+/// "Ask first" did not reach the Mac.
+struct StillOn: Error {
+  static let words =
+    "Full access is still on: your bot’s computer did not get this. Try again once it can be reached."
+}
+
 /// The owner's choice of full access: for every bot, and for one that has a choice of its own.
 @MainActor @Observable
 public final class AccessModel {
-  enum Choice: Equatable, Sendable {
-    case askFirst
-    /// Signed for this list of what is turned on.
-    case full(Sha256)
-  }
-
   private(set) var rules: Rules?
   private let workspace: Workspace
   static let every = "full_access"
@@ -41,36 +41,31 @@ public final class AccessModel {
   /// Nil: the daemon of this Mac has no full access yet, or nobody knows.
   var manifest: Sha256? { rules?.fullAccess?.manifest }
 
-  static func key(_ bot: Slug?) -> String { bot.map { "\($0).\(every)" } ?? every }
+  private static func key(_ bot: Slug?) -> String { bot.map { "\($0).\(every)" } ?? every }
 
+  private func entry(_ bot: Slug?) -> Rules.FullAccess.OfBot? {
+    bot.flatMap { bot in rules?.fullAccess?.bots.first { $0.bot == bot } }
+  }
   private func item(_ key: String) -> Rules.Item? {
     rules?.items.first { $0.kind == "thing_setting" && $0.key == key }
   }
 
-  /// What was chosen for this bot alone, or for every bot. Nil when nothing was.
-  func choice(_ bot: Slug?) -> Choice? {
-    guard let item = item(Self.key(bot)) else { return nil }
-    guard item.counts, case .object(let value) = item.value, value["choice"] == .string("on"),
-      case .string(let list)? = value["manifest"]
-    else { return .askFirst }
-    return .full(list)
+  private func standing(_ bot: Slug?) -> Rules.FullAccess.Standing {
+    entry(bot).map { .init($0.holds, news: $0.news) } ?? rules?.fullAccess?.every ?? .init(.none)
   }
 
-  private func holds(_ bot: Slug?) -> Choice { choice(bot) ?? choice(nil) ?? .askFirst }
-  func isFull(_ bot: Slug?) -> Bool { holds(bot) != .askFirst }
-
+  /// This bot does not follow the choice for every bot.
+  func isOwn(_ bot: Slug) -> Bool { entry(bot)?.own ?? false }
+  func isFull(_ bot: Slug?) -> Bool { standing(bot).holds == .full }
+  /// The owner signed for a list that this version does not have, so nothing is on.
+  func isOfOtherVersion(_ bot: Slug?) -> Bool { standing(bot).holds == .otherVersion }
   /// This version can do more than was signed for. Until it is signed, what is new asks.
-  func hasNews(_ bot: Slug?) -> Bool {
-    guard let manifest, case .full(let list) = holds(bot) else { return false }
-    return list != manifest
-  }
+  func hasNews(_ bot: Slug?) -> Bool { isFull(bot) && standing(bot).news }
+  /// Whether anything that full access turns on reaches other people. As long as nothing does, no message goes out.
+  var reaches: Bool { rules?.fullAccess?.reaches ?? false }
 
   /// Bots that do not follow the choice for every bot.
-  var own: [Slug] {
-    (rules?.items ?? []).filter { $0.kind == "thing_setting" }
-      .compactMap { $0.key.hasSuffix(".\(Self.every)") ? $0.key : nil }
-      .map { String($0.dropLast(Self.every.count + 1)) }.sorted()
-  }
+  var own: [Slug] { (rules?.fullAccess?.bots ?? []).filter(\.own).map(\.bot).sorted() }
 
   func sends(to kind: PeopleKind) -> Bool {
     item(kind.key).map { $0.counts && $0.value == .string("send") } ?? false
@@ -94,9 +89,17 @@ public final class AccessModel {
     return try await change(settings)
   }
 
-  /// Holds at once and needs no face.
+  /// Holds at once and needs no face. The Mac has to hear of it: nothing is kept for later, for the owner could take what
+  /// waits for what holds.
   func askFirst(_ bot: Slug?) async throws -> OwnerBody? {
-    try await change([(key: Self.key(bot), value: .string("ask_first"))])
+    do {
+      return try await change([(key: Self.key(bot), value: .string("ask_first"))])
+    } catch {
+      // The Mac may have heard it although its answer was lost.
+      await load()
+      if standing(bot).holds == .askFirst { return nil }
+      throw isFull(bot) ? StillOn() : error
+    }
   }
 
   func followEvery(_ bot: Slug) async throws -> OwnerBody? {

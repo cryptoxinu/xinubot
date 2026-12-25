@@ -67,7 +67,7 @@ extension PermissionRow {
   public static let fullDisk = PermissionRow(
     id: "full_disk", title: "Full Disk Access",
     why:
-      "Lets Xinu Host read your texts. macOS has no smaller right for that, and this one opens your other "
+      "Lets Xinu Host read your texts. macOS has no smaller permission for that, and this one opens your other "
       + "files to Xinu Host too.",
     without: "Everything but texts.",
     symbol: "internaldrive", order: 200, namespace: "apple.messages",

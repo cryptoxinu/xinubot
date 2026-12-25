@@ -155,9 +155,13 @@ import Testing
     await model.resume()
     #expect(model.fault == "Xinu Bot is not running.")
     #expect(told.last == "Xinu Bot is not running.")
-    // The vault is built and has no switch. No namespace with a switch is built yet, so the guide has no row of one.
-    // Nothing was read or asked.
-    #expect(assembly.guide.lines.map(\.id) == [])
+    // Nothing was read before the window opens.
+    #expect(assembly.guide.lines.isEmpty)
+    // The vault is built and has no switch. No namespace with a switch is built yet, so there are only the rows that the
+    // app itself needs. Opening reads their states and asks nothing.
+    await assembly.guide.open()
+    #expect(assembly.guide.lines.map(\.id) == ["notifications", "login"])
+    assembly.guide.close()
     await model.core.end()
   }
 }

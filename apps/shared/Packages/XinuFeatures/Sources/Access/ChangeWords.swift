@@ -12,9 +12,20 @@ enum ChangeWords {
     case exact(String)
   }
 
-  /// It turns full access on, for every bot or for one.
+  /// It turns full access on, for every bot or for one, and does nothing else: each setting in it is one of that choice.
+  /// Only the lines letter by letter say so, and never the sentences, in which names of the owner's stand.
   static func isFullAccess(_ text: String) -> Bool {
-    text.split(separator: "\n").contains { $0.hasPrefix("Full access for ") }
+    let settings = text.split(separator: "\n").map(String.init).filter(isSetting)
+    // Of an edit of a file, or a text that does not begin with its setting, nobody knows what else it holds.
+    guard let first = settings.first, text.hasPrefix(first) else { return false }
+    let isPure = settings.allSatisfy {
+      $0.wholeMatch(of: /thing_setting (?:(?:[\w\-]+\.)?full_access|send\.[a-z_]+): .*/) != nil
+    }
+    return isPure
+      && settings.contains {
+        $0.wholeMatch(of: /thing_setting (?:[\w\-]+\.)?full_access: .* -> \{.*"choice":"on".*/)
+          != nil
+      }
   }
 
   /// Lines that came and went, against sentences.

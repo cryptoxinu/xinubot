@@ -263,6 +263,65 @@ extension GuideModel {
   }
 }
 
+@Suite("guide.old_press") @MainActor struct OldPressTests {
+  private var weeks: Double { 21 * 24 * 60 * 60 }
+  private func wanted(_ mac: FakeMac) -> Set<String> { mac.now.withLock { $0.memory.wanted } }
+  private func isOn(_ mac: FakeMac) -> Bool { mac.now.withLock { !$0.on.isEmpty } }
+
+  /// The question stands open and nobody answers it. The row stops waiting after its minute all the same.
+  @Test func theMinuteBeginsWithThePress() async {
+    let mac = FakeMac()
+    let (never, answer) = AsyncStream<Void>.makeStream()
+    var registry = PermissionRegistry()
+    let row = PermissionRow.calendars
+    registry.register(
+      row, PermissionProbe { mac.now.withLock { $0.states[row.id] ?? .notAsked } },
+      PermissionRequest(ask: { for await _ in never {} }, openSettings: {}))
+    let guide = GuideModel(registry, installed: ["apple.calendar"], mac.parts())
+    await guide.open()
+    let press = Task { await guide.press(row.id) }
+    await until { guide.act(row.id) == .wait }
+    await mac.minute(guide)
+    #expect(guide.act(row.id) == .ask && wanted(mac).isEmpty)
+    // The answer comes much later and is only shown.
+    mac.set(row.id, .granted)
+    answer.finish()
+    await press.value
+    await guide.look()
+    #expect(guide.act(row.id) == .turnOn && !isOn(mac))
+  }
+
+  @Test func aRefusalEndsIt() async {
+    let mac = FakeMac()
+    mac.answer.withLock { $0 = .denied }
+    let guide = mac.guide(["apple.calendar"])
+    await guide.open()
+    await guide.press("calendars")
+    await settled(guide)
+    #expect(wanted(mac).isEmpty)
+    // Allowed for another reason: the switch is the owner's to press.
+    mac.set("calendars", .granted)
+    await guide.look()
+    #expect(guide.act("calendars") == .turnOn && !isOn(mac))
+  }
+
+  /// The window was closed in the middle, and is opened again: a moment later, and weeks later.
+  @Test(arguments: [true, false]) func overANewStartItCountsForAMoment(_ soon: Bool) async {
+    let mac = FakeMac()
+    mac.answer.withLock { $0 = nil }
+    let first = mac.guide(["apple.calendar"])
+    await first.open()
+    await first.press("calendars")
+    first.close()
+    #expect(wanted(mac) == ["apple.calendar"])
+    mac.set("calendars", .granted)
+    mac.clock.advance(soon ? 60 : weeks)
+    let next = mac.guide(["apple.calendar"])
+    await next.open()
+    #expect(isOn(mac) == soon && wanted(mac).isEmpty)
+  }
+}
+
 @Suite("guide.unknown") @MainActor struct UnknownTests {
   @Test func whatCannotBeReadCountsAsMissing() async {
     let mac = FakeMac()
@@ -321,12 +380,18 @@ extension GuideModel {
     #expect(await asked(mac).restart == .byHand)
   }
 
-  @Test func afterAStopNothingIsLeftOfTheRestart() async {
+  /// A Stop was first, or the daemon did not end: the app is still the old one, and says so.
+  @Test func aNewStartThatDidNotComeIsSaidAndStillOffered() async {
     let mac = FakeMac()
     let guide = await asked(mac)
     await guide.startAgain()
-    #expect(guide.restart == .none)
+    #expect(guide.restart == .failed && guide.next == nil)
     let kept = mac.now.withLock { $0.memory }
     #expect(kept.restartedAt == nil && kept.restarts == 0)
+    #expect(kept.forRestart == ["accessibility", "screen"])
+    await guide.look()
+    #expect(guide.restart == .failed)
+    await guide.startAgain()
+    #expect(mac.now.withLock { $0.restarts } == 2)
   }
 }

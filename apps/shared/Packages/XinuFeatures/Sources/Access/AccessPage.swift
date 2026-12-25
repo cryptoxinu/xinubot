@@ -34,7 +34,7 @@ struct AccessPage: View {
         if access.hasNews(bot) {
           Pill("See what is new", size: .large, id: "access.news") {
             // The older choice may be that of every bot.
-            ask { try await access.turnOn(access.choice(bot) == nil ? nil : bot) }
+            ask { try await access.turnOn(bot.flatMap { access.isOwn($0) ? $0 : nil }) }
           }
         }
         Pill("Ask first again", .pale, size: .large, id: "access.off") {
@@ -54,7 +54,7 @@ struct AccessPage: View {
     Task {
       do {
         if let body = try await change() { await stage.perform(.sign(.owner(body)), card: nil) }
-      } catch { stage.problem = Words.problem(error) }
+      } catch { stage.problem = error is StillOn ? StillOn.words : Words.problem(error) }
     }
   }
 }
@@ -101,6 +101,9 @@ struct AccessContent: View {
         ? Text("This version can do more. What is new asks until you turn it on.")
         : Text("Your own things need no question, also when you are away.")
     }
+    if access.isOfOtherVersion(bot) {
+      return Text("You turned it on in another version. Here it does not count.")
+    }
     return access.manifest == nil
       ? Text("Full access comes with a newer version of Xinu Host.")
       : Text("You see each change of your things before it is made.")
@@ -110,17 +113,17 @@ struct AccessContent: View {
     Sentence {
       Text(verbatim: face?.name ?? bot).font(Letters.lead.medium).foregroundStyle(Tint.ink)
       InlinePill(
-        access.choice(bot) == nil
+        !access.isOwn(bot)
           ? "does as every bot" : isFull ? "has full access" : "always asks first",
         id: "access.own"
       ) {
-        if access.choice(bot) != nil {
+        if access.isOwn(bot) {
           Button("does as every bot") { ask { try await access.followEvery(bot) } }
         }
-        if !isFull || access.choice(bot) == nil, access.manifest != nil {
+        if !isFull || !access.isOwn(bot), access.manifest != nil {
           Button("has full access") { ask { try await access.turnOn(bot) } }
         }
-        if access.choice(bot) != .askFirst {
+        if isFull || !access.isOwn(bot) {
           Button("always asks first") { ask { try await access.askFirst(bot) } }
         }
       }
@@ -147,18 +150,30 @@ struct AccessContent: View {
         }
       }
       .padding(.horizontal, Space.page)
-      if bot != nil {
-        Text("This holds for every bot.").font(Letters.small).foregroundStyle(Tint.text2)
-          .padding(.horizontal, Space.page).padding(.top, Space.xs)
-      }
+      note
     }
     .padding(.top, Space.m)
+  }
+
+  @ViewBuilder private var note: some View {
+    let words: LocalizedStringKey? =
+      switch (access.reaches, bot == nil) {
+      case (true, true): nil
+      case (true, false): "This holds for every bot."
+      // What stands above would else promise more than there is.
+      case (false, _):
+        "No bot can send mail or messages by itself yet. This counts for every bot once it can."
+      }
+    if let words {
+      Text(words).font(Letters.small).foregroundStyle(Tint.text2)
+        .padding(.horizontal, Space.page).padding(.top, Space.xs)
+    }
   }
 
   private static func words(_ kind: PeopleKind) -> LocalizedStringKey {
     switch kind {
     case .known: "To people you have written to:"
-    case .wroteFirst: "To people who wrote to you first:"
+    case .wroteFirst: "To people who wrote first:"
     case .new: "To new people:"
     case .group: "To groups and lists:"
     case .everybody: "Anything public:"
@@ -190,7 +205,9 @@ struct AccessContent: View {
     VStack(alignment: .leading, spacing: 0) {
       GroupLabel("With full access")
       Text(
-        "Your own files, chats and tools need no question, also when you are away. Mail goes out by itself only to people you have written to. You sign once, and one tap takes it back."
+        access.reaches
+          ? "Your own files, chats and tools need no question, also when you are away. Mail goes out by itself only to people you have written to. You sign once, and one tap takes it back."
+          : "Your own files, chats and tools need no question, also when you are away. Nothing is sent to other people. You sign once, and one tap takes it back."
       )
       .font(Letters.second).foregroundStyle(Tint.text2)
       .padding(.horizontal, Space.page)
@@ -202,7 +219,7 @@ struct AccessContent: View {
     VStack(alignment: .leading, spacing: 0) {
       GroupLabel("Always yours")
       Text(
-        "Spending money, new accounts, deleting for good, locks and doors at home, and whatever a web page or a mail from outside asks for. A bot shows you these first, with any choice on this page."
+        "Spending money, new accounts, deleting for good, files that start by themselves, locks and doors at home, and whatever a web page or a mail from outside asks for. A bot shows you these first, with any choice on this page."
       )
       .font(Letters.second).foregroundStyle(Tint.text2)
       .padding(.horizontal, Space.page)

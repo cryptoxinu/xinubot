@@ -98,6 +98,8 @@
     public private(set) var settings: [String: JSONValue] = [:]
     private var waiting: [(change: Rules.Change, settings: [(key: String, value: JSONValue)])] = []
     /// Nil: a daemon that has no list of full access yet.
+    /// Whether what full access turns on reaches other people.
+    public var reaches = false
     public var manifest: Sha256? = sha256Hex("the list of this version")
     /// What a change says of itself. The words of the real daemon are its own.
     public var wordsOfChange: @Sendable ([(key: String, value: JSONValue)]) -> String = {
@@ -453,7 +455,7 @@
           Rules(
             items: settings.sorted { $0.key < $1.key }.map {
               Rules.Item(kind: "thing_setting", key: $0.key, value: $0.value)
-            }, pending: waiting.map(\.change), fullAccess: Rules.FullAccess(manifest: manifest)))
+            }, pending: waiting.map(\.change), fullAccess: fullAccess))
       case ("GET", "threads", 3):
         if broken == .emptyHistory { return try json(ThreadEventsPage(events: [], more: true)) }
         let before = number("before") ?? .max
@@ -620,7 +622,31 @@
       return change
     }
 
+    private static let every = "full_access"
+    /// As the real one works it out: the choice of a bot goes before that of every bot.
+    private var fullAccess: Rules.FullAccess {
+      func standing(_ key: String) -> Rules.FullAccess.Standing? {
+        settings[key].map {
+          guard case .object(let on) = $0 else { return .init(.askFirst) }
+          return .init(.full, news: on["manifest"] != manifest.map(JSONValue.string))
+        }
+      }
+      let every = standing(Self.every) ?? .init(.none)
+      return Rules.FullAccess(
+        manifest: manifest, reaches: reaches, every: every,
+        bots: bots.map { bot in
+          let own = standing("\(bot.slug).\(Self.every)")
+          return .init(bot.slug, own: own != nil, own ?? every)
+        })
+    }
+
     private func put(_ new: [(key: String, value: JSONValue)]) {
+      // One tap on "Ask first" for every bot takes back what single bots have of their own, too.
+      if new.contains(where: { $0.key == Self.every && $0.value == .string("ask_first") }) {
+        for (key, value) in settings where key.hasSuffix(".\(Self.every)") {
+          if case .object = value { settings[key] = .string("ask_first") }
+        }
+      }
       for (key, value) in new { settings[key] = value == .null ? nil : value }
     }
 

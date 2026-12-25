@@ -6,8 +6,11 @@ import Observation
 public struct GuideMemory: Codable, Sendable, Equatable {
   /// Rows whose question was raised and that were not seen to be there since.
   var asked: Set<String> = []
-  /// Namespaces whose button was pressed. Their switch goes on as soon as macOS gave what they need.
+  /// Namespaces whose button was pressed. Their switch goes on as soon as macOS gave what they need, and only as long as
+  /// that press is what the owner is at: see `forgetOldWishes`.
   var wanted: Set<String> = []
+  /// Of the last press on a row with a switch.
+  var wantedAt: Date?
   /// Rows that count only after a new start of the app, asked for since the last one.
   var forRestart: Set<String> = []
   var restarts = 0
@@ -17,6 +20,12 @@ public struct GuideMemory: Codable, Sendable, Equatable {
   /// Whether the app that starts now was ended by the guide a moment ago.
   public func isBack(_ now: Date) -> Bool {
     restartedAt.map { (0..<Self.longest).contains(now.timeIntervalSince($0)) } ?? false
+  }
+  /// Whether what was pressed still counts when the window opens. Weeks later the same permission may have been given for
+  /// another reason.
+  func stillWants(_ now: Date) -> Bool {
+    isBack(now)
+      || wantedAt.map { (0..<Self.longest).contains(now.timeIntervalSince($0)) } ?? false
   }
   static let longest: Double = 5 * 60
 }
@@ -79,6 +88,8 @@ public struct GuideLine: Sendable, Equatable, Identifiable {
 public enum GuideRestart: Sendable, Equatable {
   case none
   case offered
+  /// It was asked for and the app is still the old one, so it is needed as before.
+  case failed
   /// Nobody would start the app again, so the owner does.
   case byHand
   case going
@@ -96,7 +107,9 @@ public final class GuideModel {
   public var fault: String?
   public var allowed: Int { lines.count { $0.isDone } }
   /// The first that is left. It has the one black button.
-  public var next: String? { restart == .offered ? nil : lines.first { !$0.isDone }?.id }
+  public var next: String? {
+    restart == .offered || restart == .failed ? nil : lines.first { !$0.isDone }?.id
+  }
 
   @ObservationIgnored private let entries: [PermissionRegistry.Entry]
   @ObservationIgnored private let parts: GuideParts
@@ -105,6 +118,7 @@ public final class GuideModel {
   @ObservationIgnored private var waiting: String?
   @ObservationIgnored private var watch: Task<Void, Never>?
   @ObservationIgnored private var isOpen = false
+  @ObservationIgnored private var didNotStart = false
 
   public init(_ registry: PermissionRegistry, installed: Set<String>, _ parts: GuideParts) {
     entries = registry.shown(installed)
@@ -117,6 +131,7 @@ public final class GuideModel {
   /// The window opened.
   public func open() async {
     isOpen = true
+    if !memory.wanted.isEmpty, !memory.stillWants(parts.clock.now()) { change { $0.wanted = [] } }
     if let at = memory.restartedAt {
       let now = parts.clock.now()
       if memory.isBack(now) {
@@ -155,15 +170,25 @@ public final class GuideModel {
     case .ask, .settings:
       change {
         $0.asked.insert(id)
-        if let namespace = entry.row.namespace { $0.wanted.insert(namespace) }
+        if let namespace = entry.row.namespace {
+          $0.wanted.insert(namespace)
+          $0.wantedAt = parts.clock.now()
+        }
         if entry.row.needsRestart { $0.forRestart.insert(id) }
       }
       waiting = id
       show()
-      if line.act == .ask { await entry.request.ask() } else { await entry.request.openSettings() }
+      // The minute begins with the press: macOS may never come back from its question.
+      watch = Task { [weak self] in await self?.watch(entry) }
+      guard line.act == .ask else { return await entry.request.openSettings() }
+      await entry.request.ask()
       // The owner may have closed the window or pressed another button while macOS asked.
       guard isOpen, waiting == id else { return }
-      watch = Task { [weak self] in await self?.watch(entry) }
+      let state = await entry.probe.read()
+      guard isOpen, waiting == id, state == .granted || state == .denied else { return }
+      states[id] = state
+      stopWatching()
+      await settle()
     }
   }
 
@@ -196,7 +221,7 @@ public final class GuideModel {
   }
 
   public func startAgain() async {
-    guard restart == .offered else { return }
+    guard restart == .offered || restart == .failed else { return }
     stopWatching()
     change {
       $0.restarts += 1
@@ -205,12 +230,12 @@ public final class GuideModel {
     restart = .going
     show()
     await parts.restart()
-    // Still here: a Stop was first, and nothing starts again by itself.
+    // Still here: a Stop was first, or the daemon did not end. What needs the new start still does.
     change {
       $0.restarts -= 1
       $0.restartedAt = nil
-      $0.forRestart = []
     }
+    didNotStart = true
     restart = .none
     show()
   }
@@ -225,7 +250,17 @@ public final class GuideModel {
       }
     }
     for namespace in memory.wanted.sorted() where isGiven(namespace) { await turnOn(namespace) }
+    forgetOldWishes()
     show()
+  }
+
+  /// A press counts while its row looks, and until the new start where one is needed. A refusal ends it at once.
+  private func forgetOldWishes() {
+    let stays = Set(
+      entries.map(\.row).filter {
+        $0.id == waiting || (memory.forRestart.contains($0.id) && states[$0.id] != .denied)
+      }.compactMap(\.namespace))
+    if !memory.wanted.isSubset(of: stays) { change { $0.wanted.formIntersection(stays) } }
   }
 
   private func isGiven(_ namespace: String) -> Bool {
@@ -258,7 +293,7 @@ public final class GuideModel {
     let isReady = needed.allSatisfy { $0.state == .granted || memory.forRestart.contains($0.id) }
     restart =
       memory.forRestart.isEmpty || !isReady || waiting != nil
-      ? .none : parts.comesBack() ? .offered : .byHand
+      ? .none : !parts.comesBack() ? .byHand : didNotStart ? .failed : .offered
   }
 
   private func line(_ row: PermissionRow) -> GuideLine {

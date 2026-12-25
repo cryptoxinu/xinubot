@@ -54,28 +54,87 @@ import XinuSync
     #expect(faces(demo).count == 1)
   }
 
-  @Test func theChoiceOfABotGoesBeforeThatOfEveryBot() async throws {
+  /// The daemon says what holds. The page makes nothing of its own out of what was signed.
+  @Test func whatHoldsIsWhatTheDaemonSays() async throws {
     let (_, workspace) = try await open(.empty)
-    let list = Rules.FullAccess(manifest: "new")
-    func item(_ key: String, _ value: JSONValue, counts: Bool = true) -> Rules.Item {
-      Rules.Item(kind: "thing_setting", key: key, value: value, counts: counts)
-    }
-    func full(_ list: String) -> JSONValue {
-      .object(["choice": .string("on"), "manifest": .string(list)])
-    }
+    typealias Full = Rules.FullAccess
+    let signed = JSONValue.object(["choice": .string("on"), "manifest": .string("old")])
     let access = AccessModel(
       workspace: workspace,
       rules: Rules(
         items: [
-          item("full_access", full("old")), item("ledger.full_access", .string("ask_first")),
-          item("scout.full_access", full("new"), counts: false),
-          item("send.new", .string("send"), counts: false),
-        ], fullAccess: list))
+          Rules.Item(kind: "thing_setting", key: "full_access", value: signed),
+          Rules.Item(kind: "thing_setting", key: "send.new", value: .string("send"), counts: false),
+        ],
+        fullAccess: Full(
+          manifest: "new", every: .init(.full, news: true),
+          bots: [
+            .init("poppy", own: false, .init(.full, news: true)),
+            .init("ledger", own: true, .init(.askFirst)),
+            .init("scout", own: true, .init(.otherVersion)),
+          ])))
     #expect(access.isFull(nil) && access.isFull("poppy") && access.hasNews("poppy"))
     #expect(!access.isFull("ledger") && !access.hasNews("ledger"))
-    #expect(!access.isFull("scout"), "a signature that no longer holds gives nothing")
-    #expect(!access.sends(to: .new))
+    #expect(!access.isFull("scout") && !access.hasNews("scout"))
+    #expect(access.isOfOtherVersion("scout") && !access.isOfOtherVersion("ledger"))
+    #expect(!access.sends(to: .new) && !access.reaches)
     #expect(access.own == ["ledger", "scout"])
+  }
+
+  /// A word that this app does not know is no yes.
+  @Test func anUnknownWordIsNotTakenForFullAccess() throws {
+    let text = #"{"manifest":"a","reaches":false,"every":{"holds":"half","news":false},"bots":[]}"#
+    let said = try JSONDecoder().decode(Rules.FullAccess.self, from: Data(text.utf8))
+    #expect(said.every.holds == .otherVersion)
+  }
+
+  /// "Ask first" that the Mac did not get is said to be still to do, and is not kept as if it held.
+  @Test func withoutALinkFullAccessIsSaidToBeStillOn() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let access = AccessModel(workspace: workspace)
+    try await turnedOn(access, workspace)
+    await demo.daemon.turn {
+      $0.unreachable = .noInternet
+      $0.cut()
+    }
+    await #expect(throws: StillOn.self) { try await access.askFirst(nil) }
+    #expect(access.isFull(nil))
+    await demo.daemon.turn { $0.unreachable = nil }
+    try await eventually("the link is back") { workspace.link.isLive }
+    #expect(try await access.askFirst(nil) == nil)
+    #expect(!access.isFull(nil))
+  }
+  private func turnedOn(_ access: AccessModel, _ workspace: Workspace) async throws {
+    await access.load()
+    let model = await sheet(try #require(try await access.turnOn(nil)), workspace)
+    model.end(of: model.reading, isVisible: true)
+    await model.sign()
+    await access.load()
+    #expect(access.isFull(nil))
+  }
+
+  /// The sheet says "Turn on full access" only of a change that does that and nothing else.
+  @Test func aMixedChangeHasNoTitleOfFullAccess() {
+    let on = #"thing_setting full_access: not set -> {"choice":"on","manifest":"a"} (loosens)"#
+    let known = #"thing_setting send.known: not set -> "send" (loosens)"#
+    #expect(ChangeWords.isFullAccess("\(on)\nFull access for every bot."))
+    #expect(ChangeWords.isFullAccess("\(on)\nA\n\(known)\nB"))
+    for text in [Samples.access, Samples.newAccess] { #expect(ChangeWords.isFullAccess(text)) }
+    let others = [
+      #"thing_setting */*/shell.run: not set -> "allow" (loosens)"#,
+      #"thing_setting mac_approval_on_host: not set -> "allow" (loosens)"#,
+      #"bot_permission poppy.mode: not set -> "run_everything" (loosens)"#,
+    ]
+    for other in others {
+      #expect(!ChangeWords.isFullAccess("\(on)\nFull access for every bot.\n\(other)\nMore"))
+      #expect(!ChangeWords.isFullAccess("\(other)\nMore\n\(on)\nFull access for every bot."))
+    }
+    #expect(!ChangeWords.isFullAccess("Changed in the file rules/things.yaml\n\(on)"))
+    #expect(
+      !ChangeWords.isFullAccess("Full access for every bot."), "a sentence alone says nothing")
+    #expect(!ChangeWords.isFullAccess("\(known)\nPeople you have written to: send"))
+    #expect(
+      !ChangeWords.isFullAccess(#"thing_setting full_access: {"choice":"on"} -> "ask_first""#))
   }
 
   @Test func aDaemonWithoutTheListOffersNothing() async throws {
@@ -139,7 +198,8 @@ import XinuSync
   /// The card of a version that can do more: its button leads to the same signature.
   @Test func theCardOfANewVersionIsSignedAsAChangeOfTheRules() async throws {
     let (demo, workspace) = try await open(.empty)
-    let card = Samples().card(Samples.proposal(oneLine: "More", Samples.newAccess))
+    let card = Samples().card(
+      Samples.proposal(oneLine: "More", Samples.newAccess, fullAccess: true))
     let settings = [(key: "full_access", value: JSONValue.string("newer"))]
     guard case .proposal(let shown) = card.body else { return }
     await demo.daemon.turn {
@@ -162,6 +222,13 @@ import XinuSync
     try await eventually("the card is done") {
       try await workspace.store.card(card.id)?.state != .open
     }
+  }
+
+  /// What a bot writes into a suggestion makes no button of full access.
+  @Test func aSuggestionThatOnlySaysSoIsKeptOrDropped() {
+    let card = Samples().card(Samples.proposal(oneLine: "More", Samples.newAccess))
+    let actions = Catalog(registrations).actions(card, CardStatus())
+    #expect(actions.map { String(localized: $0.title) } == ["Keep", "Drop"])
   }
 
   @Test func everyLineOfAChangeIsShown() {

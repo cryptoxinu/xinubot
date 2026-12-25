@@ -122,14 +122,16 @@ private struct RestartCard: View {
         "Xinu Host started again \(times == 1 ? "once" : "\(times) times"). It took \(seconds) \(seconds == 1 ? "second" : "seconds")."
       )
       .font(Letters.second).foregroundStyle(Tint.text2).accessibilityIdentifier("guide.took")
-    case .offered, .byHand, .going:
+    case .offered, .failed, .byHand, .going:
       VStack(alignment: .leading, spacing: Space.l) {
         TileRow(isStopped ? "stop.fill" : "arrow.clockwise", title: title, line: line)
-        if guide.restart == .offered && !isStopped {
+        if guide.restart == .offered || guide.restart == .failed, !isStopped {
           Acts {
             EmptyView()
           } main: {
-            Pill("Start again", id: "guide.restart") { Task { await guide.startAgain() } }
+            Pill(guide.restart == .failed ? "Try again" : "Start again", id: "guide.restart") {
+              Task { await guide.startAgain() }
+            }
           }
         }
       }
@@ -139,13 +141,20 @@ private struct RestartCard: View {
 
   private var title: Text {
     if isStopped { return Text("You stopped Xinu Bot") }
-    return guide.restart == .going
-      ? Text("Xinu Host starts again") : Text("Xinu Host has to start again")
+    return switch guide.restart {
+    case .going: Text("Xinu Host starts again")
+    case .failed: Text("Xinu Host did not start again")
+    default: Text("Xinu Host has to start again")
+    }
   }
   private var line: Text {
     if isStopped { return Text("Nothing starts by itself. Start it from the menu.") }
     return switch guide.restart {
     case .going: Text("This window comes back by itself. What bots were doing waits, then goes on.")
+    case .failed:
+      Text(
+        "It is still needed for the pointer and the screen. Try again, or quit Xinu Host from the menu and open it again."
+      )
     case .byHand:
       Text(
         "macOS lets it use the pointer and the screen only then. Quit it from the menu and open it again."

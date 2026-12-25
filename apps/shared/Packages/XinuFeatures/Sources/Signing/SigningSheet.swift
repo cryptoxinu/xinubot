@@ -388,7 +388,7 @@ struct SigningFoot: View {
       pair {
         SheetWord("Not now", id: "signing.not_now") { model.dismiss() }
         if model.change != nil {
-          SheetWord("Drop", .danger, id: "signing.drop") { Task { await model.decline() } }
+          SheetWord("Decline", .danger, id: "signing.drop") { Task { await model.decline() } }
         }
       }
     }

@@ -120,7 +120,8 @@ public enum ProposalModule: CardModule {
                 diffDigest: sha256Hex(model.diff), confirmReplace: model.contradicts != nil)))
           : nil)
     }
-    if ChangeWords.isFullAccess(model.diff) {
+    // The daemon says so, and no text that a bot wrote.
+    if model.fullAccess == true {
       return [
         CardAction(id: "keep", title: "Turn on", style: .main, effect: decide("accept")),
         CardAction(id: "drop", title: "Not now", effect: decide("reject")),

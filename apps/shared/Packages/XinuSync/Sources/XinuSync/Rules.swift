@@ -34,11 +34,55 @@ public struct Rules: Codable, Equatable, Sendable {
     }
   }
 
+  /// What the choice of full access comes to now, as the daemon says it. No app works it out for itself.
   public struct FullAccess: Codable, Equatable, Sendable {
+    public enum Holds: String, Codable, Sendable {
+      case none, full
+      case askFirst = "ask_first"
+      /// Signed for a list that this version of the daemon does not have. It turns nothing on.
+      case otherVersion = "other_version"
+
+      /// What a later daemon says and nobody here knows is not taken for a yes.
+      public init(from decoder: any Decoder) throws {
+        let word = try decoder.singleValueContainer().decode(String.self)
+        self = Self(rawValue: word) ?? .otherVersion
+      }
+    }
+
+    public struct Standing: Codable, Equatable, Sendable {
+      public let holds: Holds
+      /// This version can do more than was signed for. Until it is signed, what is new asks.
+      public let news: Bool
+
+      public init(_ holds: Holds, news: Bool = false) { (self.holds, self.news) = (holds, news) }
+    }
+
+    public struct OfBot: Codable, Equatable, Sendable {
+      public let bot: Slug
+      /// It has a choice of its own, and does not follow that of every bot.
+      public let own: Bool
+      public let holds: Holds
+      public let news: Bool
+
+      public init(_ bot: Slug, own: Bool, _ standing: Standing) {
+        (self.bot, self.own) = (bot, own)
+        (self.holds, self.news) = (standing.holds, standing.news)
+      }
+    }
+
     /// What a change names to turn it on. Nil: this version of the daemon has no list of it.
     public let manifest: Sha256?
+    /// Whether anything it turns on reaches other people.
+    public let reaches: Bool
+    public let every: Standing
+    public let bots: [OfBot]
 
-    public init(manifest: Sha256?) { self.manifest = manifest }
+    public init(
+      manifest: Sha256?, reaches: Bool = false, every: Standing = Standing(.none),
+      bots: [OfBot] = []
+    ) {
+      (self.manifest, self.reaches, self.every, self.bots) = (manifest, reaches, every, bots)
+    }
   }
 
   public let items: [Item]
