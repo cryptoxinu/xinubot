@@ -81,6 +81,11 @@
         case "connections":
           state.rows = rows
           Self.withTasks(&state)
+        // A service of our own list at which nobody has looked for a long time.
+        case "connections_old":
+          state.rows = rows
+          Self.withTasks(&state)
+          if let last = state.rows.indices.last { state.rows[last].checkedLongAgo = true }
         // Nothing is connected yet, and the owner closes the window of the service.
         case "connections_closed": state.outcome = .closed
         // A sign-in was lost, and the owner closes the window as well.
@@ -232,6 +237,9 @@
     ) throws -> (any Encodable, AccountId?) {
       if let reason = state.guardReason { throw refusal(reason) }
       if text("service") == "mcp.address" { return try addServer(&state, body, text) }
+      if state.services.contains(where: { $0.id == text("service") && !$0.available }) {
+        throw refusal("not_supported")
+      }
       guard
         let service = state.services.first(where: {
           $0.id == text("service") || $0.parts?.contains { $0.id == text("service") } == true
@@ -582,6 +590,11 @@
           ServiceEntry(
             name: "server", label: "Server", secret: false, default: "imap.example.com"),
         ]),
+      ServiceView(
+        id: "mcp.harbour_bank", name: "Harbour Bank", aliases: ["Trésor"], group: "other",
+        route: "mcp", setup: .none, available: false,
+        note: "Harbour Bank lets no program of yours in, so nobody can connect it yet.",
+        signIn: ServiceView.SignIn.none),
     ]
 
     /// `done`: another account of the owner has brought the set-up.

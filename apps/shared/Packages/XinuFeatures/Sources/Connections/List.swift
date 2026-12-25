@@ -128,31 +128,7 @@ struct ConnectionsList: View {
       GroupLabel("Not finished")
       ForEach(model.unfinished, id: \.id) { ConnectedRow(row: $0, model: model, open: open) }
     }
-    if !model.services.isEmpty {
-      GroupLabel("Add")
-      ForEach(model.services, id: \.id) { service in
-        Button {
-          open(.service(service.id), nil, false)
-        } label: {
-          ListRow(Text(verbatim: service.name).exactly(), line: line(service)) {
-            VaultFace(service: service.name)
-          } end: {
-            Image(systemName: "plus").font(Letters.tileSymbol).foregroundStyle(Tint.ink)
-              .accessibilityHidden(true)
-          }
-        }
-        .buttonStyle(RowStyle())
-        .accessibilityHint("Says what it may read")
-        .accessibilityIdentifier("service.\(service.id)")
-      }
-    }
-  }
-
-  private func line(_ service: ServiceView) -> Text? {
-    let words =
-      service.parts.map { ConnectionWords.list($0.map(\.name)) } ?? service.note
-      ?? service.can.map { ConnectionWords.things($0.reads) }
-    return words.map { Text(verbatim: $0.prefix(1).uppercased() + $0.dropFirst()) }
+    if !model.services.isEmpty { AddServices(model: model) { open($0, nil, false) } }
   }
 }
 

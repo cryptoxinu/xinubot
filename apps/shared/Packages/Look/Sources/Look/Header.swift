@@ -286,27 +286,41 @@ public struct AvatarStack: View {
   private static let overlap: CGFloat = 10 / 32
 }
 
-/// Where the owner looks for something, in the place of the header.
+/// Where the owner looks for something, in the place of the header or on a page.
 public struct SearchField: View {
+  public enum Place: Sendable { case header, page }
+
   @Binding private var text: String
   private let isTyping: FocusState<Bool>.Binding
+  private let place: Place
+  private let id: String
 
-  public init(text: Binding<String>, isTyping: FocusState<Bool>.Binding) {
+  public init(
+    text: Binding<String>, isTyping: FocusState<Bool>.Binding, in place: Place = .header,
+    id: String = "roster.search.text"
+  ) {
     _text = text
-    self.isTyping = isTyping
+    (self.isTyping, self.place, self.id) = (isTyping, place, id)
   }
 
   public var body: some View {
+    switch place {
+    case .header: field.frame(minHeight: Size.header).floating(.field)
+    case .page:
+      field.frame(minHeight: Size.field)
+        .background(Tint.fillSoft, in: .rect(cornerRadius: Size.field / 2))
+    }
+  }
+
+  private var field: some View {
     HStack(spacing: Space.s) {
       Image(systemName: "magnifyingglass").font(Letters.fieldSymbol).foregroundStyle(Tint.text2)
         .accessibilityHidden(true)
       TextField("Search", text: $text).textFieldStyle(.plain).font(Letters.message)
         .focused(isTyping).submitLabel(.search)
-        .accessibilityIdentifier("roster.search.text")
+        .accessibilityIdentifier(id)
     }
     .dynamicTypeSize(...DynamicTypeSize.accessibility3)
-    .padding(.horizontal, Space.card)
-    .frame(maxWidth: .infinity, minHeight: Size.header)
-    .floating(.field)
+    .padding(.horizontal, Space.card).frame(maxWidth: .infinity)
   }
 }

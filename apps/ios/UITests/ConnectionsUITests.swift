@@ -125,6 +125,52 @@ final class ConnectionsUITests: DemoCase {
     addsAServer()
   }
 
+  private func search(_ words: String) {
+    let field = "connections.search"
+    for _ in 0..<12 where !(element(field).exists && element(field).isHittable) { app.swipeUp() }
+    tap(field)
+    app.typeText(words)
+  }
+
+  /// One that lets nobody in is found by another of its names, and says why.
+  private func looksForAService() {
+    begin(["XINU_OPEN": "connections"])
+    search("tresor")
+    see("service.mcp.harbour_bank")
+    shot("search")
+    tap("service.mcp.harbour_bank")
+    comesToRest("connection.ok")
+    shot("closed")
+    tap("connection.ok")
+    isGone("connection.sheet")
+  }
+  func testFindsAServiceThatIsClosedLight() { looksForAService() }
+  func testFindsAServiceThatIsClosedDark() {
+    look = "dark"
+    looksForAService()
+  }
+  func testFindsAServiceThatIsClosedLargest() {
+    look = "largest"
+    looksForAService()
+  }
+
+  /// What no list has is added by its address.
+  func testAServiceThatIsNotInTheList() {
+    begin(["XINU_OPEN": "connections"])
+    search("harbour cat")
+    see("connections.not_found")
+    shot("not-in-the-list")
+    tap("service.mcp.address")
+    comesToRest("address.words")
+  }
+
+  func testAnOldEntryIsLookedAtToolByTool() {
+    begin(["XINU_OPEN": "connections"], scene: "connections_old")
+    tap("repair.acc_tasks")
+    comesToRest("tools.sign")
+    shot("old-tools")
+  }
+
   /// The old and the new words of a tool that changed stand below each other, before and on the sheet that signs.
   func testLooksAtAToolThatChanged() {
     begin(["XINU_OPEN": "connections"])

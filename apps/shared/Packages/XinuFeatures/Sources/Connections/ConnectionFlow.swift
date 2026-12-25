@@ -651,7 +651,8 @@ final class ConnectionFlow {
     about.wants = (service?.entries ?? []).filter { $0.optional != true && $0.default == nil }.map(
       \.label)
     about.keeps = row?.words == .working
-    about.isNew = row?.words == .notFinished
+    // Without a row nothing began.
+    about.isNew = row.map { $0.words == .notFinished } ?? true
     about.leadsTo = row?.leadsTo
     return ConnectionWords.reason(reason, about)
   }
@@ -673,7 +674,7 @@ final class ConnectionFlow {
     case "files_changed": .remove
     case "key_missing", "key_rejected": .enterKey
     case "restore_not_proven", "drill_overdue": canOpenBackup ? .openBackup : nil
-    case "not_supported", "host_permission", "issuer_changed": nil
+    case "not_supported", "not_available", "host_permission", "issuer_changed": nil
     default: .signIn
     }
   }
