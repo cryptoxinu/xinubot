@@ -12,6 +12,7 @@ import { openDataDir } from '../../../src/store/datadir.ts';
 import type { OpenedStore } from '../../../src/store/index.ts';
 import { signed } from '../../support/engine-start.ts';
 import { quickStore } from '../../support/quick-store.ts';
+import { withoutHost } from '../../support/without-host.ts';
 
 const ACCOUNT = 'acc_00000000000000000000000001';
 
@@ -31,7 +32,8 @@ function storeWith(t: TestContext, billing: Json | undefined): OpenedStore {
     const value: Json = { slug: 'anthropic', kind: 'model', ...(billing === undefined ? {} : { billing }) };
     signed(tx, { kind: 'provider_entry', key: 'personal/anthropic', value, at: 0 });
   });
-  return store;
+  // This is a unit test with no Xinu Host, so each signed rule counts by its signature alone (post-merge trust model).
+  return withoutHost(store);
 }
 
 test('billing.plan_overage_off: a statement that bills the plan with overage off is plan-safe', (t) => {
