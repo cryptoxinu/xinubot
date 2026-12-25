@@ -15,6 +15,7 @@ import { houseModule } from './house/module.ts';
 import { modelsModule } from './models/module.ts';
 import { type PicturesOptions, picturesModule } from './pictures/module.ts';
 import { policyModule } from './policy/module.ts';
+import { retentionModule } from './retention/module.ts';
 import type { Redactor } from './ports.ts';
 import { restoreModule } from './restore/module.ts';
 import { agentLoopModule } from './runtime/module.ts';
@@ -81,5 +82,6 @@ export const modules = (o: {
   { module: backupModule({ dir: o.dir }), whenPaused: true },
   { module: vaultModule(), whenPaused: true },
   { module: viewsModule(), whenPaused: true },
+  { module: retentionModule({ dir: o.dir }), whenPaused: true },
   { module: gatewayModule({ listener: loopback(o.address), release: BUILD_KIND === 'release' }) },
 ];
