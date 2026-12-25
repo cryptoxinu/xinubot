@@ -4,6 +4,7 @@ import SwiftUI
 import Testing
 import XinuDemo
 import XinuProtocol
+import XinuRooms
 import XinuSync
 
 @testable import XinuCards
@@ -117,6 +118,21 @@ import XinuSync
     #expect(desk.spot == .page(.you))
     desk.go(to: .surface(SurfaceRoute(surface: "beside")))
     #expect(desk.panel?.surface == "beside" && desk.spot == .page(.you))
+  }
+
+  /// The sidebar leads to the rooms and away from them, and does so only where the server has a part for the house.
+  @Test func theRoomsStandBesideTheTalks() async throws {
+    let desk = try await desk()
+    #expect(!desk.hasRooms)
+    desk.go(to: .rooms)
+    #expect(desk.spot == .page(.rooms) && !desk.canGoBack && !desk.isInSettings)
+    let (demo, workspace) = try await XinuFeaturesTests.open(.scene("mac.many"))
+    let rooms = RoomsModel(host: workspace)
+    desk.rooms = rooms
+    held.append(demo)
+    let watching = Task { await rooms.follow() }
+    try await eventually("the house has answered") { desk.hasRooms }
+    watching.cancel()
   }
 
   @Test func nothingMovesWhileADecisionIsOpen() async throws {

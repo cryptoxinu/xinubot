@@ -233,4 +233,3 @@ proved it with a carrier in memory and one on a port of the same Mac. From 2026-
 - **A dead line in front within 5 s** (rule 15, L88b). Until then a line on which nothing is asked can be dead for up to 50 s
   while the app says "live". Nothing that was written is lost.
 - **Another relay** when the one that was chosen closes: L88b moves it. Until then this Mac cannot be reached from outside.
-- **`link.host` in the sealed backup** (L34, CHANGES 478).

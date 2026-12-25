@@ -49,6 +49,16 @@ public enum Letters {
   public static var tileSymbol: Font { Compat.letters(.body, phone: 18, mac: 16) }
   public static var fieldSymbol: Font { Compat.letters(.callout, phone: 15, mac: 13).medium }
   public static var wordSymbol: Font { Compat.letters(.footnote, phone: 14, mac: 12) }
+  /// The kind of a device: in its tile, in the strip on Home and on its sheet.
+  public static var kindSymbol: Font { Compat.letters(.title3, phone: 19, mac: 18) }
+  public static var stripSymbol: Font { Compat.letters(.title3, phone: 20, mac: 18) }
+  public static var sheetSymbol: Font { Compat.letters(.largeTitle, phone: 40, mac: 40) }
+  /// The name under a disc of the strip.
+  public static var stripName: Font { Compat.letters(.caption, phone: 11.5, mac: 11).medium }
+  /// The temperature that is set.
+  public static var degrees: Font {
+    Compat.letters(.largeTitle, phone: 64, mac: 48).semibold.monospacedDigit()
+  }
   public static var chevron: Font { Compat.letters(.footnote, phone: 12, mac: 10).semibold }
   public static var emoji: Font { Compat.letters(.title, phone: 30, mac: 26) }
   public static var fileKind: Font { Compat.letters(.caption2, phone: 8.5, mac: 8.5).weight(.bold) }

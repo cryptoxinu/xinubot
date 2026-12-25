@@ -202,6 +202,15 @@ extension View {
     #endif
   }
 
+  /// The keys for digits, where the keys are on the screen.
+  @ViewBuilder public func numberEntry() -> some View {
+    #if os(iOS)
+      keyboardType(.numbersAndPunctuation)
+    #else
+      self
+    #endif
+  }
+
   /// Over everything on the iPhone; a sheet of its own on the Mac.
   @ViewBuilder public func cover<Item: Identifiable, Content: View>(
     item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> Content

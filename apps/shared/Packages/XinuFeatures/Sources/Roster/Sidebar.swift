@@ -183,22 +183,37 @@ struct Sidebar: View {
 
   // MARK: The foot
 
+  /// The words give way to the marks. The number stays.
   private var foot: some View {
+    ViewThatFits(in: .horizontal) {
+      foot(isShort: false)
+      foot(isShort: true)
+    }
+    .padding(.horizontal, Space.m).padding(.top, Space.ten).padding(.bottom, Space.m)
+  }
+
+  private func foot(isShort: Bool) -> some View {
     HStack(spacing: Space.xs) {
       if model.needsCount > 0 {
-        NeedPill(count: model.needsCount, bots: model.needing, id: "roster.needs") {
+        NeedPill(
+          count: model.needsCount, bots: model.needing, isShort: isShort, id: "roster.needs"
+        ) {
           desk.go(.inbox)
         }
         .transition(.opacity)
       }
       Spacer(minLength: 0)
+      if desk.hasRooms {
+        FlatButton(
+          "Rooms", "square.split.2x2", isOpen: desk.spot == .page(.rooms), id: "roster.rooms"
+        ) { desk.go(to: .rooms) }
+      }
       screen("Vault", "lock", Desk.vault)
       screen("Routines", "repeat", Desk.routines)
       FlatButton(
         "Settings", "slider.horizontal.3", isOpen: desk.isInSettings, id: "roster.settings"
       ) { desk.goToSettings() }
     }
-    .padding(.horizontal, Space.m).padding(.top, Space.ten).padding(.bottom, Space.m)
   }
 
   /// Nothing stands here for a screen that the app does not have yet.

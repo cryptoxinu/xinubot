@@ -167,6 +167,13 @@ extension WordButton where Words == Text {
   }
 }
 
+/// A plain word is as easy to hit as a pill. Its line grows with the text size, and what is missing gets less.
+private struct WordTarget: ViewModifier {
+  @ScaledMetric(relativeTo: .subheadline) private var line = Size.wordLine
+
+  func body(content: Content) -> some View { content.target(drawn: line) }
+}
+
 struct WordStyle: ButtonStyle {
   var kind = WordKind.quiet
   var font = Letters.act.medium
@@ -177,7 +184,7 @@ struct WordStyle: ButtonStyle {
     configuration.label.font(font).foregroundStyle(kind.colour)
       .opacity(isEnabled ? (configuration.isPressed ? Fade.pressed : 1) : Fade.disabled)
       .animation(Motion.unless(reduceMotion, Motion.press), value: configuration.isPressed)
-      .target(drawn: Size.pointer)
+      .modifier(WordTarget())
   }
 }
 
@@ -210,7 +217,7 @@ public struct WordMenu<Words: View, Items: View>: View {
     Menu {
       items
     } label: {
-      words.font(Letters.act.medium).foregroundStyle(Tint.text2).target(drawn: Size.pointer)
+      words.font(Letters.act.medium).foregroundStyle(Tint.text2).modifier(WordTarget())
     }
     .menuIndicator(.hidden).buttonStyle(.plain).accessibilityIdentifier(id)
   }

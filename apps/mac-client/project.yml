@@ -13,7 +13,8 @@ targets:
   XinuMac:
     type: application
     platform: macOS
-    sources: [App, Platform]
+    # One icon for both Mac apps; the drawings are in docs/design/app-icon.
+    sources: [App, Platform, ../shared/Icon/Mac.xcassets]
     dependencies:
       - package: XinuPlatform
         product: XinuPlatform
@@ -33,6 +34,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: dev.example.xinubot.mac
         PRODUCT_NAME: Xinu Bot
         PRODUCT_MODULE_NAME: XinuMac
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO

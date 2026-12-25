@@ -52,6 +52,7 @@ public enum Corner {
   public static var fileKind: CGFloat { Compat.grown(8) }
   public static var shapeCell: CGFloat { Compat.grown(20) }
   public static var pinned: CGFloat { Compat.grown(22) }
+  public static var held: CGFloat { Compat.grown(24) }
 }
 
 public enum Size {
@@ -59,6 +60,8 @@ public enum Size {
   public static let touch: CGFloat = 44
   public static var pointer: CGFloat { Compat.grown(24) }
   public static var target: CGFloat { Compat.isPhone ? touch : pointer }
+  /// The lowest line that a word to tap has.
+  static var wordLine: CGFloat { Compat.grown(15) }
 
   public enum Avatar {
     public static var inline: CGFloat { Compat.grown(20) }
@@ -77,6 +80,31 @@ public enum Size {
     public static var macHeader: CGFloat { Compat.grown(20) }
     public static var macRow: CGFloat { Compat.grown(36) }
     public static var macPin: CGFloat { Compat.grown(52) }
+  }
+
+  /// The owner's devices.
+  public enum House {
+    public static var disc: CGFloat { Compat.grown(40) }
+    public static var stripDisc: CGFloat { Compat.grown(44) }
+    public static var sheetDisc: CGFloat { Compat.grown(96) }
+    public static var tile: CGFloat { Compat.grown(76) }
+    public static var dot: CGFloat { Compat.grown(8) }
+    /// The bar of a level, and a colour to pick.
+    public static var level: CGSize {
+      CGSize(
+        width: Compat.grown(Compat.isPhone ? 128 : 96),
+        height: Compat.grown(Compat.isPhone ? 264 : 160))
+    }
+    public static var swatch: CGFloat { Compat.grown(Compat.isPhone ? 40 : 28) }
+    public static var step: CGFloat { Compat.grown(Compat.isPhone ? 52 : 40) }
+    /// A held thing under its tile, in the window of the Mac.
+    public static var held: CGFloat { Compat.grown(232) }
+    /// Tiles across. The window of the Mac has fewer rather than narrower ones.
+    public static let across = Compat.isPhone ? 2 : 4
+    public static var leastTile: CGFloat { Compat.grown(200) }
+    public static var gap: CGFloat { Compat.grown(Compat.isPhone ? 8 : 10) }
+    /// From the edge of the page to its tiles.
+    public static var side: CGFloat { Compat.grown(Compat.isPhone ? 16 : 40) }
   }
 
   /// The chat on a wide window, and its cards.
@@ -200,4 +228,6 @@ public enum Fade {
   public static let shrinkName = 0.35
   public static let pressed = 0.7
   public static let disabled = 0.4
+  /// The symbol of a thing that does not answer. Its words stay as they are.
+  public static let silent = 0.4
 }

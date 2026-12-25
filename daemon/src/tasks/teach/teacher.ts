@@ -1,0 +1,663 @@
+import type { Labels, MessageBlock } from '@xinu/proto';
+import type { Reader } from '../../engine/rows.ts';
+import { XinuError } from '../../errors.ts';
+import type { Logger } from '../../log.ts';
+import type { Store, Tx } from '../../store/index.ts';
+import type { FirstMessage, HandlerAnswer, HandlerContext } from '../../runtime/turn-handlers.ts';
+import { TALK } from '../route/cues.ts';
+import {
+  ADDRESS,
+  type Doubt,
+  type KnownRule,
+  type ReadStatement,
+  readMessage,
+  sentencesIn,
+} from '../route/read.ts';
+import { dictatedIn } from '../route/dictated.ts';
+import { mayTakeBack } from '../route/taking-back.ts';
+import { spokenPlainly } from '../route/spoken.ts';
+import { bare, isDoubtful } from '../route/sure.ts';
+import { leftOver, saysNothingElse } from './items.ts';
+import { MAX_OWN } from '../../skills/library.ts';
+import type { Home, Statement } from '../schema/types.ts';
+import { type Keep, type KeepParts, type Placed, type Reply, type Where, type Wish, known } from './keep.ts';
+import { isTainted } from './keep-parts.ts';
+import { usesIn } from './offered.ts';
+import type { Proposal } from './proposal.ts';
+import { type Said, isInQuestion, saidBy, waitedForOwner } from './said.ts';
+import { HOME_OF, type TeachAsk, TEACH_AS } from './kinds.ts';
+import { type TaughtRow, askedBy, markTaught, openCards, openRows, taughtOf } from './taught.ts';
+import { wordsAt } from './evidence.ts';
+import { pointsAtWork } from './undoing.ts';
+import { type Brief, type WriterParts, isOfUse, writeUp } from './writer.ts';
+
+/** The homes that this part writes. The others have an owner of their own: memory, the vault, the routines. */
+const OURS = new Set<Home>(['task', 'task_rule', 'bot_rule', 'all_bots_rule']);
+const NONE: Labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
+
+export interface TeacherParts extends Pick<KeepParts, 'clock' | 'newId'> {
+  store: () => Store;
+  log: () => Logger;
+  keep: Keep;
+  writer: WriterParts;
+  /** Names that the writer may find in the owner's words: tools, items of the vault, sites. */
+  names: (bot: string, space: string) => Promise<Pick<Brief, 'tools' | 'items' | 'sites'>>;
+}
+/** What was written for one message: for the tool, and for the note beside the message. */
+export interface Taught {
+  replies: Reply[];
+  messageId: string;
+}
+
+/** A sentence of the owner that code is not sure of. */
+export type Doubted = Doubt & { messageId: string; words: string };
+
+const REDO_MS = 7 * 86_400_000;
+/** After the transaction that is under way, which no promise can cut into. */
+const later = (work: () => Promise<void>): void => void Promise.resolve().then(work);
+
+/** Hears what the owner teaches, has it written up and answers them (R-370 to R-374). */
+export class Teacher {
+  readonly #p: TeacherParts;
+  readonly #stop = new AbortController();
+  /** One after the other, so that the second sentence about a task finds what the first has made. */
+  #line: Promise<unknown> = Promise.resolve();
+
+  constructor(p: TeacherParts) {
+    this.#p = p;
+  }
+  stop(): void {
+    this.#stop.abort();
+  }
+
+  /** Every statement of these messages with its one home, and what code leaves to the model that answers. */
+  read(
+    r: Reader,
+    w: Pick<Where, 'bot' | 'space' | 'threadId'>,
+    messageIds: readonly string[],
+  ): { said: Said[]; statements: Placed[]; doubts: Doubted[]; changes: string[] } {
+    const said = saidBy(r, w.threadId, messageIds);
+    const { tasks, last, rules } = this.#p.keep.around(r, w);
+    const around = {
+      tasks: tasks.map(known),
+      recent: last.task,
+      last: last.receipt === null ? (last.task === null ? null : ('task' as const)) : last.home,
+      fresh: last.isFresh,
+      rules: [
+        ...tasks.flatMap((t) =>
+          t.rules.map((x): KnownRule => ({ home: 'task_rule', task: t.name, words: x.words })),
+        ),
+        ...rules.map((x): KnownRule => ({ home: x.home, words: x.words })),
+      ],
+    };
+    const doubts: Doubted[] = [];
+    const statements = said.flatMap((s) => {
+      const read = readMessage(s.words, {
+        ...around,
+        ...{ hasMore: s.hasMore === true, isAnnounced: s.announced !== undefined },
+      });
+      const { messageId } = s;
+      doubts.push(...read.doubts.map((d) => ({ ...d, messageId, words: s.words.slice(d.start, d.end) })));
+      return withKept(s, read.statements).flatMap((x): Placed[] => {
+        const items = s.items.filter((i) => i.start >= x.start && i.end <= x.end);
+        const words = s.words.slice(x.start, x.end);
+        // "Change Trip search: the password is ...": the value is in the vault, and nothing else is said.
+        const isOnlyGiven = items.length > 0 && x.home === 'task_rule' && saysNothingElse(words, items);
+        const placed: Placed = { ...x, ...(isOnlyGiven ? { home: 'vault' as const } : {}), messageId };
+        if (placed.home !== 'vault' || items.length === 0) return [placed];
+        const to =
+          isOnlyGiven && x.task !== undefined
+            ? [x.task]
+            : this.#p.keep.takers(r, w, words, { ...x, home: 'vault' });
+        if (to.length === 0) return [placed];
+        // Two results of one sentence: the vault has the value, and the task gets a reference to it. Code gives it when
+        // the sentence says nothing beside that.
+        const takers = tasks.filter((t) => to.includes(t.name));
+        const sure =
+          x.mayBeText !== true &&
+          ((isOnlyGiven && x.sure) ||
+            (!isDoubtful(words, bare(words)) && leftOver(words, takers, items) === 0));
+        const [only] = to;
+        const guess: ReadStatement = {
+          ...{ home: 'task_rule', sure, start: x.start, end: x.end },
+          ...(to.length === 1 && only !== undefined ? { task: only } : {}),
+        };
+        const n = sentencesIn(s.words).findIndex((y) => y.start < x.end && x.start < y.end) + 1;
+        if (!sure) {
+          const without = doubts.filter((d) => d.messageId !== messageId || d.n !== n);
+          doubts.splice(0, doubts.length, ...without, {
+            n,
+            start: x.start,
+            end: x.end,
+            guess,
+            messageId,
+            words,
+          });
+        }
+        return [placed, { ...guess, messageId, gives: { items, tasks: to } }];
+      });
+    });
+    // What can be taken back is given to the model by number, and nothing else can be meant by one.
+    const mayUndo = last.isFresh || doubts.some((d) => mayTakeBack(d.words.toLowerCase()));
+    return { said, statements, doubts, changes: mayUndo ? this.#p.keep.changed(r, w, last) : [] };
+  }
+  /** `Teaching.route` of the lane. */
+  route(r: Reader, m: Pick<Where, 'bot' | 'space' | 'threadId'> & { messageIds: string[] }): Statement[] {
+    try {
+      return this.read(r, m, m.messageIds).statements.map(({ messageId, start, end, home, task }) => ({
+        ...{ messageId, start, end, home },
+        ...(task === undefined ? {} : { task }),
+      }));
+    } catch (e) {
+      // A message of somebody else teaches nothing (rule 2).
+      if (e instanceof XinuError && e.code === 'policy_blocked') return [];
+      throw e;
+    }
+  }
+
+  /**
+   * The proposal of the model for each statement that makes a task, all of them asked at once, since the owner waits for
+   * the answer to the whole message. It waits for no longer than the writer may take.
+   */
+  async #written(w: Where, said: readonly Said[], all: readonly Placed[], signal: AbortSignal) {
+    const making = all.filter(
+      (s) => s.home === 'task' && s.act === undefined && !pointsAtWork(wordsAt(said, s)),
+    );
+    if (making.length === 0) return new Map<Placed, Proposal | null>();
+    const names = await this.#p.names(w.bot, w.space);
+    const found = await Promise.all(
+      making.map(async (s) => {
+        const own = said
+          .filter((x) => x.messageId === s.messageId)
+          .map((x) => ({ ...x, words: x.words.slice(s.start, s.end) }));
+        const task = this.#p
+          .store()
+          .readTx((r) => this.#p.keep.around(r, w).tasks.find((t) => t.name === s.task) ?? null);
+        const p = await writeUp(this.#p.writer, { ...w, said: own, task, ...names }, signal).catch(
+          (e: unknown) => {
+            this.#p.log().error('tasks.writer', e, { run: w.runId });
+            return null;
+          },
+        );
+        return [s, p !== null && isOfUse(p) ? p : null] as const;
+      }),
+    );
+    return new Map(found);
+  }
+
+  /**
+   * Does what the statements say, marks each and says it to the owner. What cannot be kept is said in one line, and
+   * keeps nothing else from being kept.
+   */
+  #settle(
+    t: Tx,
+    w: Where,
+    said: readonly Said[],
+    all: readonly Placed[],
+    written: ReadonlyMap<Placed, Proposal | null>,
+  ): Reply[] {
+    const known = taughtOf(
+      t,
+      said.map((s) => s.messageId),
+    ).filter((x) => x.state === 'done' || x.state === 'asked');
+    const replies: Reply[] = [];
+    for (const s of all) {
+      if (known.some((x) => x.messageId === s.messageId && x.start < s.end && s.start < x.end)) continue;
+      const reply = this.#kept(t, w, said, s, written.get(s) ?? null);
+      if (reply === null) continue;
+      replies.push(reply);
+      const card = reply.ask === undefined ? undefined : this.#ask(t, w, reply.ask);
+      markTaught(
+        t,
+        {
+          ...{ messageId: s.messageId, start: s.start, end: s.end, home: reply.home },
+          ...{ task: reply.task ?? null },
+          state: reply.isLeft === true ? 'left' : card === undefined ? 'done' : 'asked',
+          ...(card === undefined ? {} : { card }),
+        },
+        this.#p.clock.now(),
+      );
+    }
+    this.#say(t, w, replies);
+    this.#tell(t, w, replies, all.at(-1)?.messageId);
+    return replies;
+  }
+  #kept(
+    t: Tx,
+    w: Where,
+    said: readonly Said[],
+    s: Placed,
+    proposal: Proposal | null,
+  ): (Reply & { isLeft?: true }) | null {
+    try {
+      return t.savepoint(() => {
+        const doing = this.#p.keep.plan(t, w, said, s);
+        return doing === null ? null : this.#p.keep.carryOut(t, w, said, s, doing, proposal);
+      });
+    } catch (e) {
+      // A full disk or a locked file goes away again; what is too much or too long does not.
+      if (!(e instanceof XinuError) || e.retryable) throw e;
+      this.#p.log().info('tasks.not_kept', { run: w.runId, error: e.code });
+      return { text: notKept(e), home: s.home, isLeft: true };
+    }
+  }
+  #ask(t: Tx, w: Where, ask: NonNullable<Reply['ask']>): { id: string; options: typeof ask.options } {
+    const id = t.putCard({
+      ...{
+        kind: 'question',
+        threadId: w.threadId,
+        runId: w.runId,
+        createdBy: 'engine',
+        labels: this.#labels(w),
+      },
+      body: { prompt: ask.prompt, options: Object.keys(ask.options), allowFreeText: false },
+    });
+    return { id, options: ask.options };
+  }
+  readonly #labels = (w: Pick<Where, 'space'>): Labels => ({ ...NONE, spaces: [w.space] });
+
+  /** The short answer with its quiet lines, made by code from what is written (R-371, point 6). */
+  #say(t: Tx, w: Where, replies: readonly Reply[]): void {
+    const blocks = replies.flatMap((r): MessageBlock[] => [
+      ...(r.text === '' ? [] : [{ type: 'text' as const, text: r.text }]),
+      ...(r.receipt === undefined ? [] : [r.receipt]),
+      ...(r.more ?? []),
+    ]);
+    if (blocks.length === 0) return;
+    t.putMessage({
+      ...{ role: 'bot', source: 'bot', origin: 'system', threadId: w.threadId, runId: w.runId, blocks },
+    });
+  }
+  #tell(t: Tx, w: Pick<Where, 'bot' | 'threadId'>, replies: readonly Reply[], messageId?: string): void {
+    for (const { receipt, more = [] } of replies)
+      for (const x of [receipt, ...more]) saved(t, w, x, messageId);
+  }
+
+  // Before the first request of a run.
+
+  /** What code is sure of is written before a model is asked; a message that only teaches needs no model at all. */
+  readonly first = async (m: FirstMessage, ctx: HandlerContext): Promise<HandlerAnswer> => {
+    const seen = ctx.read((r) => {
+      if (isInQuestion(r, m.id)) return null;
+      const { said, statements } = this.read(r, m, [m.id]);
+      const done = taughtOf(r, [m.id]);
+      const w: Where = { ...m, deviceId: deviceOf(r, m.id) ?? '' };
+      const todo = statements.filter(
+        (s) =>
+          OURS.has(s.home) &&
+          s.sure &&
+          !done.some((d) => d.start === s.start) &&
+          this.#p.keep.plan(r, w, said, s) !== null,
+      );
+      const uses = usesIn(r, m.threadId, said);
+      if (uses !== null && !done.some((d) => d.start < uses.placed.end && uses.placed.start < d.end))
+        return { w, said, todo: [...todo, uses.placed], isAll: uses.isAll };
+      return { w, said, todo, isAll: said.every((x) => teachesOnly(x, statements, todo)) };
+    });
+    if (seen === null || seen.todo.length === 0) return 'pass';
+    const { w, said, todo } = seen;
+    const written = await this.#written(w, said, todo, ctx.signal);
+    const write = (t: Tx): undefined => void this.#settle(t, w, said, todo, written);
+    return seen.isAll ? { handled: write } : { also: write };
+  };
+
+  // In the turn, by the model that answers.
+
+  /** The tool `skill.teach`: ids of the owner's own messages, a kind and a number, and no word of anybody (R-372). */
+  async teach(w: Where, ask: TeachAsk, signal: AbortSignal): Promise<Taught> {
+    return this.#next(async () => {
+      const seen = this.#p.store().readTx((r) => {
+        const read = this.read(r, w, ask.messageIds);
+        const { tasks } = this.#p.keep.around(r, w);
+        if (ask.task !== undefined && !tasks.some((t) => t.name === ask.task))
+          throw new XinuError('not_found', 'this bot has no task of that name');
+        const isFromOutside = isTainted(r, w.threadId);
+        const known = taughtOf(r, ask.messageIds).filter((x) => x.state === 'done' || x.state === 'asked');
+        const todo = read.said.flatMap((s) =>
+          meantIn(s, read.statements, known, ask, isFromOutside).map((x): Placed =>
+            s.announced === 'sure' ? { ...x, asks: true } : x,
+          ),
+        );
+        return { said: read.said, todo, device: deviceOf(r, ask.messageIds.at(-1) ?? '') };
+      });
+      const at = { ...w, deviceId: seen.device ?? w.deviceId };
+      const written = await this.#written(at, seen.said, seen.todo, signal);
+      signal.throwIfAborted();
+      const replies = this.#p.store().tx((t) => this.#settle(t, at, seen.said, seen.todo, written));
+      return { replies, messageId: seen.said.at(-1)?.messageId ?? '' };
+    });
+  }
+
+  // After the turn, for what neither did.
+
+  /** Notes what a message teaches that nobody has taken yet, in the transaction of the audit row (rule 1). */
+  readonly heard = (
+    t: Tx,
+    m: {
+      messageId: string;
+      threadId: string;
+      space: string;
+      bot: string;
+      items: { kind: string; start: number; end: number }[];
+    },
+  ): void => {
+    let said: Said[];
+    let statements: Placed[];
+    try {
+      ({ said, statements } = this.read(t, m, [m.messageId]));
+    } catch (e) {
+      if (e instanceof XinuError && e.code === 'policy_blocked') return;
+      throw e;
+    }
+    const done = taughtOf(t, [m.messageId]);
+    const now = this.#p.clock.now();
+    let open = false;
+    const isFromOutside = isTainted(t, m.threadId);
+    const isLate = waitedForOwner(t, m.messageId);
+    const { tasks } = this.#p.keep.around(t, m);
+    for (const s of statements) {
+      if (!OURS.has(s.home) || s.setting === true) continue;
+      if (done.some((d) => d.start < s.end && s.start < d.end)) continue;
+      // What code doubts counts when the reading of the memory pass says so too: it has read the same words. It never
+      // takes anything away so, and where text from outside was read the owner says it or taps it (R-529).
+      const mayAgree = s.act === undefined && !isFromOutside && s.mayBeText !== true;
+      const agreed =
+        mayAgree &&
+        !pointsAtWork(wordsAt(said, s)) &&
+        m.items.some(
+          (i) => (i.kind === 'rule' || i.kind === 'procedure') && i.start < s.end && s.start < i.end,
+        );
+      // "Undo that." was of what stood then. After the owner's word it would hit whatever was changed since.
+      const isOver = isLate && s.act !== undefined;
+      const isMeant = (s.sure && !isOver) || agreed;
+      open ||= isMeant;
+      const task = tasks.find((x) => x.name === s.task)?.id ?? null;
+      markTaught(t, { ...s, state: isMeant ? 'open' : 'left', task }, now);
+    }
+    if (open) later(() => this.redo());
+  };
+  /** The places in a message that memory keeps nothing of, since they have another home (R-374). */
+  readonly elsewhere = (r: Reader, messageId: string): { start: number; end: number }[] =>
+    taughtOf(r, [messageId])
+      .filter((x) => x.state !== 'left' && x.home !== 'memory')
+      .map(({ start, end }) => ({ start, end }));
+
+  /** Works what is open: after a turn, and at a start what a stop has left. One that fails keeps no other waiting. */
+  redo(): Promise<void> {
+    return this.#next(async () => {
+      const rows = this.#p.store().readTx(openRows);
+      for (const [messageId, of] of Map.groupBy(rows, (x) => x.messageId)) {
+        this.#stop.signal.throwIfAborted();
+        try {
+          await this.#again(messageId, of);
+        } catch (e) {
+          if (this.#stop.signal.aborted) throw e;
+          this.#p.log().error('tasks.teach', e);
+          // It is tried again at the next chance, when the fault may be gone.
+          if (e instanceof XinuError && e.retryable) continue;
+        }
+        this.#p
+          .store()
+          .tx((t) =>
+            t
+              .prepare("UPDATE taught SET state = 'left' WHERE message_id = ? AND state = 'open'")
+              .run([messageId]),
+          );
+      }
+    }).catch((e: unknown) => {
+      if (!this.#stop.signal.aborted) this.#p.log().error('tasks.teach', e);
+    });
+  }
+  async #again(messageId: string, of: readonly TaughtRow[]): Promise<void> {
+    const { store, clock } = this.#p;
+    const seen = store().readTx((r) => {
+      const w = tooOld(r, messageId, clock.now()) ? null : whereOf(r, messageId);
+      if (w === null) return null;
+      const { said, statements } = this.read(r, w, [messageId]);
+      const { tasks } = this.#p.keep.around(r, w);
+      // What a row says was decided once, by a tap or by whoever read it, and is not read anew.
+      const todo = of.map((x): Placed => {
+        const s = statements.find((y) => y.start === x.start && OURS.has(y.home));
+        const placed: Placed = {
+          ...s,
+          ...{ messageId, start: x.start, end: x.end, home: x.home, sure: s?.sure === true || x.isTapped },
+        };
+        const task = tasks.find((y) => y.id === x.task)?.name;
+        delete placed.task;
+        return task === undefined ? placed : { ...placed, task };
+      });
+      return { w: of.some((x) => x.isTapped) ? { ...w, tapped: true as const } : w, said, todo };
+    });
+    if (seen === null) return;
+    const written = await this.#written(seen.w, seen.said, seen.todo, this.#stop.signal);
+    store().tx((t) => void this.#settle(t, seen.w, seen.said, seen.todo, written));
+  }
+
+  /** The owner has answered a card of this part. The answer of a device in question waits like what it says (R-541). */
+  answered(cardId: string): void {
+    this.#p.store().tx((t) => {
+      const row = askedBy(t, cardId);
+      if (row === null) return;
+      const w = whereOf(t, row.messageId);
+      const card = t
+        .prepare(
+          `SELECT c.state, c.body, d.is_owners FROM cards c LEFT JOIN devices d ON d.id = c.resolved_by WHERE c.id = ?`,
+        )
+        .get([cardId]);
+      if (card?.['is_owners'] === 0) return;
+      const { answer } = JSON.parse(String(card?.['body'] ?? '{}')) as { answer?: string };
+      const wish =
+        answer === undefined || !Object.hasOwn(row.options, answer) ? undefined : row.options[answer];
+      const isChosen = w !== null && wish !== undefined && card?.['state'] === 'resolved';
+      if (isChosen && wish.do === 'learn') {
+        // The writer is asked for it, and no transaction waits for a model.
+        const { start, end } = wish;
+        markTaught(
+          t,
+          {
+            ...row,
+            home: 'task',
+            start,
+            end,
+            state: 'open',
+            task: wish.task ?? null,
+            card: { id: cardId, options: {} },
+          },
+          this.#p.clock.now(),
+        );
+        return later(() => this.redo());
+      }
+      const reply = isChosen ? this.#chosen(t, w, wish) : null;
+      markTaught(
+        t,
+        { ...row, state: reply === null ? 'left' : 'done', task: reply?.task ?? row.task },
+        this.#p.clock.now(),
+      );
+      if (reply === null || w === null) return;
+      this.#say(t, w, [reply]);
+      this.#tell(t, w, [reply], row.messageId);
+    });
+  }
+  #chosen(t: Tx, w: Where, wish: Wish): Reply | null {
+    try {
+      return t.savepoint(() => this.#p.keep.chosen(t, w, wish, (id) => saidBy(t, w.threadId, [id])));
+    } catch (e) {
+      if (!(e instanceof XinuError) || e.retryable) throw e;
+      return { text: notKept(e), home: 'task' };
+    }
+  }
+  /** Cards that were answered while nobody listened. */
+  redoAnswers(): void {
+    for (const id of this.#p.store().readTx(openCards)) this.answered(id);
+  }
+
+  #next<T>(work: () => Promise<T>): Promise<T> {
+    const done = this.#line.then(() => {
+      this.#stop.signal.throwIfAborted();
+      return work();
+    });
+    this.#line = done.catch(() => undefined);
+    return done;
+  }
+}
+
+/** The one event of a change, with ids only. */
+export function saved(
+  t: Tx,
+  w: Pick<Where, 'bot'> & { threadId?: string },
+  receipt: Reply['receipt'],
+  messageId?: string,
+): void {
+  if (receipt?.task === undefined || receipt.version === undefined) return;
+  const { change } = receipt;
+  if (change === 'rule' || change === 'replaced' || change === 'offered' || change === 'kept_own') return;
+  t.append({
+    ...{ type: 'task.saved', ...(w.threadId === undefined ? {} : { threadId: w.threadId }) },
+    payload: {
+      ...{ bot: w.bot, task: receipt.task, version: receipt.version, change },
+      ...(messageId === undefined ? {} : { messageId }),
+    },
+  });
+}
+
+/** Why something was not kept, in one line and without a word of what it was. */
+function notKept(e: XinuError): string {
+  if (/ skills of its own that are on/u.test(e.message)) return SO_MANY;
+  const field = e.details?.['field'];
+  if (field === 'the file')
+    return 'I could not keep that: this task has grown too long. Take something out of it first.';
+  if (/is longer than/u.test(e.message))
+    return 'I could not keep that: it is too long. Say it in fewer words.';
+  if (/has not between/u.test(e.message))
+    return 'I could not keep that: this task is full. Take something out of it first.';
+  return 'I could not keep that.';
+}
+const SO_MANY = `I could not keep that: this bot has ${MAX_OWN} skills already. Forget one that you no longer need first.`;
+
+/** What the model means in one message. What code was sure of stays as code read it. */
+function meantIn(
+  s: Said,
+  statements: readonly Placed[],
+  known: readonly TaughtRow[],
+  { as, task, sentence, change }: TeachAsk,
+  isFromOutside: boolean,
+): Placed[] {
+  const all = sentencesIn(s.words);
+  if (sentence !== undefined && all[sentence - 1] === undefined)
+    throw new XinuError('invalid_argument', `that message has ${all.length} sentences`);
+  // A text for somebody else teaches nothing, whoever says that it does. What only may be one, the model decides.
+  const taken = [
+    ...known.filter((k) => k.messageId === s.messageId),
+    ...dictatedIn(s.words).filter((d) => d.isSure),
+  ];
+  const isNew = (x: { start: number; end: number }): boolean =>
+    !taken.some((k) => k.start < x.end && x.start < k.end);
+  const wanted = (sentence === undefined ? all : all.slice(sentence - 1, sentence)).filter(isNew);
+  const ours = statements.filter(
+    (x) =>
+      x.messageId === s.messageId &&
+      OURS.has(x.home) &&
+      wanted.some((y) => x.start < y.end && y.start < x.end),
+  );
+  const isAs = (x: Placed): boolean =>
+    as === undefined ||
+    (x.home === HOME_OF[as].home && x.act === HOME_OF[as].act) ||
+    (x.act !== undefined && x.act === HOME_OF[as].act);
+  // What an undo is of is held against the owner's words where it is done, whatever form they have.
+  if (isFromOutside && as !== 'undo') {
+    // A page can talk a model into it. Then the owner's own words have to say it (SEC-362), and they tap (R-529).
+    const own = ours.filter(isAs);
+    if (own.length > 0) return own;
+    throw new XinuError(
+      'policy_blocked',
+      'this chat has read text from outside, and these words of the owner do not say that they are to be kept: ask the owner',
+    );
+  }
+  const read = (x: Placed): Placed => {
+    if (x.sure) return x;
+    if (as === undefined) {
+      if (x.act !== undefined)
+        throw new XinuError('invalid_argument', `say in "as" what the owner wants: ${TEACH_AS.join(', ')}`);
+      return x.home === 'task_rule' && x.task === undefined && task !== undefined ? { ...x, task } : x;
+    }
+    const { task: guess, to, ...rest } = x;
+    const { home, act } = HOME_OF[as];
+    delete rest.act;
+    const of = task ?? (['task_rule', 'task'].includes(home) && isAs(x) ? guess : undefined);
+    return {
+      ...rest,
+      ...{
+        home,
+        ...(act === undefined ? {} : { act }),
+        ...(act === 'rename' && to !== undefined ? { to } : {}),
+        ...(act === 'undo' && change !== undefined ? { change } : {}),
+      },
+      ...(of === undefined ? {} : { task: of }),
+    };
+  };
+  if (ours.length > 0) return ours.map(read);
+  // Nothing in the words speaks for a home, and the model says that they teach: then it is all of them that do.
+  const free = wanted.filter((x) => as === 'undo' || !s.words.slice(x.start, x.end).trimEnd().endsWith('?'));
+  const [first, last] = [free[0], free.at(-1)];
+  if (first === undefined || last === undefined) return [];
+  return [
+    read({
+      ...{ messageId: s.messageId, start: first.start, end: last.end, sure: false },
+      ...(task === undefined ? { home: 'task' as const } : { home: 'task_rule' as const, task }),
+    }),
+  ];
+}
+
+/** What stands in the vault already is of the vault, however little the words around it say of that. */
+function withKept(s: Said, all: readonly ReadStatement[]): ReadStatement[] {
+  const read = all.map((x): ReadStatement =>
+    x.home === 'memory' && s.items.some((i) => i.start >= x.start && i.end <= x.end)
+      ? { ...x, home: 'vault' }
+      : x,
+  );
+  const more = sentencesIn(s.words)
+    .filter((x) => s.items.some((i) => i.start >= x.start && i.end <= x.end))
+    .filter((x) => !read.some((y) => y.start < x.end && x.start < y.end))
+    .map((x): ReadStatement => ({ ...x, home: 'vault', sure: false }));
+  return [...read, ...more].sort((a, b) => a.start - b.start);
+}
+/** Whether every sentence of a message is one that code takes care of, so that no model has anything left to answer. */
+function teachesOnly(said: Said, all: readonly Placed[], todo: readonly Placed[]): boolean {
+  const mine = all.filter((s) => s.messageId === said.messageId);
+  return sentencesIn(said.words).every((x) => {
+    const words = said.words.slice(x.start, x.end);
+    if (mine.some((s) => s.gives !== undefined && !todo.includes(s) && s.start < x.end && x.start < s.end))
+      return false;
+    const of = mine.find(
+      (s) =>
+        x.end <= s.end &&
+        (s.start <= x.start || (s.start < x.end && ADDRESS.test(said.words.slice(x.start, s.start)))),
+    );
+    if (of === undefined)
+      return TALK.test(spokenPlainly(words)) && spokenPlainly(words).split(' ').length <= 4;
+    if (todo.includes(of)) return true;
+    // The vault has taken what stands here, and has said so itself.
+    return of.home === 'vault' && said.items.some((i) => i.start >= of.start && i.end <= of.end);
+  });
+}
+const deviceOf = (r: Reader, messageId: string): string | null => {
+  const id = r.prepare('SELECT device_id FROM messages WHERE id = ?').get([messageId])?.['device_id'];
+  return typeof id === 'string' ? id : null;
+};
+/** The bot and the space that a message was said to, and the run that took it. */
+function whereOf(r: Reader, messageId: string): Where | null {
+  const x = r
+    .prepare(
+      `SELECT h.bot, h.space, m.thread_id, m.run_id, m.device_id FROM messages m JOIN threads h ON h.id = m.thread_id
+       WHERE m.id = ? AND m.run_id IS NOT NULL AND m.device_id IS NOT NULL`,
+    )
+    .get([messageId]);
+  if (x === undefined) return null;
+  return {
+    ...{ bot: String(x['bot']), space: String(x['space']), threadId: String(x['thread_id']) },
+    ...{ runId: String(x['run_id']), deviceId: String(x['device_id']) },
+  };
+}
+const tooOld = (r: Reader, messageId: string, now: number): boolean =>
+  Number(r.prepare('SELECT created_at FROM messages WHERE id = ?').get([messageId])?.['created_at'] ?? 0) <
+  now - REDO_MS;

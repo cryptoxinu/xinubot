@@ -3,12 +3,14 @@ import SwiftUI
 import XinuCards
 import XinuCompat
 import XinuProtocol
+import XinuRooms
 import XinuStore
 import XinuSync
 
 /// All bots. The pinned ones stand large on top, and one pill at the foot opens everything that waits.
 public struct RosterScreen: View {
   private let model: RosterModel
+  private let rooms: RoomsModel
   private let stage: Stage
   private let go: (Place) -> Void
   @State private var isSearching = false
@@ -17,8 +19,11 @@ public struct RosterScreen: View {
   @Environment(\.dynamicTypeSize) private var textSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  public init(model: RosterModel, stage: Stage, go: @escaping (Place) -> Void) {
+  public init(
+    model: RosterModel, rooms: RoomsModel, stage: Stage, go: @escaping (Place) -> Void
+  ) {
     self.model = model
+    self.rooms = rooms
     self.stage = stage
     self.go = go
   }
@@ -33,6 +38,8 @@ public struct RosterScreen: View {
           if isEmpty, textSize.isAccessibilitySize { empty }
           if isWaiting { ComingRows("Your bots are on their way").transition(.opacity) }
           if !model.pinned.isEmpty { pins }
+          // On the Mac the house has a mark of its own at the foot of the sidebar.
+          if Compat.isPhone, rooms.hasDevices { RoomsStrip(model: rooms) { go(.rooms) } }
           rows(model.others)
         }
       }

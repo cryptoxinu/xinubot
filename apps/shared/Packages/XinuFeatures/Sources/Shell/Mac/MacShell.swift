@@ -3,6 +3,7 @@ import SwiftUI
 import XinuCards
 import XinuCompat
 import XinuProtocol
+import XinuRooms
 import XinuSync
 
 /// The window of the Mac: the bots at the left, one place in the middle, and at most one panel beside it.
@@ -10,6 +11,7 @@ struct MacShell: View {
   let workspace: Workspace
   let stage: Stage
   let roster: RosterModel
+  let rooms: RoomsModel
   let desk: Desk
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -50,6 +52,7 @@ struct MacShell: View {
     .task {
       desk.stage = stage
       desk.roster = roster
+      desk.rooms = rooms
     }
     .onChange(of: stage.surface) { _, route in
       if let route, desk.take(route) { stage.surface = nil }
@@ -126,7 +129,9 @@ struct MacShell: View {
   }
 
   private func page(_ place: Place) -> some View {
-    PlaceView(place: place, workspace: workspace, stage: stage, roster: roster) {
+    PlaceView(
+      place: place, workspace: workspace, stage: stage, roster: roster, rooms: rooms
+    ) {
       desk.go(to: $0)
     } replace: {
       desk.go(to: $0)

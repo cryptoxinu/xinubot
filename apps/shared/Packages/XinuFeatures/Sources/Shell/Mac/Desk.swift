@@ -3,6 +3,7 @@ import Look
 import Observation
 import XinuCards
 import XinuProtocol
+import XinuRooms
 
 /// What the window of the Mac shows, for the window itself and for the menus of the app.
 @MainActor @Observable
@@ -41,6 +42,7 @@ public final class Desk {
   private var before: Spot?
   @ObservationIgnored weak var stage: Stage?
   var roster: RosterModel?
+  var rooms: RoomsModel?
   var width: CGFloat = 0
   /// In a window that has room for either the list or its item, the item is there once it was picked.
   private(set) var showsItem = false
@@ -65,9 +67,14 @@ public final class Desk {
 
   public var isInTalk: Bool { if case .thread? = spot { true } else { false } }
 
-  /// A page under a talk, or an item that took the place of its list. The list itself has its own way out.
+  /// A page under a talk, or an item that took the place of its list. The list itself has its own way out, and so have
+  /// the rooms, which the sidebar leads to.
   var canGoBack: Bool {
-    if case .page? = spot { before != nil } else { itemIsAlone }
+    switch spot {
+    case .page(.rooms): false
+    case .page: before != nil
+    default: itemIsAlone
+    }
   }
 
   /// Leaves a page for the one before it, and an item for its list.
@@ -88,7 +95,7 @@ public final class Desk {
     switch place {
     case .thread(let id): go(.thread(id))
     case .inbox: go(.inbox)
-    case .bot, .you, .mac, .device: go(.page(place))
+    case .bot, .rooms, .you, .mac, .device: go(.page(place))
     // A page that has a place of its own in the window goes there.
     case .surface(let route): if !take(route) { go(.page(place)) }
     }
@@ -107,6 +114,9 @@ public final class Desk {
 
   /// Everything that is not a bot.
   public func goToSettings() { go(to: .you) }
+
+  /// Without an answer of the house nothing leads to it. One without devices has the page where the first is added.
+  public var hasRooms: Bool { rooms?.isKnown == true }
 
   public func hasScreen(_ surface: String) -> Bool { stage?.catalog.hasSurface(surface) == true }
 

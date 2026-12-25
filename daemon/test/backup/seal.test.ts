@@ -24,6 +24,7 @@ interface Vectors {
     mac: string[];
     fingerprint: string;
     vaultPoint: string;
+    exportPub: string;
   }[];
   typed: { text: string; name: string; same: string | null }[];
   tagged: { key: string; text: string; whole: string }[];
@@ -49,7 +50,18 @@ test('seal.vectors: key text, derivation and MAC are as in the shared file', asy
     assert.equal(await identityToRecipient(made.ageIdentity), v.recipient, v.name);
     assert.equal(made.macKey, v.mac.join(''), v.name);
     assert.equal(made.fingerprint, v.fingerprint, v.name);
+    assert.equal(made.exportPub, v.exportPub, v.name);
+    assert.notEqual(made.exportPub, v.recipient, 'an export is under a key of its own');
     assert.deepEqual(await parseBundle(JSON.stringify(made)), made, v.name);
+    // One from before the export.
+    const { ageIdentity, macKey, fingerprint } = made;
+    assert.deepEqual(await parseBundle(JSON.stringify({ ageIdentity, macKey, fingerprint })), {
+      ...{ ageIdentity, macKey, fingerprint },
+    });
+    await assert.rejects(
+      parseBundle(JSON.stringify({ ...made, exportPub: 'age1x' })),
+      reasonIs('key_damaged'),
+    );
   }
   for (const v of vectors.typed) {
     if (v.same === null) assert.throws(() => readKey(v.text), reasonIs('wrong_key'), v.name);

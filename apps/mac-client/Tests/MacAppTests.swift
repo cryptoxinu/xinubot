@@ -8,6 +8,14 @@ import XinuPlatform
   #expect(XinuMacApp.title == "Xinu Bot")
 }
 
+/// The build writes these names only when it found the pictures.
+@Test func theBuiltAppHoldsItsIcon() throws {
+  #expect(Bundle.main.infoDictionary?["CFBundleIconName"] as? String == "AppIcon")
+  let file = try #require(Bundle.main.url(forResource: "AppIcon", withExtension: "icns"))
+  let icon = try #require(NSImage(contentsOf: file))
+  #expect(icon.representations.contains { $0.pixelsWide >= 256 })
+}
+
 /// What the system tells about sleep and the lock reaches the app. The centres are the test's own.
 @Test @MainActor func theSessionFollowsTheSystem() async {
   let (workspace, lock) = (NotificationCenter(), NotificationCenter())

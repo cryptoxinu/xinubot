@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
+import { readBlobs, versions } from '../../src/git.ts';
 import {
   type Harmless,
   scanPieces,
@@ -207,5 +208,24 @@ test('secrets.everywhere: in a message, an author name, a file name, a tag, a lo
     assert.equal(run.status, 1);
     assert.ok(!run.output.includes(fakeKey()), script);
     assert.match(run.output, /\(hidden\)\/a\.p12/);
+  }
+});
+
+test('secrets.reads_history_in_parts: every content comes whole, however small the parts', (t) => {
+  const repo = scratchRepo(t);
+  const texts = ['', 'a', 'two\nlines\n', 'x'.repeat(500), 'last'];
+  for (const [i, text] of texts.entries()) repo.write(`f${i}.txt`, text);
+  repo.commit('docs: add files');
+  const list = versions(repo.dir, ['HEAD']);
+  const missing = '1'.repeat(40);
+  const ids = [missing, ...list.map((v) => v.blob)];
+  // The middle limit is smaller than the largest content, the first smaller than any.
+  for (const most of [0, 20, 1024 * 1024]) {
+    const blobs = readBlobs(repo.dir, ids, most);
+    assert.equal(blobs.size, ids.length);
+    assert.equal(blobs.get(missing)?.length, 0);
+    for (const v of list) {
+      assert.equal(blobs.get(v.blob)?.toString('utf8'), texts[Number(v.path[1])], `${v.path} at ${most}`);
+    }
   }
 });

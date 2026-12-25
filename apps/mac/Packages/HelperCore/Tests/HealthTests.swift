@@ -311,7 +311,7 @@ private func findings(
   }
 
   @Test func realFilesAreRead() throws {
-    let path = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let path = URL.forTests.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(
       at: path, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     defer {
@@ -351,7 +351,7 @@ private func findings(
 
 @Suite("commands") struct CommandTests {
   @Test func aToolThatWillNotEndIsUnknownInTimeAndEndedByForce() async throws {
-    let mark = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString).path()
+    let mark = URL.forTests.appending(path: UUID().uuidString).path()
     defer { try? FileManager.default.removeItem(atPath: mark) }
     let began = ContinuousClock.now
     let script = "trap '' TERM; echo $$ > '\(mark)'; echo status: enabled; while :; do :; done"
@@ -467,6 +467,37 @@ private func findings(
 }
 
 @Suite("health-states") struct HealthStateTests {
+  /// Every word of the daemon about its backups. The lists are those of `backup-runs`, the ledger and the restore.
+  @Test(arguments: [
+    (
+      "backup",
+      [
+        "ok": HealthRow.Weight.fine, "running": .fine, "not_configured": .notice,
+        "prune_pending": .notice, "late": .fault, "destination_missing": .fault,
+        "destination_full": .fault, "failed": .fault, "superseded": .critical,
+      ]
+    ),
+    ("ledger", ["ok": .fine, "behind": .notice, "corrupt": .critical]),
+    ("restore_test", ["ok": .fine, "never": .notice, "drill_due": .notice, "failed": .fault]),
+    (
+      "restore",
+      [
+        "none": .fine, "begun": .notice, "claimed": .notice, "awaiting_owner": .fault,
+        "failed": .critical,
+      ]
+    ),
+  ])
+  func theBackupsSpeakInSentences(component: String, states: [String: HealthRow.Weight]) {
+    for (state, weight) in states {
+      let row = row(component) { $0.reported = [.init(component: component, state: state)] }
+      #expect(row?.weight == weight && row?.state == state)
+      #expect(row?.sentence.hasSuffix(".") == true && row?.sentence.contains("_") == false)
+    }
+    // A word that this app does not know is not called fine.
+    let other = row(component) { $0.reported = [.init(component: component, state: "new_word")] }
+    #expect(component == "restore" ? other?.weight == .notice : other?.weight == .fault)
+  }
+
   /// Beside the link, whose own row says it, and alone in a build without one.
   @Test func whatTheDaemonSaysOfTheLinkIsThereOnce() {
     var inputs = HealthInputs()
@@ -639,10 +670,22 @@ private func findings(
     host.permissions.grants.withLock { $0 = false }
     #expect(try await switches.turnOn("apple.contacts") == false)
     #expect(host.state.now.switches == ["apple.calendar"])
-    try switches.turnOff("apple.calendar")
+    #expect(try await switches.turnOff("apple.calendar"))
     #expect(host.state.now.switches.isEmpty)
     #expect(host.prompts.asked.withLock { $0.isEmpty })
     #expect(await lateCode { try await switches.turnOn("system") } == .notFound)
+  }
+
+  /// R-546: without backups the next loss is for good.
+  @Test func theBackupsAreTurnedOffByTheOwnerAlone() async throws {
+    let host = try TestHost()
+    let switches = host.service.switches
+    try switches.turnOnBackup()
+    host.prompts.says { false }
+    #expect(try await !switches.turnOff("backup") && switches.isOn("backup"))
+    host.prompts.says { true }
+    #expect(try await switches.turnOff("backup") && !switches.isOn("backup"))
+    #expect(host.prompts.asked.withLock { $0 } == [.stopBackups, .stopBackups])
   }
 
   @Test(arguments: ["cred", Switches.textGrants])

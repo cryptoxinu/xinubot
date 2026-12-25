@@ -8,10 +8,11 @@
   /// button that leads to them.
   extension Demo {
     public var screens: [Registration] {
-      [
+      let all: [Registration] = [
         .surface(SampleComputer.self), .surface(SampleComparison.self), .surface(SampleVault.self),
         .surface(SampleCanDo.self),
       ]
+      return scenario == .scene("mac.many") ? all + [.surface(SampleRoutines.self)] : all
     }
   }
 
@@ -84,6 +85,16 @@
       var body: some View {
         VaultPlace(.sample(bots: ["mara", "poppy"].map { desk.face($0) }), picked: "visa") { _ in }
       }
+    }
+  }
+
+  /// The foot of the sidebar with every mark that it will have. The page behind this one comes with its lane.
+  private enum SampleRoutines: Surface {
+    static let id = Desk.routines
+    static let place = SurfacePlace.middle
+
+    static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> Color {
+      Tint.canvas
     }
   }
 
@@ -252,6 +263,7 @@
       case ("bot", let bot?): open(bot)
       case ("inbox", _): go(.inbox)
       case ("page", let bot?): go(to: .bot(bot))
+      case ("rooms", _): go(to: .rooms)
       case ("you", _): go(to: .you)
       case ("mac", _): go(to: .mac)
       case ("device", _): go(to: .device)

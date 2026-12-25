@@ -278,12 +278,17 @@ public struct FlowFade: View {
 public struct NeedPill: View {
   private let count: Int
   private let bots: [BotFace]
+  private let isShort: Bool
   private let id: String
   private let action: () -> Void
 
-  public init(count: Int, bots: [BotFace], id: String, action: @escaping () -> Void) {
+  /// `isShort` leaves the number alone, for a sidebar whose foot has no room for the words.
+  public init(
+    count: Int, bots: [BotFace], isShort: Bool = false, id: String, action: @escaping () -> Void
+  ) {
     self.count = count
     self.bots = bots
+    self.isShort = isShort
     self.id = id
     self.action = action
   }
@@ -303,7 +308,8 @@ public struct NeedPill: View {
         } else {
           HStack(spacing: Space.s) {
             AvatarStack(bots: Array(bots.prefix(1)), size: Size.Avatar.inline)
-            Text(words).font(Letters.detail.medium)
+            Group { if isShort { Text(count, format: .number) } else { Text(words) } }
+              .font(Letters.detail.medium).accessibilityLabel(words)
           }
           .padding(.leading, Corner.tileSmall).padding(.trailing, Space.m)
           .frame(minHeight: Size.Mac.needPill)

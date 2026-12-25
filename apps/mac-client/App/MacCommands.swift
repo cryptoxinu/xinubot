@@ -32,6 +32,7 @@ struct MacCommands: Commands {
     }
     CommandMenu("Go") {
       Button("Needs You") { desk.go(.inbox) }.keyboardShortcut("j").disabled(isBusy)
+      if desk.hasRooms { Button("Rooms") { desk.go(to: .rooms) }.disabled(isBusy) }
       Button("Write") { desk.write() }.keyboardShortcut("l").disabled(!isInTalk)
       Divider()
       Button("Next Bot") { desk.step(1) }
