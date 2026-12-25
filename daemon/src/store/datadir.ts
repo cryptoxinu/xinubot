@@ -1,5 +1,14 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync } from 'node:fs';
+import {
+  type Dirent,
+  chmodSync,
+  closeSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { XinuError } from '../errors.ts';
 
@@ -139,15 +148,38 @@ export function openDataDir(root: string): DataDir {
   return dataDir(root);
 }
 
+/** What was there a moment ago is gone: whoever made it has taken it away again. */
+export const isAway = (e: unknown): boolean =>
+  ['ENOENT', 'ENOTDIR'].includes(String((e as NodeJS.ErrnoException).code));
+
+interface OnFolder {
+  cannot: ((folder: string, error: unknown) => void) | undefined;
+  enter: ((folder: string) => void) | undefined;
+}
 /**
  * Everything in a folder that is no folder, at every depth. A link is named and never followed: what it leads to is not
- * ours. The recursive listing of Node goes into linked folders.
+ * ours. The recursive listing of Node goes into linked folders. A folder that is gone by then is empty. `cannot` is told of
+ * one that cannot be read, and without it the first one ends the listing. `enter` comes before a folder is read.
  */
-export const filesBelow = (folder: string): { path: string; isFile: boolean }[] =>
-  readdirSync(folder, { withFileTypes: true }).flatMap((e) => {
+export function filesBelow(
+  folder: string,
+  { cannot, enter }: Partial<OnFolder> = {},
+): { path: string; isFile: boolean }[] {
+  let entries: Dirent[];
+  enter?.(folder);
+  try {
+    entries = readdirSync(folder, { withFileTypes: true });
+  } catch (e) {
+    if (isAway(e)) return [];
+    if (cannot === undefined) throw e;
+    cannot(folder, e);
+    return [];
+  }
+  return entries.flatMap((e) => {
     const path = join(folder, e.name);
-    return e.isDirectory() ? filesBelow(path) : [{ path, isFile: e.isFile() }];
+    return e.isDirectory() ? filesBelow(path, { cannot, enter }) : [{ path, isFile: e.isFile() }];
   });
+}
 
 /** Makes an empty file that only the owner can read, unless it exists. */
 export function touchPrivate(path: string): void {

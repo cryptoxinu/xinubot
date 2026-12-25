@@ -7,7 +7,8 @@ import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { StoredAuditLog } from '../../src/audit/log.ts';
 import { errorFields } from '../../src/errors.ts';
-import { type Outside, run } from '../../src/program.ts';
+import { type Outside, runProgram } from '../../src/program.ts';
+import { dataDir } from '../../src/store/datadir.ts';
 import { FakeNetwork, PUBLIC } from './fake-network.ts';
 import { RELEASE_HOSTS } from './fixture-web.ts';
 
@@ -40,7 +41,8 @@ if (values.falls !== undefined) {
   };
 }
 try {
-  await run(values.data ?? '', { port: Number(values.port) }, outside, values.rescue === true);
+  const { data = '', port, rescue = false } = values;
+  await runProgram({ dir: dataDir(data), address: { port: Number(port) }, outside, rescue });
 } catch (e) {
   console.error(errorFields(e));
   process.exit(1);

@@ -1,10 +1,5 @@
-interface Cut {
-  /** Below `daemon/src/`. */
-  file: string;
-  from: string;
-  to: string;
-}
-const cuts = (...c: Cut[]): readonly Cut[] => c;
+import { cuts } from '../../support/cut-source.ts';
+
 /** A cut has no import of its own, so it asks the runtime for the file system. */
 const FS = "process.getBuiltinModule('node:fs')";
 const SHARED = 'globalThis.planted.shared';
@@ -150,9 +145,9 @@ export const PLANTS = {
   /** A start loses something of what the one before had kept. */
   forgets: cuts({
     file: 'program.ts',
-    from: 'store: () => openStore({ dir, clock: systemClock, redactor, log }),',
+    from: 'store: () => openStore({ dir, clock, redactor, log }),',
     to: `store: () => {
-        const store = openStore({ dir, clock: systemClock, redactor, log });
+        const store = openStore({ dir, clock, redactor, log });
         store.tx((t) => t.prepare("UPDATE threads SET title = 'gone'").run([]));
         return store;
       },`,

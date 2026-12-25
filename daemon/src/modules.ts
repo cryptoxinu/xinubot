@@ -1,6 +1,7 @@
 import { backupModule } from './backup/module.ts';
 import { botsModule } from './bots/module.ts';
 import { BUILD_KIND } from './build-info.ts';
+import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
 import { type Address, loopback } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
@@ -74,7 +75,8 @@ export const modules = (o: {
     { module: webModule({ folder: o.dir.root, ...o.web }) },
     // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
     { module: policyModule({ dir: o.dir }), whenPaused: true },
-    { module: engineModule({ folder: o.dir.root }), whenPaused: true },
+    // A send that is under way has two seconds, and then its receipt is written.
+    { module: engineModule({ folder: o.dir.root }), whenPaused: true, stopMs: GRACE_MS + 1000 },
     // The ledger is that of the data folder itself, also while the rest works on a copy of it.
     {
       module: ledgerModule(o.waits === undefined ? o : { dir: dataDir(o.waits.root), isCopy: true }),
