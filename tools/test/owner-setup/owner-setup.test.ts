@@ -137,7 +137,7 @@ test('owner-setup: too many certificates stop it, and the owner is told to revok
 
 test('owner-setup: started again it goes on, and makes nothing twice', async (t) => {
   const x = await lab(t);
-  const { sleep } = x.outside;
+  const sleep = x.outside.sleep.bind(x.outside);
   x.outside.sleep = () => Promise.reject(new Error('the lid was closed'));
   await assert.rejects(sitting(x.outside), /the lid was closed/);
   const before = x.apple.of('certificates').length;
