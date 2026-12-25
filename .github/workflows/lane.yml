@@ -54,7 +54,8 @@ jobs:
           look daemon daemon proto tools
           # A changed contract alone is tried in the shared packages; the pull request builds both apps with it.
           others=(apps/shared ':(exclude)apps/shared/Packages/XinuProtocol')
-          look host apps/mac "${others[@]}"
+          look host apps/mac tools/src/host-app.ts tools/src/host-contents.ts tools/pinned-tools.json scripts \
+            .github/actions/host-app "${others[@]}"
           # The gateway too: `shared` tries the client against the real daemon.
           look shared apps/shared proto daemon/src/gateway
           look phone apps/ios "${others[@]}"
@@ -125,6 +126,10 @@ jobs:
       - run: >-
           xcodebuild test -project apps/mac/XinuHost.xcodeproj -scheme XinuHost -destination 'platform=macOS'
           -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO
+      # What signs, checks and installs the app, with the tools of macOS.
+      - run: pnpm test:area install
+      # The release as it is built for signing, with every file in it.
+      - uses: ./.github/actions/host-app
 
   shared:
     needs: [changes, static, test]

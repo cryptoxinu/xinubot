@@ -41,3 +41,17 @@ printf '%s\\n' "$@" | tee '${list}' >> '${list}.all'
   assert.match(readFileSync(`${list}.all`, 'utf8'), /release\.keychain-db/, r.stderr);
   assert.equal(readFileSync(list, 'utf8'), before);
 });
+
+test('release-signing: the names of the builder are secrets of the one job that signs', () => {
+  const source = readFileSync(join(ROOT, '.github/workflows/release-mac.yml'), 'utf8');
+  // A variable stands in the public log as it is.
+  assert.doesNotMatch(source, /\bvars\./);
+  const { jobs } = parse(source) as { jobs: Record<string, { needs?: string | string[] }> };
+  const naming = Object.entries(jobs).filter(([, job]) => /XINU_(TEAM|PREFIX)/.test(JSON.stringify(job)));
+  assert.deepEqual(
+    naming.map(([id]) => id),
+    ['host_app'],
+  );
+  // And nothing is signed before the app was asked the questions of memory.
+  assert.deepEqual(jobs['host_app']?.needs, ['host_app_build', 'host_app_questions']);
+});

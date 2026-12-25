@@ -1,0 +1,206 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import {
+  chmodSync,
+  cpSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import { buildBundles } from '../../src/build.ts';
+import { pinnedTools } from '../../src/fetch-tools.ts';
+import { nameApp, namedKeys, placeDaemon, signApp, writeManifest } from '../../src/host-app.ts';
+import {
+  EMBEDDER_LIBRARIES,
+  EMBEDDER_MODEL,
+  type Parts,
+  contentsProblems,
+  daemonFolder,
+  filesIn,
+  sha256,
+} from '../../src/host-contents.ts';
+import { ROOT } from '../../src/lib.ts';
+import { scratchDir } from '../helpers.ts';
+import { mac } from './lab.ts';
+
+const write = (file: string, text: string): string => {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text);
+  return file;
+};
+
+/** An app as Xcode leaves it, and small files in the place of everything that goes into it. */
+function lab(t: TestContext, o: { program?: string } = {}) {
+  const root = scratchDir(t);
+  const program = (file: string): string => {
+    if (o.program === undefined) return write(file, file.slice(root.length));
+    mkdirSync(dirname(file), { recursive: true });
+    cpSync(o.program, file);
+    chmodSync(file, 0o755);
+    return file;
+  };
+  const app = join(root, 'Xinu Host.app');
+  const info = {
+    ...{ CFBundleExecutable: 'Xinu Host', CFBundlePackageType: 'APPL' },
+    ...namedKeys({ team: '', prefix: 'dev.example.xinubot' }),
+  };
+  write(join(app, 'Contents/Info.plist'), JSON.stringify(info));
+  write(join(app, 'Contents/PkgInfo'), 'APPL????');
+  write(join(app, 'Contents/Library/LaunchAgents/agent.plist'), '');
+  for (const name of ['Xinu Host', 'xinu-link', 'xinu-stop']) program(join(app, 'Contents/MacOS', name));
+
+  const dist = join(root, 'dist');
+  for (const name of ['xinud.mjs', 'xinu.mjs', 'migrations/1.sql', 'licences/packages.txt'])
+    write(join(dist, name), name);
+  const llama = join(root, 'llama');
+  // In the archive the names that the program asks for are links.
+  for (const name of EMBEDDER_LIBRARIES) {
+    program(join(llama, `real-${name}`));
+    symlinkSync(`real-${name}`, join(llama, name));
+  }
+  const from: Parts = {
+    ...{ dist, runtime: program(join(root, 'node')), server: program(join(llama, 'llama-server')) },
+    model: write(join(root, 'cache/bekko.archive'), 'the model'),
+    licences: { 'node.txt': write(join(root, 'LICENSE'), 'of the runtime') },
+  };
+  placeDaemon(app, from);
+  writeManifest(app);
+  return { app, from, folder: daemonFolder(app) };
+}
+
+test('host-app: the daemon gets every file that a release reads beside its program', async (t) => {
+  const { app, from, folder } = lab(t);
+  write(join(folder, 'of-an-older-build'), '');
+  await buildBundles({ kind: 'release', outDir: from.dist });
+  placeDaemon(app, from);
+  const names = readdirSync(folder);
+  const built = readdirSync(from.dist).filter((n) => n !== 'xinu.mjs');
+  assert.deepEqual(names, [...built, 'xinud', 'embedder'].sort());
+  for (const name of [
+    ...['harness.md', 'default-bot', 'migrations', 'licences'],
+    ...['tree-sitter-bash.wasm', 'web-tree-sitter.wasm'],
+  ])
+    assert.ok(names.includes(name), name);
+});
+
+test('host-app: the embedder lies whole beside the daemon, under the names that both ask for', (t) => {
+  const { folder } = lab(t);
+  assert.deepEqual(
+    readdirSync(join(folder, 'embedder')),
+    ['llama-server', EMBEDDER_MODEL, ...EMBEDDER_LIBRARIES].sort(),
+  );
+  // Xinu Host starts nothing from a folder that holds a link.
+  for (const file of filesIn(folder)) assert.ok(lstatSync(join(folder, file)).isFile(), file);
+
+  const asked = readFileSync(join(ROOT, 'daemon/src/memory/embed/pinned.ts'), 'utf8');
+  const pinned = pinnedTools().find((p) => p.name === 'bekko-embedding');
+  assert.ok(pinned !== undefined && pinned.url.endsWith(`/${EMBEDDER_MODEL}`));
+  assert.ok(asked.includes(EMBEDDER_MODEL) && asked.includes(pinned.sha256));
+});
+
+test('host-app: the manifest names every file of the daemon with its digest', (t) => {
+  const { app, folder } = lab(t);
+  writeManifest(app); // it never lists itself
+  const manifest = JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8')) as {
+    files: Record<string, string>;
+  };
+  assert.deepEqual(
+    Object.keys(manifest.files),
+    filesIn(folder).filter((f) => f !== 'manifest.json'),
+  );
+  assert.equal(manifest.files['xinud'], sha256(join(folder, 'xinud')));
+});
+
+test('host-app: the check names each file that is too few, too many, another one or a link', (t) => {
+  const { app, from, folder } = lab(t);
+  assert.deepEqual(contentsProblems(app, from), []);
+  rmSync(join(folder, 'embedder', EMBEDDER_MODEL));
+  rmSync(join(app, 'Contents/MacOS/xinu-link'));
+  write(join(folder, 'embedder/more'), '');
+  write(join(app, 'Contents/Frameworks/other.dylib'), '');
+  writeFileSync(join(folder, 'xinud.mjs'), 'another');
+  rmSync(join(folder, 'migrations/1.sql'));
+  symlinkSync('/etc/hosts', join(folder, 'migrations/1.sql'));
+  writeManifest(app);
+  assert.deepEqual(
+    contentsProblems(app, from).sort(),
+    [
+      'changed: xinud.mjs',
+      `missing: embedder/${EMBEDDER_MODEL}`,
+      'missing: Contents/MacOS/xinu-link',
+      'no plain file: migrations/1.sql',
+      'not known: Contents/Frameworks/other.dylib',
+      'not known: embedder/more',
+    ].sort(),
+  );
+  // Changed after the list was written.
+  writeFileSync(join(folder, 'xinud'), 'another');
+  assert.ok(contentsProblems(app, from).includes('against the list of the daemon: changed: xinud'));
+});
+
+test('host-app: nothing is signed when the daemon is not the one that was built', (t) => {
+  const { app, folder } = lab(t);
+  writeFileSync(join(folder, 'xinud.mjs'), 'another');
+  const who = { team: 'TEAM', prefix: 'dev.example.other', certificate: '-', timestamp: false };
+  assert.throws(() => signApp(app, who), /not the one that was built: changed: xinud\.mjs/);
+});
+
+test('host-app: every name of the builder has its value when the app is signed', () => {
+  const o = { team: 'TEAM', prefix: 'org.example' };
+  assert.deepEqual(namedKeys(o), {
+    ...{ CFBundleIdentifier: 'org.example.host', XinuAgentLabel: 'org.example.host.agent' },
+    ...{ XinuClientId: 'org.example.client', XinuDaemonId: 'org.example.daemon' },
+    ...{ XinuGroup: 'TEAM.org.example', XinuOfferService: 'TEAM.org.example.offer', XinuTeam: 'TEAM' },
+  });
+  // What Xcode writes into a build with names of its own is the same.
+  const config = readFileSync(join(ROOT, 'apps/mac/Config/Identity.xcconfig'), 'utf8');
+  for (const line of [
+    'XINU_AGENT_LABEL = $(XINU_PREFIX).host.agent',
+    'XINU_OFFER_SERVICE = $(XINU_GROUP).offer',
+  ])
+    assert.ok(config.includes(line), line);
+});
+
+test('host-app: signing puts the names into the app and its job', mac, (t) => {
+  const { app } = lab(t);
+  nameApp(app, { team: 'TEAM', prefix: 'org.example' });
+  const read = (file: string): Record<string, unknown> =>
+    JSON.parse(
+      execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', join(app, 'Contents', file)], {
+        encoding: 'utf8',
+      }),
+    ) as Record<string, unknown>;
+  assert.equal(read('Info.plist')['XinuGroup'], 'TEAM.org.example');
+  const job = read('Library/LaunchAgents/agent.plist');
+  assert.equal(job['Label'], 'org.example.host.agent');
+  assert.deepEqual(job['MachServices'], { 'TEAM.org.example.offer': true });
+});
+
+test('host-app: every program is signed, and only a try-out may load libraries of nobody', mac, (t) => {
+  const { app, folder } = lab(t, { program: '/usr/bin/true' });
+  const rights = (file: string): string =>
+    execFileSync('/usr/bin/codesign', ['-d', '--entitlements', '-', '--xml', file], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  const signed = (file: string): string =>
+    execFileSync('/bin/sh', ['-c', '/usr/bin/codesign -dv "$1" 2>&1', 'sh', file], { encoding: 'utf8' });
+  const o = { team: 'TEAM', prefix: 'org.example', certificate: '-', timestamp: false };
+  const server = join(folder, 'embedder/llama-server');
+  signApp(app, { ...o, trial: true });
+  assert.match(rights(server), /disable-library-validation/);
+  assert.doesNotMatch(rights(join(folder, 'xinud')), /disable-library-validation/);
+  signApp(app, o);
+  assert.doesNotMatch(rights(server), /disable-library-validation/);
+  for (const name of ['llama-server', ...EMBEDDER_LIBRARIES]) {
+    const said = signed(join(folder, 'embedder', name));
+    assert.match(said, /Identifier=org\.example\.embedder/, name);
+    assert.match(said, /flags=0x\w+\(adhoc,runtime\)/, name);
+  }
+});

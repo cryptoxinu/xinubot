@@ -1,0 +1,41 @@
+name: Xinu Host, unsigned
+description: >-
+  Builds the release of Xinu Host with the daemon and the embedder of memory in it, checks that every file is there and
+  no other, and packs it. It knows no name of the builder and needs none: signing writes them in.
+inputs:
+  version:
+    description: The version that the app states
+    default: 0.0.0
+  build:
+    description: Its build number
+    default: '1'
+outputs:
+  app:
+    description: The app
+    value: ${{ steps.build.outputs.app }}
+runs:
+  using: composite
+  steps:
+    - id: build
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        BUILD: ${{ inputs.build }}
+      run: |
+        if [ -e apps/mac/Config/Identity.local.xcconfig ]; then
+          echo "::error::the unsigned build must not know who signs it"; exit 1
+        fi
+        xcodebuild build -project apps/mac/XinuHost.xcodeproj -scheme XinuHost -configuration Release \
+          -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/build" ARCHS=arm64 \
+          CODE_SIGNING_ALLOWED=NO MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" -quiet
+        app="$RUNNER_TEMP/build/Build/Products/Release/Xinu Host.app"
+        pnpm build --release
+        node tools/src/host-app.ts bundle "$app"
+        node tools/src/host-app.ts check "$app"
+        # The runtime of the app runs the daemon of the app, and it is a release of this commit.
+        daemon="$app/Contents/Resources/daemon"
+        said="$(env -i "$daemon/xinud" --disable-sigusr1 "$daemon/xinud.mjs" --version)"
+        echo "$said"
+        [[ $said == *" release "*"$(git rev-parse HEAD)"* ]] || { echo "::error::another build than this commit"; exit 1; }
+        tar -C "$(dirname "$app")" -cf "$RUNNER_TEMP/host-unsigned.tar" 'Xinu Host.app'
+        echo "app=$app" >> "$GITHUB_OUTPUT"
