@@ -63,7 +63,11 @@ public final class Workspace {
   /// What the owner has to hear about the log of all that was done.
   public private(set) var auditNote: AuditNote?
   /// Devices that came since this one looked last, until the owner says whether they know them.
-  public internal(set) var newDevices: [DeviceRecord] = []
+  public var newDevices: [DeviceRecord] { arrived.filter { asked[$0.id] != .open } }
+  var arrived: [DeviceRecord] = []
+  /// Where a card asks about one, that card is enough.
+  private var asked: [DeviceId: CardState] = [:]
+  func hasAnswered(_ device: DeviceId) -> Bool { asked[device] == .resolved }
   var arrivals: [DeviceId: Millis]
   @ObservationIgnored private let session: any SessionGuard
   @ObservationIgnored private let links: any LinkOpener
@@ -143,6 +147,13 @@ public final class Workspace {
           isSetFor = await ownNotices.contact(
             at: lastContact, nextExpected: link.nextExpectedAt.map(Date.init(millis:)),
             isSetFor: isSetFor)
+        }
+      },
+      Task { [weak self] in
+        for await cards in store.observeAskedDevices() {
+          guard let self else { return }
+          asked = cards
+          for device in arrived where cards[device.id] == .resolved { try? know(device.id) }
         }
       },
       Task { [weak self] in

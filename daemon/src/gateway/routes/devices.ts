@@ -1,4 +1,5 @@
 import type {
+  ContinuityRequest,
   DropApprovalRequest,
   EnrolAnswer,
   EnrolRequest,
@@ -8,6 +9,7 @@ import type {
 } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { type RouteInput, mount } from '../../routes.ts';
+import { keepSecret } from '../continuity.ts';
 import { type CheckedOffer, Offers } from '../offers.ts';
 import type { Parts } from '../parts.ts';
 import { isPushKey } from '../push/seal.ts';
@@ -57,7 +59,7 @@ export function mountDevices(p: Parts): void {
       }
       devices.enrol(t, {
         ...{ id: deviceId, name: offer.name, kind: offer.kind, signPub: offer.signPub, signKeyId },
-        ...{ hostInstalled: offer.hostInstalled, hostTag: body.hostTag },
+        ...{ hostInstalled: offer.hostInstalled, hostTag: body.hostTag, letInBy: c.deviceId },
       });
       if (keyId !== undefined && offer.approvePub !== undefined) {
         devices.addApprovalKey(t, {
@@ -65,7 +67,7 @@ export function mountDevices(p: Parts): void {
           ...{ owner: JSON.stringify(body.owner), offer: JSON.stringify(offer) },
         });
       }
-      devices.tellEnrolled(t, deviceId, { by: c.deviceId, signedBy: body.owner.keyId });
+      devices.tellEnrolled(t, deviceId, { by: c.deviceId, signedBy: body.owner.keyId, isNew: !existed });
       offers.clearNote(t, deviceId);
       return { status: 201, response: { deviceId } };
     },
@@ -75,6 +77,7 @@ export function mountDevices(p: Parts): void {
   mount<RouteInput<Operation>, { deviceId: string }>('POST /devices/{id}/revoke', {
     handle(t, { params }, c) {
       const deviceId = params['id'] ?? '';
+      p.newcomers.mayEnd(t, c, deviceId);
       devices.revokeIn(t, deviceId, c.deviceId);
       return { status: 200, response: { deviceId } };
     },
@@ -84,11 +87,19 @@ export function mountDevices(p: Parts): void {
     handle(t, { params, body }, c) {
       const deviceId = params['id'] ?? '';
       const { keyId, hostInstalled } = body;
+      p.newcomers.mayEnd(t, c, deviceId);
       devices.dropIn(t, {
         ...{ deviceId, keyId, by: c.deviceId },
         ...(hostInstalled === true ? { hostInstalled } : {}),
       });
       return { status: 200, response: { deviceId } };
+    },
+  });
+
+  mount<RouteInput<ContinuityRequest>, object>('POST /devices/continuity', {
+    handle(t, { body }, c) {
+      keepSecret(t, c.deviceId, body.secret);
+      return { status: 200, response: {} };
     },
   });
 
@@ -116,20 +127,22 @@ export function mountDevices(p: Parts): void {
   });
 
   mount<RouteInput<SecretRequest>, object>('POST /secrets/{name}', {
-    async prepare({ params, body }) {
+    async prepare({ params, body }, c) {
       const carrier = await p.owners.port('secretCarrier');
       if (carrier === null)
         throw new XinuError('unsupported', 'nothing keeps secrets until Xinu Host is there');
       const { entry, value } = body;
-      if (entry === undefined)
-        await h()
-          .optional('keptSecret')
-          ?.tried(params['name'] ?? '', value);
+      const name = params['name'] ?? '';
+      if (entry === undefined) await h().optional('keptSecret')?.tried(name, value);
+      // Before the value goes: whoever put it in stands in the log also when nobody hears what became of it (SEC-005).
+      h().store.tx((t) => {
+        h()
+          .port('audit')
+          .append(t, { kind: 'secret', body: { name, deviceId: c.deviceId } });
+        p.newcomers.did(t, c.deviceId, { route: 'POST /secrets/{name}', what: name });
+      });
       try {
-        await carrier.put(
-          params['name'] ?? '',
-          entry === undefined ? value : JSON.stringify({ entry, value }),
-        );
+        await carrier.put(name, entry === undefined ? value : JSON.stringify({ entry, value }));
       } catch (e) {
         // Whatever the helper said could quote the value.
         const code = e instanceof XinuError ? e.code : 'tool_failed';

@@ -112,7 +112,7 @@ test('thread.private_to: no other device gets a word of it, and none may answer'
   await phone.answer(card, { option: 'the red one' });
 
   // Revoked, nobody reaches the thread any more, the same phone paired anew included.
-  await mac.change('POST', `/devices/${phone.id}/revoke`);
+  await cli.change('POST', `/devices/${phone.id}/revoke`);
   const anew = await add('phone');
   await assert.rejects(anew.call('GET', `/threads/${thread}/events`), { code: 'not_found' });
 });

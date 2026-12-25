@@ -5,6 +5,7 @@ import { keyIdOf, newKey } from '@xinu/proto/keys';
 import { canonicalJson, verifySignature } from '@xinu/proto/signing';
 import { proofHolds } from '../../src/gateway/identity.ts';
 import { fakeGateway } from '../support/fake-gateway.ts';
+import { ACK, cardOf, isTheirs, withThread } from '../support/newcomers.ts';
 import { type Paired, paired } from '../support/paired.ts';
 import { ScriptedClients, type ScriptedDevice, until } from '../support/scripted-client.ts';
 
@@ -38,6 +39,7 @@ test('enrol.offer: a phone adds a Mac, which gets the tag until its first reques
   assert.equal(keys(p)[keyId], 'pending');
 
   // The first request makes the key active, and is served with it.
+  await isTheirs(p, mac);
   await resume(mac);
   assert.equal(keys(p)[keyId], 'active');
   await mac.wait();
@@ -119,6 +121,7 @@ test('enrol.attacks: a wrong signer, a changed field, a used key and a helper th
   const onHost = mac.offer({ approve: true, hostInstalled: true });
   await phone.enrol(onHost);
   await mac.wait();
+  await isTheirs(p, mac);
   await resume(mac);
   allowed = false;
   await assert.rejects(resume(mac), { code: 'policy_blocked' });
@@ -129,16 +132,21 @@ test('enrol.attacks: a wrong signer, a changed field, a used key and a helper th
 });
 
 test('enrol.any_approver: a Mac adds a phone, which approves and adds the next one', async (t) => {
-  const p = await paired(t);
+  const p = await withThread(t);
   const mac = await p.add('mac');
+  // The owner has said on the phone that the Mac is theirs; until then it could not end the phone.
+  const end = (): Promise<unknown> => mac.change('POST', `/devices/${p.phone.id}/revoke`);
+  await assert.rejects(end(), { code: 'policy_blocked' });
+  await p.phone.answer(cardOf(p, mac), ACK);
   // The first phone is gone. Nobody is at the host.
-  await mac.change('POST', `/devices/${p.phone.id}/revoke`);
+  await end();
   const asked = p.g.mac.asked.length;
   const phone = p.clients.device('phone');
   phone.daemonPub = p.g.identity.publicKey;
   const { deviceId } = await mac.enrol(phone.offer({ approve: true }));
   await phone.wait();
   assert.equal(phone.id, deviceId);
+  await isTheirs(p, phone, mac);
   await resume(phone);
   const [row] = p.g.rows('SELECT kind, name, host_installed FROM devices WHERE id = ?', phone.id);
   assert.deepEqual(row, { kind: 'phone', name: 'A phone', host_installed: 0 });
@@ -148,6 +156,7 @@ test('enrol.any_approver: a Mac adds a phone, which approves and adds the next o
   const second = macOf(p);
   await phone.enrol(second.offer({ approve: true }));
   await second.wait();
+  await isTheirs(p, second, mac);
   await resume(second);
 
   // A key keeps its kind.
@@ -310,6 +319,7 @@ test('approval_key.replace: the old key signs until the first request with the n
   assert.equal(deviceId, mac.id, 'the device keeps its id');
   assert.deepEqual(keys(p, mac.id), { [old.keyId]: 'active', [mac.approve?.keyId ?? '']: 'pending' });
   assert.deepEqual(revoked, []);
+  await isTheirs(p, mac);
   // Signed with the old key before the switch, brought with the request that makes it.
   const authority = mac.own({ kind: 'resume' }, old) as unknown as JsonObject;
   await assert.rejects(mac.change('POST', '/resume', { authority }), { code: 'bad_signature' });
@@ -363,6 +373,7 @@ test('approval_key.replace: one that stops half-way leaves the old key in force 
   const { g, phone } = p;
   const mac = await p.add('mac');
   const old = mac.approve ?? newKey();
+  await isTheirs(p, mac);
 
   // Stopped between the yes of the helper and the row of the daemon.
   const first = mac.offer({ approve: true });
@@ -383,6 +394,7 @@ test('approval_key.replace: one that stops half-way leaves the old key in force 
   await g.clock.advance(300_002);
   assert.equal(keys(p)[late], 'dropped');
   await until(() => g.mac.calls.includes(`retire ${late}`));
+  await isTheirs(p, mac);
   await resume(mac, old);
 
   // A Mac that never came at all goes as a whole.
@@ -407,6 +419,7 @@ test('approval_key.replace: a write that fails changes nothing, and the next req
   p.g.audit.fails = false;
   await p.phone.enrol(mac.offer({ approve: true }));
   const newest = mac.approve?.keyId ?? '';
+  await isTheirs(p, mac);
   p.g.audit.fails = true;
   await mac.call('GET', '/inbox');
   assert.deepEqual(keys(p, mac.id), { [old.keyId]: 'active', [newest]: 'pending' });
@@ -468,6 +481,7 @@ test('approval_key.drop: ends the key for good and keeps the device', async (t) 
   // The next request makes the waiting key active, at the helper too.
   await mac.call('GET', '/inbox');
   await until(() => g.mac.keys.get(next) === 'active');
+  await isTheirs(p, mac);
   await drop(mac, { keyId: next, hostInstalled: true });
   await assert.rejects(resume(mac), { code: 'bad_signature' });
   const [row] = g.rows('SELECT state, host_installed FROM devices WHERE id = ?', mac.id);

@@ -93,6 +93,9 @@
     public private(set) var seen: [Seen] = []
     /// Greetings carry nothing but a random number, so they are only counted.
     public private(set) var greetings = 0
+    /// Requests that came to an impostor after its greeting had shown what it is.
+    public private(set) var strayed = 0
+    private var isKnownAsImpostor = false
 
     /// What it says of its Mac.
     public internal(set) var settings = FakeSettings()
@@ -344,6 +347,9 @@
       seen.append(
         Seen(
           method: request.method, path: path, nonce: nonce, body: request.body, device: device))
+      // Who took a request answers it, also when another has the port by then.
+      let isGenuine = !impostor
+      if impostor, isKnownAsImpostor { strayed += 1 }
       if let holds, path.hasPrefix(holds) { await withCheckedContinuation { held.append($0) } }
       do {
         try check(request, path, nonce, device)
@@ -356,9 +362,9 @@
           lostRoutes[route, default: 0] -= 1
           throw TransportError.hostSilent
         }
-        return try signed(200, body, nonce)
+        return try signed(200, body, nonce, isGenuine)
       } catch let error as Refusal {
-        return try signed(409, JSONEncoder().encode(error.body), nonce)
+        return try signed(409, JSONEncoder().encode(error.body), nonce, isGenuine)
       }
     }
 
@@ -381,6 +387,7 @@
       let greeting = try JSONDecoder().decode(HelloRequest.self, from: request.body)
       ranges.hello = greeting.protocol
       let nonce = greeting.nonce
+      isKnownAsImpostor = impostor
       let pair = impostor ? P256.Signing.PrivateKey() : pair
       let refused: HelloAnswer.Refused? =
         switch greeting.protocol.tooOld(against: range) {
@@ -400,8 +407,10 @@
       base64url(try pair.signature(for: Data(text.utf8)).rawRepresentation)
     }
 
-    private func signed(_ status: Int, _ body: Data, _ nonce: String) throws -> WireAnswer {
-      let genuine = !impostor && (status == 200 || refusalsAreSigned)
+    private func signed(
+      _ status: Int, _ body: Data, _ nonce: String, _ isGenuine: Bool
+    ) throws -> WireAnswer {
+      let genuine = isGenuine && (status == 200 || refusalsAreSigned)
       let text = Wire.answer(nonce: nonce, status: status, bodyDigest: sha256Hex(body))
       return WireAnswer(
         status: status, headers: genuine ? ["x-xinu-daemon-sig": try sign(text, pair)] : [:],

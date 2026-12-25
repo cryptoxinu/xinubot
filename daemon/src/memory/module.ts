@@ -19,6 +19,7 @@ import { memoryTool } from '../tools/memory/index.ts';
 import { sessionSearch } from '../tools/session-search/index.ts';
 import { readJson } from '../tools/stored.ts';
 import { TOLD, toldBy, underAnswer } from './after-run.ts';
+import { takeBackMemory } from './disowned.ts';
 import { EmbedderChild } from './embed/child.ts';
 import { VectorKeeper } from './embed/keeper.ts';
 import { CachedVectors, type TextVectors } from './embed/text-vectors.ts';
@@ -211,7 +212,7 @@ function build(h: Host, o: MemoryOptions) {
           const text = store().readTx((r) => home().view(r)?.read(`spaces/${space}/sharing.yaml`)) ?? null;
           return readSharing(text)[kind] === 'all';
         },
-        forget: (refs, reason, threadId) => forgetter.forget(refs, reason, threadId),
+        forget: (refs, reason, where) => forgetter.forget(refs, reason, where),
         note: (t, fact, pages, deviceId) => note(t, home(), fact, pages, deviceId),
         unread: (why) =>
           report('reader', why === null || why === 'failed' ? null : `nothing reads what you say: ${why}`),
@@ -281,6 +282,12 @@ function build(h: Host, o: MemoryOptions) {
         },
       ),
     ),
+  );
+  h.extend('devices', (d) =>
+    d.onDisowned((t, gone) => {
+      forgetSoon();
+      return takeBackMemory(t, { ledger, forgetter, home }, gone);
+    }),
   );
   const contextOf = (runId: string) => h.port('spaceContext').of(runId);
   h.extend('toolRegistry', (r) => {

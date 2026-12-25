@@ -227,10 +227,3 @@ extension ErrorBody {
   /// Nothing is wrong with what was sent. The same goes again later.
   var isForNow: Bool { retryable || tooOld != nil }
 }
-
-extension SyncEngine {
-  func put(_ key: StateKey, _ value: JSONValue, baseRev: Int) async throws -> StatePutAnswer {
-    try await daemon.call(
-      "PUT", "/state/\(key.wire)", StatePut(baseRev: baseRev, value: value))
-  }
-}

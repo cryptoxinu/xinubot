@@ -45,6 +45,8 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   actions: { state: 'confirmed', receipt_level: 'submitted', decision: '{}' },
   grants: { scope: 'standing', state: 'in_force', signature: 'x' },
   policy_items: { kind: 'text_rule', state: 'in_force', key: 'k' },
+  rule_changes: { kind: 'text_rule', key: 'k' },
+  devices: { kind: 'phone', state: 'revoked' },
   outward_text: { how: 'learned', learned_from: 'fetch' },
   entities: { kind: 'person', merged_into: null },
   facts: { kind: 'fact', scope: 'space:work', space: 'work', known_to: null, known_by: 'rule', open: null },
@@ -97,6 +99,7 @@ const PREFIX: Readonly<Record<string, string>> = {
     drafts: 'drf',
     actions: 'act',
     grants: 'grt',
+    devices: 'dev',
   },
   ...{
     entities: 'ent',

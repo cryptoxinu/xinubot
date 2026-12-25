@@ -407,6 +407,44 @@ import XinuVerify
     await workspace.close()
   }
 
+  /// The first of two files is still on its way when another program takes the place of the host. What waits behind it
+  /// stays here, also when the real host's answer to that file comes in late.
+  @Test(arguments: [true, false])
+  func whatWaitsBehindAFileGoesToNoImpostor(isDraft: Bool) async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    let files = [
+      try await workspace.attach(Data("one".utf8), name: "1.txt", mediaType: "text/plain"),
+      try await workspace.attach(Data("two".utf8), name: "2.txt", mediaType: "text/plain"),
+    ]
+    await daemon.turn { $0.holds = "/blobs" }
+    if isDraft {
+      await workspace.ownerState.type(
+        UnsentText(text: "a secret", ranges: [], attachments: files), in: thread)
+    } else {
+      try await workspace.send(files.map { .attachment($0) }, in: thread)
+    }
+    try await eventually("a file is on its way") {
+      await daemon.seen.contains { $0.path == "/blobs" }
+    }
+    await daemon.turn {
+      $0.impostor = true
+      $0.cut()
+    }
+    try await eventually("it says so") { workspace.link == .notVerified }
+    let (before, greetings) = await (daemon.seen.count, daemon.greetings)
+    await daemon.letGo()
+    try await eventually("it goes on asking") { await daemon.greetings > greetings + 20 }
+    #expect(await daemon.seen.count == before)
+    await daemon.turn { $0.impostor = false }
+    try await eventually("then it goes") {
+      isDraft
+        ? await daemon.state["unsent:\(thread)"] != nil : await daemon.messages.count == 1
+    }
+    await workspace.close()
+  }
+
   /// The run at work comes with the snapshot, so Stop is there when the app comes back after a long time.
   @Test func aRunGoesOnThroughASnapshot() async throws {
     let daemon = FakeDaemon()

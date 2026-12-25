@@ -70,7 +70,8 @@ extension Workspace {
         // The first look: whoever is there was there before this device.
         return try remember(there.map(\.id))
       }
-      newDevices = there.filter { !known.contains($0.id) }
+      arrived = there.filter { !known.contains($0.id) }
+      for device in arrived where hasAnswered(device.id) { try know(device.id) }
     } catch {
       // It looks again at the next connection.
     }
@@ -82,7 +83,7 @@ extension Workspace {
   /// "It was me", or it is gone.
   public func know(_ id: DeviceId) throws {
     try remember((knownDevices ?? []) + [id])
-    newDevices.removeAll { $0.id == id }
+    arrived.removeAll { $0.id == id }
   }
 }
 

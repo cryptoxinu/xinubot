@@ -116,7 +116,9 @@ export async function playTrace(
     },
   });
   const engine: ModuleEntry = { module: engineModule({ folder: f.dir.root }), whenPaused: true };
-  const daemon = await f.start([stand, engine, modelsModule(), agentLoopModule(), parts], {
+  // Every word of the trace is made up, so a server on this Mac may have it as well.
+  const models = modelsModule({ vendorHere: () => true });
+  const daemon = await f.start([stand, engine, models, agentLoopModule(), parts], {
     clock,
     steps: {
       // The usual one goes by a clock that stands still. The folder is gone afterwards.

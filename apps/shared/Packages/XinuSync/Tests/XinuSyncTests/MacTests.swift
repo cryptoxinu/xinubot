@@ -104,6 +104,34 @@ import XinuStore
     #expect(again.newDevices.isEmpty)
   }
 
+  /// Where a card asks about the new device, no second question stands beside it, and its answer settles both.
+  @Test func aNewDeviceIsAskedAboutInOnePlace() async throws {
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    try await eventually("the first look") {
+      try device.identities.identity()?.knownDevices != nil
+    }
+    await daemon.enrol(other: "dev_3", name: "Another phone")
+    try await eventually("asked") { workspace.newDevices.count == 1 }
+    await daemon.add(
+      card: CardRecord(
+        id: "crd_1", threadId: thread, state: .open, createdBy: .engine,
+        body: .notice(
+          NoticeCard(
+            code: "device_enrolled", text: "Another phone was added.", actions: [.ack, .notMe],
+            device: NoticeDevice(id: "dev_3", shownTo: ["dev_1"])))))
+    try await eventually("only the card asks") { workspace.newDevices.isEmpty }
+    #expect(try device.identities.identity()?.knownDevices == [])
+    try await workspace.now(
+      Mutation(
+        kind: .other, route: "POST /cards/crd_1/answer",
+        body: ["answer": .object(["action": .string("ack")])]))
+    try await eventually("known") {
+      try device.identities.identity()?.knownDevices == ["dev_3"]
+    }
+    #expect(workspace.newDevices.isEmpty)
+  }
+
   @Test func thisWasNotMeEndsTheOther() async throws {
     let device = try await Device(daemon, id: "dev_1")
     let workspace = try await device.open()

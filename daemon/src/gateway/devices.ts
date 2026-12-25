@@ -3,9 +3,12 @@ import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
 import type { Row, SqlDriver, Tx } from '../store/index.ts';
 import { signProof } from './identity.ts';
-import type { DeviceService, OnRevoked } from './ports.ts';
+import type { DeviceService, Disowned, OnDisowned, OnRevoked } from './ports.ts';
+import { forgetUploadsOf } from './files.ts';
 import type { HostCalls } from './host-calls.ts';
+import type { Newcomers } from './newcomers.ts';
 import type { PresenceBook } from './presence.ts';
+import type { Deed } from './under-question.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 
@@ -19,6 +22,8 @@ export interface Device {
   signPub: string;
   signKeyId: string;
   hostTag: string | null;
+  /** The device that let it in. Null: it was paired at Xinu Host. */
+  letInBy: string | null;
   lastSeenAt: number;
   createdAt: number;
 }
@@ -33,9 +38,33 @@ const toDevice = (r: Row): Device => ({
   signPub: String(r['sign_pub']),
   signKeyId: String(r['sign_key_id']),
   hostTag: r['host_tag'] as string | null,
+  letInBy: r['let_in_by'] as string | null,
   lastSeenAt: Number(r['last_seen_at']),
   createdAt: Number(r['created_at']),
 });
+
+/**
+ * The runs that heard a word of these devices, with all below them. A message that only stopped a run gave it nothing to
+ * do. Those are gathered once, in one pass over the events of the threads that these devices wrote in: the daemon stands
+ * still for as long as this takes.
+ */
+export const RUNS_OF = `WITH RECURSIVE said (id, thread_id, run_id) AS MATERIALIZED (
+    SELECT m.id, m.thread_id, m.run_id FROM messages m
+    WHERE m.role = 'owner' AND m.run_id IS NOT NULL AND m.device_id IN (SELECT value FROM json_each(?1))),
+  stops (id) AS MATERIALIZED (
+    SELECT json_extract(e.payload, '$.message.id') FROM (SELECT DISTINCT thread_id FROM said) s
+    CROSS JOIN events e ON e.thread_id = s.thread_id
+    WHERE e.type = 'message.created' AND json_extract(e.payload, '$.message.runId') IS NOT NULL),
+  theirs (id) AS (
+    SELECT run_id FROM said WHERE id NOT IN (SELECT id FROM stops WHERE id IS NOT NULL)
+    UNION SELECT c.run_id FROM cards c
+    WHERE c.run_id IS NOT NULL AND c.kind IN ('question', 'draft')
+      AND c.resolved_by IN (SELECT value FROM json_each(?1))
+    UNION SELECT r.id FROM runs r JOIN theirs ON r.parent_id = theirs.id)
+  SELECT id FROM theirs ORDER BY id`;
+
+/** What ended, with what each part took back, in words. */
+export type Gone = Disowned & { lines: string[] };
 
 /** How long an approval key of an offer waits for its device's first signed request (rule 30). */
 export const PENDING_KEY_MS = 5 * 60_000;
@@ -52,6 +81,8 @@ export interface NewDevice {
   signKeyId: string;
   hostInstalled: boolean;
   hostTag?: string;
+  /** The device that signed for it; none for one that paired at Xinu Host. */
+  letInBy?: string;
 }
 
 /** The rows of `devices` and `approval_keys`: who is paired, which keys are in force, and how trust ends. */
@@ -59,18 +90,25 @@ export class Devices implements DeviceService {
   readonly #h: () => Host;
   readonly #presence: PresenceBook;
   readonly #calls: HostCalls;
+  readonly #newcomers: () => Newcomers;
   readonly #hooks: OnRevoked[] = [];
+  readonly #takers: OnDisowned[] = [];
   readonly #seen = new Map<string, number>();
   #late: { cancel(): void } | null = null;
 
-  constructor(o: { host: () => Host; presence: PresenceBook; calls: HostCalls }) {
+  constructor(o: { host: () => Host; presence: PresenceBook; calls: HostCalls; newcomers: () => Newcomers }) {
     this.#h = o.host;
     this.#presence = o.presence;
     this.#calls = o.calls;
+    this.#newcomers = o.newcomers;
   }
 
   onRevoked(fn: OnRevoked): void {
     this.#hooks.push(fn);
+  }
+
+  onDisowned(fn: OnDisowned): void {
+    this.#takers.push(fn);
   }
 
   find(r: Reader, id: string): Device | null {
@@ -148,12 +186,13 @@ export class Devices implements DeviceService {
     const now = this.#h().clock.now();
     t.prepare(
       `INSERT INTO devices (id, name, kind, host_installed, host_tag, state, sign_pub, sign_key_id, namespaces,
-         capabilities, last_seen_at, created_at) VALUES (?, ?, ?, ?, ?, 'enrolled', ?, ?, '[]', '[]', ?, ?)
+         capabilities, last_seen_at, let_in_by, created_at)
+       VALUES (?, ?, ?, ?, ?, 'enrolled', ?, ?, '[]', '[]', ?, ?, ?)
        ON CONFLICT (id) DO UPDATE SET name = excluded.name, host_tag = excluded.host_tag,
          host_installed = max(host_installed, excluded.host_installed)`,
     ).run([
       ...[d.id, t.clean(d.name), d.kind, d.hostInstalled ? 1 : 0, d.hostTag ?? null],
-      ...[d.signPub, d.signKeyId, now, now],
+      ...[d.signPub, d.signKeyId, now, d.letInBy ?? null, now],
     ]);
   }
 
@@ -179,12 +218,17 @@ export class Devices implements DeviceService {
   }
 
   /** Each enrolment, a new key of a known device included: every other device can say that it was not the owner. */
-  tellEnrolled(t: Tx, id: string, { by, signedBy }: { by: string; signedBy?: string }): void {
+  tellEnrolled(
+    t: Tx,
+    id: string,
+    { by, signedBy, isNew }: { by: string; signedBy?: string; isNew: boolean },
+  ): void {
     this.tell(t, id, 'paired', { kind: 'pairing', by });
     const d = this.find(t, id);
     if (d === null) throw new XinuError('not_found', 'no such device');
     const payload = { device: this.record(t, d), ...(signedBy === undefined ? {} : { signedBy }) };
     t.append({ type: 'device.enrolled', payload });
+    this.#newcomers().arrived(t, { id, by, isNew });
   }
 
   revoke(deviceId: string, by: string): void {
@@ -201,10 +245,9 @@ export class Devices implements DeviceService {
       .prepare('SELECT key_id, state FROM approval_keys WHERE device_id = ? ORDER BY created_at')
       .all([deviceId]);
     const keyIds = rows.filter((r) => r['state'] !== 'retired').map((r) => String(r['key_id']));
-    t.prepare("UPDATE devices SET state = 'revoked', revoked_at = ?, host_tag = NULL WHERE id = ?").run([
-      now,
-      deviceId,
-    ]);
+    t.prepare(
+      "UPDATE devices SET state = 'revoked', revoked_at = ?, host_tag = NULL, continuity = NULL WHERE id = ?",
+    ).run([now, deviceId]);
     t.prepare('DELETE FROM push_tokens WHERE device_id = ?').run([deviceId]);
     t.prepare(
       "UPDATE approval_keys SET state = 'retired', retired_at = ?, retired_why = 'revoked' WHERE device_id = ? AND state <> 'retired'",
@@ -214,6 +257,26 @@ export class Devices implements DeviceService {
     const entry = this.#entry({ kind: 'device', id: deviceId, refs: keyIds });
     this.tell(t, deviceId, 'revoked', { kind: 'revoke', by, entry });
     this.#calls.add(t, { op: 'forget', deviceId, keyIds });
+    this.#newcomers().left(t, { id: deviceId, by });
+  }
+
+  /**
+   * Ends devices that were never the owner's, with all that they began, in the caller's transaction.
+   */
+  disownIn(t: Tx, devices: readonly string[], by: string, deeds: readonly Deed[]): Gone {
+    for (const id of devices) this.revokeIn(t, id, by);
+    const all = JSON.stringify(devices);
+    t.prepare('UPDATE devices SET disowned_at = ? WHERE id IN (SELECT value FROM json_each(?))').run([
+      this.#h().clock.now(),
+      all,
+    ]);
+    for (const id of devices) forgetUploadsOf(t, id);
+    const runs = t
+      .prepare(RUNS_OF)
+      .all([all])
+      .map((x) => String(x['id']));
+    const gone = { devices, runs, by, deeds };
+    return { ...gone, lines: this.#takers.flatMap((fn) => fn(t, gone)) };
   }
 
   /**
@@ -419,6 +482,13 @@ export class Devices implements DeviceService {
 
   close(): void {
     this.#late?.cancel();
+  }
+
+  /** The former row of a device that has paired again: with its secret a restored daemon would answer for it once more. */
+  replaced(t: Tx, former: { id?: string | undefined; signKeyId: string }): void {
+    t.prepare(
+      "UPDATE devices SET continuity = NULL WHERE state = 'revoked' AND (id = ? OR sign_key_id = ?)",
+    ).run([former.id ?? null, former.signKeyId]);
   }
 
   /** A failed replacement never touches the device or its old key; a device that was never enrolled is forgotten. */

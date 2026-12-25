@@ -55,7 +55,8 @@ const FORMS: Readonly<Record<LedgerKind, Form>> = {
     ...{ tombstoneId: text, refs: texts, digests: texts, gitObjects: texts },
     keepOldSets: (v) => typeof v === 'boolean',
   },
-  forget: { tombstoneId: text, refs: texts },
+  // `notMe`: it came from a device that was never the owner's, so the files of `home/` keep every line.
+  forget: { tombstoneId: text, refs: texts, notMe: (v) => v === undefined || v === true },
   forget_undone: { tombstoneId: text, refs: texts },
   service_delete: { id: text, account: text, digests: texts },
   device: { deviceId: text, keyIds: texts },

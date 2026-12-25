@@ -73,6 +73,19 @@ extension Store {
 
   public func observeOutbox() -> AsyncStream<[OutboxItem]> { stream { try XinuStore.outbox($0) } }
 
+  /// The devices that a card asks about, with what became of that card.
+  public func observeAskedDevices() -> AsyncStream<[DeviceId: CardState]> {
+    stream { db in
+      let rows: [CardRecord] = try rows(
+        db, "SELECT json FROM cards WHERE kind = 'notice' AND instr(json, 'shownTo') ORDER BY id")
+      return rows.reduce(into: [:]) { all, card in
+        if case .notice(let notice) = card.body, let device = notice.device {
+          all[device.id] = card.state
+        }
+      }
+    }
+  }
+
   public func observeInbox() -> AsyncStream<InboxChanged?> {
     stream { db in
       try String.fetchOne(db, sql: "SELECT inbox FROM link").map {

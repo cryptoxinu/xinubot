@@ -87,7 +87,8 @@ function silence(c: Case): Fired | null {
 /**
  * Whether a message of a command line began or steered this run, one above it, or stands in what their threads still
  * hold. Any program of that account could have written it, so such a run is never trusted like one from a device with a
- * screen (R-264). A device that nobody knows counts as one.
+ * screen (R-264). A device that nobody knows counts as one, and so does one that was never the
+ * owner's: what a bot answered to it still stands there.
  */
 export function isFromCli(r: Reader, run: Run): boolean {
   for (
@@ -99,7 +100,7 @@ export function isFromCli(r: Reader, run: Run): boolean {
     const found = r
       .prepare(
         `SELECT 1 AS n FROM messages m LEFT JOIN devices d ON d.id = m.device_id
-         WHERE m.role = 'owner' AND ifnull(d.kind, 'cli') = 'cli' AND (m.run_id = ? OR (m.thread_id = ? AND
+         WHERE m.role = 'owner' AND (ifnull(d.kind, 'cli') = 'cli' OR d.disowned_at IS NOT NULL) AND (m.run_id = ? OR (m.thread_id = ? AND
            m.created_at >= ifnull((SELECT max(started_at) FROM sessions WHERE thread_id = m.thread_id
                                    AND reason IN ('new', 'reset')), 0)))
          LIMIT 1`,

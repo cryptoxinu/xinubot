@@ -8,7 +8,7 @@ import { isActive } from '../engine/rows.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import type { DataDir } from '../store/datadir.ts';
-import type { EventRow, Tx } from '../store/index.ts';
+import { type EventRow, type Tx, openOf } from '../store/index.ts';
 import { Approvals } from './approvals.ts';
 import { Bots } from './bots.ts';
 import { CardAnswers } from './card-answers.ts';
@@ -16,6 +16,7 @@ import { PolicyChanges } from './changes.ts';
 import { StoredContactsSent } from './contacts-sent.ts';
 import { dropCounts } from './composed.ts';
 import { Decisions } from './decision.ts';
+import { takeBackRules } from './disowned.ts';
 import { StoredPolicy } from './engine.ts';
 import { CODE as FLOOD, release } from './flood.ts';
 import { acknowledged, cardAnswers } from '../gateway/ports.ts';
@@ -151,7 +152,13 @@ function build(h: Host, dir: DataDir) {
   followActions({ clock, audit });
   // A server's tool is judged as "any other place" by its name alone, so it has nothing to state.
   registerFacts('mcp:*', '*', []);
-  h.extend('devices', (d) => d.onRevoked((t, _, { keyIds }) => keysGone(t, keyIds)));
+  h.extend('devices', (d) => {
+    d.onRevoked((t, _, { keyIds }) => keysGone(t, keyIds));
+    d.onDisowned((t, gone) => {
+      openOf(t).afterCommit.push(upkeep);
+      return takeBackRules(t, { audit, grants, changes }, gone);
+    });
+  });
   cardAnswers.add('approval', (t, card, answer) => answers.approval(t, card, answer));
   cardAnswers.add('grant_renewal', (_, __, answer) => answers.renewal(answer));
   acknowledged.add(FLOOD, (t) => release(t, (t, id) => approvals.requestIn(t, id)));

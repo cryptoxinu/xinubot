@@ -52,10 +52,15 @@ export const itemsText = (r: Reader, w: Extract<Waiting, { of: 'items' }>): stri
 
 /** A change that waits, as its `proposals` row of kind `rule` keeps it in `source`. */
 export type Waiting =
-  | ({ of: 'items'; items: SettingItem[]; policyVersion: number; again?: Again } & Partial<Asked>)
-  | { of: 'folder'; item: FolderItem }
-  | ({ of: 'grant' } & NewGrant)
+  | ({ of: 'items'; items: SettingItem[]; policyVersion: number; again?: Again } & Partial<Asked> &
+      FromDevice)
+  | ({ of: 'folder'; item: FolderItem } & FromDevice)
+  | ({ of: 'grant' } & NewGrant & FromDevice)
   | FileChange;
+interface FromDevice {
+  /** The device on which it was begun. */
+  device?: string;
+}
 
 /** By which a signed folder or grant finds its change. */
 export function targetOf(w: Waiting): string {

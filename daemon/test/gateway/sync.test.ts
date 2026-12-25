@@ -7,6 +7,7 @@ import type { CardRecord, JsonObject, MessageRecord, Snapshot, ThreadRecord } fr
 import { proofHolds } from '../../src/gateway/identity.ts';
 import { putCard, question } from '../support/cards.ts';
 import type { FakeGateway } from '../support/fake-gateway.ts';
+import { isTheirs } from '../support/newcomers.ts';
 import { paired } from '../support/paired.ts';
 import { Refused, type ScriptedDevice, until } from '../support/scripted-client.ts';
 
@@ -95,7 +96,15 @@ test('sync.snapshot_cases: a snapshot and what came after it equal a full replay
   await phone.send(threads[0] ?? '', 'one more');
   await mac.sync();
   await phone.sync();
-  assert.deepEqual(plain(mirrorOf(mac)), plain(mirrorOf(phone)));
+  const [ofMac, ofPhone] = [mirrorOf(mac), mirrorOf(phone)];
+  // The one card that the two do not share: the phone is asked about the Mac.
+  const about = [...ofPhone.cards.values()].filter((c) => c.kind === 'notice');
+  assert.deepEqual(
+    about.map((c) => c.kind === 'notice' && c.body.device?.id),
+    [mac.id],
+  );
+  for (const c of about) ofPhone.cards.delete(c.id);
+  assert.deepEqual(plain(ofMac), plain(ofPhone));
   assert.equal(mirrorOf(mac).messages.size, 8);
   assert.equal(mirrorOf(mac).cards.size, 2);
   assert.ok(mac.applied().length < phone.applied().length);
@@ -124,8 +133,10 @@ test('sync.epoch_change: the mirror goes, the outbox stays, and nothing old is s
 });
 
 test('snapshot.purged_ids: what a client missed by far is in its snapshot, with the proofs', async (t) => {
-  const { g, phone, add } = await paired(t, { ledger: true });
+  const p = await paired(t, { ledger: true });
+  const { g, phone, add } = p;
   const mac = await add('mac');
+  await isTheirs(p, mac);
   const cli = await add('cli');
   await phone.sync();
   const key = mac.approve?.keyId ?? '';
@@ -270,8 +281,10 @@ test('sync.next_expected: a pause before a planned stop says when the Mac is bac
 });
 
 test('two_devices.long_silence: eight days by cursor, thirty-one without a mirror by snapshot', async (t) => {
-  const { g, phone, add } = await paired(t, { ledger: true });
+  const p = await paired(t, { ledger: true });
+  const { g, phone, add } = p;
   const mac = await add('mac');
+  await isTheirs(p, mac);
   await mac.sync();
   const thread = g.thread();
   for (let day = 0; day < 8; day++) {

@@ -230,15 +230,16 @@ const SINCE = `ifnull((SELECT max(started_at) FROM sessions WHERE thread_id = ? 
 function messagesIn(r: Reader, id: string): { id: string; blocks: MessageBlock[]; own: boolean }[] {
   return r
     .prepare(
-      `SELECT m.id, m.blocks, m.source, d.kind FROM messages m LEFT JOIN devices d ON d.id = m.device_id
+      `SELECT m.id, m.blocks, m.source, d.kind, d.disowned_at FROM messages m LEFT JOIN devices d ON d.id = m.device_id
        WHERE m.thread_id = ? AND m.role = 'owner' AND m.created_at > ${SINCE}
        ORDER BY m.id DESC LIMIT ?`,
     )
     .all([id, id, MAX_MESSAGES])
     .map((m) => ({
       ...{ id: String(m['id']), blocks: JSON.parse(String(m['blocks'])) as MessageBlock[] },
-      // A program can write as a `cli` device, so its words are a source like any other.
-      own: m['source'] === 'owner' && m['kind'] !== null && m['kind'] !== 'cli',
+      // A program can write as a `cli` device, so its words are a source like any other. So are those of a
+      // device that was never the owner's.
+      own: m['source'] === 'owner' && m['kind'] !== null && m['kind'] !== 'cli' && m['disowned_at'] === null,
     }));
 }
 function stepsIn(r: Reader, id: string): { id: string; tool: string; blob: string }[] {

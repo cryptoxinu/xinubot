@@ -17,11 +17,14 @@ import type {
   OwnerSigned,
   PairingOffer,
   Proof,
+  RouteId,
   SetupRow,
   SignedAuthority,
   SignedPairing,
 } from '@xinu/proto';
 import type { PauseSwitch } from '../engine/types.ts';
+import type { Device } from './devices.ts';
+import type { Deed } from './under-question.ts';
 import type { AuditSink, CallContext, EngineControl } from '../ports.ts';
 import { Registry } from '../registry.ts';
 import type { CardContent, OpAnswer, SqlDriver, TransientOp, Tx } from '../store/index.ts';
@@ -133,6 +136,22 @@ export interface LedgerPort {
   unproven?(t: Tx, deviceId: string, entries: ClientEntry[]): void;
 }
 
+/** What the owner has said was never theirs. */
+export interface Disowned {
+  /** The device, and those that came in through it. All of them have ended. */
+  devices: readonly string[];
+  /** The runs that took words or an answer from one of them, and every run below these. */
+  runs: readonly string[];
+  /** The device of the owner that said so. */
+  by: string;
+  /** What they did while the owner was still asked about them, and no table of its own says whose it was. */
+  deeds: readonly Deed[];
+}
+/**
+ * Takes back what these devices began. It answers with what the owner is to know of it, one sentence for each thing; they
+ * stand on one card.
+ */
+export type OnDisowned = (t: Tx, d: Disowned) => readonly string[];
 export type OnRevoked = (t: Tx, deviceId: string, o: { approvalOnly: boolean; keyIds: string[] }) => void;
 export interface DeviceService {
   /** Revoked ones too, with `state` and `revokedAt`. */
@@ -144,6 +163,11 @@ export interface DeviceService {
   endAgain(t: Tx, o: { deviceId: string; key?: { id: string; why: 'dropped' | 'replaced' } }): void;
   /** In `wire`, through `Host.extend`: runs in the transaction that takes the trust away. */
   onRevoked(fn: OnRevoked): void;
+  /**
+   * In `wire`, through `Host.extend`: runs in the transaction of "This was not me", after every one of these devices has
+   * ended, in the order in which the modules were wired.
+   */
+  onDisowned(fn: OnDisowned): void;
   /**
    * The kinds of the devices that sent what the owner said to this run or to one of its family, as far as the runs have
    * taken it. A run that holds `cli` asks before each effect (SH-5); L06 does that.
@@ -245,11 +269,11 @@ export type CardAnswer = (
   c: CallContext,
 ) => 'final' | { final: CardContent['body'] } | 'stays' | { stays: AnswerRef };
 export type ExpandRef = (t: Tx, id: string, deviceId: string) => Json;
-/** Does what a button of a `notice` asks, in the transaction of the answer. 'stays': the card has more to offer. */
+/** Does what a button of a `notice` asks, in the transaction of the answer. 'stays': the act saw to the card itself. */
 export type NoticeAct = (
   t: Tx,
   card: CardRecord,
-  action: 'undo' | 'undo_all' | 'raise',
+  action: 'undo' | 'undo_all' | 'raise' | 'not_me',
   c: CallContext,
 ) => 'final' | 'stays' | undefined;
 /**
@@ -258,12 +282,25 @@ export type NoticeAct = (
  */
 export type Acknowledged = (t: Tx, card: CardRecord) => void;
 
+/**
+ * Looked at before every request, upload and stream, after its device is known and before a body is read; `device` is
+ * null on a route that is open to strangers. It throws what the caller is told (R-245).
+ */
+export type RequestCheck = (id: RouteId, device: Device | null) => void;
+
 export const transients = new Registry<string, TransientHandler<unknown>>('transient route');
 export const sockets = new Registry<SocketRoute, SocketHandler>('socket');
 export const cardAnswers = new Registry<CardKind, CardAnswer>('answer to a card');
 export const answerRefs = new Registry<string, ExpandRef>('answer reference');
 export const noticeActs = new Registry<string, { act: NoticeAct; alsoSettled: boolean }>('notice');
 export const acknowledged = new Registry<string, Acknowledged>('acknowledged notice');
+export const requestChecks = new Registry<string, RequestCheck>('check before a request');
+
+/** For who has registered a check of requests and begins to refuse: a stream was asked about only when it opened. */
+export interface OpenStreams {
+  /** Asks every check about each open stream, and closes those that one refuses. */
+  askAgain(): void;
+}
 
 declare module '../host.ts' {
   interface PortMap {
@@ -289,6 +326,7 @@ declare module '../host.ts' {
     presence: Presence;
     setupRows: SetupRows;
     pairing: PairingService;
+    openStreams: OpenStreams;
     deltas: DeltaSink;
     gateway: { listen(): Promise<() => Promise<void>> };
   }
