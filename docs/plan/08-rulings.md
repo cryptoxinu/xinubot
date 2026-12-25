@@ -6795,3 +6795,25 @@ site says so". Lane L42e builds and measures it; every lane holds it.
    such words: it cannot stop a bot either.
 
 Tests: `told.*` (L42e), `sites.owner_named` (L89d), `watch.owner_named` (L19a), `support.as_owner` (L46b).
+
+**R-548. A signed form is changed when the owner says so, and then in a copy that nobody has signed.** R-547 holds for
+forms too, and nobody's signature may end up above something that its writer never saw. It holds for every signature: typed,
+drawn or digital, of the owner or of anybody else.
+
+1. **Without an order for exactly this file nothing changes.** The bot leaves a signed form alone.
+2. **With the order it does it, in a new file.** In that copy the signature and its day are taken out, and their fields
+   stand empty. A digital signature is removed as a whole, so that no program calls it broken. The original is never touched.
+3. **The answer says in one sentence** that the copy has to be signed again, and by whom where the form names them. No
+   refusal, no lecture, no question first.
+4. **An old signature never comes back into a changed file.** Told to keep it, the bot says in one sentence that it cannot
+   stand over changed text, and hands over the copy.
+5. **What may be a signature counts as one:** it is taken out and named in the answer.
+6. **What cannot be taken out is something missing.** Where the signature is part of a picture or of the page itself, the
+   bot says so and asks for a blank form.
+7. **The copy goes out only when the owner names it.** A send or an export of the form takes the form.
+
+A publisher's own signature on a blank form is no signature of this kind while it allows fields to be filled; it stays or
+goes as rule 26 of L45 says.
+
+Tests: `pdf.unsigned`, `pdf.drawn`, `pdf.flattened`, `signed_form.daemon` (L45b), and one everyday order in the evals of
+documents.
