@@ -4,14 +4,26 @@ import { parseHTML } from 'linkedom';
 import type { Dom } from '../../src/browser/page/dom.ts';
 import { type RawControl, readControl } from '../../src/browser/page/in-page.ts';
 
+interface Made extends Dom {
+  setAttribute(name: string, value: string): void;
+  append(child: Dom): void;
+}
+/** A page without a browser, with what the tests here use of it. */
+const treeOf = (body: string) =>
+  (
+    parseHTML(`<html><body>${body}</body></html>`) as unknown as {
+      document: { createElement(tag: string): Made; querySelector(selector: string): Made | null };
+    }
+  ).document;
+
 /** What the page says of one field, by the function that runs in it. */
 function fieldWith(label: string, name: string): { isSecret: boolean; value: string } {
-  const { document } = parseHTML('<html><body><p></p></body></html>');
+  const document = treeOf('<p></p>');
   const field = document.createElement('input');
   const said = { 'aria-label': label, name, value: 'K 100' };
   for (const [key, value] of Object.entries(said)) if (value !== '') field.setAttribute(key, value);
   document.querySelector('p')?.append(field);
-  return readControl(field as unknown as Dom);
+  return readControl(field);
 }
 
 test('secrets.whole_words: a harmless word inside another one, or beside a code that was sent, shows no secret', () => {
@@ -63,8 +75,9 @@ test('secrets.whole_words: a harmless word inside another one, or beside a code 
 
 /** What code reads of the control with the id `it` on a page. */
 function controlIn(body: string): RawControl {
-  const { document } = parseHTML(`<html><body>${body}</body></html>`);
-  return readControl(document.querySelector('#it') as unknown as Dom);
+  const it = treeOf(body).querySelector('#it');
+  assert.ok(it !== null);
+  return readControl(it);
 }
 
 test('page.around: a control is read with its dialog, with what stands around that, and with what opened its list', () => {
