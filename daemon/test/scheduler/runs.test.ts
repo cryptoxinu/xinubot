@@ -107,8 +107,19 @@ test('run.model: the one for the background, the first one when it says so, or i
   assert.deepEqual([last['occurrence'], last['why'], x.script.seen.length], ['skipped', 'model', 3]);
   const [held] = x.rows("SELECT holds FROM automations WHERE slug = 'morning'");
   assert.match(String(held?.['holds']), /"model"/);
-  const told = x.rows("SELECT body FROM cards WHERE kind = 'notice' AND body LIKE '%model that was chosen%'");
+  const told = x.rows(
+    "SELECT id, body FROM cards WHERE kind = 'notice' AND body LIKE '%model that was chosen%'",
+  );
   assert.equal(told.length, 1);
+  // The card says it, and once that is put away the inbox still has it.
+  const items = async () => (await x.phone.call('GET', '/inbox'))['items'] as Record<string, unknown>[];
+  assert.deepEqual(await items(), []);
+  x.store.tx((tx) => tx.updateCard(String(told[0]?.['id']), { state: 'resolved', resolvedBy: null }));
+  const [item, ...others] = await items();
+  assert.deepEqual(
+    [item?.['kind'], item?.['slug'], item?.['text'], others],
+    ['automation', 'morning', 'The model that was chosen for it is gone.', []],
+  );
   assert.throws(
     () => make(daily({ models: [{ provider: 'other', model: 'small' }] })),
     /no work without the owner can use/,
@@ -123,4 +134,7 @@ test('budget.asks_first: a run that cannot pay its first request costs nothing a
   assert.equal(x.script.seen.length, 0);
   const [row] = x.rows("SELECT budget_hits FROM automations WHERE slug = 'morning'");
   assert.equal(row?.['budget_hits'], 0);
+  const [told] = x.rows("SELECT body FROM cards WHERE kind = 'notice' AND body LIKE '%automation_budget%'");
+  const [, needs] = /Give it (0\.\d\d) dollars a run/.exec(String(told?.['body'])) ?? [];
+  assert.ok(Number(needs) >= 0.05, String(told?.['body']));
 });

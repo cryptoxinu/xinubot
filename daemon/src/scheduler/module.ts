@@ -16,6 +16,7 @@ import { type AutomationId, accountsOf } from './automation.ts';
 import { morningCard, tellHeld, workBehind } from './attention.ts';
 import { ownerBack } from './away.ts';
 import { answerDigest, askSections, composeBrief, registerBriefGate } from './brief.ts';
+import { convert, offerCode } from './convert-offer.ts';
 import { AutomationFiles } from './digest.ts';
 import { nextExpected } from './expected.ts';
 import type { TaskForm } from './forms.ts';
@@ -24,9 +25,11 @@ import { type Fired, type Firing, fire, foldedIn, labelsOfAll } from './occurren
 import { Outcomes } from './outcomes.ts';
 import { registerReminderJob } from './reminder-job.ts';
 import { Reminders } from './reminders.ts';
+import { isImmediate } from './registries.ts';
 import { judge } from './right.ts';
-import { mountScheduler } from './routes.ts';
+import { mountScheduler, waitingItems } from './routes.ts';
 import { findAutomation, readOccurrence } from './rows.ts';
+import { RunLog } from './run-log.ts';
 import { Scheduler, type SchedulerParts } from './scheduler.ts';
 import { SandboxedScripts, type Scripts } from './scripts.ts';
 import { heldFirings } from './upcoming.ts';
@@ -83,7 +86,19 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       registerSystemJob('reminders.sweep', 'daily@04:35', () => Promise.try(() => reminders.sweep()));
 
       h.provide('automations', versions);
-      h.provide('automationApplier', versions);
+      h.provide('automationApplier', {
+        accept(t, given, o) {
+          const turn = convert(t, given, o.deviceId);
+          if (turn === null) return versions.accept(t, given, o);
+          queueMicrotask(() => p.notify(turn.threadId));
+          return turn.taken;
+        },
+      });
+      const offers = { ...p, proposals: () => h.port('proposals'), tools: () => h.port('toolRegistry') };
+      registerSystemJob('automations.offers', 'daily@04:40', () =>
+        Promise.try(() => h.store.tx((t) => offerCode(offers, t))),
+      );
+      registerSystemJob('automations.log', 'daily@04:45', () => p.runLog.renew());
       h.provide('automationDigests', versions);
       h.provide('holds', holds);
       const decisions = new Decisions({ store: () => h.store, log: () => h.log });
@@ -108,8 +123,11 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       onCardAnswer('digest', answerDigest);
       h.provide('reminders', reminders);
       h.provide('fire', (t, id, f) => {
-        const how = fire(p, t, id, f);
+        const a = inForce(p, t, id);
+        const alone = a !== null && isImmediate(a.trigger);
+        const how = fire(p, t, id, f, { alone });
         // It looks after this transaction, and finds nothing when that is rolled back.
+        if (alone) scheduler?.startNow(id);
         pulse();
         return how;
       });
@@ -117,6 +135,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         'heldFirings',
         heldFirings((fn) => h.store.readTx(fn)),
       );
+      h.provide('inboxItems', waitingItems(p));
       mountScheduler({
         ...{ p, versions, reminders, holds, pulse },
         authority: () => h.port('ownerAuthority'),
@@ -156,7 +175,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
   };
 }
 
-function partsOf(h: Host, o: SchedulerOptions): SchedulerParts {
+function partsOf(h: Host, o: SchedulerOptions): SchedulerParts & { runLog: RunLog } {
   const scripts =
     o.scripts ??
     new SandboxedScripts({
@@ -165,6 +184,7 @@ function partsOf(h: Host, o: SchedulerOptions): SchedulerParts {
       developer: developerTools(),
     });
   return {
+    runLog: new RunLog({ store: () => h.store, clock: h.clock }, join(o.dir.root, 'logs', 'automations')),
     ...{ store: () => h.store, clock: h.clock, log: () => h.log, newId: idMaker(h.clock) },
     ...{ home: () => h.port('homeRepo'), files: new AutomationFiles(join(o.dir.root, 'home')) },
     ...{ roster: () => h.port('roster'), mandates: () => h.port('mandates'), blobs: () => h.port('blobs') },
@@ -172,6 +192,7 @@ function partsOf(h: Host, o: SchedulerOptions): SchedulerParts {
     ...{ taskForm: () => h.optional('taskForm'), runTask: () => h.optional('taskRunner') },
     ...{ scripts: () => scripts, fetchPage: () => h.optional('fetchPage') },
     ...{ probe: () => h.port('hostSample'), notify: (threadId) => h.port('engine').notify(threadId) },
+    firstCost: () => h.optional('firstCost'),
   };
 }
 

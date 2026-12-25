@@ -1,6 +1,6 @@
 import { fault } from '../engine/fault.ts';
 import { waitsFor } from '../engine/budget.ts';
-import { type Reader, isPaused } from '../engine/rows.ts';
+import { isPaused } from '../engine/rows.ts';
 import type { HostProbe } from '../engine/types.ts';
 import { Wakes } from '../engine/wakes.ts';
 import { ownerZone } from '../engine/zone.ts';
@@ -13,7 +13,8 @@ import { formOf } from './forms.ts';
 import { type StoredHolds, inForce } from './holds.ts';
 import { moved, tooLate } from './missed.ts';
 import { advance, begin, foldedIn, move, setNext, takeBack } from './occurrences.ts';
-import type { Fired, Outcomes } from './outcomes.ts';
+import { type FirstCost, offeredBudget } from './offer.ts';
+import type { Asked, Fired, Outcomes } from './outcomes.ts';
 import { isImmediate, isOnTime } from './registries.ts';
 import { REFUSED, type Refusal, isBotThere, judge } from './right.ts';
 import {
@@ -26,7 +27,8 @@ import {
   patchStored,
   readOccurrence,
 } from './rows.ts';
-import { endedRuns } from './runs.ts';
+import type { RunLog } from './run-log.ts';
+import { type Ended, endedRuns } from './runs.ts';
 import type { Versions } from './versions.ts';
 import { type Found, type WorkParts, doWork } from './works.ts';
 
@@ -51,6 +53,8 @@ const WAKES_IT = new Set([
 export interface SchedulerParts extends WorkParts {
   probe: () => HostProbe;
   notify: (threadId: string) => void;
+  firstCost: () => FirstCost | null;
+  runLog: Pick<RunLog, 'more'>;
 }
 interface AtWork {
   abort: AbortController;
@@ -153,17 +157,39 @@ export class Scheduler {
     const store = this.#p.store();
     if (store.readTx(isPaused)) return this.#wakes.set('next', null, () => {});
     for (const e of store.readTx(endedRuns)) {
-      const isMorning = store.readTx((r) => this.#isMorning(r, readOccurrence(r, e.id)));
-      const sections = isMorning ? await askSections(this.#p) : undefined;
-      store.tx((t) => this.#outcomes.settled(t, e, sections));
+      const more = await this.#askedFor(e);
+      store.tx((t) => this.#outcomes.settled(t, e, more));
     }
     this.#fireDue();
     const again = await this.#startDue();
     this.#sleep(again);
+    await this.#p.runLog.more().catch((e: unknown) => this.#p.log().error('scheduler.run_log', e));
   }
 
-  #isMorning(r: Reader, id: AutomationId): boolean {
-    return inForce(this.#p, r, id)?.brief === true;
+  /**
+   * What fires at once does not wait for a pass, which may be asking others for something: its code begins right after
+   * the commit (CHANGES 406). One that finds another of its automation at work is taken up when that ends.
+   */
+  startNow(id: AutomationId): void {
+    queueMicrotask(() => {
+      if (!this.#open || this.#p.store().readTx(isPaused)) return;
+      const o = this.#waiting().find((x) => x.bot === id.bot && x.slug === id.slug);
+      if (o !== undefined) this.#start(o.id);
+    });
+  }
+
+  /** What the end of this run needs of others, who take their time: it is asked for before the transaction. */
+  async #askedFor(e: Ended): Promise<Asked> {
+    const a = this.#p.store().readTx((r) => {
+      const o = readOccurrence(r, e.id);
+      const own = inForce(this.#p, r, o);
+      return own === null ? null : { bot: o.bot, ...own };
+    });
+    if (a?.brief === true) return { sections: await askSections(this.#p) };
+    if (a === null || !e.reason.endsWith('.no_request')) return {};
+    return {
+      offered: await offeredBudget(this.#p.firstCost(), a, { bot: a.bot, space: a.delivery.space }),
+    };
   }
 
   // -- What the clock fires

@@ -80,6 +80,19 @@ export function tellIn(p: Parts, t: Tx, s: Stored): string {
   return own ?? noticeThread(t, [s.space]) ?? threadFor(p, t, s, inForce(p, t, s) ?? { name: s.slug });
 }
 
+/** Causes that end by nothing but the owner's word. */
+const WAITS_FOR_OWNER = ['budget', 'failures', 'restore', 'check_failed', 'model'];
+/** Those that stand until the owner starts them, and whose card they have put away. */
+export const waitingForOwner = (r: Reader): Stored[] =>
+  automationsWhere(r, "enabled = 1 AND holds <> '[]'").filter((s) => {
+    const card = meta(r, cardKey(s));
+    return (
+      s.holds.some((h) => WAITS_FOR_OWNER.includes(h.cause)) &&
+      (card === null ||
+        r.prepare("SELECT 1 AS n FROM cards WHERE id = ? AND state = 'open'").get([card]) === undefined)
+    );
+  });
+
 export class StoredHolds implements Holds {
   readonly #p: Parts;
   readonly #ended: () => void;

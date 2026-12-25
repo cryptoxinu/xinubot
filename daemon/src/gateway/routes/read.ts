@@ -105,7 +105,7 @@ export function mountReads(p: Parts): void {
       const cards = t.prepare("SELECT * FROM cards WHERE state = 'open' ORDER BY created_at, id").all();
       const { counts, badge } = h().store.inbox(c.deviceId);
       return ok({
-        ...{ counts, badge, items: [] },
+        ...{ counts, badge, items: h().optional('inboxItems')?.(t, seen) ?? [] },
         cards: cards.map(cardRecord).filter((x) => cardWaits(x) && seen.thread(x.threadId)),
       });
     },

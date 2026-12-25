@@ -22,6 +22,7 @@ import {
   parseAutomation,
   readAutomation,
 } from './automation.ts';
+import { lapseOffers } from './convert-offer.ts';
 import { type CostLine, costLine } from './cost-line.ts';
 import { refOf } from './digest.ts';
 import { formOf, requireForm } from './forms.ts';
@@ -289,6 +290,7 @@ export class Versions implements Automations, AutomationDigests {
       ...(why.by === 'signed' ? { mandateId: null } : {}),
       ...(isNew || why.by !== 'free' ? { enabled: true } : {}),
     });
+    lapseOffers(t, id, this.#proposals());
     this.#arm(t, id, before, a, isNew || !s.enabled);
     if (why.by === 'signed') this.#endHolds(t, id);
     announce(t, id);
@@ -491,6 +493,7 @@ export class Versions implements Automations, AutomationDigests {
     if (findAutomation(t, id) === null) return;
     this.disable(t, id, 'removed');
     for (const p of this.#waiting(t, id)) this.#proposals().lapse(t, p.id);
+    lapseOffers(t, id, this.#proposals());
     t.prepare('DELETE FROM automations WHERE bot = ? AND slug = ?').run([id.bot, id.slug]);
   }
 

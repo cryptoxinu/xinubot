@@ -61,6 +61,7 @@ ALTER TABLE occurrences ADD COLUMN ended_at INTEGER;
 -- Those of what fired it.
 ALTER TABLE occurrences ADD COLUMN labels TEXT CHECK (labels IS NULL OR json_valid(labels));
 CREATE INDEX occurrences_of ON occurrences (bot, automation, created_at);
+CREATE INDEX occurrences_ended ON occurrences (ended_at) WHERE ended_at IS NOT NULL;
 CREATE INDEX occurrences_folded ON occurrences (folded_into) WHERE folded_into IS NOT NULL;
 CREATE INDEX occurrences_by_run ON occurrences (run_id) WHERE run_id IS NOT NULL;
 CREATE INDEX deliveries_by_card ON deliveries (card_id);

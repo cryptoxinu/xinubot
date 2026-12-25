@@ -12,6 +12,7 @@ import type {
   HealthResult,
   HouseNow,
   Json,
+  JsonObject,
   MandateSelection,
   MissedEntry,
   OwnerBody,
@@ -21,9 +22,11 @@ import type {
   SignedAuthority,
   SignedPairing,
 } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
 import type { PauseSwitch } from '../engine/types.ts';
 import type { AuditSink, CallContext, EngineControl } from '../ports.ts';
 import { Registry } from '../registry.ts';
+import type { Visibility } from './private.ts';
 import type { CardContent, OpAnswer, SqlDriver, TransientOp, Tx } from '../store/index.ts';
 
 /** The daemon's own key, loaded at the start. */
@@ -255,6 +258,9 @@ export const answerRefs = new Registry<string, ExpandRef>('answer reference');
 export const noticeActs = new Registry<string, { act: NoticeAct; alsoSettled: boolean }>('notice');
 export const acknowledged = new Registry<string, Acknowledged>('acknowledged notice');
 
+/** Those that this device may see. */
+export type InboxItems = (r: Reader, seen: Visibility) => JsonObject[];
+
 declare module '../host.ts' {
   interface PortMap {
     // Required.
@@ -269,6 +275,8 @@ declare module '../host.ts' {
     hostApproval: HostApproval;
     ledgerPort: LedgerPort;
     nextDelivery: NextDelivery;
+    /** What waits for the owner and has no open card: for `GET /inbox`. */
+    inboxItems: InboxItems;
     notify: NotifyPort;
     botList: BotList;
     healthParts: HealthParts;

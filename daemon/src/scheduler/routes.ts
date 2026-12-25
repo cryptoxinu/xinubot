@@ -16,6 +16,7 @@ import type {
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { ownerActed } from '../gateway/owner-act.ts';
+import type { InboxItems } from '../gateway/ports.ts';
 import { Visibility, hidden } from '../gateway/private.ts';
 import type { OwnerAuthority } from '../policy/index.ts';
 import { spacesOf } from '../policy/settings.ts';
@@ -24,7 +25,7 @@ import { type RouteInput, mount } from '../routes.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import { type AutomationId, addressesOf, readAutomation } from './automation.ts';
-import type { StoredHolds } from './holds.ts';
+import { type StoredHolds, holdWords, inForce, waitingForOwner } from './holds.ts';
 import { fire } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import type { ReminderEdit, Reminders } from './reminders.ts';
@@ -47,14 +48,26 @@ interface RouteParts {
   pulse: () => void;
 }
 
+/** An automation that was asked for, or that works, in a thread of another device is nobody else's to see. */
+const isShown = (seen: Visibility, s: Stored): boolean =>
+  [s.threadId, s.originThread].every((x) => x === null || seen.thread(x));
+/** The automations among what waits for the owner. */
+export const waitingItems =
+  (p: Parts): InboxItems =>
+  (r, seen) =>
+    waitingForOwner(r)
+      .filter((s) => isShown(seen, s))
+      .map((s) => ({
+        ...{ kind: 'automation', bot: s.bot, slug: s.slug, name: inForce(p, r, s)?.name ?? s.slug },
+        text: s.holds.map((h) => holdWords(h.cause)).join(' '),
+        since: Math.min(...s.holds.map((h) => h.since)),
+      }));
+
 /** What the owner sees and does in an app. Only a version that asks needs a key; everything else needs the device. */
 export function mountScheduler(o: RouteParts): void {
   const { p, versions, reminders, holds, pulse } = o;
   const after = (): void => pulse();
 
-  /** An automation that was asked for, or that works, in a thread of another device is nobody else's to see. */
-  const isShown = (seen: Visibility, s: Stored): boolean =>
-    [s.threadId, s.originThread].every((x) => x === null || seen.thread(x));
   function named(r: Reader, params: RouteInput['params'], c: CallContext): Stored {
     const s = findAutomation(r, idOf(params));
     return s === null || !isShown(new Visibility(r, c.deviceId), s) ? hidden('automation') : s;

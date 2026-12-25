@@ -91,12 +91,12 @@ function insert(p: Parts, t: Tx, id: AutomationId, e: Entry): string {
   return own;
 }
 
-/** Rules 9 and 11, in the transaction of whoever noticed it. */
-export function fire(p: Parts, t: Tx, id: AutomationId, f: Firing): Fired {
+/** Rules 9 and 11, in the transaction of whoever noticed it. `alone`: it stands for itself, whatever waits. */
+export function fire(p: Parts, t: Tx, id: AutomationId, f: Firing, { alone = false } = {}): Fired {
   if (isThere(t, id, f.key)) return 'repeat';
   const now = p.clock.now();
   const dueAt = f.dueAt ?? now;
-  const into = dueAt > now ? null : waiting(t, id, now);
+  const into = alone || dueAt > now ? null : waiting(t, id, now);
   insert(p, t, id, {
     ...{ key: f.key, dueAt, firing: f, state: into === null ? 'due' : 'coalesced' },
     ...(into === null ? {} : { into, reason: 'folded' }),

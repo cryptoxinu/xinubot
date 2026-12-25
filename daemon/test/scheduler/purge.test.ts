@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { Reminders } from '../../src/scheduler/reminders.ts';
 import type { Asked } from '../../src/scheduler/versions.ts';
 import { purgeModule } from '../../src/memory/purge/module.ts';
 import { automation } from '../support/automations.ts';
+import { rest } from '../support/engine-start.ts';
 import { DAY, type SchedulerLab, schedulerLab } from '../support/scheduler-lab.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 
@@ -23,13 +23,12 @@ async function start(t: TestContext, words: string) {
       `INSERT INTO threads (id, bot, space, title, session_no, labels, taint_sources, created_at)
        VALUES (?, 'primary', 'personal', '', 1, ?, '[]', 0)`,
     ).run([threadId, JSON.stringify(NO_LABELS)]);
-    const id = b.newId('msg');
-    x.putMessage({
-      ...{ id, threadId, role: 'owner', source: 'owner', origin: 'owner' },
+    return x.acceptOwnerMessage({
+      ...{ deviceId: b.phone.deviceId, clientOpId: 'said', threadId },
       blocks: [{ type: 'text', text: words, inputKind: 'typed' }],
-    });
-    return id;
+    }).messageId;
   });
+  await rest();
   return { lab, from, message };
 }
 async function forget(lab: SchedulerLab, refs: string[], also: boolean): Promise<void> {
@@ -44,11 +43,7 @@ test('purge.reminder: one that names what is forgotten never comes, and the othe
   const { lab, from, message } = await start(t, 'Remind me of the quokkatown ledger.');
   const make = (text: string) =>
     lab.b.tx((x) =>
-      (lab.b.port('reminders') as Reminders).make(
-        x,
-        { space: 'personal', text, when: { at: '2027-01-19T09:00' } },
-        from,
-      ),
+      lab.b.port('reminders').make(x, { space: 'personal', text, when: { at: '2027-01-19T09:00' } }, from),
     );
   const [gone, stays] = [make('The quokkatown ledger'), make('Water the plants')];
   await forget(lab, [message], true);

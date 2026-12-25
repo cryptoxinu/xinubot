@@ -44,6 +44,14 @@ export interface Fired {
   all: readonly Occurrence[];
 }
 
+/** What was asked of others before a run is settled. */
+export interface Asked {
+  /** For the morning card. */
+  sections?: Sections;
+  /** For one whose money was too little for its first request: what it needs. */
+  offered?: Automation['budget'];
+}
+
 /** What becomes of a firing, each in one transaction with everything that hangs on it (rules 16 to 18, 22, 24, 28, 30). */
 export class Outcomes {
   readonly #p: Parts;
@@ -182,8 +190,8 @@ export class Outcomes {
     awayTold(t);
   }
 
-  /** The run of a firing is over. `sections` were asked for before, for the morning card. */
-  settled(t: Tx, e: Ended, sections: Sections = NO_SECTIONS): void {
+  /** The run of a firing is over. */
+  settled(t: Tx, e: Ended, { sections = NO_SECTIONS, offered }: Asked = {}): void {
     const o = readOccurrence(t, e.id);
     if (o.state !== 'running') return;
     const s = findAutomation(t, o);
@@ -210,7 +218,7 @@ export class Outcomes {
         ]);
         return;
       case 'out_of_budget':
-        return this.#outOfBudget(t, f, e.reason);
+        return this.#outOfBudget(t, f, e.reason, offered);
       case 'failed':
       case 'outcome_unknown':
         return this.#badly(t, f, e.reason === '' ? e.state : e.reason);
@@ -222,18 +230,20 @@ export class Outcomes {
     }
   }
 
-  #outOfBudget(t: Tx, { s, a, all }: Fired, why: string): void {
+  #outOfBudget(t: Tx, { s, a, all }: Fired, why: string, offered?: Automation['budget']): void {
     const [o] = all;
     if (o === undefined) return;
     move(this.#p, t, o.id, 'failed', { reason: 'out_of_budget' });
     const [limit, sent] = why.split('.', 2);
     // Any other limit is not of its making, and whoever keeps it tells of it.
     if (limit !== 'run' && limit !== 'automation') return;
-    const own = limit === 'run' ? a.budget.perRunMicro : a.budget.perDayMicro;
+    const [name, unit] =
+      limit === 'run' ? (['perRunMicro', 'a run'] as const) : (['perDayMicro', 'a day'] as const);
+    const own = a.budget[name];
     if (sent === 'no_request') {
       this.tell(
         ...([t, s, 'automation_budget'] as const),
-        `“${a.name}” cannot begin: ${dollars(own)} ${limit === 'run' ? 'a run' : 'a day'} is less than its first request can cost. Give it more, for example ${dollars(2 * own)}.`,
+        `“${a.name}” cannot begin: ${dollars(own)} ${unit} is less than its first request can cost. Give it ${dollars(Math.max(offered?.[name] ?? 0, 2 * own))} ${unit}.`,
       );
       return;
     }
@@ -242,7 +252,7 @@ export class Outcomes {
     if (budgetHits >= BUDGET_HITS) return this.#holds.add(t, s, 'budget');
     this.tell(
       ...([t, s, 'automation_budget'] as const),
-      `“${a.name}” stopped at its budget of ${dollars(own)} ${limit === 'run' ? 'a run' : 'a day'}. If that happens again, it stands still until you start it.`,
+      `“${a.name}” stopped at its budget of ${dollars(own)} ${unit}. If that happens again, it stands still until you start it.`,
     );
   }
 
