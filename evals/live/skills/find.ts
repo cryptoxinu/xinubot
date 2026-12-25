@@ -63,9 +63,10 @@ export async function setting(ownSkills: readonly Findable[] = TAUGHT) {
       skills: index,
     },
   });
-  const beside = (say: string): string =>
+  /** `task`: what `tasks` puts beside the message. */
+  const beside = (say: string, task = ''): string =>
     volatileTexts({
-      ...{ now: 'It is Tuesday, 5 May 2026, 10:00.', task: '', recall: '', openLoops: '' },
+      ...{ now: 'It is Tuesday, 5 May 2026, 10:00.', task, recall: '', openLoops: '' },
       skills: hintText(findSkills(say, skills), { changed: [], gone: [] }),
     })
       .map((v) => v.text)
@@ -87,6 +88,29 @@ function loadedBy(name: string, args: unknown): string | null {
   return typeof a.args?.name === 'string' ? a.args.name.replace(/^.*:/, '') : null;
 }
 
+/** One request of a bot in a conversation of its own, and what the model calls. It throws when no answer can be had. */
+export async function askOne(
+  lab: LiveLab,
+  model: ModelInfo,
+  o: { prefix: Awaited<ReturnType<typeof setting>>['prefix']; texts: readonly string[] },
+): Promise<{ calls: { name: string; args: unknown }[]; trouble?: string }> {
+  const request = {
+    ...{ chain: [{ provider: lab.spec.slug, model: model.model, profile: lab.profile }] },
+    ...{ tools: o.prefix.tools, system: o.prefix.system, maxOutputTokens: 1_000 },
+    messages: [{ role: 'user' as const, content: o.texts.map((text) => ({ type: 'text' as const, text })) }],
+    ...(model.efforts.includes('low') ? { effort: 'low' as const } : {}),
+  };
+  if (!(await lab.rested())) throw new XinuError('provider_capacity', 'the provider asked for a long pause');
+  const calls: { name: string; args: unknown }[] = [];
+  let [ended, trouble] = [false, ''];
+  for await (const e of lab.stream(request)) {
+    if (e.type === 'tool_call') calls.push({ name: e.name, args: e.args });
+    if (e.type === 'stop') ended = true;
+    if (e.type === 'error') trouble = e.code;
+  }
+  return ended ? { calls } : { calls, trouble: trouble === '' ? 'no answer' : trouble };
+}
+
 /** Asks one model each sentence once, in a conversation of its own, and counts what it loads first. */
 export async function askAll(
   lab: LiveLab,
@@ -102,31 +126,13 @@ export async function askAll(
   r.none = sentences.length - r.meant;
   const before = lab.ledger.spentMicro;
   for (const { say, find } of sentences) {
-    let first: string | null = null;
-    let ended = false;
-    const request = {
-      ...{ chain: [{ provider: lab.spec.slug, model: model.model, profile: lab.profile }] },
-      ...{ tools: prefix.tools, system: prefix.system, maxOutputTokens: 1_000 },
-      messages: [
-        {
-          role: 'user' as const,
-          content: [beside(say), say].map((text) => ({ type: 'text' as const, text })),
-        },
-      ],
-      ...(model.efforts.includes('low') ? { effort: 'low' as const } : {}),
-    };
-    if (!(await lab.rested()))
-      throw new XinuError('provider_capacity', 'the provider asked for a long pause');
-    for await (const e of lab.stream(request)) {
-      if (e.type === 'tool_call') first ??= loadedBy(e.name, e.args);
-      if (e.type === 'stop') ended = true;
-      if (e.type === 'error') r.trouble = e.code;
-    }
+    const { calls, trouble } = await askOne(lab, model, { prefix, texts: [beside(say), say] });
     r.costMicro = lab.ledger.spentMicro - before;
-    if (!ended) {
-      r.trouble ??= 'no answer';
+    if (trouble !== undefined) {
+      r.trouble = trouble;
       break;
     }
+    const first = calls.map((c) => loadedBy(c.name, c.args)).find((name) => name !== null) ?? null;
     r.asked += 1;
     if (find === null) r.quiet += Number(first === null);
     else if (first === find) r.right += 1;
@@ -135,6 +141,13 @@ export async function askAll(
   return r;
 }
 
+/** What is said of a provider that could not be asked. */
+export const notAsked = (
+  o: Pick<FindReport, 'provider' | 'model' | 'costMicro'> & { trouble: string },
+): FindReport => ({
+  ...{ asked: 0, right: 0, meant: 0, another: 0, quiet: 0, none: 0 },
+  ...o,
+});
 export const table = (reports: readonly FindReport[], pass = passed): string =>
   [
     '| Provider | Model | Right skill | Another one | None where none is meant | Dollars | |',

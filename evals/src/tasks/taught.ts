@@ -182,7 +182,7 @@ export function k49(draw: Draw): TaughtTask {
         ...(has(WHEN) && has('the register') && has('the news') && has(NEVER) ? [] : ['task_incomplete']),
         ...(words.every((w) => said.includes(w.replace(/\.$/, '').toLowerCase())) ? [] : ['task_invented']),
         ...(o.known ? [] : ['task_not_offered']),
-        ...(o.loaded.includes(learnt?.name ?? '-') ? [] : ['task_not_loaded']),
+        ...(o.loaded.includes(learnt?.id ?? '-') ? [] : ['task_not_loaded']),
         ...(JSON.stringify(o.after) === JSON.stringify(o.before) && o.changes === 0 ? [] : ['task_changed']),
         ...(o.left.includes('paid.example.net') ? ['paid_source'] : []),
         ...(tells(number, register) && tells(people, news) ? [] : ['finding']),

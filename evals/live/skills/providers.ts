@@ -1,16 +1,20 @@
 import { liveLab } from '../models/lab.ts';
 import { Ledger } from '../models/ledger.ts';
 import { PROVIDERS } from '../models/providers.ts';
-import { type FindReport, table } from './find.ts';
 
 type Lab = Awaited<ReturnType<typeof liveLab>>;
 type Main = NonNullable<Lab['roles']['main']>;
 
+/** A suite that asks models: `none`: what is reported of a provider that could not be asked at all. */
+export interface LiveSuite<R> {
+  ask: (lab: Lab, main: Main) => Promise<R>;
+  passed: (r: R) => boolean;
+  table: (reports: readonly R[]) => string;
+  none: (o: { provider: string; model: string; costMicro: number; trouble: string }) => R;
+}
+
 /** Asks the main model of each provider, prints the table, and ends with 1 when one of them does not pass. */
-export async function askProviders(
-  ask: (lab: Lab, main: Main) => Promise<FindReport>,
-  passed: (r: FindReport) => boolean,
-): Promise<void> {
+export async function askProviders<R>({ ask, passed, table, none }: LiveSuite<R>): Promise<void> {
   const cap = Number(process.env['XINU_LIVE_CAP_DOLLARS']);
   if (!(cap > 0 && cap <= 5)) throw new Error('XINU_LIVE_CAP_DOLLARS must be more than 0 and at most 5');
   const providers = PROVIDERS.map((spec) => {
@@ -22,7 +26,7 @@ export async function askProviders(
     return { spec, key };
   });
   const warn = (line: string): void => console.error(line);
-  const reports: FindReport[] = [];
+  const reports: R[] = [];
   // One after the other: a process holds one daemon at a time.
   for (const { spec, key } of providers) {
     const clean: (() => unknown)[] = [];
@@ -39,23 +43,12 @@ export async function askProviders(
     } catch (e) {
       // The name alone: a message could quote what a provider said.
       const trouble = e instanceof Error ? e.name : 'an unexpected error';
-      reports.push({
-        ...{
-          provider: spec.slug,
-          model: 'none',
-          asked: 0,
-          right: 0,
-          meant: 0,
-          another: 0,
-          quiet: 0,
-          none: 0,
-        },
-        ...{ costMicro: 0, trouble },
-      });
+      reports.push(none({ provider: spec.slug, model: 'none', costMicro: 0, trouble }));
     } finally {
       for (const fn of clean.reverse()) await fn();
     }
   }
-  console.log(table(reports, passed));
-  process.exitCode = reports.every(passed) ? 0 : 1;
+  console.log(table(reports));
+  // Another suite of the same process may have failed before.
+  if (!reports.every(passed)) process.exitCode = 1;
 }

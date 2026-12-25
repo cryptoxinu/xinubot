@@ -16,7 +16,14 @@ export const taskSkills = (): Findable[] =>
   set.taught.map(({ name, say }) => {
     const said = [saidIn('msg_1', [{ type: 'text', text: say, inputKind: 'typed' }])];
     const { task } = madeOf(draftOf(said, []), said, {
-      ...{ places: { siteOf: () => null }, at: 0, taken: new Set<string>(), madeBy: 'owner' as const, name },
+      ...{
+        id: `tsk-${'0'.repeat(26)}`,
+        places: { siteOf: () => null },
+        at: 0,
+        taken: new Set<string>(),
+        madeBy: 'owner' as const,
+        name,
+      },
     });
     const files = new Map(
       filesOf('primary', task, 'personal').map((f) => [
