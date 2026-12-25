@@ -25,7 +25,7 @@ export const AUDIT_KINDS = new Set([
     'mandate',
   ],
   ...['pairing', 'sign_in', 'extension', 'pause', 'resume', 'update', 'purge', 'restore', 'send.reported'],
-  ...['search', 'redaction', 'price.set', 'vault'],
+  ...['search', 'redaction', 'price.set', 'backup', 'ledger', 'vault'],
 ]);
 
 function notedHead(r: Reader): Head | null {

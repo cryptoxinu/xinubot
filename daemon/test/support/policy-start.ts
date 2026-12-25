@@ -116,6 +116,8 @@ export interface PolicyTest {
   start(): Promise<void>;
   /** `meanwhile`: on the database that the old process left, before the next one opens it. */
   crash(meanwhile?: (db: DatabaseSync) => void): Promise<void>;
+  /** `crash`, with work on the files while nothing has them open. */
+  crashWith(files: () => void | Promise<void>): Promise<void>;
   health(): Health[];
   thread(space?: string, bot?: string): string;
   say(threadId: string, text: string | MessageBlock[], by?: Signer): string;
@@ -196,9 +198,11 @@ export async function policyStart(
     tools?: (dir: DataDir) => DaemonModule[];
     /** The last ones, which need the data folder of this test. */
     late?: (dir: DataDir) => DaemonModule[];
+    /** The data folder of an earlier one, with all that is in it. */
+    dir?: DataDir;
   } = {},
 ): Promise<PolicyTest> {
-  const f = fakeStart(t);
+  const f = o.dir === undefined ? fakeStart(t) : fakeStart(t, o.dir);
   const labels = new FakeLabels();
   const worker = new ScriptedWorker();
   const service = new Counting();
@@ -262,7 +266,14 @@ export async function policyStart(
     ...{ f, clock, labels, worker, service, host: free, port, read, tx, start, newId },
     ...{ mail: accountId('mail'), slack: accountId('slack'), server: accountId('server') },
     ...{ texts: accountId('texts'), phone: newSigner(newId('dev')) },
-    async crash(meanwhile) {
+    crash: (meanwhile) =>
+      p.crashWith(() => {
+        if (meanwhile === undefined) return;
+        const db = new DatabaseSync(f.dir.database);
+        meanwhile(db);
+        db.close();
+      }),
+    async crashWith(files) {
       // The old process is gone: nothing of it may write or call any more.
       const e = engine();
       e.stopping = true;
@@ -271,11 +282,7 @@ export async function policyStart(
       f.abandon();
       running = null;
       await rest();
-      if (meanwhile !== undefined) {
-        const db = new DatabaseSync(f.dir.database);
-        meanwhile(db);
-        db.close();
-      }
+      await files();
       await start();
     },
     health: () => running?.health() ?? [],
@@ -578,6 +585,7 @@ export async function policyStart(
   };
 
   await start();
+  if (o.dir !== undefined) return p;
   tx((t) => {
     for (const [name, kind] of ACCOUNTS)
       t.prepare(

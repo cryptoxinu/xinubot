@@ -94,7 +94,7 @@ import XinuVerify
     let lines = GrantWords.lines(term, bot: "Sage", now: samples.now, saysCovers: true)
     #expect(lines[0] == "Send a message to whoever wrote to you first, from me@example.com")
     for line in [
-      "At most 10 a day", "The same text to at most 3 people a day",
+      "At most 10 a day", "The same text to at most 5 people a day",
       GrantWords.sentence(.firstContact), GrantWords.sentence(.invitation),
     ] { #expect(lines.contains(line), "\(line)") }
     let subjects: [(Subject, String)] = [

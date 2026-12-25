@@ -22,6 +22,7 @@ import { acknowledged, cardAnswers } from '../gateway/ports.ts';
 import { StoredGrants } from './grants.ts';
 import { StoredMandates } from './mandates/index.ts';
 import { mandateLine } from './mandates/lines.ts';
+import { STOPPED_THINGS } from './mandates/restored.ts';
 import { mountMandates } from './mandates/routes.ts';
 import { promptPart } from '../prompt/parts.ts';
 import { registerFacts } from './registries.ts';
@@ -117,7 +118,7 @@ function build(h: Host, dir: DataDir) {
   const mandates: StoredMandates = new StoredMandates({
     ...{ clock, audit, bots, newId, store, states, grants: () => grants },
     owner: () => h.optional('ownerSigned'),
-    ledger: () => h.optional('ledgerPort'),
+    ledger: () => h.optional('revocationLedger'),
     redrawAction: (t, actionId) => approvals.redrawOpen(t, actionId),
   });
   const changes: PolicyChanges = new PolicyChanges({
@@ -166,6 +167,9 @@ function build(h: Host, dir: DataDir) {
   followActions({ clock, audit });
   // A server's tool is judged as "any other place" by its name alone, so it has nothing to state.
   registerFacts('mcp:*', '*', []);
+  h.extend('revocationLedger', (l) => {
+    for (const thing of STOPPED_THINGS) l.onStopped(thing, (t, line) => mandates.replay(t, thing, line));
+  });
   h.extend('devices', (d) => d.onRevoked((t, _, { keyIds }) => keysGone(t, keyIds)));
   cardAnswers.add('approval', (t, card, answer) => answers.approval(t, card, answer));
   cardAnswers.add('grant_renewal', (_, __, answer) => answers.dismissed(answer));

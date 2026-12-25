@@ -5,6 +5,7 @@ import { XinuError } from '../../errors.ts';
 import type { Row, SqlValue, Tx } from '../../store/index.ts';
 import { tellGrant } from '../grants.ts';
 import type { MandateParts } from './parts.ts';
+import { noteReduced } from './restored.ts';
 import { raise } from './revisions.ts';
 import { readMandate, termRows } from './rows.ts';
 
@@ -89,6 +90,6 @@ export function shrink(
       numbers: Object.keys(changed),
     },
   });
-  p.ledger()?.mandateReduced?.(t, id, answer.revision);
+  noteReduced(p, t, id, answer.revision);
   return answer;
 }

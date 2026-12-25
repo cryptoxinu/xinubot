@@ -1,17 +1,8 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type {
-  AutomationPutAnswer,
-  AutomationRef,
-  AutomationView,
-  AutomationsAnswer,
-  Json,
-  JsonObject,
-  ReminderAnswer,
-  ReminderCard,
-  UpcomingAnswer,
-} from '@xinu/proto';
+import type { AutomationRef, ReminderCard } from '@xinu/proto';
 import type { Automation } from '../../src/scheduler/automation.ts';
+import { automationApp } from '../support/automation-app.ts';
 import { WHY, automation } from '../support/automations.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
@@ -26,45 +17,10 @@ const card: Turn = calls({
 const TURNS = [card, says('Done.')];
 const logOf = (x: WholeDaemon): string => x.lines.slice(-8).join('');
 
-/** What an app does with work that begins by itself: every one of its routes, over HTTP, with the fields of the contract. */
-function appOf(x: WholeDaemon) {
-  const { phone } = x;
-  const path = (a: { bot?: string; slug: string }, act = ''): string =>
-    `/automations/${a.bot ?? 'primary'}/${a.slug}${act}`;
-  const app = {
-    all: async () => ((await phone.call('GET', '/automations')) as unknown as AutomationsAnswer).automations,
-    one: async (slug: string): Promise<AutomationView> =>
-      (await app.all()).find((a) => a.slug === slug) ?? assert.fail(`there is no ${slug}`),
-    put: async (a: Automation) => {
-      const body = { automation: a as unknown as Json };
-      return (await phone.change('PUT', path(a), body)) as unknown as AutomationPutAnswer;
-    },
-    signed: (...items: AutomationRef[]): JsonObject => ({
-      clientOpId: `enable-${items.map((i) => `${i.slug}-${i.version}`).join('-')}`,
-      authority: phone.own({
-        kind: 'automation',
-        items: items as unknown as Json,
-        purpose: 'enable',
-      }) as unknown as Json,
-    }),
-    enable: (...items: AutomationRef[]) => phone.call('POST', '/automations/enable', app.signed(...items)),
-    state: (slug: string, state: 'pause' | 'disable') =>
-      phone.change('POST', path({ slug }, '/state'), { state }),
-    run: (slug: string) => phone.change('POST', path({ slug }, '/run')),
-    remind: async (body: JsonObject) =>
-      (await phone.change('POST', '/reminders', { bot: 'primary', ...body })) as unknown as ReminderAnswer,
-    reminder: async (slug: string, body: JsonObject) =>
-      (await phone.change('POST', `/reminders/primary/${slug}/state`, body)) as unknown as ReminderAnswer,
-    upcoming: async () =>
-      ((await phone.call('GET', '/reminders/upcoming?limit=20&days=30')) as unknown as UpcomingAnswer)
-        .firings,
-  };
-  return app;
-}
 async function start(t: TestContext, turns: Turn[] = TURNS) {
   const x = await wholeDaemon(t, turns);
   assert.equal(await x.host.need('scheduler'), 'ready', logOf(x));
-  return { x, app: appOf(x) };
+  return { x, app: automationApp(x.phone) };
 }
 const daily = (o: Partial<Automation> = {}): Automation =>
   automation({ prompt: 'Look at the shop.', why: WHY, ...o });
@@ -179,7 +135,7 @@ test('enable.killed: a daemon that dies as the owner signs four has all of them 
       const { x, app } = await start(t, []);
       const refs: AutomationRef[] = [];
       for (const slug of ['one', 'two', 'three', 'four']) refs.push((await app.put(daily({ slug }))).ref);
-      const body = app.signed(...refs);
+      const body = app.signed(refs);
       const count = () => x.rows('SELECT slug FROM automations WHERE enabled = 1').length;
       x.phone.drop();
       const first = await x.asProcess({ XINU_FAULT: `${point}:1` });

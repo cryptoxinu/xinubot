@@ -247,3 +247,30 @@ test('remind.refused and remind.sweep', async (t) => {
   assert.throws(() => lab.stored(made.slug), { code: 'not_found' });
   assert.equal(b.cards('reminder').length, 1);
 });
+
+test('remind.restored: one that rests since a restore comes again when the owner moves it, and says until then that it rests', async (t) => {
+  const { lab, b, make, act, cards, deviceId, from } = await start(t);
+  const [moved, snoozed, left] = [make(), make({ when: { every: 'day', at: '09:00' } }), make()];
+  await lab.pass(DAY);
+  b.tx((x) => b.port('holds').add(x, 'all', 'restore'));
+  const rests = () => act((x, p) => p.list(x, 'primary', ['personal'])).filter((r) => r.held !== undefined);
+  assert.equal(rests().length, 3);
+  assert.match(rests()[0]?.held ?? '', /restored from a backup/);
+
+  act((x, p) => p.edit(x, id(moved), { at: '2h' }, from()));
+  const firingId = cards().find((c) => c.slug === snoozed.slug)?.firingId ?? assert.fail();
+  act((x, p) => p.snooze(x, id(snoozed), { firingId, until: '1h', deviceId }));
+  assert.deepEqual(
+    rests().map((r) => r.slug),
+    [left.slug],
+  );
+  const before = cards().length;
+  await lab.pass(3 * HOUR, HOUR);
+  assert.deepEqual(
+    cards()
+      .slice(before)
+      .map((c) => c.slug)
+      .sort(),
+    [moved.slug, snoozed.slug].sort(),
+  );
+});

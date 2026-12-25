@@ -1201,7 +1201,7 @@
         },
         "folded_into": { "type": "text", "optional": true, "mark": "metadata" },
         "run_id": { "type": "text", "optional": true, "mark": "metadata" },
-        "event_blob": { "type": "text", "optional": true, "mark": "metadata" },
+        "event_blob": { "type": "text", "optional": true, "mark": "content" },
         "created_at": { "type": "integer", "mark": "metadata" },
         "reason": { "type": "text", "optional": true, "mark": "metadata" },
         "started_at": { "type": "integer", "optional": true, "mark": "metadata" },

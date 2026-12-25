@@ -12,7 +12,7 @@ import {
   automationText,
   parseAutomation,
 } from './automation.ts';
-import { inForce } from './holds.ts';
+import { type Holds, holdWords, inForce } from './holds.ts';
 import { nextFiring, zoneOf } from './missed.ts';
 import { fire, move, setNext, settleAhead, skipWaiting } from './occurrences.ts';
 import type { Parts } from './parts.ts';
@@ -55,6 +55,8 @@ export interface Reminder {
   every?: string;
   tz: string;
   late?: boolean;
+  /** Why it does not come now. */
+  held?: string;
 }
 /** What the last act on one was, so that it can be taken back. */
 type Last =
@@ -74,11 +76,13 @@ const gone = (what: string): never => {
 export class Reminders {
   readonly #p: Parts;
   readonly #versions: Versions;
+  readonly #holds: Pick<Holds, 'end'>;
   readonly #pulse: () => void;
 
-  constructor(p: Parts, o: { versions: Versions; pulse: () => void }) {
+  constructor(p: Parts, o: { versions: Versions; holds: Pick<Holds, 'end'>; pulse: () => void }) {
     this.#p = p;
     this.#versions = o.versions;
+    this.#holds = o.holds;
     this.#pulse = o.pulse;
   }
 
@@ -182,7 +186,14 @@ export class Reminders {
         const { text, every } = reminderParams(a.job.params);
         const nextAt = this.nextAt(r, s);
         const tz = a.trigger.kind === 'cron' ? a.trigger.tz : 'owner';
-        return [{ slug: s.slug, text, nextAt, tz, ...(every === undefined ? {} : { every }) }];
+        const held = s.holds.map((h) => holdWords(h.cause)).join(' ');
+        return [
+          {
+            ...{ slug: s.slug, text, nextAt, tz },
+            ...(every === undefined ? {} : { every }),
+            ...(held === '' ? {} : { held }),
+          },
+        ];
       },
     );
   }
@@ -243,6 +254,7 @@ export class Reminders {
   snooze(t: Tx, id: AutomationId, o: { firingId?: string; until: string; deviceId: string }): ReminderAnswer {
     const { s, a } = this.#read(t, id);
     if (!s.enabled) gone('this reminder is done');
+    this.#wakes(t, s, 'owner');
     const at = snoozeUntil(o.until, ownerZone(t), this.#p.clock.now());
     const f = this.#firing(t, s, a, o.firingId, 'snoozed');
     // A snooze of a snooze goes back to the firing that both are of.
@@ -269,7 +281,12 @@ export class Reminders {
     return this.answer(t, id);
   }
 
+  /** One that rests since a restore and that the owner sets anew comes again. A free one could be made anew, too. */
+  #wakes(t: Tx, s: Stored, by: Asked['by']): void {
+    if (by === 'owner' || s.authority?.by === 'free') this.#holds.end(t, s, 'restore');
+  }
   edit(t: Tx, id: AutomationId, e: ReminderEdit, from: Asked): ReminderAnswer {
+    this.#wakes(t, readStored(t, id), from.by);
     const { s, a } = this.#read(t, id);
     const { text: said, ...asked } = e;
     const text = said ?? reminderParams(a.job?.params ?? {}).text;

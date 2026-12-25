@@ -1,0 +1,64 @@
+import { join } from 'node:path';
+import type { DaemonModule, Host } from '../host.ts';
+import { registerResumeGuard } from '../engine/registry.ts';
+import type { DataDir } from '../store/datadir.ts';
+import { Ledger } from './ledger.ts';
+import { endTrust } from './trust.ts';
+
+/** Before the part that purges (L12) and before anything listens. */
+export function ledgerModule(o: { dir: DataDir }): DaemonModule {
+  let ledger: Ledger | null = null;
+  return {
+    name: 'ledger',
+    core: true,
+    requires: ['engine', 'identity', 'devices', 'policyChanges', 'audit'],
+    wire(h: Host) {
+      const made = new Ledger({
+        ...{ clock: h.clock, log: h.log, path: join(o.dir.root, 'ledger', 'revocations.jsonl') },
+        store: () => h.store,
+        identity: () => h.port('identity'),
+        audit: () => h.port('audit'),
+        purger: () => h.optional('purger'),
+        backups: () => h.optional('backupService'),
+        pause: () => h.port('engine').pause('ledger'),
+        whole: (t) => h.optional('mandates')?.reconciled(t),
+        end: (t, e) =>
+          endTrust(t, e, {
+            ...{ devices: h.port('devices'), policy: h.port('policyChanges'), stops: made.stops },
+          }),
+      });
+      ledger = made;
+      h.provide('revocationLedger', made);
+      h.provide('ledgerPort', made);
+      h.provide('ledgerCopy', made);
+      h.provide('ledgerReplay', made);
+      registerResumeGuard('ledger', (r) => {
+        const count = made.awaited(r).length;
+        if (count === 0) return null;
+        const who = count === 1 ? 'one device' : `${count} devices`;
+        return {
+          reason: 'ledger_missing',
+          text: `the backup came without the list of what was removed. Pair ${who} again, or revoke what will not return`,
+        };
+      });
+    },
+    async reconcile(h) {
+      if (ledger === null) return;
+      const restore = h.optional('restoreSteps');
+      try {
+        const all = ledger;
+        await all.reconcile(async (done) => restore?.replayed(done, all.purges()));
+      } catch (e) {
+        restore?.failed(e);
+        throw e;
+      }
+    },
+    work() {
+      ledger?.begin();
+      return Promise.resolve();
+    },
+    async stop() {
+      await ledger?.close();
+    },
+  };
+}

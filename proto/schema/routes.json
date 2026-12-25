@@ -217,7 +217,8 @@
         "name": { "type": "string" },
         "at": { "$ref": "common.json#/$defs/Millis" },
         "kept": { "type": "boolean" },
-        "stale": { "type": "boolean" }
+        "stale": { "type": "boolean" },
+        "damaged": { "type": "integer", "minimum": 1, "description": "So many of its files cannot be opened." }
       }
     },
     "BackupStatus": {
@@ -231,6 +232,8 @@
         "lastDrillAt": { "$ref": "common.json#/$defs/Millis" },
         "drillDueAt": { "$ref": "common.json#/$defs/Millis" },
         "sets": { "type": "array", "items": { "$ref": "#/$defs/BackupSet" } },
+        "filesLost": { "type": "integer", "minimum": 1, "description": "Damaged on the Mac, in no backup, and not let go by the owner." },
+        "filesToPutBack": { "type": "integer", "minimum": 1, "description": "Damaged on the Mac, good in the backup, and two attempts to put them back did not work, or there is no key for one." },
         "destination": { "type": "string" },
         "ledger": { "type": "string" }
       }
@@ -1212,7 +1215,13 @@
       "additionalProperties": false,
       "required": ["automations"],
       "properties": {
-        "automations": { "type": "array", "items": { "$ref": "#/$defs/AutomationView" }, "maxItems": 2000 }
+        "automations": { "type": "array", "items": { "$ref": "#/$defs/AutomationView" }, "maxItems": 2000 },
+        "resting": {
+          "description": "What rests since a restore, reminders too. The purpose restore takes each ref as it is, 500 under one signature.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/AutomationSheet" },
+          "maxItems": 20000
+        }
       }
     },
     "AutomationPutAnswer": {

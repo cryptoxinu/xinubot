@@ -7,6 +7,9 @@ import { type TestContext, test } from 'node:test';
 import type { GrantBody } from '@xinu/proto';
 import { epochOf } from '../../../src/engine/rows.ts';
 import { mint, putGrant } from '../../../src/policy/minting.ts';
+import type { PortMap } from '../../../src/host.ts';
+import type { StoppedThing } from '../../../src/policy/mandates/restored.ts';
+import { NOBODY } from '../../support/fake-ledger.ts';
 import { DAY, type MandateLab, LEE, SAM, mandateLab, reserve, spend } from '../../support/mandate-lab.ts';
 import { newNonce } from '../../support/signer.ts';
 
@@ -25,7 +28,11 @@ const bringBack = (db: DatabaseSync, file: string): void => {
 };
 
 test('mandate.restore: nothing from a backup counts before it is signed again', async (t) => {
-  const lab = await mandateLab(t);
+  const lines: [string, string][] = [];
+  const ledger = { ...NOBODY, stopped: (_: unknown, ...line: [string, string]) => void lines.push(line) };
+  const lab = await mandateLab(t, {
+    wire: (h) => h.provide('revocationLedger', ledger as unknown as PortMap['revocationLedger']),
+  });
   const { p } = lab;
   const folder = mkdtempSync(join(tmpdir(), 'xinu-mandate-restore-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
@@ -42,19 +49,33 @@ test('mandate.restore: nothing from a backup counts before it is signed again', 
 
   // What happened after the backup, and what the devices know of it.
   await lab.stop(stopped);
-  const { revision } = await lab.shrink(reduced, { awayDays: 1 });
+  await lab.shrink(reduced, { awayDays: 1 });
   const w = await lab.bound(kept);
   spend(w.ctx, DOLLAR);
   for (let i = 0; i < 3; i++) await p.act(w.ctx, lab.replyIn('th-3', `Text ${i}`));
   await p.crash((db) => bringBack(db, file));
   assert.equal(lab.view(stopped).state, 'in_force', 'as the backup says');
-  p.tx((t) => {
-    p.port('grants').suspendAll(t);
-    lab.m.replay(t, stopped);
-    lab.m.replay(t, reduced, revision);
-    lab.m.replay(t, kept, 1);
-    lab.m.replay(t, p.newId('mnd'));
-  });
+  assert.deepEqual(
+    lines.map(([thing, line]) => [thing, line.split(':')[0]]),
+    [
+      ['mandate', stopped],
+      ['mandate_reduced', reduced],
+    ],
+  );
+  const again = (...more: [string, string][]): void =>
+    p.tx((t) => [...lines, ...more].forEach(([thing, line]) => lab.m.replay(t, thing as StoppedThing, line)));
+  const epoch = p.read(epochOf);
+  p.tx((t) => p.port('grants').suspendAll(t));
+  // Twice, for a start that is cut off goes through them once more.
+  const all = (): void =>
+    again(
+      ['mandate_reduced', `${kept}:1:${epoch - 1}`],
+      ['mandate_reduced', `${kept}:9:${epoch}`],
+      ['mandate', `${p.newId('mnd')}:${epoch - 1}`],
+    );
+  all();
+  all();
+  assert.equal(lines.length, 2, 'what the ledger says is not written there again');
   const states = [stopped, reduced, kept].map((id) => [lab.view(id).state, lab.view(id).why]);
   assert.deepEqual(states, [
     ['stopped', 'owner'],
@@ -74,14 +95,24 @@ test('mandate.restore: nothing from a backup counts before it is signed again', 
   // The limits of the system came from the backup too, and the owner signs them again.
   for (const key of ['day', 'run', 'month', 'unattended_day']) lab.limit(key, 100);
   // Nobody knows what the day has seen: its money and its counts are used up until somebody does.
-  const again = await lab.bound(kept, { thread: p.thread() });
+  const work = await lab.bound(kept, { thread: p.thread() });
   assert.deepEqual([lab.view(kept).left.dayMicro, lab.view(kept).left.monthMicro], [0, 0]);
-  assert.equal(reserve(again.ctx, 1).ok, false);
+  assert.equal(reserve(work.ctx, 1).ok, false);
   assert.equal(lab.view(kept).terms[0]?.leftToday, 0);
-  assert.equal(await lab.answer(again, lab.replyIn('th-3')), 'ask');
+  assert.equal(await lab.answer(work, lab.replyIn('th-3')), 'ask');
   p.tx((t) => lab.m.reconciled(t));
-  assert.equal(reserve(again.ctx, 1).ok, true);
-  assert.equal(await lab.answer(again, lab.replyIn('th-3')), 'allow');
+  assert.ok(lab.view(kept).left.monthMicro > 0);
+  assert.equal(reserve(work.ctx, 1).ok, false, 'the day is over first');
+  p.clock.set(DAY);
+  const next = await lab.bound(kept, { thread: p.thread() });
+  assert.equal(reserve(next.ctx, 1).ok, true);
+  assert.equal(await lab.answer(next, lab.replyIn('th-3')), 'allow');
+  // Signed since: a line from before the restore that comes late takes nothing back.
+  again(['mandate', `${kept}:${epoch - 1}`]);
+  assert.equal(lab.view(kept).state, 'in_force');
+  // One of this epoch is a stop whose own transaction failed.
+  again(['mandate', `${kept}:${epoch}`]);
+  assert.equal(lab.view(kept).state, 'stopped');
 });
 
 /** A standing grant as it was signed before there were mandates, and as the migration leaves it. */

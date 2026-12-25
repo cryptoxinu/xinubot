@@ -32,7 +32,7 @@ import type { ReminderEdit, Reminders } from './reminders.ts';
 import { type Stored, findAutomation } from './rows.ts';
 import { keepHeld, upcoming } from './upcoming.ts';
 import type { Asked, Versions } from './versions.ts';
-import { viewsOf, whyNotNow } from './view.ts';
+import { restingOf, viewsOf, whyNotNow } from './view.ts';
 import type { WhenAsked } from './when.ts';
 
 const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, response });
@@ -79,7 +79,12 @@ export function mountScheduler(o: RouteParts): void {
   mount<RouteInput, AutomationsAnswer>('GET /automations', {
     handle(t, _, c) {
       const seen = new Visibility(t, c.deviceId);
-      return ok({ automations: viewsOf(p, t, versions, { shows: (s) => isShown(seen, s) }) });
+      const shows = (s: Stored): boolean => isShown(seen, s);
+      const resting = restingOf(t, versions, shows);
+      return ok({
+        automations: viewsOf(p, t, versions, { shows }),
+        ...(resting.length === 0 ? {} : { resting }),
+      });
     },
   });
 

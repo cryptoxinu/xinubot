@@ -1,4 +1,4 @@
-import type { AutomationLast, AutomationView } from '@xinu/proto';
+import type { AutomationLast, AutomationSheet, AutomationView } from '@xinu/proto';
 import { waitsFor } from '../engine/budget.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { LimitName } from '../engine/types.ts';
@@ -79,7 +79,7 @@ function nextOf(p: Parts, s: Stored, a: Automation, owner: string): number[] {
 /** The sheet that starts it again, when only a signature does. */
 function mayNot(p: Parts, r: Reader, versions: Versions, s: Stored): Partial<AutomationView> {
   const signs = s.holds.some((h) =>
-    ['owner', 'budget', 'failures', 'check_failed', 'model'].includes(h.cause),
+    ['owner', 'budget', 'failures', 'restore', 'check_failed', 'model'].includes(h.cause),
   );
   const why = s.holds.length > 0 ? null : judge(p, r, s);
   const wants = signs || !s.enabled || (why !== null && !why.ok && why.why !== 'archived');
@@ -123,6 +123,16 @@ export const viewsOf = (
   ])
     .filter((s) => o.shows?.(s) !== false && inForce(p, r, s)?.job?.runner !== 'reminder')
     .flatMap((s) => viewOf(p, r, versions, s) ?? []);
+
+/**
+ * What rests since a restore, reminders too, each with the reference that a signature with the purpose `restore` takes
+ * (R-132). One whose version or rights have changed since it was approved is not here: its view says what to sign.
+ */
+export const restingOf = (r: Reader, versions: Versions, shows: (s: Stored) => boolean): AutomationSheet[] =>
+  automationsWhere(r, 'holds LIKE \'%"restore"%\'')
+    // A reminder that is done does not come back.
+    .filter((s) => shows(s) && s.holds.some((h) => h.cause === 'restore'))
+    .flatMap((s) => versions.restingSheet(r, s) ?? []);
 
 /** Why a firing by hand would start nothing now, in words; null when it may start. */
 export function whyNotNow(p: Parts, r: Reader, s: Stored): string | null {

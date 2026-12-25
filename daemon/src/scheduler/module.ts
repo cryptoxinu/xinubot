@@ -81,7 +81,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       const versions = new Versions(p, { proposals: () => h.port('proposals'), holds });
       const outcomes = new Outcomes(p, { holds, versions });
       scheduler = new Scheduler(p, { holds, versions, outcomes });
-      const reminders = new Reminders(p, { versions, pulse });
+      const reminders = new Reminders(p, { versions, holds, pulse });
       registerReminderJob(() => h.optional('reminderChecks'));
       registerSystemJob('reminders.sweep', 'daily@04:35', () => Promise.try(() => reminders.sweep()));
 

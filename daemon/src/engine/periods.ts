@@ -74,7 +74,7 @@ export function doubtPeriods(t: Tx, now: number): void {
   const { at } = openPeriods(t, now);
   t.prepare('UPDATE periods SET unsure = 1 WHERE opens <= ? AND closes > ?').run([at, at]);
 }
-/** What the periods have seen is known again (L34). */
-export function trustPeriods(t: Tx): void {
-  t.prepare('UPDATE periods SET unsure = 0 WHERE unsure = 1').run([]);
+/** The month counts again, with what this database knows of it. The day does not, until it ends. */
+export function trustMonth(t: Tx): void {
+  t.prepare("UPDATE periods SET unsure = 0 WHERE unsure = 1 AND kind = 'month'").run([]);
 }

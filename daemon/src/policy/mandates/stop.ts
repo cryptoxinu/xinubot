@@ -3,6 +3,7 @@ import type { ActionStates } from '../../engine/types.ts';
 import type { Tx } from '../../store/index.ts';
 import type { MandateParts } from './parts.ts';
 import { answerOf, raise } from './revisions.ts';
+import { noteStopped } from './restored.ts';
 import { readMandate, termRows } from './rows.ts';
 
 /** What another part does in the transaction that stops a mandate. */
@@ -22,6 +23,8 @@ export function stop(
     onStop: readonly OnStop[];
     reason?: string;
     state?: 'stopped' | 'ended';
+    /** The ledger has it already. */
+    isKnown?: true;
   },
 ): MandateChangeAnswer {
   const m = readMandate(t, id);
@@ -47,6 +50,6 @@ export function stop(
   for (const a of waiting) o.states.supersede(t, String(a['id']), 'mandate_stopped');
   for (const fn of o.onStop) fn(t, id);
   // One that is over by its own date is over in any backup too.
-  if (state === 'stopped') p.ledger()?.mandateStopped?.(t, id);
+  if (state === 'stopped' && o.isKnown !== true) noteStopped(p, t, id);
   return answer;
 }

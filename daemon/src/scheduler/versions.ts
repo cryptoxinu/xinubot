@@ -34,6 +34,7 @@ import { setNext, skipWaiting } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import { digestFor, isFree } from './right.ts';
 import { findJob, gateOf, jobOf, triggerOf } from './registries.ts';
+import { REMINDER } from './reminder-job.ts';
 import {
   type Authority,
   type Given,
@@ -363,6 +364,17 @@ export class Versions implements Automations, AutomationDigests {
     return a === null
       ? null
       : this.#withText(r, this.sheetOf(r, a, s.bot, s.approvedVersion ?? s.version), a);
+  }
+  /** What puts it back after a restore: the version that was approved, unless it has changed since. */
+  restingSheet(r: Reader, s: Stored): AutomationSheet | null {
+    const { approvedVersion: version, approvedDigest, authority } = s;
+    const a = inForce(this.#p, r, s);
+    if (a === null || version === null || approvedDigest === null || authority === null) return null;
+    if (a.job?.runner === REMINDER && !s.enabled) return null;
+    const ref = this.#ref(r, s, version, a, authority.by);
+    return ref.digest === approvedDigest
+      ? { ...this.#withText(r, this.sheetOf(r, a, s.bot, version), a), ref }
+      : null;
   }
   readonly #withText = (r: Reader, sheet: AutomationSheet, a: Automation): AutomationSheet => ({
     ...sheet,

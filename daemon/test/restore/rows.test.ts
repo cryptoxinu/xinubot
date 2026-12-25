@@ -1,0 +1,168 @@
+import assert from 'node:assert/strict';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { RestoreReport } from '../../src/restore/report.ts';
+import { setsIn } from '../support/backup-lab.ts';
+import { newMac } from '../support/new-mac.ts';
+import { ACCOUNT, insert, seedWork } from '../support/seed-rows.ts';
+import { onNewMac, pairAgain, postTool, rested, resume, says, usedDaemon } from '../support/used-daemon.ts';
+import type { WholeDaemon } from '../support/whole-daemon.ts';
+
+const status = async (d: WholeDaemon) =>
+  (await d.mac.call('daemon.restore_status', {})) as unknown as { state: string; report: RestoreReport };
+/** The values of each row, one text for each. */
+const rows = (d: WholeDaemon, sql: string): string[] =>
+  d.rows(sql).map((r) => Object.values(r).map(String).join(' '));
+
+test('restore.nothing_sent: whatever was under way has ended, is held or is asked for again, also after the resume', async (t) => {
+  let seeded = '';
+  const used = await usedDaemon(t, {
+    before: (d) => {
+      seeded = String(d.rows('SELECT id FROM threads')[0]?.['id']);
+      seedWork(d.store, seeded);
+      insert(d.store, 'push_tokens', [
+        {
+          ...{ device_id: d.phone.id, kind: 'alert', token: 'a-token', environment: 'sandbox', topic: 'x' },
+          ...{ push_key: 'x', created_at: 0 },
+        },
+      ]);
+    },
+  });
+  const { disk, key, set } = used;
+  const post = postTool();
+  const d = await onNewMac(t, newMac(t, { disk, key, set }), [says('Hello again.')], [post]);
+  const { report } = await status(d);
+  const check = (): void => {
+    assert.deepEqual(rows(d, 'SELECT state, count(*) FROM actions GROUP BY state ORDER BY state'), [
+      ...['confirmed 1', 'expired 2', 'unconfirmed 1'],
+    ]);
+    assert.deepEqual(
+      rows(d, "SELECT id, state, paused, generation FROM accounts WHERE kind <> 'provider' ORDER BY id"),
+      [
+        `${ACCOUNT.suite} needs_sign_in 0 5`,
+        `${ACCOUNT.mail} needs_sign_in 1 5`,
+        `${ACCOUNT.calendar} needs_sign_in 0 5`,
+        `${ACCOUNT.slack} needs_sign_in 1 5`,
+        `${ACCOUNT.telegram} needs_sign_in 0 5`,
+        `${ACCOUNT.going} removing 0 5`,
+      ],
+    );
+    assert.deepEqual(
+      rows(
+        d,
+        "SELECT slug, enabled, approved_digest, next_due_at, json_extract(holds, '$[#-1].cause'), json_array_length(holds) FROM automations WHERE slug <> 'week-ahead' ORDER BY slug",
+      ),
+      [...['held 1 d null restore 2', 'morning 1 d null restore 1']],
+    );
+    assert.deepEqual(rows(d, 'SELECT trigger_key, state FROM occurrences ORDER BY id'), [
+      ...['due skipped', 'running skipped', 'done done'],
+    ]);
+    assert.deepEqual(rows(d, 'SELECT scope, state FROM grants ORDER BY id'), [
+      'standing suspended',
+      'task revoked',
+    ]);
+    assert.deepEqual(rows(d, 'SELECT state FROM drafts ORDER BY id'), [
+      'expired',
+      'expired',
+      'handed_off',
+      'sent',
+    ]);
+    assert.deepEqual(rows(d, 'SELECT account_id, position FROM cursors'), ['aut:primary/morning {"last":7}']);
+    for (const table of ['breakers', 'cache', 'leases', 'push_tokens'])
+      assert.deepEqual(rows(d, `SELECT * FROM ${table}`), [], table);
+    assert.deepEqual(rows(d, "SELECT id FROM reservations WHERE state = 'held'"), []);
+    assert.equal(post.ran.length, 0);
+  };
+  check();
+  assert.equal(report.expired, 2);
+  assert.equal(report.unconfirmed.length, 1);
+  assert.deepEqual([report.draftsExpired, report.automationsHeld, report.grantsSuspended.length], [2, 3, 1]);
+  // A suite once, without its parts, and the key of the model.
+  assert.equal(report.accountsToSignIn.length, 4);
+  assert.ok(
+    !report.accountsToSignIn.includes(ACCOUNT.mail) && !report.accountsToSignIn.includes(ACCOUNT.going),
+  );
+  const late = d.rows('SELECT name FROM system_jobs WHERE next_due_at <= ?', Date.now());
+  assert.deepEqual(late, [], 'no job of the days between is made up for');
+
+  const phone = await pairAgain(d, used.d.phone);
+  await resume(phone);
+  await rested(Object.assign(d, { phone }));
+  check();
+});
+
+test('restore.epoch_fresh: one set restored twice gives two epochs and two installs, and knows what each had revoked', async (t) => {
+  const used = await usedDaemon(t, {
+    // Else the first set after a restore takes its place, as of one day the newest stays.
+    after: async (d) => {
+      const [{ name = '' } = {}] = d.host.port('backupService').status().sets;
+      await d.mac.call('daemon.backup_keep', { set: name, keep: true });
+    },
+  });
+  const { disk, key, set } = used;
+  const first = await onNewMac(t, newMac(t, { disk, key, set }), []);
+  const one = (await status(first)).report;
+  const phone = await pairAgain(first, used.d.phone);
+  await rested(Object.assign(first, { phone }));
+  // In between the owner loses another phone.
+  const lost = await first.clients.device('phone').pair(first.host.port('pairing').begin().qr);
+  await phone.change('POST', `/devices/${lost.id}/revoke`);
+  await first.host.port('backupService').idle();
+  await first.stop();
+  assert.ok(setsIn(disk).includes(set) && setsIn(disk).length === 2);
+
+  const second = await onNewMac(t, newMac(t, { disk, key, set }), []);
+  const two = (await status(second)).report;
+  assert.ok(two.epoch > one.epoch, `${two.epoch} after ${one.epoch}`);
+  assert.notEqual(two.installId, one.installId);
+  assert.equal(
+    two.checks.every((c) => c.ok),
+    true,
+  );
+  const thief = second.clients.device('phone');
+  thief.sign = lost.sign;
+  const { qr } = second.host.port('pairing').begin();
+  await assert.rejects(thief.pair(qr, { rePair: { deviceId: lost.id, epoch: lost.epoch } }));
+  // What the host in between has signed still counts, though its key is gone.
+  const proven = second.host.port('ledgerPort').since(0, 100, 100);
+  assert.deepEqual(new Set(proven.map((e) => e.id)), new Set([lost.id, used.stolen.id]));
+  const former = JSON.parse(
+    String(second.rows("SELECT value FROM meta WHERE key = 'former_identity_keys'")[0]?.['value']),
+  ) as string[];
+  assert.ok(
+    former.includes(first.host.port('identity').publicKey()),
+    'also after the next damage of the file',
+  );
+  assert.ok(former.includes(used.d.host.port('identity').publicKey()));
+  const back = await pairAgain(second, phone);
+  assert.ok(back.snapshots.length === 1);
+});
+
+test('restore.no_ledger_local: without the ledger nothing goes on until every device has said what it knows or is given up', async (t) => {
+  const used = await usedDaemon(t);
+  const { disk, key, set } = used;
+  rmSync(join(disk, 'ledger.age'));
+  const mac = newMac(t, { disk, key, set, minEpoch: 4_000_000_000 });
+  const d = await onNewMac(t, mac, [says('Here I am.')]);
+  const { report } = await status(d);
+  assert.equal(report.epoch, 4_000_000_001, 'above what Xinu Host has seen');
+  assert.equal(report.ledgerCopy, 'missing');
+  assert.deepEqual(
+    report.checks.filter((c) => !c.ok && c.name !== 'first_set').map((c) => c.name),
+    ['ledger'],
+  );
+  const phone = await pairAgain(d, used.d.phone);
+  // Two more were in the set: the phone that is gone, and the one that signs for the test.
+  await assert.rejects(resume(phone), (e: { answer: { body: { details?: { reason?: string } } } }) => {
+    assert.equal(e.answer.body.details?.reason, 'ledger_missing');
+    return true;
+  });
+  assert.equal(d.rows("SELECT value FROM meta WHERE key = 'paused'")[0]?.['value'], '1');
+  await assert.rejects(d.mac.call('daemon.resume', {}));
+  const others = d.rows("SELECT id FROM devices WHERE state = 'revoked' AND id <> ?", used.d.phone.id);
+  assert.equal(others.length, 2);
+  for (const { id } of others) await phone.change('POST', `/devices/${String(id)}/revoke`);
+  assert.deepEqual(await resume(phone), { paused: false });
+  assert.equal(d.script.seen.length, 0);
+});

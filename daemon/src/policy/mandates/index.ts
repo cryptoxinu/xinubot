@@ -11,7 +11,7 @@ import type {
   MandateView,
 } from '@xinu/proto';
 import { mandateLeft } from '../../engine/budget.ts';
-import { countingTime, doubtPeriods, trustPeriods } from '../../engine/periods.ts';
+import { countingTime, doubtPeriods, trustMonth } from '../../engine/periods.ts';
 import { type Reader, findRun } from '../../engine/rows.ts';
 import type { Action, ActionStates, LimitName } from '../../engine/types.ts';
 import { noticeThread } from '../../engine/health.ts';
@@ -29,8 +29,9 @@ import type { MandateParts } from './parts.ts';
 import { type Proposer, propose } from './propose.ts';
 import { type Forgotten, purge, purgeDraft, purgeRow, purgeTerm } from './purge.ts';
 import { refresh } from './renewal.ts';
+import { type StoppedThing, keepBacked, mustEnd } from './restored.ts';
 import { raise } from './revisions.ts';
-import { type Mandate, findMandate, inForce, mandateOf, readMandate, termRows, whyNot } from './rows.ts';
+import { type Mandate, inForce, mandateOf, readMandate, termRows, whyNot } from './rows.ts';
 import { shrink } from './shrink.ts';
 import { type StagedFrom, draw, stage } from './stage.ts';
 import { type OnStop, stop } from './stop.ts';
@@ -75,12 +76,12 @@ export interface Mandates {
   purge(t: Tx, who: Forgotten, tombstoneId: string): void;
   /** The same for one row that a purge found by its words. */
   purgeRow(t: Tx, what: 'mandate' | 'term' | 'draft', id: string, tombstoneId: string): void;
+  /** What a line of the ledger says of a mandate, done again where this database is older than it (L34, rule 32). */
+  replay(t: Tx, thing: StoppedThing, line: string): void;
   /**
-   * After a restore, for each entry that the ledger of the devices has of a mandate (L34, rule 32). `revision`: one that was
-   * reduced to it. What it was reduced to is not in the ledger, so one that comes back from before that is ended.
+   * After a restore, once the whole ledger has been gone through. The day stays used up until it ends, for nobody knows
+   * what was sent and spent in it; the month counts again with what the backup knew.
    */
-  replay(t: Tx, mandateId: string, revision?: number): void;
-  /** After a restore, once the ledger of the devices has told what was spent and counted since the backup (L34). */
   reconciled(t: Tx): void;
 }
 
@@ -143,7 +144,7 @@ export class StoredMandates implements Mandates, OfMandates {
   #end(
     t: Tx,
     id: string,
-    o: { deviceId: string | null; reason?: string; state?: 'stopped' | 'ended' },
+    o: { deviceId: string | null; reason?: string; state?: 'stopped' | 'ended'; isKnown?: true },
   ): MandateChangeAnswer {
     return stop(this.#p, t, id, { ...o, states: this.#states(), onStop: this.#onStop });
   }
@@ -260,32 +261,13 @@ export class StoredMandates implements Mandates, OfMandates {
     else if (what === 'term') purgeTerm(this.#p, t, id);
     else purgeDraft(t, id);
   }
-  replay(t: Tx, mandateId: string, revision?: number): void {
-    const m = findMandate(t, mandateId);
-    if (m === null) return;
-    if (revision !== undefined && (backedRevision(t, mandateId) ?? m.revision) >= revision) return;
-    this.#end(t, mandateId, { deviceId: null, reason: revision === undefined ? 'owner' : 'reduced_since' });
+  replay(t: Tx, thing: StoppedThing, line: string): void {
+    const reason = mustEnd(t, thing, line);
+    if (reason !== null) this.#end(t, line.split(':')[0] ?? '', { deviceId: null, reason, isKnown: true });
   }
   reconciled(t: Tx): void {
-    trustPeriods(t);
-    t.prepare('DELETE FROM meta WHERE key = ?').run([BACKED]);
+    trustMonth(t);
   }
-}
-
-/** The revisions that a restore brought back. To suspend them all is a change of its own, which no ledger knows. */
-const BACKED = 'mandates_backed';
-function keepBacked(t: Tx, now: number): void {
-  t.prepare(
-    `INSERT INTO meta (key, value, created_at)
-     SELECT ?, ifnull(json_group_object(id, revision), '{}'), ? FROM mandates WHERE state IN ('in_force', 'suspended')
-     ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-  ).run([BACKED, now]);
-}
-function backedRevision(r: Reader, id: string): number | null {
-  const row = r
-    .prepare(`SELECT e.value AS revision FROM meta m, json_each(m.value) e WHERE m.key = ? AND e.key = ?`)
-    .get([BACKED, id]);
-  return row === undefined ? null : Number(row['revision']);
 }
 
 const openIds = (t: Tx, where: string, p: (string | number)[]): string[] =>

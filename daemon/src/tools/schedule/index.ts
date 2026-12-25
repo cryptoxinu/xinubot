@@ -420,6 +420,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
       const reminders = p.reminders.list(r, ctx.bot, [ctx.space]).map((x) => ({
         ...{ slug: x.slug, text: x.text, next: x.nextAt === null ? null : localTime(x.nextAt, zone) },
         ...(x.every === undefined ? {} : { every: x.every }),
+        ...(x.held === undefined ? {} : { held: x.held }),
       }));
       return { automations: all, reminders, zone, now: localTime(p.clock.now(), zone) };
     });

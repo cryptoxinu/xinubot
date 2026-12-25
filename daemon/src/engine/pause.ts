@@ -4,6 +4,7 @@ import { cancelActive } from './cancel.ts';
 import { noteUnchecked } from './health.ts';
 import { GRACE_MS } from './lease.ts';
 import { holdAll } from './owner-dispatch.ts';
+import { requireResumable } from './registry.ts';
 import { EXPECTED_BACK, isPaused, meta, readAction } from './rows.ts';
 import type { PauseSwitch as PauseParts } from './types.ts';
 
@@ -60,6 +61,7 @@ export class PauseSwitch implements PauseParts {
     afterRollback.push(agree);
     if (on) e.paused = true;
     const turns = isPaused(t) !== on;
+    if (turns && !on) requireResumable(t);
     if (!turns && (back === null || meta(t, EXPECTED_BACK) === String(back))) return;
     setExpectedBack(t, back, now);
     if (turns) {

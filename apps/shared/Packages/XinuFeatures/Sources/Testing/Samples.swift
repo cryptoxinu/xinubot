@@ -303,7 +303,7 @@
       var term = grant(
         action(), .wroteFirst(WroteFirstClass(account: "me@example.com")))
       term.covers = [.firstContact, .invitation]
-      (term.perDay, term.sameText) = (10, 3)
+      (term.perDay, term.sameText) = (10, 5)
       return term
     }
 
