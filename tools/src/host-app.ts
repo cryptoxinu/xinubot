@@ -179,7 +179,9 @@ export function releaseEntry(app: string, image: string, commit: string): Record
 /** The files that are pinned for the app and those that were built, fetched and looked at. */
 async function parts(): Promise<Parts> {
   const pins = { platform: 'host-app' };
-  for (const tool of pinnedTools().filter((t) => t.platform === pins.platform)) await fetchTool(tool);
+  const names = ['node', EMBEDDER_PROGRAM, 'bekko-embedding'];
+  for (const tool of pinnedTools())
+    if (tool.platform === pins.platform && names.includes(tool.name)) await fetchTool(tool);
   const [runtime, server] = [toolPath('node', pins), toolPath(EMBEDDER_PROGRAM, pins)];
   return {
     ...{ runtime, server, model: pinnedFile('bekko-embedding', pins), dist: join(ROOT, 'dist') },
