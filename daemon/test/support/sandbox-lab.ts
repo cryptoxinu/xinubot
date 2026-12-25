@@ -28,7 +28,13 @@ export interface Lab {
   lines: string[];
   run(
     command: string,
-    o?: { limits?: Partial<Limits>; reach?: Partial<Reach>; signal?: AbortSignal; proxy?: EgressCredential },
+    o?: {
+      limits?: Partial<Limits>;
+      reach?: Partial<Reach>;
+      signal?: AbortSignal;
+      proxy?: EgressCredential;
+      ports?: number[];
+    },
   ): Promise<JobResult & { text: string; folder: string }>;
 }
 
@@ -75,6 +81,7 @@ export function sandboxLab(
             ...o.reach,
           },
           ...(o.proxy === undefined ? {} : { proxy: o.proxy }),
+          ...(o.ports === undefined ? {} : { ports: o.ports }),
           limits: { ...JOB_LIMITS, timeoutMs: 30_000, ...o.limits },
         },
         o.signal ?? new AbortController().signal,

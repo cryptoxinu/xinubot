@@ -58,7 +58,7 @@ export function claudeDoor(o: ClaudeDoorParts): PlanDoor {
     room: () => null,
     training: {
       ask: 'Is the use of your chats for training switched off in your Claude account? Only you can see that setting.',
-      where: 'claude.ai: Settings, Privacy',
+      where: 'It is a switch in the settings of claude.ai, among those for privacy.',
     },
   };
 }

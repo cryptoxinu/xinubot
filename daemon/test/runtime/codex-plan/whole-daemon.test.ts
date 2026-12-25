@@ -4,9 +4,12 @@ import { type TestContext, test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import { readRun } from '../../../src/engine/rows.ts';
 import { planDoors } from '../../../src/models/plan-door.ts';
+import { claudePlanModule } from '../../../src/runtime/claude-plan/module.ts';
 import { codexPlanModule } from '../../../src/runtime/codex-plan/index.ts';
 import { signed } from '../../support/engine-start.ts';
 import { FakeCodex, type FakeCodexOptions, limitsAt } from '../../support/fake-codex.ts';
+import type { Tool } from '../../../src/tools/types.ts';
+import { PlanProbe, type Step, answers } from '../../support/plan-daemon.ts';
 import { fakeTool, words } from '../../support/tool-start.ts';
 import { type WholeDaemon, wholeDaemon } from '../../support/whole-daemon.ts';
 
@@ -26,13 +29,20 @@ interface Lab extends WholeDaemon {
 async function lab(
   t: TestContext,
   o: FakeCodexOptions = {},
-  says: { trains?: string; plan?: boolean } = {},
+  says: { trains?: string; plan?: boolean; tools?: Tool[]; claude?: Step[] } = {},
 ): Promise<Lab> {
   const codex = new FakeCodex({ models: [{ id: 'main', window: 200_000 }], ...o });
   const desk = fakeTool('desk', { read: { does: () => words('the lamp is blue') } });
   const d = await wholeDaemon(t, [NEXT, NEXT, NEXT], {
-    ...{ tools: [desk], signIns: [SECOND] },
+    ...{ tools: [desk, ...(says.tools ?? [])], signIns: [SECOND] },
     swap: (m, root) => {
+      if (m.name === 'claude-plan' && says.claude !== undefined)
+        return claudePlanModule({
+          ...{ transport: new PlanProbe(says.claude), subscriptionProvider: 'other' },
+          billing: () => ({ planOnly: true, overageEnabled: false }),
+          loginDir: (p) => join(root, 'claude', 'login', p),
+          workDir: (thread) => join(root, 'claude', 'work', thread),
+        });
       if (m.name !== 'codex-plan') return m;
       codex.o.logins = join(root, 'runtimes', 'logins', 'codex');
       return codexPlanModule({ folder: root, start: codex.start });
@@ -128,6 +138,90 @@ test('codex.whole: at the limit of the plan the next model answers, once', async
   assert.equal(d.codex.starts.length, starts, 'the plan is not asked again while it is held');
 });
 
+test('codex.whole: at the limit of one plan the owner’s next plan answers in the same run', async (t) => {
+  const d = await lab(
+    t,
+    { plays: [(x) => x.end('failed', 'usageLimitExceeded')] },
+    { claude: [answers('From your other plan.')] },
+  );
+  await signIn(d);
+  const [other] = d.rows("SELECT id FROM accounts WHERE json_extract(config, '$.provider.slug') = 'other'");
+  const models = [{ id: 'second', contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] }];
+  d.store.tx((tx) =>
+    tx
+      .prepare('UPDATE accounts SET config = ? WHERE id = ?')
+      .run([
+        JSON.stringify({ provider: { slug: 'other', kind: 'plan_login', runtime: 'claude', models } }),
+        String(other?.['id']),
+      ]),
+  );
+  const { run, state, said } = await send(d, 'Hello');
+  assert.equal(state, 'succeeded', d.lines.slice(-12).join(''));
+  assert.equal(said.split('From your other plan.').length, 2, said);
+  assert.equal(d.rows('SELECT lane FROM runs WHERE id = ?', run)[0]?.['lane'], 'runtime');
+  assert.equal(d.script.seen.length, 0, 'no key was used');
+});
+
+test('codex.whole: until the owner says that nothing trains, a private result stays here', async (t) => {
+  const vault = fakeTool('vault', {
+    peek: { labels: { readsPrivate: true, returnsUntrusted: false }, does: () => words(SECRET) },
+  });
+  let answer = '';
+  const d = await lab(
+    t,
+    {
+      plays: [
+        async (x) => {
+          answer = JSON.stringify(await x.call('vault', { operation: 'peek', args: {} }));
+          x.say('Done.');
+        },
+      ],
+    },
+    { trains: 'unknown', tools: [vault] },
+  );
+  await signIn(d);
+  const { said } = await send(d, 'Look into the vault.');
+  assert.equal(vault.ran.length, 1);
+  assert.notEqual(answer, '');
+  assert.ok(!answer.includes(SECRET) && !JSON.stringify(d.codex.told).includes(SECRET), said);
+});
+
+test('codex.whole: nothing is fetched before the owner signs in, and other bytes than the pinned never start', async (t) => {
+  let fetched = 0;
+  const d = await wholeDaemon(t, [NEXT], {
+    signIns: [SECOND],
+    swap: (m, root) =>
+      m.name !== 'codex-plan'
+        ? m
+        : codexPlanModule({
+            ...{ folder: root, platform: 'darwin-arm64' },
+            fetchTarball: () => {
+              fetched += 1;
+              return Promise.resolve(new TextEncoder().encode('not what was pinned'));
+            },
+          }),
+  });
+  const [row] = d.rows("SELECT id FROM accounts WHERE json_extract(config, '$.provider.slug') = 'fake'");
+  const account = String(row?.['id']);
+  d.store.tx((tx) =>
+    tx
+      .prepare('UPDATE accounts SET config = ? WHERE id = ?')
+      .run([JSON.stringify({ provider: { slug: 'fake', kind: 'plan_login', runtime: 'codex' } }), account]),
+  );
+  const door = planDoors.get('codex');
+  assert.equal(door?.program().step, 'not_installed');
+  assert.equal(fetched, 0, 'a daemon that starts, and a look at the state, fetch nothing');
+  let r = await d.phone.call('POST', `/runtime/login/${account}`);
+  for (let n = 0; n < 500 && r['state'] === 'waiting'; n++) {
+    await new Promise((go) => setTimeout(go, 10));
+    r = await d.phone.call('GET', `/runtime/login/${account}`);
+  }
+  assert.ok(fetched > 0);
+  assert.equal(r['done'], false, JSON.stringify(r));
+  assert.equal(door?.program().step, 'failed');
+  assert.ok(!d.lines.some((l) => l.includes('codex_plan.toollist')));
+});
+
 test('codex.whole: a plan that is used up is never asked for more', async (t) => {
   const d = await lab(t, { limits: limitsAt(100, { credits: { hasCredits: true, unlimited: true } }) });
   await signIn(d);
@@ -174,7 +268,7 @@ test('codex.whole: the door says where the sign-in stands, and signing out ends 
   assert.equal(waiting['userCode'], 'ABCD-12345');
   const door = planDoors.get('codex');
   assert.ok(door !== undefined);
-  assert.match(door.training.where, /Data controls/);
+  assert.match(door.training.ask, /Improve the model for everyone/);
   await door.cancel(d.account);
   d.codex.o.login = 'done';
   await signIn(d);

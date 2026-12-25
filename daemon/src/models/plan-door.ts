@@ -43,7 +43,10 @@ export interface PlanDoor {
   models: ModelsOfPlan;
   /** Null: the program has not said. */
   room(profile: string): { usedPct: number; fullAgainAt?: number } | null;
-  /** What the owner confirms before private content goes there, and where it is set. */
+  /**
+   * What the owner confirms before private content goes there, and where it is set: whole sentences for the owner, true
+   * also when the vendor moves the menu.
+   */
   training: { ask: string; where: string };
 }
 
