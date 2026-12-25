@@ -136,6 +136,8 @@ export interface Deed {
 export function deedOf(route: RouteId, q: RouteInput, response: Json): Deed | null {
   const way = wayOf(route);
   if (way !== 'back' && way !== 'named') return null;
+  // It notes for itself, before the value goes, and whether that waits aside.
+  if (route === 'POST /secrets/{name}') return null;
   const [body, said] = [q.body, response] as (JsonObject | null)[];
   const text = (v: Json | undefined): string => (typeof v === 'string' ? v : '');
   const what = ((): string => {
