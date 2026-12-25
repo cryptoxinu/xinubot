@@ -93,6 +93,8 @@ export class Handoff {
       requireTop(run);
       const parcel = this.#pack(t, a, ctx);
       if (parcel.crosses || parcel.tells) requireSame(parcel, ctx);
+      if (parcel.tells)
+        p.telling.requireStands(t, ctx.stepId, { from: run, to: { bot: a.bot, space: parcel.space } });
       requireTaskRoom(t, run);
       const { forwarded, existing, title, text } = parcel;
       const mode = modeBelow(t, run.mode, a.bot);
@@ -158,7 +160,7 @@ export class Handoff {
       ...{ ...what, space, existing, labels },
       origin: isPure ? 'owner' : originOf(labels),
       crosses: crossing && !isPure,
-      ...(isPure && this.#isWished(r, run, a.bot, forwarded)
+      ...(isPure && this.#isWished(r, run, { bot: a.bot, space }, forwarded)
         ? { tells: false, about: [], doubts: [] }
         : this.#p.telling.whole(r, {
             ...{ from: run, to: { bot: a.bot, space }, attended: ctx.attended, parts: wholeOf(what) },
@@ -170,15 +172,20 @@ export class Handoff {
    * "Tell Post this" is the owner's yes for these words and that bot (R-543): said in what this run was given, of that
    * message itself or of the one right before it.
    */
-  #isWished(r: Reader, run: Run, bot: string, { id }: Forwarded): boolean {
-    const names = [bot, nameOfBot(this.#p, r, bot)];
+  #isWished(r: Reader, run: Run, to: { bot: string; space: string }, { id }: Forwarded): boolean {
+    const names = [to.bot, nameOfBot(this.#p, r, to.bot)];
+    const since = this.#p.keptBack.since(r, run.threadId, to);
     const given = r
-      .prepare("SELECT id, n FROM messages WHERE thread_id = ? AND run_id = ? AND role = 'owner'")
+      .prepare(
+        "SELECT id, n, created_at AS at FROM messages WHERE thread_id = ? AND run_id = ? AND role = 'owner'",
+      )
       .all([run.threadId, run.id]);
     const before = r.prepare(
       "SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND n < ? ORDER BY n DESC LIMIT 1",
     );
     return given.some((m) => {
+      // What they have said in the same message, as in "Only between us: …", is what they want passed on.
+      if (Number(m['at']) < since) return false;
       if (m['id'] !== id && before.get([run.threadId, m['n'] ?? 0])?.['id'] !== id) return false;
       const said = forwardedIn(r, run, String(m['id']));
       return said.isPure && asksToSendOn(said.text, names);

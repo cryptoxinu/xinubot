@@ -11,3 +11,12 @@ ALTER TABLE runs ADD COLUMN request_ref TEXT;
 ALTER TABLE runs ADD COLUMN answers TEXT CHECK (answers IN ('call', 'input'));
 CREATE UNIQUE INDEX runs_by_link_step ON runs (link_step) WHERE link_step IS NOT NULL;
 CREATE INDEX tasks_by_time ON tasks (created_at, id);
+-- Since when the owner keeps things from a bot (R-543): the moment alone, and none of their words. An empty `bot` is every
+-- one, an empty `thread_id` is every chat of the space.
+CREATE TABLE kept_back (
+  space TEXT NOT NULL,
+  bot TEXT NOT NULL,
+  thread_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (space, bot, thread_id)
+) STRICT;

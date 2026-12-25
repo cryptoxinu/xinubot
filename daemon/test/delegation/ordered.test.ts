@@ -1,66 +1,11 @@
 import assert from 'node:assert/strict';
-import { type TestContext, test } from 'node:test';
+import { test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
-import { holdsBack, namesBot } from '../../src/bots/delegation/ordered.ts';
-import { type DelegationTest, consult, delegationLab, handoff } from '../support/delegation-lab.ts';
+import { holdsBack, namesBot } from '../../src/bots/delegation/order-words.ts';
+import { consult, handoff } from '../support/delegation-lab.ts';
 import { says } from '../support/loop-lab.ts';
-import { putFact } from '../support/put-bot.ts';
 import { DEVICE } from '../support/temp-store.ts';
-import type { Turn } from '../support/scripted-provider/script.ts';
-
-const BACK = 'lower back pain';
-const HOME = '14 Garden Road, Brighton';
-const STRETCHES = 'Have Research find me three stretches for lower back pain.';
-
-async function lab(t: TestContext): Promise<DelegationTest> {
-  const x = await delegationLab(t, { bots: { research: ['work'], post: ['work'] } });
-  for (const [n, predicate, value] of [
-    [1, 'condition/back', BACK],
-    [2, 'place/home', HOME],
-    [3, 'condition/asthma', 'light asthma'],
-  ] as const)
-    x.tx((tx) => {
-      putFact(tx, {
-        ...{ id: `fct_${String(n).padStart(26, '0')}`, scope: 'space:work', space: 'work', subject: 'owner' },
-        ...{ predicate, value, since: x.clock.now(), told: ['primary'] },
-      });
-    });
-  for (const who of ['research/consult', 'research/task', 'post/consult', 'post/task'])
-    x.always(who, () => says('Here it is.'));
-  return x;
-}
-const notices = (x: DelegationTest): number =>
-  x.cards('notice').filter((c) => c.body['code'] === 'told_bot').length;
-
-let n = 0;
-/** The owner says it, the bot does that, and whatever is asked is answered as told. */
-async function goes(
-  x: DelegationTest,
-  thread: string,
-  said: string | MessageBlock[],
-  does: Turn,
-  answer: 'once' | null = 'once',
-): Promise<{ asked: number; told: number }> {
-  x.forget();
-  x.plays('primary', does, says('Done.'), says('It is there.'));
-  const [before, waited] = [notices(x), x.asks().length];
-  if (typeof said === 'string') await x.talk(thread, said);
-  else {
-    x.tx((tx) =>
-      tx.acceptOwnerMessage({
-        ...{ deviceId: DEVICE, clientOpId: `ordered-${++n}`, threadId: thread, blocks: said },
-      }),
-    );
-    x.e.notify(thread);
-    await x.quiet();
-  }
-  const asked = x.asks().length - waited;
-  if (answer !== null) for (const a of x.asks()) x.decide(a.id, answer);
-  await x.quiet();
-  return { asked, told: notices(x) - before };
-}
-const NONE = { asked: 0, told: 0 };
-const ASKED = { asked: 1, told: 0 };
+import { ASKED, NONE, STRETCHES, goes, lab } from './back-lab.ts';
 
 test('ordered.own_words: what the owner orders of a bot themselves is asked about neither then nor later in that chat', async (t) => {
   const x = await lab(t);
@@ -131,6 +76,20 @@ test('ordered.own_words: only as much as the owner has said, and only in words o
     "Have Research find stretches. Don't tell it about my lower back pain.",
     'I have lower back pain, but that stays private. Have Research find me stretches.',
     'Does Research know about my lower back pain?',
+  ])
+    assert.deepEqual(await goes(x, x.chat(), said, find, null), ASKED, said);
+});
+
+test('ordered.no_order: a message that names the bot and the thing and is no order to it asks', async (t) => {
+  const x = await lab(t);
+  const find = consult('research', 'Find three stretches for lower back pain.');
+  for (const said of [
+    'I am glad that Research does not see my lower back pain.',
+    'Have Post, and by no means Research, look into my lower back pain.',
+    'Last week I let Research look into my lower back pain.',
+    'Have Research plan the trip, only leave out my lower back pain.',
+    'Research keeps asking about my lower back pain.',
+    'Once I say go, have Research look into my lower back pain.',
   ])
     assert.deepEqual(await goes(x, x.chat(), said, find, null), ASKED, said);
 });

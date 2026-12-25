@@ -8,6 +8,7 @@ import type { IdPrefix } from '../../ids.ts';
 import type { Store } from '../../store/index.ts';
 import type { LabelStore, Tool } from '../../tools/types.ts';
 import type { Roster } from '../roster.ts';
+import { KeptBack } from './kept-back.ts';
 import { Telling } from './sensitive.ts';
 import { wasTakenBack } from './told.ts';
 
@@ -42,30 +43,43 @@ export interface DelegationParts {
   holdsBack: (runId: string, question: string) => Promise<boolean>;
   taskBlock: () => TaskBlock | null;
   telling: Telling;
+  keptBack: KeptBack;
   /** Without it nothing can be taken back, and so every doubt is asked about. */
   purger: () => Pick<Purger, 'reapply'> | null;
   /** The bytes of a blob, or null when it is gone. */
   blob: (sha256: string) => Buffer | null;
 }
 
-export const partsOf = (h: Host, o: Pick<DelegationParts, 'newId' | 'blob'>): DelegationParts => ({
-  ...{ clock: h.clock, log: () => h.log, store: () => h.store, ...o },
-  linked: () => h.port('linkedRuns'),
-  engine: () => h.port('engine'),
-  labels: () => h.port('labels'),
-  roster: () => h.port('roster'),
-  tools: () => h.port('toolRegistry').all(),
-  pickModels: () => h.port('pickModels'),
-  allowed: () => h.port('allowedChain'),
-  taskBlock: () => h.optional('taskBlock'),
-  purger: () => h.optional('purger'),
-  holdsBack: holdsBack(h),
-  telling: new Telling({
-    blob: o.blob,
-    canUndo: (r, from, to) => h.optional('purger') !== null && !wasTakenBack(r, from.threadId, to.bot),
-    namesOf: (r, bot) => [bot, h.port('roster').find(r, bot)?.file?.name ?? bot],
-  }),
-});
+export function partsOf(h: Host, o: Pick<DelegationParts, 'newId' | 'blob'>): DelegationParts {
+  const keptBack = new KeptBack({
+    ...{ store: () => h.store, clock: h.clock },
+    bots: (r) =>
+      h
+        .port('roster')
+        .all(r)
+        .map(({ slug, file }) => ({ slug, names: [slug, file?.name ?? slug] })),
+  });
+  return {
+    ...{ clock: h.clock, log: () => h.log, store: () => h.store, ...o },
+    linked: () => h.port('linkedRuns'),
+    engine: () => h.port('engine'),
+    labels: () => h.port('labels'),
+    roster: () => h.port('roster'),
+    tools: () => h.port('toolRegistry').all(),
+    pickModels: () => h.port('pickModels'),
+    allowed: () => h.port('allowedChain'),
+    taskBlock: () => h.optional('taskBlock'),
+    purger: () => h.optional('purger'),
+    holdsBack: holdsBack(h),
+    keptBack,
+    telling: new Telling({
+      blob: o.blob,
+      canUndo: (r, from, to) => h.optional('purger') !== null && !wasTakenBack(r, from.threadId, to.bot),
+      namesOf: (r, bot) => [bot, h.port('roster').find(r, bot)?.file?.name ?? bot],
+      keptSince: (r, threadId, to) => keptBack.since(r, threadId, to),
+    }),
+  };
+}
 
 const MOST_FOUND = 10;
 const holdsBack =

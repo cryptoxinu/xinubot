@@ -159,7 +159,11 @@ function build(h: Host, dir: DataDir) {
         h.store.onCommit((events) => {
           told.saw(events);
         }),
+        h.store.onCommit((events) => {
+          p.keptBack.saw(events);
+        }),
       );
+      p.keptBack.look();
       told.look();
       board.look();
       board.wakeOpen();

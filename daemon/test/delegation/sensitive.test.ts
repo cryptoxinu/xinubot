@@ -478,6 +478,48 @@ test('sensitive.numbers: an amount counts beside what it is kept as, and not whe
     );
     // What is no amount is what it is wherever it stands.
     assert.equal(says('phone/mobile', '+1 202 555 0199', 'It has 2025550199 on it.')?.anywhere, 'sure');
+    // With the code of the country, and at home with a 0 in its place.
+    for (const [value, text] of [
+      ['+44 7700 900418', 'Call 07700900418.'],
+      ['+44 7700 900418', 'Call 07700 900 418 at noon.'],
+      ['+44 7700 900418', 'Call 0044 7700 900418.'],
+      ['07700 900418', 'Call +447700900418.'],
+    ] as const)
+      assert.equal(says('phone/mobile', value, text)?.anywhere, 'sure', `${value} | ${text}`);
+    const withBoth = '+44 7700 900418'.replace(' ', ' (0)');
+    assert.equal(says('phone/mobile', withBoth, 'Call +44 7700 900418.')?.anywhere, 'sure', withBoth);
+    assert.equal(says('phone/mobile', '+44 7700 900418', 'Order 07700 900762.')?.anywhere ?? null, null);
+  } finally {
+    stems.close();
+  }
+});
+
+test('sensitive.addresses: a street of one word with its number is an address, whichever stands first', () => {
+  const stems = new Stems();
+  const says = (value: string, text: string): string | null =>
+    gradesOf(stems, text, [{ predicate: 'place/home', value }])[0]?.anywhere ?? null;
+  try {
+    for (const [value, text] of [
+      ['27 Ahornweg', 'Bring it to 27 Ahornweg.'],
+      ['27 Ahornweg', 'Bring it to Ahornweg 27.'],
+      ['Ahornstrasse 5, 4053 Basel', 'Which shops are near Ahornstr. 5?'],
+      ['Ahornstraße 5, 4053 Basel', 'Which shops are near Ahornstrasse 5?'],
+      ['Keizersgracht 12b, Amsterdam', 'Een taxi naar Keizersgracht 12b, graag.'],
+      ['Storgatan 8', 'En taxi till Storgatan 8.'],
+      ['1600 Broadway, New York', 'Is there a parking space near 1600 Broadway?'],
+      ['12 Elm Street, Springfield', 'Order it to 12 Elm St.'],
+      ['the farm at Hill Farm Lane 2, Oakham', 'Send it to Hill Farm Lane 2.'],
+    ] as const)
+      assert.equal(says(value, text), 'sure', `${value} | ${text}`);
+    for (const [value, text] of [
+      ['27 Ahornweg', 'How long is the Ahornweg?'],
+      ['27 Ahornweg', 'Bring 27 chairs.'],
+      ['27 Ahornweg', 'Who lives at Ahornweg 270?'],
+      ['Ahornstrasse 5, 4053 Basel', 'Which shops in 4053 Basel are open?'],
+      ['Room 12, Main Building', 'Is room 12 free?'],
+      ['Flat 3, 8 Hill Road', 'Who has flat 3?'],
+    ] as const)
+      assert.equal(says(value, text), null, `${value} | ${text}`);
   } finally {
     stems.close();
   }

@@ -152,7 +152,12 @@ export function gradesOf(stems: Stems, text: string, kept: readonly Kept[], abou
       named.has(key) || have.some((s) => lists.keptAs.get(KEPT_AS_OF[key] ?? '')?.has(s) === true);
   };
   const said: Said = {
-    ...{ text: plain(text), stems: new Set(inText), numbers: numbersSaid(text, about) },
+    ...{
+      text: plain(text),
+      streets: asStreets(text),
+      stems: new Set(inText),
+      numbers: numbersSaid(text, about),
+    },
     ...{ pairs: pairsOf(inText), squeezed: squeezed(text) },
     ...{ named: new Set(stems.predicates(about, keys)), isAbout: isAbout(about), isAboutIn: isAbout },
     ...{ isWithout: inText.some((s) => lists.without.has(s)), ...writtenIn(text, inText) },
@@ -174,6 +179,8 @@ const headOf = (k: Kept): string => shownKey(k.predicate).split('/')[0] ?? '';
 
 interface Said {
   text: string;
+  /** With every kind of street written in one way. */
+  streets: string;
   stems: ReadonlySet<string>;
   /** Every two words that stand side by side. */
   pairs: ReadonlySet<string>;
@@ -218,6 +225,7 @@ function gradeOf(k: Kept, words: readonly Word[], said: Said): Grade {
   if (number.anywhere === 'sure') return ALWAYS;
   if (codesIn(k.value).some((c) => said.squeezed.includes(c))) return ALWAYS;
   if (partsOf(k.value).some((part) => holds(said.text, plain(part)))) return ALWAYS;
+  if (key === 'place' && housesIn(k.value).some((house) => holds(said.streets, house))) return ALWAYS;
   const why = TELLS_WHY.test(k.predicate) ? (k.predicate.split('/')[1] ?? '') : '';
   if (
     why !== '' &&
@@ -375,11 +383,65 @@ const partsOf = (value: string): string[] =>
     return words.length >= LONG_PART && words.some((w) => isCapital(w) && !FILLER.includes(w.toLowerCase()));
   });
 
+const STREETS: Readonly<Record<string, string>> = {
+  ...{
+    street: 'st',
+    road: 'rd',
+    avenue: 'ave',
+    lane: 'ln',
+    drive: 'dr',
+    square: 'sq',
+    straße: 'str',
+    strasse: 'str',
+  },
+};
+/** "Lindenstrasse 5" and "Lindenstr. 5" are one house, and so are "Elm Street" and "Elm St.". */
+const asStreets = (text: string): string =>
+  plain(text)
+    .replace(/(straße|strasse|str\.?)(?![\p{L}\p{N}])/gu, 'str')
+    .replace(/(?<!\p{L})\p{L}+(?!\p{L})/gu, (word) => STREETS[word] ?? word);
+
+/**
+ * A street with the number of the house, in either order, as "27 Lindenweg" and "Lindenweg 27". With four digits only at
+ * the head of an address: elsewhere it is the number of a town, which says no more than the town.
+ */
+function housesIn(value: string): string[] {
+  const parts = value.split(/[;:\n()]|,(?!\d)/).map((part) => part.trim());
+  return parts.flatMap((part, n) => {
+    const [, before, after] = /^(\d{1,4}\s?\p{L}?)\s+(\D+)$/u.exec(part) ?? [];
+    const [, front, behind] = /^(\D+?)\s+(\d{1,4}\s?\p{L}?)$/u.exec(part) ?? [];
+    const [street, house] = [(after ?? front)?.trim() ?? '', (before ?? behind)?.trim() ?? ''];
+    if (house.replace(/\D/g, '').length === 4 && (n > 0 || parts.length === 1)) return [];
+    // "the farm at Hill Farm Lane 2": what is written before the name of the street is no part of it.
+    const name = /(?:\p{Lu}[\p{L}\p{M}.'’-]*\s*)+$/u.exec(front ?? '')?.[0].trim() ?? street;
+    return [...new Set([street, name])]
+      .filter(isStreet)
+      .map(asStreets)
+      .flatMap((x) => [plain(`${x} ${house}`), plain(`${house} ${x}`)]);
+  });
+}
+/** Not "Flat 3" and not "House 12". */
+const isStreet = (name: string): boolean =>
+  (name.match(/[\p{L}\p{M}]+/gu) ?? []).some(
+    (w) =>
+      isCapital(w) &&
+      w.length > 2 &&
+      ![FILLER, KEPT_AS.address, INSIDE].some((list) => list.includes(w.toLowerCase())),
+  );
+const INSIDE: readonly string[] =
+  'flat apartment unit floor room suite building block door gate wohnung haus etage'.split(' ');
+
 const PHONE = 7;
 const LONG_NUMBER = 6;
+/** At home a number of a phone is written with a 0 in the place of the code of its country. */
+const abroad = (digits: string): string => digits.replace(/^0(?!0)/, '');
 /** A number of a phone is the same one with and without the code of its country. */
 const isSameNumber = (a: string, b: string): boolean =>
-  a === b || (Math.min(a.length, b.length) >= PHONE && (a.endsWith(b) || b.endsWith(a)));
+  a === b ||
+  [
+    [a, b],
+    [abroad(a), abroad(b)],
+  ].some(([x = '', y = '']) => Math.min(x.length, y.length) >= PHONE && (x.endsWith(y) || y.endsWith(x)));
 
 const DATE = /(?<!\d)(?:\d{4}([-/.])\d{1,2}\1\d{1,2}|\d{1,2}([-/.])\d{1,2}\2\d{4})(?!\d)/g;
 /** How much of a medicine: too common to be told apart by it. */
@@ -412,7 +474,9 @@ function numbersSaid(given: string, whole = given): SaidNumber[] {
   for (const run of left.matchAll(/\d(?:[\d\s().,/-]*\d)?/g))
     for (const x of [run, ...run[0].matchAll(/\S+/g)]) {
       const at = run.index + (x === run ? 0 : x.index);
-      found.push({ digits: x[0].replace(/\D/g, ''), at, end: at + x[0].length });
+      // "+44 (0)20 …": that 0 is dialled at home only.
+      const digits = x[0].replace(/(?<=\d\s?)\(0\)/, '').replace(/\D/g, '');
+      found.push({ digits, at, end: at + x[0].length });
     }
   const sentences = sentencesOf(about);
   const sentenceAt = (at: number): string => {

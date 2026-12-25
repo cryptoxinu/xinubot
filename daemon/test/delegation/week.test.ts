@@ -5,7 +5,7 @@ import { calls, says } from '../support/loop-lab.ts';
 import { putFact } from '../support/put-bot.ts';
 import { MEMORY } from './everyday.ts';
 import { SECOND_MEMORY, THIRD_MEMORY } from './everyday-second.ts';
-import { type Turn, WEEK, WEEK_TELLING } from './week.ts';
+import { type Turn, WEEK, WEEK_LATER, WEEK_TELLING } from './week.ts';
 
 const BOTS = ['research', 'post', 'planner'];
 
@@ -88,5 +88,36 @@ test('sensitive.week: and what the main bot adds of its own is asked about or to
   assert.deepEqual(
     [asked.length, told.length, WEEK_TELLING.filter((w) => !found.includes(w.text)).map((w) => w.text)],
     [14, 2, []],
+  );
+});
+
+test('sensitive.later: what an earlier turn of the talk had looked up does not pass in silence', async (t) => {
+  const x = await lab(t);
+  const asked: string[] = [];
+  const told: string[] = [];
+  const notices = (): number => x.cards('notice').filter((c) => c.body['code'] === 'told_bot').length;
+  for (const turn of WEEK_LATER) {
+    const chat = x.chat();
+    x.forget();
+    x.plays(
+      'primary',
+      calls({ name: 'memory', args: { op: 'search', query: turn.query } }),
+      says('That is it.'),
+    );
+    await x.talk(chat, turn.asked);
+    await x.quiet();
+    const before = notices();
+    x.forget();
+    x.plays('primary', given(turn), says('It is under way.'), says('Here it is.'));
+    await x.talk(chat, turn.said);
+    if (x.asks().length > 0) asked.push(turn.text);
+    for (const a of x.asks()) x.decide(a.id, 'once');
+    await x.quiet();
+    if (notices() > before) told.push(turn.text);
+  }
+  const found = [...asked, ...told];
+  assert.deepEqual(
+    [asked.length, told.length, WEEK_LATER.filter((w) => !found.includes(w.text)).map((w) => w.text)],
+    [10, 9, ['Find a course for parents of a baby due in September.']],
   );
 });

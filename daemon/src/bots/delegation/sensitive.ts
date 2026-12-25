@@ -43,6 +43,7 @@ type Whole = Pick<Said<object>, 'tells' | 'about' | 'doubts'>;
 type Hidden = Kept & KeptFact & { isStrict: boolean };
 const RANK = { none: 0, maybe: 1, sure: 2 } as const;
 const rank = (x: Says): number => RANK[x ?? 'none'];
+const doubtOf = (shown: Says): Says => (shown === 'sure' ? 'maybe' : null);
 
 /** For whoever has said it: what did not go over, and why. */
 export const leftOutOf = ({ leftOut }: Pick<Said<object>, 'leftOut'>, name: string): JsonObject =>
@@ -59,15 +60,18 @@ export class Telling {
   readonly #blob: (sha256: string) => Buffer | null;
   readonly #canUndo: (r: Reader, from: Teller, to: Who) => boolean;
   readonly #namesOf: (r: Reader, bot: string) => string[];
+  readonly #keptSince: (r: Reader, threadId: string, to: Who) => number;
 
   constructor(o: {
     blob: (sha256: string) => Buffer | null;
     canUndo: (r: Reader, from: Teller, to: Who) => boolean;
     namesOf: (r: Reader, bot: string) => string[];
+    keptSince: (r: Reader, threadId: string, to: Who) => number;
   }) {
     this.#blob = o.blob;
     this.#canUndo = o.canUndo;
     this.#namesOf = o.namesOf;
+    this.#keptSince = o.keptSince;
   }
 
   /**
@@ -101,7 +105,9 @@ export class Telling {
   ): { fact: Hidden; says: Exclude<Says, null> }[] {
     const said = this.#says(r, from, kept, text);
     if (said.length === 0) return [];
-    const allowed = allowedBy(r, from.threadId, to, this.#namesOf(r, to.bot));
+    const allowed = allowedBy(r, from.threadId, to, {
+      ...{ names: this.#namesOf(r, to.bot), since: this.#keptSince(r, from.threadId, to) },
+    });
     return said.flatMap((x) => {
       if (x.fact.isStrict) return [x];
       if (allowed.facts.has(x.fact.id)) return [];
@@ -124,7 +130,8 @@ export class Telling {
       const fact = kept[n];
       if (fact === undefined || rank(shown) === 0) return [];
       isShown ??= shownTo(r, from, this.#blob);
-      const says = rank(shown) > rank(anywhere) && isShown(fact) ? shown : anywhere;
+      // What it surely says is at least a doubt, also when only an earlier run was shown it: nobody else could have.
+      const says = rank(shown) > rank(anywhere) && isShown(fact) ? shown : (anywhere ?? doubtOf(shown));
       return says === null ? [] : [{ fact, says }];
     });
   }
@@ -173,14 +180,32 @@ export class Telling {
    * What goes over, in the transaction that tells it: all that the owner has allowed, or what needs no yes. Nothing has
    * come to be known since the question that the owner was not asked about.
    */
-  toSay<T extends object>(r: Reader, { approved }: Pick<ToolContext, 'approved'>, o: Saying<T>): Said<T> {
-    if (approved?.target['tells'] === true)
+  toSay<T extends object>(r: Reader, ctx: Pick<ToolContext, 'approved' | 'stepId'>, o: Saying<T>): Said<T> {
+    if (ctx.approved?.target['tells'] === true) {
+      this.requireStands(r, ctx.stepId, o);
       return { parts: o.parts, leftOut: [], tells: true, about: [], doubts: [] };
+    }
     const said = this.said(r, o);
     if (!said.tells) return said;
     throw new XinuError(
       'policy_blocked',
       `this tells ${o.to.bot} something sensitive that it has not been told, and the owner is asked about it first; leave it out (reason sensitive)`,
+      { reason: 'sensitive' },
+    );
+  }
+
+  /** The yes on the card of this step is newer than the last word of the owner that something stays here. */
+  requireStands(r: Reader, stepId: string, { from, to }: Pick<Saying<object>, 'from' | 'to'>): void {
+    const yes = r
+      .prepare(
+        `SELECT max(p.created_at) AS at FROM actions a JOIN approvals p ON a.authorised_by = 'approval:' || p.id
+         WHERE a.step_id = ?`,
+      )
+      .get([stepId]);
+    if (Number(yes?.['at'] ?? 0) > this.#keptSince(r, from.threadId, to)) return;
+    throw new XinuError(
+      'policy_blocked',
+      `the owner has said since that this stays from ${to.bot}, so it was not told (reason sensitive)`,
       { reason: 'sensitive' },
     );
   }
