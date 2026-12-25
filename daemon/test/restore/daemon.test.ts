@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { RestoreReport } from '../../src/restore/report.ts';
 import { plainFiles, setsIn } from '../support/backup-lab.ts';
 import { startDaemon } from '../support/daemon-process.ts';
+import { until } from '../support/model-lab.ts';
 import { newMac } from '../support/new-mac.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
-import { postTool, rested, says, usedDaemon } from '../support/used-daemon.ts';
+import { onNewMac, postTool, rested, says, usedDaemon } from '../support/used-daemon.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 
 test('restore.rehearsal: a used daemon is backed up, lost, restored in an empty folder, and goes on with the same chat', async (t) => {
@@ -84,4 +85,31 @@ test('restore.rehearsal: a used daemon is backed up, lost, restored in an empty 
   await d.host.port('backupService').idle();
   assert.deepEqual([plainFiles(mac.root), readdirSync(join(mac.root, 'restore', 'staging'))], [[], []]);
   assert.deepEqual(d.host.port('auditLog').verify(), { ok: true });
+});
+
+test('restore.first_set: without its journal, which was damaged, a restore still makes its first set at once, and just one', async (t) => {
+  const { key, disk, set } = await usedDaemon(t);
+  const mac = newMac(t, { disk, key, set });
+  const killed = await startDaemon(t, {
+    ...{ data: mac.root, helper: { fixtures: {}, secrets: mac.secrets, backup: mac.backup } },
+    env: { XINU_FAULT: 'before_snapshot:1' },
+  });
+  assert.equal((await killed.ended).signal, 'SIGKILL', killed.lines().slice(-20).join('\n'));
+  assert.equal(mac.files.journal()?.step, 'replayed');
+  // As Xinu Host does it with a journal that nobody can read, once the owner has accepted the report.
+  for (const name of ['journal.json', 'found.json']) rmSync(join(mac.root, 'restore', name));
+
+  const report = (): RestoreReport | null => mac.files.report<RestoreReport>();
+  const ofThis = (): string[] => setsIn(disk).filter((x) => x.includes(`-e${report()?.epoch}-`));
+  assert.deepEqual(ofThis(), []);
+  const first = await onNewMac(t, mac, []);
+  await until('the first set', () => report()?.checks.some((c) => c.name === 'first_set' && c.ok) === true);
+  assert.equal(ofThis().length, 1);
+  assert.equal(mac.files.journal(), null);
+  await first.stop();
+
+  const next = await onNewMac(t, mac, []);
+  assert.equal(next.host.port('restoreSteps').owesSet(), false);
+  await next.host.port('backupService').idle();
+  assert.equal(ofThis().length, 1);
 });

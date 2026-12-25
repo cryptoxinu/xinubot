@@ -56,13 +56,13 @@ export function restoreModule(o: { dir: DataDir }): DaemonModule {
       if (files.journal() !== null) files.failed(e);
     },
     async ran(done, why) {
-      const j = files.journal();
+      if (!steps.owesSet()) return;
       const report = files.report<RestoreReport>();
-      if (j === null || report === null || !isPast(j, 'replayed')) return;
+      if (report === null) return;
       const checks = report.checks.filter((c) => c.name !== 'first_set');
       const first = { name: 'first_set', ok: done !== null, ...(why === undefined ? {} : { detail: why }) };
       files.writeReport({ ...report, checks: [...checks, first] });
-      if (done === null) return;
+      if (done === null || files.journal() === null) return;
       FAULT: await faultAt('before_restore_claimed');
       files.moved('claimed');
       FAULT: await faultAt('after_restore_claimed');
@@ -73,7 +73,10 @@ export function restoreModule(o: { dir: DataDir }): DaemonModule {
     },
     owesSet: () => {
       const j = files.journal();
-      return j !== null && isPast(j, 'replayed');
+      if (j !== null) return isPast(j, 'replayed');
+      // Xinu Host has dropped a damaged journal (rule 22). The report still says whether there was a first set.
+      const checks = files.report<RestoreReport>()?.checks;
+      return checks !== undefined && !checks.some((c) => c.name === 'first_set' && c.ok);
     },
     heldSets: () => host.store.readTx((r) => heldSets(r, host.clock.now())),
   };
