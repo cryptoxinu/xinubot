@@ -14,6 +14,8 @@ import {
   type GatewayOptions,
   fakeGateway,
 } from '../../../daemon/test/support/fake-gateway.ts';
+import { letIn } from '../../../daemon/test/support/newcomers.ts';
+import { paired } from '../../../daemon/test/support/paired.ts';
 import { freePort } from '../../../daemon/test/support/program.ts';
 import { until } from '../../../daemon/test/support/scripted-client.ts';
 import { type Ended, type Running, Xinu } from '../support/xinu.ts';
@@ -153,6 +155,19 @@ test('cli.commands: pause, devices, diagnose, usage and the end of its own trust
   assert.equal(after.exit, 1);
   assert.match(after.err, /was revoked/);
   assert.ok(!existsSync(join(xinu.folder, 'device.json')), 'the key is gone');
+});
+
+test('cli.commands: the last phone goes at once, and who is left in question is named', async (t) => {
+  const p = await paired(t);
+  const xinu = new Xinu(t, { now: p.g.clock.now() });
+  await xinu.pair(qr(p.g));
+  const next = await letIn(p, p.phone, 'phone', 'New phone');
+  const { exit, out } = await xinu.run(['revoke', p.phone.id]);
+  assert.equal(exit, 0);
+  assert.equal(
+    out,
+    `revoked ${p.phone.id}\nNobody is left to say that ${next.id} “New phone” is yours. Pair it again at Xinu Host.\n`,
+  );
 });
 
 test('cli.commands: approve, resume and policy are not offered, and a wrong use ends with 2', async (t) => {

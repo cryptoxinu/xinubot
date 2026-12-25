@@ -133,6 +133,32 @@
     { "method": "system.pairing_cancel", "params": { "pairingId": "unknown" }, "result": { "ok": true } },
     { "method": "system.pairing_cancel", "params": {}, "error": { "code": "invalid_argument" } },
     {
+      "method": "system.secret_put",
+      "params": {
+        "name": "connector.acc1",
+        "value": { "entry": "client", "value": "x" },
+        "by": "dev_01JZ0000000000000000000000"
+      },
+      "error": { "code": "conflict" }
+    },
+    {
+      "method": "system.secret_put",
+      "params": { "name": "hook.two", "value": "v", "by": "dev_01JZ0000000000000000000000" },
+      "result": { "stored": false }
+    },
+    { "method": "system.secret_get", "params": { "name": "hook.two" }, "error": { "code": "not_found" } },
+    {
+      "method": "system.device_vouched",
+      "params": { "deviceId": "dev_01JZ0000000000000000000000" },
+      "result": { "ok": true }
+    },
+    { "method": "system.secret_get", "params": { "name": "hook.two" }, "result": { "value": "v" } },
+    {
+      "method": "system.secret_put",
+      "params": { "name": "hook.three", "value": "v", "by": "dev_01JZ0000000000000000000000" },
+      "result": { "stored": false }
+    },
+    {
       "method": "system.device_revoked",
       "params": { "deviceId": "dev_01JZ0000000000000000000000", "keyIds": ["k"] },
       "result": { "removed": true }

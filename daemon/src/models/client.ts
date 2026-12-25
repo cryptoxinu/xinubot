@@ -239,7 +239,7 @@ export class FallbackClient implements ModelClient {
           continue;
         }
         const { failure, hadOutput } = out;
-        if (hadOutput || !movesOn(failure.code)) {
+        if (hadOutput || !(movesOn(failure.code) || failure.misplaced === true)) {
           yield failed(failure.code, `${ref.provider}: ${failure.detail}`, { ref, hadOutput });
           return;
         }
@@ -352,6 +352,7 @@ export class FallbackClient implements ModelClient {
     let finish: Finish | null = null;
     const transport: Transport = new Transport({
       ...{ clock, baseUrl: profile.baseUrl, signal },
+      ...(profile.socket === undefined ? {} : { socket: profile.socket }),
       gate: async (bytes) => {
         const size = this.#size(t, job, bytes, call?.maxOutputTokens ?? 0);
         const cacheTtl = call?.longCache === true ? 'long' : 'short';
@@ -482,7 +483,8 @@ export class FallbackClient implements ModelClient {
     before: { heard: ReturnType<Breakers['heard']>; denial: Denial | null },
   ) {
     const { breakers, catalogue, health } = this.#o;
-    if (breakers.clear(p, before.heard)) health.set(profileKey(p), 'ok', '');
+    if (breakers.clear(p, before.heard) || (p.kind === 'endpoint' && p.socket !== undefined))
+      health.set(profileKey(p), 'ok', '');
     catalogue.confirm(p, model, before.denial);
   }
 
@@ -496,11 +498,15 @@ export class FallbackClient implements ModelClient {
     }
     if (transport.timedOut) return { code: 'timeout', cools: null, detail: 'it stopped answering' };
     if (transport.failure !== null) return classify(transport.failure, this.#o.clock.now());
+    if (transport.misplaced !== null) {
+      const { code, message } = transport.misplaced;
+      return { code, cools: null, detail: message, misplaced: true };
+    }
     if (transport.unreachable)
       return {
         code: 'provider_capacity',
         cools: 'vendor',
-        detail: `${new URL(p.baseUrl).host} cannot be reached`,
+        detail: `${p.socket ?? new URL(p.baseUrl).host} cannot be reached`,
       };
     // The message of a library can quote the request, so only the kind is logged.
     this.#o
@@ -521,6 +527,7 @@ export class FallbackClient implements ModelClient {
       breakers.trip(p, f.cools === 'vendor' ? 'vendor' : 'limit', f.code, f.until);
     }
     if (f.modelMissing === true) catalogue.deny(p, ref.model);
+    if (f.misplaced === true) health.set(profileKey(p), 'misconfigured', `${f.detail}.`);
     if (f.nothingThere === true)
       health.set(profileKey(p), 'misconfigured', `There is nothing at its address (${f.detail}).`);
   }

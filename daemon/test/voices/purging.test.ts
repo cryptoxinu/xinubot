@@ -26,7 +26,7 @@ const kindOf = (ref: string): string => ref.replace(/[_:].*$/, '');
 /** The owner purges these, with every place that the card lists. */
 async function purge(x: VoicesTest, refs: string[]): Promise<Purge> {
   const p = x.port('purger');
-  const card = await p.card(refs);
+  const card = await p.card(refs, '');
   const g = await p.gather([...refs, ...card.places.map((i) => i.ref)]);
   await p.written(x.tx((tx) => p.begin(tx, g, false)));
   await p.idle();
@@ -136,7 +136,7 @@ test('purge.draft_lines: a note that has the draft over several lines loses thes
   x.put({ [NOTE]: `${HEAD}${[...AROUND.slice(0, 2), ...text, ...AROUND.slice(2)].join('\n')}\n` });
   x.writes(text.join('\n'));
   const d = await x.draft(mail('it is ready'));
-  const card = await x.port('purger').card([d.id]);
+  const card = await x.port('purger').card([d.id], '');
   assert.deepEqual(
     card.places.map((i) => i.place),
     ['home/'],
@@ -182,7 +182,7 @@ test('purge.draft_lines: what the card says stays is there afterwards, whatever 
   x.put(Object.fromEntries(notes.map((n) => [n.path, `${HEAD}${n.lines.join('\n')}\n`])));
   x.writes([...parts.slice(0, 3), long, parts[3]].join('\n'));
   const d = await x.draft(mail('it is ready'), { said: `Write to Mira:\n${parts.join('\n')}\n${long}` });
-  const card = await x.port('purger').card([d.id]);
+  const card = await x.port('purger').card([d.id], '');
   const stays = card.mayHold.filter((i) => i.place === 'home/');
   assert.ok(stays.length > 20 && card.places.length > 10, `${stays.length} ${card.places.length}`);
   const { notice } = await purge(x, [d.id]);
@@ -218,7 +218,7 @@ test('purge.draft_names: the card names a draft by who it is for, and shows its 
   const two = await x.draft(
     mail('the oven', { recipients: [MIRA, { handle: 'kim@holt.example', kind: 'cc' }] }),
   );
-  const card = await x.port('purger').card([d.id, two.id]);
+  const card = await x.port('purger').card([d.id, two.id], '');
   const of = (ref: string) => card.items.find((i) => i.ref === ref);
   assert.deepEqual(
     [of(d.id)?.title, of(two.id)?.title],

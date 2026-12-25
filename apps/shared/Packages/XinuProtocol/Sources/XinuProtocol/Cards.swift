@@ -920,9 +920,10 @@ public enum NoticeAction: OpenEnum {
   case keep
   case raise
   case open
+  case notMe
   case unknown(String)
 
-  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open]
+  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open, .notMe]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -932,6 +933,7 @@ public enum NoticeAction: OpenEnum {
     case "keep": self = .keep
     case "raise": self = .raise
     case "open": self = .open
+    case "not_me": self = .notMe
     default: self = .unknown(rawValue)
     }
   }
@@ -944,6 +946,7 @@ public enum NoticeAction: OpenEnum {
     case .keep: "keep"
     case .raise: "raise"
     case .open: "open"
+    case .notMe: "not_me"
     case .unknown(let value): value
     }
   }
@@ -953,13 +956,28 @@ public struct NoticeCard: Codable, Sendable, Equatable {
   public var code: String
   public var text: String
   public var actions: [NoticeAction]
+  public var device: NoticeDevice?
   public var chips: [VaultChip]?
 
-  public init(code: String, text: String, actions: [NoticeAction], chips: [VaultChip]? = nil) {
+  public init(code: String, text: String, actions: [NoticeAction], device: NoticeDevice? = nil, chips: [VaultChip]? = nil) {
     self.code = code
     self.text = text
     self.actions = actions
+    self.device = device
     self.chips = chips
+  }
+}
+
+/// The device that a notice is about. Only those in `shownTo` get the notice, and answer it. `letInBy`, when a device let it in: while another app is asked too, an `ack` from that one is refused, so it is offered none.
+public struct NoticeDevice: Codable, Sendable, Equatable {
+  public var id: DeviceId
+  public var shownTo: [DeviceId]
+  public var letInBy: DeviceId?
+
+  public init(id: DeviceId, shownTo: [DeviceId], letInBy: DeviceId? = nil) {
+    self.id = id
+    self.shownTo = shownTo
+    self.letInBy = letInBy
   }
 }
 

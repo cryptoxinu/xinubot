@@ -28,7 +28,7 @@ const all = (card: PurgeCard) => [...card.places, ...card.mayHold];
 test('purge.short: a message of one word takes no line that has it, whatever is ticked', async (t) => {
   const lines = ['Thanks to Eva for the bread.', 'Thanks', 'Say thanks to Tom.'];
   const { x, id } = await lab(t, 'Thanks', lines);
-  const card = await x.port('purger').card([id]);
+  const card = await x.port('purger').card([id], '');
   assert.deepEqual(
     all(card).filter((i) => i.ref.startsWith('home:')),
     [],
@@ -46,7 +46,7 @@ test('purge.short: a few words are shown line by line, and a tick takes that lin
     'Monday is a holiday.',
   ];
   const { x, id } = await lab(t, 'See you on Monday', lines);
-  const card = await x.port('purger').card([id]);
+  const card = await x.port('purger').card([id], '');
   const mine = card.mayHold.filter((i) => i.ref.startsWith('home:'));
   assert.deepEqual(mine.map((i) => i.preview).sort(), [lines[2], lines[0]].sort());
   assert.equal(new Set(mine.map((i) => i.ref)).size, 2);
@@ -56,12 +56,23 @@ test('purge.short: a few words are shown line by line, and a tick takes that lin
   assert.equal(x.file(NOTE), `${HEAD}${lines.slice(1).join('\n')}\n`);
   // Nor does the index keep it, or a version from before.
   assert.equal(x.count("SELECT count(*) FROM chunks WHERE text LIKE '%Monday, Tom%'"), 0);
-  assert.ok(!(await x.port('purger').card([id])).mayHold.some((i) => i.preview === lines[0]));
+  assert.ok(!(await x.port('purger').card([id], '')).mayHold.some((i) => i.preview === lines[0]));
+});
+
+test('purge.short: what might hold it is not told to a device that may not see its chat', async (t) => {
+  const { x, id } = await lab(t, 'See you on Monday', ['Ask Eva.']);
+  const other = x.chat();
+  await x.tell(other, 'Tell Tom: see you on Monday, then.', says('Fine.'));
+  x.tx((tx) => tx.prepare("UPDATE threads SET private_to = 'dev_phone' WHERE id = ?").run([other]));
+  const shown = async (device: string): Promise<string> =>
+    JSON.stringify((await x.port('purger').card([id], device)).mayHold);
+  assert.match(await shown('dev_phone'), /Tell Tom/);
+  assert.doesNotMatch(await shown('dev_tablet'), /Tell Tom/);
 });
 
 test('purge.short: a code is a single word and is shown, and stays without a tick', async (t) => {
   const { x, id } = await lab(t, 'quokka4711', ['The gate opens with quokka4711.']);
-  const [line] = (await x.port('purger').card([id])).mayHold;
+  const [line] = (await x.port('purger').card([id], '')).mayHold;
   assert.equal(line?.preview, 'The gate opens with quokka4711.');
   await purge(x, [id]);
   assert.match(x.file(NOTE), /quokka4711/);
@@ -83,7 +94,7 @@ const LONG = 'The spare key of the bakery hangs behind the blue door';
 test('purge.short: a short line of a longer message takes nothing, and is said where it has three words', async (t) => {
   const lines = ['Thanks to Eva for the bread.', 'Two keys', 'Write to Mira: tomorrow.', `${LONG}.`];
   const { x, id } = await lab(t, `Write to Mira:\n${LONG}\nTwo keys\nThanks`, lines);
-  const card = await x.port('purger').card([id]);
+  const card = await x.port('purger').card([id], '');
   const inHome = (list: PurgeCard['places']) => list.filter((i) => i.kind === 'file').map((i) => i.preview);
   assert.deepEqual([inHome(card.places), inHome(card.mayHold)], [[lines[3]], [lines[2]]]);
   await purge(x, [id, ...card.places.map((i) => i.ref)]);
@@ -104,7 +115,7 @@ test('purge.lines: a text over several lines goes from the note, and the lines a
   ]);
   // A version from before has the text in another place.
   x.put({ [NOTE]: `${HEAD}${around.join('\n')}\nHi Mira, ${LONG}\nThanks\n` });
-  const card = await x.port('purger').card([id]);
+  const card = await x.port('purger').card([id], '');
   assert.deepEqual(
     card.places.map((i) => i.place),
     ['home/'],
@@ -145,7 +156,7 @@ test('purge.names: the card says in words what each thing is, wherever it stands
   const x = await memoryStart(t, { modules: [voicesModule()] });
   await x.tell(x.chat(), 'Good morning.');
   const fact = plant(x);
-  const card = await x.port('purger').card([fact]);
+  const card = await x.port('purger').card([fact], '');
   const items = [...card.items, ...all(card)];
   assert.ok(items.length > 20, String(items.length));
   for (const i of items) {
@@ -155,7 +166,10 @@ test('purge.names: the card says in words what each thing is, wherever it stands
   }
   // Each of them is named by itself as well. The planted words are no context of a draft.
   x.tx((t) => t.prepare("UPDATE drafts SET context = '{}'").run());
-  const named = await x.port('purger').card(items.map((i) => i.ref));
+  const named = await x.port('purger').card(
+    items.map((i) => i.ref),
+    '',
+  );
   for (const i of named.items) {
     assert.match(i.title ?? '', /\p{L}{3}/u, i.kind);
     assert.doesNotMatch(i.preview, /^(?:[a-z]+[A-Z]\w*|[a-z]{2,4}_\w+|[a-z]+)$/, `${i.kind}: ${i.preview}`);

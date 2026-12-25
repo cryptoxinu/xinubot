@@ -170,9 +170,20 @@ public final class AuthorityVerifier: AuthorityVerifying {
     guard state.switches.contains(op.namespace) else { throw switchedOff(op.namespace) }
   }
 
-  /// The key, when it is active and its device is still here.
+  /// The key, when it signs for the owner: it is active, and its device is here and theirs (R-541).
   @discardableResult
   static func key(_ id: String, _ state: HelperState) throws -> HelperState.ApprovalKey {
+    let key = try known(id, state)
+    guard state.devices[key.deviceId]?.asked != true else {
+      throw HelperFailure(
+        .policyBlocked, "the owner has not said yet that this device is theirs",
+        details: ["reason": .string("not_yours_yet")])
+    }
+    return key
+  }
+
+  /// The key, when it is active and its device is still here.
+  static func known(_ id: String, _ state: HelperState) throws -> HelperState.ApprovalKey {
     guard let key = state.keys[id], key.state != .pending else {
       throw HelperFailure(.badSignature, "the key is not one that was enrolled here")
     }
