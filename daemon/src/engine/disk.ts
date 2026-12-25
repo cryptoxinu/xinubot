@@ -29,6 +29,8 @@ export class HostRoom {
   #room: Room = 'enough';
   #load = 0;
   #late = false;
+  /** The owner has heard that nothing is answered now. Once is enough until there is room again. */
+  #saidNone = false;
 
   constructor(e: Engine) {
     this.#e = e;
@@ -91,12 +93,16 @@ export class HostRoom {
 
   #tell(before: Room): void {
     const e = this.#e;
+    if (this.#room === 'enough') this.#saidNone = false;
+    // The first notice says that questions are answered, so a disk that fills up further needs one more.
+    const isNews = before === 'enough' || (this.#room === 'none' && !this.#saidNone);
     try {
       e.store.tx((t) => {
         const state = { enough: 'ok', low: 'degraded', none: 'critical' } as const;
         e.health.report(t, 'disk', state[this.#room], WORDS[this.#room]);
-        if (before === 'enough') putNotice(t, { code: 'disk_low', text: WORDS[this.#room] });
+        if (isNews) putNotice(t, { code: 'disk_low', text: WORDS[this.#room] });
       });
+      this.#saidNone ||= this.#room === 'none';
     } catch (error) {
       e.log.error('engine.disk', error);
     }

@@ -129,6 +129,26 @@ test('disk.owner_answer', async (t) => {
     });
 });
 
+test('disk.fills_further: the owner hears it when questions are no longer answered, once', async (t) => {
+  const x = await engineStart(t);
+  const texts = () => x.cards('notice').map((c) => String(c.body['text']));
+  const now = async (free: number): Promise<void> => {
+    x.host.freeDiskBytes = free;
+    await x.clock.advance(MINUTE);
+    await rest();
+  };
+  await now(4 * GB);
+  assert.match(texts().join(), /answers your questions/);
+  await now(499 * MB);
+  assert.match(texts()[1] ?? '', /starts nothing new until there is room/);
+  await now(501 * MB);
+  await now(499 * MB);
+  assert.equal(texts().length, 2);
+  await now(100 * GB);
+  await now(499 * MB);
+  assert.equal(texts().length, 3);
+});
+
 test('disk.floor_and_quota', async (t) => {
   const x = await engineStart(t);
   x.e.quotas.report('files', 20 * GB - 1);
