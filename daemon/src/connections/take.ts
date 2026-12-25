@@ -97,6 +97,8 @@ export class Taking {
       ...(shown === undefined || c.named === true ? {} : { label: shown }),
       connection: {
         ...{ inForce: n, reason: undefined, slotsUnknown: undefined, guide: undefined, setupStep: undefined },
+        // Whoever ended what was left at the service ended this one with it, and signs in again now.
+        ...(root.state === 'ok' ? {} : { left: undefined }),
         ...{
           lastCheck: now,
           deadlines: deadlinesOf(x.slot.tokens, lasts, now),

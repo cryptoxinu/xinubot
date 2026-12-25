@@ -66,6 +66,8 @@ export interface ConnectionState {
   use?: Use;
   /** The one card for the present trouble, so that one which the owner has put away does not come back. */
   told?: { card: string | null; at: number; of: ConnectionReason | 'ahead' };
+  /** When a sign-in failed whose access could not be ended at the service without ending this connection too. */
+  left?: number;
   /** Entries of a key service that are no secret, such as an address and a server. */
   entries?: Record<string, string>;
 }
@@ -76,6 +78,8 @@ export interface Credentials {
   entry(name: string): string | undefined;
   /** What the service said of the person at the sign-in, read from the id token that came with the access. */
   claims(): JsonObject | null;
+  /** Ends with a pause or a removal. Every request goes with it: then nothing runs on once the owner reads "Paused". */
+  signal?: AbortSignal;
 }
 
 /** What a `revoke` gets. */

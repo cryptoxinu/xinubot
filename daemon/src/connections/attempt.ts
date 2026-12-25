@@ -6,7 +6,7 @@ import { type Client, newState } from './oauth.ts';
 import type { Parts } from './parts.ts';
 import { descriptorOf, suiteOf } from './registry.ts';
 import { draftOf } from './renewal.ts';
-import { changeRow, findRow, holderOf, type Stamp, stateOf } from './rows.ts';
+import { allRows, changeRow, findRow, holderOf, isRoot, type Stamp, stateOf } from './rows.ts';
 import type {
   Account,
   Allowed,
@@ -166,18 +166,35 @@ export class Attempts {
   async giveBack(root: Account, x: { slot: Slot; key?: string | null | undefined }): Promise<void> {
     if (x.slot.tokens === undefined) return;
     try {
-      const isInUse = this.#p.store().readTx((r) => {
-        // To end it at the service would end the access of the connection that holds this identity (rule 47).
-        if (x.key !== undefined) return x.key !== null && holderOf(r, x.key) !== null;
-        const now = findRow(r, root.id);
-        return now !== null && now.state !== 'removing' && stateOf(now).inForce > 0;
-      });
-      if (isInUse) return;
-      const by = suiteOf(stateOf(root).service) ?? (await descriptorOf(root));
-      await by?.revoke?.(root, draftOf(x.slot));
+      const { service } = stateOf(root);
+      const by = suiteOf(service) ?? (await descriptorOf(root));
+      if (by?.revoke === undefined) return;
+      // To end it at the service would end the access of the connection that holds this identity (rule 47).
+      if (typeof x.key === 'string') {
+        if (this.#p.store().readTx((r) => holderOf(r, x.key ?? '')) !== null) return;
+      } else if (this.#leftWith(service)) return;
+      await by.revoke(root, draftOf(x.slot));
     } catch (e) {
       this.#p.log().error('connections.give_back', e, { account: root.id });
     }
+  }
+
+  /**
+   * It is not known whose access it is, and many services end all that a person gave when one of it is ended. So while a
+   * connection to this service has access, nothing is ended there, and its page says what may be left.
+   */
+  #leftWith(service: string): boolean {
+    const { store, clock, log } = this.#p;
+    const works = (a: Account): boolean =>
+      isRoot(a) && a.state !== 'removing' && stateOf(a).service === service && stateOf(a).inForce > 0;
+    const those = store().tx((t) =>
+      allRows(t)
+        .filter(works)
+        .map((a) => changeRow(t, clock, a.id, { connection: { left: clock.now() } })),
+    );
+    if (those.length > 0)
+      log().info('connections.left_at_service', { service, accounts: those.map((a) => a.id).join(' ') });
+    return those.length > 0;
   }
 
   /** Keeps the new access in memory until the owner has chosen (rule 47). */

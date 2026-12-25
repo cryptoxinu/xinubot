@@ -16,6 +16,7 @@ struct DetailPage: View {
           title: Text(verbatim: row.label).exactly(),
           line: Text(verbatim: "\(flow.name) · \(Words.space(row.space))").exactly())
         Say(ConnectionWords.state(row, flow), colour: Tint.ink)
+        if let note = row.note { Say(note, font: Letters.second) }
         if row.words != .removing { facts(row) }
       } else {
         ComingRows("Loading this connection")
