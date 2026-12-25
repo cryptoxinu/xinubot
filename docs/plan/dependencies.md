@@ -59,7 +59,9 @@ with the manifests. A version must be at least seven days old; an exception name
 ## Native programs and model files
 
 The program and the model of memory (R-299) are pinned with their full digests in `tools/pinned-tools.json`, for the
-platform `host-app`, which no install fetches; L33 fetches them there and puts them into the signed app. The rows of E22
+platform `host-app`, which no install fetches; `tools/src/host-app.ts` fetches them there and puts them into the app, and
+`tools/src/host-contents.ts` names every file that has to be in it and refuses any other. The licences of all that
+the app carries lie in it, in `daemon/licences/`. The rows of E22
 say where they are pinned.
 
 | File | Version or source | Licence | Size | What it is behind | Shipped | Lane |
