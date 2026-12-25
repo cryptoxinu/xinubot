@@ -14,6 +14,7 @@ import { Visibility, hidden } from '../../gateway/private.ts';
 import { ownerActed } from '../../gateway/owner-act.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import { omit } from '../case.ts';
+import { requireHost } from '../keys.ts';
 import type { StoredMandates } from './index.ts';
 
 /** The owner's own wish, from no thread. */
@@ -51,6 +52,7 @@ export function mountMandates(o: {
   mount<RouteInput<MandateConfirmRequest>, Json>('POST /mandates/confirm', {
     handle(t, { body: { selections } }, c) {
       if (selections.length === 0) throw new XinuError('needs_approval', 'this needs a signed sheet');
+      requireHost(t);
       // One transaction: the sheets of a card are signed under one gesture, all of them or none.
       const changed = selections.map((s) => mandates.commit(t, s, c.deviceId));
       ownerActed(t, c.deviceId, o.now());

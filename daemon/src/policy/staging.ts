@@ -7,6 +7,7 @@ import { applierOf } from './registries.ts';
 import { SETTING_KEY, TOOLS_KEY, loosenedBy } from './loosens.ts';
 import { isLocalOnlyKey, isSetting } from './settings.ts';
 import { HOST_APPROVAL, MAX_UNDO_SECONDS, countingValue, itemLine, signedItem } from './signed-items.ts';
+import { refusedWhom } from './untold.ts';
 
 /** What one change may hold (R-143). */
 const MAX_ITEMS = 20;
@@ -148,7 +149,8 @@ function takenBack(r: Reader, id: string): string {
   const row = r.prepare('SELECT tool, operation, subject, bot FROM denials WHERE id = ?').get([id]);
   if (row === undefined) throw new XinuError('conflict', 'this refusal is no longer there');
   const who = row['bot'] === null ? 'every bot' : String(row['bot']);
-  return `No longer "Never": ${who} may ask again for ${String(row['tool'])}.${String(row['operation'])} to ${String(row['subject'])} (loosens)`;
+  const what = `${String(row['tool'])}.${String(row['operation'])} to ${refusedWhom(id, String(row['subject']))}`;
+  return `No longer "Never": ${who} may ask again for ${what} (loosens)`;
 }
 
 export function folderDiff(f: FolderItem): string {

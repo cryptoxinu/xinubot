@@ -3879,6 +3879,72 @@ export interface DeviceEnrolParams {
   offer: PairingOffer;
 }
 
+/** A rule as the policy keeps it, with the text that the owner signed. value null: the owner took it away. diff: the text whose digest was signed; a limit has none. action: of a bot that came by an approval. kind denial: the owner takes one "Never" back; key is its id and value is null. earlier: what was signed for this rule before it, when some of that was not told. */
+export interface PolicyRule {
+  kind: "thing_setting" | "text_rule" | "limit" | "provider_entry" | "bot_permission" | "denial";
+  key: string;
+  value: Json;
+  signed: OwnerSigned;
+  diff?: string;
+  action?: ActionContent;
+  earlier?: SignedEarlier;
+}
+
+/** current: from now on this is the newest that the owner signed for this kind and key. old: a newer one is known. refused: not signed so by a key that is in force here, or beyond what is kept here. */
+export interface PolicyVerdict {
+  verdict: "current" | "old" | "refused";
+}
+
+/** What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. earlier: what was signed for it until then, which never counts again, also when Xinu Host hears of it later. folder: the id of one that was closed. denial: the id of a "Never", with what it refuses in value. */
+export interface PolicyClosed {
+  kind: "thing_setting" | "text_rule" | "limit" | "provider_entry" | "bot_permission" | "folder" | "denial";
+  key: string;
+  value?: RefusedForGood;
+  earlier?: SignedEarlier;
+}
+
+/** All that the owner had signed up to a moment for one rule, or for all of a bot. epoch and revision: nothing up to them is newer; of a limit the revision is the end of its signature. The numbers count only under an epoch in which Xinu Host has seen the owner sign. bodies: the SHA-256 of the signed texts themselves, as far as the daemon still has them; some of them name no version. */
+export interface SignedEarlier {
+  epoch: number;
+  revision: number;
+  bodies: Sha256[];
+}
+
+/** subjectSha256: the SHA-256 of the key, a line break and the text of the subject as the daemon keeps it, so that a purge of the daemon leaves nobody's name here. bot: without one it is every bot. */
+export interface RefusedForGood {
+  tool: string;
+  operation: string;
+  subjectSha256: Sha256;
+  bot?: string;
+}
+
+export interface ClosedThing {
+  kind: "folder" | "denial";
+  key: string;
+  value?: RefusedForGood;
+}
+
+/** The newest that Xinu Host has seen for one kind and key. digest: the SHA-256 of the signed body, empty when none was signed. closed: it was taken away without a signature, alone (rule) or with its whole bot (bot), and counts no more. */
+export interface KnownRule {
+  kind: string;
+  key: string;
+  epoch: number;
+  revision: number;
+  digest: string;
+  removed: boolean;
+  closed?: "rule" | "bot";
+}
+
+/** What Xinu Host remembers outside the reach of the daemon: the rules in force, the folders that were closed, the refusals for good, and the grants, keys and devices that have ended. remembers: false when it knows keys and no rule was ever kept with them, as after an older version of Xinu Host. */
+export interface PolicyKnown {
+  remembers: boolean;
+  rules: KnownRule[];
+  closed: ClosedThing[];
+  grants: string[];
+  keys: string[];
+  devices: string[];
+}
+
 export interface CredentialEntry {
   accountId: AccountId;
   fields: string[];
@@ -4839,6 +4905,9 @@ export interface HelperParams {
   "system.key_retired": KeyRetiredParams;
   "system.grant_revoked": GrantRevokedParams;
   "system.device_enrol": DeviceEnrolParams;
+  "system.policy_known": Nothing;
+  "system.policy_seen": PolicyRule;
+  "system.policy_closed": PolicyClosed;
   "vault.seal": VaultSealParams;
   "vault.put_back": VaultPutBackParams;
   "vault.forget": VaultForgetParams;
@@ -4927,6 +4996,9 @@ export interface HelperResults {
   "system.key_retired": KeyRetiredResult;
   "system.grant_revoked": GrantRevokedResult;
   "system.device_enrol": StoredResult;
+  "system.policy_known": PolicyKnown;
+  "system.policy_seen": PolicyVerdict;
+  "system.policy_closed": PolicyVerdict;
   "vault.seal": VaultSealResult;
   "vault.put_back": VaultPutBackResult;
   "vault.forget": Done;

@@ -20,6 +20,8 @@ import { StoredPolicy } from './engine.ts';
 import { CODE as FLOOD, release } from './flood.ts';
 import { acknowledged, cardAnswers } from '../gateway/ports.ts';
 import { StoredGrants } from './grants.ts';
+import { HostRules, requireCounts } from './host-rules.ts';
+import { isUntold } from './host-view.ts';
 import { StoredMandates } from './mandates/index.ts';
 import { mandateLine } from './mandates/lines.ts';
 import { STOPPED_THINGS } from './mandates/restored.ts';
@@ -88,6 +90,7 @@ export function policyModule(o: { dir: DataDir }): DaemonModule {
     },
     stop() {
       parts?.trust.close();
+      parts?.hostRules.stop();
       return Promise.resolve();
     },
   };
@@ -128,7 +131,13 @@ function build(h: Host, dir: DataDir) {
   });
   const health = new HealthReports();
   const authority = new SignedByOwner(() => h.optional('ownerSigned'));
-  const trust = new StoredTrustFeed({ store, clock, log });
+  // A key that Xinu Host has learned of may be the one of a signature that it refused before.
+  const trust = new StoredTrustFeed({ store, clock, log, onKeys: () => void hostRules.ask() });
+  const hostRules: HostRules = new HostRules({
+    ...{ store, clock, log, audit, changes: () => changes, grants: () => grants },
+    ...{ host: () => h.optional('policyHost'), devices: () => h.optional('devices') },
+    answered: () => h.port('signals').limitChanged(),
+  });
   const answers = new CardAnswers({ ...checks, store, approvals, effects: () => h.port('effects'), states });
   const files = new RulesFiles({
     ...{ store, clock, log, changes, folder: join(dir.root, 'home', 'rules') },
@@ -146,6 +155,7 @@ function build(h: Host, dir: DataDir) {
   h.provide('policyChanges', changes);
   h.provide('contactsSent', new StoredContactsSent(store));
   h.provide('trust', trust);
+  h.provide('hostRules', hostRules);
 
   /** The keys of a Mac beside Xinu Host stop counting with the item, and then they go (rule 28). */
   function dropHostKeys(): void {
@@ -183,11 +193,13 @@ function build(h: Host, dir: DataDir) {
   mountPolicy({
     ...{ clock, log, audit, auditLog, authority, changes, grants, states },
     signals: () => h.port('signals'),
-    confirmed() {
+    async confirmed() {
+      await hostRules.heard();
       dropHostKeys();
       files.sync();
       checkItems();
     },
+    counts: (rules) => store().readTx((r) => requireCounts(r, rules)),
   });
   promptPart(
     'volatile',
@@ -245,7 +257,7 @@ function build(h: Host, dir: DataDir) {
     store().tx((t) => {
       const broken = [...new Set(brokenItems(t).map(nameOf))];
       const more = broken.length > MOST_NAMED ? ` and ${broken.length - MOST_NAMED} more` : '';
-      const detail = `not signed as they stand, so they do not count: ${broken.slice(0, MOST_NAMED).join(', ')}${more}`;
+      const detail = `these do not count, as they are not signed as they stand or a newer change was signed: ${broken.slice(0, MOST_NAMED).join(', ')}${more}`;
       if (broken.length === 0) health.report(t, 'policy', 'ok');
       else health.report(t, 'policy', 'degraded', detail);
     });
@@ -324,8 +336,21 @@ function build(h: Host, dir: DataDir) {
       safely('policy.mandate_choice', () => store().tx((t) => void mandates.settleChoices(t)));
     if (has((e) => e.type === 'grant.changed')) files.sync();
     if (has((e) => TRUST_EVENTS.has(e.type))) trust.changed();
+    if (store().readTx(isUntold)) hostRules.tell();
     if (has((e) => e.type === 'device.changed')) safely('policy.offer_again', offerAgain);
   }
 
-  return { auditLog, approvals, changes, grants, mandates, trust, saw, upkeep, attachHost, whenBroken };
+  return {
+    auditLog,
+    approvals,
+    changes,
+    grants,
+    mandates,
+    trust,
+    hostRules,
+    saw,
+    upkeep,
+    attachHost,
+    whenBroken,
+  };
 }

@@ -99,6 +99,7 @@ export async function botsStart(
   /** The real tools and what else stands on them; `wire` provides the registry and the labels then. */
   tools?: (dir: DataDir) => DaemonModule[],
   more?: (dir: DataDir) => DaemonModule[],
+  beside?: (dir: DataDir) => DaemonModule[],
 ): Promise<BotsTest> {
   const devices = new FakeDevices();
   const p = devices.of(
@@ -106,6 +107,7 @@ export async function botsStart(
       bots: 'real',
       ...(tools === undefined ? {} : { tools }),
       ...(more === undefined ? {} : { late: more }),
+      ...(beside === undefined ? {} : { beside }),
       wire(h) {
         devices.wire(h);
         wire(h);

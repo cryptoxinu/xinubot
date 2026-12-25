@@ -7,6 +7,7 @@ import type { DaemonModule, Host } from '../host.ts';
 import type { SecretSource } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import type { Logger } from '../log.ts';
+import type { PolicyHost } from '../policy/host-rules.ts';
 import type { TrustChange } from '../policy/types.ts';
 import type { Health } from '../works.ts';
 import { HelperClient } from './client.ts';
@@ -217,6 +218,12 @@ export function helperModule(o: {
         'hostTrust',
         hostTrust(client, () => h.log),
       );
+      const policyHost: PolicyHost = {
+        known: () => client.call('system.policy_known', {}),
+        seen: async (rule) => (await client.call('system.policy_seen', rule)).verdict,
+        closed: async (what) => (await client.call('system.policy_closed', what)).verdict,
+      };
+      h.provide('policyHost', policyHost);
       h.provide('secretCarrier', secretCarrier);
       h.provide('secretSource', secretSource);
       h.provide('hostProbe', hostProbe);
@@ -224,6 +231,10 @@ export function helperModule(o: {
       h.provide('hostStatus', hostStatus);
       h.provide('healthParts', healthParts);
       answer(h, client, { port: () => port, shutdown: o.shutdown, parts: o.parts });
+    },
+    /** This part comes before every other that reads what the owner has signed. */
+    async reconcile(h) {
+      await h.optional('hostRules')?.ask();
     },
     work(h) {
       dates.close();

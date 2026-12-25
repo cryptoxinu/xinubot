@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { globSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { globSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -96,7 +96,17 @@ export function runTests(
       );
     const left = readdirSync(scratch);
     if (left.length > 0) {
-      console.error(`tests left files behind: ${left.join(', ')}`);
+      // What is in it says whose it is: the name of the folder alone does not.
+      const inside = (dir: string): string =>
+        readdirSync(join(scratch, dir), { recursive: true, withFileTypes: true })
+          .filter((x) => !x.isDirectory())
+          .slice(0, 5)
+          .map((x) => relative(scratch, join(x.parentPath, x.name)))
+          .join(', ');
+      const what = left.map((x) =>
+        statSync(join(scratch, x)).isDirectory() ? `${x} (${inside(x) || 'empty folders'})` : x,
+      );
+      console.error(`tests left files behind: ${what.join(', ')}`);
       return 1;
     }
     const empty = withoutTests(
