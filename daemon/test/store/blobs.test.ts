@@ -191,8 +191,9 @@ test('blobs.lifecycle: a file whose last reference goes stays for one more day, 
   await s.clock.advance(40 * SWEEP_AGE_MS);
   const made = row(s, sha256)?.['created_at'];
   s.store.tx((tx) => s.blobs.dropRef(tx, sha256));
-  assert.equal(row(s, sha256)?.['created_at'], made, 'one is left');
+  assert.equal(row(s, sha256)?.['let_go_at'], null, 'one is left');
   s.store.tx((tx) => s.blobs.dropRef(tx, sha256));
+  assert.equal(row(s, sha256)?.['created_at'], made, 'a purge goes by when it was written');
   assert.equal(await s.blobs.sweep(SWEEP_AGE_MS), 0);
   assert.deepEqual(readdirSync(s.dir.blobs), [sha256]);
   await s.clock.advance(SWEEP_AGE_MS + 1);

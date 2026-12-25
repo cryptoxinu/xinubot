@@ -294,7 +294,7 @@ export class FileBlobStore implements BlobStore {
       const rows = db
         .prepare(
           `DELETE FROM blobs WHERE refs = 0 AND sha256 IN (
-             SELECT sha256 FROM blobs WHERE refs = 0 AND created_at < ? LIMIT ${SLICE}) RETURNING sha256`,
+             SELECT sha256 FROM blobs WHERE refs = 0 AND max(created_at, ifnull(let_go_at, 0)) < ? LIMIT ${SLICE}) RETURNING sha256`,
         )
         .all([before]);
       afterCommit.push(() => rows.forEach((r) => rmSync(this.#path(text(r, 'sha256')), { force: true })));

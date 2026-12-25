@@ -283,6 +283,7 @@
         },
         "labels": { "type": "json", "mark": "metadata" },
         "refs": { "type": "integer", "mark": "metadata" },
+        "let_go_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       }
     },

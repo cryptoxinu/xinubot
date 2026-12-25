@@ -65,9 +65,45 @@ export async function searchBlobs(
   return found;
 }
 
+/** The sessions of a conversation (?1) that go back to a moment (?2) or beyond. */
+const HAD = `WITH had AS (
+  SELECT s.id, s.observation_blob, s.started_at FROM sessions s WHERE s.thread_id = ?1 AND s.from_seq <= ifnull((
+    SELECT max(seq) FROM events WHERE thread_id = ?1 AND at <= ?2), 0))`;
+
+/**
+ * What these uses of a tool have written: the call with its result, and the call as it stood while it waited, which
+ * nothing names any more. A model writes the call, so it can say what goes in words of its own.
+ */
+function callsOf(r: Reader, stepIds: readonly string[]): string[] {
+  const steps = r
+    .prepare(
+      `SELECT started_at, ended_at, result_blob FROM steps
+       WHERE id IN ${REFS} AND kind = 'tool' AND result_blob IS NOT NULL ORDER BY started_at`,
+    )
+    .all([JSON.stringify(stepIds)]);
+  const [first] = steps;
+  if (first === undefined) return [];
+  const drafts = r
+    .prepare(
+      `SELECT sha256, created_at FROM blobs WHERE refs = 0 AND origin = 'agent' AND media_type = 'application/json'
+         AND created_at >= ? ORDER BY created_at`,
+    )
+    .all([first['started_at'] ?? 0]);
+  // Both in the order of time: a draft is of one of them when a step that had begun by then had not ended.
+  let [next, until] = [0, 0];
+  const waited = drafts.filter((d) => {
+    const at = Number(d['created_at']);
+    for (; Number(steps[next]?.['started_at'] ?? Infinity) <= at; next += 1)
+      until = Math.max(until, Number(steps[next]?.['ended_at'] ?? Infinity));
+    return at <= until;
+  });
+  return [...steps.map((s) => String(s['result_blob'])), ...waited.map((d) => String(d['sha256']))];
+}
+
 /**
  * The files that go with these rows: what a named row alone has, and what a model wrote down in each conversation after
- * it had read the item, since that can say the same in other words. The conversation goes on from its messages.
+ * it had read the item, with the tools it used, since that can say the same in other words. The conversation goes on
+ * from its messages.
  */
 export function blobsWith(r: Reader, refs: readonly string[], ofRows: readonly string[]): string[] {
   const ids = JSON.stringify(refs);
@@ -84,16 +120,23 @@ export function blobsWith(r: Reader, refs: readonly string[], ofRows: readonly s
   );
   const read = conversations(r, refs).flatMap(({ threadId, since }) =>
     all(
-      `WITH had AS (
-         SELECT s.id, s.observation_blob, s.started_at FROM sessions s WHERE s.thread_id = ?1 AND s.from_seq <= ifnull((
-           SELECT max(seq) FROM events WHERE thread_id = ?1 AND at <= ?2), 0))
+      `${HAD}
        SELECT result_blob AS sha FROM steps WHERE session_id IN (SELECT id FROM had) AND started_at >= ?2
          AND result_blob IS NOT NULL
        UNION SELECT observation_blob FROM had WHERE started_at >= ?2 AND observation_blob IS NOT NULL`,
       [threadId, since],
     ),
   );
-  return [...new Set([...alone, ...read])];
+  const calls = conversations(r, refs).flatMap(({ threadId, since }) =>
+    all(
+      `${HAD}
+       SELECT id AS sha FROM steps WHERE kind = 'tool' AND started_at >= ?2
+         AND run_id IN (SELECT run_id FROM steps WHERE session_id IN (SELECT id FROM had))`,
+      [threadId, since],
+    ),
+  );
+  const acted = all(`SELECT step_id AS sha FROM actions WHERE id IN ${REFS}`, [ids]);
+  return [...new Set([...alone, ...read, ...callsOf(r, [...calls, ...acted])])];
 }
 
 /** Where a model has read the items, and since when. */
