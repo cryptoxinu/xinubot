@@ -462,6 +462,7 @@ export class Tab {
       ...(raw.around.length === 0
         ? {}
         : { standsIn: placeOf(raw.around), dialogSays: raw.around.flatMap(bindsIn) }),
+      ...(raw.filter === null ? {} : { isOfFilter: bindsIn(raw.filter).length === 0 }),
       ...(raw.askedBy === null ? {} : { isOfSearchField: isPlaceToLook(raw.askedBy) }),
       ...(raw.ask === null ? {} : { asksFor: raw.isSecret ? ('contact' as const) : kindOf(raw.ask) }),
       ...(f === null

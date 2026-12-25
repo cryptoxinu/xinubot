@@ -101,7 +101,7 @@ describe('the tool browser', { skip: noChrome }, () => {
   for (const [path, name, state] of [
     // It sends, and then works for longer than the browser waits for an answer.
     ['/slow', 'Send', 'unconfirmed'],
-    ['/slow-after', 'Send', 'confirmed'],
+    ['/slow-after', 'Send', 'unconfirmed'],
     ['/no-chooser', 'Upload a file', 'unconfirmed'],
     // It sends each letter as it is typed.
     ['/slow-field', 'Search', 'unconfirmed'],

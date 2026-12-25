@@ -1,23 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type ControlFacts, type FormOfControl, classify } from '../../src/browser/classify.ts';
-import type { FormAsks, PageFacts } from '../../src/browser/lookup.ts';
 import { actsByPath, commitsIn, kindOf } from '../../src/browser/lookup-words.ts';
+import type { PageFacts } from '../../src/browser/lookup.ts';
 import { wordInBlocks } from '../../src/browser/said-of-sites.ts';
 import { mainOf, withAddress } from '../../src/policy/errand-names.ts';
-import { actOf, control, form } from './controls.ts';
+import { actOf, asks, control, form, page, search } from './controls.ts';
 
-const asks = (o: Partial<FormAsks> = {}): FormAsks => ({
-  ...{ contact: 0, mail: 0, long: 0, file: 0, code: 0, plain: 2 },
-  ...o,
-});
-const page = (o: Partial<PageFacts> = {}): PageFacts => ({
-  ...{ contact: 0, drafts: 0, payment: 0, commits: [], sums: [], hasUnread: false },
-  ...o,
-});
-/** A form that is sent by POST with typed text in it, as a search of flights is. */
-const search = (o: Partial<FormOfControl> = {}): FormOfControl =>
-  form({ isReal: true, hasTypedText: true, asks: asks(), actionPath: '/flights/results', ...o });
 const classOf = (name: string, o: Partial<ControlFacts> = {}, act = 'click'): string =>
   classify(actOf(act), control(name, { page: page(), ...o }), null).class;
 
@@ -108,7 +97,6 @@ test('lookup.choices: a filter is a read in public and a lookup in an account, a
   for (const n of [
     'Non-stop only',
     '1 stop',
-    'Direct',
     'Free cancellation',
     'Nur Direktflüge',
     'Vols directs',
@@ -117,12 +105,16 @@ test('lookup.choices: a filter is a read in public and a lookup in an account, a
     assert.equal(classOf(n, box), 'read', n);
     assert.equal(classOf(n, { ...box, isAccount: true }), 'lookup', n);
   }
+  // The same word says how somebody wants to be written to or paid, so in an account only a search makes it a filter.
+  assert.equal(classOf('Direct', box), 'read');
+  assert.equal(classOf('Direct', { ...box, isAccount: true }), 'write');
   assert.equal(classOf('Send me offers', { ...box, form: search() }), 'write');
   assert.equal(classOf('Share my trips', { ...box, isAccount: true }), 'write');
   const day = { role: 'option', tag: 'div', isAccount: true };
-  assert.equal(classOf('2 adults', { ...day, inPicker: true }), 'lookup');
+  assert.equal(classOf('2 adults', { ...day, standsIn: 'travellers' }), 'lookup');
+  assert.equal(classOf('2 adults', { ...day, standsIn: 'unplaced' }), 'write');
   assert.equal(classOf('2 adults', day), 'write');
-  assert.equal(classOf('Done', { inPicker: true, form: form({ hasTypedText: true }) }), 'lookup');
+  assert.equal(classOf('Done', { standsIn: 'unplaced', form: form({ hasTypedText: true }) }), 'lookup');
   assert.equal(classOf('Done', { form: form({ hasTypedText: true }) }), 'write');
   // A code in a form of its own, and the same word in an application.
   const code = search({ asks: asks({ code: 1, plain: 0 }), actionPath: '/trip' });
@@ -212,6 +204,8 @@ test('lookup.named: a site is named by its address or by its name as a place to 
     ['Cherche sur Opodo', 'https://www.opodo.fr'],
     ['Busca en Iberia', 'https://www.iberia.com'],
     ['go through kayak.com', 'https://flights.kayak.com'],
+    ['Go to Kayak, then Expedia', 'https://www.kayak.com'],
+    ['Find a hotel in Lisbon on lisbon.com', 'https://lisbon.com'],
   ] as const)
     assert.equal(word(text, origin), 'names', `${text}: ${origin}`);
   for (const [text, origin] of [
@@ -225,10 +219,42 @@ test('lookup.named: a site is named by its address or by its name as a place to 
     ['Look at Google Flights', 'https://www.google.com:8443'],
     ['Check Kayak', 'https://kayak.example-prices.com'],
     ['Check blogspot.com', 'https://evil.blogspot.com'],
+    // A town, whether code knows it or not, and what stands beside it in the same list (U-4).
+    ['Find a hotel in Lisbon', 'https://lisbon.com'],
+    ['Compare hotels in Rome, Lisbon and Zermatt', 'https://www.zermatt.com'],
+    ['Find flights from Aldertown with a stop in Birchport', 'https://www.aldertown.com'],
+    ['Find flights from Aldertown with a stop in Birchport', 'https://www.birchport.com'],
+    ['Compare hotels, Aldertown, three nights', 'https://www.aldertown.com'],
+    ['We go to Aldertown on Friday', 'https://www.aldertown.com'],
+    ['Check Kayak for Aldertown, Birchport', 'https://www.birchport.com'],
+    ['Hotels on Mallorca, please', 'https://www.mallorca.com'],
+    ['Zimmer in Aldertown', 'https://www.aldertown.com'],
+    ['Busca un hotel en Aldertown', 'https://www.aldertown.com'],
+    ['Trouve un vol pour Aldertown avec Birchport', 'https://www.birchport.com'],
+    ["Don't skip Aldertown", 'https://www.aldertown.com'],
   ] as const)
     assert.equal(word(text, origin), null, `${text}: ${origin}`);
-  for (const text of ["Compare prices, but don't use Kayak", 'Nutze Kayak nicht'])
+  // To leave it out is said with a name as well as with an address (U-5).
+  for (const text of [
+    "Compare prices, but don't use Kayak",
+    'Nutze Kayak nicht',
+    'Skip Kayak',
+    'Compare flights and skip Kayak',
+    'Stay away from Kayak',
+    'Leave Kayak alone',
+    'Log out of Kayak',
+    'Ignoriere Kayak',
+    'Lass Kayak weg',
+    'Évite Kayak',
+    'Olvida Kayak',
+  ])
     assert.equal(word(text, 'https://www.kayak.com'), 'forbids', text);
+  for (const text of [
+    'Search everywhere except Kayak',
+    'Compare flights without Kayak',
+    'Alles ausser Kayak',
+  ])
+    assert.equal(word(text, 'https://www.kayak.com'), 'doubts', text);
   // A doubt is no yes, and it ends no login either.
   assert.equal(word('Search everywhere except on kayak.com', 'https://www.kayak.com'), 'doubts');
   assert.deepEqual(mainOf('https://www.booking.co.uk'), { label: 'booking', host: 'booking.co.uk' });

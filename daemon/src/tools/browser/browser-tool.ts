@@ -23,7 +23,7 @@ import { NONE } from '../labels.ts';
 import type { PathGuard } from '../paths/guard.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
 import { ACTION, REF, actIn } from './act-args.ts';
-import { risksOf, shownAct, signedClass, targetOf } from './payload.ts';
+import { mayEndUnclear, refuseUnclear, risksOf, shownAct, signedClass, targetOf } from './payload.ts';
 
 export const BROWSER_TOOL = 'browser';
 /** A tab can wait for a quarter of an hour in the line; then the page has its own time. */
@@ -192,6 +192,7 @@ export function browserTool(p: BrowserToolParts): Tool {
    * harm when nobody knows what came of it, so it was given to the site and the task goes on with a look at the page.
    */
   const provably = async (
+    op: string,
     o: { touched: boolean; origin: string },
     ctx: ToolContext,
     work: () => Promise<ToolResult>,
@@ -202,7 +203,7 @@ export function browserTool(p: BrowserToolParts): Tool {
       const known = e instanceof XinuError ? e : new XinuError('tool_failed', 'the browser failed');
       const said = { ...plain(`${known.code}: ${known.message}`), isError: true };
       if (!o.touched || known.details?.['applied'] === false) return { ...said, applied: false };
-      if (ctx.approved?.target['class'] !== 'lookup' || ctx.signal.aborted)
+      if (!mayEndUnclear(op, ctx.approved) || ctx.signal.aborted)
         throw new XinuError(known.code, known.message, { ...known.details, applied: 'unknown' });
       const ref = { origin: o.origin, outcome: 'unverified' };
       return { ...said, receipt: { level: 'submitted', ref, at: ctx.clock.now() } };
@@ -280,7 +281,7 @@ export function browserTool(p: BrowserToolParts): Tool {
   const act = async (op: string, args: unknown, ctx: ToolContext): Promise<ToolResult> => {
     const { tab, id: snapshotId, act: a } = actOf(op, args);
     const at = { touched: false, origin: '' };
-    return provably(at, ctx, async () => {
+    return provably(op, at, ctx, async () => {
       const o = mine(tab, ctx);
       at.origin = o.page?.origin ?? '';
       if (ctx.approved === undefined && browser.standsBefore(o, snapshotId, a)) {
@@ -298,6 +299,7 @@ export function browserTool(p: BrowserToolParts): Tool {
       };
       if (op === 'download') return downloaded(o, await browser.fetch(o, order, ctx.signal), ctx);
       const { seen, ...done } = await browser.carry(o, order, ctx.signal);
+      refuseUnclear(done.outcome, op, ctx.approved);
       const facts = { ...(done as unknown as JsonObject), tab: o.id };
       const out = seen === undefined ? result(browser.labelsOf(o), facts) : await page(o, seen, ctx, facts);
       if (ctx.approved === undefined) return out;

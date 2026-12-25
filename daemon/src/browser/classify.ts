@@ -105,6 +105,8 @@ export interface ControlFacts {
   dialogSays?: string[];
   /** It is an entry of a list that a field for a place or a word to look for has opened. */
   isOfSearchField?: boolean;
+  /** It stands in a panel of filters that says nothing of saving, sharing or deleting. */
+  isOfFilter?: boolean;
   /** Of a field: what it asks for. */
   asksFor?: AskKind;
   /** Without it nothing counts as looking something up. */
@@ -240,7 +242,8 @@ function isOfSearch(f: ControlFacts, words: readonly string[]): boolean {
     form.payment.fields + form.payment.frames + form.payment.unreadable === 0 &&
     (form.isSearch || (form.submits.length > 0 && form.submits.every((s) => isSearch(plainWords(s) ?? []))));
   const names = namesIn(words);
-  if (f.submits) return false;
+  // A dialog that says "share" or "delete" is no search, and in an account its "Apply" may do that.
+  if (f.submits || (f.isAccount === true && (f.dialogSays ?? []).length > 0)) return false;
   if (names.every(isStepper)) return looksUp || (f.isAccount !== true && form?.hasTypedText !== true);
   return looksUp && names.every(isTakingCode);
 }

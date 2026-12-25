@@ -6900,9 +6900,15 @@ something up on a site goes without a card when the owner's yes for the task is 
    price, or takes one of what was found to look at it. Code decides that from the form, the fields it sends and reviewed
    lists of words in English, German, French and Spanish, never from what a page says of itself. A form that asks who
    somebody is, a card field, words that bind or cost something, a part of the page that cannot be read: then it is no
-   lookup, and it is judged as before.
+   lookup, and it is judged as before. **A lookup is only what is known as one.** A control that the lists of what changes
+   something name is none, whatever stands behind the word ("Delete details", "Reset all settings"). Where the owner is
+   signed in, a choice in a menu, a list or a dialog has to belong to a search, to a field for a place or to a panel of
+   filters, and "Continue" to a form that searches; any other asks. "Confirm", "OK", "Done" and "Continue" in a dialog mean
+   what the dialog says: a calendar or a count of travellers, known by every word of it, goes on, and a dialog that code
+   cannot place asks. A needless question costs the owner a tap; a wrong yes may cost them an account.
 2. **Whose yes.** One of three: the owner named the site, by its address or by its name as a place to look, in a message
-   of this task, and that is their last word on it; they are signed in there and began the task themselves; or they gave
+   of this task, and that is their last word on it ("skip Kayak" is a no, and a town after "in", "from" or "to" names no
+   site); they are signed in there and began the task themselves; or they gave
    a grant. A doubt, a tap on a view, an automation without a grant and a talk in which a command line, or a device that
    the owner has not called theirs, had a word are no yes, for a press as for typing (R-531, points 4 and 5; R-541).
 3. **A site that nobody named asks once** for the task, not for each act: "Let Primary search on <site>?", with "For the
@@ -6914,6 +6920,8 @@ something up on a site goes without a card when the owner's yes for the task is 
    before, so a page that asks for an address gets none without a card.
 5. **What stays a question or the owner's own:** booking, buying, paying, sending, signing in, contact and payment fields,
    settings, and every site that controls Xinu Bot or this Mac.
-6. **A search without an answer** is no unclear effect: nothing hangs on it, so the bot looks at the page and goes on.
+6. **A search without an answer** is no unclear effect: nothing hangs on it, so the bot looks at the page and goes on. Any
+   other press without an answer is unclear, and is never told as done or made again.
 
-Tests: `errand.*`, `lookup.*`, `site.session` (L17).
+Tests: `errand.*`, `errands.asked` (ten everyday errands, and which presses ask), `lookup.*`, `account.*`, `dialog.*`,
+`act.unclear`, `site.session` (L17).

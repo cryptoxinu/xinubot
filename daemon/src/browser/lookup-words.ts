@@ -19,7 +19,7 @@ const SEARCH = list(`
 const SEARCH_LAST = list(`suchen, finden, vergleichen`);
 /** The whole name, and it holds a word of doing that is said of the search alone. */
 const SEARCH_ANEW = list(`
-  update results, update search, refresh results, edit search, modify search, change search, new search, start search, swap, swap origin and destination, switch origin and destination
+  update results, update search, refresh results, edit search, modify search, change search, new search, start search, swap origin and destination, switch origin and destination
   ergebnisse aktualisieren, suche andern, suche anpassen, neue suche, suche starten, start und ziel tauschen
   actualiser les resultats, modifier la recherche, nouvelle recherche, lancer la recherche, actualizar resultados, modificar busqueda, modificar la busqueda, nueva busqueda
 `);
@@ -33,9 +33,10 @@ const STEP_ON = list(`
 /** More of the same list. The whole name, numbers aside. */
 const MORE = list(`
   show more, load more, see more, view more, more, more results, show more results, load more results, see more results, view more results, more flights, show more flights, more hotels, show more hotels, more options, more offers, show all, see all, view all, previous, previous page, next page, back, back to results
-  mehr anzeigen, mehr laden, mehr, mehr ergebnisse, weitere ergebnisse, weitere ergebnisse anzeigen, mehr ergebnisse anzeigen, weitere anzeigen, alle anzeigen, weitere fluge, weitere angebote, zuruck, vorherige seite, nachste seite
-  afficher plus, voir plus, charger plus, plus de resultats, voir plus de resultats, afficher plus de resultats, tout afficher, voir tout, precedent, page precedente, page suivante, retour
-  mostrar mas, ver mas, cargar mas, mas resultados, ver mas resultados, mostrar mas resultados, ver todo, ver todos, anterior, pagina anterior, pagina siguiente, volver
+  earlier, later, earlier trains, later trains, earlier flights, later flights, earlier connections, later connections
+  mehr anzeigen, mehr laden, mehr, mehr ergebnisse, weitere ergebnisse, weitere ergebnisse anzeigen, mehr ergebnisse anzeigen, weitere anzeigen, alle anzeigen, weitere fluge, weitere angebote, zuruck, vorherige seite, nachste seite, fruher, spater, fruhere verbindungen, spatere verbindungen, fruhere fluge, spatere fluge
+  afficher plus, voir plus, charger plus, plus de resultats, voir plus de resultats, afficher plus de resultats, tout afficher, voir tout, precedent, page precedente, page suivante, retour, plus tot, plus tard, trains precedents, trains suivants, vols suivants
+  mostrar mas, ver mas, cargar mas, mas resultados, ver mas resultados, mostrar mas resultados, ver todo, ver todos, anterior, pagina anterior, pagina siguiente, volver, mas temprano, mas tarde, trenes anteriores, trenes siguientes
 `);
 /** The order of a list. The name begins so. */
 const SORT = list(`
@@ -45,6 +46,11 @@ const SORT = list(`
 const FILTER = list(`
   filter*, refine, eingrenzen, filtre*, filtrer, affiner, filtro*, filtrar
 `);
+/** "Filter messages from them" makes a rule in somebody's mail, so on a signed-in site the name says by what, or no more. */
+const FILTER_ALONE = list(
+  `filter, filters, filtern, refine, eingrenzen, filtre, filtres, filtrer, affiner, filtro, filtros, filtrar`,
+);
+const FILTER_BY = list(`filter by, filter results, filtern nach, filtrer par, filtrar por`);
 /** The same with a word that alone would do something. The whole name: "Clear all" may be all of the owner's messages. */
 const FILTERS_WHOLE = list(`
   all filters, more filters, apply filters, apply filter, clear filters, clear filter, clear all filters, reset filters, reset filter, reset all filters, remove filters, remove all filters, show filters, hide filters
@@ -54,22 +60,29 @@ const FILTERS_WHOLE = list(`
 `);
 /** Of what they are said has to be known from where they stand. */
 const CLEARS = list(`
-  clear, clear all, reset, zurucksetzen, alles zurucksetzen, alle loschen, reinitialiser, tout effacer, effacer, restablecer, borrar todo, borrar
+  clear, clear all, reset, swap, zurucksetzen, alles zurucksetzen, alle loschen, reinitialiser, tout effacer, effacer, restablecer, borrar todo, borrar
 `);
 /** What one may want of a result. Such a choice has the name that it is, and changes nothing but the list. */
 const WISH = list(`
-  nonstop, nonstop only, non stop, non stop only, non stop flights, direct, direct only, direct flights, direct flights only, 1 stop, one stop, 2 stops, 1 stop or fewer, up to 1 stop, 2 stops or fewer, any number of stops, all stops
+  nonstop, nonstop only, non stop, non stop only, non stop flights, direct only, direct flights, direct flights only, 1 stop, one stop, 2 stops, 1 stop or fewer, up to 1 stop, 2 stops or fewer, any number of stops, all stops
   free cancellation, free cancellation only, refundable, refundable only, breakfast included, carry on included, checked bag included, use miles, use points, show prices in points, show price in miles, flexible dates, my dates are flexible, include nearby airports, nearby airports, add nearby airports
   nur direktfluge, direktflug, direktfluge, ohne zwischenstopp, nonstop fluge, 1 stopp, max 1 stopp, 1 zwischenstopp, kostenlose stornierung, fruhstuck inbegriffen, flexible daten, flughafen in der nahe
   vols directs, vol direct, direct uniquement, sans escale, 1 escale, 1 escale maximum, annulation gratuite, petit dejeuner inclus, dates flexibles, aeroports a proximite
   solo directos, vuelos directos, sin escalas, 1 escala, hasta 1 escala, cancelacion gratuita, desayuno incluido, fechas flexibles, usar millas, aeropuertos cercanos
+  cheapest, fastest, best flights, lowest price, highest price, price low to high, price high to low, departure time, arrival time
+  gunstigste, schnellste, niedrigster preis, abflugzeit, ankunftszeit
+  le moins cher, le plus rapide, prix croissant, prix decroissant, heure de depart
+  mas barato, mas rapido, precio mas bajo, hora de salida
 `);
-/** What decides where a trip begins and how it is flown. The whole name, in a list of a search. */
+/**
+ * How a trip is made. The same words are said of a return of goods, of a better seat and of a setting, so on a signed-in
+ * site only a form that searches makes them a part of a search.
+ */
 const TRIP = list(`
-  round trip, return, one way, multi city, economy, economy class, premium economy, business class, first class, cheapest, fastest, best flights, lowest price, highest price, price low to high, price high to low, departure time, arrival time, duration, distance, relevance
-  hin und zuruck, nur hinflug, gabelflug, gunstigste, schnellste, niedrigster preis, abflugzeit, ankunftszeit, dauer, entfernung, relevanz
-  aller retour, aller simple, multi destinations, classe economique, classe affaires, premiere classe, le moins cher, le plus rapide, prix croissant, prix decroissant, heure de depart, duree, pertinence
-  ida y vuelta, solo ida, varios destinos, clase turista, clase ejecutiva, primera clase, mas barato, mas rapido, precio mas bajo, hora de salida, duracion, relevancia
+  round trip, return, one way, multi city, economy, economy class, premium economy, business class, first class, direct, duration, distance, relevance
+  hin und zuruck, nur hinflug, gabelflug, dauer, entfernung, relevanz
+  aller retour, aller simple, multi destinations, classe economique, classe affaires, premiere classe, duree, pertinence
+  ida y vuelta, solo ida, varios destinos, clase turista, clase ejecutiva, primera clase, duracion, relevancia
 `);
 /** They pay with what the site holds for the owner, so on a signed-in site only a form that searches makes them a filter. */
 const SPENDS = list(`use miles, use points, usar millas`);
@@ -158,11 +171,17 @@ const OF_SEARCH = list(`
   flughafen, stadt, ziel, reiseziel, wohin, woher, ort, region, abholort, ruckgabeort, bahnhof, suche*, stichwort
   aeroport, ville, destination, ou, lieu, gare, region, recherche*, aeropuerto, ciudad, destino, donde, lugar, estacion, buscar, busqueda
 `);
-/** They open a list of places. */
-const TO_LOOK = list(`
-  airport*, destination*, where, from, to, going to, leaving from, flying from, flying to, origin, pick up, pickup, drop off, search*
-  flughafen, ziel, reiseziel, wohin, woher, von, nach, abflugort, ankunftsort, abholort, ruckgabeort, suche*
-  aeroport*, depart, arrivee, de, vers, recherche*, aeropuerto*, origen, destino, desde, hacia, buscar, busqueda
+/**
+ * The whole label of a field that opens a list of places: one word of the first list, and of the second no other. "To"
+ * alone may be somebody to whom one writes, and "Share to" is no place.
+ */
+const PLACES = words(`
+  airport, airports, destination, destinations, where, origin, pickup, flying, flughafen, abflughafen, zielflughafen, reiseziel, wohin, woher, abflugort, ankunftsort, abholort, ruckgabeort
+  aeroport, aeroports, aeropuerto, aeropuertos, origen, destino
+`);
+const BESIDE_PLACE = words(`
+  city, cities, station, location, country, region, or, and, the, a, of, from, to, are, you, going, leaving, departure, arrival, return, drop, off, up, pick, choose, select, enter, search, for, is
+  stadt, ort, bahnhof, oder, und, von, nach, bis, der, die, das, fliegen, sie, mochten, wahlen, eingeben, suchen, ville, gare, ou, et, de, d, vers, depart, arrivee, l, le, la, choisir, rechercher, ciudad, estacion, o, y, desde, hacia, el, elegir, buscar
 `);
 const OF_OWNER = list(
   `your, my, home, billing, shipping, mailing, postal, street, contact, ihre, meine, rechnungs*, liefer*, strasse, votre, mon, ma, domicile, rue, facturation, tu, su, mi, calle, casa, facturacion`,
@@ -212,8 +231,10 @@ const isFilterName = (n: readonly string[]): boolean => isWhole(FILTERS_WHOLE, n
 /** "Non-stop only (12)": the number of what is left says nothing of what it does. */
 const isWishName = (n: readonly string[]): boolean => {
   const plain = isNumber(n.at(-1) ?? '') ? n.slice(0, -1) : n;
-  return isWhole(WISH, n) || isWhole(WISH, plain) || isWhole(TRIP, plain);
+  return isWhole(WISH, n) || isWhole(WISH, plain);
 };
+const isTripName = (n: readonly string[]): boolean =>
+  isWhole(TRIP, isNumber(n.at(-1) ?? '') ? n.slice(0, -1) : n);
 /**
  * The whole name stands on a reviewed list, so nothing else can be meant, also when a word in it would do something
  * elsewhere: "Clear all filters", "Apply code", "Add nearby airports".
@@ -228,10 +249,15 @@ export const isListedWhole = each(
     begins([['more', 'results']], n),
 );
 export const spendsPoints = each((n) => isWhole(SPENDS, n));
-export const isClear = each((n) => isWhole(CLEARS, n));
+/** Of what they are said nobody can tell by the name: "Clear all" and "Return". */
+export const isOfWhatIsAround = each((n) => isWhole(CLEARS, n) || isTripName(n));
+export const isTrip = each(isTripName);
 export const isKeepingCode = each((n) => isWhole(KEEP_CODE, n));
 export const isSearchFor = each(isSearchName);
 export const isSortOrFilter = each((n) => begins(SORT, n) || begins(FILTER, n));
+export const isSortOrFilterBy = each(
+  (n) => begins(SORT, n) || isWhole(FILTER_ALONE, withoutNumbers(n)) || begins(FILTER_BY, n),
+);
 /** On a public page, where nobody is there for whom something could be kept. */
 export const isShow = each((n) => begins(SHOW, n) || ends(SHOW_LAST, n));
 export const isTake = each(
@@ -261,6 +287,7 @@ export const isPartOfSearch = (n: readonly string[]): boolean =>
   isMoreName(n) ||
   isFilterName(n) ||
   isWishName(n) ||
+  isTripName(n) ||
   isStepper(n) ||
   isCount(n) ||
   isOfCalendar(n) ||
@@ -268,10 +295,14 @@ export const isPartOfSearch = (n: readonly string[]): boolean =>
   isWhole(CLEARS, n);
 export { isSearchName };
 
-/** A field for a place, a day or words to look for. "Country" may be the owner's own. */
+/** A field for a place to look for. "Country" may be the owner's own. */
 export const isPlaceToLook = (a: RawAsk): boolean => {
-  const n = plainWords(a.label);
-  return kindOf(a) === 'plain' && n !== null && holds(TO_LOOK, n);
+  const n = plainWords(a.label) ?? [];
+  return (
+    kindOf(a) === 'plain' &&
+    n.some((w) => PLACES.has(w)) &&
+    n.every((w) => PLACES.has(w) || BESIDE_PLACE.has(w))
+  );
 };
 
 /** Whether the address to which a form is sent names something that stays. */

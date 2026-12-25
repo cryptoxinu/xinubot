@@ -1,4 +1,4 @@
-import { at, holds, isCounted, isOfCounting, isWhole, list, plainWords } from './write-words.ts';
+import { at, holds, isCounted, isOfCounting, isStepper, isWhole, list, plainWords } from './write-words.ts';
 
 /**
  * Where a control stands, by the words around it (R-540). "Done" and "Confirm" mean what their dialog means, so a
@@ -75,14 +75,24 @@ export function placeOf(around: readonly string[]): Place {
 /** What a dialog says that is more than choosing, line by line. */
 export function bindsIn(text: string): string[] {
   const lines = text.split('\n').map(plainWords);
+  // "Remove adult" beside "Add adult" counts travellers. Alone it may take somebody off a list.
+  const counts = lines.some((n) => n?.some((w, i) => MORE.has(w) && isStepAt(n, i)) === true);
   const found = lines.flatMap((n) => {
     if (n === null) return ['unreadable'];
-    if (isWhole(WAYS_OUT, n)) return [];
-    const plain = withoutHarmless(n);
+    // Buttons that stand in one line: "Cancel", "Done".
+    if (isWhole(WAYS_OUT, n) || n.every((w) => BESIDE.has(w))) return [];
+    const plain = withoutHarmless(counts ? n.map((w, i) => (isStepAt(n, i) ? '|' : w)) : n);
     return DOES_MORE.filter((p) => holds([p], plain)).map((p) => p.join(' '));
   });
   return [...new Set(text.length >= MOST ? [...found, TOO_LONG] : found)];
 }
+const MORE = words(
+  `add, plus, increase, more, hinzufugen, erhohen, mehr, ajouter, augmenter, plus, anadir, agregar, aumentar, mas`,
+);
+/** Whether a word is that of a step, beside what is counted: "remove adult", "Erwachsene entfernen". */
+const isStepAt = (n: readonly string[], i: number): boolean =>
+  !isCounted(n[i] ?? '') &&
+  [n.slice(i, i + 2), n.slice(i, i + 3), n.slice(Math.max(0, i - 1), i + 1)].some(isStepper);
 function withoutHarmless(n: readonly string[]): string[] {
   const left: string[] = [];
   for (let i = 0; i < n.length;) {

@@ -1,4 +1,5 @@
 import type { BrowserAct, BrowserKey, ControlFacts, FormOfControl } from '../../src/browser/classify.ts';
+import type { FormAsks, PageFacts } from '../../src/browser/lookup.ts';
 
 /** A form with nothing of money in it, unless a test says so. */
 export const form = (o: Partial<FormOfControl> = {}): FormOfControl => ({
@@ -7,6 +8,17 @@ export const form = (o: Partial<FormOfControl> = {}): FormOfControl => ({
   payment: { fields: 0, frames: 0, amounts: 0, unreadable: 0, freeWords: [], chargeWords: [] },
   ...o,
 });
+export const asks = (o: Partial<FormAsks> = {}): FormAsks => ({
+  ...{ contact: 0, mail: 0, long: 0, file: 0, code: 0, plain: 2 },
+  ...o,
+});
+export const page = (o: Partial<PageFacts> = {}): PageFacts => ({
+  ...{ contact: 0, mail: 0, drafts: 0, payment: 0, commits: [], sums: [], stakes: [], hasUnread: false },
+  ...o,
+});
+/** A form that is sent by POST with typed text in it, as a search of flights is. */
+export const search = (o: Partial<FormOfControl> = {}): FormOfControl =>
+  form({ isReal: true, hasTypedText: true, asks: asks(), actionPath: '/flights/results', ...o });
 /** A button without anything special. */
 export const control = (name: string, o: Partial<ControlFacts> = {}): ControlFacts => ({
   ...{ role: 'button', name, visibleText: name, tag: 'button', origin: 'https://shop.example.com' },

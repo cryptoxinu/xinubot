@@ -832,7 +832,8 @@ interface ConnectionView { id: string; service: string; space: string; label: st
 // the site (R-531). Null when there is neither. A Snapshot has `note` when a part of the page is closed to every reader.
 // A Snapshot has `refusal` ({ status: number | null }) when the site sent the browser away; its host is then over for the
 // run. The class `lookup` of a control is an act that only looks something up (R-540): only then has `browser.act` a
-// subject `site`, so a grant for a site covers lookups there and nothing else.
+// subject `site`, so a grant for a site covers lookups there and nothing else. Only a lookup may end with the receipt
+// `submitted` and the outcome `unverified`: any other approved press without an answer is `unconfirmed`.
 interface BrowserService {
   lease(runId: string, as: 'public' | { account: string },
     o?: { wait?: boolean; signal?: AbortSignal; space?: string }): Promise<TabLease>;

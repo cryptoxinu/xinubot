@@ -1,6 +1,7 @@
 import type { JsonObject } from '@xinu/proto';
 import type { BrowserAct, ControlClass } from '../../browser/classify.ts';
 import type { Judged } from '../../browser/page/tab.ts';
+import { XinuError } from '../../errors.ts';
 import type { Risk } from '../../policy/types.ts';
 
 /** What the owner allows of one act: which control, where, and everything that would be sent with it (rule 23). */
@@ -66,6 +67,20 @@ export const risksOf = (act: BrowserAct, c: ControlClass): Risk[] => [
 /** A text or a choice for a search is done like a read, and what it tells the site is covered like a search (R-540). */
 export const signedClass = (now: Judged): ControlClass =>
   now.class === 'read' && now.fillsSearch === true ? 'lookup' : now.class;
+
+type Approved = { target: JsonObject } | undefined;
+/**
+ * Whether an act may be over although nobody knows what came of it. Only a press that looks something up may: nothing
+ * hangs on it, and it can be made again. A download has a file or none, and of a write nobody may say "done" (U-7).
+ */
+export const mayEndUnclear = (op: string, approved: Approved): boolean =>
+  op === 'act' && approved?.target['class'] === 'lookup';
+/** For an approved act that the page gave no answer to. A text that was typed stands in its field, and that is all it was. */
+export function refuseUnclear(outcome: string, op: string, approved: Approved): void {
+  if (outcome !== 'unverified' || approved === undefined || mayEndUnclear(op, approved)) return;
+  if (approved.target['class'] === 'read') return;
+  throw new XinuError('tool_failed', 'the page gave no answer after it', { applied: 'unknown' });
+}
 
 /** What is signed beside the payload. */
 export const targetOf = (now: Judged, o: { account: string | null; url: string }): JsonObject => ({

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseHTML } from 'linkedom';
 import type { Dom } from '../../src/browser/page/dom.ts';
-import { readControl } from '../../src/browser/page/in-page.ts';
+import { type RawControl, readControl } from '../../src/browser/page/in-page.ts';
 
 /** What the page says of one field, by the function that runs in it. */
 function fieldWith(label: string, name: string): { isSecret: boolean; value: string } {
@@ -59,4 +59,40 @@ test('secrets.whole_words: a harmless word inside another one, or beside a code 
     all.filter(([l, n]) => fieldWith(l, n).isSecret !== want).map(([l, n]) => `${l} [${n}]`);
   assert.deepEqual([wrong(covered, true), wrong(shown, false)], [[], []]);
   assert.equal(fieldWith('Confirmation code', 'code').value, '');
+});
+
+/** What code reads of the control with the id `it` on a page. */
+function controlIn(body: string): RawControl {
+  const { document } = parseHTML(`<html><body>${body}</body></html>`);
+  return readControl(document.querySelector('#it') as unknown as Dom);
+}
+
+test('page.around: a control is read with its dialog, with what stands around that, and with what opened its list', () => {
+  const form = (more: string): string =>
+    `<form method="post" action="https://shop.example.com/find">${more}<button>Search</button></form>`;
+  const inner = controlIn(
+    '<div role="dialog" aria-label="Trip"><p>Remove this trip?</p><div role="menu"><button id="it">Confirm</button></div></div>',
+  );
+  assert.equal(inner.around.length, 2);
+  assert.match(inner.around[0] ?? '', /Confirm/);
+  assert.match(inner.around[1] ?? '', /^Trip\n[\s\S]*Remove this trip\?/);
+  assert.deepEqual(controlIn('<button id="it">Confirm</button>').around, []);
+  // The list hangs at the end of the page, and the field that opened it names it.
+  const list = '<ul id="places" role="listbox"><li id="it" role="option">Zurich</li></ul>';
+  const opened = controlIn(`${form('<input aria-label="Where to?" aria-controls="places">')}${list}`);
+  assert.equal(opened.askedBy?.label, 'Where to?');
+  assert.deepEqual([opened.form?.submits, opened.submits], [['Search'], false]);
+  const byButton = controlIn(
+    `${form('<button type="button" aria-controls="places">Economy</button>')}${list}`,
+  );
+  assert.deepEqual([byButton.askedBy, byButton.form?.submits], [null, ['Search']]);
+  const alone = controlIn(list);
+  assert.deepEqual([alone.askedBy, alone.form], [null, null]);
+});
+
+test('page.filter: a tick belongs to a panel of filters, and never to a page that calls itself so', () => {
+  const box = '<label><input id="it" type="checkbox"> In stock</label>';
+  assert.match(controlIn(`<div class="searchFilters">${box}</div>`).filter ?? '', /In stock/);
+  assert.equal(controlIn(`<main class="with-filters">${box}</main>`).filter, null);
+  assert.equal(controlIn(`<div class="settings">${box}</div>`).filter, null);
 });

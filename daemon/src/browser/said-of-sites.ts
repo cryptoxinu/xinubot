@@ -101,21 +101,18 @@ const REFUSED = any(`
 `);
 const NOT_REFUSED = `(?<!${FROM}${REFUSED}\\s+(?:(?:please|ever|again|even|just|you|to|me|te|vous|bitte)\\s+)*)`;
 /** What puts the site out: to leave it, to take it off a list, to pass it by. */
-const PUT_OUT = [
-  any(`
+export const PUTS_OUT: readonly string[] = [
+  `
     skip, ignore, avoid, block, boycott, ban, remove, drop, forget, exclude, disconnect, stay away, stay off, stay out, stay clear, steer clear, keep away, keep off, keep out, keep clear
     hands off, log out, log me out, sign out, sign me out, leave out, no more, get off, stop using, stop going, stop visiting, stop opening, stop checking, stop searching, quit using
-  `),
-  any(
-    `ignorier*, meid*, vermeid*, uberspring*, vergiss, sperr*, entfern*, finger weg, hande weg, bleib weg, abmelden`,
-  ),
-  any(
-    `evite*, ignore*, oublie*, saute*, boycotte*, bloque*, supprime*, retire*, deconnecte*, deconnecte toi, deconnectez vous, deconnecte moi`,
-  ),
-  any(`
+  `,
+  `ignorier*, meid*, vermeid*, uberspring*, vergiss, sperr*, entfern*, finger weg, hande weg, bleib weg, abmelden`,
+  `evite*, ignore*, oublie*, saute*, boycotte*, bloque*, supprime*, retire*, deconnecte*, deconnecte toi, deconnectez vous, deconnecte moi`,
+  `
     evita*, evite, ignora*, olvida*, olvidate, omite, salta*, bloquea*, elimina*, quita*, cierra sesion, cierra la sesion, desconecta*, desconectate, alejate, deja de usar, deja de ir, deja de entrar
-  `),
-].map((p) => new RegExp(`${FROM}${NOT_REFUSED}${p}${TAIL}`, 'u'));
+  `,
+];
+const PUT_OUT = PUTS_OUT.map((p) => new RegExp(`${FROM}${NOT_REFUSED}${any(p)}${TAIL}`, 'u'));
 /** What may follow such a "no". Whatever else follows says when or for what, and then it is no plain one. */
 const NOTHING_MORE = new RegExp(
   `^(?:\\s+${any(`

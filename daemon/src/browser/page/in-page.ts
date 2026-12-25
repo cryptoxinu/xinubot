@@ -63,6 +63,8 @@ export interface RawControl {
   isChecked: boolean;
   /** The texts of the calendar, the list or the dialog that it stands in, and of what stands around that. */
   around: string[];
+  /** The text of the panel of filters in which it stands, or in which stands what opened its list. */
+  filter: string | null;
   /** The text field that opened the list of which it is an entry. */
   askedBy: RawAsk | null;
   /** Null for what takes no text and no choice of a list. */
@@ -227,14 +229,17 @@ export function readControl(el: Dom): RawControl {
     }
     return null;
   };
-  // A list of places often stands apart from the form, and the field that opened it names it.
-  const box = el.getAttribute('role') === 'option' ? around(el, '[role=listbox]') : null;
+  // A list of places or of classes often stands apart from the form, and what opened it names it.
+  const isEntry = ['option', 'menuitemradio', 'menuitemcheckbox'].includes(el.getAttribute('role') ?? '');
+  const box = isEntry ? around(el, '[role=listbox], [role=menu]') : null;
   const opens = (e: Dom, id: string): boolean =>
     ['aria-controls', 'aria-owns'].some((a) => (e.getAttribute(a) ?? '').split(/\s+/).includes(id));
   const rooms: { querySelectorAll?: (selector: string) => ArrayLike<Dom> }[] =
     box === null || box.id === '' ? [] : [box.getRootNode(), el.ownerDocument];
   const asker =
-    rooms.flatMap((r) => list(r.querySelectorAll?.(TEXT) ?? [])).find((e) => opens(e, box?.id ?? '')) ?? null;
+    rooms
+      .flatMap((r) => list(r.querySelectorAll?.('[aria-controls], [aria-owns]') ?? []))
+      .find((e) => opens(e, box?.id ?? '')) ?? null;
   const ownForm = pressed.form ?? pressed.closest('form');
   const real = ownForm ?? asker?.form ?? asker?.closest('form') ?? null;
   const near = (): Dom | null => {
@@ -304,13 +309,17 @@ export function readControl(el: Dom): RawControl {
   /** From the inside to the outside. A day in a calendar says what it is by itself. */
   const picker =
     '[role=dialog], [role=alertdialog], [aria-modal=true], dialog, [role=listbox], [role=menu], [class*=calendar i], [class*=datepicker i], [class*=passenger i], [class*=traveler i], [class*=traveller i], [class*=guests i]';
-  const texts: string[] = [];
+  const stands: string[] = [];
   let at = role === 'gridcell' ? null : around(el, picker);
-  while (at !== null && texts.length < 6) {
-    texts.push(`${cut(at.getAttribute('aria-label'), 200)}\n${(at.innerText ?? '').slice(0, 8000)}`);
+  while (at !== null && stands.length < 6) {
+    stands.push(`${cut(at.getAttribute('aria-label'), 200)}\n${(at.innerText ?? '').slice(0, 8000)}`);
     const outside: Dom | null = at.parentElement ?? at.getRootNode().host ?? null;
     at = outside === null ? null : around(outside, picker);
   }
+  // A mark on the whole page says nothing of one tick on it.
+  const panel = (asker ?? el).closest(
+    '[class*=filter i]:not(html, body, main), [id*=filter i]:not(html, body, main), [aria-label*=filter i]:not(html, body, main), [class*=facet i]:not(html, body, main)',
+  );
   const label = pressed.matches('label') ? pressed : null;
   const file = (e: Dom | null): boolean => e?.type === 'file';
   const filled = pressed.type === 'checkbox' || pressed.type === 'radio' ? '' : valueOf(pressed);
@@ -346,8 +355,9 @@ export function readControl(el: Dom): RawControl {
     isFilled: filled !== '',
     value: secret(pressed) ? '' : filled.slice(0, 2000),
     isChecked: pressed.checked === true || el.getAttribute('aria-checked') === 'true',
-    around: texts,
-    askedBy: asker === null ? null : askOf(asker),
+    around: stands,
+    filter: panel === null ? null : (panel.innerText ?? '').slice(0, 8000),
+    askedBy: asker?.matches(TEXT) === true ? askOf(asker) : null,
     ask: pressed.matches(TEXT) || tagOf(pressed) === 'select' ? askOf(pressed) : null,
     form,
   };

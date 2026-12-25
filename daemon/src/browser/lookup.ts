@@ -2,19 +2,21 @@ import type { BrowserAct, ControlClass, ControlFacts } from './classify.ts';
 import {
   actsByPath,
   isApplying,
-  isClear,
   isConfirming,
   isKeepingCode,
   isListedWhole,
+  isOfWhatIsAround,
   isPartOfSearch,
   isPicked,
   isSearchFor,
   isSearchName,
   isShow,
   isSortOrFilter,
+  isSortOrFilterBy,
   isStepOn,
   isTake,
   isTakeOfFound,
+  isTrip,
   spendsPoints,
 } from './lookup-words.ts';
 import { isCount, isDoing, isJoin, isStepper, isWrite, plainWords } from './write-words.ts';
@@ -76,7 +78,7 @@ export function lookupOf(a: BrowserAct, f: ControlFacts, given: readonly string[
   const isFree = !isAccount || isSearching(f);
 
   if (isListedWhole(words) && (isFree || !spendsPoints(words))) return looks('its name is on a list');
-  if (isClear(words)) return isFree || isPlaced(f) ? looks('it clears a search') : null;
+  if (isOfWhatIsAround(words)) return isFree || isPlaced(f) ? looks('it changes a search') : null;
   if (isKeepingCode(words) || (isApplying(words) && isOnlyACode(f)))
     return isFree ? looks('it applies a code') : null;
   if (isPicked(words)) return endsChoice(f, page, words) ? looks('it ends a choice') : null;
@@ -84,7 +86,7 @@ export function lookupOf(a: BrowserAct, f: ControlFacts, given: readonly string[
   // Whatever stands behind it: "Delete details" and "View and accept" are no looking.
   if (isNamedWrite(words)) return null;
   if (isSearchFor(words) || (enters && isSearching(f))) return looks('it searches');
-  if (isSortOrFilter(words)) return looks('it shows a list anew');
+  if (isAccount ? isSortOrFilterBy(words) : isSortOrFilter(words)) return looks('it shows a list anew');
   if (!isAccount && isShow(words)) return looks('it shows what was found');
   // The next page may be the one that binds the owner, so from here on the page has to be silent of it.
   if (!isUnbound(f, page)) return null;
@@ -114,9 +116,15 @@ const isChoiceOf = (a: BrowserAct, f: ControlFacts): boolean =>
 /** A tick or an entry of a list. In a public tab nobody is there for whom it could be saved. */
 function choiceOf(f: ControlFacts, words: readonly string[]): Found | null {
   if (f.submits || (f.page !== undefined && f.form !== undefined && !asksNothing(f, f.page))) return null;
-  const isWish = isListedWhole(words) || (isSortOrFilter(words) && !isNamedWrite(words));
-  if (f.isAccount !== true) return isWish ? { class: 'read', reason: 'it narrows a list' } : null;
-  const isOfSearch = (isSearching(f) || f.isOfSearchField === true) && !isNamedWrite(words);
+  if (f.isAccount !== true) {
+    const narrows = isListedWhole(words) || isTrip(words) || (isSortOrFilter(words) && !isNamedWrite(words));
+    return narrows ? { class: 'read', reason: 'it narrows a list' } : null;
+  }
+  const isWish = isListedWhole(words) || (isSortOrFilterBy(words) && !isNamedWrite(words));
+  const isOfSearch =
+    (isSearching(f) || f.isOfSearchField === true || f.isOfFilter === true) &&
+    (f.dialogSays ?? []).length === 0 &&
+    !isNamedWrite(words);
   const isCounting = f.standsIn === 'travellers' && each(words, isCount);
   const looks = (isWish && !spendsPoints(words)) || isOfSearch || isCounting;
   return looks ? { class: 'lookup', reason: 'it makes a choice in a search' } : null;
@@ -124,11 +132,11 @@ function choiceOf(f: ControlFacts, words: readonly string[]): Found | null {
 
 /**
  * Whether a form does nothing but search: the page marks it so or it has a button for it, and every button of it is one
- * that a search has. One "Save" among them, and it is none.
+ * that a search has. One "Save" among them, or a dialog around it that says "share", and it is none.
  */
 export function isSearching(f: ControlFacts): boolean {
   const { form } = f;
-  if (form === undefined || form.passwordFields > 0) return false;
+  if (form === undefined || form.passwordFields > 0 || (f.dialogSays ?? []).length > 0) return false;
   const { asks } = form;
   if (asks !== undefined && asks.contact + asks.mail + asks.long + asks.file > 0) return false;
   const names = form.submits.map((n) => plainWords(n) ?? ['?']);

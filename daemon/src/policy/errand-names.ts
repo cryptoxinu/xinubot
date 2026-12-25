@@ -1,15 +1,57 @@
-import { addressIn } from './named-sites.ts';
+import { PUTS_OUT } from '../browser/said-of-sites.ts';
 import { at, list, plainWords } from '../browser/write-words.ts';
+import { addressIn } from './named-sites.ts';
 
 /** How the owner calls a site by its name and not by its address: "look at Google Flights as well" (R-540). */
 
-/** After them the name of a place to look may stand. */
+/**
+ * After them the name of a place to look may stand. "In", "from" and "with" alone are none: what follows them is most
+ * often a town (U-4).
+ */
 const CUES = list(`
-  on, at, in, use, using, via, with, through, check, try, search, compare, open, visit, see, from, look at, look on, look in, look up on, go to, log in to, log into, sign in to, sign into, have a look at
-  auf, bei, mit, uber, nutze, nimm, benutze, verwende, prufe, probiere, offne, durchsuche, vergleiche, schau bei, schau auf, schau dir, such bei, suche bei, suche auf, geh auf, gehe zu, melde dich bei
-  sur, chez, avec, utilise, essaie, regarde, verifie, ouvre, compare, cherche sur, va sur, connecte toi a
-  en, con, usa, utiliza, prueba, mira, revisa, abre, compara, busca en, ve a, entra en, inicia sesion en
+  on, at, use, using, check, try, search, compare, open, look at, look on, look in, look up on, log in to, log into, sign in to, sign into, have a look at
+  auf, bei, nutze, nimm, benutze, verwende, prufe, probiere, offne, durchsuche, vergleiche, schau bei, schau auf, schau dir, such bei, suche bei, suche auf, geh auf, gehe zu, melde dich bei
+  sur, chez, utilise, essaie, regarde, verifie, ouvre, compare, cherche sur, va sur, connecte toi a
+  usa, utiliza, prueba, mira, revisa, abre, compara, busca en, mira en, entra en, inicia sesion en
 `);
+/** The same as an order alone, for "we go to" is said of a town. */
+const GO_TO = list(`go to, go through, ve a, va a, visit, see`);
+/** Right before them an order begins, as it does at the beginning of a sentence. */
+const BEFORE_ORDER = new Set('please then now just bitte dann jetzt svp puis ensuite luego ahora'.split(' '));
+/** What follows them says where, when or for whom, and it ends a list of places to look. */
+const WHERE = new Set(
+  `in from with via through to for near within into around between by of about
+  nach von fur mit uber durch im ins aus ab bis zwischen
+  dans avec vers pour par depuis de entre
+  en con por para desde hasta hacia`
+    .split(/\s+/)
+    .filter((w) => w !== ''),
+);
+/** What puts a site out, said with its name: "skip Kayak" (U-5). What it means is read in `said-of-sites.ts`. */
+const REFUSALS = [
+  ...PUTS_OUT.flatMap(list),
+  ...list(`
+    without, except, except for, but not, not, instead of, rather than, anything but, apart from, leave, never
+    ohne, ausser, statt, anstatt, nicht, nie, lass, sans, sauf, au lieu de, pas, laisse
+    sin, excepto, salvo, menos, en vez de, en lugar de, deja
+  `),
+];
+/** They stand between a refusal and the name. */
+const BRIDGES = new Set(
+  'from of off on out about for using the site website von vom der die das bei auf aus zu de du des le la les sur el en a al'.split(
+    ' ',
+  ),
+);
+/** With them a refusal is taken back: "don't skip Lisbon" names nothing. */
+const NEGATIONS = new Set('dont not never no nicht nie niemals ne n nunca jamas'.split(' '));
+/** Large towns, countries and islands. A site that is called like one of them has to be named by its address. */
+const PLACES = new Set(
+  `amsterdam athens athen atenas bangkok barcelona barcelone basel beijing berlin bern bogota boston bruges brussels brussel bruxelles budapest cairo cancun capetown chicago cologne koln copenhagen dallas denver doha dubai dublin dubrovnik edinburgh florence florenz firenze frankfurt geneva genf geneve ginebra glasgow hamburg havana helsinki hongkong honolulu houston istanbul jakarta jerusalem kyoto lausanne lima lisbon lissabon lisbonne lisboa london londres losangeles lucerne luzern lyon madrid malaga manchester manila marrakech marseille melbourne mexico miami milan milano mailand montreal moscow mumbai munich munchen naples napoli neapel newyork nice nizza orlando osaka oslo paris perth philadelphia phoenix porto prague prag praha quebec reykjavik rio rome rom roma sanfrancisco santiago seattle seoul sevilla seville shanghai singapore singapur stockholm sydney taipei telaviv tokyo tokio toronto turin valencia vancouver venice venedig venezia venise vienna wien vienne warsaw warschau washington zurich zermatt
+  argentina australia australien austria osterreich autriche belgium belgien belgique brazil brasil brasilien bulgaria canada kanada chile china colombia croatia kroatien croatie cuba cyprus denmark danemark egypt agypten england estonia finland france frankreich francia georgia germany deutschland allemagne alemania greece griechenland grece grecia hungary iceland island india indien indonesia ireland irland israel italy italien italie italia jamaica japan jordan kenya korea malaysia maldives malta mauritius morocco marokko maroc nepal netherlands niederlande newzealand norway norwegen norvege panama peru philippines poland polen pologne portugal romania russia scotland schottland serbia slovenia spain spanien espagne espana srilanka sweden schweden suede switzerland schweiz suisse suiza svizzera taiwan thailand turkey turkei turquie ukraine vietnam wales
+  aruba bahamas bali barbados bermuda capri corfu corsica korsika crete kreta fiji hawaii ibiza madeira mallorca majorca maui menorca mykonos phuket rhodes rhodos santorini sardinia sardinien sicily sizilien tenerife teneriffa zanzibar california florida texas tuscany toskana provence`
+    .split(/\s+/)
+    .filter((w) => w !== ''),
+);
 /** Between two names of one list. */
 const JOINS = new Set([
   'and',
@@ -93,9 +135,23 @@ export function mainOf(origin: string): { label: string; host: string } | null {
 
 const plainOf = (word: string): string => (plainWords(word) ?? []).join('');
 
+const endsWith = (phrases: readonly (readonly string[])[], words: readonly string[], end: number): boolean =>
+  phrases.some((p) => end >= p.length && at(p, words, end - p.length));
+/** Whether a refusal stands right before a word, with at most two small words between them. */
+function isRefused(plain: readonly string[], i: number): boolean {
+  for (let end = i; end > 0 && i - end <= 2; end--) {
+    const found = REFUSALS.filter((p) => endsWith([p], plain, end));
+    if (found.length > 0)
+      return found.every((p) => ![1, 2].some((k) => NEGATIONS.has(plain[end - p.length - k] ?? '')));
+    if (!BRIDGES.has(plain[end - 1] ?? '')) return false;
+  }
+  return false;
+}
+
 /**
- * The text with the address of a site in the place of its name, wherever the owner calls it so as a place to look. A
- * name made of everyday words alone is none: "compare hotels" names no hotels.com.
+ * The text with the address of a site in the place of its name, wherever the owner calls it so as a place to look, or
+ * says that nobody goes there. A name made of everyday words alone is none: "compare hotels" names no hotels.com. Nor is
+ * the name of a town: "find a hotel in Lisbon" names no lisbon.com.
  */
 export function withAddress(text: string, origin: string): string {
   const site = mainOf(origin);
@@ -106,10 +162,12 @@ export function withAddress(text: string, origin: string): string {
   const plain = words.map(plainOf);
   const out = words.map((w) => houseOf(w, site.host));
   let isPlace = false;
-  for (let i = 0; i < words.length; i++) {
+  const last = PLACES.has(site.label) ? 0 : words.length;
+  for (let i = 0; i < last; i++) {
     const before = words[i - 1] ?? '';
     if (/[.!?:]$/.test(before)) isPlace = false;
-    const cue = CUES.some((c) => i >= c.length && at(c, plain, i - c.length));
+    const cue = endsWith(CUES, plain, i) || isOrdered(words, plain, i) || isRefused(plain, i);
+    if (!cue && WHERE.has(plain[i - 1] ?? '')) isPlace = false;
     // The next name of the same list: after a comma, or after "and".
     const isNext = isPlace && (/[,;/&]$/.test(before) || JOINS.has(plain[i - 1] ?? ''));
     if (cue) isPlace = true;
@@ -120,11 +178,23 @@ export function withAddress(text: string, origin: string): string {
       const isOne = words.slice(i, i + k - 1).every((w) => /[\p{L}\p{N}]$/u.test(w));
       return isOne && name.join('') === site.label && !name.every((w) => EVERYDAY.has(w));
     });
-    if (size === undefined) continue;
+    if (size === undefined) {
+      // "Compare hotels, Zermatt": what is compared is no site, so what follows is none either.
+      if (EVERYDAY.has(plain[i] ?? '') && !JOINS.has(plain[i] ?? '')) isPlace = false;
+      continue;
+    }
     const end = /[.,;!?:)]*$/.exec(words[i + size - 1] ?? '')?.[0] ?? '';
     out.fill('', i + 1, i + size)[i] = `https://${site.host}${end}`;
   }
   return parts.map((p, i) => (i % 2 === 0 ? (out[i / 2] ?? '') : p)).join('');
+}
+/** "Go to Kayak", at the beginning of an order. */
+function isOrdered(words: readonly string[], plain: readonly string[], i: number): boolean {
+  return GO_TO.some((p) => {
+    const from = i - p.length;
+    if (from < 0 || !at(p, plain, from)) return false;
+    return from === 0 || /[.!?:,;]$/.test(words[from - 1] ?? '') || BEFORE_ORDER.has(plain[from - 1] ?? '');
+  });
 }
 /** An address of the same house, with `www.` or without, as that of the house alone. */
 function houseOf(word: string, host: string): string {
