@@ -1145,7 +1145,7 @@ default that one lane alone uses is stated in that lane's brief.
 | Shell job | 120 seconds, 10 MB of output, 1 GB of memory, 64 processes, 1 GB written |
 | A question with no answer | expires after 24 hours |
 | Connecting a service | 3 taps on our own controls and 60 seconds, the service's page not counted; loopback ports 49391, 51873 and 60217; a `pending_identity` choice stays open 10 minutes |
-| Directory of connectors | an entry recorded 180 days ago or more, or with a date in the future, needs both signatures; `clientMetadataUrl` is set when L36b starts |
+| Directory of connectors | an entry recorded 180 days ago or more, or with a date in the future, needs both signatures; the weekly look tells the owner after three failures in a row; `clientMetadataUrl` is `DOCUMENT_ADDRESS` in `connections/client-metadata.ts` and null until the owner names an address (CHANGES 810) |
 | Telegram | text kept 90 days; 20 sends a day, 3 seconds apart |
 | Client outbox | 50 items; an item older than 48 hours is shown to the owner and not sent |
 | Push hold while another device is active | 20 seconds; an approval is held only when that device can approve; a card seen or resolved meanwhile is not pushed |
@@ -1952,7 +1952,7 @@ Each is added to the schema by its lane, not before.
 | Name | Where | What |
 |---|---|---|
 | `McpHub` | port `mcpHub` | `search`, `resolve`, `precheck` (L05's `DeferredSource`), `servers({bot, space})`, `directory(list)`, and what L36a's registry calls: `begin`, `prove`, `health`, `catchUp`, `stop`, `forget`, `revoke` |
-| `McpHub.directory(() => readonly Listed[])` | L36b, in `wire` | The services of our own list. `Listed` is `{entry, group, signIn: 'oauth' or 'key', server, aliases?, note?, can?, keyPage?, removeBy?, signInLasts?}`; the service id of the row is the id of the entry. An issuer that differs from the entry's is `issuer_changed`, and no other address is tried |
+| `McpHub.directory(() => readonly Listed[])` | L36b, in `wire` | The services of our own list. `Listed` is `{entry, group, signIn: 'oauth' or 'key', server, aliases?, note?, can?, keyPage?, removeBy?, signInLasts?, isClosed?, guide?}`; the service id of the row is `mcp.` and the id of the entry. An issuer that differs from the entry's is `issuer_changed`, and no other address is tried |
 | `ConnectionSource.begin(definition, {service, space, label?})` | L36a | What was pasted, read before the row is made; null for a service of our own list. Gives `config`, `made(t, a)` and `undo()` |
 | `ConnectionDescriptor.waits(r, a)`, `settings(a)`, `revoke(a, c, registration)` | L36a | The change that waits; the key of the rules; the end of an access, with the registration of this program for a service that wants to see it |
 | `PolicyChanges.offer(t, about, items, account?)`, `offered(r, about)` | L06 | One change for each thing, renewed when what it says changes and taken away with an empty list. "Not now" holds for a day. Of those that are out of date the last alone is kept. `account`: whose words stand in it, so that they go with "Also forget what was read there" |
@@ -1961,6 +1961,10 @@ Each is added to the schema by its lane, not before.
 | `Connections.use(accountId, space, fn, signal?, binding?)`, `OTHER_ACCOUNT` | L36a | With `binding`: refuses with `superseded` and `{reason: 'other_account'}` when another account may be signed in, and sends nothing |
 | `Connections.keep(accountId, values)`, `ConnectionDescriptor.keeps?` | L36a | Values that came with the row and that nobody has to type, such as the key of an address. They are in the bundle, and go along with a sign-in |
 | `ConnectionReason`: `no_server`, `moved`, `bad_answer`, `folder_closed`, `files_changed`, `interrupted`, `turned_away` | L36a | Why a server that was added does not work. `next` is left out when there is nothing to sign or type |
+| `readDirectory(given?)`, `readEntry(v)`, `listedOf(e)` | L36b, `connections/directory.ts` | The entries of `directory.json`, each held against its form; one that is wrong is dropped, named in the log and by `pnpm check:descriptors`. `DirectoryEntry` is as in L36, with `key: {header, page}` for the kind `key` |
+| `probe(expected, {http, server, signal, document})`, `reachable()` | L36b, `connections/probe.ts` | One look without a secret, which follows no redirect. `McpHub.begin` runs it for a listed service before there is a row; `McpHub.probeListed()` every week for those that are connected |
+| `ConnectionReason`: `not_available`; `ConnectionView.checkedLongAgo?`; `ServiceView.available` | L36b | A listed service that is not as recorded, so nothing was begun; the sheet that waits is of an entry recorded 180 days ago or more; false for a closed service, whose `note` says why |
+| `ClientDocument.isPublished(address)`; `OAuthRequest.client.isOurs?` | L36b | Whether the document of this build stands there, letter by letter. If not, the program registers itself, or the sign-in ends with `client_not_accepted` |
 | `ChangeRule.words(r, item, all)` | L06 | Lines that stand indented below the item, in the text that is signed |
 | `ToolWait {needs: 'sign_in', accountId, binding?}`, `WaitEnd.wait` | L05 | A call that waits for the sign-in of one account and goes on with it, with the wait that ended; under another `binding` nothing is sent |
 | `connector_changed.<server>`, `connector_stopped.<server>`, `connector_files_changed.<server>`, `connector_restless.<server>` | cards of kind `notice` | The app finds the connector by the code. One is open at a time, and at most one a day is made; each pause of a restless one is told |
