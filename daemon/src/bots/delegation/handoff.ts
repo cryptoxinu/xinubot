@@ -13,6 +13,7 @@ import { cycle, modeBelow, requireBot, requireTaskRoom, requireTop } from './lim
 import { callerOf, labelsOfCaller, nameOfBot, openThread, originOf, requireModel, say } from './links.ts';
 import type { DelegationParts } from './parts.ts';
 import { asksToSendOn } from './sent-on.ts';
+import type { Told } from './told.ts';
 import { type Task, findTask, isHandedOn, writeTask } from './tasks.ts';
 
 export interface HandoffArgs {
@@ -49,14 +50,18 @@ interface Parcel {
   crosses: boolean;
   /** Something sensitive that the other bot has not been told, and the owner has not asked for just that (R-543). */
   tells: boolean;
+  /** What may as well mean something else: told, with an undo. */
+  doubts: string[];
 }
 
 /** Work goes on with another bot, in a run and a thread of its own (rules 7, 13, 15, 27, 42). */
 export class Handoff {
   readonly #p: DelegationParts;
+  readonly #told: Told;
 
-  constructor(p: DelegationParts) {
+  constructor(p: DelegationParts, told: Told) {
     this.#p = p;
+    this.#told = told;
   }
 
   /** What the owner is asked about when it crosses or tells: both spaces by name, and the whole text (SEC-029, R-543). */
@@ -115,6 +120,8 @@ export class Handoff {
       say(p, t, { threadId, runId, text: wordsOf(parcel), origin });
       const to = `${nameOfBot(p, t, a.bot)}${parcel.space === run.space ? '' : ` in ${parcel.space}`}`;
       say(p, t, { threadId: run.threadId, runId, text: `Gave to ${to}: ${title}`, origin: 'agent' });
+      const doubts = ctx.approved === undefined ? parcel.doubts : [];
+      this.#told.note(t, { from: run, runId, bot: a.bot, doubts, labels: parcel.labels });
       return {
         content: facts({ taskId: task.id, state: 'open' }),
         ...{ origin: 'system', labels: unionLabels(labelsOfCaller(t, run), NONE) },
@@ -122,7 +129,7 @@ export class Handoff {
     });
   }
 
-  #pack(r: Reader, a: HandoffArgs, ctx: Pick<ToolContext, 'runId'>): Parcel {
+  #pack(r: Reader, a: HandoffArgs, ctx: Pick<ToolContext, 'runId' | 'attended'>): Parcel {
     const run = callerOf(r, ctx);
     const space = a.space ?? run.space;
     if (a.body === undefined && a.taskId === undefined && a.forwardMessageId === undefined)
@@ -149,9 +156,11 @@ export class Handoff {
       ...{ ...what, space, existing, labels },
       origin: isPure ? 'owner' : originOf(labels),
       crosses: crossing && !isPure,
-      tells:
-        !(isPure && this.#isWished(r, run, a.bot, forwarded)) &&
-        this.#p.telling.tells(r, run, { bot: a.bot, space }, wholeOf(what)),
+      ...(isPure && this.#isWished(r, run, a.bot, forwarded)
+        ? { tells: false, doubts: [] }
+        : this.#p.telling.whole(r, {
+            ...{ from: run, to: { bot: a.bot, space }, attended: ctx.attended, parts: wholeOf(what) },
+          })),
     };
   }
 

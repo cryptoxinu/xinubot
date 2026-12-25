@@ -4,7 +4,7 @@ import { XinuError } from '../../errors.ts';
 import { Stems } from '../../memory/retrieve/stems.ts';
 import { HIDDEN, plain } from '../../memory/tombstones.ts';
 import type { ActionFacts, ToolContext } from '../../tools/types.ts';
-import { type Kept, gradesOf } from './comparison.ts';
+import { type Kept, type Says, gradesOf } from './comparison.ts';
 import { sentencesOf } from './sent-on.ts';
 import { type KeptFact, isAnyShown } from './sources.ts';
 
@@ -31,7 +31,10 @@ export interface Said<T> {
   leftOut: string[];
   /** The owner is to be asked before it is told. */
   tells: boolean;
+  /** Sentences that may as well mean something else: they are told, and the owner reads it and can take it back. */
+  doubts: string[];
 }
+type Whole = Pick<Said<object>, 'tells' | 'doubts'>;
 
 /** For whoever has said it: what did not go over, and why. */
 export const leftOutOf = ({ leftOut }: Pick<Said<object>, 'leftOut'>, name: string): JsonObject =>
@@ -46,19 +49,40 @@ export const leftOutOf = ({ leftOut }: Pick<Said<object>, 'leftOut'>, name: stri
 export class Telling {
   readonly #stems = new Stems();
   readonly #blob: (sha256: string) => Buffer | null;
+  readonly #canUndo: (r: Reader, from: Teller, to: Who) => boolean;
 
-  constructor(blob: (sha256: string) => Buffer | null) {
+  constructor(
+    blob: (sha256: string) => Buffer | null,
+    canUndo: (r: Reader, from: Teller, to: Who) => boolean,
+  ) {
     this.#blob = blob;
+    this.#canUndo = canUndo;
   }
 
-  tells(r: Reader, from: Teller, to: Who, text: string): boolean {
-    return this.#isTold(r, from, keptFrom(r, from, to), text);
+  /**
+   * Whether the owner is asked before the whole text is told. What is only doubtful goes unasked while they are there to
+   * read of it, and where it can be taken back: to a bot of theirs in the same space.
+   */
+  whole(r: Reader, o: Omit<Saying<string>, 'textOf'>): Whole {
+    return this.#whole(r, o, keptFrom(r, o.from, o.to));
   }
-  #isTold(r: Reader, from: Teller, kept: readonly (Kept & KeptFact)[], text: string): boolean {
+  #whole(r: Reader, o: Omit<Saying<string>, 'textOf'>, kept: readonly (Kept & KeptFact)[]): Whole {
+    const says = this.#says(r, o.from, kept, o.parts);
+    const goes = o.attended && o.from.space === o.to.space && this.#canUndo(r, o.from, o.to);
+    if (says !== 'maybe' || !goes) return { tells: says !== null, doubts: [] };
+    const doubts = sentencesOf(o.parts).flatMap((s) =>
+      this.#says(r, o.from, kept, s) === null ? [] : [s.trim()],
+    );
+    return { tells: false, doubts: doubts.length === 0 ? [o.parts.trim()] : doubts };
+  }
+  #says(r: Reader, from: Teller, kept: readonly (Kept & KeptFact)[], text: string): Says {
     const grades = gradesOf(this.#stems, text, kept);
-    if (grades.includes('strong')) return true;
-    const weak = kept.filter((_, n) => grades[n] === 'weak');
-    return isAnyShown(r, from.threadId, weak, this.#blob);
+    const isSaid = (as: Says): boolean =>
+      grades.some((g) => g.anywhere === as) ||
+      isAnyShown(
+        ...([r, from.threadId, kept.filter((_, n) => grades[n]?.shown === as), this.#blob] as const),
+      );
+    return isSaid('sure') ? 'sure' : isSaid('maybe') ? 'maybe' : null;
   }
 
   /**
@@ -67,10 +91,9 @@ export class Telling {
    */
   said<T extends object>(r: Reader, o: Saying<T>): Said<T> {
     const kept = keptFrom(r, o.from, o.to);
-    const tells = (text: string): boolean => this.#isTold(r, o.from, kept, text);
-    if (!tells(o.textOf(o.parts))) return { parts: o.parts, leftOut: [], tells: false };
-    const whole = { parts: o.parts, leftOut: [], tells: true };
-    if (o.attended) return whole;
+    const whole = this.#whole(r, { ...o, parts: o.textOf(o.parts) }, kept);
+    if (!whole.tells || o.attended) return { parts: o.parts, leftOut: [], ...whole };
+    const tells = (text: string): boolean => this.#says(r, o.from, kept, text) !== null;
     const leftOut: string[] = [];
     const without = (text: string): string =>
       sentencesOf(text)
@@ -89,8 +112,8 @@ export class Telling {
     ]);
     const parts = Object.fromEntries(entries) as T;
     return entries.some(([, part]) => part === '') || tells(o.textOf(parts))
-      ? whole
-      : { parts, leftOut, tells: false };
+      ? { parts: o.parts, leftOut: [], ...whole }
+      : { parts, leftOut, tells: false, doubts: [] };
   }
 
   /** What the owner is asked about before it is told: the whole text. */
@@ -107,7 +130,7 @@ export class Telling {
    * come to be known since the question that the owner was not asked about.
    */
   toSay<T extends object>(r: Reader, { approved }: Pick<ToolContext, 'approved'>, o: Saying<T>): Said<T> {
-    if (approved?.target['tells'] === true) return { parts: o.parts, leftOut: [], tells: true };
+    if (approved?.target['tells'] === true) return { parts: o.parts, leftOut: [], tells: true, doubts: [] };
     const said = this.said(r, o);
     if (!said.tells) return said;
     throw new XinuError(

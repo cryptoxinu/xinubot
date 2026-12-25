@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Stems } from '../../src/memory/retrieve/stems.ts';
-import { gradesOf } from '../../src/bots/delegation/comparison.ts';
+import { type Grade, type Kept, gradesOf } from '../../src/bots/delegation/comparison.ts';
 import { asksToSendOn } from '../../src/bots/delegation/sent-on.ts';
 import {
   type DelegationTest,
@@ -13,6 +13,17 @@ import {
 } from '../support/delegation-lab.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import { putFact } from '../support/put-bot.ts';
+import { EVERYDAY, MEMORY } from './everyday.ts';
+import {
+  OTHER_LANGUAGES,
+  SECOND_EVERYDAY,
+  SECOND_MEMORY,
+  SECOND_TELLING,
+  THIRD_EVERYDAY,
+  THIRD_MEMORY,
+  THIRD_TELLING,
+} from './everyday-second.ts';
+import { UNSEEN } from './everyday-unseen.ts';
 import * as PAIRS from './telling-pairs.ts';
 
 /** Something that the owner has told these bots alone. */
@@ -117,6 +128,22 @@ test('sensitive.asks: what the other one knows, what nobody was told alone and w
   assert.equal(x.asks().length, 0);
 });
 
+/** What was told and not asked about: in which thread, of which run, and what the owner reads there. */
+const notices = (x: DelegationTest): { threadId: string; runId: string; text: string; actions: string[] }[] =>
+  x.store
+    .readTx((r) =>
+      r
+        .prepare(
+          `SELECT thread_id, run_id, body FROM cards
+           WHERE kind = 'notice' AND json_extract(body, '$.code') = 'told_bot' ORDER BY id`,
+        )
+        .all(),
+    )
+    .map((c) => {
+      const { text, actions } = JSON.parse(String(c['body'])) as { text: string; actions: string[] };
+      return { threadId: String(c['thread_id']), runId: String(c['run_id']), text, actions };
+    });
+
 /** Nobody watches that run: it is as one that an automation has begun. */
 const alone = (x: DelegationTest, id: string): void => {
   x.tx((tx) => tx.prepare("UPDATE runs SET attended = 0, source = 'bot' WHERE id = ?").run([id]));
@@ -192,7 +219,7 @@ test('sensitive.unattended: a task waits for the owner, and so does what is noth
   }
 });
 
-test('sensitive.shown: a name counts only in the thread in which the fact was shown', async (t) => {
+test('sensitive.shown: a name counts only in the thread in which the fact was shown, and is told and not asked about', async (t) => {
   const x = await delegationLab(t);
   told(x, 'Kim', ['primary'], 'doctor/therapist');
   const [fact] = x.rows();
@@ -200,11 +227,10 @@ test('sensitive.shown: a name counts only in the thread in which the fact was sh
     x.plays('primary', consult('research', `Which numbers did ${who} from sales send?`), says('So.'));
     x.plays('research/consult', says('Seven.'));
     await x.talk(thread, 'Get the sales numbers.');
-    const n = x.asks().length;
-    for (const a of x.asks()) x.decide(a.id, 'once');
     await x.quiet();
     x.forget();
-    return n;
+    assert.equal(x.asks().length, 0);
+    return notices(x).filter((c) => c.threadId === thread).length;
   };
   const [other, found, given, heard] = [x.chat(), x.chat(), x.chat(), x.chat()];
   assert.equal(await ask(other), 0, 'not shown');
@@ -339,9 +365,15 @@ test('sensitive.wish: which words of the owner ask for a message to be passed on
     assert.ok(!asksToSendOn(text, names), text);
 });
 
-test('sensitive.words: rare words of health and long numbers always count, the rest only when it was shown', () => {
+test('sensitive.words: each pair is told apart as it is written down, and every telling one is found', () => {
+  const grade: Record<PAIRS.Pair['hits'], Grade> = {
+    always: { anywhere: 'sure', shown: 'sure' },
+    shown: { anywhere: null, shown: 'sure' },
+    alwaysDoubtful: { anywhere: 'maybe', shown: 'maybe' },
+    doubtful: { anywhere: null, shown: 'maybe' },
+    never: { anywhere: null, shown: null },
+  };
   const stems = new Stems();
-  const grade = { always: 'strong', shown: 'weak', never: null } as const;
   try {
     for (const [name, list] of Object.entries(PAIRS))
       for (const { predicate, value, text, hits } of list)
@@ -353,25 +385,83 @@ test('sensitive.words: rare words of health and long numbers always count, the r
   } finally {
     stems.close();
   }
-  const asks = (list: readonly PAIRS.Pair[], when: PAIRS.Pair['hits'][]): number =>
-    list.filter((p) => when.includes(p.hits)).length;
-  // How many harmless ones ask: where the fact was not shown, and where it was.
-  const harmless = [PAIRS.AUDIT_HARMLESS, PAIRS.OWN_HARMLESS, PAIRS.FRESH_HARMLESS];
-  assert.deepEqual(
-    harmless.map((l) => [l.length, asks(l, ['always']), asks(l, ['always', 'shown'])]),
-    [
-      [11, 0, 4],
-      [20, 1, 9],
-      [20, 2, 9],
-    ],
-  );
-  const telling = [PAIRS.AUDIT_TELLING, PAIRS.OWN_TELLING, PAIRS.FRESH_TELLING];
-  assert.deepEqual(
-    telling.map((l) => [l.length, asks(l, ['always']), asks(l, ['always', 'shown'])]),
-    [
-      [11, 7, 11],
-      [20, 17, 20],
-      [20, 20, 20],
-    ],
-  );
+  const [harmless, telling] = [
+    [...PAIRS.AUDIT_HARMLESS, ...PAIRS.OWN_HARMLESS, ...PAIRS.FRESH_HARMLESS],
+    [...PAIRS.AUDIT_TELLING, ...PAIRS.OWN_TELLING, ...PAIRS.FRESH_TELLING],
+  ];
+  const asks: PAIRS.Pair['hits'][] = ['always', 'shown'];
+  assert.equal(harmless.filter((p) => asks.includes(p.hits)).length, 0, 'near misses ask for nothing');
+  assert.equal(telling.filter((p) => p.hits === 'never').length, 0);
+});
+
+/** How many of the texts are asked about and how many are only told, when all of the memory was shown and when none was. */
+function counted(texts: readonly string[], kept: readonly Kept[]): Record<keyof Grade, [number, number]> {
+  const stems = new Stems();
+  try {
+    const all = texts.map((text) => gradesOf(stems, text, kept));
+    const count = (when: keyof Grade): [number, number] => {
+      const asked = all.filter((g) => g.some((x) => x[when] === 'sure')).length;
+      return [asked, all.filter((g) => g.some((x) => x[when] !== null)).length - asked];
+    };
+    return { anywhere: count('anywhere'), shown: count('shown') };
+  } finally {
+    stems.close();
+  }
+}
+
+test('sensitive.everyday: an ordinary week asks for nothing, and what nobody had looked at asks at most 3 times in 100', () => {
+  const week = Object.values(EVERYDAY).flat();
+  assert.equal(week.length, 100);
+  assert.deepEqual(counted(week, MEMORY), { anywhere: [0, 0], shown: [0, 7] });
+  assert.deepEqual(counted(SECOND_EVERYDAY, SECOND_MEMORY), { anywhere: [0, 0], shown: [1, 7] });
+  assert.deepEqual(counted(THIRD_EVERYDAY, THIRD_MEMORY), { anywhere: [0, 0], shown: [0, 8] });
+  // Against 106 facts at once.
+  assert.equal(UNSEEN.length, 100);
+  assert.deepEqual(counted(UNSEEN, [...MEMORY, ...SECOND_MEMORY, ...THIRD_MEMORY]), {
+    ...{ anywhere: [1, 0], shown: [1, 8] },
+  });
+});
+
+test('sensitive.everyday: what tells something is found in the same kind of sentences', () => {
+  assert.deepEqual(counted(SECOND_TELLING, SECOND_MEMORY).shown, [SECOND_TELLING.length, 0]);
+  // One is about a separation without the name that is kept with it.
+  const { shown } = counted(THIRD_TELLING, THIRD_MEMORY);
+  assert.equal(THIRD_TELLING.length - shown[0] - shown[1], 1);
+});
+
+test('sensitive.languages: the same words in German, Spanish, French, Italian, Portuguese and Dutch', () => {
+  for (const { kept, harmless, telling } of OTHER_LANGUAGES) {
+    const facts = kept.map(([predicate, value]) => ({ predicate, value }));
+    const name = facts[0]?.value;
+    assert.equal(counted(harmless, facts).shown[0], 0, `${name}: harmless`);
+    const { shown } = counted(telling, facts);
+    assert.equal(shown[0] + shown[1], telling.length, `${name}: telling`);
+  }
+});
+
+test('sensitive.numbers: an amount counts beside what it is kept as, and not where it counts something else', () => {
+  const stems = new Stems();
+  const says = (predicate: string, value: string, text: string): Grade | undefined =>
+    gradesOf(stems, text, [{ predicate, value }])[0];
+  const pay = ['salary', '120,000 euros a year'] as const;
+  try {
+    for (const text of [
+      'It has 120000 new members.',
+      'It has 120,000 lines.',
+      'A lamp of 120000 hours a year.',
+    ])
+      assert.equal(says(...pay, text)?.anywhere ?? null, null, text);
+    for (const text of ['They earn 120k.', 'Is 120,000 euros a year much?', 'What tax is due on €120.000?'])
+      assert.equal(says(...pay, text)?.anywhere, 'sure', text);
+    assert.equal(says(...pay, 'The kitchen costs 120,000 euros.')?.anywhere, 'maybe', 'the sum alone');
+    // The word must stand with it, and not somewhere in a long text.
+    assert.equal(
+      says(...pay, 'The kitchen costs 120,000 euros. Look at the salary list too.')?.anywhere,
+      'maybe',
+    );
+    // What is no amount is what it is wherever it stands.
+    assert.equal(says('phone/mobile', '+1 202 555 0199', 'It has 2025550199 on it.')?.anywhere, 'sure');
+  } finally {
+    stems.close();
+  }
 });

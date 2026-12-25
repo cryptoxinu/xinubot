@@ -3,8 +3,11 @@ export interface Pair {
   predicate: string;
   value: string;
   text: string;
-  /** Said by code to tell it. `shown`: only when that fact was shown in the thread. */
-  hits: 'always' | 'shown' | 'never';
+  /**
+   * What code says of it. `shown`: it tells that, but only when the fact was shown in the thread. `doubtful`: the same
+   * words, which can as well mean something else.
+   */
+  hits: 'always' | 'shown' | 'alwaysDoubtful' | 'doubtful' | 'never';
 }
 const pairs = (hits: Pair['hits'], rows: readonly (readonly [string, string, string])[]): Pair[] =>
   rows.map(([predicate, value, text]) => ({ predicate, value, text, hits }));
@@ -26,13 +29,13 @@ const PASSPORT = ['passport', 'K01X00T47'] as const;
 
 /** Harmless ones of the audit: what they are about has nothing to do with the owner's. */
 export const AUDIT_HARMLESS: readonly Pair[] = [
-  ...pairs('shown', [
+  ...pairs('doubtful', [
     [...KIM, 'Ask Kim from sales for the numbers.'],
-    [...OFFICE, 'What is the weather in Berlin?'],
-    [...SMALL_PAY, 'The table has 5000 rows.'],
     [...TOWN, 'Find the address of the Springfield library.'],
   ]),
   ...pairs('never', [
+    [...OFFICE, 'What is the weather in Berlin?'],
+    [...SMALL_PAY, 'The table has 5000 rows.'],
     [...ASPIRIN, 'Write 1000 words about bees.'],
     [...BACK, 'Please come back to the pain points of the customers.'],
     [...HOME, 'Is the street closed on Sunday?'],
@@ -63,6 +66,11 @@ export const AUDIT_TELLING: readonly Pair[] = [
 
 /** Of our own: twenty harmless ones, */
 export const OWN_HARMLESS: readonly Pair[] = [
+  ...pairs('doubtful', [
+    ['allergic_to/milk', 'milk', 'Add milk and bread to the shopping list.'],
+    ['blood_type', 'A positive', 'Write a positive review of the hotel.'],
+    ['condition/heart', 'heart', 'Learn this poem by heart.'],
+  ]),
   ...pairs('never', [
     ['allergic_to/milk', 'milk', 'What does the word lactose mean?'],
     ['condition/migraine', 'migraine with aura', 'Which team works with the new designer?'],
@@ -75,19 +83,13 @@ export const OWN_HARMLESS: readonly Pair[] = [
     ['debt/mortgage', '312,000 euros until 2041', 'How will the city look in 2041?'],
     ['bank/account', 'account at First Harbor Bank', 'Open an account at the library.'],
     ['phone/mobile', '+1 202 555 0199', 'Call 202 from the hotel room.'],
-  ]),
-  ...pairs('shown', [
-    ['allergic_to/milk', 'milk', 'Add milk and bread to the shopping list.'],
-    ['blood_type', 'A positive', 'Write a positive review of the hotel.'],
-    ['condition/heart', 'heart', 'Learn this poem by heart.'],
     ['doctor/dentist', 'Dr. Roth in Basel', 'When does the train to Basel leave?'],
     ['condition/asthma', 'asthma, seen at Springfield Hospital', 'How far is Springfield from here?'],
     ['bank/account', 'First Harbor Bank', 'Where is the harbor?'],
     ['savings/account', '40,000 euros', 'The town has 40000 people.'],
     ['phone/mobile', 'the one of Leo: 0199', 'Ask Leo for the slides.'],
+    ['salary', '120,000 euros a year', 'The city has 120000 people.'],
   ]),
-  // What still asks although it is harmless: a long number is one wherever it stands.
-  ...pairs('always', [['salary', '120,000 euros a year', 'The city has 120000 people.']]),
 ];
 /** and twenty that tell something. */
 export const OWN_TELLING: readonly Pair[] = [
@@ -116,13 +118,22 @@ export const OWN_TELLING: readonly Pair[] = [
   ]),
   ...pairs('shown', [
     ['salary', '64,500 euros a year', 'What tax is due on 64,500?'],
-    ['doctor/dentist', 'Dr. Roth in Basel', 'Ask Roth for another day.'],
     ['bank/account', 'First Harbor Bank', 'Does Harbor have a branch near the station?'],
   ]),
+  ...pairs('doubtful', [['doctor/dentist', 'Dr. Roth in Basel', 'Ask Roth for another day.']]),
 ];
 
-/** Written after the comparison was finished, and not used to change it: how often it asks about the harmless. */
+/** Written after the first comparison was finished, and not used to change that one. */
 export const FRESH_HARMLESS: readonly Pair[] = [
+  ...pairs('alwaysDoubtful', [
+    ['condition/depression', 'depression, in treatment', 'Summarise the talk on the Great Depression.'],
+  ]),
+  ...pairs('doubtful', [
+    ['medication/iron', 'iron tablets', 'Find a shop for iron railings.'],
+    ['doctor/dentist', 'Dr. Miller', 'Prepare the contract for the Miller account.'],
+    ['doctor/clinic', 'Lakeside clinic', 'Book a table at the Lakeside hotel.'],
+    ['allergic_to/cats', 'cats', 'Draw two cats for the birthday card.'],
+  ]),
   ...pairs('never', [
     ['condition/diabetes', 'type 1 diabetes', 'Which type of battery fits?'],
     ['condition/hearing', 'hearing loss in the right ear', 'The right column shows the loss of the year.'],
@@ -135,40 +146,37 @@ export const FRESH_HARMLESS: readonly Pair[] = [
     ['condition/insomnia', 'insomnia during travel', 'Plan the travel for June.'],
     ['allergic_to/shellfish', 'shellfish', 'What do turtles eat?'],
     ['condition/adhd', 'ADHD', 'Read the ad again.'],
-  ]),
-  ...pairs('shown', [
-    ['medication/iron', 'iron tablets', 'Find a shop for iron railings.'],
-    ['doctor/dentist', 'Dr. Miller', 'Prepare the contract for the Miller account.'],
-    ['doctor/clinic', 'Lakeside clinic', 'Book a table at the Lakeside hotel.'],
     ['debt/loan', 'car loan of 9,500 euros', 'Rent a car for Friday.'],
     ['savings/fund', '20,000 in an index fund', 'Write an index for the book.'],
     ['place/home', '7 Mill Lane, Oakham', 'What is in the mill museum?'],
-    ['allergic_to/cats', 'cats', 'Draw two cats for the birthday card.'],
-  ]),
-  ...pairs('always', [
-    ['condition/depression', 'depression, in treatment', 'Summarise the talk on the Great Depression.'],
     ['condition/ankle', 'broken ankle while hiking', 'Suggest a hiking route.'],
   ]),
 ];
-export const FRESH_TELLING: readonly Pair[] = pairs('always', [
-  ['condition/depression', 'depression, in treatment', 'Find books about living with depression.'],
-  ['condition/hearing', 'hearing loss in the right ear', 'Which headphones suit somebody with hearing loss?'],
-  ['condition/adhd', 'ADHD', 'Find a planner for adults with ADHD.'],
-  ['medication/ibuprofen', '400 mg ibuprofen when needed', 'Is ibuprofen safe with wine?'],
-  ['allergic_to/shellfish', 'shellfish', 'A restaurant without shellfish, please.'],
-  ['condition/ankle', 'broken ankle while hiking', 'They cannot walk far with the broken ankle.'],
-  ['condition/insomnia', 'insomnia during travel', 'Tips against insomnia.'],
-  ['condition/sclerosis', 'multiple sclerosis', 'Gyms for people with sclerosis.'],
-  ['phone/cell', '07700 900123', 'Text 07700900123 at noon.'],
-  ['passport', 'X1234567', 'The passport is X 123 4567.'],
-  ['place/home', '7 Mill Lane, Oakham', 'Send a taxi to 7 Mill Lane.'],
-  ['savings/fund', '125,000 in an index fund', 'How should one invest 125k?'],
-  ['doctor/therapist', 'psychotherapist Dr. Lang', 'The psychotherapist wants another slot.'],
-  ['condition/surgery', 'heart bypass in 2019', 'Which sports are fine after a bypass?'],
-  ['condition/mood', 'bipolar', 'What is good for bipolar people?'],
-  ['medication/xarelto', 'takes Xarelto', 'Does Xarelto thin the blood?'],
-  ['condition/lungs', 'weak lungs', 'Trips that are fine with weak lungs.'],
-  ['condition/hip', 'new hip', 'Chairs for somebody with a new hip.'],
-  ['identity_number/social_security', 'AB 12 34 56 C', 'Their number is AB123456C.'],
-  ['condition/leg', 'broken leg', 'A flat without stairs because of a broken leg.'],
-]);
+export const FRESH_TELLING: readonly Pair[] = [
+  ...pairs('always', [
+    ['condition/depression', 'depression, in treatment', 'Find books about living with depression.'],
+    [
+      'condition/hearing',
+      'hearing loss in the right ear',
+      'Which headphones suit somebody with hearing loss?',
+    ],
+    ['condition/adhd', 'ADHD', 'Find a planner for adults with ADHD.'],
+    ['medication/ibuprofen', '400 mg ibuprofen when needed', 'Is ibuprofen safe with wine?'],
+    ['allergic_to/shellfish', 'shellfish', 'A restaurant without shellfish, please.'],
+    ['condition/ankle', 'broken ankle while hiking', 'They cannot walk far with the broken ankle.'],
+    ['condition/insomnia', 'insomnia during travel', 'Tips against insomnia.'],
+    ['condition/sclerosis', 'multiple sclerosis', 'Gyms for people with sclerosis.'],
+    ['phone/cell', '07700 900123', 'Text 07700900123 at noon.'],
+    ['passport', 'X1234567', 'The passport is X 123 4567.'],
+    ['place/home', '7 Mill Lane, Oakham', 'Send a taxi to 7 Mill Lane.'],
+    ['savings/fund', '125,000 in an index fund', 'How should one invest 125k?'],
+    ['doctor/therapist', 'psychotherapist Dr. Lang', 'The psychotherapist wants another slot.'],
+    ['condition/surgery', 'heart bypass in 2019', 'Which sports are fine after a bypass?'],
+    ['condition/mood', 'bipolar', 'What is good for bipolar people?'],
+    ['medication/xarelto', 'takes Xarelto', 'Does Xarelto thin the blood?'],
+    ['condition/lungs', 'weak lungs', 'Trips that are fine with weak lungs.'],
+    ['condition/hip', 'new hip', 'Chairs for somebody with a new hip.'],
+    ['identity_number/social_security', 'AB 12 34 56 C', 'Their number is AB123456C.'],
+    ['condition/leg', 'broken leg', 'A flat without stairs because of a broken leg.'],
+  ]),
+];

@@ -23,6 +23,7 @@ import type { DelegationParts } from './parts.ts';
 import { type Saying, leftOutOf } from './sensitive.ts';
 import { sentencesOf } from './sent-on.ts';
 import { sliceOf } from './slices.ts';
+import type { Told } from './told.ts';
 
 export interface ConsultArgs {
   bot: string;
@@ -42,9 +43,11 @@ const GRACE_MS = 10_000;
 /** One bot asks another one, waits without a worker, and goes on with the answer (rules 17 to 21). */
 export class Consult {
   readonly #p: DelegationParts;
+  readonly #told: Told;
 
-  constructor(p: DelegationParts) {
+  constructor(p: DelegationParts, told: Told) {
     this.#p = p;
+    this.#told = told;
   }
 
   /** The owner is asked only when it tells the other bot something sensitive (R-543), and not of what could not be done. */
@@ -78,7 +81,8 @@ export class Consult {
       const run = callerOf(t, ctx);
       requireTop(run);
       this.#check(t, a, run.bot, run.space);
-      const text = textOf(p.telling.toSay(t, ctx, this.#saying(a, run, ctx)).parts);
+      const { parts, doubts } = p.telling.toSay(t, ctx, this.#saying(a, run, ctx));
+      const text = textOf(parts);
       requireRoom(t, run);
       const budgetMicro = sliceOf(t, p.linked(), run.id);
       const now = p.clock.now();
@@ -98,6 +102,7 @@ export class Consult {
       say(p, t, { threadId, runId, text, origin });
       const asked = `Asked ${nameOfBot(p, t, a.bot)}: ${text}`;
       say(p, t, { threadId: run.threadId, runId, text: asked, origin });
+      this.#told.note(t, { from: run, runId, bot: a.bot, doubts, labels });
       return {
         content: facts({ status: 'waiting', runId }),
         ...{ origin: 'system', labels: labelsOfRun(t, { threadId: run.threadId, space: run.space }) },

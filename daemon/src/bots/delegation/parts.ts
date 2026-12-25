@@ -2,13 +2,14 @@ import type { Host } from '../../host.ts';
 import type { LinkedRunsPort } from '../../engine/types.ts';
 import type { Logger } from '../../log.ts';
 import type { AllowedChain } from '../../models/types.ts';
-import type { Clock, EngineControl } from '../../ports.ts';
+import type { Clock, EngineControl, Purger } from '../../ports.ts';
 import type { PickModels } from '../../runtime/resolve-models.ts';
 import type { IdPrefix } from '../../ids.ts';
 import type { Store } from '../../store/index.ts';
 import type { LabelStore, Tool } from '../../tools/types.ts';
 import type { Roster } from '../roster.ts';
 import { Telling } from './sensitive.ts';
+import { wasTakenBack } from './told.ts';
 
 /**
  * The part of a task that the owner has taught, for a child of the run that follows it (L89b, R-376): its own part of the
@@ -41,6 +42,8 @@ export interface DelegationParts {
   holdsBack: (runId: string, question: string) => Promise<boolean>;
   taskBlock: () => TaskBlock | null;
   telling: Telling;
+  /** Without it nothing can be taken back, and so every doubt is asked about. */
+  purger: () => Pick<Purger, 'reapply'> | null;
   /** The bytes of a blob, or null when it is gone. */
   blob: (sha256: string) => Buffer | null;
 }
@@ -55,7 +58,12 @@ export const partsOf = (h: Host, o: Pick<DelegationParts, 'newId' | 'blob'>): De
   pickModels: () => h.port('pickModels'),
   allowed: () => h.port('allowedChain'),
   taskBlock: () => h.optional('taskBlock'),
-  ...{ holdsBack: holdsBack(h), telling: new Telling(o.blob) },
+  purger: () => h.optional('purger'),
+  holdsBack: holdsBack(h),
+  telling: new Telling(
+    o.blob,
+    (r, from, to) => h.optional('purger') !== null && !wasTakenBack(r, from.threadId, to.bot),
+  ),
 });
 
 const MOST_FOUND = 10;

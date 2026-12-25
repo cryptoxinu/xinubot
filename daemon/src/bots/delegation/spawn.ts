@@ -24,6 +24,7 @@ import type { DelegationParts } from './parts.ts';
 import { type KnownOperation, childTools } from './rights.ts';
 import { type Saying, leftOutOf } from './sensitive.ts';
 import { sliceOf } from './slices.ts';
+import type { Told } from './told.ts';
 
 export interface SpawnArgs {
   title: string;
@@ -42,9 +43,11 @@ const textOf = (a: Words): string => `${a.title}\n\n${a.instructions}`;
 /** A part of the work goes on in a run of its own, beside the talk (rules 5, 22 to 25, 40). */
 export class Spawn {
   readonly #p: DelegationParts;
+  readonly #told: Told;
 
-  constructor(p: DelegationParts) {
+  constructor(p: DelegationParts, told: Told) {
     this.#p = p;
+    this.#told = told;
   }
 
   /** Of work for another bot: the owner is asked only when it tells that one something sensitive (R-543). */
@@ -104,7 +107,8 @@ export class Spawn {
       requireRoom(t, run);
       const budgetMicro = sliceOf(t, p.linked(), run.id, a.budgetMicro);
       const deadlineAt = deadlineFor(p.clock.now(), a.deadlineSeconds ?? SECONDS, run);
-      const origin = originOf(labelsOfCaller(t, run));
+      const labels = labelsOfCaller(t, run);
+      const origin = originOf(labels);
       const threadId = openThread(p, t, {
         ...{ bot, space: run.space, title, caller: run, labels: 'caller' },
       });
@@ -118,6 +122,7 @@ export class Spawn {
       say(p, t, { threadId, runId, text: instructions, origin });
       const who = bot === run.bot ? '' : ` with ${nameOfBot(p, t, bot)}`;
       say(p, t, { threadId: run.threadId, runId, text: `Started${who}: ${title}`, origin });
+      this.#told.note(t, { from: run, runId, bot, doubts: said.doubts, labels });
       return {
         content: facts({ childRunId: runId, deadlineAt, ...leftOutOf(said, nameOfBot(p, t, bot)) }),
         ...{ origin: 'system', labels: labelsOfRun(t, { threadId, space: run.space }) },
@@ -193,9 +198,11 @@ export class Spawn {
         more = leftOutOf(said, nameOfBot(p, t, child.bot));
         // Whoever writes has read more by now than when the child began.
         p.labels().inherit(t, child.threadId, run.threadId);
-        const origin = originOf(labelsOfCaller(t, run));
+        const labels = labelsOfCaller(t, run);
+        const origin = originOf(labels);
         const messageId = say(p, t, { threadId: child.threadId, runId: child.id, text, origin });
         p.linked().tell(t, child.id, { kind: 'peer', messageId });
+        this.#told.note(t, { from: run, runId: child.id, bot: child.bot, doubts: said.doubts, labels });
       }
       return {
         content: facts({ delivered, ...more }),

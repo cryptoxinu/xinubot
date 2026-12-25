@@ -6,6 +6,7 @@ import { begunBy } from '../../engine/links.ts';
 import { WORD_WAITS, answerNow } from '../../engine/word-waits.ts';
 import { onNoticeAction } from '../../gateway/mount.ts';
 import { mountTasks } from '../../gateway/routes/tasks.ts';
+import { XinuError } from '../../errors.ts';
 import type { DaemonModule, Host } from '../../host.ts';
 import { idMaker } from '../../ids.ts';
 import { registerFacts, registerFloor, signature } from '../../policy/index.ts';
@@ -25,6 +26,7 @@ import { OwnTasks } from './own-tasks.ts';
 import { partsOf } from './parts.ts';
 import { Spawn } from './spawn.ts';
 import { findTask, recordOfTask, tasksWhere } from './tasks.ts';
+import { TOLD_BOT, Told } from './told.ts';
 import { Words } from './words.ts';
 
 /** What bots can do for each other, for a part that is no tool. Each call belongs to a step of a run. */
@@ -69,10 +71,7 @@ export function delegationModule(o: { dir: DataDir }): DaemonModule {
       parts = build(h, o.dir);
     },
     work: () => built().work(),
-    stop: () => {
-      parts?.stop();
-      return Promise.resolve();
-    },
+    stop: () => parts?.stop() ?? Promise.resolve(),
   };
 }
 
@@ -92,7 +91,8 @@ function build(h: Host, dir: DataDir) {
   const board = new Board(p);
   const cancel = new OwnerCancel(p, board);
   const own = new OwnTasks(p, cancel);
-  const [consult, spawn, handoff] = [new Consult(p), new Spawn(p), new Handoff(p)];
+  const told = new Told(p, cancel);
+  const [consult, spawn, handoff] = [new Consult(p, told), new Spawn(p, told), new Handoff(p, told)];
 
   h.provide('delegation', {
     ...{ consult, spawn, handoff },
@@ -101,6 +101,11 @@ function build(h: Host, dir: DataDir) {
   setLinkHooks(board);
   onNoticeAction(WORD_WAITS, (t, card) => {
     answerNow(t, card);
+    return 'final';
+  });
+  onNoticeAction(TOLD_BOT, (t, card, action, c) => {
+    if (action !== 'undo') throw new XinuError('unsupported', 'there is nothing to raise');
+    told.undo(t, card, c.deviceId);
     return 'final';
   });
   registerLinkedInput(new Words(p, () => h.ready(NAME)));
@@ -149,19 +154,32 @@ function build(h: Host, dir: DataDir) {
   let unfollow: (() => void) | null = null;
   return {
     work(): Promise<void> {
-      unfollow ??= board.follow(h.store);
+      unfollow ??= both(
+        board.follow(h.store),
+        h.store.onCommit((events) => {
+          told.saw(events);
+        }),
+      );
+      told.look();
       board.look();
       board.wakeOpen();
       return Promise.resolve();
     },
-    stop(): void {
+    async stop(): Promise<void> {
       unfollow?.();
       unfollow = null;
       board.close();
+      await told.close();
       p.telling.close();
     },
   };
 }
+
+const both =
+  (...all: (() => void)[]) =>
+  (): void => {
+    for (const one of all) one();
+  };
 
 const AT_ONCE = 50;
 /** One after the other, so that a page reads no more than it shows. */
