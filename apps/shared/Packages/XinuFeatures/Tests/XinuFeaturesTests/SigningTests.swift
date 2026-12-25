@@ -364,12 +364,7 @@ import XinuVerify
             expiresAt: 0, epoch: 1, deviceId: "", nonce: "", proposalId: shown.proposalId,
             diffDigest: sha256Hex(shown.diff), confirmReplace: false)), card
       ),
-      (
-        .policy(
-          OwnerPolicy(
-            expiresAt: 0, epoch: 1, deviceId: "", nonce: "", pendingId: "prp_2",
-            diffDigest: sha256Hex(shown.diff), policyVersion: 3)), nil
-      ),
+      (Samples.rules, nil),
     ]
     await demo.daemon.turn { $0.countsLater = true }
     for (body, card) in requests {

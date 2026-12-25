@@ -271,7 +271,10 @@ import XinuSync
     let right = try #require(GivenServer(AddByAddress.address(of: old)))
     await flow.add(right.definition(wantsKey: false, in: nil), named: "Shop", to: "work")
     #expect(scene.model.row("acc_wrong") == nil)
-    #expect(scene.model.connected.map(\.label) == ["Shop"] && flow.isDone)
+    // It goes on with the signature of the new one, like any server that is added.
+    let asked = connector(try await sign(scene, flow))
+    #expect(asked.map(ConnectorWords.question)?.hasPrefix("Connect “") == true)
+    #expect(scene.model.connected.map(scene.model.name) == ["Shop"])
   }
 
   @Test func whatHasNothingToSignOpensNoGuide() async throws {
