@@ -32,6 +32,7 @@ import type {
   TransportOptions,
 } from '../../src/runtime/claude-plan/transport.ts';
 import type { Tool } from '../../src/tools/types.ts';
+import type { SignIn } from './sign-in.ts';
 import { defaultInit } from './fake-subscription-transport.ts';
 import type { Turn } from './scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
@@ -209,6 +210,8 @@ export async function planDaemon(
      * that is not plan-safe; the signed-statement reading itself is covered in `billing.test.ts`.
      */
     billing?: () => { planOnly: boolean; overageEnabled: boolean };
+    /** More sign-ins than the plan's `fake`/`main` — e.g. a native model the plan lane falls to on a limit (LN-6). */
+    signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
   } = {},
 ): Promise<PlanDaemon> {
   const probe = new PlanProbe(steps);
@@ -219,6 +222,7 @@ export async function planDaemon(
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const d = await wholeDaemon(t, o.native ?? [], {
     ...(o.tools === undefined ? {} : { tools: o.tools }),
+    ...(o.signIns === undefined ? {} : { signIns: o.signIns }),
     swap: (m) => {
       if (m.name === 'claude-plan')
         return claudePlanModule({

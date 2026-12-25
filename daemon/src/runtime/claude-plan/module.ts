@@ -14,6 +14,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
 import type { DaemonModule, Host, Try } from '../../host.ts';
 import { Breakers } from '../../models/breakers.ts';
@@ -324,6 +325,8 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           reportSignInLost,
           reportSignInOk,
           reportBillingLapsed,
+          // The owner's time zone, so a reached plan limit's reset time is shown to them as a local clock, not UTC (LN-6).
+          zone: () => h.store.readTx(ownerZone),
           // Pinned program version, checked on every `init` frame beside the digests (LN-12), and a cheap re-check of
           // the installed tree before each child start, so a file changed since daemon start is caught (LN-14). The
           // fast check guards the real installed tree, so it is skipped when a transport is injected (tests): there is

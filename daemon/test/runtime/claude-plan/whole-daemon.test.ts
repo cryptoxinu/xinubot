@@ -13,6 +13,7 @@ import { typed } from '../../support/temp-store.ts';
 import { until } from '../../support/model-lab.ts';
 import type { Step } from '../../support/plan-daemon.ts';
 import { filler } from '../../support/loop-lab.ts';
+import { SECOND } from '../../support/two-models.ts';
 import {
   type ProbeSession,
   answers,
@@ -167,6 +168,32 @@ test('audit N9: a reached plan limit opens a breaker', async (t) => {
   const held = d.rows('SELECT provider, until FROM breakers');
   assert.ok(held.length > 0, 'the limit is reported to a breaker so the next message is held back');
   assert.ok(Number(held[0]?.['until']) > Date.now(), 'the breaker holds until the reset time');
+});
+
+// LN-6: a plan limit reached before anything was shown and before any tool ran must not lose the owner's message. The
+// same run continues on the native lane with the owner's next model, so the owner gets exactly one answer — from that
+// next model — and the plan sign-in is held at the breaker. (RED before the worker fallback.)
+test('LN-6: a plan limit before any output continues the same run on the native lane with the next model', async (t) => {
+  const resetsAt = Date.now() + 3_600_000;
+  const limited = (): Promise<SdkMessage[]> =>
+    Promise.resolve([
+      { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt } },
+      resultOk(),
+    ]);
+  const d = await planDaemon(t, [limited], {
+    force: false,
+    signIns: [{ ...SECOND, role: 'primary' }],
+    native: [{ expect: { provider: 'other' }, events: [{ text: 'From your next model.' }, { stop: 'end' }] }],
+  });
+  makePlanSignIn(d);
+  const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
+  assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-12).join(''));
+  // Exactly one answer, from the native next model — the plan message was neither lost nor answered twice.
+  const said = d.rows("SELECT blocks FROM messages WHERE role = 'bot' AND run_id = ?", runId);
+  assert.equal(said.length, 1, `exactly one answer; got ${said.length}`);
+  assert.match(String(said[0]?.['blocks']), /From your next model\./);
+  assert.equal(d.rows('SELECT lane FROM runs WHERE id = ?', runId)[0]?.['lane'], 'runtime', 'the run was planned on the plan lane');
+  assert.ok(d.rows('SELECT 1 AS n FROM breakers').length > 0, 'the plan limit held the sign-in at a breaker');
 });
 
 // audit N12: an attached picture reaches the child (the runtime builds a reader from the blob store).

@@ -21,6 +21,13 @@ const hostZone = (): string => new Intl.DateTimeFormat().resolvedOptions().timeZ
 const local = (at: number, zone: string): Temporal.ZonedDateTime =>
   Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(zone);
 
+/** A time as a clock reading in a given zone, e.g. `2026-12-23 14:05 Europe/Vienna` — what the owner reads, not UTC. */
+export function localWhen(at: number, zone: string): string {
+  const t = local(at, zone);
+  const two = (n: number): string => String(n).padStart(2, '0');
+  return `${t.toPlainDate().toString()} ${two(t.hour)}:${two(t.minute)} ${zone}`;
+}
+
 export interface Period {
   /** `2027-01-15` or `2027-01`. */
   name: string;

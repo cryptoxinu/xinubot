@@ -17,6 +17,7 @@
 import { mkdir, rm } from 'node:fs/promises';
 import type { ErrorBody, Labels } from '@xinu/proto';
 import { LeaseLost, LegEnded, type NewUsage, type RunContext } from '../../engine/types.ts';
+import { localWhen } from '../../engine/zone.ts';
 import { XinuError, errorFields } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { ContextPolicy, ModelRef, TokenUsage } from '../../models/types.ts';
@@ -119,6 +120,8 @@ export interface RuntimeDeps {
   reportBillingLapsed?: ((p: { provider: string; profile: string }, why: string) => void) | undefined;
   /** The pinned Claude Code version the init frame must report; when set, a different version breaks the session (LN-12). */
   programVersion?: string | undefined;
+  /** The owner's time zone, for the plan-limit reset time shown to them (LN-6). Absent: the host zone. */
+  zone?: (() => string) | undefined;
   /**
    * A cheap re-check of the installed runtime tree, run before each child start (LN-14): a vendor file changed or added
    * since the daemon's full check is caught here, so the child is never started against a tampered program. When it is
@@ -910,7 +913,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
         { provider: this.#deps.admit.subscriptionProvider, profile: plan.profile },
         resets,
       );
-      const when = resets === undefined ? '' : `; resets ${new Date(resets).toISOString()}`;
+      // The reset time is shown to the owner, so it reads as a clock in their zone, not a UTC ISO stamp (LN-6).
+      const zone = this.#deps.zone?.() ?? new Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const when = resets === undefined ? '' : `; resets ${localWhen(resets, zone)}`;
       // Name it honestly: an included-plan limit is reached, or the plan now needs bought credits to go on (LN-20).
       const what = this.#creditsRequired
         ? `the plan needs bought credits to continue${when}`

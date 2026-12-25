@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import type { ErrorBody, JsonObject, Labels } from '@xinu/proto';
+import { localWhen } from '../../../src/engine/zone.ts';
 import type { Logger } from '../../../src/log.ts';
 import type { ModelRef } from '../../../src/models/types.ts';
 import type { RedactPlace, Redactor } from '../../../src/ports.ts';
@@ -96,6 +97,7 @@ function makeRuntime(o: {
   programVersion?: string;
   initHangs?: boolean;
   accounts?: (SdkAccount | null)[];
+  zone?: () => string;
 }): Made {
   const transport = new FakeTransport({
     init: o.init === undefined ? defaultInit(EXPECTED) : o.init,
@@ -129,6 +131,7 @@ function makeRuntime(o: {
     ...(o.interruptGraceMs === undefined ? {} : { interruptGraceMs: o.interruptGraceMs }),
     ...(o.startupMs === undefined ? {} : { startupMs: o.startupMs }),
     ...(o.programVersion === undefined ? {} : { programVersion: o.programVersion }),
+    ...(o.zone === undefined ? {} : { zone: o.zone }),
   };
   const rt = new ClaudePlanRuntime(deps);
   return { rt, transport, executor, redactor, contexts, labels, clock };
@@ -367,6 +370,26 @@ test('a rejected plan limit ends the turn with provider_quota', async () => {
   assert.equal(d.reason, 'error');
   assert.equal(d.error?.code, 'provider_quota');
   assert.equal(m.transport.sessions.length, 1, 'no second session was opened to get past the limit');
+});
+
+// LN-6: the reset time the owner reads is a clock in their zone, not a UTC ISO stamp. At this epoch a New York clock
+// reads 03:xx while UTC reads 08:xx, so the owner-facing sentence must carry the local reading and no `...Z` ISO.
+test('LN-6: the plan-limit reset time is shown in the owner’s zone, not UTC', async () => {
+  const resetsAt = 1_800_000_100_000;
+  const m = makeRuntime({
+    zone: () => 'America/New_York',
+    onTurn: () => [
+      { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt } },
+      resultOk(),
+    ],
+  });
+  const d = done((await turn(m)).events);
+  const msg = d.error?.message ?? '';
+  assert.equal(d.error?.details?.['resetsAt'], resetsAt, 'the raw reset epoch is kept in details');
+  assert.match(msg, /America\/New_York/, 'the owner’s zone is named');
+  assert.doesNotMatch(msg, /\dZ\b|T\d\d:\d\d/, 'no UTC ISO stamp leaks to the owner');
+  const expected = localWhen(resetsAt, 'America/New_York');
+  assert.ok(msg.includes(expected), `expected the local reading "${expected}" in: ${msg}`);
 });
 
 test('a reached plan limit is reported to the breaker, keyed by this sign-in with the reset time (N9)', async () => {

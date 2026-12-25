@@ -84,13 +84,12 @@ export class Worker implements RunWorker {
 
   async #execute(ctx: RunContext, screen: Screen | null): Promise<RunOutcome> {
     const { run } = ctx;
-    const { contexts, need, whyOff, pickModels, executor, clock, log } = this.#p;
-    const make = runtimes.get(run.lane);
-    if (make === undefined) throw new XinuError('unsupported', 'this build has no such runtime');
+    const { contexts, need, whyOff, pickModels, clock, log } = this.#p;
+    if (runtimes.get(run.lane) === undefined)
+      throw new XinuError('unsupported', 'this build has no such runtime');
     if ((await need('models')) === 'off')
       throw new XinuError('provider_error', whyOff('models') ?? 'The models are switched off.');
     const [talk, vision] = [await pickModels('talk', run), await pickModels('vision', run)];
-    const { chain } = talk;
     // Without them a mark stays a mark, and that is no reason not to answer.
     await this.#p
       .citations?.()
@@ -106,8 +105,8 @@ export class Worker implements RunWorker {
     if (ctx.resumed?.by === 'crash') screen?.repair(await contexts.said(run.id));
 
     // Before the plan lane starts, shorten a history that has grown too long, so the child's handover carries
-    // summarized notes rather than a raw char-cut (N25/LN-17). A compaction session inherits the old one's `fromSeq`,
-    // so unread input the reader later picks up is unaffected. Null keeps what was loaded.
+    // summarized notes rather than a raw char-cut (N25/LN-17, LN-27). A compaction session inherits the old one's
+    // `fromSeq`, so unread input the reader later picks up is unaffected. Null keeps what was loaded.
     if (run.lane === 'runtime' && this.#p.compact !== undefined) {
       const made = await this.#p.compact(ctx, session, history);
       if (made !== null) ({ session, history } = made);
@@ -118,44 +117,113 @@ export class Worker implements RunWorker {
         t.append({ type: 'step.progress', threadId: run.threadId, payload: { runId: run.id, ...line } }),
       ),
     );
+    const tail = await contexts.tail(run.threadId);
+    // One steer hook for the run; the lane in flight registers its reader here, so a fallback to native re-points it
+    // rather than leaving the stopped plan reader to receive steers (LN-6).
+    let look: () => void = () => undefined;
+    ctx.onSteer(() => look());
+    const setReader = (fn: () => void): void => {
+      look = fn;
+    };
+    try {
+      const shared = { session, history, vision, tail, progress, setReader };
+      const first = await this.#driveLane(ctx, screen, run.lane, {
+        ...shared,
+        talk,
+        begins: tail?.runId === run.id,
+        fallback: run.lane === 'runtime',
+      });
+      if (!('fellBack' in first)) return first;
+      // LN-6: the plan lane met a limit before anything was shown and before any tool ran. The runtime has already
+      // held the sign-in at the breaker, so rather than losing the message, continue the SAME run on the native lane —
+      // which is breaker-aware and so passes the held plan sign-in over to the owner's next model. The owner message is
+      // resurfaced by `begins: false` (leftOver). When no next model can answer, the native lane reports the reason.
+      log().info('runtime.fell_back_to_native', {
+        run: run.id,
+        from: run.lane,
+        reason: first.fellBack.message,
+      });
+      const fell = await this.#driveLane(ctx, screen, 'native', { ...shared, talk, begins: false, fallback: false });
+      // The native lane never returns `fellBack` (fallback: false), so this is always a real outcome.
+      return 'fellBack' in fell ? this.#ended(screen, first.fellBack) : fell;
+    } finally {
+      progress.stop();
+    }
+  }
+
+  /**
+   * Drives the turns of one lane to an end on a prepared session and chain, showing and storing what comes of them.
+   * Returns the run's outcome — or, only on the plan lane with `fallback` set, `fellBack` carrying the plan limit when
+   * the lane met a limit before anything was shown to the owner and before any tool ran: the signal to continue the
+   * same run on the native lane with the next model (LN-6).
+   */
+  async #driveLane(
+    ctx: RunContext,
+    screen: Screen | null,
+    lane: string,
+    o: {
+      session: Session;
+      history: Entry[];
+      talk: Picked;
+      vision: Picked;
+      tail: Tail | null;
+      progress: Progress;
+      begins: boolean;
+      fallback: boolean;
+      setReader: (look: () => void) => void;
+    },
+  ): Promise<RunOutcome | { fellBack: ErrorBody }> {
+    const { run } = ctx;
+    const { executor } = this.#p;
+    const make = runtimes.get(lane);
+    if (make === undefined) throw new XinuError('unsupported', 'this build has no such runtime');
     const runtime = make();
     const interrupt = (): void => runtime.interrupt();
     ctx.signal.addEventListener('abort', interrupt, { once: true });
-    const tail = await contexts.tail(run.threadId);
-    const reader = new Inbox(this.#p, ctx, runtime, { tail, from: session.fromSeq });
-    ctx.onSteer(() => reader.look());
+    const reader = new Inbox(this.#p, ctx, runtime, { tail: o.tail, from: o.session.fromSeq });
+    o.setReader(() => reader.look());
+    // Whether anything reached the owner or any tool ran this lane: a limit after either cannot be cleanly restarted.
+    const activity = { any: false };
     try {
-      const tools = executor.as({ progress: (summary) => progress.tell({ tool: '', summary }) });
+      const tools = executor.as({ progress: (summary) => o.progress.tell({ tool: '', summary }) });
       await runtime.start({
-        ...{ threadId: run.threadId, sessionId: session.id, bot: run.bot, space: run.space },
-        ...{ prefix: session.prefix, history, chain, tools },
-        ...(vision.chain.length === 0 ? {} : { vision: vision.chain }),
+        ...{ threadId: run.threadId, sessionId: o.session.id, bot: run.bot, space: run.space },
+        ...{ prefix: o.session.prefix, history: o.history, chain: o.talk.chain, tools },
+        ...(o.vision.chain.length === 0 ? {} : { vision: o.vision.chain }),
       });
       if (ctx.signal.aborted) return { state: 'failed', reason: 'interrupted' };
-      let begun = tail?.runId === run.id;
+      let begun = o.begins;
       for (;;) {
         const input = reader.next(begun);
         // A purge can have taken them from a run at work, and its rules hold to its end.
-        const there = begun && history.some((e) => e.run === run.id && has(e, 'volatile'));
+        const there = begun && o.history.some((e) => e.run === run.id && has(e, 'volatile'));
         const volatile = there ? [] : await this.#volatile(run, input);
         const turn = runtime.send({
           ...{ runId: run.id, volatile, input, attended: run.attended, run: ctx },
           look: () => reader.look(),
           take: (t) => reader.take(t),
         });
-        const end = await this.#show(turn, screen, progress, (e) => this.#answered(ctx, e, { talk, vision }));
+        const end = await this.#show(
+          turn,
+          screen,
+          o.progress,
+          (e) => this.#answered(ctx, e, { talk: o.talk, vision: o.vision }),
+          activity,
+        );
         if (end.type === 'waiting')
           return { state: 'needs_owner', needs: end.needs, ref: end.ref, until: end.expiresAt };
         if (end.reason === 'interrupted') return { state: 'failed', reason: 'interrupted' };
-        if (end.reason === 'error')
-          return this.#ended(screen, end.error ?? { code: 'provider_error', message: '', retryable: false });
+        if (end.reason === 'error') {
+          const err = end.error ?? { code: 'provider_error', message: '', retryable: false };
+          if (o.fallback && !activity.any && isPlanLimit(err)) return { fellBack: err };
+          return this.#ended(screen, err);
+        }
         begun = true;
         // A message that came with the last word of the answer still belongs to this run (rule 26).
         if (reader.waiting()) continue;
         return { state: run.attended || this.#madeCard(run) ? 'succeeded' : 'nothing_to_do' };
       }
     } finally {
-      progress.stop();
       ctx.signal.removeEventListener('abort', interrupt);
       await runtime.stop();
     }
@@ -167,11 +235,14 @@ export class Worker implements RunWorker {
     screen: Screen | null,
     progress: Progress,
     answered: (e: Extract<RuntimeEvent, { type: 'answered' }>) => Promise<void>,
+    activity: { any: boolean },
   ): Promise<Extract<RuntimeEvent, { type: 'done' | 'waiting' }>> {
     const working = new Map<string, { tool: string; summary: string }>();
     for await (const e of turn) {
       switch (e.type) {
         case 'text':
+          // Any word reaching the turn means it did visible work, so a later limit cannot be silently restarted (LN-6).
+          if (e.text !== '') activity.any = true;
           if (screen === null) break;
           progress.heard();
           screen.text(e.index, e.text, e.done);
@@ -187,6 +258,7 @@ export class Worker implements RunWorker {
           break;
         case 'tool':
           if (e.phase === 'started') {
+            activity.any = true; // a tool ran: its side effects make a restart on another lane unsafe (LN-6)
             working.set(e.callId, { tool: e.name, summary: e.summary });
             progress.tell({ tool: e.name, summary: e.summary });
           } else {
@@ -336,6 +408,16 @@ export class Worker implements RunWorker {
       textPart(kind, redactor().redact(text, 'store').text, labels),
     );
   }
+}
+
+/**
+ * Whether a plan-lane error is a reached plan limit — the budget reserve was refused (`out_of_budget`), or the vendor
+ * reported the included plan exhausted or in need of bought credits (`provider_quota` with the lane's own wording).
+ * These are the errors that a fall to the owner's next model forestalls (LN-6); any other error is shown as it is.
+ */
+function isPlanLimit(err: ErrorBody): boolean {
+  if (err.code === 'out_of_budget') return true;
+  return err.code === 'provider_quota' && err.details?.['ownText'] === true;
 }
 
 const FAILED = 'This could not be finished, because the model did not answer as it should.';
