@@ -146,6 +146,7 @@ if [ "$(cat '${at('cut')}')" = "$(grep -c '' '${at('sudo.log')}')" ]; then
   kill -9 $PPID
   exit 1
 fi
+if [ "$1" = -u ]; then shift 2; fi
 case "$1" in
   -v | */chown) exit 0 ;;
   */install)

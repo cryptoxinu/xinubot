@@ -98,14 +98,16 @@ home_of() {
   echo "$home"
 }
 container() { "$DISKUTIL" info -plist /System/Volumes/Data | plutil -extract "$1" raw -o - -; }
-# The identity of our volume, or nothing. Two of one name are nobody's to choose from.
+# The identity of our volume, or nothing. One that somebody gave another name is still ours: it is on the list by its
+# identity too, so that its key is never taken away as if it were gone. Two are nobody's to choose from.
 identity() {
-  local all n=0 name found=
+  local all n=0 name of found=
   all=$("$DISKUTIL" apfs list -plist "$disk") || fail "the volumes of this Mac could not be read"
   while name=$(plutil -extract "Containers.0.Volumes.$n.Name" raw -o - - <<<"$all" 2>/dev/null); do
-    if [ "$name" = "$volume" ]; then
-      [ -z "$found" ] || fail "there are two volumes with the name $volume"
-      found=$(plutil -extract "Containers.0.Volumes.$n.APFSVolumeUUID" raw -o - - <<<"$all")
+    of=$(plutil -extract "Containers.0.Volumes.$n.APFSVolumeUUID" raw -o - - <<<"$all")
+    if [ "$name" = "$volume" ] || known identity "$of"; then
+      [ -z "$found" ] || fail "there are two volumes that could be $volume"
+      found=$of
     fi
     n=$((n + 1))
   done
@@ -121,6 +123,14 @@ has_key() {
   fi
 }
 is_open() { "$MOUNT" | grep -qF " on $1 ("; }
+# The account can put a link into its own folder, and root would follow it. Asked also while the volume is open: macOS
+# goes on naming the old place when a folder above it was moved.
+no_link() {
+  local part
+  for part in "$home/Library" "$home/Library/Application Support" "$place"; do
+    ! there -L "$part" || fail "$part is a link"
+  done
+}
 # Root works in the folders of this account only while nothing of it can change them underneath.
 nobody_in() {
   local uid answer=0
@@ -142,7 +152,9 @@ if [ -n "$remove" ]; then
   [ -f "$list" ] || fail "nothing of Xinu Bot was set up here for $account"
   nobody_in
   administrator
-  place="$(home_of)/Library/Application Support/XinuBot"
+  home=$(home_of)
+  place="$home/Library/Application Support/XinuBot"
+  no_link
   uid=$(number)
   if known updates "$account"; then
     for placer in "$LIBRARY/LaunchDaemons/"*".place.$uid.plist"; do
@@ -222,6 +234,8 @@ if [ -z "$(number)" ]; then
   [ -n "$dry" ] || [ -n "$(number)" ] || fail "the user $account was not made. Run this again"
 fi
 home=$(home_of)
+place="$home/Library/Application Support/XinuBot"
+no_link
 if [ -z "$dry" ]; then
   "$SYSADMINCTL" -secureTokenStatus "$account" 2>&1 | grep -q ENABLED ||
     fail "the user $account cannot unlock this disk after a restart. In System Settings, Users & Groups, delete it, and run this again"
@@ -231,11 +245,7 @@ as_root "Close its home folder to everybody else" /bin/chmod 700 "$home"
 
 # -- The volume
 
-place="$home/Library/Application Support/XinuBot"
 if ! is_open "$place"; then
-  for part in "$home/Library" "$home/Library/Application Support" "$place"; do
-    ! there -L "$part" || fail "$part is a link"
-  done
   for part in "$home/Library" "$home/Library/Application Support"; do
     there -d "$part" || as_root "Make $part" /usr/bin/install -d -o "$account" -g staff -m 700 "$part"
   done
@@ -261,6 +271,7 @@ if [ -z "$uuid" ]; then
   if [ -n "$dry" ]; then uuid=00000000-0000-0000-0000-000000000000; else uuid=$(identity); fi
   [ -n "$uuid" ] || fail "the volume was not made. Run this again"
 fi
+note identity "$uuid"
 
 # -- What opens it at each start of the Mac
 
@@ -316,7 +327,8 @@ if ! is_open "$place"; then
 fi
 as_root "The volume belongs to $account alone" /usr/sbin/chown "$account:staff" "$place"
 as_root "Close it to everybody else" /bin/chmod 700 "$place"
-as_root "Leave it out of the search of the Mac" /usr/bin/touch "$place/.metadata_never_index"
+# As the account and not as root: a link of that name on the volume would lead root anywhere.
+as_root "Leave it out of the search of the Mac" -u "$account" /usr/bin/touch "$place/.metadata_never_index"
 as_root "Turn the index off, where there is one" "$MDUTIL" -i off "$place" || true
 # After a restart launchd runs it by itself. Now it only learns of it.
 "$LAUNCHCTL" print "system/$label" >/dev/null 2>&1 || as_root "Tell launchd about the job" "$LAUNCHCTL" bootstrap system "$job"

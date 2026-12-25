@@ -4,6 +4,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -125,6 +126,18 @@ test('home-setup: --remove takes away what is on the list and nothing else', mac
   assert.deepEqual([files(l.at('Applications')), files(l.at('Users'))], [[], []]);
 });
 
+test('home-setup: a volume with another name is still ours, and its key does not go without it', mac, (t) => {
+  const l = homeLab(t);
+  assert.equal(l.run().status, 0);
+  l.change((m) => m.volumes.forEach((v) => (v.name = 'My bot')));
+  assert.equal(l.run().status, 0);
+  assert.equal(l.mac.volumes.length, 1);
+  assert.match(l.run(['--remove']).text, /The volume stays, with its key/);
+  assert.ok(existsSync(l.at(MADE, 'volume.key')));
+  assert.equal(l.run(['--remove'], { answer: 'xinubot\n' }).status, 0);
+  assert.deepEqual([l.mac.volumes, existsSync(l.at(MADE))], [[], false]);
+});
+
 test('home-setup: an account and an app that were there before stay', mac, (t) => {
   const l = homeLab(t, { users: { xinubot: USER } });
   mkdirSync(l.at('Users/xinubot'));
@@ -183,6 +196,16 @@ test('home-setup: data in the way, a link, a wrong key and a lost key stop it', 
   symlinkSync(linked.at('Applications'), linked.at(PLACE));
   assert.match(linked.run().text, /is a link/);
   assert.deepEqual(linked.mac.volumes, []);
+
+  // The bot moved a folder away while the volume was open, and put a link in its place.
+  const moved = homeLab(t);
+  assert.equal(moved.run().status, 0);
+  renameSync(moved.at('Users/xinubot/Library'), moved.at('Users/xinubot/old'));
+  symlinkSync(moved.at('Applications'), moved.at('Users/xinubot/Library'));
+  for (const args of [[], ['--remove']]) {
+    assert.match(moved.run(args, { answer: 'xinubot\n' }).text, /is a link/);
+    assert.ok(!/chown|chmod|\/rm|unmount/.test(moved.steps()), moved.steps());
+  }
 
   // This is found out now, and not after the next restart.
   const wrong = homeLab(t, { badKey: true });
