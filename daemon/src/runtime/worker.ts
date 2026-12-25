@@ -252,7 +252,7 @@ export class Worker implements RunWorker {
     if (current === null) return this.#open(ctx, 'new', null);
     // Its steps hold what a stranger wrote as the owner's words, so it begins again from the messages.
     const { startedAt } = current;
-    if (this.#p.store().readTx((r) => heardStranger(r, ctx.run.threadId, startedAt)))
+    if (this.#p.store().readTx((r) => heardStranger(r, ctx.run, startedAt)))
       return this.#open(ctx, 'purge', null);
     return this.#isOfBefore(current) || this.#wasQuiet(ctx.run, current)
       ? this.#open(ctx, 'idle', current)
