@@ -13,19 +13,21 @@ struct GuidePage: View {
     if let at = flow.row?.step, let guide = flow.service?.guide, guide.steps.indices ~= at.n - 1 {
       GuideStepPage(flow: flow, at: at, step: guide.steps[at.n - 1]).id(at.n)
     } else {
-      WaitingPageForGuide()
+      WaitingPageForGuide(flow: flow)
     }
   }
 }
 
 /// The step is on its way, or this build does not know the guide.
 private struct WaitingPageForGuide: View {
+  let flow: ConnectionFlow
+
   var body: some View {
     AskSheet {
       Avatar(.app, state: .working, size: Size.Avatar.sheet)
       Say("One moment.")
     } buttons: {
-      EmptyView()
+      WordButton("Later", id: "guide.later") { flow.close() }
     }
   }
 }

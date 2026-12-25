@@ -581,11 +581,12 @@ public struct GrantBody: Codable, Sendable, Equatable {
   public var issuedAt: Int
   public var notAfter: Int
   public var epoch: Int
+  public var toolDigest: String?
   public var codeSource: String?
   public var deviceId: String
   public var nonce: String
 
-  public init(grantId: String, tool: String, operation: String, subject: Subject, binding: Int, bot: String, space: String, coversTainted: Bool, coversDisclosure: Bool, scope: Scope, runId: String? = nil, maxUses: Int? = nil, issuedAt: Int, notAfter: Int, epoch: Int, codeSource: String? = nil, deviceId: String, nonce: String) {
+  public init(grantId: String, tool: String, operation: String, subject: Subject, binding: Int, bot: String, space: String, coversTainted: Bool, coversDisclosure: Bool, scope: Scope, runId: String? = nil, maxUses: Int? = nil, issuedAt: Int, notAfter: Int, epoch: Int, toolDigest: String? = nil, codeSource: String? = nil, deviceId: String, nonce: String) {
     self.v = 1
     self.kind = "grant"
     self.grantId = grantId
@@ -603,17 +604,18 @@ public struct GrantBody: Codable, Sendable, Equatable {
     self.issuedAt = issuedAt
     self.notAfter = notAfter
     self.epoch = epoch
+    self.toolDigest = toolDigest
     self.codeSource = codeSource
     self.deviceId = deviceId
     self.nonce = nonce
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, grantId, tool, operation, subject, binding, bot, space, coversTainted, coversDisclosure, scope, runId, maxUses, issuedAt, notAfter, epoch, codeSource, deviceId, nonce
+    case v, kind, grantId, tool, operation, subject, binding, bot, space, coversTainted, coversDisclosure, scope, runId, maxUses, issuedAt, notAfter, epoch, toolDigest, codeSource, deviceId, nonce
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "grantId", "tool", "operation", "subject", "binding", "bot", "space", "coversTainted", "coversDisclosure", "scope", "runId", "maxUses", "issuedAt", "notAfter", "epoch", "codeSource", "deviceId", "nonce"])
+    try decoder.allowOnly(["v", "kind", "grantId", "tool", "operation", "subject", "binding", "bot", "space", "coversTainted", "coversDisclosure", "scope", "runId", "maxUses", "issuedAt", "notAfter", "epoch", "toolDigest", "codeSource", "deviceId", "nonce"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -645,6 +647,8 @@ public struct GrantBody: Codable, Sendable, Equatable {
     try decoder.require((0...9007199254740991).contains(self.notAfter), "notAfter")
     self.epoch = try values.decode(Int.self, forKey: .epoch)
     try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.toolDigest = try values.decodeIfPresent(String.self, forKey: .toolDigest)
+    try decoder.require(self.toolDigest == nil || (self.toolDigest!.utf16.count <= 64), "toolDigest")
     self.codeSource = try values.decodeIfPresent(String.self, forKey: .codeSource)
     try decoder.require(self.codeSource == nil || (self.codeSource!.utf16.count <= 128), "codeSource")
     self.deviceId = try values.decode(String.self, forKey: .deviceId)

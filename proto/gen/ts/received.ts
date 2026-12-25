@@ -2350,7 +2350,7 @@ export interface ProposalResolveAnswer {
   countsLater?: boolean;
 }
 
-/** All items are of one kind and count as one change (R-143). */
+/** All items are of one kind and count as one change (R-143), at most 20 of them. Only those of one connector with the lists of the bots that get it may be more, and of two kinds (L28a). */
 export interface PolicyPendingRequest {
   clientOpId: ClientOpId;
   items: Json[];
@@ -2599,9 +2599,14 @@ export interface ConnectionView {
   rev: number;
   words: "working" | "needs_you" | "paused" | "not_finished" | "removing" | "unknown";
   reason?: string;
+  leadsTo?: string;
+  address?: string;
   paused: boolean;
   step?: ConnectionStep;
   next?: "guide" | "sign_in" | "key" | "code" | "mac" | "live_view" | "signature" | "choose" | "resume" | "unknown";
+  pendingId?: ProposalId;
+  own?: ServiceView;
+  settings?: string;
   deadlines: ConnectionDeadline[];
   lastSync?: Millis;
   bots: string[];

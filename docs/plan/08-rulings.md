@@ -6886,6 +6886,27 @@ the environment of another program with the rules of the shell (LK-10). Measured
 
 Tests: `other_processes.*` (L07), again on each release of macOS (ST-34).
 
+**R-539. "Always" for the tool of a connector holds in daily use, and what a server told may go back to it.** An audit
+showed that a search for a tool marked the chat as having read something from outside, so "Always" never held, and that
+every second reading at a server asked whether that server may be told what it had just said. After ten such questions
+a person taps without reading. Settled:
+
+1. The names and descriptions of tools that the owner has signed, and that have not changed since, are no outside text:
+   `tool_search` over them marks nothing. One that is not signed or has changed is never shown to a bot.
+2. What came only from a server may go back to that same server and the same account of it without a question. It is
+   noted. The source in the labels names the account and its `binding`, so after another sign-in it is a question again.
+   One private thing from anywhere else makes it a question too.
+3. What a server has said stays outside text for everything else, and for acts at the same server, because somebody
+   else may have written it there. With "Always" on a tool that reads nothing asks. With "Always" on one that acts, it
+   goes without a question while the chat has read nothing from outside. After that it asks once for the task: "for
+   this task" stands first on the card, and the page that is signed says what it lets in.
+4. "Always" ends with the digest of the tool: another description or shape is another tool, and the grant is revoked in
+   the transaction that puts the new one in force.
+5. The owner's own settings stay. "Ask me" asks at every call. "Always" with "also when it has read text from outside"
+   does not ask in the case of 3 either.
+
+Tests: `always.own`, `always.act`, `always.settings`, `tools.changed` (L28a), `theTaskComesFirstWhereAlwaysIsNotEnough`.
+
 **R-543. Not every word of something sensitive tells it.** Changes R-526. Its comparison asked about "Ask Kim from sales"
 because of a therapist of that name, and let "a dentist for people with HIV" past. An ordinary week must hardly ask: at
 most 3 of 100 harmless hand-offs, in one long chat as with a new chat for each.
@@ -6926,8 +6947,11 @@ most 3 of 100 harmless hand-offs, in one long chat as with a new chat for each.
    - Only as much as they said. What the text says beyond their words is compared as before.
    - **"Don't tell" ends the yes everywhere and for good.** A message that keeps something back is no yes, and no earlier order
      and no earlier yes on a card holds from then on. When it names the bot, or plainly refuses for everybody ("don't tell
-     anyone", "that stays between us"), that is so in every chat of that space and for a run that nobody watches. Any
-     other refusal, as "don't tell Ines" or "I can't tell", counts in its own chat. Code writes down the moment as the
+     anyone", "don't tell the mail bot", "that stays between us"), that is so in every chat and for a run that nobody
+     watches: for a bot that is named in every space, and for all bots in the space of the chat and in that of the bot.
+     Any other refusal, as "don't tell Ines" or "I can't tell", counts in its own chat. What is no refusal counts nowhere: a
+     person who stays here for some days, words dictated for somebody else ("Write to Tom: this stays between us"), and an
+     order to the bot beside which somebody is not to be told ("have Research book a table, but don't tell Ines"). Code writes down the moment as the
      message comes in (`kept_back`), and none of its words, so a run that is thinking and has not read it is bound too,
      and neither newer messages nor a restart bring the old yes back. A yes on a card that was given before it does
      not carry the text over any more. What refuses wins over a yes of the same moment; only a newer clear order or a
@@ -6945,15 +6969,21 @@ most 3 of 100 harmless hand-offs, in one long chat as with a new chat for each.
    out of the other bot's chat, its title and the task what it was told and said there, as a purge does; what the owner
    wrote there stays. That happens once no run of those chats is at work, and again after a crash. From then on that bot
    is asked about from that chat for every doubt. Without a purger nothing can be taken back, so every doubt asks.
-7. **What still asks:** whatever is sure; every doubt that goes to another space or where nobody is there; what leaves the
+   - **What is sure and goes over by an order or an earlier yes is shown too,** as a sentence can be misread. The first time that a
+     fact goes to a bot from a chat in this way (`told_facts`), the same notice says so, with the same "Undo". It asks nothing.
+     One notice stands for one hand-off and quotes every sentence that tells such a fact. What the owner has just read on a card
+     has no notice, there and then or later in that chat.
+   - **"Undo" is a "don't tell" to that bot** (point 3): it is written into `kept_back`, so neither the order nor the yes lets
+     anything through again until a newer one.
+7. **What still asks:** whatever is sure and not allowed by point 3 or 4; every doubt that goes to another space or where nobody is there; what leaves the
    machine asks by its own rules. A crossing between spaces asks as before (SEC-029).
 8. **Where nobody is there to ask**, a question, a part of the work and a word to it go without the sentences that tell
    it, and the bot reads which (`leftOut`). Where nothing would be left, or the rest still tells it, and for every task
    that is handed on, the card waits in "Needs you" as any other question does.
 
 Measured on 2026-12-25 with 106 facts of three invented owners that only the main bot knows. A week of 100 harmless hand-offs,
-written after the comparison was finished, through the engine: none asked, and 3 were told
-with an undo, with a new chat for each as well as in one long chat. Of 16 in which the main bot adds something of a kept
+written after the comparison was finished, through the engine: none asked, and 6 were told
+with an undo, 3 of them as the owner's order had named the thing, with a new chat for each as well as in one long chat. Of 16 in which the main bot adds something of a kept
 fact, 14 asked and 2 were told with an undo. Two of those 14 name a person or a short number and count only as the run had
 looked it up; without that they are told with an undo. Of 20 others, in talks where an earlier turn had looked the fact up,
 11 asked, 8 were told with an undo and 1 passed ("a baby due in September", which has only common words of the fact).

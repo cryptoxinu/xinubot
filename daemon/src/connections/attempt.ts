@@ -4,7 +4,7 @@ import { openOf } from '../store/index.ts';
 import { choicesFor, type Claim } from './choice.ts';
 import { type Client, newState } from './oauth.ts';
 import type { Parts } from './parts.ts';
-import { descriptorOf, suiteOf } from './registry.ts';
+import { descriptorNow, descriptorOf, suiteOf } from './registry.ts';
 import { draftOf } from './renewal.ts';
 import { allRows, changeRow, findRow, holderOf, isRoot, type Stamp, stateOf } from './rows.ts';
 import type {
@@ -20,6 +20,14 @@ import type {
   Slot,
   Use,
 } from './types.ts';
+
+/** Where access is given. All servers that were added by an address are one service, and each has its own issuer. */
+function placeOf(a: Account): string {
+  const { service } = stateOf(a);
+  const d = descriptorNow(a);
+  const issuer = d?.signIn === 'oauth' ? d.oauth?.(a, 'read').issuer : undefined;
+  return JSON.stringify([service, issuer ?? null]);
+}
 
 /** How long a consent and a choice are open (07, section 11). */
 export const ATTEMPT_MS = 10 * 60 * 1000;
@@ -163,17 +171,19 @@ export class Attempts {
   }
 
   /** `key`: whose access it is; null when the service names nobody, undefined when it was not found out. */
-  async giveBack(root: Account, x: { slot: Slot; key?: string | null | undefined }): Promise<void> {
+  async giveBack(
+    root: Account,
+    x: Pick<Passed, 'slot' | 'registration'> & { key?: string | null | undefined },
+  ): Promise<void> {
     if (x.slot.tokens === undefined) return;
     try {
-      const { service } = stateOf(root);
-      const by = suiteOf(service) ?? (await descriptorOf(root));
+      const by = suiteOf(stateOf(root).service) ?? (await descriptorOf(root));
       if (by?.revoke === undefined) return;
       // To end it at the service would end the access of the connection that holds this identity (rule 47).
       if (typeof x.key === 'string') {
         if (this.#p.store().readTx((r) => holderOf(r, x.key ?? '')) !== null) return;
-      } else if (this.#leftWith(service)) return;
-      await by.revoke(root, draftOf(x.slot));
+      } else if (this.#leftWith(root)) return;
+      await by.revoke(root, draftOf(x.slot), x.registration);
     } catch (e) {
       this.#p.log().error('connections.give_back', e, { account: root.id });
     }
@@ -183,10 +193,11 @@ export class Attempts {
    * It is not known whose access it is, and many services end all that a person gave when one of it is ended. So while a
    * connection to this service has access, nothing is ended there, and its page says what may be left.
    */
-  #leftWith(service: string): boolean {
+  #leftWith(root: Account): boolean {
     const { store, clock, log } = this.#p;
+    const [{ service }, place] = [stateOf(root), placeOf(root)];
     const works = (a: Account): boolean =>
-      isRoot(a) && a.state !== 'removing' && stateOf(a).service === service && stateOf(a).inForce > 0;
+      isRoot(a) && a.state !== 'removing' && stateOf(a).inForce > 0 && placeOf(a) === place;
     const those = store().tx((t) =>
       allRows(t)
         .filter(works)

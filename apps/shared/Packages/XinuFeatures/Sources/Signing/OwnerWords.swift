@@ -48,8 +48,6 @@ enum OwnerWords {
     case .vaultChoice: "Allow"
     case .vaultDevice: "Let it open"
     case .vaultRekey: "Change the key"
-    case .houseRemove: "Remove"
-    case .houseNoHeat: "Confirm"
     }
   }
 

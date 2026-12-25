@@ -163,3 +163,6 @@ export function deedOf(route: RouteId, q: RouteInput, response: Json): Deed | nu
 export const ASIDE = 'aside:';
 /** Stands before the id of a forget that was taken back. */
 export const UNDONE = 'undone:';
+const OF_CONNECTION = /^connector\.(acc_[0-9A-HJKMNP-TV-Z]{26})$/;
+/** The account whose secrets have this name, or null for any other name. */
+export const connectionOf = (name: string): string | null => OF_CONNECTION.exec(name)?.[1] ?? null;
