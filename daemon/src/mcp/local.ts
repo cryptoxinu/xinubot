@@ -1,4 +1,4 @@
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, realpath, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { XinuError } from '../errors.ts';
@@ -208,7 +208,7 @@ export class LocalServers {
       this.#places -= 1;
       this.#next();
     };
-    const folder = join(this.#p.jobs, `${server}-${randomUUID()}`);
+    let folder = join(this.#p.jobs, `${server}-${randomUUID()}`);
     let credential: string | null = null;
     let child: ServerChild | null = null;
     const clear = async (): Promise<void> => {
@@ -226,7 +226,10 @@ export class LocalServers {
         throw new NotSent('sandbox_unavailable', 'there is no sandbox on this Mac to run the server in');
       await mkdir(folder, { recursive: true, mode: 0o700 });
       const { node, developer } = this.#p;
-      const launch = prepare({ ...s, folder, node, developer });
+      // The rules of the sandbox know a file by its real path alone, and the data folder can lie behind a link.
+      folder = await realpath(folder);
+      const owner = { ...s.owner, data: await realpath(s.owner.data).catch(() => s.owner.data) };
+      const launch = prepare({ ...s, copy: await realpath(s.copy), owner, folder, node, developer });
       const { networkHosts, startupTimeoutSec } = s.definition;
       const proxy =
         networkHosts.length === 0

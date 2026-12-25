@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -21,9 +21,16 @@ import { isSecret } from '../support/real-redactor.ts';
 const CANARY = 'canary-of-a-token-0123456789';
 const o = (timeoutMs = 20_000) => ({ signal: new AbortController().signal, timeoutMs });
 
-function lab(t: TestContext, more: { proxy?: EgressProxy; ready?: () => Promise<unknown> } = {}) {
+function lab(
+  t: TestContext,
+  more: { proxy?: EgressProxy; ready?: () => Promise<unknown>; isLinked?: boolean } = {},
+) {
   const box = sandboxLab(t);
-  const copy = join(box.root, 'copy');
+  const link = join(box.root, 'link');
+  if (more.isLinked === true) symlinkSync(box.root, link);
+  /** Where the daemon believes that its data folder is. */
+  const root = more.isLinked === true ? link : box.root;
+  const copy = join(root, 'copy');
   writeStdioServer(copy);
   /** Timers of five minutes and more come when the test says so. */
   const long = new Set<() => void>();
@@ -38,7 +45,7 @@ function lab(t: TestContext, more: { proxy?: EgressProxy; ready?: () => Promise<
     },
   };
   const told: string[] = [];
-  const jobs = join(box.root, 'ws/connectors/jobs');
+  const jobs = join(root, 'ws/connectors/jobs');
   const servers = new LocalServers({
     ...{
       clock,
@@ -65,7 +72,7 @@ function lab(t: TestContext, more: { proxy?: EgressProxy; ready?: () => Promise<
       )[0]?.definition as LocalServer;
       return Promise.resolve({
         ...{ copy, secrets: {}, readRoots: [], writeRoots: [], space: 'work', definition },
-        ...{ owner: { layers: [], data: join(box.root, 'data') }, ...about },
+        ...{ owner: { layers: [], data: join(root, 'data') }, ...about },
       });
     };
   /** Runs these lines inside the server. */
@@ -201,6 +208,17 @@ test('local.lifecycle: a server that changes its tools says so', ON_MAC, async (
   const { servers, spec, told } = lab(t);
   await servers.use('s', spec({}), t.signal, (c) => c.call('change', {}, {}, o()));
   assert.ok(told.includes('changed s'));
+});
+
+test('local.lifecycle: a server runs also when the data folder lies behind a link', ON_MAC, async (t) => {
+  const { box, evaluate, idle, left } = lab(t, { isLinked: true });
+  mkdirSync(join(box.root, 'data'));
+  writeFileSync(join(box.root, 'data', 'xinu.db'), CANARY);
+  assert.equal(await evaluate('s', 'return 1 + 1'), '2');
+  const file = JSON.stringify(join(box.root, 'data', 'xinu.db'));
+  assert.match(await evaluate('s', `return require('fs').readFileSync(${file}, 'utf8')`), /^failed: EPERM$/);
+  await idle();
+  assert.deepEqual(left(), []);
 });
 
 test('local.lifecycle: a program is used only by those whose key it has', ON_MAC, async (t) => {
