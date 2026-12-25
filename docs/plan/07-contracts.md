@@ -1121,7 +1121,7 @@ default that one lane alone uses is stated in that lane's brief.
 | Tokens reserved for each byte of a request | the highest ratio seen for the model; 1.5 times the estimate until there is one |
 | New session after an idle time; its digest | 30 minutes since the last request, at the owner's next message; 1,500 tokens and the last two exchanges |
 | Compaction starts | at 40,000 tokens between turns, at 90,000 within a run; for a model with a window under 200,000 at 70 percent of the window when that is less (R-302) |
-| Prefix budget | cap 7,000 tokens; the parts sum to 6,600: tools 3,200 (pins included), harness rules 650, owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 400, connector index 150, space index 100. A desktop session that loads a vendor's computer tools has its own cap of 11,500 |
+| Prefix budget | cap 7,000 tokens; the parts sum to 6,700: tools 3,200 (pins included), harness rules 750, owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 400, connector index 150, space index 100. A desktop session that loads a vendor's computer tools has its own cap of 11,500 |
 | Cache-share gate | 70 percent from turn 3 of a fixed ten-turn warm trace, where the provider reports it |
 | Cost gates | the same trace with 20-minute gaps after turns 3 and 7: at most 1.5 times the warm one; the scripted normal day: at most 3.25 dollars at `evals/prices/normal-day.json` (`cost.gap_ratio`, `cost.day`) |
 | Signature gates, sends not counted | at most 8 on a normal day in week 1 and 3 in week 6 (`prompts.week1`, `prompts.week6`, R-123) |
@@ -1612,13 +1612,13 @@ next. How a card is drawn is section 27 of the rulings: the rows below say what 
 | L16 | function, test support | `robots(origin, path)`; a fixture behaviour as a function of the call count | R-379, R-389 |
 | L17 | interface | `registerSiteRules`, `registerPlanned`, `locate`, `text`, `line`, `holdAccount`; `ControlFacts.form.allTypedPlanned`; `open` with `wait` | The planned search, reading by meaning, the fair line, one actor in a signed-in session (R-378) |
 | L17 | event, folder | `lease.changed` gains `line: { place }`; `profiles/<space>/<account>/` | The place in line; a second account of a site (R-377) |
-| L89d | repository files | `recipes/sites/sites.json` (the search words are L17's `write-words.ts`) | The site list: `origin`, `terms` (`allows`, `forbids`, `not_read`), `link`, `readOn`, `official?`, `pace?`, `searchPath?`. Changed by pull request only |
+| L89d | repository files | `recipes/sites/sites.json` (the search words are L17's `write-words.ts`) | The site list: `origin`, `link`, `readOn`, `official?`, `pace?`, `searchPath?`. It bars no site the owner named (R-547). Changed by pull request only |
 | L89d | tables | `task_offers` (`id` with prefix `ofr`, `run_id`, `source`, `account`, `seen_at`, `age`, `kind`, `fields`, `total`, `points`, `cash`, `code`, `link`, `capture`, `fresh_until`); `site_pace` (`person`, `origin`, `last_at`, `day`, `count`, `in_work`, `refusals`) | The rows of a comparison, content, 30 days with their proof; the pace of a site for a person |
 | L89d | result part | `comparison`: `groups[]` of `title` and `rows[]` (`offerId`, `pick`, `open?`, `book?`), `notChecked[]` (`source`, `reason`), `rules[]`, `seen: { from, to }` | What the comparison holds (R-380); every figure in it is a field of a `task_offers` row. `open` only for a link of the source's own origin; `book` only while `errands` is on (R-502) |
 | L89d | tests | `journey-s26-taught`, `journey-s26-sites`, `journey-s26-codes`, `journey-s26-third-run` | S26 by slice, each through the whole daemon (R-503) |
 | L89d | reasons | `blocked`, `sign_in`, `by_hand`, `timed_out`, `page_changed`, `nothing_found`, `busy`, `budget`, `no_answer`, `code_refused` | The closed list of "Not checked" |
 | L80a | vault kind | `membership`: programme or company, what it is, holder, *the number or code* | R-377; its place is that company's site |
-| L89e | audit action | `task.site_terms` (`origin`, `line`, `messageId`) | The line the owner was shown for a site that forbids, and the sentence that named the site (R-379) |
+| L89e | audit action | `task.site_named` (`origin`, `messageId`) | The sentence of the owner that named the site (R-547) |
 | L89f | files in `home/` | `skills/<name>/sites/<host>.json` | Learned steps and notes of one site: typed steps, no value, no script (R-381). 64 KB |
 | L89f | tables | `task_shapes` (`bot`, `task`, the last three good runs as counts); `task_picks` (`bot`, `task`, `reason`, `count`) | Counts only; no content |
 | L54, L89g | signed body | `takeover.record: true` | "Show me": the steps of one tab kept as a list until the task is made (R-385) |
@@ -1633,7 +1633,7 @@ Defaults that come with them:
 | Questions in a run | 1 | L89a |
 | Sources in work at once for a run; time for a source; time in line | 2; 3 minutes; 15 minutes | L89d, L17 |
 | Tabs while another run waits; the other space's turn | 2; within 5 minutes | L17 |
-| Pace for a site and person; at a site that forbids | 10 seconds apart and 30 a day; 30 seconds apart and 10 a day, in a run the owner started | L89d |
+| Pace for a site and person | 10 seconds apart and 30 a day, slower where the entry of the site says so | L89d |
 | Refusals that set a site to "by hand"; rest of learned steps after one | 3 in 7 days; 24 hours | L89d |
 | Fresh rows | fare or award seat 30 minutes; rental rate 2 hours; any other kind 24 hours | L89d |
 | Proof of a page | 30 days | L89d |
@@ -1877,7 +1877,7 @@ Each is added to the schema by its lane, not before.
 | `notYet` rows `changes` and `imap_labels` of `mail` | L20a, L20b | `label` and `archive` before L20b; labels on an IMAP account |
 | `contacts.same_person` | L21 | internal_write. `a`, `b`. Waits on one `question` card; only the owner's "Yes" joins the two rows |
 | `People.narrow` | L21 | A name with several matches, narrowed by code: the thread, the channel, the last 90 days |
-| The hold `site_rules`; the key `hook.<hook>` made by code | L19b | A watched page that its site closes to programs; a hook's key that nobody types |
+| The key `hook.<hook>` made by code | L19b | A hook's key that nobody types |
 | `file_job.start` and `.status` hold their answer | L50a | Up to 50 seconds, so no request is spent on waiting; `notYet` rows for a kind of L50b, a row that is off, a locked host |
 | `looked[].state` `not_allowed_yet` | L47b | A paired Mac whose switch is off, named once on the card of a search that found too little |
 | `daemon/src/compose/default-style/` | L51a | The look that ships, with no font file |
