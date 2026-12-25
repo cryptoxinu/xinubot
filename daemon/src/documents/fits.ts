@@ -44,6 +44,7 @@ const MANY = 30;
 /** Of so many groups one look says how many fit by chance. */
 const CLEAR = 1000;
 const MOST_NAMES = 12;
+const MOST_PAIRS = 1_000_000;
 const FEW = 5;
 
 interface Numbers {
@@ -275,6 +276,21 @@ function isRepeated(ids: Int32Array): boolean {
   return most > 0 && most + 1 < filled;
 }
 function both(a: Int32Array, b: Int32Array): Int32Array {
+  const [most, width] = [a, b].map((ids) => ids.reduce((n, id) => Math.max(n, id + 1), 0)) as [
+    number,
+    number,
+  ];
+  if (most * width <= MOST_PAIRS) {
+    // Few names: a list with a place for each pair is much faster than a map.
+    const places = new Int32Array(most * width);
+    let count = 0;
+    return a.map((x, i) => {
+      const y = at32(b, i);
+      if (x < 0 || y < 0) return -1;
+      const key = x * width + y;
+      return (places[key] ||= ++count) - 1;
+    });
+  }
   const known = new Map<number, number>();
   return a.map((x, i) => {
     const y = b[i] ?? -1;

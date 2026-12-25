@@ -119,6 +119,8 @@ export interface TotalsOf {
   rows: readonly number[];
   names: readonly string[];
   column: (i: number) => Column;
+  /** The question counts every total, so nobody has to search for rows that could be one. */
+  isKept?: boolean;
 }
 
 /** From so many rows of one name on it can be a kind of row. */
@@ -142,9 +144,13 @@ export function totalsOf(t: TotalsOf): Totals {
   sameName(t, signs, where, found.rows, kinds);
   const isSigned = new Set(where.keys());
   if (found.rows.every((r) => r === 'data')) sameKind(t, figures, found.rows, where, kinds);
-  const names = namesIn(t, figures, numbers);
-  const fits = new Fits({ columns: figures, ...names, parts: found.parts });
-  strict(fits, found.rows, names.names, where);
+  let known: { fits: Fits; names: readonly NamesOf[] } | null = null;
+  const search = (): { fits: Fits; names: readonly NamesOf[] } => {
+    if (known !== null) return known;
+    const { names, isWide } = namesIn(t, figures, numbers);
+    return (known = { fits: new Fits({ columns: figures, names, isWide, parts: found.parts }), names });
+  };
+  if (t.isKept !== true) strict(search().fits, found.rows, search().names, where);
   let places: Map<number, number> | null = null;
   const placeOf = (at: number): number => (places ??= new Map(rows.map((r, i) => [r, i]))).get(at) ?? -1;
   const of = (...all: Row[]): number[] =>
@@ -156,14 +162,14 @@ export function totalsOf(t: TotalsOf): Totals {
       .map(([i]) => rows[i] ?? 0),
     kinds: [...kinds].map((i) => rows[i] ?? 0),
     signs: new Map([...where].map(([i, columns]) => [rows[i] ?? 0, columns])),
-    isSaid: (at) => isSigned.has(placeOf(at)) || fits.isSaid(placeOf(at)),
+    isSaid: (at) => isSigned.has(placeOf(at)) || search().fits.isSaid(placeOf(at)),
     among: (groups, columns) => {
       const own = groups.map((g) => Int32Array.from(new Set(g.map(placeOf).filter((i) => i >= 0))).sort());
       const of = columns?.flatMap((c) => {
         const k = numbers.findIndex((n) => n.column === t.range.left + c);
         return k < 0 ? [] : [k];
       });
-      return new Map([...fits.in(own, of)].map(([i, hit]) => [rows[i] ?? 0, hit.isLikely]));
+      return new Map([...search().fits.in(own, of)].map(([i, hit]) => [rows[i] ?? 0, hit.isLikely]));
     },
   };
 }
@@ -223,8 +229,9 @@ const isYears = (of: Figures | undefined): boolean =>
 
 /** Adds the rows of the whole table that can be a sum, whatever chance says of them. */
 function strict(fits: Fits, found: Row[], names: readonly NamesOf[], where: Map<number, number[]>): void {
+  const all = Int32Array.from(found.keys());
   const without = (...kinds: Row[]): Int32Array =>
-    Int32Array.from(found.flatMap((r, i) => (kinds.includes(r) ? [] : [i])));
+    found.some((r) => kinds.includes(r)) ? all.filter((i) => !kinds.includes(found[i] ?? 'data')) : all;
   // One that was taken for a total can be none, and then it is a part of another.
   const ways = new Map(
     [
@@ -236,6 +243,7 @@ function strict(fits: Fits, found: Row[], names: readonly NamesOf[], where: Map<
   const hits = new Map<number, boolean>();
   for (const rows of ways.values())
     for (const [i, { isLikely }] of fits.in([rows])) hits.set(i, isLikely || hits.get(i) === true);
+  if (hits.size === 0) return;
   // `All industries` in eight of nine years is the same in the ninth, whatever else hides it there.
   for (const { ids, isName } of names) {
     if (!isName) continue;

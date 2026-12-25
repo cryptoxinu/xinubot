@@ -40,7 +40,7 @@ function comparedUnits(q: SheetQuery, fields: Fields): string[] {
  */
 export async function runQuery(book: Book, tag: string, q: SheetQuery): Promise<QueryResult> {
   const check = new SumCheck(book);
-  const table = await tableBy(book, q.table, check, q.read);
+  const table = await tableBy(book, q.table, check, { readings: q.read ?? [], isKept: q.totals === 'keep' });
   const [telling, fields] = [new Telling(OF_TABLES), new Fields(table)];
   const { grid } = table;
   const isGrouped = q.measures !== undefined || q.groupBy !== undefined;
