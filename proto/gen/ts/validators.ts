@@ -25171,7 +25171,7 @@ return errors === 0;
 }
 
 const checkDeviceRecord = validate566;
-const schema210 = {"type":"object","additionalProperties":false,"required":["id","name","kind","state","canApprove","hostInstalled","presence"],"properties":{"id":{"$ref":"#/$defs/DeviceId"},"name":{"type":"string"},"kind":{"$ref":"#/$defs/DeviceKind"},"state":{"type":"string","enum":["enrolled","revoked"]},"revokedAt":{"$ref":"#/$defs/Millis"},"lastSeenAt":{"$ref":"#/$defs/Millis"},"canApprove":{"type":"boolean"},"approvalKeyId":{"type":"string"},"hostInstalled":{"type":"boolean"},"presence":{"type":"string","enum":["active","idle","offline"]}}};
+const schema210 = {"type":"object","additionalProperties":false,"required":["id","name","kind","state","canApprove","hostInstalled","presence"],"properties":{"id":{"$ref":"#/$defs/DeviceId"},"name":{"type":"string"},"kind":{"$ref":"#/$defs/DeviceKind"},"state":{"type":"string","enum":["enrolled","revoked"]},"revokedAt":{"$ref":"#/$defs/Millis"},"lastSeenAt":{"$ref":"#/$defs/Millis"},"canApprove":{"type":"boolean"},"opensVault":{"type":"boolean"},"approvalKeyId":{"type":"string"},"hostInstalled":{"type":"boolean"},"presence":{"type":"string","enum":["active","idle","offline"]}}};
 
 function validate566(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -25282,10 +25282,10 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.approvalKeyId !== undefined){
+if(data.opensVault !== undefined){
 const _errs12 = errors;
-if(typeof data.approvalKeyId !== "string"){
-validate566.errors = [{instancePath:instancePath+"/approvalKeyId",schemaPath:"#/properties/approvalKeyId/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+if(typeof data.opensVault !== "boolean"){
+validate566.errors = [{instancePath:instancePath+"/opensVault",schemaPath:"#/properties/opensVault/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
 return false;
 }
 var valid0 = _errs12 === errors;
@@ -25294,10 +25294,10 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.hostInstalled !== undefined){
+if(data.approvalKeyId !== undefined){
 const _errs14 = errors;
-if(typeof data.hostInstalled !== "boolean"){
-validate566.errors = [{instancePath:instancePath+"/hostInstalled",schemaPath:"#/properties/hostInstalled/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+if(typeof data.approvalKeyId !== "string"){
+validate566.errors = [{instancePath:instancePath+"/approvalKeyId",schemaPath:"#/properties/approvalKeyId/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 var valid0 = _errs14 === errors;
@@ -25306,21 +25306,34 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.presence !== undefined){
-let data9 = data.presence;
+if(data.hostInstalled !== undefined){
 const _errs16 = errors;
-if(typeof data9 !== "string"){
-validate566.errors = [{instancePath:instancePath+"/presence",schemaPath:"#/properties/presence/type",keyword:"type",params:{type: "string"},message:"must be string"}];
-return false;
-}
-if(!(((data9 === "active") || (data9 === "idle")) || (data9 === "offline"))){
-validate566.errors = [{instancePath:instancePath+"/presence",schemaPath:"#/properties/presence/enum",keyword:"enum",params:{allowedValues: schema210.properties.presence.enum},message:"must be equal to one of the allowed values"}];
+if(typeof data.hostInstalled !== "boolean"){
+validate566.errors = [{instancePath:instancePath+"/hostInstalled",schemaPath:"#/properties/hostInstalled/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
 return false;
 }
 var valid0 = _errs16 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.presence !== undefined){
+let data10 = data.presence;
+const _errs18 = errors;
+if(typeof data10 !== "string"){
+validate566.errors = [{instancePath:instancePath+"/presence",schemaPath:"#/properties/presence/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+if(!(((data10 === "active") || (data10 === "idle")) || (data10 === "offline"))){
+validate566.errors = [{instancePath:instancePath+"/presence",schemaPath:"#/properties/presence/enum",keyword:"enum",params:{allowedValues: schema210.properties.presence.enum},message:"must be equal to one of the allowed values"}];
+return false;
+}
+var valid0 = _errs18 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

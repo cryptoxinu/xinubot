@@ -26,11 +26,16 @@ export function ownerKeyOf(r: Reader): { pub: string; generation: number } | nul
 /** The name of the paper key among those who open the vault. */
 export const PAPER = 'recovery';
 
-/** What this device opens the vault with, and the id of its key that this was made for, or null. */
+/**
+ * What this device opens the vault with, and the id of its key that this was made for, or null. A device whose face is no
+ * longer the one that was enrolled does not approve and opens nothing either, whatever wrap lies here (VK-3).
+ */
 export function lockOf(r: Reader, recipient: string): { wrap: string; key: string } | null {
   const row = r
     .prepare(
-      "SELECT wrap, key_id FROM vault_keys WHERE recipient = ? AND state = 'in_force' ORDER BY generation DESC LIMIT 1",
+      `SELECT wrap, key_id FROM vault_keys v WHERE recipient = ?1 AND state = 'in_force' AND (recipient = '${PAPER}' OR
+         EXISTS (SELECT 1 FROM approval_keys k WHERE k.device_id = v.recipient AND k.state = 'active'))
+       ORDER BY generation DESC LIMIT 1`,
     )
     .get([recipient]);
   return row === undefined ? null : { wrap: String(row['wrap']), key: String(row['key_id']) };
@@ -48,6 +53,20 @@ export const holdersOf = (r: Reader): VaultHolder[] =>
     .map((x) => ({
       ...{ recipient: String(x['recipient']), vaultPub: String(x['vault_pub']), proof: String(x['proof']) },
     }));
+
+/** The devices that open the vault now: each approves, and holds the owner's key that is in force. */
+export const openers = (r: Reader): string[] =>
+  r
+    .prepare(
+      `SELECT v.recipient FROM vault_keys v JOIN devices d ON d.id = v.recipient
+       JOIN approval_keys k ON k.device_id = d.id
+       WHERE v.state = 'in_force' AND d.state = 'enrolled' AND k.state = 'active' ORDER BY v.recipient`,
+    )
+    .all()
+    .map((x) => String(x['recipient']));
+
+/** Whether somebody opens what is sealed for the owner's key: a device, or the paper of the owner. */
+export const isOpened = (r: Reader): boolean => openers(r).length > 0 || wrapFor(r, PAPER) !== null;
 
 export const canApprove = (r: Reader, deviceId: string): boolean =>
   r

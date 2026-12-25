@@ -33,6 +33,11 @@ sign again before you go on.
 | Q6: which pictures show the value all the same | `picturesThatShow`, for each system |
 | Q7: the copy goes by itself and stays on this device | `pasteboardEndsByItself` |
 
+For this build alone the builder also sets `isOn` of `VaultSetUp` to `true`, in
+`apps/shared/Packages/XinuSync/Sources/XinuSync/VaultDesk.swift`. It is off in every other build until lane L81b is
+merged, so that no ordinary approval closes the vault for all but one phone. This change is never committed. After the
+sitting the owner removes the item, and installs the usual build again.
+
 ## Then: the vault
 
 Write down for each step what you saw. **Stop** at the first one that differs and give it to the builder.

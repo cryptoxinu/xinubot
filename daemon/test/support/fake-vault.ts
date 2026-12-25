@@ -101,7 +101,8 @@ export class FakeVault {
       return { ...this.#write(g, next.k, fields, space, 'version', owner), ...ending };
     }
     const closed = g.known.find((k) => k.hostWrap === undefined);
-    if (closed !== undefined) return { ...this.#write(g, closed, g.fields, space, 'pending', owner), ...ending };
+    if (closed !== undefined)
+      return { ...this.#write(g, closed, g.fields, space, 'pending', owner), ...ending };
     return { ...this.#write(g, null, g.fields, space, 'new', owner), ...ending };
   }
 

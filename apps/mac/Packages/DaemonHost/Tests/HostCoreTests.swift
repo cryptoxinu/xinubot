@@ -246,6 +246,21 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     b.kill()
   }
 
+  /// VK-2: with the last device that opens the vault goes more than the device, and the owner reads that first.
+  @Test func beforeTheLastDeviceThatOpensTheVaultGoesTheOwnerReadsWhatThatCloses() {
+    let phone = HostDevices.Device(id: "dev_1", name: "Phone", canApprove: true, opensVault: true)
+    var mac = HostDevices.Device(id: "dev_2", name: "Mac", canApprove: true)
+    var devices = HostDevices(paired: [phone, mac], pending: [])
+    #expect(devices.revocationWords(phone).contains("the last device that opens your vault"))
+    #expect(!devices.revocationWords(mac).contains("vault"))
+    mac.opensVault = true
+    devices.paired = [phone, mac]
+    #expect(!devices.revocationWords(phone).contains("vault"))
+    // One that was revoked while the daemon was away opens nothing any more.
+    devices = HostDevices(paired: [phone], pending: [mac])
+    #expect(devices.revocationWords(phone).contains("vault"))
+  }
+
   /// The daemon answers for its status and then not for the revocation.
   @Test func aRevocationHoldsUpNoLookAndKeepsNoOldAnswer() async throws {
     let log = Lines()

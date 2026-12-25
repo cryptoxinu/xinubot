@@ -38,7 +38,12 @@ export function noteAsk(t: Tx, deviceId: string, word: VaultWord, clock: Clock):
   t.prepare(
     `INSERT INTO vault_asks (device_id, vault_pub, ask, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (device_id)
      DO UPDATE SET vault_pub = excluded.vault_pub, ask = excluded.ask, created_at = excluded.created_at`,
-  ).run([deviceId, ask.vaultPub, JSON.stringify({ body: word.body, signature: word.signature }), clock.now()]);
+  ).run([
+    deviceId,
+    ask.vaultPub,
+    JSON.stringify({ body: word.body, signature: word.signature }),
+    clock.now(),
+  ]);
   return false;
 }
 

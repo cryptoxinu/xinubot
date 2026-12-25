@@ -52,7 +52,10 @@ private struct Bench {
       VaultKeysResult.self,
       try await sealer.handle(.vaultSetup, try jsonValue(VaultSetupParams(owner: owner))))
   }
-  func seal(_ value: String = "made-Up-9", known: [VaultKnown] = []) async throws -> VaultSealed {
+  /// For the owner's key as the daemon knows it, unless the test names another.
+  func seal(
+    _ value: String = "made-Up-9", known: [VaultKnown] = [], for ownerPub: String? = nil
+  ) async throws -> VaultSealed {
     let field = JSONValue.object([
       "name": .string("password"), "secret": .bool(true), "value": .string(value),
     ])
@@ -64,6 +67,7 @@ private struct Bench {
       .vaultSeal,
       .object([
         "op": .string("op-1"), "space": .string("personal"), "items": .array([.object(one)]),
+        "ownerPub": .string(ownerPub ?? owner.pub),
       ]))
     return try #require(try fromJSON(VaultSealResult.self, answer).items.first)
   }
@@ -125,6 +129,21 @@ private let mara = VaultScope(
     let signed = try b.sign(b.setupBody())
     try Enrolment(state: b.state).deviceRevoked(b.phone.id, keyIds: [])
     #expect(await lateCode { try await b.setUp(signed) } == .deviceRevoked)
+  }
+}
+
+@Suite("keys.last_device") struct NobodyOpensTests {
+  /// The daemon names the key that a device still holds. For another one nobody could open what is sealed.
+  @Test func anItemForAKeyThatNoDeviceHoldsStaysOpenForThisMac() async throws {
+    let b = try Bench()
+    try await b.setUp(b.sign(b.setupBody()))
+    for other in [OwnerKey().pub, ""] {
+      let sealed = try await b.seal(for: other)
+      let envelope = try #require(sealed.envelope)
+      #expect(envelope.owner == nil)
+      #expect(b.opens(envelope, try #require(sealed.hostWrap)) == "made-Up-9")
+    }
+    #expect(try await b.seal().hostWrap == nil)
   }
 }
 

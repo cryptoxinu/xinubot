@@ -109,6 +109,61 @@ test('keys.setup: a further device that approves opens the vault once the first 
   ]);
 });
 
+test('keys.last_device: what comes after the last device that opened the vault went stays open for this Mac, and the owner hears of it at once', async (t) => {
+  const x = await vaultLab(t);
+  const threadId = x.g.thread();
+  await x.setUp();
+  await x.say(threadId, WIFI);
+  const [cabin] = x.items();
+  assert.ok(cabin !== undefined);
+  await x.choose(cabin.id, 'always');
+  const opensVault = (): string[] =>
+    x.g.host
+      .port('devices')
+      .list()
+      .filter((d) => d.opensVault === true)
+      .map((d) => d.id);
+  assert.deepEqual(opensVault(), [x.phone.id], 'Xinu Host says it before the last one is revoked');
+  const mac = await x.add('mac');
+  const health = (): unknown[] =>
+    x.g
+      .rows(
+        "SELECT json_extract(payload, '$.state') AS s FROM events WHERE type = 'health.changed' AND json_extract(payload, '$.component') = 'vault_key'",
+      )
+      .map((r) => r['s']);
+  assert.deepEqual(health(), []);
+
+  await mac.change('POST', `/devices/${x.phone.id}/revoke`);
+  assert.deepEqual(health(), ['degraded'], 'in the same step, and not at the next start');
+  assert.deepEqual(opensVault(), []);
+
+  // From the chat, from a form, and of an item that is there: nothing is sealed for a key that nobody has.
+  await x.say(threadId, 'my netflix login is sam@example.com / Trout77!x', mac);
+  await mac.change('POST', '/secrets/vault', {
+    item: { kind: 'key', space: 'personal', fields: [{ name: 'key', value: 'under the blue pot' }] },
+  });
+  const later = x.items().filter((i) => i.id !== cabin.id);
+  assert.deepEqual(later.map((i) => [i.kind, i.state]).sort(), [
+    ['key', 'provisional'],
+    ['login', 'provisional'],
+  ]);
+  assert.deepEqual(
+    later.map((i) => i.fields()['password'] ?? i.fields()['key']).sort(),
+    ['Trout77!x', 'under the blue pot'],
+    'this Mac still opens them',
+  );
+  // Neither a choice nor a start closes one for good.
+  await mac.change('POST', `/vault/items/${later[0]?.id}/choice`, { choice: 'never' });
+  await mac.change('POST', `/vault/items/${cabin.id}/choice`, { choice: 'ask' });
+  await x.g.host.port('vault').settle();
+  assert.deepEqual(
+    x.g.rows('SELECT 1 FROM vault_versions WHERE host_wrap IS NULL'),
+    [],
+    'each can still be opened by somebody',
+  );
+  assert.equal(x.mac.vault.chosen.get(cabin.id)?.choice, 'ask');
+});
+
 describe('the started daemon', { concurrency: 2 }, () => {
   for (const point of ['vault.setup_noted:1', 'vault.setup_held:1', 'before_accept_commit:1'])
     void test(`keys.setup: killed at ${point}, the next start knows which key is in use, and the phone opens it`, async (t) => {

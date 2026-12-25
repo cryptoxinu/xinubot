@@ -5,7 +5,7 @@ import { metaOf, putMeta } from '../backup/claim.ts';
 import { XinuError } from '../errors.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Row, SqlDriver, Tx } from '../store/index.ts';
-import { addWrap, ownerKeyOf, wrapFor } from './setup.ts';
+import { addWrap, isOpened, ownerKeyOf, wrapFor } from './setup.ts';
 
 /*
  * Another key of the owner takes the place of the one in force. A device opens the lock of each version with the old key
@@ -36,9 +36,12 @@ export function waitingRekey(r: Reader): { signed: OwnerSigned; body: Rekey } | 
   return { signed, body: parseSignedBody(signed.body, ['vault_rekey']) };
 }
 
-/** The key that a value may be sealed for now. While a new one waits there is none: such a value stays provisional. */
+/**
+ * The key that a value may be sealed for now. There is none while a new one waits, and when nobody opens the one in force
+ * any more: such a value stays open for this Mac, so that it is not lost with the last device (VK-2).
+ */
 export function sealsFor(r: Reader): string | undefined {
-  return waitingRekey(r) === null ? ownerKeyOf(r)?.pub : undefined;
+  return waitingRekey(r) === null && isOpened(r) ? ownerKeyOf(r)?.pub : undefined;
 }
 
 /** Whether a device opens this envelope, or Xinu Host does until it is sealed for one. No other may be written. */
@@ -50,9 +53,7 @@ export function mayWrite(r: Reader, e: VaultEnvelope): boolean {
 
 const LOCKED = "FROM vault_versions WHERE json_extract(envelope, '$.owner.key') = ?";
 const versionsOf = (r: Reader, pub: string): Row[] =>
-  r
-    .prepare(`SELECT item_id, version, next_owner ${LOCKED} ORDER BY item_id, version`)
-    .all([keyIdOf(pub)]);
+  r.prepare(`SELECT item_id, version, next_owner ${LOCKED} ORDER BY item_id, version`).all([keyIdOf(pub)]);
 
 /** The locks for the key in force, a page at a time, without a value. */
 export function locksAfter(r: Reader, after = ''): VaultLocksAnswer {
@@ -87,7 +88,8 @@ export function stage(t: Tx, deviceId: string, locks: readonly VaultNewLock[]): 
        AND json_extract(envelope, '$.owner.key') = ? AND json_extract(envelope, '$.owner.sealed') = ?`,
   );
   for (const { item, version, from, owner } of locks)
-    if (add.run([JSON.stringify(owner), item, version, keyIdOf(now.pub), from]).changes === 0) throw changed();
+    if (add.run([JSON.stringify(owner), item, version, keyIdOf(now.pub), from]).changes === 0)
+      throw changed();
 }
 
 /** All locks in their order, as the device signs them. `RekeyText.swift` writes the same. */
@@ -113,7 +115,8 @@ export function noteRekey(t: Tx, body: Rekey, signed: OwnerSigned, o: Parts): 'w
     throw new XinuError('invalid_argument', 'the device that changes the key must be able to open the vault');
   const next = keyIdOf(body.ownerPub);
   const locks = (now === null ? [] : versionsOf(t, now.pub)).map((x) => {
-    const owner = x['next_owner'] === null ? null : (JSON.parse(String(x['next_owner'])) as VaultNewLock['owner']);
+    const owner =
+      x['next_owner'] === null ? null : (JSON.parse(String(x['next_owner'])) as VaultNewLock['owner']);
     if (owner?.key !== next) throw changed();
     return { item: String(x['item_id']), version: Number(x['version']), owner };
   });

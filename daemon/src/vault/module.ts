@@ -1,4 +1,11 @@
-import type { OwnerBody, OwnerSigned, VaultChip, VaultKeysParams, VaultKeysResult, VaultWord } from '@xinu/proto';
+import type {
+  OwnerBody,
+  OwnerSigned,
+  VaultChip,
+  VaultKeysParams,
+  VaultKeysResult,
+  VaultWord,
+} from '@xinu/proto';
 import { metaOf, putMeta } from '../backup/claim.ts';
 import { XinuError } from '../errors.ts';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
@@ -9,8 +16,8 @@ import type { Tx } from '../store/index.ts';
 import { HOST_KEY, asksIn } from './asks.ts';
 import { keptInFiles, leaveFiles, withoutItem } from './files.ts';
 import { type Rename, forgetAgain, forgottenIn, keptWords, leftOpen, rename, writeSettled } from './items.ts';
-import { dropRekey, finishRekey, noteRekey, waitingRekey } from './rekey.ts';
-import { dropDevice, dropSetup, inUse, letInByPaper, noteSetup } from './setup.ts';
+import { dropRekey, finishRekey, noteRekey, sealsFor, waitingRekey } from './rekey.ts';
+import { dropDevice, dropSetup, inUse, letInByPaper, noteSetup, openers, ownerKeyOf } from './setup.ts';
 
 FAULT: defineFaultPoints('vault_setup', ['vault.setup_noted', 'vault.setup_held']);
 FAULT: defineFaultPoints('vault_rekey', ['vault.rekey_noted', 'vault.rekey_held']);
@@ -54,7 +61,7 @@ const REFUSED: ReadonlySet<string> = new Set([
 const away = (): XinuError =>
   new XinuError('vault_unavailable', 'The vault on your Mac does not answer. Check that the Mac is on.');
 const NOBODY_OPENS =
-  'No device here can open the vault, as after a restore or when the last device was removed. Titles are there, values stay closed.';
+  'No device here can open the vault, as after a restore or when the last device was removed. Titles are there, values stay closed. What you save now waits on this Mac until a device opens the vault.';
 
 const notOpened = (n: number): string =>
   `${n === 1 ? '1 item' : `${n} items`} of the vault cannot be opened on this Mac, so I left ${n === 1 ? 'it' : 'them'} as ${n === 1 ? 'it is' : 'they are'}. This happens after a backup of another Mac was read back.`;
@@ -68,8 +75,9 @@ export function vaultModule(): DaemonModule {
   /** Each start tries all of them again, so what this Mac cannot open now is sealed once it can. */
   async function settle(): Promise<void> {
     const helper = host.optional('helper');
-    // What is sealed for a key that is about to go would open for nobody.
-    if (host.store.readTx(waitingRekey) !== null) return;
+    // Before the set-up nobody has a key, after the last device went nobody has it any more, and what is sealed for a
+    // key that is about to go would open for nobody.
+    if (host.store.readTx(sealsFor) === undefined) return;
     let last = { item: '', version: 0 };
     let closed = 0;
     for (;;) {
@@ -199,10 +207,15 @@ export function vaultModule(): DaemonModule {
     const how = host.store.tx((t) => inUse(t, ownerPub, { ...parts(), by: 'start' }));
     if (how === 'new') host.log.info('vault.key_found', {});
     else host.log.info('vault.same_key', { how });
-    if (how === 'lost') {
+    if (how === 'lost')
       host.log.error('vault.key_without_device', new Error('no device here opens the vault'));
-      host.store.tx((t) => health.report(t, 'vault_key', 'degraded', NOBODY_OPENS));
-    } else host.store.tx((t) => health.report(t, 'vault_key', 'ok'));
+    host.store.tx(sayWhoOpens);
+  }
+
+  /** Only once the vault is set up. Before that it waits for the first signature, which is no fault. */
+  function sayWhoOpens(t: Tx): void {
+    if (openers(t).length > 0) health.report(t, 'vault_key', 'ok');
+    else health.report(t, 'vault_key', 'degraded', NOBODY_OPENS);
   }
 
   return {
@@ -213,7 +226,10 @@ export function vaultModule(): DaemonModule {
       host = h;
       h.extend('devices', (d) =>
         d.onRevoked((t, id, { approvalOnly }) => {
+          const isSetUp = ownerKeyOf(t) !== null;
           if (!approvalOnly) dropDevice(t, id, h.clock.now());
+          // In this step and not at the next start: from here on nobody opens what is in the vault.
+          if (isSetUp) sayWhoOpens(t);
         }),
       );
       h.provide('vault', {

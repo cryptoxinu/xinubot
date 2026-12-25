@@ -77,6 +77,11 @@ test('choice.always_signed: "Always" is what the owner signed for this item, and
   const its = now.find((i) => i.id === other);
   assert.deepEqual([its?.choice, its?.places], ['always', [{ kind: 'command', prefix: ['gh'] }]]);
   assert.equal(x.mac.vault.chosen.get(id), undefined);
+  // Nor is one taken in under another item's name, before Xinu Host even hears of it.
+  const swapped = await x.signChoice(other, 'always');
+  const calls = x.mac.calls.length;
+  await assert.rejects(post(id, swapped), { code: 'approval_mismatch' });
+  assert.equal(x.mac.calls.length, calls);
 
   // A signature counts once, so an old one brings nothing back.
   await x.choose(id, 'never', null);

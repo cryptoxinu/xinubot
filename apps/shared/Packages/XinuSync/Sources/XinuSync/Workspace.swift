@@ -50,6 +50,8 @@ public final class Workspace {
   @ObservationIgnored private(set) var isAskingOwner = false
 
   @ObservationIgnored public let now: @Sendable () -> Date
+  /// `VaultSetUp.isOn`, except in tests and the demo.
+  @ObservationIgnored public let setsUpVault: Bool
   @ObservationIgnored let engine: SyncEngine
   @ObservationIgnored private let vault: any KeyVault
   @ObservationIgnored private let keys: KeyRef
@@ -60,13 +62,14 @@ public final class Workspace {
 
   init(
     platform: Platform, store: Store, identity: Identity, transport: any Transport,
-    clock: any Clock<Duration>, now: @escaping @Sendable () -> Date,
+    clock: any Clock<Duration>, now: @escaping @Sendable () -> Date, setsUpVault: Bool,
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void
   ) throws {
     let signers = try platform.keys.signers(identity.keys)
     self.store = store
     self.now = now
+    self.setsUpVault = setsUpVault
     vault = platform.keys
     keys = identity.keys
     links = platform.links
@@ -279,7 +282,8 @@ public final class Workspace {
 
   /// The first signature after the pairing also sets up the vault, so that the owner is asked once.
   private func rider(_ epoch: Int) throws -> ApprovalGate.Rider? {
-    guard link.isLive, secrets.content.isRead, !secrets.content.isSetUp else { return nil }
+    guard setsUpVault, link.isLive, secrets.content.isRead, !secrets.content.isSetUp
+    else { return nil }
     let body = try fill(setUp(OwnerKey()), epoch: epoch)
     return ApprovalGate.Rider(body, words: "This also sets up your vault.") {
       [weak self] signed in
@@ -332,6 +336,7 @@ public final class Workspace {
 
   /// Makes the owner's key, signs its set-up and answers with both, for the item that is wanted at once.
   func setUpVault(reason: String) async throws -> (OwnerKey, any OwnerGesture) {
+    guard setsUpVault else { throw VaultProblem.notYet }
     guard link.isLive, secrets.content.isRead else { throw VaultProblem.needsLink }
     let owner = OwnerKey()
     let body = try setUp(owner)

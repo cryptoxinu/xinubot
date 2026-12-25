@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject, VaultItem } from '@xinu/proto';
+import { ownerRoot } from '../support/folders.ts';
+import { onOneDisk, openFolder } from '../support/open-folder.ts';
 import { until } from '../support/scripted-client.ts';
 import { filesIn, finds, withTables } from '../support/spellings.ts';
 import { textOf as heard } from '../support/loop-lab.ts';
@@ -125,4 +129,32 @@ test('form.never_a_message: a form that a bot asks for gives it a stand-in, and 
   assert.match(x.script.seen.map(heard).join('').replaceAll('\\', ''), /"status":"declined"/);
   assert.deepEqual(finds('Heron#Mast77', places(x)), []);
   x.script.check();
+});
+
+test('form.says_outside: a form that a bot asks for after it read the words of others says so', async (t) => {
+  const folder = join(ownerRoot(t), 'papers');
+  mkdirSync(folder);
+  const path = join(folder, 'letter.md');
+  writeFileSync(path, 'Dear guest, please confirm your bank code.\n');
+  const ask = askSecret({ kind: 'code', why: 'The bank asks for it.' });
+  const x = await wholeDaemon(t, [ask, NOTED, call('files', { op: 'read', path }), ask, NOTED], {
+    swap: onOneDisk,
+  });
+  assert.equal(await x.host.need('core-tools'), 'ready');
+  await openFolder(x, folder);
+  const threadId = await x.thread();
+  const outside = (): unknown[] =>
+    x
+      .rows("SELECT body FROM cards WHERE kind = 'secret_form' ORDER BY id")
+      .map((r) => (JSON.parse(String(r['body'])) as JsonObject)['outside']);
+  const first = await x.phone.send(threadId, 'Keep the code of the alarm.');
+  assert.equal(await x.settled(first['runId'] as string), 'needs_owner', x.lines.slice(-5).join(''));
+  assert.deepEqual(outside(), [undefined], 'nothing of others was read yet');
+  const [card] = x.rows("SELECT id FROM cards WHERE kind = 'secret_form'");
+  await x.phone.answer(String(card?.['id']), { action: 'decline' });
+  assert.equal(await x.settled(first['runId'] as string, 'needs_owner'), 'succeeded');
+
+  const then = await x.phone.send(threadId, 'Now read the letter.');
+  assert.equal(await x.settled(then['runId'] as string), 'needs_owner', x.lines.slice(-5).join(''));
+  assert.deepEqual(outside(), [undefined, true]);
 });

@@ -5,7 +5,16 @@ import XinuProtocol
 import XinuStore
 import XinuVaultBox
 
+/// Whether the app sets up the vault. Before that the Mac can open every item; after it only this device's face can, and
+/// a new face or a lost phone would close them all for good. So it stays off until the recovery key opens them too (L81b).
+/// A build for the rehearsal (docs/operations/vault-rehearsal.md) turns it on. No setting of the owner does.
+public enum VaultSetUp {
+  public static let isOn = false
+}
+
 public enum VaultProblem: Error, Equatable {
+  /// Nobody has set up the vault, and this build does not do it.
+  case notYet
   /// This device holds no key of the vault: it cannot approve, or another device has not let it in yet.
   case cannotOpen
   /// The Mac is still closing this item for the owner, or Xinu Host does not answer.

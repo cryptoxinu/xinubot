@@ -1310,6 +1310,7 @@ public struct ProposalRecord: Codable, Sendable, Equatable {
   }
 }
 
+/// `opensVault`: it can show what the vault keeps. Without any such device nothing of it opens.
 public struct DeviceRecord: Codable, Sendable, Equatable {
   public var id: DeviceId
   public var name: String
@@ -1318,11 +1319,12 @@ public struct DeviceRecord: Codable, Sendable, Equatable {
   public var revokedAt: Millis?
   public var lastSeenAt: Millis?
   public var canApprove: Bool
+  public var opensVault: Bool?
   public var approvalKeyId: String?
   public var hostInstalled: Bool
   public var presence: Presence
 
-  public init(id: DeviceId, name: String, kind: DeviceKind, state: State, revokedAt: Millis? = nil, lastSeenAt: Millis? = nil, canApprove: Bool, approvalKeyId: String? = nil, hostInstalled: Bool, presence: Presence) {
+  public init(id: DeviceId, name: String, kind: DeviceKind, state: State, revokedAt: Millis? = nil, lastSeenAt: Millis? = nil, canApprove: Bool, opensVault: Bool? = nil, approvalKeyId: String? = nil, hostInstalled: Bool, presence: Presence) {
     self.id = id
     self.name = name
     self.kind = kind
@@ -1330,6 +1332,7 @@ public struct DeviceRecord: Codable, Sendable, Equatable {
     self.revokedAt = revokedAt
     self.lastSeenAt = lastSeenAt
     self.canApprove = canApprove
+    self.opensVault = opensVault
     self.approvalKeyId = approvalKeyId
     self.hostInstalled = hostInstalled
     self.presence = presence

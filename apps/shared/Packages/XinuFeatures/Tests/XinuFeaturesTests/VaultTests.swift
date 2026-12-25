@@ -158,17 +158,20 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
     var item = DemoVault.items(now: Date(timeIntervalSince1970: 1_798_800_000))[0]
     item.isProvisional = true
     var content = VaultContent()
-    #expect(InTheWay(item, content, isLive: true) == nil)
+    #expect(InTheWay(item, content, isLive: true, setsUp: true) == nil)
+    // A build that sets up no vault says so, and offers no button that would only fail.
+    content.isRead = true
+    #expect(InTheWay(item, content, isLive: true, setsUp: false)?.stops == true)
     // Afterwards it is a matter of a moment, and a device without the key cannot help itself.
     (content.isSetUp, content.opens) = (true, true)
-    #expect(InTheWay(item, content, isLive: true)?.stops == true)
+    #expect(InTheWay(item, content, isLive: true, setsUp: true)?.stops == true)
     item.isProvisional = false
-    #expect(InTheWay(item, content, isLive: true) == nil)
-    #expect(InTheWay(item, content, isLive: false)?.stops == false)
+    #expect(InTheWay(item, content, isLive: true, setsUp: true) == nil)
+    #expect(InTheWay(item, content, isLive: false, setsUp: true)?.stops == false)
     content.kept = [item.id]
-    #expect(InTheWay(item, content, isLive: false) == nil)
+    #expect(InTheWay(item, content, isLive: false, setsUp: true) == nil)
     content.opens = false
-    #expect(InTheWay(item, content, isLive: true)?.stops == true)
+    #expect(InTheWay(item, content, isLive: true, setsUp: true)?.stops == true)
   }
 }
 

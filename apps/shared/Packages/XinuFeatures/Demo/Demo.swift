@@ -116,7 +116,8 @@
           keys: vault,
           mirror: trouble.contains(.stuckData) ? StuckVault(inner: mirror) : mirror,
           notifier: notifier, links: links, session: session),
-        identities: identities, transport: { _, _ in daemon.transport }, clock: clock)
+        identities: identities, transport: { _, _ in daemon.transport }, clock: clock,
+        setsUpVault: true)
       switch scenario {
       case .empty: await daemon.turn { $0.bots = [] }
       case .talks, .unpaired: await DemoTalks(daemon).fill()

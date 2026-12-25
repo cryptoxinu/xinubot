@@ -79,6 +79,8 @@ struct VaultRows: View {
   let add: () -> Void
   let again: () -> Void
 
+  @Environment(\.dynamicTypeSize) private var letters
+
   var body: some View {
     let found = found
     LazyVStack(alignment: .leading, spacing: 0) {
@@ -137,7 +139,7 @@ struct VaultRows: View {
           .fontWeight(item.choice == .always ? .medium : nil)
           .foregroundStyle(item.choice == .always ? Tint.ink : Tint.text2)
       }
-      .lineLimit(1)
+      .lineLimit(letters.isAccessibilitySize ? nil : 1)
       .background(item.id == selected ? Tint.fill : .clear)
     }
     .buttonStyle(RowStyle())

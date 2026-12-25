@@ -129,8 +129,7 @@ export function mountVaultItems(p: Parts): void {
       shown(t, item, c);
       const owner = ownerKeyOf(t);
       const ownerWrap = c.kind === 'phone' || c.kind === 'mac' ? wrapFor(t, c.deviceId) : null;
-      if (owner === null || ownerWrap === null)
-        throw cannotOpen();
+      if (owner === null || ownerWrap === null) throw cannotOpen();
       const envelope = envelopeOf(t, item);
       if (envelope.owner === undefined)
         throw new XinuError('vault_unavailable', 'Your Mac is still closing this item for you. Try again.');

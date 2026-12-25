@@ -22,8 +22,10 @@ struct InTheWay: Equatable {
   /// Whether asking would be for nothing. Without a connection the owner may still try.
   let stops: Bool
 
-  init?(_ item: VaultItem, _ content: VaultContent, isLive: Bool) {
-    if content.isSetUp, !content.opens {
+  init?(_ item: VaultItem, _ content: VaultContent, isLive: Bool, setsUp: Bool) {
+    if !content.isSetUp, content.isRead, !setsUp {
+      (words, stops) = (Words.problem(VaultProblem.notYet), true)
+    } else if content.isSetUp, !content.opens {
       (words, stops) = (Words.problem(VaultProblem.cannotOpen), true)
     } else if content.isSetUp, item.isProvisional {
       // Before the set-up every item is, and the first one that is shown sets the vault up.
@@ -104,7 +106,7 @@ struct VaultItemPage: View {
   }
 
   private func inTheWay(_ item: VaultItem) -> InTheWay? {
-    InTheWay(item, desk.content, isLive: workspace.link.isLive)
+    InTheWay(item, desk.content, isLive: workspace.link.isLive, setsUp: workspace.setsUpVault)
   }
 
   private func menu(_ item: VaultItem) -> some View {

@@ -538,7 +538,7 @@ export function writeSettled(t: Tx, open: readonly Open[], items: readonly Vault
     const { envelope, said } = sealed ?? {};
     if (!isSame || envelope?.owner === undefined || said?.length !== o.sources.length)
       throw new XinuError('tool_failed', 'an item came back in another form');
-    // The owner's key changed in between: it stays open for this Mac, and the next time seals it for the new one.
+    // The last device that opens went, or the key changed in between: it stays open for this Mac until the next time.
     if (!mayWrite(t, envelope)) continue;
     const { changes } = t
       .prepare(

@@ -89,10 +89,11 @@ struct Device {
   let client: Client
   private let daemon: FakeDaemon
   private let clock: any Clock<Duration>
+  private let setsUpVault: Bool
 
   init(
     _ daemon: FakeDaemon, id: DeviceId, mirror: any MirrorVault = MemoryVault(),
-    clock: any Clock<Duration> = QuickClock()
+    clock: any Clock<Duration> = QuickClock(), setsUpVault: Bool = true
   ) async throws {
     vault = SoftwareVault()
     keys = KeyRef(with: daemon.publicKey)
@@ -106,13 +107,17 @@ struct Device {
     self.daemon = daemon
     self.mirror = mirror
     self.clock = clock
-    client = Self.app(daemon, vault, mirror, notifier, session, identities, clock)
+    self.setsUpVault = setsUpVault
+    client = Self.app(
+      daemon, vault, mirror, notifier, session, identities, clock, setsUpVault)
   }
 
   private init(_ before: Device) {
     (vault, keys, identities) = (before.vault, before.keys, before.identities)
     (daemon, mirror, clock) = (before.daemon, before.mirror, before.clock)
-    client = Self.app(daemon, vault, mirror, notifier, session, identities, clock)
+    setsUpVault = before.setsUpVault
+    client = Self.app(
+      daemon, vault, mirror, notifier, session, identities, clock, setsUpVault)
   }
 
   /// The app was ended and starts again.
@@ -121,12 +126,13 @@ struct Device {
   private static func app(
     _ daemon: FakeDaemon, _ vault: SoftwareVault, _ mirror: any MirrorVault,
     _ notifier: TestNotifier, _ session: TestSession, _ identities: MemoryIdentityStore,
-    _ clock: any Clock<Duration>
+    _ clock: any Clock<Duration>, _ setsUpVault: Bool
   ) -> Client {
     Client(
       platform: Platform(
         keys: vault, mirror: mirror, notifier: notifier, links: TestLinks(), session: session),
-      identities: identities, transport: { _, _ in daemon.transport }, clock: clock)
+      identities: identities, transport: { _, _ in daemon.transport }, clock: clock,
+      setsUpVault: setsUpVault)
   }
 
   /// Starts the app and waits until its link is live.
