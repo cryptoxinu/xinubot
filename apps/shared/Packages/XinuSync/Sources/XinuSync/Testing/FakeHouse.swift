@@ -13,8 +13,8 @@
     /// These say yes and nothing more. After `patience` nobody knows how they are.
     public var stays: Set<PartId> = []
     public var patience: Duration = .seconds(30)
-    /// So long an act is on its way before it gets here.
-    public var held: Duration?
+    /// While this is on, each act is on its way and does not get here.
+    public var holdsActs = false
     /// The acts that are on their way.
     public fileprivate(set) var waiting = 0
     /// So long a device needs.
@@ -73,10 +73,8 @@
     private func part(_ id: PartId) -> HousePart? { house?.view.parts.first { $0.id == id } }
 
     private func act(_ request: HouseActRequest) async throws -> HouseActAnswer {
-      if let held = house?.held {
-        house?.waiting += 1
-        try? await Task.sleep(for: held)
-      }
+      if house?.holdsActs == true { house?.waiting += 1 }
+      while house?.holdsActs == true { try await Task.sleep(for: .milliseconds(5)) }
       if let until = request.until, time > until { throw refusal(.houseTooLate) }
       house?.acts.append(request)
       guard let id = request.part, let part = part(id) else { throw refusal(.notFound) }

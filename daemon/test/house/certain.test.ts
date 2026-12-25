@@ -174,3 +174,20 @@ test('house.certain: "not known" lasts while the server is away and when it is b
   await h.clock.advance(1);
   assert.equal(h.part(1)?.reach, 'ok');
 });
+
+test('house.certain: a door that nobody knows about stands alone in the line', async (t) => {
+  const h = await fakeHouse(t, {
+    named: true,
+    has: (d) =>
+      d
+        .has(1, door)
+        .has(2, { name: 'Desk lamp', kind: 'light', told: { power: 'on' } })
+        .has(3, { name: 'Heating', kind: 'thermostat', told: { target: 210, sensor: { temperature: 215 } } }),
+  });
+  h.driver.tells(1, 'lock', null);
+  await h.clock.advance(1);
+  assert.equal(h.view().line, 'The front door does not say how it is. Check it.');
+  h.driver.isNow(2, 'no_answer');
+  await h.clock.advance(1);
+  assert.equal(h.view().line, 'The front door does not say how it is. Check it.');
+});

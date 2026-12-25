@@ -68,8 +68,9 @@ export function sentence(parts: readonly Said[]): string {
   const worries = worriesOf(parts);
   const silent = parts.filter((p) => p.reach === 'no_answer');
   const said: string[] = [];
-  // How much is on is nothing beside a door that nobody knows about.
-  if (worries[0]?.is !== 'unsure' && worries[0]?.is !== 'blank') said.push(...countOf(parts));
+  // A door that nobody knows about stands alone: no lamp and no temperature matters beside it.
+  const isAlone = worries[0]?.is === 'unsure' || worries[0]?.is === 'blank';
+  if (!isAlone) said.push(...countOf(parts));
   const asked = parts.find((p) => p.asked !== undefined);
   const onItsWay = asked?.asked === undefined ? [] : [isAsked({ ...asked, ...asked.asked })];
   for (const w of worries) {
@@ -81,8 +82,9 @@ export function sentence(parts: readonly Said[]): string {
   said.push(...onItsWay);
   const locked = asked === undefined ? lockedOf(parts) : [];
   if (locked.length > 0) said.push(`${named(locked)} ${areOf(locked)} locked.`);
-  if (silent.length > 0 && !worries.some((w) => w.is === 'silent')) said.push(doNotAnswer(silent));
-  if (silent.length === 0 && worries.length < 2) said.push(...insideOf(parts));
+  if (!isAlone && silent.length > 0 && !worries.some((w) => w.is === 'silent'))
+    said.push(doNotAnswer(silent));
+  if (!isAlone && silent.length === 0 && worries.length < 2) said.push(...insideOf(parts));
   if (said.length > 0) return said.join(' ');
   return parts.every((p) => isOfNow(p.reach)) ? 'Everything answers.' : RECONNECTING;
 }

@@ -198,7 +198,7 @@ private struct Story: Decodable {
     let daemon = FakeDaemon(now: { Date(timeIntervalSinceNow: ahead.withLock { $0 }) })
     await daemon.turn { $0.house = FakeHouse(home()) }
     let workspace = try await Device(daemon, id: "dev_01JZ0000000000000000000001").open()
-    await daemon.turn { $0.house?.held = .milliseconds(200) }
+    await daemon.turn { $0.house?.holdsActs = true }
     let undo = Mutation(
       kind: .answer, route: "POST /house/act",
       body: ["part": .string(lamp), "ability": .string("power"), "value": .string("on")])
@@ -206,6 +206,7 @@ private struct Story: Decodable {
     let answer = Task { try await workspace.atHome(undo) }
     try await eventually("on its way") { await daemon.house?.waiting == 2 }
     ahead.withLock { $0 = 6 }
+    await daemon.turn { $0.house?.holdsActs = false }
     await #expect(throws: HouseError.refused(.houseTooLate)) { try await act.value }
     await #expect(throws: HouseError.refused(.houseTooLate)) { try await answer.value }
     #expect(await daemon.house?.acts.isEmpty == true)

@@ -127,7 +127,7 @@ import XinuProtocol
     house.room("Garden") { $0.part("Back door", .lock, []) }
     #expect(sum(house).short == "5 on · check the lock")
     #expect(
-      sum(house).sentence.hasPrefix("The back door does not say how it is. Check it."))
+      sum(house).sentence == "The back door does not say how it is. Check it.")
     #expect(sum(house).unknown.map(\.name) == ["Back door"])
   }
 

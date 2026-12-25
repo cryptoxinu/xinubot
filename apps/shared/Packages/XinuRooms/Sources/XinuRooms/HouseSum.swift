@@ -33,8 +33,9 @@ struct HouseSum: Equatable {
     if isGone { return HouseWords.reconnecting }
     let worries = worries
     var said: [String] = []
-    // How much is on is nothing beside a door that nobody knows about.
-    if ![.unsure, .blank].contains(worries.first?.kind),
+    // A door that nobody knows about stands alone: no lamp and no temperature matters beside it.
+    let isAlone = [.unsure, .blank].contains(worries.first?.kind)
+    if !isAlone,
       parts.contains(where: { $0.answers && ($0.isPowered != nil || $0.isPlaying) })
     {
       let on = Self.on(parts)
@@ -45,10 +46,10 @@ struct HouseSum: Equatable {
     if !locked.isEmpty {
       said.append("\(HouseWords.things(locked)) \(locked.count == 1 ? "is" : "are") locked.")
     }
-    if !silent.isEmpty, !worries.contains(where: { $0.kind == .silent }) {
+    if !isAlone, !silent.isEmpty, !worries.contains(where: { $0.kind == .silent }) {
       said.append(HouseWords.doNotAnswer(silent))
     }
-    if silent.isEmpty, worries.count < 2, let inside { said.append(inside) }
+    if !isAlone, silent.isEmpty, worries.count < 2, let inside { said.append(inside) }
     if said.isEmpty {
       return parts.allSatisfy(\.answers) ? "Everything answers." : HouseWords.reconnecting
     }
