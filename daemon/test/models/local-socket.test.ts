@@ -209,7 +209,7 @@ test('socket.entries: the access entries are read once, and again when the folde
   // What was found once is looked for again at each request, until it is gone.
   chmodSync(socket, 0o600);
   found = socket;
-  for (const _ of [1, 2])
+  for (let n = 0; n < 2; n++)
     await assert.rejects(open_, { code: 'provider_not_allowed', message: /has access entries for other/ });
   assert.equal(read.splice(0).length, 2);
   found = undefined;

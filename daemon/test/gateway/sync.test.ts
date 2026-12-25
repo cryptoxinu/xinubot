@@ -7,6 +7,7 @@ import type { CardRecord, JsonObject, MessageRecord, Snapshot, ThreadRecord } fr
 import { proofHolds } from '../../src/gateway/identity.ts';
 import { putCard, question } from '../support/cards.ts';
 import type { FakeGateway } from '../support/fake-gateway.ts';
+import { isTheirs } from '../support/newcomers.ts';
 import { paired } from '../support/paired.ts';
 import { Refused, type ScriptedDevice, until } from '../support/scripted-client.ts';
 
@@ -132,8 +133,10 @@ test('sync.epoch_change: the mirror goes, the outbox stays, and nothing old is s
 });
 
 test('snapshot.purged_ids: what a client missed by far is in its snapshot, with the proofs', async (t) => {
-  const { g, phone, add } = await paired(t, { ledger: true });
+  const p = await paired(t, { ledger: true });
+  const { g, phone, add } = p;
   const mac = await add('mac');
+  await isTheirs(p, mac);
   const cli = await add('cli');
   await phone.sync();
   const key = mac.approve?.keyId ?? '';
@@ -278,8 +281,10 @@ test('sync.next_expected: a pause before a planned stop says when the Mac is bac
 });
 
 test('two_devices.long_silence: eight days by cursor, thirty-one without a mirror by snapshot', async (t) => {
-  const { g, phone, add } = await paired(t, { ledger: true });
+  const p = await paired(t, { ledger: true });
+  const { g, phone, add } = p;
   const mac = await add('mac');
+  await isTheirs(p, mac);
   await mac.sync();
   const thread = g.thread();
   for (let day = 0; day < 8; day++) {

@@ -49,7 +49,7 @@ test('under_question.refused: what waits for the word of the owner is refused th
       if (route.method === 'WS') continue;
       // No body fits any schema, so what is let through does nothing.
       const { body } = await d.raw(route.method, path, route.method === 'DELETE' ? null : { isWrong: true });
-      if (!String(body['message']).startsWith('First say on your other device')) continue;
+      if (!JSON.stringify(body).includes('First say on your other device')) continue;
       assert.equal(body['code'], 'policy_blocked', id);
       assert.equal(body['message'], 'First say on your other device that this Mac is yours');
       all.push(id);

@@ -137,10 +137,7 @@ export function mountDevices(p: Parts): void {
         p.newcomers.did(t, c.deviceId, { route: 'POST /secrets/{name}', what: name });
       });
       try {
-        await carrier.put(
-          name,
-          entry === undefined ? value : JSON.stringify({ entry, value }),
-        );
+        await carrier.put(name, entry === undefined ? value : JSON.stringify({ entry, value }));
       } catch (e) {
         // Whatever the helper said could quote the value.
         const code = e instanceof XinuError ? e.code : 'tool_failed';

@@ -195,12 +195,12 @@ test('newcomer.purge: a stranger purges neither the card about itself nor the wa
   await signs(d, phone, setting(SEND, 'block'));
   await signs(d, mac, setting(SEND, null));
   const card = cardAbout(d, mac);
-  const { messageId, runId } = await mac.send(threadId, 'A Mac');
-  assert.equal(await d.settled(String(runId)), 'succeeded', d.lines.slice(-8).join(''));
+  const { messageId, runId } = (await mac.send(threadId, 'A Mac')) as { messageId: string; runId: string };
+  assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-8).join(''));
 
   // Its own name stands on the card that is kept from it.
   const found = async (by: typeof mac): Promise<string> =>
-    JSON.stringify(await by.call('GET', `/memory/search?places=1&refs=${String(messageId)}`));
+    JSON.stringify(await by.call('GET', `/memory/search?places=1&refs=${messageId}`));
   assert.ok((await found(phone)).includes(card));
   assert.ok(!(await found(mac)).includes(card));
   assert.ok(!(await found(mac)).includes('can now use Xinu Bot'));
@@ -210,7 +210,7 @@ test('newcomer.purge: a stranger purges neither the card about itself nor the wa
   await assert.rejects(purges(mac, card), SAY_FIRST);
   await assert.rejects(purges(mac, ...rules), SAY_FIRST);
   // An open question about a device goes with no purge, whoever asks.
-  await purges(phone, String(messageId), card);
+  await purges(phone, messageId, card);
   await d.host.port('purger').idle();
   assert.equal(d.rows('SELECT state FROM cards WHERE id = ?', card)[0]?.['state'], 'open');
   await assert.rejects(purges(phone, card), { code: 'conflict' });

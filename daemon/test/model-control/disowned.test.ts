@@ -12,10 +12,10 @@ test('disowned.models: every model that a stranger chose is again the one that t
   const id = await d.thread();
   const choose = (by: ScriptedDevice, body: JsonObject): Promise<JsonObject> =>
     by.change('POST', '/models/choice', { ...TALK, ...body });
-  const everyone = async (by: ScriptedDevice, choice: JsonObject): Promise<string> => {
+  const everyone = async (by: ScriptedDevice, choice: JsonObject): Promise<void> => {
     const shown = await by.change('POST', '/models/everyone/preview', { ...TALK, choice, keepPerBot: false });
     const body = { id: shown['id'] ?? '', digest: shown['digest'] ?? '' };
-    return String((await by.change('POST', '/models/everyone/apply', body))['changeId']);
+    await by.change('POST', '/models/everyone/apply', body);
   };
   const now = async (): Promise<unknown[]> => {
     const all: unknown[] = [];

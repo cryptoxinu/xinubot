@@ -78,7 +78,7 @@ const PAGE =
   'I like tea.\nWater the garden on Monday.\nThe garden gate stays shut.\nThe spare key is at the neighbours.\n';
 const fact = async (by: ScriptedDevice, text: string): Promise<string> => {
   const body = { space: 'personal', bot: 'primary', text };
-  return String((await by.change('POST', '/memory/facts', body))['id']);
+  return (await by.change('POST', '/memory/facts', body))['id'] as string;
 };
 const edits = async (d: WholeDaemon, path: string, text: string): Promise<void> => {
   const { commit } = await d.phone.call('GET', `/home/file?path=${encodeURIComponent(path)}`);
@@ -132,7 +132,7 @@ test('disowned.forgot: what a stranger had forgotten is said on the card, and wh
 
   const mac = await letIn(d, d.phone);
   await mac.change('POST', '/memory/forget', { refs: [key], reason: '' });
-  await mac.change('POST', '/memory/forget', { undo: String(tombstoneId) });
+  await mac.change('POST', '/memory/forget', { undo: tombstoneId as string });
   await mac.change('POST', '/memory/audience', { refs: [tea], to: 'all' });
   await isDone(d, 2);
   assert.doesNotMatch(String(await page(d, PROFILE)), /spare key/);

@@ -19,7 +19,7 @@ export const inbox = async (d: ScriptedDevice): Promise<{ cards: NoticeRecord[];
 /** The devices that this one is asked about. */
 export const asked = async (d: ScriptedDevice): Promise<(string | undefined)[]> =>
   (await inbox(d)).cards.map((c) => c.body.device?.id);
-export const cardOf = (p: Paired, about: ScriptedDevice): string => {
+export const cardOf = (p: Pick<Paired, 'g'>, about: ScriptedDevice): string => {
   const [row] = p.g.rows(
     "SELECT id FROM cards WHERE json_extract(body, '$.device.id') = ? ORDER BY rowid DESC LIMIT 1",
     about.id,
@@ -32,6 +32,16 @@ export const cardState = (p: Paired, id: string): unknown[] => {
 };
 export const isOut = async (d: ScriptedDevice, name = d.kind): Promise<void> =>
   assert.rejects(d.call('GET', '/inbox'), { code: 'device_revoked' }, name);
+/** The owner says that a device is theirs, on one that was there before. The card waits for the first thread. */
+export async function isTheirs(
+  p: Pick<Paired, 'g' | 'phone'>,
+  about: ScriptedDevice,
+  by = p.phone,
+): Promise<void> {
+  if (cardOf(p, about) === 'undefined')
+    await p.phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });
+  await by.answer(cardOf(p, about), ACK);
+}
 /** Another device lets this one in through its offer. */
 export async function letIn(p: Paired, by: ScriptedDevice, kind: 'phone' | 'mac', name?: string) {
   const d = p.clients.device(kind);

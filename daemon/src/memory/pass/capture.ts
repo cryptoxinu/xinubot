@@ -431,8 +431,7 @@ export class Capture {
           })),
         );
     }
-    if (refs.size > 0)
-      await this.#p.forget([...refs], SAID_SO, { threadId: g.threadId, messageId: last.id });
+    if (refs.size > 0) await this.#p.forget([...refs], SAID_SO, { threadId: g.threadId, messageId: last.id });
   }
   #told(t: Tx, ref: string, to: Audience, m: { space: string; id: string; at: number }): void {
     const { ledger } = this.#p;

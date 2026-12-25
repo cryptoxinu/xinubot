@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { RUNS_OF } from '../../src/gateway/devices.ts';
 import { DEVICE, tempStore, typed } from '../support/temp-store.ts';
 
-test('disowned.runs_of: the runs of a stranger with a long talk are found in one pass over its events', async (t) => {
+test('disowned.runs_of: the runs of a stranger with a long talk are found in one pass over its events', (t) => {
   const s = tempStore(t);
   const thread = s.thread();
   const COUNT = 400;

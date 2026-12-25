@@ -357,7 +357,7 @@ export class DataPurger implements Purger {
   /** Records and begins, for the owner's route. */
   begin(t: Tx, g: Gathered, keepOldSets: boolean): string {
     if (g.named.length === 0 && g.stay.length > 0)
-      throw new XinuError('conflict', 'Say first whether this device is yours. After that the card can go');
+      throw new XinuError('conflict', 'Answer this card first. After that it can go');
     if (g.named.length === 0) throw new XinuError('not_found', 'none of these is here');
     return this.record(t, g, { keepOldSets });
   }

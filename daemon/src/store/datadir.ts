@@ -89,16 +89,14 @@ export function withExtraEntries(paths: readonly string[]): string | undefined {
 }
 
 /** The same for a few paths while the daemon is at work, which goes on meanwhile. */
-export const extraEntriesOf = (paths: readonly string[]): Promise<string | undefined> =>
-  new Promise((resolve, reject) => {
-    execFile(...asked(paths), listing(), (e, stdout) => {
-      try {
-        resolve(firstOf(stdout, e === null ? 0 : e.code));
-      } catch (why) {
-        reject(why as Error);
-      }
-    });
+export async function extraEntriesOf(paths: readonly string[]): Promise<string | undefined> {
+  const { stdout, status } = await new Promise<{ stdout: string; status: unknown }>((resolve) => {
+    execFile(...asked(paths), listing(), (e, out) =>
+      resolve({ stdout: out, status: e === null ? 0 : e.code }),
+    );
   });
+  return firstOf(stdout, status);
+}
 
 function refuse(path: string, why: string): never {
   throw new XinuError(
