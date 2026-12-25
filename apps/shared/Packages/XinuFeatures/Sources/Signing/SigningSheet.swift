@@ -322,11 +322,7 @@ struct SigningFoot: View {
   var body: some View {
     VStack(spacing: Space.tight) {
       notes
-      if let note = model.note {
-        Text(note).font(Letters.small).foregroundStyle(Tint.text2)
-          .multilineTextAlignment(.center).accessibilityIdentifier("signing.note")
-        Pill("Done", size: .large, id: "signing.done") { model.dismiss() }
-      } else if case .refused = model.content {
+      if case .refused = model.content {
         Pill("Close", size: .large, id: "signing.not_now") { model.dismiss() }
       } else if let note = model.note {
         Text(note).font(Letters.message).foregroundStyle(Tint.ink)
