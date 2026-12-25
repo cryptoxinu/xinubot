@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, readdirSync, rmSync, statSync, truncateSync } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { existsSync, readdirSync, rmSync, statSync, truncateSync } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import type { HomeRepo, Rewritten } from '../../bots/home-repo.ts';
 import type { PlaceItem } from '../../ports.ts';
@@ -270,6 +270,12 @@ function* filesIn(root: string, folder: string): Generator<string> {
 const fileRef = (digest: Digest, root: string, path: string): string =>
   `file:${digest(relative(root, path))}`;
 
+/** A program may delete its file while we look. One that is there and cannot be read ends the search, as it may hold the words. */
+function ifGone(e: NodeJS.ErrnoException): null {
+  if (e.code === 'ENOENT') return null;
+  throw e;
+}
+
 export async function searchFolder(
   root: string,
   p: FolderPlace,
@@ -279,7 +285,8 @@ export async function searchFolder(
   const found: PlaceItem[] = [];
   for (const path of filesIn(root, p.name)) {
     const { size, mtimeMs } = await stat(path).catch(() => ({ size: Infinity, mtimeMs: 0 }));
-    const text = size > LARGEST ? null : textOf(readFileSync(path));
+    const bytes = size > LARGEST ? null : await readFile(path).catch(ifGone);
+    const text = bytes === null ? null : textOf(bytes);
     const hit = find(relative(root, path)) ?? find(text);
     if (hit !== null)
       found.push({ ref: fileRef(digest, root, path), kind: 'file', at: Math.floor(mtimeMs), preview: hit });
