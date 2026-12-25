@@ -7,8 +7,9 @@ export interface Drawing {
   to: number;
   /** Drawn with a pen, and not put there from a file. */
   isInk: boolean;
-  /** Its own name says that it is a signature. */
+  /** Its own name says that it is a signature, or that it is something else, as `logo` does. */
   isNamed: boolean;
+  isOther: boolean;
 }
 /** The elements of this kind that lie in no other one of them. */
 export function outermost(xml: string, names: string): { from: number; to: number; text: string }[] {
@@ -32,6 +33,9 @@ const NO_SIGNATURE = /<(?:[\w.-]+:)?(?:signatureline|txbxContent|chart|relIds|OL
 /** What Word and Excel call a drawing by hand, in the languages of its editions. */
 const INK = /^\s*(?:ink|freihand|entrada de l[a\u00e1]piz|encre|input penna|inkt)(?:\s+\d+)?\s*$/iu;
 
+const OTHER =
+  /(?<!\p{L})(logo\p{L}*|qr|barcode|icon|banner|flag|map|chart|photo|portrait|siegel|wappen|briefkopf|letterhead|foto|karte)(?!\p{L})/iu;
+
 /** The pictures of a text, or those over the cells of a sheet, where `names` are the elements that hold them. */
 export const drawingsIn = (xml: string, names: string): Drawing[] =>
   outermost(xml, names).flatMap(({ from, to, text }) => {
@@ -45,5 +49,6 @@ export const drawingsIn = (xml: string, names: string): Drawing[] =>
         }),
     );
     const isInk = /<(?:[\w.-]+:)?contentPart[\s/>]/.test(text) || said.some((w) => INK.test(w));
-    return [{ from, to, isInk, isNamed: said.some((w) => isPlaceToSign(w)) }];
+    const isNamed = said.some((w) => isPlaceToSign(w));
+    return [{ from, to, isInk, isNamed, isOther: !isInk && !isNamed && said.some((w) => OTHER.test(w)) }];
   });

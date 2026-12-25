@@ -31,7 +31,7 @@ export async function checkFilled(
   const was = signaturesIn(l, a, old);
   const isAdded = next.subarray(0, old.length).equals(old);
   const around = await ownersPart(old);
-  const found = standingIn(l, a, was, around, { keepsPublished: isAdded, word });
+  const found = standingIn(l, a, was, around, { keepsPublished: isAdded });
   if (word === 'blank' && found.some((s) => s.as === 'digital')) throw failed('it is not blank');
   // By the word of the owner that nobody has signed, all that code has taken for a signature stays as it is.
   const standing = word === 'blank' ? [] : found;
@@ -59,7 +59,7 @@ export async function checkFilled(
     const now = signaturesIn(l, b, next);
     if (isSigned(now)) throw failed('a part of a signature is left in it');
     const { fixed, ...rest } = await ownersPart(next);
-    const left = standingIn(l, b, now, { ...rest, fixed }, { word });
+    const left = standingIn(l, b, now, { ...rest, fixed });
     if (word !== 'blank' && (fixed.length > 0 || left.length > 0)) throw failed('a signature is left in it');
     for (const [d, keys] of leavable(l, b, { ...was, certified: null }))
       for (const key of keys)

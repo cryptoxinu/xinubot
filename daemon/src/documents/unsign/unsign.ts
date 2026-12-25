@@ -6,9 +6,10 @@ import {
   type Signed,
   leftAs,
   outOf,
+  dayStays,
   requireWord,
   toSignAgain,
-  unsureOf,
+  unclearOf,
 } from '../signed.ts';
 import type { StatedSpan } from '../verify.ts';
 import { type SignedOffice, signedOffice } from './office.ts';
@@ -16,7 +17,16 @@ import { type SignedOffice, signedOffice } from './office.ts';
 const SIGNS = 'which only the owner does. Leave it as it is, and make the other changes without it';
 
 const NOTHING: SignedOffice = {
-  ...{ standing: [], parts: new Set(), spans: new Map(), cells: [], texts: [], stuck: null },
+  ...{
+    standing: [],
+    doubts: [],
+    left: [],
+    parts: new Set(),
+    spans: new Map(),
+    cells: [],
+    texts: [],
+    stuck: null,
+  },
 };
 /** What goes from an Office file together with a change of it. Nothing, where nobody has signed it. */
 export class Unsigned {
@@ -61,13 +71,18 @@ export class Unsigned {
   /** The copy holds none any more, and no change has put one back. */
   done(next: Buffer): { notes: string[]; takenOut: string[] } {
     const { standing } = this.#office;
-    if (standing.length === 0) return { notes: leftAs(this.#stays), takenOut: [] };
+    const unclear = unclearOf(this.#office.doubts);
+    if (standing.length === 0) return { notes: [...leftAs(this.#stays), ...unclear], takenOut: [] };
     const left = signedOffice(new Parts(next)).standing;
     if (left.length > 0)
       throw needsApp(
         `${outOf(left).slice(0, 3).join('; ')} would stand in the copy as a signature, ${SIGNS}`,
       );
-    return { notes: [toSignAgain(standing), ...unsureOf(standing)], takenOut: outOf(standing) };
+    const { left: days } = this.#office;
+    return {
+      notes: [toSignAgain(standing), ...(days.length === 0 ? [] : [dayStays(days)]), ...unclear],
+      takenOut: outOf(standing),
+    };
   }
 }
 

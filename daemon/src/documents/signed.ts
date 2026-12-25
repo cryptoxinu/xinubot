@@ -109,29 +109,38 @@ export const leftAs = (standing: readonly Signed[], beside?: Beside): string[] =
     : [`Left as it is, since the owner says that nobody has signed: ${listedOut(standing, beside)}.`];
 /** Something near a place for a signature that code cannot judge (R-548). `isPage`: the whole page is a picture. */
 export interface Unclear {
-  page: number;
+  /** The page of a PDF. In another file `place` names it, as `doc.read` does. */
+  page?: number;
+  place?: string;
   at: string;
   text: string;
   why: 'letters' | 'drawn' | 'page' | 'over' | 'field';
 }
 /** What the owner is told of it. The change was made, and never is it said then that nothing was signed. */
 export function unclearOf(all: readonly Unclear[]): string[] {
-  const pages = [...new Set(all.flatMap((u) => (u.why === 'page' ? [u.page] : [])))];
-  const places = all.flatMap(({ why, page, at, text }) => {
-    if (why === 'page') return [];
-    const place = placeName(at);
-    const where = `page ${page}${place === '' ? '' : why === 'field' ? `, in ${quoted(place)}` : `, at ${quoted(place)}`}`;
-    return [`${where}: ${text === '' ? 'something drawn' : quoted(text, 80)}`];
+  const pages = [...new Set(all.flatMap((u) => (u.why === 'page' ? [u.page ?? 0] : [])))];
+  const seen = all.filter((u) => u.why !== 'page');
+  const places = seen.map(({ why, page, place, at, text }) => {
+    const said = placeName(at);
+    const where = page === undefined ? (place ?? 'the file') : `page ${page}`;
+    const near = said === '' ? '' : why === 'field' ? `, in ${quoted(said)}` : `, at ${quoted(said)}`;
+    return `${where}${near}: ${text === '' ? 'something drawn' : quoted(text, 80)}`;
   });
+  const ask = seen.some((u) => u.page !== undefined)
+    ? 'Show the owner the picture and ask whether it is a signature.'
+    : 'Ask the owner to look there and say whether it is a signature.';
   return [
     ...(places.length === 0
       ? []
       : [
-          `Nobody can tell from here whether somebody has signed: ${places.slice(0, MOST_NAMED).join('; ')}${places.length > MOST_NAMED ? ` and ${places.length - MOST_NAMED} more` : ''}. It stands in the copy as it was. Show the owner the picture and ask whether it is a signature.`,
+          `Nobody can tell from here whether somebody has signed: ${places.slice(0, MOST_NAMED).join('; ')}${places.length > MOST_NAMED ? ` and ${places.length - MOST_NAMED} more` : ''}. It stands in the copy as it was. ${ask}`,
         ]),
     ...pages.map((n) => `Page ${n} is only a picture; look whether somebody has signed there.`),
   ];
 }
+/** That a day near a signature did not go with it, as it may be another one. */
+export const dayStays = (days: readonly string[]): string =>
+  `Near the old signature a day still stands in the copy: ${[...new Set(days)].join('; ')}.`;
 /** What whoever reads the file is told of it, so that it is known before anybody tries a change. */
 export const readsSigned = (
   standing: readonly Signed[],

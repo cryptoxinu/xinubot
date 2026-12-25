@@ -15,6 +15,7 @@ import { DocFault, needsApp, wrong } from '../limits.ts';
 import { fontFile, signsFile } from '../make/fonts.ts';
 import { hasFromRight } from '../make/letters.ts';
 import { readsFonts } from '../make/pdf.ts';
+import { marksIn } from '../signing.ts';
 import { type OwnersWord, type Signed, leftAs, outOf, toSignAgain, unclearOf, unsureOf } from '../signed.ts';
 import type { Doubt } from './by-hand.ts';
 import type { StatedSpan } from '../verify.ts';
@@ -22,11 +23,20 @@ import { type Calculated, workOut } from './calculate.ts';
 import { givenTo, seenFor, shownAs } from './held.ts';
 import { leaveOut } from './leave-out.ts';
 import { type Library, library, loaded } from './library.ts';
-import { type OwnersPart, isSignedAs, whoIn } from './owners-fields.ts';
+import type { OwnersPart } from './owners-fields.ts';
 import type { FormAround } from './read.ts';
 import { lookOf, scriptOf, setsInXfa, textIn } from './scripts.ts';
 import { type Signatures, holds, signaturesIn } from './signatures.ts';
-import { closedBy, daysLeft, freeIn, isOfPerson, requireOrder, standingIn, takeOut } from './take-out.ts';
+import {
+  closedBy,
+  daysLeft,
+  asDoubt,
+  freeIn,
+  isOfPerson,
+  requireOrder,
+  standingIn,
+  takeOut,
+} from './take-out.ts';
 
 /** In the words of the owner's answer. */
 const LEFT_OUT = 'Filled in a copy. The publisher\u2019s own signature is not in the copy.';
@@ -89,12 +99,12 @@ export async function fillPdf(
       'the PDF has no form to fill. It only looks like one; the owner has to write on it in a viewer',
     );
   const isWhole = staysWhole(l, pdf, bytes, signatures);
-  const found = standingIn(l, pdf, signatures, around, { keepsPublished: isWhole, word });
+  const found = standingIn(l, pdf, signatures, around, { keepsPublished: isWhole });
   requireOrder(around, found, word);
   // By the word of the owner that nobody has signed, all that was taken for a signature stays.
   const standing = word === 'blank' ? [] : found;
   const stays: Signed[] = word === 'blank' ? [...found, ...around.fixed.map(asSigned)] : [];
-  const free = word === undefined ? freeIn(l, pdf, around) : [];
+  const free = freeIn(l, pdf, around, standing);
   const doubts: Doubt[] = word === 'blank' ? [] : [...around.doubts, ...free.flatMap(asDoubt)];
   const near = daysLeft(l, pdf, around, standing);
   // Behind the old bytes the old signature would still be in the file.
@@ -108,7 +118,7 @@ export async function fillPdf(
         'the form is one of the old kind (XFA), which only Adobe’s own programs fill',
       );
     const now = signaturesIn(l, pdf, bytes);
-    if (word !== 'blank') takeOut(l, pdf, standingIn(l, pdf, now, around, { word }));
+    if (word !== 'blank') takeOut(l, pdf, standingIn(l, pdf, now, around));
     leaveOut(l, pdf, now);
   }
   const form = pdf.getForm();
@@ -189,8 +199,8 @@ export async function fillPdf(
     const part = owners.get(name)?.part;
     if (part !== undefined) throw needsApp(isOwners(name, part));
     // The signature that was just taken out does not come back in another field.
-    const by = typeof value === 'string' && isSignedAs(value) ? whoIn(value) : null;
-    if (by !== null && standing.some((s) => s.who === by)) throw needsApp(readsAsOne(name));
+    const by = typeof value === 'string' ? marksIn(value).flatMap((m) => m.who ?? []) : [];
+    if (standing.some((s) => s.who !== null && by.includes(s.who))) throw needsApp(readsAsOne(name));
     const closed = !isAdded && closedBy(l, signatures, name) ? form.getField(name) : null;
     if (closed?.isReadOnly() === true) closed.disableReadOnly();
     keep(name, 'DA');
@@ -258,12 +268,7 @@ export async function fillPdf(
 const asSigned = ({ page, at, text }: FormAround['fixed'][number]): Signed => ({
   ...{ as: 'drawn', part: 'signature', page, at, text, who: null, isUnsure: true },
 });
-const asDoubt = ({ place, at, text }: ReturnType<typeof freeIn>[number]): Doubt[] => {
-  const [left = 0, bottom = 0, right = 0, top = 0] = place?.rect ?? [];
-  return place === undefined
-    ? []
-    : [{ page: place.page, at, text, rect: [left, bottom, right, top], why: 'over' }];
-};
+
 const HOW = { SUM: 'the sum', PRD: 'the product', AVG: 'the average', MIN: 'the least', MAX: 'the greatest' };
 const named = (names: readonly string[]): string =>
   `${names

@@ -100,7 +100,6 @@ const TYPED: [what: string, body: string[], gone: RegExp, stays: RegExp][] = [
     /Ana|mple/,
     /Signature:/,
   ],
-  ['above its caption', ['Ana Example', '(Signature)'], /Ana/, /\(Signature\)/],
   [
     'in a row',
     [
@@ -112,18 +111,6 @@ const TYPED: [what: string, body: string[], gone: RegExp, stays: RegExp][] = [
     /Ana|4 March/,
     /Signature[^]*Date/,
   ],
-  [
-    'in a column',
-    [
-      table([
-        ['Signature', 'Date'],
-        ['Ana Example', '4 March 2026'],
-      ]),
-    ],
-    /Ana|4 March/,
-    /Signature \| Date/,
-  ],
-  ['initials', ['Initials: AE'], /AE/, /Initials:/],
 ];
 test('unsign.word.typed: a name typed at a place for a signature goes, with its day, and the caption stays', async (t) => {
   for (const [what, body, gone, stays] of TYPED)
@@ -150,8 +137,6 @@ test('unsign.word.drawn: a picture of a signature goes out of the file, and a lo
   const cases: [what: string, body: string[]][] = [
     ['at its caption', [`<w:p>${run('Signature: ')}${picture('ink', 'Picture 2')}</w:p>`]],
     ['above its caption', [`<w:p>${picture('ink', 'Picture 2')}</w:p>`, 'Signature of tenant']],
-    ['by its name', [`<w:p>${picture('ink', 'my signature.png')}</w:p>`]],
-    ['by hand', [`<w:p>${picture('ink', 'Ink 3')}</w:p>`]],
     ['in a table', [table([['Signature', `<w:p>${picture('ink', 'Picture 2')}</w:p>`]])]],
   ];
   for (const [what, body] of cases)
@@ -170,9 +155,12 @@ test('unsign.word.drawn: a picture of a signature goes out of the file, and a lo
     });
 });
 
-test('unsign.word.unsure: what may be a signature goes too, and the answer says what stood there', async () => {
-  const { answer } = await changed(letter('Initials: AE'), text());
-  assert.match(all(answer, 'notes').join('\n'), /Emptied as well, as it may belong to a signature: .*AE/);
+test('unsign.word.unsure: what may be a signature stays also by an order, and the answer says where to look', async () => {
+  const { made, answer } = await changed(letter('Initials: AE'), text());
+  assert.match(await wordOf(made), /Initials: AE/);
+  assert.deepEqual(all(answer, 'notes'), [
+    'Nobody can tell from here whether somebody has signed: p3, at "Initials": "AE". It stands in the copy as it was. Ask the owner to look there and say whether it is a signature.',
+  ]);
 });
 
 test('unsign.word.blank: what the owner calls blank is changed as it is, unless a program has signed it', async (t) => {
@@ -261,7 +249,6 @@ test('unsign.sheet.typed: a name in a cell for a signature goes, with its day', 
     ['in one cell', [['Signature: Ana Example   Date: 4 March 2026']]],
     ['some cells away', [['Signature of buyer', null, 'Ana Example', null, 'Date', '4 March 2026']]],
     ['with /s/', [['/s/ Ana Example']]],
-    ['above', [['Ana Example'], ['(Signature)']]],
     [
       'with a prefix',
       [

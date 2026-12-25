@@ -5,7 +5,17 @@ import type { Doubt } from './by-hand.ts';
 import { type Library, library, loaded } from './library.ts';
 import { ownersPart } from './read.ts';
 import { signaturesIn } from './signatures.ts';
-import { type Standing, daysLeft, isAt, isHeldAbove, partOf, standingIn, takeOut } from './take-out.ts';
+import {
+  type Standing,
+  asDoubt,
+  daysLeft,
+  freeIn,
+  isAt,
+  isHeldAbove,
+  partOf,
+  standingIn,
+  takeOut,
+} from './take-out.ts';
 
 /** What the pages are taken for: with pages that a bot has changed or written, or by the owner's own word. */
 export interface PagesAsk {
@@ -36,7 +46,7 @@ export async function signaturesOff(
   const nothing: OffPages = { notes: [], takenOut: [], doubts: [] };
   const wanted = new Set(numbers.map((n) => n + 1));
   const around = await ownersPart(bytes, (n) => wanted.has(n));
-  const all = standingIn(l, pdf, signaturesIn(l, pdf, bytes), around, { word: ask.onSigned });
+  const all = standingIn(l, pdf, signaturesIn(l, pdf, bytes), around);
   // Digital ones go from every new file of pages, whatever stands in it.
   const standing = all.filter((s) => s.as !== 'digital' && s.place !== undefined);
   const digital = all.filter((s) => s.as === 'digital');
@@ -63,6 +73,7 @@ export async function signaturesOff(
       `${partOf(one)}, and in the new file it would stand beside changed pages, as if somebody had signed those. Tell the owner so in one sentence, and give the pages in two files, or ask for the page without the signature. Only when they have said that nobody has signed it, call again with signed: "blank"`,
     );
   const days = daysLeft(l, pdf, around, standing);
+  const doubts = [...around.doubts, ...freeIn(l, pdf, around, standing).flatMap(asDoubt)];
   takeOut(l, pdf, standing);
   const stuck = standing.find((s) => isHeldAbove(l, pdf, s));
   if (stuck !== undefined)
@@ -75,8 +86,8 @@ export async function signaturesOff(
       ...unsureOf(standing, around.beside),
       ...days,
     );
-  notes.push(...unclearOf(around.doubts));
-  return { notes, takenOut: outOf(standing, around.beside), doubts: around.doubts };
+  notes.push(...unclearOf(doubts));
+  return { notes, takenOut: outOf(standing, around.beside), doubts };
 }
 
 /** The source as its pages have to read in the new file, for the check, and what may not stand on them. */
@@ -91,7 +102,7 @@ export async function withoutSigned(
   const wanted = new Set(numbers.map((n) => n + 1));
   const around = await ownersPart(bytes, (n) => wanted.has(n));
   if (around.fixed.length > 0) throw failed('a signature is part of a page that stands beside changed ones');
-  const gone = standingIn(l, pdf, signaturesIn(l, pdf, bytes), around, { word: ask.onSigned }).filter(
+  const gone = standingIn(l, pdf, signaturesIn(l, pdf, bytes), around).filter(
     (s) => s.as !== 'digital' && s.place !== undefined,
   );
   if (gone.length === 0) return { bytes, gone };

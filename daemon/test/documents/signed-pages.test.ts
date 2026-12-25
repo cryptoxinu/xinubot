@@ -66,6 +66,24 @@ describe('pdf.signed_pages', () => {
     const { answer } = await carried(mine, { ...change, onSigned: 'blank' }, theirs);
     assert.deepEqual(outOf(answer), []);
   });
+  it('beside changed pages one behind By is refused, and a pen line above a party is told of', async () => {
+    const change = { op: 'pages', keep: '1', add: '1', isAltered: true } as const;
+    const page = (more: (pdf: PDFDocument) => void): Promise<Buffer> => asks(['Rent'], { q0: '900' }, more);
+    const by = await page((pdf) =>
+      pdf.getPage(0).drawText('By: /s/ Robin Example', { x: 50, y: 200, size: 10 }),
+    );
+    await refuses(carried(await changed(), change, by), /is part of page 1 itself/, 'needs_app');
+    const pen = await page((pdf) => {
+      pdf.getPage(0).drawText('Tenant', { x: 50, y: 200, size: 10 });
+      draws(pdf, scrawl([52, 214, 160, 236]));
+    });
+    const { answer } = await carried(await changed(), change, pen);
+    assert.deepEqual(outOf(answer), []);
+    assert.match(
+      notesOf(answer),
+      /Nobody can tell from here whether somebody has signed: page 1, at "Tenant"/,
+    );
+  });
   it('by the word of the owner they come off single pages too', async () => {
     const { next, answer } = await carried(await signed(), { op: 'pages', keep: '1', onSigned: 'take_out' });
     assert.equal(outOf(answer).length, 2);

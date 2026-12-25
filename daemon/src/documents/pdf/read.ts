@@ -22,15 +22,13 @@ import { printed } from './captions.ts';
 import { drawPart } from './draw.ts';
 import { type PageMark, type Picture, type Rect, type StepNames, type Steps, marksOf } from './marks.ts';
 import { Ground } from './near.ts';
-import { type DrawnOver, drawnOver } from './over.ts';
+import { type DrawnOver, drawnOver, typedIs } from './over.ts';
 import {
   type OwnersPlace,
   asksForSignature,
   bareDays,
   daysIn,
   isBeside,
-  isPlainlySigned,
-  namedBy,
   ownersFields,
   ownersPlaces,
 } from './owners-fields.ts';
@@ -323,8 +321,9 @@ export async function ownersPart(
     if (!over.some((a) => a.subtype === 'Widget')) continue;
     addPictures(made.pictures, over);
     for (const { fieldName: name, fieldValue: text, rect } of over) {
-      if (name == null || typeof text !== 'string' || owners.has(name) || namedBy(text) === null) continue;
-      if (isPlainlySigned(text))
+      const is = name == null || typeof text !== 'string' || owners.has(name) ? null : typedIs(text, '');
+      if (is?.isMark !== true || name == null || typeof text !== 'string') continue;
+      if (is.verdict === 'signed')
         made.marked.set(name, { part: 'signature', at: '', rect, isUnsure: false, page: n });
       // It may as well be a remark about somebody else's signature, so it stays, and the owner is told.
       else made.doubts.push({ page: n, at: name, text, rect: rect as unknown as Rect, why: 'field' });

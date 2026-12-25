@@ -40,8 +40,6 @@ describe('pdf.unsigned', () => {
         ['/s/ Anna Muster', ' by Anna Muster'],
         ['Anna Muster (signature)', ' by Anna Muster'],
       ],
-      // Nobody is named, so the place is.
-      ...['\u2713', 'x'].map((mark) => [mark, ' at "Signature"']),
     ] as [string, string][]) {
       const old = await asks(words, { q0: '100', q1: typed });
       const { next, answer } = await fillSigned(old, { q0: '9999' });
@@ -75,7 +73,6 @@ describe('pdf.unsigned', () => {
     for (const [caption, typed] of [
       ['Datum, Unterschrift', '1.12.2026 Anna Muster'],
       ['Date and signature', 'Anna Muster, 1 Dec 2026'],
-      ['Date of signature', '2026-12-01'],
     ] as const) {
       const old = await asks(['Amount', caption], { q0: '100', q1: typed });
       await refuses(fill(old, { q0: '9999' }), /This file is signed: "q1"/, 'conflict');
@@ -95,18 +92,29 @@ describe('pdf.unsigned', () => {
     assert.deepEqual(saysOf(answer), again(' by Robin Example', true));
     assert.match(outOf(answer), /"q1".*\n.*"q2"/);
   });
-  it('where nobody can be sure whether a text is a signature, it counts as one and is named', async () => {
-    const by = await asks(['Amount', 'Authorised signatory'], { q0: '1', q1: 'Harbour Works' });
-    const { next, answer } = await fillSigned(by, { q0: '2' });
-    assert.equal((await valuesIn(next)).get('q1'), '');
-    assert.match(outOf(answer), /"q1" .*Harbour Works/);
+  it('where nobody can be sure whether a text is a signature, it stays also by an order and is named', async () => {
+    for (const [caption, typed] of [
+      ['Authorised signatory', 'Harbour Works'],
+      ['Signature', '\u2713'],
+      ['Signature', 'x'],
+      ['Signature', 'robin example'],
+      ['Date of signature', '2026-12-01'],
+    ] as const) {
+      const by = await asks(['Amount', caption], { q0: '1', q1: typed });
+      const { next, answer } = await fillSigned(by, { q0: '2' });
+      assert.equal((await valuesIn(next)).get('q1'), typed);
+      assert.equal(outOf(answer), '');
+      assert.match((answer['notes'] as string[]).join(), /Nobody can tell from here .*page 1, in "q1"/);
+    }
   });
   it('several who have signed are all named', async () => {
     const old = await asks(['Amount', 'Signature of tenant', 'Signature of landlord', 'Initials'], {
       ...{ q1: 'Robin Example', q2: 'gez. Anna Muster', q3: 'x' },
     });
-    const { answer } = await fillSigned(old, { q0: '2' });
-    assert.deepEqual(saysOf(answer), again(' by Robin Example and Anna Muster, and at "Initials"'));
+    const { next, answer } = await fillSigned(old, { q0: '2' });
+    assert.deepEqual(saysOf(answer), again(' by Robin Example and Anna Muster'));
+    // It may be somebody's, and may as well be a cross.
+    assert.equal((await valuesIn(next)).get('q3'), 'x');
   });
   it('an old signature never comes back, by whichever field it is given', async () => {
     const old = await asks([...words, 'Remarks'], { q1: 'Robin Example' });
@@ -237,15 +245,19 @@ describe('pdf.drawn', () => {
     assert.equal(saysOf(answer).length, 1);
     assert.match(saysOf(answer)[0] ?? '', /at "Signature of tenant/);
   });
-  it('a drawing that stands somewhere else may be one, so it goes and is named; a tick stays', async () => {
+  it('a drawing that stands somewhere else may be one, so it stays and is named; a tick stays without a word', async () => {
     const old = await asks(['Amount'], {}, (pdf) => {
       over(pdf, 'Ink', [300, 100, 420, 140]);
       over(pdf, 'Ink', [202, 572, 214, 584]);
       over(pdf, 'Highlight', [50, 780, 250, 796]);
     });
     const { next, answer } = await fillSigned(old, { q0: '2' });
-    assert.match(outOf(answer), /page 1/);
-    assert.equal((await wholeOf(next)).match(/\/Subtype \/Ink/g)?.length, 1);
+    assert.equal(outOf(answer), '');
+    assert.match(
+      (answer['notes'] as string[]).join(),
+      /Nobody can tell from here .*: page 1: something drawn\. /,
+    );
+    assert.equal((await wholeOf(next)).match(/\/Subtype \/Ink/g)?.length, 2);
     assert.match(await wholeOf(next), /\/Highlight/);
   });
   it('nothing in the copy leads to the drawing any more, not its note and not the list of the tags', async () => {

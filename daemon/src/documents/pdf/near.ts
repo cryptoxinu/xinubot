@@ -1,6 +1,7 @@
 import type { Printed } from './captions.ts';
 import type { PageMark, Rect } from './marks.ts';
-import { isInSpanish, isInvitation, isOffice, isSignedAs, signPlace, whoIn } from './owners-fields.ts';
+import { isEnd, isParty, marksIn, personAt } from '../signing.ts';
+import { isInSpanish, isInvitation, isOffice, signPlace } from './owners-fields.ts';
 
 /** Words of a page that say what belongs beside, above or below them. */
 export interface Caption {
@@ -24,6 +25,10 @@ export interface PlaceNear {
   isSure: boolean;
   /** The line to sign on stands above the caption, and what is below belongs to something else. */
   hasLineAbove: boolean;
+  /** Points between the two in height. */
+  high: number;
+  /** The line to sign on stands empty before it or above it, so a name here is printed for whoever is to sign. */
+  isPastLine: boolean;
 }
 
 /** As far as a signature stands above or below its caption, and before it, in points. */
@@ -41,6 +46,10 @@ const ALIKE = 14;
 /** As far as handwriting stands from the caption that it answers, and how long that one may be. */
 const [NEXT_TO, LONGEST] = [20, 60];
 const LEAST_RULE = 20;
+/** The line behind a caption stands at the foot of its letters. */
+const ON_THE_LINE = 6;
+/** As far as a drawing stands from the word for a party. */
+const LOOSE = 40;
 const MOST_RULES = 5_000;
 
 /** The lines of a form, out of what is drawn on its page. */
@@ -81,7 +90,7 @@ export class Ground {
   readonly #spans = new Map<Caption, readonly [number, number]>();
 
   constructor(texts: readonly Printed[], marks: readonly PageMark[]) {
-    const isSpanish = texts.some((t) => isInSpanish(t.text));
+    const isSpanish = isInSpanish(texts.map((t) => t.text));
     const all = texts.flatMap(pieces);
     const { along, upright } = rulesOf(marks);
     this.#along = [
@@ -100,6 +109,10 @@ export class Ground {
   get places(): readonly Caption[] {
     return this.captions.filter((c) => c.asks !== null);
   }
+  /** Words below or above which somebody may have signed, as `Tenant` and `Sincerely` are. */
+  get loose(): readonly Caption[] {
+    return this.captions.filter(isLoose);
+  }
 
   /** The place for a signature that this stands at. Null: at none, or at the caption of something else. */
   at(mark: Rect): PlaceNear | null {
@@ -115,7 +128,25 @@ export class Ground {
     return {
       ...{ at: text, rect, isSure: asks === 'caption' && own.far <= other },
       hasLineAbove: this.#lineOver(own.c) !== null && !this.#isInBox(own.c),
+      high: Math.max(0, mark[1] - rect[3], rect[1] - mark[3]),
+      isPastLine: this.#along.some(
+        (r) =>
+          Math.abs(r.at - rect[1]) < ON_THE_LINE &&
+          r.from >= rect[0] &&
+          (r.to <= mark[0] + 2 || (mark[3] <= r.at + 2 && r.from < mark[2] && r.to > mark[0])),
+      ),
     };
+  }
+  /** The word for a party, or the end of a letter, that this stands at. Null: other words stand nearer. */
+  looseAt(mark: Rect): Caption | null {
+    let [own, least]: [Caption | null, number] = [null, Infinity];
+    for (const c of this.captions) {
+      const far = c.isName ? null : this.#gap(c, mark);
+      if (far !== null && far < least) [own, least] = [c, far];
+    }
+    if (own === null || least > LOOSE || !isLoose(own)) return null;
+    // Under a letter stands who has signed it, and a word for a party stands below the signature or before it.
+    return isEnd(own.text) ? (mark[3] <= own.rect[1] + 4 ? own : null) : mark[3] > own.rect[1] ? own : null;
   }
 
   /** The words that ask for what stands here, whatever they ask for. Null: there are none right beside it. */
@@ -205,4 +236,6 @@ export class Ground {
 const isInLine = (x: Caption, c: Caption): boolean => Math.abs(x.rect[1] - c.rect[1]) < c.rect[3] - c.rect[1];
 /** Whether it names somebody, or says that somebody has signed. */
 const isName = (text: string): boolean =>
-  isSignedAs(text) || (whoIn(text) !== null && !isOffice(text) && !isInvitation(text) && /\s/.test(text));
+  marksIn(text).length > 0 ||
+  (personAt(text)?.isAlone === true && !isOffice(text) && !isInvitation(text) && /\s/.test(text));
+const isLoose = (c: Caption): boolean => c.asks === null && (isParty(c.text) || isEnd(c.text));

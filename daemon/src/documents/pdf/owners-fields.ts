@@ -27,7 +27,19 @@ const NO_HAND =
 /** `Firma` is a company in German and a signature in Spanish, so the other words of the page tell which it is. */
 const FIRMA = /^\W*(la |su )?firma\W*$/iu;
 const SPANISH =
-  /(?<!\p{L})(nombre|apellidos?|fecha|direcci[o\u00f3]n|calle|solicitante|tel[e\u00e9]fono|del|los|las|por)(?!\p{L})/iu;
+  /(?<!\p{L})(nombre|apellidos?|fecha|direcci[o\u00f3]n|calle|solicitante|tel[e\u00e9]fono|contrato|arrendatari[oa]|arrendador|inquilin[oa]|testigo|lugar|ciudad)(?!\p{L})/iu;
+/** Words of a Spanish sentence. Alone they also stand in the names of places and in other languages. */
+const IN_SPANISH = /(?<!\p{L})(del|los|las|una?|por|para|con|que|como|est[ae]|sus?)(?!\p{L})/gu;
+/** Whether these texts are in Spanish: one word says so that nobody else uses, or two different ones do. */
+export function isInSpanish(texts: Iterable<string>): boolean {
+  const seen = new Set<string>();
+  for (const text of texts) {
+    if (SPANISH.test(text)) return true;
+    for (const [word] of text.matchAll(IN_SPANISH)) seen.add(word);
+    if (seen.size > 1) return true;
+  }
+  return false;
+}
 /** The letter of a middle name stands with the names. */
 const OF_NAME = /(?<!\p{L})(first|middle|given|last|second|m\.?)\P{L}.*initial/iu;
 const asks = (text: string): boolean =>
@@ -54,6 +66,38 @@ const DAY_ASKED = new RegExp(
   String.raw`(?<!\p{L})(?:${OF_DAY}([\s./-]+)${OF_DAY}\1${OF_YEAR}|${OF_YEAR}([./-])${OF_DAY}\2${OF_DAY}|m{2}[./-](?:y{4}|j{4}|a{4}))(?!\p{L})`,
   'giu',
 );
+/** Whether words ask for a signature and say no more than by whom. */
+export function isRequest(text: string): boolean {
+  const { before = '', behind = '' } = REQUEST.exec(text)?.groups ?? {};
+  const isKnown = (words: string): boolean => {
+    const left = words
+      .replaceAll(ASKS, ' ')
+      .replaceAll(AROUND, ' ')
+      .split(/[^\p{L}'\u2019]+/u);
+    return left.every(
+      (w) => w === '' || ROLES.test(w) || /(er|or|ee|ant|ent|ist|erin|['\u2019]s|s['\u2019])$/u.test(w),
+    );
+  };
+  if (!asks(text) && !FIRMA.test(text)) return false;
+  return isKnown(before) && (isKnown(behind) || /^\W*(of|des|der|del?|du|von|von der)\s/iu.test(behind));
+}
+const REQUEST = new RegExp(
+  String.raw`^(?<before>.*?)(?:\p{L}*(?:${SIGNATURE.source})|$)(?<behind>.*)$`,
+  'isu',
+);
+/** Whether words say only who somebody is, as `Tenant` and `Managing Director` do. */
+export const isAskedOf = (text: string): boolean =>
+  text
+    .replaceAll(AROUND, ' ')
+    .split(/[^\p{L}]+/u)
+    .every(
+      (w) =>
+        w === '' ||
+        ROLES.test(w) ||
+        BESIDE.test(w) ||
+        /^(managing|chief|senior|general|executive)$/iu.test(w),
+    );
+export const asksToSign = asks;
 const FOR_DAY = /^\W*(date|datum|fecha|dagtekening)\W*$/iu;
 /** A line to write on, with the cross that stands before it. */
 const LINE = /(?<!\p{L})x(?=[\s_.]*[_.]{3})|[\s\p{P}_]+/giu;
@@ -203,7 +247,18 @@ export function placeUnder(
   annotations: readonly Annotation[],
 ): OwnersPlace | undefined {
   const drawn = { subtype: 'Widget', fieldType: 'Tx', fieldName: DRAWN, rect: [...rect] };
-  return ownersPlaces(items, [...annotations, drawn]).get(DRAWN);
+  const texts = printed(items).flatMap(withTheirLines);
+  return ownersPlaces(items, [...annotations, drawn], texts).get(DRAWN);
+}
+/** `Signature ________ Date ________` is one text, and has two places to write on. */
+function withTheirLines(t: Printed): Printed[] {
+  const wide = (t.right - t.left) / Math.max(1, t.text.length);
+  const all = [...t.text.matchAll(/(?:(?!_{3}).)+(?:_{3,})?|_{3,}/gu)];
+  if (all.length < 2) return [t];
+  return all.map((m) => ({
+    ...{ ...t, text: m[0].trim(), left: t.left + wide * (m.index + m[0].length - m[0].trimStart().length) },
+    right: t.left + wide * (m.index + m[0].length),
+  }));
 }
 /** Captions that something drawn lies on, as a signature does on `Signature ________`. */
 const under = ({ rect }: Annotation, texts: readonly Printed[]): string[] =>
@@ -216,10 +271,10 @@ export const meet = (
 export function ownersPlaces(
   items: readonly Any[],
   annotations: readonly Annotation[],
+  texts: readonly Printed[] = printed(items),
 ): Map<string, OwnersPlace> {
-  const texts = printed(items);
   const found = new Map<string, OwnersPlace>();
-  const isSpanish = texts.some((t) => SPANISH.test(t.text));
+  const isSpanish = isInSpanish(texts.map((t) => t.text));
   const isToSign = (s: string): boolean => asks(s) || (isSpanish && FIRMA.test(s));
   const lines = texts
     .filter((t) => isToSign(ends(t.text)) && !OF_SIGNER.test(ends(t.text)))
@@ -277,13 +332,6 @@ export const isPlaceToSign = (text: string, isSpanish = false): boolean =>
   !DATE.test(text) &&
   !OF_SIGNER.test(text) &&
   (!BESIDE.test(text) || BOTH.test(text) || FIRST.test(text));
-/** Such a caption alone, as `Signature of tenant`, and no sentence that speaks of one. */
-export const isBareCaption = (text: string, isSpanish = false): boolean =>
-  isPlaceToSign(text, isSpanish) &&
-  (isPlainRequest(text) ||
-    FIRMA.test(text) ||
-    (text.trim().split(/\s+/).length <= MOST_WORDS && (FIRST.test(text) || ENDING.test(text))));
-const MOST_WORDS = 5;
 /** Whether it asks for a day, and whether its own words say that it is that of a signature. */
 export function dayAskedIn(text: string): 'of signing' | 'any' | null {
   if (text.length > LONGEST || !DATE.test(text)) return null;
@@ -311,12 +359,11 @@ export function bareDays(
     }),
   );
 }
-export const isInSpanish = (text: string): boolean => SPANISH.test(text);
 /** Whoever signs, by what they are and not by name. */
 const ROLES =
   /(?<!\p{L})(\p{L}*vertreter(in)?|prokurist(in)?|vorstand|inhaber(in)?|bevollm[a\u00e4]chtigter?|representatives?|repr[e\u00e9]sentante?|officers?|officials?|members?|presidents?|partners?|executives?|agents?|trustees?|executors?|attorneys?|notary|designee|preparer|notar(in)?|holders?|suppliers?|contractors?|consultants?|less(or|ee)|licens(or|ee)|compan(y|ies)|directors?|managers?|part(y|ies)|chair(man|person)?|secretary|treasurer|auftrag(nehmer|geber)(in)?|gesch[a\u00e4]ftsf[u\u00fc]hrer(in)?|vertragspartner|proveedor|gerente|directeur|fournisseur)(?!\p{L})/iu;
 /** Whether it says what belongs beside or below it, as `Date`, `Title` and `Name of the witness` do. */
-export const isLabel = (text: string): boolean =>
+const isLabel = (text: string): boolean =>
   /:\s*$/.test(text) || [BESIDE, DATE, ROLES].some((x) => x.test(text)) || asks(text);
 /** Small words within a name. In a sentence others are small too. */
 const SMALL = /^(van|von|vom|zu|zur|der|den|de|del|della|di|da|dos|du|la|le|el|al|bin|ibn|y|e|und)$/u;
@@ -337,14 +384,6 @@ export function isOffice(text: string): boolean {
   const own = text.replaceAll(AROUND, ' ').replaceAll(/[\s\p{P}_]+/gu, '');
   return own === '';
 }
-/** Whom a text names that somebody or a program has put there, as `/s/ Anna Muster`. */
-export function namedBy(text: string): string | null {
-  const who = isSignedAs(text) ? whoIn(text) : null;
-  return who === null || isOffice(who) ? null : who;
-}
-/** `Signed by` also stands in what somebody writes about a signature; the others are put before one and nowhere else. */
-export const isPlainlySigned = (text: string): boolean =>
-  !/^\s*(signed|unterschrieben|unterzeichnet|firmado|sign\u00e9e?) (by|von|por|par)(?!:)/i.test(text);
 /** Words that ask for a signature: a caption of a place for it, or a sentence, which may only speak of one. */
 export function signPlace(text: string, isSpanish: boolean): 'caption' | 'sentence' | null {
   const said = ends(text);

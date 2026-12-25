@@ -87,7 +87,7 @@ const onPaper: [string, Answer, Draw][] = [
     'signed',
     all(says('Signature', 50, 300), lines(rule(50, 520, 312)), mark(290, 314, 380, 336)),
   ],
-  ['high above the caption', 'signed', all(says('Signature', 50, 300), mark(60, 348, 150, 370))],
+  ['high above the caption', 'cannot tell', all(says('Signature', 50, 300), mark(60, 348, 150, 370))],
   [
     'left of its caption',
     'signed',
@@ -112,7 +112,39 @@ const onPaper: [string, Answer, Draw][] = [
     'Signed by: Anna Muster',
     '/s/ Anna Muster',
   ].map((words): [string, Answer, Draw] => [words, 'signed', says(words, 60, 200)]),
-  ['a name behind the colon', 'cannot tell', says('Signature: Robin Example', 50, 300)],
+  ['a name behind the colon', 'signed', says('Signature: Robin Example', 50, 300)],
+  ['with /s/ behind By', 'signed', says('By: /s/ Robin Example', 50, 200)],
+  ['with /s/ behind a sentence', 'signed', says('I agree. /s/ Robin Example', 50, 200)],
+  ['small letters behind the colon', 'cannot tell', says('Signature: robin example', 50, 300)],
+  [
+    'small letters beside it',
+    'cannot tell',
+    all(says('Signature', 50, 300), inItalics('robin example', 130, 300)),
+  ],
+  ['a name behind an empty line', 'not signed', says('Signature: ____________ Robin Example', 50, 300)],
+  ['a word of state', 'not signed', says('Signature: Not Received', 50, 300)],
+  ['a sentence', 'not signed', says('Signed by both parties, the contract begins on 1 May.', 50, 300)],
+  ['another thing of that name', 'not signed', says('Signature Dish: Paella Valenciana', 50, 300)],
+  ['a pen line above a party', 'cannot tell', all(says('Tenant', 50, 200), mark(52, 214, 160, 236))],
+  [
+    'a picture between the end of a letter and a name',
+    'cannot tell',
+    all(says('Sincerely,', 50, 240), says('Robin Example', 50, 190), (pdf) =>
+      painted(pdf, [50, 204, 150, 236], (x, y) => Math.abs(y - 220 - 10 * Math.sin(x / 5)) < 1.5),
+    ),
+  ],
+  [
+    'a logo in curves above the caption',
+    'cannot tell',
+    all(says('Signature', 50, 300), mark(60, 355, 150, 385)),
+  ],
+  [
+    'a code to scan beside it',
+    'cannot tell',
+    all(says('Signature', 50, 300), (pdf) =>
+      painted(pdf, [130, 290, 180, 340], (x, y) => (Math.floor(x / 3) * 7 + Math.floor(y / 3) * 5) % 4 < 2),
+    ),
+  ],
   ['a name beside it', 'cannot tell', all(says('Signature', 50, 300), inItalics('Robin Example', 130, 300))],
   [
     'a name on the line above',
@@ -240,7 +272,7 @@ describe('pdf.signed_or_blank', () => {
   );
   it('by the word of the owner that a form is blank it is filled, and what stands there is named', async () => {
     const cases = [
-      await asks(['Amount', 'Signature'], { q1: 'Director' }),
+      await asks(['Amount', 'Signature'], { q1: 'Robin Example' }),
       await asks(['Amount', 'Signature'], {}, lines(scrawl(placeOf(1)))),
       await asks(['Amount', 'Signature'], {}, (pdf) => void over(pdf, 'Stamp', placeOf(1))),
     ];

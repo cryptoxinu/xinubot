@@ -182,6 +182,8 @@ const [DOTS, RULE] = [2, 40];
 export interface Blot {
   rect: Rect;
   looks: Exclude<Looks, null>;
+  /** How much of it is dark, in square points. */
+  dark: number;
 }
 /** What is dark in this part of a page's picture, without rules, and without what lies on `but`. */
 export function blotsIn(picture: Picture, m: Matrix, within: Rect, but: readonly Rect[] = []): Blot[] {
@@ -250,6 +252,7 @@ export function blotsIn(picture: Picture, m: Matrix, within: Rect, but: readonly
     if (looks !== null)
       out.push({
         looks,
+        dark: piece.length / DOTS ** 2,
         rect: [left + l / DOTS, bottom + b / DOTS, left + (r + 1) / DOTS, bottom + (t + 1) / DOTS],
       });
   }
@@ -271,3 +274,13 @@ function looksOfBlot(piece: readonly number[], across: number, [l, b, r, t]: Rec
   const isRing = high >= LETTER && Math.abs(wide / high - 1) < 0.25;
   return isLarge && !isRing ? 'writing' : 'unclear';
 }
+/** A code to scan, a seal and a stamp are as wide as high and dark all over, and handwriting is mostly paper. */
+export function looksTogether(all: readonly Blot[]): Looks {
+  if (all.length === 0) return null;
+  const [left, bottom, right, top] = rectOf(all.flatMap((b) => [...b.rect]));
+  const [wide, high] = [right - left, top - bottom];
+  const isDense = all.reduce((sum, b) => sum + b.dark, 0) > DENSE * wide * high;
+  const isSquare = Math.min(wide, high) >= LETTER && Math.max(wide, high) < 1.7 * Math.min(wide, high);
+  return all.some((b) => b.looks === 'writing') && !(isDense && isSquare) ? 'writing' : 'unclear';
+}
+const DENSE = 0.3;

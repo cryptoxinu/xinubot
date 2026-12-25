@@ -1,6 +1,6 @@
 import type { OneCell } from '../edits.ts';
 import { isInSpanish } from '../pdf/owners-fields.ts';
-import type { Signed } from '../signed.ts';
+import type { Signed, Unclear } from '../signed.ts';
 import { type Parts, attribute, plain, utf8 } from '../patch/zip.ts';
 import { digitalIn } from './digital.ts';
 import { signedCells } from './sheets.ts';
@@ -14,6 +14,10 @@ export interface Gone {
 /** Every signature of an Office file, and all that goes from a copy without them (R-548). */
 export interface SignedOffice {
   standing: Signed[];
+  /** What nobody can judge from here. It stays, and the answer says so. */
+  doubts: Unclear[];
+  /** Days near a signature that may be others, with their place. They stay as well. */
+  left: string[];
   /** Parts that go as a whole. */
   parts: ReadonlySet<string>;
   /** What goes from the parts that stay. */
@@ -28,6 +32,8 @@ export interface SignedOffice {
 /** What a search through the texts of a file gives, before the parts that only they led to are known. */
 export interface Found {
   standing: Signed[];
+  doubts: Unclear[];
+  left: string[];
   spans: Map<string, Gone[]>;
   cells: OneCell[];
   texts: { at: string; text: string }[];
@@ -39,10 +45,12 @@ export function signedOffice(parts: Parts): SignedOffice {
   const digital = digitalIn(parts);
   const text = parts.names.includes(main) ? parts.text(main) : '';
   const root = /<(?:[\w.-]+:)?(document|workbook)[\s>]/.exec(text)?.[1];
-  const none: Found = { standing: [], spans: new Map(), cells: [], texts: [], stuck: null };
+  const none: Found = {
+    ...{ standing: [], doubts: [], left: [], spans: new Map(), cells: [], texts: [], stuck: null },
+  };
   const found =
     root === 'document'
-      ? signedTexts(parts, main, isInSpanish(utf8(text.slice(0, SAMPLE))))
+      ? signedTexts(parts, main, isInSpanish([utf8(text.slice(0, SAMPLE))]))
       : root === 'workbook'
         ? signedCells(parts, main)
         : none;

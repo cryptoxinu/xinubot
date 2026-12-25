@@ -1,5 +1,6 @@
 import type { Annotation, Any } from './fields.ts';
 import { type Look, share } from './by-hand.ts';
+import { type Verdict, captionOf, isEnd, judge, marksIn, personAt } from '../signing.ts';
 import type { Rect } from './marks.ts';
 import type { Ground } from './near.ts';
 import {
@@ -8,7 +9,6 @@ import {
   dayAskedIn,
   isInvitation,
   isOnlyDay,
-  isSignedAs,
   placeUnder,
   signPlace,
   signsWith,
@@ -25,7 +25,7 @@ export interface DrawnOver {
   text: string;
   /** It may be another day than that of a signature. */
   isUnsure: boolean;
-  /** It stands at no place for a signature, so nobody can tell what it is. It goes only by the word of the owner. */
+  /** Nobody can tell what it is, as at no place for a signature. It stays, and the owner is told of it. */
   isFree: boolean;
 }
 
@@ -37,9 +37,8 @@ const OTHER = [
   ...['Widget', 'Popup', 'Link', 'Text', 'Highlight', 'Underline', 'StrikeOut', 'Squiggly', 'Caret'],
   ...['Square', 'Circle', 'Line', 'Redact', 'FileAttachment', 'TrapNet', 'PrinterMark', 'Watermark'],
 ];
-/** Words that a letter ends with. What stands below them is a signature, and no answer to a caption. */
-const ENDS =
-  /^\W*(yours|sincerely|regards|kind|best|respectfully|mit (freundlichen|besten)|hochachtungsvoll|viele|cordialement|atentamente|saludos)(?!\p{L})/iu;
+/** A drawing further above or below its caption may belong to something else, in points. */
+const HIGHEST = 30;
 /** What a stamp of an office says of a paper. */
 const OF_OFFICE =
   /(?<!\p{L})(paid|received|approved|not approved|void|copy|final|draft|confidential|expired|completed|bezahlt|eingegangen|erhalten|erledigt|kopie|entwurf|genehmigt|pagado|recibido|copia|pay[e\u00e9]|re[c\u00e7]u|copie)(?!\p{L})/iu;
@@ -80,20 +79,47 @@ export function drawnOver(o: {
     // Many fields for a signature are known by their name alone.
     const place = owners.get(field?.fieldName ?? '') ?? placeUnder(rect, items, widgets);
     const found = { page, subtype, rect, text };
-    if (place !== undefined)
-      return [{ ...found, part: place.part, at: place.at, isUnsure: place.isUnsure, isFree: false }];
+    const signs = { ...found, part: 'signature' as const, isUnsure: false };
+    const is = text === '' ? null : typedIs(text, place?.at ?? '');
+    if (is !== null && (is.isMark || place?.part === 'signature' || (place !== undefined && is.who !== null)))
+      return [{ ...signs, at: place?.at ?? '', isFree: is.verdict !== 'signed' }];
+    if (place !== undefined) {
+      const { part, at, isUnsure } = place;
+      // Words at a place for a signature that name nobody are what a stamp says, or what somebody has noted there.
+      if (part === 'signature' && text !== '' && (isTyped || hasOwnWords(text))) return [];
+      return [{ ...found, part, at, isUnsure, isFree: false }];
+    }
     const caption = ground.nextTo(rect as unknown as Rect);
     if (isTyped && isOnlyDay(text) && (caption === null || dayAskedIn(caption) !== null))
       return [{ ...found, part: 'date', at: caption ?? '', isUnsure: true, isFree: false }];
-    const signs = { ...found, part: 'signature' as const };
-    if (isSignedAs(text)) return [{ ...signs, at: '', isUnsure: true, isFree: false }];
     if (isTyped || field !== undefined) return [];
     const near = ground.at(rect as unknown as Rect);
-    if (near !== null) return [{ ...signs, at: near.at, isUnsure: !near.isSure, isFree: !near.isSure }];
+    if (near !== null) return [{ ...signs, at: near.at, isFree: !near.isSure || near.high > HIGHEST }];
     const [left = 0, bottom = 0, right = 0, top = 0] = rect;
     const isSmall = right - left < WIDE || top - bottom < HIGH;
     if (!BY_HAND.includes(subtype) || isSmall) return [];
-    if (hasOwnWords(text) || (caption !== null && !ENDS.test(caption))) return [];
-    return [{ ...signs, at: caption ?? '', isUnsure: true, isFree: true }];
+    if (hasOwnWords(text) || (caption !== null && !isEnd(caption))) return [];
+    return [{ ...signs, at: caption ?? '', isFree: true }];
   });
+}
+/** What a text over a page, or in a field, says of who has signed. `isMark`: it says so wherever it stands. */
+export function typedIs(
+  text: string,
+  at: string,
+): { verdict: Exclude<Verdict, null>; isMark: boolean; who: string | null } | null {
+  const [mark, ...more] = marksIn(text);
+  if (mark !== undefined) {
+    const others = (text.slice(0, mark.from) + text.slice(mark.day?.to ?? mark.to)).replaceAll(
+      /[^\p{L}\d]/gu,
+      '',
+    );
+    // What stands beside it in the same field would go with it.
+    const kind = captionOf(at, true);
+    const isWhole = more.length === 0 && (others === '' || kind !== null);
+    // `Signed by Ana Example` is a remark elsewhere, and in the field for it a signature.
+    const isSure = mark.is === 'signed' || (kind === 'sure' && mark.who?.includes(' ') === true);
+    return { verdict: isWhole && isSure ? 'signed' : 'cannot tell', isMark: true, who: mark.who };
+  }
+  const verdict = judge(text, captionOf(at, true) ?? 'weak', 'field');
+  return verdict === null ? null : { verdict, isMark: false, who: personAt(text)?.who ?? null };
 }

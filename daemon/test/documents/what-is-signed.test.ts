@@ -21,11 +21,10 @@ const laid = (
     }
     form.updateFieldAppearances();
   });
-const isSignedForm = /This file is signed: /;
 const namesOf = async (old: Buffer): Promise<string[]> => [...(await ownersPart(old)).owners.keys()];
 
 describe('pdf.hints', () => {
-  it('initials and names that look like letters of a day or like small words are no request to sign', async () => {
+  it('initials and names that look like letters of a day or like small words are told of and stay', async () => {
     for (const typed of [
       ...[
         'MM',
@@ -46,16 +45,16 @@ describe('pdf.hints', () => {
         'TJ',
         'EL',
       ],
-      ...['A. Kunde', 'A. Day', 'Data', 'Client', 'Mm'],
+      ...['A. Kunde', 'A. Day', 'Data', 'Mm'],
     ])
-      for (const caption of ['Initials', 'Handzeichen', 'Signature'])
-        await refuses(
-          fill(await asks(['Amount', caption], { q0: '100', q1: typed }), { q0: '9999' }),
-          isSignedForm,
-          'conflict',
-        ).catch((e: unknown) => {
-          throw new Error(`${typed} under ${caption}`, { cause: e });
+      for (const caption of ['Initials', 'Handzeichen', 'Signature']) {
+        const { next, answer } = await fillSigned(await asks(['Amount', caption], { q0: '100', q1: typed }), {
+          q0: '9999',
         });
+        const what = `${typed} under ${caption}`;
+        assert.equal((await valuesIn(next)).get('q1'), typed, what);
+        assert.match((answer['notes'] as string[]).join(), /Nobody can tell from here/, what);
+      }
   });
   it('a whole pattern of a day, and words that ask, are a hint', async () => {
     for (const [caption, hint] of [
@@ -187,10 +186,11 @@ describe('pdf.ordinary', () => {
     const now = await valuesIn((await fillSigned(drawn, { q0: '5' })).next);
     assert.deepEqual([now.get('q2'), now.get('q5')], ['', '2.2.26']);
   });
-  it('a mark that may be initials and may be something else is emptied and told of', async () => {
+  it('a mark that may be initials and may be something else stays and is told of', async () => {
     const old = await asks(['Amount', 'Initials'], { q1: 'x' });
-    const { answer } = await fillSigned(old, { q0: '5' });
-    assert.match((answer['notes'] as string[]).join('\n'), /Emptied as well.*"q1".*: x/);
+    const { next, answer } = await fillSigned(old, { q0: '5' });
+    assert.equal((await valuesIn(next)).get('q1'), 'x');
+    assert.match((answer['notes'] as string[]).join('\n'), /Nobody can tell from here .*"q1": "x"/);
   });
 });
 

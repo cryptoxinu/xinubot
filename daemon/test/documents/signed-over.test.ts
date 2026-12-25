@@ -123,7 +123,7 @@ describe('pdf.over', () => {
       assert.ok(!notesOf(answer).includes('Nobody can tell'), notesOf(answer));
     }
   });
-  it('one at no place for a signature is told of with a picture, and goes only by an order', async () => {
+  it('one at no place for a signature is told of with a picture, and stays also by an order', async () => {
     const old = await asks(words, {}, (pdf) => over(pdf, 'Ink', [300, 100, 420, 140]));
     const { next, answer } = await fill(old, { q0: '2' });
     assert.match(await wholeOf(next), /\/Ink\b/);
@@ -133,9 +133,10 @@ describe('pdf.over', () => {
     );
     assert.ok(!notesOf(answer).includes('Nothing was signed'));
     assert.equal((answer['pictures'] as string[]).length, 1);
-    const { next: without, answer: said } = await fillSigned(old, { q0: '2' });
-    assert.doesNotMatch(await wholeOf(without), /\/Ink\b/);
-    assert.equal(outOf(said), 'page 1 (drawn by hand)');
+    const { next: ordered, answer: said } = await fillSigned(old, { q0: '2' });
+    assert.match(await wholeOf(ordered), /\/Ink\b/);
+    assert.equal(outOf(said), '');
+    assert.match(notesOf(said), /Nobody can tell from here whether somebody has signed: page 1/);
   });
   it('one below the end of a letter, or above a name in print, is no answer to those words', async () => {
     for (const [text, y] of [
