@@ -127,15 +127,16 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   // The vault: an item goes by itself, with all of its versions, and never with the talk it was given in. What stands in
   // these rows of a value is sealed.
   {
-    name: `vault_versions.envelope vault_versions.host_wrap vault_versions.blob vault_versions.hint
-           vault_versions.plain`.replace(/\s+/g, ' '),
+    name: `vault_versions.envelope vault_versions.host_wrap vault_versions.next_owner vault_versions.blob
+           vault_versions.hint vault_versions.plain`.replace(/\s+/g, ' '),
     ...{ table: 'vault_versions', kind: 'vault', ids: 'vlv:', key: "x.item_id || ':' || x.version" },
     ...{ at: 'x.created_at', blobs: ['blob'] },
     goes: `SELECT 'vlv:' || item_id || ':' || version AS ref FROM vault_versions WHERE item_id IN ${REFS}`,
     remove: "DELETE FROM vault_versions WHERE item_id || ':' || version = :key",
   },
   {
-    ...{ name: 'vault_items.title vault_items.person vault_items.places vault_items.hint vault_items.plain' },
+    name: `vault_items.title vault_items.person vault_items.places vault_items.hint vault_items.plain
+           vault_items.choice_body vault_items.signed_scope`.replace(/\s+/g, ' '),
     ...{ table: 'vault_items', kind: 'vault', ids: 'itm_', key: 'x.id', at: 'x.created_at' },
     goes: `SELECT item_id AS ref FROM vault_versions WHERE 'vlv:' || item_id || ':' || version IN ${REFS}
              UNION SELECT item_id FROM vault_takes WHERE 'vlt:' || source || ':' || item_id IN ${REFS}

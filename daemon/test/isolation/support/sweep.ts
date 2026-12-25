@@ -154,7 +154,7 @@ const SIGNED: Record<Own, JsonObject> = {
   release: { version: '1.0.0', commit: 'ab', digest: 'ab' },
   resolve: { actionId: 'act_1', outcome: 'confirmed' },
   vault_setup: { ownerPub: 'x', wraps: [] },
-  vault_choice: { item: 'itm_1', version: 1, choice: 'ask', places: [], everyBot: true, bots: [] },
+  vault_choice: { item: 'itm_1', version: 1, count: 1, choice: 'ask', places: [], everyBot: true, bots: [] },
   vault_device: { ownerPub: 'x', forDevice: 'dev_1', vaultPub: 'x', wrap: 'x', proof: 'x' },
   vault_rekey: { former: 'x', ownerPub: 'y', wraps: [], items: 0, digest: 'ab' },
   device: {
