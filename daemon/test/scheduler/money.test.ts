@@ -19,6 +19,8 @@ const over =
   (limit: 'run' | 'day'): Script =>
   (ctx) => {
     ctx.commit((x) => void ctx.takeInputs(x));
+    // One request was paid, and the next was refused.
+    spend(ctx, 1000);
     return { state: 'out_of_budget', limit };
   };
 
@@ -53,6 +55,7 @@ test('budget.stops: the first stop is told, the second holds it, and a limit of 
 
 test('priority.marks: with little money left the least important waits first, and says for what', async (t) => {
   const lab = await start(t);
+  lab.limits(10, 100, 10);
   lab.b.worker.usual = tells();
   for (const priority of ['low', 'normal', 'high'] as const) await lab.make(watch(priority, { priority }));
   /** The owner's own work has used so much of the day. */

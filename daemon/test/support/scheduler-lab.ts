@@ -61,7 +61,8 @@ export interface SchedulerLab {
   notices(code?: string): string[];
   /** The cards of this kind, as text. */
   told(kind: string): string[];
-  limits(day: number, month: number): void;
+  /** `run`: the most that one run may cost, when a test needs more than usual. */
+  limits(day: number, month: number, run?: number): void;
   runs(): { id: string; state: string; occurrence: string | null }[];
   pass(ms: number, step?: number): Promise<void>;
 }
@@ -141,9 +142,9 @@ export async function schedulerLab(
         .filter((c) => code === undefined || c.body['code'] === code)
         .map((c) => c.body['text'] as string),
     told: (kind) => b.cards(kind).map((c) => (c.body['markdown'] ?? c.body['text']) as string),
-    limits(day, month) {
+    limits(day, month, run) {
       b.tx((x) => {
-        for (const [key, value] of Object.entries({ day, month })) {
+        for (const [key, value] of Object.entries({ day, month, ...(run === undefined ? {} : { run }) })) {
           const body = { ceilingMicro: Math.round(value * 1_000_000) };
           const [at, epoch] = [b.clock.now(), epochOf(x)];
           putItem(x, {

@@ -18,8 +18,6 @@ const TWO_THREADS = Object.fromEntries(
     '2',
   ]),
 );
-/** `-b`: at background priority, for the processor and the disk. */
-const BACKGROUND = '/usr/sbin/taskpolicy -b';
 
 export interface ReadPage {
   url: string;
@@ -87,13 +85,13 @@ export class SandboxedScripts implements Scripts {
       const program = script.language === 'sh' ? '/bin/bash --noprofile --norc' : 'node';
       writeFileSync(
         commandFile,
-        `exec ${BACKGROUND} ${program} ${quoted(file)} < ${quoted(join(work, 'input.json'))} 2>/dev/null\n`,
+        `exec ${program} ${quoted(file)} < ${quoted(join(work, 'input.json'))} 2>/dev/null\n`,
         { mode: 0o600 },
       );
       const env = jobEnvironment(join(work, 'tmp'), this.#o.developer);
       const result: JobResult = await sandbox.run(
         {
-          ...{ folder, commandFile, cwd: join(work, 'tmp') },
+          ...{ folder, commandFile, cwd: join(work, 'tmp'), background: true },
           reach: { readFiles: [], readRoots: [], writeRoots: [work], noStart: [], noRead: [] },
           env: { ...env, ...TWO_THREADS, PATH: `${join(work, 'bin')}:${env['PATH'] ?? ''}` },
           limits: {

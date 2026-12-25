@@ -40,6 +40,8 @@ export interface Job {
   limits: Limits;
   /** The one way out of the sandbox (L16). Without it the job has no network at all. */
   proxy?: EgressCredential;
+  /** It works beside everything else that the Mac does, and comes after what somebody waits for. */
+  background?: true;
 }
 export type StoppedBy = 'time' | 'output' | 'memory' | 'processes' | 'disk';
 export interface JobResult {
@@ -66,6 +68,11 @@ export interface SandboxRunner {
 }
 
 const SANDBOX = '/usr/bin/sandbox-exec';
+/**
+ * Becomes the sandbox. In it nobody may set a priority, so this comes before. The lowest one, `-b`, gets no processor at
+ * all on a Mac that is overloaded: such a job never began.
+ */
+const BEHIND_OTHERS = ['/usr/sbin/taskpolicy', '-c', 'utility', SANDBOX];
 const BASH = '/bin/bash';
 const LOOK_MS = 400;
 /** Between the request to end and the end. */
@@ -300,7 +307,8 @@ class RunningJob {
       String(blocks),
       String(most),
     ];
-    const child = spawn(SANDBOX, args, {
+    const [program = SANDBOX, ...first] = this.#job.background === true ? BEHIND_OTHERS : [SANDBOX];
+    const child = spawn(program, [...first, ...args], {
       ...{ cwd, detached: true },
       env: runtime === null ? env : { ...env, PATH: `${env['PATH'] ?? ''}:${folder}` },
       stdio: ['ignore', 'pipe', 'ignore', 'pipe'],
