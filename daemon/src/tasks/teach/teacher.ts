@@ -22,6 +22,7 @@ import { MAX_OWN } from '../../skills/library.ts';
 import type { Home, Statement } from '../schema/types.ts';
 import { type Keep, type KeepParts, type Placed, type Reply, type Where, type Wish, known } from './keep.ts';
 import { isTainted } from './keep-parts.ts';
+import { usesIn } from './offered.ts';
 import type { Proposal } from './proposal.ts';
 import { type Said, saidBy } from './said.ts';
 import { HOME_OF, type TeachAsk, TEACH_AS } from './kinds.ts';
@@ -287,6 +288,9 @@ export class Teacher {
           !done.some((d) => d.start === s.start) &&
           this.#p.keep.plan(r, w, said, s) !== null,
       );
+      const uses = usesIn(r, m.threadId, said);
+      if (uses !== null && !done.some((d) => d.start < uses.placed.end && uses.placed.start < d.end))
+        return { w, said, todo: [...todo, uses.placed], isAll: uses.isAll };
       return { w, said, todo, isAll: said.every((x) => teachesOnly(x, statements, todo)) };
     });
     const { w, said, todo } = seen;

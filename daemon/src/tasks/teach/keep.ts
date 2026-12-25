@@ -7,6 +7,7 @@ import type { Clock } from '../../ports.ts';
 import type { Reader } from '../../engine/rows.ts';
 import type { Tx } from '../../store/index.ts';
 import type { Source } from '../../vault/items.ts';
+import { type ReplacedLine, offer } from '../../vault/replaced.ts';
 import { type ReadStatement, namedTask, tasksAt } from '../route/read.ts';
 import { spokenPlainly } from '../route/spoken.ts';
 import type { Home, Span, TaskJson } from '../schema/types.ts';
@@ -19,6 +20,7 @@ import {
   confirmed as confirmedOn,
   short,
   whichChange,
+  whichOffer,
   whichRule,
   whichTask,
 } from './asks.ts';
@@ -68,6 +70,7 @@ import {
   withoutRuleLine,
   withoutRuleLines,
 } from './rules.ts';
+import type { Offer } from './offered.ts';
 import type { KeptItem, Said } from './said.ts';
 import { sameTitle, titleTaken, takenTitle } from './titles.ts';
 import { type Undone, pointsAtWork, saysUndo } from './undoing.ts';
@@ -94,6 +97,8 @@ export interface Placed extends ReadStatement {
   gives?: { items: KeptItem[]; tasks: string[] };
   /** Whoever wants it, the owner taps for it first: they had said that these words are for somebody else. */
   asks?: true;
+  /** The offered values that these words take, and whether they surely do. */
+  uses?: { offers: Offer[]; isSure: boolean };
   /** Of an undo: which of the last changes the model takes it for, by its number in the note. */
   change?: number;
 }
@@ -116,8 +121,10 @@ export interface KeepParts {
   newId: ReturnType<typeof idMaker>;
   home: () => HomeRepo;
   places: (r: Reader, bot: string, space: string) => Places;
-  /** A value of the vault that a newer one took the place of holds again. */
-  takeValueBack: (t: Tx, item: string, source: Source) => void;
+  /** A value of the vault that a newer one took the place of holds again. True: the newer one is offered again. */
+  takeValueBack: (t: Tx, item: string, source: Source) => boolean;
+  /** "Use this one": what the thread is told of it. */
+  useOffered: (t: Tx, item: string, source: Source) => ReplacedLine;
 }
 
 const reply = (a: Asked | null): Doing | null => (a === null ? null : { reply: a });
@@ -170,6 +177,7 @@ export class Keep {
     const at: Span = { messageId: s.messageId, start: s.start, end: s.end };
     if (s.act !== undefined) return this.#act(r, w, said, s, at);
     const { home } = s;
+    if (s.uses !== undefined) return this.#using(s.uses);
     if (s.gives !== undefined) return this.#giving(r, w, said, at, s.gives);
     const { tasks } = this.around(r, w);
     const task = tasks.find((x) => x.name === s.task);
@@ -268,12 +276,21 @@ export class Keep {
       }
       case 'undo_all':
         return inOne(wish.of.flatMap((x) => this.#do(t, w, said, x, null) ?? []));
+      case 'use_value':
+        return this.#said(
+          t,
+          () => ({ ...this.#p.useOffered(t, wish.item, wish.source), home: 'vault' }),
+          'the vault',
+        );
       case 'undo_value':
         return this.#said(
           t,
           () => {
-            this.#p.takeValueBack(t, wish.item, wish.source);
-            return { text: 'Done. What you had in the vault before holds again.', home: 'vault' };
+            const isOffered = this.#p.takeValueBack(t, wish.item, wish.source);
+            return {
+              ...{ text: 'Done. What you had in the vault before holds again.', home: 'vault' as const },
+              ...(isOffered ? { receipt: offer(wish.item, wish.source) } : {}),
+            };
           },
           'the vault',
         );
@@ -288,6 +305,13 @@ export class Keep {
     }
     const line = rules.find((x) => x.line === wish.rule);
     return line === undefined ? null : { line, rule: line.line, words: line.words };
+  }
+
+  #using({ offers, isSure }: NonNullable<Placed['uses']>): Doing | null {
+    const [first] = offers;
+    if (first === undefined) return null;
+    if (isSure) return { wish: { do: 'use_value', item: first.item, source: first.source } };
+    return reply(whichOffer(offers));
   }
 
   // Teaching.
@@ -837,7 +861,7 @@ const isNewValue = (r: Reader, messageId: string, item: string): boolean => {
   const how = r
     .prepare(
       `SELECT k.how FROM vault_takes k JOIN vault_versions v ON v.item_id = k.item_id AND v.version = k.version
-       WHERE k.source = ? AND k.item_id = ? AND v.offered IS NULL`,
+       WHERE k.source = ? AND k.item_id = ? AND v.offered IS NOT 1`,
     )
     .get([messageId, item])?.['how'];
   return how === 'version' || how === 'pending';

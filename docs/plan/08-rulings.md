@@ -6806,7 +6806,7 @@ its best guess, and of the sentences that nobody had shown it one in eight went 
    its place, code says so and one tap or word brings the older one back. A value alone that he pasted into his own sentence
    is his, and a value alone in the next message is of the login that the first message named. What does not replace is
    kept beside his own and offered with "Use this one", and the line says where it comes from: "The mail you forwarded gives
-   another password for point.me. I kept yours." Its stand-in shows only what its own text said. Whichever way a newer value comes, code says "Your password for point.me was replaced.", with Undo. Of the matters that can have one answer only
+   another password for point.me. I kept yours." Its stand-in shows only what its own text said. Right after that line his own "yes, take that one" does what the tap does, and an Undo offers it again. Whichever way a newer value comes, code says "Your password for point.me was replaced.", with Undo. Of the matters that can have one answer only
    (the language, the length of an answer, the form of address and his name) the newer rule ends the older one, says
    which one that was, and one Undo brings both back to what they were.
 6. The figure that counts is "sure and wrong", and it must be 0 over the builder's sentences, over some thousands that a

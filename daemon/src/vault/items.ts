@@ -317,7 +317,7 @@ export function inForce(t: Tx, item: string, version: number): void {
     `UPDATE vault_items SET version = v.version, hint = v.hint, plain = v.plain,
        state = CASE WHEN json_extract(v.envelope, '$.owner') IS NULL THEN 'provisional'
          WHEN EXISTS (SELECT 1 FROM vault_versions p WHERE p.item_id = v.item_id AND p.version > v.version
-           AND p.offered IS NULL)
+           AND p.offered IS NOT 1)
          THEN 'pending_same' ELSE 'in_force' END
      FROM vault_versions v WHERE vault_items.id = ?1 AND v.item_id = ?1 AND v.version = ?2`,
   ).run([item, version]);
@@ -422,7 +422,7 @@ export function putBack(t: Tx, item: string, source: Source, o: { audit: AuditSi
   const kind = its['kind'] as Kind;
   const last = t
     .prepare(
-      'SELECT max(version) AS n FROM vault_versions WHERE item_id = ? AND version <= ? AND offered IS NULL',
+      'SELECT max(version) AS n FROM vault_versions WHERE item_id = ? AND version <= ? AND offered IS NOT 1',
     )
     .get([item, Number(its['version'])])?.['n'];
   const left = typeof last === 'number';
@@ -438,25 +438,45 @@ export function putBack(t: Tx, item: string, source: Source, o: { audit: AuditSi
 
 /**
  * Undo of a value that took the place of an older one: the older one holds again, and the message keeps its stand-in. No
- * value is opened or shown. What was given after it is not taken back with it.
+ * value is opened or shown. What was given after it is not taken back with it. True: it came from somebody else's words, and
+ * lies beside the owner's own again, for "Use this one".
  */
 export function takeValueBack(
   t: Tx,
   item: string,
   source: Source,
   o: { audit: AuditSink; clock: Clock },
-): void {
+): boolean {
   const take = t
     .prepare(
-      `SELECT k.how, k.version, (SELECT max(version) FROM vault_versions
-         WHERE item_id = k.item_id AND offered IS NULL) AS newest
+      `SELECT k.how, k.version, (SELECT offered FROM vault_versions
+         WHERE item_id = k.item_id AND version = k.version) AS offered, (SELECT max(version) FROM vault_versions
+         WHERE item_id = k.item_id AND offered IS NOT 1) AS newest
        FROM vault_takes k WHERE k.source = ? AND k.item_id = ?`,
     )
     .get([sourceId(source), item]);
-  if (take === undefined || !['version', 'pending'].includes(String(take['how']))) throw nothingThere();
+  if (take === undefined || take['offered'] === 1 || !['version', 'pending'].includes(String(take['how'])))
+    throw nothingThere();
   if (take['newest'] !== take['version'])
     throw new XinuError('conflict', 'It was changed again since, so I left it as it is.');
-  putBack(t, item, source, o);
+  if (take['offered'] !== 0) {
+    putBack(t, item, source, o);
+    return false;
+  }
+  const version = Number(take['version']);
+  t.prepare('UPDATE vault_versions SET offered = 1 WHERE item_id = ? AND version = ?').run([item, version]);
+  const own = t
+    .prepare(
+      'SELECT max(version) AS n FROM vault_versions WHERE item_id = ? AND version < ? AND offered IS NOT 1',
+    )
+    .get([item, version])?.['n'];
+  if (typeof own !== 'number') throw nothingThere();
+  inForce(t, item, own);
+  t.prepare('UPDATE vault_items SET updated_at = ? WHERE id = ?').run([o.clock.now(), item]);
+  const kind = row(t, item)?.['kind'] as Kind;
+  o.audit.append(t, { kind: 'vault', body: { item, kind, by: 'owner', what: 'offered', version } });
+  t.append({ type: 'vault.changed', payload: { chip: chip(t, item) ?? moved(), version: own } });
+  return true;
 }
 
 /**
@@ -481,10 +501,7 @@ export function useOffered(
   const version = Number(take['version']);
   if (take['offered'] !== 1 || Number(its['version']) > version)
     throw new XinuError('conflict', 'It was changed since, so I left it as it is.');
-  t.prepare('UPDATE vault_versions SET offered = NULL WHERE item_id = ? AND version = ?').run([
-    item,
-    version,
-  ]);
+  t.prepare('UPDATE vault_versions SET offered = 0 WHERE item_id = ? AND version = ?').run([item, version]);
   t.prepare("UPDATE vault_takes SET how = 'version' WHERE item_id = ? AND version = ?").run([item, version]);
   inForce(t, item, version);
   t.prepare('UPDATE vault_items SET updated_at = ? WHERE id = ?').run([o.clock.now(), item]);

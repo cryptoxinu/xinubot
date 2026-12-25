@@ -134,8 +134,15 @@ test('vault.not_theirs: one tap uses the password of somebody else, for the task
   assert.equal(items()[0]?.version, item.version + 1);
   const last = d.rows('SELECT blocks FROM messages WHERE thread_id = ? ORDER BY n DESC LIMIT 1', thread);
   assert.match(String(last[0]?.['blocks']), /"Your password for point\.me was replaced\."/);
-  assert.match((await send('Undo that.')).join(), /What you had in the vault before holds again/);
+  const back = (await send('Undo that.')).join();
+  assert.match(back, /What you had in the vault before holds again/);
+  assert.match(back, new RegExp(`"change":"offered","item":"${item.id}","messageId":"${messageId}"`));
   assert.deepEqual(items(), [item]);
+  // It is offered again, and there is nothing more to take back.
+  await send('Undo that.');
+  assert.deepEqual(items(), [item]);
+  await d.phone.change('POST', `/vault/items/${item.id}/use`, { messageId });
+  assert.equal(items()[0]?.version, item.version + 1);
 });
 
 test('undo.together: one message changed a password and a task, and one undo takes back both and says so (TK-29)', async (t) => {

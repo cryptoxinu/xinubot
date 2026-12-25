@@ -104,10 +104,21 @@ test('vault.of_others: "Use this one" puts it in force, and Undo brings the owne
   assert.match(said(), /"Your password for point\.me was replaced\."/);
   await assert.rejects(use(first), /conflict/);
 
+  // Undo offers it again, as often as they want.
+  for (const n of [1, 2]) {
+    await x.phone.change('POST', `/vault/items/${item?.id}/put-back`, { messageId: first, valueOnly: true });
+    assert.equal(now(), 'marmaladejar7', String(n));
+    assert.match(said(), /"Your own password for point\.me holds again\. The other one is still here\."/);
+    assert.match(said(), new RegExp(`"change":"offered","item":"${item?.id}","messageId":"${first}"`));
+    await use(first);
+    assert.equal(now(), 'kettledrum55', String(n));
+  }
+
   const undo = { messageId: first, valueOnly: true };
   await x.phone.change('POST', `/vault/items/${item?.id}/put-back`, undo);
   assert.equal(now(), 'marmaladejar7');
-  await assert.rejects(use(first), /not_found/);
+  // What is only offered has nothing to undo.
+  await assert.rejects(x.phone.change('POST', `/vault/items/${item?.id}/put-back`, undo), /not_found/);
 
   // The owner's own that came after it is newer, and what lies beside it does not come back with an Undo.
   const { id: own } = await say(typed('My password for https://point.me is quincetart3.'));

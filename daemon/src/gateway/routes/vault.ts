@@ -17,7 +17,7 @@ import type { SqlDriver, Tx } from '../../store/index.ts';
 import { type KeptWords } from '../../redact/kept.ts';
 import { type TextRange, without } from '../../vault/chip.ts';
 import type { Taken } from '../../vault/intake.ts';
-import { tellReplaced } from '../../vault/replaced.ts';
+import { tellOwnAgain, tellReplaced } from '../../vault/replaced.ts';
 import {
   type Source,
   blocksWith,
@@ -142,7 +142,8 @@ export function mountVault(p: Parts): void {
       const { said } = prepared as Words;
       const threadId = threadIn(t, source, c.deviceId);
       if (body.valueOnly === true) {
-        takeValueBack(t, item, source, { audit: h().port('audit'), clock: h().clock });
+        const isOffered = takeValueBack(t, item, source, { audit: h().port('audit'), clock: h().clock });
+        if (isOffered) tellOwnAgain(t, { source, threadId, item });
         p.devices.ownerActed(t, c.deviceId);
         return { status: 200, response: { threadId } };
       }

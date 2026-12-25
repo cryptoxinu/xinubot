@@ -1,4 +1,5 @@
 import type { MessageBlock } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
 import { chip } from './chip.ts';
 import { type SealedItem, type Source, isOffered } from './items.ts';
@@ -52,20 +53,51 @@ export function tellReplaced(
       const isMany = s.kind === 'bank' || s.kind === 'recovery';
       const other = it.replace(/^your /u, isMany ? 'other ' : 'another ');
       const text = `${giving(s.whose ?? { by: 'others' })} ${other}. I kept yours.`;
-      const offer: Receipt = { type: 'receipt', change: 'offered', item: s.item, ...o.source, lines: [] };
-      return [{ type: 'text', text }, offer];
+      return [{ type: 'text', text }, offer(s.item, o.source)];
     }
-    const text =
-      s.how === 'version'
-        ? `${it.charAt(0).toUpperCase()}${it.slice(1)} was replaced.`
-        : // The Mac could not open the older one, so nobody has compared them yet.
-          `I kept ${it.replace(/^your /u, 'your new ')} beside the one you had.`;
-    const receipt: Receipt = { type: 'receipt', change: 'replaced', item: s.item, ...o.source, lines: [] };
+    const { text, receipt } = replacedLine(s, it, o.source);
     return [{ type: 'text', text }, receipt];
   });
   if (blocks.length > 0)
     t.putMessage({ role: 'bot', source: 'bot', origin: 'system', threadId: o.threadId, blocks });
 }
+
+export interface ReplacedLine {
+  text: string;
+  receipt: Receipt;
+}
+const replacedLine = (s: Pick<SealedItem, 'item' | 'how'>, it: string, source: Source): ReplacedLine => ({
+  text:
+    s.how === 'version'
+      ? `${it.charAt(0).toUpperCase()}${it.slice(1)} was replaced.`
+      : // The Mac could not open the older one, so nobody has compared them yet.
+        `I kept ${it.replace(/^your /u, 'your new ')} beside the one you had.`,
+  receipt: { type: 'receipt', change: 'replaced', item: s.item, ...source, lines: [] },
+});
+/** The same for a value that the owner took by a word, for the answer to that. */
+export function usedLine(
+  r: Reader,
+  s: Pick<SealedItem, 'item' | 'kind' | 'how'>,
+  source: Source,
+): ReplacedLine {
+  const shown = chip(r, s.item);
+  return replacedLine(s, theirs(s.kind, `${shown?.title ?? ''}, ${shown?.hint.user ?? ''}`), source);
+}
+
+/** After an Undo of "Use this one": the owner's own holds, and the other one is offered as before. */
+export function tellOwnAgain(t: Tx, o: { source: Source; threadId: string; item: string }): void {
+  const shown = chip(t, o.item);
+  if (shown === null) return;
+  const own = theirs(shown.kind, `${shown.title}, ${shown.hint.user ?? ''}`).replace(/^your /u, 'Your own ');
+  const isMany = shown.kind === 'bank' || shown.kind === 'recovery';
+  const text = `${own} ${isMany ? 'hold' : 'holds'} again. The other ${isMany ? 'ones are' : 'one is'} still here.`;
+  const blocks: MessageBlock[] = [{ type: 'text', text }, offer(o.item, o.source)];
+  t.putMessage({ role: 'bot', source: 'bot', origin: 'system', threadId: o.threadId, blocks });
+}
+/** The quiet line with "Use this one". */
+export const offer = (item: string, source: Source): Receipt => ({
+  ...{ type: 'receipt', change: 'offered', item, ...source, lines: [] },
+});
 
 /** An item with a newer value, and where that was given. */
 export interface Replaced {
@@ -79,7 +111,10 @@ export function replacedIn(r: Pick<SqlDriver, 'prepare'>, block: Receipt): Repla
   const source = messageId !== undefined ? { messageId } : cardId !== undefined ? { cardId } : null;
   if (source === null) return null;
   const there = r
-    .prepare('SELECT 1 AS n FROM vault_takes WHERE item_id = ? AND source = ?')
+    .prepare(
+      `SELECT 1 AS n FROM vault_takes k WHERE item_id = ? AND source = ? AND NOT EXISTS (SELECT 1 FROM vault_versions v
+         WHERE v.item_id = k.item_id AND v.version = k.version AND v.offered = 1)`,
+    )
     .get([item, 'messageId' in source ? source.messageId : source.cardId]);
   return there === undefined ? null : { item, source };
 }

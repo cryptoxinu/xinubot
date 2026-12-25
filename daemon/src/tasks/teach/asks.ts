@@ -2,6 +2,7 @@ import type { Home, Span, TaskJson } from '../schema/types.ts';
 import { type Found } from './keep-parts.ts';
 import type { Source } from '../../vault/items.ts';
 import type { Loss } from './loss.ts';
+import type { Offer } from './offered.ts';
 import type { RuleHome } from './rules.ts';
 import { forAll, voiced } from './voice.ts';
 
@@ -17,6 +18,8 @@ export type Wish =
   | { do: 'rename'; task: string; to: string }
   | { do: 'undo'; task?: string; version: string }
   | { do: 'undo_value'; item: string; source: Source }
+  /** A value of somebody else takes the place of the owner's own. */
+  | { do: 'use_value'; item: string; source: Source }
   /** All that one answer changed. */
   | { do: 'undo_all'; of: Wish[] };
 export interface Ask {
@@ -93,6 +96,25 @@ export const whichChange = (
     ['All of it', all],
   ]);
 
+/** "Use the other password for point.me?", with a button for each when there are several. */
+export const whichOffer = (offers: readonly Pick<Offer, 'item' | 'source' | 'what'>[]): Asked | null => {
+  const wish = ({ item, source }: Pick<Offer, 'item' | 'source'>): Wish => ({
+    do: 'use_value',
+    item,
+    source,
+  });
+  const other = (what: string): string => what.replace(/^your /u, 'the other ');
+  const [first] = offers;
+  if (first === undefined) return null;
+  return offers.length === 1
+    ? asks('vault', `Use ${other(first.what)} instead of yours?`, [['Use it', wish(first)]])
+    : asks(
+        'vault',
+        'Which one shall I use instead of yours?',
+        offers.map((o) => [other(o.what).replace(/^t/u, 'T'), wish(o)]),
+      );
+};
+
 const quoted = (s: string): string => `"${bare(short(voiced(s), 120))}"`;
 const MOST_LOST = 4;
 /** What goes, as it is said on a card. */
@@ -134,6 +156,8 @@ export function confirmed(
           : `Take the last change of ${title} back?${goes}`,
         'Take it back',
       );
+    case 'use_value':
+      return ask('vault', 'Use the other one instead of yours?', 'Use it');
     case 'undo_value':
       return ask('vault', 'Shall what you had in the vault before hold again?', 'Take the new one back');
     case 'undo_all':
