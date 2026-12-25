@@ -154,21 +154,32 @@ export async function makeChange(
     p.workspaces.note(ctx.runId, { relPath: c.at.inWorkspace, sha256: c.sha256, ...c.record });
   const { real: path, folderId } = c.at;
   const own = { runId: ctx.runId, path, old: c.before, next: c.next };
+  // What the owner said yes to is kept as well, for a yes can be a mistake. It is the one change that goes on without room.
+  const isChanged = c.old !== c.sha256;
+  const replaced = isChanged && c.at.inWorkspace === undefined ? c.before : null;
+  const keeps =
+    isChanged && (saysKept(allowed) || (replaced !== null && p.kept.hasRoomFor(replaced.data.length)));
   if (c.at.inWorkspace !== undefined || folderId === undefined)
     await replaceFile(path, c.next, { old: c.old, folders: true });
-  else if (saysKept(allowed) && c.old !== c.sha256) await p.kept.replace({ ...own, folderId });
+  else if (keeps) await p.kept.replace({ ...own, folderId });
   else await p.kept.write({ ...own, folderId });
+  const notes = [
+    ...(c.removed === 0
+      ? []
+      : [
+          'Scripts and whatever the page would load from outside were taken out, because this conversation holds text of others. Put pictures and styles into the file itself.',
+        ]),
+    ...(replaced !== null && !keeps
+      ? ['The version before is not kept, because there was no room for it.']
+      : []),
+  ];
   return {
     origin: 'system',
     content: facts({
       ...{ path: nameOf(c.at), sha256: c.sha256 },
       ...(c.replacements === undefined ? { created: c.old === null } : { replacements: c.replacements }),
-      ...(c.removed === 0
-        ? {}
-        : {
-            removed: c.removed,
-            note: 'Scripts and whatever the page would load from outside were taken out, because this conversation holds text of others. Put pictures and styles into the file itself.',
-          }),
+      ...(c.removed === 0 ? {} : { removed: c.removed }),
+      ...(notes.length === 0 ? {} : { note: notes.join(' ') }),
     }),
     receipt: {
       ...{ level: 'read_back', at: ctx.clock.now() },
