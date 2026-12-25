@@ -19,7 +19,7 @@ import { freePort, program } from '../support/program.ts';
 import { quickStore } from '../support/quick-store.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 import { ScriptedClients } from '../support/scripted-client.ts';
-import { ScriptedProvider, type Turn } from '../support/scripted-provider/script.ts';
+import { ScriptedProvider, type Turn, nothingToKeep } from '../support/scripted-provider/script.ts';
 import { wireServer } from '../support/scripted-provider/wire-server.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { KEY, type WholeDaemon, knowsModel, wholeDaemon } from '../support/whole-daemon.ts';
@@ -179,6 +179,7 @@ test(
     const script = new ScriptedProvider(
       {
         models: [{ provider: 'fake', ...model, capabilities: ['cache'] }],
+        answer: nothingToKeep,
         turns: [
           then((all) => calls('sheet', { op: 'query', source: { path: pathIn(all) }, query: SUM })),
           saysSum,
