@@ -26,7 +26,7 @@ private func login(
       VaultFieldShown(name: "user", secret: false, value: "sam"),
       VaultFieldShown(name: "password", secret: true),
     ], places: places, everyBot: everyBot, bots: bots, version: 1, choice: choice, limit: limit,
-    isProvisional: true, uses: 0, createdAt: 1, updatedAt: 1)
+    count: 0, isProvisional: true, uses: 0, createdAt: 1, updatedAt: 1)
 }
 
 private let values = [
@@ -212,13 +212,86 @@ private let values = [
     await #expect(throws: VaultProblem.changed) {
       try await desk.choose(wish, for: old, reason: "")
     }
-    await daemon.silence(host: true)
+    try await daemon.silence(host: true)
     await #expect(throws: VaultProblem.notReady) {
       try await desk.choose(wish, for: try #require(desk.item("itm_1")), reason: "")
     }
     #expect(await daemon.openToTheMac.isEmpty)
     await workspace.close()
   }
+
+  /// The daemon calls it something else than what lies in the seal: nobody is asked for a face (VK-15).
+  @Test func whatIsSignedForIsWhatIsSeen() async throws {
+    let (device, workspace) = try await open()
+    let desk = try #require(workspace.secrets)
+    let item = try #require(desk.item("itm_1"))
+    var wish = VaultWish(of: item)
+    wish.choice = .always
+    var others: [VaultItem] = [item, item, item]
+    others[0].kind = .membership
+    others[1].space = "work"
+    others[2].fields.removeFirst()
+    for other in others {
+      await #expect(throws: VaultProblem.another) {
+        try await desk.choose(wish, for: other, reason: "")
+      }
+    }
+    #expect(prompts(device).isEmpty)
+    // The user name lies closed in the seal, so it is only known after the face.
+    var user = item
+    user.fields[0].value = "kim"
+    await #expect(throws: VaultProblem.another) {
+      try await desk.choose(wish, for: user, reason: "")
+    }
+    #expect(await daemon.openToTheMac.isEmpty)
+    // Another name can be right. The owner is shown the one of before, and then it counts.
+    var renamed = item
+    renamed.title = "Library card"
+    let asked = prompts(device).count
+    await #expect(throws: VaultProblem.renamed("Shop")) {
+      try await desk.choose(wish, for: renamed, reason: "")
+    }
+    #expect(prompts(device).count == asked)
+    try await desk.choose(wish, for: renamed, former: "Shop", reason: "")
+    #expect(await daemon.openToTheMac == ["itm_1"])
+    await workspace.close()
+  }
+
+  /// `choice.back_at_once` on the screen: while Xinu Host is away the item says that it is closing (VK-5).
+  @Test func anItemIsClosingUntilTheMacHasAnswered() async throws {
+    let (_, workspace) = try await open()
+    let desk = try #require(workspace.secrets)
+    var wish = VaultWish(of: try #require(desk.item("itm_1")))
+    wish.choice = .always
+    try await desk.choose(wish, for: try #require(desk.item("itm_1")), reason: "")
+    try await eventually("in the list") { desk.item("itm_1")?.choice == .always }
+    try await daemon.silence(host: true)
+    wish.choice = .ask
+    try await desk.choose(wish, for: try #require(desk.item("itm_1")), reason: "")
+    try await eventually("closing") { desk.item("itm_1")?.closing == true }
+    #expect(desk.item("itm_1")?.choice == .ask)
+    #expect(await daemon.openToTheMac == ["itm_1"])
+    try await daemon.silence(host: false)
+    try await eventually("closed") { desk.item("itm_1")?.closing == nil }
+    #expect(await daemon.openToTheMac.isEmpty)
+    await workspace.close()
+  }
+
+  #if os(macOS)
+    /// Another app comes to the front of the Mac (VK-18).
+    @Test func aValueGoesWhenAnotherAppComesToTheFront() async throws {
+      let (_, workspace) = try await open()
+      let item = try #require(workspace.secrets.item("itm_1"))
+      let name = try #require(Compat.leftFront)
+      try await workspace.secrets.show(item)
+      #expect(workspace.secrets.shown != nil)
+      try await eventually("hidden") {
+        NotificationCenter.default.post(name: name, object: nil)
+        return workspace.secrets.shown == nil
+      }
+      await workspace.close()
+    }
+  #endif
 
   /// "Available offline" is off for every item, and what is kept is closed.
   @Test func offlineOnlyWhatWasKept() async throws {

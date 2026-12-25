@@ -59,7 +59,7 @@ struct VaultItemPage: View {
     self.bots = bots
     self.leave = leave
     _chooser = State(
-      initialValue: Chooser(id, desk: workspace.secrets) { slug in
+      initialValue: Chooser(id, desk: workspace.secrets, bots: bots.map(\.slug)) { slug in
         bots.first { $0.slug == slug }?.name ?? slug
       })
   }
@@ -70,7 +70,7 @@ struct VaultItemPage: View {
         VaultItemView(
           item: item, log: log, bots: bots, chooser: chooser, now: workspace.now(),
           canShow: !isOpening && inTheWay(item)?.stops != true,
-          note: problem ?? inTheWay(item)?.words
+          note: problem ?? inTheWay(item)?.words ?? VaultWords.leftOut(desk.leftOut[id], item.kind)
         ) { show(item) }
         .padding(.bottom, Space.xxl)
       } else if desk.content.isRead {
@@ -271,13 +271,18 @@ struct VaultItemView: View {
       ChoiceControl(
         id: "vault.choice", picked: chooser.shown.choice, asks: chooser.asks, risk: chooser.risk,
         canAllow: chooser.canAllow, isBusy: chooser.isBusy, pick: chooser.pick,
-        allow: chooser.allow
+        allow: chooser.allow,
+        back: {
+          isAddingPlace = false
+          chooser.back()
+        }, signs: chooser.signs
       ) {
-        isAddingPlace = false
-        chooser.back()
-      } meaning: {
         TappedSentence(parts: chooser.parts) { pill($0) }
         if isAddingPlace, chooser.shown.choice == .always { entry }
+      }
+      if chooser.isClosing, !chooser.asks {
+        Text(verbatim: VaultWords.closing).font(Letters.small).foregroundStyle(Tint.danger)
+          .accessibilityIdentifier("vault.closing")
       }
       if let problem = chooser.problem {
         Text(verbatim: problem).font(Letters.small).foregroundStyle(Tint.danger)
@@ -298,7 +303,7 @@ struct VaultItemView: View {
           isOn: Binding {
             wish.everyBot
           } set: { _ in
-            pickBots(nil)
+            chooser.tickEvery()
           })
         Divider()
         ForEach(bots, id: \.slug) { bot in
@@ -307,7 +312,7 @@ struct VaultItemView: View {
             isOn: Binding {
               !wish.everyBot && wish.bots.contains(bot.slug)
             } set: { _ in
-              pickBots(bot.slug)
+              chooser.tick(bot.slug)
             })
         }
       }
@@ -332,23 +337,6 @@ struct VaultItemView: View {
         }
       }
     }
-  }
-
-  private func pickBots(_ bot: Slug?) {
-    var next = chooser.shown
-    if let bot {
-      if next.everyBot { next.bots = [] }
-      if let index = next.bots.firstIndex(of: bot) {
-        next.bots.remove(at: index)
-      } else {
-        next.bots.append(bot)
-      }
-    } else {
-      next.bots = []
-    }
-    // Nobody at all is what "Never" says.
-    next.everyBot = next.bots.isEmpty
-    chooser.change(next)
   }
 
   private func limits(
@@ -378,13 +366,16 @@ struct VaultItemView: View {
   }
 
   private var entry: some View {
-    HStack(spacing: Space.s) {
-      TextField("shop.example", text: $place).entryLook().focused($isTyping)
-        .plainEntry().onSubmit(addPlace)
-        .accessibilityLabel("A site where bots may use it").accessibilityIdentifier(
-          "vault.place.text")
-      Pill("Add", id: "vault.place.add", action: addPlace)
-        .disabled(VaultWords.origin(place) == nil)
+    VStack(alignment: .leading, spacing: Space.s) {
+      HStack(spacing: Space.s) {
+        TextField("shop.example", text: $place).entryLook().focused($isTyping)
+          .plainEntry().onSubmit(addPlace)
+          .accessibilityLabel("A site where bots may use it").accessibilityIdentifier(
+            "vault.place.text")
+        Pill("Add", id: "vault.place.add", action: addPlace)
+          .disabled(VaultWords.origin(place) == nil)
+      }
+      SiteNote(typed: place)
     }
   }
 

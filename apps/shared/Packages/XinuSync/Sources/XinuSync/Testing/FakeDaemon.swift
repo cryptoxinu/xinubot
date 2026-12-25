@@ -586,7 +586,8 @@
         return try json(VaultForgetAnswer(tombstoneId: id("tmb")))
       case ("secrets", "vault"):
         let request = try read(VaultAddRequest.self, body)
-        let chip = try add(request)
+        let answer = try add(request)
+        let chip = answer.chip
         if let id = request.item?.cardId, let card = cards.first(where: { $0.id == id }) {
           try requireOpen(card)
           update(id) {
@@ -598,7 +599,7 @@
           resolve(id, by: device)
         }
         if let words = request.words { say(words, chip, device, request.clientOpId) }
-        return try json(VaultAddAnswer(chip: chip))
+        return try json(answer)
       case ("drafts", "prepare"): return try prepare(words[1], read(PrepareRequest.self, body))
       default: break
       }

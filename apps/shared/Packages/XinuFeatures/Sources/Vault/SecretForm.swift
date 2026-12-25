@@ -44,10 +44,12 @@ private struct SecretFormHead: View {
   let form: SecretFormCard
   let bot: String
 
+  @Environment(VaultDesk.self) private var desk: VaultDesk?
+
   var body: some View {
     TileRow(
       "lock", title: Text(verbatim: form.saved?.title ?? VaultWords.kind(form.itemKind)),
-      line: Text(MarkedText.attributed(form.saved == nil ? form.why : "It is in your vault.")))
+      line: Text(verbatim: line).exactly())
     if form.outside == true, form.saved == nil {
       NoteLine(
         symbol: "globe",
@@ -56,6 +58,13 @@ private struct SecretFormHead: View {
             "\(bot) asks for this after reading something from outside. Fill it in only if you expected it."
         ))
     }
+  }
+
+  /// The words of the bot always stand as its words, so that no reason can pass for one of ours (VK-12).
+  private var line: String {
+    guard let saved = form.saved else { return VaultWords.asks(bot, form.why) }
+    return ["It is in your vault.", VaultWords.leftOut(desk?.leftOut[saved.item], saved.kind)]
+      .compactMap(\.self).joined(separator: " ")
   }
 }
 
@@ -74,7 +83,7 @@ private struct SecretFormFields: View {
 
   var body: some View {
     MaskedFields(fields: fields, id: "form", typed: $typed)
-    Text("This goes into your vault. Bots never see it here.")
+    Text(verbatim: VaultWords.whatBotsSee(form.itemKind, fields))
       .font(Letters.small).foregroundStyle(Tint.text2)
     if let problem {
       Text(verbatim: problem).font(Letters.small).foregroundStyle(Tint.danger)

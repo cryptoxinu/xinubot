@@ -2,6 +2,7 @@ import Foundation
 import Look
 import XinuCompat
 import XinuProtocol
+import XinuSigning
 import XinuStore
 import XinuSync
 
@@ -112,7 +113,11 @@ enum VaultWords {
 
   /// Under the title on the page of the item: where it belongs, and of a card what tells it from another.
   static func line(_ item: VaultItem) -> String? {
-    guard item.kind == .card else { return site(item).flatMap { $0 == item.title ? nil : $0 } }
+    guard item.kind == .card else {
+      let ending = item.hint.ending.map { "ending \($0)" }
+      let line = [ending, site(item).flatMap { $0 == item.title ? nil : $0 }].compactMap(\.self)
+      return line.isEmpty ? nil : line.joined(separator: ", ")
+    }
     let date = item.fields.first { $0.name == "expiry" }?.value
     return [hint(item), date.map { "valid to \($0)" }].compactMap(\.self).joined(separator: ", ")
   }
@@ -148,6 +153,14 @@ enum VaultWords {
     }
   }
 
+  /// The word in the list. A choice that lets bots do less holds only once Xinu Host has it (rule 19).
+  static func state(_ item: VaultItem) -> String {
+    item.closing == true ? "Closing…" : word(item.choice)
+  }
+
+  static let closing =
+    "Closing… Your Mac has not answered yet, so until then a bot may still use this. It closes by itself as soon as it does."
+
   /// A part of the sentence that says what bots may do. The three others can be tapped.
   enum Part: Equatable {
     case words(String)
@@ -162,15 +175,20 @@ enum VaultWords {
     }
   }
 
+  /// `all`: every bot and every place by name, for the prompt that signs it.
   static func sentence(
-    _ kind: VaultKind, _ wish: VaultWish, name: (Slug) -> String
+    _ kind: VaultKind, _ wish: VaultWish, all: Bool = false, name: (Slug) -> String
   ) -> [Part] {
-    let who = bots(wish, name)
+    let who =
+      all && !wish.everyBot && !wish.bots.isEmpty
+      ? wish.bots.map(name).formatted(.list(type: .and)) : bots(wish, name)
     switch wish.choice {
     case .never, .unknown: return [.words("Only you can open this. Bots can’t use it.")]
     case .ask: return [.words("\(who) \(isOne(wish) ? "asks" : "ask") each time.")]
     case .always:
-      let spot = Part.place(place(wish.places))
+      let spot = Part.place(
+        all && !wish.places.isEmpty
+          ? wish.places.map(self.name).formatted(.list(type: .and)) : place(wish.places))
       let person = wish.places.contains { if case .person = $0 { true } else { false } }
       return
         switch kind
@@ -208,13 +226,46 @@ enum VaultWords {
     places.first.map { counted(name($0), places.count) } ?? noPlace
   }
 
+  /// An address without `https://`. What is unusual about it stays: `http://` and another port.
   static func name(_ place: VaultPlace) -> String {
     switch place {
-    case .site(let site): host(place) ?? site.origin
+    case .site(let site): address(site.origin)
     case .person(let person): person.handle
-    case .service(let service): URL(string: service.origin)?.host() ?? service.origin
+    case .service(let service): address(service.origin)
     case .command(let command): command.prefix.joined(separator: " ")
     }
+  }
+
+  private static func address(_ origin: String) -> String {
+    origin.hasPrefix("https://") ? String(origin.dropFirst("https://".count)) : origin
+  }
+
+  /// All that "Allow" signs, each with whether it is new since the owner last signed for this item (VK-7).
+  struct Signs: Equatable {
+    struct Line: Equatable {
+      let name: String
+      let isNew: Bool
+    }
+    let places: [Line]
+    let bots: [Line]
+  }
+
+  /// Nil when the sentence says it all: one place and one name, and nothing new.
+  static func signs(
+    _ wish: VaultWish, since last: VaultSignedScope?, name: (Slug) -> String
+  ) -> Signs? {
+    let places = wish.places.map { place in
+      Signs.Line(name: self.name(place), isNew: last.map { !$0.places.contains(place) } ?? false)
+    }
+    let bots =
+      wish.everyBot
+      ? [Signs.Line(name: "Every bot, later ones too", isNew: last.map { !$0.everyBot } ?? false)]
+      : wish.bots.map { bot in
+        Signs.Line(
+          name: name(bot), isNew: last.map { !$0.everyBot && !$0.bots.contains(bot) } ?? false)
+      }
+    let isShort = places.count < 2 && bots.count < 2 && !(places + bots).contains(where: \.isNew)
+    return isShort && !wish.everyBot ? nil : Signs(places: places, bots: bots)
   }
 
   private static func counted(_ first: String, _ count: Int) -> String {
@@ -367,14 +418,61 @@ enum VaultWords {
     return kind == .login || kind == .wifi ? known + hidden : hidden + known
   }
 
-  /// "https://Shop.example/basket" and "shop.example" are the same place. Nil when it is no site.
-  static func origin(_ typed: String) -> String? {
-    let text = typed.trimmingCharacters(in: .whitespaces)
-    let address = text.contains("://") ? text : "https://\(text)"
-    guard let url = URL(string: address), url.scheme == "https" || url.scheme == "http",
-      let host = url.host()?.lowercased(), host.contains("."), !host.hasSuffix("."),
-      !host.hasPrefix("."), url.user() == nil
-    else { return nil }
-    return "https://\(host)\(url.port.map { ":\($0)" } ?? "")"
+  /// "https://Shop.example/basket" and "shop.example" are the same place. Nil when it is no site that can be kept.
+  static func origin(_ typed: String) -> String? { try? Origin.of(typed).get() }
+
+  /// Said while the address is typed, once there is something to say.
+  static func siteNote(_ typed: String) -> String? {
+    switch Origin.of(typed) {
+    case .failure(.notProtected):
+      "http:// is open on the way, so others could read a password there. It works only for something in your home network. Use https:// here."
+    case .success(let origin) where origin.hasPrefix("http://"):
+      "This address is not protected. Whoever is in your home network could read along."
+    case .success(let origin) where origin.contains("xn--"):
+      "This address has foreign letters. For the internet it is \(address(origin))."
+    case .success, .failure(.noSite): nil
+    }
+  }
+
+  // MARK: What a bot asks for
+
+  static func asks(_ bot: String, _ why: String) -> String {
+    "\(bot) asks: “\(why.split(whereSeparator: \.isWhitespace).joined(separator: " "))”"
+  }
+
+  /// What stays hidden and what does not, for just the fields of this form.
+  static func whatBotsSee(_ kind: VaultKind, _ fields: [FieldRow]) -> String {
+    func inWords(_ fields: [FieldRow]) -> String {
+      fields.map { "the \(lowered($0.name))" }.formatted(.list(type: .and))
+    }
+    let (hidden, plain) = (fields.filter(\.isSecret), fields.filter { !$0.isSecret })
+    let hasEnd = showsEnd.contains(kind) && hidden.contains { $0.name == "number" }
+    let seen = [
+      plain.isEmpty ? nil : inWords(plain), hasEnd ? "the last four signs of the number" : nil,
+    ].compactMap(\.self)
+    let stays = hidden.count == 1 && hidden[0].name != "codes" ? "stays" : "stay"
+    return [
+      hidden.isEmpty
+        ? nil
+        : inWords(hidden).prefix(1).uppercased() + inWords(hidden).dropFirst()
+          + " \(stays) hidden from bots.",
+      seen.isEmpty ? nil : "They see \(seen.formatted(.list(type: .and))).",
+    ].compactMap(\.self).joined(separator: " ")
+  }
+  /// Kinds whose number shows its end in the list, and in what a bot reads.
+  private static let showsEnd: Set<VaultKind> = [.card, .bank, .identity, .membership]
+
+  private static func lowered(_ field: String) -> String {
+    let name = Self.field(field)
+    return name == name.uppercased() ? name : name.prefix(1).lowercased() + name.dropFirst()
+  }
+
+  /// The secret stood in an open place too, and the Mac took it out there (VK-10).
+  static func leftOut(_ places: [String]?, _ kind: VaultKind) -> String? {
+    guard let places, !places.isEmpty else { return nil }
+    let secret = fields(kind).first(where: \.isSecret).map { lowered($0.name) } ?? "secret"
+    let open = places.map { $0 == "title" ? "in the title" : "in the \(lowered($0))" }
+    let was = secret.hasSuffix("codes") ? "were" : "was"
+    return "The \(secret) \(was) also \(open.formatted(.list(type: .and))). I left it out there."
   }
 }

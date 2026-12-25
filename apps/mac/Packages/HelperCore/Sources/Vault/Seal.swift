@@ -52,10 +52,10 @@ public final class VaultSealer: NamespaceHandling {
       return .object(["said": .array(try words.map { .string(try $0.text()) })])
     case .vaultForget:
       undo.forget(p["item"]?.text ?? "")
-      try forgetChoice(p["item"]?.text ?? "")
+      try markGone(p["item"]?.text ?? "")
       return .object(["ok": .bool(true)])
     case .vaultSettle: return try jsonValue(try settle(fromJSON(VaultSettleParams.self, params)))
-    case .vaultKeys: return try jsonValue(try keys())
+    case .vaultKeys: return try jsonValue(try keys(of: p["item"]?.text))
     case .vaultSetup: return try jsonValue(try setUp(fromJSON(VaultSetupParams.self, params)))
     case .vaultChoose: return try jsonValue(try choose(fromJSON(VaultChooseParams.self, params)))
     default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
@@ -95,6 +95,8 @@ public final class VaultSealer: NamespaceHandling {
   private struct Given {
     let item: String
     let kind: VaultKind
+    /// What the daemon calls it. A device shows it to the owner before they sign for it (VK-15).
+    let title: String?
     let fields: [VaultFieldBytes]
     let ending: String?
     let said: [SecretBytes]
@@ -103,6 +105,7 @@ public final class VaultSealer: NamespaceHandling {
     init(_ p: JSONObject) throws {
       item = p["item"]?.text ?? ""
       kind = try fromJSON(VaultKind.self, p["kind"] ?? .null)
+      title = p["title"]?.text.flatMap { $0.isEmpty ? nil : $0 }
       known = try fromJSON([VaultKnown].self, p["known"] ?? .array([]))
       said = (p["said"]?.items ?? []).map { SecretBytes(copying: ($0.text ?? "").utf8) }
       var ending: String?
@@ -181,12 +184,13 @@ public final class VaultSealer: NamespaceHandling {
     }
     if let known = given.known.first(where: { $0.hostWrap == nil }) {
       return try write(
-        given, item: known.envelope.item, version: known.newest + 1, space: space, given.fields,
-        how: .pending, owner: owner, forHost: owner == nil)
+        given, item: known.envelope.item, version: known.newest + 1, space: space,
+        title: known.envelope.title, given.fields, how: .pending, owner: owner,
+        forHost: owner == nil)
     }
     return try write(
-      given, item: given.item, version: 1, space: space, given.fields, how: .new, owner: owner,
-      forHost: owner == nil)
+      given, item: given.item, version: 1, space: space, title: nil, given.fields, how: .new,
+      owner: owner, forHost: owner == nil)
   }
 
   /// What the new words do not name stays as it was: a new password leaves the code seed alone.
@@ -201,22 +205,26 @@ public final class VaultSealer: NamespaceHandling {
     let isAlways = state.now.chosen(known.envelope.item).choice == .always
     return try write(
       given, item: known.envelope.item, version: known.newest + 1, space: known.envelope.space,
-      fields, how: .version, owner: owner, forHost: owner == nil || isAlways)
+      title: known.envelope.title, fields, how: .version, owner: owner,
+      forHost: owner == nil || isAlways)
   }
 
+  /// `title`: of the version before. A later one keeps it, as the owner knows the item by that name.
   private func write(
-    _ given: Given, item: String, version: Int, space: String, _ fields: [VaultFieldBytes],
-    how: VaultSealed.How, owner: P256.KeyAgreement.PublicKey?, forHost: Bool
+    _ given: Given, item: String, version: Int, space: String, title: String?,
+    _ fields: [VaultFieldBytes], how: VaultSealed.How, owner: P256.KeyAgreement.PublicKey?,
+    forHost: Bool
   ) throws -> VaultSealed {
+    let title = title ?? given.title
     let key = SymmetricKey(size: .bits256)
     let names = fields.map { VaultFieldName(name: $0.name, secret: $0.secret) }
     let installation = try ownInstallation()
     let header = VaultBox.header(
       installation: installation, item: item, version: version, space: space, kind: given.kind,
-      fields: names)
+      title: title, fields: names)
     let envelope = VaultEnvelope(
       installation: installation, item: item, version: version, space: space, kind: given.kind,
-      fields: names,
+      title: title, fields: names,
       sealed: try VaultBox.seal(fields, key, header),
       owner: try owner.map { try VaultBox.wrap(key, to: $0, header) })
     let hostWrap = forHost ? try VaultBox.wrap(key, to: try host.publicKey(), header) : nil
@@ -238,7 +246,7 @@ public final class VaultSealer: NamespaceHandling {
     }
     // The daemon asks this of an item only when it is not on "Always" there, so it is so no more here.
     for item in Set(p.items.map(\.envelope.item)) where state.now.chosen(item).choice == .always {
-      try forgetChoice(item)
+      try backToAsk(item)
     }
     return VaultSettleResult(items: try settle(p.items, for: owner))
   }
@@ -270,7 +278,7 @@ public final class VaultSealer: NamespaceHandling {
     }
     let envelope = VaultEnvelope(
       installation: installation, item: e.item, version: e.version, space: e.space, kind: e.kind,
-      fields: e.fields,
+      title: e.title, fields: e.fields,
       sealed: try VaultBox.seal(fields, key, header),
       owner: try VaultBox.wrap(key, to: owner, header))
     undo.replace(key, item: e.item, version: e.version)

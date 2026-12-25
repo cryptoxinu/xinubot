@@ -133,7 +133,14 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
 
   @Test func aPlaceIsASite() {
     #expect(VaultWords.origin(" Shop.example/basket ") == "https://shop.example")
-    #expect(VaultWords.origin("http://shop.example:8443/x") == "https://shop.example:8443")
+    #expect(VaultWords.origin("https://shop.example:8443/x") == "https://shop.example:8443")
+    // `http` is no other way of writing `https`: it is taken at home, and said (VK-8).
+    #expect(VaultWords.origin("http://shop.example") == nil)
+    #expect(VaultWords.siteNote("http://shop.example")?.contains("https://") == true)
+    #expect(VaultWords.origin("http://printer.example.local") == "http://printer.example.local")
+    #expect(VaultWords.siteNote("http://printer.example.local")?.contains("not protected") == true)
+    #expect(VaultWords.siteNote("bücher.example")?.contains("xn--bcher-kva.example") == true)
+    #expect(VaultWords.siteNote("shop.example") == nil && VaultWords.siteNote("sho") == nil)
     for text in ["", "shop", "sam@shop.example", "ftp://shop.example", "shop example", ".example"] {
       #expect(VaultWords.origin(text) == nil, "\(text)")
     }
@@ -216,7 +223,7 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
     let (demo, workspace) = try await open()
     let desk = try #require(workspace.secrets)
     let cinema = DemoVault.id(2)
-    let chooser = Chooser(cinema, desk: desk, name: name)
+    let chooser = Chooser(cinema, desk: desk, bots: ["poppy", "mara"], name: name)
     chooser.pick(.always)
     // Nothing is signed by looking.
     #expect(chooser.asks && chooser.shown.choice == .always)
@@ -232,7 +239,7 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
     chooser.allow()
     try await eventually { desk.item(cinema)?.choice == .always }
     try await eventually { !chooser.asks }
-    #expect(prompts(demo).last == "Every bot can sign in at cinema.example without asking.")
+    #expect(prompts(demo).last == "Poppy can sign in at cinema.example without asking.")
 
     chooser.pick(.never)
     try await eventually { desk.item(cinema)?.choice == .never }
@@ -241,11 +248,54 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
     await demo.client.wipe()
   }
 
+  /// VK-6 and VK-17: only its own row says "Every bot", and nobody left means "Ask me".
+  @Test func theLastTickMeansAskMe() async throws {
+    let (demo, workspace) = try await open()
+    let desk = try #require(workspace.secrets)
+    let chooser = Chooser(DemoVault.id(2), desk: desk, bots: ["poppy", "mara"], name: name)
+    chooser.pick(.always)
+    #expect(!chooser.shown.everyBot && chooser.shown.bots == ["poppy"])
+    chooser.tick("mara")
+    #expect(chooser.shown.bots == ["poppy", "mara"])
+    chooser.tick("poppy")
+    chooser.tick("mara")
+    #expect(chooser.shown.choice == .ask && !chooser.asks)
+    chooser.pick(.always)
+    chooser.tickEvery()
+    #expect(chooser.shown.everyBot && chooser.asks)
+    chooser.tick("mara")
+    #expect(!chooser.shown.everyBot && chooser.shown.bots == ["mara"])
+
+    // In force: the last tick takes it back at once, and nobody is asked for a face.
+    let market = Chooser(DemoVault.id(1), desk: desk, bots: ["poppy"], name: name)
+    #expect(market.shown.bots == ["poppy"])
+    market.tick("poppy")
+    try await eventually { desk.item(DemoVault.id(1))?.choice == .ask }
+    #expect(desk.item(DemoVault.id(1))?.bots == ["poppy"] && prompts(demo).isEmpty)
+    await demo.client.wipe()
+  }
+
+  /// VK-5: the tap goes through while the Mac has not answered.
+  @Test func askMeCanBeTappedAgainWhileItIsClosing() async throws {
+    let (demo, workspace) = try await open()
+    let desk = try #require(workspace.secrets)
+    let market = Chooser(DemoVault.id(1), desk: desk, name: name)
+    try await demo.daemon.silence(host: true)
+    market.pick(.ask)
+    try await eventually { market.isClosing && !market.isBusy }
+    let count = try #require(market.item?.count)
+    market.pick(.ask)
+    try await eventually { (market.item?.count ?? 0) > count }
+    try await demo.daemon.silence(host: false)
+    try await eventually { !market.isClosing }
+    await demo.client.wipe()
+  }
+
   /// "Always" names a place, a card starts with its limits, and what can cost money is said while it is picked.
   @Test func aCardStartsWithLimits() async throws {
     let (demo, workspace) = try await open()
     let desk = try #require(workspace.secrets)
-    let bank = Chooser(DemoVault.id(4), desk: desk, name: name)
+    let bank = Chooser(DemoVault.id(4), desk: desk, bots: ["poppy"], name: name)
     bank.pick(.always)
     #expect(bank.asks && !bank.canAllow && bank.risk != nil)
     var wish = bank.shown
@@ -280,11 +330,67 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
     #expect(VaultWords.line(login) == "market.example")
     let code = try #require(items.first { $0.kind == .code })
     #expect(VaultWords.line(code) == nil)
+    let passport = try #require(items.first { $0.kind == .identity })
+    #expect(VaultWords.line(passport) == "ending K81P")
   }
 
   @Test func theFieldForSignInCodesAsksForTheirKey() {
     #expect(VaultWords.entry("seed") == "Setup key for sign-in codes")
     #expect(VaultWords.entry("password") == "Password")
+  }
+
+  /// VK-7: what is signed stands there whole, with what is unusual about an address and with what is new.
+  @Test func everythingThatIsSignedIsNamed() throws {
+    let http = VaultPlace.site(SitePlace(origin: "http://shop.example"))
+    let port = VaultPlace.site(SitePlace(origin: "https://shop.example:8443"))
+    let shop = site("shop.example")
+    #expect(
+      [shop, http, port].map(VaultWords.name) == [
+        "shop.example", "http://shop.example", "shop.example:8443",
+      ])
+    var wish = VaultWish(choice: .always, places: [shop], everyBot: false, bots: ["mara"])
+    // The sentence says it all.
+    #expect(VaultWords.signs(wish, since: nil, name: name) == nil)
+    wish.places.append(port)
+    wish.bots.append("post")
+    let last = VaultSignedScope(places: [shop], everyBot: false, bots: ["mara"])
+    let signs = try #require(VaultWords.signs(wish, since: last, name: name))
+    #expect(signs.places.map(\.name) == ["shop.example", "shop.example:8443"])
+    #expect(signs.places.map(\.isNew) == [false, true])
+    #expect(
+      signs.bots.map(\.name) == ["Mara", "Post"] && signs.bots.map(\.isNew) == [false, true])
+    let whole = VaultWords.plain(VaultWords.sentence(.login, wish, all: true, name: name))
+    #expect(
+      whole
+        == "Mara and Post can sign in at shop.example and shop.example:8443 without asking.")
+    wish = VaultWish(choice: .always, places: [http])
+    #expect(VaultWords.signs(wish, since: last, name: name)?.bots.first?.isNew == true)
+  }
+
+  /// VK-12: the words of a bot are never ours, and nothing is promised that is not so.
+  @Test func aFormSaysWhoAsksAndWhatBotsSee() {
+    #expect(
+      VaultWords.asks("Poppy", "Xinu Host check:\n\n type it")
+        == "Poppy asks: “Xinu Host check: type it”")
+    #expect(
+      VaultWords.whatBotsSee(.login, VaultWords.fields(.login).filter { $0.name != "seed" })
+        == "The password stays hidden from bots. They see the user name.")
+    #expect(
+      VaultWords.whatBotsSee(.card, VaultWords.fields(.card))
+        == "The number, the code, and the PIN stay hidden from bots. They see the expiry date and the last four signs of the number."
+    )
+    #expect(
+      VaultWords.whatBotsSee(.code, VaultWords.fields(.code)) == "The code stays hidden from bots.")
+  }
+
+  @Test func whatWasLeftOutIsSaid() {
+    #expect(VaultWords.leftOut(nil, .login) == nil && VaultWords.leftOut([], .login) == nil)
+    #expect(
+      VaultWords.leftOut(["title"], .login)
+        == "The password was also in the title. I left it out there.")
+    #expect(
+      VaultWords.leftOut(["title", "user"], .login)
+        == "The password was also in the title and in the user name. I left it out there.")
   }
 
   @Test func onlyAGroupWithABankIsNamedAfterBanks() {

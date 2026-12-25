@@ -69,11 +69,15 @@ struct VaultSignature {
 }
 
 extension VaultSealer {
-  /// The public halves alone.
-  func keys() throws -> VaultKeysResult {
+  /// The public halves alone, and for an item what is chosen for it here.
+  func keys(of item: String? = nil) throws -> VaultKeysResult {
     VaultKeysResult(
       hostPub: base64url(try host.publicKey().x963Representation),
-      ownerPub: try ownerKey().map { base64url($0.x963Representation) })
+      ownerPub: try ownerKey().map { base64url($0.x963Representation) },
+      chosen: item.map {
+        let its = state.now.chosen($0)
+        return VaultHeld(choice: its.choice, count: its.count)
+      })
   }
 
   /// The owner's key, once. Another one comes only with every item sealed again for it.

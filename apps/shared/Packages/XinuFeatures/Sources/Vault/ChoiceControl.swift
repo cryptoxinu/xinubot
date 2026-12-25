@@ -18,6 +18,8 @@ struct ChoiceControl<Meaning: View>: View {
   let pick: (VaultChoice) -> Void
   let allow: () -> Void
   let back: () -> Void
+  /// All that is signed, when the sentence does not name all of it.
+  var signs: VaultWords.Signs?
   @ViewBuilder let meaning: Meaning
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -26,6 +28,7 @@ struct ChoiceControl<Meaning: View>: View {
   var body: some View {
     VStack(alignment: .leading, spacing: Space.m) {
       meaning
+      if asks, let signs { SignedList(signs: signs, id: id) }
       if asks, let risk {
         Text(verbatim: risk).font(Letters.second).foregroundStyle(Tint.text2)
           .fixedSize(horizontal: false, vertical: true)
@@ -49,6 +52,34 @@ struct ChoiceControl<Meaning: View>: View {
     .disabled(isBusy)
     .sensoryFeedback(.selection, trigger: picked)
     .animation(Motion.unless(reduceMotion), value: asks)
+  }
+}
+
+/// Every place and every bot that "Allow" would sign, and what is new since the owner last signed for this.
+private struct SignedList: View {
+  let signs: VaultWords.Signs
+  let id: String
+
+  var body: some View {
+    Facts {
+      row("Where", signs.places)
+      row("Who", signs.bots)
+    }
+    .accessibilityIdentifier("\(id).signs")
+  }
+
+  private func row(_ title: LocalizedStringKey, _ lines: [VaultWords.Signs.Line]) -> some View {
+    FactRow(Text(title)) {
+      VStack(alignment: .trailing, spacing: Space.tight) {
+        ForEach(lines, id: \.name) { line in
+          VStack(alignment: .trailing, spacing: 0) {
+            Text(verbatim: line.name).exactly()
+            if line.isNew { Text("New").font(Letters.small).foregroundStyle(Tint.danger) }
+          }
+          .accessibilityElement(children: .combine)
+        }
+      }
+    }
   }
 }
 

@@ -28,7 +28,8 @@ private struct Bench {
   }
   func seal(
     _ fields: [(String, String)], item: Int = 1, kind: String = "login", said: [String] = ["a / b"],
-    known: [VaultKnown] = [], space: String = "personal", by other: VaultSealer? = nil
+    known: [VaultKnown] = [], space: String = "personal", title: String? = nil,
+    by other: VaultSealer? = nil
   ) async throws -> VaultSealed {
     let list = fields.map { name, value in
       JSONValue.object([
@@ -36,10 +37,11 @@ private struct Bench {
         "value": .string(value), "ending": .bool(name == "number"),
       ])
     }
-    let one: JSONObject = [
+    var one: JSONObject = [
       "item": .string(itemId(item)), "kind": .string(kind), "fields": .array(list),
       "said": .array(said.map { .string($0) }), "known": try jsonValue(known),
     ]
+    one["title"] = title.map { .string($0) }
     let answer = try await (other ?? sealer).handle(
       .vaultSeal,
       .object([
@@ -127,6 +129,30 @@ private let login = [("site", "shop.example"), ("user", "sam"), ("password", "ma
       #expect(throws: VaultBroken.self) {
         try VaultBox.openSaid(s.said, key, VaultBox.header(other))
       }
+    }
+  }
+
+  @Test func theNameIsBoundAndALaterVersionKeepsIt() async throws {
+    let b = try Bench()
+    let first = try await b.seal(login, title: "Harbour Cinema")
+    var e = try #require(first.envelope)
+    #expect(e.title == "Harbour Cinema")
+    let new = [("site", "shop.example"), ("user", "sam"), ("password", "made-Up-10")]
+    let second = try await b.seal(new, known: [b.known(first)], title: "Login")
+    #expect(second.how == .version && second.envelope?.title == "Harbour Cinema")
+    try b.setUp()
+    let settled = try await b.sealer.handle(
+      .vaultSettle,
+      try jsonValue(
+        VaultSettleParams(items: [
+          .init(envelope: e, hostWrap: #require(first.hostWrap), said: [])
+        ])))
+    let sealed = try fromJSON(VaultSettleResult.self, settled).items.first?.envelope
+    #expect(sealed?.title == "Harbour Cinema")
+    // Another name on the same seal does not open.
+    e.title = "Lantern Library"
+    #expect(throws: VaultBroken()) {
+      try VaultBox.unwrap(first.hostWrap!, with: b.host, VaultBox.header(e))
     }
   }
 
@@ -465,7 +491,7 @@ private let login = [("site", "shop.example"), ("user", "sam"), ("password", "ma
     let vault = MemoryVault()
     let header = VaultBox.header(
       installation: base64url(Data(repeating: 1, count: 16)), item: itemId(1), version: 1,
-      space: "personal", kind: .note, fields: [])
+      space: "personal", kind: .note, title: nil, fields: [])
     let key = SymmetricKey(size: .bits256)
     let wrap = try VaultBox.wrap(key, to: EnclaveHostKey(vault: vault).publicKey(), header)
     // Another start of the helper finds the same key by its handle.

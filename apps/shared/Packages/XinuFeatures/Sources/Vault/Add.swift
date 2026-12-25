@@ -85,6 +85,7 @@ struct VaultAddView: View {
             kind == .login ? "Its site, like shop.example" : "A shop where it is used", text: $site
           )
           .plainEntry().entryLook().accessibilityIdentifier("vault.new.site")
+          SiteNote(typed: site)
         }
       }
       MaskedFields(fields: fields, id: "vault.new", typed: $typed)

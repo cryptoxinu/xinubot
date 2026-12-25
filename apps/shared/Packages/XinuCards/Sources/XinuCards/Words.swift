@@ -151,6 +151,12 @@ public enum Words {
     case .needsLink: "This needs a connection to your Mac. Nothing was done."
     case .changed: "This changed since you opened it. Look at it again."
     case .broken: "This does not open. Nothing was shown."
+    case .another:
+      "Your Mac keeps something else under this name, so nothing was allowed. Remove it and add it again."
+    case .renamed(let name):
+      name.isEmpty
+        ? "This had no name when it was kept. Look at it, and allow it if it is the right one."
+        : "This was kept as “\(name)”. Allow it if that is the right one."
     }
   }
 

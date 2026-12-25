@@ -135,7 +135,7 @@ struct VaultRows: View {
       ListRow(Text(verbatim: item.title), line: Text(verbatim: VaultWords.hint(item))) {
         VaultFace(VaultWords.face(item))
       } end: {
-        Text(verbatim: VaultWords.word(item.choice))
+        Text(verbatim: VaultWords.state(item))
           .fontWeight(item.choice == .always ? .medium : nil)
           .foregroundStyle(item.choice == .always ? Tint.ink : Tint.text2)
       }
@@ -146,7 +146,7 @@ struct VaultRows: View {
     .accessibilityElement(children: .ignore)
     .accessibilityAddTraits(item.id == selected ? [.isButton, .isSelected] : .isButton)
     .accessibilityLabel(
-      "\(item.title), \(VaultWords.hint(item)), bots may use: \(VaultWords.word(item.choice))"
+      "\(item.title), \(VaultWords.hint(item)), bots may use: \(VaultWords.state(item))"
     )
     .accessibilityIdentifier("vault.item.\(item.id)")
   }

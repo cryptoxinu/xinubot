@@ -13,6 +13,8 @@
       var values: [(name: String, secret: Bool, value: String)]
       var envelope: VaultEnvelope?
       var key: SymmetricKey?
+      /// What it was called when it was sealed first.
+      var name: String?
     }
 
     static let installation = "made-up-vault"
@@ -41,10 +43,12 @@
       guard let ownerPub, let point = bytes(ofBase64url: ownerPub) else { return }
       let owner = try P256.KeyAgreement.PublicKey(x963Representation: point)
       let (item, values) = (kept[index].item, kept[index].values)
+      let name = kept[index].name ?? item.title
+      kept[index].name = name
       let names = values.map { VaultFieldName(name: $0.name, secret: $0.secret) }
       let header = VaultBox.header(
         installation: Self.installation, item: item.id, version: item.version, space: item.space,
-        kind: item.kind, fields: names)
+        kind: item.kind, title: name, fields: names)
       let key = SymmetricKey(size: .bits256)
       let fields = values.map {
         VaultFieldBytes(
@@ -52,7 +56,7 @@
       }
       kept[index].envelope = VaultEnvelope(
         installation: Self.installation, item: item.id, version: item.version, space: item.space,
-        kind: item.kind, fields: names, sealed: try VaultBox.seal(fields, key, header),
+        kind: item.kind, title: name, fields: names, sealed: try VaultBox.seal(fields, key, header),
         owner: try VaultBox.wrap(key, to: owner, header))
       kept[index].key = key
       kept[index].item.isProvisional = false
@@ -85,6 +89,7 @@
     mutating func choose(_ id: ItemId, _ signed: OwnerVaultChoice) throws {
       let index = try index(id)
       guard signed.item == id else { throw Refusal(.approvalMismatch) }
+      guard signed.count == kept[index].item.count + 1 else { throw Refusal(.conflict) }
       ways[id] = nil
       if signed.choice == .always {
         guard signed.version == kept[index].item.version else { throw Refusal(.conflict) }
@@ -100,6 +105,12 @@
       kept[index].item.places = signed.places
       (kept[index].item.everyBot, kept[index].item.bots) = (signed.everyBot, signed.bots)
       kept[index].item.limit = signed.limit
+      kept[index].item.count = signed.count
+      kept[index].item.closing = nil
+      if signed.choice == .always {
+        kept[index].item.lastSigned = VaultSignedScope(
+          places: signed.places, everyBot: signed.everyBot, bots: signed.bots)
+      }
     }
 
     mutating func choose(_ id: ItemId, _ request: VaultChoiceRequest) throws {
@@ -111,14 +122,29 @@
         new <= old
       else { throw Refusal(.needsApproval) }
       kept[index].item.choice = choice
+      kept[index].item.count += 1
       if let places = request.places { kept[index].item.places = places }
       if let everyBot = request.everyBot { kept[index].item.everyBot = everyBot }
       if let bots = request.bots { kept[index].item.bots = bots }
       if let limit = request.limit { kept[index].item.limit = limit }
-      if ways[id] != nil, choice != .always {
-        ways[id] = nil
-        kept[index].item.version += 1
-        try seal(index)
+      // The row says it at once, and Xinu Host as soon as it answers.
+      kept[index].item.closing = hostIsSilent ? true : nil
+      try close(index)
+    }
+
+    private mutating func close(_ index: Int) throws {
+      let item = kept[index].item
+      guard !hostIsSilent, ways[item.id] != nil, item.choice != .always else { return }
+      ways[item.id] = nil
+      kept[index].item.version += 1
+      try seal(index)
+    }
+
+    /// What waited for Xinu Host is brought to it.
+    mutating func settle() throws {
+      for index in kept.indices where kept[index].item.closing == true {
+        kept[index].item.closing = nil
+        try close(index)
       }
     }
   }
@@ -153,7 +179,15 @@
     public var vaultItems: [VaultItem] { room.kept.map(\.item) }
     /// The items that the Mac could open by itself now.
     public var openToTheMac: Set<ItemId> { Set(room.ways.keys) }
-    public func silence(host: Bool) { room.hostIsSilent = host }
+    public func silence(host: Bool) throws {
+      room.hostIsSilent = host
+      guard !host else { return }
+      let waiting = room.kept.map(\.item).filter { $0.closing == true }
+      try room.settle()
+      for item in waiting {
+        append(.vaultChanged(VaultChanged(chip: Self.chip(item), version: item.version)), in: nil)
+      }
+    }
 
     static func chip(_ item: VaultItem) -> VaultChip {
       VaultChip(item: item.id, kind: item.kind, title: item.title, hint: item.hint)
@@ -191,7 +225,7 @@
     }
 
     /// `POST /secrets/vault`. The title is made from the kind, as the real one does without a better one.
-    func add(_ request: VaultAddRequest) throws -> VaultChip {
+    func add(_ request: VaultAddRequest) throws -> VaultAddAnswer {
       let kind = request.item?.kind ?? .login
       let known = ["user", "expiry", "routing", "network"]
       let values =
@@ -199,17 +233,24 @@
           (name: $0.name, secret: !known.contains($0.name), value: $0.value)
         } ?? [(name: "password", secret: true, value: request.words?.secret ?? "")]
       let site = request.item?.site.map { [VaultPlace.site(SitePlace(origin: $0))] }
+      // The real one looks at the open fields as well.
+      let typed = request.item?.title
+      let secrets = values.filter { $0.secret && $0.value.count >= 4 }.map(\.value)
+      let title = typed.map { title in
+        secrets.reduce(title) { $0.replacingOccurrences(of: $1, with: "") }
+          .trimmingCharacters(in: .whitespaces)
+      }
       let time = Date().millis
       let item = VaultItem(
         id: id("itm"), space: request.item?.space ?? "personal", kind: kind,
-        title: request.item?.title ?? request.item?.site ?? "Password", hint: VaultHint(),
+        title: title ?? request.item?.site ?? "Password", hint: VaultHint(),
         fields: values.map {
           VaultFieldShown(name: $0.name, secret: $0.secret, value: $0.secret ? nil : $0.value)
         },
-        places: site ?? [], everyBot: true, bots: [], version: 1, choice: .ask,
+        places: site ?? [], everyBot: true, bots: [], version: 1, choice: .ask, count: 0,
         isProvisional: room.ownerPub == nil, uses: 0, createdAt: time, updatedAt: time)
       try keep(item, values)
-      return Self.chip(item)
+      return VaultAddAnswer(chip: Self.chip(item), leftOut: title == typed ? nil : ["title"])
     }
   }
 #endif

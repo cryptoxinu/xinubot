@@ -87,20 +87,22 @@ public enum VaultBox {
 
   // MARK: The parts of an envelope
 
-  /// Everything beside the value: another vault, item, version, space, kind or name of a field does not open.
+  /// Everything beside the value: another vault, item, version, space, kind, title or name of a field does not open. An
+  /// item without a title has an empty one here.
   public static func header(
     installation: String, item: String, version: Int, space: String, kind: VaultKind,
-    fields: [VaultFieldName]
+    title: String?, fields: [VaultFieldName]
   ) -> Data {
     let names = fields.flatMap { [$0.name, $0.secret ? "secret" : "plain"] }
     return pack(
-      (["xinu-vault/1", installation, item, String(version), space, kind.rawValue] + names)
+      (["xinu-vault/1", installation, item, String(version), space, kind.rawValue, title ?? ""]
+        + names)
         .map { Data($0.utf8) })
   }
   public static func header(_ e: VaultEnvelope) -> Data {
     header(
       installation: e.installation, item: e.item, version: e.version, space: e.space, kind: e.kind,
-      fields: e.fields)
+      title: e.title, fields: e.fields)
   }
 
   public static func seal(_ fields: [VaultFieldBytes], _ key: SymmetricKey, _ header: Data) throws

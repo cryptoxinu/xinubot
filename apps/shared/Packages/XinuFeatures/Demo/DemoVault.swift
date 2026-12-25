@@ -57,7 +57,10 @@
           fields: values.map {
             VaultFieldShown(name: $0.name, secret: $0.secret, value: $0.secret ? nil : $0.value)
           }, places: places, everyBot: bots.isEmpty, bots: bots, version: 1, choice: choice,
-          limit: limit, isProvisional: true, uses: log.count, lastUse: log.first,
+          limit: limit, count: choice == .ask ? 0 : 1,
+          lastSigned: choice == .always
+            ? VaultSignedScope(places: places, everyBot: bots.isEmpty, bots: bots) : nil,
+          isProvisional: true, uses: log.count, lastUse: log.first,
           createdAt: time, updatedAt: time), values: values, log: log)
     }
 

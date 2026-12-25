@@ -10,14 +10,19 @@ final class Chooser {
   let id: ItemId
   private let desk: VaultDesk
   private let name: (Slug) -> String
+  private let bots: [Slug]
   /// Looked at and not in force.
   private(set) var wish: VaultWish?
   private(set) var isBusy = false
-  var problem: String?
+  private(set) var problem: String?
+  /// What the item was called when it was kept, once the owner was shown it.
+  private var former: String?
 
-  init(_ id: ItemId, desk: VaultDesk, name: @escaping (Slug) -> String) {
+  /// `bots`: those of the owner, the one they talk to most first.
+  init(_ id: ItemId, desk: VaultDesk, bots: [Slug] = [], name: @escaping (Slug) -> String) {
     self.id = id
     self.desk = desk
+    self.bots = bots
     self.name = name
   }
 
@@ -29,15 +34,54 @@ final class Chooser {
     VaultWords.sentence(item?.kind ?? .note, shown, name: name)
   }
   /// "Always" without a place would be anywhere, and that is never what the sentence says.
-  var canAllow: Bool { shown.choice != .always || !shown.places.isEmpty }
+  var canAllow: Bool {
+    shown.choice != .always
+      || !shown.places.isEmpty && (shown.everyBot || !shown.bots.isEmpty)
+  }
+  /// Xinu Host has not answered yet, so bots may still be let in there.
+  var isClosing: Bool { item?.closing == true }
+  /// Everything that "Allow" would sign, while it is on the screen. Nil when the sentence names all of it already.
+  var signs: VaultWords.Signs? {
+    guard asks, shown.choice == .always, let item else { return nil }
+    return VaultWords.signs(shown, since: item.lastSigned, name: name)
+  }
 
   func pick(_ choice: VaultChoice) {
-    guard choice != inForce.choice else { return back() }
+    guard choice != inForce.choice else {
+      // The tap goes through while it is closing: the owner sees that it does not hold yet.
+      if isClosing, !asks { send(inForce) } else { back() }
+      return
+    }
     var next = shown
     next.choice = choice
+    // "Always" is for the bot that needs it, never for those that come later as well (VK-17).
+    if choice == .always, next.everyBot {
+      next.everyBot = false
+      next.bots = (item?.lastUse?.bot ?? bots.first).map { [$0] } ?? []
+    }
     if choice == .always, item?.kind == .card, next.limit == nil {
       next.limit = VaultWords.firstLimit()
     }
+    change(next)
+  }
+
+  /// A tick at a bot. "Every bot" is chosen by its own row alone, and the last tick that goes means "Ask me" (VK-6).
+  func tick(_ bot: Slug) {
+    var next = shown
+    if next.everyBot {
+      (next.everyBot, next.bots) = (false, [bot])
+    } else if next.bots == [bot] {
+      return pick(.ask)
+    } else if let index = next.bots.firstIndex(of: bot) {
+      next.bots.remove(at: index)
+    } else {
+      next.bots.append(bot)
+    }
+    change(next)
+  }
+  func tickEvery() {
+    var next = shown
+    (next.everyBot, next.bots) = (true, [])
     change(next)
   }
 
@@ -54,8 +98,7 @@ final class Chooser {
   }
 
   func back() {
-    wish = nil
-    problem = nil
+    (wish, problem, former) = (nil, nil, nil)
   }
 
   func allow() {
@@ -73,12 +116,15 @@ final class Chooser {
       defer { isBusy = false }
       do {
         try await desk.choose(
-          next, for: item,
-          reason: VaultWords.plain(VaultWords.sentence(item.kind, next, name: name)))
-        wish = nil
+          next, for: item, former: former,
+          reason: VaultWords.plain(VaultWords.sentence(item.kind, next, all: true, name: name)))
+        (wish, former) = (nil, nil)
       } catch WorkspaceError.notSigned {
         // The owner closed the prompt. What they picked stays to be allowed.
-      } catch { problem = Words.problem(error) }
+      } catch {
+        if case VaultProblem.renamed(let name) = error { former = name }
+        problem = Words.problem(error)
+      }
     }
   }
 }

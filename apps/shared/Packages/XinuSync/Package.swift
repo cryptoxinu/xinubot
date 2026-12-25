@@ -20,6 +20,7 @@ let package = Package(
         .product(name: "XinuSigning", package: "XinuProtocol"),
         .product(name: "XinuVaultBox", package: "XinuProtocol"),
         .product(name: "XinuPlatform", package: "XinuPlatform"),
+        .product(name: "XinuCompat", package: "XinuPlatform"),
         .product(name: "XinuSecurity", package: "XinuSecurity"),
         .product(name: "XinuVerify", package: "XinuSecurity"),
       ]),

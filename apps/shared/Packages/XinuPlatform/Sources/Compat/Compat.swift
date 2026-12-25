@@ -23,6 +23,15 @@ public enum Compat {
       .map { Image(decorative: $0, scale: 1) }
   }
 
+  /// Told when another app comes to the front, on the Mac. The phone tells it by its session, with more than this.
+  public static let leftFront: Notification.Name? = {
+    #if canImport(UIKit)
+      nil
+    #else
+      NSApplication.didResignActiveNotification
+    #endif
+  }()
+
   public static func symbolExists(_ name: String) -> Bool {
     #if canImport(UIKit)
       UIImage(systemName: name) != nil

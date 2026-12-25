@@ -68,7 +68,10 @@ export class PairOfKeys {
     return createHmac('sha256', this.secret).update(`${recipient}\n${vaultPub}`).digest('base64url');
   }
   /** Lets a device into the vault, or the paper key. */
-  letIn(recipient: string, vaultPub: string): { deviceId: string; vaultPub: string; wrap: string; proof: string } {
+  letIn(
+    recipient: string,
+    vaultPub: string,
+  ): { deviceId: string; vaultPub: string; wrap: string; proof: string } {
     const wrap = sealFor(vaultPub, this.secret);
     return { deviceId: recipient, vaultPub, wrap, proof: this.proof(recipient, vaultPub) };
   }

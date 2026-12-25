@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import XinuCompat
 import XinuPlatform
 import XinuProtocol
 import XinuStore
@@ -24,6 +25,10 @@ public enum VaultProblem: Error, Equatable {
   case changed
   /// What came does not open, or is another item than the one that was asked for.
   case broken
+  /// The item is sealed as something else than the list says: another kind, space or field (VK-15).
+  case another
+  /// It was called this when it was sealed. The owner looks at that name before they sign for it.
+  case renamed(String)
 }
 
 /// What the owner wants bots to be allowed with an item.
@@ -101,6 +106,8 @@ public final class VaultDesk {
   /// So long a value stays, and what the owner can set instead.
   public nonisolated static let usualTime = 60
   public nonisolated static let times = [15, 30, 60, 120]
+  /// So much of an open field the daemon puts into the list, less a letter that would be cut in two.
+  private nonisolated static let longestShown = 319
 
   public private(set) var content = VaultContent()
   /// The last try to read the list failed.
@@ -108,6 +115,8 @@ public final class VaultDesk {
   public private(set) var shown: ShownItem?
   /// Goes up when the app is no longer in front. A form that holds typed secrets clears itself then.
   public private(set) var leaves = 0
+  /// Where the secret stood too when an item was typed in: the title, or an open field. The Mac left it out there.
+  public private(set) var leftOut: [ItemId: [String]] = [:]
 
   @ObservationIgnored private weak var workspace: Workspace?
   @ObservationIgnored private let store: Store
@@ -116,6 +125,7 @@ public final class VaultDesk {
   @ObservationIgnored private var hiding: Task<Void, Never>?
   @ObservationIgnored private var watching: Task<Void, Never>?
   @ObservationIgnored private var reading: Task<Void, Never>?
+  @ObservationIgnored private var following: Task<Void, Never>?
   @ObservationIgnored private var readUpTo = -1
 
   init(workspace: Workspace, store: Store, engine: SyncEngine, clock: any Clock<Duration>) {
@@ -137,11 +147,20 @@ public final class VaultDesk {
         if content.changes != readUpTo { refresh() }
       }
     }
+    // The phone hears of this by its session. On the Mac another app can stand in front while this one goes on, so only
+    // what is shown goes (VK-18).
+    guard let name = Compat.leftFront else { return }
+    following = Task { [weak self] in
+      for await _ in NotificationCenter.default.notifications(named: name).map({ _ in }) {
+        self?.hide()
+      }
+    }
   }
 
   func close() {
     watching?.cancel()
     reading?.cancel()
+    following?.cancel()
     hide()
   }
 
@@ -221,22 +240,54 @@ public final class VaultDesk {
 
   /// Opens an item under one gesture. Before the vault is set up the same gesture signs that first.
   private func opened<T: Sendable>(
-    _ item: VaultItem, _ use: GestureUse, reason: String,
+    _ item: VaultItem, _ use: GestureUse, former: String? = nil, reason: String,
     _ work: @escaping @Sendable (OwnerKey, VaultEnvelopeAnswer, any OwnerGesture) throws -> T
   ) async throws -> T {
     guard let workspace else { throw VaultProblem.needsLink }
     guard content.isSetUp else {
       let (owner, gesture) = try await workspace.setUpVault(reason: reason)
       await read()
-      return try await Self.apart { try work(owner, $0, $1) }(sealedSoon(item), gesture)
+      let sealed = try await sealedSoon(item)
+      if use == .openAndSign { try Self.compare(sealed.envelope, with: item, former: former) }
+      return try await Self.apart { try work(owner, $0, $1) }(sealed, gesture)
     }
     guard content.opens else { throw VaultProblem.cannotOpen }
     // First what is opened, then the face: nobody is asked for one in vain.
     let sealed = try await sealed(item)
+    if use == .openAndSign { try Self.compare(sealed.envelope, with: item, former: former) }
     let gesture = try await workspace.gesture(use, reason: reason)
     return try await Self.apart {
       try work(OwnerKey($0.ownerWrap, for: $0.ownerPub, with: $1), $0, $1)
     }(sealed, gesture)
+  }
+
+  /// What the owner signs for is what they see: the list comes from the daemon, and the words of the seal do not open when
+  /// somebody changed them (VK-15).
+  private static func compare(_ e: VaultEnvelope, with item: VaultItem, former: String?) throws {
+    guard e.version == item.version else { throw VaultProblem.changed }
+    let shown = item.fields.map { VaultFieldName(name: $0.name, secret: $0.secret) }
+    guard e.kind == item.kind, e.space == item.space,
+      Set(e.fields.map(Name.init)) == Set(shown.map(Name.init))
+    else { throw VaultProblem.another }
+    let title = e.title ?? ""
+    guard title == item.title || title == former else { throw VaultProblem.renamed(title) }
+  }
+  private struct Name: Hashable {
+    let name: String
+    let secret: Bool
+    init(_ field: VaultFieldName) { (name, secret) = (field.name, field.secret) }
+  }
+
+  /// The open fields too: the user name on the page is the one in the seal.
+  private nonisolated static func compare(_ values: [VaultFieldBytes], with item: VaultItem) throws
+  {
+    for field in item.fields where !field.secret {
+      let sealed = try values.first { $0.name == field.name }?.value.text()
+      // The list has the first part of a long one.
+      guard let sealed, let shown = field.value,
+        sealed == shown || (shown.utf16.count >= Self.longestShown && sealed.hasPrefix(shown))
+      else { throw VaultProblem.another }
+    }
   }
 
   /// Beside the main actor: a key of the Enclave takes its time, and the system may ask there once more.
@@ -275,8 +326,11 @@ public final class VaultDesk {
 
   // MARK: The choice
 
-  /// Holds at the Mac before it returns. What lets bots do more is signed; the rest needs no face.
-  public func choose(_ wish: VaultWish, for item: VaultItem, reason: String) async throws {
+  /// What lets bots do more is signed, and holds at the Mac before it returns. The rest needs no face, and while Xinu
+  /// Host does not answer the item is `closing`. `former`: the other name of the item that the owner was shown.
+  public func choose(
+    _ wish: VaultWish, for item: VaultItem, former: String? = nil, reason: String
+  ) async throws {
     if !wish.isWider(than: item) {
       do { return try await sendChoice(item, fields(wish)) } catch let error as DaemonError
         where error.code == .needsApproval
@@ -287,9 +341,9 @@ public final class VaultDesk {
     guard let workspace else { throw VaultProblem.needsLink }
     let signed: OwnerSigned
     if wish.choice == .always {
-      let (wrap, gesture) = try await opened(item, .openAndSign, reason: reason) {
+      let (wrap, gesture) = try await opened(item, .openAndSign, former: former, reason: reason) {
         owner, sealed, gesture in
-        guard sealed.envelope.version == item.version else { throw VaultProblem.changed }
+        try Self.compare(try owner.open(sealed.envelope), with: item)
         guard let hostPub = sealed.hostPub else { throw VaultProblem.notReady }
         return (try owner.hostWrap(of: sealed.envelope, for: hostPub), gesture)
       }
@@ -304,7 +358,8 @@ public final class VaultDesk {
     .vaultChoice(
       OwnerVaultChoice(
         expiresAt: 0, epoch: 0, deviceId: "", nonce: "", item: item.id, version: item.version,
-        choice: .init(rawValue: wish.choice.rawValue) ?? .never, places: wish.places,
+        count: item.count + 1, choice: .init(rawValue: wish.choice.rawValue) ?? .never,
+        places: wish.places,
         everyBot: wish.everyBot, bots: wish.everyBot ? [] : wish.bots, limit: wish.limit,
         hostWrap: hostWrap))
   }
@@ -361,7 +416,9 @@ public final class VaultDesk {
   /// What was typed into a form. It goes to the Mac at once or not at all, and is kept nowhere here.
   @discardableResult
   public func save(_ given: VaultGivenItem) async throws -> VaultChip {
-    try await add(["item": try json(given)]).chip
+    let answer = try await add(["item": try json(given)])
+    leftOut[answer.chip.item] = answer.leftOut
+    return answer.chip
   }
 
   /// A message with something that was typed under the lock. The thread gets its stand-in.

@@ -44,6 +44,18 @@ struct NotYet: View {
   }
 }
 
+/// What there is to say about an address while it is typed.
+struct SiteNote: View {
+  let typed: String
+
+  var body: some View {
+    if let words = VaultWords.siteNote(typed) {
+      Text(verbatim: words).font(Letters.small).foregroundStyle(Tint.text2)
+        .accessibilityIdentifier("vault.site.note")
+    }
+  }
+}
+
 struct MaskedFields: View {
   let fields: [VaultWords.FieldRow]
   let id: String

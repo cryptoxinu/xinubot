@@ -19,7 +19,12 @@ test('origins: each address is read as the table says, and what is kept reads as
 
 test('origins: only the one way of writing it is an origin', () => {
   for (const other of [
-    ...['https://SHOP.example', 'https://shop.example/', 'https://shop.example:443', 'http://printer.example.local:80'],
+    ...[
+      'https://SHOP.example',
+      'https://shop.example/',
+      'https://shop.example:443',
+      'http://printer.example.local:80',
+    ],
     ...[
       'https://bücher.example',
       'https://b%c3%bccher.example',

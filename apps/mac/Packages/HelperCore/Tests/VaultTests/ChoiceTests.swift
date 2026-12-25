@@ -44,7 +44,7 @@ private struct Bench {
   {
     .init(
       expiresAt: later, epoch: epoch, deviceId: phone.id, nonce: nonce, ownerPub: pub ?? owner.pub,
-      wraps: [.init(deviceId: phone.id, vaultPub: "", wrap: "")])
+      wraps: [.init(deviceId: phone.id, vaultPub: "", wrap: "", proof: "")])
   }
   @discardableResult
   func setUp(_ owner: OwnerSigned) async throws -> VaultKeysResult {
@@ -73,19 +73,26 @@ private struct Bench {
   }
   func choiceBody(
     _ choice: OwnerVaultChoice.Choice, _ scope: VaultScope, wrap: String? = nil, version: Int = 1,
-    nonce: String = "n-1"
+    nonce: String = "n-1", count: Int? = nil
   ) -> OwnerVaultChoice {
     .init(
       expiresAt: later, epoch: 7, deviceId: phone.id, nonce: nonce, item: item, version: version,
-      choice: choice, places: scope.places, everyBot: scope.everyBot, bots: scope.bots,
+      count: count ?? next, choice: choice, places: scope.places, everyBot: scope.everyBot,
+      bots: scope.bots,
       limit: scope.limit, hostWrap: wrap)
   }
+  /// The number that the next choice for the item has.
+  var next: Int { state.now.chosen(item).count + 1 }
   func choose(
     _ choice: VaultChoice, _ scope: VaultScope, _ owner: OwnerSigned? = nil,
-    envelope: VaultEnvelope? = nil, open: [VaultSettleItem] = []
+    envelope: VaultEnvelope? = nil, open: [VaultSettleItem] = [], count: Int? = nil
   ) async throws -> VaultChooseResult {
+    let signed = try owner.map {
+      try JSONDecoder().decode(OwnerVaultChoice.self, from: Data($0.body.utf8)).count
+    }
     let params = VaultChooseParams(
-      item: item, choice: choice, scope: scope, owner: owner, envelope: envelope, open: open)
+      item: item, choice: choice, count: count ?? signed ?? next, scope: scope, owner: owner,
+      envelope: envelope, open: open)
     return try fromJSON(
       VaultChooseResult.self, try await sealer.handle(.vaultChoose, try jsonValue(params)))
   }
@@ -247,6 +254,61 @@ private let mara = VaultScope(
     let (b, e) = try await ready()
     _ = try await always(b, e)
     _ = try await b.sealer.handle(.vaultForget, .object(["item": .string(b.item)]))
-    #expect(b.state.now.chosen(b.item).choice == .ask)
+    // The mark stays: neither a signature from before nor a new one is taken for this id (VK-14).
+    #expect(b.state.now.chosen(b.item).gone == true)
+    let wrap = try b.owner.hostWrap(of: e, for: b.hostPub)
+    let late = try b.sign(b.choiceBody(.always, mara, wrap: wrap, nonce: "n-late"))
+    #expect(await lateCode { try await b.choose(.always, mara, late, envelope: e) } == .notFound)
+    #expect(await lateCode { try await b.choose(.ask, mara) } == .notFound)
+    #expect(b.state.now.chosen(b.item).choice == .never)
+  }
+
+  /// The signed "Always" was held back, by a slow line or by a daemon that nobody should trust (VK-4, VK-13).
+  @Test func theLastWordOfTheOwnerWins() async throws {
+    let (b, e) = try await ready()
+    let wrap = try b.owner.hostWrap(of: e, for: b.hostPub)
+    let held = try b.sign(b.choiceBody(.always, mara, wrap: wrap, count: 1))
+    _ = try await b.choose(.never, mara, count: 1)
+    #expect(await lateCode { try await b.choose(.always, mara, held, envelope: e) } == .conflict)
+    // The other way round, the one with the same number that lets bots do less still counts.
+    let second = try b.sign(b.choiceBody(.always, mara, wrap: wrap, nonce: "n-2", count: 2))
+    _ = try await b.choose(.always, mara, second, envelope: e)
+    _ = try await b.choose(.ask, mara, count: 2)
+    #expect(await lateCode { try await b.choose(.always, mara, second, envelope: e) } == .conflict)
+    #expect(await lateCode { try await b.choose(.never, mara, count: 1) } == .conflict)
+    let answer = try await b.sealer.handle(.vaultKeys, .object(["item": .string(b.item)]))
+    #expect(
+      try fromJSON(VaultKeysResult.self, answer).chosen == VaultHeld(choice: .ask, count: 2))
+    // Nor does a clock that is set back after a day bring a used signature back (H3).
+    try b.state.change { $0.used = [:] }
+    #expect(await lateCode { try await b.choose(.always, mara, second, envelope: e) } == .conflict)
+  }
+
+  @Test func theNumberIsPartOfWhatWasSigned() async throws {
+    let (b, e) = try await ready()
+    let wrap = try b.owner.hostWrap(of: e, for: b.hostPub)
+    let signed = try b.sign(b.choiceBody(.always, mara, wrap: wrap, count: 1))
+    #expect(
+      await lateCode { try await b.choose(.always, mara, signed, envelope: e, count: 2) }
+        == .approvalMismatch)
+  }
+
+  @Test func aPlaceIsWrittenInOneWay() async throws {
+    let (b, e) = try await ready()
+    let wrap = try b.owner.hostWrap(of: e, for: b.hostPub)
+    for origin in ["https://Shop.example", "http://shop.example", "https://bücher.example"] {
+      let scope = VaultScope(
+        places: [.site(.init(origin: origin))], everyBot: false, bots: ["mara"])
+      let signed = try b.sign(b.choiceBody(.always, scope, wrap: wrap))
+      #expect(
+        await lateCode { try await b.choose(.always, scope, signed, envelope: e) }
+          == .invalidArgument, "\(origin)")
+    }
+  }
+
+  @Test func aStateFromBeforeTheNumbersIsRead() throws {
+    let old = try JSONDecoder().decode(
+      HelperState.VaultChosen.self, from: Data(#"{"choice":"always"}"#.utf8))
+    #expect(old == .init(choice: .always, count: 0))
   }
 }
