@@ -16,6 +16,11 @@ import { usageOf } from './support/usage.ts';
 import { act, now, pair, withHouse } from './support/with-daemon.ts';
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+/**
+ * Of one core, in percent, for the same few messages (rule 33). A Mac at home takes 0.2. The shared virtual Mac of GitHub
+ * takes three times as long for them, 0.6 to 0.8, so there the limit only shows a program that does more than it should.
+ */
+const AT_REST = process.platform === 'darwin' && process.env['GITHUB_ACTIONS'] === 'true' ? 1.5 : 0.5;
 const p95 = (all: number[]): number => all.sort((a, b) => a - b)[Math.floor(all.length * 0.95)] ?? 0;
 
 test('house.bench: of 1,000 taps on a device of 100 ms, 95 in 100 are done in 300 ms at home and in 700 ms away (R-473)', async (t) => {
@@ -107,7 +112,7 @@ test('house.idle: with 40 devices that rest, nobody asks them anything, and the 
   }
   assert.equal(events.length, told, 'nothing changed, so nothing was told');
   assert.ok(is.rss <= 150, `${is.rss} MB`);
-  assert.ok(share <= 0.5, `${share} percent of a core`);
+  assert.ok(share <= AT_REST, `${share} percent of a core`);
 });
 
 test('house.idle: a still day in xinud asks no device and no model, and 40 parts take under 10 MB (rule 33)', async (t) => {

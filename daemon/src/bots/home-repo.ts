@@ -41,7 +41,7 @@ import {
 } from './home-paths.ts';
 import { MESSAGE, type MadeByHand, keepChanges, madeByHand } from './kept-commits.ts';
 import { finishSwap, rewrite } from './rewrite.ts';
-import { packOf } from './transfer.ts';
+import { bundleOf } from './transfer.ts';
 import { NoPlainFile, type Replaced, WorkFiles } from './work-files.ts';
 
 export type { CommitInfo, LoggedChange } from './home-log.ts';
@@ -128,6 +128,7 @@ export interface HomeRepo {
   versions(path?: string): AsyncIterable<{ path: string; blobId: string; text: string }>;
   /** `also` runs in the transaction that puts the new history in force. */
   rebuildHistory(edit: EditVersion, also?: (t: Tx, r: Rewritten) => void): Promise<Rewritten>;
+  /** With what the owner made by hand beside it, under its names. */
   exportAt(commit: string): Promise<Uint8Array>;
 }
 
@@ -138,7 +139,7 @@ declare module '../host.ts' {
 }
 
 FAULT: defineFaultPoints('home', [
-  ...['home_objects', 'home_recorded', 'home_file', 'home_aside', 'home_files', 'home_locked'],
+  ...['home_objects', 'home_recorded', 'home_files'],
   'home_branch',
   ...['rewrite_objects', 'rewrite_recorded', 'rewrite_committed', 'rewrite_files', 'rewrite_old_away'],
   ...['rewrite_new_in', 'rewrite_old_gone'],
@@ -642,7 +643,7 @@ export class Home implements HomeRepo {
     });
   }
   exportAt(commit: string): Promise<Uint8Array> {
-    return this.#inTurn(() => packOf(this.#git.objects, commit));
+    return this.#inTurn(() => bundleOf(this.#git, commit));
   }
   #inTurn<T>(fn: () => Promise<T>): Promise<T> {
     const turn = this.#queue.then(fn);

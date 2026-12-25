@@ -1,4 +1,5 @@
 import { generateKeyPairSync } from 'node:crypto';
+import { join } from 'node:path';
 import { type Duplex, duplexPair } from 'node:stream';
 import {
   type ErrorCode,
@@ -15,6 +16,7 @@ import {
 } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
 import { helperMethods, validateErrorBody } from '@xinu/proto/validators';
+import { FolderDestination } from '../../src/backup/folder-destination.ts';
 import { HostMemory } from './host-memory.ts';
 import { XinuError } from '../../src/errors.ts';
 import { FakeVault, VaultRefusal } from './fake-vault.ts';
@@ -34,6 +36,8 @@ export interface FakeHelperOptions {
   secrets?: Record<string, string>;
   /** What this Mac remembers from an earlier daemon. */
   memory?: HostMemory;
+  /** The folder that the owner chose for backups, and the data folder. */
+  backup?: { root: string; data: string };
   /** The vault of a Xinu Host that was there before. */
   vault?: FakeVault;
   /** How long each answer waits. */
@@ -193,7 +197,11 @@ export class FakeHelper {
       throw new Refusal('conflict', 'the first call is system.health');
     this.#greeted = true;
     const namespace = name.slice(0, name.lastIndexOf('.'));
-    if (!['system', 'vault'].includes(namespace) && this.#o.switches?.[namespace] !== true)
+    if (
+      !['system', 'vault'].includes(namespace) &&
+      !(namespace === 'backup' && this.#o.backup) &&
+      this.#o.switches?.[namespace] !== true
+    )
       throw new Refusal('permission_missing', `${namespace} is switched off`, { reason: 'switched_off' });
     const given = this.#o.fixtures[method];
     const fixture = typeof given === 'function' ? await given(params) : given;
@@ -203,6 +211,8 @@ export class FakeHelper {
     }
     if (fixture !== undefined) return fixture;
     if (namespace === 'system') return this.#system(method, params);
+    if (namespace === 'backup' && this.#o.backup !== undefined)
+      return this.#backup(this.#o.backup, method, str((params as JsonObject)['name'] ?? params['prefix']));
     if (namespace === 'vault') return this.#vault(method, params);
     throw new Refusal('unsupported', `${name} is not in this build`);
   }
@@ -295,6 +305,22 @@ export class FakeHelper {
         return { verdict: this.memory.closed(p as unknown as PolicyClosed) };
       default:
         throw new Refusal('unsupported', `${method} is not in this build`);
+    }
+  }
+
+  /** As Xinu Host does it: between the outbox or the inbox of the daemon and the one folder, and no other path. */
+  async #backup(at: { root: string; data: string }, method: string, name: string): Promise<Json> {
+    const to = new FolderDestination({ root: at.root, dataDir: at.data });
+    const own = (folder: string): string => join(at.data, 'backup', folder, name);
+    try {
+      if (method === 'backup.stat') return await to.stat();
+      if (method === 'backup.list') return { files: await to.list(name) };
+      if (method === 'backup.put') return { ...(await to.put(name, own('outbox'))) };
+      if (method === 'backup.get') return { ...(await to.get(name, own('inbox'))) };
+      await to.remove(name);
+      return { ok: true };
+    } catch (e) {
+      throw e instanceof XinuError ? new Refusal(e.code, e.message, e.details) : e;
     }
   }
 

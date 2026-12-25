@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { XinuError } from '../errors.ts';
 import type { SqlDriver } from './driver.ts';
+
+FAULT: defineFaultPoints('migrate', ['migration_run', 'migration_done']);
 
 export interface Migration {
   version: number;
@@ -70,7 +73,9 @@ export function migrate(
       );
       put.run([`${RECORD}${m.version}`, digest(m), now]);
       put.run(['schema_version', String(to), now]);
+      FAULT: fault('migration_run');
     });
+    FAULT: fault('migration_done');
   }
   return { from, to };
 }

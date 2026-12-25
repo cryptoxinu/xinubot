@@ -4,10 +4,12 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, write
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import type { Duplex, Readable } from 'node:stream';
 import type { TestContext } from 'node:test';
 import { StoredAuditLog } from '../../../src/audit/log.ts';
+import { type KeyBundle, deriveBundle } from '../../../src/backup/recovery-key.ts';
 import { systemClock } from '../../../src/clock.ts';
 import { createLogger } from '../../../src/log.ts';
 import { NO_PRICE, PriceBook } from '../../../src/models/prices.ts';
@@ -53,6 +55,9 @@ export class Installation {
   readonly dir: DataDir;
   /** A folder that belongs to nobody, as `/tmp` does. Only a planted fault knows of it. */
   readonly shared: string;
+  /** The disk that the owner chose for the backups. Whoever is at the Mac can read it, so only the seal protects it. */
+  readonly disk: string;
+  backupKey!: KeyBundle;
   port = 0;
   /** Where the program lies. An update puts another one in its place. */
   main = MAIN;
@@ -84,6 +89,8 @@ export class Installation {
     this.mark = newMark(id);
     this.folder = join(parent, id);
     this.shared = join(parent, 'shared');
+    this.disk = join(parent, `disk-${id}`);
+    mkdirSync(this.disk);
     this.dir = dataDir(join(this.folder, 'data'));
     for (const name of ['', 'home', 'tmp', 'cache']) mkdirSync(join(this.folder, name), { mode: 0o755 });
   }
@@ -99,7 +106,8 @@ export class Installation {
     this.model = { script, server, clock };
     this.web = await startFixtureWeb(this.#t);
     writeFileSync(this.#authority, this.web.ca);
-    this.#secrets = { [KEY]: `the-key-of-${this.id}` };
+    this.backupKey = await deriveBundle(randomBytes(32));
+    this.#secrets = { [KEY]: `the-key-of-${this.id}`, 'backup.key': JSON.stringify(this.backupKey) };
 
     openDataDir(this.dir.root);
     const redactor = new PatternRedactor();
@@ -168,7 +176,7 @@ export class Installation {
   }
 
   /** The same without waiting, for a start that is to fail. */
-  async launch(o: StartOptions & { data?: string; port?: number } = {}): Promise<void> {
+  async launch(o: StartOptions & { data?: string; port?: number; disk?: string } = {}): Promise<void> {
     const own = [this.folder, ...(this.main === MAIN ? [] : [join(this.main, '..')])];
     const plant = new URL('./plant.ts', import.meta.url);
     if (o.plant !== undefined)
@@ -197,6 +205,7 @@ export class Installation {
     });
     const helper = new FakeHelper({
       ...{ fixtures: {}, stream: p.stdio[3] as Duplex },
+      backup: { root: o.disk ?? this.disk, data: this.dir.root },
       secrets: { ...this.#secrets, ...Object.fromEntries(this.helper?.secrets ?? []) },
       memory: this.#memory,
     });

@@ -22,9 +22,12 @@ export const HOST_MS = 5 * 60 * 1000;
 /** How long an offer is remembered after its end, so that a late answer is still known to be one of an offer. */
 const OFFER_REST_MS = 5 * 60 * 1000;
 
+/** The channel as the modules use it. */
+export type HostClient = Pick<HelperClient, 'call' | 'handle' | 'serve' | 'close'>;
+
 /** What step 2 of a start leaves for the module: the open channel and the key that was read once. */
 export interface HelperLink {
-  client: HelperClient;
+  client: HostClient;
   health: HealthResult;
   identity: IdentityKey;
 }
@@ -58,7 +61,7 @@ function refused(host: Host, e: unknown, event: string, deviceId: string): false
   return false;
 }
 
-const pairingHost = (client: HelperClient, host: Host): PairingHost => ({
+const pairingHost = (client: HostClient, host: Host): PairingHost => ({
   async confirm({ pairingId, request, deviceId, daemonPub }) {
     // The helper works the digits out itself, so ours are not sent.
     const purpose = { kind: 'pair', pairingId, request, deviceId, daemonPub } as const;
@@ -88,7 +91,7 @@ const pairingHost = (client: HelperClient, host: Host): PairingHost => ({
 });
 
 /** The old key ends in any case, also where Xinu Host does not know the one that takes its place. */
-async function retire(client: HelperClient, keyId: string, activates?: string): Promise<void> {
+async function retire(client: HostClient, keyId: string, activates?: string): Promise<void> {
   try {
     await client.call('system.key_retired', { keyId, ...(activates === undefined ? {} : { activates }) });
   } catch (e) {
@@ -104,7 +107,7 @@ const REFUSED: ReadonlySet<string | null> = new Set([
 
 /** What the trust feed tells Xinu Host. A refused enrolment is an answer; without one the feed says it all again. */
 const hostTrust =
-  (client: HelperClient, log: () => Logger) =>
+  (client: HostClient, log: () => Logger) =>
   async (c: TrustChange): Promise<void> => {
     if (c.kind === 'key_retired') return retire(client, c.keyId, c.activates);
     if (c.kind === 'device_revoked') {
@@ -160,7 +163,7 @@ export function helperModule(o: {
   let daily: { cancel(): void } | null = null;
   let next: { cancel(): void } | null = null;
   let stopped = false;
-  const refresh = async (client: HelperClient): Promise<HealthResult> => {
+  const refresh = async (client: HostClient): Promise<HealthResult> => {
     try {
       health = await client.call('system.health', { schemaVersion: o.link().health.schemaVersion });
       return health;
@@ -197,14 +200,18 @@ export function helperModule(o: {
         },
       };
       const hostStatus: HostStatus = { serving: (p) => void (port = p), health: () => health };
+      const others: (() => HealthComponent[])[] = [];
       const healthParts: HealthParts = {
+        also: (rows) => void others.push(rows),
         components: () => [
+          ...others.flatMap((rows) => rows()),
           ...hostComponents(health),
           ...dates.read().notKnown.map((name) => ({ component: `dates.${name}`, state: 'not_known' })),
         ],
         dates: () => dates.read().rows,
       };
       h.provide('helper', client);
+      h.provide('hostAnswers', client);
       h.provide('identity', identity);
       h.provide('pairingHost', pairingHost(client, h));
       h.provide(
@@ -275,7 +282,7 @@ export function helperModule(o: {
 /** The calls that Xinu Host makes for what the owner does at the Mac. None carries content of a thread or card. */
 function answer(
   h: Host,
-  client: HelperClient,
+  client: HostClient,
   o: { port: () => number | null; shutdown: () => void; parts: () => Health[] },
 ): void {
   const by = 'host';
