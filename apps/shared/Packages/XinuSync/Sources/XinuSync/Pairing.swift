@@ -11,8 +11,9 @@ public enum PairingReason: Sendable, Equatable {
   /// The enrolled face changed. The daemon adds an approval key only together with a new device, so both keys are new
   /// and the old device is revoked afterwards. Outbox, ledger and audit head stay.
   case newKeys
-  /// The daemon came back from a backup with a new key. Only a proof by the old key could say that it is the same one,
-  /// and lane L34 adds that. Until then the answer is `alreadyPaired`.
+  /// The daemon came back from a backup with a new key, and proved with the secret of this device that it is the same
+  /// one. The device signs with the key it had and gets a new approval key. Outbox, ledger and audit head stay, and
+  /// the mirror goes. The code that was scanned decides between this and `newKeys`.
   case afterRestore
 }
 
@@ -20,8 +21,11 @@ public enum PairingFailure: Error, Equatable {
   case notACode
   /// The host that answered is not the one whose code was scanned.
   case wrongKey
-  /// The code names another Mac than the one this device belongs to. Unpair first.
+  /// This device belongs to a Mac already. Unpair first.
   case alreadyPaired
+  /// The code names another Mac than the one this device belongs to, and that Mac could not prove that it is the same
+  /// one come back from a backup.
+  case notTheSameMac
   case unreachable
   /// Declined on one of the two screens, or the time ran out.
   case declined
@@ -44,7 +48,7 @@ public final class Pairing {
   }
 
   public private(set) var step: Step = .scan
-  public let reason: PairingReason
+  public private(set) var reason: PairingReason
 
   @ObservationIgnored private let vault: any KeyVault
   /// The pairing that gets new keys. Nil for the first one.
@@ -76,6 +80,7 @@ public final class Pairing {
     let place: HostPlace
     let deviceId: DeviceId
     let keyHash: String
+    let hostSignPub: String?
   }
 
   init(
@@ -109,11 +114,10 @@ public final class Pairing {
       step = .failed(.notACode)
       return
     }
-    // Nobody else gets a word, a greeting included.
-    guard
-      reason == .first || reason == .newKeys && current.map({ code.names($0.daemonPub) }) == true
-    else {
-      step = .failed(.alreadyPaired)
+    // Nobody else gets a word, a greeting included, unless it could be the same Mac after a restore. That one is asked
+    // for its proof before it hears who this is.
+    guard current.map({ code.names($0.daemonPub) || $0.gaveSecret == true }) ?? true else {
+      step = .failed(.notTheSameMac)
       return
     }
     step = .claiming
@@ -178,10 +182,25 @@ public final class Pairing {
     guard code.names(daemonPub) else { throw PairingFailure.wrongKey }
     if let side = hello.tooOld { throw DaemonError.tooOld(side) }
     try checkOwnerIsHere()
-    let keys = current.map { KeyRef(for: $0.pairing) } ?? KeyRef(with: daemonPub)
+    var before: Identity?
+    if let current {
+      let isSame = current.daemonPub == daemonPub
+      if !isSame { try await askForProof(transport, daemonPub, of: current) }
+      try checkOwnerIsHere()
+      reason = isSame ? .newKeys : .afterRestore
+      before = isSame ? nil : current
+    }
+    let keys =
+      current.flatMap { before == nil ? KeyRef(for: $0.pairing) : nil } ?? KeyRef(with: daemonPub)
     try onKeys(self, keys)
     self.keys = keys
-    let signer = try vault.makeDeviceKey(keys)
+    let signer: any DeviceSigner
+    if let before {
+      try vault.carry(from: before.keys, to: keys)
+      signer = try vault.signers(keys).device
+    } else {
+      signer = try vault.makeDeviceKey(keys)
+    }
     let approval = try vault.makeApprovalKey(keys)
     // A host with a name has no use for a link key, and one from before the link refuses what it does not know.
     var linkPub: String?
@@ -193,7 +212,8 @@ public final class Pairing {
       code: code.code, daemonKeyHash: code.daemonKeyHash, name: name, deviceKind: kind,
       signPub: signer.publicKey, approvePub: approval.publicKey,
       linkPub: linkPub,
-      approveKeyKind: PairingBody.ApproveKeyKind(rawValue: vault.approvalKeyKind), rePair: nil)
+      approveKeyKind: PairingBody.ApproveKeyKind(rawValue: vault.approvalKeyKind),
+      rePair: before.map { RePair(deviceId: $0.deviceId, epoch: $0.epoch) })
     let now = now
     let speaks = { (way: any Transport) in
       Daemon(
@@ -218,8 +238,35 @@ public final class Pairing {
       paired = speaks(own)
     }
     claim = Claim(
-      daemon: daemon, paired: paired, place: place, deviceId: deviceId, keyHash: code.daemonKeyHash)
+      daemon: daemon, paired: paired, place: place, deviceId: deviceId, keyHash: code.daemonKeyHash,
+      hostSignPub: code.hostSignPub)
     step = .match(digits: digits)
+  }
+
+  /// Throws unless the daemon holds the secret that this device gave to the one before it. Nothing in the question says
+  /// who asks.
+  private func askForProof(
+    _ transport: any Transport, _ daemonPub: String, of before: Identity
+  ) async throws {
+    let secret = try vault.continuitySecret(before.keys)
+    let isProven: Bool
+    do {
+      isProven = try await ask(twice: true) {
+        try await Daemon.isSuccessor(transport, daemonPub: daemonPub, secret: secret)
+      }
+    } catch let error as DaemonError where Self.neverHeardOf(error) {
+      isProven = false
+    }
+    guard isProven else { throw PairingFailure.notTheSameMac }
+  }
+
+  /// A daemon that does not know the question cannot have come from a backup that holds the answer.
+  private static func neverHeardOf(_ error: DaemonError) -> Bool {
+    switch error {
+    case .refused(let body), .unsigned(let body):
+      [.unsupported, .notFound, .unauthenticated].contains(body.code)
+    default: false
+    }
   }
 
   private func signed(_ body: some Encodable, by signer: any DeviceSigner) throws -> SignedPairing {
@@ -294,6 +341,8 @@ public final class Pairing {
       epoch: status.epoch, keys: keys)
     identity.auditN = current?.auditN
     identity.auditHash = current?.auditHash
+    identity.hostSignPub =
+      claim.hostSignPub ?? (reason == .newKeys ? current?.hostSignPub : nil)
     try await onDone(self, identity)
     step = .done
   }

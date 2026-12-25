@@ -77,7 +77,9 @@ const READS = { most: 4, each: 2 };
 const TAKE_MS = 120_000;
 
 /** All that a connection reaches which came with the key of a pairing code. */
-const PAIRING: ReadonlySet<string> = new Set(['POST /hello', 'POST /pair/complete', 'GET /pair/status']);
+const PAIRING: ReadonlySet<string> = new Set([
+  ...['POST /hello', 'POST /pair/successor', 'POST /pair/complete', 'GET /pair/status'],
+]);
 
 /** A request whose signature was checked. */
 export interface Caller {

@@ -84,7 +84,8 @@ public struct PairingScreen: View {
       } buttons: {
       }
       .sensoryFeedback(.success, trigger: true)
-    case .failed(.alreadyPaired): alreadyPaired
+    case .failed(let failure) where failure == .notTheSameMac || failure == .alreadyPaired:
+      another(failure)
     case .failed(let failure): failed(failure)
     }
   }
@@ -163,10 +164,11 @@ public struct PairingScreen: View {
     }
   }
 
-  private var alreadyPaired: some View {
+  /// What is here belongs to one Mac. The way out is its own code, or an empty device.
+  private func another(_ failure: PairingFailure) -> some View {
     Steps {
-      Hero(.app, state: .waiting, title: Text("Unpair first"))
-      Text(Self.words(.alreadyPaired)).foregroundStyle(Tint.text2)
+      Hero(.app, state: .waiting, title: Text("Another Mac"))
+      Text(Self.words(failure)).foregroundStyle(Tint.text2)
         .accessibilityIdentifier("pairing.failure")
     } buttons: {
       Pill("Scan another code", size: .large, id: "pairing.again") { pairing.again() }
@@ -180,7 +182,9 @@ public struct PairingScreen: View {
     case .wrongKey:
       "The computer that answered is not the one that showed this code. Nothing was sent to it."
     case .alreadyPaired:
-      "This code is from another Mac. This \(Compat.deviceWord) is already paired with one, and nothing was sent to the other. A Mac that was restored from a backup counts as another one too."
+      "This \(Compat.deviceWord) still belongs to a Mac. Unpair it first, then scan again."
+    case .notTheSameMac:
+      "This Mac did not prove that it is the one you paired with, so it was told nothing about this \(Compat.deviceWord). To start afresh with it, unpair first."
     case .unreachable:
       "Cannot reach your bot’s computer. Check that it is on, and that this \(Compat.deviceWord) has internet."
     case .declined: "One side said no, or the time ran out. The new keys are gone."

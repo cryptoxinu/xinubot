@@ -1552,7 +1552,9 @@ Defaults that come with them:
 
 | Lane | Kind | Name | Holds |
 |---|---|---|---|
-| L02, L08, L09a | QR code | `{ v: 1, link: { id, relays: { kind: 'own' \| 'free', url }[] }, daemonKeyHash, code }` | `id` is the host's link key, 64 hexadecimal digits. Replaces `host`; a development build may carry `host` in place of `link` |
+| L02, L08, L09a | QR code | `{ v: 1, link: { id, relays: { kind: 'own' \| 'free', url }[] }, daemonKeyHash, code, hostSign? }` | `id` is the host's link key, 64 hexadecimal digits. Replaces `host`; a development build may carry `host` in place of `link`. `hostSign` is the signing key of Xinu Host, P-256, compressed, as base64url (44 characters); it is missing on a Mac without a Secure Enclave. Xinu Host writes the text itself, in canonical form, from its own keys; of the daemon's it takes the one-time code, and `host` where there is no link |
+| L08, L81b | interface | `HostSigning { publicKey(); sign(text) }` | The key `host.sign` in the Secure Enclave of the host, this device only, never replaced. What it signs names its `kind` |
+| L09a, L81b | app | `Identity.hostSignPub?` | That key as the phone read it, uncompressed. Only a scanned code changes it. Without it nothing that a daemon says of Xinu Host's keys is proven |
 | L02, L09a | signed body | `PairingBody.linkPub` | The device's link key. The same field in a `PairingOffer` |
 | L02 | column | `devices.link_pub?` | That key, `metadata`; it joins section 2 with L02's migration. Empty for a device paired without the link |
 | L02 | interface | `Listener`: a Unix socket `run/gateway.sock`, or `127.0.0.1` in a development build | The gateway does not know which. While a code is open, `run/pairing.sock` beside it takes the connections of the code's key and serves the pairing routes only |

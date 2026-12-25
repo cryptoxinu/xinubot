@@ -10,6 +10,7 @@ import {
   parsePairing,
   parseSignedBody,
   sha256Hex,
+  successorProof,
   verifySignature,
 } from '../../src/signing.ts';
 import { readJson, validatorOf } from '../helpers.ts';
@@ -53,6 +54,14 @@ function verdict(v: Vector): boolean {
       const [secret, hash, offerId] = [value['secret'], value['daemonKeyHash'], value['offerId']].map(String);
       return hostTag(Buffer.from(secret ?? '', 'base64url'), hash ?? '', offerId ?? '') === signature;
     }
+    case 'SuccessorProof': {
+      const [secret, daemonKeyHash = '', nonce = ''] = [
+        value['secret'],
+        value['daemonKeyHash'],
+        value['nonce'],
+      ].map(String);
+      return successorProof(Buffer.from(secret ?? '', 'base64url'), { nonce, daemonKeyHash }) === signature;
+    }
     case 'PairingOffer': {
       const offer = value as unknown as PairingOffer;
       assert.equal(offer.proof, signature);
@@ -71,9 +80,10 @@ function verdict(v: Vector): boolean {
 function canonicalOf(v: Vector): string {
   const value = (typeof v.input === 'string' ? JSON.parse(v.input) : v.input) as Json;
   if (v.type === 'PairingOffer') return offerProofText(value as unknown as PairingOffer);
-  if (v.type !== 'HostTag') return canonicalJson(value);
-  const { daemonKeyHash = '', offerId = '' } = value as JsonObject;
-  return canonicalJson({ daemonKeyHash, offerId });
+  if (v.type !== 'HostTag' && v.type !== 'SuccessorProof') return canonicalJson(value);
+  return canonicalJson(
+    Object.fromEntries(Object.entries(value as JsonObject).filter(([k]) => k !== 'secret')),
+  );
 }
 
 test('signing.vectors: every case gives the listed text, digest and verdict', () => {

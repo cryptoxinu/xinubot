@@ -89,8 +89,8 @@ final class PairingUITests: DemoCase {
     tap("key.notice")
     tap("key.pair_again")
     reads("demo.other_code")
-    seeText("Unpair first")
-    picture("unpair-first")
+    seeText("did not prove that it is the one you paired with")
+    picture("another-mac")
     XCTAssertEqual(fact("keys"), 1)
     tap("pairing.remove")
     let remove = app.buttons["Remove everything"].firstMatch
@@ -99,6 +99,20 @@ final class PairingUITests: DemoCase {
     see("welcome.pair")
     wait(for: "keys", 0)
     XCTAssertFalse(element("bot.poppy").exists)
+  }
+
+  /// The new Mac was made from the backup of the first. One code, and everything goes on.
+  func testAMacInThePlaceOfTheFirstTakesThePhoneBack() {
+    start("talks", trouble: "replaced-mac")
+    tap("link.banner")
+    see("link.pair_again")
+    picture("mac-replaced")
+    tap("link.pair_again")
+    reads("demo.other_code")
+    tap("pairing.match")
+    see("bot.poppy")
+    isGone("link.banner")
+    wait(for: "keys", 1)
   }
 
   func testDataThatStaysBlocksPairing() {
