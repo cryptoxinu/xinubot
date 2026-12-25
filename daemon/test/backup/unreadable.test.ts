@@ -106,7 +106,10 @@ test('clearing.unreadable: a set that stays and cannot be read stops all removin
   lab.to.beforeGet = (name) => {
     if (name === `sets/${old}/manifest.age`) throw trouble('destination_unreadable');
   };
-  const removed = (): string[] => lab.to.calls.filter((c) => c.startsWith('remove '));
+  // Of the sets that these runs leave, only the newest three stay. Nothing that was there before goes.
+  const before = [...lab.sets(), 'blobs/'];
+  const removed = (): string[] =>
+    lab.to.calls.filter((c) => c.startsWith('remove ') && before.some((name) => c.includes(name)));
   for (let day = 0; day < 6; day++) {
     await assert.rejects(b.run('nightly'), reasonIs('destination_unreadable'));
     await b.idle();

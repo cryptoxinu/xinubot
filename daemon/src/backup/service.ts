@@ -18,7 +18,7 @@ import type { DataDir } from '../store/datadir.ts';
 import type { Store } from '../store/index.ts';
 import { claimPlace, installIdIn, metaOf, noteLedger, noteTwin, putMeta } from './claim.ts';
 import { type Destination, reasonOf, trouble } from './destination.ts';
-import { tellOnce } from './health.ts';
+import { DUE_MS, tellOnce } from './health.ts';
 import { BackupIndex, type IndexedSet } from './index.ts';
 import { type Shown, markLost, shownIn } from './let-go.ts';
 import {
@@ -28,8 +28,10 @@ import {
   notePutBack,
   noteRepair,
   noteRemovesNothing,
+  noteUnfinished,
   putBackSince,
   removesNothing,
+  unfinishedSets,
 } from './known.ts';
 import { type BackupManifest, type Kept, type Reason, damaged, readKept, readManifest } from './manifest.ts';
 import { SealedPlace, emptyFolders } from './place.ts';
@@ -62,6 +64,8 @@ FAULT: defineFaultPoints(
 const SPARE = 64 * 1024 * 1024;
 const SNAPSHOT_MS = 15 * 60 * 1000;
 const PARTIAL_MS = 24 * 60 * 60 * 1000;
+/** So many sets whose runs did not end well lie there at most, whole or half. */
+export const UNFINISHED_MAX = 3;
 /** So many new blobs go before the index is written again. */
 const INDEX_EVERY = 100;
 /** At least so many files are opened by the weekly test. */
@@ -301,7 +305,8 @@ export class BackupRunner {
       await this.#enter(r);
       await this.#exchange(r);
       const index = await this.#indexOf(r);
-      const { manifest, bytes } = await this.#publishTwice(r, reason, index);
+      const { manifest, bytes } =
+        (await this.#leftOver(r, reason, index)) ?? (await this.#publishTwice(r, reason, index));
       const mended = await this.#mend(r, index);
       await this.#prune(r, index, manifest.set);
       // From here to the end nothing waits: a new key that ended this run finds no trace of it.
@@ -712,14 +717,81 @@ export class BackupRunner {
 
   // -- A new set
 
+  /**
+   * The set of the run before, when that failed only after it was whole: at a disk that refused something while it was
+   * cleared. Then this run does the rest, and writes no second one within the day.
+   */
+  async #leftOver(r: Run, reason: Reason, index: BackupIndex): Promise<Published | null> {
+    if (reason === 'owner') return null;
+    const name = this.#p.store().readTx(unfinishedSets).at(-1);
+    const s = knownSets(index).find((known) => known.name === name);
+    if (s === undefined || s.epoch !== r.epoch || s.damaged > 0 || isStale(s, this.#purges())) return null;
+    const age = this.#p.clock.now() - s.at;
+    if (age < 0 || age >= DUE_MS || (await this.#check(r, s.name)).some((c) => !c.ok)) return null;
+    return { manifest: await this.#manifest(r, index, s.name), bytes: 0 };
+  }
+
+  /**
+   * Before another set is begun, the half ones of this Mac go, and of the whole ones whose runs did not end well all but
+   * the newest. A disk that takes files and lets none go is not filled: at the limit nothing more is sent there.
+   */
+  async #makeWay(r: Run, index: BackupIndex): Promise<void> {
+    const { clock, store, held } = this.#p;
+    const there = await setsThere(r.place.to);
+    const best = this.newestGood()?.name;
+    const left = store()
+      .readTx(unfinishedSets)
+      .filter((name) => there.has(name) && readSetName(name)?.epoch === r.epoch)
+      .filter((name) => index.sets.get(name)?.kept == null && held?.().includes(name) !== true);
+    const whole = left.filter((name) => index.sets.has(name));
+    const over = whole.filter((n) => n !== best).slice(0, Math.max(0, whole.length - UNFINISHED_MAX + 1));
+    const stays = new Set(left);
+    let refusal: unknown = null;
+    for (const name of [...left.filter((n) => !index.sets.has(n)), ...over]) {
+      goOn(r.signal);
+      try {
+        if (!index.sets.has(name)) await this.#mustBeGone(r, name);
+        await removeSet(r.place.to, name);
+        index.sets.delete(name);
+        stays.delete(name);
+      } catch (e) {
+        if (reasonOf(e) !== 'destination_unreadable') throw e;
+        refusal = e;
+      }
+    }
+    index.save();
+    store().tx((t) => noteUnfinished(t, [...stays], clock.now()));
+    const removed = over.filter((name) => !stays.has(name));
+    if (removed.length > 0) this.#audit({ did: 'prune', sets: removed });
+    if (stays.size >= UNFINISHED_MAX) throw refusal ?? trouble('destination_unreadable');
+  }
+
   async #publishTwice(r: Run, reason: Reason, index: BackupIndex): Promise<Published> {
+    await this.#makeWay(r, index);
     try {
       return await this.#publish(r, reason, index);
     } catch (e) {
       // A sweep may have taken a file that the copy names. Then a new copy does not name it.
-      if (reasonOf(e) !== 'blob_missing' || !(e instanceof SweptBlob)) throw e;
+      const isSwept = reasonOf(e) === 'blob_missing' && e instanceof SweptBlob;
+      const isFull = reasonOf(e) === 'destination_full';
+      if (!isSwept && !(isFull && (await this.#makeRoom(r, index)))) throw e;
+      goOn(r.signal);
       emptyFolders(this.#backup);
       return this.#publish(r, reason, index);
+    }
+  }
+
+  /** What may go anyway goes before the new set when there is no room for it. False: nothing could. */
+  async #makeRoom(r: Run, index: BackupIndex): Promise<boolean> {
+    const best = this.newestGood()?.name;
+    if (best === undefined || this.#p.store().readTx(removesNothing) > 0) return false;
+    try {
+      if ((await this.#check(r, best)).some((c) => !c.ok)) return false;
+      return await this.#clearOld(r, index, best, 'before');
+    } catch (e) {
+      if (reasonOf(e) !== 'destination_unreadable') throw e;
+      this.#p.log.info('backup.no_room_made', { reason: 'destination_unreadable' });
+      return false;
     }
   }
 
@@ -754,6 +826,8 @@ export class BackupRunner {
     }
     const at = await this.#timeOf(r, facts);
     const set = setName(at, facts.epoch, facts.headSeq);
+    // Before its first file, so that whatever comes of it is found again.
+    this.#p.store().tx((t) => noteUnfinished(t, [...unfinishedSets(t), set], this.#p.clock.now()));
     try {
       const files: BackupManifest['files'] = [];
       FAULT: await faultAt('before_db_put');
@@ -905,6 +979,7 @@ export class BackupRunner {
     const { store, clock } = this.#p;
     store().tx((t) => {
       putMeta(t, 'backup_last_good_at', m.at, clock.now());
+      noteUnfinished(t, [], clock.now());
       this.#p.audit().append(t, {
         kind: 'backup',
         body: { did: 'run', set: m.set, reason: m.reason, bytes, blobs: m.blobs.length },
@@ -970,21 +1045,42 @@ export class BackupRunner {
       FAULT: await faultAt('after_prune');
       return;
     }
+    await this.#clearOld(r, index, verified);
+    FAULT: await faultAt('after_prune');
+  }
+  /**
+   * The sets whose time is over, and what no set names. Whether anything went. `before` a new set, the ones whose time is
+   * over once it is there go already.
+   */
+  async #clearOld(
+    r: Run,
+    index: BackupIndex,
+    verified: string,
+    when: 'before' | 'after' = 'after',
+  ): Promise<boolean> {
+    const { clock, store, held } = this.#p;
+    const [now, purges] = [clock.now(), this.#purges()];
+    const coming: KnownSet = {
+      ...{ name: '', at: now, epoch: r.epoch, headSeq: Number.MAX_SAFE_INTEGER },
+      ...{ purges: [], kept: null, damaged: 0 },
+    };
+    const sets = [...knownSets(index), ...(when === 'before' ? [coming] : [])];
     const gone = toRemove({
-      ...{ sets: knownSets(index), purges: this.#purges(), verified, now, held: this.#p.held?.() ?? [] },
+      ...{ sets, purges, verified, now, held: held?.() ?? [] },
       zone: store().readTx((t) => ownerZone(t)),
     });
-    await this.#clear(r, index, gone);
+    const wentToo = await this.#clear(r, index, gone);
     if (gone.length > 0) this.#audit({ did: 'prune', sets: gone });
-    FAULT: await faultAt('after_prune');
+    return gone.length > 0 || wentToo;
   }
 
   /**
    * Takes these sets away, then what a crash or a pulled plug left half, and then the blobs that no manifest names any
    * more. Nothing goes before all that stays was found and read: a disk that hides or refuses a file ends it here. When
-   * a manifest is damaged, nobody knows what it named, and all blobs stay.
+   * a manifest is damaged, nobody knows what it named, and all blobs stay. Resolves with whether anything else than
+   * these sets went.
    */
-  async #clear(r: Run, index: BackupIndex, gone: readonly string[]): Promise<void> {
+  async #clear(r: Run, index: BackupIndex, gone: readonly string[]): Promise<boolean> {
     const { to } = r.place;
     const now = this.#p.clock.now();
     const sets = await setsThere(to);
@@ -1012,12 +1108,14 @@ export class BackupRunner {
     for (const set of half) await removeSet(to, set);
     index.doubtOnly(new Set([...there.map((f) => f.name), ...stays.map((s) => inSet(s, 'manifest.age'))]));
     index.save();
-    if (needed === null) return;
-    for (const { name } of there) if (!needed.has(name)) await r.place.to.remove(requireStoredName(name));
+    if (needed === null) return half.length > 0;
+    const unnamed = there.filter((f) => !needed.has(f.name));
+    for (const { name } of unnamed) await r.place.to.remove(requireStoredName(name));
     for (const [plain, b] of index.blobs) if (!needed.has(blobName(b.stored))) index.blobs.delete(plain);
     for (const names of [index.bad, index.gone])
       for (const stored of names.keys()) if (!needed.has(blobName(stored))) names.delete(stored);
     index.save();
+    return half.length + unnamed.length > 0;
   }
   /** The blobs that these sets name; null: one of them is damaged. */
   async #neededBy(r: Run, index: BackupIndex, sets: readonly string[]): Promise<Set<string> | null> {

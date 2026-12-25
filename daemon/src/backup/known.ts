@@ -33,6 +33,18 @@ export const drillDueAt = (r: Reader): number | null => numberOf(r, 'restore_dri
 export const lastFailure = (r: Reader): string | null => metaOf(r, 'backup_last_why');
 export const noteFailure = (t: Tx, why: string | null, now: number): void =>
   putMeta(t, 'backup_last_why', why, now);
+/** Runs that failed one after another, and when the last of them did. A good one ends it. */
+export interface Tries {
+  count: number;
+  at: number;
+}
+export const failedTries = (r: Reader): Tries | null => read<Tries>(r, 'backup_tries');
+export const noteTries = (t: Tx, tries: Tries | null, now: number): void =>
+  putMeta(t, 'backup_tries', tries === null ? null : JSON.stringify(tries), now);
+/** The sets of this Mac that were begun and whose runs did not end well, oldest first. Some of them are whole. */
+export const unfinishedSets = (r: Reader): string[] => read<string[]>(r, 'backup_unfinished') ?? [];
+export const noteUnfinished = (t: Tx, sets: readonly string[], now: number): void =>
+  putMeta(t, 'backup_unfinished', sets.length === 0 ? null : JSON.stringify(sets), now);
 /** Why the last test failed; null: it did not. A later one that passes ends that. */
 export const testFailure = (r: Reader): string | null => metaOf(r, 'restore_test_why');
 export const noteTestFailure = (t: Tx, why: string | null, now: number): void =>

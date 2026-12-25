@@ -266,7 +266,7 @@ private func backupRow(_ row: HealthComponent, _ key: String) -> HealthRow? {
     (sentence, weight) = ("The backup disk is not connected.", .fault)
   case ("backup", "destination_full"): (sentence, weight) = ("The backup disk is full.", .fault)
   case ("backup", "failed"):
-    (sentence, weight) = ("The last backup did not work. It is tried again each hour.", .fault)
+    (sentence, weight) = ("The last backup did not work. It is tried again by itself.", .fault)
   case ("backup", "prune_pending"):
     (sentence, weight) = ("Older backups wait until a new one is good.", .notice)
   case ("backup", "superseded"):
