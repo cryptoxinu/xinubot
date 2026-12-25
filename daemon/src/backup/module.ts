@@ -121,6 +121,11 @@ function answerHost(client: HostAnswers, b: Backups, losses: LossList): void {
     b.configure(p);
     return { ok: true };
   });
+  // The owner has turned the backups on or off there, and hears of it at once.
+  client.handle('daemon.backup_look', () => {
+    b.beginHousekeeping();
+    return { ok: true };
+  });
   client.handle('daemon.backup_status', () => b.status());
   client.handle('daemon.backup_keep', async ({ set, keep }) => {
     await b.keep(requireSet(set), keep);

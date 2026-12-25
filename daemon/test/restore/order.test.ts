@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import { deriveBundle } from '../../src/backup/recovery-key.ts';
+import type { RestoreReport } from '../../src/restore/report.ts';
+import { openSet, setsIn } from '../support/backup-lab.ts';
+import { until } from '../support/model-lab.ts';
+import { newMac } from '../support/new-mac.ts';
+import { tempRoot } from '../support/temp-store.ts';
+import { onNewMac, pairAgain, rested } from '../support/used-daemon.ts';
+import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+
+const HALL = 'The umbrella is in the hall.';
+const SHED = 'The ladder is behind the shed.';
+const PORCH = 'The kayak is under the porch.';
+
+const known = async (phone: WholeDaemon['phone']): Promise<unknown[]> => {
+  const { items } = await phone.call('GET', '/memory/search?space=personal');
+  return (items as { value: string; tombstoneId?: string }[])
+    .filter((x) => x.tombstoneId === undefined)
+    .map((x) => x.value)
+    .sort();
+};
+
+test('restore.replay_order, restore.old_set: what was forgotten, taken back, purged and revoked after a set all holds', async (t) => {
+  const disk = join(dirname(tempRoot(t)), 'disk');
+  mkdirSync(disk);
+  const key = await deriveBundle(randomBytes(32));
+  const d = await wholeDaemon(t, [], { backup: { root: disk, key: JSON.stringify(key) } });
+  const post = (route: string, body: JsonObject): Promise<JsonObject> =>
+    d.phone.change('POST', `/memory/${route}`, body);
+  const ids: string[] = [];
+  for (const text of [HALL, SHED, PORCH]) {
+    const { id } = await post('facts', { space: 'personal', bot: 'primary', text, to: 'all' });
+    ids.push(id as string);
+  }
+  const [umbrella = '', ladder = '', kayak = ''] = ids;
+  d.store.tx((tx) =>
+    tx
+      .prepare('INSERT OR REPLACE INTO vectors (item, model, v, created_at) VALUES (?, 1, ?, 0)')
+      .run([umbrella, new Uint8Array(384)]),
+  );
+  const other = await d.clients.device('phone').pair(d.host.port('pairing').begin().qr);
+
+  await d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
+  await rested(d);
+  const backups = d.host.port('backupService');
+  await backups.idle();
+  const [set = ''] = setsIn(disk);
+
+  await post('forget', { refs: [umbrella] });
+  const { tombstoneId } = await post('forget', { refs: [ladder] });
+  await post('forget', { undo: tombstoneId as string });
+  const authority = d.phone.own({ kind: 'purge', refs: [kayak] }) as unknown as JsonObject;
+  await post('purge', { refs: [kayak], authority });
+  await until('the purge', () => d.rows("SELECT 1 FROM memory_audit WHERE op = 'purge_done'").length === 1);
+  await d.phone.change('POST', `/devices/${other.id}/revoke`);
+  assert.deepEqual(await known(d.phone), [SHED]);
+  await backups.idle();
+  await d.stop();
+
+  const { folder } = await openSet(t, disk, key, set);
+  const copy = new DatabaseSync(join(folder, 'xinu.db'), { readOnly: true });
+  t.after(() => copy.close());
+  const count = (table: string): unknown => copy.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.['n'];
+  assert.deepEqual([count('facts'), count('vectors')], [3, 0], 'vectors.not_in_set');
+
+  const n = await onNewMac(t, newMac(t, { disk, key, set }), []);
+  const { report } = (await n.mac.call('daemon.restore_status', {})) as unknown as { report: RestoreReport };
+  assert.deepEqual([report.set, report.ledgerCopy, report.olderThanPurges], [set, 'ok', 1]);
+  const lines = readFileSync(join(n.root, 'ledger', 'revocations.jsonl'), 'utf8')
+    .trim()
+    .split('\n');
+  const kinds = lines.map((l) => (JSON.parse(l) as { kind: string }).kind);
+  assert.deepEqual(kinds.slice(0, 5), ['forget', 'forget', 'forget_undone', 'purge', 'device']);
+  const phone = await pairAgain(n, d.phone);
+  assert.deepEqual(await known(phone), [SHED]);
+  await assert.rejects(pairAgain(n, other), 'a device that was revoked after the set is not let in');
+});

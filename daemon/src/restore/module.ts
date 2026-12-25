@@ -8,7 +8,7 @@ import type { DaemonModule, Host } from '../host.ts';
 import type { Replayed } from '../ledger/port.ts';
 import type { DataDir } from '../store/datadir.ts';
 import { type Journal, RestoreFiles, isPast } from './journal.ts';
-import { type RestoreReport, reportOf } from './report.ts';
+import { type RestoreReport, noteReport, reportIn, reportOf } from './report.ts';
 import { heldSets } from './restored.ts';
 import { type RestoreService, RestoreTests } from './test.ts';
 import { commitRestore } from './transaction.ts';
@@ -42,13 +42,23 @@ export function restoreModule(o: { dir: DataDir }): DaemonModule {
   let follows = false;
   let last = 'none';
 
+  /**
+   * Until the owner has accepted it in Xinu Host, that Mac signs nothing. So when the file is gone or damaged, the
+   * database says the same.
+   */
+  const readReport = (): RestoreReport | null => files.report<RestoreReport>() ?? host.store.readTx(reportIn);
+  function writeReport(report: RestoreReport): void {
+    host.store.tx((t) => noteReport(t, report, host.clock.now()));
+    files.writeReport(report);
+  }
+
   const steps: RestoreSteps = {
     async replayed(done, purges) {
       const journal = files.journal();
       if (journal === null || isPast(journal, 'replayed')) return;
       FAULT: await faultAt('before_restore_replayed');
       const found = files.found();
-      files.writeReport(host.store.readTx((r) => reportOf(r, { journal, found, replayed: done, purges })));
+      writeReport(host.store.readTx((r) => reportOf(r, { journal, found, replayed: done, purges })));
       FAULT: await faultAt('after_restore_replayed');
       files.moved('replayed');
     },
@@ -56,13 +66,15 @@ export function restoreModule(o: { dir: DataDir }): DaemonModule {
       if (files.journal() !== null) files.failed(e);
     },
     async ran(done, why) {
-      const j = files.journal();
-      const report = files.report<RestoreReport>();
-      if (j === null || report === null || !isPast(j, 'replayed')) return;
-      const checks = report.checks.filter((c) => c.name !== 'first_set');
-      const first = { name: 'first_set', ok: done !== null, ...(why === undefined ? {} : { detail: why }) };
-      files.writeReport({ ...report, checks: [...checks, first] });
-      if (done === null) return;
+      if (!steps.owesSet()) return;
+      const report = readReport();
+      // Without a report that can be read the restore ends all the same.
+      if (report !== null) {
+        const checks = report.checks.filter((c) => c.name !== 'first_set');
+        const first = { name: 'first_set', ok: done !== null, ...(why === undefined ? {} : { detail: why }) };
+        writeReport({ ...report, checks: [...checks, first] });
+      }
+      if (done === null || files.journal() === null) return;
       FAULT: await faultAt('before_restore_claimed');
       files.moved('claimed');
       FAULT: await faultAt('after_restore_claimed');
@@ -73,7 +85,10 @@ export function restoreModule(o: { dir: DataDir }): DaemonModule {
     },
     owesSet: () => {
       const j = files.journal();
-      return j !== null && isPast(j, 'replayed');
+      if (j !== null) return isPast(j, 'replayed');
+      // Xinu Host has dropped a damaged journal (rule 22). The report still says whether there was a first set.
+      const checks = readReport()?.checks;
+      return checks !== undefined && !checks.some((c) => c.name === 'first_set' && c.ok);
     },
     heldSets: () => host.store.readTx((r) => heldSets(r, host.clock.now())),
   };
@@ -83,14 +98,14 @@ export function restoreModule(o: { dir: DataDir }): DaemonModule {
     const j = files.journal();
     if (j?.error !== undefined) return 'failed';
     if (j !== null) return j.step;
-    const report = files.report<RestoreReport>();
+    const report = readReport();
     if (report === null || report.resumedAt !== undefined) return 'none';
     return host.store.readTx((r) => isPaused(r) && epochOf(r) === report.epoch) ? 'awaiting_owner' : 'none';
   }
   function resumed(): void {
-    const report = files.report<RestoreReport>();
+    const report = readReport();
     if (report !== null && report.resumedAt === undefined)
-      files.writeReport({ ...report, resumedAt: host.clock.now() });
+      writeReport({ ...report, resumedAt: host.clock.now() });
   }
   /** That there is nothing to say is no news. */
   function say(): void {
@@ -115,7 +130,7 @@ export function restoreModule(o: { dir: DataDir }): DaemonModule {
       h.provide('lightTest', tests.light);
       h.extend('healthParts', (health) => health.also(() => [{ component: 'restore', state: state() }]));
       h.extend('hostAnswers', (x) =>
-        x.handle('daemon.restore_status', () => statusOf(files, state()) as unknown as Json),
+        x.handle('daemon.restore_status', () => statusOf(files, state(), readReport()) as unknown as Json),
       );
     },
     async reconcile() {
@@ -160,6 +175,7 @@ export function restoreModule(o: { dir: DataDir }): DaemonModule {
 export function statusOf(
   files: RestoreFiles,
   state: string,
+  report: RestoreReport | null,
 ): {
   state: string;
   journal: Pick<Journal, 'kind' | 'set' | 'step' | 'error'> | null;
@@ -170,5 +186,5 @@ export function statusOf(
     j === null
       ? null
       : { kind: j.kind, set: j.set, step: j.step, ...(j.error === undefined ? {} : { error: j.error }) };
-  return { state, journal, report: files.report<RestoreReport>() };
+  return { state, journal, report };
 }
