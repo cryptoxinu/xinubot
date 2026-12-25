@@ -22,6 +22,8 @@ export interface PlaceNear {
   at: string;
   rect: Rect;
   isSure: boolean;
+  /** The line to sign on stands above the caption, and what is below belongs to something else. */
+  hasLineAbove: boolean;
 }
 
 /** As far as a signature stands above or below its caption, and before it, in points. */
@@ -110,7 +112,10 @@ export class Ground {
     }
     if (own === null || own.far > other + ALIKE) return null;
     const { text, rect, asks } = own.c;
-    return { at: text, rect, isSure: asks === 'caption' && own.far <= other };
+    return {
+      ...{ at: text, rect, isSure: asks === 'caption' && own.far <= other },
+      hasLineAbove: this.#lineOver(own.c) !== null && !this.#isInBox(own.c),
+    };
   }
 
   /** The words that ask for what stands here, whatever they ask for. Null: there are none right beside it. */

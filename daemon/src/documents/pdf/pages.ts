@@ -5,7 +5,9 @@ import type { ChangedPdf } from './change.ts';
 import { Layers, hasLostLayer, pack } from './layers.ts';
 import { sweep } from './leave-out.ts';
 import { type Library, library, loaded } from './library.ts';
+import { type Doubt } from './by-hand.ts';
 import { isSigned, signaturesIn } from './signatures.ts';
+import { OF_DIGITAL, type PagesAsk, signaturesOff } from './signed-pages.ts';
 
 /** `1-3, 7, 9-` as numbers from 0, in the order in which they are given. */
 export function pagesIn(text: string, count: number): number[] {
@@ -192,12 +194,14 @@ const many = (n: number, one: string, more: string): string => (n === 1 ? `1 ${o
  */
 export async function pagesOf(
   bytes: Buffer,
-  o: { keep?: string; add?: string },
+  o: { keep?: string; add?: string } & PagesAsk,
   other?: Buffer,
 ): Promise<ChangedPdf> {
   const l = await library();
   const next = await l.PDFDocument.create({ updateMetadata: false });
   const notes: string[] = [];
+  const takenOut: string[] = [];
+  const doubts: (Doubt & { isOfOther: boolean })[] = [];
   const layers = new Layers(l, next);
   let [out, lost, files] = [0, 0, 0];
   for (const [file, wanted] of [
@@ -206,17 +210,20 @@ export async function pagesOf(
   ] as const) {
     const from = await loaded(l, file, false);
     const signatures = signaturesIn(l, from, file);
-    if (isSigned(signatures)) {
-      dropSignatures(l, from);
-      notes.push(
-        signatures.others > 0 ? 'The file is signed. The signature is not in the new file.' : NOT_IN_PAGES,
-      );
-    }
     const count = from.getPageCount();
     if (count === 0) throw broken('it has no page');
     const numbers = pagesIn(wanted ?? '1-', count);
-    if ((from.catalog.getAcroForm()?.getAllFields().length ?? 0) > 0)
-      notes.push('Fields of a form are only seen in the new file and cannot be filled there.');
+    const hasFields = (from.catalog.getAcroForm()?.getAllFields().length ?? 0) > 0;
+    const off = await signaturesOff(l, from, file, numbers, o);
+    takenOut.push(...off.takenOut);
+    doubts.push(...off.doubts.map((d) => ({ ...d, isOfOther: file !== bytes })));
+    notes.push(...(file === bytes ? off.notes : off.notes.map((n) => `Of the second file: ${n}`)));
+    if (isSigned(signatures)) {
+      dropSignatures(l, from);
+      if (signatures.others === 0 && !off.notes.some((n) => n.startsWith(OF_DIGITAL)))
+        notes.push(NOT_IN_PAGES);
+    }
+    if (hasFields) notes.push('Fields of a form are only seen in the new file and cannot be filled there.');
     const links = onlyLinks(l, from, new Set(numbers));
     out += links.out;
     files += links.files;
@@ -242,6 +249,8 @@ export async function pagesOf(
     const d = o instanceof l.PDFStream ? o.dict : o;
     if (d instanceof l.PDFDict) for (const name of PRIVATE) d.delete(l.PDFName.of(name));
   }
+  // A small preview may show a page as it was before.
+  for (const { node } of next.getPages()) node.delete(l.PDFName.of('Thumb'));
   notes.push(...layers.settle());
   const own = new Set<PDFRef>(next.getPages().map((p) => p.ref));
   sweep(
@@ -262,6 +271,8 @@ export async function pagesOf(
   return {
     bytes: Buffer.from(await next.save({ useObjectStreams: false })),
     ...{ manifest: [], fields: [], notes: [...new Set(notes)] },
+    ...(takenOut.length === 0 ? {} : { takenOut }),
+    ...(doubts.length === 0 ? {} : { doubts }),
   };
 }
 

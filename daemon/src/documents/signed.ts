@@ -133,9 +133,13 @@ export function unclearOf(all: readonly Unclear[]): string[] {
   ];
 }
 /** What whoever reads the file is told of it, so that it is known before anybody tries a change. */
-export const readsSigned = (standing: readonly Signed[], beside?: Beside): string[] =>
-  standing.length === 0
+export const readsSigned = (
+  standing: readonly Signed[],
+  beside?: Beside,
+  inPage: readonly string[] = [],
+): string[] =>
+  standing.length + inPage.length === 0
     ? []
     : [
-        `The file is signed: ${listedOut(standing, beside)}. A change goes into a copy without the signature, which has to be signed again, and only when the owner orders it.`,
+        `The file is signed: ${[...(standing.length === 0 ? [] : [listedOut(standing, beside)]), ...inPage.slice(0, 3)].join('; ')}. A change goes into a copy without the signature, which has to be signed again, and only when the owner orders it.`,
       ];

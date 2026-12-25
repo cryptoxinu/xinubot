@@ -11,6 +11,7 @@ import { openText } from './plain/text.ts';
 import { openSlides } from './pptx/read.ts';
 import { type FindArgs, type SampleArgs, find, sample } from './query/look.ts';
 import { runQuery } from './query/run.ts';
+import { docSigned, isFirstLook, officeSigned } from './reads-signed.ts';
 import type { Given, InputName, Request } from './request.ts';
 import { type Doc, type ReadArgs, readDoc } from './text.ts';
 import type { FileFacts, SheetQuery } from './types.ts';
@@ -146,12 +147,11 @@ export async function parse(
   }
   const { kind } = 'doc' in opened ? opened.doc : opened.book;
   const { name = '', tag = '' } = files.input ?? {};
-  const size = bytesOf('input').length;
   return {
     kind,
     ...(await answer(
       opened,
-      size,
+      bytesOf('input'),
       { name, tag, withEntries, ...(other === undefined ? {} : { other }) },
       ask,
     )),
@@ -160,7 +160,7 @@ export async function parse(
 
 async function answer(
   opened: Opened,
-  size: number,
+  bytes: Buffer,
   { name, tag, withEntries, other }: { name: string; tag: string; withEntries: boolean; other?: Book },
   ask: Ask,
 ): Promise<Omit<Parsed, 'kind'>> {
@@ -172,15 +172,19 @@ async function answer(
         'unsupported',
         `this is ${doc.kind === 'html' ? 'a web page' : `a ${doc.kind} file`} and has no table of cells. Use the tool doc`,
       );
-    const said = json(await readDoc(doc, tag, ask));
+    const read = await readDoc(doc, tag, ask);
+    const signed = isFirstLook(ask) ? await docSigned(doc, bytes) : [];
+    const said = json(signed.length === 0 ? read : { ...read, notes: [...signed, ...(read.notes ?? [])] });
     return withEntries ? { answer: said, entries: await docEntries(doc, name) } : { answer: said };
   }
   const { book } = opened;
-  const facts: FileFacts = { name: name, kind: book.kind, tag, size };
+  const facts: FileFacts = { name: name, kind: book.kind, tag, size: bytes.length };
   switch (ask.op) {
     case 'describe': {
       const whole = await readWhole(book);
-      const said = json(mapOf(book, facts, whole, ask.after));
+      const map = mapOf(book, facts, whole, ask.after);
+      const signed = book.kind.startsWith('xls') && ask.after === undefined ? officeSigned(bytes) : [];
+      const said = json({ ...map, warnings: [...signed, ...map.warnings] });
       return withEntries && ask.after === undefined
         ? { answer: said, entries: bookEntries(name, whole) }
         : { answer: said };

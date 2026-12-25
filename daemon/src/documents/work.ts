@@ -15,6 +15,7 @@ import { patchText } from './patch/text.ts';
 import { type FieldValues, fillPdf } from './pdf/change.ts';
 import { pagesIn, pagesOf } from './pdf/pages.ts';
 import { checkFilled, checkOnlyPages } from './pdf/compare.ts';
+import { type PagesAsk, checkGone, withoutSigned } from './pdf/signed-pages.ts';
 import { cutOuts, ownersPart, valuesIn } from './pdf/read.ts';
 import type { Given, InputName, Request } from './request.ts';
 import type { OwnersWord } from './signed.ts';
@@ -23,7 +24,7 @@ import { verifyText } from './verify-text.ts';
 import { checkUnsigned } from './unsign/unsign.ts';
 import { type Side, type StatedSpan, packageSide, plainSide, verifyBook } from './verify.ts';
 
-export interface PagesArgs {
+export interface PagesArgs extends PagesAsk {
   keep?: string;
   /** Pages of the second file. */
   add?: string;
@@ -136,12 +137,15 @@ async function write(change: Change, read: Read): Promise<Done> {
     }
     case 'pages': {
       of(['pdf'], 'Pages are taken from a PDF alone');
-      const { bytes, manifest, ...told } = await pagesOf(
-        old.bytes,
-        change,
-        change.add === undefined ? undefined : read('other').bytes,
-      );
-      return { kind, answer: json(told), made: bytes, stated: { manifest } };
+      const other = change.add === undefined ? undefined : read('other').bytes;
+      const { bytes, manifest, doubts = [], ...told } = await pagesOf(old.bytes, change, other);
+      const pictures: string[] = [];
+      for (const [i, from] of [old.bytes, other].entries()) {
+        const own = doubts.filter((d) => ('isOfOther' in d && d.isOfOther === true) === (i === 1));
+        if (from !== undefined)
+          pictures.push(...(await cutOuts(from, own)).map((png) => png.toString('base64')));
+      }
+      return { kind, answer: json({ ...told, pictures }), made: bytes, stated: { manifest } };
     }
   }
 }
@@ -206,13 +210,23 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
         await checkFilled(old.bytes, next.bytes, change.fields, stated, change.onSigned),
       );
       return { kind, answer: {} };
-    case 'pages':
-      await checkPages(docOf(nextFile), [
-        [docOf(oldFile), change.keep],
-        ...(change.add === undefined ? [] : ([[docOf(await opened(read('other'))), change.add]] as const)),
-      ]);
+    case 'pages': {
+      const from: [Doc, string | undefined][] = [];
+      let first = 0;
+      for (const [given, wanted] of [
+        [old, change.keep],
+        ...(change.add === undefined ? [] : ([[read('other'), change.add]] as const)),
+      ] as const) {
+        const numbers = pagesIn(wanted ?? '1-', docOf(await opened(given)).count);
+        const { bytes, gone } = await withoutSigned(given.bytes, numbers, change);
+        await checkGone(next.bytes, first, numbers, gone);
+        from.push([docOf(await opened({ ...given, bytes })), wanted]);
+        first += numbers.length;
+      }
+      await checkPages(docOf(nextFile), from);
       await checkOnlyPages(next.bytes);
       return { kind, answer: {} };
+    }
   }
 }
 const unsigned = (

@@ -238,7 +238,7 @@ function lettersIn(
     )
       continue;
     const place = ground.at(rect);
-    if (place?.isSure === true && isRightAt(rect, place.rect))
+    if (place?.isSure === true && (isRightAt(rect, place.rect) || isNameBelow(t, rect, place)))
       tell('unclear', { page, at: place.at, text: t.text, rect });
   }
 }
@@ -253,7 +253,17 @@ const isRightBelow = (t: Printed, over: Printed): boolean =>
   over.y - t.y < over.height * 2 &&
   Math.abs(t.left - over.left) < 20 &&
   whoIn(t.text) !== null;
-/** Letters stand in the line of their caption, or in the one above it. Below it the name is printed of whoever is to sign. */
+/**
+ * A whole name in the line below its caption. Somebody has signed with it, or it is printed for whoever is to sign. Where
+ * the line to sign on stands above the caption, it is printed.
+ */
+const isNameBelow = (t: Printed, [left, , , top]: Rect, { rect, hasLineAbove }: PlaceNear): boolean =>
+  !hasLineAbove &&
+  signsWith(t.text, true) === 'name' &&
+  top <= rect[1] + 4 &&
+  rect[1] - top < 22 &&
+  Math.abs(left - rect[0]) < 60;
+/** Letters stand in the line of their caption, or in the one above it. */
 const isRightAt = ([, b, , t]: Rect, [, bottom, , top]: Rect): boolean => b < top + 22 && t > bottom;
 
 /** What the looks of fields and remarks show. */

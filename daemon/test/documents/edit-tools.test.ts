@@ -8,6 +8,8 @@ import { below, refusedWith, said, words } from '../support/core-tools.ts';
 import { oneSheet } from '../fixtures/workbooks/book.ts';
 import { makeWord, para, run as text } from '../fixtures/workbooks/docs.ts';
 import { DEARER, PRICES, editTools, isDearer, made } from './support/edits.ts';
+import { asks, placeOf } from './support/hands.ts';
+import { certificate, signedBy } from './support/signed-office.ts';
 import { officeForm, signer } from './support/signed.ts';
 import { madeForm } from './support/made.ts';
 
@@ -300,4 +302,52 @@ test('pdf: a form of an office is filled into a new file beside it, and the answ
     part: 'form',
   });
   assert.match(below(read), new RegExp(`${RegExp.escape(name)}" text: Robin Q\\. Example`));
+});
+
+test('signed.unclear: what nobody can judge is shown to the bot as a picture beside the answer', async (t) => {
+  const x = await editTools(t);
+  const [left = 0, bottom = 0] = placeOf(1);
+  // A name in print beside the line: a signature, or the name of who is to sign.
+  const form = await asks(['Rent', 'Signature of tenant'], {}, (pdf) => {
+    pdf.getForm().removeField(pdf.getForm().getTextField('q1'));
+    pdf.getPage(0).drawText('Robin Example', { x: left, y: bottom + 4, size: 10 });
+  });
+  x.put('papers/form.pdf', form);
+  const w = await x.p.atWork();
+  await x.call(w, 'doc', { op: 'read', source: { path: x.path('form.pdf') } });
+  const c = await x.call(w, 'doc', {
+    ...{ op: 'pdf', source: { path: x.path('form.pdf') }, to: x.path('new.pdf'), fields: { q0: '9' } },
+  });
+  const notes = (made(c)['notes'] as string[]).join('\n');
+  assert.match(notes, /Nobody can tell from here.*page 1, at "Signature of tenant": "Robin Example"/);
+  assert.doesNotMatch(notes, /Nothing was signed/);
+  const pictures = c.content.filter((b) => b.type === 'image');
+  assert.equal(pictures.length, 1);
+  assert.deepEqual([pictures[0]?.mediaType, 'pictures' in made(c)], ['image/png', false]);
+});
+
+test('signed.order: only words of the owner in this run order the change of a signed file', async (t) => {
+  const x = await editTools(t);
+  const letter = signedBy(makeWord({ body: para(text('We agree.')) }), certificate(t));
+  x.put('papers/letter.docx', letter);
+  const path = x.path('letter.docx');
+  const edits = [{ find: 'agree', replace: 'disagree' }];
+  const order = async (): ReturnType<typeof x.call> => {
+    const w = await x.p.atWork();
+    const baseTag = await x.read(w, path, 'doc');
+    const c = await x.call(w, 'doc', { op: 'edit', source: { path }, baseTag, edits, signed: 'take_out' });
+    await w.end();
+    return c;
+  };
+  x.p.tx((tx) => tx.prepare("UPDATE devices SET kind = 'cli'").run([]));
+  refusedWith(
+    await order(),
+    'conflict',
+    /only when the owner asks for this change in a message of their own/,
+  );
+  assert.deepEqual(x.names(), ['letter.docx']);
+  x.p.tx((tx) => tx.prepare("UPDATE devices SET kind = 'phone'").run([]));
+  const answer = made(await order());
+  assert.match((answer['notes'] as string[]).join(), /has to be signed again by Ana Example/);
+  assert.deepEqual([answer['state'], x.bytes('letter.docx').equals(letter)], ['copy', true]);
 });

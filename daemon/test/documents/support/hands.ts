@@ -16,14 +16,21 @@ import { tagOf } from './books.ts';
 import { madeForm } from './made.ts';
 
 /** The change by one step and its check by the other one, as two processes do it. */
-export async function carried(old: Buffer, change: Change): Promise<{ next: Buffer; answer: JsonObject }> {
+export async function carried(
+  old: Buffer,
+  change: Change,
+  other?: Buffer,
+): Promise<{ next: Buffer; answer: JsonObject }> {
   const given = { name: 'a.pdf', tag: tagOf(old) };
+  const second = other === undefined ? {} : { other: { name: 'b.pdf', tag: tagOf(other) } };
+  const from = (name: string): Buffer => (name === 'other' && other !== undefined ? other : old);
   const was = Buffer.from(old);
   const work = { is: 'write', change } as const;
-  const { made, stated, answer } = await carryOut({ files: { input: given }, work }, () => old);
+  const { made, stated, answer } = await carryOut({ files: { input: given, ...second }, work }, from);
   assert.ok(made !== undefined && stated !== undefined);
-  await carryOut({ files: { input: given, next: given }, work: { is: 'check', change }, stated }, (name) =>
-    name === 'next' ? made : old,
+  await carryOut(
+    { files: { input: given, next: given, ...second }, work: { is: 'check', change }, stated },
+    (name) => (name === 'next' ? made : from(name)),
   );
   assert.ok(old.equals(was), 'the original is what it was');
   return { next: made, answer };

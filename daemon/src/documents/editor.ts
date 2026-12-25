@@ -53,7 +53,14 @@ export type EditAsk =
       onSigned?: OwnersWord;
     }
   | { op: 'fill'; path: string; fields: FieldValues; onSigned?: OwnersWord; to: string }
-  | { op: 'pages'; path: string; keep?: string; add?: { path: string; pages: string }; to: string }
+  | {
+      op: 'pages';
+      path: string;
+      keep?: string;
+      add?: { path: string; pages: string };
+      onSigned?: OwnersWord;
+      to: string;
+    }
   | { op: 'make'; file: NewFile; to: string }
   | { op: 'undo'; editId: string };
 
@@ -75,6 +82,8 @@ export interface Plan {
   /** Places of the old file that the owner has to look at, each as a PNG. */
   pictures: Buffer[];
   ownFlag: boolean;
+  /** What the new file holds was changed or written by a bot. */
+  isAltered: boolean;
   /** Whether the version before, or nothing, can be put back later, and whether nobody has to be asked for that reason. */
   keeps: boolean;
   isUnasked: boolean;
@@ -133,7 +142,7 @@ type Written = Omit<Worked, 'made'> & { made: Buffer; tag: string };
 /** What becomes of a file once it is known, without the place that it goes to. */
 type Draft = Pick<
   Plan,
-  'next' | 'tag' | 'beforeTag' | 'labels' | 'origin' | 'lines' | 'told' | 'pictures' | 'ownFlag'
+  'next' | 'tag' | 'beforeTag' | 'labels' | 'origin' | 'lines' | 'told' | 'pictures' | 'ownFlag' | 'isAltered'
 >;
 
 /** Changes documents and makes new ones, in the workspace or in a folder that the owner opened for writing (L45b). */
@@ -260,7 +269,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       const open = done.answer['open'];
       return this.#placed(ask, ctx, {
         ...{ kind: 'new', at, beforeTag: null, labels: context, origin: 'agent', lines: [], ownFlag: false },
-        ...{ next: done.made, tag: done.tag, pictures: [] },
+        ...{ isAltered: true, next: done.made, tag: done.tag, pictures: [] },
         told: open === 0 || open === undefined ? {} : { formulasToCalculate: open },
       });
     }
@@ -270,7 +279,12 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     const change = changeOf(ask, context.untrusted);
     const other = ask.op === 'pages' && ask.add !== undefined ? await this.#source(ask.add.path, ctx) : null;
     const files: Sources = { input: source.file, ...(other === null ? {} : { other: other.file }) };
-    const done = await this.#work(files, change, ctx, 'baseTag' in ask ? ask.baseTag : undefined);
+    let done = await this.#work(files, change, ctx, 'baseTag' in ask ? ask.baseTag : undefined);
+    const { journal } = this.#p;
+    const isOfAltered = Object.values(done.tags).some((tag) => journal.isAltered(tag));
+    // Only the bytes that were read say that a bot has changed one of the files, so that an old signature must not come beside it.
+    if (change.op === 'pages' && other !== null && isOfAltered)
+      done = await this.#work(files, { ...change, isAltered: true }, ctx);
     const beforeTag = done.tags.input ?? '';
     const known = [source.file.knownOf(beforeTag), other?.file.knownOf(done.tags.other ?? '')].filter(
       (k) => k !== undefined,
@@ -304,8 +318,8 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       told: filled({ counts, notUpdated, stale, sends, asText, notFound, left, notes, takenOut }),
       pictures: ((pictures ?? []) as string[]).map((p) => Buffer.from(p, 'base64')),
       ownFlag:
-        (done.stated?.manifest.some((s) => s.kind === 'calc_flag') ?? false) ||
-        this.#p.journal.isOurFlag(beforeTag),
+        (done.stated?.manifest.some((s) => s.kind === 'calc_flag') ?? false) || journal.isOurFlag(beforeTag),
+      isAltered: change.op !== 'pages' || isOfAltered,
     };
     if ('to' in ask)
       return this.#placed(ask, ctx, { ...draft, kind: 'new', at: this.#newPlace(ask.to, 'pdf', ctx) });
@@ -372,6 +386,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
         ...(name === undefined ? {} : { row: name }),
       })),
       ...{ told: {}, pictures: [], ownFlag: journal.isOurFlag(sha256(next)) },
+      isAltered: journal.isAltered(sha256(next)),
     };
     const ask: EditAsk = { op: 'undo', editId };
     const why =
@@ -550,6 +565,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       {
         ...{ threadId: ctx.threadId, runId: ctx.runId, actionId: ctx.key ?? null, kind: plan.kind },
         ...{ path: plan.at.real, beforeTag: plan.beforeTag, afterTag: plan.tag, ownFlag: plan.ownFlag },
+        isAltered: plan.isAltered,
         ...{ diff: plan.lines as unknown as Json[], labels: plan.labels },
       },
       plan.kind === 'in_place' && plan.at.inWorkspace !== undefined ? (plan.old?.data ?? null) : null,
@@ -688,9 +704,10 @@ function changeOf(ask: Exclude<EditAsk, { op: 'make' | 'undo' }>, isUntrusted: b
         ...(ask.onSigned === undefined ? {} : { onSigned: ask.onSigned }),
       };
     case 'pages': {
-      const { keep, add } = ask;
+      const { keep, add, onSigned } = ask;
       return {
         op: 'pages',
+        ...(onSigned === undefined ? {} : { onSigned }),
         ...(keep === undefined ? {} : { keep }),
         ...(add === undefined ? {} : { add: add.pages }),
       };

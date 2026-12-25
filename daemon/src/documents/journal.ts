@@ -20,6 +20,8 @@ export interface Edit {
   diff: Json[];
   labels: Labels;
   ownFlag: boolean;
+  /** What it holds was changed or written by a bot, so no signature of before stands for it (R-548). */
+  isAltered: boolean;
 }
 export interface EditRow extends Edit {
   id: string;
@@ -36,7 +38,7 @@ const rowOf = (r: Record<string, unknown>): EditRow => ({
   ...{ actionId: r['action_id'] as string | null, kind: r['kind'] as EditKind, path: String(r['path']) },
   ...{ beforeTag: r['before_tag'] as string | null, afterTag: String(r['after_tag']) },
   ...{ diff: JSON.parse(String(r['diff'])) as Json[], labels: JSON.parse(String(r['labels'])) as Labels },
-  ...{ ownFlag: r['own_flag'] === 1, state: r['state'] as EditState },
+  ...{ ownFlag: r['own_flag'] === 1, isAltered: r['is_altered'] === 1, state: r['state'] as EditState },
   earlier: r['earlier'] as string | null,
 });
 
@@ -72,11 +74,17 @@ export class EditJournal {
       const now = clock.now();
       t.prepare(
         `INSERT INTO doc_edits (id, thread_id, run_id, action_id, kind, path, before_tag, after_tag, diff, labels,
-           own_flag, state, earlier, not_after, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'staged', ?, ?, ?)`,
+           own_flag, is_altered, state, earlier, not_after, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'staged', ?, ?, ?)`,
       ).run([
         ...[id, e.threadId, e.runId, e.actionId, e.kind, e.path, e.beforeTag, e.afterTag],
-        ...[JSON.stringify(e.diff), JSON.stringify(e.labels), e.ownFlag ? 1 : 0, earlier],
+        ...[
+          JSON.stringify(e.diff),
+          JSON.stringify(e.labels),
+          e.ownFlag ? 1 : 0,
+          e.isAltered ? 1 : 0,
+          earlier,
+        ],
         ...[now + KEPT_DAYS * DAY_MS, now],
       ]);
     });
@@ -133,6 +141,13 @@ export class EditJournal {
   /** Whether the flag for a full calculation in the file with this digest is ours alone (rule 9). */
   isOurFlag(tag: string): boolean {
     return this.#one('after_tag = ?', tag)?.ownFlag === true;
+  }
+  /** Whether a bot has changed or written what the file with this digest holds. It is known as long as the conversation is. */
+  isAltered(tag: string): boolean {
+    const row = this.#p
+      .store()
+      .readTx((r) => r.prepare('SELECT 1 FROM doc_edits WHERE after_tag = ? AND is_altered = 1').get([tag]));
+    return row !== undefined;
   }
   /** Whether a bot made this file, as a copy or anew, and nobody else has saved it since. */
   isOurs(path: string, tag: string): boolean {

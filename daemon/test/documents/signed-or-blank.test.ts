@@ -119,6 +119,16 @@ const onPaper: [string, Answer, Draw][] = [
     'cannot tell',
     all(says('Signature of tenant', 50, 300), says('Robin Example', 60, 314)),
   ],
+  [
+    'a name in the line below',
+    'cannot tell',
+    all(says('Signature of tenant', 50, 300), says('Robin Example', 50, 284)),
+  ],
+  [
+    'a name printed below the line to sign on and its caption',
+    'not signed',
+    all(says('Signature of tenant', 50, 300), lines(rule(50, 250, 312)), says('Robin Example', 50, 284)),
+  ],
   ['one stroke', 'cannot tell', all(says('Signature', 50, 300), lines('q 1 w 120 298 m 160 315 l S Q'))],
   [
     'a cross',

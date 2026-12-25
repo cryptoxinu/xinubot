@@ -207,7 +207,8 @@ function drawnIn(l: Library, pdf: PDFDocument, { drawn }: FormAround): Standing[
     ];
   });
 }
-function isAt(l: Library, d: PDFDict, rect: readonly number[]): boolean {
+/** Whether a place on a page has this frame. */
+export function isAt(l: Library, d: PDFDict, rect: readonly number[]): boolean {
   const own = at(l, d, 'Rect');
   if (!(own instanceof l.PDFArray)) return false;
   const [a = 0, b = 0, c = 0, e = 0] = own.asArray().map((_, i) => {
@@ -258,6 +259,12 @@ export function takeOut(l: Library, pdf: PDFDocument, standing: readonly Standin
   // The tags of a page, or an order of reading, may still name one.
   for (const [ref, o] of pdf.context.enumerateIndirectObjects())
     if (o instanceof l.PDFDict && whole.has(o)) pdf.context.delete(ref);
+}
+
+/** Whether a name still stands in its field after it was taken out, as a field further up holds it. */
+export function isHeldAbove(l: Library, pdf: PDFDocument, { name }: Standing): boolean {
+  const field = name === undefined ? undefined : pdf.getForm().getFieldMaybe(name);
+  return field instanceof l.PDFTextField && textIn(l, field) !== '';
 }
 
 /** Whether a signature that goes had closed this field. Whoever has made the form may have closed others. */

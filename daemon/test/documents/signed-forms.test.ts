@@ -157,9 +157,7 @@ describe('pdf.signed', () => {
     const old = await signedForm(signer(t), { as: 'person', isSeen: true });
     assert.match((await readFile(old, { part: 'text' })).text ?? '', /garden plot/);
     const { next, answer } = await carried(old, { op: 'pages', keep: '1' });
-    assert.ok(
-      JSON.stringify(answer['notes']).includes('The file is signed. The signature is not in the new file.'),
-    );
+    assert.match(JSON.stringify(answer['notes']), /The digital signature of [^"]+ is not in the new file\./);
     const whole = [...(await PDFDocument.load(next)).context.enumerateIndirectObjects()].join('\n');
     assert.doesNotMatch(whole, /ByteRange|\/Sig\b/);
     const form = await carried(await officeForm(signer(t)), { op: 'pages', keep: '1' });

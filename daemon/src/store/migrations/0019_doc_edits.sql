@@ -16,6 +16,8 @@ CREATE TABLE doc_edits (
   labels TEXT NOT NULL CHECK (json_valid(labels)),
   -- The flag in the file that asks for a full calculation was set by this edit or one before it.
   own_flag INTEGER NOT NULL CHECK (own_flag IN (0, 1)),
+  -- A bot has changed or written what the file holds. Pages that were only taken out of a file are as they were.
+  is_altered INTEGER NOT NULL CHECK (is_altered IN (0, 1)),
   state TEXT NOT NULL CHECK (state IN ('staged', 'settled', 'conflict', 'overwritten', 'undone')),
   -- The bytes before, of a file in a workspace. Those of a folder of the owner lie with `kept_files`.
   earlier TEXT,

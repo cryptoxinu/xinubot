@@ -10,8 +10,10 @@ import { openFolder } from '../support/open-folder.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 import { screen } from '../support/screen.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
+import { makeWord, para, run } from '../fixtures/workbooks/docs.ts';
 import { DEARER, PRICES, isDearer } from './support/edits.ts';
 import { wholeOf } from './support/hands.ts';
+import { certificate, partsOf, signedBy } from './support/signed-office.ts';
 import { officeForm, signedForm, signer } from './support/signed.ts';
 import { calls, seen, watch } from './support/talk.ts';
 
@@ -164,6 +166,66 @@ test(
     const again = await says('Is the form still signed?');
     assert.deepEqual(readFileSync(form), signed, 'the original is what it was, byte for byte');
     assert.ok(again.includes(`"tag":"${sha256(signed)}"`), 'the form, and not its copy');
+    d.script.check();
+  },
+);
+
+test(
+  'edit.signed_office: a signed letter and a signed workbook are changed in a copy without the signature, by an order',
+  ON_MAC,
+  async (t) => {
+    const folder = join(ownerRoot(t), 'papers');
+    mkdirSync(folder);
+    const cert = certificate(t);
+    const [letter, book] = [join(folder, 'letter.docx'), join(folder, 'prices.xlsx')];
+    const [signedLetter, signedBook] = [
+      signedBy(makeWord({ body: para(run('We pay 900.')) }), cert),
+      signedBy(PRICES, cert),
+    ];
+    writeFileSync(letter, signedLetter);
+    writeFileSync(book, signedBook);
+    const inLetter = {
+      ...{ op: 'edit', source: { path: letter }, baseTag: sha256(signedLetter) },
+      edits: [{ find: '900', replace: '950' }],
+    };
+    const inBook = { op: 'edit', source: { path: book }, baseTag: sha256(signedBook), ...DEARER };
+    const d = await wholeDaemon(t, [
+      calls('doc', { op: 'read', source: { path: letter } }),
+      calls('sheet', { op: 'describe', source: { path: book } }),
+      calls('doc', inLetter),
+      calls('sheet', inBook),
+      { events: [{ text: 'Both are signed, so I left them as they are.' }, { stop: 'end' }] },
+      calls('doc', { ...inLetter, signed: 'take_out' }),
+      calls('sheet', { ...inBook, signed: 'take_out' }),
+      { events: [{ text: 'Both are in copies, which have to be signed again.' }, { stop: 'end' }] },
+    ]);
+    watch(d.script);
+    assert.equal(await d.host.need('core-tools'), 'ready');
+    await openFolder(d, folder);
+    const thread = await d.thread();
+    const { phone } = d;
+    await phone.snapshot();
+    const see = screen(phone);
+    const says = async (words: string): Promise<string> => {
+      const before = seen().length;
+      const runId = textAt(await phone.send(thread, words), 'runId');
+      await see.shows('the end of the run', () => see.states.get(runId) === 'succeeded');
+      return seen().slice(before);
+    };
+
+    const first = await says('What do they say?');
+    assert.match(first, /The file is signed: [^"]*Ana Example/, 'known before anything is tried');
+    assert.match(first, /This file is signed/);
+    assert.deepEqual(readdirSync(folder).sort(), ['letter.docx', 'prices.xlsx']);
+
+    const told = await says('Change the rent to 950 and tea to 5, in both signed files.');
+    assert.match(told, /has to be signed again by Ana Example/);
+    assert.deepEqual(see.cards('approval'), []);
+    const copies = readdirSync(folder).filter((n) => n.includes('(edited'));
+    assert.equal(copies.length, 2);
+    for (const name of copies)
+      assert.ok(![...partsOf(readFileSync(join(folder, name))).keys()].some((n) => /signature/i.test(n)));
+    assert.deepEqual([readFileSync(letter), readFileSync(book)], [signedLetter, signedBook]);
     d.script.check();
   },
 );

@@ -373,8 +373,9 @@ test('purge.documents: a file and an edit go with the talk that they belong to, 
     ])
       add.run([id('dfl', n), space, thread, blob, JSON.stringify(labels)]);
     const edit = tx.prepare(
-      `INSERT INTO doc_edits (id, thread_id, run_id, kind, path, after_tag, diff, labels, own_flag, state, not_after, created_at)
-       VALUES (?, ?, ?, 'copy', '/plan.pdf', 'x', '[]', ?, 0, 'settled', 1, 1)`,
+      `INSERT INTO doc_edits (id, thread_id, run_id, kind, path, after_tag, diff, labels, own_flag, is_altered,
+         state, not_after, created_at)
+       VALUES (?, ?, ?, 'copy', '/plan.pdf', 'x', '[]', ?, 0, 0, 'settled', 1, 1)`,
     );
     const run = (thread: string): string =>
       String(tx.prepare('SELECT id FROM runs WHERE thread_id = ?').get([thread])?.['id']);

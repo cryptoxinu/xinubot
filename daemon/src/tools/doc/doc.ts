@@ -142,6 +142,7 @@ const WRITES: Record<string, WriteOperation> = {
       if (other === null) return null;
       return {
         ...{ op: 'pages', path, to },
+        ...(signed === undefined ? {} : { onSigned: signed }),
         ...(keep === undefined ? {} : { keep }),
         ...(add === undefined || other === undefined ? {} : { add: { path: other, pages: add.pages } }),
       };

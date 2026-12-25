@@ -1007,6 +1007,7 @@
         "diff": { "type": "json", "mark": "content" },
         "labels": { "type": "json", "mark": "metadata" },
         "own_flag": { "type": "flag", "mark": "metadata" },
+        "is_altered": { "type": "flag", "mark": "metadata" },
         "state": {
           "type": "text",
           "values": ["staged", "settled", "conflict", "overwritten", "undone"],
