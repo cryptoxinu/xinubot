@@ -83,10 +83,13 @@ export function runTests(
   try {
     const done: string[] = [];
     const only = name === undefined ? [] : [`--test-name-pattern=^${name.replaceAll('.', '\\.')}`];
+    // Each file is a process of its own and loads much of the same code, so they share what Node compiled from it. Every
+    // run begins with an empty one, outside of the folder in which nothing may be left.
     const env: NodeJS.ProcessEnv = {
-      ...{ ...process.env, TMPDIR: scratch, NODE_DISABLE_COMPILE_CACHE: '1' },
+      ...{ ...process.env, TMPDIR: scratch, NODE_COMPILE_CACHE: join(list, 'compiled') },
       [FILE_MS]: String(fileMs),
     };
+    delete env['NODE_DISABLE_COMPILE_CACHE'];
     // Set while a test of this runner runs inside another run, and it would silence the inner one.
     delete env['NODE_TEST_CONTEXT'];
     /** All of them run, whatever became of the ones before. */
