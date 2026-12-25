@@ -123,10 +123,12 @@ test('revoked.no_throw: a fault in the vault keeps no device and stops no start,
   const { x, mac, other, atStart } = await heard(t);
   await x.say(x.g.thread(), WIFI, other);
   const [item] = x.items();
-  // Past the store, which lets no module make a trigger.
+  // Past the store, which lets no module make a trigger and has the file to itself while it is open.
+  await x.g.stop();
   const db = new DatabaseSync(x.g.dir.database);
   db.exec("CREATE TRIGGER no_change BEFORE UPDATE ON vault_keys BEGIN SELECT RAISE(ABORT, 'made up'); END");
   db.close();
+  await x.g.restart();
   await other.change('POST', `/devices/${mac.id}/revoke`);
   await isOut(mac);
   assert.ok(x.log().includes('vault.revoke_failed'));
