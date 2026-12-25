@@ -315,6 +315,8 @@ test('house.certain: "locked" is said for the word of the lock, and for nothing 
 test('house.certain: from one home to the other no door is of now, before the program is back', async (t) => {
   const h = await fakeHouse(t, { named: true, has: (d) => d.has(1, door).has(2, lamp) });
   h.store.tx((x) => h.house.confirm(x, 'office'));
+  // A new home settles the keeper once more by itself. That is over first, or it would stop the program for the move.
+  await h.clock.advance(1);
   await h.house.keeper.settle();
   // What the page of who looks at it says at each word that it gets.
   const seen: (string | undefined)[] = [];
@@ -324,7 +326,8 @@ test('house.certain: from one home to the other no door is of now, before the pr
   // Nobody waits for a second: who looks at it hears it in the same moment.
   await h.house.keeper.settle();
   await h.clock.advance(1);
-  assert.equal(seen.at(-1), 'lost');
+  // The move is told first, while the program is still there, and then that it is not.
+  assert.deepEqual(seen, ['ok', 'lost']);
   assert.deepEqual([h.part(1)?.reach, h.part(2)?.reach], ['lost', 'ok']);
   assert.doesNotMatch(h.view().line, /is locked/);
 });
