@@ -1,6 +1,7 @@
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { ONLY_OWN_PROCESSES } from '../../tools/shell/profile.ts';
 import type { PinnedModel } from './child.ts';
 
 const text = (s: string): string => `"${s.replace(/[\\"]/g, '\\$&')}"`;
@@ -14,7 +15,8 @@ export function profileFor(p: { program: string; file: string; socket: string })
     '(version 1)',
     '(deny default)',
     '(import "system.sb")',
-    '(allow process-info* sysctl-read)',
+    '(allow sysctl-read)',
+    ...ONLY_OWN_PROCESSES,
     `(allow process-exec* (literal ${text(p.program)}))`,
     `(allow file-read* (subpath ${text(dirname(p.program))}) (literal ${text(p.file)}) (literal "/"))`,
     `(allow file-read* file-write* (literal ${text(p.socket)}))`,
