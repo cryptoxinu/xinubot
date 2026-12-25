@@ -42,7 +42,7 @@ private struct Vectors: Decodable {
 
   private func pair(_ device: DeviceId, previews: Bool? = nil) {
     var identity = Identity(
-      host: "mac.example.net", daemonPub: "daemon", deviceId: device, epoch: 1, keys: keys)
+      place: .name("mac.example.net"), daemonPub: "daemon", deviceId: device, epoch: 1, keys: keys)
     identity.previews = previews
     identities.save(.paired(identity))
   }

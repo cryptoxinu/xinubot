@@ -1,6 +1,7 @@
 import SwiftUI
 import XinuCards
 import XinuFeatures
+import XinuLink
 import XinuPlatform
 import XinuSecurity
 import XinuSync
@@ -54,7 +55,7 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
       platform: Platform(
         keys: keys, mirror: PhoneVault(folder: PhoneVault.standard), notifier: notifier,
         links: PhoneLinks(), session: PhoneSession(), buildEnds: BuildPaper.ends(of: .main)),
-      identities: identities)
+      identities: identities, transport: AppWays.standard)
     let catalog = Catalog(registrations)
     desk = NoticeDesk(client: client, catalog: catalog)
     super.init()

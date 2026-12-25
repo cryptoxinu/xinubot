@@ -138,7 +138,10 @@ public enum Words {
     case DaemonError.notVerified:
       "This host did not prove that it is your Mac. Nothing was sent."
     case DaemonError.tooOld: "This app and your bot’s computer have to be updated first."
-    case TransportError.noInternet: "No internet. Nothing was done."
+    case TransportError.noInternet:
+      "This \(Compat.deviceWord) is offline. Nothing was done."
+    case TransportError.signInPage: "This network wants you to sign in first. Nothing was done."
+    case TransportError.unreachable: "Your Mac cannot be reached from here. Nothing was done."
     case is TransportError, is DaemonError: "Cannot reach your bot’s computer. Nothing was done."
     default: "That did not work. Nothing was done."
     }

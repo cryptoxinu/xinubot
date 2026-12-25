@@ -209,7 +209,8 @@ test('dose.once: a new amount takes the place of the old one when the owner says
   assert.ok(!s.requests.at(-1)?.includes(before));
   assert.deepEqual(values(s), [before, 'My Quokkaril is 30 mg now']);
   const [card] = s.cards().filter((c) => c.state === 'open');
-  assert.ok(!JSON.stringify(card).includes('25'), 'nor does the card tell it');
+  // As a number of its own: an id may hold these two digits by chance.
+  assert.doesNotMatch(JSON.stringify(card), /(?<![\w-])25(?![\w-])/, 'nor does the card tell it');
   await s.tap(card?.id ?? '', (card?.body['options'] as string[])[0] ?? '');
   assert.deepEqual(values(s), ['30 mg Quokkaril']);
   assert.equal(s.notices().at(-1)?.body['text'], 'Changed: the medication known to another bot.');

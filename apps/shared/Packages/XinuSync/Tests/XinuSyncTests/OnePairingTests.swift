@@ -5,6 +5,7 @@ import XinuPlatform
 import XinuProtocol
 import XinuSecurity
 import XinuStore
+import XinuVerify
 
 @testable import XinuSync
 
@@ -50,6 +51,20 @@ import XinuStore
       #expect(!text.contains("canary") && !text.contains(thread), sourceLocation: location)
       #expect(!request.path.contains("revoke"), sourceLocation: location)
     }
+  }
+
+  /// A Mac from before the link refuses a claim with a field that it does not know.
+  @Test func aMacWithANameHearsNothingOfTheLink() async throws {
+    defer { clean() }
+    let phone = phone()
+    await phone.client.start()
+    _ = try await phone.pair(.first, mac)
+    let claims = await mac.seen.filter { $0.path == "/pair/complete" }
+    #expect(claims.count == 2)
+    for claim in claims {
+      #expect(!String(decoding: claim.body, as: UTF8.self).contains("linkPub"))
+    }
+    #expect(phone.vault.state.withLock { $0.link.isEmpty })
   }
 
   @Test func newKeysAreOnlyForTheSameMac() async throws {
@@ -262,12 +277,12 @@ import XinuStore
     _ = vault.makeDeviceKey(keys)
     let identities = MemoryIdentityStore(
       Identity(
-        host: mac.host, daemonPub: mac.publicKey, deviceId: "dev_1", epoch: 1, keys: keys))
+        place: .name(mac.host), daemonPub: mac.publicKey, deviceId: "dev_1", epoch: 1, keys: keys))
     let client = Client(
       platform: Platform(
         keys: vault, mirror: MemoryVault(), notifier: notifier, links: TestLinks(),
         session: TestSession()),
-      identities: identities, transport: { _ in nil }, clock: QuickClock())
+      identities: identities, transport: { _, _ in nil }, clock: QuickClock())
     let wiping = Task { await client.wipe(revoked: true) }
     try await eventually("the welcome") {
       if case .unpaired = client.phase { true } else { false }
@@ -374,7 +389,7 @@ import XinuStore
     phone.identities.save(
       .paired(
         Identity(
-          host: other.host, daemonPub: other.publicKey, deviceId: old.deviceId, epoch: 1,
+          place: .name(other.host), daemonPub: other.publicKey, deviceId: old.deviceId, epoch: 1,
           keys: old.keys)))
     let again = phone.relaunched()
     await again.client.start()
@@ -630,7 +645,10 @@ private struct Phone {
         keys: EndingKeys(inner: vault, end: end), mirror: EndingMirror(inner: mirror, end: end),
         notifier: notifier, links: TestLinks(), session: session),
       identities: EndingIdentities(inner: identities, end: end),
-      transport: { host in hosts.withLock { $0[host]?.transport } },
+      transport: { place, _ in
+        guard case .name(let host) = place else { return nil }
+        return hosts.withLock { $0[host]?.transport }
+      },
       clock: QuickClock())
   }
 
@@ -713,6 +731,11 @@ private struct EndingKeys: KeyVault {
     try end.step("approval key")
     return try inner.makeApprovalKey(ref)
   }
+  func makeLinkKey(_ ref: KeyRef) throws -> String {
+    try end.step("link key")
+    return try inner.makeLinkKey(ref)
+  }
+  func linkSecret(_ ref: KeyRef) -> Data? { inner.linkSecret(ref) }
   func signers(_ ref: KeyRef) throws -> (
     device: any DeviceSigner, approval: (any ApprovalSigner)?
   ) { try inner.signers(ref) }

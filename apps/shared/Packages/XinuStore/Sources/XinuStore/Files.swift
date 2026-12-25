@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import GRDB
 import Synchronization
@@ -13,6 +14,8 @@ final class Files: Sendable {
   private let seen: URL?
   /// Copies for the viewer of the system, which opens files only. They end with the viewer, or else with the store.
   private let viewer: URL
+  /// Files that are not whole yet. None outlives the store.
+  private let coming: URL
   private struct State {
     /// The own files of a store without a disk.
     var memory: [String: Data] = [:]
@@ -26,8 +29,11 @@ final class Files: Sendable {
     seen = folder?.appending(path: "seen", directoryHint: .isDirectory)
     viewer = (folder ?? FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
       .appending(path: "viewer", directoryHint: .isDirectory)
-    // The app may have ended while the viewer was open.
+    coming = viewer.deletingLastPathComponent().appending(
+      path: "coming", directoryHint: .isDirectory)
+    // The app may have ended while the viewer was open, or while a file was on its way.
     closeViewer()
+    try? FileManager.default.removeItem(at: coming)
     for place in [own, seen].compactMap(\.self) {
       try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
     }
@@ -35,8 +41,61 @@ final class Files: Sendable {
 
   func read(_ sha: String) -> Data? {
     if let data = state.withLock({ $0.memory[sha] }) { return data }
-    return [own, seen].compactMap { url(sha, in: $0) }.lazy.compactMap { try? Data(contentsOf: $0) }
-      .first
+    // Not read in before somebody looks at it, however large it is.
+    return [own, seen].compactMap { url(sha, in: $0) }.lazy.compactMap {
+      try? Data(contentsOf: $0, options: .mappedIfSafe)
+    }.first
+  }
+
+  /// Where the file lies, and its size. Nil when it is not on the disk.
+  func place(of sha: String) -> (url: URL, size: Int)? {
+    [own, seen].compactMap { url(sha, in: $0) }.lazy.compactMap { url in
+      (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map { (url, $0) }
+    }.first
+  }
+
+  /// A place for a file that is on its way.
+  func new() throws -> URL {
+    try FileManager.default.createDirectory(at: coming, withIntermediateDirectories: true)
+    return coming.appending(path: UUID().uuidString)
+  }
+
+  /// Copies and hashes it in one go, a piece at a time. Nil when it is larger than that.
+  func keepOwn(contentsOf source: URL, atMost most: Int) throws -> (sha: String, size: Int)? {
+    let copy = try new()
+    defer { try? FileManager.default.removeItem(at: copy) }
+    try Data().write(to: copy)
+    let (from, to) = (try FileHandle(forReadingFrom: source), try FileHandle(forWritingTo: copy))
+    defer {
+      try? from.close()
+      try? to.close()
+    }
+    var (hash, size) = (SHA256(), 0)
+    while let piece = try from.read(upToCount: 256 * 1024), !piece.isEmpty {
+      size += piece.count
+      guard size <= most else { return nil }
+      hash.update(data: piece)
+      try to.write(contentsOf: piece)
+    }
+    let sha = hash.finalize().map { String(format: "%02x", $0) }.joined()
+    if own == nil {
+      try keepOwn(Data(contentsOf: copy), as: sha)
+    } else if let url = url(sha, in: own) {
+      try move(copy, to: url)
+      state.withLock { _ = $0.fresh.insert(sha) }
+    }
+    return (sha, size)
+  }
+
+  func keepSeen(movedFrom source: URL, as sha: String) throws {
+    if let url = url(sha, in: seen) { try move(source, to: url) }
+  }
+
+  /// In one step, also over one that is there already.
+  private func move(_ source: URL, to url: URL) throws {
+    guard rename(source.path(percentEncoded: false), url.path(percentEncoded: false)) == 0 else {
+      throw CocoaError(.fileWriteUnknown)
+    }
   }
 
   func keepOwn(_ data: Data, as sha: String) throws {
@@ -46,10 +105,6 @@ final class Files: Sendable {
       try data.write(to: url, options: .atomic)
     }
     state.withLock { _ = $0.fresh.insert(sha) }
-  }
-
-  func keepSeen(_ data: Data, as sha: String) throws {
-    if let url = url(sha, in: seen) { try data.write(to: url, options: .atomic) }
   }
 
   /// A waiting message names it now.
@@ -78,6 +133,7 @@ final class Files: Sendable {
   }
 
   func closeViewer() {
+    // A store without a disk has a folder of its own for this.
     let isAlone = own == nil
     try? FileManager.default.removeItem(at: isAlone ? viewer.deletingLastPathComponent() : viewer)
   }
@@ -93,7 +149,9 @@ final class Files: Sendable {
   func dropAll() {
     closeViewer()
     state.withLock { $0 = State() }
-    for place in [own, seen].compactMap(\.self) { try? FileManager.default.removeItem(at: place) }
+    for place in [own, seen, coming].compactMap(\.self) {
+      try? FileManager.default.removeItem(at: place)
+    }
   }
 
   func ownNames() -> [String] {
@@ -114,9 +172,22 @@ extension Store {
   /// Keeps a copy of what the owner adds to a message, until that is sent or removed.
   public func keepOwnFile(_ data: Data, as sha: Sha256) throws { try files.keepOwn(data, as: sha) }
 
+  /// The same for a file of any size, which never lies in memory. Nil when it is larger than `most`.
+  public func keepOwnFile(
+    contentsOf url: URL, atMost most: Int
+  ) throws -> (sha: Sha256, size: Int)? {
+    try files.keepOwn(contentsOf: url, atMost: most)
+  }
+
+  /// A file on the disk. Nil for one that is not here, or in a store without a disk.
+  public func place(of sha: Sha256) -> (url: URL, size: Int)? { files.place(of: sha) }
+
+  /// A place for a file that is on its way. Whoever asked removes what is left there.
+  public func newFile() throws -> URL { try files.new() }
+
   /// Keeps what was fetched, so that it need not be fetched again.
-  public func keepSeenFile(_ data: Data, as sha: Sha256) throws {
-    try files.keepSeen(data, as: sha)
+  public func keepSeenFile(movedFrom url: URL, as sha: Sha256) throws {
+    try files.keepSeen(movedFrom: url, as: sha)
   }
 
   public func viewerCopy(_ data: Data, named name: String) throws -> URL {

@@ -50,7 +50,7 @@ final class LinkUITests: DemoCase {
     start("talks", trouble: "no-way")
     banner("Not connected")
     tap("link.banner")
-    seeText("Cannot reach your Mac")
+    seeText("cannot be reached from here")
     tap("link.action")
     isGone("link.sheet")
   }

@@ -154,5 +154,6 @@ public struct Enrolment: Sendable {
       && body.offerExpiresAt == offer.expiresAt && body.name == offer.name
       && body.deviceKind.rawValue == offer.kind.rawValue && body.signPub == offer.signPub
       && body.approvePub == offer.approvePub && body.hostInstalled == offer.hostInstalled
+      && body.linkPub == offer.linkPub
   }
 }

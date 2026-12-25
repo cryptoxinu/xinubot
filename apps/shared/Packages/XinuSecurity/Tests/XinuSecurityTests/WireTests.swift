@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Testing
+import XinuProtocol
 import XinuSigning
 import XinuVerify
 
@@ -17,6 +18,33 @@ import XinuVerify
     #expect(PairingCode(scanned: "https://example.com/pair?code=1") == nil)
     for host in ["mac.example.net/path", "user@mac.example.net", "mac.example.net?x=1", ""] {
       #expect(PairingCode(scanned: text(host)) == nil)
+    }
+  }
+
+  /// One of the two ways, never both and never none, and relays that are reached with TLS.
+  @Test func aCodeOfTheLinkNamesAKeyAndItsRelays() throws {
+    let key = String(repeating: "0a", count: 32)
+    func link(_ id: String, _ relays: [String], and host: String = "") -> String {
+      let list = relays.map { #"{"kind":"free","url":"\#($0)"}"# }.joined(separator: ",")
+      return
+        #"{"v":1,\#(host)"link":{"id":"\#(id)","relays":[\#(list)]},"daemonKeyHash":"ab","code":"\#(code)"}"#
+    }
+    let relay = "https://relay.example.net"
+    let read = try #require(PairingCode(scanned: link(key, [relay, relay])))
+    guard case .link(let place)? = read.place else {
+      Issue.record("another place")
+      return
+    }
+    #expect(place.id == key && place.relays.map(\.url) == [relay, relay])
+    #expect(PairingCode(scanned: try canonicalJson(read)) == read)
+    for wrong in [
+      link(String(key.dropLast()), [relay]), link(key.uppercased(), [relay]), link(key, []),
+      link(key, Array(repeating: relay, count: 5)), link(key, ["http://relay.example.net"]),
+      link(key, ["https://user@relay.example.net"]), link(key, ["relay.example.net"]),
+      link(key, [relay], and: #""host":"mac.example.net","#),
+      #"{"v":1,"daemonKeyHash":"ab","code":"\#(code)"}"#,
+    ] {
+      #expect(PairingCode(scanned: wrong) == nil, "\(wrong)")
     }
   }
 

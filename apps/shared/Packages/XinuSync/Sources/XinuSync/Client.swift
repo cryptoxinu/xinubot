@@ -35,7 +35,7 @@ public final class Client {
 
   @ObservationIgnored public let platform: Platform
   @ObservationIgnored private let identities: any IdentityStore
-  @ObservationIgnored private let transport: @Sendable (String) -> (any Transport)?
+  @ObservationIgnored private let transport: Ways
   @ObservationIgnored private let clock: any Clock<Duration>
   @ObservationIgnored private let now: @Sendable () -> Date
   @ObservationIgnored private var leftAt: Date?
@@ -55,9 +55,7 @@ public final class Client {
 
   public init(
     platform: Platform, identities: any IdentityStore,
-    transport: @escaping @Sendable (String) -> (any Transport)? = {
-      URLSessionTransport(host: $0)
-    }, clock: any Clock<Duration> = ContinuousClock(),
+    transport: @escaping Ways, clock: any Clock<Duration> = ContinuousClock(),
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.platform = platform
@@ -106,9 +104,10 @@ public final class Client {
   }
 
   private func openNow(former: DeviceId?) async throws {
-    guard let identity = try identities.identity(), identity.isBound,
-      let transport = transport(identity.host)
-    else { throw KeyVaultError.noKeys }
+    guard let identity = try identities.identity(), identity.isBound else {
+      throw KeyVaultError.noKeys
+    }
+    let transport = way(of: identity)
     let store = try store(of: identity)
     try await store.speak(as: identity.deviceId, former: former, at: now().millis)
     let workspace = try Workspace(
@@ -124,6 +123,11 @@ public final class Client {
     leftAt = nil
     phase = .open(workspace)
     await workspace.open()
+  }
+
+  /// Without a way what is here can still be read, and the owner is asked to pair again.
+  private func way(of identity: Identity) -> any Transport {
+    transport(identity.place, try? platform.keys.linkSecret(identity.keys)) ?? NoWay()
   }
 
   /// The name of the pairing before a restore stays noted, for this can be cut off at any step and done again.
@@ -187,9 +191,9 @@ public final class Client {
 
   /// Also returns whether the daemon ended this pairing meanwhile.
   private func carryQuietly(_ mutation: Mutation) async throws -> (wasRevoked: Bool, isSent: Bool) {
-    guard let record = try identities.load(), let identity = record.identity, identity.isBound,
-      let transport = transport(identity.host)
+    guard let record = try identities.load(), let identity = record.identity, identity.isBound
     else { throw KeyVaultError.noKeys }
+    let transport = way(of: identity)
     let store = try store(of: identity)
     try await store.speak(as: identity.deviceId, former: nil, at: now().millis)
     let revoked = Mutex(false)
@@ -258,6 +262,7 @@ public final class Client {
   private func comeBack() async {
     if let leftAt, now().timeIntervalSince(leftAt) >= Self.awayLimit { await closeWorkspace() }
     leftAt = nil
+    pairing?.woke()
     switch phase {
     case .open(let workspace):
       await workspace.resumeSync()

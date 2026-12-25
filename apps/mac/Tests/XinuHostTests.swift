@@ -254,6 +254,13 @@ import Testing
     #expect(found == [text])
   }
 
+  @Test func withoutACodeTheWindowSaysWhatWasInTheWay() {
+    let failure = HelperFailure(.conflict, "This Mac looks for a relay.")
+    #expect(PairingWindow.words(failure) == "This Mac looks for a relay.")
+    #expect(PairingWindow.words(HelperFailure(.hostLocked, "x")) == "The Mac was locked.")
+    #expect(PairingWindow.words(CancellationError()) == "Xinu Bot could not make a code.")
+  }
+
   /// The window itself: the no of the phone reaches it as the end of its task.
   @Test @MainActor func theWindowForANewDeviceClosesWithItsQuestion() async throws {
     let question = OwnerQuestion.pair(

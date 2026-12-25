@@ -91,6 +91,8 @@ export interface NewDevice {
   hostTag?: string;
   /** The device that signed for it; none for one that paired at Xinu Host. */
   letInBy?: string;
+  /** The key with which it calls over the link. */
+  linkPub?: string;
 }
 
 /** The rows of `devices` and `approval_keys`: who is paired, which keys are in force, and how trust ends. */
@@ -189,20 +191,36 @@ export class Devices implements DeviceService {
       .map((row) => this.record(r, toDevice(row)));
   }
 
+  /**
+   * One link key belongs to one device: whoever loses the trust loses the way with it. That of a device that was revoked
+   * never comes back, unless a restore alone revoked it.
+   */
+  refuseLinkKey(r: Reader, key: string, own?: string): void {
+    const ledger = this.#h().optional('ledgerPort');
+    const others = r
+      .prepare('SELECT * FROM devices WHERE link_pub = ? AND id IS NOT ?')
+      .all([key, own ?? null]);
+    for (const d of others.map(toDevice)) {
+      if (!d.revoked) throw new XinuError('conflict', 'this link key belongs to another device');
+      if (ledger === null || ledger.revoked(d.id, d.signKeyId))
+        throw new XinuError('device_revoked', 'this device was revoked. It pairs again with new keys');
+    }
+  }
+
   /** Writes a device that both answers have enrolled, or gives an enrolled one the name and tag of its new offer. */
   enrol(t: Tx, d: NewDevice): void {
     const now = this.#h().clock.now();
     t.prepare(
       `INSERT INTO devices (id, name, kind, host_installed, host_tag, state, sign_pub, sign_key_id, namespaces,
-         capabilities, last_seen_at, let_in_by, created_at)
-       VALUES (?, ?, ?, ?, ?, 'enrolled', ?, ?, '[]', '[]', ?, ?, ?)
+         capabilities, last_seen_at, let_in_by, created_at, link_pub)
+       VALUES (?, ?, ?, ?, ?, 'enrolled', ?, ?, '[]', '[]', ?, ?, ?, ?)
        ON CONFLICT (id) DO UPDATE SET name = excluded.name, host_tag = excluded.host_tag,
-         host_installed = max(host_installed, excluded.host_installed),
+         link_pub = ifnull(excluded.link_pub, link_pub), host_installed = max(host_installed, excluded.host_installed),
          -- Somebody at Xinu Host has let it in now, so it is held up no more.
          let_in_by = iif(excluded.let_in_by IS NULL, NULL, let_in_by)`,
     ).run([
       ...[d.id, t.clean(d.name), d.kind, d.hostInstalled ? 1 : 0, d.hostTag ?? null],
-      ...[d.signPub, d.signKeyId, now, d.letInBy ?? null, now],
+      ...[d.signPub, d.signKeyId, now, d.letInBy ?? null, now, d.linkPub ?? null],
     ]);
   }
 

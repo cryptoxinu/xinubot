@@ -122,7 +122,7 @@
         identities.save(
           .paired(
             Identity(
-              host: "mac.example.net", daemonPub: pinned, deviceId: Self.device, epoch: 1,
+              place: .name("mac.example.net"), daemonPub: pinned, deviceId: Self.device, epoch: 1,
               keys: keys)))
         if trouble.contains(.anotherMac) {
           mirror = FolderVault(
@@ -135,7 +135,7 @@
           keys: vault,
           mirror: trouble.contains(.stuckData) ? StuckVault(inner: mirror) : mirror,
           notifier: notifier, links: links, session: session),
-        identities: identities, transport: { _ in daemon.transport }, clock: clock)
+        identities: identities, transport: { _, _ in daemon.transport }, clock: clock)
       desk = NoticeDesk(client: client, catalog: Catalog(registrations))
       desk.open()
       switch scenario {
@@ -157,7 +157,7 @@
         daemon.impostor = trouble.contains(.impostor)
         daemon.unreachable =
           trouble.contains(.noInternet)
-          ? .noInternet : trouble.contains(.noWay) ? .hostSilent : nil
+          ? .noInternet : trouble.contains(.noWay) ? .unreachable : nil
         daemon.holds = trouble.contains(.slowList) ? "/snapshot" : nil
         if trouble.contains(.oldCode) {
           daemon.refusals["/pair"] = ErrorBody(

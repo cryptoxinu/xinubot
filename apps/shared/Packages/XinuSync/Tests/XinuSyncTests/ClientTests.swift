@@ -19,7 +19,7 @@ private func newClient(
   Client(
     platform: Platform(
       keys: vault, mirror: mirror, notifier: TestNotifier(), links: TestLinks(), session: session),
-    identities: identities, transport: { _ in daemon.transport }, clock: QuickClock(), now: now)
+    identities: identities, transport: { _, _ in daemon.transport }, clock: QuickClock(), now: now)
 }
 
 @MainActor @Suite struct PairingTests {
@@ -156,7 +156,8 @@ private func newClient(
     let client = newClient(
       daemon, vault: vault,
       identities: MemoryIdentityStore(
-        Identity(host: "h", daemonPub: daemon.publicKey, deviceId: "dev_1", epoch: 1, keys: keys)),
+        Identity(
+          place: .name("h"), daemonPub: daemon.publicKey, deviceId: "dev_1", epoch: 1, keys: keys)),
       session: session, now: clock)
     session.set(opens: false)
     await client.start()

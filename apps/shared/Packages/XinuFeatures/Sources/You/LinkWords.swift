@@ -31,6 +31,21 @@ struct LinkWords {
         title: "No internet",
         words: "You can read everything here. What you write is sent when it is back.",
         symbol: "wifi.slash")
+    case .signInPage:
+      self = Self(
+        title: "This network wants you to sign in",
+        words: "Open its page in the browser first. What you write is sent when you are through.",
+        symbol: "wifi.exclamationmark")
+    case .unreachable:
+      self = Self(
+        title: "Your Mac cannot be reached from here",
+        words: "There is internet, and no way to your Mac answers. It keeps trying.",
+        symbol: "wifi.slash")
+    case .notListed:
+      self = Self(
+        title: "Your Mac does not know this \(Compat.deviceWord) any more",
+        words: "Pair it again to go on. You can still read.",
+        symbol: "person.crop.circle.badge.questionmark")
     case .hostSilent:
       self = Self(
         title: "Cannot reach your Mac",
@@ -84,8 +99,8 @@ struct LinkHelp: View {
 
   var body: some View {
     switch workspace.link {
-    case .hostSilent, .daemonDown, .clock: retry(.main)
-    case .notVerified:
+    case .hostSilent, .unreachable, .daemonDown, .clock: retry(.main)
+    case .notVerified, .notListed:
       Pill("Pair again", size: .large, id: "link.pair_again") {
         done()
         client?.beginPairing(.afterRestore)

@@ -12,6 +12,7 @@
       public var device: [KeyRef: P256.Signing.PrivateKey] = [:]
       public var approval: [KeyRef: P256.Signing.PrivateKey] = [:]
       public var push: [KeyRef: P256.KeyAgreement.PrivateKey] = [:]
+      public var link: [KeyRef: Data] = [:]
       /// What the next Face ID prompt does.
       public var nextPrompt: Prompt = .accept
       /// Happens once while the next prompt is up, after the bytes to sign were made.
@@ -57,6 +58,14 @@
       return SoftwareApprovalSigner(pair: key, ref: ref, vault: self)
     }
 
+    public func makeLinkKey(_ ref: KeyRef) throws -> String {
+      let secret = LinkKeys.newSecret()
+      state.withLock { $0.link[ref] = secret }
+      return LinkKeys.publicKey(of: secret) ?? ""
+    }
+
+    public func linkSecret(_ ref: KeyRef) -> Data? { state.withLock { $0.link[ref] } }
+
     public func signers(_ ref: KeyRef) throws -> (
       device: any DeviceSigner, approval: (any ApprovalSigner)?
     ) {
@@ -85,6 +94,7 @@
         $0.push[ref] = nil
         $0.device[ref] = nil
         $0.approval[ref] = nil
+        $0.link[ref] = nil
       }
     }
 
@@ -93,6 +103,7 @@
         $0.device = $0.device.filter { $0.key == ref }
         $0.approval = $0.approval.filter { $0.key == ref }
         $0.push = $0.push.filter { $0.key == ref }
+        $0.link = $0.link.filter { $0.key == ref }
       }
     }
   }

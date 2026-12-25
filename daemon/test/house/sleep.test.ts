@@ -18,7 +18,7 @@ test('house.matter.conformance: a sensor on a battery that is silent sleeps, and
     elapsed: () => systemClock.elapsed(),
     setTimer: (ms, fn) => systemClock.setTimer(ms > HOUR ? 1_000 : ms, fn),
   };
-  const r = await runningHouse(t, clock);
+  const r = await runningHouse(t, { clock });
   const sensor = await r.house.device('Weather', { tellsEveryS: 2 });
   await sensor.add(TemperatureSensorDevice.with(PowerSourceServer.with('Battery')), 'main', {
     temperatureMeasurement: { measuredValue: 2_153 },

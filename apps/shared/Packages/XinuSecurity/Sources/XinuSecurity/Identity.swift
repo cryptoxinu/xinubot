@@ -3,10 +3,11 @@ import Security
 import XinuPlatform
 import XinuProtocol
 import XinuSigning
+import XinuVerify
 
 /// What this device knows about its daemon. It lives in the Keychain and never leaves the device.
 public struct Identity: Codable, Sendable, Equatable {
-  public var host: String
+  public var place: HostPlace
   public var daemonPub: String
   public var deviceId: DeviceId
   public var epoch: Int
@@ -32,12 +33,34 @@ public struct Identity: Codable, Sendable, Equatable {
   /// What a restored Mac is known by later.
   public var continuity: Continuity?
 
-  public init(host: String, daemonPub: String, deviceId: DeviceId, epoch: Int, keys: KeyRef) {
-    self.host = host
+  public init(place: HostPlace, daemonPub: String, deviceId: DeviceId, epoch: Int, keys: KeyRef) {
+    self.place = place
     self.daemonPub = daemonPub
     self.deviceId = deviceId
     self.epoch = epoch
     self.keys = keys
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case place, daemonPub, deviceId, epoch, keys, auditN, auditHash
+  }
+  private enum OldKeys: String, CodingKey { case host }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    if let place = try values.decodeIfPresent(HostPlace.self, forKey: .place) {
+      self.place = place
+    } else {
+      // A device that was paired before the link has the name of its host here. It is written anew at the next change.
+      let old = try decoder.container(keyedBy: OldKeys.self)
+      place = .name(try old.decode(String.self, forKey: .host))
+    }
+    daemonPub = try values.decode(String.self, forKey: .daemonPub)
+    deviceId = try values.decode(DeviceId.self, forKey: .deviceId)
+    epoch = try values.decode(Int.self, forKey: .epoch)
+    keys = try values.decode(KeyRef.self, forKey: .keys)
+    auditN = try values.decodeIfPresent(Int.self, forKey: .auditN)
+    auditHash = try values.decodeIfPresent(String.self, forKey: .auditHash)
   }
 
   public var pairing: PairingId { keys.pairing }

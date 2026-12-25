@@ -69,7 +69,7 @@ test('the started daemon tells a closed phone of an approval and of the answer, 
 });
 
 test('a daemon that is killed in the middle of an answer tells the phone of it once, after it came back', async (t) => {
-  const parent = realpathSync(mkdtempSync(join(tmpdir(), 'xinu-push-')));
+  const parent = realpathSync(mkdtempSync(join(tmpdir(), 'xp-')));
   mkdirSync(join(parent, 'shared'));
   const i = new Installation(t, parent, 'A');
   t.after(async () => {
