@@ -15,7 +15,7 @@ import {
   isPasswordWord,
   isTopic,
 } from './cues.ts';
-import { beforeJob, beginning, isBeginning, thatWorks } from './doubt.ts';
+import { beforeJob, beginning, beginsOrder, isBeginning, thatWorks } from './doubt.ts';
 import type { Found, Kind } from './kinds.ts';
 import {
   COSTS,
@@ -120,11 +120,15 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
     const t = list[i]!;
     const word = bare(t.text);
     if (/[:=]$/.test(list[i - 1]!.text)) [linked, soft] = [true, false];
+    // "The password pomegranate and off you go, two adults to Porto": what follows the comma is of something else.
+    const isPast = !linked && list.slice(at + 2, i).some((x) => /[,;]$/.test(x.text));
     // "… will ask for a password, it is Juniper", "… hasn't changed, still barnacle".
     if (
       /,$/.test(list[i - 1]!.text) &&
       /^(?:it|it's|it’s|its|still|now|es|c'est|c’est|è|é|sie|jetzt|noch|sigue)$/.test(word)
     ) {
+      // "…, now get me to Leeds"
+      if (beginsOrder(list, i + 1)) return undefined;
       [linked, soft, isEmphasis] = [true, false, false];
       continue;
     }
@@ -149,6 +153,7 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
       continue;
     }
     if (linked && JUST.test(word) && i + 1 < list.length) continue;
+    if (isPast && /^(?:to|with|now|no)$/.test(word)) continue;
     if (LINK.test(t.text.toLowerCase()) || LINK.test(word)) {
       linked = true;
       // "The password to the laptop is": what stood before the "is" says which one.
@@ -194,7 +199,13 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
       (/^[a-z]$/.test(word) && isSpoken(bare(list[i + 1]?.text ?? '')));
     const last = spokenRun(list, i);
     // "The password at Kim's": the name of a sign alone is a word of the sentence.
-    if (startsSpoken && cue.want !== 'key' && !soft && (last > i || NUMBER_WORDS.has(word))) {
+    if (
+      startsSpoken &&
+      cue.want !== 'key' &&
+      !soft &&
+      !(isPast && (cue.want === 'word' || cue.want === 'phrase')) &&
+      (last > i || NUMBER_WORDS.has(word))
+    ) {
       if (cue.want === 'word' || cue.want === 'phrase')
         return span(list, linked ? i : beginning(list, at, i), clauseRun(list, last));
       if (last - i >= 2) return span(list, i, last);

@@ -136,6 +136,23 @@ test('intake.next_sentence: what is said of the new one is no value', () => {
     assert.deepEqual(taken(text), [], text);
 });
 
+test('intake.order_behind: an order is no second secret, for code and for what the reader is asked about', () => {
+  const text = 'here the password pomegranate and off you go, two adults to Porto';
+  assert.ok(!taken(text).some((v) => v.includes('Porto')), taken(text).join());
+  const other = 'Heron41x is what I changed the rail password to, now get me to Leeds';
+  assert.ok(!taken(other).some((v) => v.includes('Leeds')), taken(other).join());
+  for (const order of ['cancel august please', 'book me a table'])
+    for (const join of [', ', ' and ']) {
+      const said = `The new password is pomegranate${join}${order}`;
+      const asked = held(said, recognise(said), 'ask', { isKnown: true });
+      assert.deepEqual(
+        asked.map((p) => said.slice(p.start, p.end)),
+        [],
+        said,
+      );
+    }
+});
+
 test('reader.places: words in the sentence after a new password wait for the reader, and no longer than it', () => {
   const text = 'I have a new password for the shop. It is purple monkey dishwasher.';
   const said = (how: 'late' | 'unread'): string[] =>

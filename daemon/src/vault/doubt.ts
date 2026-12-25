@@ -64,6 +64,12 @@ const QUOTE = /["'“”„«»‘’`]/;
 /** A comma ends a password already, so a job behind one is a job. */
 const isAnd = (t: Token | undefined): boolean => t !== undefined && AND.test(t.text.toLowerCase());
 
+/** "Get me to Leeds": a job, and what it is done to. "Wait and see", "rock and roll" have none. */
+const isDoneTo = (list: readonly Token[], i: number): boolean =>
+  list[i + 1] !== undefined && !/[.;!?]$/.test(list[i]!.text);
+export const beginsOrder = (list: readonly Token[], i: number): boolean =>
+  JOBS.has(bare(list[i]?.text ?? '')) && isDoneTo(list, i);
+
 /** The two words from `at`, as they are said. */
 const wordsAt = (list: readonly Token[], at: number): string =>
   list
@@ -76,11 +82,10 @@ const SAYS_WHAT_FOR =
 /** How the words from `at` go on: a job begins, it may, or nothing joins them. */
 export function goesOn(list: readonly Token[], at: number): 'job' | 'maybe' | null {
   const first = bare(list[at]?.text ?? '');
-  const isDoneTo = (i: number): boolean => list[i + 1] !== undefined && !/[.;!?]$/.test(list[i]!.text);
   if (THEN.test(first)) return 'job';
-  if (/,$/.test(list[at - 1]?.text ?? '') && JOBS.has(first) && isDoneTo(at)) return 'job';
+  if (/,$/.test(list[at - 1]?.text ?? '') && beginsOrder(list, at)) return 'job';
   const isDutch = first === DUTCH_AND && DUTCH_JOBS.has(bare(list[at + 1]?.text ?? ''));
-  if (isDutch) return isDoneTo(at + 1) ? 'job' : 'maybe';
+  if (isDutch) return isDoneTo(list, at + 1) ? 'job' : 'maybe';
   // "The password hazelnut you can get in with"
   if (SAYS_WHAT_FOR.test(wordsAt(list, at))) return 'maybe';
   if (!isAnd(list[at])) return null;
@@ -88,9 +93,8 @@ export function goesOn(list: readonly Token[], at: number): 'job' | 'maybe' | nu
   while (POLITE.test(bare(list[next]?.text ?? ''))) next++;
   const word = bare(list[next]?.text ?? '');
   if (THEN.test(word) || ASKS.test(wordsAt(list, next))) return 'job';
-  if (FOR_ME.test(word) && isDoneTo(next)) return 'job';
-  // "Wait and see", "rock and roll": a job is done to something.
-  return JOBS.has(word) && isDoneTo(next) ? 'job' : 'maybe';
+  if (FOR_ME.test(word) && isDoneTo(list, next)) return 'job';
+  return beginsOrder(list, next) ? 'job' : 'maybe';
 }
 
 /**

@@ -149,10 +149,13 @@ function clauses(text: string, list: readonly Token[], from: number, to: number)
         out.push(span(list, begin, Math.min(i - 1, begin + MOST_WORDS - 1)));
       return out;
     }
+    // "It is pomegranate, cancel august please"
+    const isOrder = /,$/.test(list[i]!.text) && i < to && goesOn(list, i + 1) === 'job';
     if (!isBreak && i < to && !/[,;:]$/.test(list[i]!.text)) continue;
     const end = isBreak ? i - 1 : i;
     if (end >= begin && !isOpen(text, list, begin, 'ask') && !isRemark(list, begin))
       out.push(span(list, begin, Math.min(end, begin + MOST_WORDS - 1)));
+    if (isOrder) return out;
     begin = i + 1;
   }
   return out;
