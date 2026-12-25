@@ -124,10 +124,15 @@ test('purge.account: a note loses the line of a fact from there, and none that o
   const { x, thread } = await begun(t);
   await x.tell(thread, 'Thanks', reads(ACCOUNT), says('Good.\nThe kiln is hot.'));
   plantFrom(x, ACCOUNT);
+  const rest = `kind, space, subject, predicate, valid_from, origin, labels, sensitivity, known_by, unsure,
+    confidence, search_terms, created_at`;
   x.tx((tx) =>
     tx
-      .prepare("UPDATE facts SET scope = 'owner', value = 'Orla fires on Friday' WHERE instr(labels, ?) > 0")
-      .run([ACCOUNT]),
+      .prepare(
+        `INSERT INTO facts (id, scope, value, ${rest})
+         SELECT ?, 'owner', 'Orla fires on Friday', ${rest} FROM facts WHERE instr(labels, ?) > 0 LIMIT 1`,
+      )
+      .run([x.e.newId('fct'), ACCOUNT]),
   );
   const round =
     "SELECT count(*) FROM chunks WHERE kind = 'round' AND text LIKE 'Thanks%' AND instr(labels, ?) > 0";

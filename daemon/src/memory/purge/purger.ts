@@ -392,8 +392,7 @@ export class DataPurger implements Purger {
       void found.push(...items.map((i) => ({ ...i, place })));
     for (const p of this.#mine()) add(p.table, await searchRows(read, p, find, digest, breath));
     for (const p of this.#given)
-      for (const text of new Set(accounts.length > 0 ? [] : texts))
-        add(p.name, p.clearOnly === true ? [] : await p.find(text));
+      for (const text of new Set(texts)) add(p.name, p.clearOnly === true ? [] : await p.find(text));
     const files = await searchBlobs(read, blobs(), find, digest);
     add(
       'blobs/',
