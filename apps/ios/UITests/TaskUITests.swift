@@ -29,6 +29,29 @@ final class TaskUITests: DemoCase {
     see("line.undone")
   }
 
+  /// Each tap is sent as the daemon takes it: a wrong one is refused, and then the line does not say that it is done.
+  func testAPasswordThatWasReplacedComesBackWithUndo() {
+    start("receipts")
+    open("atlas")
+    seeText("Your password for point.me was replaced.")
+    XCTAssertFalse(element("line.undone").exists)
+    app.buttons.matching(identifier: "line.undo").element(boundBy: 0).tap()
+    see("line.undone")
+    // Only this one is done: the rule further down can still be taken back.
+    XCTAssertEqual(app.buttons.matching(identifier: "line.undo").count, 1)
+  }
+
+  func testAnotherPasswordIsTakenAndARuleIsAppliedToAllWithATap() {
+    start("receipts")
+    open("atlas")
+    tap("line.use")
+    see("line.used")
+    seeText("Mara keeps its own rule.")
+    tap("line.apply")
+    see("line.applied")
+    picture("tasks-receipts")
+  }
+
   func testListShowsWhatWasTaughtAndWhatWasPickedUp() {
     list()
     see("task.trip-search")

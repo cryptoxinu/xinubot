@@ -25,18 +25,21 @@
       let daemon: FakeDaemon
       let start: Date
 
+      @discardableResult
       func say(
-        _ minute: Double, _ role: MessageRecord.Role, _ text: String, _ receipt: ReceiptBlock? = nil
-      ) async {
+        _ minute: Double, _ role: MessageRecord.Role, _ text: String, _ receipts: ReceiptBlock...
+      ) async -> MessageId {
         let date = start + minute * 60
+        let message = await daemon.id("msg", at: date)
         await daemon.add(
           message: MessageRecord(
-            id: daemon.id("msg", at: date), threadId: id, role: role,
+            id: message, threadId: id, role: role,
             source: role == .owner ? .owner : .bot,
             blocks: [
               .text(TextBlock(text: text, inputKind: role == .owner ? .typed : nil))
-            ] + (receipt.map { [.receipt($0)] } ?? []), origin: role == .owner ? .owner : .agent,
+            ] + receipts.map { .receipt($0) }, origin: role == .owner ? .owner : .agent,
             createdAt: date.millis))
+        return message
       }
 
       func show(
@@ -179,6 +182,25 @@
         2.1, .bot, "Done. No basic economy from now on.",
         ReceiptBlock(
           change: .changed, version: second, task: "trip-search", title: "Trip search", lines: []))
+    }
+
+    /// The three quiet lines whose tap is not of a task, each under the answer that code gives.
+    func receipts() async {
+      await prepare()
+      let talk = await talk("atlas", "Trips", hoursAgo: 0.5)
+      let new = await talk.say(0, .owner, "My new password for point.me is in the vault now.")
+      await talk.say(
+        0.1, .bot, "Your password for point.me was replaced.",
+        ReceiptBlock(change: .replaced, item: "itm_1", messageId: new, lines: []))
+      let theirs = await talk.say(1, .owner, "Tom: the password for Farefinch has changed.")
+      await talk.say(
+        1.1, .bot, "What Tom said gives another password for Farefinch. I kept yours.",
+        ReceiptBlock(change: .offered, item: "itm_2", messageId: theirs, lines: []))
+      let rule = await talk.say(2, .owner, "All of you, always answer in Spanish.")
+      await talk.say(
+        2.1, .bot, "Done. For every bot from now on: answer in Spanish. Mara keeps its own rule.",
+        ReceiptBlock(change: .rule, version: "rule-1", lines: []),
+        ReceiptBlock(change: .keptOwn, version: "rule-1", messageId: rule, lines: []))
     }
 
     func show(_ kind: CardKind, all: Bool) async {
