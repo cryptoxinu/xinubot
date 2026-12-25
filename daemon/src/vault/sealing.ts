@@ -91,9 +91,16 @@ export class Sealing {
     const newId = idMaker(this.#o.clock);
     const { outlines, known, stamp } = this.#o.store().readTx((r) => {
       const sites = { here: sitesHere(blocks, groups), before: lastSite(r, input.thread) };
-      const outlines = groups.map((g) => outlineOf(g, texts, sites));
+      const asSaid = { here: sitesHere(asTyped(blocks), groups), before: undefined };
+      const outlines = groups.map((g): Outline => {
+        const own = outlineOf(g, texts, sites);
+        if (g.isTheirs !== true) return own;
+        const theirSite = outlineOf(g, texts, asSaid).site;
+        const titleSaid = g.titleSaid || (theirSite === undefined ? '' : siteName(theirSite));
+        return { ...own, titleSaid, ...(theirSite === undefined ? {} : { theirSite }) };
+      });
       if (o.isFile === true) return { outlines, known: [], stamp: null };
-      return { outlines, ...knownFor(r, input.space, outlines, o.apart) };
+      return knownFor(r, input.space, outlines, o.apart);
     });
     const others = groups.map((_, i) => [...inParts(o.elsewhere?.[i] ?? [], MOST_OTHERS)]);
     const parts = groups.map((g, i): VaultSealItem =>
@@ -333,12 +340,15 @@ function outlineOf(
     ...(isEnding ? { ending: number.slice(-4) } : {}),
     ...(g.isDoubtful === true ? { doubtful: true } : {}),
   };
-  const site = g.kind === 'login' || g.kind === 'membership' ? siteFor(g.title, sites) : undefined;
+  const site =
+    g.kind === 'login' || g.kind === 'membership' ? (g.site ?? siteFor(g.title, sites)) : undefined;
   return {
     ...{ kind: g.kind, hint, plain: plainFields },
     title: g.title !== '' ? g.title : site !== undefined ? siteName(site) : (brand ?? ''),
     ...(g.corrects === undefined ? {} : { corrects: g.corrects }),
-    ...(site === undefined ? {} : { site, isSiteSaid: sites.here.includes(site) }),
+    ...(g.isTheirs === true ? { isTheirs: true } : {}),
+    ...(g.whose === undefined ? {} : { whose: g.whose }),
+    ...(site === undefined ? {} : { site, isSiteSaid: site === g.site || sites.here.includes(site) }),
   };
 }
 
@@ -364,6 +374,14 @@ function sitesHere(blocks: readonly MessageBlock[], groups: readonly Gathered[])
   });
   return [...new Set(sites)];
 }
+/** The same words as if nobody had copied them: a mail that names a site names it, whoever wrote it. */
+const asTyped = (blocks: readonly MessageBlock[]): MessageBlock[] =>
+  blocks.map((b) => {
+    if (b.type !== 'text') return b;
+    // A stand-in names no site.
+    const ranges = (b.ranges ?? []).filter((r) => r.kind === 'vault');
+    return { type: 'text', text: b.text, inputKind: 'typed', ...(ranges.length === 0 ? {} : { ranges }) };
+  });
 const isSameName = (title: string, host: string): boolean =>
   host
     .split('.')

@@ -8,6 +8,7 @@ import type {
   VaultPutBackRequest,
   VaultSaveAnswer,
   VaultSaveRequest,
+  VaultUseRequest,
 } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import type { CallContext } from '../../ports.ts';
@@ -16,6 +17,7 @@ import type { SqlDriver, Tx } from '../../store/index.ts';
 import { type KeptWords } from '../../redact/kept.ts';
 import { type TextRange, without } from '../../vault/chip.ts';
 import type { Taken } from '../../vault/intake.ts';
+import { tellOwnAgain, tellReplaced } from '../../vault/replaced.ts';
 import {
   type Source,
   blocksWith,
@@ -28,6 +30,8 @@ import {
   putBack,
   readTake,
   sourceId,
+  takeValueBack,
+  useOffered,
 } from '../../vault/items.ts';
 import { standsIn, textsOf } from '../../vault/source.ts';
 import {
@@ -53,7 +57,7 @@ interface OwnMessage {
   at: number;
 }
 /** A message of the owner that this device sees. */
-function ownMessage(r: Reader, id: string, deviceId: string): OwnMessage {
+export function ownMessage(r: Reader, id: string, deviceId: string): OwnMessage {
   const row = r
     .prepare("SELECT thread_id, blocks, created_at FROM messages WHERE id = ? AND role = 'owner'")
     .get([id]);
@@ -114,10 +118,13 @@ export function mountVault(p: Parts): void {
   type PutBack = { runId?: string; threadId: string; file?: { source: string; item: string } };
   /** The owner's words, and what takes back that the redactor leaves them alone. */
   type Words = { said: string[]; unkeep: (() => void)[] };
+  /** Only the newer value goes: no word comes back, so nobody has to open anything. */
+  const NO_WORDS: Words = { said: [], unkeep: [] };
   mount<RouteInput<VaultPutBackRequest>, PutBack>('POST /vault/items/{id}/put-back', {
     async prepare({ params, body }, c): Promise<Words> {
       const item = params['id'] ?? '';
       const source = sourceOf(body);
+      if (body.valueOnly === true) return NO_WORDS;
       const take = h().store.readTx((r) => {
         threadIn(r, source, c.deviceId);
         return readTake(r, item, source, h().clock.now());
@@ -139,6 +146,12 @@ export function mountVault(p: Parts): void {
       const source = sourceOf(body);
       const { said } = prepared as Words;
       const threadId = threadIn(t, source, c.deviceId);
+      if (body.valueOnly === true) {
+        const isOffered = takeValueBack(t, item, source, { audit: h().port('audit'), clock: h().clock });
+        if (isOffered) tellOwnAgain(t, { source, threadId, item });
+        p.devices.ownerActed(t, c.deviceId);
+        return { status: 200, response: { threadId } };
+      }
       let runId: string | null = null;
       const there = inFile(t, sourceId(source), item);
       if (there !== undefined) {
@@ -173,6 +186,19 @@ export function mountVault(p: Parts): void {
     },
     present: (_, { runId }): VaultPutBackAnswer & Record<string, string> =>
       runId === undefined ? {} : { runId },
+  });
+
+  mount<RouteInput<VaultUseRequest>, { threadId: string }>('POST /vault/items/{id}/use', {
+    handle(t, { params, body }, c) {
+      const item = params['id'] ?? '';
+      const source = sourceOf(body);
+      const threadId = threadIn(t, source, c.deviceId);
+      const used = useOffered(t, item, source, { audit: h().port('audit'), clock: h().clock });
+      tellReplaced(t, { source, threadId, items: [used] });
+      p.devices.ownerActed(t, c.deviceId);
+      return { status: 200, response: { threadId } };
+    },
+    present: () => ({}),
   });
 
   mount<RouteInput<Operation>, VaultForgetAnswer & { item: string }>('POST /vault/items/{id}/forget', {
@@ -267,7 +293,7 @@ function withoutChip(t: Tx, card: CardRecord, item: string, deviceId: string): v
   t.updateCard(card.id, chips.length > 0 ? { body } : { body, state: 'resolved', resolvedBy: deviceId });
 }
 
-const sourceOf = ({ messageId, cardId }: VaultPutBackRequest): Source =>
+const sourceOf = ({ messageId, cardId }: VaultPutBackRequest | VaultUseRequest): Source =>
   messageId === undefined ? { cardId: cardId ?? '' } : { messageId };
 const spaceIn = (r: Reader, threadId: string): string =>
   String(r.prepare('SELECT space FROM threads WHERE id = ?').get([threadId])?.['space']);

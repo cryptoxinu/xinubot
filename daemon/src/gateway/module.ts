@@ -147,6 +147,14 @@ export function gatewayModule(o: {
         ...{ helper: () => host.optional('helper'), store: () => host.store, clock: host.clock },
         ...{ redactor: () => host.port('redactor'), log: () => host.log },
         reader: () => host.optional('vaultReader'),
+        itemOfTask: (r, at) => host.optional('tasks')?.itemToChange(r, at) ?? null,
+        names: (r, thread) => [
+          ...(host
+            .optional('botList')
+            ?.list(r)
+            .map((b) => b.name) ?? []),
+          ...(host.optional('tasks')?.titles(r, thread) ?? []),
+        ],
         ...(o.recognise === undefined ? {} : { recognise: o.recognise }),
       });
       late = new LateWords({ host: h, intake });

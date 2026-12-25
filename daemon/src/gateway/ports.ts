@@ -275,7 +275,7 @@ export interface NotifyPort {
  * them, so who keeps the bots refuses one that would go beyond.
  */
 export interface BotList {
-  list(t: Tx): BotRecord[];
+  list(r: Pick<Tx, 'prepare'>): BotRecord[];
 }
 /** L08: what the daemon knows of the Mac it runs on. */
 export interface HostStatus {

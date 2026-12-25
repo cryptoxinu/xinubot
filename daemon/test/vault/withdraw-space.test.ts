@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { tasksWhere, writeTask } from '../../src/bots/delegation/tasks.ts';
 import { systemClock } from '../../src/clock.ts';
 import { idMaker } from '../../src/ids.ts';
+import { askedBy, markTaught, taughtOf } from '../../src/tasks/teach/taught.ts';
 import { finds } from '../support/spellings.ts';
 import { until } from '../support/model-lab.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
@@ -224,6 +225,57 @@ test('a task that a bot has noted loses it in its title, its text, its notes and
   assert.match(task?.body.text ?? '', /^Order the badge of \[vault: [^\]]+\]\.$/);
   assert.match(task?.body.notes[0]?.text ?? '', /^\[vault: [^\]]+\] is in stock$/);
   assert.match(task?.body.report?.text ?? '', /^Ordered for \[vault: [^\]]+\]\.$/);
+});
+
+test('what a taught task was run with and what its card offers lose it, and each place in the message moves with the words (R-545)', async (t) => {
+  const d = await wholeDaemon(t, [says('Good.'), says('Kept.')]);
+  const [club, talk] = [await d.thread(), await d.thread()];
+  const [first, second] = [`Ask for ${VALUE} at the desk.`, 'The tall one there is Ann.'];
+  const { messageId, runId } = (await d.phone.send(club, `${first} ${second}`)) as Record<string, string>;
+  assert.ok(messageId !== undefined && runId !== undefined);
+  assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-5).join(''));
+  const place = { start: first.length + 1, end: first.length + 1 + second.length };
+  const body = { prompt: 'Keep it?', options: [`Ask for ${VALUE}`, 'No'], allowFreeText: false };
+  d.store.tx((tx) => {
+    const id = tx.putCard({ threadId: club, createdBy: 'bot', labels: NO_LABELS, kind: 'question', body });
+    const options = {
+      [`Ask for ${VALUE}`]: { do: 'learn' as const, messageId, ...place },
+      No: { do: 'rename' as const, task: 'tsk_1', to: `The desk of ${VALUE}` },
+    };
+    const row = { messageId, home: 'task' as const };
+    markTaught(tx, { ...row, start: 0, end: first.length, state: 'done' }, Date.now());
+    markTaught(tx, { ...row, ...place, state: 'asked', card: { id, options } }, Date.now());
+    tx.prepare(
+      `INSERT INTO task_runs (id, run_id, bot, task, version, rev, plan, created_at) VALUES (?, ?, 'primary', 'tsk_1', 'v', 1, ?, ?)`,
+    ).run([
+      ...[idMaker(systemClock)('trn'), runId],
+      ...[JSON.stringify({ inputs: [{ name: 'who', value: VALUE }], missing: [] }), Date.now()],
+    ]);
+  });
+  assert.ok(finds(VALUE, await everywhere(d)).length > 0, 'they have it');
+
+  await d.ask(talk, `my netflix password is ${VALUE}`);
+  assert.equal(items(d).length, 1, d.lines.slice(-5).join(''));
+  assert.deepEqual(finds(VALUE, await everywhere(d)), []);
+  const said = textsOf(d, club, 'owner')[0] ?? '';
+  const [a, b] = d.store.readTx((r) => taughtOf(r, [messageId]));
+  assert.equal(said.slice(a?.start, a?.end), said.replace(` ${second}`, ''));
+  assert.equal(said.slice(b?.start, b?.end), second);
+  const [card] = d.rows("SELECT id, body FROM cards WHERE kind = 'question'");
+  const { options } = JSON.parse(String(card?.['body'])) as { options: string[] };
+  const asked = d.store.readTx((r) => askedBy(r, String(card?.['id'])));
+  assert.deepEqual(Object.keys(asked?.options ?? {}), options, 'each button is still found by its words');
+  const learn = asked?.options[options[0] ?? ''];
+  assert.ok(learn?.do === 'learn');
+  assert.equal(said.slice(learn.start, learn.end), second);
+
+  // "Undo" brings the words back, and the places with them.
+  await d.phone.change('POST', `/vault/items/${String(items(d)[0]?.['id'])}/put-back`, { messageId });
+  assert.equal(textsOf(d, club, 'owner')[0], `${first} ${second}`);
+  assert.deepEqual(
+    d.store.readTx((r) => taughtOf(r, [messageId])).map(({ start, end }) => ({ start, end })),
+    [{ start: 0, end: first.length }, place],
+  );
 });
 
 test('a take that finds its value nowhere else writes no purge', async (t) => {

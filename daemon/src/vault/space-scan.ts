@@ -24,6 +24,13 @@ interface Texts {
 /** The newest words of a task: its last note, or the report of its end, which has no time of its own. */
 const NEWEST_OF_TASK = `iif(json_valid(x.body), max(x.created_at, ifnull(json_extract(x.body, '$.notes[#-1].at'), 0),
   iif(json_type(x.body, '$.report') IS NULL, 0, ${Number.MAX_SAFE_INTEGER})), x.created_at)`;
+/** What a run made of a task that the owner taught can be put right until it ends. */
+const OF_RUN = {
+  ...{ at: `ifnull(r.ended_at, ${Number.MAX_SAFE_INTEGER})`, thread: 'r.thread_id' },
+  join: 'JOIN runs r ON r.id = x.run_id',
+};
+/** What the buttons of a question about it do. */
+const OF_CARD = { at: 'c.created_at', thread: 'c.thread_id', join: 'JOIN cards c ON c.id = x.card_id' };
 const OF_VIEW = { thread: 'v.thread_id', join: 'JOIN views v ON v.id = x.view_id' };
 /** Every text of a conversation that a row holds. */
 const TEXTS: readonly Texts[] = [
@@ -35,6 +42,8 @@ const TEXTS: readonly Texts[] = [
   { table: 'view_revs', columns: ['x.body', 'x.change'], at: 'x.created_at', ...OF_VIEW },
   { table: 'view_state', columns: ['x.state'], at: 'x.created_at', ...OF_VIEW },
   { table: 'tasks', columns: ['x.title', 'x.body'], at: NEWEST_OF_TASK, thread: 'x.thread_id' },
+  { table: 'task_runs', columns: ['x.plan'], ...OF_RUN },
+  { table: 'taught', columns: ['x.wish'], ...OF_CARD },
 ];
 const PAGE = 500;
 /** So many files are read at once, which is ten times as fast as one after another. */

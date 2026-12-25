@@ -107,9 +107,11 @@ export function doubtOf(r: Reader, run: Run): Doubt | null {
         `SELECT 1 AS n FROM messages m LEFT JOIN devices d ON d.id = m.device_id
          WHERE m.role = 'owner' AND ifnull(d.kind, 'cli') = 'cli' AND (m.run_id = ?1 OR (m.thread_id = ?2
            AND m.created_at >= ifnull((SELECT max(started_at) FROM sessions WHERE thread_id = ?2
-             AND reason = 'reset'), 0))) LIMIT 1`,
+             AND reason = 'reset'), 0)))
+           -- What a device wrote that was never the owner's is in no run that begins after they have said so.
+           AND ifnull(d.disowned_at >= ?3, 1) LIMIT 1`,
       )
-      .get([at.id, at.threadId]);
+      .get([at.id, at.threadId, at.createdAt]);
     if (row !== undefined) return 'cli_cap';
   }
   return inQuestion(r, run.id) ? 'device_cap' : null;

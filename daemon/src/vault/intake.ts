@@ -5,6 +5,7 @@ import type { Clock, Redactor } from '../ports.ts';
 import { PLACEHOLDERS } from '../redact/patterns.ts';
 import type { Swap } from '../redact/withheld.ts';
 import type { SqlDriver, Store } from '../store/index.ts';
+import { Belongs, type BelongsOptions } from './belongs.ts';
 import { type Earlier, earlier, saidBefore } from './earlier.ts';
 import { readingOf } from './file-text.ts';
 import { isCorrection } from './followup.ts';
@@ -93,7 +94,7 @@ export interface TakeInput {
   /** Called with the values that are found, before they are sealed. */
   found?(values: { words: string; title: string }[]): Promise<void>;
 }
-export interface IntakeOptions {
+export interface IntakeOptions extends Pick<BelongsOptions, 'itemOfTask' | 'names'> {
   helper: () => Helper | null;
   store: () => Store;
   redactor: () => Redactor;
@@ -104,34 +105,6 @@ export interface IntakeOptions {
   /** Another recogniser, for a test that makes it blind. */
   recognise?: typeof recognise;
 }
-
-/** "No sorry, 9043": the next version of exactly the item that the message before it gave, and never one more. */
-function corrected(groups: Gathered[], texts: readonly string[], last: Earlier | undefined): Gathered[] {
-  if (last?.item === undefined || !texts.some(isCorrection)) return groups;
-  const [first, ...more] = withoutWrong(groups, texts);
-  if (first === undefined) return groups;
-  if (first.kind !== last.kind || !mayBeNamed(first.title, last.title)) return groups;
-  return [{ ...first, corrects: last.item }, ...more];
-}
-
-/** "9043, not 9034", "not 9034, 9043": the value that was wrong is taken out with the right one and makes no item. */
-function withoutWrong(groups: Gathered[], texts: readonly string[]): Gathered[] {
-  const [one, two, ...more] = groups;
-  const [here, there] = [one?.places.at(-1), two?.places[0]];
-  if (one === undefined || two === undefined || here === undefined || there === undefined) return groups;
-  if (one.kind !== two.kind || here.block !== there.block || two.fields.length > 1) return groups;
-  const text = texts[here.block] ?? '';
-  const [lead, between] = [text.slice(0, one.places[0]?.start), text.slice(here.end, there.start)];
-  const isFirstWrong = ENDS_IN_NOT.test(lead) || IS_WRONG.test(between);
-  if (!isFirstWrong && !ENDS_IN_NOT.test(between)) return groups;
-  const [right, wrong] = isFirstWrong ? [two, one] : [one, two];
-  const places = [...right.places, ...wrong.places].sort((a, b) => a.block - b.block || a.start - b.start);
-  return [{ ...right, places }, ...more];
-}
-const ENDS_IN_NOT =
-  /(?<!\p{L})(?:not|instead of|rather than|nicht|statt|anstatt|kein|no|en vez de|pas|au lieu de|non|invece di|não|niet)\W*$/iu;
-const IS_WRONG =
-  /^\W*(?:(?:is|was|were|ist|war|es|era|est|était|è) )?(?:wrong|not right|a typo|falsch|equivocad\p{L}|faux|sbagliat\p{L})(?!\p{L})/iu;
 
 /** "And a 6 at the end": a piece of what the message before gave is kept with it, in a field of its own. */
 function goingOn(groups: Gathered[], last: Earlier | undefined): Gathered[] {
@@ -144,12 +117,6 @@ function goingOn(groups: Gathered[], last: Earlier | undefined): Gathered[] {
   return [{ ...one, kind: last.kind, title: last.title, fields, corrects: last.item }];
 }
 
-/** "Alarm code" can be the "Shed alarm code" of a minute ago, and is not the "Garage code". */
-function mayBeNamed(a: string, b: string): boolean {
-  const [short, long] = [a, b].map((x) => x.toLowerCase().split(/\s+/)).sort((x, y) => x.length - y.length);
-  return a === '' || b === '' || (short ?? []).every((w) => long?.includes(w) === true);
-}
-
 export class Intake {
   readonly #o: IntakeOptions;
   readonly #count = { missed: 0, codes: 0 };
@@ -157,6 +124,7 @@ export class Intake {
   readonly #read = { read: 0, late: 0, unread: 0, added: 0, held: 0 };
   readonly #second: SecondLook;
   readonly #sealing: Sealing;
+  readonly #belongs: Belongs;
   /** What is found once a message is stored. */
   readonly late: Late;
   readonly holding: Holding;
@@ -166,7 +134,11 @@ export class Intake {
     this.holding = new Holding(o.clock);
     this.#second = new SecondLook({ clock: o.clock, log: o.log, reader: () => o.reader?.() ?? null });
     this.#sealing = new Sealing(o);
-    this.late = new Late({ ...o, second: this.#second, sealing: this.#sealing, count: this.#read });
+    this.#belongs = new Belongs(o);
+    this.late = new Late({
+      ...{ store: o.store, redactor: o.redactor, clock: o.clock, count: this.#read },
+      ...{ second: this.#second, sealing: this.#sealing, belongs: this.#belongs },
+    });
   }
 
   /** What was done since the start, for health (rule 24). */
@@ -235,13 +207,11 @@ export class Intake {
       return net ? this.#withNet(input.thread, text, own, codes[i] ?? []) : own;
     });
     if (net && file === undefined) this.#count.missed += 1;
-    // "I meant 9043" says no name: it is of the thing that the message before it named.
-    let groups = gather(texts, found).map((g) =>
-      (g.title === '' || before?.gave === true) && g.kind === before?.kind
-        ? { ...g, title: before.title }
-        : g,
-    );
-    groups = corrected(groups, texts, last);
+    const things = gather(texts, found);
+    let groups =
+      file === undefined
+        ? this.#belongs.of({ thread: input.thread, source: input.source }, blocks, things, { last, before })
+        : things;
     if (found.flat().some((f) => f.isPart === true)) groups = goingOn(groups, last);
     if (isRest) groups = whole(texts, stands, standIns);
     else if (groups.length === 0 && how.whole === true) groups = whole(texts, codes);

@@ -34,3 +34,39 @@ export function put<R extends { start: number; end: number }>(
   }));
   return { text: out + text.slice(at), ranges: moved, places };
 }
+
+/** For more than so many pairs of words the changed part counts as one edit. */
+const MOST_PAIRS = 4_000_000;
+/** What was put into a text, word by word, for whoever has only the two texts. */
+export function editsBetween(before: string, after: string): RedactEdit[] {
+  const [a, b] = [before, after].map((t) => t.match(/\s+|\S+/g) ?? []) as [string[], string[]];
+  const least = Math.min(a.length, b.length);
+  let lead = 0;
+  while (lead < least && a[lead] === b[lead]) lead++;
+  let tail = 0;
+  while (tail < least - lead && a.at(-1 - tail) === b.at(-1 - tail)) tail++;
+  const [x, y] = [a.slice(lead, a.length - tail), b.slice(lead, b.length - tail)];
+  const isLong = x.length * y.length > MOST_PAIRS;
+  /** How many words are the same from here on. */
+  const same = isLong ? [] : x.concat('').map(() => new Uint32Array(y.length + 1));
+  const at = (i: number, j: number): number => same[i]?.[j] ?? 0;
+  for (let i = same.length - 2; i >= 0; i--)
+    for (let j = y.length - 1; j >= 0; j--)
+      same[i]![j] = x[i] === y[j] ? at(i + 1, j + 1) + 1 : Math.max(at(i + 1, j), at(i, j + 1));
+  const edits: RedactEdit[] = [];
+  let start = a.slice(0, lead).join('').length;
+  let [end, length, i, j] = [start, 0, 0, 0];
+  const add = (): void => {
+    if (end > start || length > 0) edits.push({ start, end, length });
+  };
+  while (i < x.length || j < y.length) {
+    if (!isLong && i < x.length && j < y.length && x[i] === y[j]) {
+      add();
+      end += x[i]!.length;
+      [start, length, i, j] = [end, 0, i + 1, j + 1];
+    } else if (j >= y.length || (i < x.length && at(i + 1, j) >= at(i, j + 1))) end += x[i++]!.length;
+    else length += y[j++]!.length;
+  }
+  add();
+  return edits;
+}

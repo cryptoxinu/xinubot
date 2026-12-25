@@ -65,6 +65,7 @@ export class Rows {
     this.#t.rewriteUnsent(this.#w.threads, (v, threadId) => swapped(v, this.#reach.least(threadId)));
     this.#views();
     this.#tasks();
+    this.#taught();
     return seqs;
   }
 
@@ -189,6 +190,38 @@ export class Rows {
         },
       };
       if (!isSame(next, task)) writeTask(this.#t, next);
+    }
+  }
+
+  /** What a run made of a task that the owner taught, and what the buttons of a question about one do. */
+  #taught(): void {
+    for (const x of this.#rows(
+      `SELECT x.id, x.plan, r.thread_id AS thread, r.ended_at AS at FROM task_runs x JOIN runs r ON r.id = x.run_id
+       WHERE r.thread_id ${inThreads}`,
+    )) {
+      const plan = parsed(x['plan']);
+      // It can be put right until the run ends.
+      const at = typeof x['at'] === 'number' ? x['at'] : Infinity;
+      const next = swapped(plan, this.#reach.at(String(x['thread']), at));
+      if (!isSame(next, plan))
+        this.#t
+          .prepare('UPDATE task_runs SET plan = ? WHERE id = ?')
+          .run([JSON.stringify(next), String(x['id'])]);
+    }
+    for (const x of this.#rows(
+      `SELECT x.rowid AS n, x.wish, c.thread_id AS thread, c.created_at AS at FROM taught x JOIN cards c ON c.id = x.card_id
+       WHERE c.thread_id ${inThreads} AND x.wish IS NOT NULL`,
+    )) {
+      const wish = parsed(x['wish']) as JsonObject;
+      const swaps = this.#reach.at(String(x['thread']), Number(x['at']));
+      // Each button is found by its words, which change on the card as well.
+      const next = Object.fromEntries(
+        Object.entries(wish).map(([label, does]) => [swapped(label, swaps), swapped(does, swaps)]),
+      );
+      if (!isSame(next, wish))
+        this.#t
+          .prepare('UPDATE taught SET wish = ? WHERE rowid = ?')
+          .run([JSON.stringify(next), Number(x['n'])]);
     }
   }
 

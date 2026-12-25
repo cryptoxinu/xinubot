@@ -4,6 +4,7 @@ import { append, eventRow } from './events.ts';
 import { mirrorMessage } from './fts.ts';
 import { cleanBlock, ownBlock, runFor } from './messages.ts';
 import { putState, readState } from './owner-state.ts';
+import { moveTaught } from './taught-places.ts';
 import { type EventRow, type Open, cleaned, fail, json, text } from './tx.ts';
 
 /** Changes what a stored message says: its row, its mirror, and an event for each block that is another one. */
@@ -18,6 +19,7 @@ export function rewriteMessage(o: Open, id: string, blocks: readonly MessageBloc
     fail('invalid_argument', 'a message keeps the blocks it has');
   o.db.prepare('UPDATE messages SET blocks = ? WHERE id = ?').run([JSON.stringify(next), id]);
   mirrorMessage(o.db, id, next);
+  if (isOwners) moveTaught(o.db, id, old, next);
   o.inboxTouched = true;
   for (const [blockIndex, block] of next.entries()) {
     if (JSON.stringify(block) === JSON.stringify(old[blockIndex])) continue;

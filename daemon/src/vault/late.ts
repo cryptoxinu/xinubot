@@ -3,6 +3,7 @@ import type { Clock, Redactor } from '../ports.ts';
 import { put } from '../redact/edits.ts';
 import type { Swap } from '../redact/withheld.ts';
 import type { SqlDriver, Store } from '../store/index.ts';
+import type { Belongs } from './belongs.ts';
 import { saidBefore } from './earlier.ts';
 import { endOfWords } from './doubt.ts';
 import { type Gathered, LONGER, type Place, gather, heldBack } from './gather.ts';
@@ -64,6 +65,7 @@ interface LateOptions {
   redactor: () => Redactor;
   clock: Clock;
   sealing: Sealing;
+  belongs: Belongs;
   second: SecondLook;
   count: { added: number };
 }
@@ -187,23 +189,24 @@ export class Late {
     const { store, sealing } = this.#o;
     const { source, threadId: thread, space } = said;
     const texts = textsOf(m.blocks);
-    const open = openIn(m.groups, texts);
+    const groups = this.#o.belongs.of({ thread, source }, m.blocks, m.groups);
+    const open = openIn(groups, texts);
     const find = (r: Reader): ReturnType<typeof elsewhere> =>
-      elsewhere(r, said, { open, groups: m.groups }, (text, at, threadId) =>
+      elsewhere(r, said, { open, groups }, (text, at, threadId) =>
         this.#o.redactor().isKept(text, at, threadId),
       );
     const others = store().readTx(find);
-    const { sealed, stamp } = await sealing.seal({ op, space, thread }, m.blocks, texts, m.groups, {
-      elsewhere: wordsOf(others, m.groups),
+    const { sealed, stamp } = await sealing.seal({ op, space, thread }, m.blocks, texts, groups, {
+      elsewhere: wordsOf(others, groups),
       apart: [source, ...others.map((o) => o.source)].map(sourceId),
     });
-    const written = sealing.rewrite(m.blocks, texts, m.groups, sealed);
+    const written = sealing.rewrite(m.blocks, texts, groups, sealed);
     return {
       ...{ source, stored: JSON.stringify(said.blocks), ...written, stamp, gone: [], isMore: false },
-      others: rewritten(sealing, others, m.groups, sealed),
+      others: rewritten(sealing, others, groups, sealed),
       isStill: (r) => keysOf(find(r)) === keysOf(others),
       values: swapsOf(open, sealed, written),
-      isOpen: openIn(m.groups, texts, m.isOpen).length > 0,
+      isOpen: openIn(groups, texts, m.isOpen).length > 0,
       was: textsOf(said.blocks).filter((text) => text !== ''),
     };
   }

@@ -5,6 +5,7 @@ import type { CallContext } from '../ports.ts';
 import type { OwnerMessage, SqlDriver, Tx } from '../store/index.ts';
 import type { Intake, Taken } from '../vault/intake.ts';
 import { type Source, isMoved, moved, noteTakes, writeItems } from '../vault/items.ts';
+import { tellReplaced } from '../vault/replaced.ts';
 import { type Looked, type Plan, isLate } from '../vault/withdraw.ts';
 import type { Devices } from './devices.ts';
 import { Files } from './files.ts';
@@ -178,6 +179,7 @@ export class OwnerWords {
     noteTakes(t, { source, threadId, items: taken.items, clock: this.#h().clock });
     const plan = this.#plans.get(taken);
     if (plan !== undefined) this.#late.carryOut(t, plan, source, taken, by);
+    tellReplaced(t, { source, threadId, items: taken.items });
     this.#late.follow(source, taken);
   }
 }

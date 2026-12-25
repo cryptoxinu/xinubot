@@ -1,3 +1,4 @@
+import { withoutMark } from './asked.ts';
 import type { Found } from './kinds.ts';
 import { isOrdinary } from './ordinary.ts';
 import { type Token, bare, hasDigit, isPlain, isSpoken, tokens, wordSet } from './text.ts';
@@ -161,7 +162,10 @@ export function beginning(list: readonly Token[], name: number, at: number): num
  * A password that was taken by the word beside it, up to the job behind it, or with the doubt where it ends. What the
  * reader names is never cut, as it may know the whole: a job behind it is a doubt then.
  */
-export function endOfWords(text: string, f: Found): Found {
+export const endOfWords = (text: string, f: Found): Found =>
+  // What code finds has lost the mark of a question already.
+  ended(text, f.by === 'reader' ? withoutMark(text, f) : f);
+function ended(text: string, f: Found): Found {
   const value = text.slice(f.start, f.end);
   if (!/^(?:word|reader)$/.test(f.by) || !/^(?:password|text|key)$/.test(f.field)) return f;
   if (!/\s/.test(value))

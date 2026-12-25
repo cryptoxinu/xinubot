@@ -288,7 +288,7 @@ const withBlocks = (view: Json, more: Json[]): Json =>
 
 /** The name that the sentences of code use: that of the list of bots, else the short one with a capital. */
 function nameOf(h: Host, r: Pick<Tx, 'prepare'>, bot: string): string {
-  const all = h.optional('botList')?.list(r as Tx) ?? [];
+  const all = h.optional('botList')?.list(r) ?? [];
   const name = all.find((b) => b.slug === bot)?.name ?? bot;
   return name.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
 }

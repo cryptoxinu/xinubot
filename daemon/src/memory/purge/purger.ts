@@ -23,6 +23,7 @@ import { visible } from '../../policy/odd-characters.ts';
 import type { BlobStore, EventRow, Store, Tx } from '../../store/index.ts';
 import { STATE, clearState, sharedState } from '../../store/purge.ts';
 import { sentence } from '../../host.ts';
+import { isFewWords, speaksOfTask, taughtBy } from '../../tasks/purge.ts';
 import { NOT_ME, linesGone } from '../forget.ts';
 import { note, noted } from '../ledger.ts';
 import { type Match, digests, matchOf, putTombstone } from '../tombstones.ts';
@@ -54,6 +55,7 @@ import {
   removeRows,
   rowPlaces,
   rowsOf,
+  type Narrow,
   searchRows,
 } from './rows.ts';
 import { askedAbout, shownTo } from './shown.ts';
@@ -227,16 +229,36 @@ export class DataPurger implements Purger {
     // What another place says goes with it has no other text than what it shows.
     texts.push(...[...theirs.values()].map((x) => x.preview));
 
-    // What came from an account is known by where it came from. The same words elsewhere are somebody else's.
-    const find = finderOf(accounts.length > 0 ? [] : texts);
+    const taught = read((r) => taughtBy(r, refs));
+    // What came from an account is known by where it came from. The same words elsewhere are somebody else's, and what the
+    // owner taught in a run that read there is the owner's: only a message that goes takes its teaching along.
+    const isOfAccount = accounts.length > 0;
+    const isTaught = taught.tasks.size > 0 || taught.words.length > 0;
+    const sought = isOfAccount ? known : texts;
+    const inHome = await searchHome(
+      home(),
+      sought.flatMap((x) => x.split('\n')),
+      finderOf(sought),
+      digest,
+      taught,
+    );
+    // What was made of a message stands elsewhere without the rest of it. A word or two of it, such as the title "Travel",
+    // is looked for only where code has written of that task: the messages of the owner that hold it are of other things.
+    const made = isOfAccount && !isTaught ? [] : [...taught.words, ...inHome.tasks];
+    const find = finderOf([...(isOfAccount ? [] : texts), ...made.filter((x) => !isFewWords(x))]);
+    const names = finderOf(made.filter(isFewWords));
+    const narrow: Narrow = {
+      find: names,
+      isOf: read((r) => speaksOfTask(r, [...taught.tasks, ...inHome.ids], inHome.folders)),
+    };
     const found: (PlaceItem & { place: string })[] = [];
     const add = (place: string, items: readonly PlaceItem[]): void =>
       void found.push(...items.map((i) => ({ ...i, place })));
-    for (const p of this.#mine()) add(p.table, await searchRows(read, p, find, digest, breath));
+    for (const p of this.#mine()) add(p.table, await searchRows(read, p, find, digest, breath, narrow));
     for (const p of this.#given)
-      for (const text of new Set(accounts.length > 0 ? [] : texts))
+      for (const text of new Set(isOfAccount ? [] : texts))
         add(p.name, p.clearOnly === true ? [] : await p.find(text));
-    const files = await searchBlobs(read, blobs(), find, digest);
+    const files = await searchBlobs(read, blobs(), find, digest, names);
     add(
       'blobs/',
       files.flatMap((f) => (f.session ? [] : [f.item])),
@@ -258,14 +280,8 @@ export class DataPurger implements Purger {
       if (hit !== null) add('unsent', [{ ref: s.ref, kind: 'unsent', at: s.at, preview: hit }]);
     }
     const written = await writtenBy(read, home(), runs, digest);
-    const sought = accounts.length > 0 ? known : texts;
-    const lines = await searchHome(
-      home(),
-      sought.flatMap((x) => x.split('\n')),
-      finderOf(sought),
-      digest,
-    );
-    if (accounts.length === 0)
+    const lines = inHome.hits;
+    if (!isOfAccount || isTaught)
       add(
         'home/',
         lines.map((h) => ({ ref: h.ref, kind: 'file', at: 0, preview: h.preview })),

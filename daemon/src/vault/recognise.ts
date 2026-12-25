@@ -2,6 +2,7 @@ import type { RedactKind } from '../ports.ts';
 import { secretsIn } from '../redact/pattern-redactor.ts';
 import { PLACEHOLDERS } from '../redact/patterns.ts';
 import { reading } from '../redact/remembered.ts';
+import { withoutMark } from './asked.ts';
 import { clauses, isOtherTalk, isRemark, isToWhom, undescribed } from './clauses.ts';
 import { cueOf } from './cues.ts';
 import { endOfWords } from './doubt.ts';
@@ -256,7 +257,7 @@ function read(text: string, said: string, isMarked: boolean, before?: Before): F
   const isOwn = (f: Found): boolean => !isNumberOfAParcel(said, f, list);
   const first = [...byForm, ...[...signed, ...pairs(list, isMarked)].filter(isOwn), ...cards, ...byNet];
   if (first.length === 0 && before !== undefined) first.push(...follows(said, before).filter(isOwn));
-  let found = merge([...first, ...company(list, first, isMarked)]);
+  let found = merge([...first, ...company(list, first, isMarked)]).map((f) => withoutMark(text, f));
   const codes = signInCodes(text);
   // A value that a code of a sign-in is only a part of is no code of a sign-in.
   found = found.filter((f) => !codes.some((c) => c.start <= f.start && f.end <= c.end));

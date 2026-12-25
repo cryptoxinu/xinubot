@@ -107,20 +107,25 @@ function colourOf(c: Cluster): Value | null {
   return x === null || y === null || y === 0 ? null : hueOf(x / 65_536, y / 65_536);
 }
 
-/** What each cluster tells, as our abilities. A null is a value that the device does not know now. */
-const READERS: Readonly<Record<string, (c: Cluster, e: View, kind: Kind) => [Ability, Value | null][]>> = {
+/** A null is a value that the device does not know now. None at all: it has no such value in the mode that it is in. */
+type Reading = [Ability, Value | undefined];
+/** What each cluster tells, as our abilities. */
+const READERS: Readonly<Record<string, (c: Cluster, e: View, kind: Kind) => Reading[]>> = {
   onOff: (c) => [['power', c['onOff'] === true ? 'on' : 'off']],
   levelControl(c) {
     const level = num(c['currentLevel']);
     return [['level', level === null ? null : percent(level)]];
   },
   colorControl(c) {
-    const told: [Ability, Value | null][] = [];
+    const told: Reading[] = [];
     const mireds = num(c['colorTemperatureMireds']);
     const mode = num(c['colorMode']);
-    if (has(c, 'hueSaturation') || has(c, 'xy')) told.push(['colour', mode === 2 ? null : colourOf(c)]);
+    if (has(c, 'hueSaturation') || has(c, 'xy')) told.push(['colour', mode === 2 ? undefined : colourOf(c)]);
     if (has(c, 'colorTemperature'))
-      told.push(['white', mode !== 2 || mireds === null || mireds === 0 ? null : Math.round(1e6 / mireds)]);
+      told.push([
+        'white',
+        mode !== 2 ? undefined : mireds === null || mireds === 0 ? null : Math.round(1e6 / mireds),
+      ]);
     return told;
   },
   doorLock(c) {
@@ -152,7 +157,7 @@ const READERS: Readonly<Record<string, (c: Cluster, e: View, kind: Kind) => [Abi
   },
   fanControl(c, e) {
     const now = num(c['percentCurrent']) ?? num(c['percentSetting']);
-    const told: [Ability, Value | null][] = [['level', now]];
+    const told: Reading[] = [['level', now]];
     if (e.state('onOff') === undefined) told.push(['power', now === null ? null : now > 0 ? 'on' : 'off']);
     return told;
   },
@@ -194,7 +199,7 @@ const READERS: Readonly<Record<string, (c: Cluster, e: View, kind: Kind) => [Abi
     return [['sensor', { battery: Math.round(half / 2) }]];
   },
 };
-const reading = (name: string, raw: number | null, to: (v: number) => number): [Ability, Value | null][] => [
+const reading = (name: string, raw: number | null, to: (v: number) => number): Reading[] => [
   ['sensor', raw === null ? null : { [name]: Math.round(to(raw)) }],
 ];
 
@@ -237,7 +242,7 @@ export function abilitiesOf(t: Thing): Ability[] {
   return [...found];
 }
 
-function valuesOf(t: Thing): [Ability, Value | null][] {
+function valuesOf(t: Thing): Reading[] {
   return t.endpoints.flatMap((e) =>
     Object.entries(READERS).flatMap(([cluster, read]) => {
       const state = e.state(cluster);
@@ -246,14 +251,18 @@ function valuesOf(t: Thing): [Ability, Value | null][] {
   );
 }
 
-/** What a thing tells now. A value in a form that the model does not know is dropped. */
+/**
+ * What a thing tells now. What it does not know is told as a null, whatever thing it is, and so is a value in a form that
+ * the model does not know: its last word would stand there as one of now (R-537, point 4).
+ */
 export function toldBy(t: Thing): Told {
   const told: Told = {};
   for (const [ability, value] of valuesOf(t)) {
-    if (value === null) continue;
+    if (value === undefined) continue;
     const before = told[ability];
     const whole = isObject(value) && isObject(before) ? { ...before, ...value } : value;
-    if (isTold(ability, whole)) told[ability] = whole;
+    if (whole !== null && isTold(ability, whole)) told[ability] = whole;
+    else told[ability] ??= null;
   }
   return told;
 }

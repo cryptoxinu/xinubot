@@ -184,10 +184,14 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
     No title is made of a word such as "says" or "wait".
 33c. **What is taken goes out of the whole space** (R-545), by the one withdrawal of `vault/withdraw.ts`, however many
     messages of the owner have it: the helper gets their words 199 messages at a time (`vault.seal`, then `vault.seal_more`).
-    The tasks that bots note or hand to each other lose it as well, and stay.
+    The tasks that bots note or hand to each other lose it as well, and stay; so do the plans of a taught task's runs and
+    the questions on its cards. The sentence that taught something is known by its place in the message, and that place
+    moves with the words when a value goes into the vault or comes back (`store/taught-places.ts`).
 33d. While a message is held back, the next one that says a word of it is held as well, and settled after it (`vault/holding.ts`,
     in memory alone). Words that nobody could read are known for five more minutes.
-33e. A late find that is longer takes the place of the shorter one, in the item and in the chat.
+33e. A late find that is longer takes the place of the shorter one, in the item and in the chat. Whose a value is and what it
+    puts right is asked of a late find as of one in time (`vault/belongs.ts`): what stands in the words of somebody else
+    is offered and replaces nothing (R-529), and what replaces something is told, with Undo.
 33f. A message that fails, is undone or is read once more keeps its place in line, so none that came later passes it.
 33g. **An order behind a password is none of it:** "with the password … and find me a flight", in seven languages, also after
     "you can get in", after the end of a German verb ("… an und such mir …") and after a comma. An order is no second secret

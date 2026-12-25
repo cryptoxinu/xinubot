@@ -1,4 +1,5 @@
 import type { MessageBlock } from '@xinu/proto';
+import { sitesIn } from '../policy/named-sites.ts';
 import type { SqlDriver } from '../store/index.ts';
 import { withoutDoubt } from './chip.ts';
 import { contextOf } from './followup.ts';
@@ -11,8 +12,11 @@ import type { Before } from './recognise.ts';
 /** How long a message is read together with the next one. */
 const TOGETHER_MS = 5 * 60_000;
 
-/** `item`: what that message gave last, with the names of its fields. */
-export type Earlier = Before & { title: string; item?: string; fields?: string[] };
+/**
+ * `item`: what that message gave last, with the names of its fields. `site`: the only one that it names for a value that
+ * comes now (TK-35).
+ */
+export type Earlier = Before & { title: string; item?: string; fields?: string[]; site?: string };
 
 /** What the owner's last message in this thread leaves open for the next one, and what the thing is called. */
 export function earlier(r: Pick<SqlDriver, 'prepare'>, thread: string, now: number): Earlier | undefined {
@@ -36,14 +40,19 @@ export function earlier(r: Pick<SqlDriver, 'prepare'>, thread: string, now: numb
   const before = contextOf(block.text, gave);
   if (before === undefined) return undefined;
   const item = items.at(-1);
+  const sites = [...sitesIn(block)];
   return before.gave && item !== undefined
     ? { ...before, title: item.title, item: item.id, fields: fieldsOf(r, item.id) }
-    : { ...before, title: nameIn(block.text, before) };
+    : { ...before, title: nameIn(block.text, before), ...(sites.length === 1 ? { site: sites[0] } : {}) };
 }
 
 const fieldsOf = (r: Pick<SqlDriver, 'prepare'>, item: string): string[] => {
+  // A newer one can lie beside it, which somebody else's words gave (R-529).
   const [row] = r
-    .prepare('SELECT fields FROM vault_versions WHERE item_id = ? ORDER BY version DESC LIMIT 1')
+    .prepare(
+      `SELECT v.fields FROM vault_items i JOIN vault_versions v ON v.item_id = i.id AND v.version = i.version
+       WHERE i.id = ?`,
+    )
     .all([item]);
   return (JSON.parse(String(row?.['fields'] ?? '[]')) as { name: string }[]).map((f) => f.name);
 };

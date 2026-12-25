@@ -22,6 +22,7 @@ import {
   writeItems,
 } from '../vault/items.ts';
 import type { Pending, Settled } from '../vault/late.ts';
+import { tellReplaced } from '../vault/replaced.ts';
 import { readSaid, textsOf, writeSaid } from '../vault/source.ts';
 import { type Looked, type Plan, Withdrawals, type Withdrawn, type Words } from '../vault/withdraw.ts';
 
@@ -203,6 +204,7 @@ export class LateWords {
       for (const item of s.gone) putBack(t, item, source, { audit, clock, by: 'reader' });
       writeSaid(t, source, s.blocks);
       noteTakes(t, { source, threadId, items: s.items, clock });
+      tellReplaced(t, { source, threadId, items: s.items });
       if (s.isOpen) t.forgetBody(sourceId(source));
       this.#write(t, s.others);
       return { runId: s.isMore && 'messageId' in source ? this.#again(t, source.messageId, at) : null };
