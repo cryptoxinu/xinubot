@@ -8,6 +8,7 @@ import type { Host } from '../../src/host.ts';
 import { registerGrantLimit, registerHelperGated } from '../../src/policy/registries.ts';
 import { FakeHelper } from '../fakes/fake-helper-verifier.ts';
 import { type Call, open, reply, mail as mailTo, send, subjectOfSend } from '../fakes/fixture-tools.ts';
+import { waitingGrant } from '../support/policy-changes.ts';
 import { FakeDevices } from '../support/devices.ts';
 import { rest } from '../support/engine-start.ts';
 import { type PolicyTest, policyStart } from '../support/policy-start.ts';
@@ -135,13 +136,6 @@ test('grants.thread', async (t) => {
     assert.equal((await p.judge(w.ctx, send(reply(p.mail, 'th-9', [LEE]), 'Yes'))).answer, 'ask');
   });
 });
-
-function waitingGrant(p: PolicyTest): GrantBody {
-  const row = p.read((r) =>
-    r.prepare("SELECT source FROM proposals WHERE state = 'open' AND target LIKE 'grant:%'").get(),
-  );
-  return (JSON.parse(String(row?.['source'])) as { body: GrantBody }).body;
-}
 
 test('grants.renewal', async (t) => {
   /** The renewal card, and a signature on each of its bodies. */

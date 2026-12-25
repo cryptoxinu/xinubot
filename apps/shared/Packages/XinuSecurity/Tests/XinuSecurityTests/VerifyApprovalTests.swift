@@ -75,6 +75,46 @@ private func card(
     }
   }
 
+  /// What a server may be told is allowed for all its tools that only read, so that permission names the server. One for
+  /// a tool of a server holds what the tool is now.
+  @Test func acceptsThePermissionsOfAConnector() throws {
+    let digest = String(repeating: "ab", count: 32)
+    let content = ActionContent(
+      tool: "mcp:tasks:list_tasks", operation: "call", bot: "sage", space: "personal",
+      machine: "host", binding: 2,
+      target: [
+        "account": .string("acc_1"), "server": .string("tasks"), "tool": .string("list_tasks"),
+        "toolDigest": .string(digest),
+      ],
+      payloadSha256: sha256Hex("See you at seven."))
+    func made(_ change: (inout GrantBody) -> Void) throws -> CardRecord {
+      try card {
+        var offered = grant(content)
+        change(&offered)
+        $0.target = content.target
+        $0.digestInput = (try? canonicalJson(content)) ?? ""
+        $0.grant = offered
+      }
+    }
+    let telling = try verify(
+      made {
+        $0.tool = "mcp:tasks"
+        $0.operation = "disclose"
+      })
+    #expect(telling.grant(for: .always)?.tool == "mcp:tasks")
+    #expect(try verify(made { $0.toolDigest = digest }).grant(for: .always)?.toolDigest == digest)
+    let wrong: [(inout GrantBody) -> Void] = [
+      { $0.toolDigest = String(repeating: "cd", count: 32) }, { $0.tool = "mcp:tasks" },
+      { $0.operation = "disclose" },
+      { ($0.tool, $0.operation) = ("mcp:task", "disclose") },
+      { ($0.tool, $0.operation) = ("mcp:other", "disclose") },
+      { ($0.tool, $0.operation) = ("mcp", "disclose") },
+    ]
+    for change in wrong {
+      #expect(throws: VerifyError.grantMismatch) { try verify(made(change)) }
+    }
+  }
+
   @Test func asksForALargePayload() throws {
     let sha = content().payloadSha256
     let large = try card(text: sha)

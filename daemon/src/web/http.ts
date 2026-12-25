@@ -32,6 +32,13 @@ export interface Ask {
   maxBytes: number;
   /** Called with the status and the headers before the body is read: false leaves the body. */
   wants?: (status: number, headers: IncomingHttpHeaders) => boolean;
+  /**
+   * Takes the body piece by piece as it comes, and `Got.body` stays empty. False when it has what it needs: a stream
+   * may stay open behind it, and is closed (L28a).
+   */
+  read?: (part: Buffer) => boolean;
+  /** Called when the line to the site stands. Before that, nothing of the question has gone out. */
+  onLine?: () => void;
 }
 export interface Got {
   status: number;
@@ -114,6 +121,7 @@ export class Http {
     });
     socket.on('error', reject);
     tls.on('error', reject);
+    tls.once('secureConnect', () => a.onLine?.());
     let answers = false;
     // Of an answer that has begun, its own end says whether it is whole.
     socket.on('close', () => answers || reject(broken()));
@@ -146,7 +154,7 @@ export class Http {
       const { headers } = res;
       res.on('error', reject);
       if (a.wants?.(status, headers) === false) return resolve({ status, headers, body: Buffer.alloc(0) });
-      collect(res, a.maxBytes, reject, tick).then((all) => resolve({ status, headers, body: all }), reject);
+      collect(res, a, reject, tick).then((all) => resolve({ status, headers, body: all }), reject);
     });
     req.end(body);
     return promise;
@@ -156,7 +164,7 @@ export class Http {
 /** `failed` hears of an answer that is too large before the end of the connection, which follows from it. */
 async function collect(
   res: IncomingMessage,
-  most: number,
+  { maxBytes: most, read }: Pick<Ask, 'maxBytes' | 'read'>,
   failed: (e: XinuError) => void,
   tick: () => void,
 ): Promise<Buffer> {
@@ -170,7 +178,8 @@ async function collect(
       failed(tooLarge());
       throw tooLarge();
     }
-    parts.push(part);
+    if (read === undefined) parts.push(part);
+    else if (!read(part)) return Buffer.alloc(0);
   }
   if (!res.complete) throw broken();
   return Buffer.concat(parts);
