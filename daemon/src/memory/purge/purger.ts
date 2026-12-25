@@ -61,6 +61,8 @@ FAULT: defineFaultPoints('purge', [...POINTS.map((p) => `purge_after_${p}`), 'pu
 const RETRY_MS = 60_000;
 /** Tables whose rows are what the owner knows. Rows elsewhere may be copies of them. */
 const SOURCES: ReadonlySet<string> = new Set(['facts', 'messages', 'actions', 'cards', 'drafts', 'records']);
+/** So many files that cannot be read are named on the card. The notice has the whole number. */
+const MOST_UNREAD = 40;
 /** So many sends of an unknown outcome are named on the card. */
 const SHOWN = 3;
 
@@ -86,12 +88,16 @@ export interface Gathered {
   elsewhere: (PlaceItem & { place: string })[];
   match: PurgeMatch;
   gitObjects: string[];
+  /** Files and folders of ours that nobody here may read, by their place in the data folder. */
+  unread: string[];
 }
 /** Beside what every tombstone has: the lines of `home/`, what other places gave, and where the words still stand. */
 interface PurgeMatch extends Match {
   lines: string[];
   others: string[];
   left: string[];
+  /** So many files and folders could not be looked into. Their names may say something, and stay out of it. */
+  unread?: number;
   keepOldSets?: true;
 }
 /** What the tombstone of an item of the vault has beside its id. */
@@ -211,7 +217,12 @@ export class DataPurger implements Purger {
       'blobs/',
       files.flatMap((f) => (f.session ? [] : [f.item])),
     );
-    for (const f of FOLDERS) add(f.name, await searchFolder(root, f, find, digest));
+    const unread: string[] = [];
+    for (const f of FOLDERS) {
+      const seen = await searchFolder(root, f, find, digest);
+      add(f.name, seen.found);
+      unread.push(...seen.unread);
+    }
     for (const s of sharedState(store())) {
       const hit = find(s.value);
       if (hit !== null) add('unsent', [{ ref: s.ref, kind: 'unsent', at: s.at, preview: hit }]);
@@ -260,8 +271,10 @@ export class DataPurger implements Purger {
       match: {
         ...{ refs, keyDigests: base.keyDigests, valueDigests: base.valueDigests },
         ...{ lines: linesOf(goes), others: [...others], left: left.map((i) => i.ref) },
+        ...(unread.length === 0 ? {} : { unread: unread.length }),
       },
       gitObjects: [...new Set(goes.flatMap((h) => h.versions))],
+      unread,
     };
   }
 
@@ -299,7 +312,10 @@ export class DataPurger implements Purger {
       items: [...g.named, ...g.going.map((i) => ({ ...i, goesWith: true as const }))],
       places: g.elsewhere,
       clearOnly: [...WHOLE, ...this.#given.filter((p) => p.clearOnly === true).map((p) => p.name)],
-      notSearched: ['binary_files', 'short_values', 'sent_copies', 'sent_folder', 'provider_logs'],
+      notSearched: [
+        ...['binary_files', 'short_values', 'sent_copies', 'sent_folder', 'provider_logs'],
+        ...g.unread.slice(0, MOST_UNREAD),
+      ],
     };
   }
 
@@ -321,6 +337,7 @@ export class DataPurger implements Purger {
       lines: both(g.match.lines, old?.lines),
       others: both(g.match.others, old?.others),
       left: g.match.left,
+      ...(g.match.unread === undefined ? {} : { unread: g.match.unread }),
       ...(o.keepOldSets === true || o.as?.from.keepOldSets === true ? { keepOldSets: true } : {}),
     };
     putTombstone(t, {
@@ -684,6 +701,10 @@ function said(match: PurgeMatch, left: readonly string[], unresolved: readonly s
       ? ''
       : ` Nobody knows whether ${count(unresolved.length, 'message')} went out: ${unresolved.slice(0, SHOWN).join(', ')}. With the text gone, only you can say.`;
   const sets = match.keepOldSets === true ? ' You kept the older backups, and they still hold it.' : '';
-  return `Purged from this Mac.${more}${open} Copies that were sent, and what providers keep, stay where they are.${sets}`;
+  const unread =
+    match.unread === undefined
+      ? ''
+      : ` ${match.unread === 1 ? '1 file or folder' : `${match.unread} files or folders`} of ours could not be read, so nobody looked into ${match.unread === 1 ? 'it' : 'them'}.`;
+  return `Purged from this Mac.${more}${open}${unread} Copies that were sent, and what providers keep, stay where they are.${sets}`;
 }
 const count = (n: number, what: string): string => `${n} ${what}${n === 1 ? '' : 's'}`;

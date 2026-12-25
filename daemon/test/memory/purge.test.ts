@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { globSync, readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, globSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ActionState, MessageBlock } from '@xinu/proto';
 import { earlierCopies } from '../../src/policy/duplicates.ts';
@@ -101,6 +101,25 @@ test('purge.card: other places are listed, and only those go that were ticked', 
   assert.equal(x.file(NOTE), '---\nspace: work\n---\n\nIt has two boats.\n');
   assert.match(x.file(SOUL), /quokkatown/);
   assert.match(notice(x), /still stand in the places that you left/);
+});
+
+test('purge.unread: what nobody here may read is named on the card, and the purge says that it was not looked into', async (t) => {
+  const { x, message } = await told(t);
+  const folder = join(dirname(x.dir.blobs), 'workspaces');
+  const locked = [join(folder, 'locked.txt'), join(folder, 'shut')] as const;
+  mkdirSync(locked[1], { recursive: true });
+  writeFileSync(locked[0], SAID);
+  for (const path of locked) chmodSync(path, 0);
+  const { notSearched } = await x.port('purger').card([message]);
+  assert.deepEqual(notSearched.filter((n) => n.startsWith('workspaces/')).sort(), [
+    'workspaces/locked.txt',
+    'workspaces/shut/',
+  ]);
+  await purge(x, [message]);
+  // Whoever takes the folder of the test away has to be able to look into it.
+  for (const path of locked) chmodSync(path, 0o700);
+  assert.match(notice(x), /2 files or folders of ours could not be read, so nobody looked into them\./);
+  assert.equal(x.count('SELECT count(*) FROM tombstones WHERE match LIKE ?', '%locked%'), 0);
 });
 
 test('purge.long_diff: with a proposal goes the file that holds its whole text, unless another one still needs it', async (t) => {

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, rmSync, statSync, truncateSync } from 'node:fs';
+import { type Dirent, readdirSync, rmSync, statSync, truncateSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import type { HomeRepo, Rewritten } from '../../bots/home-repo.ts';
@@ -261,42 +261,58 @@ export const FOLDERS: readonly FolderPlace[] = [
 /** What only clears as a whole, by its own switch. Older backups go by their own clock (L34). */
 export const WHOLE = ['profiles/', 'runtimes/', 'vm/', 'backup/', 'restore/', 'house/'];
 
-function* filesIn(root: string, folder: string): Generator<string> {
-  const at = join(root, folder);
-  if (!existsSync(at)) return;
-  for (const e of readdirSync(at, { recursive: true, withFileTypes: true }))
-    if (e.isFile()) yield join(e.parentPath, e.name);
+/** The files below a folder. Other programs work there, so what goes in the meantime is passed over. */
+function* filesIn(root: string, folder: string, unread: (path: string) => void): Generator<string> {
+  const open = [join(root, folder)];
+  for (let at = open.pop(); at !== undefined; at = open.pop()) {
+    let entries: Dirent[] = [];
+    try {
+      entries = readdirSync(at, { withFileTypes: true });
+    } catch (e) {
+      if (!isGone(e)) unread(at);
+    }
+    for (const e of entries)
+      if (e.isDirectory()) open.push(join(at, e.name));
+      else if (e.isFile()) yield join(at, e.name);
+  }
 }
+const isGone = (e: unknown): boolean =>
+  ['ENOENT', 'ENOTDIR'].includes(String((e as { code?: unknown }).code));
 const fileRef = (digest: Digest, root: string, path: string): string =>
   `file:${digest(relative(root, path))}`;
 
-/** A program may delete its file while we look. One that is there and cannot be read ends the search, as it may hold the words. */
-function ifGone(e: NodeJS.ErrnoException): null {
-  if (e.code === 'ENOENT') return null;
-  throw e;
-}
-
+/** `unread`: what is there and may not be read, so that nobody knows whether it holds the words. A folder ends in `/`. */
 export async function searchFolder(
   root: string,
   p: FolderPlace,
   find: Finder,
   digest: Digest,
-): Promise<PlaceItem[]> {
+): Promise<{ found: PlaceItem[]; unread: string[] }> {
   const found: PlaceItem[] = [];
-  for (const path of filesIn(root, p.name)) {
-    const { size, mtimeMs } = await stat(path).catch(() => ({ size: Infinity, mtimeMs: 0 }));
-    const bytes = size > LARGEST ? null : await readFile(path).catch(ifGone);
-    const text = bytes === null ? null : textOf(bytes);
+  const unread: string[] = [];
+  for (const path of filesIn(root, p.name, (folder) => unread.push(`${relative(root, folder)}/`))) {
+    let [at, text]: [number, string | null] = [0, null];
+    try {
+      const { size, mtimeMs } = await stat(path);
+      at = Math.floor(mtimeMs);
+      text = size > LARGEST ? null : textOf(await readFile(path));
+    } catch (e) {
+      if (isGone(e)) continue;
+      unread.push(relative(root, path));
+    }
     const hit = find(relative(root, path)) ?? find(text);
-    if (hit !== null)
-      found.push({ ref: fileRef(digest, root, path), kind: 'file', at: Math.floor(mtimeMs), preview: hit });
+    if (hit !== null) found.push({ ref: fileRef(digest, root, path), kind: 'file', at, preview: hit });
   }
-  return found;
+  return { found, unread };
 }
 export function removeFiles(root: string, p: FolderPlace, refs: readonly string[], digest: Digest): void {
   const wanted = new Set(refs.filter((x) => x.startsWith('file:')));
   if (wanted.size === 0 && p.always === undefined) return;
-  for (const path of filesIn(root, p.name)) {
+  const unread = (folder: string): void => {
+    // The owner was told that nobody looked into it. A copy that goes with every purge has to go all the same.
+    if (p.always !== undefined) throw new Error(`${relative(root, folder)}/ cannot be read`);
+  };
+  for (const path of filesIn(root, p.name, unread)) {
     if (!wanted.has(fileRef(digest, root, path)) && p.always?.test(path) !== true) continue;
     if (p.emptied === true && statSync(path).size > 0) truncateSync(path);
     else rmSync(path, { force: true });
