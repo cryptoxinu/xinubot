@@ -149,11 +149,13 @@ test('containment.canary_that_gets_out', ON_MAC, async (t) => {
 
 /** A busy Mac is no hole in the sandbox: nothing runs, and it is tried again until there is an answer. */
 test('containment.canary_without_an_answer', ON_MAC, async (t) => {
-  const answers = [[UNFINISHED], [UNFINISHED], []];
+  const answers = [[UNFINISHED], [UNFINISHED], [UNFINISHED], []];
   const goOn = Promise.withResolvers<void>();
+  const tries: number[] = [];
   const x = await coreTools(t, {
-    againMs: 300,
+    againMs: 200,
     canary: async () => {
+      tries.push(performance.now());
       if (answers.length === 1) await goOn.promise;
       return answers.shift() ?? [];
     },
@@ -168,6 +170,26 @@ test('containment.canary_without_an_answer', ON_MAC, async (t) => {
   for (let n = 0; n < 100 && !(await x.p.port('sandbox').available()); n++) await wait(50);
   assert.deepEqual(notices(), []);
   assert.match(words(await run(x, w, 'touch ran; echo done')), /done/);
+  // A busy Mac is not kept busy by the tries. A timer may be a hair early.
+  const between = tries.slice(1).map((at, n) => at - (tries[n] ?? 0));
+  assert.equal(between.length, 3);
+  for (const [n, minutes] of [1, 2, 5].entries())
+    assert.ok((between[n] ?? 0) > minutes * 200 - 5, `${n}: ${between[n]} ms`);
+});
+
+/** Only what did not come to its end is tried again. A hole stays one until the next start. */
+test('containment.canary_found_a_hole_the_second_time', ON_MAC, async (t) => {
+  const answers = [[UNFINISHED], ['network', UNFINISHED]];
+  const x = await coreTools(t, { againMs: 50, canary: () => Promise.resolve(answers.shift() ?? []) });
+  const w = await x.p.atWork();
+  for (let n = 0; n < 100 && answers.length > 0; n++) await wait(50);
+  await wait(1000);
+  refusedWith(await run(x, w, 'touch ran'), 'sandbox_unavailable', /Nothing was run/);
+  const open = x.p.cards('notice').filter((c) => c.state === 'open');
+  assert.deepEqual(
+    open.map((c) => c.body['code']),
+    ['sandbox_off'],
+  );
 });
 
 test('containment.canary_that_is_cut_off', async (t) => {
