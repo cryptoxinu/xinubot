@@ -18,9 +18,19 @@ struct DataFolder: Sendable {
 
   /// Only while no daemon runs, as that one holds the database for itself.
   func state() -> State {
+    guard let others = others(), !others.contains(where: holds) else { return .used }
     let isEmpty = Self.parts.allSatisfy { !holds($0) }
     guard exists(Self.database) else { return isEmpty ? .empty : .used }
     return isUnused() ? .unused : .used
+  }
+  /// What the first start does not fill: the profiles of the agent's browser, downloads, the house, and whatever a later
+  /// lane adds. A restore that is given up removes all that lies here, so this goes aside too. Nil: nobody can say.
+  private func others() -> [String]? {
+    guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { return [] }
+    let known = Aside.stays.union(Self.parts).union([".DS_Store"])
+    return (try? Files.names(in: url, .data))?.filter {
+      !known.contains($0) && !$0.hasPrefix(Self.database)
+    }
   }
 
   /// The database goes last: a crash before that leaves what is known as unused.

@@ -214,7 +214,7 @@ public struct BackupWindow: View {
       Text(
         one.isOfRestore
           ? "What the restore of \(day) had put on this Mac is still here."
-          : "What was on this Mac before the restore of \(day) is still here, with all you deleted since."
+          : "What was on this Mac before the restore of \(day) is still here, without its sign-ins, and with all you deleted since."
       )
       Spacer(minLength: 0)
       Button("Delete…") { Task { await model.delete(one) } }

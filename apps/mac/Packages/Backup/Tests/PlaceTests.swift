@@ -230,6 +230,18 @@ private let set = "20261224T033000Z-e7-s1200"
     #expect(failure { try place.list("") } == PlaceFault.missing)
   }
 
+  /// BR-28: the disk goes after the look at it, and before that at the folder of the files.
+  @Test func aDiskThatGoesInBetweenIsNotEmpty() throws {
+    let (scratch, sound) = try disk()
+    var place = sound
+    place.names = { folder in
+      let names = try Files.names(in: folder, .place)
+      try FileManager.default.removeItem(at: scratch.root.appending(path: "disk"))
+      return names
+    }
+    #expect(failure { try place.list("blobs/a") } == PlaceFault.missing)
+  }
+
   /// The hour in which the disk of this very code gave "Interrupted system call" for every folder.
   @Test func aDiskThatOnlyInterruptsIsAnError() throws {
     let (scratch, sound) = try disk()

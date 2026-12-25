@@ -215,7 +215,9 @@ private let older = "20261223T033000Z-e7-s1100"
     await flow.begin()
     #expect(flow.fault == nil)
     #expect(
-      bench.scratch.files("data") == ["logs/a.log", "restore/aside.json", "restore/journal.json"])
+      bench.scratch.files("data") == [
+        "logs/a.log", "restore/aside.copy.json", "restore/aside.json", "restore/journal.json",
+      ])
     #expect(bench.parts.aside.before == nil, "there is nothing to go back to")
   }
 

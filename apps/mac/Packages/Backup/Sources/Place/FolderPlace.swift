@@ -88,7 +88,11 @@ struct FolderPlace: Sendable {
   /// One of the two folders that a first backup makes. Until then it is empty.
   private func inside(_ folder: String, of root: URL) throws -> [String] {
     let url = root.appending(path: folder)
-    guard try PathFacts(url, .place, followsLinks: false) != nil else { return [] }
+    guard try PathFacts(url, .place, followsLinks: false) != nil else {
+      // Not when the whole disk has just gone.
+      _ = try present()
+      return []
+    }
     return try names(url)
   }
 

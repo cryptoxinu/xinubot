@@ -110,7 +110,7 @@ private let new = "home/new.md"
       "not one byte is another")
     #expect(
       Set(now.files.keys).subtracting(moved.keys)
-        == ["logs/a.log", "restore/aside.json", "restore/journal.json"])
+        == ["logs/a.log", "restore/aside.copy.json", "restore/aside.json", "restore/journal.json"])
     #expect(now.place == "disk" && bench.parts.aside.before == bench.clock.now())
     #expect(bench.parts.aside.kept().isEmpty, "it is still needed")
   }
@@ -241,5 +241,127 @@ private let new = "home/new.md"
     #expect(next.parts.aside.reasonNotToStart() != nil && next.parts.aside.isBetween)
     chmod(folders, 0o700)
     #expect(next.parts.aside.reasonNotToStart() == nil && !next.parts.aside.isBetween)
+  }
+
+  /// BR-25: the database is gone, and what else is left goes aside with the rest.
+  @Test(arguments: ["house/a.json", "profiles/personal/a", "quarantine/a", "a folder of later/a"])
+  func whatIsLeftWithoutADatabaseIsNotDeleted(left: String) throws {
+    let bench = try Bench()
+    try bench.scratch.write("data/\(left)", "mine")
+    _ = try bench.scratch.folder("data/blobs")
+    let before = try picture(bench)
+    #expect(DataFolder(url: bench.data).state() == .used)
+    #expect(throws: DataFolder.inUse) {
+      try aside(bench).begin(
+        one, key.derive(), BackupPlace(bench.disk), at: bench.clock.now(), replaces: false)
+    }
+    try isBack(bench, before, 0)
+    try begin(bench)
+    try isHalfPlaced(bench)
+    try bench.scratch.write("data/\(left)", "restored")
+    try bench.parts.aside.giveUp(at: bench.clock.now())
+    try isBack(bench, before, 0)
+  }
+  @Test func emptyFoldersOfAFirstStartAreNoData() throws {
+    let bench = try Bench()
+    for name in ["house", "profiles", "quarantine", "workspaces", "extensions"] {
+      _ = try bench.scratch.folder("data/\(name)")
+    }
+    try bench.scratch.write("data/.DS_Store", "x")
+    #expect(DataFolder(url: bench.data).state() == .empty)
+    try database(bench, "")
+    #expect(DataFolder(url: bench.data).state() == .unused)
+  }
+
+  /// BR-26: on a disk of its own, which the restore has filled.
+  @Test func aDiskThatTheRestoreHasFilledIsNoReasonToStay() throws {
+    let bench = try Bench()
+    let disk = try TestDisk(in: bench.scratch)
+    defer { disk.eject() }
+    let data = disk.volume.appending(path: "data", directoryHint: .isDirectory)
+    let staging = data.appending(path: "restore/staging", directoryHint: .isDirectory)
+    let aside = Aside(data: data, service: bench.service, memory: bench.place)
+    try FileManager.default.createDirectory(
+      at: data.appending(path: "home"), withIntermediateDirectories: true)
+    try Data("mine".utf8).write(to: data.appending(path: "home/a.md"))
+    try aside.begin(
+      one, key.derive(), BackupPlace(bench.disk), at: bench.clock.now(), replaces: true)
+    try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+    // At most what the small disk holds: larger pieces first, and then what is left between them.
+    var written = 0
+    for size in [1 << 20, 1 << 16, 1 << 12] {
+      for n in 0..<64 where written < 40 << 20 {
+        let piece = staging.appending(path: "\(size)-\(n)")
+        guard (try? Data(count: size).write(to: piece)) != nil else { break }
+        written += size
+      }
+    }
+    #expect(throws: (any Error).self) {
+      try Data(count: 1 << 20).write(to: data.appending(path: "restore/more"))
+    }
+    try aside.giveUp(at: bench.clock.now())
+    #expect(try Data(contentsOf: data.appending(path: "home/a.md")) == Data("mine".utf8))
+    #expect(RestoreFiles(data: data).look() == .none && !aside.isBetween)
+  }
+
+  /// BR-29: one damaged note is read from the other, at each step, and is whole again after the next start.
+  @Test func aDamagedNoteLeavesAWayOut() throws {
+    for name in ["aside.json", "aside.copy.json"] {
+      let bench = try used()
+      let before = try picture(bench)
+      try begin(bench)
+      try isHalfPlaced(bench)
+      try bench.scratch.write("data/restore/\(name)", "{")
+      #expect(bench.parts.aside.reasonNotToStart() == nil, "\(name)")
+      #expect(bench.parts.aside.before != nil)
+      let whole = try Data(contentsOf: bench.data.appending(path: "restore/aside.json"))
+      #expect(whole != Data("{".utf8))
+      try bench.scratch.write("data/restore/\(name)", "{")
+      try bench.parts.aside.giveUp(at: bench.clock.now())
+      try isBack(bench, before, 0)
+    }
+    // Both: nothing starts, nothing goes, and it is said where all of it lies.
+    let bench = try used()
+    try begin(bench)
+    for name in ["aside.json", "aside.copy.json"] {
+      try bench.scratch.write("data/restore/\(name)", "{")
+    }
+    let files = bench.scratch.files("data")
+    #expect(bench.parts.aside.reasonNotToStart()?.contains("restore/aside") == true)
+    #expect(bench.scratch.files("data") == files)
+  }
+
+  /// BR-30: from the word of the owner on there is one Mac, and a damaged note of its restore takes nothing back.
+  @Test func afterTheReportADamagedJournalIsNoWayBack() async throws {
+    let bench = try used()
+    try begin(bench)
+    guard case .underWay(var journal) = bench.parts.files.look() else { return }
+    journal.step = "replayed"
+    try bench.parts.files.write(journal)
+    try bench.scratch.write("data/xinu.db", "restored")
+    let old = bench.scratch.files("data/restore/aside")
+    try bench.scratch.write("data/restore/journal.json", "{")
+    // Before that word the way back is open.
+    #expect(bench.parts.aside.reasonNotToStart() == nil && bench.parts.files.look() == .damaged)
+    #expect(try await bench.service.acceptRestore(epoch: 1_798_083_000))
+    #expect(throws: HelperFailure.self) { try bench.parts.aside.giveUp(at: bench.clock.now()) }
+    #expect(bench.parts.aside.reasonNotToStart() == nil)
+    #expect(bench.parts.files.reasonToStay() == nil, "it starts again")
+    let database = try Data(contentsOf: bench.data.appending(path: "xinu.db"))
+    #expect(database == Data("restored".utf8))
+    #expect(bench.scratch.files("data/restore/aside") == old, "what lay aside stays")
+  }
+
+  /// BR-32: nothing had been put aside wrongly, so it is not said.
+  @Test func theReasonIsThatOfTheStep() throws {
+    let bench = try used()
+    try begin(bench)
+    let notes = bench.data.appending(path: "restore").path
+    try bench.scratch.write("data/restore/aside.json", "{")
+    chmod(notes, 0o500)
+    let why = bench.parts.aside.reasonNotToStart()
+    chmod(notes, 0o700)
+    #expect(why?.hasPrefix("The notes of the restore could not be brought up to date.") == true)
+    #expect(bench.parts.aside.reasonNotToStart() == nil)
   }
 }

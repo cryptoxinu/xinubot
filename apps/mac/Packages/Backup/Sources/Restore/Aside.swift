@@ -47,7 +47,7 @@ public struct Aside: Sendable {
   }
 
   /// Of this Mac and not of its Xinu Bot, or worth nothing.
-  private static let stays: Set = [
+  static let stays: Set = [
     "restore", "logs", "run", "runtimes", "vm", "previous", "tmp", "backup",
   ]
   private static let report = "report.json"
@@ -55,17 +55,35 @@ public struct Aside: Sendable {
 
   private var restore: URL { data.appending(path: "restore") }
   private var file: URL { restore.appending(path: "aside.json") }
+  /// The same once more, as nothing but the note says what lies where. It is written first and removed last: whichever of
+  /// the two is read, nothing of the next step was done before both say it.
+  private var second: URL { restore.appending(path: "aside.copy.json") }
   private var folders: URL { restore.appending(path: "aside") }
   private var files: RestoreFiles { RestoreFiles(data: data) }
 
   private func note() throws -> Note? {
     guard try PathFacts(file, .data) != nil else { return nil }
-    return try JSONDecoder().decode(Note.self, from: Data(contentsOf: file))
+    do { return try read(file) } catch {
+      guard try PathFacts(second, .data) != nil else { throw error }
+      return try read(second)
+    }
+  }
+  private func read(_ url: URL) throws -> Note {
+    try JSONDecoder().decode(Note.self, from: Data(contentsOf: url))
   }
   private func write(_ note: Note) throws {
-    try gate()
-    try Self.make(restore)
-    try Files.write(JSONEncoder().encode(note), to: file)
+    let bytes = try JSONEncoder().encode(note)
+    for url in [second, file] {
+      try gate()
+      try Self.make(restore)
+      try Files.write(bytes, to: url)
+    }
+  }
+  private func forgetNote() throws {
+    for url in [file, second] {
+      try gate()
+      try Files.remove(url, .data)
+    }
   }
 
   // -- Only while no daemon runs
@@ -104,6 +122,7 @@ public struct Aside: Sendable {
 
   /// The owner's word: back to what was here. `settle` does it.
   func giveUp(at now: Date) throws {
+    try dropWhatIsDone()
     let look = files.look()
     guard look.mayBeGivenUp else {
       throw HelperFailure(.conflict, "Xinu Bot runs from the backup already")
@@ -112,21 +131,59 @@ public struct Aside: Sendable {
     var note = try note() ?? Note(step: .leaves, folder: nil, at: now, place: memory.load())
     note.step = .leaves
     note.forgets = look != .damaged
-    try write(note)
+    do { try write(note) } catch  where Self.isFull(error) {
+      // What the restore has fetched may be what fills the disk, and the backup has all of it.
+      try emptyStaging()
+      try write(note)
+    }
     try settle()
+  }
+  private static func isFull(_ error: any Error) -> Bool {
+    switch error {
+    case let fault as FileFault: [ENOSPC, EDQUOT].contains(fault.number)
+    case CocoaError.fileWriteOutOfSpace: true
+    default: false
+    }
+  }
+  private func emptyStaging() throws {
+    let staging = restore.appending(path: "staging")
+    try gate()
+    guard try PathFacts(staging, .data) != nil else { return }
+    try FileManager.default.removeItem(at: staging)
+    try Files.flush(folder: restore, .data)
+  }
+
+  /// A journal that cannot be read, of a restore whose report the owner has accepted: the restored one serves, and there
+  /// is no way back. All that it still said is that a first backup is owed, and one is made within the day anyway.
+  private func dropWhatIsDone() throws {
+    guard files.look() == .damaged, try note()?.step == .lies, !service.mayUndoRestore else {
+      return
+    }
+    for name in ["journal.json", "found.json"] {
+      try gate()
+      try Files.remove(restore.appending(path: name), .data)
+    }
   }
 
   /// Ends what was cut in the middle. It runs before each start of the daemon, which must never meet half of anything.
   public func settle() throws {
-    guard var note = try note() else { return }
+    guard var note = try note() else {
+      // Half of a note that was cut as it was written or removed. Nothing hangs on it.
+      if try PathFacts(second, .data) != nil {
+        try gate()
+        try Files.remove(second, .data)
+      }
+      return
+    }
+    try dropWhatIsDone()
     let isUnderWay = files.look() != .none
     if note.step == .goes {
       note.step = isUnderWay ? .lies : .returns
       try write(note)
     }
     if note.step == .lies {
-      try gate()
-      if !isUnderWay { try Files.remove(file, .data) }
+      guard isUnderWay else { return try forgetNote() }
+      if [file, second].contains(where: { (try? read($0)) == nil }) { try write(note) }
       return
     }
     let left = folders.appending(path: Self.name(note.at) + Self.ofRestore)
@@ -154,17 +211,14 @@ public struct Aside: Sendable {
       try gate()
       try Files.remove(restore.appending(path: name), .data)
     }
-    let staging = restore.appending(path: "staging")
-    try gate()
-    if try PathFacts(staging, .data) != nil { try FileManager.default.removeItem(at: staging) }
+    try emptyStaging()
     try gate()
     if try PathFacts(left, .data) != nil,
       try note.forgets || Files.names(in: left, .data).isEmpty
     {
       try FileManager.default.removeItem(at: left)
     }
-    try gate()
-    try Files.remove(file, .data)
+    try forgetNote()
   }
 
   /// Before each start of the daemon: why it must not be started, or nil.
@@ -173,8 +227,21 @@ public struct Aside: Sendable {
       try settle()
       return nil
     } catch {
-      return
-        "What was here before the restore is not back in its place. Is the disk of this Mac full?"
+      let why: String
+      do {
+        let isUnderWay = files.look() != .none
+        why =
+          switch try note()?.step {
+          case .goes where isUnderWay, .lies, nil:
+            "The notes of the restore could not be brought up to date."
+          case .goes, .leaves, .returns:
+            "What was here before the restore is not back in its place."
+          }
+      } catch {
+        return
+          "The notes on what was here before the restore cannot be read. All of it still lies in the folder “restore/aside” of Xinu Bot, so nothing was started."
+      }
+      return "\(why) Is the disk of this Mac full?"
     }
   }
 

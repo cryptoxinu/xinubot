@@ -30,6 +30,8 @@ extension HelperService {
       return (state.epoch ?? 0) + 1
     }
   }
+  /// What was here before still lies aside, and the owner has not read what the restore changed.
+  public var mayUndoRestore: Bool { parts.state.now.aside != nil }
   /// The restore was given up before the restored one ever served: this Mac is what it was.
   public func undoRestore() throws {
     guard let aside = parts.state.now.aside else { return }
