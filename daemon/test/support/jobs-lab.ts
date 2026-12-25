@@ -11,6 +11,7 @@ export interface Jobs {
   b: Backups;
   /** Every test that was asked for, and what it says. */
   tests: { asked: (string | undefined)[]; ok: boolean };
+  /** Without the word on each choice of a place, which every test of a run begins with. */
   notices: () => string[];
   /** The words of the notices with this code. */
   words: (code: string) => string[];
@@ -35,9 +36,9 @@ export function jobsOf(lab: BackupLab, more: Partial<BackupsParts> = {}): Jobs {
   return {
     ...{ b, tests },
     notices: () =>
-      all("SELECT json_extract(body, '$.code') AS c FROM cards WHERE kind = 'notice' ORDER BY rowid").map(
-        (c) => String(c['c']),
-      ),
+      all("SELECT json_extract(body, '$.code') AS c FROM cards WHERE kind = 'notice' ORDER BY rowid")
+        .map((c) => String(c['c']))
+        .filter((code) => code !== 'backup_place'),
     words: (code) =>
       all(
         `SELECT json_extract(body, '$.text') AS t FROM cards WHERE kind = 'notice' AND json_extract(body, '$.code') = '${code}' ORDER BY rowid`,
