@@ -62,7 +62,7 @@ const good: [string, string, Parts][] = [
   ['the base', 'ci.yml', {}],
   ['a local action', 'ci.yml', { steps: '\n      - uses: ./.github/actions/setup' }],
   ['a nightly schedule', 'evals.yml', { on: cron(NIGHTLY) }],
-  ['a secret in live', 'live.yml', { on: MANUAL, job: env('live'), steps: SECRET }],
+  ['a secret in live on main', 'live.yml', { on: MANUAL, job: env('live', MAIN), steps: SECRET }],
   [
     'a secret in testflight on main',
     'testflight.yml',
@@ -143,6 +143,12 @@ const bad: [string, string, Parts, string][] = [
     'a secret outside a job',
     'ci.yml',
     { top: 'permissions: { contents: read }\nenv: { K: "${{ secrets.K }}" }' },
+    'secret-not-allowed',
+  ],
+  [
+    'a secret in live from any branch',
+    'live.yml',
+    { on: MANUAL, job: env('live'), steps: SECRET },
     'secret-not-allowed',
   ],
   ['a secret without an environment', 'live.yml', { on: MANUAL, steps: SECRET }, 'secret-not-allowed'],

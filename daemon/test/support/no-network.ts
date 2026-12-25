@@ -8,6 +8,8 @@ const real = Object.getOwnPropertyDescriptor(Socket.prototype, 'connect')?.value
 
 /** What was refused, so that a test can show that nothing tried. */
 export const strays: string[] = [];
+/** The one host that a run which the owner starts may reach as well. No test puts anything in it. */
+export const allowed = new Set<string>();
 
 /**
  * Loaded with the fake internet: in this process nothing but this Mac can be reached, whatever the code under test does.
@@ -28,7 +30,7 @@ Object.defineProperty(Socket.prototype, 'connect', {
           : o.path != null
             ? null
             : (o.host ?? 'localhost');
-    if (host === null || LOOPBACK.test(host)) return real.apply(this, args);
+    if (host === null || LOOPBACK.test(host) || allowed.has(host)) return real.apply(this, args);
     strays.push(host);
     throw new Error(`a test tried to reach ${host}`);
   },

@@ -47,7 +47,7 @@ const plain = (s: string): string =>
 /*
  * The writer here has the right answer, and in some cases more than was said. So this proves what code does with it: that
  * nothing of a dictation is lost and nothing comes in that the owner did not say. How well a model writes is asked of
- * real ones, in the suite `tasks` of `live.yml`.
+ * real ones, in the suite `task-picks` of `live.yml`.
  */
 test('dictations-kept: of 30 dictations at least 27 are kept whole in the first answer, none holds what the owner did not say', async (t) => {
   assert.equal(dictations.length, 30);

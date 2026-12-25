@@ -13,7 +13,7 @@ const tasksOf = (d: TeachDay): string[] =>
 /*
  * The model here has the answers. So this proves what lies around a pick: that every request holds the line of each task,
  * that the picked task runs, and that code starts none by itself. How well a model picks is asked of real ones, in the
- * suite `tasks` of `live.yml`.
+ * suite `task-picks` of `live.yml`.
  */
 test('pick-around: each request has the line of every task, the task that is picked runs, and code starts none by itself', async (t) => {
   /** The name that the bot gave a task, by the one in the set. */

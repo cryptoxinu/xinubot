@@ -64,7 +64,8 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
   };
   const ctxOf = (runId: string, o: Partial<ToolContext> = {}): ToolContext => ({
     ...{ runId, stepId: `stp_${pad(1)}`, threadId: THREAD, bot: 'main', space: 'personal', attended: true },
-    ...{ signal: new AbortController().signal, clock: h.clock, progress: () => undefined },
+    ...{ signal: new AbortController().signal, stopping: new AbortController().signal },
+    ...{ clock: h.clock, progress: () => undefined },
     cards: { create: () => '', update: () => undefined },
     blobs: undefined as never,
     ...o,
@@ -98,9 +99,16 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
       });
     },
     /** A bot calls the tool, with what the policy would hand on to it. */
-    async calls(op: string, args: unknown, o: { said?: string; attended?: boolean } = {}) {
+    async calls(
+      op: string,
+      args: unknown,
+      o: { said?: string; attended?: boolean; stopping?: AbortSignal } = {},
+    ) {
       const { runId } = wrote(o.said ?? 'hello');
-      const ctx = ctxOf(runId, { attended: o.attended ?? true });
+      const ctx = ctxOf(runId, {
+        attended: o.attended ?? true,
+        ...(o.stopping === undefined ? {} : { stopping: o.stopping }),
+      });
       const effect = effectOf(op, args, ctx);
       const facts = await (tool.facts as NonNullable<Tool['facts']>)(op, args, ctx);
       const more = effect === 'external_effect' ? { approved: facts } : {};

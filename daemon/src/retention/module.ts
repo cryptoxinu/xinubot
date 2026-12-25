@@ -51,7 +51,7 @@ export async function expire(p: NightParts, dir: DataDir): Promise<void> {
       ['audit', () => expireAudit(n)],
       ['policy_log', () => expirePolicyLog(n)],
       ['task_runs', () => Promise.try(() => expirePlans(n))],
-      ['logs', () => expireLogs(dir, agedBefore(n, LOG_DAYS))],
+      ['logs', () => expireLogs(dir, { log: p.log(), before: agedBefore(n, LOG_DAYS) })],
       ['temp', () => emptyTemp(dir, { log: p.log(), before: agedBefore(n, 1) })],
       ['files', () => p.blobs().sweep(p.clock.now() - agedBefore(n, 1))],
     );
@@ -65,7 +65,7 @@ export async function expire(p: NightParts, dir: DataDir): Promise<void> {
       failure ??= e;
     }
   }
-  if (n !== null) noteNight(p, n.now);
+  if (n !== null) noteNight(p, n.now, n.last);
   p.log().info(n === null ? 'retention.waits' : 'retention.done', {
     ms: Math.round(p.clock.elapsed() - began),
     failed: failure !== undefined,

@@ -95,7 +95,9 @@ export async function expireSessions(n: Night): Promise<void> {
         )
         .all([n.before]),
     );
-    const gone = await Promise.all(due.map(async (o) => ({ o, files: await openingOf(n, o) })));
+    const gone = await Promise.all(
+      due.map(async (o) => ({ o, files: await held(n, o['observation_blob']) })),
+    );
     n.store().tx((t) => {
       for (const { o, files } of gone) {
         const id = String(o['id']);
@@ -116,16 +118,5 @@ export async function expireSessions(n: Night): Promise<void> {
     });
     if (due.length < SESSIONS) return;
     await othersFirst();
-  }
-}
-
-/** One that is damaged goes as well, and what it held stays: nobody can say any more what that was. */
-async function openingOf(n: Night, session: Row): Promise<string[]> {
-  const blob = session['observation_blob'];
-  try {
-    return await held(n, blob);
-  } catch (e) {
-    n.log().error('retention.session', e, { session: String(session['id']) });
-    return typeof blob === 'string' ? [blob] : [];
   }
 }

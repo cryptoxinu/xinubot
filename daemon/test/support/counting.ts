@@ -13,8 +13,11 @@ export class Counting {
   readonly done: { key: string; text: string }[] = [];
   /** Set to hold every call after its effect until it settles. */
   gate: Promise<void> | null = null;
+  /** Set for a service that answers by itself, and hears when its call is cut. */
+  listens: ((signal: AbortSignal) => Promise<Receipt>) | null = null;
 
-  async effect(key: string, text: string, at: number): Promise<Receipt> {
+  async effect(key: string, text: string, at: number, signal?: AbortSignal): Promise<Receipt> {
+    if (this.listens !== null && signal !== undefined) return this.listens(signal);
     if (this.mode === 'refuse') throw new EffectNotApplied();
     this.done.push({ key, text });
     if (this.gate !== null) await this.gate;

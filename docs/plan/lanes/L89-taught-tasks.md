@@ -428,7 +428,7 @@ tools/fixtures/travel-sites/ (the kit of R-389 on L16's fixture web)
 | `journey-s26-taught` | journey, the whole daemon | Steps 1, 4 and 8 of S26 through a running daemon, with a paired device over HTTP, the real store, engine and policy and the scripted model: the receipt as drawn, without the line "Always at ..."; "Done. No basic economy from now on." with its quiet line; the list, the note and "Bring back" (R-503) |
 | `dictations-kept` | journey | 30 dictated teachings on the scripted provider, whose writer has the answers: at least 27 are kept whole in the first answer, 0 with a thing he did not say. It proves the code around the writer; how well a real model writes is not measured here |
 | `pick-around` | journey | each request holds the line of every task, the task that is picked runs, and code starts none by itself. The model is scripted |
-| suite `tasks` of `live.yml` | live, costs money | with a real model at least 48 of 50 fitting requests start the right task, at most 1 of 50 others starts any (R-375) |
+| suite `task-picks` of `live.yml` | live, costs money | with a real model at least 48 of 50 fitting requests start the right task, at most 1 of 50 others starts any (R-375) |
 | suite `task-routes` of `live.yml` | live, costs money | 200 sentences with a real model in the loop: at least 190 in their home, 0 where code was sure and wrong (R-374, R-529). `route.live.ts <file>` takes another set |
 | `sure-is-earned` | unit | over all sets and some thousands of made sentences with fillers and typing errors: 0 where code is sure and wrong; how often it hands over is only reported |
 | `beside` | unit | 5,000 messages of two and three sentences: 0 where code is sure and wrong; dictated text is never a teaching |
