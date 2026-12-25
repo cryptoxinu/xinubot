@@ -9,7 +9,7 @@ import { MatterDriver } from '../../../src/house/local/matter/driver.ts';
 import { HouseProgram } from '../../../src/house/local/program.ts';
 import { dialedSigns } from '../../../src/house/local/signs.ts';
 import { Things } from '../../../src/house/local/things.ts';
-import type { SecretSide } from '../../../src/house/ports.ts';
+import type { LocalDialer, SecretSide } from '../../../src/house/ports.ts';
 import type { LogFields, Logger } from '../../../src/log.ts';
 import type { Clock } from '../../../src/ports.ts';
 import { tempRoot } from '../../support/temp-store.ts';
@@ -46,10 +46,28 @@ export interface Running {
   restart(meanwhile?: () => void | Promise<void>): Promise<void>;
 }
 
-/** The program of the house as it runs, in this process, against a simulated house on the loopback interface. */
-export async function runningHouse(t: TestContext, clock: Clock = systemClock): Promise<Running> {
-  const house = await simulatedHouse();
+/**
+ * The program of the house as it runs, in this process, against a simulated house on the loopback interface. `dialer`
+ * makes of the one that it has another, whose network does not do what it should.
+ */
+export async function runningHouse(
+  t: TestContext,
+  {
+    clock = systemClock,
+    dialer: made = (d) => d,
+  }: { clock?: Clock; dialer?: (d: LocalDialer) => LocalDialer } = {},
+): Promise<Running> {
   const dir = tempRoot(t);
+  const house = await simulatedHouse();
+  let isUp = false;
+  // Said before anything can fail: whatever stays open here keeps the file of the test from ending, and nobody says so.
+  t.after(async () => {
+    try {
+      if (isUp) await program.stop();
+    } finally {
+      await house.close();
+    }
+  });
   const log = lines();
   const store = secrets();
   const events: HouseEvent[] = [];
@@ -57,7 +75,7 @@ export async function runningHouse(t: TestContext, clock: Clock = systemClock): 
   let client: HouseClient;
   const start = async (): Promise<void> => {
     const [mine, theirs] = duplexPair();
-    const dialer = loopbackDialer({ log, hub: house.hub.port });
+    const dialer = made(loopbackDialer({ log, hub: house.hub.port }));
     const base = { clock, log };
     program = new HouseProgram({
       ...{ ...base, dialer, stream: theirs, signs: dialedSigns({ ...base, dialer }) },
@@ -69,13 +87,10 @@ export async function runningHouse(t: TestContext, clock: Clock = systemClock): 
       ...{ ...base, channel: { stream: mine, onEnd: (fn) => void mine.once('close', fn) } },
       ...{ onEvent: (e) => void (e.event === 'ready' || events.push(e)), onEnd: () => undefined },
     });
+    isUp = true;
     await program.start();
   };
   await start();
-  t.after(async () => {
-    await program.stop();
-    await house.close();
-  });
   return {
     ...{ house, events, log, secrets: store, dir },
     ask: (op, params) => client.ask(op, params, 60_000),
