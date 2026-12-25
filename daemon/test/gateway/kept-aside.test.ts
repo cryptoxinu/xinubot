@@ -166,6 +166,90 @@ test('aside.saves: what its talk would write down for later, the owner is asked 
   assert.equal(await d.settled(await start(d, d.phone, 'Write that down.')), 'succeeded', lines(d));
 });
 
+const rounds = (d: WholeDaemon): string[] =>
+  d.rows("SELECT text FROM chunks WHERE kind = 'round' ORDER BY id").map((c) => String(c['text']));
+/** A bot that writes down what it is told to, looks up what it is told to, and says else that it has heard it. */
+const clerk = (seen: Seen): Turn => {
+  if (seen.model === BACKGROUND) return says(JSON.stringify({ items: [] }));
+  const last = seen.blocks.at(-1);
+  if (last?.type !== 'text') return says('Done.');
+  if (last.text?.includes('Write that down') === true)
+    return calls('memory', { op: 'save', kind: 'note', subject: 'The harbour', value: 'closed in May' });
+  if (last.text?.includes('Look it up') === true)
+    return calls('session_search', { op: 'search', query: 'answer harbour', role: 'bot' });
+  return says(`My answer to: ${last.text ?? ''}`);
+};
+
+for (const hasStranger of [true, false])
+  test(`aside.after: ${hasStranger ? 'the mark of a talk ends with the words of the stranger, which stay out' : 'the same talk without a stranger'}`, async (t) => {
+    const { d, mac } = await withStranger(t, clerk, { background: true });
+    assert.equal(await d.host.need('memory'), 'ready');
+    await signs(d, d.phone, everything);
+    const talk = await d.thread();
+    const ask = async (text: string, by = d.phone): Promise<string> => {
+      const run = await start(d, by, text, talk);
+      assert.equal(await d.settled(run), 'succeeded', lines(d));
+      return run;
+    };
+    await ask('The first word of the owner about the harbour.');
+    if (hasStranger) await ask(`Know that ${WORDS}.`, mac);
+    const between = await ask('The second word of the owner about the harbour.');
+    if (hasStranger) await notMe(d, mac);
+    else await itIsMine(d, mac);
+
+    const before = d.script.seen.length;
+    await ask('The third word of the owner about the harbour.');
+    const sent = heard(d.script.seen.slice(before).find((s) => s.model === 'main') as Seen);
+    // The talk goes on with what the owner said, and with the answers that no word of the stranger stood before.
+    for (const word of ['first', 'second']) assert.ok(sent.includes(`The ${word} word of the owner`), sent);
+    assert.ok(sent.includes('My answer to: The first word'), sent);
+    assert.equal(sent.includes('My answer to: The second word'), !hasStranger);
+    assert.ok(!sent.includes(WORDS), sent);
+    await until('the third round is kept', () => rounds(d).some((r) => r.includes('third word')));
+    assert.equal(
+      rounds(d).some((r) => r.includes('second word')),
+      !hasStranger,
+    );
+    assert.ok(!rounds(d).join().includes(WORDS));
+
+    await ask('Write that down.');
+    assert.equal(asked(d), 0);
+    await d.settled(await start(d, d.phone, 'Look it up.'));
+    const found = heard(d.script.seen.at(-1) as Seen);
+    assert.ok(found.includes('The third word') && !found.includes(WORDS), found);
+    assert.equal(found.includes('The second word'), !hasStranger, found);
+    const doubts = (id: string): boolean => d.store.readTx((r) => inQuestion(r, id));
+    assert.equal(doubts(between), hasStranger);
+    // The card says what the bot no longer has before it.
+    if (hasStranger)
+      assert.ok(
+        told(d).includes(
+          'Left out from now on, in one talk: what this device wrote, and every answer of the bot after that.',
+        ),
+        told(d).join('\n'),
+      );
+  });
+
+test('aside.nine_days: "It was me" brings in every round since the first word, however long the question was open', async (t) => {
+  const { d, mac } = await withStranger(t, clerk, { background: true });
+  assert.equal(await d.host.need('memory'), 'ready');
+  const talk = await d.thread();
+  const ask = async (text: string, by = d.phone, thread = talk): Promise<void> =>
+    void assert.equal(await d.settled(await start(d, by, text, thread)), 'succeeded', lines(d));
+  await ask('A word from the Mac.', mac);
+  await ask('A word from the phone.');
+  await d.waited(9 * 86_400_000);
+  await ask('Today in another talk.', d.phone, await d.thread());
+  await until('that one is kept', () => rounds(d).some((r) => r.includes('Today')));
+  assert.equal(rounds(d).length, 1);
+  await itIsMine(d, mac);
+  await until('all are kept', () => rounds(d).length === 3);
+  assert.ok(
+    ['from the Mac', 'from the phone'].every((w) => rounds(d).join().includes(w)),
+    rounds(d).join(),
+  );
+});
+
 test('aside.work: a word to a helper of the work reaches the talk that the helper answers to', async (t) => {
   const { d, mac, threadId } = await withStranger(t, () => says('Fine.'));
   const run = await start(d, d.phone, 'Begin.', threadId);
