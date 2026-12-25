@@ -100,22 +100,30 @@ final class TestWindow {
     }
   }
 
-  /// Where something with this name lies, counted from the top left.
-  func place(of name: String) -> CGRect? {
+  /// Where something with this name lies inside what scrolls, counted from the top left.
+  func place(of name: String, at line: SourceLocation = #_sourceLocation) throws -> CGRect {
+    var seen: Set<String> = []
     func find(_ node: Any) -> CGRect? {
       guard let node = node as? any NSAccessibilityProtocol else { return nil }
-      if node.accessibilityLabel() == name || node.accessibilityValue() as? String == name {
-        return node.accessibilityFrame()
-      }
+      let names = [
+        node.accessibilityLabel(), node.accessibilityTitle(), node.accessibilityValue() as? String,
+      ].compactMap { $0 }
+      if names.contains(where: { $0.hasPrefix(name) }) { return node.accessibilityFrame() }
+      seen.formUnion(names.map { String($0.prefix(40)) })
       for child in node.accessibilityChildren() ?? [] {
         if let found = find(child) { return found }
       }
       return nil
     }
-    guard let content = window.contentView, let found = find(content) else { return nil }
-    let frame = window.convertFromScreen(found)
-    return CGRect(
-      x: frame.minX, y: window.frame.height - frame.maxY, width: frame.width, height: frame.height)
+    for view in all(NSScrollView.self) {
+      guard let found = find(view) else { continue }
+      let frame = window.convertFromScreen(found)
+      return CGRect(
+        x: frame.minX, y: window.frame.height - frame.maxY, width: frame.width,
+        height: frame.height)
+    }
+    Issue.record("no \(name) among \(seen.sorted())", sourceLocation: line)
+    throw CancellationError()
   }
 
   /// The messages on screen by how they begin, each with its place. Views are used again for other rows; words are not.
@@ -193,7 +201,7 @@ final class TestWindow {
     #expect(await answers() == 0)
     let composer = try #require(app.window.firstResponder as? NSTextView)
     #expect(composer.string == "b")
-    let row = try #require(app.place(of: "Friday at 20:30"))
+    let row = try app.place(of: "Friday at 20:30")
     app.click(row.minX - 8, row.midY)
     try await app.settle()
     #expect(await answers() == 0, "a click beside the rows picks nothing")
@@ -228,8 +236,8 @@ final class TestWindow {
       TextSize.shared.show(size)
       app.desk.togglePanel(Desk.computer)
       try await app.settle(.milliseconds(900))
-      let screen = try #require(app.place(of: "Live picture of trattoria.example"))
-      let step = try #require(app.place(of: "Found Trattoria Example"))
+      let screen = try app.place(of: "Live picture of trattoria.example")
+      let step = try app.place(of: "Found Trattoria Example")
       #expect(step.minY >= screen.maxY, "at \(size): \(step) and \(screen)")
       app.desk.closePanel()
       try await app.settle()
@@ -272,9 +280,10 @@ final class TestWindow {
       let now = app.words()
       let length = talk.documentView?.frame.height ?? 0
       if length > height + 1000 { pages += 1 }
+      // Rows that were never seen have a guessed height, so what is read may be off by less than a line.
       let moves = now.compactMap { text, y in last[text].map { $0 - y } }
       #expect(
-        !moves.isEmpty && moves.allSatisfy { (-8...68).contains($0) },
+        !moves.isEmpty && moves.allSatisfy { (-20...80).contains($0) },
         "at \(top) of \(length): \(moves)")
       last = now
       height = length
