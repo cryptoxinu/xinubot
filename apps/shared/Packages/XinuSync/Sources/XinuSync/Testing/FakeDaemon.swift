@@ -117,6 +117,7 @@
     public private(set) var state: [OwnerStateKey: OwnerStateEntry] = [:]
     private var stateSeq = 0
     private var blobs: [Sha256: Data] = [:]
+    private var memoryPages: [String: Data] = [:]
     private var runs: [RunId: ThreadId] = [:]
     private var active: [RunId: RunState] = [:]
     private var startedAt: [RunId: Millis] = [:]
@@ -258,6 +259,8 @@
     public func keep(_ data: Data) { blobs[sha256Hex(data)] = data }
     /// Other bytes than their name says.
     public func keep(_ data: Data, as sha: Sha256) { blobs[sha] = data }
+    /// What a screen gets that reads this path under `/memory`.
+    public func keep(_ data: Data, for path: String) { memoryPages[path] = data }
 
     public func update(_ id: CardId, _ change: @Sendable (inout CardRecord) -> Void) {
       guard let index = cards.firstIndex(where: { $0.id == id }) else { return }
@@ -460,6 +463,9 @@
           ThreadEventsPage(events: all.suffix(limit), more: all.count > limit))
       case ("GET", "blobs", _):
         guard let data = blobs[words[1]] else { throw refusal(.notFound) }
+        return data
+      case ("GET", "memory", _):
+        guard let data = memoryPages[path] else { throw refusal(.notFound) }
         return data
       case ("POST", "blobs", _):
         let sha = sha256Hex(body)

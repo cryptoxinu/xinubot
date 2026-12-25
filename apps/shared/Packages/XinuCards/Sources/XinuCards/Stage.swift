@@ -11,6 +11,8 @@ public protocol StageHost: AnyObject {
   var canApprove: Bool { get }
   func queue(_ mutation: Mutation) async throws
   func now(_ mutation: Mutation) async throws -> JSONValue
+  /// What a screen asks for and nothing keeps.
+  func read(_ path: String) async throws -> Data
   /// An answer from before the last pairing: it goes only when the owner says so once more.
   func sendAgain(_ item: String) async throws
   func discard(_ item: String) async throws

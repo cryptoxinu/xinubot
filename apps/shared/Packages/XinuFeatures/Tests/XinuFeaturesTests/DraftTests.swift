@@ -74,6 +74,16 @@ import XinuProtocol
     #expect(try model(body).twin?.question == "Is mara@post.example the Mara Lind you know?")
   }
 
+  /// The question about two addresses stands on the card once.
+  @Test func aQuestionIsNoNoteAsWell() {
+    var body = draft()
+    body.flags = [.firstContact, .samePerson]
+    #expect(DraftNotes.flags(body) == [.firstContact, .samePerson])
+    body.samePerson = SamePerson(
+      handle: "mara@post.example", entity: "ent_1", name: "Mara Lind", known: "")
+    #expect(DraftNotes.flags(body) == [.firstContact])
+  }
+
   @Test func theWordsOfTheDaemonStandBeforeTheGeneralOnes() {
     var body = draft()
     body.flags = [.claimOpen, .otherLanguage]

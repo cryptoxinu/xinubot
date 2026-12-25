@@ -50,7 +50,7 @@ enum OwnerWords {
       case .limit(let limit): [("Limit", limit.limit), ("Only for the run", limit.runId)]
       case .proposal: []
       case .automation: []
-      case .purge(let purge): [("Items", purge.refs.joined(separator: "\n"))]
+      case .purge(let purge): [("What goes", things(purge.refs.count))]
       case .resume: []
       case .houseRemove: []
       case .houseNoHeat(let thing):
@@ -93,6 +93,13 @@ enum OwnerWords {
     case .automation(let automation): automation.items
     default: []
     }
+  }
+
+  /// Their ids say nothing to anybody. What they are stood on the list that this sheet came from.
+  static func things(_ count: Int) -> String {
+    count == 1
+      ? "The one thing on the list before this"
+      : "The \(count) things you picked on the list before this"
   }
 
   private static func money(_ micro: Int) -> String {

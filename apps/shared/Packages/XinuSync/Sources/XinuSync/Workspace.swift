@@ -157,6 +157,9 @@ public final class Workspace {
     return (try? JSONDecoder().decode(JSONValue.self, from: data)) ?? .null
   }
 
+  /// What a screen shows and this device does not keep: on a live, verified link, or not at all.
+  public func read(_ path: String) async throws -> Data { try await engine.read(path) }
+
   /// Kept on this device in one step, which also takes `typed` out of the composer it was written in, if that still
   /// holds it. Text typed after this stays. Without `from` that is the composer of the same thread.
   public func send(

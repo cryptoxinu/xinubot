@@ -129,6 +129,7 @@ private struct DraftView: View {
         FileRow(file: ShownFile($0), stage: context.stage)
       }
       if DraftNotes.has(model.draft) { DraftNotes(draft: model.draft) }
+      DraftPeople(model: model, context: context)
     }
   }
 
@@ -148,7 +149,7 @@ struct DraftNotes: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      ForEach(Array(draft.flags.enumerated()), id: \.offset) { _, flag in
+      ForEach(Array(Self.flags(draft).enumerated()), id: \.offset) { _, flag in
         NoteLine(
           symbol: "exclamationmark.triangle.fill", text: Self.line(flag, in: draft),
           tint: Tint.danger)
@@ -179,9 +180,14 @@ struct DraftNotes: View {
     }
   }
 
+  /// Whether two addresses are one person stands below as a question, and not here as well.
+  static func flags(_ draft: DraftCard) -> [DraftFlag] {
+    draft.samePerson == nil ? draft.flags : draft.flags.filter { $0 != .samePerson }
+  }
+
   /// Whether there is anything to say, so that nothing leaves an empty space.
   static func has(_ draft: DraftCard) -> Bool {
-    !draft.flags.isEmpty || !draft.earlier.isEmpty || !draft.voiceReason.isEmpty
+    !flags(draft).isEmpty || !draft.earlier.isEmpty || !draft.voiceReason.isEmpty
       || draft.grantMaySend || draft.canSend.map { $0 != .ok } ?? false
       || !DraftJSON.lint(draft.lint).isEmpty || !draft.claims.compactMap(DraftJSON.claim).isEmpty
   }
@@ -301,6 +307,7 @@ private struct DraftEditor: View {
           FileRow(file: ShownFile($0), stage: context.stage)
         }
         DraftNotes(draft: model.draft)
+        DraftPeople(model: model, context: context)
         if typing.isBehind {
           NoteLine(
             symbol: "arrow.triangle.2.circlepath", text: Text(DraftTyping.behind), tint: Tint.danger

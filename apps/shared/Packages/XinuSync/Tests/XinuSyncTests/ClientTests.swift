@@ -283,6 +283,17 @@ private func newClient(
     await workspace.close()
   }
 
+  /// What a screen reads comes over the signed link and is nowhere on the device afterwards.
+  @Test func whatAScreenReadsIsNotKept() async throws {
+    let path = "/memory/search?places=1&refs=drf_1,msg_1"
+    await daemon.keep(Data("the blue door".utf8), for: path)
+    let device = try await Device(daemon, id: "dev_1").open()
+    #expect(try await device.read(path) == Data("the blue door".utf8))
+    await #expect(throws: DaemonError.self) { try await device.read("/memory/search?refs=x") }
+    await device.close()
+    await #expect(throws: (any Error).self) { try await device.read(path) }
+  }
+
   /// A large file is on its way. No, Stop and what is left to say do not wait for it.
   @Test func denyWaitsForNoFile() async throws {
     await daemon.add(thread: plainThread())

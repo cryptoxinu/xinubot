@@ -177,6 +177,8 @@
     public private(set) var discarded: [String] = []
     public private(set) var browsed: [URL] = []
     public var blobs: [Sha256: Data] = [:]
+    /// What the daemon answers, by the path.
+    public var answers: [String: Data] = [:]
     public var failure: (any Error)?
 
     public init() {}
@@ -190,6 +192,12 @@
       if let failure { throw failure }
       sentNow.append(mutation)
       return .object([:])
+    }
+
+    public func read(_ path: String) async throws -> Data {
+      if let failure { throw failure }
+      guard let data = answers[path] else { throw TransportError.hostSilent }
+      return data
     }
 
     public func sendAgain(_ item: String) async throws { sentAgain.append(item) }
