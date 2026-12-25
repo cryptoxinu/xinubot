@@ -1,5 +1,6 @@
 import { type Socket, createSocket } from 'node:dgram';
 import {
+  AddressInUseError,
   type Bytes,
   ChannelType,
   InterfaceType,
@@ -45,14 +46,32 @@ export class DeviceNetwork extends Network {
     if (o.listeningPort === 5353) return this.#group(o);
     const socket = createSocket(o.type === 'udp4' ? { type: 'udp4' } : { type: 'udp6', ipv6Only: true });
     await new Promise<void>((resolve, reject) => {
-      socket.once('error', reject);
-      socket.bind(o.listeningPort ?? 0, o.type === 'udp4' ? '127.0.0.1' : '::1', resolve);
+      const failed = (e: NodeJS.ErrnoException): void => {
+        socket.close();
+        // In the words of matter.js, which then takes another number.
+        reject(
+          e.code === 'EADDRINUSE' ? new AddressInUseError('another program has this port', { cause: e }) : e,
+        );
+      };
+      socket.once('error', failed);
+      socket.bind(o.listeningPort ?? 0, o.type === 'udp4' ? '127.0.0.1' : '::1', () => {
+        socket.off('error', failed);
+        socket.on('error', () => undefined);
+        resolve();
+      });
     });
     return this.#own(socket, o.type === 'udp4');
   }
 
   #own(socket: Socket, isV4: boolean): UdpSocket {
     const manners = this.#manners;
+    const sending = new Set<Promise<void>>();
+    let closed: Promise<void> | null = null;
+    // As in the dialer: what became of a datagram is not told any more once its socket is closed.
+    const end = async (): Promise<void> => {
+      await Promise.allSettled(sending);
+      await new Promise<void>((resolve) => void socket.close(() => resolve()));
+    };
     return {
       ...{ maxPayloadSize: 1232, port: socket.address().port },
       ...{ addMembership: () => undefined, dropMembership: () => undefined },
@@ -67,14 +86,16 @@ export class DeviceNetwork extends Network {
         socket.on('message', heard);
         return { close: () => Promise.resolve(void socket.off('message', heard)) };
       },
-      send: (host, port, data) =>
-        manners.isOff
-          ? Promise.resolve()
-          : new Promise((resolve, reject) => {
-              manners.sent++;
-              socket.send(data as Uint8Array, port, host, (e) => (e === null ? resolve() : reject(e)));
-            }),
-      close: () => new Promise((resolve) => socket.close(() => resolve())),
+      async send(host, port, data) {
+        if (manners.isOff || closed !== null) return;
+        manners.sent++;
+        const one = new Promise<void>((resolve, reject) =>
+          socket.send(data as Uint8Array, port, host, (e) => (e === null ? resolve() : reject(e))),
+        );
+        sending.add(one);
+        await one.finally(() => sending.delete(one));
+      },
+      close: () => (closed ??= end()),
       supports: (type, address) =>
         type === ChannelType.UDP && (address === undefined || isV4 === !address.includes(':')),
     };
