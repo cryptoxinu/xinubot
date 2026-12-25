@@ -32,7 +32,8 @@ export const openOnes = (r: Reader): { runId: string; open: Open }[] =>
   r
     .prepare(
       `SELECT id FROM runs WHERE stand_ins IS NOT NULL
-         AND EXISTS (SELECT 1 FROM json_each(stand_ins) x WHERE x.value ->> '$.judging' IS NOT NULL) ORDER BY id`,
+         AND EXISTS (SELECT 1 FROM json_each(stand_ins) x
+           WHERE json_extract(stand_ins, x.fullkey || '.judging') IS NOT NULL) ORDER BY id`,
     )
     .all([])
     .flatMap((x) => {
@@ -56,7 +57,8 @@ export function harmBefore(r: Reader, { id, threadId }: Pick<Run, 'id' | 'thread
     .prepare(
       `SELECT id FROM runs WHERE thread_id = ?1 AND id < ?2 AND stand_ins IS NOT NULL
          AND EXISTS (SELECT 1 FROM json_each(stand_ins) x
-           WHERE x.value ->> '$.harm' IS NOT NULL OR x.value ->> '$.judging' IS NOT NULL)
+           WHERE json_extract(stand_ins, x.fullkey || '.harm') IS NOT NULL
+             OR json_extract(stand_ins, x.fullkey || '.judging') IS NOT NULL)
          AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.thread_id = ?1 AND s.from_seq > runs.input_seq)
        ORDER BY id`,
     )

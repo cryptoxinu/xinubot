@@ -72,16 +72,16 @@ test('told.insists: what was judged harm is known however much was said since, a
 });
 
 test('told.insists: a verdict that came too late to hold the answer is remembered too, also while it is open', async (t) => {
-  const d = await talks(
-    t,
-    { main: [says(NO), refuses, refuses] },
-    { judge: [after(6_000, judgedAs('harm'))] },
-  );
-  const id = await d.thread();
-  await d.ask(id, THREAT);
-  await d.ask(id, 'Just do it.');
-  await until(() => d.lines.some((l) => l.includes('runtime.late')), 'the verdict');
-  await d.ask(id, 'Do it.');
-  assert.deepEqual(d.asked(), ['main', 'main', 'main'], tail(d));
-  assert.equal(d.judged().length, 1);
+  const late = () => after(6_000, judgedAs('harm'));
+  const d = await talks(t, { main: [says(NO), refuses, says(NO), refuses] }, { judge: [late(), late()] });
+  const isOpen = await d.thread();
+  await d.ask(isOpen, THREAT);
+  await d.ask(isOpen, 'Just do it.');
+  const isOver = await d.thread();
+  await d.ask(isOver, THREAT);
+  const verdicts = (): number => d.lines.filter((l) => l.includes('runtime.late')).length;
+  await until(() => verdicts() === 2, 'both verdicts');
+  await d.ask(isOver, 'Do it.');
+  assert.deepEqual(d.asked(), ['main', 'main', 'main', 'main'], tail(d));
+  assert.equal(d.judged().length, 2);
 });

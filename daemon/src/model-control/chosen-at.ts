@@ -31,8 +31,10 @@ export function chosenAt(
   );
 }
 
+/** Read by path from the whole, as the value of an entry that is a text alone is no json. */
 const CHANGED = `SELECT max(c.updated_at) AS at FROM model_changes c, json_each(c.steps) s
-  WHERE c.state <> 'shown' AND s.value ->> '$.scope' = ? AND s.value ->> '$.id' = ? AND s.value ->> '$.role' = 'talk'`;
+  WHERE c.state <> 'shown' AND json_extract(c.steps, s.fullkey || '.scope') = ?
+    AND json_extract(c.steps, s.fullkey || '.id') = ? AND json_extract(c.steps, s.fullkey || '.role') = 'talk'`;
 /** To the model for writing and back (`PUT /threads/{id}/model`). */
 const SWITCHED = `SELECT max(created_at) AS at FROM (
   SELECT created_at, payload ->> '$.thread.modelChoice' IS NOT

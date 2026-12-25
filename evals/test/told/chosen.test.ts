@@ -56,8 +56,12 @@ test('told.chosen for the talk: that model answers from then on', async (t) => {
 
 test('told.chosen for the talk with its switch to the model for writing: back again, the first one answers', async (t) => {
   const pen = {
-    ...{ id: 'C', label: 'My third key', slug: 'pens', model: 'pen' },
-    ...{ wire: 'google', role: 'writing' },
+    id: 'C',
+    label: 'My third key',
+    slug: 'pens',
+    model: 'pen',
+    wire: 'google',
+    role: 'writing',
   } as const;
   const { d, id } = await declinedOnce(t, { main: 1, second: 0 }, [pen]);
   for (const choice of ['writing', null]) await d.phone.change('PUT', `/threads/${id}/model`, { choice });

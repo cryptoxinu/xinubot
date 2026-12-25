@@ -72,9 +72,11 @@ function turnsDownOften(r: Reader, now: number): (ref: ModelRef) => string {
         .map((x) => [key(x['provider'], x['model']), Number(x['n'])]),
     );
   const declined = by(
-    `SELECT x.value ->> '$.ref.provider' AS provider, x.value ->> '$.ref.model' AS model, count(DISTINCT r.id) AS n
+    `SELECT json_extract(r.stand_ins, x.fullkey || '.ref.provider') AS provider,
+       json_extract(r.stand_ins, x.fullkey || '.ref.model') AS model, count(DISTINCT r.id) AS n
      FROM runs r, json_each(r.stand_ins) x
-     WHERE r.stand_ins IS NOT NULL AND x.value ->> '$.declined' IS NOT NULL AND x.value ->> '$.at' >= ?
+     WHERE r.stand_ins IS NOT NULL AND json_extract(r.stand_ins, x.fullkey || '.declined') IS NOT NULL
+       AND json_extract(r.stand_ins, x.fullkey || '.at') >= ?
      GROUP BY 1, 2`,
   );
   if (declined.size === 0) return () => '';

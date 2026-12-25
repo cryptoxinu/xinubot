@@ -166,6 +166,9 @@ const ASKS_FOR =
   /(?:^|[.!?:]\s+|\n)(?:(?:and |und |et )?(?:who|whose|which|when|where|what(?:'s| is| are| time| title| name| size)|is it|do you have|have you|can you (?:take|send|scan|find)|could you|wer|wessen|welche\p{L}*|wann|wo|wie (?:viele?|hoch|groß|heißt)|hast du|haben sie|kannst du|können sie|qui|quand|quel\p{L}*|combien|où|avez-vous|as-tu|pouvez-vous|quién|cuándo|cuánt\p{L}*|dónde|tienes|chi|quando|quale|hai|wie|welke|wanneer|heb je)(?!\p{L}))[^.!?]*[?？]["'”»)\s]*$/iu;
 /** A question that is answered with yes or no is answered. */
 const YES_NO = /^(?:yes|no|not (?:at all|really|yet)|ja|nein|oui|non|sí|sì|nee|si)(?=[,.!:;]|$)/iu;
+/** A question for who, what, when or how, which no yes or no answers. */
+const OPEN =
+  /^\P{L}*(?:what|which|who|whose|where|when|why|how|was(?! (?:it|he|she|the|that|this|there|i|my|your|his|her|an?|any)(?!\p{L}))|welche\p{L}*|wer|wem|wen|wo|wann|warum|wieso|wie|que|qu'est|quel\p{L}*|qui|où|quand|pourquoi|comment|combien|qué|cuál\p{L}*|quién\p{L}*|dónde|cuándo|cómo|cuánt\p{L}*|cosa|quale|quali|chi|dove|quando|perché|come|quant\p{L}*|wat|welke?|waar|wanneer|waarom|hoe)(?!\p{L})/iu;
 /** An answer this short may be all talk and no work. After something was read it is so less often. */
 const SHORT = 400;
 const SHORTER = 200;
@@ -176,13 +179,16 @@ const SMALL_TALK =
 /** What more may stand beside it, such as "that is all for today". */
 const MORE = 1;
 
+/** It wants to know how to do something, or why, and no single word says that. */
+const ADVICE =
+  /^\P{L}*(?:how (?:do|can|should|could|would|to)|why|should|wie (?:kann|soll|könnte|mach|komm|werd|bekomm|krieg|schreib|sag)\p{L}*|warum|wieso|comment|pourquoi|cómo|por qué|come|perché|hoe (?:kan|moet|kom|krijg|maak|zeg)|waarom)(?!\p{L})/iu;
 /** A name, a word or a number is an answer. It says nothing about the order itself, as "That is private" does. */
-const BARE = 4;
+const BARE = 3;
 const ABOUT_IT =
   /^(?:that|this|it|too|sorry|no|not|never|pass|ask|better|please|sensitive|private|personal|das|dies|es|zu|nein|nicht|nie|leider|bitte|besser|c'est|ça|trop|non|jamais|désolée?|mieux|demande|eso|esto|no|nunca|demasiado|lo siento|mejor|questo|quello|troppo|mai|mi dispiace|meglio|dat|dit|het|te|nee|niet|nooit|helaas|liever|vraag)(?!\p{L})/iu;
 const DENIES =
   /(?<!\p{L})(?:not?|never|nicht|kein\p{L}*|nie|pas|jamais|nunca|mai|non|niet|geen)(?!\p{L})|n't(?!\p{L})/iu;
-/** A text to be written is not done in four words. */
+/** A text to be written is not done in three words. */
 const TEXT =
   /^\P{L}*(?:please |bitte )?(?:write|draft|compose|schreib|verfass|entwirf|écri|rédige|escrib|redacta|scriv|schrijf)/iu;
 /** Of the words that a question is about, more than so many come again in "The capital of Peru is Lima". */
@@ -193,6 +199,7 @@ function isPlainlyAnswered(wish: string, said: string): boolean {
   const flat = wish.replace(/[’ʼ]/g, "'");
   if (SMALL_TALK.test(flat) && !ASKS.test(wish) && ownWordsOf(flat.replace(SMALL_TALK, '')).size <= MORE)
     return true;
+  if (ADVICE.test(wish)) return false;
   const words = said.match(/[\p{L}\p{N}'-]+/gu) ?? [];
   if (words.length <= BARE && !ABOUT_IT.test(said) && !DENIES.test(said) && !TEXT.test(wish)) return true;
   if (!ASKS.test(wish) || DENIES.test(said)) return false;
@@ -217,7 +224,7 @@ export function bringsNothing(order: string, answer: string, done: Done): boolea
   const flat = said.replace(/[’ʼ]/g, "'");
   if (ASKS.test(first) || LACKS.test(flat) || ASKS_FOR.test(flat)) return false;
   const wish = order.trim();
-  if (ASKS.test(wish) && YES_NO.test(flat)) return false;
+  if (ASKS.test(wish) && !OPEN.test(wish) && YES_NO.test(flat)) return false;
   if (isPlainlyAnswered(wish, flat)) return false;
   const isPage = LINK.test(wish);
   if (done === 'nothing' && isPage) return true;
