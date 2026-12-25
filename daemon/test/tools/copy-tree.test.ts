@@ -122,7 +122,7 @@ test('copy.sidecars: files whose names begin with "._" are copied as they are, w
 });
 
 test('copy.sidecars: one alone, and in a folder that goes to the Trash and comes back', async (t) => {
-  const { from, to, put } = place(t);
+  const { to, put } = place(t);
   const one = put('._one.txt', sidecar('of nothing'));
   await copyTree(one, to);
   assert.deepEqual(readFileSync(to), sidecar('of nothing'));

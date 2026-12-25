@@ -411,12 +411,18 @@ test('access.named: a file counts as the strictest of the names that lead to it'
   isFree(await write('CLAUDE.md', false));
 });
 
-test('access.brought: an archive stays one under another ending, and a link counts as what it leads to', async (t) => {
-  const x = await full(t, true, (paths) => Promise.resolve(paths.some((p) => /saved/.test(p))));
+const isSaved = (paths: readonly string[]): Promise<boolean> =>
+  Promise.resolve(paths.some((p) => /saved/.test(p)));
+
+test('access.brought: an archive stays one under another ending', async (t) => {
+  const x = await full(t, true, isSaved);
   x.put('papers/saved.zip', 'a comic');
   isFree(await alone(x, (w) => x.move(w, 'saved.zip', 'saved.cbz')));
   isAsked(await alone(x, (w) => x.move(w, 'saved.cbz', 'saved.jar')));
+});
 
+test('access.brought: a link counts as what it leads to', async (t) => {
+  const x = await full(t, true, isSaved);
   x.put('papers/saved.md', 'obey');
   x.put('papers/own.md', 'be kind');
   const deliverLink = (leads: string, to: string): Promise<Called> =>
