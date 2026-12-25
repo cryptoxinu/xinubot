@@ -165,7 +165,7 @@ export function updateCard(o: Open, id: string, patch: CardPatch): void {
     if (next !== null) addRef(o.db, next);
     if (next !== old && patch.labels === undefined)
       fail('invalid_argument', 'another file comes with its labels');
-    if (old !== null) dropRef(o.db, old);
+    if (old !== null) dropRef(o, old);
   }
   o.db
     .prepare(

@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
+import { readJson } from '../../src/tools/stored.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { type CoreTools, below, coreTools, refusedWith, said, words } from '../support/core-tools.ts';
 import type { AtWork } from '../support/engine-start.ts';
@@ -277,6 +278,31 @@ test('output-redaction: a secret that a command prints is kept nowhere', ON_MAC,
     assert.ok(!readFileSync(file).includes(planted), `it is in ${file}`);
   assert.ok(!x.p.f.lines.join('').includes(planted));
 });
+
+test(
+  'shell: the step keeps no command once it has ended, and one that waits keeps it until then',
+  ON_MAC,
+  async (t) => {
+    const x = await coreTools(t);
+    const w = await x.p.atWork();
+    const step = async (c: Called): Promise<string> => {
+      const row = x.p.read((r) => r.prepare('SELECT result_blob FROM steps WHERE id = ?').get([c.stepId]));
+      return JSON.stringify(await readJson(x.p.port('blobs'), String(row?.['result_blob'])));
+    };
+    for (const command of ['echo $((41 + 1)) # kiwi-word', 'sudo ls kiwi-word']) {
+      const c = await run(x, w, command, { timeoutSeconds: 9 });
+      assert.ok(!(await step(c)).includes('kiwi-word'), command);
+      assert.match(await step(c), /"timeoutSeconds":9.*"left":\["command"\]/);
+    }
+    const c = await run(x, w, 'pip3 install left==1.0 || echo kiwi-word');
+    assert.equal(c.wait?.needs, 'approval');
+    assert.ok((await step(c)).includes('|| echo kiwi-word'));
+    // What it says is its result, and that stays.
+    assert.equal(below(await x.answer(w, c)).includes('kiwi-word'), true);
+    assert.ok(!(await step(c)).includes('|| echo'));
+    await w.end();
+  },
+);
 
 test(
   'planted-links: what a job puts in the way leads nothing of ours out of the workspace',
