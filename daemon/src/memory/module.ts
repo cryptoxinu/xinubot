@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { JsonObject, Labels } from '@xinu/proto';
 import { readSharing } from '../bots/space-files.ts';
+import { othersFirst } from '../clock.ts';
 import { HealthReports } from '../engine/health.ts';
 import { Strangers } from '../engine/in-question.ts';
 import { registerSystemJob } from '../engine/registry.ts';
@@ -458,7 +459,7 @@ function build(h: Host, o: MemoryOptions) {
     for (let n = 0; n < runs.length; n += ROUNDS_AT_ONCE) {
       if (stopped) return;
       store().tx((t) => keepRounds(t, runs.slice(n, n + ROUNDS_AT_ONCE)));
-      await new Promise((done) => setImmediate(done));
+      await othersFirst();
     }
     if (stopped) return;
     // Another device may have been called theirs meanwhile, whose first word is older.
