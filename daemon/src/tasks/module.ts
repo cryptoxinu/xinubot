@@ -1,7 +1,7 @@
 import type { JsonObject, MessageBlock } from '@xinu/proto';
 import { type Reader, readRun } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import { mountTasks } from '../gateway/routes/tasks.ts';
+import { mountTaught } from '../gateway/routes/taught.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { modelPicker, modelResolver } from '../runtime/resolve-models.ts';
@@ -142,7 +142,7 @@ export function tasksModule(): DaemonModule {
             }),
         ),
       );
-      mountTasks({
+      mountTaught({
         ...{ home, keep },
         spacesOf: (r, bot) => h.port('roster').find(r, bot)?.rights.spaces ?? null,
       });

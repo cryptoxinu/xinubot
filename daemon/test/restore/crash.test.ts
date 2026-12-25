@@ -109,7 +109,7 @@ test('restore.crash_matrix: killed inside and between the migrations of a newer 
     usedDaemon(t),
     buildBundles({ kind: 'development', outDir: release }),
   ]);
-  // After the highest one: the numbers of lanes that are built side by side leave gaps.
+  // A number may be missing, so the files are not counted.
   const was = Math.max(...readdirSync(join(release, 'migrations')).map((f) => Number(f.slice(0, 4))));
   for (const [n, name] of ['one', 'two'].entries())
     writeFileSync(

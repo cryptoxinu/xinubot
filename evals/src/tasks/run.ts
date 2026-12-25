@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { globSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import type { TestContext } from 'node:test';
@@ -6,6 +7,8 @@ import { sha256Hex } from '../../../proto/src/signing.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
 import { FakeSearch } from '../../../daemon/test/support/fake-search.ts';
 import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
+import { textOf } from '../../../daemon/test/support/loop-lab.ts';
+import { putBot, putFact } from '../../../daemon/test/support/put-bot.ts';
 import { oneDisk } from '../../../daemon/test/support/mac-disk.ts';
 import { openFolder } from '../../../daemon/test/support/open-folder.ts';
 import { typed } from '../../../daemon/test/support/temp-store.ts';
@@ -146,6 +149,14 @@ export async function runTask(
   if (live !== undefined) await d.phone.call('GET', `/models?provider=${live.model.at.slug}&spaces=personal`);
   const entry = { kind: 'provider_entry', key: 'personal/tavily', value: { kind: 'search' }, at: Date.now() };
   d.store.tx((tx) => signed(tx, entry));
+  const since = Date.now();
+  if (task.bots !== undefined) assert.equal(await d.host.need('bots'), 'ready');
+  d.store.tx((tx) => {
+    for (const slug of task.bots ?? [])
+      putBot(d.host, tx, { slug, spaces: ['personal'], soul: `I am the bot ${slug}.\n`, at: since });
+    for (const [i, f] of (task.facts ?? []).entries())
+      putFact(tx, { ...f, id: `fct_${String(i).padStart(26, '0')}`, since });
+  });
 
   const before = at === undefined ? null : treeAt(at);
   if (at !== undefined) await openFolder(d, at);
@@ -196,5 +207,14 @@ export async function runTask(
       .toLowerCase(),
     steps: d.rows("SELECT id FROM steps WHERE kind = 'tool'").length,
     costMicro: Number(d.rows(USED)[0]?.['cost_micro']),
+    notes: d.store.readTx((r) => {
+      const home = d.host.port('homeRepo').view(r);
+      return (home?.list('bots/primary/notes') ?? []).map((path) => home?.read(path) ?? '');
+    }),
+    peers: d.rows('SELECT bot FROM runs WHERE link IS NOT NULL ORDER BY id').map((r) => String(r['bot'])),
+    prompts:
+      live === undefined
+        ? d.script.seen.map(textOf).join('\n')
+        : JSON.stringify(asked.map((r) => [r.system, r.messages])),
   };
 }

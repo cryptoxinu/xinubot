@@ -3,7 +3,9 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { until } from '../support/model-lab.ts';
 import { filesIn, finds } from '../support/spellings.ts';
-import { decidesBy, proposal, says, teachDay } from '../support/teach-day.ts';
+import type { Seen, Turn } from '../support/scripted-provider/script.ts';
+import { askedToDecide, calls, decidesBy, proposal, says, teachDay } from '../support/teach-day.ts';
+import { fakeTool } from '../support/tool-start.ts';
 
 const OPENING =
   'Whenever I ask for the quokkatown clinic, check Kestrel. Never book a slot at the wombatdocks.';
@@ -113,4 +115,75 @@ test('tasks.purge: a title of a word or two is looked for in receipts, and not i
       /^The whole task (?:Travel|Voyages): /,
     );
   }
+});
+
+const ACCOUNT = `acc_${'0'.repeat(25)}1`;
+/** What a connector brings: it names the account, and other people wrote it. */
+const mail = () =>
+  fakeTool('mail', {
+    newest: {
+      labels: { readsPrivate: true, returnsUntrusted: true },
+      does: () =>
+        Promise.resolve({
+          content: [{ type: 'text', text: 'Orla writes: the quokkatown bill is due.' }],
+          origin: 'untrusted',
+          labels: { spaces: [], private: true, untrusted: true, privateSources: [`${ACCOUNT}/t7`] },
+        }),
+    },
+  });
+/** It keeps the rule that it is asked about, and reads the mail in the same run. */
+function readsMail(seen: Seen): Turn {
+  const last = seen.blocks.at(-1)?.body ?? '';
+  if (last.includes('tool_result'))
+    return last.includes('Orla writes')
+      ? says('The quokkatown bill is due.')
+      : calls('mail', { op: 'newest' });
+  const asked = askedToDecide(seen);
+  const [sentence] = (asked?.sentences ?? []).find(([, words]) => words.includes('Portuguese')) ?? [];
+  if (asked === null || sentence === undefined) return calls('mail', { op: 'newest' });
+  const args = { messageIds: [asked.id], sentence, as: 'bot_rule' };
+  return calls('tool_call', { op: 'call', name: 'skill', operation: 'teach', args });
+}
+
+test('tasks.purge: the purge of an account takes what was read there, and nothing that the owner taught in such a run', async (t) => {
+  const d = await teachDay(t, {
+    tools: [mail()],
+    writes: () =>
+      proposal({
+        ...{ title: 'Wine', when: 'Whenever I ask for a wine' },
+        sources: [{ label: 'Vinolog', name: 'Vinolog', site: null }],
+      }),
+    chat: readsMail,
+  });
+  const thread = await d.thread();
+  const tell = async (words: string, where: string): Promise<void> =>
+    assert.equal(await d.ask(where, words), 'succeeded', d.lines.slice(-6).join(''));
+  await tell('Whenever I ask for a wine, check Vinolog.', thread);
+  await tell('Wine, please.', thread);
+  await tell('Always answer in Portuguese. What is new?', await d.thread());
+
+  const taught = () => ({
+    task: d.task('wine'),
+    rules: d.file('bots/primary/corrections.md'),
+    rows: d.rows('SELECT * FROM taught ORDER BY message_id, from_at'),
+    said: d.rows("SELECT id, blocks FROM messages WHERE role = 'owner' ORDER BY n"),
+  });
+  const before = taught();
+  assert.notEqual(before.task, null);
+  assert.match(before.rules ?? '', /Portuguese/);
+  // Each of them came about in a run that has read there, or was worked on in one.
+  const inRuns = `SELECT count(*) AS n FROM messages m JOIN taught t ON t.message_id = m.id
+    JOIN steps s ON s.run_id = m.run_id WHERE instr(s.labels, ?) > 0`;
+  assert.ok(Number(d.rows(inRuns, ACCOUNT)[0]?.['n']) > 0);
+  const plans = () => d.rows('SELECT plan FROM task_runs').map((x) => x['plan']);
+  assert.ok(plans().length > 0 && !plans().includes('{}'));
+
+  const refs = [`from:${ACCOUNT}`];
+  const authority = d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
+  await d.phone.change('POST', '/memory/purge', { refs, authority });
+  await d.host.port('purger').idle();
+  assert.deepEqual(taught(), before);
+  assert.deepEqual(new Set(plans()), new Set(['{}']));
+  for (const table of ['messages', 'events', 'cards', 'chunks', 'task_runs'])
+    assert.doesNotMatch(JSON.stringify(d.rows(`SELECT * FROM ${table}`)), /quokkatown/, table);
 });

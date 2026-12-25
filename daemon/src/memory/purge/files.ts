@@ -218,6 +218,7 @@ export interface HomeHit {
   lines: string[];
 }
 export const homeRef = (digest: Digest, path: string): string => `home:${digest(path)}`;
+export const pathRef = (digest: Digest, path: string): string => `path:${digest(path)}`;
 
 /** `tasks`: the owner's words in the tasks that are among the hits, which stand in other places too. `ids`, `folders`: those tasks. */
 export async function searchHome(
@@ -239,7 +240,7 @@ export async function searchHome(
       folders.set(folder, { blobs: [...blobs, blobId], tasks: task === null ? tasks : [...tasks, task] });
     }
     if (find(path) !== null) {
-      const ref = `path:${digest(path)}`;
+      const ref = pathRef(digest, path);
       const hit = hits.get(ref) ?? { ref, path, preview: path, versions: [], lines: [] };
       hits.set(ref, { ...hit, versions: [...hit.versions, blobId] });
     }
@@ -291,7 +292,7 @@ export async function removeFromHome(
   await home.rebuildHistory(
     (path, blobId, text) => {
       const folder = skillOf(path);
-      if (refs.has(`path:${o.digest(path)}`) || (folder !== null && refs.has(`path:${o.digest(folder)}`))) {
+      if (refs.has(pathRef(o.digest, path)) || (folder !== null && refs.has(pathRef(o.digest, folder)))) {
         paths.add(path);
         return null;
       }
@@ -357,6 +358,14 @@ const filesIn = (root: string, p: FolderPlace, told: Told): string[] =>
     enter: (folder) => openUp(p, folder, 0o500),
     cannot: (folder, e) => told.closed(relative(root, folder), e),
   }).flatMap((f) => (f.isFile ? [f.path] : []));
+/** The files of these runs, as `removeFiles` knows them. */
+export function filesOfRuns(root: string, runs: readonly string[], digest: Digest): string[] {
+  return runs.flatMap((run) =>
+    filesIn(root, { name: join('workspaces', run), jobs: true }, throws).map((path) =>
+      fileRef(digest, root, path),
+    ),
+  );
+}
 const fileRef = (digest: Digest, root: string, path: string): string =>
   `file:${digest(relative(root, path))}`;
 

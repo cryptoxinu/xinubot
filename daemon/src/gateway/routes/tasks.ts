@@ -1,130 +1,47 @@
-import type {
-  MessageBlock,
-  Operation,
-  RulesApplyRequest,
-  RulesUndoRequest,
-  TaskBringBackRequest,
-  TaskChangeAnswer,
-  TaskList,
-  TaskNote,
-  TaskUndoRequest,
-} from '@xinu/proto';
-import type { CommitInfo, HomeRepo } from '../../bots/home-repo.ts';
-import type { Reader } from '../../engine/rows.ts';
-import { XinuError } from '../../errors.ts';
+import type { Json, Operation, TaskAnswer, TaskRecord, TasksPage, TasksQuery } from '@xinu/proto';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { Tx } from '../../store/index.ts';
-import { listOf, noteOf } from '../../tasks/sheet.ts';
-import { taskOf } from '../../tasks/teach/files.ts';
-import type { Keep } from '../../tasks/teach/keep.ts';
-import { saved } from '../../tasks/teach/teacher.ts';
-import { ownMessage } from './vault.ts';
+import { Visibility, hidden } from '../private.ts';
 
 export interface TaskRoutes {
-  home: () => HomeRepo;
-  keep: Keep;
-  /** The spaces that a bot works in; null for a bot that is not there. */
-  spacesOf: (r: Reader, bot: string) => readonly string[] | null;
+  /** Older than `after`, the newest first. */
+  older(t: Tx, q: TasksQuery): Iterable<TaskRecord>;
+  find(t: Tx, id: string): TaskRecord | null;
+  /** In the transaction of the request; `ended` follows it. */
+  cancel(t: Tx, id: string, by: string): void;
+  ended(id: string, by: string): void;
 }
-const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, response });
+const PAGE = 50;
 
-/**
- * "What [bot] can do" and the note of one task. All else is said to the bot. Taking back, bringing back and removing
- * need the key of the device alone, since each makes a bot do less or restores what the owner said (R-387).
- */
+/** What the bots have given each other to do. The owner reads it and can end one; to change one they tell the bot. */
 export function mountTasks(o: TaskRoutes): void {
-  const spaces = (r: Reader, bot: string): readonly string[] => {
-    const found = o.spacesOf(r, bot);
-    if (found === null) throw new XinuError('not_found', 'there is no such bot', { bot });
-    return found;
-  };
-  /** The id of a task of this bot that was there once: what is removed can still be taken back. */
-  const at = (t: Tx, p: Record<string, string>): { bot: string; name: string } => {
-    const [bot, name] = [p['bot'] ?? '', p['name'] ?? ''];
-    spaces(t, bot);
-    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) throw new XinuError('not_found', 'there is no such task');
-    return { bot, name };
-  };
-  const done = (
-    t: Tx,
-    bot: string,
-    name: string,
-    info: Pick<CommitInfo, 'changeId'>,
-    change: 'changed' | 'undone' | 'removed',
-  ) => {
-    saved(t, { bot }, { type: 'receipt', change, version: info.changeId, task: name, lines: [] });
-    const gone = taskOf(o.home().view(t), bot, name) === null;
-    return ok<TaskChangeAnswer>({ version: info.changeId, gone });
-  };
-
-  mount<RouteInput, TaskList>('GET /tasks/{bot}', {
-    handle(t, { params }) {
-      const bot = params['bot'] ?? '';
-      return ok(listOf(t, o.home(), bot, spaces(t, bot)));
+  mount<RouteInput<unknown, TasksQuery>, TasksPage>('GET /tasks', {
+    handle(t, { query }, c) {
+      const seen = new Visibility(t, c.deviceId);
+      const tasks: TaskRecord[] = [];
+      for (const task of o.older(t, query)) {
+        if (!seen.object({ task: task as unknown as Json })) continue;
+        if (tasks.length === PAGE) return { status: 200, response: { tasks, next: tasks.at(-1)?.id ?? '' } };
+        tasks.push(task);
+      }
+      return { status: 200, response: { tasks } };
     },
   });
-  mount<RouteInput, TaskNote>('GET /tasks/{bot}/{name}', {
-    handle(t, { params }) {
-      const { bot, name } = at(t, params);
-      return ok(noteOf(t, o.home(), bot, name, spaces(t, bot)));
-    },
-  });
-  mount<RouteInput<Operation>, TaskChangeAnswer>('DELETE /tasks/{bot}/{name}', {
+  // Only the id is kept with the operation, so that a purge has one place to take the words from.
+  mount<RouteInput<Operation>, { id: string }>('POST /tasks/{id}/cancel', {
     handle(t, { params }, c) {
-      const { bot, name } = at(t, params);
-      const { receipt } = o.keep.remove(t, { bot, deviceId: c.deviceId }, name);
-      return done(t, bot, name, { changeId: receipt?.version ?? '' }, 'removed');
+      const task = o.find(t, params['id'] ?? '');
+      if (task === null || !new Visibility(t, c.deviceId).object({ task: task as unknown as Json }))
+        return hidden('task');
+      o.cancel(t, task.id, c.deviceId);
+      return { status: 200, response: { id: task.id } };
     },
-  });
-  mount<RouteInput<TaskUndoRequest>, TaskChangeAnswer>('POST /tasks/{bot}/{name}/undo', {
-    handle(t, { params, body }, c) {
-      const { bot, name } = at(t, params);
-      const { receipt } = o.keep.undo(t, { bot, deviceId: c.deviceId }, name, body.version);
-      return done(t, bot, name, { changeId: receipt?.version ?? '' }, 'undone');
+    after({ id }, c) {
+      o.ended(id, c.deviceId);
     },
-  });
-  mount<RouteInput<TaskBringBackRequest>, TaskChangeAnswer>('POST /tasks/{bot}/{name}/bring-back', {
-    handle(t, { params, body }, c) {
-      const { bot, name } = at(t, params);
-      return done(
-        t,
-        bot,
-        name,
-        o.keep.bringBack(t, { bot, deviceId: c.deviceId }, name, body.version),
-        'changed',
-      );
-    },
-  });
-  mount<RouteInput<Operation>, TaskChangeAnswer>('DELETE /tasks/{bot}/{name}/lines/{id}', {
-    handle(t, { params }, c) {
-      const { bot, name } = at(t, params);
-      return done(
-        t,
-        bot,
-        name,
-        o.keep.removeLine(t, { bot, deviceId: c.deviceId }, name, params['id'] ?? ''),
-        'changed',
-      );
-    },
-  });
-  mount<RouteInput<RulesUndoRequest>, TaskChangeAnswer>('POST /rules/{bot}/undo', {
-    handle(t, { params, body }, c) {
-      const bot = params['bot'] ?? '';
-      spaces(t, bot);
-      const { receipt } = o.keep.undoRule(t, { bot, deviceId: c.deviceId }, body.version);
-      return ok({ version: receipt?.version ?? '', gone: true });
-    },
-  });
-  mount<RouteInput<RulesApplyRequest>, TaskChangeAnswer>('POST /rules/{bot}/apply', {
-    handle(t, { params, body }, c) {
-      const bot = params['bot'] ?? '';
-      spaces(t, bot);
-      const { threadId } = ownMessage(t, body.messageId, c.deviceId);
-      const { text, receipt } = o.keep.applyToAll(t, { bot, deviceId: c.deviceId }, body.version);
-      // What it changed stands in the talk with an Undo of its own.
-      const blocks: MessageBlock[] = [{ type: 'text', text }, receipt];
-      t.putMessage({ role: 'bot', source: 'bot', origin: 'system', threadId, blocks });
-      return ok({ version: receipt.version, gone: false });
+    present(t, { id }) {
+      const task = o.find(t, id) ?? hidden('task');
+      return { task } satisfies TaskAnswer as unknown as Json;
     },
   });
 }
