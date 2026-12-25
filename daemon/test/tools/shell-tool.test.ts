@@ -415,6 +415,7 @@ test('shell: a stop before the command starts keeps it from starting', async (t)
     ...{ runId: w.run.id, stepId: 'stp_none', threadId: w.run.threadId, bot: w.run.bot },
     ...{ space: w.run.space, attended: true, clock: x.p.clock, blobs: x.p.port('blobs') },
     ...{ signal, stopping, progress: () => undefined, cards: {} as ToolContext['cards'] },
+    commit: () => assert.fail(),
   });
   const go = (stopping: AbortSignal) => tool.run('run', { command: 'echo one > one.txt' }, ctx(stopping));
   await assert.rejects(go(AbortSignal.abort()), NeverBegun);

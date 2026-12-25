@@ -2,6 +2,7 @@ import type { Mode } from '@xinu/proto';
 import { ceilingOf, runCeiling } from '../policy/signed-items.ts';
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
+import { isNews } from './links.ts';
 import { findRun } from './rows.ts';
 import type { Run, RunPlan, RunPlanner } from './types.ts';
 import { ALL, spent } from './usage.ts';
@@ -9,7 +10,7 @@ import { dayOf, ownerZone } from './zone.ts';
 
 const SUGGESTED_MICRO = 1_000_000;
 const STRICTEST: readonly Mode[] = ['read_only', 'ask', 'run_everything'];
-const strictest = (a: Mode, b: Mode): Mode => (STRICTEST.indexOf(a) < STRICTEST.indexOf(b) ? a : b);
+export const strictest = (a: Mode, b: Mode): Mode => (STRICTEST.indexOf(a) < STRICTEST.indexOf(b) ? a : b);
 
 /** Asks the planner of the agent loop, or plans by itself, and never lets a run have more than those above it. */
 export class Planning {
@@ -27,7 +28,14 @@ export class Planning {
     const parent = run.parentId === undefined ? null : findRun(t, run.parentId);
     if (parent !== null) mode = strictest(mode, parent.mode);
     if (run.automation !== undefined) mode = strictest(mode, 'ask');
-    return { ...plan, mode };
+    if (run.link === undefined || isNews(run)) return { ...plan, mode };
+    // The mode and the money that it was given when it was made hold, however long ago that was.
+    const { budgetMicro } = run;
+    return {
+      ...plan,
+      mode: strictest(strictest(mode, run.mode), 'ask'),
+      budgetMicro: budgetMicro === 0 ? plan.budgetMicro : Math.min(plan.budgetMicro, budgetMicro),
+    };
   }
 
   #plain(t: Pick<Tx, 'prepare'>, run: Run): RunPlan {
