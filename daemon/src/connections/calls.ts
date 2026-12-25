@@ -1,4 +1,6 @@
+import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
+import type { Credentials } from './types.ts';
 
 interface Call {
   end: AbortController;
@@ -53,4 +55,24 @@ export class Calls {
   stopping(id: string): Promise<void> | undefined {
     return this.#stops.get(id);
   }
+}
+
+/** Credentials for one call. Once its signal has ended they give nothing any more. */
+export const during = (signal: AbortSignal, c: Credentials): Credentials => ({
+  ...{ ...c, signal, token: () => unlessEnded(signal, c.token()) },
+  entry(name) {
+    if (signal.aborted) throw ended();
+    return c.entry(name);
+  },
+});
+const ended = (): XinuError => new XinuError('paused', 'what used this account was ended');
+
+/** A renewal goes on after a pause and keeps what it got, but nobody who was ended waits for it. */
+function unlessEnded<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const end = (): void => reject(ended());
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', end));
+    if (signal.aborted) end();
+    else signal.addEventListener('abort', end);
+  });
 }

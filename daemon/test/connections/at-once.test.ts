@@ -185,3 +185,94 @@ test('flow.issuer: Google may write itself without https in the id token, and no
     else await assert.rejects(signed);
   }
 });
+
+test('late_no: a renewal of the old access that is refused after a new sign-in says nothing of the new one', async (t) => {
+  const x = await connectionsStart(t);
+  x.thread();
+  const at = x.auth.google;
+  const v = await x.connect('google', at, sam);
+  at.end(sam);
+  const held = Promise.withResolvers<void>();
+  at.beforeRenewal = () => held.promise;
+  await x.clock.jump(55 * 60_000);
+  const renewing = x.job('connections.renew');
+  await until('the renewal is under way', () => at.count.renewals === 1);
+  await x.signIn(v.id, at, sam);
+  held.resolve();
+  await renewing;
+  await x.clock.advance(0);
+  assert.deepEqual([(await x.view(v.id)).words, x.cards('sign_in')], ['working', []]);
+  assert.equal((await x.check(v.id)).status, 'connected');
+});
+
+test('late_no: two parts that were refused with the same old token are one renewal, and no card', async (t) => {
+  const x = await connectionsStart(t);
+  x.thread();
+  const at = x.auth.google;
+  const v = await x.connect('google', at, sam);
+  const [mail = '', calendar = ''] = (v.parts ?? []).map((p) => p.id);
+  const c = x.port('connections');
+  const read = (): number => x.web.hits('api.example.com/google');
+  at.expire();
+  c.reportFailure(mail, 'expired');
+  await until('the token is renewed', () => at.count.renewals === 1);
+  await x.clock.advance(0);
+  let before = read();
+  c.reportFailure(calendar, 'expired');
+  await until('the service is asked how it is', () => read() > before);
+  await x.clock.advance(0);
+  assert.deepEqual([(await x.view(v.id)).words, x.cards('sign_in')], ['working', []]);
+  // One that the service really has ended is said at once.
+  at.end(sam);
+  before = read();
+  c.reportFailure(calendar, 'expired');
+  await until('the card', () => x.cards('sign_in').some((y) => y.state === 'open'));
+  assert.equal((await x.view(v.id)).words, 'needs_you');
+});
+
+for (const [n, what] of [
+  [1, 'how it is'],
+  [3, 'the proof'],
+] as const)
+  test(`pause.check: a pause while "Check now" asks for ${what} ends it, and no key is handed out after it`, async (t) => {
+    const x = await connectionsStart(t);
+    x.keys.keys.set('k', sam);
+    const { id } = await x.add('lists');
+    await x.enter(id, { key: 'k' });
+    await x.check(id);
+    const held = Promise.withResolvers<void>();
+    t.after(() => void held.resolve());
+    let asked = 0;
+    x.keys.before = () => (++asked === n ? held.promise : Promise.resolve());
+    const checked = x.check(id).then(
+      () => 'connected',
+      (e: unknown) => (e as XinuError).code,
+    );
+    await until('it is under way', () => asked === n);
+    // The service never answers, and the pause does not wait for it.
+    let isPaused = false;
+    void x.route('POST /accounts/{id}/pause', { params: { id } }).then(() => (isPaused = true));
+    await until('the pause is answered', () => isPaused);
+    held.resolve();
+    assert.deepEqual([await checked, asked], ['paused', n]);
+    assert.equal((await x.view(id)).words, 'paused');
+  });
+
+test('pause.check: a part that is paused while the whole is checked is not asked, and the rest is', async (t) => {
+  const x = await connectionsStart(t);
+  const at = x.auth.google;
+  const v = await x.connect('google', at, sam);
+  const files = v.parts?.find((p) => p.name === 'Files')?.id ?? '';
+  const held = Promise.withResolvers<void>();
+  let isAsked = false;
+  at.beforeRead = () => ((isAsked = true), held.promise);
+  const before = x.web.asked.length;
+  const checked = x.check(v.id);
+  await until('the first part is asked', () => isAsked);
+  await x.route('POST /accounts/{id}/pause', { params: { id: files } });
+  held.resolve();
+  assert.equal((await checked).status, 'connected');
+  const paths = x.web.asked.slice(before).map((a) => a.path);
+  assert.ok(paths.some((p) => p.includes('calendar.read')));
+  assert.ok(!paths.some((p) => p.includes('files.read')), 'the paused part was asked');
+});
