@@ -1,4 +1,5 @@
 import type { ActionState, ErrorCode, Json } from '@xinu/proto';
+import { isLookedUp } from '../engine/health.ts';
 import { byOwner, sentByEngine } from '../engine/registry.ts';
 import { type Action, EffectNotApplied } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
@@ -8,8 +9,16 @@ import { NeverBegun, Stopped } from './limits.ts';
 import type { StoredResult } from './stored.ts';
 import type { Called, Tool, ToolResult, ToolWait, Unsupported } from './types.ts';
 
-/** `ours`: the text was written here, so it has no labels to declare. */
-export type Outcome = ToolResult & { code?: ErrorCode; unsupported?: Unsupported; ours?: true };
+/**
+ * `ours`: the text was written here, so it has no labels to declare. `unclear`: of a read that broke off when what it
+ * carries, such as a text for a page, may have arrived already.
+ */
+export type Outcome = ToolResult & {
+  code?: ErrorCode;
+  unsupported?: Unsupported;
+  ours?: true;
+  unclear?: true;
+};
 
 export const said = (text: string, code?: ErrorCode): Outcome => ({
   content: [{ type: 'text', text }],
@@ -58,7 +67,9 @@ export function brokenOff(e: unknown, reads: boolean): Outcome {
   if (e instanceof EffectNotApplied) return { ...refused('tool_failed', 'nothing was done'), applied: false };
   if (e instanceof Stopped) return reads ? stopped() : unknown('the owner stopped it while it ran');
   const known = e instanceof XinuError;
-  if (reads || (known && !BROKE.has(e.code))) return failure(e);
+  const isUnclear = known && (e.code === 'timeout' || e.details?.['applied'] === 'unknown');
+  if (reads) return { ...failure(e), ...(isUnclear ? { unclear: true } : {}) };
+  if (known && !BROKE.has(e.code)) return failure(e);
   return unknown(known ? e.message : 'the tool failed');
 }
 
@@ -66,7 +77,7 @@ export function brokenOff(e: unknown, reads: boolean): Outcome {
  * The one way from a stored action to what the model reads. The row decides; what the tool said counts only where it
  * agrees with the row, so a call reads the same at once, after a crash and in the next run.
  */
-export function told(a: Action, ran: Outcome | null, row = outcomeOf(a)): Outcome {
+export function told(a: Action, ran: Outcome | null, row: Outcome): Outcome {
   if (ran === null) return row;
   if (a.state === 'failed') return ran.applied === false ? ran : row;
   if (a.state !== 'confirmed') return row;
@@ -97,6 +108,23 @@ const onItsCard = (): Outcome => ({
   isError: false,
 });
 
+/**
+ * It is not over yet, which is something else than that nobody knows: a bot that passes that on alarms the owner about a
+ * send that goes well, or makes it a second time.
+ */
+const underWay = (): Outcome => ({
+  ...said(
+    'this is on its way at this moment, and its result is not there yet. Nothing has gone wrong. Do not make this call again',
+  ),
+  isError: false,
+});
+const beingLookedUp = (): Outcome => ({
+  ...said(
+    'this has gone out, or was about to, and what came of it is being looked up. If that cannot be found out, a card tells the owner. Do not make this call again',
+  ),
+  isError: false,
+});
+
 /** One send came to nothing, and the owner still has the draft: "it was not done" alone would make the model write it anew. */
 const draftStands = (a: Action): Outcome => ({
   ...said(
@@ -111,6 +139,8 @@ const NOT_SENT: ReadonlySet<ActionState> = new Set(['refused', 'expired', 'super
  * the engine sends from a card is over only when that card is: `wait` names its draft, where the step has kept it.
  */
 export function standing(r: Pick<Tx, 'prepare'>, a: Action, wait?: ToolWait): Outcome {
+  if (a.state === 'dispatched') return underWay();
+  if (isLookedUp(r, a)) return beingLookedUp();
   if (!sentByEngine(a)) return outcomeOf(a);
   if (a.state === 'proposed' || a.state === 'approved') return onItsCard();
   return NOT_SENT.has(a.state) && hasOpenDraft(r, a, wait) ? draftStands(a) : outcomeOf(a);

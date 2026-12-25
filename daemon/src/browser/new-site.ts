@@ -2,10 +2,11 @@ import { readRun } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
 import { siteKey } from '../policy/named-sites.ts';
+import { isFromOwner } from '../policy/steps.ts';
 import type { Tx } from '../store/index.ts';
 import { keepsLogin } from '../vault/items.ts';
 import { lastWordOn } from './said-of-sites.ts';
-import { isFromOwner, listOf } from './sites.ts';
+import { listOf } from './sites.ts';
 
 export interface NewSite {
   space: string;
@@ -38,8 +39,8 @@ export function ensureSite(
   if (there !== undefined && there['state'] !== 'needs_sign_in') return String(there['id']);
   const root = readRun(t, run.rootId);
   const isProved =
-    isFromOwner(root) &&
-    lastWordOn(t, { space }, origin) !== 'forbids' &&
+    isFromOwner(t, run) &&
+    ['names', null].includes(lastWordOn(t, { space }, origin)) &&
     (lastWordOn(t, { threadId: run.threadId }, origin) === 'names' ||
       (root.bot === run.bot && keepsLogin(t, { space, bot: run.bot, site: origin })));
   if (!isProved) return there === undefined ? null : String(there['id']);
@@ -66,14 +67,19 @@ export function ensureSite(
   return id;
 }
 
+export interface EndedLogin {
+  account: string;
+  label: string;
+  wasSignedIn: boolean;
+}
 /**
- * Ends what the owner had connected by naming it, where their last word on the site forbids it now (R-531). A list that
- * they signed is theirs to change. Gives the connections that ended.
+ * Ends what the owner had connected by naming it, where their last word on the site is a plain "no" to it (R-531). On a
+ * doubt it stays, and a list that they signed is theirs to change. Gives the connections that ended.
  */
-export function endForbidden(t: Tx, space: string): string[] {
+export function endForbidden(t: Tx, space: string): EndedLogin[] {
   const rows = t
     .prepare(
-      `SELECT id, origin_url, config FROM accounts
+      `SELECT id, origin_url, state, label, config FROM accounts
        WHERE space = ? AND kind = 'site' AND json_array_length(config, '$.namedTo') > 0`,
     )
     .all([space])
@@ -87,6 +93,6 @@ export function endForbidden(t: Tx, space: string): string[] {
     ).run([config, id]);
     const rev = Number(t.prepare('SELECT rev FROM accounts WHERE id = ?').get([id])?.['rev']);
     t.append({ type: 'connection.changed', payload: { accountId: id, rev } });
-    return id;
+    return { account: id, label: String(a['label']), wasSignedIn: a['state'] === 'ok' };
   });
 }

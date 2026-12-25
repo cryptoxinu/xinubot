@@ -1,5 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import type { Dialog, ElementHandle, Frame, Locator, Page, Request, Response } from 'playwright-core';
+import type {
+  CDPSession,
+  Dialog,
+  ElementHandle,
+  Frame,
+  Locator,
+  Page,
+  Request,
+  Response,
+} from 'playwright-core';
 import { withDeadline } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
@@ -27,6 +36,7 @@ import {
   type RawMoney,
   controlAt,
   cover,
+  coverWhole,
   maybeClosed,
   readAround,
   readControl,
@@ -285,7 +295,7 @@ export class Tab {
       ...(frames.length === 0 ? {} : { frames: frames.map(([ref, origin]) => ({ ref, origin })) }),
       ...(look.challenge === null ? {} : { challenge: look.challenge }),
       ...(look.refusal === null ? {} : { refusal: look.refusal }),
-      ...(look.hasUnread ? { note: UNREAD } : {}),
+      ...(look.hasUnread ? { note: this.#p.isPublic ? UNREAD : UNREAD_OWN } : {}),
     };
   }
 
@@ -364,6 +374,33 @@ export class Tab {
       return false;
     };
     return (await this.#soon(look())) === true;
+  }
+
+  /**
+   * The parts that are closed to every reader and would tell in a picture what no outline does: on a site where the owner
+   * is signed in all of them, and elsewhere those with a field for text (S-8). Null when Chrome does not say.
+   */
+  async #closedParts(): Promise<{ parts: ClosedPart[]; end: () => Promise<unknown> } | null> {
+    const { session } = this.#guard;
+    if (session === null) return { parts: [], end: () => Promise.resolve() };
+    const isWanted = (n: DomNode): boolean => !this.#p.isPublic || hasField(n);
+    const of = async (cdp: CDPSession): Promise<ClosedPart[]> => {
+      const { root } = await cdp.send('DOM.getDocument', { depth: -1, pierce: true });
+      return closedIn(root)
+        .filter(isWanted)
+        .map((n) => ({ cdp, id: n.backendNodeId }));
+    };
+    // A frame of another site has a session of its own; every other one is part of the page's document.
+    const frames = this.page.frames().filter((f) => f !== this.page.mainFrame());
+    const opened = await Promise.all(
+      frames.map((f) => this.#soon(this.page.context().newCDPSession(f)).catch(() => null)),
+    );
+    const others = opened.flatMap((s) => (s === null ? [] : [s]));
+    const end = (): Promise<unknown> => Promise.all(others.map((s) => s.detach().catch(() => undefined)));
+    const [own, ...rest] = await Promise.all([session, ...others].map((s) => this.#soon(of(s))));
+    if (own != null) return { parts: [...own, ...rest.flatMap((p) => p ?? [])], end };
+    await end();
+    return null;
   }
 
   /** Which frame stands behind each reference to one. The library says it, not the page. */
@@ -728,12 +765,18 @@ export class Tab {
     const found = await Promise.all(frames.map((f) => this.#soon(secretsIn(f))));
     if (found.some((x, i) => x === null && frames[i]?.isDetached() === false))
       throw new XinuError('tool_failed', 'a part of the page does not answer, so there is no picture of it');
+    const closed = await this.#closedParts();
+    if (closed === null)
+      throw new XinuError('tool_failed', 'a part of the page does not answer, so there is no picture of it');
     const secrets = found.flatMap((x) => x ?? []);
     const before = await Promise.all(secrets.map((e) => e.evaluate(cover)));
+    const uncoverParts = await Promise.all(closed.parts.map((c) => hidden(c)));
     try {
       await this.#soon(this.page.evaluate(TWO_FRAMES));
       return await take();
     } finally {
+      await this.#soon(Promise.all(uncoverParts.map((again) => again())));
+      await this.#soon(closed.end());
       await this.#soon(
         Promise.all(
           secrets.map(async (e, i) => {
@@ -990,7 +1033,49 @@ const CHANGES: ReadonlySet<BrowserAct['kind']> = new Set<BrowserAct['kind']>([
   'select',
   'upload',
 ]);
-const UNREAD = 'a part of this page cannot be read; a screenshot shows it';
+const UNREAD = 'a part of this page cannot be read; a screenshot shows it, unless it holds a field';
+const UNREAD_OWN =
+  'a part of this page cannot be read, and pictures leave it out: ask the owner to look at it in the live view';
+
+interface ClosedPart {
+  cdp: CDPSession;
+  id: number;
+}
+/** What is read of `DOM.Node`. */
+interface DomNode {
+  nodeName: string;
+  backendNodeId: number;
+  shadowRootType?: string;
+  shadowRoots?: DomNode[];
+  children?: DomNode[];
+  contentDocument?: DomNode;
+}
+const below = (n: DomNode): DomNode[] => [
+  ...(n.shadowRoots ?? []),
+  ...(n.children ?? []),
+  ...(n.contentDocument === undefined ? [] : [n.contentDocument]),
+];
+/** The outermost elements whose inside is closed. */
+const closedIn = (n: DomNode): DomNode[] =>
+  n.shadowRoots?.some((r) => r.shadowRootType === 'closed') === true ? [n] : below(n).flatMap(closedIn);
+const hasField = (n: DomNode): boolean =>
+  ['INPUT', 'TEXTAREA', 'SELECT'].includes(n.nodeName.toUpperCase()) || below(n).some(hasField);
+/** Leaves it out, and gives what shows it again. */
+async function hidden({ cdp, id }: ClosedPart): Promise<() => Promise<void>> {
+  const { object } = await cdp.send('DOM.resolveNode', { backendNodeId: id });
+  const { objectId = '' } = object;
+  const { result } = await cdp.send('Runtime.callFunctionOn', {
+    ...{ objectId, functionDeclaration: String(coverWhole), returnByValue: true },
+  });
+  return async () => {
+    await cdp
+      .send('Runtime.callFunctionOn', {
+        ...{ objectId, functionDeclaration: 'function (css) { this.style.cssText = css; }' },
+        arguments: [{ value: String(result.value) }],
+      })
+      .catch(() => undefined);
+  };
+}
 /** Every field of a frame that counts as a secret, by the one rule that the outline goes by. */
 async function secretsIn(f: Frame): Promise<ElementHandle[]> {
   const read = readControl as unknown as (e: unknown) => RawControl;

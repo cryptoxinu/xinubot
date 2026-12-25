@@ -442,9 +442,43 @@ private func findings(
     inputs.startedWith = inputs.address
     #expect(row(inputs)?.state == "ok")
   }
+
+  /// With the link there is nothing for the owner to set up, and no text names a private network.
+  @Test func theLinkTakesThePlaceOfTheAddress() {
+    var inputs = HealthInputs()
+    inputs.address.route = .notPublished
+    let states: [(LinkHealth, String, HealthRow.Weight)] = [
+      (.waiting, "waiting", .notice), (.starting, "starting", .notice), (.on, "ok", .fine),
+      (.noRelay, "no_relay", .fault), (.down, "down", .fault), (.blocked, "blocked", .fault),
+      (.isolated, "isolated", .notice), (.off("The path is too long."), "off", .fault),
+    ]
+    for (link, state, weight) in states {
+      inputs.link = link
+      let row = healthRows(inputs).first { $0.component == "address" }
+      #expect(row?.state == state && row?.weight == weight)
+      let step = setupSteps(inputs, startsAtLogin: true).first { $0.id == "address" }
+      #expect(step?.isDone == (link == .on))
+      for text in [row?.sentence, step?.title, step?.sentence] {
+        #expect(text?.lowercased().contains("private network") == false)
+        #expect(text?.contains("serve") == false)
+      }
+    }
+  }
 }
 
 @Suite("health-states") struct HealthStateTests {
+  /// Beside the link, whose own row says it, and alone in a build without one.
+  @Test func whatTheDaemonSaysOfTheLinkIsThereOnce() {
+    var inputs = HealthInputs()
+    inputs.reported = [.init(component: "link", state: "off", detail: "The path is too long.")]
+    let said = { (i: HealthInputs) in
+      healthRows(i).filter { $0.sentence == "The path is too long." }.map(\.component)
+    }
+    #expect(said(inputs) == ["link"])
+    inputs.link = .off("The path is too long.")
+    #expect(said(inputs) == ["address"])
+  }
+
   private func row(_ component: String, _ change: (inout HealthInputs) -> Void) -> HealthRow? {
     var inputs = HealthInputs()
     change(&inputs)

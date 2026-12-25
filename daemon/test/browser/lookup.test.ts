@@ -227,12 +227,10 @@ test('lookup.named: a site is named by its address or by its name as a place to 
     ['Check blogspot.com', 'https://evil.blogspot.com'],
   ] as const)
     assert.equal(word(text, origin), null, `${text}: ${origin}`);
-  for (const text of [
-    "Compare prices, but don't use Kayak",
-    'Search everywhere except on kayak.com',
-    'Nutze Kayak nicht',
-  ])
+  for (const text of ["Compare prices, but don't use Kayak", 'Nutze Kayak nicht'])
     assert.equal(word(text, 'https://www.kayak.com'), 'forbids', text);
+  // A doubt is no yes, and it ends no login either.
+  assert.equal(word('Search everywhere except on kayak.com', 'https://www.kayak.com'), 'doubts');
   assert.deepEqual(mainOf('https://www.booking.co.uk'), { label: 'booking', host: 'booking.co.uk' });
   assert.equal(mainOf('http://www.kayak.com'), null);
 });

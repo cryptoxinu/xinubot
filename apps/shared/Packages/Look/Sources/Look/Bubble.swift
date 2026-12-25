@@ -1,0 +1,79 @@
+import SwiftUI
+
+/// The words of one side of a talk. It has no tail, no name and no time.
+public struct Bubble<Words: View>: View {
+  public enum Side: Sendable { case bot, owner }
+
+  private let side: Side
+  private let words: Words
+
+  public init(from side: Side, @ViewBuilder words: () -> Words) {
+    self.side = side
+    self.words = words()
+  }
+
+  public var body: some View {
+    words.font(Letters.message)
+      .foregroundStyle(side == .owner ? Tint.onInk : Tint.ink)
+      .padding(.horizontal, Space.bubbleSide).padding(.vertical, Space.bubbleEdge)
+      .ground(side == .owner ? .ownerBubble : .bubble)
+  }
+}
+
+extension Bubble where Words == BubbleText {
+  public init(_ text: String, from side: Side) {
+    self.init(from: side) { BubbleText(text: text) }
+  }
+}
+
+public struct BubbleText: View {
+  let text: String
+
+  public var body: some View { Text(verbatim: text).textSelection(.enabled) }
+}
+
+/// Lets a bubble or a card take its share of the width and no more, and puts it on its side. At the largest text
+/// sizes it takes the whole width.
+public struct TalkSide<Content: View>: View {
+  private let isOwner: Bool
+  private let content: Content
+  @Environment(\.dynamicTypeSize) private var textSize
+
+  public init(isOwner: Bool, @ViewBuilder content: () -> Content) {
+    self.isOwner = isOwner
+    self.content = content()
+  }
+
+  public var body: some View {
+    ShareOfWidth(
+      share: textSize.isAccessibilitySize
+        ? 1 : (isOwner ? Size.ownerShare : Size.bubbleShare) / Self.inside,
+      isTrailing: isOwner
+    ) { content }
+  }
+
+  /// The shares are those of the screen the design is drawn on, and the talk starts 12 from its sides.
+  private static var screen: CGFloat { 393 }
+  private static var inside: CGFloat { (screen - 2 * Space.chatSide) / screen }
+}
+
+private struct ShareOfWidth: Layout {
+  let share: CGFloat
+  let isTrailing: Bool
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    guard let content = subviews.first else { return .zero }
+    let width = proposal.width ?? content.sizeThatFits(.unspecified).width
+    let offer = ProposedViewSize(width: (width * share).rounded(), height: nil)
+    return CGSize(width: width, height: content.sizeThatFits(offer).height)
+  }
+
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    let offer = ProposedViewSize(width: (bounds.width * share).rounded(), height: nil)
+    subviews.first?.place(
+      at: CGPoint(x: isTrailing ? bounds.maxX : bounds.minX, y: bounds.minY),
+      anchor: isTrailing ? .topTrailing : .topLeading, proposal: offer)
+  }
+}

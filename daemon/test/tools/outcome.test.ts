@@ -3,6 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { DraftCard } from '@xinu/proto';
 import { EffectNotApplied, epochChanged } from '../../src/engine/module.ts';
 import { LeaseLost } from '../../src/engine/types.ts';
+import { XinuError } from '../../src/errors.ts';
 import { resultsFor } from '../../src/runtime/results.ts';
 import type { StoredStep } from '../../src/runtime/context.ts';
 import type { Tool, ToolResult } from '../../src/tools/types.ts';
@@ -68,6 +69,18 @@ test('executor.outcome: what is proved not to have been done is told in the word
   const { state, result, w } = await approved(t, 'read', () => wrong('no such page'));
   assert.deepEqual([state, textIn(result ?? words(''))], ['failed', 'no such page']);
   await w.end();
+});
+
+test('executor.outcome: a read whose text may have arrived is not told as one that never was', async (t) => {
+  for (const [e, is] of [
+    [new XinuError('timeout', 'the page gave no answer in time'), 'unconfirmed'],
+    [new XinuError('tool_failed', 'the page is gone', { applied: 'unknown' }), 'unconfirmed'],
+    [new XinuError('tool_failed', 'there is no such page'), 'failed'],
+  ] as const) {
+    const { state, w } = await approved(t, 'read', () => Promise.reject(e));
+    assert.equal(state, is, e.message);
+    assert.equal((await w.end()).state, is === 'failed' ? 'succeeded' : 'outcome_unknown');
+  }
 });
 
 test('executor.outcome: an effect that was applied is told as done, whatever its tool says', async (t) => {
@@ -444,6 +457,59 @@ test('executor.draft_stands: while its card is open, a send that came to nothing
       await m.w.end();
     }
   });
+});
+
+const ON_ITS_WAY = /is on its way at this moment.*Do not make this call again/;
+const LOOKED_UP = /is being looked up.*Do not make this call again/;
+
+test('executor.under_way: a send that is still out, or still looked up, is told as that and never as one of which nobody knows', async (t) => {
+  const m = await mailOnCard(t);
+  const { x, id } = m;
+  const out = Promise.withResolvers<void>();
+  x.service.gate = out.promise;
+  x.service.mode = 'lose';
+  x.service.canLook = false;
+  x.approve(id);
+  x.tx((tx) => x.e.states.release(tx, id));
+  x.e.queue.pulse();
+  await until('it is out', () => states(x)[0] === 'dispatched');
+  // The run that made it, which is told once, and the one after it.
+  for (const text of [textIn(await m.now()), m.later()]) {
+    assert.match(text, ON_ITS_WAY);
+    assert.doesNotMatch(text, /nobody knows|outcome_unknown|is_?error":true/i);
+  }
+  out.resolve();
+  await until('its answer is lost', () => states(x)[0] === 'unconfirmed');
+  await rest();
+  assert.match(m.later(), LOOKED_UP);
+  assert.doesNotMatch(m.later(), /nobody knows|outcome_unknown|is_?error":true/i);
+  // Only when it was looked up to the end, and the owner has the card, does nobody know.
+  await x.clock.advance(40_000);
+  await rest();
+  assert.equal(x.cards('notice')[0]?.body['code'], 'outcome_unknown');
+  assert.match(m.later(), /nobody knows whether it was done/);
+  await m.w.end();
+});
+
+test('executor.under_way: a run that goes on after a crash looks first, and is told what came of its send', async (t) => {
+  for (const [mode, says, state] of [
+    ['ok', /^done: read_back$/, 'confirmed'],
+    ['refuse', /it was not done/, 'failed'],
+  ] as const) {
+    // It takes its time, so the run is there before the answer.
+    const lookup: Tool['lookup'] = () => rest(40).then(() => (mode === 'ok' ? 'applied' : 'not_applied'));
+    const x = await toolStart(t, [fakeTool('desk', { go: { effect: 'external_effect' } }, { lookup })]);
+    const w = await atWork(x);
+    await x.call(w.ctx, 'desk', { op: 'go' });
+    const id = x.store.readTx((r) => String(r.prepare('SELECT id FROM actions').get()?.['id']));
+    x.approve(id);
+    // As the start after a crash leaves it: it was out, and its receipt is lost.
+    x.tx((tx) => tx.prepare("UPDATE actions SET state = 'unconfirmed', state_reason = 'crash'").run([]));
+    const [mine] = await x.executor.resume({ ...w.ctx, resumed: { ref: '', by: 'crash' } });
+    assert.match(textIn(mine?.result ?? words('')), says);
+    assert.deepEqual(states(x), [state]);
+    await w.end();
+  }
 });
 
 const TO = {

@@ -28,13 +28,18 @@ export class Xinu {
   readonly #t: TestContext;
   readonly #main: string;
   readonly #now: number | undefined;
+  readonly #data: string | undefined;
 
-  /** `now`: what its clock shows, when the daemon has a clock of the test. */
-  constructor(t: TestContext, o: { now?: number; main?: string } = {}) {
+  /**
+   * `now`: what its clock shows, when the daemon has a clock of the test. `data`: the folder of the daemon that it
+   * reaches over the socket.
+   */
+  constructor(t: TestContext, o: { now?: number; main?: string; data?: string } = {}) {
     this.home = mkdtempSync(join(tmpdir(), 'xinu-home-'));
     this.#t = t;
     this.#main = o.main ?? MAIN;
     this.#now = o.now;
+    this.#data = o.data;
     onEnd(t, () => rmSync(this.home, GONE));
   }
 
@@ -48,6 +53,7 @@ export class Xinu {
     const env: NodeJS.ProcessEnv = { ...process.env, HOME: this.home };
     delete env['NODE_TEST_CONTEXT'];
     delete env['XDG_CONFIG_HOME'];
+    if (this.#data !== undefined) env['XINU_DATA'] = this.#data;
     const clock = `Date.now = () => Math.floor(${this.#now} + performance.now())`;
     const flags =
       this.#now === undefined ? [] : ['--import', `data:text/javascript,${encodeURIComponent(clock)}`];

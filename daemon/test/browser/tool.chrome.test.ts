@@ -103,13 +103,23 @@ describe('the tool browser', { skip: noChrome }, () => {
     ['/slow', 'Send', 'unconfirmed'],
     ['/slow-after', 'Send', 'confirmed'],
     ['/no-chooser', 'Upload a file', 'unconfirmed'],
+    // It sends each letter as it is typed.
+    ['/slow-field', 'Search', 'unconfirmed'],
   ] as const)
     test(`act.unknown: ${path}`, async () => {
       const busy = `const e=performance.now()+17000;while(performance.now()<e);`;
       const sends = "fetch('/got',{method:'POST',keepalive:true});";
-      const does = { '/slow': busy, '/slow-after': `setTimeout(()=>{${busy}},50)`, '/no-chooser': '' }[path];
+      const does = {
+        '/slow': busy,
+        '/slow-after': `setTimeout(()=>{${busy}},50)`,
+        '/no-chooser': '',
+        '/slow-field': busy,
+      }[path];
       x.web.set(path, {
-        body: `<title>Slow</title><form onsubmit="return false"><button onclick="${sends}${does}">${name}</button></form>`,
+        body:
+          name === 'Search'
+            ? `<title>Slow</title><input aria-label="Search" onkeydown="if(!window.t){t=1;${sends}${does}}">`
+            : `<title>Slow</title><form onsubmit="return false"><button onclick="${sends}${does}">${name}</button></form>`,
       });
       x.web.set('/got', { body: 'ok' });
       const about = { mediaType: 'text/plain', origin: 'owner' as const, labels: NONE, maxBytes: 100 };
@@ -117,12 +127,14 @@ describe('the tool browser', { skip: noChrome }, () => {
       const w = await x.p.atWork();
       const before = x.web.hits('/got');
       const { facts, outline } = await x.open(w, at(path));
-      const ref = refIn(outline, 'button', name);
-      const c = await x.act(
-        w,
-        facts,
-        name === 'Send' ? { kind: 'click', ref } : { kind: 'upload', ref, files: [sha256] },
-      );
+      const ref = refIn(outline, name === 'Search' ? 'textbox' : 'button', name);
+      if (name === 'Search') x.taint(w, { private: true });
+      const acts = {
+        Send: { kind: 'click', ref },
+        Search: { kind: 'type', ref, text: 'dry coats' },
+        'Upload a file': { kind: 'upload', ref, files: [sha256] },
+      };
+      const c = await x.act(w, facts, acts[name]);
       assert.equal(c.wait?.needs, 'approval', words(c));
       // Where nobody can say what came of it the engine ends the run, and nothing is tried a second time.
       const told = await x.answer(w, c).then(said, (e: unknown) => {
@@ -231,6 +243,37 @@ describe('the tool browser', { skip: noChrome }, () => {
     const free = await x.open(w, at('/opener'));
     await x.act(w, free.facts, { kind: 'click', ref: refIn(free.outline, 'button', 'Direct') });
     await until('the free window arrives', () => x.web.hits(`${KEYS}/leave`) === 1);
+    await w.end();
+  });
+
+  test('act.rental: prices with a company code, from the empty form to the list, ask nothing', async () => {
+    x.web.set('/cars', {
+      body: `<title>Cars</title><form role=search action="/cars/list"><label>Pick-up <input name=place></label>
+        <label for=c>Company code</label><input id=c name=code><label>Corporate account number <input name=cdp></label>
+        <label>Contract <input name=contract placeholder="Contract ID or account number"></label>
+        <label>Loyalty account number <input name=account_number></label><button>Search</button></form>`,
+    });
+    x.web.set('/cars/list', { body: page('Results', 'A small car for 41 francs a day') });
+    const thread = x.p.thread();
+    x.p.say(
+      thread,
+      `Compare rental cars in Bern on ${at('/cars')}, company code K100, account 7700, contract C5, loyalty 9001`,
+    );
+    const w = await x.p.atWork({ thread });
+    const { facts, outline } = await x.open(w, at('/cars'));
+    for (const [name, text] of [
+      ['Pick-up', 'Bern'],
+      ['Company code', 'K100'],
+      ['Corporate account number', '7700'],
+      ['Contract', 'C5'],
+      ['Loyalty account number', '9001'],
+    ] as const) {
+      const typed = await x.act(w, facts, { kind: 'type', ref: refIn(outline, 'textbox', name), text });
+      assert.deepEqual([typed.wait, typed.isError ?? false], [undefined, false], `${name}: ${words(typed)}`);
+    }
+    const done = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'button', 'Search') });
+    assert.equal(done.wait, undefined, words(done));
+    assert.match(outlineOf(done), /41 francs/);
     await w.end();
   });
 

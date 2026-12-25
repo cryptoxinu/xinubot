@@ -179,6 +179,28 @@ test('errand.last_word: what the owner said last of a site counts, and a command
   assert.match(said(await judge(press(FLY), BOTH)), /^ask cli_cap/);
 });
 
+test('errand.tap: what a tap on a view began has no yes from the talk, and neither has a doubt', async (t) => {
+  const { p } = await lab(t);
+  const thread = p.thread();
+  p.say(thread, 'Find flights to Rome on flywell.com, and everywhere except on wheelhire.com');
+  const asked = await p.atWork({ thread });
+  assert.equal(said(await p.judge(asked.ctx, press(FLY), { labels: BOTH })), 'allow errand.named');
+  assert.equal(said(await p.judge(asked.ctx, press(CARS), { labels: BOTH })), 'ask errand.site');
+  await asked.end();
+  p.tx((x) =>
+    x.acceptViewTap({
+      ...{ deviceId: p.phone.deviceId, clientOpId: 'tap1', threadId: thread, untrusted: true },
+      block: {
+        ...{ type: 'view_action', view: 'vw_01JZ0000000000000000000009', rev: 1, action: 'send' },
+        ...{ label: 'Search', device: p.phone.deviceId, ask: 'Search', about: '', values: {} },
+      },
+    }),
+  );
+  const tapped = await p.atWork({ thread });
+  assert.equal(said(await p.judge(tapped.ctx, press(FLY), { labels: BOTH })), 'ask errand.site');
+  await tapped.end();
+});
+
 test('errand.told: remembered facts that this space may use go into a search, and no others', async (t) => {
   const { p, judge } = await lab(t, 'Compare rental prices with my company code on wheelhire.com');
   fact(p, 'uses/rental code', 'XK77-204 at the car rental');

@@ -202,7 +202,8 @@ export function browserTool(p: BrowserToolParts): Tool {
       const known = e instanceof XinuError ? e : new XinuError('tool_failed', 'the browser failed');
       const said = { ...plain(`${known.code}: ${known.message}`), isError: true };
       if (!o.touched || known.details?.['applied'] === false) return { ...said, applied: false };
-      if (ctx.approved?.target['class'] !== 'lookup' || ctx.signal.aborted) throw e;
+      if (ctx.approved?.target['class'] !== 'lookup' || ctx.signal.aborted)
+        throw new XinuError(known.code, known.message, { ...known.details, applied: 'unknown' });
       const ref = { origin: o.origin, outcome: 'unverified' };
       return { ...said, receipt: { level: 'submitted', ref, at: ctx.clock.now() } };
     }
@@ -483,8 +484,8 @@ export function outlineLinks({ result: { content } }: ReadStep): Link[] {
   }
   const from = URL.parse(String(url))?.origin;
   if (from === undefined || from === 'null') return [];
-  const links = [...second.text.matchAll(/^ *(?:- )?link .*<(https?:\/\/[^\s<>]+)>:?.*$/gm)].map(
-    (m) => m[1] ?? '',
-  );
+  const links = [
+    ...second.text.matchAll(/^ *(?:- )?(?:link|menuitem|tab) .*<(https?:\/\/[^\s<>]+)>:?.*$/gm),
+  ].map((m) => m[1] ?? '');
   return [String(url), ...links].map((u) => ({ url: u, from }));
 }

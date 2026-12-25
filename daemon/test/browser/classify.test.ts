@@ -9,7 +9,7 @@ import {
   isFree,
   paymentFacts,
 } from '../../src/browser/classify.ts';
-import { isSearch, plainWords } from '../../src/browser/write-words.ts';
+import { isSearch, mayDoByOpening, plainWords } from '../../src/browser/write-words.ts';
 import { actOf, control, form } from './controls.ts';
 
 interface Labelled extends Partial<Omit<ControlFacts, 'form'>> {
@@ -44,6 +44,50 @@ test('classify.labelled: no write and no order counts as a read, and every order
   const reads = labelled.filter((c) => c.want === 'read').length;
   t.diagnostic(`${labelled.length} controls; ${readsAsked} of ${reads} reads are asked for`);
   assert.deepEqual(wrong, []);
+});
+
+test('classify.mark_is_no_proof: on a signed-in site a name that says what is done asks, whatever the mark says', () => {
+  const MARKS = [{ opensMenu: true }, { isTab: true, role: 'tab' }, { isPaging: true }, { isCalendar: true }];
+  const does =
+    `Make public, Make private, Publish to followers, Unfriend, Befriend, Pin, Unpin, Hide, Hide post, Going, Not going,
+    Interested, Love, Set as default, Turn on, Turn off alerts, Follow, Öffentlich machen, Entfreunden, Anheften, Beitrag anheften, Ausblenden,
+    Gefällt mir, Teilnehmen, Interessiert, Als Standard, Benachrichtigungen ausschalten, Rendre public, Retirer des amis, Épingler, Masquer, Je participe,
+    Intéressé, J’adore, Désactiver, Hacer público, Dejar de seguir, Fijar, Ocultar, Asistiré, No asistiré, Me interesa, Me encanta, Apagar`
+      .split(',')
+      .map((n) => n.trim());
+  // Neutral ones stay free: rule 20 names them as a risk that is taken.
+  const shows =
+    `Details, More, Account, Friends, Everyone, Support, Schedule, Check-in, Check in, Language, Currency, 14 March 2027, Next, Overview,
+    Hide details, Hide filters, Products we love, Mehr, Konto, Filter ausblenden, Sprache, Termine, Plus, Compte, Masquer les filtres, Más, Cuenta, Ocultar filtros`
+      .split(',')
+      .map((n) => n.trim());
+  const press = (name: string, more: Partial<ControlFacts>): string =>
+    classify(actOf('click'), control(name, more), null).class;
+  for (const mark of MARKS) {
+    for (const name of does) assert.equal(press(name, { ...mark, isAccount: true }), 'write', name);
+    for (const name of shows) assert.equal(press(name, { ...mark, isAccount: true }), 'read', name);
+  }
+  assert.equal(press('Pin', { opensMenu: true }), 'read', 'nothing of the owner is in a public tab');
+  const link = { role: 'link', tag: 'a', hrefScheme: 'https', isAccount: true };
+  assert.equal(press('Unfriend', link), 'write');
+  assert.equal(press('Hide and seek in the old town', link), 'read');
+});
+
+test('links.that_do: an address that does something is told from one that only shows something', () => {
+  const does = `/i/8fK2x9Qa /friends/mallory/befriend /invitation/7 /rsvp/yes /unfriend/7 /addfriend/7 /acceptinvite/9 /magic/x
+    /settings/public/on /turn-off-2fa /start-trial /upgrade /groups/7/members/me/role/admin /friends/accept/7 /#/account/delete /list?leave=1
+    /list?page=2&delete=7 /go?token=abc /x?action=mute /photos?view=delete /g/550e8400-e29b-41d4-a716-446655440000 /delete-my-old-account-now /%E0%A4%A
+    /t?id=8fK2x9Qa /einladung/7 /list#confirm=1`;
+  const shows = `/ /photos /list?page=2 /list?p=3&sort=price&order=asc /search?q=delete+my+account /news?utm_source=mail&utm_campaign=may2026x
+    /photos/8fK2x9Qa /watch?v=dQw4w9WgXcQ1 /flights?from=ZRH&to=LIS&date=2027-03-14&adults=2 /blog/how-to-cancel-a-flight /products/iphone-15-pro
+    /list?filter[color]=red /#/orders?page=2 /groups/7/members /camera-bag-with-strap/dp/B08N5WRWNW?psc=1 /item?id=123`;
+  const all = (t: string): string[] => t.trim().split(/\s+/);
+  const says = (path: string): boolean => mayDoByOpening(new URL(path, 'https://club.example.org'));
+  assert.deepEqual(
+    all(does).filter((p) => !says(p)),
+    [],
+  );
+  assert.deepEqual(all(shows).filter(says), []);
 });
 
 test('classify: without facts nothing passes that presses, and moving always does', () => {

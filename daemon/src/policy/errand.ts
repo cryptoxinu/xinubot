@@ -6,6 +6,7 @@ import { sameJson } from './case.ts';
 import { withAddress } from './errand-names.ts';
 import { checkGrant, readGrant } from './grants.ts';
 import { isConnected, siteKey } from './named-sites.ts';
+import { isBegunByOwner } from './steps.ts';
 import { isTold, ownTexts } from './told.ts';
 
 /** The one tool that looks something up on a site by pressing and typing. */
@@ -61,9 +62,8 @@ function toldTo(c: Case, origin: string): number {
 
 function yesFor(c: Case, origin: string): Yes | null {
   if (isGrantedInTask(c, origin)) return 'granted';
-  // What begins by itself goes by what the owner has signed, and by no word in a talk.
-  const root = readRun(c.t, c.run.rootId);
-  if (root.source !== 'owner' || root.automation !== undefined) return null;
+  // What begins by itself or by a tap on a view goes by what the owner has signed, and by no word in a talk.
+  if (!isBegunByOwner(c.t, readRun(c.t, c.run.rootId))) return null;
   const said = lastWord(c, origin);
   if (said !== null) return said === 'names' ? 'named' : null;
   return c.account?.kind === 'site' || isConnected(c, origin) ? 'account' : null;

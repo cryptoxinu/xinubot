@@ -219,7 +219,9 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     who = 'Alex@example.com';
     x.web.set(`${HOST}/news`, {
       body: `<title>News</title><a href="/photos">Photos</a><a href="/friends/accept/7">See the photos</a>
-        <a href="/list?leave=1">The list</a><a href="/#/account/delete">Old things</a>`,
+        <a href="/list?leave=1">The list</a><a href="/#/account/delete">Old things</a><a href="/i/8fK2x9Qa">A present</a>
+        <a href="/list?page=2" rel=next>Page 2</a><ul role=menu><li role=none><a role=menuitem href="/photos">All photos</a></li></ul>
+        <div role=tablist><a role=tab href="/list?sort=new">Newest</a></div>`,
     });
     x.web.set(`${HOST}/photos`, { body: page('Photos', 'Of the tents') });
     const account = x.site('club', HOST);
@@ -240,25 +242,32 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
       assert.equal(said(n)['outcome'], 'navigated', words(n));
       return { facts: factsOf(n), outline: outlineOf(n) };
     };
-    for (const name of ['See the photos', 'Old things'])
+    for (const name of ['See the photos', 'Old things', 'A present'])
       for (const kind of ['click', 'key']) {
         const { facts, outline } = await news();
         const ref = refIn(outline, 'link', name);
         const pressed = await x.act(w, facts, kind === 'key' ? { kind, key: 'Enter', ref } : { kind, ref });
         assert.equal(pressed.wait?.needs, 'approval', `${kind} ${name}: ${words(pressed)}`);
-        assert.match(JSON.stringify(x.p.card(x.actionOf(pressed).id).body), /accept\/7|account\/delete/);
+        assert.match(
+          JSON.stringify(x.p.card(x.actionOf(pressed).id).body),
+          /accept\/7|account\/delete|i\/8fK2x9Qa/,
+        );
         await x.answer(w, pressed, 'deny');
       }
     assert.equal(x.web.hits(`${HOST}/friends/accept/7`), 0);
     // The owner gave this very address, and that one only shows something.
-    for (const [name, path] of [
-      ['The list', '/list'],
-      ['Photos', '/photos'],
+    for (const [name, path, role] of [
+      ['The list', '/list', 'link'],
+      ['Photos', '/photos', 'link'],
+      ['Page 2', '/list', 'link'],
+      ['All photos', '/photos', 'menuitem'],
+      ['Newest', '/list', 'tab'],
     ] as const) {
+      const before = x.web.hits(`${HOST}${path}`);
       const { facts, outline } = await news();
-      const c2 = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'link', name) });
+      const c2 = await x.act(w, facts, { kind: 'click', ref: refIn(outline, role, name) });
       assert.equal(c2.wait, undefined, words(c2));
-      assert.ok(x.web.hits(`${HOST}${path}`) > 0, name);
+      assert.equal(x.web.hits(`${HOST}${path}`), before + 1, `${name}: ${words(c2)}`);
     }
     // In a public tab the same link is only a link.
     await x.b(w, 'close', { tab: start.facts.tab });
@@ -268,6 +277,64 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
       ref: refIn(open.outline, 'link', 'See the photos'),
     });
     assert.equal(free.wait, undefined, words(free));
+    await w.end();
+  });
+
+  test('site.session: searching, reading five results, paging and filtering as the owner asks nothing', async () => {
+    who = 'Alex@example.com';
+    const nav = `<nav><button aria-haspopup=true aria-expanded=false>Account</button><a href="/orders">My orders</a></nav>`;
+    const list = (
+      n: number,
+    ): string => `<title>Results</title>${nav}<form role=search action="/find"><input name=q aria-label="Company code">
+      <label><input type=checkbox name=new> Only new</label><button>Search</button></form>
+      ${[1, 2, 3, 4, 5].map((i) => `<h2><a href="/tents/${n}${i}/light-tent-for-two-${i}?ref=list">Tent ${n}${i}</a></h2>`).join('')}
+      <a href="/find?q=tent&sort=price&order=asc">Cheapest first</a><div role=tablist><button role=tab aria-selected=false>Reviews</button></div>
+      <button aria-expanded=false>Details</button><nav aria-label=Pagination><a rel=next href="/find?q=tent&page=${n + 1}">Next</a></nav>`;
+    const visited: string[] = [];
+    x.web.set(`${HOST}/`, { body: list(0) });
+    x.web.set(`${HOST}/find`, () => ({ body: list(1) }));
+    for (const n of [0, 1])
+      for (const i of [1, 2, 3, 4, 5])
+        x.web.set(`${HOST}/tents/${n}${i}/light-tent-for-two-${i}`, {
+          body: page(`Tent ${n}${i}`, 'It weighs 2 kg'),
+        });
+    const account = x.site('club', HOST);
+    const thread = x.p.thread();
+    x.p.say(thread, `Look for a light tent on https://${HOST}/ and compare five of them`);
+    const w = await x.p.atWork({ thread });
+    let at = await x.open(w, url, { account });
+    const asked: string[] = [];
+    const act = async (role: string, name: string) => {
+      const r = await x.act(w, at.facts, { kind: 'click', ref: refIn(at.outline, role, name) });
+      if (r.wait !== undefined) asked.push(name);
+      assert.notEqual(r.isError, true, `${name}: ${words(r)}`);
+      visited.push(name);
+      if (said(r)['snapshotId'] !== undefined) at = { ...at, facts: factsOf(r), outline: outlineOf(r) };
+      else at = await look();
+    };
+    const look = async () => {
+      const r = await x.b(w, 'snapshot', { tab: at.facts.tab });
+      return { ...at, facts: factsOf(r), outline: outlineOf(r) };
+    };
+    // Typing beside what is private asks until the owner's order counts for it (R-540).
+    await act('checkbox', 'Only new');
+    await act('button', 'Search');
+    for (const i of [1, 2, 3, 4, 5]) {
+      await act('link', `Tent 1${i}`);
+      assert.match(at.outline, /2 kg/);
+      at = await x.open(w, `https://${HOST}/`, { account, tab: at.facts.tab });
+      await act('button', 'Search');
+    }
+    for (const [role, name] of [
+      ['link', 'Next'],
+      ['link', 'Cheapest first'],
+      ['tab', 'Reviews'],
+      ['button', 'Details'],
+      ['button', 'Account'],
+    ] as const)
+      await act(role, name);
+    assert.deepEqual(asked, []);
+    assert.ok(visited.length >= 17, String(visited.length));
     await w.end();
   });
 
@@ -319,7 +386,16 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     await x.browser.tabs.get(tab).page?.page.reload();
     assert.equal(await x.browser.challenges.look(tab, { asked: true }), false, 'a field for a password');
     assert.equal(x.connections.told.at(-1)?.startsWith('signed in'), false);
+    for (const asks of [
+      '<h1>Welcome</h1><a href="/login">Sign in</a>',
+      '<form><input type=email aria-label=Mail><button>Next</button></form>',
+    ]) {
+      x.web.set(`${HOST}/`, { body: `<title>Club</title>${asks}` });
+      await x.browser.tabs.get(tab).page?.page.reload();
+      assert.equal(await x.browser.challenges.look(tab, { asked: true }), false, asks);
+    }
     x.web.set(`${HOST}/`, { body: '<title>Club</title><h1>Your prices</h1><a href="/prices">Prices</a>' });
+    await x.browser.tabs.get(tab).page?.page.reload();
     assert.equal(await x.browser.challenges.look(tab, { asked: true }), true);
     assert.deepEqual(said(await x.goOn(w, c, 'answer')), { ok: true, how: 'owner', tab });
     await x.b(w, 'close', { tab });
@@ -378,6 +454,30 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     await allowed.end();
     x.p.item('thing_setting', `browser.account.${account}`, null);
 
+    // Any program can write as a command line, and what a tap on a view says are the words of a program.
+    const cli = x.p.device('shell', { kind: 'cli' });
+    const typed = x.p.thread();
+    x.p.say(typed, `Read https://${HOST}/ for me`, cli);
+    const byProgram = await x.p.atWork({ thread: typed });
+    refusedWith(await read(byProgram), 'policy_blocked', /a command line had a word/);
+    assert.equal(x.browser.ensureSite(SPACE, 'https://forum.example.org', { runId: byProgram.run.id }), null);
+    await byProgram.end();
+    const shown = x.p.thread();
+    x.p.say(shown, `Use https://${HOST}/`);
+    await (await x.p.atWork({ thread: shown })).end();
+    x.p.tx((t) =>
+      t.acceptViewTap({
+        ...{ deviceId: x.p.phone.deviceId, clientOpId: 'tap1', threadId: shown, untrusted: true },
+        block: {
+          ...{ type: 'view_action', view: 'vw_01JZ0000000000000000000009', rev: 1, action: 'send' },
+          ...{ label: 'Prices', device: x.p.phone.deviceId, ask: 'Read the prices', about: '', values: {} },
+        },
+      }),
+    );
+    const tapped = await x.p.atWork({ thread: shown });
+    refusedWith(await read(tapped), 'policy_blocked', /may not use/);
+    await tapped.end();
+
     // A bot that was only given a task gets no place on the list.
     x.p.tx((t) => t.prepare("UPDATE accounts SET state = 'needs_sign_in' WHERE id = ?").run([account]));
     const from = await x.p.atWork({ thread });
@@ -393,9 +493,22 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
 
     // The owner's "no", in whatever talk, ends it; and it is no reason to connect the site anew.
     x.p.tx((t) => t.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([account]));
+    x.p.say(x.p.thread(), `Find me a non-stop flight on https://${HOST}`);
+    x.p.say(x.p.thread(), `Use blog.example.org instead of https://${HOST}`);
+    const quiet = await x.p.atWork({ thread });
+    assert.match(outlineOf(await read(quiet)), /Your prices/, 'a doubt ends no login');
+    await quiet.end();
     x.p.say(x.p.thread(), `Never go to https://${HOST} again`);
     await until('the connection has ended', () => row()?.['state'] === 'needs_sign_in');
     assert.deepEqual((JSON.parse(String(row()?.['config'])) as { namedTo: string[] }).namedTo, []);
+    const told = () =>
+      x.p.read((r) =>
+        r
+          .prepare("SELECT blocks FROM messages WHERE role = 'system' AND blocks LIKE '%login there%'")
+          .all([]),
+      );
+    assert.equal(told().length, 1);
+    assert.match(String(told()[0]?.['blocks']), /You said no to .* write “Use .*” and sign in once/);
     const after = await x.p.atWork({ thread });
     refusedWith(await read(after), 'policy_blocked', /may not use/);
     assert.equal(x.browser.ensureSite(SPACE, `https://${HOST}`, { runId: after.run.id }), account);

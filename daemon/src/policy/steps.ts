@@ -1,6 +1,6 @@
 import { sha256Hex, canonicalJson } from '@xinu/proto/signing';
 import type { JsonObject } from '@xinu/proto';
-import { type Reader, findRun } from '../engine/rows.ts';
+import { type Reader, findRun, readRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import type { Case } from './case.ts';
 import { sinkOf } from './disclosure.ts';
@@ -109,6 +109,21 @@ export function isFromCli(r: Reader, run: Run): boolean {
   }
   return false;
 }
+
+/**
+ * Whether the owner's own words began it, and not a time, a mail, the program or a tap on a view, whose words are those
+ * of a program (R-414). Every run that a device asks for has the owner as its source, so the message itself is looked at.
+ */
+export function isBegunByOwner(r: Reader, root: Run): boolean {
+  if (root.source !== 'owner' || root.automation !== undefined) return false;
+  const first = r
+    .prepare("SELECT source FROM messages WHERE run_id = ? AND role = 'owner' ORDER BY id LIMIT 1")
+    .get([root.id]);
+  return first?.['source'] === 'owner';
+}
+/** The same, and no command line had a word in it (R-264). */
+export const isFromOwner = (r: Reader, run: Run): boolean =>
+  isBegunByOwner(r, readRun(r, run.rootId)) && !isFromCli(r, run);
 
 /**
  * Step 5. A run that nobody attends, or that the owner did not start, asks like one in `ask` (SEC-022). What is on the

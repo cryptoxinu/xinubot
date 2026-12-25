@@ -71,6 +71,11 @@ export class Guard {
     return why;
   }
 
+  /** The same question for whoever holds a request of this tab before it comes here. */
+  refuses(address: string): boolean {
+    return this.#judge(address) !== null;
+  }
+
   /** What was refused since the last call. */
   take(): { refused: Refusal | null; askedToSignIn: boolean } {
     const said = { refused: this.#refused, askedToSignIn: this.#askedToSignIn };

@@ -1,13 +1,34 @@
 import Foundation
 import Network
 import Synchronization
+import XinuVerify
 
 public struct WireRequest: Sendable {
   public let method: String
   /// With query, without host.
   public let path: String
   public var headers: [String: String]
-  public let body: Data
+  public let body: WireBody
+  /// Of a larger answer nothing but its head is loaded, and the call throws `AnswerTooLarge`. Nil takes any.
+  public var largestAnswer: Int?
+
+  public init(method: String, path: String, headers: [String: String], body: WireBody) {
+    self.method = method
+    self.path = path
+    self.headers = headers
+    self.body = body
+  }
+
+  public init(method: String, path: String, headers: [String: String], body: Data) {
+    self.init(method: method, path: path, headers: headers, body: .data(body))
+  }
+}
+
+/// The answer has this many bytes, which is more than may be loaded here.
+public struct AnswerTooLarge: Error, Equatable {
+  public let size: Int
+
+  public init(size: Int) { self.size = size }
 }
 
 public struct WireAnswer: Sendable {
@@ -21,13 +42,22 @@ public struct WireAnswer: Sendable {
     self.headers = headers
     self.body = body
   }
+
+  public var isGood: Bool { (200..<300).contains(status) }
 }
 
 public enum TransportError: Error, Equatable {
   /// This device has no connection at all.
   case noInternet
-  /// It has one, and the host cannot be reached.
+  /// The network has a page on which its guests sign in first.
+  case signInPage
+  /// There is internet, and no way to the host answers.
+  case unreachable
+  /// The way answers, and the host does not.
   case hostSilent
+  /// The host has this device's key no longer on its list. The daemon's own signed word comes with it when it was
+  /// revoked, and only that wipes anything.
+  case notListed(word: String?)
   case closed(Int)
 }
 
@@ -41,10 +71,25 @@ public protocol Socket: Sendable {
 
 public enum PathState: Sendable, Equatable {
   case noInternet
+  /// The network has a page on which its guests sign in first.
+  case signInPage
   /// There is internet, and no way to the host.
   case unreachable
   case open
 }
+
+/// What the system says about the network of this device.
+public protocol NetworkReport: Sendable {
+  var path: PathState { get }
+  /// Whether each byte costs the owner something, as over mobile data.
+  var isCostly: Bool { get }
+  /// A value each time the way out becomes another one, also when its state stays the same.
+  var changes: AsyncStream<PathState> { get }
+}
+
+/// Makes the way to a host. The secret is the key by which the link knows this side; a host with a name needs none. Nil
+/// for a place that this app has no way to.
+public typealias Ways = @Sendable (HostPlace, _ linkSecret: Data?) -> (any Transport)?
 
 /// The way to one host, and the only door to the network in the app. Whatever leads there is hidden behind it. Tests put
 /// a fake daemon in its place.
@@ -52,18 +97,57 @@ public protocol Transport: Sendable {
   var path: PathState { get }
   /// A value each time the way becomes another one, as from Wi-Fi to cellular, also when its state stays the same.
   var pathChanges: AsyncStream<PathState> { get }
+  /// Whether each byte costs the owner something, as over mobile data.
+  var isCostly: Bool { get }
   func send(_ request: WireRequest) async throws -> WireAnswer
+  /// As `send`, but the body of a good answer goes to the file piece by piece, and the answer comes without it.
+  func fetch(_ request: WireRequest, to file: BodyFile) async throws -> WireAnswer
   func open(_ request: WireRequest) async throws -> any Socket
+  /// The app is in front again. What was open before may be dead without a word.
+  func woke()
+  /// Nobody uses it any more.
+  func close()
+}
+
+extension Transport {
+  public var isCostly: Bool { false }
+  public func woke() {}
+  public func close() {}
+  public func fetch(_ request: WireRequest, to file: BodyFile) async throws -> WireAnswer {
+    try await sendAndKeep(request, file)
+  }
+
+  /// For a way that has the answer in memory anyhow.
+  func sendAndKeep(_ request: WireRequest, _ file: BodyFile) async throws -> WireAnswer {
+    let answer = try await send(request)
+    guard answer.isGood else { return answer }
+    try file.write(answer.body)
+    return WireAnswer(status: answer.status, headers: answer.headers, body: Data())
+  }
+}
+
+/// For a pairing that this app has no way for, or whose link key cannot be read. What is here can be read, and only
+/// pairing again leads to the host.
+struct NoWay: Transport {
+  let path = PathState.open
+  var pathChanges: AsyncStream<PathState> { AsyncStream { $0.finish() } }
+  func send(_ request: WireRequest) async throws -> WireAnswer {
+    throw TransportError.notListed(word: nil)
+  }
+  func open(_ request: WireRequest) async throws -> any Socket {
+    throw TransportError.notListed(word: nil)
+  }
 }
 
 /// Plain HTTPS to the address in the code.
 public struct URLSessionTransport: Transport {
   private let base: URL
   private let session: URLSession
-  private let watch = PathWatch()
+  private let watch = NetworkWatch()
 
   public var path: PathState { watch.path }
   public var pathChanges: AsyncStream<PathState> { watch.changes }
+  public var isCostly: Bool { watch.isCostly }
 
   public init?(host: String) {
     var scheme = "https"
@@ -94,24 +178,59 @@ public struct URLSessionTransport: Transport {
     return url
   }
 
-  public func send(_ request: WireRequest) async throws -> WireAnswer {
+  private func outgoing(_ request: WireRequest) throws -> URLRequest {
     var outgoing = URLRequest(url: try url(request))
     outgoing.httpMethod = request.method
     outgoing.allHTTPHeaderFields = request.headers
-    if !request.body.isEmpty { outgoing.httpBody = request.body }
+    return outgoing
+  }
+
+  public func send(_ request: WireRequest) async throws -> WireAnswer {
+    var outgoing = try outgoing(request)
     do {
-      let (body, response) = try await session.data(for: outgoing)
-      guard let response = response as? HTTPURLResponse else { throw TransportError.hostSilent }
-      var headers: [String: String] = [:]
-      for (name, value) in response.allHeaderFields {
-        if let name = name as? String, let value = value as? String {
-          headers[name.lowercased()] = value
+      let (body, response): (Data, URLResponse)
+      switch request.body {
+      case .file(let url, _):
+        (body, response) = try await session.upload(for: outgoing, fromFile: url)
+      case .data(let data):
+        if !data.isEmpty { outgoing.httpBody = data }
+        if let limit = request.largestAnswer {
+          (body, response) = try await Collector(limit: limit).load(outgoing, in: session)
+        } else {
+          (body, response) = try await session.data(for: outgoing)
         }
       }
-      return WireAnswer(status: response.statusCode, headers: headers, body: body)
+      return try Self.answer(response, body)
     } catch let error as URLError {
       throw Self.reason(error)
     }
+  }
+
+  public func fetch(_ request: WireRequest, to file: BodyFile) async throws -> WireAnswer {
+    // A download says its size too late to stop it. What may not be large can be in memory.
+    if request.largestAnswer != nil { return try await sendAndKeep(request, file) }
+    do {
+      let (place, response) = try await session.download(for: outgoing(request))
+      defer { try? FileManager.default.removeItem(at: place) }
+      let answer = try Self.answer(response, Data())
+      guard answer.isGood else { return try Self.answer(response, Data(contentsOf: place)) }
+      let size = try place.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+      try await WireBody.file(place, size: size).pieces(of: 64 * 1024) { try file.write($0) }
+      return answer
+    } catch let error as URLError {
+      throw Self.reason(error)
+    }
+  }
+
+  private static func answer(_ response: URLResponse, _ body: Data) throws -> WireAnswer {
+    guard let response = response as? HTTPURLResponse else { throw TransportError.hostSilent }
+    var headers: [String: String] = [:]
+    for (name, value) in response.allHeaderFields {
+      if let name = name as? String, let value = value as? String {
+        headers[name.lowercased()] = value
+      }
+    }
+    return WireAnswer(status: response.statusCode, headers: headers, body: body)
   }
 
   public func open(_ request: WireRequest) async throws -> any Socket {
@@ -134,9 +253,10 @@ public struct URLSessionTransport: Transport {
 }
 
 /// Follows the network of this device.
-private final class PathWatch: Sendable {
+public final class NetworkWatch: NetworkReport {
   private struct State {
     var path = PathState.open
+    var isCostly = false
     /// Which interfaces lead out. The system often repeats what it said.
     var way: String?
     var watchers: [UUID: AsyncStream<PathState>.Continuation] = [:]
@@ -145,16 +265,17 @@ private final class PathWatch: Sendable {
   private let monitor = NWPathMonitor()
   private let state = Mutex(State())
 
-  init() {
+  public init() {
     monitor.pathUpdateHandler = { [weak self] in self?.take($0) }
     monitor.start(queue: DispatchQueue(label: "path"))
   }
 
   deinit { monitor.cancel() }
 
-  var path: PathState { state.withLock { $0.path } }
+  public var path: PathState { state.withLock { $0.path } }
+  public var isCostly: Bool { state.withLock { $0.isCostly } }
 
-  var changes: AsyncStream<PathState> {
+  public var changes: AsyncStream<PathState> {
     let (stream, continuation) = AsyncStream.makeStream(
       of: PathState.self, bufferingPolicy: .bufferingNewest(1))
     let id = UUID()
@@ -165,13 +286,24 @@ private final class PathWatch: Sendable {
     return stream
   }
 
+  /// A network that is there and first wants something of its guest is the one with a page.
+  static func state(_ status: NWPath.Status) -> PathState {
+    switch status {
+    case .satisfied: .open
+    case .requiresConnection: .signInPage
+    case .unsatisfied: .noInternet
+    @unknown default: .noInternet
+    }
+  }
+
   private func take(_ path: NWPath) {
-    let next: PathState = path.status == .satisfied ? .open : .noInternet
+    let next = Self.state(path.status)
     let way = "\(next) \(path.availableInterfaces.map(\.name))"
     let watchers = state.withLock { state in
       // The first word is the present state and no change.
       let isNew = state.way != nil && state.way != way
       (state.path, state.way) = (next, way)
+      state.isCostly = path.isExpensive || path.isConstrained
       return isNew ? Array(state.watchers.values) : []
     }
     for watcher in watchers { watcher.yield(next) }
@@ -179,11 +311,73 @@ private final class PathWatch: Sendable {
 }
 
 /// A signed request is for one address and never follows another.
-private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+private class NoRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
   func urlSession(
     _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection: HTTPURLResponse,
     newRequest: URLRequest
   ) async -> URLRequest? { nil }
+}
+
+/// Loads one answer and stops as soon as that is larger than it may be: by what its head says, or by what came.
+private final class Collector: NoRedirects, URLSessionDataDelegate, @unchecked Sendable {
+  private struct State {
+    var body = Data()
+    var tooLarge: AnswerTooLarge?
+    var done: CheckedContinuation<(Data, URLResponse), any Error>?
+  }
+
+  private let limit: Int
+  private let state = Mutex(State())
+
+  init(limit: Int) { self.limit = limit }
+
+  func load(_ request: URLRequest, in session: URLSession) async throws -> (Data, URLResponse) {
+    let task = session.dataTask(with: request)
+    task.delegate = self
+    return try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { continuation in
+        state.withLock { $0.done = continuation }
+        task.resume()
+      }
+    } onCancel: {
+      task.cancel()
+    }
+  }
+
+  func urlSession(
+    _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse
+  ) async -> URLSession.ResponseDisposition {
+    allows(Int(response.expectedContentLength)) ? .allow : .cancel
+  }
+
+  func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+    let size = state.withLock {
+      $0.body.append(data)
+      return $0.body.count
+    }
+    if !allows(size) { dataTask.cancel() }
+  }
+
+  private func allows(_ size: Int) -> Bool {
+    if size > limit { state.withLock { $0.tooLarge = AnswerTooLarge(size: size) } }
+    return size <= limit
+  }
+
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?
+  ) {
+    let end = state.withLock {
+      defer { $0.done = nil }
+      return $0
+    }
+    if let why = end.tooLarge ?? error {
+      end.done?.resume(throwing: why)
+    } else if let response = task.response {
+      end.done?.resume(returning: (end.body, response))
+    } else {
+      end.done?.resume(throwing: TransportError.hostSilent)
+    }
+  }
 }
 
 /// A URL session does not always answer a call on a socket that was closed meanwhile. So closing ends every call that
