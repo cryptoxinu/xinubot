@@ -253,7 +253,7 @@ struct VaultItemView: View {
             Text(verbatim: field.value ?? "").exactly().textSelection(.enabled)
           }
         }
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isStaticText)
         .accessibilityLabel(name).accessibilityValue(field.secret ? "hidden" : field.value ?? "")
         .accessibilityIdentifier("vault.field.\(field.name)")
       }
