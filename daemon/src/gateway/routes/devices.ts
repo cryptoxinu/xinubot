@@ -1,17 +1,22 @@
 import type {
+  ContinuityRequest,
   DropApprovalRequest,
   EnrolAnswer,
   EnrolRequest,
-  Operation,
   PushRequest,
+  RevokeRequest,
   SecretRequest,
 } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { type RouteInput, mount } from '../../routes.ts';
+import { keepSecret } from '../continuity.ts';
+import { isHeld, requireTheirs, sayFirst } from '../held.ts';
 import { type CheckedOffer, Offers } from '../offers.ts';
 import { linkKeyIn } from '../pairing.ts';
 import type { Parts } from '../parts.ts';
+import { ASIDE } from '../under-question.ts';
 
+const OF_ACCOUNT = /^connector\.(acc_[0-9A-HJKMNP-TV-Z]{26})$/;
 /** Devices and their keys, push addresses, and secrets on their way to the helper. */
 export function mountDevices(p: Parts): void {
   const h = p.host;
@@ -57,7 +62,7 @@ export function mountDevices(p: Parts): void {
       }
       devices.enrol(t, {
         ...{ id: deviceId, name: offer.name, kind: offer.kind, signPub: offer.signPub, signKeyId },
-        ...{ hostInstalled: offer.hostInstalled, hostTag: body.hostTag },
+        ...{ hostInstalled: offer.hostInstalled, hostTag: body.hostTag, letInBy: c.deviceId },
         ...linkKeyIn(offer),
       });
       if (keyId !== undefined && offer.approvePub !== undefined) {
@@ -66,18 +71,22 @@ export function mountDevices(p: Parts): void {
           ...{ owner: JSON.stringify(body.owner), offer: JSON.stringify(offer) },
         });
       }
-      devices.tellEnrolled(t, deviceId, { by: c.deviceId, signedBy: body.owner.keyId });
+      devices.tellEnrolled(t, deviceId, { by: c.deviceId, signedBy: body.owner.keyId, isNew: !existed });
       offers.clearNote(t, deviceId);
       return { status: 201, response: { deviceId } };
     },
     after: () => devices.watchLate(),
   });
 
-  mount<RouteInput<Operation>, { deviceId: string }>('POST /devices/{id}/revoke', {
-    handle(t, { params }, c) {
+  type Revoked = { deviceId: string; unanswered?: { id: string; name: string }[] };
+  mount<RouteInput<RevokeRequest>, Revoked>('POST /devices/{id}/revoke', {
+    handle(t, { params, body }, c) {
       const deviceId = params['id'] ?? '';
+      p.newcomers.mayEnd(t, c, deviceId);
+      p.newcomers.beforeItGoes(t, deviceId, c, body.about ?? []);
       devices.revokeIn(t, deviceId, c.deviceId);
-      return { status: 200, response: { deviceId } };
+      const unanswered = p.newcomers.unanswered(t);
+      return { status: 200, response: { deviceId, ...(unanswered.length === 0 ? {} : { unanswered }) } };
     },
   });
 
@@ -85,11 +94,19 @@ export function mountDevices(p: Parts): void {
     handle(t, { params, body }, c) {
       const deviceId = params['id'] ?? '';
       const { keyId, hostInstalled } = body;
+      p.newcomers.mayEnd(t, c, deviceId);
       devices.dropIn(t, {
         ...{ deviceId, keyId, by: c.deviceId },
         ...(hostInstalled === true ? { hostInstalled } : {}),
       });
       return { status: 200, response: { deviceId } };
+    },
+  });
+
+  mount<RouteInput<ContinuityRequest>, object>('POST /devices/continuity', {
+    handle(t, { body }, c) {
+      keepSecret(t, c.deviceId, body.secret);
+      return { status: 200, response: {} };
     },
   });
 
@@ -114,22 +131,51 @@ export function mountDevices(p: Parts): void {
   });
 
   mount<RouteInput<SecretRequest>, object>('POST /secrets/{name}', {
-    async prepare({ params, body }) {
-      const carrier = await p.owners.port('secretCarrier');
-      if (carrier === null)
-        throw new XinuError('unsupported', 'nothing keeps secrets until Xinu Host is there');
+    async prepare({ params, body }, c) {
       const { entry, value } = body;
+      const name = params['name'] ?? '';
+      const account = OF_ACCOUNT.exec(name)?.[1];
+      const connections = account === undefined ? null : await p.owners.port('connections');
+      const carrier = await p.owners.port('secretCarrier');
+      if (connections === null && carrier === null)
+        throw new XinuError('unsupported', 'nothing keeps secrets until Xinu Host is there');
+      // Before the value goes: whoever put it in stands in the log also when nobody hears what became of it (SEC-005).
+      const waits = h().store.tx((t) => {
+        // Xinu Host lets in by itself what waited aside. A connection has one writer, so nothing of one waits there.
+        if (account !== undefined) requireTheirs(t, { id: c.deviceId, kind: c.kind });
+        const waits = isHeld(t, c.deviceId);
+        const body = { name, deviceId: c.deviceId, ...(waits ? { waits } : {}) };
+        h().port('audit').append(t, { kind: 'secret', body });
+        if (!waits) p.newcomers.did(t, c.deviceId, { route: 'POST /secrets/{name}', what: name });
+        return waits;
+      });
       try {
-        await carrier.put(
-          params['name'] ?? '',
-          entry === undefined ? value : JSON.stringify({ entry, value }),
-        );
+        // The values of a connection are entered by the part that also changes them, so that none is lost between two writers.
+        if (account !== undefined && connections !== null) {
+          await connections.enter(account, entry, value);
+          return waits;
+        }
+        const given = entry === undefined ? value : JSON.stringify({ entry, value });
+        if (waits) await carrier?.aside(name, given, c.deviceId);
+        else await carrier?.put(name, given);
+        return waits;
       } catch (e) {
-        // Whatever the helper said could quote the value.
+        if (waits && e instanceof XinuError && e.code === 'conflict')
+          throw new XinuError(
+            'policy_blocked',
+            h().store.readTx((r) => sayFirst(r, { id: c.deviceId, kind: c.kind })),
+          );
+        // Whatever was said could quote the value.
         const code = e instanceof XinuError ? e.code : 'tool_failed';
         throw new XinuError(code, 'the secret was not stored');
       }
     },
-    handle: () => ({ status: 200, response: {} }),
+    handle(t, { params }, c, waits) {
+      if (waits !== true) return { status: 200, response: {} };
+      p.newcomers.did(t, c.deviceId, {
+        ...{ route: 'POST /secrets/{name}', what: `${ASIDE}${params['name'] ?? ''}` },
+      });
+      return { status: 200, response: { waits: true } };
+    },
   });
 }

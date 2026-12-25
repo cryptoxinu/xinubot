@@ -2,6 +2,7 @@ import { statfs } from 'node:fs/promises';
 import { availableParallelism, loadavg } from 'node:os';
 import type { SendTarget } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
+import { takeBackRuns } from './disowned.ts';
 import type { DaemonModule } from '../host.ts';
 import type { AuditSink, EngineControl } from '../ports.ts';
 import type { DispatchGate } from '../policy/types.ts';
@@ -22,6 +23,7 @@ import type {
   Effects,
   EngineSignals,
   HostProbe,
+  LinkedRunsPort,
   PauseSwitch,
   Quotas,
   ResourceLeases,
@@ -32,8 +34,15 @@ import type {
 
 export { actionContent } from './freeze.ts';
 export { expectedBackAt } from './rows.ts';
+export { answerNow } from './word-waits.ts';
 export { onActionState, onArchive, registerDesktopTarget, registerEffect } from './registry.ts';
-export { registerResumeGuard, registerSystemJob, setAutomationGate } from './registry.ts';
+export {
+  type LinkHooks,
+  registerResumeGuard,
+  registerSystemJob,
+  setAutomationGate,
+  setLinkHooks,
+} from './registry.ts';
 export * from './types.ts';
 
 declare module '../host.ts' {
@@ -45,6 +54,7 @@ declare module '../host.ts' {
     signals: EngineSignals;
     budget: Budget;
     leases: ResourceLeases;
+    linkedRuns: LinkedRunsPort;
     quotas: Quotas;
     actionPurge: ActionPurge;
     /** L06. */
@@ -115,9 +125,11 @@ export function engineModule(o: { folder: string }): DaemonModule {
       h.provide('signals', e.signals);
       h.provide('budget', e.budget);
       h.provide('leases', e.leases);
+      h.provide('linkedRuns', e.linked);
       h.provide('quotas', e.quotas);
       h.provide('actionPurge', e.purge);
       registerArchive(() => e);
+      h.extend('devices', (d) => d.onDisowned((t, gone) => takeBackRuns(e, t, gone)));
     },
     reconcile() {
       wired().reconcile();

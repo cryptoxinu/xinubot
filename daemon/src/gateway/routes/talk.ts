@@ -1,18 +1,14 @@
 import type { MessageRequest, Operation, SteerRequest, ThreadAnswer, ThreadRequest } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
-import { idMaker } from '../../ids.ts';
 import type { CallContext } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { Tx } from '../../store/index.ts';
 import type { Taken } from '../../vault/intake.ts';
-import { titleInShort } from '../../vault/short.ts';
 import { type OwnerWords, isBlind } from '../accept.ts';
+import { openThread } from '../open-thread.ts';
 import type { Parts } from '../parts.ts';
 import { Visibility, hidden } from '../private.ts';
-import { threadRecord } from '../records.ts';
 
-/** As long as a client may send one. */
-const LONGEST_TITLE = 200;
 const ACTIVE = ['queued', 'running', 'needs_owner'];
 
 type Again = NonNullable<ReturnType<OwnerWords['retry']>>;
@@ -38,19 +34,9 @@ export function mountTalk(p: Parts): void {
 
   mount<RouteInput<ThreadRequest>, ThreadAnswer>('POST /threads', {
     handle(t, { body }) {
-      const { clock } = h();
-      h().optional('roster')?.require(t, body.bot, body.space);
-      const id = idMaker(clock)('thr');
-      const labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
-      const { title = '' } = body;
-      const short = titleInShort(title, LONGEST_TITLE);
-      t.prepare(
-        `INSERT INTO threads (id, bot, space, title, session_no, labels, taint_sources, created_at)
-         VALUES (?, ?, ?, ?, 1, ?, '[]', ?)`,
-      ).run([id, body.bot, body.space, t.clean(short), JSON.stringify(labels), clock.now()]);
-      const thread = threadRecord(t.prepare('SELECT * FROM threads WHERE id = ?').get([id]) ?? {});
-      t.append({ type: 'thread.created', threadId: id, payload: { thread } });
-      return { status: 201, response: { thread }, blind: short !== title };
+      const { bot, space, title = '' } = body;
+      const { thread, isCut } = openThread(t, h(), { bot, space, title });
+      return { status: 201, response: { thread }, blind: isCut };
     },
   });
 
@@ -84,11 +70,9 @@ export function mountTalk(p: Parts): void {
       return { status: 202, response, blind: isBlind(taken) };
     },
     after(r, c) {
-      const { store } = h();
       const engine = h().port('engine');
-      if (!r.stops) engine.notify(r.threadId);
-      else if (store.readTx((t) => visibleRun(t, r.runId, c.deviceId)).active)
-        engine.cancel(r.runId, c.deviceId);
+      if (r.stops) engine.cancel(r.runId, c.deviceId);
+      else engine.notify(r.threadId);
     },
     present: (_, { messageId, runId, seq }) => ({ messageId, runId, seq }),
   });
@@ -110,7 +94,8 @@ export function mountTalk(p: Parts): void {
       const runId = params['id'] ?? '';
       const threadId = steered(t, runId, c.deviceId);
       const accepted = words.accept(t, c, { clientOpId: body.clientOpId, threadId }, taken);
-      const response = { ...accepted, runId, threadId, stops: false };
+      // One that another run began leaves it to the next run, which the client is then told of.
+      const response = { ...accepted, threadId, stops: false };
       return { status: 202, response, blind: isBlind(taken) };
     },
     after: (r) => h().port('engine').steer(r.runId, r.messageId),
@@ -124,9 +109,8 @@ export function mountTalk(p: Parts): void {
       return { status: 202, response: { runId } };
     },
     after(r, c) {
-      const { store } = h();
-      if (!store.readTx((t) => visibleRun(t, r.runId, c.deviceId)).active) return;
-      h().port('engine').cancel(r.runId, c.deviceId);
+      const engine = h().port('engine');
+      if (engine.underWay(r.runId)) engine.cancel(r.runId, c.deviceId);
     },
   });
 }

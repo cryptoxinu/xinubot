@@ -20,6 +20,7 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   actions: { state: 'confirmed', expires_at: 8e15 },
   grants: { state: 'revoked' },
   policy_items: { state: 'pending', kind: 'text_rule' },
+  rule_changes: { kind: 'text_rule' },
   outward_text: { how: 'learned' },
   facts: { scope: 'owner' },
   // Text is kept of what was said, and a file of what was added: each has a row.
@@ -90,9 +91,12 @@ export function fill(db: DatabaseSync, mark: Mark, inv: Inventory): void {
     const sql = String(
       (db.prepare('SELECT sql FROM sqlite_schema WHERE name = ?').get(table) as { sql: string }).sql,
     );
+    // What the store works out itself takes no value.
+    const derived = db.prepare('SELECT name FROM pragma_table_xinfo(?) WHERE hidden > 1').all(table);
     const refs = db.prepare(`PRAGMA foreign_key_list("${table}")`).all() as unknown as Reference[];
     const row: Record<string, Cell> = Object.fromEntries(
       Object.entries(columns).flatMap(([name, c]) => {
+        if (derived.some((d) => d['name'] === name)) return [];
         const set = more[name] ?? SETTLED[table]?.[name];
         if (set !== undefined || Object.hasOwn(more, name)) return [[name, set ?? null]];
         const ref = refs.find((r) => r.from === name);
@@ -173,9 +177,17 @@ export async function seedRoutes(i: Installation): Promise<void> {
   const unsent = { text: formOf(mark, 0), ranges: [], attachments: [] };
   await phone.putState(`unsent:${threadId}`, unsent);
   await phone.change('POST', '/secrets/provider.other', { value: `${mark.text}` });
-  i.ids = { threadId, sha: sha256 as string, runId: runId as string, cardId: '', deviceId: phone.id };
+  i.ids = {
+    threadId,
+    sha: sha256 as string,
+    runId: runId as string,
+    cardId: '',
+    deviceId: phone.id,
+    taskId: '',
+  };
   const [card] = i.rows("SELECT id FROM cards WHERE state = 'open' LIMIT 1");
   i.ids.cardId = String(card?.['id']);
+  i.ids.taskId = String(i.rows('SELECT id FROM tasks LIMIT 1')[0]?.['id']);
   i.seeded.push(...found(i, mark).values());
 }
 

@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
-import type { ApprovalBody, ApprovalCard, JsonObject } from '@xinu/proto';
+import type { ApprovalBody, ApprovalCard, DeviceKind, JsonObject } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { systemClock } from '../../src/clock.ts';
 import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';
@@ -90,19 +90,24 @@ export interface WholeDaemon {
   waited(ms: number): Promise<void>;
   /** The owner, or a time server, sets the time of day. No time passes. */
   setClock(by: number): void;
-  /** Waits until a run has ended or waits for the owner, and gives its state. */
+  /** Waits until a run has ended or waits for the owner, and gives its state. One that waits for another run goes on. */
   settled(runId: string, but?: string): Promise<string>;
   /** Sends a message from the phone and waits until its run rests. */
   ask(threadId: string, text: string): Promise<string>;
-  /** The yes of the owner on the phone, for the one action that waits, or for the card shown. Gives the run of the first. */
-  approve(shown?: ApprovalCard): Promise<string>;
+  /**
+   * The yes of the owner on the phone, or on another device, for the one action that waits, or for the card shown. Gives
+   * the run of the first.
+   */
+  approve(shown?: ApprovalCard, by?: ScriptedDevice): Promise<string>;
+  /** Another device of the owner; it is not paired yet. */
+  device(kind: DeviceKind): ScriptedDevice;
   stop(): Promise<void>;
   /**
-   * Ends what runs here, and starts the real program as a process of its own on the same folder, port, keys and model, so
-   * that a test can kill it. The phone goes on with it, and so do `settled` and `ask`. `host` and `store` have ended, and
-   * the program keeps its database to itself, so `rows` reads only when it has ended too.
+   * Ends what runs here, and starts the real program, or `main`, as a process of its own on the same folder, port, keys and
+   * model, so that a test can kill it. The phone goes on with it, and so do `settled` and `ask`. `host` and `store` have
+   * ended, and the program keeps its database to itself, so `rows` reads only when it has ended too.
    */
-  asProcess(env?: NodeJS.ProcessEnv): Promise<DaemonProcess>;
+  asProcess(env?: NodeJS.ProcessEnv, main?: string): Promise<DaemonProcess>;
   /** After a restore: the owner enters the key of the model again, and signs again on the phone what it may do. */
   signIn(): void;
 }
@@ -165,8 +170,8 @@ export async function wholeDaemon(
     fixtures?: FixtureMap;
     /** The module of this name throws when it starts to work. */
     broken?: string;
-    /** The module of this name is not there. */
-    without?: string;
+    /** The modules of these names are not there. */
+    without?: string[];
   } = {},
 ): Promise<WholeDaemon> {
   const root = o.again?.root ?? o.root ?? tempRoot(t);
@@ -233,6 +238,7 @@ export async function wholeDaemon(
     },
     ...(o.backup === undefined ? {} : { backup: { root: o.backup.root, data: root } }),
   });
+  let { secrets } = mac;
   mac.memory.now = () => clock.now();
   macs.set(root, mac.memory);
   let link!: HelperLink;
@@ -281,7 +287,7 @@ export async function wholeDaemon(
     ...{ clock, log },
     entries: [
       ...shipped({ dir, redactor, address, ...(web === undefined ? {} : { web }) }, () => link)
-        .filter((e) => e.module.name !== o.without)
+        .filter((e) => !(o.without ?? []).includes(e.module.name))
         .map((e) => {
           const module = { ...(o.swap?.(e.module, root) ?? e.module) };
           if (module.name === 'memory' && o.background !== true) delete module.work;
@@ -332,7 +338,18 @@ export async function wholeDaemon(
 
   const clients = new ScriptedClients(t, { port, clock });
   const phone = clients.device('phone');
-  if (o.again === undefined) await phone.pair(host.port('pairing').begin().qr);
+  if (o.again === undefined) {
+    // To the owner this is the first device. The one that signed the limits is a row of the test, and is asked nothing.
+    const ofTest = store.readTx((r) => r.prepare('SELECT id, kind FROM devices').all());
+    const be = (kind: (d: (typeof ofTest)[number]) => string): void =>
+      store.tx((tx) => {
+        for (const d of ofTest)
+          tx.prepare('UPDATE devices SET kind = ? WHERE id = ?').run([kind(d), String(d['id'])]);
+      });
+    be(() => 'node');
+    await phone.pair(host.port('pairing').begin().qr);
+    be((d) => String(d['kind']));
+  }
   const rows: WholeDaemon['rows'] = (sql, ...params) => {
     if (stopped === null) return store.readTx((r) => r.prepare(sql).all(params));
     const db = new DatabaseSync(dir.database, { readOnly: true, timeout: 5_000 });
@@ -342,17 +359,17 @@ export async function wholeDaemon(
       db.close();
     }
   };
-  const yes = async (card: ApprovalCard, digest: string): Promise<void> => {
+  const yes = async (card: ApprovalCard, digest: string, by: ScriptedDevice): Promise<void> => {
     const { actionId, epoch, expiresAt, policyVersion } = card;
     const said: ApprovalBody = {
       ...{ v: 1, kind: 'approval', actionId, digest, decision: 'once', expiresAt, epoch, policyVersion },
-      ...{ deviceId: phone.id, nonce: phone.nonce() },
+      ...{ deviceId: by.id, nonce: by.nonce() },
     };
     const body = canonicalJson(said as unknown as JsonObject);
-    if (phone.approve === null) throw new Error('this device cannot approve');
-    const { keyId } = phone.approve;
-    const authority = { kind: 'approval', body, keyId, signature: phone.approve.sign(body) };
-    await phone.change('POST', `/actions/${actionId}/decision`, { decision: 'once', authority });
+    if (by.approve === null) throw new Error('this device cannot approve');
+    const { keyId } = by.approve;
+    const authority = { kind: 'approval', body, keyId, signature: by.approve.sign(body) };
+    await by.change('POST', `/actions/${actionId}/decision`, { decision: 'once', authority });
   };
   const x: WholeDaemon = {
     ...{ host, store, port, script, server, mac, root, lines, phone, clients, rows },
@@ -377,11 +394,16 @@ export async function wholeDaemon(
     },
     async settled(runId, but = 'queued') {
       const moves = ['queued', 'running', but];
-      const state = (): string => String(rows('SELECT state FROM runs WHERE id = ?', runId)[0]?.['state']);
+      // What waits for another run goes on by itself.
+      const state = (): string => {
+        const [run] = rows('SELECT state, needs FROM runs WHERE id = ?', runId);
+        return run?.['needs'] === 'child' ? 'running' : String(run?.['state']);
+      };
       /** As the phone hears of it. */
       const heard = (): string => {
         const told = phone.applied().flatMap((e) => (e.type === 'run.state' ? [e.payload] : []));
-        return told.findLast((p) => p.runId === runId)?.state ?? 'queued';
+        const last = told.findLast((p) => p.runId === runId);
+        return last?.needs === 'child' ? 'running' : (last?.state ?? 'queued');
       };
       const look = process === null ? state : heard;
       const end = clock.elapsed() + 30_000;
@@ -392,9 +414,10 @@ export async function wholeDaemon(
     async ask(threadId, text) {
       return x.settled((await phone.send(threadId, text))['runId'] as string);
     },
-    async approve(shown) {
+    device: (kind) => clients.device(kind),
+    async approve(shown, by = phone) {
       if (shown !== undefined) {
-        await yes(shown, sha256Hex(shown.digestInput));
+        await yes(shown, sha256Hex(shown.digestInput), by);
         return '';
       }
       const [card] = rows(
@@ -402,15 +425,17 @@ export async function wholeDaemon(
          WHERE c.kind = 'approval' AND c.state = 'open'`,
       );
       if (card === undefined) throw new Error('nothing waits for a yes');
-      await yes(JSON.parse(String(card['body'])) as ApprovalCard, String(card['digest']));
+      await yes(JSON.parse(String(card['body'])) as ApprovalCard, String(card['digest']), by);
       return String(card['run_id']);
     },
-    async asProcess(env = {}) {
+    async asProcess(env = {}, main) {
       await stop();
       const child = await startDaemon(t, {
-        ...{ data: root, port, env },
-        helper: { fixtures: o.fixtures ?? {}, secrets: Object.fromEntries(mac.secrets), memory: mac.memory },
+        ...{ data: root, port, env, ...(main === undefined ? {} : { main }) },
+        helper: { fixtures: o.fixtures ?? {}, secrets: Object.fromEntries(secrets), memory: mac.memory },
       });
+      // The Keychain outlives each of them.
+      ({ secrets } = child.helper);
       // Its gateway listens before any module begins to work.
       await child.logged('start.step', { step: 'work' });
       process = child;

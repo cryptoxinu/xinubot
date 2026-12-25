@@ -269,6 +269,20 @@ export const rowPlaces = (o: Others): RowPlace[] => [
       for (const k of keys) o.rule(t, k);
     },
   },
+  // How a rule stood before a change goes with the rule and with the row that it was.
+  {
+    ...{ name: 'rule_changes.before rule_changes.after', table: 'rule_changes', kind: 'setting' },
+    ...{ ids: 'rul:', key: 'x.n', at: 'x.created_at' },
+    goes: `SELECT 'rul:' || n AS ref FROM rule_changes c WHERE 'pol:' || (before ->> 'id') IN ${REFS}
+             OR (kind = 'denial' AND 'den:' || key IN ${REFS})
+             OR EXISTS (SELECT 1 FROM policy_items p WHERE p.kind = c.kind AND p.key = c.key AND 'pol:' || p.id IN ${REFS})`,
+    remove: 'DELETE FROM rule_changes WHERE n = :key',
+  },
+  // Random bytes by which a restored daemon proves to a device that it is the same one. No word is ever found in them.
+  {
+    ...{ name: 'devices.continuity', table: 'devices', kind: 'device', ids: 'cty:', key: 'x.id' },
+    ...{ at: 'x.created_at', remove: 'UPDATE devices SET continuity = NULL WHERE id = :key' },
+  },
   {
     // What a change of a model would give back holds the part of a bot's file as it stood.
     ...{ name: 'model_changes.steps', table: 'model_changes', kind: 'setting', ids: 'mdl:', key: 'x.id' },
@@ -409,6 +423,13 @@ const refOf = (p: RowPlace, row: Row, digest: Digest): string =>
 const itemOf = (p: RowPlace, row: Row, text: string, digest: Digest): PlaceItem => ({
   ...{ ref: refOf(p, row, digest), kind: p.kind, at: Number(row['at_ms']), preview: preview(text) },
 });
+
+/** The refs of the rows for which a condition holds. It is given `ids` as `?1` and knows a row as `x`. */
+export const refsWhere = (r: Reader, p: RowPlace, where: string, ids: string, digest: Digest): string[] =>
+  r
+    .prepare(`SELECT ${selectOf(p)} FROM ${p.table} x WHERE ${where}`)
+    .all([ids])
+    .map((row) => refOf(p, row, digest));
 
 /** The rows that these refs name, with what is said in them. */
 export function rowsOf(

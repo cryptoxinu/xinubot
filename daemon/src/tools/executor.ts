@@ -1,5 +1,6 @@
 import type { Effect } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { refusedTo } from '../bots/delegation/rights.ts';
 import { byOwner, sentByEngine } from '../engine/registry.ts';
 import { actionsWhere, epochOf, readAction } from '../engine/rows.ts';
 import {
@@ -148,7 +149,7 @@ export class Executor implements ToolExecutor {
     try {
       const halted = (): Outcome | null =>
         lane.waiting
-          ? said('not started: an earlier call waits for the owner')
+          ? said('not started: an earlier call still waits')
           : ctx.signal.aborted
             ? stopped()
             : null;
@@ -233,7 +234,9 @@ export class Executor implements ToolExecutor {
       return refused('policy_blocked', 'only notes can be saved now');
     const fault = argsFault(op.schema, args);
     if (fault !== null) return refused('invalid_argument', `${tool.name}.${operation}: ${fault}`);
-    return { tool, op, effect: this.#effectOf(at, op) };
+    const effect = this.#effectOf(at, op);
+    const beyond = refusedTo(at.ctx.run, { tool: tool.name, operation, effect });
+    return beyond === null ? { tool, op, effect } : refused('policy_blocked', beyond.text);
   }
 
   async #find(at: At): Promise<{ tool: Tool; op: Operation } | Outcome> {
@@ -421,7 +424,7 @@ export class Executor implements ToolExecutor {
     let ran: Outcome | null = null;
     try {
       const a = await at.ctx.effects.dispatch(actionId, async (key, given, { target }, payload) => {
-        const effect = outside ? { key, approved: { target, payload } } : {};
+        const effect = { approved: { target, payload }, ...(outside ? { key } : {}) };
         // The signal of the engine leaves what goes outside the time to end. The rest hears of a stop at once.
         const signal = outside ? given : AbortSignal.any([given, at.ctx.signal]);
         ran = await this.#attempt(at, ready, { signal, effect });
@@ -476,7 +479,7 @@ export class Executor implements ToolExecutor {
       const out: Outcome = await at.limits.run(
         async (signal) =>
           await tool.run(at.operation, structuredClone(at.args), {
-            ...this.#context(at, signal),
+            ...this.#context(at, signal, op),
             ...o.effect,
           }),
         o.signal,
@@ -494,11 +497,28 @@ export class Executor implements ToolExecutor {
     }
   }
 
-  #context(at: At, signal: AbortSignal = at.ctx.signal): ToolContext {
+  /** `op`: for the call itself. Whatever only looks at a call writes nothing. */
+  #context(at: At, signal: AbortSignal = at.ctx.signal, op?: Operation): ToolContext {
     const { clock, blobs, labels } = this.#p;
     const { run } = at.ctx;
+    // A call that nobody waits for any more has its result already, and writes nothing beside it.
+    const requireTime = (): void => {
+      if (!signal.aborted) return;
+      if (at.ctx.signal.aborted) throw new LeaseLost();
+      throw new XinuError('timeout', 'this call is over, so it writes nothing more');
+    };
+    const inTime =
+      <T>(fn: (t: Tx) => T) =>
+      (t: Tx): T => {
+        requireTime();
+        return fn(t);
+      };
     const cards = botCards({
-      ...{ runId: run.id, threadId: run.threadId, commit: (fn) => at.ctx.commit(fn) },
+      ...{ runId: run.id, threadId: run.threadId },
+      commit(fn) {
+        requireTime();
+        at.ctx.commit(inTime(fn));
+      },
       labels: () => labels.read(run.threadId).labels,
       cite: (text) => this.#p.cite?.(run.id, text) ?? text,
     });
@@ -507,6 +527,11 @@ export class Executor implements ToolExecutor {
       ...{ attended: run.attended, signal, stopping: at.ctx.signal, clock, blobs: blobs() },
       cards: this.#view.flush === true ? withoutQuestions(cards) : cards,
       progress: (line) => this.#view.progress(line.slice(0, MAX_LINE)),
+      commit: (fn) => {
+        if (op === undefined) throw new XinuError('conflict', 'only a call writes');
+        requireTime();
+        return this.#steps.together(at, op, inTime(fn));
+      },
     };
   }
 
@@ -652,7 +677,8 @@ export class Executor implements ToolExecutor {
 
   #howItEnded(at: At, wait: ToolWait, by: WaitEnd['by']): Outcome {
     const plain = (text: string): Outcome => ({ ...said(text), isError: false });
-    if (by === 'owner_message') return plain('the owner has written a message in place of an answer');
+    if (by === 'owner_message')
+      return plain('there was no answer: the owner did something else, which follows');
     if (by === 'expired') return plain('the time for an answer has passed');
     if (wait.needs === 'question' && by === 'answer') {
       const card = this.#p.store().readTx((r) =>

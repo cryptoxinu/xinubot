@@ -1,5 +1,6 @@
 import { XinuError } from '../errors.ts';
 import { classify } from './errors.ts';
+import { askOn, openSocket } from './local-socket.ts';
 import type { EndpointProfile } from './profiles.ts';
 import { connectionCode, readText } from './transport.ts';
 import { type Capability, EFFORTS, type Effort, type Wire } from './types.ts';
@@ -118,10 +119,15 @@ export async function fetchCatalogue(
     let body: string;
     try {
       const headers = { ...(key === null ? {} : HEADERS[p.wire](key)), 'user-agent': 'xinud' };
-      res = await fetch(url, { headers, redirect: 'manual', signal });
+      res = await (p.socket === undefined
+        ? fetch(url, { headers, redirect: 'manual', signal })
+        : askOn(await openSocket(p.socket, signal), url.href, {
+            ...{ method: 'GET', headers: new Headers(headers), signal },
+          }));
       body = await readText(res, MOST_BYTES);
     } catch (e) {
       signal.throwIfAborted();
+      if (e instanceof XinuError) throw e;
       throw new XinuError('provider_capacity', `it cannot be reached (${connectionCode(e) ?? 'no answer'})`);
     }
     if (!res.ok) {

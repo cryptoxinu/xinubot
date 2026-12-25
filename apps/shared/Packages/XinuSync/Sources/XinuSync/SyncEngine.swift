@@ -54,6 +54,7 @@ public actor SyncEngine {
   /// Something new came or went over this connection, so it was worth making.
   private var gotThrough = false
   private var onLive: [@Sendable () async -> Void] = []
+  private var onConnections: [UUID: AsyncStream<Void>.Continuation] = [:]
 
   init(
     store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts,
@@ -97,6 +98,18 @@ public actor SyncEngine {
   var isLive: Bool { isProven && current.isLive }
 
   func whenLive(_ work: @escaping @Sendable () async -> Void) { onLive.append(work) }
+
+  /// Says that a connection changed. Which one it was is read again with all others.
+  func connectionChanges() -> AsyncStream<Void> {
+    let (stream, continuation) = AsyncStream.makeStream(
+      of: Void.self, bufferingPolicy: .bufferingNewest(1))
+    let id = UUID()
+    onConnections[id] = continuation
+    continuation.onTermination = { [weak self] _ in Task { await self?.forgetConnections(id) } }
+    return stream
+  }
+
+  private func forgetConnections(_ id: UUID) { onConnections[id] = nil }
 
   // MARK: Life
 
@@ -240,6 +253,13 @@ public actor SyncEngine {
   }
 
   private func isOpen(_ lane: Lane) -> Bool { isLive || (isProven && lane == .urgent) }
+
+  /// The daemon, for one request beside the loop. Each wait before a request can have ended the link, and what answers
+  /// at this address then can be another host. So this is asked right before each one, and never once for several.
+  private func proven(for lane: Lane = .rest) throws -> Daemon {
+    guard isOpen(lane) else { throw TransportError.hostSilent }
+    return daemon
+  }
 
   /// Returns true when there is nothing left to try.
   private func report(_ error: any Error) async -> Bool {
@@ -398,7 +418,7 @@ public actor SyncEngine {
     var more = true
     while more {
       let after = try await store.link().stateSeq
-      let page: StatePage = try await daemon.get("/state?after=\(after)")
+      let page: StatePage = try await proven(for: .urgent).get("/state?after=\(after)")
       try await store.applyState(page.entries, stateSeq: page.stateSeq)
       more = page.more && page.stateSeq > after
     }
@@ -435,7 +455,8 @@ public actor SyncEngine {
   /// Reads older events of a thread into the mirror. Returns whether there are still more.
   func older(_ thread: ThreadId, before: Int?) async throws -> Bool {
     let query = before.map { "?before=\($0)&limit=100" } ?? "?limit=100"
-    let page: RawPage = try await daemon.get("/threads/\(thread)/events\(query)")
+    // While it catches up too, which is before it is live.
+    let page: RawPage = try await proven(for: .urgent).get("/threads/\(thread)/events\(query)")
     try await store.backfill(page.read(), of: thread)
     return page.more
   }
@@ -496,6 +517,7 @@ public actor SyncEngine {
       case .systemPaused: setPaused(true)
       case .systemResumed: setPaused(false)
       case .botChanged: await readBots()
+      case .connectionChanged: for page in onConnections.values { page.yield() }
       case .inboxChanged(let change): await notifier.setBadge(change.badge)
       default: break
       }
@@ -508,7 +530,7 @@ public actor SyncEngine {
   }
 
   private func readBots() async {
-    guard let answer: BotsAnswer = try? await daemon.get("/bots") else { return }
+    guard let answer: BotsAnswer = try? await proven(for: .urgent).get("/bots") else { return }
     try? await store.setBots(answer.bots)
   }
 
@@ -558,9 +580,9 @@ public actor SyncEngine {
         let item = try? await store.nextToSend(at: daemon.now().millis, only: lane.kinds)
       {
         do {
-          try await upload(item.files)
+          try await upload(item.files, lane)
           let (method, path) = Self.split(item.mutation.route)
-          _ = try await daemon.send(
+          _ = try await proven(for: lane).send(
             method, path, Daemon.bytes(item.mutation.body), mutation: true)
           try await store.settle(item.id, .accepted)
           refusals[lane] = nil
@@ -619,25 +641,25 @@ public actor SyncEngine {
   func reconnect() { socket?.close() }
 
   /// Without the bytes here the daemon has them already: the text came from another device.
-  func upload(_ blobs: [Sha256]) async throws {
+  func upload(_ blobs: [Sha256]) async throws { try await upload(blobs, .rest) }
+
+  private func upload(_ blobs: [Sha256], _ lane: Lane) async throws {
     for blob in blobs {
       if let file = store.place(of: blob) {
-        try await daemon.upload(file.url, size: file.size, digest: blob)
+        try await proven(for: lane).upload(file.url, size: file.size, digest: blob)
       } else if let data = store.file(blob) {
-        _ = try await daemon.send("POST", "/blobs", data, type: "application/octet-stream")
+        _ = try await proven(for: lane).send(
+          "POST", "/blobs", data, type: "application/octet-stream")
       }
     }
   }
 
   /// What a screen asks for. It goes over the same live, verified link as everything else, or not at all.
-  func read(_ path: String) async throws -> Data {
-    guard isLive else { throw TransportError.hostSilent }
-    return try await daemon.send("GET", path)
-  }
+  func read(_ path: String) async throws -> Data { try await proven().send("GET", path) }
 
   /// The same for a file, which goes to the disk as it comes. Gives the digest of its bytes.
   func fetch(_ path: String, to file: BodyFile, isUnasked: Bool) async throws -> Sha256 {
-    guard isLive else { throw TransportError.hostSilent }
+    let daemon = try proven()
     let limit = daemon.transport.isCostly ? Self.largestUnaskedCostly : Self.largestUnasked
     return try await daemon.fetch(path, to: file, atMost: isUnasked ? limit : nil)
   }
@@ -649,6 +671,11 @@ public actor SyncEngine {
   static func split(_ route: String) -> (method: String, path: String) {
     let parts = route.split(separator: " ", maxSplits: 1).map(String.init)
     return (parts[0], parts.count > 1 ? parts[1] : "/")
+  }
+
+  func put(_ key: StateKey, _ value: JSONValue, baseRev: Int) async throws -> StatePutAnswer {
+    try await proven().call(
+      "PUT", "/state/\(key.wire)", StatePut(baseRev: baseRev, value: value))
   }
 
   /// For what may never wait in the outbox: it goes on a live, verified link or not at all. When the link is cut on the

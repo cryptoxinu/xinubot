@@ -623,7 +623,7 @@ export async function wireServer(
         begin();
         send(b.frames);
       } else if (b.type === 'stall') {
-        // Whoever asked may have gone, and then nobody waits for the rest.
+        // It ends when the other side has gone, or the timer would keep the process of the test.
         await new Promise<void>((resolve) => {
           const timer = o.clock.setTimer(b.ms, resolve);
           res.once('close', () => {

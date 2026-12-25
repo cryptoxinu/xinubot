@@ -42,6 +42,8 @@ export interface EngineControl {
   notify(threadId: string): void;
   steer(runId: string, messageId: string): void;
   cancel(runId: string, by: string): void;
+  /** Whether anything of this run is left to stop: also of one that is over, when what it began still works. */
+  underWay(runId: string): boolean;
   /** The run that this owner message stops, if it does. */
   stopsRun(threadId: string, blocks: MessageBlock[]): string | null;
   /** `expectedBackAt`: when the Mac is expected back, where the pause comes before a planned stop (R-343). */
@@ -79,6 +81,8 @@ export interface ForgetEntry {
   tombstoneId: string;
   at: number;
   refs: string[];
+  /** Begun by "This was not me": the files of `home/` keep every line. */
+  notMe?: true;
 }
 /** A message that was seen deleted at its service (L37a). `digests`: of its ids, as rows get new ones. */
 export interface ServiceDeleteEntry {

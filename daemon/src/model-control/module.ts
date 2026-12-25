@@ -88,6 +88,7 @@ export function modelControlModule(): DaemonModule {
       registerModelCard({ store: () => h.store, talk });
       onNoticeAction(CHANGED, talk.onUndo);
       onBotRemoved((t, { slug }) => changes.removed(t, slug));
+      h.extend('devices', (d) => d.onDisowned((t, gone) => changes.takeBack(t, gone)));
     },
   };
 }
