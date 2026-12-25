@@ -16,9 +16,8 @@ export const mediaTypeOf = (given: string): string => {
   return MEDIA_TYPE.test(type) ? type : UNKNOWN_TYPE;
 };
 
-const ATTACHED = `SELECT m.thread_id AS id, json_extract(b.value, '$.mediaType') AS media_type, m.rowid AS n
-  FROM messages m, json_each(m.blocks) b
-  WHERE instr(m.blocks, ?1) > 0 AND json_extract(b.value, '$.blob') = ?1`;
+const ATTACHED = `SELECT f.thread_id AS id, f.media_type, m.rowid AS n
+  FROM file_refs f JOIN messages m ON m.id = f.message_id WHERE f.sha256 = ?1`;
 /** A picture in one of these lists of a block. The cells of a row are free text, so what stands there gives nothing. */
 const inBlocks = (list: string, key: string): string =>
   `EXISTS (SELECT 1 FROM json_each(x.body, '$.blocks') b, json_each(b.value, '$.${list}') e

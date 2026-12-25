@@ -20,7 +20,8 @@ export function fixedQuery(of: Installation): string {
   const hash = createHash('sha256').update(of.read((db) => digestOf(db, of.mark)));
   for (const path of filesIn(join(root)).sort()) {
     const name = relative(root, path);
-    if (name.startsWith('xinu.db') || name.startsWith('run/')) continue;
+    // `tmp/` is emptied at every start.
+    if (['xinu.db', 'run/', 'tmp/'].some((own) => name.startsWith(own))) continue;
     const held = readFileSync(path);
     if (count(held, of.mark) + count(name, of.mark) > 0)
       hash.update(JSON.stringify([name, held.toString('hex')]));

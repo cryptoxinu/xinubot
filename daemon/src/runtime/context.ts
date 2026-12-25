@@ -31,7 +31,14 @@ export interface StoredStep {
   aside?: 'flush' | 'log';
   /** What the estimate said of the whole request, and what the provider did. */
   size?: { estimate: number; reported: number };
+  /** The whole of each text that was cut in this step, which has a reference to it. */
+  holds?: string[];
+  /** The detail of this conversation has expired (R-274). Of its steps there is only this one, and `through` of it. */
+  expired?: true;
 }
+export const expired = (sessionId: string, through: number): StoredStep => ({
+  ...{ v: 2, sessionId, ref: null, input: [], through, output: null, expired: true },
+});
 export type EndReason = 'end' | 'tool_calls' | 'length' | 'refused';
 
 /** A tool step that followed a model step. `stored` is null for one that ended before it could note anything. */
@@ -68,8 +75,12 @@ export const sameModel = (a: ModelRef | null, b: ModelRef | null): boolean =>
 /** Each entry once, where it stands first. */
 export const unique = (chain: readonly ModelRef[]): ModelRef[] =>
   chain.filter((r, i) => chain.findIndex((x) => sameModel(x, r)) === i);
-/** A blob that a purge has taken. */
+/** A blob that a purge has taken, or that has expired. */
 export const isGone = (e: unknown): boolean => e instanceof XinuError && e.code === 'not_found';
+/** Its time was over. Whatever else is left of the conversation may still be used. */
+export const hasExpired = (e: unknown): boolean =>
+  isGone(e) && (e as XinuError).details?.['reason'] === EXPIRED;
+const EXPIRED = 'expired';
 
 /**
  * Sets the marks of a request: up to the first a provider has written its cache already, as an earlier request that was
@@ -275,12 +286,15 @@ export class Contexts {
         .all([session.id]),
     );
     const steps: SessionStep[] = [];
-    for (const row of rows)
+    for (const row of rows) {
+      const step = await this.#stored(String(row['result_blob']));
+      if (step.expired === true)
+        throw new XinuError('not_found', 'the steps of this session have expired', { reason: EXPIRED });
       steps.push({
-        ...{ runId: String(row['run_id']), at: Number(row['at']) },
+        ...{ runId: String(row['run_id']), at: Number(row['at']), step },
         stopped: wasStopped({ state: row['state'], reason: row['state_reason'] }),
-        step: await this.#stored(String(row['result_blob'])),
       });
+    }
     return steps;
   }
 }
