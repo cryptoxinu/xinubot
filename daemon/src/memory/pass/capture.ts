@@ -15,16 +15,16 @@ import {
   type Pending,
   REPLACE,
   type Result,
-  SOMETHING_NEW,
   type Said,
   apply,
   finish,
+  isInstead,
   question,
+  settled,
 } from './apply.ts';
 import { type AskParts, readTurn } from './ask.ts';
 import { type Decision, type Turn, byCode, decide } from './decide.ts';
 import { UNANSWERED } from '../retrieve/unsettled.ts';
-import { isOtherThing } from './matter.ts';
 import { isAcknowledgement, ownWords, sentencesOf } from './own-words.ts';
 import { type Phrase, phrasesIn, saysLittle } from './phrases.ts';
 import { choicesOf, justKept, near, pointedAt, recalled, speaksOf } from './pointed.ts';
@@ -191,10 +191,12 @@ export class Capture {
     };
   }
 
-  /** What a stop left: messages whose run has ended and that nobody has read. */
+  /** What a stop left, however long it was: messages whose run has ended and that nobody has read. */
   async redo(): Promise<void> {
     const runs = this.#p.store().tx((t) => {
-      t.prepare('DELETE FROM memory_due WHERE created_at < ?').run([this.#p.clock.now() - REDO_MS]);
+      t.prepare('DELETE FROM memory_due WHERE read = 1 AND created_at < ?').run([
+        this.#p.clock.now() - REDO_MS,
+      ]);
       return t
         .prepare(
           `SELECT DISTINCT m.run_id AS id FROM memory_due d CROSS JOIN messages m ON m.id = d.message_id
@@ -460,6 +462,8 @@ export class Capture {
         .get([cardId]);
       if (card === undefined || asked === undefined) return [];
       threadId = String(card['thread_id']);
+      const thread = t.prepare('SELECT bot, space FROM threads WHERE id = ?').get([threadId]);
+      const g = { threadId, bot: String(thread?.['bot']) };
       const { answer = '' } = JSON.parse(String(card['body'])) as { answer?: string };
       const p = JSON.parse(String(asked['after'])) as Pending;
       ledger.audit(t, { op: 'answered', target: cardId, origin: 'owner' });
@@ -483,31 +487,28 @@ export class Capture {
         const at = this.#p.clock.now();
         for (const id of p.options[answer] ?? []) {
           const row = ledger.read(t, id);
-          if (row?.validTo === null) finish(t, ledger, row, { id: p.messageId, runId: '', at });
+          if (row?.validTo !== null) continue;
+          settled(t, ledger, g, row, finish(t, ledger, row, { id: p.messageId, runId: '', at }));
         }
         return [];
       }
       const ref = p.options[answer];
       if (p.do === 'amend') {
-        const row = ref === undefined ? null : ledger.read(t, ref);
-        if (row === null && (answer !== SOMETHING_NEW || p.beside !== undefined)) return [];
-        const beside = p.beside === undefined ? null : ledger.read(t, p.beside);
+        const [row, beside] = [ref === undefined ? null : ledger.read(t, ref), ledger.read(t, p.beside)];
+        if (row === null || beside === null) return [];
         // Another thing in the place of the first: it has a row already, and the first is over.
-        if (
-          row !== null &&
-          beside !== null &&
-          (withAmount(row.value, p.fact.value) === null || isOtherThing(beside, row))
-        ) {
+        if (isInstead(row, beside, p.fact)) {
           ledger.end(t, row.id, beside.id);
+          if (ledger.read(t, row.id)?.supersededBy === beside.id)
+            settled(t, ledger, g, row, beside.id, p.fact);
           return [];
         }
-        const kept = ledger.write(t, row === null ? p.fact : { ...amended(row, p.fact), instead: row.id });
-        if (beside !== null) {
-          ledger.end(t, beside.id, kept.id);
-          // One about somebody else is not replaced by it, and over all the same.
-          if (ledger.read(t, beside.id)?.validTo === null)
-            finish(t, ledger, beside, { id: p.messageId, runId: '', at: this.#p.clock.now() });
-        }
+        const kept = ledger.write(t, { ...amended(row, p.fact), instead: row.id });
+        ledger.end(t, beside.id, kept.id);
+        // One about somebody else is not replaced by it, and over all the same.
+        if (ledger.read(t, beside.id)?.validTo === null)
+          finish(t, ledger, beside, { id: p.messageId, runId: '', at: this.#p.clock.now() });
+        if (kept.replaced === row.id) settled(t, ledger, g, row, kept.id, p.fact);
         t.append({
           ...{ type: 'memory.kept', threadId },
           payload: { threadId, messageId: p.messageId, refs: [kept.id] },
@@ -516,8 +517,11 @@ export class Capture {
       }
       if (ref === undefined) return [];
       if (p.do === 'forget') return [ref];
-      const space = t.prepare('SELECT space FROM threads WHERE id = ?').get([threadId])?.['space'];
-      this.#told(t, ref, p.to, { space: String(space), id: p.messageId, at: this.#p.clock.now() });
+      this.#told(t, ref, p.to, {
+        space: String(thread?.['space']),
+        id: p.messageId,
+        at: this.#p.clock.now(),
+      });
       return [];
     });
     if (refs.length > 0) await this.#p.forget(refs, SAID_SO, threadId);

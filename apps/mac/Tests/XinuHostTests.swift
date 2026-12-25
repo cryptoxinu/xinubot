@@ -167,7 +167,9 @@ import Testing
     await model.resume()
     #expect(model.fault == "Xinu Bot is not running.")
     #expect(told.last == "Xinu Bot is not running.")
-    #expect(model.available == ["backup"])
+    // The vault is built and has no switch. Of those with a switch only the backup is built yet.
+    #expect(model.available == ["backup", "vault"])
+    #expect(model.available.intersection(Switches.namespaces) == ["backup"])
     #expect(!model.backup.isAsking)
     await model.core.end()
   }
