@@ -32,7 +32,8 @@ export function openThread(
 /** The first talk with the primary bot, for a card that cannot wait until the owner opens one. False: no bot can have it. */
 export function openFirst(t: Tx, h: Host): boolean {
   const bot = primaryOf(t);
-  const [space] = spacesOf(t, bot);
+  const spaces = spacesOf(t, bot);
+  const space = spaces.find((s) => s === 'personal') ?? spaces[0];
   if (space === undefined) return false;
   try {
     openThread(t, h, { bot, space });
