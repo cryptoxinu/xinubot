@@ -93,6 +93,7 @@ let helperSchemaText = #"""
   "daemon.backup_let_go":{"from":"helper","changes":true,"params":{"$ref":"#/$defs/BackupLetGoParams"},"result":{"$ref":"#/$defs/Done"}},
   "daemon.restore_drill":{"from":"helper","changes":true,"params":{"$ref":"#/$defs/RestoreDrillParams"},"result":{"$ref":"#/$defs/Done"}},
   "daemon.restore_status":{"from":"helper","changes":false,"params":{"$ref":"#/$defs/Nothing"},"result":{}},
+  "daemon.restore_seen":{"from":"helper","changes":true,"params":{"$ref":"#/$defs/RestoreSeenParams"},"result":{"$ref":"#/$defs/Done"}},
   "daemon.shutdown":{"from":"helper","changes":true,"params":{"$ref":"#/$defs/Nothing"},"result":{"$ref":"#/$defs/Done"}}
   },"$defs":{
   "AccountId":{"type":"string","pattern":"^acc_[0-9A-HJKMNP-TV-Z]{26}$","maxLength":30},
@@ -238,6 +239,7 @@ let helperSchemaText = #"""
   "RemindersResult":{"type":"object","additionalProperties":false,"required":["reminders"],"properties":{"reminders":{"type":"array","items":{}}}},
   "RestoreDrillParams":{"type":"object","additionalProperties":false,"required":[],"properties":{"set":{"type":"string","maxLength":200}}},
   "RestorePurpose":{"type":"object","additionalProperties":false,"required":["kind","set"],"properties":{"kind":{"type":"string","const":"restore"},"set":{"type":"string","maxLength":200}}},
+  "RestoreSeenParams":{"type":"object","additionalProperties":false,"required":["epoch"],"properties":{"epoch":{"type":"integer","minimum":1,"maximum":9007199254740991}}},
   "ResumePurpose":{"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"type":"string","const":"resume"}}},
   "SecretName":{"type":"object","additionalProperties":false,"required":["name"],"properties":{"name":{"type":"string","maxLength":200}}},
   "SecretPutParams":{"type":"object","additionalProperties":false,"required":["name","value"],"properties":{"name":{"type":"string","maxLength":200},"value":{"maxSize":100000},"by":{"$ref":"#/$defs/DeviceId"}}},

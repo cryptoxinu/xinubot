@@ -1335,6 +1335,13 @@
       "required": ["deviceId"],
       "properties": { "deviceId": { "$ref": "common.json#/$defs/DeviceId" } }
     },
+    "RestoreSeenParams": {
+      "description": "epoch: that of the report that the owner has read at this Mac.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["epoch"],
+      "properties": { "epoch": { "type": "integer", "minimum": 1 } }
+    },
     "LossItem": {
       "description": "A name and where to end it, never a value.",
       "type": "object",
@@ -1873,6 +1880,7 @@
       "result": { "$ref": "#/$defs/Done" }
     },
     "daemon.restore_status": { "from": "helper", "changes": false, "params": { "$ref": "#/$defs/Nothing" }, "result": { "x-json": true } },
+    "daemon.restore_seen": { "from": "helper", "changes": true, "params": { "$ref": "#/$defs/RestoreSeenParams" }, "result": { "$ref": "#/$defs/Done" } },
     "daemon.shutdown": { "from": "helper", "changes": true, "params": { "$ref": "#/$defs/Nothing" }, "result": { "$ref": "#/$defs/Done" } }
   }
 }

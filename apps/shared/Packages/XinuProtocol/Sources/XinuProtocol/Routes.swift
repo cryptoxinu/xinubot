@@ -839,6 +839,119 @@ public struct AuditHead: Codable, Sendable, Equatable {
   }
 }
 
+/// kind: that of the account; provider is a model, whose key is entered.
+public struct WaitingSignIn: Codable, Sendable, Equatable {
+  public var id: AccountId
+  public var kind: String
+  public var name: String
+  public var line: String
+
+  public init(id: AccountId, kind: String, name: String, line: String) {
+    self.id = id
+    self.kind = kind
+    self.name = name
+    self.line = line
+  }
+}
+
+/// Held by the restore. alsoStopped: it was switched off, or something else holds it too.
+public struct WaitingAutomation: Codable, Sendable, Equatable {
+  public var bot: Slug
+  public var slug: Slug
+  public var alsoStopped: Bool
+
+  public init(bot: Slug, slug: Slug, alsoStopped: Bool) {
+    self.bot = bot
+    self.slug = slug
+    self.alsoStopped = alsoStopped
+  }
+}
+
+public struct WaitingSetting: Codable, Sendable, Equatable {
+  public var id: String
+  public var kind: String
+  public var key: String
+  public var value: JSONValue
+
+  public init(id: String, kind: String, key: String, value: JSONValue) {
+    self.id = id
+    self.kind = kind
+    self.key = key
+    self.value = value
+  }
+}
+
+/// The newest restore. id: its epoch. auditN: the last audit entry that came back; what a device saw above it is gone. The lists are drawn from the tables each time.
+public struct RestoreView: Codable, Sendable, Equatable {
+  public var id: Int
+  public var kind: Kind
+  public var setAt: Millis
+  public var restoredAt: Millis
+  public var auditN: Int
+  public var seen: Bool
+  public var signIn: [WaitingSignIn]
+  public var grants: [GrantBody]
+  public var automations: [WaitingAutomation]
+  public var settings: [WaitingSetting]
+
+  public init(id: Int, kind: Kind, setAt: Millis, restoredAt: Millis, auditN: Int, seen: Bool, signIn: [WaitingSignIn], grants: [GrantBody], automations: [WaitingAutomation], settings: [WaitingSetting]) {
+    self.id = id
+    self.kind = kind
+    self.setAt = setAt
+    self.restoredAt = restoredAt
+    self.auditN = auditN
+    self.seen = seen
+    self.signIn = signIn
+    self.grants = grants
+    self.automations = automations
+    self.settings = settings
+  }
+
+  public enum Kind: OpenEnum {
+    case restore
+    case rollback
+    case unknown(String)
+
+    public static let known: [Self] = [.restore, .rollback]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "restore": self = .restore
+      case "rollback": self = .rollback
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .restore: "restore"
+      case .rollback: "rollback"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// Without restore: this Mac never came back from a backup.
+public struct RestoreAnswer: Codable, Sendable, Equatable {
+  public var restore: RestoreView?
+
+  public init(restore: RestoreView? = nil) {
+    self.restore = restore
+  }
+}
+
+/// restore: the id of the one that was read. Another one that came after it stays unread.
+public struct RestoreSeenRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var restore: Int
+
+  public init(clientOpId: ClientOpId, restore: Int) {
+    self.clientOpId = clientOpId
+    self.restore = restore
+  }
+}
+
 /// items holds what waits and is no card.
 public struct Inbox: Codable, Sendable, Equatable {
   public var counts: JSONObject
@@ -4096,6 +4209,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/health", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/pause", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/resume", auth: .device, approvalKey: ["resume"], mutation: true, transient: false),
+    Route(method: "GET", path: "/restore", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/restore/seen", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/blobs", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/blobs/{sha}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/devices/continuity", auth: .device, approvalKey: nil, mutation: true, transient: false),

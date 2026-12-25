@@ -1,5 +1,6 @@
 import { metaOf, putMeta } from '../backup/claim.ts';
 import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 
 const RESTORED_FROM = 'restored_from';
@@ -18,6 +19,14 @@ export interface Restored {
   startedAt: number;
   /** The time of its transaction: what carries it as `revoked_at` was revoked by the restore alone. */
   at: number;
+  /** The one that it began. No other restore has it, so it names this one to the owner's devices and to Xinu Host. */
+  epoch: number;
+  /** When the set was taken. */
+  setAt: number;
+  /** The last row of the audit log that came back. */
+  auditN: number;
+  /** When the owner has read what it changed, and where. Until then nothing goes on (R-564). */
+  seen?: { at: number; by: string };
 }
 /** What a restore ended, by id and number. */
 export interface Did {
@@ -41,6 +50,19 @@ export const heldSets = (r: Reader, now: number): string[] =>
   restoresIn(r)
     .filter((one) => one.kind === 'restore' && now - one.at < HELD_MS)
     .map((one) => one.set);
+/** The newest one. An acknowledgement stands in its row, so it counts for no other. */
+export const lastRestore = (r: Reader): Restored | undefined => restoresIn(r).at(-1);
+/** The owner has read what this restore changed. False: they had said so before. */
+export function noteSeen(t: Tx, epoch: number, by: string, now: number): boolean {
+  const all = restoresIn(t);
+  const last = all.at(-1);
+  if (last === undefined) throw new XinuError('not_found', 'nothing was restored here');
+  if (last.epoch !== epoch) throw new XinuError('conflict', 'that is not the last restore of this Mac');
+  if (last.seen !== undefined) return false;
+  last.seen = { at: now, by };
+  putMeta(t, RESTORED_FROM, JSON.stringify(all), now);
+  return true;
+}
 export function noteRestored(t: Tx, one: Restored, did: Did): void {
   putMeta(t, RESTORED_FROM, JSON.stringify([...restoresIn(t), one]), one.at);
   putMeta(t, DID, JSON.stringify(did), one.at);
@@ -54,7 +76,7 @@ export const mustReplayAll = (r: Reader): boolean => metaOf(r, REPLAY) !== null;
 export const replayedAll = (t: Tx, now: number): void => putMeta(t, REPLAY, null, now);
 
 /** When the newest restore was; 0: there was none. */
-export const restoredAt = (r: Reader): number => restoresIn(r).at(-1)?.at ?? 0;
+export const restoredAt = (r: Reader): number => lastRestore(r)?.at ?? 0;
 
 /** Every device of the set but a node, which keeps no ledger. */
 export function waitFor(t: Tx, devices: readonly string[], now: number): void {
@@ -66,6 +88,8 @@ export function waitFor(t: Tx, devices: readonly string[], now: number): void {
     .map((d) => String(d['id']));
   putMeta(t, WAITS, those.length === 0 ? null : JSON.stringify(those), now);
 }
+/** Whether the set came without its ledger, and devices of it could know more. */
+export const isAwaited = (r: Reader): boolean => metaOf(r, WAITS) !== null;
 /**
  * After a restore without its ledger: the devices that have neither come back with what they know nor been given up by
  * the owner, who then revokes them for good. While there is one the system stays paused and local (S2, R-267).

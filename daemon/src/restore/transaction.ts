@@ -66,7 +66,8 @@ export function commitRestore(p: CommitParts, j: Journal, f: Found): void {
       // Without the ledger only the devices know what was purged after the set was made (S2).
       if (f.ledgerCopy === 'missing') waitFor(t, devices, at);
     }
-    noteRestored(t, { kind: j.kind, set: j.set, startedAt: j.startedAt, at }, did);
+    const facts = { epoch, setAt: f.setAt, auditN: f.auditHead.n };
+    noteRestored(t, { kind: j.kind, set: j.set, startedAt: j.startedAt, at, ...facts }, did);
     p.audit.append(t, {
       kind: 'restore',
       body: { how: j.kind, set: j.set, setAt: f.setAt, from: f.auditHead.n, epoch },

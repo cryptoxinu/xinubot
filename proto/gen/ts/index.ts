@@ -2540,6 +2540,53 @@ export interface AuditHead {
   hash: string;
 }
 
+/** kind: that of the account; provider is a model, whose key is entered. */
+export interface WaitingSignIn {
+  id: AccountId;
+  kind: string;
+  name: string;
+  line: string;
+}
+
+/** Held by the restore. alsoStopped: it was switched off, or something else holds it too. */
+export interface WaitingAutomation {
+  bot: Slug;
+  slug: Slug;
+  alsoStopped: boolean;
+}
+
+export interface WaitingSetting {
+  id: string;
+  kind: string;
+  key: string;
+  value: Json;
+}
+
+/** The newest restore. id: its epoch. auditN: the last audit entry that came back; what a device saw above it is gone. The lists are drawn from the tables each time. */
+export interface RestoreView {
+  id: number;
+  kind: "restore" | "rollback";
+  setAt: Millis;
+  restoredAt: Millis;
+  auditN: number;
+  seen: boolean;
+  signIn: WaitingSignIn[];
+  grants: GrantBody[];
+  automations: WaitingAutomation[];
+  settings: WaitingSetting[];
+}
+
+/** Without restore: this Mac never came back from a backup. */
+export interface RestoreAnswer {
+  restore?: RestoreView;
+}
+
+/** restore: the id of the one that was read. Another one that came after it stays unread. */
+export interface RestoreSeenRequest {
+  clientOpId: ClientOpId;
+  restore: number;
+}
+
 /** items holds what waits and is no card. */
 export interface Inbox {
   counts: JsonObject;
@@ -4327,6 +4374,11 @@ export interface DeviceParams {
   deviceId: DeviceId;
 }
 
+/** epoch: that of the report that the owner has read at this Mac. */
+export interface RestoreSeenParams {
+  epoch: number;
+}
+
 /** A name and where to end it, never a value. */
 export interface LossItem {
   step: number;
@@ -4675,6 +4727,8 @@ export const ROUTES = {
   "GET /health": {"method":"GET","path":"/health","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /pause": {"method":"POST","path":"/pause","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /resume": {"method":"POST","path":"/resume","auth":"device","approvalKey":["resume"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "GET /restore": {"method":"GET","path":"/restore","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /restore/seen": {"method":"POST","path":"/restore/seen","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /blobs": {"method":"POST","path":"/blobs","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /blobs/{sha}": {"method":"GET","path":"/blobs/{sha}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /devices/continuity": {"method":"POST","path":"/devices/continuity","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -4796,6 +4850,7 @@ export interface HelperParams {
   "daemon.backup_let_go": BackupLetGoParams;
   "daemon.restore_drill": RestoreDrillParams;
   "daemon.restore_status": Nothing;
+  "daemon.restore_seen": RestoreSeenParams;
   "daemon.shutdown": Nothing;
 }
 
@@ -4890,5 +4945,6 @@ export interface HelperResults {
   "daemon.backup_let_go": Done;
   "daemon.restore_drill": Done;
   "daemon.restore_status": Json;
+  "daemon.restore_seen": Done;
   "daemon.shutdown": Done;
 }

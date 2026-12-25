@@ -2177,6 +2177,53 @@ export interface AuditHead {
   hash: string;
 }
 
+/** kind: that of the account; provider is a model, whose key is entered. */
+export interface WaitingSignIn {
+  id: AccountId;
+  kind: string;
+  name: string;
+  line: string;
+}
+
+/** Held by the restore. alsoStopped: it was switched off, or something else holds it too. */
+export interface WaitingAutomation {
+  bot: Slug;
+  slug: Slug;
+  alsoStopped: boolean;
+}
+
+export interface WaitingSetting {
+  id: string;
+  kind: string;
+  key: string;
+  value: Json;
+}
+
+/** The newest restore. id: its epoch. auditN: the last audit entry that came back; what a device saw above it is gone. The lists are drawn from the tables each time. */
+export interface RestoreView {
+  id: number;
+  kind: "restore" | "rollback" | "unknown";
+  setAt: Millis;
+  restoredAt: Millis;
+  auditN: number;
+  seen: boolean;
+  signIn: WaitingSignIn[];
+  grants: GrantBody[];
+  automations: WaitingAutomation[];
+  settings: WaitingSetting[];
+}
+
+/** Without restore: this Mac never came back from a backup. */
+export interface RestoreAnswer {
+  restore?: RestoreView;
+}
+
+/** restore: the id of the one that was read. Another one that came after it stays unread. */
+export interface RestoreSeenRequest {
+  clientOpId: ClientOpId;
+  restore: number;
+}
+
 /** items holds what waits and is no card. */
 export interface Inbox {
   counts: JsonObject;
@@ -3964,6 +4011,11 @@ export interface DeviceParams {
   deviceId: DeviceId;
 }
 
+/** epoch: that of the report that the owner has read at this Mac. */
+export interface RestoreSeenParams {
+  epoch: number;
+}
+
 /** A name and where to end it, never a value. */
 export interface LossItem {
   step: number;
@@ -4487,6 +4539,12 @@ export interface ReceivedTypes {
   "AuditEntry": AuditEntry;
   "AuditPage": AuditPage;
   "AuditHead": AuditHead;
+  "WaitingSignIn": WaitingSignIn;
+  "WaitingAutomation": WaitingAutomation;
+  "WaitingSetting": WaitingSetting;
+  "RestoreView": RestoreView;
+  "RestoreAnswer": RestoreAnswer;
+  "RestoreSeenRequest": RestoreSeenRequest;
   "Inbox": Inbox;
   "SetupRow": SetupRow;
   "SetupAnswer": SetupAnswer;
@@ -4779,6 +4837,7 @@ export interface ReceivedTypes {
   "HostOAuthFinishParams": HostOAuthFinishParams;
   "DaemonStatus": DaemonStatus;
   "DeviceParams": DeviceParams;
+  "RestoreSeenParams": RestoreSeenParams;
   "LossItem": LossItem;
   "LossList": LossList;
   "BackupConfigureParams": BackupConfigureParams;
