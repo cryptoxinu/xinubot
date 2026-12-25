@@ -196,7 +196,8 @@ test('cli.commands: approve, resume and policy are not offered, and a wrong use 
 });
 
 test('cli.commands: nobody there is 3, and an impostor gets nothing but the greeting', async (t) => {
-  const { g, xinu } = await started(t);
+  // After its end nobody else gets its port.
+  const { g, xinu } = await started(t, { address: { port: await freePort() } });
   await xinu.pair(qr(g));
   await g.stop();
   const alone = await xinu.run(['threads']);
