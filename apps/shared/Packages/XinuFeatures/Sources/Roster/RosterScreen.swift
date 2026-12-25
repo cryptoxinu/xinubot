@@ -179,18 +179,7 @@ public struct RosterScreen: View {
   private var isWaiting: Bool { !hasBots && !isEmpty }
 
   /// It stands above the middle of the page, and at large letters in the list, where it can be scrolled.
-  private var empty: some View {
-    VStack(spacing: Space.card) {
-      FirstBots(state: model.workspace.link.isOutOfReach ? .asleep : .idle)
-      HeroWords(
-        title: Text("No bots yet"),
-        line: Text(
-          model.workspace.link.isLive
-            ? "Bots that you make on your Mac show up here."
-            : "They show up when your Mac can be reached."))
-    }
-    .padding(.horizontal, Space.xl)
-  }
+  private var empty: some View { NoBots(link: model.workspace.link) }
 
   // MARK: Going there
 

@@ -25,7 +25,10 @@ struct MacPage: View {
         } else {
           Hero(
             face, state: .done, title: Text("Everything works"),
-            line: Text("Your Mac is connected, and what you see here is up to date."))
+            line: Text(
+              Compat.isPhone
+                ? "Your Mac is connected, and what you see here is up to date."
+                : "Your bots are connected, and what you see here is up to date."))
         }
       }
     } buttons: {

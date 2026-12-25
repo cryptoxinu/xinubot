@@ -30,9 +30,16 @@ struct Sidebar: View {
             rows(model.others)
           }
         }
-        .padding(.bottom, Space.s)
+        .padding(.bottom, Space.l)
       }
       .scrollEdgeEffectStyle(.soft, for: .vertical)
+      // Rows end softly above the foot, not in the middle of a line.
+      .overlay(alignment: .bottom) {
+        LinearGradient(
+          colors: [Tint.side.opacity(0), Tint.side], startPoint: .top, endPoint: .bottom
+        )
+        .frame(height: Space.l).allowsHitTesting(false)
+      }
       .accessibilityIdentifier("roster")
       KeyBanner(workspace: model.workspace).padding(.horizontal, Space.s)
       foot
