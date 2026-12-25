@@ -200,3 +200,38 @@ test('reader.late: an ordinary word leaves its own message alone, and no older o
   await until('it is put right', () => x.text(m.messageId).includes('Hulu'));
   assert.equal(x.text(older.messageId), 'we fly to Crete in summer with the kids');
 });
+
+test('reader.late: messages of two devices are stored in the order in which they came (LC-16)', async (t) => {
+  const reader = new FakeReader();
+  const x = await vaultLab(t, { reader });
+  const thread = x.g.thread();
+  const mac = await x.add('mac');
+  const { promise, resolve } = Promise.withResolvers<string>();
+  reader.answer = ({ text }) => (text === HULU ? promise : 'NONE');
+  const first = x.say(thread, HULU);
+  await until('the reader is asked', () => reader.asked.length === 1);
+  const second = x.say(thread, 'the password is too long', mac);
+  await until('it is asked about the second one', () => reader.asked.length === 2);
+  // The second one is read by now, and would be stored if it did not wait for the first.
+  for (let i = 0; i < 5; i++) await x.phone.call('GET', '/inbox');
+  resolve('marigold');
+  const ids = [(await first).messageId, (await second).messageId];
+  const rows = x.g.rows("SELECT id FROM messages WHERE source = 'owner' ORDER BY id");
+  assert.deepEqual(
+    rows.map((r) => r['id']),
+    ids,
+  );
+});
+
+test('reader.late: a word that stops a run waits for no other message (LC-16)', async (t) => {
+  const reader = new FakeReader();
+  const x = await vaultLab(t, { reader });
+  const thread = x.g.thread();
+  await x.say(thread, 'book a table');
+  const answer = reader.waits();
+  const first = x.say(thread, HULU);
+  await until('the reader is asked', () => reader.asked.length === 1);
+  await x.say(thread, 'stop', await x.add('mac'));
+  answer('NONE');
+  await first;
+});

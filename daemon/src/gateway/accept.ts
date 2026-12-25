@@ -26,6 +26,9 @@ export class OwnerWords {
   readonly #intake: Intake;
   readonly #devices: Devices;
   readonly #late: LateWords;
+  /** For each thread, when the last message that is on its way into the store is there. */
+  readonly #line = new Map<string, Promise<void>>();
+  readonly #done = new WeakMap<Taken, () => void>();
 
   constructor(o: { host: () => Host; intake: Intake; devices: Devices; late: LateWords }) {
     this.#h = o.host;
@@ -45,7 +48,31 @@ export class OwnerWords {
     return this.#intake.take({ ...given, space, thread }, how);
   }
 
+  /**
+   * The same for a message, so that those of one thread are stored in the order in which they came, whichever device
+   * they are from: one may wait two seconds for the reader and the next one not at all. Both are read at the same time.
+   */
+  async takeInOrder(c: CallContext, m: Parameters<OwnerWords['take']>[1]): Promise<Taken> {
+    const before = this.#line.get(m.threadId);
+    const { promise: stored, resolve } = Promise.withResolvers<void>();
+    this.#line.set(m.threadId, stored);
+    const done = (): void => {
+      if (this.#line.get(m.threadId) === stored) this.#line.delete(m.threadId);
+      resolve();
+    };
+    try {
+      const [taken] = await Promise.all([this.take(c, m), before]);
+      this.#done.set(taken, done);
+      return taken;
+    } catch (e) {
+      done();
+      throw e;
+    }
+  }
+
+  /** Each message that was taken ends here or in `accept`. */
   undo(taken: Taken | undefined): Promise<void> {
+    if (taken !== undefined) this.#done.get(taken)?.();
     return this.#intake.undo(taken);
   }
 
@@ -75,6 +102,8 @@ export class OwnerWords {
     const chips = this.write(t, space, taken);
     const accepted = t.acceptOwnerMessage({ ...m, deviceId: c.deviceId, blocks: taken.blocks, chips });
     this.note(t, { messageId: accepted.messageId }, m.threadId, taken);
+    // Whoever waits for this one goes on after the transaction, as that ends in the same turn.
+    this.#done.get(taken)?.();
     this.#devices.ownerActed(t, c.deviceId);
     return accepted;
   }

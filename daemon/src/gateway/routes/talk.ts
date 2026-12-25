@@ -61,8 +61,13 @@ export function mountTalk(p: Parts): void {
     return threadId;
   }
 
-  const said = (q: RouteInput<MessageRequest>, c: CallContext, how?: Again): Promise<Taken> =>
-    words.take(c, { threadId: q.params['id'] ?? '', op: q.body.clientOpId, blocks: q.body.blocks }, how);
+  function said(q: RouteInput<MessageRequest>, c: CallContext, how?: Again): Promise<Taken> {
+    const { clientOpId: op, blocks } = q.body;
+    const m = { ...{ threadId: q.params['id'] ?? '', op }, blocks };
+    // A word that stops a run waits for no other message.
+    const isInLine = how === undefined && h().port('engine').stopsRun(m.threadId, blocks) === null;
+    return isInLine ? words.takeInOrder(c, m) : words.take(c, m, how);
+  }
   mount<RouteInput<MessageRequest>, Accepted>('POST /threads/{id}/messages', {
     prepare: (q, c) => said(q, c),
     undo: (prepared) => words.undo(prepared as Taken | undefined),
