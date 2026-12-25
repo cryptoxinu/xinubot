@@ -6,7 +6,7 @@ import XinuProtocol
 import XinuSync
 
 /// Changes of the rules that hold only once the owner signed them.
-struct WaitingPage: View {
+struct WaitingRulePage: View {
   let workspace: Workspace
   let stage: Stage
   let go: (Place) -> Void

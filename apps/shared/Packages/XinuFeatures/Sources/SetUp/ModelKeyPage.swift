@@ -6,7 +6,7 @@ import XinuProtocol
 import XinuSync
 
 /// One key: whose it is, what it is for, and then who does what with it. One signature ends it.
-struct KeyPage: View {
+struct ModelKeyPage: View {
   let workspace: Workspace
   let roster: RosterModel
   let stage: Stage
