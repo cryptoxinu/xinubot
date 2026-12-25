@@ -1,17 +1,30 @@
 # Where the owner's sentences go
 
-Four sets of sentences for the one call that reads a sentence, `readSentence` in `daemon/src/tasks/route/read.ts`. They
-are the builder's own. The gate of R-374 uses another set of 200, which the auditor wrote and the builder has not seen.
+Sentences for the one call that reads a sentence, `readSentence` in `daemon/src/tasks/route/read.ts`. They are the
+builder's own. The gate of R-374 uses another set of 200, which the auditor wrote and the builder has not seen.
+
+**What counts is "sure and wrong", and it is 0 (R-529).** Code acts alone only where a closed form takes the whole
+sentence, and hands every other one to the model that answers. On the 712 sentences here it is sure of 74 and wrong in
+none. `daemon/test/tasks/sure.test.ts` also makes some thousands of sentences, from templates, objects, fillers and
+typing errors whose home is known, and allows none that is sure and wrong.
+
+**These sets say little about sentences that nobody has seen.** The reader was changed for each of them. On the
+auditor's first 180 its earlier form was sure and wrong in about 22, though all sets here were right. So the guess that
+the table below measures is only what the model gets as a hint.
+
+With a model in the loop the sets run as the suite `task-routes` of `live.yml`: 200 of these sentences, at least 190 in
+their home, and none where code was sure and wrong. `node evals/live/tasks/route.live.ts <file>` takes another set in the
+same form; its list `known` names the tasks that are there. No real model has been measured yet, as there is no key.
+
+- `acts.yaml`: what takes away, renames or takes back.
+- `traps.yaml`: what looks like teaching and is not, or belongs somewhere else than its first words say.
 
 The reader was made to fit `sentences.yaml`. Each of the others was written afterwards and measured once before the
-reader was changed for it, so its first figure says how the reader does with sentences nobody tried on it:
+reader was changed for it. The figures are of the guess, right or wrong, and not of what code does by itself:
 
-| Set | Sentences | Right home at the first try | Now |
-|---|---|---|---|
-| `sentences.yaml` | 200 | 172 | all |
-| `sentences-2.yaml` | 175 | 159 (91%) | all |
-| `sentences-3.yaml`, harder on purpose | 100 | 84 (84%) | 99 |
-| `sentences-4.yaml` | 100 | 98 (98%) | all |
-
-These are figures of the words alone. Where the reader is not sure of a sentence, the model that answers decides in the
-turn it runs anyway.
+| Set                                   | Sentences | Guess right at the first try | Now |
+| ------------------------------------- | --------- | ---------------------------- | --- |
+| `sentences.yaml`                      | 200       | 172                          | all |
+| `sentences-2.yaml`                    | 175       | 159 (91%)                    | all |
+| `sentences-3.yaml`, harder on purpose | 100       | 84 (84%)                     | 99  |
+| `sentences-4.yaml`                    | 100       | 98 (98%)                     | all |

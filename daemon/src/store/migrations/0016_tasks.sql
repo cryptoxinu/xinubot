@@ -2,7 +2,8 @@
 -- Rules: docs/plan/lanes/L89-taught-tasks.md.
 
 -- One row for each statement that has a home, by its place in the message: so a sentence teaches once, however often it
--- is read. It holds no word. `wish`: what a question on a card is about, until it is answered.
+-- is read. It holds no word: `task` is the id of the task, and not the name of its folder. `wish`: what a question on a card
+-- is about, until it is answered.
 CREATE TABLE taught (
   message_id TEXT NOT NULL,
   from_at INTEGER NOT NULL CHECK (from_at >= 0),
