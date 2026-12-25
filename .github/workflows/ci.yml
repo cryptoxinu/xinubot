@@ -58,7 +58,7 @@ jobs:
       - run: pnpm check:workflows
 
   # Our relay, built and tried as its platform runs it. Nothing is published.
-  image:
+  relay:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -97,7 +97,7 @@ jobs:
 
   ci:
     if: always()
-    needs: [static, test, supply, image, history, guard]
+    needs: [static, test, supply, relay, history, guard]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -1,5 +1,6 @@
 import Testing
 import XinuProtocol
+import XinuWords
 
 @Suite("link.words") struct RelayWordsTests {
   private let free = LinkRelay(kind: .free, url: "https://free.example/")

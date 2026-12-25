@@ -4,6 +4,7 @@ import HelperCore
 import ServiceManagement
 import SwiftUI
 import XinuProtocol
+import XinuWords
 
 enum HostWindow: String {
   case setup, pairing, health, permissions, secrets

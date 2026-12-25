@@ -4,6 +4,7 @@ import XinuCards
 import XinuCompat
 import XinuProtocol
 import XinuSync
+import XinuWords
 
 /// "Add your own relay". Nobody needs one. It is done when the Mac and this device have both used it once (rule 22).
 struct OwnRelayPage: View {

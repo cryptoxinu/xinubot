@@ -4,6 +4,7 @@ import XinuCards
 import XinuCompat
 import XinuProtocol
 import XinuSync
+import XinuWords
 
 /// How this device reaches the Mac now, and which relay may help when there is no direct way (R-353).
 struct ConnectionPage: View {

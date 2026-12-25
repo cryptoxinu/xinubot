@@ -1,4 +1,5 @@
 import Foundation
+import XinuProtocol
 
 /// The words for the relays, the same in the apps and in the menu of Xinu Host (R-353).
 extension LinkChoice {

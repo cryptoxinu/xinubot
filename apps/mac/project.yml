@@ -32,6 +32,7 @@ targets:
       - package: HelperCore
       - package: DaemonHost
       - package: XinuProtocol
+        products: [XinuProtocol, XinuWords]
       - target: XinuStop
         embed: true
         codeSign: true
