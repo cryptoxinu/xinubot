@@ -37,5 +37,7 @@ test('built-app: a release without its embedder finds by words, and Health says 
   assert.equal(asked.length, 2);
   for (const a of asked) assert.ok(holdsWithin(a.items, a.value, 10), `${a.ask}: ${a.items.join(' / ')}`);
   assert.match((await x.embedderHealth()) ?? '', /by words alone/);
+  // The daemon keeps its store to itself, and the rows are counted while it runs.
+  assert.ok((x.withoutVector() ?? 0) > 50, `${x.withoutVector()} rows without a vector`);
   await x.stop();
 });

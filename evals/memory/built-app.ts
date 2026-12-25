@@ -10,7 +10,7 @@
  */
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { cpSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -254,20 +254,33 @@ export class BuiltApp {
     }
   }
 
-  /** Rows that the daemon makes vectors for and that have none, as `missingFrom` in the daemon counts them. */
-  #without(): number {
-    const db = new DatabaseSync(join(this.#data, 'xinu.db'), { readOnly: true });
+  /**
+   * Rows that the daemon makes vectors for and that have none, as `missingFrom` in the daemon counts them. The daemon
+   * keeps its store to itself while it runs, so this reads a copy; null when a write fell between its two files.
+   */
+  withoutVector(): number | null {
+    const copy = mkdtempSync(join(tmpdir(), 'xinu-count-'));
     try {
-      const row = db
-        .prepare(
-          `SELECT (SELECT count(*) FROM facts WHERE id NOT IN (SELECT item FROM vectors)) +
-                  (SELECT count(*) FROM chunks WHERE kind NOT IN ('document', 'pending')
-                     AND id NOT IN (SELECT item FROM vectors)) AS n`,
-        )
-        .get();
-      return Number(row?.['n']);
+      for (const name of ['xinu.db', 'xinu.db-wal'])
+        if (existsSync(join(this.#data, name))) cpSync(join(this.#data, name), join(copy, name));
+      const db = new DatabaseSync(join(copy, 'xinu.db'));
+      try {
+        const row = db
+          .prepare(
+            `SELECT (SELECT count(*) FROM facts WHERE id NOT IN (SELECT item FROM vectors)) +
+                    (SELECT count(*) FROM chunks WHERE kind NOT IN ('document', 'pending')
+                       AND id NOT IN (SELECT item FROM vectors)) AS n`,
+          )
+          .get();
+        return Number(row?.['n']);
+      } finally {
+        db.close();
+      }
+    } catch (e) {
+      if ((e as { code?: string }).code !== 'ERR_SQLITE_ERROR') throw e;
+      return null;
     } finally {
-      db.close();
+      rmSync(copy, GONE);
     }
   }
   /** Waits until the daemon has made the vectors of the month, as it does whenever the embedder is awake. */
@@ -275,13 +288,15 @@ export class BuiltApp {
     const began = performance.now();
     let asked = began;
     let last = -1;
-    for (let left = this.#without(); left > 0; left = this.#without()) {
+    for (let left = this.withoutVector(); left !== 0; left = this.withoutVector()) {
       const at = performance.now();
-      if (left !== last) say(`${Math.round((at - began) / 1000)} s: ${left} rows without a vector`);
-      last = left;
+      if (left !== null && left !== last) {
+        say(`${Math.round((at - began) / 1000)} s: ${left} rows without a vector`);
+        last = left;
+      }
       if (at - began > VECTORS_MS) {
         const faults = this.#lines.filter((l) => /"level":"(?:error|warn)"/.test(l)).slice(-12);
-        throw new Error(`${left} rows still have no vector\n${faults.join('\n')}\n${this.#tail()}`);
+        throw new Error(`${last} rows still have no vector\n${faults.join('\n')}\n${this.#tail()}`);
       }
       if (at - asked > AWAKE_MS) {
         asked = at;
