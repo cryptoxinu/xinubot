@@ -59,6 +59,8 @@ export type Waiting =
       again?: Again;
       /** A part of Xinu Bot asks for it by itself, for this thing of its own (`PolicyChanges.offer`). */
       about?: string;
+      /** The account whose words are among the items, so that they go when it is forgotten. */
+      account?: string;
     } & Partial<Asked>)
   | { of: 'folder'; item: FolderItem }
   | ({ of: 'grant' } & NewGrant)

@@ -25,7 +25,7 @@ enum ConnectorPart: CardPart {
       guard parts.count == 2 else { return nil }
       switch parts[0] {
       case "connector_changed": act = "Look at its tools"
-      case "connector_stopped", "connector_files_changed": act = "Open it"
+      case "connector_stopped", "connector_files_changed", "connector_restless": act = "Open it"
       default: return nil
       }
       server = parts[1]

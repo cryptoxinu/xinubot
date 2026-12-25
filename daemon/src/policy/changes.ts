@@ -199,9 +199,9 @@ export class PolicyChanges {
   /**
    * What a part of Xinu Bot asks the owner for by itself. `about` names the thing it speaks of: for each there is one
    * change at most, and it is always what is wanted now, over the rules of now. Without items nothing is wanted any more.
-   * Null also when the owner has declined exactly this a short while ago.
+   * Null also when the owner has declined exactly this a short while ago. `account`: whose words the items hold.
    */
-  offer(t: Tx, about: string, given: readonly SettingItem[]): string | null {
+  offer(t: Tx, about: string, given: readonly SettingItem[], account?: string): string | null {
     const items = given.length === 0 ? [] : settingItems(given.map((i) => ({ ...i })));
     const version = policyVersion(t);
     let open: string | null = null;
@@ -212,6 +212,7 @@ export class PolicyChanges {
       if (open === null && stands) open = id;
       else this.#settle(t, id, 'lapsed', null);
     }
+    this.#dropLapsed(t, about);
     if (open !== null || items.length === 0) return open;
     const declined = t
       .prepare(
@@ -222,8 +223,14 @@ export class PolicyChanges {
     if (declined.some((x) => sameJson(itemsOf(JSON.parse(String(x['source'])) as Waiting), items)))
       return null;
     checkItems(t, items);
-    const waiting = { of: 'items' as const, items, policyVersion: version, about };
+    const whose = account === undefined ? {} : { account };
+    const waiting = { of: 'items' as const, items, policyVersion: version, about, ...whose };
     return this.#keep(t, waiting, itemsText(t, waiting)).pendingId;
+  }
+  /** Of what was asked for about one thing and is out of date, the last is kept: a device may still show it. */
+  #dropLapsed(t: Tx, about: string): void {
+    const lapsed = `FROM proposals WHERE kind = 'rule' AND state = 'lapsed' AND json_extract(source, '$.about') = ?1`;
+    t.prepare(`DELETE ${lapsed} AND rowid < (SELECT max(rowid) ${lapsed})`).run([about]);
   }
   /** The change that waits about this thing. */
   offered(r: Reader, about: string): string | null {

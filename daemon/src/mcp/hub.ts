@@ -56,7 +56,7 @@ export interface HubParts extends Omit<Beginning, 'settle'> {
   audit: () => AuditSink;
   grants: () => Pick<Grants, 'revoke'> | null;
   states: () => Pick<ActionStates, 'supersede'>;
-  connections: () => Pick<Connections, 'ask' | 'use' | 'check' | 'remove'>;
+  connections: () => Pick<Connections, 'ask' | 'use' | 'check' | 'remove' | 'pause'>;
   http: Http;
   copies: PinnedCopies;
   locals: LocalServers;
@@ -544,6 +544,13 @@ export class McpHub implements DeferredSource, HubPart {
       tellOwner(t, this.#p.clock, s, 'connector_stopped', text);
       this.#audit(t, server, 'rests', { why });
     });
+  }
+  /** Only the owner lets it go on. Its last sheet stays, and stands still now. */
+  restless(t: Tx, s: Server): void {
+    this.#p.connections().pause(t, s.id);
+    const text = `${s.label} changed its tools three times within an hour, so Xinu Bot has paused it. You can let it go on under Connections.`;
+    tellOwner(t, this.#p.clock, s, 'connector_restless', text);
+    this.#audit(t, s.server, 'restless');
   }
   changed(server: string): void {
     this.#p.lists.flag(server);

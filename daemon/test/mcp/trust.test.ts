@@ -10,6 +10,7 @@ import { CANARIES, type HostileCase } from '../fakes/obedient-model.ts';
 import { fakeServer, said, writeStdioServer } from '../fakes/mcp-server.ts';
 import { hostBeside, putBack, rowsOf } from '../support/host-beside.ts';
 import { type McpTest, mcpStart, withTool, words } from '../support/mcp-start.ts';
+import type { Called } from '../../src/tools/types.ts';
 import { BOTH, PRIVATE, TAINTED } from '../support/policy-start.ts';
 import { NO_LABELS, tempRoot } from '../support/temp-store.ts';
 
@@ -277,7 +278,7 @@ test('tools.changed: the sheet shows each word that a bot will read, also of a s
     ],
   ] as const) {
     s.tools = [{ ...tool, ...changed }, { name: 'find_notes' }];
-    await x.clock.advance(6 * 60_000);
+    await x.clock.advance(31 * 60_000);
     const w = await x.atWork({ thread: x.thread() });
     await x.call(w, 'mcp:tasks:find_notes');
     await w.end();
@@ -293,6 +294,59 @@ test('tools.changed: the sheet shows each word that a bot will read, also of a s
   await x.rest();
   await x.sign(id);
   assert.match(words(await x.search(w, 'write note')), /write_note/);
+});
+
+test('tools.restless: a server with other tools at each look is paused at the third change, and leaves one old sheet', async (t) => {
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web, { tools: [{ name: 'list_tasks' }, { name: 'find_notes' }] });
+  const id = await x.ready(s, {
+    change: (i) => (i.key.split(':').length === 3 ? { ...i, value: { ...i.value, effect: 'read' } } : i),
+  });
+  let n = 0;
+  /** Another day, or a few minutes later: a bot uses the server, which has other words by now. */
+  const look = async (after: number): Promise<Called> => {
+    s.tools = [{ name: 'list_tasks', description: `It is look ${String((n += 1))}` }, { name: 'find_notes' }];
+    await x.clock.advance(after);
+    const w = await x.atWork({ thread: x.thread() });
+    const called = await x.call(w, 'mcp:tasks:find_notes');
+    await w.end();
+    await x.rest();
+    return called;
+  };
+  const isPaused = (): boolean => x.mcp(id).account.paused;
+  const notices = () => x.cards('notice').filter((c) => /connector_restless/.test(JSON.stringify(c.body)));
+  // Whoever repairs a server now and then is let be, however often it comes to.
+  for (let i = 0; i < 4; i += 1) assert.match(words(await look(31 * 60_000)), /is done/);
+  assert.deepEqual([isPaused(), notices().length], [false, 0]);
+
+  await x.clock.advance(61 * 60_000);
+  await look(6 * 60_000);
+  await look(6 * 60_000);
+  assert.equal(isPaused(), false);
+  await look(6 * 60_000);
+  assert.equal(isPaused(), true);
+  assert.equal(notices().length, 1);
+  assert.match(JSON.stringify(notices()[0]?.body), /tasks changed its tools three times within an hour, so/i);
+  // It is asked for nothing more, and the last sheet stands still so that it can be read.
+  const asked = s.messages.length;
+  assert.equal((await look(6 * 60_000)).isError, true);
+  assert.equal(s.messages.length, asked);
+  assert.match((await x.sheet(id))?.diff ?? '', /It is look 7/);
+  const states = x.read((r) =>
+    r
+      .prepare(`SELECT state FROM proposals WHERE source ->> 'about' = 'mcp:tasks' ORDER BY rowid`)
+      .all()
+      .map((p) => p['state']),
+  );
+  assert.deepEqual(states, ['accepted', 'lapsed', 'open']);
+
+  // Once the owner lets it go on, it is counted anew, and said anew.
+  await x.resume(id);
+  await look(0);
+  await look(6 * 60_000);
+  assert.equal(isPaused(), false);
+  await look(6 * 60_000);
+  assert.equal(isPaused(), true);
 });
 
 test('resources: a bot reads what a server names itself, and no other address', async (t) => {

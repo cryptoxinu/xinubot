@@ -85,7 +85,10 @@ export function mcpModule(o: McpOptions): DaemonModule {
         onChanged: (server) => made.changed(server),
         onSpoiled: (s) => made.spoiled(s),
       });
-      const lists = new Lists({ store, clock, clean });
+      const lists = new Lists({
+        ...{ store, clock, clean },
+        onRestless: (t, s) => made.restless(t, s),
+      });
       const changes = () => h.port('policyChanges');
       const bots = (r: Reader) => h.port('botList').list(r as never);
       const sheets = new Sheets({ clock, changes, bots });

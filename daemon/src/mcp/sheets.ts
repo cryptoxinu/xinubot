@@ -72,7 +72,7 @@ export class Sheets {
   /** In the transaction that changed something of it. Gives the change that waits. */
   settle(t: Tx, s: Server): string | null {
     const items = this.#wanted(t, s);
-    const id = this.#p.changes().offer(t, keyOf(s.server), items);
+    const id = this.#p.changes().offer(t, keyOf(s.server), items, s.id);
     this.#tell(t, s, id === null ? [] : items);
     return id;
   }

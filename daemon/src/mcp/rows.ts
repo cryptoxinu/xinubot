@@ -40,6 +40,8 @@ export interface ServerConfig {
   connecting?: true;
   /** Of which change of its tools the owner has been told. */
   told?: string;
+  /** When it offered other tools than before, within the last hour. */
+  changed?: number[];
 }
 export interface Server extends ServerConfig {
   account: Account;
