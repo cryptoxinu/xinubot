@@ -32,6 +32,8 @@ enum Preparation {
     var copy: PickedFile?
     /// The file itself tells where it was taken. Its copy never does.
     var hasPlace = false
+    /// The file itself names the camera or its owner.
+    var hasNotes = false
   }
 
   /// `lend` puts a film where the system can read it, for it opens films only as files.
@@ -59,13 +61,15 @@ enum Preparation {
     guard count > 0 else { return nil }
     let first = CGImageSourceGetPrimaryImageIndex(source)
     var ready = Ready(type: type, isPicture: true)
-    ready.hasPlace = (type == .tiff ? 0..<count : first..<first + 1).contains {
-      hasPlace(notes(source, $0))
-    }
+    let told = (type == .tiff ? 0..<count : first..<first + 1).map { notes(source, $0) }
+    ready.hasPlace = told.contains(where: hasPlace)
+    ready.hasNotes = told.contains(where: hasNotes)
     if count > 1, moves(type) {
-      // It goes as it moves. Only a GIF can have its notes taken out here.
-      if type == .gif, let plain = withoutNotes(gif: file.data), plain.count < file.data.count {
-        ready.copy = PickedFile(data: plain, name: file.name, type: .gif)
+      // It goes as it moves, without its notes where they can be taken out.
+      let plain = withoutNotes(
+        file.data, type, orientation: told[0][kCGImagePropertyOrientation] as? Int ?? 1)
+      if let plain, plain.count < file.data.count {
+        ready.copy = PickedFile(data: plain, name: file.name, type: type)
       }
       return ready
     }
@@ -103,6 +107,25 @@ enum Preparation {
         kCGImagePropertyIPTCProvinceState, kCGImagePropertyIPTCCountryPrimaryLocationName,
         kCGImagePropertyIPTCContentLocationName,
       ].contains { words[$0] != nil }
+  }
+
+  private static func hasNotes(_ about: [CFString: Any]) -> Bool {
+    let telling: [CFString: [CFString]] = [
+      kCGImagePropertyTIFFDictionary: [
+        kCGImagePropertyTIFFMake, kCGImagePropertyTIFFModel, kCGImagePropertyTIFFArtist,
+      ],
+      kCGImagePropertyExifDictionary: [
+        kCGImagePropertyExifCameraOwnerName, kCGImagePropertyExifBodySerialNumber,
+        kCGImagePropertyExifLensModel, kCGImagePropertyExifLensSerialNumber,
+      ],
+      kCGImagePropertyExifAuxDictionary: [
+        kCGImagePropertyExifAuxOwnerName, kCGImagePropertyExifAuxSerialNumber,
+      ],
+    ]
+    return telling.contains { kind, names in
+      let words = about[kind] as? [CFString: Any] ?? [:]
+      return names.contains { words[$0] != nil }
+    }
   }
 
   /// The longer side of the copy.
@@ -207,52 +230,5 @@ enum Preparation {
     if !taken.isEmpty { options[kCGImagePropertyExifDictionary] = taken }
     CGImageDestinationAddImage(file, image, options as CFDictionary)
     return CGImageDestinationFinalize(file) ? data as Data : nil
-  }
-
-  /// A GIF is a row of blocks. Its remarks, and what an app wrote for itself, are left out, and each picture stays as it
-  /// is. Nil when the row is broken.
-  static func withoutNotes(gif: Data) -> Data? {
-    let bytes = [UInt8](gif)
-    var kept: [UInt8] = []
-    var at = 0
-    func table(_ flags: UInt8) -> Int { flags & 0x80 == 0 ? 0 : 3 << (Int(flags & 7) + 1) }
-    /// Past the pieces that follow, each with its length before it.
-    func past(_ start: Int) -> Int? {
-      var next = start
-      while next < bytes.count {
-        if bytes[next] == 0 { return next + 1 }
-        next += Int(bytes[next]) + 1
-      }
-      return nil
-    }
-    guard bytes.count > 13 else { return nil }
-    at = 13 + table(bytes[10])
-    guard at < bytes.count else { return nil }
-    kept += bytes[..<at]
-    while at < bytes.count {
-      let start = at
-      switch bytes[at] {
-      case 0x3b: return Data(kept + [0x3b])
-      case 0x2c:
-        guard at + 10 < bytes.count,
-          let end = past(at + 11 + table(bytes[at + 9])), end <= bytes.count
-        else { return nil }
-        at = end
-        kept += bytes[start..<at]
-      case 0x21:
-        guard at + 2 < bytes.count, let end = past(at + 2) else { return nil }
-        at = end
-        let isRemark = bytes[start + 1] == 0xfe
-        // How often it runs is the one thing of this kind that belongs to the picture.
-        let runs = [Array("NETSCAPE2.0".utf8), Array("ANIMEXTS1.0".utf8)]
-        let isForeign =
-          bytes[start + 1] == 0xff
-          && !runs.contains(Array(bytes[start..<end].dropFirst(3).prefix(11)))
-        if !isRemark, !isForeign { kept += bytes[start..<at] }
-      default: return nil
-      }
-    }
-    // Some programs leave the last byte out.
-    return Data(kept + [0x3b])
   }
 }

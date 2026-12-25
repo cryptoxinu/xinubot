@@ -45,7 +45,11 @@ struct AttachmentTile: View {
         Menu {
           Toggle(isOn: original) {
             Label("Send original", systemImage: "camera.aperture")
-            if composer.hasPlace(at: index) { Text(Self.withPlace) }
+            if composer.hasPlace(at: index) {
+              Text(Self.withPlace)
+            } else if composer.hasNotes(at: index) {
+              Text(Self.withNotes)
+            }
           }
           Button("Remove", systemImage: "trash", role: .destructive) { composer.remove(at: index) }
         } label: {
@@ -76,14 +80,20 @@ struct AttachmentTile: View {
   }
 
   static let withPlace: LocalizedStringKey = "The place where it was taken goes along."
+  static let withNotes: LocalizedStringKey = "What the camera noted about itself goes along."
 
   private var state: Text {
-    switch (isOriginal, composer.goesWithPlace(at: index)) {
-    case (true, true): Text("Original, with the place where it was taken")
-    case (true, false): Text("Original")
-    case (false, true): Text("With the place where it was taken")
-    case (false, false): Text(verbatim: "")
+    if composer.goesWithPlace(at: index) {
+      return isOriginal
+        ? Text("Original, with the place where it was taken")
+        : Text("With the place where it was taken")
     }
+    if composer.goesWithNotes(at: index) {
+      return isOriginal
+        ? Text("Original, with what the camera noted about itself")
+        : Text("With what the camera noted about itself")
+    }
+    return isOriginal ? Text("Original") : Text(verbatim: "")
   }
 
   private var isOriginal: Bool { composer.isOriginal(at: index) }

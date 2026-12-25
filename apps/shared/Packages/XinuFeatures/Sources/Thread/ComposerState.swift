@@ -27,6 +27,9 @@ final class ComposerState {
   var originals: [Sha256: PickedOriginal] = [:]
   /// What does not go with the message, said once for it.
   var leftOut: String?
+  /// So many picked files never came: the phone was locked or the app ended while they were read. It stays until the
+  /// owner picks again, sends without them or takes the rest away.
+  var lost = 0
 
   /// By the file that is on its way: where it comes from, and the try that goes on.
   @ObservationIgnored var works: [Reading.ID: (item: PickedItem, work: Task<Void, Never>)] = [:]
@@ -88,6 +91,9 @@ final class ComposerState {
     }
     isHydrated = true
     other = stored.other
+    lost = stored.awaited
+    // With nothing left to send it is said this once.
+    if lost > 0, stored.text.isEmpty { tellAwaited() }
     if text.isEmpty, attachments.isEmpty { show(stored.text) } else { showFirst(stored.text) }
     await learnOriginals()
   }
@@ -158,6 +164,19 @@ final class ComposerState {
     guard isHydrated else { return }
     let unsent = UnsentText(text: text, ranges: ranges, attachments: attachments)
     save { [id] in await $0.ownerState.type(unsent, in: id) }
+    if unsent.isEmpty { forgetLost() }
+  }
+
+  /// The store knows how many files are read for this text, for the case that the app ends before they are here.
+  func tellAwaited() {
+    let count = readings.count
+    save { [id] in try? await $0.store.expect(count, in: id) }
+  }
+
+  func forgetLost() {
+    guard lost > 0 else { return }
+    lost = 0
+    tellAwaited()
   }
 
   func quote(_ words: String) {
@@ -228,6 +247,7 @@ final class ComposerState {
         try await $0.send(blocks, in: thread ?? id, typed: kept, from: id)
       }.value
       forgetFiles(kept.attachments)
+      forgetLost()
     } catch {
       leftOut = note
       showFirst(kept)
@@ -237,7 +257,7 @@ final class ComposerState {
 
   /// The message comes back into the composer, before what is there now. One that has begun to leave stays where it is.
   func takeBack(_ item: OutboxItem) async {
-    guard item.files.count + attachments.count <= Self.mostFiles else {
+    guard item.files.count + attachments.count + readings.count <= Self.mostFiles else {
       problem = "One message takes \(Self.mostFiles) files at most."
       return
     }

@@ -31,9 +31,12 @@ struct Composer: View {
         Text(problem).font(Letters.small).foregroundStyle(Tint.danger)
           .accessibilityIdentifier("composer.problem")
       }
+      if composer.lost > 0 { note(Self.lost(composer.lost), id: "composer.lost") }
       if let leftOut = composer.leftOut { note(Text(leftOut), id: "composer.left_out") }
       if composer.attachments.indices.contains(where: composer.goesWithPlace) {
         note(Text(AttachmentTile.withPlace), id: "composer.place")
+      } else if composer.attachments.indices.contains(where: composer.goesWithNotes) {
+        note(Text(AttachmentTile.withNotes), id: "composer.notes")
       }
       if let late = composer.readings.first(where: { $0.state == .late }) {
         note(Self.late(isPhoto: late.isPhoto), id: "composer.late_note")
@@ -70,6 +73,12 @@ struct Composer: View {
   /// Something about the files that the owner should know before Send.
   private func note(_ words: Text, id: String) -> some View {
     words.font(Letters.small).foregroundStyle(Tint.text2).accessibilityIdentifier(id)
+  }
+
+  static func lost(_ count: Int) -> Text {
+    count == 1
+      ? Text("1 file was not added. Pick it again.")
+      : Text("\(count) files were not added. Pick them again.")
   }
 
   private static func late(isPhoto: Bool) -> Text {

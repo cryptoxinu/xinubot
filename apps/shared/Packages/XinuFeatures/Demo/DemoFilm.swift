@@ -4,14 +4,22 @@
   import Foundation
 
   extension DemoPictures {
-    /// A second of a film in grey, with the place as a phone writes it.
-    public static func film(hasPlace: Bool) async throws -> Data {
+    /// Where a film can tell its place.
+    public enum FilmPlace: Sendable {
+      /// As a phone writes it.
+      case film
+      /// In the notes of its only track, as few programs do.
+      case track
+    }
+
+    /// A second of a film in grey.
+    public static func film(place told: FilmPlace? = nil) async throws -> Data {
       let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
       defer { try? FileManager.default.removeItem(at: folder) }
       let place = folder.appending(path: "film.mov")
       let writer = try AVAssetWriter(outputURL: place, fileType: .mov)
-      if hasPlace {
+      if told == .film {
         let item = AVMutableMetadataItem()
         item.identifier = .quickTimeMetadataLocationISO6709
         item.dataType = kCMMetadataDataType_QuickTimeMetadataLocation_ISO6709 as String
@@ -24,6 +32,13 @@
         outputSettings: [
           AVVideoCodecKey: AVVideoCodecType.jpeg, AVVideoWidthKey: 320, AVVideoHeightKey: 240,
         ])
+      if told == .track {
+        let item = AVMutableMetadataItem()
+        item.identifier = .quickTimeUserDataLocationISO6709
+        item.dataType = kCMMetadataBaseDataType_UTF8 as String
+        item.value = "+12.5000+045.5000/" as NSString
+        input.metadata = [item]
+      }
       let frames = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input)
       writer.add(input)
       guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }

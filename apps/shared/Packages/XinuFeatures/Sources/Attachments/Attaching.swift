@@ -39,6 +39,8 @@ extension ComposerState {
     await hydrate()
     let taken = items.prefix(room).map { (item: $0, reading: Reading(isPhoto: $0.isPhoto)) }
     readings += taken.map(\.reading)
+    lost = 0
+    tellAwaited()
     var troubles: [String] = []
     if items.count > taken.count {
       troubles.append("One message takes \(Self.mostFiles) files at most.")
@@ -99,9 +101,9 @@ extension ComposerState {
     } catch { trouble = .unread }
     guard !Task.isCancelled else { return nil }
     switch (readings.first { $0.id == id }?.state ?? .awaited, trouble) {
-    case (.awaited, _), (_, nil): end(id)
+    case (.awaited, _), (_, nil): letGo(id)
     case (_, .words(let words)):
-      end(id)
+      letGo(id)
       problem = words
     case (_, .unread): change(id, to: .late)
     }
@@ -120,12 +122,16 @@ extension ComposerState {
       // One that is too large to be sent goes as its copy, and there is nothing to choose.
       if file.data.count <= Workspace.largestFile, file.data != copy.data {
         try await know(
-          PickedOriginal(original: try await keep(whole), copy: block, hasPlace: ready.hasPlace))
+          PickedOriginal(
+            original: try await keep(whole), copy: block, hasPlace: ready.hasPlace,
+            hasNotes: ready.hasNotes))
       }
     } else {
       block = try await keep(whole)
-      if ready.hasPlace {
-        try await know(PickedOriginal(original: block, copy: nil, hasPlace: true))
+      if ready.hasPlace || ready.hasNotes {
+        try await know(
+          PickedOriginal(
+            original: block, copy: nil, hasPlace: ready.hasPlace, hasNotes: ready.hasNotes))
       }
     }
     if Task.isCancelled {
@@ -160,6 +166,13 @@ extension ComposerState {
     works[id] = nil
   }
 
+  /// It does not come, so nobody awaits it.
+  private func letGo(_ id: Reading.ID) {
+    guard readings.contains(where: { $0.id == id }) else { return }
+    end(id)
+    tellAwaited()
+  }
+
   /// One more try for a file that did not come. The message goes on without it.
   func readAgain(_ id: Reading.ID) {
     guard let (item, old) = works[id] else { return }
@@ -170,7 +183,7 @@ extension ComposerState {
 
   func stopReading(_ id: Reading.ID) {
     works[id]?.work.cancel()
-    end(id)
+    letGo(id)
   }
 
   /// The same file can be there twice, so it is its place that counts.
@@ -196,9 +209,15 @@ extension ComposerState {
   /// The original of this one tells where it was taken.
   func hasPlace(at index: Int) -> Bool { picked(at: index)?.hasPlace == true }
 
+  /// The original of this one names the camera or its owner.
+  func hasNotes(at index: Int) -> Bool { picked(at: index)?.hasNotes == true }
+
   /// It tells so as it goes now.
-  func goesWithPlace(at index: Int) -> Bool {
-    hasPlace(at: index) && picked(at: index)?.original.blob == attachments[index].blob
+  func goesWithPlace(at index: Int) -> Bool { hasPlace(at: index) && goesAsPicked(at: index) }
+  func goesWithNotes(at index: Int) -> Bool { hasNotes(at: index) && goesAsPicked(at: index) }
+
+  private func goesAsPicked(at index: Int) -> Bool {
+    picked(at: index)?.original.blob == attachments[index].blob
   }
 
   /// As the owner picked it, with all that the camera noted.

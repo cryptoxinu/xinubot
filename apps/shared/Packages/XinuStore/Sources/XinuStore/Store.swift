@@ -120,6 +120,9 @@ public final class Store: Sendable {
           CREATE INDEX originals_copy ON originals (copy);
           """)
     }
+    migrator.registerMigration("awaited") { db in
+      try db.execute(sql: "ALTER TABLE composer ADD COLUMN awaited INTEGER NOT NULL DEFAULT 0")
+    }
     return migrator
   }
 }

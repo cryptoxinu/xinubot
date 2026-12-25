@@ -212,6 +212,88 @@ import XinuSync
     #expect(model.attachments.isEmpty && model.problem == nil && gate.asked == 1)
   }
 
+  /// The phone locks itself while the third of five photos still comes from iCloud (FP-15).
+  @Test(arguments: [false, true])
+  func whatTheLockCutOffIsSaid(isHeld: Bool) async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let session = TestSession()
+    let demo = try await Demo(
+      session: session, mirror: FolderVault(folder: folder), pace: .milliseconds(1))
+    /// Locks the phone when it is open, and opens it.
+    func opened() async throws -> Workspace {
+      if case .open = demo.client.phase {
+        session.send(.locked)
+        try await eventually("locked") {
+          if case .locked = demo.client.phase { true } else { false }
+        }
+        await demo.client.unlock()
+      } else {
+        await demo.client.start()
+      }
+      guard case .open(let workspace) = demo.client.phase else { throw CancellationError() }
+      return workspace
+    }
+    var workspace = try await opened()
+    let talk = try await talk(workspace)
+    var (model, close) = try await screen(talk, workspace)
+    model.text = "all five"
+    let first = model
+    let reading = Task { await first.take((0..<5).map { photo($0, held: isHeld && $0 == 2) }) }
+    if isHeld {
+      try await eventually("the third is read") { gate.asked == 1 }
+    } else {
+      await reading.value
+    }
+    #expect(model.composer.lost == 0)
+    let here = isHeld ? 2 : 5
+    try await eventually("the others are kept") {
+      try await workspace.store.composer(talk).text.attachments.count == here
+    }
+    close()
+
+    // It is still said after a second lock.
+    for _ in 0..<2 {
+      workspace = try await opened()
+      (model, close) = try await screen(talk, workspace)
+      try await eventually("the words are there") { model.text == "all five" }
+      #expect(model.attachments.count == here && model.composer.readings.isEmpty)
+      #expect(model.composer.lost == 5 - here)
+      close()
+    }
+    gate.open()
+    guard isHeld else { return }
+
+    // Picking them again answers it, and so does sending without them.
+    await model.take([photo(2)])
+    #expect(model.composer.lost == 0 && model.attachments.count == 3)
+    try await eventually("nothing is awaited") {
+      try await workspace.store.composer(talk).awaited == 0
+    }
+    workspace = try await opened()
+    (model, close) = try await screen(talk, workspace)
+    defer { close() }
+    try await eventually("three are there") { model.attachments.count == 3 }
+    #expect(model.composer.lost == 0)
+  }
+
+  /// One that was late when the message went is still missing. With nothing else unsent it is said once.
+  @Test func aLatePhotoThatNeverCameIsSaidOnce() async throws {
+    let (_, workspace) = try await open()
+    let talk = try await talk(workspace)
+    try await workspace.store.expect(1, in: talk)
+    let (model, close) = try await screen(talk, workspace)
+    defer { close() }
+    try await eventually("it is said") { model.composer.lost == 1 }
+    try await eventually("and not again") {
+      try await workspace.store.composer(talk).awaited == 0
+    }
+    model.text = "without it"
+    #expect(model.composer.lost == 1)
+    await model.send()
+    #expect(model.composer.lost == 0)
+  }
+
   /// What goes with its place says so, also on a screen that was opened later.
   @Test func theOriginalIsKnownOnEveryScreen() async throws {
     let (_, workspace) = try await open()

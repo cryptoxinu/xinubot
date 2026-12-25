@@ -10,11 +10,16 @@ public struct PickedOriginal: Codable, Sendable, Equatable {
   public let copy: AttachmentBlock?
   /// The original tells where it was taken.
   public let hasPlace: Bool
+  /// The original names the camera or its owner. Nil for one that was picked before this was looked for.
+  public let hasNotes: Bool?
 
-  public init(original: AttachmentBlock, copy: AttachmentBlock?, hasPlace: Bool) {
+  public init(
+    original: AttachmentBlock, copy: AttachmentBlock?, hasPlace: Bool, hasNotes: Bool = false
+  ) {
     self.original = original
     self.copy = copy
     self.hasPlace = hasPlace
+    self.hasNotes = hasNotes
   }
 }
 

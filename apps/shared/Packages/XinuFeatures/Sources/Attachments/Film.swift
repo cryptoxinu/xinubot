@@ -44,11 +44,12 @@ enum Film {
     }
   }
 
-  /// Written once for the whole film, or again and again while the camera moved.
+  /// Written once for the whole film or for one of its tracks, or again and again while the camera moved.
   private static func tellsPlace(_ film: AVURLAsset) async -> Bool {
-    let once = (try? await film.load(.metadata)) ?? []
-    if once.contains(where: { $0.identifier.map(isPlace) ?? false }) { return true }
-    for track in (try? await film.loadTracks(withMediaType: .metadata)) ?? [] {
+    if namesPlace((try? await film.load(.metadata)) ?? []) { return true }
+    for track in (try? await film.load(.tracks)) ?? [] {
+      if namesPlace((try? await track.load(.metadata)) ?? []) { return true }
+      guard track.mediaType == .metadata else { continue }
       for format in (try? await track.load(.formatDescriptions)) ?? [] {
         let names =
           CMMetadataFormatDescriptionGetIdentifiers(format) as? [String] ?? []
@@ -56,6 +57,10 @@ enum Film {
       }
     }
     return false
+  }
+
+  private static func namesPlace(_ notes: [AVMetadataItem]) -> Bool {
+    notes.contains { $0.identifier.map(isPlace) ?? false }
   }
 
   /// Each format has a name of its own for it: a location, `©xyz` or `loci`.

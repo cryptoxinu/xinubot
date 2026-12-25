@@ -13,6 +13,8 @@ public struct ComposerText: Sendable, Equatable {
   /// until this device's own text is gone: then it takes the empty field.
   public var other: UnsentText?
   public var otherRev: Int?
+  /// So many files were picked and are not here yet. Whoever finds some that nobody reads any more has lost them.
+  public var awaited = 0
 
   public static let empty = ComposerText(
     text: UnsentText(text: "", ranges: [], attachments: []), baseRev: 0, dirty: false, other: nil)
@@ -124,10 +126,17 @@ extension Store {
     }
   }
 
-  /// A file that was read goes to what stands here now, whoever wrote it. It takes no word away.
+  /// So many files are being read for this text. The app can be locked or ended before they are here.
+  public func expect(_ count: Int, in thread: ThreadId) async throws {
+    try await change(thread) { $0.awaited = count }
+  }
+
+  /// A file that was read goes to what stands here now, whoever wrote it. It takes no word away. In the same step one
+  /// less is awaited.
   public func add(_ file: AttachmentBlock, in thread: ThreadId) async throws {
     try await change(thread) {
       $0.text.attachments.append(file)
+      $0.awaited = max(0, $0.awaited - 1)
       $0.dirty = true
     }
   }
@@ -191,12 +200,12 @@ extension Store {
     }
     try db.execute(
       sql: """
-        INSERT OR REPLACE INTO composer (thread_id, base_rev, dirty, json, other, other_rev)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT OR REPLACE INTO composer (thread_id, base_rev, dirty, json, other, other_rev, awaited)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
       arguments: [
         thread, value.baseRev, value.dirty, try encoded(value.text), try value.other.map(encoded),
-        value.otherRev,
+        value.otherRev, value.awaited,
       ])
   }
 }
@@ -210,7 +219,7 @@ func composer(_ thread: ThreadId, _ db: Database) throws -> ComposerText {
     text: try decoded(UnsentText.self, row["json"]), baseRev: row["base_rev"],
     dirty: row["dirty"],
     other: try (row["other"] as String?).map { try decoded(UnsentText.self, $0) },
-    otherRev: row["other_rev"])
+    otherRev: row["other_rev"], awaited: row["awaited"])
 }
 
 func state(_ db: Database, _ key: String) throws -> OwnerStateEntry? {

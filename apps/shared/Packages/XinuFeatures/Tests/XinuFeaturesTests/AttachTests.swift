@@ -162,9 +162,74 @@ private func photo(_ number: Int, isLive: Bool = false, of type: UTType = .jpeg)
     }
   }
 
-  /// A film goes as it is, but for its place.
-  @Test func aFilmLosesItsPlace() async throws {
-    let film = try await DemoPictures.film(hasPlace: true)
+  /// The notes of a camera: its name, and that it was held upright.
+  private static let camera: [UInt8] =
+    [0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8, 0, 2, 1, 0x10, 0, 2, 0, 0, 0, 16, 0, 0, 0, 38]
+    + [1, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0] + Array("Invented Camera\0".utf8)
+
+  private func frames(_ data: Data) throws -> [CGImage] {
+    let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+    return (0..<CGImageSourceGetCount(source)).compactMap {
+      CGImageSourceCreateImageAtIndex(source, $0, nil)
+    }
+  }
+
+  /// Its frames stay as they are, and nothing names the camera any more (FP-17).
+  @Test func aMovingPNGLosesWhatTheCameraNoted() async throws {
+    let plain = DemoPictures.pages(3, type: .png)
+    var noted = plain
+    // Behind the first chunk, which has thirteen bytes.
+    noted.insert(
+      contentsOf: Preparation.chunk("eXIf", Self.camera)
+        + Preparation.chunk("tEXt", Array("Comment\0secret".utf8)), at: 33)
+    let camera = try about(noted)[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+    #expect(camera?[kCGImagePropertyTIFFModel] as? String == "Invented Camera")
+    let made = await ready(noted, .png, name: "wave.png")
+    #expect(made.hasNotes && made.isPicture)
+    let copy = try #require(made.copy)
+    #expect(copy.name == "wave.png" && copy.type == .png)
+    for word in ["Invented", "secret"] { #expect(copy.data.range(of: Data(word.utf8)) == nil) }
+    #expect(try frames(copy.data).count == 3)
+    #expect(
+      try frames(copy.data).map(\.dataProvider?.data) == frames(plain).map(\.dataProvider?.data))
+    // How it was held stays, or it would lie on its side.
+    #expect(try about(copy.data)[kCGImagePropertyOrientation] as? Int == 6)
+    #expect(await !ready(copy.data, .png, name: "wave.png").hasNotes)
+    // A broken one cannot be cleaned, and says what goes along.
+    #expect(Preparation.withoutNotes(png: noted.dropLast(20), orientation: 1) == nil)
+  }
+
+  @Test func aMovingWebPLosesWhatTheCameraNoted() async throws {
+    func number(_ value: Int, _ bytes: Int) -> [UInt8] {
+      (0..<bytes).map { UInt8(truncatingIfNeeded: value >> (8 * $0)) }
+    }
+    func piece(_ name: String, _ data: [UInt8]) -> [UInt8] {
+      Array(name.utf8) + number(data.count, 4) + data + (data.count % 2 == 1 ? [0] : [])
+    }
+    func file(_ flags: UInt8, _ notes: [UInt8]) -> Data {
+      // One dot, drawn twice.
+      let dot = piece(
+        "VP8L", [0x2f, 0, 0, 0, 0x10, 7, 0x10, 0x11, 0x11, 0x88, 0x88, 0xfe, 7])
+      let frame = piece("ANMF", number(0, 12) + number(100, 3) + [0] + dot)
+      let body =
+        Array("WEBP".utf8) + piece("VP8X", [flags, 0, 0, 0] + number(0, 6))
+        + piece("ANIM", number(0, 6)) + frame + frame + notes
+      return Data(Array("RIFF".utf8) + number(body.count, 4) + body)
+    }
+    let noted = file(0x0e, piece("EXIF", Self.camera) + piece("XMP ", Array("secret".utf8)))
+    #expect(try frames(noted).count == 2)
+    #expect(Preparation.withoutNotes(webP: noted, orientation: 1) == file(2, []))
+    #expect(try frames(file(2, [])).count == 2)
+    let held = try #require(Preparation.withoutNotes(webP: noted, orientation: 6))
+    #expect(held.range(of: Data("Invented".utf8)) == nil && held[20] == 0x0a)
+    #expect(try frames(held).count == 2)
+    #expect(Preparation.withoutNotes(webP: noted.dropLast(4), orientation: 1) == nil)
+  }
+
+  /// A film goes as it is, but for its place, wherever that is written (FP-16).
+  @Test(arguments: [DemoPictures.FilmPlace.film, .track])
+  func aFilmLosesItsPlace(_ place: DemoPictures.FilmPlace) async throws {
+    let film = try await DemoPictures.film(place: place)
     #expect(film.range(of: Data("+12.5000+045.5000/".utf8)) != nil)
     let made = await ready(film, .quickTimeMovie, name: "IMG_7.MOV")
     let copy = try #require(made.copy)
@@ -172,7 +237,7 @@ private func photo(_ number: Int, isLive: Bool = false, of type: UTType = .jpeg)
     #expect(copy.data.range(of: Data("+12.5000+045.5000/".utf8)) == nil)
     #expect(copy.data.count > film.count / 2)
     let plain = await ready(
-      try await DemoPictures.film(hasPlace: false), .quickTimeMovie, name: "IMG_8.MOV")
+      try await DemoPictures.film(), .quickTimeMovie, name: "IMG_8.MOV")
     #expect(plain.copy == nil && !plain.hasPlace)
   }
 }
@@ -323,6 +388,32 @@ private func photo(_ number: Int, isLive: Bool = false, of type: UTType = .jpeg)
     try await eventually("it arrives") {
       await demo.daemon.messages.count { $0.role == .owner && $0.blocks.count == 3 } == 1
     }
+  }
+
+  /// Those that are still being read will want a place in the message too (FP-19).
+  @Test func whatIsBeingReadCountsWhenAMessageIsTakenBack() async throws {
+    let (demo, workspace) = try await open()
+    let model = try await model(workspace)
+    let follow = try await running(model)
+    defer { follow.cancel() }
+    await demo.daemon.turn { $0.line.isHeld = true }
+    await model.take([photo(1), photo(2)])
+    await model.send()
+    try await eventually("it waits") { model.content.outbox.count == 1 }
+    let endless = PickedItem(isPhoto: true) {
+      try await Task.sleep(for: .seconds(3600))
+      throw PickedItem.Unreadable()
+    }
+    let reading = Task { await model.take(Array(repeating: endless, count: 29)) }
+    try await eventually("they are read") { model.attaching == 29 }
+    await model.takeBack(try #require(model.content.outbox.first))
+    #expect(model.problem == "One message takes 30 files at most.")
+    #expect(model.attachments.isEmpty && model.content.outbox.count == 1)
+    model.composer.readings.map(\.id).reversed().forEach(model.composer.stopReading)
+    await reading.value
+    await model.takeBack(try #require(model.content.outbox.first))
+    #expect(model.attachments.count == 2)
+    await demo.daemon.letFilesGo()
   }
 
   @Test func theWordsBelowSayHowFarItIs() {

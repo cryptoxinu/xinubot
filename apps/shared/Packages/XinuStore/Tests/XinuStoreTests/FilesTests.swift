@@ -122,6 +122,24 @@ import XinuProtocol
     try store.close()
   }
 
+  /// The app can end while files are read, so the store knows how many are missing (FP-15).
+  @Test func whatIsAwaitedIsKnownAfterARestart() async throws {
+    defer { clean() }
+    var store = try Store(StoreLocation(folder: folder), of: "one")
+    try await store.replace(with: snapshot())
+    try await store.expect(3, in: thread)
+    try await store.add(block(sha("a")), in: thread)
+    try await store.type(UnsentText(text: "words", ranges: [], attachments: []), in: thread)
+    try store.close()
+    store = try Store(StoreLocation(folder: folder), of: "one")
+    #expect(try await store.composer(thread).awaited == 2)
+    try await store.expect(0, in: thread)
+    // One that nobody awaited is still added.
+    try await store.add(block(sha("b")), in: thread)
+    #expect(try await store.composer(thread).awaited == 0)
+    try store.close()
+  }
+
   @Test func theOldestPicturesGoWhenTheyTakeTooMuch() throws {
     defer { clean() }
     let files = try Files(folder)
