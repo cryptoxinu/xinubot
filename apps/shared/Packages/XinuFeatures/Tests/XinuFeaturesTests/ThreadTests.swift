@@ -78,21 +78,21 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
 
   @Test func aMessageStaysOneRowFromTapToStore() async throws {
     let (_, workspace) = try await open()
-    let thread = try #require(try await first("sage", workspace))
+    let thread = try #require(try await first("poppy", workspace))
     let model = ThreadModel(thread, workspace: workspace)
     let follow = running(model)
     defer { follow.cancel() }
     try await eventually("loaded") { model.isLoaded }
-    let before = model.rows.count
+    let before = model.items.count
     model.text = "Thank you"
     await model.send()
     #expect(model.text.isEmpty)
     var ids: Set<String> = []
     try await eventually("the answer is there") {
-      for row in model.rows.dropFirst(before) {
+      for row in model.items.map(\.row).dropFirst(before) {
         switch row {
         case .waiting(let item): ids.insert(item.id)
-        case .message(let message, _) where message.role == .owner: ids.insert(row.id)
+        case .message(let message) where message.role == .owner: ids.insert(row.id)
         default: break
         }
       }
@@ -101,12 +101,28 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
       }
     }
     #expect(ids.count == 1)
-    #expect(model.rows.count { if case .waiting = $0 { true } else { false } } == 0)
+    #expect(model.items.map(\.row).count { if case .waiting = $0 { true } else { false } } == 0)
+  }
+
+  @Test func olderMessagesComeInOnePageAtATime() async throws {
+    let (_, workspace) = try await open(.scene("long"))
+    let thread = try #require(try await first("poppy", workspace))
+    let model = ThreadModel(thread, workspace: workspace)
+    let follow = running(model)
+    defer { follow.cancel() }
+    try await eventually("loaded") { model.isLoaded && !model.content.messages.isEmpty }
+    let page = model.content.messages.count
+    // The scroll view asks on every frame near the start.
+    for _ in 1...5 { await model.loadOlder() }
+    try await eventually("a page came in") { model.content.messages.count > page }
+    #expect(model.content.messages.count == 2 * page)
+    await model.loadOlder()
+    try await eventually("the next one too") { model.content.messages.count == 3 * page }
   }
 
   @Test func textTypedAfterSendStays() async throws {
     let (demo, workspace) = try await open()
-    let thread = try #require(try await first("sage", workspace))
+    let thread = try #require(try await first("poppy", workspace))
     let model = ThreadModel(thread, workspace: workspace)
     let follow = running(model)
     defer { follow.cancel() }
@@ -125,7 +141,7 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
 
   @Test func aLongRunOffersAnotherThread() async throws {
     let (demo, workspace) = try await open()
-    let id = try #require(try await first("quill", workspace))
+    let id = try #require(try await first("post", workspace))
     let model = ThreadModel(id, workspace: workspace)
     let task = running(model)
     defer { task.cancel() }
@@ -146,7 +162,7 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
   @Test func aFileThatIsTooLargeUploadsNothing() async throws {
     let (demo, workspace) = try await open()
     let model = ThreadModel(
-      try #require(try await first("sage", workspace)), workspace: workspace)
+      try #require(try await first("poppy", workspace)), workspace: workspace)
     let before = await demo.daemon.uploads
     await model.attach(
       Data(count: 51 * 1024 * 1024), name: "film.mov", mediaType: "video/quicktime")
@@ -158,7 +174,7 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
   /// The message waits for its files, and Send keeps its place beside Stop meanwhile.
   @Test func aFileOfAnotherAppIsReadBesideTheScreen() async throws {
     let (_, workspace) = try await open()
-    let id = try #require(try await first("quill", workspace))
+    let id = try #require(try await first("post", workspace))
     let model = ThreadModel(id, workspace: workspace)
     let follow = running(model)
     defer { follow.cancel() }
@@ -181,7 +197,7 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
   /// Two taps and a key in one go: each text is sent or kept once, and none takes the place of another.
   @Test func nothingIsLostBetweenTwoTaps() async throws {
     let (demo, workspace) = try await open()
-    let id = try #require(try await first("sage", workspace))
+    let id = try #require(try await first("poppy", workspace))
     let model = ThreadModel(id, workspace: workspace)
     let follow = running(model)
     defer { follow.cancel() }
@@ -218,7 +234,7 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
   /// The outbox has no room. What was sent comes back before what was typed since.
   @Test func whatCannotBeSentComesBackBeforeTheNewText() async throws {
     let (demo, workspace) = try await open()
-    let id = try #require(try await first("sage", workspace))
+    let id = try #require(try await first("poppy", workspace))
     let model = ThreadModel(id, workspace: workspace)
     let follow = running(model)
     defer { follow.cancel() }
@@ -243,6 +259,38 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     #expect(model.problem != nil)
   }
 
+  /// The store is asked what it holds, and before its answer is there the next key comes and is saved.
+  @Test func aLateAnswerOfTheStoreTakesNoKeyAway() async throws {
+    let (_, workspace) = try await open()
+    let id = try #require(try await first("poppy", workspace))
+    let model = ThreadModel(id, workspace: workspace)
+    let store = workspace.store
+    let (answers, answer) = AsyncStream<Void>.makeStream()
+    var (isHeld, held) = (false, 0)
+    model.readComposer = {
+      let composer = try await store.composer(id)
+      guard isHeld, !composer.dirty, composer.text.text == "message" else { return composer }
+      (isHeld, held) = (false, held + 1)
+      for await _ in answers { break }
+      return composer
+    }
+    let follow = running(model)
+    defer { follow.cancel() }
+    try await eventually("loaded") { model.isLoaded }
+    isHeld = true
+    model.text = "message"
+    try await eventually("the store answers what was typed until now") { held == 1 }
+    model.text = "message "
+    try await eventually("the key is saved") {
+      try await store.composer(id).text.text == "message "
+    }
+    answer.yield()
+    for _ in 0..<200 {
+      await Task.yield()
+      try #require(model.text == "message ")
+    }
+  }
+
   // MARK: What was typed before
 
   private func typed(_ text: String) -> UnsentText {
@@ -252,7 +300,7 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
   /// Typed without a connection, and the app was started again.
   @Test func whatWasTypedOfflineComesBack() async throws {
     let (_, workspace) = try await open()
-    let id = try #require(try await first("sage", workspace))
+    let id = try #require(try await first("poppy", workspace))
     try await workspace.store.type(typed("not sent yet"), in: id)
     #expect(try await workspace.store.composer(id).dirty)
     let model = ThreadModel(id, workspace: workspace)
@@ -266,7 +314,7 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
   @Test(arguments: [true, false])
   func theOtherTextComesIntoTheEmptyField(isSent: Bool) async throws {
     let (demo, workspace) = try await open()
-    let id = try #require(try await first("sage", workspace))
+    let id = try #require(try await first("poppy", workspace))
     let model = ThreadModel(id, workspace: workspace)
     let follow = running(model)
     defer { follow.cancel() }
@@ -288,7 +336,7 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
 
   @Test func aKeyBeforeTheStoredTextTakesNothingAway() async throws {
     let (_, workspace) = try await open()
-    let id = try #require(try await first("sage", workspace))
+    let id = try #require(try await first("poppy", workspace))
     try await workspace.store.type(typed("from before"), in: id)
     let model = ThreadModel(id, workspace: workspace)
     model.text = "new"
@@ -309,7 +357,7 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
   /// Nothing else happens in the thread, so only the pull itself can bring the older page.
   @Test func olderMessagesComeInAQuietThread() async throws {
     let (demo, workspace) = try await open()
-    let id = try #require(try await first("sage", workspace))
+    let id = try #require(try await first("poppy", workspace))
     let old = Date().millis
     await demo.daemon.turn { daemon in
       for n in 0..<150 {
@@ -335,7 +383,7 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
   /// The daemon says that there is more and sends nothing. It is asked once and not for ever.
   @Test func anEmptyPageEndsTheHistory() async throws {
     let (demo, workspace) = try await open()
-    let id = try #require(try await first("sage", workspace))
+    let id = try #require(try await first("poppy", workspace))
     let model = ThreadModel(id, workspace: workspace)
     let follow = running(model)
     defer { follow.cancel() }
@@ -361,7 +409,7 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
 
   @Test func theLineOfAnEventStandsBelowItsMessage() async throws {
     let (demo, workspace) = try await open()
-    let id = try #require(try await first("sage", workspace))
+    let id = try #require(try await first("poppy", workspace))
     let model = ThreadModel(id, workspace: workspace, catalog: Catalog([.line(KeptLine.self)]))
     let follow = running(model)
     defer { follow.cancel() }
@@ -370,10 +418,11 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     await demo.daemon.append(
       .unknown("sample.kept", .object(["messageId": .string(message)])), in: id)
     try await eventually("it is there") {
-      model.rows.contains(.line(message, 0, MessageLine("Noted")))
+      model.items.map(\.row).contains(.line(message, 0, MessageLine("Noted")))
     }
-    let place = try #require(model.rows.firstIndex(of: .line(message, 0, MessageLine("Noted"))))
-    guard case .message(let above, _) = model.rows[place - 1] else {
+    let place = try #require(
+      model.items.map(\.row).firstIndex(of: .line(message, 0, MessageLine("Noted"))))
+    guard case .message(let above) = model.items[place - 1].row else {
       Issue.record("it stands somewhere else")
       return
     }
@@ -385,7 +434,7 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
   /// Words in the field do not take Stop away.
   @Test func stopStandsBesideSend() async throws {
     let (_, workspace) = try await open()
-    let id = try #require(try await first("quill", workspace))
+    let id = try #require(try await first("post", workspace))
     let model = ThreadModel(id, workspace: workspace)
     let follow = running(model)
     defer { follow.cancel() }
@@ -404,7 +453,7 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
   /// Without a connection the tap is kept and says so, and it goes first when the line is back.
   @Test func stopIsTakenWithoutAConnection() async throws {
     let (demo, workspace) = try await open()
-    let id = try #require(try await first("quill", workspace))
+    let id = try #require(try await first("post", workspace))
     let model = ThreadModel(id, workspace: workspace)
     let follow = running(model)
     defer { follow.cancel() }
@@ -429,7 +478,7 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
   /// The host said that the app is too old and signed nothing, so Stop does not go to it. The thread says that it waits.
   @Test func stopWaitsForAProof() async throws {
     let (demo, workspace) = try await open()
-    let id = try #require(try await first("quill", workspace))
+    let id = try #require(try await first("post", workspace))
     let model = ThreadModel(id, workspace: workspace)
     let follow = running(model)
     defer { follow.cancel() }
@@ -454,7 +503,7 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
 
   @Test func aStopThatFailedCanBeTappedAgain() async throws {
     let (demo, workspace) = try await open()
-    let id = try #require(try await first("quill", workspace))
+    let id = try #require(try await first("post", workspace))
     let model = ThreadModel(id, workspace: workspace)
     let follow = running(model)
     defer { follow.cancel() }
@@ -474,7 +523,7 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
 
   @Test func aHeldAnswerNamesItsItem() async throws {
     let (_, workspace) = try await open()
-    let id = try #require(try await first("sage", workspace))
+    let id = try #require(try await first("poppy", workspace))
     let content = try await workspace.store.thread(id)
     let card = try #require(content.cards.first { $0.kind == "question" })
     try await workspace.store.enqueue(
@@ -492,7 +541,7 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
 
   @Test func aMessageThatIsTooLongStaysInTheField() async throws {
     let (_, workspace) = try await open()
-    let id = try #require(try await first("sage", workspace))
+    let id = try #require(try await first("poppy", workspace))
     let model = ThreadModel(id, workspace: workspace)
     let long = String(repeating: "a", count: Workspace.largestMessage)
     model.text = long
@@ -509,17 +558,16 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     let follow = Task { await roster.follow() }
     defer { follow.cancel() }
     try await eventually("five bots") { roster.faces.count == 5 }
-    try await eventually("pinned") { roster.sections.first?.entries.first?.id == "sage" }
-    #expect(roster.sections.map(\.id) == ["rest"])
-    let quill = try #require(roster.sections[0].entries.first { $0.id == "quill" })
-    #expect(quill.waiting == 1)
-    await roster.hide("pixel", true)
-    #expect(roster.hidden.map(\.id) == ["pixel"])
+    try await eventually("pinned") { roster.pinned.map(\.id) == ["poppy"] }
+    let post = try #require(roster.others.first { $0.id == "post" })
+    #expect(post.needs.count == 1)
+    await roster.hide("scout", true)
+    #expect(roster.hidden.map(\.id) == ["scout"])
     try await eventually("the daemon has it") {
       guard case .object(let value)? = await demo.daemon.state["roster"]?.value else {
         return false
       }
-      return value["hidden"] == .array([.string("pixel")])
+      return value["hidden"] == .array([.string("scout")])
     }
   }
 
