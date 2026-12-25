@@ -6817,10 +6817,17 @@ R-155, R-163 (8) and R-269 for files.
 
 1. **It can be undone** when the tool keeps what Undo needs before it changes anything: the bytes of every file, whatever
    its kind; both places of a move; a copy of what goes to the Trash. One act keeps at most 1 GB of what goes to the
-   Trash, and all kept files together at most 2 GB. What does not fit asks (`full_access.asks.not_kept`).
+   Trash, and all kept files together at most 2 GB. What does not fit asks (`full_access.asks.not_kept`); when the room
+   goes after that was judged, nothing is moved and the bot is told to try again. What comes back carries all that belonged
+   to it: tags, the mark of a download, times, rights, flags. An old folder comes back though a new one has its name: the
+   new one stays beside it as `name (new)`, and the notice says so. A file is not put in the place of a new file.
 2. **It runs by itself** when something starts the file and nobody has to: a git hook, an editor task, a `.command`, a
    login item and their like. It always asks (`full_access.asks.starts`). A script, a Makefile and a package.json, which
-   somebody has to start, do not ask, and the sheet says so under accepted risk 25.
+   somebody has to start, do not ask, and the sheet says so under accepted risk 25. A pipeline that a service runs after a
+   push (`.github/workflows` and its like) counts as a script. **A link counts as a file does**, by its own name and by what
+   it leads to, and so does the name of a link that a bot writes through. **A move into such a place asks also when the
+   file comes out of another one**; free is a rename in the same folder that keeps the kind. A project takes its own `.git`
+   along. A folder named like `shop.app` is a package when it is built like one.
 3. **Moves and the Trash count together:** 20 things in one act, 100 in the owner's day, all that lies in a folder counted.
    A file that a bot takes into its workspace is a copy, and the original stays. Before a workspace is cleaned, a file in it
    that is the owner's only copy goes to the Trash, with a notice; if that fails, the workspace stays.
@@ -6828,8 +6835,10 @@ R-155, R-163 (8) and R-269 for files.
    network and ran in its workspace, does not count as text from outside **for an act on files in those folders**
    (`Labels.ownFiles`). It goes on counting as private and from outside for sending, the network, memory, settings,
    other bots and money. A file that came from outside stays text from outside for everything: it bears
-   `com.apple.quarantine`, lies in Downloads, was an attachment, or a bot saved it out of the web or a mail.
-5. **After text from outside** a file that something or somebody runs asks. A plain document, a move and the Trash do not.
+   `com.apple.quarantine`, lies in Downloads, was an attachment, or a bot saved it out of the web or a mail. That goes with it when a bot moves it,
+   to another disk too, and holds when the owner closes the folder and opens it again.
+5. **After text from outside** a file that something or somebody runs asks, and so does a move that makes one of a file from
+   outside, whether or not the bot has read it. A plain document, a move and the Trash do not.
 
 Tests: `access.day_a`, `kept.*`, `tools/full-access`, `kinds.*`.
 

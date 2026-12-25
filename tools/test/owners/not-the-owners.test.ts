@@ -81,7 +81,7 @@ test('owners.refused: a file whose test reaches there fails, also when the code 
 test('owners.program: a program that a test starts is held as well, and ends', (t) => {
   const home = madeHome(t);
   const root = scratchDir(t);
-  const inner = join(root, 'inner.ts');
+  const inner = join(root, 'inner.mjs');
   writeFileSync(
     inner,
     `import { readdirSync } from 'node:fs';
@@ -89,16 +89,19 @@ test('owners.program: a program that a test starts is held as well, and ends', (
      console.log('went on');`,
   );
   const outer = join(root, 'outer.ts');
-  // As the tests start a daemon: with an environment of its own.
-  writeFileSync(
-    outer,
-    `import { spawn } from 'node:child_process';
-     const c = spawn(process.execPath, [${JSON.stringify(inner)}], { env: { XINU_TEST_OWNER: ${JSON.stringify(home)} }, stdio: 'inherit' });
-     c.on('close', (code) => console.log('ended with ' + code));`,
-  );
-  const r = spawnSync(process.execPath, [`--import=${GUARD}`, outer], { encoding: 'utf8', env: {} });
-  assert.match(r.stderr, SAID);
-  assert.equal(r.stdout, 'ended with 1\n');
+  // The program of the house runs without WebAssembly, and then Node reads no types.
+  for (const flags of [[], ['--lite-mode']]) {
+    // As the tests start a daemon: with an environment of its own.
+    writeFileSync(
+      outer,
+      `import { spawn } from 'node:child_process';
+       const c = spawn(process.execPath, ${JSON.stringify([...flags, inner])}, { env: { XINU_TEST_OWNER: ${JSON.stringify(home)} }, stdio: 'inherit' });
+       c.on('close', (code) => console.log('ended with ' + code));`,
+    );
+    const r = spawnSync(process.execPath, [`--import=${GUARD}`, outer], { encoding: 'utf8', env: {} });
+    assert.match(r.stderr, SAID, flags.join());
+    assert.equal(r.stdout, 'ended with 1\n', flags.join());
+  }
 });
 
 test('owners.runner: every test of the runner has the guard', (t) => {
@@ -141,11 +144,31 @@ test('owners.alone: a file that is run without the runner has the guard when it 
   assert.deepEqual(without, []);
 });
 
+test('owners.trash: whoever builds the file tools says which Trash they have, and only the program names the real one', () => {
+  const files = globSync('{daemon,evals,cli,tools,fakes}/**/*.ts', {
+    ...{ cwd: ROOT, exclude: (path: string) => path.includes('node_modules') },
+  });
+  assert.ok(files.length > 600, `${files.length} files`);
+  // What is left out does not compile, for `toTrash` has no value of its own.
+  const naming = files.filter((f) =>
+    /ownersTrash\(\)|usr\/bin\/trash/.test(readFileSync(join(ROOT, f), 'utf8')),
+  );
+  assert.deepEqual(naming.sort(), [
+    'daemon/src/main.ts',
+    'daemon/src/tools/files/trash.ts',
+    'tools/test/owners/not-the-owners.test.ts',
+  ]);
+  const makers = files.filter((f) => /\btoTrash\?:/.test(readFileSync(join(ROOT, f), 'utf8')));
+  assert.deepEqual(makers, []);
+});
+
 test('owners.swift: no test of the apps names a folder of the owner', () => {
   const files = globSync('apps/**/{Tests,UITests}/**/*.swift', { cwd: ROOT });
   assert.ok(files.length > 20, `${files.length} files`);
   const names =
     /trashItem|\.trashDirectory|\.Trash|\.(documents?|desktop|downloads)Directory|homeDirectory|NSHomeDirectory|usr\/bin\/trash/;
-  const found = files.filter((f) => names.test(readFileSync(join(ROOT, f), 'utf8')));
+  // The names in the home itself, which `xinu-link` must not get (link.sandbox). Nothing in there is opened.
+  const allowed = 'tries("/bin/ls", [NSHomeDirectory()])';
+  const found = files.filter((f) => names.test(readFileSync(join(ROOT, f), 'utf8').replaceAll(allowed, '')));
   assert.deepEqual(found, []);
 });

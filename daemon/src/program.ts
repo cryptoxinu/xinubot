@@ -14,12 +14,14 @@ import { checkRuntime } from './runtime-check.ts';
 import { type DataDir, openDataDir } from './store/datadir.ts';
 import { openStore } from './store/index.ts';
 import { takeWriterLock } from './store/lock.ts';
+import type { ToTrash } from './tools/files/trash.ts';
 import { emptyTemp, useOwnTemp } from './store/temp.ts';
 
 export interface ProgramOptions {
   dir: DataDir;
   /** Null: no port at all, only the sockets in the data folder (R-351). */
   address: Address | null;
+  toTrash: ToTrash;
   /** Only the program of the evals gives these two: a clock that it can move, and parts beside those that ship. */
   clock?: Clock;
   entries?: (shipped: ModuleEntry[]) => ModuleEntry[];
@@ -30,7 +32,7 @@ export interface ProgramOptions {
  * Xinu Host is gone.
  */
 export async function runProgram(o: ProgramOptions): Promise<void> {
-  const { clock = systemClock, address, dir, entries = (shipped) => shipped } = o;
+  const { clock = systemClock, address, dir, toTrash, entries = (shipped) => shipped } = o;
   const redactor = new PatternRedactor();
   const log = createLogger({ write: (line) => process.stderr.write(line), clock, redactor });
   // Node would print the message, which can hold content.
@@ -67,6 +69,7 @@ export async function runProgram(o: ProgramOptions): Promise<void> {
         dir,
         redactor,
         address,
+        toTrash,
         link: opened,
         shutdown: () => stop(0),
         parts: () => daemon?.health() ?? [],

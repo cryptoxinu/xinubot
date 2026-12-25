@@ -14,8 +14,10 @@ export interface Row {
   path: string;
   /** Of a move. */
   movedTo: string | null;
-  /** Of a move, and of what came out of a workspace: the folders made for it, the innermost first. */
+  /** The folders that were made for it, the innermost first. */
   madeFolders: readonly MadeFolder[];
+  /** Where Undo has put what stood in its place. */
+  putAside: string | null;
   /** Of what went to the Trash: the size of the copy that is kept. */
   bytes: number;
   temporary: string | null;
@@ -153,6 +155,13 @@ export function backText(rows: readonly Row[], p: WordParts): string {
     ...(back.length === 0 ? [] : [`As before: ${names(back, p)}.`]),
     // Undo puts a copy back: macOS keeps the Trash closed to a program without a right to the whole disk.
     ...(trashed.length === 0 ? [] : [`Still in the Trash as well: ${names(trashed, p)}.`]),
+    ...back.flatMap((r) =>
+      r.putAside === null
+        ? []
+        : [
+            `What stood in the place of ${nameAt(r.path, p, r.folderId)} is now ${nameAt(r.putAside, p, r.folderId)}.`,
+          ],
+    ),
     ...because('Left as it is', left),
     ...because('Not back yet', waits),
     ...(waits.length === 0 ? [] : [AGAIN]),

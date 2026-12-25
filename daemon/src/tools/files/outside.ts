@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
+import { dirname } from 'node:path';
 import type { Clock } from '../../ports.ts';
-import type { Store, Tx } from '../../store/index.ts';
+import type { Store } from '../../store/index.ts';
 import { folded } from '../paths/sensitive.ts';
 import { sha256 } from './hash.ts';
 
@@ -34,6 +35,17 @@ const holdsDownloads = (path: string): boolean =>
   isDownload(path) || /^\/(?:users(?:\/[^/]+)?)?$/.test(folded(path));
 
 const placeOf = (path: string): string => sha256(Buffer.from(folded(path)));
+/** The digests of all the folders that a file lies in. */
+function foldersOf(path: string): string[] {
+  const up = dirname(path);
+  return up === path ? [] : [placeOf(up), ...foldersOf(up)];
+}
+/** A file that came from outside, at its place in a folder of the owner. */
+export interface Brought {
+  path: string;
+  folderId: string;
+  sha256: string;
+}
 
 /**
  * Which files in the folders of the owner hold text from outside (R-535): what macOS marked, what lies in Downloads, and
@@ -65,39 +77,51 @@ export class OutsideFiles {
     return row !== undefined || (await this.#quarantined(paths, false));
   }
 
-  /** The same for all that lies in one opened folder, for a command that can read any of it. */
+  /**
+   * The same for all that lies in one opened folder, for a command that can read any of it. By its path as well: a folder
+   * that was closed and opened again has another id.
+   */
   async anyIn(folder: { path: string; ids: readonly string[] }): Promise<boolean> {
     if (holdsDownloads(folder.path)) return true;
     const row = this.#store().readTx((r) =>
       r
         .prepare(
-          'SELECT 1 AS n FROM outside_files WHERE folder_id IN (SELECT value FROM json_each(?)) LIMIT 1',
+          `SELECT 1 AS n FROM outside_files WHERE folder_id IN (SELECT value FROM json_each(?1))
+             OR EXISTS (SELECT 1 FROM json_each(within) WHERE value = ?2) LIMIT 1`,
         )
-        .get([JSON.stringify(folder.ids)]),
+        .get([JSON.stringify(folder.ids), placeOf(folder.path)]),
     );
     return row !== undefined || (await this.#quarantined([folder.path], true));
   }
 
   /** Before the bytes stand there, so that a kill in between leaves nothing that passes for the owner's own. */
-  note(files: readonly { path: string; folderId: string; sha256: string }[]): void {
+  note(files: readonly Brought[]): void {
     if (files.length === 0) return;
+    const now = this.#clock.now();
     this.#store().tx((t) => {
-      for (const f of files) this.#add(t, f);
+      const add = t.prepare(
+        'INSERT OR IGNORE INTO outside_files (place, folder_id, within, sha256, created_at) VALUES (?, ?, ?, ?, ?)',
+      );
+      for (const { path, folderId, sha256 } of files)
+        add.run([placeOf(path), folderId, JSON.stringify(foldersOf(path)), sha256, now]);
     });
-  }
-  #add(t: Tx, f: { path: string; folderId: string; sha256: string }): void {
-    t.prepare(
-      'INSERT OR IGNORE INTO outside_files (place, folder_id, sha256, created_at) VALUES (?, ?, ?, ?)',
-    ).run([...[placeOf(f.path), f.folderId, f.sha256, this.#clock.now()]]);
   }
 
-  /** What a bot moves within the folders stays what it is at its new place. */
-  moved(files: readonly { from: string; to: string; folderId: string }[]): void {
-    this.#store().tx((t) => {
-      const known = t.prepare('SELECT sha256 FROM outside_files WHERE place = ?');
-      for (const { from, to, folderId } of files)
-        for (const row of known.all([placeOf(from)]))
-          this.#add(t, { path: to, folderId, sha256: String(row['sha256']) });
+  /**
+   * What a bot moves within the folders stays what it is at its new place, also when only its place said so. What macOS
+   * marked, or what is known by its bytes, takes that along by itself.
+   */
+  async moved(
+    files: readonly { from: string; to: string; folderId: string }[],
+    digest: (path: string) => Promise<string>,
+  ): Promise<void> {
+    const known = this.#store().readTx((r) => {
+      const at = r.prepare('SELECT 1 AS n FROM outside_files WHERE place = ?');
+      return files.filter(({ from }) => isDownload(from) || at.get([placeOf(from)]) !== undefined);
     });
+    const found: Brought[] = [];
+    for (const { from, to, folderId } of known)
+      found.push({ path: to, folderId, sha256: await digest(from) });
+    this.note(found);
   }
 }

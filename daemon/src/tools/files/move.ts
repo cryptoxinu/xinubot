@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { constants, lstatSync, readdirSync } from 'node:fs';
-import { link, lstat, rename, rm, unlink } from 'node:fs/promises';
+import { link, lstat, rename, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { XinuError, diskError } from '../../errors.ts';
 import { openReal, pathError } from '../paths/open.ts';
-import { isSensitive } from '../paths/sensitive.ts';
-import { sha256, readWhole } from './hash.ts';
+import { folded, isSensitive } from '../paths/sensitive.ts';
+import { copyTree, removeTree } from './copy-tree.ts';
 import { syncFolder } from './safe-write.ts';
+import { digestOf } from './tree.ts';
 
 const codeOf = (e: unknown): unknown => (e as { code?: unknown }).code;
 const MOST_ENTRIES = 100_000;
@@ -43,12 +44,34 @@ export function sizeInside(real: string): number | null {
   return size;
 }
 
+/** Whether these are two spellings of one name, on a disk where capitals make no difference. */
+export function isSameEntry(a: string, b: string): boolean {
+  if (a === b || dirname(a) !== dirname(b) || folded(a) !== folded(b)) return false;
+  const [one, other] = [a, b].map((path) => lstatSync(path, { throwIfNoEntry: false }));
+  const isOne = one !== undefined && one.ino === other?.ino && one.dev === other.dev;
+  if (!isOne) return false;
+  // Elsewhere both can be there, as two names of one file.
+  const names = readdirSync(dirname(a));
+  return !names.includes(basename(a)) || !names.includes(basename(b));
+}
+/** Whether it stands there under this very name, letter by letter. */
+export const hasName = (path: string): boolean => readdirSync(dirname(path)).includes(basename(path));
+
 /** Moves a file or folder to a free name. At no moment is there none, and nothing that stands there is replaced. */
 export async function moveTo(from: string, to: string): Promise<void> {
   try {
     const what = await lstat(from);
     if (what.isSymbolicLink())
       throw new XinuError('invalid_argument', `${from} is a link; move what it leads to`);
+    if (isSameEntry(from, to)) {
+      await rename(from, to);
+      if (!hasName(to))
+        throw new XinuError(
+          'tool_failed',
+          'this disk keeps the capitals; give it another name first, then this one',
+        );
+      return;
+    }
     if (lstatSync(to, { throwIfNoEntry: false }) !== undefined)
       throw new XinuError('conflict', `there is something at ${to} already; choose another name`);
     if (what.isDirectory()) await rename(from, to);
@@ -66,32 +89,31 @@ export async function moveTo(from: string, to: string): Promise<void> {
   }
 }
 
-/** To another disk: a copy that is whole and read back before the first one goes. For one file. */
-async function acrossVolumes(from: string, to: string): Promise<void> {
+/** To another disk: a copy with all that belongs to it, whole and read back before the first one goes. For one file. */
+export async function acrossVolumes(from: string, to: string): Promise<void> {
   if ((await lstat(from)).isDirectory())
     throw new XinuError(
       'invalid_argument',
       'a folder is not moved to another disk; move its files one by one',
     );
-  const { data, mode } = await readWhole(from);
   const temporary = join(dirname(to), `.${basename(to).slice(0, 60)}.${randomUUID()}.new`);
   try {
-    const file = await openReal(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL);
+    await copyTree(from, temporary);
+    const file = await openReal(temporary, constants.O_RDONLY);
     try {
-      await file.writeFile(data);
-      await file.chmod(mode & 0o777);
       await file.sync();
     } finally {
       await file.close();
     }
-    if (sha256((await readWhole(temporary)).data) !== sha256(data))
+    if ((await digestOf(temporary)) !== (await digestOf(from)))
       throw new XinuError('tool_failed', 'the copy is not the same; nothing was moved');
     await link(temporary, to);
-    await syncFolder(dirname(to));
-    await unlink(from);
   } catch (e) {
+    await removeTree(temporary);
     throw e instanceof XinuError ? e : diskError(e);
-  } finally {
-    await rm(temporary, { force: true });
   }
+  // From here on it is another name of the file that was moved.
+  await unlink(temporary);
+  await syncFolder(dirname(to));
+  await unlink(from);
 }

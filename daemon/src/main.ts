@@ -6,6 +6,7 @@ import { XinuError, errorFields } from './errors.ts';
 import { type Address, EXIT_BUSY, PORT } from './gateway/loopback.ts';
 import { runProgram } from './program.ts';
 import { dataDir } from './store/datadir.ts';
+import { ownersTrash } from './tools/files/trash.ts';
 
 /**
  * Xinu Host says where the data lies. Without that a release takes the usual place, and a development build never
@@ -53,7 +54,8 @@ if (values.version === true) {
   console.log(versionLine('xinud'));
 } else {
   try {
-    await runProgram({ dir: dataDir(dataFolder(values.data)), address: addressOf(values) });
+    const dir = dataDir(dataFolder(values.data));
+    await runProgram({ dir, address: addressOf(values), toTrash: ownersTrash() });
   } catch (e) {
     const { error, message } = errorFields(e);
     console.error(`xinud: ${message ?? error}`);

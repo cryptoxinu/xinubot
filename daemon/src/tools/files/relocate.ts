@@ -1,22 +1,35 @@
-import { lstatSync, readdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { constants, lstatSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
+import { cp, rm } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
-import { XinuError } from '../../errors.ts';
-import type { Resolved } from '../paths/guard.ts';
+import { XinuError, diskError } from '../../errors.ts';
+import { type Resolved, isIn } from '../paths/guard.ts';
 import { openReal, pathError } from '../paths/open.ts';
+import { folded } from '../paths/sensitive.ts';
 import { isFromOutside } from '../labels.ts';
 import { requireGoing } from '../limits.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
 import { readWhole, sha256 } from './hash.ts';
-import { type MadeFolder, copyTree, makeFolders } from './kept-places.ts';
-import { MAX_KEPT_AT_ONCE, type Placing } from './kept.ts';
-import { countInside, moveTo, sizeInside } from './move.ts';
+import { type MadeFolder, makeFolders } from './kept-places.ts';
+import { MAX_KEPT_AT_ONCE, type Placing, saysKept } from './kept.ts';
+import { countInside, isSameEntry, moveTo, sizeInside } from './move.ts';
+import type { Brought } from './outside.ts';
 import { isOffice, isPage, officeLoads, withoutOutward } from './outward.ts';
-import { type FileParts, facts, isFree, knownAt, knownOf, nameOf, readable, writable } from './parts.ts';
+import {
+  type FileParts,
+  asNamed,
+  facts,
+  isFree,
+  knownAt,
+  knownOf,
+  nameOf,
+  readable,
+  writable,
+} from './parts.ts';
 import { isBesideBuild } from './plain-document.ts';
 import { textOf } from './read.ts';
-import { type Starts, startsAfterMove, startsOf } from './starts.ts';
-import { treeDigest } from './tree.ts';
+import { type Starts, startsAfterMove, startsItself, startsOf } from './starts.ts';
+import { digestOf, treeDigest } from './tree.ts';
 
 export interface MoveArgs {
   from: string;
@@ -69,12 +82,13 @@ export interface Move {
 }
 
 export async function planMove(p: FileParts, args: MoveArgs, ctx: ToolContext): Promise<Move> {
-  const to = writable(p, args.to, ctx.runId);
+  const found = writable(p, args.to, ctx.runId);
   const isCopy =
-    to.inWorkspace !== undefined && p.guard.resolve(args.from, ctx.runId).inWorkspace === undefined;
+    found.inWorkspace !== undefined && p.guard.resolve(args.from, ctx.runId).inWorkspace === undefined;
   const from = isCopy ? takeable(p, args.from, ctx) : movable(p, args.from, ctx);
+  const to = inOtherCapitals(from, found, args.to);
   const there = lstatSync(to.real, { throwIfNoEntry: false });
-  if (there !== undefined)
+  if (there !== undefined && !isSameEntry(from.real, to.real))
     throw new XinuError(
       'conflict',
       there.isDirectory()
@@ -86,42 +100,94 @@ export async function planMove(p: FileParts, args: MoveArgs, ctx: ToolContext): 
   const files = countInside(from.real);
   const isDelivery = from.inWorkspace !== undefined && to.inWorkspace === undefined;
   if (isDelivery) await requireQuiet(p, from, ctx);
-  const starts = isCopy || to.inWorkspace !== undefined ? undefined : await startsIn(from, to, isDelivery);
-  return { from, to, files, isCopy, starts, tree: await treeDigest(from.real) };
+  const m = { from, to, files, isCopy, starts: undefined, tree: await treeDigest(from.real) };
+  if (isCopy || to.inWorkspace !== undefined) return m;
+  const starts = await startsIn(m, asNamed(args.to, to.real), isDelivery);
+  // The words of a stranger, which somebody or something would run: that asks, whoever has read them (R-535).
+  const isTheirs = starts === 'later' && (await isBrought(p, m, ctx));
+  return { ...m, starts: isTheirs ? 'itself' : starts };
+}
+
+/**
+ * On a disk that makes no difference between `Note.md` and `note.md` the second name leads to the first file. A rename to
+ * it is one all the same.
+ */
+function inOtherCapitals(from: Resolved, to: Resolved, input: string): Resolved {
+  const name = basename(input);
+  const isIt = to.real === from.real && folded(name) === folded(basename(from.real));
+  if (!isIt || name === basename(from.real)) return to;
+  return {
+    ...{ ...to, real: join(dirname(to.real), name) },
+    ...(to.inWorkspace === undefined ? {} : { inWorkspace: join(dirname(to.inWorkspace), name) }),
+  };
 }
 
 /** What a bot made is judged by all that is in it. A file of the owner stays what it was, unless its new name changes that. */
-async function startsIn(from: Resolved, to: Resolved, isDelivery: boolean): Promise<Starts | undefined> {
+async function startsIn(m: Pick<Move, 'from' | 'to'>, named: string, isDelivery: boolean) {
   const found = new Set<Starts | undefined>();
-  for (const real of filesUnder(from.real)) {
-    const path = `${to.real}${real.slice(from.real.length)}`;
-    if (!isDelivery) found.add(startsAfterMove(real, path));
-    else {
-      const { data, mode } = await readWhole(real);
-      const besideBuild = isBesideBuild(path);
-      found.add(
-        startsOf({ path, before: null, next: data, besideBuild, isExecutable: (mode & 0o111) !== 0 }),
-      );
+  const from = m.from.real;
+  for (const { real, isLink } of thingsUnder(from))
+    // A folder that the owner has under a second name is both.
+    for (const to of new Set([m.to.real, named])) {
+      const inside = real.slice(from.length + 1);
+      const path = join(to, inside);
+      if (!isDelivery) found.add(startsAfterMove({ from, to, inside }));
+      else found.add(isLink ? startsLinked(path) : await startsDelivered(real, path));
+      if (isLink) found.add(startsBehind({ real, path, to, isDelivery }));
     }
-  }
   return found.has('itself') ? 'itself' : found.has('later') ? 'later' : undefined;
 }
+async function startsDelivered(real: string, path: string): Promise<Starts | undefined> {
+  const { data, mode } = await readWhole(real);
+  const isExecutable = (mode & 0o111) !== 0;
+  return startsOf({ path, before: null, next: data, besideBuild: isBesideBuild(path), isExecutable });
+}
+/** Nobody knows what will stand behind a link of a bot when somebody runs it. */
+const startsLinked = (path: string): Starts => (startsItself(path) ? 'itself' : 'later');
+/** Of a link, by what it leads to from its new place. What lies in the same folder with it is judged by itself. */
+function startsBehind(o: {
+  real: string;
+  path: string;
+  to: string;
+  isDelivery: boolean;
+}): Starts | undefined {
+  const says = readlinkSync(o.real);
+  const leads = resolve(dirname(o.path), says);
+  const isNew = !isIn(leads, o.to) && (o.isDelivery || leads !== resolve(dirname(o.real), says));
+  return isNew && [leads, endOf(leads)].some((at) => startsItself(at)) ? 'itself' : undefined;
+}
 
-/** The plain files at or under a real path. */
-const filesUnder = (real: string): string[] =>
-  lstatSync(real).isDirectory()
-    ? readdirSync(real).flatMap((name) => filesUnder(join(real, name)))
-    : lstatSync(real).isFile()
-      ? [real]
-      : [];
+interface Thing {
+  real: string;
+  isLink: boolean;
+}
+/** The plain files and the links at or under a real path. */
+const thingsUnder = (real: string): Thing[] => {
+  const s = lstatSync(real);
+  if (s.isDirectory()) return readdirSync(real).flatMap((name) => thingsUnder(join(real, name)));
+  return s.isFile() || s.isSymbolicLink() ? [{ real, isLink: s.isSymbolicLink() }] : [];
+};
+/** The plain files among them, whose bytes are read. */
+const filesUnder = (real: string): string[] => thingsUnder(real).flatMap((x) => (x.isLink ? [] : [x.real]));
 
 /** What a stranger had a word in leaves the workspace only when it loads nothing from outside (S1). */
 async function requireQuiet(p: FileParts, from: Resolved, ctx: ToolContext): Promise<void> {
-  for (const real of filesUnder(from.real)) {
+  for (const real of thingsUnder(from.real).flatMap(fileBehind)) {
     const { data } = await readWhole(real);
     const at = p.guard.zoneOf(real, ctx.runId);
     if (!knownOf(p, at, sha256(data), ctx.runId).labels.untrusted) continue;
     refuseLoads(nameOf(at), data);
+  }
+}
+/** The file itself, or the one that a link leads to. */
+const fileBehind = ({ real, isLink }: Thing): string[] =>
+  isLink ? [endOf(real)].filter((end) => lstatSync(end, { throwIfNoEntry: false })?.isFile()) : [real];
+/** Where a path ends when every link in it is followed, as far as there is anything. */
+function endOf(path: string): string {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return path === dirname(path) ? path : join(endOf(dirname(path)), basename(path));
   }
 }
 export function refuseLoads(name: string, data: Buffer): void {
@@ -193,13 +259,22 @@ const placingOf = (m: Move): Pick<Placing, 'kind' | 'path' | 'movedTo'> =>
 
 /** The file of the owner stays where it is, and the workspace remembers whose it was before anybody cleans it. */
 async function takeCopy(p: FileParts, m: Move, ctx: ToolContext): Promise<ToolResult> {
-  const taken = filesUnder(m.from.real);
   const files: { path: string; sha256: string }[] = [];
-  for (const path of taken) files.push({ path, sha256: sha256((await readWhole(path)).data) });
+  for (const path of filesUnder(m.from.real)) files.push({ path, sha256: await digestOf(path) });
   p.workspaces.take(ctx.runId, files);
-  // A link in it could lead anywhere.
-  await copyTree(m.from.real, m.to.real, { filter: (path) => !lstatSync(path).isSymbolicLink() });
-  const note = 'This is a copy; the original stays where it is.';
+  try {
+    // A link in it could lead anywhere.
+    await cp(m.from.real, m.to.real, {
+      ...{ recursive: true, force: false, errorOnExist: true, preserveTimestamps: true },
+      ...{ mode: constants.COPYFILE_FICLONE, filter: (path) => !lstatSync(path).isSymbolicLink() },
+    });
+  } catch (e) {
+    await rm(m.to.real, { recursive: true, force: true });
+    throw diskError(e);
+  }
+  const links = thingsUnder(m.from.real).length - files.length;
+  const left = links === 0 ? '' : ` ${links} ${links === 1 ? 'link was' : 'links were'} left out.`;
+  const note = `This is a copy; the original stays where it is.${left}`;
   return { origin: 'system', content: facts({ from: nameOf(m.from), to: nameOf(m.to), copied: true, note }) };
 }
 
@@ -207,17 +282,29 @@ async function takeCopy(p: FileParts, m: Move, ctx: ToolContext): Promise<ToolRe
 async function noteOrigins(p: FileParts, m: Move, ctx: ToolContext): Promise<void> {
   const { folderId } = m.to;
   if (folderId === undefined) return;
+  if (m.from.inWorkspace !== undefined) return p.outside.note(await broughtIn(p, m, ctx));
   const files = filesUnder(m.from.real).map((from) => ({
     ...{ from, to: `${m.to.real}${from.slice(m.from.real.length)}`, folderId },
   }));
-  if (m.from.inWorkspace === undefined) return p.outside.moved(files);
-  const found: { path: string; folderId: string; sha256: string }[] = [];
-  for (const { from, to } of files) {
-    const digest = sha256((await readWhole(from)).data);
-    const { labels } = knownOf(p, p.guard.zoneOf(from, ctx.runId), digest, ctx.runId);
-    if (isFromOutside(labels)) found.push({ path: to, folderId, sha256: digest });
+  await p.outside.moved(files, digestOf);
+}
+async function isBrought(p: FileParts, m: Pick<Move, 'from' | 'to'>, ctx: ToolContext): Promise<boolean> {
+  if (m.from.inWorkspace !== undefined) return (await broughtIn(p, m, ctx)).length > 0;
+  const paths = filesUnder(m.from.real);
+  const digests: string[] = [];
+  for (const path of paths) digests.push(await digestOf(path));
+  return p.outside.anyOf(paths, digests);
+}
+/** Those files of a workspace that hold text from outside, by their new places. */
+async function broughtIn(p: FileParts, m: Pick<Move, 'from' | 'to'>, ctx: ToolContext): Promise<Brought[]> {
+  const found: Brought[] = [];
+  for (const real of filesUnder(m.from.real)) {
+    const digest = await digestOf(real);
+    const { labels } = knownOf(p, p.guard.zoneOf(real, ctx.runId), digest, ctx.runId);
+    const path = `${m.to.real}${real.slice(m.from.real.length)}`;
+    if (isFromOutside(labels)) found.push({ path, folderId: m.to.folderId ?? '', sha256: digest });
   }
-  p.outside.note(found);
+  return found;
 }
 
 /** An effect in a folder is the one that was allowed, down to the bytes. */
@@ -255,18 +342,26 @@ export async function planTrash(p: FileParts, args: TrashArgs, ctx: ToolContext)
   const isKept = whole <= MAX_KEPT_AT_ONCE && p.kept.hasRoomFor(whole);
   return { all, files, trees, isKept, bytes: sizes.map((size) => size ?? 0) };
 }
-export const targetOfTrash = ({ all, files, trees }: Trashing): JsonObject => ({
+const thingsOf = ({ all, files, trees }: Trashing): JsonObject => ({
   ...{ paths: all.map((r) => r.real), files, trees, folderIds: folderIdsOf(all) },
 });
+/** With what the owner was told: whether Undo can bring it back. */
+export const targetOfTrash = (t: Trashing): JsonObject => ({ ...thingsOf(t), keepsEarlier: t.isKept });
 
 export async function makeTrash(p: FileParts, args: TrashArgs, ctx: ToolContext): Promise<ToolResult> {
   const plan = await planTrash(p, args, ctx);
-  requireAllowed(ctx, plan.all, targetOfTrash(plan));
-  const [trashed, failed]: [string[], string[]] = [[], []];
+  requireAllowed(ctx, plan.all, thingsOf(plan));
+  if (saysKept(ctx.approved?.target) && !plan.isKept)
+    throw new XinuError(
+      'conflict',
+      'there is no room to keep a copy for Undo any more. Nothing was moved; try again, and the owner is asked',
+    );
+  const trashed: string[] = [];
+  const failed: JsonObject[] = [];
   for (const [n, at] of plan.all.entries()) {
     // After a stop the rest stays where it is, though what is on its way into the Trash still gets there.
     if (ctx.stopping.aborted) {
-      failed.push(nameOf(at));
+      failed.push({ path: nameOf(at), why: 'the run was stopped' });
       continue;
     }
     try {
@@ -280,16 +375,20 @@ export async function makeTrash(p: FileParts, args: TrashArgs, ctx: ToolContext)
         await p.kept.place({ kind: 'trash', runId: ctx.runId, folderId, path: at.real, tree, bytes }, act);
       }
       trashed.push(nameOf(at));
-    } catch {
-      failed.push(nameOf(at));
+    } catch (given) {
+      const e = pathError(given, nameOf(at));
+      failed.push({
+        path: nameOf(at),
+        why: e instanceof XinuError ? e.message : 'it could not be moved to the Trash',
+      });
     }
   }
-  const content = facts({
-    ...{ trashed, failed },
-    ...(failed.length === 0
-      ? {}
-      : { note: 'What failed is where it was. Nothing is ever deleted for good.' }),
-  });
+  const isGone = trashed.length > 0 && !plan.isKept && plan.all.some((r) => r.folderId !== undefined);
+  const notes = [
+    ...(isGone ? ['No copy is kept for Undo, because there was no room for it. It is in the Trash.'] : []),
+    ...(failed.length === 0 ? [] : ['What failed is where it was. Nothing is ever deleted for good.']),
+  ];
+  const content = facts({ trashed, failed, ...(notes.length === 0 ? {} : { note: notes.join(' ') }) });
   if (trashed.length === 0) return { origin: 'system', content, isError: true, applied: false };
   const ref = { paths: plan.all.map((r) => r.real) };
   return { origin: 'system', content, receipt: { level: 'read_back', ref, at: ctx.clock.now() } };

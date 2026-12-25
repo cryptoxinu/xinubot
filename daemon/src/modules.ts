@@ -15,7 +15,7 @@ import { memoryModule } from './memory/module.ts';
 import { purgeModule } from './memory/purge/module.ts';
 import { modelControlModule } from './model-control/module.ts';
 import { houseModule } from './house/module.ts';
-import { modelsModule } from './models/module.ts';
+import { type ModelsOptions, modelsModule } from './models/module.ts';
 import { policyModule } from './policy/module.ts';
 import { retentionModule } from './retention/module.ts';
 import type { Redactor } from './ports.ts';
@@ -49,11 +49,13 @@ export const modules = (o: {
   toTrash: ToTrash;
   /** Only a test gives it: an internet of its own. */
   web?: Pick<WebOptions, 'net' | 'ca'>;
+  /** Only a test gives it: its server on this Mac stands for one of a vendor. */
+  models?: Pick<ModelsOptions, 'vendorHere'>;
 }): ModuleEntry[] => [
   { module: storeModule(o) },
   { module: restoreModule({ dir: o.dir }), whenPaused: true },
   { module: helperModule(o), whenPaused: true },
-  { module: modelsModule() },
+  { module: modelsModule(o.models) },
   // Model control (L40): the owner's scoped model choices and the Fixed/Balanced switching orders, above L04.
   { module: modelControlModule() },
   { module: agentLoopModule() },

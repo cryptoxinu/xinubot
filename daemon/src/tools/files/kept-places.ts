@@ -1,11 +1,13 @@
-import { constants, lstatSync, mkdirSync } from 'node:fs';
-import { cp, mkdir, rm, rmdir } from 'node:fs/promises';
+import { lstatSync, mkdirSync, readdirSync } from 'node:fs';
+import { mkdir, rmdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { XinuError, diskError } from '../../errors.ts';
+import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import { isIn } from '../paths/guard.ts';
+import { copyTree, removeTree } from './copy-tree.ts';
 import type { Row, State, Why } from './kept-words.ts';
-import { moveTo } from './move.ts';
+import { hasName, isSameEntry, moveTo } from './move.ts';
+import { nameBeside } from './safe-write.ts';
 import type { ToTrash } from './trash.ts';
 import { treeDigest } from './tree.ts';
 
@@ -45,31 +47,15 @@ export async function removeMade(folders: readonly MadeFolder[], log: Logger): P
   }
 }
 
-/** Whether two rows are about the same file or folder, or one about something in that of the other. */
-export function touchesSame(a: Row, b: Row): boolean {
-  const of = (r: Row): string[] => [r.path, ...(r.movedTo === null ? [] : [r.movedTo])];
-  return of(a).some((x) => of(b).some((y) => isIn(x, y) || isIn(y, x)));
-}
+const placesOf = (r: Row): string[] => [r.path, ...(r.movedTo === null ? [] : [r.movedTo])];
+const touch = (some: readonly string[], others: readonly string[]): boolean =>
+  some.some((x) => others.some((y) => isIn(x, y) || isIn(y, x)));
 
-/**
- * A copy of a file or folder with all that belongs to it, links as links. On the same disk of a Mac it shares its bytes
- * with the first one, so it takes no time and no room until one of them goes.
- */
-export async function copyTree(
-  from: string,
-  to: string,
-  o: { filter?: (path: string) => boolean } = {},
-): Promise<void> {
-  try {
-    await cp(from, to, {
-      ...{ recursive: true, force: false, errorOnExist: true, verbatimSymlinks: true },
-      ...{ preserveTimestamps: true, mode: constants.COPYFILE_FICLONE, ...o },
-    });
-  } catch (e) {
-    await rm(to, { recursive: true, force: true });
-    throw e instanceof XinuError ? e : diskError(e);
-  }
-}
+/** Whether two rows are about the same file or folder, or one about something in that of the other. */
+export const touchesSame = (a: Row, b: Row): boolean => touch(placesOf(a), placesOf(b));
+/** Whether a later row is about what this one left: of a move that is at its new place, and of the Trash nowhere. */
+export const touchesNow = (later: Row, row: Row): boolean =>
+  touch(placesOf(later), row.kind === 'trash' ? [] : [row.movedTo ?? row.path]);
 
 /** Where the copy of something that goes to the Trash lies, by the id of its row. */
 export const copyOf = (kept: string, row: Pick<Row, 'id' | 'path'>): string =>
@@ -88,13 +74,20 @@ export async function keepCopy(kept: string, row: Row): Promise<void> {
 export async function placeState(row: Row): Promise<Extract<State, 'written' | 'crossed'> | null> {
   if (row.kind === 'trash') return isThere(row.path) ? null : 'written';
   const at = row.kind === 'move' ? (row.movedTo ?? row.path) : row.path;
+  if (row.kind === 'move' && isSameEntry(row.path, at)) return hasName(at) ? 'written' : null;
   if (!isThere(at)) return row.kind === 'move' && !isThere(row.path) ? 'crossed' : null;
   if (row.kind === 'move' && isThere(row.path)) return 'crossed';
   return (await treeDigest(at)) === row.newDigest ? 'written' : 'crossed';
 }
 
+export interface BackParts {
+  kept: string;
+  toTrash: ToTrash;
+  /** Remembers where something goes that stands in the way, before it goes there. */
+  aside: (path: string) => void;
+}
 /** Takes the act back. Nothing that stands there now is replaced, and nothing is deleted. Twice does no harm. */
-export async function putPlaceBack(row: Row, o: { kept: string; toTrash: ToTrash }): Promise<Became> {
+export async function putPlaceBack(row: Row, o: BackParts): Promise<Became> {
   const done: Became = { state: 'undone', why: null };
   const left = (why: Why): Became => ({ state: 'left', why });
   if (row.kind === 'made') {
@@ -104,9 +97,15 @@ export async function putPlaceBack(row: Row, o: { kept: string; toTrash: ToTrash
     return done;
   }
   const from = row.kind === 'move' ? (row.movedTo ?? row.path) : copyOf(o.kept, row);
+  if (row.kind === 'move' && isSameEntry(row.path, from)) {
+    if (!hasName(row.path)) await moveTo(from, row.path);
+    return done;
+  }
   if (isThere(row.path)) {
-    if (row.kind === 'move') return isThere(from) ? left('taken') : done;
-    return (await treeDigest(row.path)) === row.newDigest ? done : left('taken');
+    const isBack = row.kind === 'move' ? !isThere(from) : (await treeDigest(row.path)) === row.newDigest;
+    if (isBack) return done;
+    if (!isThere(from) || !isFolder(from)) return left('taken');
+    await putAside(row.path, o);
   }
   if (!isThere(from)) return { state: 'undo', why: row.kind === 'move' ? 'gone' : 'lost' };
   await mkdir(dirname(row.path), { recursive: true, mode: 0o700 });
@@ -114,9 +113,18 @@ export async function putPlaceBack(row: Row, o: { kept: string; toTrash: ToTrash
   else {
     // Under its own name there is never half of it, also after a kill.
     const beside = join(dirname(row.path), `.${basename(row.path).slice(0, 60)}.${row.id}.back`);
-    await rm(beside, { recursive: true, force: true });
+    await removeTree(beside);
     await copyTree(from, beside);
     await moveTo(beside, row.path);
   }
   return done;
+}
+const isFolder = (path: string): boolean => lstatSync(path).isDirectory();
+
+/** What came to stand in the place of a folder makes room for it, with all that is in it. Nothing is lost by it. */
+async function putAside(path: string, o: BackParts): Promise<void> {
+  if (isFolder(path) && readdirSync(path).length === 0) return rmdir(path);
+  const name = nameBeside(path, 'new');
+  o.aside(name);
+  await moveTo(path, name);
 }

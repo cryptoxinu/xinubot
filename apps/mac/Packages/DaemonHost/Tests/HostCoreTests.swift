@@ -1,6 +1,7 @@
 import Foundation
 import HelperCore
 import HelperTestSupport
+import LinkCore
 import Synchronization
 import Testing
 import XinuProtocol
@@ -33,6 +34,13 @@ private struct Quiet: MacFacts, SleepBlocking, Notifying, Permissions, CommandRu
   func ask(_ namespace: String) async -> Bool { false }
   func run(_ path: String, _ arguments: [String]) async -> CommandResult? { nil }
   func confirm(_ question: OwnerQuestion) async throws -> Bool { yes }
+}
+
+/// `xinu-link` in the app says that it has its library.
+private struct Built: CommandRunner {
+  func run(_ path: String, _ arguments: [String]) async -> CommandResult? {
+    CommandResult(status: LinkExit.done, output: "")
+  }
 }
 
 /// A daemon in shell: it greets, then gives each later line the next answer.
@@ -80,10 +88,11 @@ private struct Bench {
   let launchd = StubLaunchd()
   let scratch: Scratch
   let run: RunFolder
+  let link: LinkKeeper?
 
   init(
     _ launcher: any DaemonLaunching, says yes: Bool = true,
-    table: any ProcessTable = SystemProcesses()
+    table: any ProcessTable = SystemProcesses(), link other: StubLauncher? = nil
   ) throws {
     scratch = try Scratch()
     run = RunFolder(data: scratch.url)
@@ -101,11 +110,17 @@ private struct Bench {
         state: state, secrets: Secrets(vault: memory), mac: quiet, sleep: quiet, notices: quiet,
         prompts: quiet, permissions: quiet, clock: clock, appVersion: "1",
         posture: { monitor.postureRows() }, dates: { monitor.dateRows() }, wantsEnclave: true))
+    var parts = LinkKeeper.Parts(
+      program: "/bin/x", data: scratch.url, isOurs: { true }, state: state,
+      secrets: Secrets(vault: memory), commands: Built(), run: run, table: other?.table ?? table,
+      clock: clock)
+    parts.launcher = other
+    link = other == nil ? nil : LinkKeeper(parts)
     core = HostCore(
       .init(
         service: service, monitor: monitor, state: state, clock: clock, run: run,
         table: table, launchd: launchd, launcher: launcher, isOurs: { true },
-        notices: quiet, labels: ["our.job"]))
+        notices: quiet, labels: ["our.job"], link: link))
   }
 
   func running() async {
@@ -428,6 +443,19 @@ private final class ToolInside: StopTool {
     #expect(launcher.count == 1 && launcher.table.rows.withLock { $0.isEmpty })
     // Until the very end Stop finds the app.
     #expect(b.run.records().all.map(\.role) == ["host"] && b.run.mark == .none)
+  }
+
+  /// The app goes without the usual end, so nothing else would end this one.
+  @Test func theLinkEndsBeforeTheNewStart() async throws {
+    let (launcher, link) = (StubLauncher(), StubLauncher())
+    let b = try Bench(launcher, table: launcher.table, link: link)
+    await b.core.begin()
+    await b.link?.admit(LinkAdmitParams(devices: []))
+    await until { launcher.count == 1 && link.count == 1 }
+    let host = b.core
+    #expect(await finish(b.clock) { await host.endForNewStart() })
+    #expect(link.table.rows.withLock { $0.isEmpty })
+    #expect(b.run.records().all.map(\.role) == ["host"])
   }
 
   /// guide.stop_in_restart: a Stop during the offered new start leaves everything stopped, a job of a node included.

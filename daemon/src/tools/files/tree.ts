@@ -42,7 +42,8 @@ export async function treeDigest(root: string, mostMs = MOST_MS): Promise<string
   return whole.digest('hex');
 }
 
-async function digestOf(path: string, inTime: () => void): Promise<string> {
+/** Of a plain file, however large it is. */
+export async function digestOf(path: string, inTime: () => void = () => undefined): Promise<string> {
   const file = await openReal(path, constants.O_RDONLY);
   try {
     const digest = createHash('sha256');

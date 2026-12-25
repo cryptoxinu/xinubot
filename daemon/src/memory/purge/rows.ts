@@ -119,7 +119,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   // What stood in a file of the owner before a bot changed it. Its notice names the files, so they go together.
   {
     ...{
-      name: 'kept_files.path kept_files.moved_to kept_files.temporary kept_files.old_blob kept_files.made_folders',
+      name: 'kept_files.path kept_files.moved_to kept_files.temporary kept_files.old_blob kept_files.made_folders kept_files.put_aside',
       table: 'kept_files',
     },
     ...{ kind: 'file', ids: 'kpt:', key: 'x.id', at: 'x.created_at', blobs: ['old_blob'] },

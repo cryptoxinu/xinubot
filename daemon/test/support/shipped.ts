@@ -7,6 +7,7 @@ import type { Clock, Redactor } from '../../src/ports.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
 import type { WebOptions } from '../../src/web/module.ts';
 import { FakeHelper } from './fake-helper.ts';
+import { trashIn } from './open-folder.ts';
 import { STANDS_FOR_VENDORS } from './stands-for-vendors.ts';
 
 interface Options {
@@ -19,7 +20,8 @@ interface Options {
 /** The list that `main.ts` starts. Without `link` it can be read, and its helper cannot be wired. */
 export const shipped = (o: Options, link?: () => HelperLink): ModuleEntry[] =>
   modules({
-    ...{ address: { port: 0 }, shutdown: () => undefined, parts: () => [], ...o },
+    ...{ address: { port: 0 }, shutdown: () => undefined, parts: () => [] },
+    ...{ toTrash: trashIn(o.dir.root), ...o },
     models: STANDS_FOR_VENDORS,
     link() {
       if (link === undefined) throw new Error('no Xinu Host in this test');

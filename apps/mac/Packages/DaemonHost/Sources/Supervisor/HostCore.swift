@@ -175,6 +175,8 @@ public final class HostCore: Sendable {
   /// not end in the way that launchd answers with a start. Its record stays, so that Stop finds the app to the last.
   public func endForNewStart() async -> Bool {
     guard mayStartAnew else { return false }
+    // It comes back with the daemon, which says who may call.
+    await parts.link?.stop()
     await supervisor.stop()
     let isOver = await supervisor.condition == .stopped
     return isOver && mayStartAnew
