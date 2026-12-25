@@ -1,6 +1,6 @@
 import type { Turn } from './reader/ask.ts';
 import { isNamed } from './suspect.ts';
-import { bare, hasDigit, isOdd, tokens } from './text.ts';
+import { bare, hasDigit, isOdd, tokens, wordSet } from './text.ts';
 
 /*
  * What the bot asked before a short answer. "44" is a size after "Which size?" and a code after "What is the code?", and
@@ -83,3 +83,32 @@ export function isBareAnswer(text: string): boolean {
 /** A bare answer to a question that asked for no secret is none. */
 export const isAnotherAnswer = (text: string, said: readonly Turn[]): boolean =>
   asksForSecret(said) === false && isBareAnswer(text);
+
+/** So many words an answer has that is the secret and little more. */
+const MOST_IN_ANSWER = 8;
+/** Words with which somebody gives nothing: "i don't know", "let me check, one moment", "weiß ich gerade nicht". */
+const GIVES_NOTHING = wordSet(
+  "i i'm im i'll ill i've ive you we they it it's its that that's this the a an my your me one no nope not yes yeah yep ok okay",
+  "sure thanks thank please sorry don't dont do does did didn't can can't cant cannot could couldn't will won't have haven't has",
+  'am are is was be been get got know knew idea remember forgot forget forgotten think let look looking check checking ask find',
+  'see tell give send say said wait moment minute second sec hold on later soon tomorrow tonight today now then just still yet',
+  'maybe never mind nevermind skip cancel stop none nothing anymore any about for to of in at up out back what which who why how',
+  'when where mean or and but so if hmm hm uh um well first again already need needs home when once there here same as before',
+  'ich du wir er sie es das der die ein eine kein keine keinen nein nicht ja weiß weiss wissen kenne habe hab hast gerade grad',
+  'gleich später morgen heute jetzt moment warte mal noch schon nachsehen schauen schaue schau suche gucke guck muss kann sage',
+  'sag dir dann bescheid vergessen ahnung erst mir danke bitte was welche welches wofür warum wie vorher selbe',
+  'no sí si lo la el sé se recuerdo acuerdo tengo ahora luego más tarde mañana espera un una momento déjame mirar busco olvidado',
+  'olvidé te digo después nada ni idea gracias por favor qué cuál',
+  "je ne n'ai pas sais plus oui non attends attendez moment demain tard oublié j'ai cherche regarde rien merci quoi lequel",
+  'non lo so ricordo dimenticato aspetta dopo domani adesso guardo niente grazie quale cosa',
+);
+/**
+ * A short answer to a question for a secret: whatever it says is the secret, as nothing in "tangerine" tells. While
+ * nobody has read it, all of it stays back.
+ */
+export function mayBeTheSecret(text: string, said: readonly Turn[]): boolean {
+  if (asksForSecret(said) !== true) return false;
+  const words = tokens(text.replace(/\[(?:vault|removed): [^\][\n]{0,400}\]/g, ' ')).map((t) => bare(t.text));
+  if (words.length === 0 || words.length > MOST_IN_ANSWER) return false;
+  return !words.every((w) => w === '' || GIVES_NOTHING.has(w.replaceAll('’', "'")));
+}

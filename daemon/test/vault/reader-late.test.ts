@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
 import { FakeReader } from '../support/fake-reader.ts';
 import { until } from '../support/model-lab.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
@@ -89,30 +88,77 @@ test('reader.late: what the owner put back meanwhile stays as they want it', asy
   assert.deepEqual(kept(x), []);
 });
 
-test('reader.late: the answer to a question on a card goes on at once, with less of it held back', async (t) => {
+/** The bot asks on a card. Gives the id of the card, and what stands on it. */
+function question(x: VaultLab, threadId: string, prompt: string) {
+  const card = x.g.host.store.tx((tx) =>
+    tx.putCard({
+      ...{ threadId, createdBy: 'bot', labels: NO_LABELS, kind: 'question' },
+      body: { prompt, allowFreeText: true },
+    }),
+  );
+  const answer = (): string => {
+    const body = String(x.g.rows('SELECT body FROM cards WHERE id = ?', card)[0]?.['body']);
+    return (JSON.parse(body) as { answer?: string }).answer ?? '';
+  };
+  return { card, answer };
+}
+
+test('reader.late: a short answer to a question for a secret stays back as a whole (LC-22)', async (t) => {
   const reader = new FakeReader();
   const x = await vaultLab(t, { reader });
-  const threadId = x.g.thread();
-  const ask = (prompt: string): string =>
-    x.g.host.store.tx((tx) =>
-      tx.putCard({
-        ...{ threadId, createdBy: 'bot', labels: NO_LABELS, kind: 'question' },
-        body: { prompt, allowFreeText: true },
-      }),
-    );
-  const card = ask('What is the code of the shed?');
-  const answer = reader.waits();
+  const { card, answer } = question(x, x.g.thread(), 'What is the code of the shed?');
+  const read = reader.waits();
   const sent = x.phone.answer(card, { text: 'heron lamp seven' });
   await until('the reader is asked', () => reader.asked.length === 1);
   assert.deepEqual(reader.asked[0]?.before, [{ isBot: true, text: 'What is the code of the shed?' }]);
   await x.g.clock.advance(2_000);
   await sent;
-  const body = (): JsonObject =>
-    JSON.parse(String(x.g.rows('SELECT body FROM cards WHERE id = ?', card)[0]?.['body'])) as JsonObject;
-  assert.equal(body()['answer'], 'heron lamp seven');
-  answer('heron lamp seven');
-  await until('it is taken out', () => JSON.stringify(body()['answer']).startsWith('"[vault: '));
+  assert.equal(answer(), '[vault: Held back]');
   assert.ok(!x.database().includes('heron lamp'));
+  read('heron lamp seven');
+  await until('it has its name', () => /^\[vault: (?!Held back)[^\]]+\]$/.test(answer()));
+  assert.ok(!x.database().includes('heron lamp'));
+});
+
+for (const reads of ['nobody', 'never'] as const)
+  test(`an answer to a question for a secret, and the reader: ${reads}: it is held, with Undo (LC-22)`, async (t) => {
+    const reader = new FakeReader();
+    const x = await vaultLab(t, reads === 'never' ? { reader } : {});
+    const say = async (text: string, prompt: string): Promise<ReturnType<typeof question>> => {
+      const q = question(x, x.g.thread(), prompt);
+      const n = reader.asked.length;
+      const read = reads === 'never' ? reader.waits() : undefined;
+      const sent = x.phone.answer(q.card, { text });
+      if (read !== undefined) {
+        await until('the reader is asked', () => reader.asked.length > n);
+        await x.g.clock.advance(2_000);
+        read(null);
+      }
+      await sent;
+      await x.g.clock.advance(1_000);
+      return q;
+    };
+    const wifi = await say('tangerine', 'What is the password of your wifi?');
+    assert.equal(wifi.answer(), '[vault: Held back]');
+    assert.ok(!x.database().includes('tangerine'));
+    const [item] = kept(x);
+    await x.phone.change('POST', `/vault/items/${item?.id ?? ''}/put-back`, { cardId: wifi.card });
+    assert.equal(wifi.answer(), 'tangerine');
+  });
+
+test('an answer that gives nothing, or to a question for no secret: it goes on as it is (LC-22)', async (t) => {
+  const x = await vaultLab(t, {});
+  for (const [prompt, text] of [
+    ['What is the password of your wifi?', "i don't know"],
+    ['What is the password of your wifi?', 'let me check, one moment'],
+    ['Wie lautet das Passwort?', 'weiß ich gerade nicht'],
+    ['Which colour do you want?', 'tangerine'],
+    ['Do you want me to save the password?', 'later please'],
+  ] as const) {
+    const q = question(x, x.g.thread(), prompt);
+    await x.phone.answer(q.card, { text });
+    assert.equal(q.answer(), text);
+  }
 });
 
 /** The owner taps "Undo" on the chip with this name. */

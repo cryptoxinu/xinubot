@@ -2,7 +2,7 @@ import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
 import { isSecretField } from '../kinds.ts';
 import type { Before, Found } from '../recognise.ts';
-import { asksForSecret } from '../question.ts';
+import { asksForSecret, mayBeTheSecret } from '../question.ts';
 import { isNumberOfAThing } from '../reference.ts';
 import { MOST_AFTER, isNamed, suspect } from '../suspect.ts';
 import { isMoment } from '../moment.ts';
@@ -91,11 +91,14 @@ export class SecondLook {
     this.#o = o;
   }
 
-  /** Null: this message is none that somebody has to read, or this build has no reader. */
+  /** Null: this message is none that somebody has to read, or this build has no reader for one. */
   async look(m: LookInput): Promise<Look | null> {
     const reader = this.#o.reader();
     const asks = reader === null ? [] : toAsk(m);
-    if (reader === null || asks.length === 0) return null;
+    if (reader === null || asks.length === 0) {
+      const answer = theAnswer(m);
+      return answer === null ? null : { how: 'unread', hold: answer };
+    }
     const answer = this.#ask(reader, m, asks);
     const late = Promise.withResolvers<'late'>();
     const timer = this.#o.clock.setTimer(WAIT_MS, () => late.resolve('late'));
@@ -138,6 +141,7 @@ const asCode = (p: Place): Found => ({ ...p, kind: 'code', field: 'code', by: 'n
 
 /** What stays back of a message while nobody has read it. */
 export const holdOf = (m: LookInput, asks: readonly Ask[], how: 'late' | 'unread'): Place[][] =>
+  theAnswer(m) ??
   m.texts.map((text, block) =>
     asks
       .filter((a) => a.block === block)
@@ -147,6 +151,16 @@ export const holdOf = (m: LookInput, asks: readonly Ask[], how: 'late' | 'unread
         return held(text.slice(a.start, a.end), inPiece, how).map((p) => moved(p, a.start));
       }),
   );
+/** The whole of a short answer to a question for a secret, when code found nothing in it (LC-22). */
+function theAnswer({ texts, found, closed, said = [] }: LookInput): Place[][] | null {
+  const text = texts.filter((x) => x.trim() !== '');
+  if (text.length !== 1 || [...found, ...closed].some((list) => list.length > 0)) return null;
+  if (!mayBeTheSecret(text[0] ?? '', said)) return null;
+  return texts.map((x) => {
+    const start = x.length - x.trimStart().length;
+    return x.trim() === '' ? [] : [{ start, end: x.trimEnd().length }];
+  });
+}
 /** Of a message that nobody can read any more: what is named as a secret. */
 export const holdUnread = (m: LookInput): Place[][] => holdOf(m, toAsk(m), 'unread');
 
