@@ -72,8 +72,12 @@ function whatIsAsked(said: readonly Turn[]): Asked {
   const isWhether = YES_OR_NO.test(question) && !GIVES.test(question);
   if (ASKED_TO_PROVE.test(question)) return isWhether ? 'whether' : 'value';
   const words = withoutCustomers(question.replace(OPENS_NOTHING, ' '));
-  // "What do you use for Netflix?" may be answered with it. "Should I cancel Netflix?" is about no secret.
-  if (!SECRET.test(words)) return (isWhether ? namesSecret(words) : isNamed(words)) ? 'about' : 'other';
+  // "What do you use for Netflix?" may be answered with it. "Should I cancel Netflix?" is about no secret, and "Which
+  // door do you mean?" asks for the name of a door.
+  if (!SECRET.test(words)) {
+    const isNamedThere = isWhether ? namesSecret(words) : isNamed(words);
+    return isNamedThere && !MEANS.test(question) ? 'about' : 'other';
+  }
   if (isWhether) return 'whether';
   const isAboutIt = ABOUT_IT.test(question) && !(WHICH_SECRET.test(question) && !MEANS.test(question));
   return isAboutIt ? 'about' : 'value';

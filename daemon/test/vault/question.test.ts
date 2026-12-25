@@ -145,6 +145,7 @@ test('intake.question: when a secret is named and something else is asked, the r
   for (const q of [
     'Which size?',
     'Should I cancel Netflix?',
+    'Which door do you mean?',
     'What is the postal code?',
     'What is your customer number?',
   ])

@@ -10,9 +10,10 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { systemClock } from '../../daemon/src/clock.ts';
 import { idMaker } from '../../daemon/src/ids.ts';
 import { wholeDaemon } from '../../daemon/test/support/whole-daemon.ts';
+import { older } from '../../daemon/test/vault/catch-lab.ts';
 
 const MESSAGES = Number(process.env['MESSAGES'] ?? 20_000);
-const [THREADS, WITH_IT] = [40, 500];
+const [THREADS, WITH_IT] = [41, 500];
 const VALUES = { rare: 'Heron#Lamp', often: 'Copper#Kettle9', word: 'sunshine' };
 const WORDS =
   'the train on tuesday leaves early and we have to bring the blue folder for orla before lunch at the pier'.split(
@@ -29,29 +30,26 @@ test('vault.history: what a password costs when the space is full', { timeout: 1
   const newId = idMaker(systemClock);
   const every = Math.floor(MESSAGES / WITH_IT);
   for (let from = 0; from < MESSAGES; from += 1000)
-    d.store.tx((tx) => {
-      for (let i = from; i < Math.min(from + 1000, MESSAGES); i++) {
+    older(
+      d,
+      Array.from({ length: Math.min(1000, MESSAGES - from) }, (_, n) => {
+        const i = from + n;
         const words = Array.from({ length: 30 }, (_, k) => WORDS[(i * 7 + k * k) % WORDS.length]).join(' ');
-        const by = i % 2 === 0 ? 'owner' : 'bot';
-        tx.putMessage({
-          ...{ id: newId('msg'), threadId: threads[i % THREADS] ?? '', role: by, source: by },
-          origin: by === 'owner' ? 'owner' : 'agent',
-          blocks: [
-            {
-              ...{ type: 'text', text: i % every === 0 ? `${words} for ${VALUES.often}` : `${words} ${i}` },
-              ...(by === 'owner' ? { inputKind: 'typed' } : {}),
-            },
-          ],
-        });
-      }
-    });
+        return {
+          id: newId('msg'),
+          threadId: threads[i % THREADS] ?? '',
+          by: i % 2 === 0 ? 'owner' : 'bot',
+          text: i % every === 0 ? `${words} for ${VALUES.often}` : `${words} ${i}`,
+        };
+      }),
+    );
   const loop = monitorEventLoopDelay({ resolution: 5 });
   loop.enable();
   let sent = 0;
   const say = async (what: string, text: string): Promise<void> => {
     loop.reset();
     const from = performance.now();
-    const runId = String((await d.phone.send(threads[0] ?? '', text))['runId']);
+    const runId = (await d.phone.send(threads[0] ?? '', text))['runId'] as string;
     const waited = Math.round(performance.now() - from);
     // `settled` of the daemon's tests gives up after 15 seconds, and this is about how long it takes.
     const state = (): unknown => d.rows('SELECT state FROM runs WHERE id = ?', runId)[0]?.['state'];

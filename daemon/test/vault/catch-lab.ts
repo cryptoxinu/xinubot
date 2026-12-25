@@ -1,4 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
+import { openOf } from '../../src/store/index.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { filesIn, withTables } from '../support/spellings.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
@@ -25,6 +26,25 @@ export const items = (d: WholeDaemon): Record<string, unknown>[] =>
   d.rows('SELECT * FROM vault_items ORDER BY id');
 export const requests = (d: WholeDaemon, from: number): string =>
   JSON.stringify(d.server.calls().slice(from));
+/** Puts messages into the database as if they had been there for long: no run answers them, and nobody reads them. */
+export function older(
+  d: WholeDaemon,
+  all: readonly { id: string; threadId: string; by: 'owner' | 'bot'; text: string }[],
+): void {
+  d.store.tx((t) => {
+    const { db } = openOf(t);
+    const add = db.prepare(
+      `INSERT INTO messages (id, thread_id, role, blocks, source, origin, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    );
+    const index = db.prepare('INSERT INTO messages_fts (id, text) VALUES (?, ?)');
+    for (const { id, threadId, by, text } of all) {
+      const block = { type: 'text', text, ...(by === 'owner' ? { inputKind: 'typed' } : {}) };
+      const origin = by === 'owner' ? 'owner' : 'agent';
+      add.run([id, threadId, by, JSON.stringify([block]), by, origin, Date.now() - 60_000]);
+      index.run([id, text]);
+    }
+  });
+}
 /** The texts of the owner in a thread, or of the bot, the first one first. */
 export const textsOf = (d: WholeDaemon, threadId: string, role: 'owner' | 'bot'): string[] =>
   d

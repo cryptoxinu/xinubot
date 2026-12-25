@@ -7,7 +7,7 @@ import { until } from '../support/model-lab.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
-import { calls, catches, everywhere, items, requests, says, textsOf } from './catch-lab.ts';
+import { calls, catches, everywhere, items, older, requests, says, textsOf } from './catch-lab.ts';
 
 /*
  * R-545: once a value is taken, by whatever road, it goes out of everything that the daemon keeps of the space. Each test
@@ -215,19 +215,15 @@ test('a value that stands in more messages than one call to the helper takes goe
   const [threadId, another] = [await d.thread(), await d.thread()];
   const newId = idMaker(systemClock);
   const ids = Array.from({ length: 430 }, () => newId('msg'));
-  d.store.tx((tx) => {
-    for (const [i, id] of ids.entries())
-      tx.putMessage({
-        ...{
-          id,
-          threadId: i % 2 === 0 ? threadId : another,
-          role: 'owner',
-          source: 'owner',
-          origin: 'owner',
-        },
-        blocks: [{ type: 'text', text: `line ${i} for ${VALUE}`, inputKind: 'typed' }],
-      });
-  });
+  older(
+    d,
+    ids.map((id, i) => ({
+      id,
+      threadId: i % 2 === 0 ? threadId : another,
+      by: 'owner',
+      text: `line ${i} for ${VALUE}`,
+    })),
+  );
   await d.ask(threadId, `my netflix password is ${VALUE}`);
   assert.equal(items(d).length, 1);
   const kept = [...textsOf(d, threadId, 'owner'), ...textsOf(d, another, 'owner')].filter((text) =>
