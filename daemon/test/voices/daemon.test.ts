@@ -27,6 +27,7 @@ const WANTS: Record<string, JsonObject> = {
   },
 };
 WANTS['keys'] = { ...WANTS['Nora'], brief: 'bring the spare keys' };
+WANTS['umbrella'] = { ...WANTS['Nora'], brief: 'take an umbrella' };
 WANTS['cinema'] = { ...WANTS['Nora'], brief: 'cinema on Saturday, does it suit' };
 /** What the model writes: at first in the words of a machine. */
 const WRITES: [about: string, first: string, better: string | null][] = [
@@ -36,6 +37,7 @@ const WRITES: [about: string, first: string, better: string | null][] = [
     "I'm running late tonight, sorry. I'll be there by eight.",
   ],
   ['spare keys', 'I hope this finds you well! bring the spare keys please', null],
+  ['umbrella', 'I hope this finds you well! take an umbrella please', 'take an umbrella'],
   ['cinema', "Cinema on Saturday? Sorry, it's short notice.", 'cinema on Saturday? does it suit'],
   [
     'the plan comes',
@@ -43,9 +45,16 @@ const WRITES: [about: string, first: string, better: string | null][] = [
     'The plan comes on Friday.',
   ],
 ];
+/** How often the connection breaks before the better one comes. */
+const BREAKS: Record<string, number> = { 'late tonight': 1, umbrella: 2 };
 function answers(seen: Seen): Turn {
   const text = textOf(seen);
   if (isWriting(seen)) {
+    const about = Object.keys(BREAKS).find((x) => /^BRIEF .*$/m.exec(text)?.[0].includes(x));
+    if (about !== undefined && /^DRAFT /m.test(text) && (BREAKS[about] ?? 0) > 0) {
+      BREAKS[about] = (BREAKS[about] ?? 0) - 1;
+      return { events: [{ breaks: 'reset' }] };
+    }
     const [, first = '', better = ''] =
       WRITES.find(([about]) => /^BRIEF .*$/m.exec(text)?.[0].includes(about)) ?? [];
     const answer = /^DRAFT /m.test(text) ? better : first;
@@ -101,8 +110,10 @@ test('daemon.voices: written as the owner writes to that person, corrected once,
     d.lines.slice(-12).join(''),
   );
   assert.equal((first.lint as JsonObject | undefined)?.['passed'], true);
-  assert.equal(written(d).length, 2);
+  // The connection broke once before the better text came, and the same was asked again.
+  assert.equal(written(d).length, 3);
   assert.match(written(d)[1] ?? '', /^FIX\n[\s\S]*LN-01/m);
+  assert.equal(written(d)[1], written(d)[2]);
 
   // The owner corrects it on the phone, and the daemon is killed at once.
   const running = await d.asProcess();
@@ -135,6 +146,22 @@ test('daemon.voices: written as the owner writes to that person, corrected once,
   assert.equal(rough.text, 'bring the spare keys please');
   assert.ok(rough.flags.includes('rough'), JSON.stringify(rough.flags));
   assert.match(JSON.stringify(rough.notes), /This is a rough draft/);
+
+  // A connection that breaks twice is asked no third time. Both may have been read, so both count for the day.
+  const before = written(again).length;
+  const broken = await ask(again, 'Tell my friend Nora to take an umbrella.', 'personal');
+  assert.equal(written(again).length - before, 3);
+  assert.equal(broken.text, 'take an umbrella please');
+  assert.ok(broken.flags.includes('rough'), JSON.stringify(broken.flags));
+  const paid = again.rows(
+    `SELECT u.attempt, u.output, u.estimated, u.cost_micro > 0 AS costs FROM usage u
+       JOIN drafts d ON d.run_id = u.run_id WHERE d.card_id = ? AND u.step_id LIKE '%:fix' ORDER BY u.attempt`,
+    broken.cardId,
+  );
+  assert.deepEqual(
+    paid.map((u) => ({ ...u })),
+    [1, 2].map((attempt) => ({ attempt, output: 0, estimated: 1, costs: 1 })),
+  );
 
   // Another space knows nothing of it. Whoever is not known gets its neutral voice, and one tap says who they are.
   const plan = await ask(again, 'Write to Priya that the plan comes on Friday.', 'work');

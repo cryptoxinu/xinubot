@@ -26,6 +26,8 @@ export interface WriterParts {
 }
 export interface Calls {
   left: number;
+  /** The one repeat for a connection that broke before any answer. It is none of the calls, and is paid like one. */
+  mayRepeat: boolean;
 }
 /**
  * Counts each answer that a model gave, as the client asks once more by itself for one that has not the form. A provider
@@ -82,8 +84,13 @@ export type Outcome =
 export async function write(p: WriterParts, q: WriteAsk, signal: AbortSignal): Promise<Outcome> {
   const { chain, refusal } = checked(p.allowed(), q.chain, q.policy);
   if (refusal !== null) return { ok: false, code: 'policy_blocked', why: refusal };
-  const { calls = { left: 2 } } = q;
+  const { calls = { left: 2, mayRepeat: true } } = q;
   const gate = new CountedGate(p.budget(), calls);
+  const repeatsBroken = (): boolean => {
+    const may = calls.mayRepeat;
+    calls.mayRepeat = false;
+    return may;
+  };
   const clean = (text: string): string => p.redactor().redact(text, 'provider').text;
   const user = [
     q.request,
@@ -104,7 +111,7 @@ export async function write(p: WriterParts, q: WriteAsk, signal: AbortSignal): P
     try {
       const answer = p.client().stream(
         {
-          ...{ chain, policy: q.policy, tools: [], cacheTtl: 'short', attempts: gate },
+          ...{ chain, policy: q.policy, tools: [], cacheTtl: 'short', attempts: gate, repeatsBroken },
           maxOutputTokens:
             Math.ceil(q.length * 2 * TOKENS_A_WORD + Buffer.byteLength(q.kept) / BYTES_A_TOKEN) + ROOM,
           system: [{ text: clean(q.prefix), cacheMark: true }],

@@ -50,6 +50,8 @@ type Outcome =
   | { kind: 'unsettled'; hadOutput: boolean }
   /** The answer had not the shape that was asked for. */
   | { kind: 'shape'; detail: string }
+  /** Its connection broke before any answer, and the caller wants it once more. */
+  | { kind: 'again' }
   | { kind: 'failed'; failure: Failure; hadOutput: boolean };
 type Finish = Extract<WireEvent, { type: 'finish' }>;
 
@@ -214,6 +216,7 @@ export class FallbackClient implements ModelClient {
         if (out.kind === 'changed' && ++builds < BUILDS) continue;
         attempt += 1;
         if (out.kind === 'done' || out.kind === 'gone') return;
+        if (out.kind === 'again') continue;
         if (out.kind === 'unsettled') {
           yield failed('accounting_failed', UNSETTLED, { ref, hadOutput: out.hadOutput });
           return;
@@ -430,12 +433,15 @@ export class FallbackClient implements ModelClient {
         hadOutput: hadOutput || held.some((h) => h.type === 'tool_call') || answer !== '',
       });
       // What was learned is written down before the reader gets a word of it: it may never read on.
+      // A connection that broke once says nothing yet about the provider.
+      const repeats = failure !== null && transport.broken && req.repeatsBroken?.() === true;
       if (failure === null) this.#recovered(profile, ref.model, before);
-      else this.#note(profile, ref, failure);
+      else if (!repeats) this.#note(profile, ref, failure);
       if (!(await settle())) return { kind: 'unsettled', hadOutput };
       if (signal.aborted) return { kind: 'gone' };
       const bill = (ticket as Ticket | null)?.bill ?? null;
       if (bill !== null) yield { type: 'usage', ref, ...bill };
+      if (repeats) return { kind: 'again' };
       if (failure !== null) return { kind: 'failed', failure, hadOutput };
       const reason = finish?.reason;
       if (check !== null && reason !== 'tool_calls') {

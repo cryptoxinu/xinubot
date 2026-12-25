@@ -42,7 +42,8 @@ test('review.requests: thirty that differ in people, channel, language and lengt
 });
 
 test('review.all: the daemon that ships writes all thirty, each in the voice of that person, and says which are rough', async (t) => {
-  const desk = await openDesk(t, { folder: folderOf(t) });
+  // For one the connection breaks before its better text, and that comes all the same. For another it breaks twice.
+  const desk = await openDesk(t, { folder: folderOf(t), breaks: { bakery: 1, plumber: 2 } });
   const shown = desk.shown();
   assert.deepEqual(
     shown.flatMap((s) => (s.text === null ? [s.id] : [])),
@@ -55,9 +56,7 @@ test('review.all: the daemon that ships writes all thirty, each in the voice of 
       .filter((s) => s.rough !== null)
       .map((s) => s.id)
       .sort(),
-    REQUESTS.filter((q) => q.fails === true)
-      .map((q) => q.id)
-      .sort(),
+    ['plumber', ...REQUESTS.filter((q) => q.fails === true).map((q) => q.id)].sort(),
   );
   const VOICES = {
     ...{ investor: 'work-investor', colleague: 'work-team', cold_outreach: 'work-partner' },

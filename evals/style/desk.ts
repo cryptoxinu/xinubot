@@ -64,6 +64,8 @@ export interface DeskOptions {
   /** Thirty new ones, also when some of the last are not marked. */
   again?: boolean;
   told?: (line: string) => void;
+  /** For a test: how often the connection breaks when the scripted model is asked for the better text of these. */
+  breaks?: Readonly<Record<string, number>>;
 }
 interface Item {
   id: string;
@@ -120,15 +122,25 @@ const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 const textOf = (seen: Seen): string => seen.blocks.map((b) => b.text ?? b.body).join('\n');
 
 /** The bot that hands each wish on, and the writer of the script. */
-function scripted(requests: readonly Request[], threads: ReadonlyMap<string, ThreadRef>, isPaid: boolean) {
+function scripted(
+  requests: readonly Request[],
+  threads: ReadonlyMap<string, ThreadRef>,
+  o: { isPaid: boolean; breaks: Readonly<Record<string, number>> },
+) {
+  const left = new Map(Object.entries(o.breaks));
   return (seen: Seen): Turn => {
     const text = textOf(seen);
     const brief = /^BRIEF (.*)$/m.exec(text)?.[1];
     if (brief !== undefined) {
       // The owner would take its words for those of the real one.
-      if (isPaid) return { events: [{ error: { code: 'provider_auth' } }] };
+      if (o.isPaid) return { events: [{ error: { code: 'provider_auth' } }] };
       const q = requests.find((x) => x.brief === brief);
       const isSecond = /^DRAFT /m.test(text);
+      const breaks = isSecond && q !== undefined ? (left.get(q.id) ?? 0) : 0;
+      if (q !== undefined && breaks > 0) {
+        left.set(q.id, breaks - 1);
+        return { events: [{ breaks: 'closed' }] };
+      }
       if (q === undefined || (isSecond && q.fails === true)) return says('Sorry.');
       const subject = JSON.stringify(seen.schema).includes('"subject"')
         ? { subject: q.subject ?? q.ask }
@@ -214,7 +226,7 @@ const shuffled = (requests: readonly Request[], round: number): Request[] =>
  * edit of the card, and what they say of one is what they would say to the bot. So the next round has learned from it.
  */
 export async function openDesk(t: Pick<TestContext, 'after'>, o: DeskOptions): Promise<Desk> {
-  const { folder, requests = REQUESTS, writer, told = () => undefined } = o;
+  const { folder, requests = REQUESTS, writer, told = () => undefined, breaks = {} } = o;
   const [root, notes] = [join(folder, 'data'), join(folder, 'review.json')];
   const isNew = !existsSync(notes);
   if (isNew && existsSync(root))
@@ -235,7 +247,7 @@ export async function openDesk(t: Pick<TestContext, 'after'>, o: DeskOptions): P
     );
   const isPaid = (last?.model ?? model) !== null;
   const live = writer === undefined ? [] : ['personal', 'work'].map((space) => ({ writer, space }));
-  const d = await wholeDaemon(t as TestContext, scripted(requests, threads, isPaid), {
+  const d = await wholeDaemon(t as TestContext, scripted(requests, threads, { isPaid, breaks }), {
     ...{ root, isNew, swap: withChannels, spaces: ['personal', 'work'] },
     ...(writer === undefined ? {} : { ceilingMicro: writer.capMicro }),
     signIns: live.map(({ writer: w, space }) => ({
