@@ -313,6 +313,46 @@ import XinuVerify
     #expect(await model(digest: sha256Hex("another text")).canSign == false)
   }
 
+  /// A signature that Xinu Host has not heard of yet is no failure, and nobody reads that it holds already.
+  @Test func whatCountsOnlyLaterSaysSo() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let card = Samples().card(Samples.proposal())
+    guard case .proposal(let shown) = card.body else {
+      Issue.record("no suggestion")
+      return
+    }
+    await demo.daemon.add(card: card)
+    try await eventually("the card is here") { try await workspace.store.card(card.id) != nil }
+    let requests: [(OwnerBody, CardRecord?)] = [
+      (
+        .proposal(
+          OwnerProposal(
+            expiresAt: 0, epoch: 1, deviceId: "", nonce: "", proposalId: shown.proposalId,
+            diffDigest: sha256Hex(shown.diff), confirmReplace: false)), card
+      ),
+      (
+        .policy(
+          OwnerPolicy(
+            expiresAt: 0, epoch: 1, deviceId: "", nonce: "", pendingId: "prp_2",
+            diffDigest: sha256Hex(shown.diff), policyVersion: 3)), nil
+      ),
+    ]
+    await demo.daemon.turn { $0.countsLater = true }
+    for (body, card) in requests {
+      var isClosed = false
+      let model = SigningModel(
+        SigningItem(request: .owner(body), card: card), workspace: workspace
+      ) { isClosed = true }
+      await model.load()
+      model.end(of: model.reading, isVisible: true)
+      await model.sign()
+      #expect(model.note == "This counts as soon as Xinu Host answers.")
+      #expect(model.problem == nil && !isClosed && !model.canSign && model.hint == nil)
+      model.dismiss()
+      #expect(isClosed)
+    }
+  }
+
   @Test func aChangeOfTheRulesIsDroppedWithoutAFace() async throws {
     let (demo, workspace) = try await open(.empty)
     var isClosed = false
