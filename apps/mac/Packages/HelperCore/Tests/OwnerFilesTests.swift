@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import HelperTestSupport
 import Testing
 import XinuProtocol
 
@@ -9,7 +10,7 @@ import XinuProtocol
 private final class Scratch {
   let path: String
   init() throws {
-    let folder = URL.temporaryDirectory.appending(path: "owner-files-\(UUID().uuidString)")
+    let folder = URL.forTests.appending(path: "owner-files-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
     var real = [CChar](repeating: 0, count: Int(PATH_MAX))
     realpath(folder.path(percentEncoded: false), &real)

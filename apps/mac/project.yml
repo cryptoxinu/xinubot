@@ -23,6 +23,8 @@ packages:
     path: Packages/DaemonHost
   Placer:
     path: Packages/Placer
+  Backup:
+    path: Packages/Backup
   LinkProgram:
     path: Tools/xinu-link
 targets:
@@ -34,6 +36,7 @@ targets:
       - package: HelperCore
       - package: DaemonHost
       - package: Placer
+      - package: Backup
       - package: XinuProtocol
       - target: XinuPlace
         embed: true
@@ -133,5 +136,6 @@ schemes:
         - package: HelperCore/HelperCoreTests
         - package: DaemonHost/DaemonHostTests
         - package: Placer/PlacerTests
+        - package: Backup/BackupTests
         - package: LinkProgram/LinkProgramTests
         - package: XinuProtocol/XinuProtocolTests

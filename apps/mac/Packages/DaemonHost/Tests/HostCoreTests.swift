@@ -1,9 +1,11 @@
 import Foundation
 import HelperCore
 import HelperTestSupport
+import LinkCore
 import Synchronization
 import Testing
 import XinuProtocol
+import XinuSigning
 
 @testable import DaemonHost
 
@@ -96,6 +98,13 @@ private func daemon(missing method: String, _ results: [String: String], _ log: 
     """, log: log)
 }
 
+/// The program of the link says that it has its library.
+private struct WithLibrary: CommandRunner {
+  func run(_ path: String, _ arguments: [String]) async -> CommandResult? {
+    CommandResult(status: LinkExit.done, output: "")
+  }
+}
+
 struct HostBench {
   let core: HostCore
   let launcher: any DaemonLaunching
@@ -103,16 +112,18 @@ struct HostBench {
   let launchd = StubLaunchd()
   let scratch: Scratch
   let run: RunFolder
+  let memory = HostMemory()
+  let keeper: LinkKeeper?
 
   init(
     _ launcher: any DaemonLaunching, says yes: Bool = true,
-    table: any ProcessTable = SystemProcesses()
+    table: any ProcessTable = SystemProcesses(),
+    restore: HostCore.Parts.Restoring = .init(), link: StubLauncher? = nil
   ) throws {
     self.launcher = launcher
     scratch = try Scratch()
     run = RunFolder(data: scratch.url)
     let quiet = Quiet(yes: yes)
-    let memory = HostMemory()
     let state = try StateBox(storage: memory)
     let posture = Posture(
       commands: quiet, home: scratch.url.path, privateFolders: [], programs: [], browsers: [],
@@ -125,11 +136,19 @@ struct HostBench {
         state: state, secrets: Secrets(vault: memory), mac: quiet, sleep: quiet, notices: quiet,
         prompts: quiet, permissions: quiet, clock: clock, appVersion: "1",
         posture: { monitor.postureRows() }, dates: { monitor.dateRows() }, wantsEnclave: true))
+    keeper = link.map { [memory, run, clock, scratch] link in
+      var parts = LinkKeeper.Parts(
+        program: "/bin/x", data: scratch.url, isOurs: { true }, state: state,
+        secrets: Secrets(vault: memory), commands: WithLibrary(), run: run, table: link.table,
+        clock: clock)
+      parts.launcher = link
+      return LinkKeeper(parts)
+    }
     core = HostCore(
       .init(
         service: service, monitor: monitor, state: state, clock: clock, run: run,
         table: table, launchd: launchd, launcher: launcher, isOurs: { true },
-        notices: quiet, labels: ["our.job"]))
+        notices: quiet, labels: ["our.job"], restore: restore, link: keeper))
   }
 
   func running() async {
@@ -192,6 +211,96 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     clock.advance(5)
     #expect(await late.state == .silent)
     b.kill()
+  }
+
+  /// R-352: the restored host has a new key, and no code for a phone names the one before.
+  @Test func aRestoreEndsTheLinkThatRunsWithTheOldKey() async throws {
+    let link = StubLauncher()
+    let b = try HostBench(daemon([]), link: link)
+    let (core, memory, clock) = (b.core, b.memory, b.clock)
+    let keeper = try #require(b.keeper)
+    await core.begin()
+    await b.running()
+    let list = LinkAdmitParams(devices: [])
+    func start(_ count: Int) async throws -> String {
+      await keeper.admit(list)
+      await until { link.count == count }
+      for await line in link.last.far.lines {
+        return try #require(JSONDecoder().decode(LinkOrder.self, from: line).start?.key)
+      }
+      return ""
+    }
+    func kept() throws -> String { base64url(try #require(try memory.read("link.host"))) }
+    let old = try await start(1)
+    let first = try kept()
+    #expect(old == first)
+    let did = await finish(clock) {
+      try? await core.whileStopped { try memory.delete("link.host") }
+    }
+    #expect(did == true && b.run.records().all.map(\.role) == ["host"])
+    #expect(link.count == 1 && keeper.health == .waiting)
+    #expect(throws: HelperFailure.self) { try keeper.place() }
+    let new = try await start(2)
+    let now = try kept()
+    #expect(new != old && new == now)
+    // The key may be gone also when the rest of the work failed.
+    await finish(clock) {
+      _ = try? await core.whileStopped { throw HelperFailure(.toolFailed, "the disk is full") }
+    }
+    #expect(keeper.health == .waiting && b.run.records().all.map(\.role) == ["host"])
+  }
+
+  /// A restore takes its time, so a daemon without an answer is not called hung meanwhile.
+  @Test func aRestoreIsNoSilence() async throws {
+    let isUnderWay = Mutex(true)
+    let b = try HostBench(
+      daemon([]), restore: .init(isUnderWay: { isUnderWay.withLock { $0 } }, staysDown: { nil }))
+    let (core, clock) = (b.core, b.clock)
+    await core.begin()
+    await b.running()
+    clock.advance(HostCore.startPatience)
+    async let during = core.look()
+    await until { clock.waits(5) }
+    clock.advance(5)
+    let view = await during
+    #expect(view.state == .restoring)
+    #expect(view.rows.contains { $0.component == "daemon" && $0.weight == .notice })
+    isUnderWay.withLock { $0 = false }
+    async let after = core.look()
+    await until { clock.waits(5) }
+    clock.advance(5)
+    #expect(await after.state == .silent)
+    b.kill()
+  }
+
+  /// `restore.is_no_bad_build`: an update that watches its new version (L86) never sees a stopped restore as a version that
+  /// fell, and puts no other version in place while a restore is under way.
+  @Test func aStoppedRestoreIsNoBadBuild() async throws {
+    let why = Mutex<String?>("The disk is not connected.")
+    let isUnderWay = Mutex(true)
+    let b = try HostBench(
+      shell("exit 1"),
+      restore: .init(
+        isUnderWay: { isUnderWay.withLock { $0 } }, staysDown: { why.withLock { $0 } }))
+    let core = b.core
+    await core.begin()
+    for await now in await core.supervisor.conditions() {
+      if case .down = now { Issue.record("it counts as a version that fell") }
+      if case .waitsForOwner = now { break }
+    }
+    let view = await core.look()
+    #expect(view.state == .waitsForOwner("The disk is not connected."))
+    #expect(view.rows.contains { $0.component == "daemon" && $0.state == "restore_waits" })
+    #expect(await core.standsStill() == "The disk is not connected.")
+    #expect(!core.mayChangeBuild)
+    // The same end without a restore is a fall, and is tried again.
+    why.withLock { $0 = nil }
+    isUnderWay.withLock { $0 = false }
+    #expect(core.mayChangeBuild)
+    await core.supervisor.start()
+    for await now in await core.supervisor.conditions() where now == .retrying { break }
+    #expect(await core.standsStill() == nil)
+    await core.end()
   }
 
   @Test func aMissedAnswerAfterAGoodOneIsSilentAndKeepsNothingOld() async throws {

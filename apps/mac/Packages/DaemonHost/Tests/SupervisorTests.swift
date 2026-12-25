@@ -10,6 +10,8 @@ private final class Box: Sendable {
   let notices = Mutex<[String]>([])
   let ours = Mutex(true)
   let isRecorded = Mutex(true)
+  let staysDown = Mutex<String?>(nil)
+  let mayNotStart = Mutex<String?>(nil)
 }
 
 private final class Bench: Sendable {
@@ -40,7 +42,9 @@ private final class Bench: Sendable {
         },
         askToEnd: { askToEnd(launcher) },
         notify: { code, _ in box.notices.withLock { $0.append(code) } },
-        isRecorded: { box.isRecorded.withLock { $0 } }, run: run, table: launcher.table,
+        isRecorded: { box.isRecorded.withLock { $0 } },
+        staysDown: { box.staysDown.withLock { $0 } },
+        beforeStart: { box.mayNotStart.withLock { $0 } }, run: run, table: launcher.table,
         clock: clock))
   }
 
@@ -132,6 +136,72 @@ private final class Bench: Sendable {
     clock.advance(1)
     await until { launcher.count == 8 }
     await b.supervisor.stop()
+  }
+
+  /// A restore that stopped waits for its owner, also where the end looks like one that is tried again.
+  @Test(arguments: [
+    DaemonExit(code: 1),
+    DaemonExit(code: 75, failure: .init(step: "a", message: "b", reason: "port_taken")),
+  ])
+  func anEndThatOnlyTheOwnerCanHelpIsTheLast(end: DaemonExit) async throws {
+    let b = try Bench()
+    await b.supervisor.start()
+    await b.reaches(.greeted)
+    #expect(await b.supervisor.isRunning)
+    b.box.staysDown.withLock { $0 = "The backup is damaged." }
+    b.launcher.last.end(end)
+    await b.reaches(.waitsForOwner("The backup is damaged."))
+    await until { !b.box.notices.withLock { $0.isEmpty } }
+    #expect(b.box.notices.withLock { $0 } == ["daemon_down"])
+    b.clock.advance(3600)
+    #expect(b.launcher.count == 1)
+    #expect(await !b.supervisor.isRunning)
+    // The owner has chosen, so it may start.
+    b.box.staysDown.withLock { $0 = nil }
+    await b.supervisor.start()
+    await until { b.launcher.count == 2 }
+    await b.supervisor.stop()
+  }
+
+  /// What was here before a restore is not back in its place: a daemon would begin a new one over it.
+  @Test func nothingStartsBeforeTheDataFolderIsWhole() async throws {
+    let b = try Bench()
+    b.box.mayNotStart.withLock { $0 = "The disk is full." }
+    await b.supervisor.start()
+    await b.reaches(.waitsForOwner("The disk is full."))
+    #expect(b.launcher.count == 0)
+    b.box.mayNotStart.withLock { $0 = nil }
+    while b.launcher.count == 0 {
+      await b.supervisor.start()
+      await Task.yield()
+    }
+    // Before each start, not only the first.
+    b.box.mayNotStart.withLock { $0 = "The disk is full." }
+    b.launcher.last.end(DaemonExit(code: 1))
+    await until { b.clock.waits(1) }
+    b.clock.advance(1)
+    await b.reaches(.waitsForOwner("The disk is full."))
+    #expect(b.launcher.count == 1)
+  }
+
+  @Test func whatIsDoneWhileItIsStoppedHasNoDaemonBesideIt() async throws {
+    let b = try Bench()
+    await b.supervisor.start()
+    await b.reaches(.greeted)
+    let ran = Mutex(false)
+    #expect(try await b.supervisor.whileStopped { ran.withLock { $0 = true } })
+    #expect(ran.withLock { $0 } && b.run.records().all.isEmpty)
+    #expect(await !b.supervisor.isRunning)
+    // One that lives on is never worked beside.
+    let other = try Bench(obeys: [], askToEnd: { _ in })
+    await other.supervisor.start()
+    await other.reaches(.greeted)
+    let supervisor = other.supervisor
+    let did = await finish(other.clock) {
+      try? await supervisor.whileStopped { Issue.record("a daemon is still there") }
+    }
+    #expect(did == false)
+    other.launcher.last.end(DaemonExit(code: nil))
   }
 
   @Test func aFallNowAndThenIsForgiven() async throws {

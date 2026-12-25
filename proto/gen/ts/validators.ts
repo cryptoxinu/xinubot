@@ -50149,7 +50149,7 @@ return errors === 0;
 }
 
 const checkBackupStatus = validate1304;
-const schema386 = {"type":"object","additionalProperties":false,"required":["state","sets","destination","ledger"],"properties":{"state":{"type":"string"},"lastGoodAt":{"$ref":"#/$defs/Millis"},"lastTestAt":{"$ref":"#/$defs/Millis"},"lastDrillAt":{"$ref":"#/$defs/Millis"},"drillDueAt":{"$ref":"#/$defs/Millis"},"sets":{"type":"array","items":{"$ref":"#/$defs/BackupSet"}},"filesLost":{"type":"integer","minimum":1,"maximum":9007199254740991},"filesToPutBack":{"type":"integer","minimum":1,"maximum":9007199254740991},"destination":{"type":"string"},"ledger":{"type":"string"}}};
+const schema386 = {"type":"object","additionalProperties":false,"required":["state","sets","destination","ledger"],"properties":{"state":{"type":"string"},"lastGoodAt":{"$ref":"#/$defs/Millis"},"lastTestAt":{"$ref":"#/$defs/Millis"},"lastDrillAt":{"$ref":"#/$defs/Millis"},"drillDueAt":{"$ref":"#/$defs/Millis"},"sets":{"type":"array","items":{"$ref":"#/$defs/BackupSet"}},"filesLost":{"type":"integer","minimum":1,"maximum":9007199254740991},"filesToPutBack":{"type":"integer","minimum":1,"maximum":9007199254740991},"destination":{"type":"string"},"reason":{"type":"string","maxLength":400},"testReason":{"type":"string","maxLength":400},"ledger":{"type":"string"}}};
 
 function validate1304(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -50327,16 +50327,60 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.ledger !== undefined){
+if(data.reason !== undefined){
+let data10 = data.reason;
 const _errs17 = errors;
-if(typeof data.ledger !== "string"){
-validate1304.errors = [{instancePath:instancePath+"/ledger",schemaPath:"#/properties/ledger/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+if(errors === _errs17){
+if(typeof data10 === "string"){
+if(data10.length > 400){
+validate1304.errors = [{instancePath:instancePath+"/reason",schemaPath:"#/properties/reason/maxLength",keyword:"maxLength",params:{limit: 400},message:"must NOT have more than 400 characters"}];
 return false;
+}
+}
+else {
+validate1304.errors = [{instancePath:instancePath+"/reason",schemaPath:"#/properties/reason/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
 }
 var valid0 = _errs17 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.testReason !== undefined){
+let data11 = data.testReason;
+const _errs19 = errors;
+if(errors === _errs19){
+if(typeof data11 === "string"){
+if(data11.length > 400){
+validate1304.errors = [{instancePath:instancePath+"/testReason",schemaPath:"#/properties/testReason/maxLength",keyword:"maxLength",params:{limit: 400},message:"must NOT have more than 400 characters"}];
+return false;
+}
+}
+else {
+validate1304.errors = [{instancePath:instancePath+"/testReason",schemaPath:"#/properties/testReason/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid0 = _errs19 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.ledger !== undefined){
+const _errs21 = errors;
+if(typeof data.ledger !== "string"){
+validate1304.errors = [{instancePath:instancePath+"/ledger",schemaPath:"#/properties/ledger/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+var valid0 = _errs21 === errors;
+}
+else {
+var valid0 = true;
+}
+}
 }
 }
 }
@@ -91027,6 +91071,7 @@ export const helperMethods: {
   'daemon.device_revoke': { from: 'helper', changes: true, params: validateDeviceParams, result: validateDone },
   'daemon.loss_list': { from: 'helper', changes: false, params: validateNothing, result: validateLossList },
   'daemon.backup_configure': { from: 'helper', changes: true, params: validateBackupConfigureParams, result: validateDone },
+  'daemon.backup_look': { from: 'helper', changes: true, params: validateNothing, result: validateDone },
   'daemon.backup_status': { from: 'helper', changes: false, params: validateNothing, result: validateBackupStatus },
   'daemon.backup_keep': { from: 'helper', changes: true, params: validateBackupKeepParams, result: validateDone },
   'daemon.backup_put_back': { from: 'helper', changes: true, params: validateNothing, result: validateDone },

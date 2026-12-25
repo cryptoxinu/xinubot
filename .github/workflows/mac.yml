@@ -59,6 +59,12 @@ jobs:
           TEST_RUNNER_XINU_NODE="$(command -v node)"
           xcodebuild test -project apps/mac/XinuHost.xcodeproj -scheme XinuHost -destination 'platform=macOS'
           -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO
+      # The real listing of Xinu Host feeds the real clearing of the daemon, which deletes what no listed set needs.
+      - env:
+          XINU_CLEARING: node ${{ github.workspace }}/daemon/test/support/clearing.ts
+        run: >-
+          swift test --package-path apps/mac/Packages/Backup --scratch-path "$RUNNER_TEMP/clearing"
+          --filter ClearingTests
       # A phone, `xinu-link` in its sandbox and the daemon, with a port of this machine as the network.
       - env:
           XINU_SERVER: node ${{ github.workspace }}/daemon/test/support/mac-server.ts

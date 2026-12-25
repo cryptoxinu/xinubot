@@ -67,6 +67,9 @@ final class OwnerWindow: OwnerPrompts {
 }
 
 extension OwnerQuestion {
+  private static func day(_ at: Date) -> String {
+    at.formatted(date: .abbreviated, time: .shortened)
+  }
   /// It follows "Xinu Host is trying to" in the sheet of macOS.
   var reason: String {
     switch self {
@@ -74,6 +77,20 @@ extension OwnerQuestion {
     case .resume: "resume Xinu Bot"
     case .start: "start Xinu Bot again"
     case .administrators(let names): "remember who may administer this Mac: \(listed(names))"
+    case .restore(let at): "replace this Mac's Xinu Bot with the backup of \(Self.day(at))"
+    case .restoreWithout(let files, let at):
+      "bring back the backup of \(Self.day(at)) without \(files == 1 ? "1 file" : "\(files) files")"
+    case .giveUpRestore: "stop the restore and go back to what was on this Mac before"
+    case .backUp(let folder, let newKey):
+      newKey
+        ? "back up to “\(folder)” and show a new recovery key"
+        : "back up to “\(folder)” from now on"
+    case .stopBackups: "turn the backups off"
+    case .deleteAside(let at):
+      "delete what was put aside on this Mac by the restore of \(Self.day(at))"
+    case .acceptRestore: "note that you have read what the restore changed"
+    case .keepBackup(let at): "keep the backup of \(Self.day(at))"
+    case .deleteBackup(let at): "delete the backup of \(Self.day(at))"
     case .switchOn(let namespace): "turn on \(namespaceTitle(namespace))"
     }
   }

@@ -331,6 +331,8 @@
         "filesLost": { "type": "integer", "minimum": 1, "description": "Damaged on the Mac, in no backup, and not let go by the owner." },
         "filesToPutBack": { "type": "integer", "minimum": 1, "description": "Damaged on the Mac, good in the backup, and two attempts to put them back did not work, or there is no key for one." },
         "destination": { "type": "string" },
+        "reason": { "type": "string", "maxLength": 400, "description": "Why the last backup did not work and what to do, for the owner." },
+        "testReason": { "type": "string", "maxLength": 400, "description": "Why the last test of a backup did not pass, for the owner." },
         "ledger": { "type": "string" }
       }
     },

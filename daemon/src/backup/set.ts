@@ -75,7 +75,7 @@ export const PATHS: Readonly<Record<string, PathUse>> = {
   'previous/': { out: 'the release before this one' },
   'update/': { out: 'an update under way: its journal, the image and the copy that waits for the owner' },
   'backup/': { out: 'plain copies while a run is under way' },
-  'restore/': { out: 'plain copies while a restore is under way' },
+  'restore/': { out: 'plain copies while a restore is under way, and what one has put aside' },
   'backup-index.json': { out: 'made again from the manifests' },
   'desktop/act-journal.jsonl': { out: 'about this Mac alone' },
   // Its key is in the Keychain of this Mac. After a restore each device answers again once it has been added again.

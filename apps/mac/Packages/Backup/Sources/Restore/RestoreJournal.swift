@@ -1,0 +1,153 @@
+import Foundation
+import HelperCore
+import XinuProtocol
+
+/// `restore/journal.json`: this app writes the first one and starts the daemon, which carries it through (rule 23). While
+/// the daemon is down this app reads from it why.
+public struct RestoreJournal: Codable, Sendable, Equatable {
+  var v = 1
+  var kind = "restore"
+  let set: String
+  let minEpoch: Int
+  let startedAt: Int
+  var step = "begun"
+  var error: String?
+  /// The owner's word: go on without these files.
+  var without: [String]?
+
+  /// Nothing is in its place yet, so another set can be taken.
+  var isBeforePlacing: Bool { ["begun", "fetched", "verified"].contains(step) }
+  /// The way back of an update has the same journal and no disk.
+  var isRestore: Bool { kind == "restore" }
+}
+
+/// The files of a restore in the data folder.
+public struct RestoreFiles: Sendable {
+  let data: URL
+  public init(data: URL) { self.data = data }
+  private var folder: URL { data.appending(path: "restore") }
+
+  /// What a look at the journal gives. One that cannot be read is never taken for none.
+  public enum Look: Sendable, Equatable {
+    case none
+    case underWay(RestoreJournal)
+    case damaged
+
+    /// Not once the daemon has served from the backup: from then on there is something here that no backup has.
+    var mayBeGivenUp: Bool {
+      switch self {
+      case .none: false
+      case .damaged: true
+      case .underWay(let journal): journal.isRestore && !journal.isPlacedAndServing
+      }
+    }
+  }
+
+  public func look() -> Look {
+    let file = folder.appending(path: "journal.json")
+    let bytes: Data
+    do {
+      bytes = try Data(contentsOf: file)
+    } catch CocoaError.fileReadNoSuchFile {
+      return .none
+    } catch { return .damaged }
+    guard let journal = try? JSONDecoder().decode(RestoreJournal.self, from: bytes) else {
+      return .damaged
+    }
+    return .underWay(journal)
+  }
+
+  /// The way back of an update. Its owner may be far from this Mac, so what fails in it is tried again by itself (R-542).
+  private func isOfUpdate(_ look: Look) -> Bool {
+    switch look {
+    case .none: false
+    case .underWay(let journal): !journal.isRestore
+    case .damaged:
+      FileManager.default.fileExists(
+        atPath: data.appending(path: "update/back.json").path(percentEncoded: false))
+    }
+  }
+
+  /// Why the daemon was stopped in the middle of a restore. It is then not started again by itself.
+  public func reasonToStay() -> String? {
+    let look = look()
+    if isOfUpdate(look) { return nil }
+    return switch look {
+    case .none: nil
+    case .damaged: RestoreTrouble.sentence("journal_damaged")
+    case .underWay(let journal): journal.error.map(RestoreTrouble.sentence)
+    }
+  }
+  public var isUnderWay: Bool { look() != .none }
+  /// No version of Xinu Bot is judged or changed meanwhile.
+  public var holdsBuild: Bool {
+    let look = look()
+    return look != .none && !isOfUpdate(look)
+  }
+
+  /// The files that the backup cannot give back, in the words that the owner knows them by.
+  func lost() -> [LostFile] {
+    let file = folder.appending(path: "staging/lost.json")
+    return (try? JSONDecoder().decode([LostFile].self, from: Data(contentsOf: file))) ?? []
+  }
+
+  func write(_ journal: RestoreJournal) throws {
+    try FileManager.default.createDirectory(
+      at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    try Files.write(JSONEncoder().encode(journal), to: folder.appending(path: "journal.json"))
+  }
+}
+
+/// A picture or a file that was sent in a chat, and that no copy of can be opened.
+struct LostFile: Decodable, Sendable, Equatable, Identifiable {
+  let sha256: String
+  let kind: String
+  let at: Int
+  let talk: String?
+  let name: String?
+  /// The disk would not give it just now. It may well be whole.
+  var unread: Bool?
+  var id: String { sha256 }
+
+  var title: String { name ?? (kind == "picture" ? "A picture" : "A file") }
+  var line: String {
+    let day = Date(timeIntervalSince1970: Double(at) / 1000)
+      .formatted(date: .abbreviated, time: .omitted)
+    return talk.map { "\($0) · \(day)" } ?? day
+  }
+}
+
+enum RestoreTrouble {
+  /// It waits for a word on files that are damaged, or that the disk does not give just now.
+  static let ofFiles: Set = ["files_lost", "files_unread"]
+
+  static func sentence(_ reason: String) -> String {
+    switch reason {
+    case "destination_missing": "The disk with the backup is not connected."
+    case "destination_unreadable":
+      "The disk with the backup cannot be read right now. Connect it again, or look for a question of macOS on this screen."
+    case "destination_silent":
+      "The disk with the backup does not answer. macOS may be asking for permission on this Mac's screen."
+    case "destination_full", "disk_low": "This Mac has too little room for the backup."
+    case "schema_newer", "format_newer":
+      "This backup is from a newer Xinu Bot. Update Xinu Host first."
+    case "other_key", "wrong_key", "key_damaged": "This backup is under another key."
+    case "data_present": "This Mac already holds an Xinu Bot."
+    case "journal_damaged": "The notes of this restore cannot be read, so nothing was started."
+    case "host_locked": "This Mac has to be unlocked first."
+    case "blob_missing", "copy_damaged", "not_as_written", "set_damaged", "file_missing":
+      "This backup is damaged."
+    case "files_lost": "Some files in this backup are damaged."
+    case "files_unread": "Some files in this backup cannot be read right now."
+    case "no_backup", "no_snapshot", "not_found": "This backup is not there any more."
+    default: "The restore stopped (\(reason.replacing("_", with: " ")))."
+    }
+  }
+  /// Another set may do where this one does not.
+  static func isOfTheSet(_ reason: String) -> Bool {
+    ![
+      "destination_missing", "destination_silent", "destination_full", "disk_low", "data_present",
+      "host_locked", "journal_damaged", "key_damaged",
+    ].contains(reason)
+  }
+}

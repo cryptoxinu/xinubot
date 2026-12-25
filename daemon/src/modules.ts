@@ -66,7 +66,7 @@ export const modules = (o: {
 }): ModuleEntry[] => {
   const entries: ModuleEntry[] = [
     { module: storeModule(o) },
-    { module: restoreModule({ dir: o.dir }), whenPaused: true },
+    { module: restoreModule({ dir: o.dir, isCopy: o.waits !== undefined }), whenPaused: true },
     { module: helperModule(o), whenPaused: true },
     { module: modelsModule(o.models) },
     // Model control (L40): the owner's scoped model choices and the Fixed/Balanced switching orders, above L04.
