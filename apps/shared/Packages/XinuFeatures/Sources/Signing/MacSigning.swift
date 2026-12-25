@@ -94,6 +94,8 @@ private struct MacSigningFoot: View {
           .frame(minHeight: Size.target).disabled(!isLive)
         }
       }
+      // One choice stands on the line of the pill; several stand above each other from the foot up.
+      .frame(minHeight: Size.pillLarge)
       .disabled(model.isSigning)
     } else if model.change != nil {
       word("Drop", .danger, id: "signing.drop") { Task { await model.decline() } }
