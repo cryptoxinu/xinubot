@@ -226,8 +226,11 @@ struct VaultItemView: View {
 
   /// An address or a name is never cut or broken: what is too long goes sideways (rule 23a).
   private func unbroken(_ text: Text) -> some View {
-    ScrollView(.horizontal) { text.lineLimit(1) }
-      .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+    // What scrolls has no baseline. The hidden text gives the row its size and its line.
+    text.lineLimit(1).textSelection(.disabled).hidden().overlay(alignment: .leading) {
+      ScrollView(.horizontal) { text.lineLimit(1).fixedSize() }
+        .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+    }
   }
 
   private func value(_ name: String) -> String? { item.fields.first { $0.name == name }?.value }
