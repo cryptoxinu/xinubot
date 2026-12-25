@@ -87,6 +87,20 @@ test('claude-plan.lockdown: a dirty base env with a key that would bill a key is
   }
 });
 
+test('claude-plan.lockdown: LN-22 attachments are off and slash commands are switched off', () => {
+  const o = lockdown(spec(), base);
+  assert.equal(
+    o.env['CLAUDE_CODE_DISABLE_ATTACHMENTS'],
+    '1',
+    'the program does not expand an `@path` the owner (or a tool answer) names into a file read',
+  );
+  assert.deepEqual(
+    o.extraArgs,
+    { 'disable-slash-commands': null },
+    'the program runs no `/command` it finds in a message',
+  );
+});
+
 test('claude-plan.lockdown: the executable is passed only when given', () => {
   assert.equal(lockdown(spec(), base).pathToClaudeCodeExecutable, undefined);
   assert.equal(

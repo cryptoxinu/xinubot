@@ -62,6 +62,11 @@ export interface TransportOptions {
   persistSession: false;
   includePartialMessages: true;
   maxTurns: number;
+  /**
+   * Extra CLI flags passed straight to the program (`Record<flag, value|null>`, a `null` value meaning a bare switch).
+   * The lane sets `disable-slash-commands` so the program runs no `/command` it finds in a message (LN-22).
+   */
+  extraArgs: Record<string, string | null>;
   /** A clean environment with no `ANTHROPIC_API_KEY`, so the turn draws from the plan. */
   env: Record<string, string>;
   cwd: string;

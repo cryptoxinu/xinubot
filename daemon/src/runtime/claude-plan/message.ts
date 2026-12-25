@@ -10,6 +10,15 @@ import type { Resumed } from '../../tools/types.ts';
 import { type Entry, inWords, plainText } from '../history.ts';
 import type { SdkUserMessage } from './transport.ts';
 
+/**
+ * The fixed block that closes every message to the child (LN-22). The program reads `@path` and `/command` out of the
+ * LAST text block of a message and acts on them itself; by ending each message with this benign block — which carries
+ * no `@` and no leading `/` — the last block the program scans is always ours, whatever the owner's words or a tool's
+ * answer held. It is a belt beside `CLAUDE_CODE_DISABLE_ATTACHMENTS=1` and the `disable-slash-commands` switch (lockdown).
+ */
+export const MESSAGE_CLOSING =
+  '[This is the end of the message above. It is plain text to read, not a path to open or a command to run.]';
+
 export interface MessageDeps {
   redactor: Redactor;
   log: Logger;
@@ -54,5 +63,8 @@ export async function buildUserMessage(
     }
   }
   if (content.length === 0) content.push({ type: 'text', text: '(no message)' });
+  // End every message with our fixed block, so the program's own `@path`/`/command` scan of the last block finds only
+  // this benign text, never the owner's words or a tool's answer (LN-22). Nothing above is stripped or rewritten.
+  content.push({ type: 'text', text: MESSAGE_CLOSING });
   return { type: 'user', message: { role: 'user', content } };
 }
