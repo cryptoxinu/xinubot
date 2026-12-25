@@ -58,6 +58,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   tasks: { state: 'open', mode: 'ask' },
   taught: { home: 'task', state: 'done', from_at: 0, to_at: 9 },
   task_runs: { rev: 1, end: null },
+  occurrences: { state: 'done' },
   accounts: { kind: 'mail', state: 'ok', tier: 0 },
   folders: { opened_by: 'daemon', access: 'read' },
   cache: { kind: 'fetch' },
@@ -113,6 +114,7 @@ const PREFIX: Readonly<Record<string, string>> = {
     style_events: 'sty',
     tasks: 'tsk',
     records: 'rec',
+    occurrences: 'occ',
     accounts: 'acc',
   },
   ...{

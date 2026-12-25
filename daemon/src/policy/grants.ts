@@ -187,6 +187,8 @@ export class StoredGrants implements Grants {
   }
 
   suspendAll(t: Tx): void {
+    const tasks = t.prepare("SELECT id FROM grants WHERE scope = 'task' AND state <> 'revoked' ORDER BY id");
+    for (const { id } of tasks.all()) this.revoke(t, String(id), 'restore');
     this.#suspendWhere(t, '1', [], 'restore');
   }
 
