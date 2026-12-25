@@ -203,5 +203,5 @@ public struct ThreePills: View {
       }
     }
   }
-  private static var height: CGFloat { Compat.isPhone ? Size.touch : 34 }
+  private static var height: CGFloat { Compat.isPhone ? Size.touch : Compat.grown(34) }
 }

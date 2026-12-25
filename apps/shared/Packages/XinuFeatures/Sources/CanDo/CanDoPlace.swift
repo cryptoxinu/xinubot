@@ -126,6 +126,7 @@ public struct CanDoPlace: View {
       id: "can_do.\(task.id)"
     ) {
       picked = task.id
+      desk.openItem()
     } picture: {
       SmallEmoji(task.emoji)
     } end: {

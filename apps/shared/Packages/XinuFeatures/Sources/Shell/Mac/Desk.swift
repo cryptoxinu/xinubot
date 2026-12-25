@@ -42,6 +42,8 @@ public final class Desk {
   @ObservationIgnored weak var stage: Stage?
   var roster: RosterModel?
   var width: CGFloat = 0
+  /// In a window that has room for either the list or its item, the item is there once it was picked.
+  private(set) var showsItem = false
 
   public init() {}
 
@@ -54,6 +56,7 @@ public final class Desk {
       // A panel belongs to the talk that it was opened from.
       panel = nil
       isFull = false
+      showsItem = false
     }
     self.spot = spot
     sidebarFloats = false
@@ -62,11 +65,24 @@ public final class Desk {
 
   public var isInTalk: Bool { if case .thread? = spot { true } else { false } }
 
-  /// A page under a talk. The list of an item has its own way out.
-  var canGoBack: Bool { if case .page? = spot { before != nil } else { false } }
+  /// A page under a talk, or an item that took the place of its list. The list itself has its own way out.
+  var canGoBack: Bool {
+    if case .page? = spot { before != nil } else { itemIsAlone }
+  }
 
-  /// Leaves a page for the one before it.
-  public func back() { if let before { go(before) } }
+  /// Leaves a page for the one before it, and an item for its list.
+  public func back() {
+    if itemIsAlone { showsItem = false } else if let before { go(before) }
+  }
+
+  /// The window is too narrow for a list with its item beside it, as with very large letters.
+  var isOneAtATime: Bool { width > 0 && width < Size.list + Size.Mac.item }
+
+  private var itemIsAlone: Bool {
+    if case .screen? = spot { isOneAtATime && showsItem } else { false }
+  }
+
+  package func openItem() { showsItem = true }
 
   public func go(to place: Place) {
     switch place {
@@ -128,6 +144,8 @@ public final class Desk {
   func plan(for main: CGFloat) -> DeskPlan {
     DeskPlan(width: width, wantsSidebar: wantsSidebar, panel: panelWidth, main: main)
   }
+
+  var panelCoversTalk: Bool { plan(for: smallestMain).coversTalk }
 
   private var panelWidth: DeskPlan.Panel? {
     guard let panel, case .beside(let width, let least)? = stage?.catalog.place(of: panel.surface)
@@ -246,7 +264,8 @@ public final class Desk {
 }
 
 /// How the width of the window is shared. The talk keeps its smallest width: first the sidebar gives way, then the
-/// panel gets narrower, down to the least that its content can be laid out for.
+/// panel gets narrower, down to the least that its content can be laid out for. A window too narrow for both, as with
+/// very large letters, shows the panel in the place of the talk until it is closed.
 struct DeskPlan: Equatable {
   struct Panel {
     let width: CGFloat
@@ -255,6 +274,7 @@ struct DeskPlan: Equatable {
 
   let isDocked: Bool
   let panel: CGFloat
+  let coversTalk: Bool
 
   init(width: CGFloat, wantsSidebar: Bool, panel wanted: Panel?, main: CGFloat) {
     let edge = wanted == nil ? 0 : Space.s
@@ -262,8 +282,12 @@ struct DeskPlan: Equatable {
     isDocked = wantsSidebar && room - (wanted?.width ?? 0) >= Size.sidebar
     guard let wanted else {
       panel = 0
+      coversTalk = false
       return
     }
-    panel = max(wanted.least, min(wanted.width, isDocked ? room - Size.sidebar : room))
+    coversTalk = width > 0 && room < wanted.least
+    panel =
+      coversTalk
+      ? width : max(wanted.least, min(wanted.width, isDocked ? room - Size.sidebar : room))
   }
 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import XinuCompat
 
 /// One step of a task, and what it takes out of the vault.
 public struct NoteStep: Sendable, Equatable, ExpressibleByStringLiteral {
@@ -66,8 +67,8 @@ public struct NoteText: View {
     .accessibilityLabel("\(name) in the vault")
   }
 
-  private static let chipHeight: CGFloat = 24
-  private static let number: CGFloat = 26
+  private static var chipHeight: CGFloat { Compat.grown(24) }
+  private static var number: CGFloat { Compat.grown(26) }
 }
 
 /// A field to say one thing in, where a talk has its composer.

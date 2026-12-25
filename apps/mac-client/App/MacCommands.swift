@@ -1,4 +1,5 @@
 import SwiftUI
+import XinuCompat
 import XinuFeatures
 
 /// The menus. Every main act of the window can be reached from here and has its key.
@@ -14,6 +15,11 @@ struct MacCommands: Commands {
       Button("Find a Bot") { desk.search() }.keyboardShortcut("k").disabled(isBusy)
     }
     CommandGroup(replacing: .sidebar) {
+      let size = TextSize.shared
+      Button("Bigger") { size.grow() }.keyboardShortcut("+").disabled(!size.canGrow)
+      Button("Smaller") { size.shrink() }.keyboardShortcut("-").disabled(!size.canShrink)
+      Button("Usual Size") { size.reset() }.keyboardShortcut("0").disabled(size.isUsual)
+      Divider()
       Button("Show or Hide Sidebar") { desk.toggleSidebar() }
         .keyboardShortcut("s", modifiers: [.command, .control])
       if desk.hasScreen(Desk.computer) {
@@ -25,7 +31,7 @@ struct MacCommands: Commands {
       Divider()
     }
     CommandMenu("Go") {
-      Button("Needs You") { desk.go(.inbox) }.keyboardShortcut("0").disabled(isBusy)
+      Button("Needs You") { desk.go(.inbox) }.keyboardShortcut("j").disabled(isBusy)
       Button("Write") { desk.write() }.keyboardShortcut("l").disabled(!isInTalk)
       Divider()
       Button("Next Bot") { desk.step(1) }

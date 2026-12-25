@@ -132,6 +132,7 @@ public struct ThreadScreen: View {
         if !end.isGliding { position.scrollTo(edge: .bottom) }
       }
     }
+    .onChange(of: Compat.growth) { end.grows() }
     .defaultScrollAnchor(.bottom)
     // A short talk starts at the top.
     .defaultScrollAnchor(.top, for: .alignment)

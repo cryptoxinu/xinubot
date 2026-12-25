@@ -37,7 +37,18 @@ import XinuSync
       #expect(plan.panel >= 520 && plan.panel <= 600)
       let left = width - plan.panel - Space.s - (plan.isDocked ? Size.sidebar : 0)
       #expect(left >= talk, "at \(width) the talk has \(left)")
+      #expect(!plan.coversTalk)
     }
+  }
+
+  @Test func aWindowTooNarrowForBothShowsThePanelAlone() {
+    let talk = Size.Mac.chat
+    let least = talk + Space.s + panel.least
+    #expect(!DeskPlan(width: least, wantsSidebar: true, panel: panel, main: talk).coversTalk)
+    let small = DeskPlan(width: least - 1, wantsSidebar: true, panel: panel, main: talk)
+    #expect(small.coversTalk && !small.isDocked && small.panel == least - 1)
+    #expect(!DeskPlan(width: 400, wantsSidebar: true, panel: nil, main: talk).coversTalk)
+    #expect(!DeskPlan(width: 0, wantsSidebar: true, panel: panel, main: talk).coversTalk)
   }
 }
 
@@ -119,6 +130,20 @@ import XinuSync
     #expect(desk.bot == desk.stops[1].id)
     for _ in desk.stops { desk.step(1) }
     #expect(desk.bot == desk.stops.last?.id)
+  }
+
+  @Test func aNarrowWindowShowsTheListOrItsItem() async throws {
+    let desk = try await desk()
+    #expect(desk.take(SurfaceRoute(surface: Desk.vault, parameters: [:])))
+    let list = desk.spot
+    desk.openItem()
+    #expect(!desk.canGoBack, "both have room, so there is nothing to go back to")
+    desk.width = Size.list + Size.Mac.item - 1
+    #expect(desk.isOneAtATime && desk.canGoBack)
+    desk.back()
+    #expect(!desk.showsItem && !desk.canGoBack && desk.spot == list)
+    desk.back()
+    #expect(desk.isInTalk)
   }
 
   @Test func aSmallWindowLaysTheSidebarOverTheTalk() async throws {

@@ -53,7 +53,7 @@ struct MacSigning<Page: View>: View {
   }
 }
 
-/// One line: at the left what goes further than this act, at the right "Not now" and the black pill.
+/// One line when it has the room: at the left what goes further than this act, at the right "Not now" and the black pill.
 private struct MacSigningFoot: View {
   let model: SigningModel
   let isLive: Bool
@@ -73,14 +73,29 @@ private struct MacSigningFoot: View {
             .accessibilityIdentifier("signing.note")
           Pill("Done", size: .large, id: "signing.done") { model.dismiss() }.fixedSize()
         } else {
-          further
-          Spacer(minLength: 0)
-          notNow.disabled(model.isSigning)
-          SignPill(model: model).fixedSize()
+          // Very large letters in a small window have no room for all of it on one line.
+          ViewThatFits(in: .horizontal) {
+            HStack(alignment: .bottom, spacing: Space.page) {
+              further
+              acts
+            }
+            VStack(alignment: .leading, spacing: 0) {
+              further
+              acts
+            }
+          }
         }
       }
     }
     .padding(.top, Space.l)
+  }
+
+  private var acts: some View {
+    HStack(alignment: .bottom, spacing: Space.page) {
+      Spacer(minLength: 0)
+      notNow.disabled(model.isSigning)
+      SignPill(model: model).fixedSize()
+    }
   }
 
   @ViewBuilder private var further: some View {

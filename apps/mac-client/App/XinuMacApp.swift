@@ -1,6 +1,7 @@
 import Look
 import SwiftUI
 import XinuCards
+import XinuCompat
 import XinuFeatures
 
 /// The owner's app for the Mac, with one window.
@@ -18,11 +19,21 @@ struct XinuMacApp: App {
           minWidth: Size.Mac.smallestWindow.width, minHeight: Size.Mac.smallestWindow.height
         )
         .background(WindowSetup(hidesButtons: desk.isTakenOver))
+        .background(PlusKey())
     }
     .windowStyle(.hiddenTitleBar)
     .windowResizability(.contentMinSize)
     .defaultSize(Size.Mac.window)
     .commands { MacCommands(desk: desk) }
+  }
+}
+
+/// Many keyboards have the plus above the equals sign. "Bigger" works there without the shift key too, as in Safari.
+private struct PlusKey: View {
+  var body: some View {
+    Button("") { TextSize.shared.grow() }
+      .keyboardShortcut("=").buttonStyle(.plain).frame(width: 0, height: 0).opacity(0)
+      .accessibilityHidden(true)
   }
 }
 

@@ -467,6 +467,12 @@ What follows says how those two look.
 - Pointer targets at least 24 by 24. Hover puts `fillSoft` under a row. The system's focus ring. Escape puts the
   signed sheet away without an answer, as a swipe does on the phone: "Not now" is final, and a key pressed by mistake
   refuses nothing. Return does not sign.
+- **Text size:** macOS gives apps no text size, so "View" has "Bigger" (Command +), "Smaller" (Command -) and "Usual
+  Size" (Command 0), in eight steps from 0.9 to 2, kept on each Mac. Letters, rows, cards, tables and panels grow by
+  that one factor, and the window then lays itself out as a smaller one does.
+- **Too narrow for two:** large letters in a small window leave room for one thing. The panel then lies over the talk
+  until it is closed, a list shows its picked item in its own place with "Back", and the sums of a comparison stand
+  under each other. Nothing is ever cut off at the edge of the window.
 
 ## 11. Signed decisions
 
@@ -515,6 +521,7 @@ These rules keep what a bot sends apart from what the app asks. They come before
 ## 13. Access
 
 - **Text size:** every text is a text style; every layout in section 9 has its form for the largest sizes.
+  The Mac has a size of its own (section 10).
 - **VoiceOver:** a row is one element with name, state, line and time. The header pill is a button "Mara, open its
   page". A card reads its question first and its actions as actions. The signed sheet starts with "Xinu Bot asks:"
   and reads the act, the place and the facts before the pill. A comparison row reads option, total, what comes on

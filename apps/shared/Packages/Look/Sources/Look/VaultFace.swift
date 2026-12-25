@@ -1,4 +1,5 @@
 import SwiftUI
+import XinuCompat
 
 /// The face of a thing in the vault, drawn on a grid of 44 so it is known before its name is read.
 public struct VaultFace: View {
@@ -143,31 +144,35 @@ public struct CardFace: View {
   nonisolated static let chip = Color(rgb: 0xECC96E)
 
   public var body: some View {
-    let shape = RoundedRectangle(cornerRadius: 16)
+    let shape = RoundedRectangle(cornerRadius: Compat.grown(16))
     VStack(alignment: .leading) {
-      Text(verbatim: name).font(.system(size: 16, weight: .semibold))
+      Text(verbatim: name).font(.system(size: Compat.grown(16), weight: .semibold))
       Spacer(minLength: 0)
-      RoundedRectangle(cornerRadius: 6).fill(Self.chip).frame(width: 36, height: 26)
+      RoundedRectangle(cornerRadius: Compat.grown(6)).fill(Self.chip)
+        .frame(width: Compat.grown(36), height: Compat.grown(26))
       Spacer(minLength: 0)
       HStack(alignment: .firstTextBaseline) {
         Text(verbatim: "•••• " + ending).font(
-          .system(size: 17, weight: .medium, design: .monospaced)
+          .system(size: Compat.grown(17), weight: .medium, design: .monospaced)
         )
         .tracking(0.5)
         Spacer(minLength: 0)
-        Text(verbatim: until).font(.system(size: 13)).opacity(0.85)
+        Text(verbatim: until).font(.system(size: Compat.grown(13))).opacity(0.85)
       }
     }
     .dynamicTypeSize(.large)
     .foregroundStyle(Color.white)
-    .padding(.horizontal, 18).padding(.vertical, 14)
-    .frame(width: isSmall ? 210 : 236, height: isSmall ? 132 : 149)
+    .padding(.horizontal, Compat.grown(18)).padding(.vertical, Compat.grown(14))
+    .frame(
+      width: Compat.grown(isSmall ? 210 : 236), height: Compat.grown(isSmall ? 132 : 149)
+    )
     .background(
       LinearGradient(colors: Self.colours, startPoint: .topLeading, endPoint: .bottomTrailing),
       in: shape
     )
     .background {
-      shape.inset(by: 7).fill(.black).shadow(color: .black.opacity(0.5), radius: 14, y: 14)
+      shape.inset(by: Compat.grown(7)).fill(.black).shadow(
+        color: .black.opacity(0.5), radius: 14, y: 14)
     }
     .accessibilityElement(children: .combine)
   }

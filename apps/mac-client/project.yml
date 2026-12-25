@@ -17,6 +17,8 @@ targets:
     dependencies:
       - package: XinuPlatform
         product: XinuPlatform
+      - package: XinuPlatform
+        product: XinuCompat
       - package: XinuSync
       - package: Look
       - package: XinuCards

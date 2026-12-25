@@ -55,7 +55,10 @@ public struct ComparisonPanel: View {
     self.searchAgain = searchAgain
   }
 
-  private func expand() { desk.fill(!desk.isFull) }
+  private var expand: (() -> Void)? {
+    guard desk.isFull || !desk.panelCoversTalk else { return nil }
+    return { desk.fill(!desk.isFull) }
+  }
 
   public var body: some View {
     SidePanel(

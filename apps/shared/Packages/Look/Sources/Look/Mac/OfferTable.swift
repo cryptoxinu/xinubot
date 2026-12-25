@@ -39,6 +39,15 @@ public struct OfferTable: View {
   }
 
   public var body: some View {
+    ViewThatFits(in: .horizontal) {
+      wide.frame(
+        minWidth: Size.Mac.offerTable, idealWidth: Size.Mac.offerTable, maxWidth: .infinity)
+      narrow
+    }
+    .monospacedDigit()
+  }
+
+  private var wide: some View {
     VStack(spacing: 0) {
       line(Text(verbatim: title), ["Price", "Fees", "Total", "Seen"].map { Text($0) })
         .font(Letters.small).foregroundStyle(Tint.text2).padding(.bottom, Space.tight)
@@ -50,7 +59,36 @@ public struct OfferTable: View {
           .accessibilityLabel(Self.words(offer))
       }
     }
-    .monospacedDigit()
+  }
+
+  /// With very large letters: the total beside the name, and what it is made of below.
+  private var narrow: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Text(verbatim: title).font(Letters.small).foregroundStyle(Tint.text2)
+        .padding(.bottom, Space.tight).accessibilityAddTraits(.isHeader)
+      ForEach(offers) { offer in
+        Hairline()
+        VStack(alignment: .leading, spacing: Space.hair) {
+          if offer.isPick { Tag("Pick") }
+          HStack(alignment: .firstTextBaseline, spacing: Size.Mac.offerGap) {
+            name(offer).frame(maxWidth: .infinity, alignment: .leading)
+            if offer.notChecked == nil {
+              Text(verbatim: offer.total).font(Letters.row.semibold).foregroundStyle(Tint.ink)
+            }
+          }
+          Text(verbatim: offer.source)
+          if let why = offer.notChecked {
+            Text(verbatim: why)
+          } else {
+            Text("Price \(offer.price), fees \(offer.fees)")
+          }
+          Text("Seen \(offer.seen)")
+        }
+        .font(Letters.small).foregroundStyle(Tint.text2)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, Space.ten)
+        .accessibilityElement(children: .ignore).accessibilityLabel(Self.words(offer))
+      }
+    }
   }
 
   /// "Larkwing award, 42,000 pts + 96 EUR, larkwing.example, seen 9:52, picked"
@@ -117,5 +155,5 @@ public struct OfferTable: View {
   }
 
   /// The gap belongs to the column in the drawing, so it goes off each of them.
-  private static let columns = Size.Mac.offerColumns.map { $0 - Size.Mac.offerGap }
+  private static var columns: [CGFloat] { Size.Mac.offerColumns.map { $0 - Size.Mac.offerGap } }
 }

@@ -3,56 +3,64 @@ import XinuCompat
 
 /// The sizes that only the window of the Mac has.
 extension Size {
-  static let choice: CGFloat = 38
+  static var choice: CGFloat { Compat.grown(38) }
 
   public enum Mac {
     public static let window = CGSize(width: 1280, height: 800)
     public static let smallestWindow = CGSize(width: 900, height: 600)
     /// The row of the window's three buttons.
-    public static let top: CGFloat = 52
+    public static var top: CGFloat { Compat.grown(52) }
+    /// What the window's three buttons need for themselves. They never grow.
+    public static let buttonsRow: CGFloat = 52
     /// From the edge of the window to its header.
     public static let headerTop: CGFloat = 11
     /// Where a header begins when the three buttons of the window stand over it.
     public static let windowButtons: CGFloat = 90
     /// From the edge of the window to the title of a page that has none in its header.
-    public static let pageTop: CGFloat = 64
+    public static var pageTop: CGFloat { Compat.grown(64) }
     /// The widest that a page of cards or rows gets.
-    static let page: CGFloat = 640
+    static var page: CGFloat { Compat.grown(640) }
     /// From the header to the first line of a talk.
-    public static let talkTop: CGFloat = 28
-    public static let row: CGFloat = 52
+    public static var talkTop: CGFloat { Compat.grown(28) }
+    public static var row: CGFloat { Compat.grown(52) }
     /// The narrowest that a talk may become before the sidebar gives way.
-    public static let chat: CGFloat = 372
+    public static var chat: CGFloat { Compat.grown(372) }
     /// The narrowest computer beside the talk.
-    public static let computer: CGFloat = 360
+    public static var computer: CGFloat { Compat.grown(360) }
     /// The narrowest page beside a list.
-    public static let item: CGFloat = 400
+    public static var item: CGFloat { Compat.grown(400) }
     /// The avatar at the head of a panel, and the one while the owner has the computer.
-    public static let panelAvatar: CGFloat = 30
-    public static let takeOverAvatar: CGFloat = 22
-    public static let needPill: CGFloat = 32
-    public static let search: CGFloat = 32
+    public static var panelAvatar: CGFloat { Compat.grown(30) }
+    public static var takeOverAvatar: CGFloat { Compat.grown(22) }
+    public static var needPill: CGFloat { Compat.grown(32) }
+    public static var search: CGFloat { Compat.grown(32) }
     /// The card that points to a signed decision.
-    public static let asking: CGFloat = 540
-    public static let askingPicture: CGFloat = 224
+    public static var asking: CGFloat { Compat.grown(540) }
+    public static var askingPicture: CGFloat { Compat.grown(224) }
     /// A task that reads as a note.
-    public static let note: CGFloat = 520
-    public static let threePills: CGFloat = 400
-    public static let sentence: CGFloat = 42
-    static let waitingDot: CGFloat = 6
+    public static var note: CGFloat { Compat.grown(520) }
+    public static var threePills: CGFloat { Compat.grown(400) }
+    public static var sentence: CGFloat { Compat.grown(42) }
+    static var waitingDot: CGFloat { Compat.grown(6) }
     /// The widest that the words under a big avatar get.
-    static let hero: CGFloat = 420
-    static let itemTop: CGFloat = 34
-    public static let sum: CGFloat = 82
+    static var hero: CGFloat { Compat.grown(420) }
+    static var itemTop: CGFloat { Compat.grown(34) }
+    public static var sum: CGFloat { Compat.grown(82) }
     /// The black of taking over: above the picture, beside it, and the pill below it.
-    static let fullTop: CGFloat = 70
-    static let fullSide: CGFloat = 176
-    static let fullFoot: CGFloat = 22
-    static let fullPill: CGFloat = 40
-    static let fullButton: CGFloat = 32
+    static var fullTop: CGFloat { Compat.grown(70) }
+    static var fullSide: CGFloat { Compat.grown(176) }
+    static var fullFoot: CGFloat { Compat.grown(22) }
+    static var fullPill: CGFloat { Compat.grown(40) }
+    static var fullButton: CGFloat { Compat.grown(32) }
     /// The columns of a comparison after the first one: price, fees, total, seen.
-    static let offerColumns: [CGFloat] = [88, 70, 150, 50]
-    static let offerGap: CGFloat = 12
+    static var offerColumns: [CGFloat] { [88, 70, 150, 50].map(Compat.grown) }
+    static var offerGap: CGFloat { Compat.grown(12) }
+    /// Below this the sums of an offer stand under each other.
+    static var offerTable: CGFloat { Compat.grown(460) }
+    /// The least for the words beside the face of a card.
+    public static var besideCard: CGFloat { Compat.grown(200) }
+    /// The least of a step beside a name that is worth showing.
+    static var step: CGFloat { Compat.grown(60) }
   }
 }
 
@@ -72,12 +80,10 @@ extension View {
 }
 
 extension Letters {
-  static let pinName = Font.system(size: 11.5).medium
-  static let smallEmoji = Font.system(size: 20)
+  static var pinName: Font { .system(size: Compat.grown(11.5)).medium }
+  static var smallEmoji: Font { .system(size: Compat.grown(20)) }
   /// The pick above a comparison.
-  public static let pick = Font.system(size: 19).semibold
-  /// The place under the question of the signing sheet.
-  public static let place = Font.system(size: 17).semibold
+  public static var pick: Font { .system(size: Compat.grown(19)).semibold }
   /// The name of an item beside its list.
-  public static let item = Font.system(size: 26).semibold
+  public static var item: Font { .system(size: Compat.grown(26)).semibold }
 }

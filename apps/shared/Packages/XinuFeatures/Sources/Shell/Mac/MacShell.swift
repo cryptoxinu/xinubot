@@ -23,20 +23,23 @@ struct MacShell: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .environment(\.headerLead, leadWidth(isDocked: plan.isDocked))
         .overlay(alignment: .topLeading) { lead(isDocked: plan.isDocked) }
-      if let panel = desk.panel, !desk.isFull {
+      if let panel = desk.panel, !desk.isFull, !plan.coversTalk {
         surface(panel).frame(width: plan.panel).besideTheTalk()
           .transition(.move(edge: .trailing))
       }
     }
     .overlay(alignment: .leading) { if !plan.isDocked, desk.sidebarFloats { floating } }
     .overlay {
-      if let panel = desk.panel, desk.isFull { full(panel, isDocked: plan.isDocked) }
+      if let panel = desk.panel, desk.isFull || plan.coversTalk {
+        full(panel, isDocked: plan.isDocked)
+      }
     }
     .overlay { signing(plan) }
     .animation(Motion.unless(reduceMotion, Motion.sheet), value: desk.panel)
     .animation(Motion.unless(reduceMotion, Motion.settle), value: plan.isDocked)
     .animation(Motion.unless(reduceMotion, Motion.settle), value: desk.sidebarFloats)
     .animation(Motion.unless(reduceMotion, Motion.settle), value: desk.isFull)
+    .animation(Motion.unless(reduceMotion, Motion.settle), value: desk.showsItem)
     .animation(Motion.unless(reduceMotion, Motion.sheet), value: stage.signing?.id)
     .background(Tint.canvas)
     .onGeometryChange(for: CGFloat.self, of: \.size.width) { desk.width = $0 }
@@ -150,12 +153,7 @@ struct MacShell: View {
 
   @ViewBuilder private var nothing: some View {
     if roster.isLoaded {
-      Hero(
-        .app, state: workspace.link.isOutOfReach ? .asleep : .idle, title: Text("No bots yet"),
-        line: Text(
-          workspace.link.isLive
-            ? "Bots that you make on your Mac show up here."
-            : "They show up when your Mac can be reached."))
+      NoBots(link: workspace.link)
     }
   }
 
@@ -164,7 +162,7 @@ struct MacShell: View {
   /// A talk that is too narrow for the sheet does not squeeze it: it then lies in the middle of the window.
   private func signing(_ plan: DeskPlan) -> some View {
     let left = plan.isDocked ? Size.sidebar : 0
-    let right = desk.panel == nil || desk.isFull ? 0 : plan.panel + Space.s
+    let right = desk.panel == nil || desk.isFull || plan.coversTalk ? 0 : plan.panel + Space.s
     let hasRoom = desk.width - left - right >= Size.macSheet + 2 * Space.l
     return ZStack(alignment: .bottom) {
       if let item = stage.signing {
@@ -188,7 +186,7 @@ struct MacShell: View {
     if desk.isTakenOver {
       surface(panel).transition(.opacity)
     } else {
-      surface(panel).padding(Space.s).padding(.top, isDocked ? 0 : Size.Mac.top)
+      surface(panel).padding(Space.s).padding(.top, isDocked ? 0 : Size.Mac.buttonsRow)
         .background(Tint.canvas).padding(.leading, isDocked ? Size.sidebar : 0)
         .transition(.opacity)
     }

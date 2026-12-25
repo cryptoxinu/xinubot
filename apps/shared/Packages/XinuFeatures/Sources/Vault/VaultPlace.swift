@@ -135,6 +135,7 @@ public struct VaultPlace: View {
       id: "vault.\(item.id)"
     ) {
       picked = item.id
+      desk.openItem()
     } picture: {
       VaultFace(item.face, isSmall: true)
     } end: {
@@ -186,46 +187,59 @@ struct VaultItemPage: View {
     .scrollBounceBehavior(.basedOnSize)
   }
 
-  private var head: some View {
-    HStack(alignment: .top, spacing: Corner.macSheet) {
-      if let ending = item.ending {
-        CardFace(name: item.name, ending: ending, until: item.until ?? "", isSmall: true)
+  /// The face of a card stands beside its words, and above them when they would have no room.
+  @ViewBuilder private var head: some View {
+    if let ending = item.ending {
+      let face = CardFace(
+        name: item.name, ending: ending, until: item.until ?? "", isSmall: true)
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: .top, spacing: Corner.macSheet) {
+          face
+          title.frame(
+            minWidth: Size.Mac.besideCard, idealWidth: Size.Mac.besideCard, maxWidth: .infinity)
+        }
+        VStack(alignment: .leading, spacing: Space.xl) {
+          face
+          title
+        }
       }
-      VStack(alignment: .leading, spacing: Corner.card) {
-        HStack {
-          VStack(alignment: .leading, spacing: Space.hair) {
-            Text(verbatim: item.name).font(Letters.item).tracking(Tracking.title)
-              .accessibilityAddTraits(.isHeader)
-            Text(
-              verbatim: [item.line, item.until.map { "valid to \($0)" }].compactMap(\.self)
-                .joined(separator: " · ")
-            )
+    } else {
+      title
+    }
+  }
+
+  private var title: some View {
+    VStack(alignment: .leading, spacing: Corner.card) {
+      HStack {
+        VStack(alignment: .leading, spacing: Space.hair) {
+          Text(verbatim: item.name).font(Letters.item).tracking(Tracking.title)
+            .accessibilityAddTraits(.isHeader)
+          Text(verbatim: item.line)
             .font(Letters.row.weight(.regular)).foregroundStyle(Tint.text2)
-          }
-          .frame(maxWidth: .infinity, alignment: .leading)
-          MoreMenu(id: "vault.more") {
-            Button("Remove", systemImage: "trash", role: .destructive) {
-              act?(.remove(item: item.id))
-            }
-          }
-          .disabled(act == nil)
         }
-        if let ending = item.ending {
-          HStack {
-            Text(verbatim: "•••• •••• •••• \(ending)").font(Letters.row.weight(.regular))
-              .monospacedDigit().frame(maxWidth: .infinity, alignment: .leading)
-              .accessibilityLabel("Number ending in \(ending)")
-            WordButton("Show", .ink, id: "vault.show") { act?(.show(item: item.id)) }
-              .disabled(act == nil)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        MoreMenu(id: "vault.more") {
+          Button("Remove", systemImage: "trash", role: .destructive) {
+            act?(.remove(item: item.id))
           }
-          .itemField()
         }
+        .disabled(act == nil)
+      }
+      if let ending = item.ending {
+        HStack {
+          Text(verbatim: "•••• •••• •••• \(ending)").font(Letters.row.weight(.regular))
+            .monospacedDigit().frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel("Number ending in \(ending)")
+          WordButton("Show", .ink, id: "vault.show") { act?(.show(item: item.id)) }
+            .disabled(act == nil)
+        }
+        .itemField()
       }
     }
     .foregroundStyle(Tint.ink)
   }
 
-  /// "Mara can pay up to 100 EUR at shop.example without asking."
+  /// "Mara can pay up to 15 EUR at shop.example without asking."
   private var sentence: some View {
     Sentence(gap: Space.xs, line: Size.Mac.sentence) {
       ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
@@ -264,7 +278,7 @@ struct VaultItemPage: View {
     guard item.ending != nil else { return [who, .words("\(can) use it \(end)")] }
     if item.rule == .never { return [who, .words("can never pay with it.")] }
     return [
-      who, .words("\(can) pay up to"), .choice("100 EUR", nil), .words("at"),
+      who, .words("\(can) pay up to"), .choice("15 EUR", nil), .words("at"),
       .choice("shop.example", nil), .end(end),
     ]
   }

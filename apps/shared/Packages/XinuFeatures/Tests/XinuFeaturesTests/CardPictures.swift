@@ -21,7 +21,7 @@ import XinuProtocol
     var held: String?
   }
 
-  /// Text on the Mac has one size.
+  /// The Mac grows by its own factor, which its window tests draw.
   nonisolated private static let sizes: [DynamicTypeSize] =
     Size.target == Size.touch ? [.large, .accessibility5] : [.large]
 

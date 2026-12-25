@@ -17,7 +17,7 @@
 
   private enum SampleComputer: Surface {
     static let id = Desk.computer
-    static let place = SurfacePlace.beside(width: Size.panel, least: Size.Mac.computer)
+    static var place: SurfacePlace { .beside(width: Size.panel, least: Size.Mac.computer) }
 
     static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> Screen {
       Screen()
@@ -57,7 +57,7 @@
 
   private enum SampleComparison: Surface {
     static let id = Desk.comparison
-    static let place = SurfacePlace.beside()
+    static var place: SurfacePlace { .beside() }
 
     static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> Screen {
       Screen()
@@ -268,6 +268,7 @@
         togglePanel(String(layer.dropLast(5)))
         fill(true)
       case "search": search()
+      case "item": openItem()
       case "sidebar": toggleSidebar()
       case "sign": signFirst()
       default: togglePanel(layer)

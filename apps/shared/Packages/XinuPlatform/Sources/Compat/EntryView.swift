@@ -165,7 +165,7 @@ extension EntryView.Coordinator {
         coordinator?.parent.onFiles($0)
       }
       view.onWindow = { [weak coordinator = context.coordinator] in coordinator?.focus($0) }
-      view.font = .systemFont(ofSize: 14)
+      view.font = Self.font
       view.isRichText = false
       view.importsGraphics = false
       view.allowsUndo = true
@@ -184,11 +184,14 @@ extension EntryView.Coordinator {
       return scroll
     }
 
+    private static var font: NSFont { .systemFont(ofSize: Compat.grown(14)) }
+
     public func updateNSView(_ scroll: NSScrollView, context: Context) {
       context.coordinator.parent = self
       guard let view = scroll.documentView as? EntryTextView else { return }
       guard !context.coordinator.isTelling else { return }
       if view.string != text, !view.hasMarkedText() { view.string = text }
+      if view.font != Self.font { view.font = Self.font }
       let isEnabled = context.environment.isEnabled
       if view.isEditable != isEnabled {
         view.isEditable = isEnabled

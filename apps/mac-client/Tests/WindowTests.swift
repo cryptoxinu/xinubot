@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Testing
+import XinuCompat
 import XinuDemo
 import XinuFeatures
 import XinuProtocol
@@ -20,6 +21,7 @@ final class TestWindow {
     prepare: (Demo) async -> Void = { _ in }
   ) async throws {
     WindowPicture.alwaysInFront()
+    TextSize.shared.show(1)
     demo = try await Demo(.scene(scene), biometry: .touchID, pace: .milliseconds(1))
     await prepare(demo)
     window = FarWindow(
@@ -180,6 +182,23 @@ final class TestWindow {
     app.press("b", code: 11)
     for _ in 0..<100 where await answers() == 0 { try await app.settle(.milliseconds(25)) }
     #expect(await answers() == 1)
+  }
+
+  /// "Bigger" in the menu "View". What is open grows at once, the letters that the owner writes included, and a talk
+  /// goes on showing its end.
+  @Test func everythingInTheWindowGrowsTogether() async throws {
+    defer { TextSize.shared.show(1) }
+    let app = try await TestWindow { demo in await Self.fill(demo, 60) }
+    for size in [1.6, 2, 0.9, 1] as [CGFloat] {
+      TextSize.shared.show(size)
+      try await app.settle(.milliseconds(700))
+      let field = try #require(app.all(NSTextView.self).first { $0.isEditable })
+      #expect(field.font?.pointSize == Compat.grown(14))
+      let talk = try #require(app.talk)
+      let document = try #require(talk.documentView)
+      let gap = document.frame.height + talk.contentInsets.bottom - talk.documentVisibleRect.maxY
+      #expect(abs(gap) < 2, "at \(size) the end is \(gap) away")
+    }
   }
 
   /// While the window changes its width a talk that shows its end goes on showing it.

@@ -5,7 +5,7 @@ import Testing
 
 /// The parts of the look beside the pictures of them in `Pictures`.
 @MainActor @Suite struct PictureTests {
-  /// Text on the Mac has one size.
+  /// The Mac grows by its own factor, which its window tests draw.
   nonisolated private static let sizes: [DynamicTypeSize] =
     Size.target == Size.touch ? [.large, .accessibility5] : [.large]
 

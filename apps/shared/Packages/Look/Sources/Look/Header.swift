@@ -119,17 +119,27 @@ public struct NamePill: View {
 
   /// On the Mac the task stands beside the name, and the pill keeps its height.
   private var beside: some View {
-    HStack(spacing: Space.paragraph) {
-      Avatar(bot, state: state, size: Size.Avatar.macHeader, isHead: true)
-      Text(verbatim: title ?? bot.name).font(Letters.row).foregroundStyle(Tint.ink)
-        .layoutPriority(1)
+    ViewThatFits(in: .horizontal) {
       if let line {
-        Text(verbatim: line).font(Letters.row.weight(.regular)).foregroundStyle(Tint.text2)
-          .transition(.opacity)
+        HStack(spacing: Space.paragraph) {
+          named
+          Text(verbatim: line).font(Letters.row.weight(.regular)).foregroundStyle(Tint.text2)
+            .frame(idealWidth: Size.Mac.step, alignment: .leading)
+        }
+        .transition(.opacity)
       }
+      named
     }
     .padding(.leading, Space.tight).padding(.trailing, Space.m)
     .frame(height: Size.header)
+  }
+
+  private var named: some View {
+    HStack(spacing: Space.paragraph) {
+      Avatar(bot, state: state, size: Size.Avatar.macHeader, isHead: true)
+      Text(verbatim: title ?? bot.name).font(Letters.row).foregroundStyle(Tint.ink)
+    }
+    .layoutPriority(1)
   }
 }
 
@@ -223,8 +233,8 @@ public struct FirstBots: View {
     }
   }
 
-  private static let side: CGFloat = 64
-  private static let middle: CGFloat = 88
+  private static var side: CGFloat { Compat.grown(64) }
+  private static var middle: CGFloat { Compat.grown(88) }
 
   private static func look(_ shape: AvatarShape) -> BotFace {
     BotFace(slug: "first", name: "", shape: shape, colour: .tomato)
@@ -261,7 +271,7 @@ public struct FlowFade: View {
     .frame(height: Self.height).allowsHitTesting(false).accessibilityHidden(true)
   }
 
-  private static let height: CGFloat = 132
+  private static var height: CGFloat { Compat.grown(132) }
 }
 
 /// "3 need you", with the bots that do.

@@ -8,14 +8,15 @@ public struct SidePanel<Content: View, Foot: View>: View {
   private let title: Text
   private let line: Text?
   private let isFull: Bool
-  private let expand: () -> Void
+  private let expand: (() -> Void)?
   private let close: () -> Void
   private let content: Content
   private let foot: Foot
 
+  /// Without `expand` it has the whole window already.
   public init(
     _ bot: BotFace, state: AvatarState, title: Text, line: Text?, isFull: Bool = false,
-    expand: @escaping () -> Void, close: @escaping () -> Void, @ViewBuilder content: () -> Content,
+    expand: (() -> Void)?, close: @escaping () -> Void, @ViewBuilder content: () -> Content,
     @ViewBuilder foot: () -> Foot = { EmptyView() }
   ) {
     self.bot = bot
@@ -39,10 +40,12 @@ public struct SidePanel<Content: View, Foot: View>: View {
         }
         .lineLimit(1).lines(.row)
         .frame(maxWidth: .infinity, alignment: .leading)
-        FlatButton(
-          isFull ? "Beside the talk" : "Full screen",
-          isFull ? "arrow.up.right.and.arrow.down.left" : "arrow.down.left.and.arrow.up.right",
-          id: "panel.expand", action: expand)
+        if let expand {
+          FlatButton(
+            isFull ? "Beside the talk" : "Full screen",
+            isFull ? "arrow.up.right.and.arrow.down.left" : "arrow.down.left.and.arrow.up.right",
+            id: "panel.expand", action: expand)
+        }
         FlatButton("Close", "xmark", id: "panel.close", action: close)
       }
       ScrollView { content.frame(maxWidth: .infinity, alignment: .leading) }

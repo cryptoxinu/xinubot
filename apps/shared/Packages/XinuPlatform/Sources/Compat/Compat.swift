@@ -77,7 +77,7 @@ public enum Compat {
 
   /// A font of a text style at a size of its own, which still grows with the text size of the system.
   public static func letters(_ style: Font.TextStyle, phone: CGFloat, mac: CGFloat) -> Font {
-    let wanted = isPhone ? phone : mac
+    let wanted = isPhone ? phone : grown(mac)
     let usual = usualSize(style)
     let font = Font.system(style)
     return wanted == usual ? font : font.scaled(by: wanted / usual)
