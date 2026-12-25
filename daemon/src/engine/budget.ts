@@ -1,7 +1,8 @@
 import type { NoticeAction } from '@xinu/proto';
 import { randomUUID } from 'node:crypto';
 import { XinuError } from '../errors.ts';
-import { ceilingOf } from '../policy/signed-items.ts';
+import { isSilent } from '../policy/host-view.ts';
+import { ceilingOf, findItem } from '../policy/signed-items.ts';
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { fault } from './fault.ts';
@@ -29,6 +30,7 @@ type Reader = Pick<Tx, 'prepare'>;
 
 export const UNATTENDED_SHARE = 60;
 const NOTICE_MARK = 80;
+const UNREAD = 'limits_unread:';
 const PRIORITY_MARK = { low: 80, normal: 90 } as const;
 /** Quiet work leaves this much of every limit that the owner's own answers count under. */
 const LEFT_BY_QUIET = 0.2;
@@ -134,8 +136,13 @@ export class Budgets implements Budget {
   #refusal(r: Reader, run: Run, amount: number, at: number, quiet = false): Refused | null {
     if (amount === 0) return null;
     // Until the owner has set both, nothing that costs money goes out.
-    for (const name of ['day', 'month'] as const)
-      if (ceilingOf(r, name) === null) return { ok: false, limit: name, scope: name, spent: 0, ceiling: 0 };
+    for (const name of ['day', 'month'] as const) {
+      if (ceilingOf(r, name) !== null) continue;
+      // It is set, and nobody can say whether it is the newest. Each day the owner hears of that once.
+      const isUnread = isSilent(r) && findItem(r, 'limit', name) !== null;
+      const scope = isUnread ? `${UNREAD}${this.#periods(r, at).day.name}` : name;
+      return { ok: false, limit: name, scope, spent: 0, ceiling: 0 };
+    }
     const mark = quiet ? 100 : this.#mark(r, run);
     for (const l of this.#limits(r, run, at, quiet)) {
       const now = spent(r, l.money);
@@ -384,15 +391,17 @@ export class Budgets implements Budget {
   #reached(t: Tx, run: Run, no: Refused): void {
     if (no.isPart === true || !this.#tell(t, 'budget.reached', no)) return;
     const what = WORDS[no.limit];
-    const actions: NoticeAction[] = ['raise', 'ack'];
+    const actions: NoticeAction[] = no.scope.startsWith(UNREAD) ? ['ack'] : ['raise', 'ack'];
     putNotice(t, {
       ...{ code: 'budget_reached', threadId: run.threadId, runId: run.id, actions },
       text:
         no.ceiling === 0 && no.scope === no.limit
           ? 'Set a daily and a monthly spending limit first. Until then nothing that costs money is done.'
-          : no.mark === undefined
-            ? `${what} is reached: ${dollars(no.spent)} of ${dollars(no.ceiling)}.`
-            : `${what} stands at ${no.mark} percent, where work of this priority stops.`,
+          : no.scope.startsWith(UNREAD)
+            ? 'Xinu Host is not answering, so nobody can check your spending limits. Work goes on when it answers.'
+            : no.mark === undefined
+              ? `${what} is reached: ${dollars(no.spent)} of ${dollars(no.ceiling)}.`
+              : `${what} stands at ${no.mark} percent, where work of this priority stops.`,
     });
   }
 

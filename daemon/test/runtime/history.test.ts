@@ -9,6 +9,7 @@ import type { Question } from '../../src/runtime/answer.ts';
 import { type Part, part } from '../../src/runtime/history.ts';
 import type { AgentRuntime } from '../../src/runtime/types.ts';
 import type { Tx } from '../../src/store/index.ts';
+import { HOST_TABLES } from '../../src/store/host-tables.ts';
 import { readJson } from '../../src/tools/stored.ts';
 import type { ToolResult } from '../../src/tools/types.ts';
 import { until } from '../support/engine-start.ts';
@@ -641,6 +642,7 @@ test('history.bound: a turn reads as much in a thread with 20,000 old messages a
     assert.ok(rows < (young.rows[i] ?? 0) + 100, `${old.rows.join()} against ${young.rows.join()}`);
   const db = new DatabaseSync(old.path, { readOnly: true });
   try {
+    db.exec(HOST_TABLES);
     for (const sql of old.asked) {
       if (!/^\s*(SELECT|WITH)/i.test(sql)) continue;
       const plan = db

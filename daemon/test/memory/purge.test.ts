@@ -3,6 +3,7 @@ import { globSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ActionState } from '@xinu/proto';
+import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { earlierCopies } from '../../src/policy/duplicates.ts';
 import type { PlaceItem, PurgePlace } from '../../src/ports.ts';
 import { item } from '../support/capture-lab.ts';
@@ -404,6 +405,23 @@ test('purge.ledger_seam: an older copy gets the same treatment, by the whole lin
     remaining.some((ref) => ref.startsWith('home:')) && x.file(SOUL).includes('quokkatown'),
     'the file still holds it, and that is said',
   );
+});
+
+test('purge.never: the words of a "Never" go, and it refuses as before', async (t) => {
+  const { x } = await told(t);
+  x.tx((tx) =>
+    tx
+      .prepare(
+        `INSERT INTO denials (id, tool, operation, subject, bot, reason, created_at)
+         VALUES ('act_1', 'mail', 'send', ?, NULL, 'never', 0)`,
+      )
+      .run([canonicalJson({ handle: 'orla@quokkatown.example' })]),
+  );
+  await purge(x, ['den:act_1']);
+  assert.equal(x.count("SELECT count(*) FROM denials WHERE id = 'act_1' AND reason = 'never'"), 1);
+  assert.equal(x.count("SELECT count(*) FROM denials WHERE subject LIKE '%quokkatown%'"), 0);
+  const whom = `act_1\n${canonicalJson({ handle: 'orla@quokkatown.example' })}`;
+  assert.equal(x.count(`SELECT count(*) FROM denials WHERE subject ->> 'sha256' = '${sha256Hex(whom)}'`), 1);
 });
 
 const DERIVED = 'pic_01JZ0000000000000000000000';
