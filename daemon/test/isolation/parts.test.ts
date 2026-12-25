@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 import { ROUTES } from '@xinu/proto';
+import { tempRoot } from '../support/temp-store.ts';
 import { judged } from './support/cases.ts';
 import { markedRows } from './support/database.ts';
 import { digestOf } from './support/fixed-query.ts';
@@ -13,7 +14,6 @@ import { FORMS, count, halves, newMark } from './support/marks.ts';
 import { type Inventory, type Place, coverage, inventory } from './support/places.ts';
 import { fill, heldIn } from './support/seed.ts';
 import { OPEN } from './support/sweep.ts';
-import { tempRoot } from '../support/temp-store.ts';
 
 const A = newMark('A');
 const B = newMark('B');
@@ -51,6 +51,7 @@ for (let i = 0; i < 20_000; i++) {
 }`;
 test('isolation.marks: a file that gets another name between the list and the look is still read', async (t) => {
   const root = tempRoot(t);
+  mkdirSync(root);
   const names = [join(root, 'one'), join(root, 'two')];
   writeFileSync(names[0] ?? '', FORMS.whole(A));
   const renames = new Worker(RENAMES, { eval: true, workerData: names });
