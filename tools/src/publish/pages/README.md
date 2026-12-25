@@ -23,8 +23,8 @@ passwords or accounts.
   </tr>
 </table>
 
-These are screens of the iPhone app in the simulator. The bots, the names and the messages are invented, and some of what
-the bots talk about, such as sending mail, does not work yet.
+These are screens of the iPhone app in the simulator. The bots, the names and the messages are invented. The calendar and
+the mail that you see in them are not built yet: the screens are there, and nothing behind them.
 
 ## How it works
 
