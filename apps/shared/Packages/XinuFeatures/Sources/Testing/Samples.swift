@@ -308,8 +308,10 @@
       return term
     }
 
-    public func mandate(_ offers: [MandateOffer]) -> CardRecord.Body {
-      .mandate(MandateCard(offers: offers, dueAt: at(minutes: 60 * 24 * 7)))
+    public func mandate(_ offers: [MandateOffer], due minutes: Double = 60 * 24 * 7)
+      -> CardRecord.Body
+    {
+      .mandate(MandateCard(offers: offers, dueAt: at(minutes: minutes)))
     }
 
     /// What a bot asks for, one that goes on, and texts that try something.
@@ -330,15 +332,16 @@
           [mailTerm], why: .signer, by: .owner,
           signer: GoneSigner(device: "Old iPhone", removedAt: at(minutes: -60 * 24)))
       ])
-      let ended = mandate([
-        sheet(
-          [mailTerm, site], staying: 1, why: .renewal, by: .owner,
-          changes: [
-            MandateChange(
-              field: "notAfter", from: .integer(Int64(at(minutes: -30))),
-              to: .integer(Int64(at(minutes: 60 * 24 * 90))))
-          ])
-      ])
+      let ended = mandate(
+        [
+          sheet(
+            [mailTerm, site], staying: 1, why: .renewal, by: .owner,
+            changes: [
+              MandateChange(
+                field: "notAfter", from: .integer(Int64(at(minutes: -30))),
+                to: .integer(Int64(at(minutes: 60 * 24 * 90))))
+            ])
+        ], due: -30)
       var forged = sheet([mailTerm, site], staying: 1)
       forged.terms[0].grant.perDay = 1
       return [

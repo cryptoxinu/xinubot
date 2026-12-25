@@ -44,6 +44,10 @@ test('budget.doubt: under the limits of all bots, too, and a talk goes on with o
   for (let i = 0; i < 3; i++) assert.equal(reserve(talk.ctx, DOLLAR).ok, true, 'the owner is there');
   assert.equal(texts(lab, 'spend_unsure').length, 1);
   assert.match(texts(lab, 'spend_unsure')[0] ?? '', /nobody knows what was spent/);
+  const quietly = (c: typeof talk.ctx, stepId: string): boolean =>
+    c.budget.quiet().reserve({ runId: c.run.id, stepId, attempt: 1, amountMicro: 1, priceVersion: 1 }).ok;
+  assert.equal(quietly(talk.ctx, 'memory:1'), true, 'what the owner says there is read');
+  assert.equal(quietly(alone.ctx, 'memory:2'), false);
   p.tx((x) => lab.m.reconciled(x));
   p.clock.set(DAY);
   const next = await p.atWork({ thread: p.thread(), attended: 0, source: 'automation' });

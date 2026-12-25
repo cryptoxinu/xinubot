@@ -37,8 +37,7 @@ CREATE TABLE mandate_drafts (
   mandate_id TEXT NOT NULL,
   bot TEXT NOT NULL,
   space TEXT NOT NULL,
-  why TEXT NOT NULL CHECK (why IN
-    ('new', 'from_now_on', 'more', 'renewal', 'adoption', 'restore', 'number', 'signer')),
+  why TEXT NOT NULL CHECK (why IN ('new', 'from_now_on', 'more', 'renewal', 'adoption', 'restore', 'number', 'signer')),
   base_revision INTEGER NOT NULL,
   draft TEXT NOT NULL CHECK (json_valid(draft)),
   labels TEXT NOT NULL CHECK (json_valid(labels)),

@@ -191,8 +191,8 @@ export class Budgets implements Budget {
     return { day: periodAt(r, 'day', at), month: periodAt(r, 'month', at) };
   }
   /** The time by which the money of this run counts: that of the clock, unless it was set back. */
-  #now(r: Reader, run: Run, quiet = false): number {
-    return timeFor(r, this.#e.clock.now(), isHere(run, quiet));
+  #now(r: Reader, run: Run): number {
+    return timeFor(r, this.#e.clock.now(), run.attended);
   }
 
   /** Every limit that a request of this run at that time counts under, the narrowest first. */
@@ -234,7 +234,9 @@ export class Budgets implements Budget {
 
   /** Why a request of this size may not go out at that time; null when it may. */
   #refusal(r: Reader, run: Run, amount: number, at: number, quiet = false): Refused | null {
-    const here = isHere(run, quiet);
+    // Quiet work of a talk has the money of unattended work, but is as sure as the talk: what the owner says is read on
+    // the day they say it, or never as well.
+    const here = run.attended;
     // What depends on the time waits until it is known (rule 26 of L42).
     if (!here && isSetBack(r, this.#e.clock.now()))
       return { ok: false, limit: 'unattended_day', scope: CLOCK, spent: 0, ceiling: 0 };
@@ -331,7 +333,7 @@ export class Budgets implements Budget {
       throw new XinuError('price_unknown', 'a request without a price is not made');
     const run = readRun(t, q.runId);
     const quiet = isQuiet(q.stepId);
-    const open = openPeriods(t, this.#e.clock.now(), isHere(run, quiet));
+    const open = openPeriods(t, this.#e.clock.now(), run.attended);
     const { at: now } = open;
     const no = this.#refusal(t, run, q.amountMicro, now, quiet);
     if (no !== null) {
@@ -347,7 +349,7 @@ export class Budgets implements Budget {
       const { ok, limit, spent: gone, ceiling, mark } = no;
       return { ok, limit, spent: gone, ceiling, ...(mark === undefined ? {} : { mark }) };
     }
-    if (isHere(run, quiet) && q.amountMicro > 0) this.#doubted(t, run, open);
+    if (run.attended && q.amountMicro > 0) this.#doubted(t, run, open);
     const id = `rsv_${randomUUID()}`;
     t.prepare(
       `INSERT INTO reservations (id, run_id, step_id, attempt, limits, amount_micro, price_version, provider, model,
@@ -497,7 +499,7 @@ export class Budgets implements Budget {
   }
 
   #warn(t: Tx, run: Run, quiet: boolean): void {
-    for (const l of this.#limits(t, run, this.#now(t, run, quiet), quiet)) {
+    for (const l of this.#limits(t, run, this.#now(t, run), quiet)) {
       const now = usedOf(t, l, true);
       if (l.ceiling === 0 || now * 100 < l.ceiling * NOTICE_MARK) continue;
       this.#tell(t, 'budget.warning', { ...l, limit: l.name, spent: now });
@@ -600,8 +602,6 @@ export function credit(
 }
 
 type Refused = Refusal & Pick<Limit, 'scope' | 'threadId' | 'unsure'>;
-/** Quiet work is nobody's, also in a talk. */
-const isHere = (run: Run, quiet: boolean): boolean => run.attended && !quiet;
 /** What a refusal is about when the clock is behind the latest time that was written down. */
 const CLOCK = 'clock';
 const UNSURE = 'spend_unsure';

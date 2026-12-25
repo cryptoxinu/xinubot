@@ -570,7 +570,7 @@
         "name": { "type": "text", "mark": "metadata" },
         "opens": { "type": "integer", "mark": "metadata" },
         "closes": { "type": "integer", "mark": "metadata" },
-        "unsure": { "type": "integer", "mark": "metadata" },
+        "unsure": { "type": "integer", "values": [0, 1, 2], "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["kind", "opens"]
@@ -687,7 +687,7 @@
         "profile": { "type": "text", "mark": "metadata" },
         "private_to": { "type": "text", "mark": "metadata" },
         "mandate": { "type": "text", "mark": "metadata" },
-        "attended": { "type": "text", "mark": "metadata" },
+        "attended": { "type": "text", "values": ["yes", "no", "unknown"], "mark": "metadata" },
         "requests": { "type": "integer", "mark": "metadata" },
         "input": { "type": "integer", "mark": "metadata" },
         "cached_read": { "type": "integer", "mark": "metadata" },
