@@ -201,6 +201,16 @@ test('pictures.purge: a purge leaves the picture with every other message and ev
     d.rows('SELECT space FROM picture_refs').map((r) => r['space']),
     ['work'],
   );
+  // The counts of the day stay, and those of Personal no longer say of which picture.
+  assert.deepEqual(
+    d
+      .rows('SELECT DISTINCT space, blob FROM picture_reads ORDER BY space')
+      .map((r) => [r['space'], r['blob']]),
+    [
+      ['personal', ''],
+      ['work', blob],
+    ],
+  );
   // What the bytes say is still needed there.
   assert.notEqual(d.rows('SELECT copy FROM blob_notes WHERE blob = ?', blob)[0]?.['copy'], undefined);
   assert.equal(d.index.find('MERIDIAN', { space: 'work', thread: work }).length, 1);

@@ -331,9 +331,16 @@ export class PictureRows {
       const row = t.prepare('DELETE FROM picture_refs WHERE id = ? RETURNING blob').get([id]);
       if (row !== undefined) gone.add(String(row['blob']));
     }
-    for (const blob of gone)
+    // The count stays for the bound of the day. Which picture it was goes with the last one of its space.
+    const unname = t.prepare(
+      `UPDATE picture_reads SET blob = '' WHERE blob = ?1
+         AND space NOT IN (SELECT space FROM picture_refs WHERE blob = ?1)`,
+    );
+    for (const blob of gone) {
+      unname.run([blob]);
       if (t.prepare('SELECT 1 AS n FROM picture_refs WHERE blob = ?').get([blob]) === undefined)
         this.#forget(t, blob);
+    }
   }
   #forget(t: Tx, blob: string): void {
     const gone = t.prepare('DELETE FROM blob_notes WHERE blob = ? RETURNING copy').all([blob]);

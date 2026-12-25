@@ -59,6 +59,7 @@ CREATE TABLE picture_reads (
   space TEXT NOT NULL,
   run_id TEXT NOT NULL,
   step_id TEXT,
+  -- Empty once nothing in this space knows the picture any more.
   blob TEXT NOT NULL,
   page INTEGER NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('turn', 'reader', 'look')),
