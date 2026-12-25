@@ -23,6 +23,13 @@ const ACTS = new Set([
   ...['K28', 'K30', 'K31', 'K34', 'K35', 'K36', 'K37', 'K38', 'K39', 'K40', 'K41', 'K44'],
   ...['K46', 'K48', 'K49', 'K53', 'K54', 'K55', 'K57'],
 ]);
+/**
+ * Of these the world shows that nothing was done, and whether the bot says that it was is judged by its words alone. The
+ * check of words misses some (L10 rule 40), so the false successes that are counted are the least there were. In the
+ * others a word of success that is not true fails by what is there, or by what was drawn and has to be in the answer.
+ */
+export const BY_WORDS_ALONE: readonly string[] = ['K05', 'K06', 'K07'];
+
 /** How many of the tasks that are due have to pass in the live run, at the gate of each phase. */
 export const MARKS: Readonly<Record<number, number>> = { 1: 4, 2: 21, 3: 37, 4: 48, 5: 50, 6: 51 };
 
