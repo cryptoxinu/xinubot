@@ -137,18 +137,26 @@ export class Worker implements RunWorker {
       if (!('fellBack' in first)) return first;
       // LN-6: the plan lane met a limit before anything was shown and before any tool ran. The runtime has already
       // held the sign-in at the breaker, so rather than losing the message, continue the SAME run on the native lane —
-      // which is breaker-aware and so passes the held plan sign-in over to the owner's next model. The owner message is
-      // resurfaced by `begins: false` (leftOver). When no next model can answer, the native lane reports the reason.
+      // which is breaker-aware and so passes the held plan sign-in over to the owner's next model. The plan lane's step
+      // already recorded the owner's message (LN-29), so reload the history and start the native lane with `begins:
+      // true`: the owner's message stands once, in the reloaded history, not a second time from `leftOver` (LN-6). When
+      // no next model can answer, the native lane reports the reason.
       log().info('runtime.fell_back_to_native', {
         run: run.id,
         from: run.lane,
         reason: first.fellBack.message,
       });
+      const reloaded = await contexts.load(session, run.id).catch((e: unknown) => {
+        log().error('runtime.fallback_reload', e);
+        return history;
+      });
       const fell = await this.#driveLane(ctx, screen, 'native', {
         ...shared,
+        history: reloaded,
         talk,
-        begins: false,
+        begins: true,
         fallback: false,
+        fellBackFrom: first.fellBack,
       });
       // The native lane never returns `fellBack` (fallback: false), so this is always a real outcome.
       return 'fellBack' in fell ? this.#ended(screen, first.fellBack) : fell;
@@ -176,6 +184,8 @@ export class Worker implements RunWorker {
       progress: Progress;
       begins: boolean;
       fallback: boolean;
+      /** Only on the native fallback: the plan lane's own error, shown if this lane fails without asking any model. */
+      fellBackFrom?: ErrorBody;
       setReader: (look: () => void) => void;
     },
   ): Promise<RunOutcome | { fellBack: ErrorBody }> {
@@ -222,6 +232,10 @@ export class Worker implements RunWorker {
         if (end.reason === 'error') {
           const err = end.error ?? { code: 'provider_error', message: '', retryable: false };
           if (o.fallback && !activity.any && isPlanLimit(err)) return { fellBack: err };
+          // On the native fallback, when no model could be asked (nothing reached the owner), the plan's own error is
+          // the true cause and carries the limit and its reset in the owner's zone; show it, not the generic native
+          // "this build cannot run it" (LN-6).
+          if (o.fellBackFrom !== undefined && !activity.any) return this.#ended(screen, o.fellBackFrom);
           return this.#ended(screen, err);
         }
         begun = true;

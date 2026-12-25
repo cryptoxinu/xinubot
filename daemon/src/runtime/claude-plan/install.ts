@@ -87,6 +87,22 @@ export function sdkEntry(dir: string, pins: Pins = PINS): string {
   return join(dir, 'node_modules', pins.package, pins.main);
 }
 
+/**
+ * The vendor's own `claude` program the owner runs `/login` with: the native binary in this Mac's platform package
+ * (e.g. `@anthropic-ai/claude-agent-sdk-darwin-arm64/claude`). This is the PROGRAM, not the library {@link sdkEntry}
+ * returns (`sdk.mjs`), which the lane imports to drive the SDK. Naming the library here would tell the owner to run the
+ * wrong file (LN-3).
+ */
+export function programEntry(dir: string, platform: string, pins: Pins = PINS): string {
+  const [pkg] = pins.packages.filter((p) => p.platform === platform);
+  if (pkg === undefined)
+    throw new XinuError(
+      'unsupported',
+      `the Claude runtime is not pinned for this platform (${platform}); only ${supported(pins).join(', ')} are`,
+    );
+  return join(dir, 'node_modules', pkg.name, 'claude');
+}
+
 /** The pins this Mac needs: every shared package plus the one platform binary for `platform`. */
 export function pinsFor(platform: string, pins: Pins = PINS): Pin[] {
   const shared = pins.packages.filter((p) => p.platform === undefined);
@@ -593,8 +609,7 @@ export async function checkInstalledFast(o: {
   if (manifest === null) return incomplete(version);
   const manifestNames = new Set(Object.keys(manifest.files));
   const here = await listFiles(dir);
-  if (here.stranger !== null) return changed(version);
-  for (const rel of here.files) if (!manifestNames.has(rel)) return changed(version);
+  let drifted = here.stranger !== null || here.files.some((rel) => !manifestNames.has(rel));
   for (const [rel, rec] of Object.entries(manifest.files)) {
     const full = resolve(dir, rel);
     if (full !== root && !full.startsWith(root + sep)) return changed(version);
@@ -605,8 +620,37 @@ export async function checkInstalledFast(o: {
       st.mtimeMs !== rec.mtimeMs ||
       st.ctimeMs !== rec.ctimeMs ||
       st.ino !== rec.ino
-    )
-      return changed(version);
+    ) {
+      drifted = true;
+      break;
+    }
   }
-  return { ready: true, version, dir, entry: sdkEntry(dir, pins) };
+  if (!drifted) return { ready: true, version, dir, entry: sdkEntry(dir, pins) };
+  // The cheap stat check saw a difference. That can be a real tamper — but it can also be a benign stat drift (a
+  // restore, a backup copy, a `touch`) that left every byte intact. Rather than force a needless reinstall on metadata
+  // alone, confirm with the full content digest: if the tree still hashes exactly, only the stat fields moved, so
+  // rewrite the record to the current stats and accept it; otherwise the full check's refusal stands (LN-30).
+  const full = await verifyInstalled({
+    dataDir: o.dataDir,
+    pins,
+    ...(o.platform === undefined ? {} : { platform: o.platform }),
+  });
+  if (!full.ready) return full;
+  await rewriteStats(dir, manifest).catch(() => undefined);
+  return full;
+}
+
+/**
+ * After the full content check confirmed the tree is intact, bring the record's stat fields (size, modification and
+ * change time, inode) up to the files' current values, so the next cheap per-start check passes without a full hash. A
+ * benign restore or `touch` moved those fields; the bytes did not, so the content hashes and the whole-tree digest are
+ * kept as they were (LN-30).
+ */
+async function rewriteStats(dir: string, manifest: Manifest): Promise<void> {
+  const files: Record<string, FileRec> = {};
+  for (const [rel, rec] of Object.entries(manifest.files)) {
+    const st = await stat(resolve(dir, rel));
+    files[rel] = { sha256: rec.sha256, size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, ino: st.ino };
+  }
+  await writeFile(join(dir, MANIFEST), JSON.stringify({ ...manifest, files }));
 }

@@ -421,6 +421,35 @@ test('install.ctime_guard: the fast check compares change time, which an mtime r
   );
 });
 
+test('install.fast_check_heals: a benign stat drift is confirmed by the full check and the record rewritten', async (t) => {
+  const dataDir = tmp(t);
+  const { pins } = await pinsAt(t);
+  await installClaude({ dataDir, fetch: get, platform: 'test-plat', pins });
+  const dir = versionDir(dataDir, '1.0.0');
+  const manifestPath = join(dir, 'xinu-install.json');
+  const rel = 'node_modules/@acme/sdk/sdk.mjs';
+  const sdkFile = join(dir, rel);
+  // A restore or `touch` moves the modification time without changing a byte: the cheap check flags the drift, but the
+  // tree is whole, so the full content check must confirm it and the record be rewritten, not a reinstall forced (LN-30).
+  const future = new Date(Date.now() + 60_000);
+  utimesSync(sdkFile, future, future);
+  const before = await checkInstalledFast({ dataDir, pins, platform: 'test-plat' });
+  assert.equal(before.ready, true, 'a benign mtime drift is forgiven once the content still hashes');
+  // The record carries the file's current modification time now, so the next cheap check passes with no full hash.
+  const rec = (
+    JSON.parse(readFileSync(manifestPath, 'utf8')) as { files: Record<string, { mtimeMs: number }> }
+  ).files[rel];
+  assert.ok(rec !== undefined);
+  assert.equal(
+    rec.mtimeMs,
+    statSync(sdkFile).mtimeMs,
+    'the record now carries the file’s current modification time',
+  );
+  // The rewrite kept the content hashes, so the full digest check still holds.
+  const slow = await verifyInstalled({ dataDir, pins, platform: 'test-plat' });
+  assert.equal(slow.ready, true, 'the rewritten record still matches the content digest');
+});
+
 // -- LN-15: installing is not rough at the edges
 
 test('install.concurrent: three installs at once leave one whole install, no ENOTEMPTY', async (t) => {

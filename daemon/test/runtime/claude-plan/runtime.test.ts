@@ -91,6 +91,9 @@ function makeRuntime(o: {
   reportLimit?: (p: { provider: string; profile: string }, resetsAt: number | undefined) => void;
   reportSignInLost?: (p: { provider: string; profile: string }, why: string) => void;
   reportBillingLapsed?: (p: { provider: string; profile: string }, why: string) => void;
+  rememberAccount?: (profile: string, account: SdkAccount) => void;
+  lastAccount?: (profile: string) => SdkAccount | null;
+  planLimited?: (profile: string) => number | null;
   idleMs?: number;
   interruptGraceMs?: number;
   startupMs?: number;
@@ -127,6 +130,9 @@ function makeRuntime(o: {
     reportLimit: o.reportLimit ?? ((): void => undefined),
     reportSignInLost: o.reportSignInLost ?? ((): void => undefined),
     ...(o.reportBillingLapsed === undefined ? {} : { reportBillingLapsed: o.reportBillingLapsed }),
+    ...(o.rememberAccount === undefined ? {} : { rememberAccount: o.rememberAccount }),
+    ...(o.lastAccount === undefined ? {} : { lastAccount: o.lastAccount }),
+    ...(o.planLimited === undefined ? {} : { planLimited: o.planLimited }),
     ...(o.idleMs === undefined ? {} : { idleMs: o.idleMs }),
     ...(o.interruptGraceMs === undefined ? {} : { interruptGraceMs: o.interruptGraceMs }),
     ...(o.startupMs === undefined ? {} : { startupMs: o.startupMs }),
@@ -497,6 +503,100 @@ test('LN-4: the same login across turns does not lapse billing', async () => {
   await turn(m, { chain: [{ provider: 'anthropic', model: 'claude-opus-5-6' }] });
   assert.equal(m.transport.sessions.length, 2, 'a fresh session opened, same owner');
   assert.deepEqual(lapses, [], 'the same email and organization is not a swap');
+});
+
+// LN-4 (rest): each run is driven by a fresh runtime object, so the in-memory account is null at its first open. A
+// swap is caught across runs only because the last identity is persisted and read back; without that, a login swapped
+// between runs (not within one) would never lapse the plan billing.
+test('LN-4: a login swap across runs, each a fresh runtime, still lapses the plan billing', async () => {
+  const kept = new Map<string, SdkAccount>();
+  const remember = (profile: string, account: SdkAccount): void => void kept.set(profile, account);
+  const last = (profile: string): SdkAccount | null => kept.get(profile) ?? null;
+
+  const runA = makeRuntime({
+    onTurn: () => [say('ok'), resultOk()],
+    reportBillingLapsed: () => assert.fail('the first run is not itself a change'),
+    rememberAccount: remember,
+    lastAccount: last,
+    accounts: [{ email: 'owner@example.test', organization: 'Acme' }],
+  });
+  await turn(runA, { chain: [{ provider: 'anthropic', model: 'claude-sonnet-5-6' }] });
+  assert.ok(last('anthropic') !== null, 'the first run remembered the account it saw');
+
+  const lapses: { provider: string; profile: string }[] = [];
+  const runB = makeRuntime({
+    onTurn: () => [say('ok'), resultOk()],
+    reportBillingLapsed: (p) => lapses.push(p),
+    rememberAccount: remember,
+    lastAccount: last,
+    accounts: [{ email: 'intruder@example.test', organization: 'Acme' }],
+  });
+  await turn(runB, { chain: [{ provider: 'anthropic', model: 'claude-sonnet-5-6' }] });
+  assert.deepEqual(
+    lapses,
+    [{ provider: 'anthropic', profile: 'anthropic' }],
+    'a different account on a later run lapsed the plan billing, though the runtime was fresh',
+  );
+});
+
+test('LN-4: the same login across runs, each a fresh runtime, does not lapse billing', async () => {
+  const kept = new Map<string, SdkAccount>();
+  const remember = (profile: string, account: SdkAccount): void => void kept.set(profile, account);
+  const last = (profile: string): SdkAccount | null => kept.get(profile) ?? null;
+  const acc: SdkAccount = { email: 'owner@example.test', organization: 'Acme' };
+
+  const runA = makeRuntime({
+    onTurn: () => [say('ok'), resultOk()],
+    rememberAccount: remember,
+    lastAccount: last,
+    accounts: [acc],
+  });
+  await turn(runA, { chain: [{ provider: 'anthropic', model: 'claude-sonnet-5-6' }] });
+
+  const lapses: { provider: string; profile: string }[] = [];
+  const runB = makeRuntime({
+    onTurn: () => [say('ok'), resultOk()],
+    reportBillingLapsed: (p) => lapses.push(p),
+    rememberAccount: remember,
+    lastAccount: last,
+    accounts: [acc],
+  });
+  await turn(runB, { chain: [{ provider: 'anthropic', model: 'claude-sonnet-5-6' }] });
+  assert.deepEqual(lapses, [], 'the same account on a later run is not a swap');
+});
+
+// LN-31: a reached plan limit holds the sign-in at the breaker. A continued run keeps its lane, so without a pre-start
+// check the next turn would ask the held plan again; instead the turn ends as the plan limit, with no child opened and
+// nothing pushed, so the worker hands it to the owner's next model. The hold is not reported again — it already stands.
+test('LN-31: a turn on a sign-in already held by a plan limit opens no child and ends as the limit', async () => {
+  const reports: unknown[] = [];
+  const held = 2_000_000_000_000;
+  const m = makeRuntime({
+    onTurn: () => assert.fail('the held plan must not be asked'),
+    reportLimit: (p, r) => reports.push({ p, r }),
+    planLimited: () => held,
+    zone: () => 'UTC',
+  });
+  const { events, taken } = await turn(m, { chain: [{ provider: 'anthropic', model: 'claude-sonnet-5-6' }] });
+  const d = done(events);
+  assert.equal(d.reason, 'error');
+  assert.equal(d.error?.code, 'provider_quota', 'the turn ends as the plan limit');
+  assert.equal(
+    d.error?.details?.['ownText'],
+    true,
+    'with the lane’s own wording, so the worker falls to the next model',
+  );
+  assert.equal(d.error?.details?.['resetsAt'], held, 'and carries the hold’s reset time');
+  assert.equal(m.transport.sessions.length, 0, 'no child was opened for the held plan');
+  assert.ok(!taken, 'the owner message is left unconsumed, so the native lane shows it once');
+  assert.deepEqual(reports, [], 'the hold already stands, so it is not reported a second time');
+});
+
+test('LN-31: a turn on a sign-in with no hold runs normally', async () => {
+  const m = makeRuntime({ onTurn: () => [say('ok'), resultOk()], planLimited: () => null });
+  const { events } = await turn(m);
+  assert.equal(done(events).reason, 'end');
+  assert.equal(m.transport.sessions.length, 1, 'a clean sign-in opens its child and answers');
 });
 
 // LN-21: a call the owner approved that has now run must be MARKED told in the same transaction that keeps the step,

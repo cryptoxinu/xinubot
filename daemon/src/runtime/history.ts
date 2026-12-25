@@ -241,6 +241,28 @@ export const hasState = (e: Entry): boolean => e.parts.some(isState);
 export const withoutState = (e: Entry): Entry =>
   hasState(e) ? { ...e, parts: e.parts.filter((p) => !isState(p)) } : e;
 
+/**
+ * The plan lane writes a turn's tool calls and their results into one assistant entry; the native lane keeps a call's
+ * result in a user entry right behind the call that made it. When the native lane takes over a history the plan lane
+ * wrote (a fallback to the next model, LN-29), move each assistant entry's tool results into a user entry right behind
+ * it, so the native lane reads the calls as answered rather than as not started. Idempotent: a native-written assistant
+ * entry holds no results, so it is left as it is.
+ */
+export function splitResults(entries: readonly Entry[]): Entry[] {
+  return entries.flatMap((e) => {
+    if (e.role !== 'assistant' || !has(e, 'result')) return [e];
+    const results = e.parts.filter((p) => p.kind === 'result');
+    const rest = e.parts.filter((p) => p.kind !== 'result');
+    const behind: Entry = {
+      role: 'user',
+      parts: results,
+      ...(e.at === undefined ? {} : { at: e.at }),
+      ...(e.run === undefined ? {} : { run: e.run }),
+    };
+    return rest.length === 0 ? [behind] : [{ ...e, parts: rest }, behind];
+  });
+}
+
 /** Puts more of the user's side behind what is there: results and new words go out in one message. */
 export function joined(entries: readonly Entry[], parts: readonly Part[]): Entry[] {
   if (parts.length === 0) return [...entries];

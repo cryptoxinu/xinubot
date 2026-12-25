@@ -172,6 +172,33 @@ transport and a fake executor in a test drive a turn end to end.
 | `runtimes/claude-plan/<account>/settings/` | the settings files the daemon writes (lockdown); the login lives here, written and read only by Claude Code | content |
 | `runtimes/claude-plan/sessions/<threadId>/` | `work/` (empty working folder, the child's `cwd`), `session.json` (a `RuntimeSession`, no secrets) | content |
 
+## The plan sign-in seam (how a `plan_login` account is created — L40 owns the UI)
+
+Nothing in this lane creates a `plan_login` account; it only *serves* one (the login route, admission, billing). The
+owner adds one **where every other sign-in is added** — L40's profile store, reconciled from the Mac's home files by
+`src/bots/rights-change.ts`, the same path that already writes a provider sign-in's `accounts` row and its signed
+`provider_entry`. A plan sign-in is that same shape with two differences, and nothing new in the schema:
+
+- **The account row** (`accounts`, `kind = provider`) carries `config.provider.kind = 'plan_login'` and
+  `config.provider.runtime = 'claude'` (an endpoint sign-in has `kind = 'endpoint'`). The account's **id** is what the
+  owner names on the login route and what keys the login folder and the breaker; its **label** is the account's name.
+- **The signed `provider_entry`** carries the billing statement this lane reads: a `billing` object
+  `{ plan: true, overage: false }` (L39-A7 / LN-4). It is signed by the owner exactly as every other `provider_entry`
+  is signed — same diff, same approval key, same host confirmation — so the trust model treats it identically.
+
+The two existing seams already consume this shape, so L40 only has to produce it:
+
+- **Over the route and in `xinu`.** The login lane's own `POST /runtime/login/{account}` (and `xinu runtime login
+  <account>`) serves an account **only** when it is a `plan_login` (LN-3); any other account, or a name with `..` or a
+  separator, is refused. `GET /runtime/status` / `xinu runtime status` report readiness and the install step. L40's
+  "add a plan sign-in" flow writes the account + signed `provider_entry` above, then points the owner at
+  `xinu runtime login <account>` to finish the vendor's own `/login` in the login folder.
+- **On the phone.** The drawing of the "add a plan sign-in" screen ships with **L40's Models screens**, not here. Its
+  seam: the screen collects the account name, writes the `plan_login` account and the signed
+  `{ plan: true, overage: false }` `provider_entry` through L40's profile-add path, and then shows the login step this
+  lane returns (the quoted `claude` program path and `CLAUDE_CONFIG_DIR`) for the owner to run. Until that screen lands,
+  a plan sign-in can be added by the same signed home-file change any other sign-in uses, and the login route serves it.
+
 ## Behaviour
 
 Numbered, each testable. These follow L32's rules where they apply; this lane is Claude only and uses the SDK, not ACP.
@@ -292,6 +319,21 @@ that sends no frame for 90 s fails the turn with a plain message, and an owner s
 lingers (`runtime.test` N8), which is distinct from the 10-minute between-turn session eviction of row 12, which is not
 built.
 
+**Round-D (third-look) repairs are built and tested** (CHANGES entry 466), each with a test that failed first. The
+hand-over no longer reads finished work as "not started" when a turn moves to the next model: the native lane keeps a
+plan-produced tool result, a failed plan turn keeps its tool parts, and the worker reloads the history and starts the
+fallback lane with `begins: true`, so an approved send with a limit behind it stands once (`handover.test` LN-29, with
+the mirror other→plan as a `buildHandover` unit test). A continued run checks the breaker hold **before** a child is
+opened, so a held plan is not asked again but handed to the owner's next model, opening no child (`runtime.test` LN-31).
+A login swapped **between runs** (each a fresh runtime) lapses the plan billing, because the last identity is kept in
+`meta` and read back (`runtime.test`/`billing.test` LN-4); the paid-use lapse itself is sticky across a restart until a
+plan-only statement is signed anew (`billing.test` `lapse_sticky`, LN-23). A sign-in is lost for the account, not one
+talk, so a second talk raises no second card and either talk clears the one card (`whole-daemon.test` LN-7). The cheap
+per-start install check self-heals a benign stat drift by confirming with the full content digest and rewriting the
+record, while a content edit still fails the hash (`install.test` `fast_check_heals`, LN-30). The two fallback guards —
+a limit after a tool ran, or after words were shown — end the run and never restart on the next model (`handover.test`
+LN-32).
+
 ## Security requirements
 
 | Id | How |
@@ -322,7 +364,7 @@ built.
 | Idle stop; cold-start limit | 10 minutes; 30 seconds then `provider_error` |
 | Approval wait before `needs_approval` | 45 seconds (as L32 rule 11) |
 | `trains` for `claude-plan` | `unknown` until the owner signs it `no` |
-| Which `claude` program | the SDK's bundled Claude Code, or `pathToClaudeCodeExecutable` to the installed `claude`; pinned and version-checked each start |
+| Which `claude` program | the pinned install's own native program: the file `claude` in this Mac's platform package (`@anthropic-ai/claude-agent-sdk-<platform>`), named to the owner by the login route — **not** the library `sdk.mjs`, which the lane imports to drive the SDK (LN-3). Pinned and version-checked each start |
 | Prefix delivery | our own `systemPrompt` string; `excludeDynamicSections` not used (we build the whole prefix) |
 
 ## SDK API verified (part 2)

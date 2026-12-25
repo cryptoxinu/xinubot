@@ -273,6 +273,34 @@ test('LN-7: a lost sign-in shows a sign_in card, and a later good answer clears 
   assert.equal(after[0]?.['state'], 'superseded', 'the sign_in card is cleared on the next good answer');
 });
 
+// LN-7 (rest): a sign-in is lost for the account, not for one talk. Two talks on the same sign-in must not each raise a
+// card; one card stands for the account, and a good answer in either talk clears it, wherever it sits.
+test('LN-7: a second talk on the same lost sign-in raises no second card, and either talk clears the one card', async (t) => {
+  const authFail: Step = () =>
+    Promise.resolve([
+      { type: 'assistant', message: { content: [] }, error: 'authentication_failed' },
+      resultOk({ is_error: true }),
+    ]);
+  const d = await planDaemon(t, [authFail, authFail, answers('Signed in and working.')]);
+  const one = await d.thread();
+  const two = await d.thread();
+  await d.ask(one, 'Hi from the first talk');
+  await d.ask(two, 'Hi from the second talk');
+  const open = d.rows("SELECT thread_id, state FROM cards WHERE kind = 'sign_in' AND state = 'open'");
+  assert.equal(open.length, 1, 'one card for the account, though two talks met the same lost sign-in');
+  const where = String(open[0]?.['thread_id']);
+  assert.equal(where, one, 'the card sits in the talk that first met the lost sign-in');
+  // A good answer in the OTHER talk clears the one card, wherever it sits — the sign-in is good again for the account.
+  await d.ask(two, 'Try again');
+  const after = d.rows("SELECT state FROM cards WHERE kind = 'sign_in'");
+  assert.equal(after.length, 1, 'still one card, not a new one');
+  assert.equal(
+    after[0]?.['state'],
+    'superseded',
+    'a good answer in the other talk clears the account’s card',
+  );
+});
+
 // audit N13: a provider signed "does not train" may receive a private result; it must not be withheld.
 test('audit N13: a private result is allowed for a provider signed as not training', async (t) => {
   const vault = fakeTool('vault', { peek: { labels: { readsPrivate: true, returnsUntrusted: false } } });

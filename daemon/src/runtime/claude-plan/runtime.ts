@@ -118,6 +118,17 @@ export interface RuntimeDeps {
    * next model instead (LN-4). Default: a breaker trip, the same lever as a limit.
    */
   reportBillingLapsed?: ((p: { provider: string; profile: string }, why: string) => void) | undefined;
+  /**
+   * Remembers, across runs, the signed-in identity the lane last saw for a sign-in, and reads it back. A new run uses a
+   * fresh runtime object, so comparing only the in-memory account catches a login swap within one run but not between
+   * runs; persisting it lets a run compare against what the run before saw, so a swap over several runs still lapses the
+   * plan-only billing (LN-4). Absent in builds (and tests) that do not wire a store.
+   */
+  rememberAccount?: ((profile: string, account: SdkAccount) => void) | undefined;
+  lastAccount?: ((profile: string) => SdkAccount | null) | undefined;
+  /** Until when a reached plan limit of this sign-in holds it back, read before a child starts so a held plan is not
+   * asked again on a continued run but handed to the owner's next model at once (LN-31). Absent: no pre-start check. */
+  planLimited?: ((profile: string) => number | null) | undefined;
   /** The pinned Claude Code version the init frame must report; when set, a different version breaks the session (LN-12). */
   programVersion?: string | undefined;
   /** The owner's time zone, for the plan-limit reset time shown to them (LN-6). Absent: the host zone. */
@@ -327,6 +338,25 @@ export class ClaudePlanRuntime implements AgentRuntime {
     if (!decision.ok) {
       ctx.commit((t) => input.take(t));
       yield { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', decision.reason) };
+      return;
+    }
+
+    // A reached plan limit already holds this sign-in back at the breaker — from a turn before, perhaps a run before. A
+    // continued run keeps its lane, so without this check the held plan would be opened and asked again; instead the
+    // turn ends as the plan limit before any child is opened, which the worker hands to the owner's next model (LN-31).
+    // The owner's message is left unconsumed, exactly as a failed open leaves it (LN-24), so the native lane picks it up
+    // and shows it once; nothing is pushed to the held plan, and `reportLimit` is not called again — the hold stands.
+    const heldUntil = this.#deps.planLimited?.(this.#here().plan.profile) ?? null;
+    if (heldUntil !== null) {
+      const zone = this.#deps.zone?.() ?? new Intl.DateTimeFormat().resolvedOptions().timeZone;
+      yield {
+        type: 'done',
+        reason: 'error',
+        error: bodyOf('provider_quota', `the plan limit is reached; resets ${localWhen(heldUntil, zone)}`, {
+          ownText: true,
+          resetsAt: heldUntil,
+        }),
+      };
       return;
     }
 
@@ -611,11 +641,17 @@ export class ClaudePlanRuntime implements AgentRuntime {
     }
     // A swap to another login lapses the signed billing, so the next turn re-checks it (LN-4). The published account
     // block carries no stable id, so identity is the owner's email and organization together; a change in either, once
-    // both sessions reported them, is a different login. A blank field on one side is not read as a change.
+    // both sessions reported them, is a different login. A blank field on one side is not read as a change. The identity
+    // to compare against is the one this runtime already saw, or — on a run's first open, when a fresh runtime has none
+    // yet — the one a previous run persisted, so a swap between runs lapses too, not only one within a single run.
     const account = result.account;
-    if (account !== null && this.#account !== null && accountDiffers(this.#account, account))
+    const prior = this.#account ?? this.#deps.lastAccount?.(plan.profile) ?? null;
+    if (account !== null && prior !== null && accountDiffers(prior, account))
       this.#lapseBilling(plan.profile, 'the signed-in account changed');
-    if (account !== null) this.#account = account;
+    if (account !== null) {
+      this.#account = account;
+      this.#deps.rememberAccount?.(plan.profile, account);
+    }
   }
 
   /**
@@ -705,17 +741,20 @@ export class ClaudePlanRuntime implements AgentRuntime {
 
   /**
    * Show or clear the owner's sign-in card for this sign-in (LN-7). On a lost sign-in a single `sign_in` card goes up
-   * for the account — the same error on every message does not pile up a second (dedup by the open card) — and on the
-   * next good answer any open one is superseded and the breaker mark cleared, so the owner is not left with a dead card
-   * once the login works again. Nothing in the daemon made this card for a model before (audit N17, "on any lane").
+   * for the account — the same error on every message does not pile up a second, and a second talk on the same sign-in
+   * does not either, since a sign-in is lost for the account, not for one thread: the dedup is by the account's open
+   * card across every thread. On the next good answer every open card for the account is superseded, wherever it sits,
+   * and the breaker mark cleared, so no talk is left with a dead card once the login works again. Nothing in the daemon
+   * made this card for a model before (audit N17, "on any lane"); the card is created in the thread that first met the
+   * lost sign-in.
    */
   #settleSignIn(turn: Turn, lost: boolean): void {
     const { spec, plan } = this.#here();
     const accountId = plan.profile;
     turn.ctx.commit((t) => {
       const open = t
-        .prepare("SELECT id, body FROM cards WHERE thread_id = ? AND kind = 'sign_in' AND state = 'open'")
-        .all([spec.threadId])
+        .prepare("SELECT id, body FROM cards WHERE kind = 'sign_in' AND state = 'open'")
+        .all([])
         .filter((r) => (JSON.parse(String(r['body'])) as { accountId?: string }).accountId === accountId);
       if (lost) {
         if (open.length === 0)
@@ -1193,9 +1232,11 @@ export class ClaudePlanRuntime implements AgentRuntime {
     }
     // Read labels afresh: a tool step inside this turn may have widened them (parity with answer.ts close).
     const labels = this.#deps.labels.read(ctx.run.threadId).labels;
-    // The turn's record is its tool calls and results (N3) followed by the assistant's words. A failed turn keeps
-    // neither; a turn that only waited keeps its calls, so a later session is told the tool ran even without an answer.
-    const toolParts = status === 'done' ? this.#toolParts : [];
+    // The turn's record is its tool calls and results (N3) followed by the assistant's words. A failed turn keeps its
+    // tool parts too: a tool that already ran this turn (an approved send before a limit) is finished work, and the
+    // next model must read it as done, not run it again (LN-29). Only the assistant's words are dropped on failure,
+    // since there was no answer. A turn that only waited keeps its calls, so a later session is told the tool ran.
+    const toolParts = this.#toolParts;
     const words = status === 'done' && turn.said.trim() !== '' ? [textPart('bot', turn.said, labels)] : [];
     const parts = [...toolParts, ...words];
     const output: Entry | null =

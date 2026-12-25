@@ -38,9 +38,11 @@ import {
   type Ready,
   checkInstalledFast,
   installClaude,
+  programEntry,
+  thisPlatform,
   verifyInstalled,
 } from './install.ts';
-import { signedBilling } from './billing.ts';
+import { lapseBilling, lastAccount, rememberAccount, signedBilling } from './billing.ts';
 import { FORBIDDEN_ENV } from './lockdown.ts';
 import { ClaudePlanRuntime, type RuntimeDeps } from './runtime.ts';
 import { createSdkTransport } from './sdk-transport.ts';
@@ -157,7 +159,28 @@ const DEFAULT_MAX_TURNS = 24;
  * route, so this only narrows the `string | undefined` the generic route input hands over (LN-3).
  */
 function loginAccountOf(account: string | undefined, fallback: string): string {
-  return account !== undefined && account !== '' ? account : fallback;
+  const name = account !== undefined && account !== '' ? account : fallback;
+  // The name becomes a path segment of the login folder (`loginDir(name)`), so a `..` or a separator would point the
+  // sign-in at the parent of the login root or at another folder altogether. Refuse anything that is not a plain name
+  // (LN-3).
+  if (name === '.' || name === '..' || /[/\\]/.test(name) || name.includes('..'))
+    throw new XinuError('invalid_argument', `"${name}" is not a plain account name`);
+  return name;
+}
+
+/** A path as one safe shell word: single-quoted, with any embedded single quote closed and re-opened (LN-3). */
+function shellQuote(s: string): string {
+  return `'${s.replaceAll("'", "'\\''")}'`;
+}
+
+/** Whether this account is a plan sign-in (`plan_login`) — the only kind the login lane serves (LN-3). */
+function isPlanAccount(store: Host['store'], account: string): boolean {
+  return store.readTx((r) => {
+    const row = r.prepare('SELECT config FROM accounts WHERE id = ?').get([account]);
+    if (row === undefined) return false;
+    const config = JSON.parse(String(row['config'])) as { provider?: { kind?: unknown } };
+    return config.provider?.kind === 'plan_login';
+  });
 }
 
 /** A base env the child may start from: a copy with any key that would bill a key removed (R-147). */
@@ -225,13 +248,15 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       program: string | null;
     }): Promise<{ done: boolean; step: string }> => {
       await mkdir(dir, { recursive: true, mode: 0o700 });
+      // Both paths are single-quoted: the shipped data folder lives under "Application Support", which has a space, so
+      // an unquoted path pasted into a shell would be cut at the space (LN-3).
       const which =
         program === null
-          ? 'the installed Claude Code (run `xinu runtime install claude` first)'
-          : `the installed Claude Code at ${program}`;
+          ? 'the installed Claude program (run `xinu runtime install claude` first)'
+          : `the installed Claude program at ${shellQuote(program)}`;
       return {
         done: false,
-        step: `sign in by running ${which} with CLAUDE_CONFIG_DIR=${dir} and its own \`/login\`; it reads and writes only that folder`,
+        step: `sign in by running ${which} with CLAUDE_CONFIG_DIR=${shellQuote(dir)} and its own \`/login\`; it reads and writes only that folder`,
       };
     });
 
@@ -290,12 +315,15 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         breakers.clear(profile, new Map([['sign_in', breakers.heard(profile).get('sign_in') ?? 0]]));
       };
       // A billing lapse holds the sign-in at the breaker (the `limit` cause, the one that keys to the profile and holds
-      // it back), so the next turn's resolver passes the plan over and the bot falls to its next model (LN-4). When the
-      // owner turns overage back off the hold lapses and the lane is tried again, so it is self-healing.
+      // it back) for the immediate turn, and — so the hold is not undone by the breaker's own timer a minute later —
+      // records the lapse time for the account. From then on `signedBilling` reads the login as not plan-safe until the
+      // owner signs a plan-only statement anew, so the plan lane is not retried and cannot spend real dollars in the
+      // meantime; it survives a restart (LN-23, LN-4).
       const reportBillingLapsed =
         o.reportBillingLapsed ??
         ((p: { provider: string; profile: string }, why: string): void => {
           breakers.trip(planProfile(p), 'limit', why);
+          h.store.tx((t) => lapseBilling(t, p.profile, h.clock.now()));
         });
       const admit: AdmitDeps = {
         subscriptionProvider,
@@ -327,6 +355,15 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           reportSignInLost,
           reportSignInOk,
           reportBillingLapsed,
+          // The last signed-in identity each sign-in showed, kept across runs so a login swapped between runs (each a
+          // fresh runtime) still lapses the plan-only billing, not only a swap within one run (LN-4).
+          rememberAccount: (profile, account) =>
+            h.store.tx((t) => rememberAccount(t, profile, account, h.clock.now())),
+          lastAccount: (profile) => h.store.readTx((r) => lastAccount(r, profile)),
+          // Until when a reached plan limit of this sign-in holds it back, read before each child start so a continued
+          // run does not ask the held plan again but hands the turn to the owner's next model at once (LN-31).
+          planLimited: (profile) =>
+            breakers.limited(planProfile({ provider: subscriptionProvider, profile })),
           // The owner's time zone, so a reached plan limit's reset time is shown to them as a local clock, not UTC (LN-6).
           zone: () => h.store.readTx(ownerZone),
           // Pinned program version, checked on every `init` frame beside the digests (LN-12), and a cheap re-check of
@@ -450,8 +487,14 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       mount<RouteInput, Json>('POST /runtime/login/{account}', {
         prepare: async (q) => {
           const account = loginAccountOf(q.params['account'], subscriptionProvider);
+          // Only a plan sign-in reaches this lane; any other account (or none) is refused, so a login folder is never
+          // made for an account no run will use (LN-3). No shipped code creates a plan_login yet — the owner adds one
+          // where other sign-ins are added (L40's profiles); see the lane file's "plan sign-in seam".
+          if (!isPlanAccount(h.store, account))
+            throw new XinuError('invalid_argument', `${account} is not a plan sign-in`);
           const ready = await check();
-          const program = ready.ready ? ready.entry : null;
+          // Name the vendor's `claude` PROGRAM (the platform binary), not the library we import (`sdk.mjs`) (LN-3).
+          const program = ready.ready ? programEntry(ready.dir, o.platform ?? thisPlatform(), pins) : null;
           return {
             runtime: 'claude',
             provider: subscriptionProvider,
