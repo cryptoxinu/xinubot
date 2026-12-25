@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DocumentIndex } from '../../src/memory/indexer.ts';
+import { putTombstone } from '../../src/memory/tombstones.ts';
 import { idMaker } from '../../src/ids.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
@@ -105,4 +106,11 @@ test('indexer.caps: entry 501, one that is too long and the oldest source are le
   small.commit(third, { coverage: 'full' });
   assert.equal(count("kind = 'document'"), 2);
   assert.equal(count("path GLOB 'file_new#*'"), 2);
+  // Whose entries went is to be read again, unless it was purged.
+  assert.deepEqual([small.has('file_new'), small.has(SHEET.id), small.has('file')], [true, false, false]);
+  x.tx((tx) => {
+    const match = { refs: [SHEET.id], keyDigests: [], valueDigests: [] };
+    putTombstone(tx, { id: x.e.newId('tmb'), kind: 'item', match, reason: '', mode: 'purge', at: 5 });
+  });
+  assert.equal(small.has(SHEET.id), true);
 });

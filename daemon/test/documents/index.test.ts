@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
 import type { Host } from '../../src/host.ts';
-import type { FilesPlace } from '../../src/documents/index.ts';
+import type { PurgePlace } from '../../src/ports.ts';
 import type { AtWork } from '../support/engine-start.ts';
 import { words } from '../support/core-tools.ts';
 import { until } from '../support/model-lab.ts';
@@ -22,7 +22,7 @@ const GUESTS = oneSheet([
 
 async function lab(t: TestContext) {
   const index = new IndexDouble();
-  const places: [Host, FilesPlace][] = [];
+  const places: [Host, PurgePlace][] = [];
   const x = await documentTools(t, { search: () => index, places: (...at) => void places.push(at) });
   const [given] = places;
   const [host, place] = given ?? assert.fail();
@@ -88,6 +88,17 @@ test('index.entries: the file with its heads comes first, then its rows, once fo
   assert.equal(rows().length, 1);
   const here = { space: SPACE, thread: w.run.threadId };
   assert.deepEqual([index.find('Ada', here).length, index.find('Cleo', here).length], [0, 1]);
+});
+
+test('index.entries: when the search has let go of them, they are given again to who uses the file', async (t) => {
+  const { x, index, describes } = await lab(t);
+  const w = await x.p.atWork();
+  await x.placed(w, 'guests.xlsx', GUESTS);
+  await describes(w, 'guests.xlsx');
+  assert.equal(index.whole.size, 1);
+  index.whole.clear();
+  await describes(w, 'guests.xlsx');
+  assert.equal(index.whole.size, 1);
 });
 
 test('index.entries: what does not fit is said, in batches of 100, and a long table is found by its heads only', async (t) => {
@@ -197,6 +208,26 @@ test('index.scope: a file is found where its reference may be read: in its threa
   assert.ok(!rows().some((r) => String(r['place']).includes(yes)));
 });
 
+test('index.scope: a file goes with the last message that has it, where that message was said and nowhere else', async (t) => {
+  const { x, index, place, sends, rows } = await lab(t);
+  const [open, second, alone, home] = [x.p.thread(), x.p.thread(), x.p.thread(), x.p.thread('home')];
+  x.p.tx((tx) => tx.prepare("UPDATE threads SET private_to = 'ent_ben' WHERE id = ?").run([alone]));
+  for (const thread of [open, second, alone, home]) await sends(thread, GUESTS, 'guests.xlsx');
+  // One of the space, one of the conversation with Ben, and one of the other space.
+  await until('the references', () => index.whole.size === 3);
+  const idOf = (space: string, thread: string | null) =>
+    rows().find((r) => r['space'] === space && r['thread_id'] === thread)?.['id'];
+  const said = (thread: string): string =>
+    String(x.p.read((r) => r.prepare('SELECT id FROM messages WHERE thread_id = ?').get([thread]))?.['id']);
+  const goes = async (...refs: string[]) => ((await place.derived?.(refs))?.items ?? []).map((i) => i.ref);
+
+  assert.deepEqual(await goes(said(open)), [], 'the second message still has it');
+  assert.deepEqual(await goes(said(open), said(second)), [idOf(SPACE, null)]);
+  assert.deepEqual(await goes(open, second), [idOf(SPACE, null)], 'whole conversations');
+  assert.deepEqual(await goes(said(alone)), [idOf(SPACE, alone)]);
+  assert.deepEqual(await goes(said(home)), [idOf('home', null)]);
+});
+
 test('index.scope: a purge while a file is read or its entries are given leaves nothing', async (t) => {
   const { x, index, place, describes, rows } = await lab(t);
   /** In a conversation of its own, as the same call again and again ends a run. */
@@ -229,10 +260,12 @@ test('index.scope: a purge while a file is read or its entries are given leaves 
   await used();
   const [hit = assert.fail()] = await place.find('GUESTS');
   assert.deepEqual([[hit.ref], hit.preview], [ids(), 'guests.xlsx']);
-  assert.match((await place.read([hit.ref]))[0]?.text ?? '', /files\/guests\.xlsx/);
+  assert.match((await place.read?.([hit.ref]))?.[0]?.text ?? '', /files\/guests\.xlsx/);
   assert.deepEqual(await place.find('nobody'), []);
+  // Part of a word is no hit, and a word that is too short to mean one thing is not looked for.
+  assert.deepEqual([await place.find('guest'), await place.find('in')], [[], []]);
   const thread = String(rows()[0]?.['thread_id']);
-  assert.deepEqual((await place.derived([thread])).items, [hit]);
+  assert.deepEqual((await place.derived?.([thread]))?.items, [hit]);
   await purge();
   assert.deepEqual([rows(), index.whole.size], [[], 0]);
 });

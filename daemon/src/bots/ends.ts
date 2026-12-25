@@ -1,8 +1,9 @@
 import type { FileEditAnswer } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import { dropBotItems, putBotItems } from '../policy/bot-items.ts';
+import { putBotItems } from '../policy/bot-items.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
+import { closeBot } from '../policy/closed.ts';
 import { FIRST_BOT } from '../policy/settings.ts';
 import type { Grants } from '../policy/types.ts';
 import type { Clock } from '../ports.ts';
@@ -96,7 +97,7 @@ export class Ends {
     });
     this.#o.grants().endBot(t, slug);
     this.#o.lapse(t, slug);
-    dropBotItems(t, slug);
+    closeBot(t, slug);
     // Nothing signed means a great deal for the first bot, so of that one it is written that it has nothing.
     if (slug === FIRST_BOT)
       putBotItems(

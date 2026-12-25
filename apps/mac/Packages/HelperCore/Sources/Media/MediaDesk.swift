@@ -158,6 +158,9 @@ struct MediaTool: MediaSteps {
 
   /// The program, the frameworks of the system and the two ends that it is given: no file of the owner, no network and
   /// no other program. The one service is the decoder of the system for HEIC and AVIF, which has a sandbox of its own.
+  /// `(deny default)` says nothing of `process-info`: without its lines it would read what other programs of the account
+  /// were started with, keys among it (R-534). They are those of `ONLY_OWN_PROCESSES` in the shell of the daemon, and
+  /// stand behind the rule that allows `sysctl-read`.
   static let sandbox = """
     (version 1)
     (deny default)
@@ -169,6 +172,9 @@ struct MediaTool: MediaSteps {
       (literal "/") (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
     (allow file-write-data (literal "/dev/null"))
     (allow sysctl-read)
+    (deny sysctl-read (sysctl-name-prefix "kern.proc"))
+    (deny process-info*)
+    (allow process-info* (target same-sandbox))
     (allow iokit-open (iokit-user-client-class "IOSurfaceRootUserClient"))
     (allow mach-lookup (global-name "com.apple.coremedia.videodecoder"))
     """

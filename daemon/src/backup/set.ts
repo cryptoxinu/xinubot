@@ -1,0 +1,125 @@
+import { XinuError } from '../errors.ts';
+
+/**
+ * What a set holds. Every table and every path of the inventory stands in one of these lists, and the test
+ * `set.allowlist` fails for one that does not: who adds a table decides here whether it survives the loss of the Mac.
+ */
+export const TABLES_IN: ReadonlySet<string> = new Set([
+  ...[
+    'meta',
+    'devices',
+    'approval_keys',
+    'push_tokens',
+    'client_ops',
+    'owner_state',
+    'audit_log',
+    'tombstones',
+  ],
+  ...['threads', 'events', 'messages', 'cards', 'drafts', 'handoffs', 'sessions', 'blobs'],
+  ...['runs', 'steps', 'leases', 'actions', 'approvals', 'outward_text', 'usage', 'reservations', 'prices'],
+  ...['grants', 'denials', 'policy_items', 'policy_log', 'contacts_sent', 'credits', 'breakers'],
+  ...['entities', 'facts', 'chunks', 'wiki_pages', 'wiki_sources', 'wiki_links', 'wiki_lines', 'wiki_nights'],
+  ...['proposals', 'home_changes', 'home_paths', 'imports', 'commit_map', 'memory_audit', 'style_events'],
+  // Which messages are still to be read: nothing works that out again after a restore.
+  'memory_due',
+  ...['recall_log', 'tasks', 'automations', 'occurrences', 'deliveries', 'system_jobs'],
+  ...['collections', 'records', 'record_history', 'accounts', 'telegram_messages', 'folders', 'cursors'],
+  ...['model_choices', 'model_changes', 'views', 'view_revs', 'view_state'],
+  ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
+  ...['house_seen', 'house_state', 'house_log', 'house_days'],
+  // The entries for the search among `chunks` carry the id of their file, so the two stay together.
+  'doc_files',
+  // What was read of a picture, which code judges again for secrets after a restore, and how often a run has sent it.
+  ...['blob_notes', 'picture_refs', 'picture_reads'],
+  // The envelopes go as they are: neither a set nor its test can open one.
+  ...['vault_items', 'vault_versions', 'vault_takes', 'vault_kept', 'vault_files'],
+]);
+
+/** Their rows are deleted in the copy. `blob`: the column with a file that the row holds a reference to. */
+export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>> = {
+  cache: { why: 'copies of what the web says, fetched again', blob: 'blob' },
+  // The owner was promised them for 30 days, and a set lives longer. A restore ends the offer of Undo.
+  kept_files: { why: 'earlier versions of files that are not ours, for a short time', blob: 'old_blob' },
+  vectors: { why: 'worked out again from the text (R-298)' },
+};
+
+export type PathUse =
+  /** A part of the set. */
+  | 'in'
+  /** It travels beside the sets. */
+  | 'alone'
+  | { out: string };
+export const PATHS: Readonly<Record<string, PathUse>> = {
+  'xinu.db': 'in',
+  'blobs/': 'in',
+  'home/': 'in',
+  'ledger/revocations.jsonl': 'alone',
+  'workspaces/<run>/': { out: 'scratch of a run' },
+  'quarantine/': { out: 'downloads nobody trusts' },
+  'extensions/<id>/<digest>/': { out: 'installed again' },
+  'profiles/<space>/': { out: 'live sessions; the owner signs in again' },
+  'runtimes/': { out: 'installed again' },
+  'vm/': { out: 'installed again' },
+  'run/': { out: 'belongs to a running process' },
+  'previous/': { out: 'the release before this one' },
+  'backup/': { out: 'plain copies while a run is under way' },
+  'restore/': { out: 'plain copies while a restore is under way' },
+  'backup-index.json': { out: 'made again from the manifests' },
+  'desktop/act-journal.jsonl': { out: 'about this Mac alone' },
+  // Its key is in the Keychain of this Mac. After a restore each device answers again once it has been added again.
+  'house/': { out: 'worth nothing without its key, which no set holds' },
+  'logs/': { out: 'about this Mac alone' },
+  'tmp/': { out: 'scratch' },
+};
+
+/** `<UTC yyyymmddThhmmssZ>-e<epoch>-s<head seq>`. */
+const SET = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z-e(\d{1,16})-s(\d{1,16})$/;
+export const SET_FILES = ['db.age', 'home.age', 'manifest.age', 'kept.age'] as const;
+export type SetFile = (typeof SET_FILES)[number];
+const DIGEST = '[0-9a-f]{64}';
+export const isDigest = (v: unknown): v is string =>
+  typeof v === 'string' && new RegExp(`^${DIGEST}$`).test(v);
+
+export interface SetName {
+  name: string;
+  /** When it was taken, by the clock of that moment. */
+  at: number;
+  epoch: number;
+  headSeq: number;
+}
+
+export function setName(at: number, epoch: number, headSeq: number): string {
+  const time = new Date(at).toISOString().replaceAll(/[-:]/g, '').replace(/\.\d+/, '');
+  return `${time}-e${epoch}-s${headSeq}`;
+}
+
+/** Null for anything else that lies there. */
+export function readSetName(name: string): SetName | null {
+  const found = SET.exec(name);
+  if (found === null) return null;
+  const [year, month, day, hour, minute, second, epoch, headSeq] = found.slice(1).map(Number) as [
+    ...[number, number, number, number, number, number, number, number],
+  ];
+  const at = Date.UTC(year, month - 1, day, hour, minute, second);
+  return setName(at, epoch, headSeq) === name ? { name, at, epoch, headSeq } : null;
+}
+
+/** Oldest first: by epoch, then by the last event. The clock has no say. */
+export const inOrder = (a: SetName, b: SetName): number =>
+  a.epoch - b.epoch || a.headSeq - b.headSeq || a.at - b.at || (a.name < b.name ? -1 : 1);
+
+const NAMES = new RegExp(
+  `^(?:format\\.json|claim\\.age|ledger\\.age|blobs/${DIGEST}\\.age|sets/([^/]+)/(?:${SET_FILES.map((f) => f.replace('.', '\\.')).join('|')}))$`,
+);
+/** Whether this is the name of a file of ours at a destination. Nothing else is ever read, written or removed there. */
+export function isStoredName(name: string): boolean {
+  const found = NAMES.exec(name);
+  return found !== null && (found[1] === undefined || readSetName(found[1]) !== null);
+}
+export function requireStoredName(name: string): string {
+  if (!isStoredName(name)) throw new XinuError('invalid_argument', 'no file of a backup has this name');
+  return name;
+}
+
+export const blobName = (stored: string): string => `blobs/${stored}.age`;
+export const inSet = (set: string, file: SetFile): string => `sets/${set}/${file}`;

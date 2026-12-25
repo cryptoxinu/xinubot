@@ -286,6 +286,18 @@ private func photo(_ number: Int, isLive: Bool = false, of type: UTType = .jpeg)
     }
     #expect(first.map(\.name) == ["a.png", "b.png"] && paper.name == "c.pdf" && last.count == 1)
   }
+
+  @Test func aPictureThatWasLostStandsAsAFileThatSaysSo() {
+    var lost = AttachmentBlock(blob: "b", name: "b.png", mediaType: "image/png", size: 1)
+    lost.lost = true
+    let there = AttachmentBlock(blob: "a", name: "a.png", mediaType: "image/png", size: 1)
+    let parts = TalkPart.parts(of: [.attachment(there), .attachment(lost)])
+    guard case .pictures(let shown)? = parts.first, case .file(let gone)? = parts.last else {
+      Issue.record("\(parts)")
+      return
+    }
+    #expect(shown.map(\.name) == ["a.png"] && gone.facts == "This file was lost")
+  }
 }
 
 /// What a file is called says nothing about what it is, and only a few kinds are drawn (rules 12 and 13).

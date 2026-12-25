@@ -3,6 +3,7 @@ import { letGoIn, purgeOwn } from '../../store/purge.ts';
 import type { OwnTable, Row, Tx } from '../../store/index.ts';
 import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
+import { documentRows } from '../../documents/purge.ts';
 import { houseRows } from '../../house/purge.ts';
 import type { Reader } from '../types.ts';
 import { type Finder, preview, textsIn } from './texts.ts';
@@ -37,6 +38,8 @@ export interface Others {
   audit(t: Tx, rows: number[], tombstoneId: string): void;
   contact(t: Tx, account: string, handle: string): void;
   grant(t: Tx, id: string): void;
+  denial(t: Tx, id: string): void;
+  rule(t: Tx, id: string): void;
   vaultItem(t: Tx, id: string): void;
 }
 
@@ -250,12 +253,18 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   },
   {
     ...{ name: 'denials.subject denials.reason', table: 'denials', kind: 'permission', ids: 'den:' },
-    ...{ key: 'x.id', at: 'x.created_at', remove: 'DELETE FROM denials WHERE id = :key' },
+    ...{ key: 'x.id', at: 'x.created_at' },
+    // A refusal goes on without the words for whom it is about. Only the owner's signature ends one.
+    remove: (t, keys) => {
+      for (const k of keys) o.denial(t, k);
+    },
   },
   {
     ...{ name: 'policy_items.value policy_items.signature', table: 'policy_items', kind: 'setting' },
     ...{ ids: 'pol:', key: 'x.id', at: 'x.created_at' },
-    remove: 'DELETE FROM policy_items WHERE id = :key',
+    remove: (t, keys) => {
+      for (const k of keys) o.rule(t, k);
+    },
   },
   {
     // What a change of a model would give back holds the part of a bot's file as it stood.
@@ -284,6 +293,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
       rows.forEach((r) => o.contact(t, String(r['account_id']), String(r['handle']))),
   },
   ...houseRows,
+  ...documentRows,
   // Pages about people and matters (L38 brings a place of its own).
   {
     ...{ name: 'wiki_pages.title wiki_pages.aliases', table: 'wiki_pages', kind: 'page', ids: 'wkp_' },
@@ -305,6 +315,14 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ key: 'x.id', at: 'x.created_at', blobs: ['source_blob'] },
     remove: `UPDATE imports SET source_blob = NULL, report = '{}', state = iif(state = 'reading', 'failed', state)
              WHERE id = :key`,
+  },
+  // What set an automation off: an event from outside, with its words.
+  {
+    ...{ name: 'occurrences.event_blob', table: 'occurrences', kind: 'event', ids: 'occ_', key: 'x.id' },
+    ...{ at: 'x.created_at', blobs: ['event_blob'] },
+    goes: `SELECT id AS ref FROM occurrences
+             WHERE run_id IN (SELECT run_id FROM messages WHERE id IN ${REFS})`,
+    remove: 'UPDATE occurrences SET event_blob = NULL WHERE id = :key',
   },
   {
     ...{ name: 'accounts.label accounts.config', table: 'accounts', kind: 'account', ids: 'acc_' },

@@ -1,9 +1,12 @@
+import { short } from '../answer.ts';
 import { currencyOf } from '../formats.ts';
 import { dateText } from '../dates.ts';
 import { type Decimal, compare, parse, scaled } from '../decimal.ts';
 import type { Value } from '../grid.ts';
 import { type DocFault, wrong } from '../limits.ts';
 import { numberText } from '../numbers.ts';
+import { type Period, isSamePeriod, isSureYear, periodOf, rankOf } from '../periods.ts';
+import { listed, plural } from '../telling.ts';
 import type { ColumnInfo, Why } from '../types.ts';
 
 export const OPS = [
@@ -38,20 +41,43 @@ export interface Compared {
   units: readonly string[];
   /** One of its cells for a reader, as `B2 is 2026-03-31`. Empty when it holds nothing. */
   example(): string;
-  /** Whether all of its cells that hold something are so. */
-  every(is: (v: Value) => boolean): boolean;
+  /** Its different texts, each with one cell that holds it. */
+  texts(): ReadonlyMap<string, string>;
 }
 
 const isMoment = (v: Value): boolean => v.kind === 'date' || v.kind === 'datetime';
 const DAY = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{3})?)?)?$/;
 const isDay = (text: string): boolean => DAY.test(text) && dateText(text) !== null;
 const withSeconds = (moment: string): string => (moment.length === 16 ? `${moment}:00` : moment);
-/** Texts that stand in the order of time when they stand in that of their signs. */
-const IN_ORDER = [/^\d{4}-(?:0[1-9]|1[0-2])$/, /^\d{4}-Q[1-4]$/, /^\d{4}-W[0-5]\d$/];
+const MONTH = /^\d{4}-(?:0[1-9]|1[0-2])$/;
+const QUARTER = /^\d{4}-Q[1-4]$/;
+
+/** What the texts of a column say when they name months, quarters or weeks. */
+interface Times {
+  grain: Period['grain'];
+  hasYear: boolean;
+  /** Every one of them, each with a year or each without. */
+  isWhole: boolean;
+}
+function timesOf(c: Compared): Times | null {
+  if (c.part !== null || (c.info.type !== 'text' && c.info.type !== 'mixed')) return null;
+  const all = [...c.texts().keys()];
+  const found = all.flatMap((t) => periodOf(t) ?? []);
+  const [first] = found;
+  if (first === undefined || found.length * 2 < all.length) return null;
+  const same = found.filter((p) => p.grain === first.grain);
+  if (same.length * 2 < all.length) return null;
+  const years = same.filter((p) => p.year !== null).length;
+  return {
+    ...{ grain: first.grain, hasYear: years > 0 },
+    isWhole: same.length === all.length && (years === 0 || years === all.length),
+  };
+}
 
 /** What a condition compares with, read once by the type of its column. */
 type Sought =
   | { kind: 'number'; n: Decimal; text: string; isMark: boolean }
+  | { kind: 'period'; period: Period; text: string }
   | { kind: 'moment' | 'bool' | 'text'; text: string };
 
 /** How a value for this column has to be written. */
@@ -118,7 +144,9 @@ function partSought(value: Plain, text: string, c: Compared): Sought {
     case 'quarter':
     case 'month': {
       const sought = text.toUpperCase();
-      if (!IN_ORDER[c.part === 'month' ? 0 : 1]?.test(sought)) throw refusal(c);
+      if (!(c.part === 'month' ? MONTH : QUARTER).test(sought)) throw refusal(c);
+      const period = periodOf(sought);
+      if (period !== null) return { kind: 'period', period, text: folded(sought) };
       return { kind: 'text', text: folded(sought) };
     }
     case 'unit': {
@@ -134,10 +162,17 @@ function partSought(value: Plain, text: string, c: Compared): Sought {
 }
 
 /** Reads the value as what the column holds, or refuses with the form that is expected. */
-function soughtIn(value: Plain, c: Compared): Sought {
+function soughtIn(value: Plain, c: Compared, times: Times | null): Sought {
   const text = String(value).trim();
   if (c.part !== null) return partSought(value, text, c);
   const { type } = c.info;
+  if (times !== null && (type === 'text' || type === 'mixed')) {
+    const period = periodOf(text);
+    // A bare 6 is June among months without a year.
+    const n = /^\d{1,2}$/.test(text) && !times.hasYear ? Number(text) : 0;
+    if (period?.grain === times.grain) return { kind: 'period', period, text: folded(text) };
+    if (n > 0) return { kind: 'period', period: { grain: times.grain, year: null, n, isShort: false }, text };
+  }
   const isTruth = typeof value === 'boolean' || /^(?:true|false)$/i.test(text);
   if (type === 'bool' ? !isTruth : typeof value === 'boolean' && type !== 'mixed' && type !== 'empty')
     throw refusal(c);
@@ -169,6 +204,11 @@ function order(v: Value, s: Sought): number | null {
     const n = v.kind === 'number' ? parse(v.text) : null;
     return n === null ? null : compare(n, s.n);
   }
+  if (s.kind === 'period') {
+    const p = v.kind === 'text' ? periodOf(v.text) : null;
+    if (p?.grain !== s.period.grain || (p.year === null) !== (s.period.year === null)) return null;
+    return rankOf(p) - rankOf(s.period);
+  }
   if (s.kind === 'moment') {
     if (!isMoment(v)) return null;
     // A day without a time stands for the whole of it.
@@ -192,6 +232,12 @@ function leading(text: string): Decimal | null {
 }
 /** Whether a cell has the sought value. A mark such as `0815` in a column of text is found by exactly its signs. */
 function same(v: Value, s: Sought, info: ColumnInfo): Verdict {
+  if (s.kind === 'period') {
+    if (v.kind !== 'text') return false;
+    const p = periodOf(v.text);
+    // A month without a year beside one with it: most likely the same. `doubtsOf` tells it.
+    return folded(v.text) === s.text || (p !== null && isSamePeriod(p, s.period) !== false);
+  }
   const by = order(v, s);
   if (by !== null) return by === 0;
   if (v.kind !== 'text') {
@@ -242,7 +288,8 @@ export function testOf(op: Op, value: Plain | Plain[] | undefined, c: Compared):
   const [one] = values;
   if (op === 'contains' && one !== undefined) return whenKnown(containing(one, c));
   checkOpen(c.label, c.info, 'compared');
-  const sought = values.map((v) => soughtIn(v, c));
+  const times = timesOf(c);
+  const sought = values.map((v) => soughtIn(v, c, times));
   const [first] = sought;
   if (first === undefined) throw wrong('a list of values may not be empty');
   const isAny = (v: Value): Verdict => {
@@ -256,12 +303,10 @@ export function testOf(op: Op, value: Plain | Plain[] | undefined, c: Compared):
       return typeof is === 'string' ? is : !is;
     });
   if (first.kind === 'bool') throw refusal(c);
-  if (c.info.type === 'text' || first.kind === 'text') {
-    // Texts have the order of their letters, in which 9 cm stands over 50.
-    const raw = String(one).trim().toUpperCase();
-    const form = IN_ORDER.find((f) => f.test(raw));
-    if (form === undefined || !c.every((v) => v.kind === 'text' && form.test(v.text.trim().toUpperCase())))
-      throw refusal(c);
+  // Texts have the order of their letters, in which 9 cm stands over 50. Only times have one of their own.
+  if (c.info.type === 'text' || first.kind === 'text' || first.kind === 'period') {
+    const isInTime = first.kind === 'period' && (first.period.year !== null) === (times?.hasYear ?? true);
+    if (!isInTime || (c.part === null && times?.isWhole !== true)) throw refusal(c);
   }
   return whenKnown((v) => {
     // Nothing is neither over nor under a value.
@@ -270,4 +315,85 @@ export function testOf(op: Op, value: Plain | Plain[] | undefined, c: Compared):
     if (by === null) return 'not_a_number';
     return op === 'lt' ? by < 0 : op === 'lte' ? by <= 0 : op === 'gt' ? by > 0 : by >= 0;
   });
+}
+
+/** So many different texts are compared closely. */
+const MOST_TEXTS = 20_000;
+/** The letters and digits alone: `0170 123-45` and `017012345`. */
+const squeezed = (text: string): string => folded(text).replaceAll(/[^\p{L}\p{N}]+/gu, '');
+/**
+ * What speaks against taking the answer of a condition as it is: a value that no cell has, cells that nearly have it,
+ * and months whose year is a guess. For the operators that ask for a value and not for an order.
+ */
+export function doubtsOf(op: Op, value: Plain | Plain[] | undefined, c: Compared): string[] {
+  if (c.part !== null || value === undefined || (c.info.type !== 'text' && c.info.type !== 'mixed'))
+    return [];
+  if (op !== 'eq' && op !== 'in' && op !== 'ne' && op !== 'contains') return isGuessed(c) ?? [];
+  const texts = [...c.texts()].slice(0, MOST_TEXTS);
+  if (texts.length === 0) return [];
+  const times = timesOf(c);
+  const cell = ([text, ref]: [string, string]): string => `${ref} is ${JSON.stringify(short(text, 60))}`;
+  const quoted = (all: readonly string[]): string =>
+    listed(
+      all.map((t) => JSON.stringify(short(t, 60))),
+      3,
+    );
+  const lines: string[] = [];
+  for (const one of Array.isArray(value) ? value : [value]) {
+    const said = String(one).trim();
+    const name = JSON.stringify(short(said, 60));
+    if (op === 'contains') {
+      // A piece that nothing holds is no doubt, but for a time that the cells write in another form.
+      const isTime = periodOf(said) !== null || dateText(said) !== null;
+      if (isTime && times !== null && !texts.some(([t]) => folded(t).includes(folded(said))))
+        lines.push(
+          `No cell of "${c.label}" contains ${name}; ${texts.slice(0, 2).map(cell).join(', ')}. Use eq or in.`,
+        );
+      continue;
+    }
+    const s = soughtIn(one, c, times);
+    if (s.kind === 'moment' || s.kind === 'bool') continue;
+    const met = texts.filter(([text]) => same({ kind: 'text', text, status: 'ok' }, s, c.info) === true);
+    const own = squeezed(said);
+    const near = texts.filter((t) => own !== '' && squeezed(t[0]) === own && !met.includes(t));
+    if (met.length === 0) {
+      if (s.kind === 'number' && c.info.type === 'mixed') continue;
+      const alike = near.length > 0 ? near : texts.filter(([t]) => isAlike(squeezed(t), own));
+      lines.push(
+        `No cell of "${c.label}" is ${name}. ${alike.length > 0 ? 'Near it' : 'As an example'}: ${(alike.length > 0 ? alike : texts).slice(0, 3).map(cell).join(', ')}.`,
+      );
+      continue;
+    }
+    if (near.length > 0)
+      lines.push(
+        `${plural(near.length, 'other text')} of "${c.label}" ${near.length === 1 ? 'is' : 'are'} nearly ${name} and ${near.length === 1 ? 'was' : 'were'} not taken as it: ${near.slice(0, 3).map(cell).join(', ')}.`,
+      );
+    if (s.kind !== 'period') continue;
+    const periods = met.map(([t]) => ({ t, p: periodOf(t) }));
+    const open = periods.filter(({ p }) => p !== null && (p.year === null) !== (s.period.year === null));
+    if (s.period.year === null && new Set(open.map(({ p }) => p?.year)).size > 1)
+      lines.push(`${name} was taken for that of every year: ${quoted(open.map(({ t }) => t))}.`);
+    else if (s.period.year !== null && open.length > 0)
+      lines.push(
+        `"${c.label}" does not name the year of ${quoted(open.map(({ t }) => t))}; it was taken for ${name}.`,
+      );
+    if (!s.period.isShort && periods.some(({ p }) => p?.isShort === true))
+      lines.push(...(isGuessed(c) ?? []));
+  }
+  return lines;
+}
+const isAlike = (a: string, b: string): boolean =>
+  a !== '' &&
+  b !== '' &&
+  (a.includes(b) || b.includes(a) || (a.length > 3 && a.slice(0, 4) === b.slice(0, 4)));
+const isShortMonth = (p: Period | null): boolean => p?.isShort === true && p.grain === 'month';
+/** `Mar-24` can be a day of March and the year 2024. */
+function isGuessed(c: Compared): string[] | null {
+  const guessed = [...c.texts().keys()].filter((t) => isShortMonth(periodOf(t)) && /^\p{L}/u.test(t));
+  const [first] = guessed;
+  return first === undefined || isSureYear(guessed)
+    ? null
+    : [
+        `"${c.label}" has ${JSON.stringify(first)}, which was taken for a month and the year ${periodOf(first)?.year ?? ''}.`,
+      ];
 }

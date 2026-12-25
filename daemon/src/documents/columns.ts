@@ -23,6 +23,8 @@ export interface Column {
   others: number;
   /** What its numbers count, the most frequent first. `''`, among others: cells that do not say it. */
   units: string[];
+  /** Days with a year of two digits that lie in the future as they were read, so the century may be the one before. */
+  guessed: { count: number; years: string } | null;
   /** What one of its values counts, `''` when nobody says. */
   unitOf(v: Value): string;
   /** The value of a cell, a text by the rule of its column. */
@@ -45,6 +47,27 @@ class Years {
   }
 }
 
+const spanOf = ({ first, last }: Years): string => (first === last ? first : `${first}-${last}`);
+
+/** What one text could be. */
+interface Said {
+  number: NumberText | null;
+  day: DateText | null;
+  isMonth: boolean;
+  isTruth: boolean;
+}
+function saidBy(text: string): Said {
+  const number = numberText(text);
+  return {
+    number,
+    day: number === null || number.point !== number.comma ? dateText(text) : null,
+    isMonth: /^(?:0[1-9]|1[0-2])\.(?:19|20)\d{2}$/.test(text),
+    isTruth: /^(?:true|false|wahr|falsch)$/i.test(text),
+  };
+}
+/** So many different texts of a column are read once only. */
+const MOST_KNOWN = 10_000;
+
 /** What the texts of a column could be, with a count for each. */
 class Texts {
   all = 0;
@@ -63,24 +86,40 @@ class Texts {
   #sameDay = 0;
   withTime = 0;
   readonly years: Record<DateOrder, Years> = { dmy: new Years(), mdy: new Years(), ymd: new Years() };
+  /** Of the years with two digits those that are still to come. */
+  readonly coming: Record<DateOrder, { count: number; years: Years }> = {
+    dmy: { count: 0, years: new Years() },
+    mdy: { count: 0, years: new Years() },
+    ymd: { count: 0, years: new Years() },
+  };
+  readonly #today: string;
+  /** `03.2024`: a month, though it reads as a number. */
+  months = 0;
   readonly zones = new Set<string>();
   /** After this many that are neither, no text is looked at closely again: it cannot reach the share. */
   readonly #most: number;
   #neither = 0;
+  readonly #known = new Map<string, Said>();
 
-  constructor(rows: number) {
+  constructor(rows: number, today: string) {
+    this.#today = today;
     this.#most = Math.max(20, rows * HALF);
   }
 
   add(text: string): void {
     this.all++;
     if (this.#neither > this.#most) return;
-    const n = numberText(text);
-    const day = n === null || n.point !== n.comma ? dateText(text) : null;
-    if (n !== null) this.#number(n);
+    let said = this.#known.get(text);
+    if (said === undefined) {
+      said = saidBy(text);
+      if (this.#known.size < MOST_KNOWN) this.#known.set(text, said);
+    }
+    const { number, day } = said;
+    if (said.isMonth) this.months++;
+    if (number !== null) this.#number(number);
     if (day !== null) this.#day(day);
-    if (n !== null || day !== null) return;
-    if (/^(?:true|false|wahr|falsch)$/i.test(text)) this.truths++;
+    if (number !== null || day !== null) return;
+    if (said.isTruth) this.truths++;
     this.#neither++;
   }
   #number(n: NumberText): void {
@@ -105,6 +144,10 @@ class Texts {
       if (day === undefined) continue;
       this.orders[o]++;
       this.years[o].add(day);
+      if (d.isShort === true && day > this.#today) {
+        this.coming[o].count++;
+        this.coming[o].years.add(day);
+      }
     }
     if (d.days.dmy === d.days.ymd && d.days.mdy === d.days.ymd) this.#sameDay++;
   }
@@ -189,10 +232,11 @@ export function inspect(o: {
   rows: number;
   cells: (call: (cell: number) => void) => void;
   isText: boolean;
+  today: string;
   stated?: Reading | undefined;
 }): Column {
   const { grid, column, name, stated } = o;
-  const texts = new Texts(o.rows);
+  const texts = new Texts(o.rows, o.today);
   const typed: Tally = { number: 0, percent: 0, text: 0, bool: 0, date: 0, datetime: 0 };
   const units = new Map<string, number>();
   const years = new Years();
@@ -225,6 +269,7 @@ export function inspect(o: {
   if (rule !== null && rule !== 'bool' && 'order' in rule) years.addAll(texts.years[rule.order]);
   if (rule !== null && rule !== 'bool' && 'order' in rule)
     for (const zone of texts.zones) if (zone !== '') units.set(zone, texts.days);
+  const coming = rule !== null && rule !== 'bool' && 'order' in rule ? texts.coming[rule.order] : null;
   const told = o.isText ? 0 : fromText;
   const { type, share, others } = typeOf(tally, all);
   const inHeader = unitIn(name);
@@ -238,15 +283,15 @@ export function inspect(o: {
   const [unit] = counted;
   return {
     ...{ column, fromText: told, others, units: counted, value },
+    guessed:
+      coming === null || coming.count === 0 ? null : { count: coming.count, years: spanOf(coming.years) },
     unitOf: (v) =>
       v.percent === true ? '%' : (v.unit ?? inHeader ?? (counted.length === 1 ? (unit ?? '') : '')),
     info: {
       ...{ name, letter: letterOf(column), share, formula: formulas > 0, type },
       ...(counted.length === 1 && unit !== undefined && unit !== '%' ? { unit } : {}),
       ...(last === undefined ? {} : { note: last }),
-      ...(years.first === ''
-        ? {}
-        : { years: years.first === years.last ? years.first : `${years.first}-${years.last}` }),
+      ...(years.first === '' ? {} : { years: spanOf(years) }),
     },
   };
 }
@@ -289,6 +334,8 @@ function ruleOf(
     const { order } = texts;
     return order === null ? { rule: null, note: 'ambiguous_date' } : { rule: { order } };
   }
+  // Each a month with its year, so no amounts, and their order is not that of numbers.
+  if (texts.months === all) return { rule: null };
   if (reaches(texts.numbers + typed.number + typed.percent) && texts.numbers > 0) {
     if (texts.zeros > 0) return { rule: null, note: 'leading_zeros' };
     if (texts.long > 0 || long > 0) return { rule: null, note: 'long_digits' };

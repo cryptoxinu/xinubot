@@ -6,7 +6,7 @@ import type { Store } from '../../store/index.ts';
 import { unreadKind } from './kinds.ts';
 import { readerOf } from './previews.ts';
 
-type Attached = Pick<AttachmentBlock, 'blob' | 'name' | 'mediaType'>;
+type Attached = Pick<AttachmentBlock, 'blob' | 'name' | 'mediaType' | 'lost'>;
 /** The newest ones of a thread are at hand; an older file can still be read by its digest. */
 const MOST = 30;
 
@@ -19,6 +19,7 @@ export const placedName = ({ blob, name }: Pick<Attached, 'blob' | 'name'>): str
 
 /** What the model is told of an attachment: where it is and, when nothing here reads it, that nobody has (rule 29). */
 export function whereabouts(b: Attached): string {
+  if (b.lost === true) return 'lost: it was damaged and there is no copy of it';
   const at = `at in/${placedName(b)}`;
   const kind = unreadKind(b.name, b.mediaType);
   if (kind === null) return at;
@@ -45,6 +46,7 @@ export async function placeAttachments(
   const files = rows
     .flatMap((m) => JSON.parse(String(m['blocks'])) as MessageBlock[])
     .filter((b) => b.type === 'attachment')
+    .filter((b) => b.lost !== true)
     .slice(0, MOST);
   for (const f of files)
     // One that the bot has changed, renamed or put away since stays as it is.

@@ -4,7 +4,7 @@ import { type Grid, type Value, plain } from '../grid.ts';
 import { ANSWER_TOKENS, wrong } from '../limits.ts';
 import { dateText } from '../dates.ts';
 import { numberText } from '../numbers.ts';
-import { type Table, indexOf, rowsText, tableBy, tablesOf, unknown } from '../tables.ts';
+import { type Table, indexOf, rowsText, spanOf, tableBy, tablesOf, unknown, unsureText } from '../tables.ts';
 import { Telling, plural } from '../telling.ts';
 import type { Cell, FindHit, TableRef } from '../types.ts';
 import { SumCheck } from '../xlsx/check.ts';
@@ -13,6 +13,8 @@ import { folded } from './conditions.ts';
 import { sayColumns } from './say.ts';
 
 const MAX_SHOWN = 200;
+/** What rows that are only shown have to show. Nothing of them is put together or compared. */
+const OF_ROWS = ['file', 'rows', 'totals', 'read', 'cells'] as const;
 
 /** One cell for a reader: its value by the rule of its column, and how the app shows it. */
 function told(grid: Grid, row: number, column: number, value: Value | null): Cell {
@@ -65,26 +67,35 @@ export async function sample(book: Book, o: SampleArgs): Promise<Sample> {
       return told(t.grid, row, column.column, column.value(t.grid.findIn(at, column.column)));
     }),
   );
-  const telling = new Telling();
-  telling.add(book);
-  telling.add(t);
-  if (t.maybeRows.length > 0)
-    telling.doubt(
-      `${plural(t.maybeRows.length, 'row')} may be a total and no data: ${rowsText(t, t.maybeRows)}.`,
-    );
+  const telling = new Telling(OF_ROWS);
+  telling.settle('file', book.doubts);
+  telling.settle('rows', [
+    ...t.doubts,
+    ...t.unsure.flatMap((u) => (u.kind === 'total' ? [] : [unsureText(t, u)])),
+  ]);
+  telling.settle(
+    'totals',
+    t.maybeRows.length === 0
+      ? []
+      : [`${plural(t.maybeRows.length, 'row')} may be a total and no data: ${rowsText(t, t.maybeRows)}.`],
+  );
+  telling.note(...t.notes, ...book.notes);
   if (t.totalRows.length > 0)
     telling.note(
       `${plural(t.totalRows.length, 'row')} ${t.totalRows.length === 1 ? 'is a total' : 'are totals'}: ${rowsText(t, t.totalRows)}.`,
     );
   sayColumns(
-    picked.map(({ column }) => ({ column, table: t })),
+    picked.map(({ column }) => ({ column, table: t, isMeasured: true })),
     telling,
+    { table: t, rows: new Set(chosen) },
   );
   const unsure = rows.flat().filter((c) => c.status !== 'ok' && c.status !== 'cached').length;
-  if (unsure > 0)
-    telling.doubt(
-      `${plural(unsure, 'cell')} here ${unsure === 1 ? 'has' : 'have'} no sure value; see status.`,
-    );
+  telling.settle(
+    'cells',
+    unsure === 0
+      ? []
+      : [`${plural(unsure, 'cell')} here ${unsure === 1 ? 'has' : 'have'} no sure value; see status.`],
+  );
   const answer: Sample = {
     ...{ columns: picked.map((p) => p.name), rows: [], total: places.length },
     ...{ exact: telling.isExact, notes: telling.lines().map((n) => short(n, 400)) },
@@ -161,8 +172,9 @@ export async function find(book: Book, o: FindArgs): Promise<Hits> {
   const isValue = o.value === undefined ? null : valueTest(o.value);
   const check = new SumCheck(book);
   const limit = o.limit ?? 20;
-  const telling = new Telling();
-  telling.add(book);
+  const telling = new Telling(['file', 'rows', 'cells', 'compared']);
+  telling.settle('file', book.doubts);
+  telling.note(...book.notes);
   let [unsure, open] = [0, 0];
   const answer: Omit<Hits, 'exact' | 'notes'> = { hits: [], total: 0 };
   let left = ANSWER_TOKENS - 400;
@@ -187,9 +199,11 @@ export async function find(book: Book, o: FindArgs): Promise<Hits> {
   };
   if (o.table !== undefined) {
     const t = await tableBy(book, o.table, check);
-    telling.add(t);
-    t.grid.each(t.range, (cell, row, column) => look(t.grid, row, column, cell, t));
-  } else
+    telling.settle('rows', t.doubts);
+    telling.note(...t.notes);
+    t.grid.each(spanOf(t.range, t.below), (cell, row, column) => look(t.grid, row, column, cell, t));
+  } else {
+    telling.settle('rows');
     for (const { name } of book.entries) {
       const sheet = await book.sheet(name);
       if (sheet?.grid.used == null) continue;
@@ -199,19 +213,32 @@ export async function find(book: Book, o: FindArgs): Promise<Hits> {
       let last: Table | null = null;
       grid.each(sheet.grid.used, (cell, row, column) => {
         const isInside = (t: Table): boolean =>
-          row >= t.range.top && row <= t.range.bottom && column >= t.range.left && column <= t.range.right;
+          row >= t.range.top &&
+          row <= spanOf(t.range, t.below).bottom &&
+          column >= t.range.left &&
+          column <= t.range.right;
         if (last === null || !isInside(last)) last = tables.find(isInside) ?? null;
         look(grid, row, column, cell, last);
       });
     }
-  if (unsure > 0)
-    telling.doubt(
-      `${plural(unsure, 'cell')} of those searched ${unsure === 1 ? 'has' : 'have'} no sure value: an error, none at all, or one from before the last change. Only what is stored was compared.`,
-    );
-  if (open > 0)
-    telling.doubt(
-      `${plural(open, 'cell')} may hold it in another form and ${open === 1 ? 'is' : 'are'} not among the hits. Seek the text as the file writes it.`,
-    );
+  }
+  const doubt = (n: number, line: () => string): string[] => (n === 0 ? [] : [line()]);
+  telling.settle(
+    'cells',
+    doubt(
+      unsure,
+      () =>
+        `${plural(unsure, 'cell')} of those searched ${unsure === 1 ? 'has' : 'have'} no sure value: an error, none at all, or one from before the last change. Only what is stored was compared.`,
+    ),
+  );
+  telling.settle(
+    'compared',
+    doubt(
+      open,
+      () =>
+        `${plural(open, 'cell')} may hold it in another form and ${open === 1 ? 'is' : 'are'} not among the hits. Seek the text as the file writes it.`,
+    ),
+  );
   const said = { ...answer, exact: telling.isExact, notes: telling.lines().map((n) => short(n, 300)) };
   return answer.total === answer.hits.length
     ? said

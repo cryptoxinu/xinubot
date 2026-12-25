@@ -253,7 +253,7 @@ test('query: a key that occurs twice refuses a join, and one that is meant says 
     ['o3', 'Eve', null],
   ]);
   assert.match(r.notes.join(), /3 rows became 4/);
-  assert.match(r.notes.join(), /1 rows have no partner.*"Eve"/);
+  assert.match(r.notes.join(), /1 row has no partner.*"Eve"/);
   const missing = await ask(book, {
     table: 'Data!A1:B4',
     columns: ['Customer'],
@@ -346,8 +346,7 @@ test('query: hidden rows, merged cells, texts that are numbers and words in two 
   const q = { table: `${T}6`, measures: [{ fn: 'sum' as const, column: 'March', as: 's' }] };
   const all = await ask(bytes, { ...q, groupBy: ['Region'] });
   assert.deepEqual(all.rows, [
-    ['North', n(2500)],
-    [null, n(50)],
+    ['North', n(2550)],
     ['north ', n(2)],
     ['South', n(7)],
   ]);
@@ -355,12 +354,13 @@ test('query: hidden rows, merged cells, texts that are numbers and words in two 
   const notes = all.notes.join('\n');
   for (const words of [
     /5 cells of "March" hold text/,
-    /"Region" has merged cells/,
+    /1 empty cell of "Region" was read as the name above it, whose merged cell covers them?.* "s" is 2500 for North/,
     /more than one spelling, as "North" and "north "/,
   ])
     assert.match(notes, words);
   const north = await ask(bytes, { ...q, where: [{ field: 'Region', op: 'eq', value: 'north' }] });
-  assert.deepEqual(north.rows, [[n(2502)]], 'a word is found in each spelling');
+  assert.deepEqual(north.rows, [[n(2552)]], 'a word is found in each spelling, also below its merged cell');
+  assert.equal(north.exact, false);
   const seen = await ask(bytes, { ...q, visibleOnly: true });
   assert.deepEqual([seen.rows, seen.hiddenRowsIncluded], [[[n(1259)]], 0]);
 });

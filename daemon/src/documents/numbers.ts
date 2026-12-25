@@ -30,6 +30,9 @@ function reading(core: string, mark: '.' | ','): string | null {
   const [whole, part] = at < 0 ? [core, ''] : [core.slice(0, at), core.slice(at + 1)];
   if (!/^\d*$/.test(part) || (whole === '' && part === '')) return null;
   if (/^\d*$/.test(whole)) return `${whole === '' ? '0' : whole}${part === '' ? '' : `.${part}`}`;
+  // `1,50,000`: in India the groups before the last one have two digits.
+  if (mark === '.' && /^[1-9]\d?(?:,\d{2})+,\d{3}$/.test(whole))
+    return `${whole.replaceAll(',', '')}${part === '' ? '' : `.${part}`}`;
   const groups = whole.split(/[.,'’ \u00a0\u202f]/);
   const signs = new Set(whole.replaceAll(/\d/g, ''));
   const [first = ''] = groups;
@@ -56,6 +59,14 @@ export function numberText(text: string): NumberText | null {
   // Exports put a sign before a minus, so that no spreadsheet takes the value for a formula.
   const t = text.trim().replace(/^'(?=[-+]\d)/, '');
   if (t.length > LONGEST || !/\d/.test(t)) return null;
+  // `$(12.50)`: the bracket is the minus, and what stands before it the currency.
+  const before = /^([\p{L}\p{Sc}.]{1,4})\s*(\(.*\))$/u.exec(t);
+  if (before !== null && currencyOf(before[1] ?? '') !== null) {
+    const inside = numberText(before[2] ?? '');
+    return inside === null || inside.unit !== undefined || inside.percent === true
+      ? null
+      : { ...inside, unit: currencyOf(before[1] ?? '') ?? '' };
+  }
   if (/^[1-9]\d{0,14}$/.test(t)) return { point: t, comma: t };
   const quick = simple(t);
   if (quick !== null) return quick;

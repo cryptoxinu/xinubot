@@ -1,11 +1,11 @@
 import { short } from '../answer.ts';
 import type { Column } from '../columns.ts';
-import { currencyOf } from '../formats.ts';
 import { EMPTY, type Value, plain } from '../grid.ts';
 import { wrong } from '../limits.ts';
 import { placeText, refOf } from '../refs.ts';
 import { type Table, indexOf, unknown } from '../tables.ts';
 import type { ColumnInfo } from '../types.ts';
+import { type Blanks, blanksOf } from './blanks.ts';
 import { type Compared, PARTS, type Part } from './conditions.ts';
 
 /** One row of the question: a row of the table, and the row of the other one that belongs to it. */
@@ -22,6 +22,8 @@ export interface Field {
   table: Table;
   /** Null for the column itself. */
   part: Part | null;
+  /** It stands in the other table of the lookup. */
+  isTaken: boolean;
   /** The cell behind it, -1 for none. */
   cell(row: Row): number;
   value(row: Row): Value;
@@ -56,8 +58,8 @@ const TYPES: Record<Part, ColumnInfo['type']> = {
 
 /** What a condition has to know of a field. */
 export function comparedOf(f: Field): Compared {
-  const known = function* (): Generator<[at: number, v: Value]> {
-    for (const at of f.table.rows) {
+  const known = function* (rows = f.table.rows): Generator<[at: number, v: Value]> {
+    for (const at of rows) {
       const cell = f.table.grid.findIn(at, f.column.column);
       const v = f.column.value(cell);
       if (v.kind !== 'empty' && v.kind !== 'bad')
@@ -78,9 +80,13 @@ export function comparedOf(f: Field): Compared {
       }
       return '';
     },
-    every: (is) => {
-      for (const [, v] of known()) if (!is(v)) return false;
-      return true;
+    texts: () => {
+      const seen = new Map<string, string>();
+      // A total can be asked for by its name.
+      for (const [at, v] of known([...f.table.rows, ...f.table.totalRows]))
+        if (v.kind === 'text' && !seen.has(v.text))
+          seen.set(v.text, refOf(f.table.grid.rowNumber(at), f.column.column));
+      return seen;
     },
   };
 }
@@ -89,6 +95,9 @@ export function comparedOf(f: Field): Compared {
 export class Fields {
   readonly table: Table;
   readonly #taken = new Map<string, { table: Table; index: number; label: string }>();
+  readonly #blanks = new Map<Table, Map<number, Blanks | null>>();
+  /** Whether an empty cell says what the one above it says, where that can be. Null: where it is likely. */
+  isFilled: boolean | null = null;
 
   constructor(table: Table) {
     this.table = table;
@@ -107,6 +116,33 @@ export class Fields {
   }
   get taken(): string[] {
     return [...this.#taken.values()].map((t) => t.label);
+  }
+
+  /** The empty cells of a field that can say what the cell above them says. */
+  blanks(f: Field): Blanks | null {
+    let known = this.#blanks.get(f.table);
+    if (known === undefined) this.#blanks.set(f.table, (known = new Map<number, Blanks | null>()));
+    const index = f.column.column - f.table.range.left;
+    let own = known.get(index);
+    if (own === undefined) known.set(index, (own = blanksOf(f.table, index)));
+    return own;
+  }
+  /** A field as a name of its rows: in a condition, in a group or for the order. */
+  asName(name: string): Field {
+    const f = this.get(name);
+    const blanks = this.blanks(f);
+    if (blanks === null) return f;
+    const isTaken = f.isTaken;
+    return {
+      ...f,
+      value: (row) => {
+        const at = isTaken ? row.other : row.at;
+        const over = at === null ? undefined : blanks.cells.get(at);
+        if (over === undefined || !(this.isFilled ?? blanks.isLikely)) return f.value(row);
+        const v = f.column.value(over);
+        return f.part === null ? v : partOf(f.part, v, f.column);
+      },
+    };
   }
 
   /** Null for a name that nothing has. */
@@ -128,6 +164,7 @@ export class Fields {
         column,
         table,
         part: null,
+        isTaken: taken !== undefined,
         cell,
       },
       value: (row) => column.value(cell(row)),
@@ -165,26 +202,4 @@ export class Fields {
       value: (row) => partOf(part, base.value(row), base.column),
     };
   }
-}
-
-const NAMED_CURRENCY = /curr|währ|waehr|devise|moneda|valuta|moeda/i;
-/** A column of words that says which currency the numbers beside it are in, though a cell may say `n/a`. */
-export function currencyColumns(t: Table): { name: string; found: string[] }[] {
-  return t.names.flatMap((name, i) => {
-    const found = new Map<string, number>();
-    let [money, all] = [0, 0];
-    for (const at of t.rows) {
-      const text = t.grid.textOf(t.grid.findIn(at, t.range.left + i))?.trim() ?? '';
-      if (text === '') continue;
-      all++;
-      const currency = text.length > 4 ? null : currencyOf(text);
-      if (currency === null) continue;
-      money++;
-      found.set(currency, (found.get(currency) ?? 0) + 1);
-    }
-    // One code among a hundred words is a word.
-    return found.size > 1 && (money * 10 >= all || NAMED_CURRENCY.test(name))
-      ? [{ name, found: [...found.keys()] }]
-      : [];
-  });
 }

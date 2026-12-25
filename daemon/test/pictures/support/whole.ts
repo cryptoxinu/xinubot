@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { Json, MessageBlock } from '@xinu/proto';
-import type { FilesPlace } from '../../../src/documents/index.ts';
+import type { PicturePlace } from '../../../src/pictures/index.ts';
 import { documentsModule } from '../../../src/documents/module.ts';
 import { dataDir } from '../../../src/store/datadir.ts';
 import { picturesModule } from '../../../src/pictures/module.ts';
@@ -38,7 +38,7 @@ export interface PictureTest extends WholeDaemon {
   eyes: Eyes;
   index: IndexDouble;
   /** Where a purge finds what the module keeps. */
-  place: FilesPlace;
+  place: PicturePlace;
   /** Sends a message with files from the phone, and gives its run. */
   sends(thread: string, text: string, ...files: File[]): Promise<string>;
   /** The same, and waits until the run rests. It has to end well. */
@@ -48,7 +48,7 @@ export interface PictureTest extends WholeDaemon {
   replies(): string[];
 }
 
-const NOWHERE: FilesPlace = {
+const NOWHERE: PicturePlace = {
   ...{ name: 'none', ids: [], remove: () => Promise.resolve(), read: () => Promise.resolve([]) },
   find: () => assert.fail('the memory has the place'),
   derived: () => assert.fail('the memory has the place'),
@@ -73,7 +73,7 @@ export async function pictureDaemon(
   const { blind, joined, ...more } = o;
   const eyes = new Eyes();
   const index = new IndexDouble();
-  let place: FilesPlace | undefined;
+  let place: PicturePlace | undefined;
   const d = await wholeDaemon(t, turns, {
     ...(blind === true ? {} : { sees: true }),
     ...{ ...more, fixtures: eyes.fixtures },

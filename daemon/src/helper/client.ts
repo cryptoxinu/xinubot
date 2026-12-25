@@ -31,8 +31,15 @@ const CALL_MS = 10_000;
 const OWNER_MS = 120_000;
 /** Reading the words of a large page, in three steps of the tool, on a Mac that is busy with other things. */
 const MEDIA_MS = 100_000;
-/** Calls that wait for the owner. */
-const WAITS_FOR_OWNER: ReadonlySet<HelperMethod> = new Set(['system.local_auth', 'daemon.pairing_confirm']);
+const DISK_MS = 60_000;
+const COPY_MS = 2 * 60 * 60 * 1000;
+/** What takes longer: calls that wait for the owner, for a disk that has to wake up, and for a file that is copied. */
+const LIMITS: Partial<Record<HelperMethod, number>> = {
+  ...{ 'system.local_auth': OWNER_MS, 'daemon.pairing_confirm': OWNER_MS },
+  ...{ 'backup.stat': DISK_MS, 'backup.list': DISK_MS, 'backup.remove': DISK_MS },
+  ...{ 'backup.put': COPY_MS, 'backup.get': COPY_MS },
+  ...{ 'media.convert': MEDIA_MS, 'media.page': MEDIA_MS, 'media.text': MEDIA_MS },
+};
 
 type Handler = (params: never) => Promise<Json> | Json;
 interface Waiting {
@@ -111,7 +118,7 @@ export class HelperClient implements Helper {
     if (line.length > MAX_LINE) throw new XinuError('invalid_argument', `${m} got too much`);
     if (this.#stream === null || this.#closed) throw gone();
     const answer = await new Promise<Json>((resolve, reject) => {
-      const ms = WAITS_FOR_OWNER.has(m) ? OWNER_MS : m.startsWith('media.') ? MEDIA_MS : CALL_MS;
+      const ms = LIMITS[m] ?? CALL_MS;
       const timer = this.#clock.setTimer(ms, () => {
         this.#waiting.delete(id);
         reject(unanswered(m, 'timeout', `${m} got no answer`));

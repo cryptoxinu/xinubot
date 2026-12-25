@@ -76,6 +76,7 @@ export function plainCall(formula: string): { fn: PlainFn; areas: Area[] } | nul
 const argumentsOf = (text: string): string[] => text.match(/(?:'(?:[^']|'')*'|\[[^\]]*\]|[^,'[])+/g) ?? [];
 
 interface OwnCell {
+  sheet: string;
   row: number;
   column: number;
   /** The name of its column, for a table that is added up by names. */
@@ -84,13 +85,16 @@ interface OwnCell {
   body: Range;
 }
 const SUBTOTAL = /^\+?SUBTOTAL\(\s*\d{1,3}\s*,(.*)\)$/i;
-const ADDS = /\b(?:SUM|SUBTOTAL|AGGREGATE|AVERAGE|COUNTA?|MIN|MAX)\(/i;
+const ADDS = /\b(?:(?:SUM|AVERAGE|COUNT|MIN|MAX)(?:IFS?)?|SUMPRODUCT|DSUM|SUBTOTAL|AGGREGATE|COUNTA)\(/i;
 const RANGES =
-  /(?<![\p{L}\p{N}_.$!])\$?([A-Za-z]{1,3})\$?(\d{1,7}):\$?([A-Za-z]{1,3})\$?(\d{1,7})(?![\p{L}\p{N}_.(!])/gu;
+  /(?:(?:'((?:[^']|'')+)'|([\p{L}\p{N}_.]+))!)?(?<![\p{L}\p{N}_.$])\$?([A-Za-z]{1,3})\$?(\d{1,7}):\$?([A-Za-z]{1,3})\$?(\d{1,7})(?![\p{L}\p{N}_.(!])/gu;
 const SUM_OF_CELLS = /^\+?\$?[A-Za-z]{1,3}\$?\d{1,7}(?:\s*\+\s*\$?[A-Za-z]{1,3}\$?\d{1,7})+$/;
 
-/** Whether a formula adds up other rows of its own column, as a total does. `B2*C2` is a figure of its own row. */
-export function addsOwnColumn(formula: string, own: OwnCell): boolean {
+/**
+ * Whether a formula adds up other rows of its own column, as a total does. `B2*C2` is a figure of its own row.
+ * `perhaps`: it adds something that only the app knows, as a name for a range.
+ */
+export function addsOwnColumn(formula: string, own: OwnCell): boolean | 'perhaps' {
   const inside = SUBTOTAL.exec(formula.trim())?.[1];
   const cells = SUM_OF_CELLS.test(formula.trim()) ? formula.replaceAll('+', ',').replace(/^,/, '') : null;
   const call = plainCall(inside !== undefined || cells !== null ? `SUM(${inside ?? cells})` : formula);
@@ -102,13 +106,14 @@ export function addsOwnColumn(formula: string, own: OwnCell): boolean {
     areas = call.areas.filter((a) => 'range' in a);
   } else if (ADDS.test(formula))
     areas = [...formula.matchAll(RANGES)].flatMap((m) => {
-      const range = parseRange(m[0].replaceAll('$', ''));
-      return range === null ? [] : [{ sheet: null, range }];
+      const range = parseRange(m[0].slice(m[0].lastIndexOf('!') + 1).replaceAll('$', ''));
+      return range === null ? [] : [{ sheet: m[1]?.replaceAll("''", "'") ?? m[2] ?? null, range }];
     });
   for (const { sheet, range } of areas) {
     const r = range.left === own.column && range.right === own.column ? overlap(range, own.body) : null;
-    if (sheet !== null || r === null) continue;
+    if ((sheet !== null && sheet.toLowerCase() !== own.sheet.toLowerCase()) || r === null) continue;
     for (let row = r.top; row <= r.bottom && rows.size < 2; row++) if (row !== own.row) rows.add(row);
   }
-  return rows.size > (inside === undefined ? 1 : 0);
+  if (rows.size > (inside === undefined ? 1 : 0)) return true;
+  return areas.length === 0 && ADDS.test(formula) && 'perhaps';
 }

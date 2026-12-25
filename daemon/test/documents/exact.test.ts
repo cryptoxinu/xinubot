@@ -4,7 +4,7 @@ import { type Ask, parse } from '../../src/documents/parse.ts';
 import { DocFault } from '../../src/documents/limits.ts';
 import { type Content, oneSheet } from '../fixtures/workbooks/book.ts';
 import { makePdf, makeWord, para, run } from '../fixtures/workbooks/docs.ts';
-import { csv, tagOf } from './support/books.ts';
+import { TODAY, csv, tagOf } from './support/books.ts';
 
 /** What one operation says of one file: refused, exact, or not exact with its lines. */
 async function said(
@@ -12,7 +12,11 @@ async function said(
   ask: Ask,
 ): Promise<{ refused?: string; exact?: boolean; lines: string[] }> {
   try {
-    const { answer } = await parse(bytes, { name: 'file', tag: tagOf(bytes), withEntries: false }, ask);
+    const { answer } = await parse(
+      bytes,
+      { name: 'file', tag: tagOf(bytes), withEntries: false, today: TODAY },
+      ask,
+    );
     assert.equal(typeof answer['exact'], 'boolean', `${ask.op} says whether it is exact`);
     return {
       exact: answer['exact'] === true,
@@ -83,7 +87,11 @@ const TROUBLED: Record<
     'Data!A1:B4',
     { sound: ['find'] },
   ],
-  'rows below a blank row': [oneSheet([K_V, ['a', 1], ['b', 5], [], ['c', 7]]), 'Data!A1:B3'],
+  'rows below a blank row': [
+    oneSheet([K_V, ['a', 1], ['b', 5], [], ['c', 7]]),
+    'Data!A1:B3',
+    { sound: ['find'] },
+  ],
   'a decimal sign that can be either': [csv('K;V\na;1.234\nb;5.678\n'), 'Sheet1!A1:B3', { sought: 1234 }],
   'days that can be read two ways': [
     csv('K,V\na,05/04/2026\nb,06/04/2026\n'),
@@ -91,7 +99,11 @@ const TROUBLED: Record<
     { sought: '2026-04-05' },
   ],
   'a mark that is guessed': [csv('K, L;V\nx, y;1\nz, z;2\n'), 'Sheet1!A1:B3'],
-  'letters that are guessed': [Buffer.from('K,V\nM\u00fcller,1\nx,2\n', 'latin1'), 'Sheet1!A1:B3'],
+  'letters of another alphabet': [Buffer.from('K,V\n\u00cf\u00f0\u00e8,1\nx,2\n', 'latin1'), 'Sheet1!A1:B3'],
+  'a letter that the table does not have': [
+    Buffer.from('K,V\nM\u0081ller,1\nx,2\n', 'latin1'),
+    'Sheet1!A1:B3',
+  ],
   'a line with a field too many': [csv('K,V\na,1\nb,2,3\nc,4\n'), 'Sheet1!A1:B4'],
 };
 const PICTURE = '<w:p><w:r><w:drawing><a:blip xmlns:a="a" r:embed="r1"/></w:drawing></w:r></w:p>';
@@ -108,7 +120,7 @@ const TROUBLED_TEXTS: Record<string, Buffer> = {
     ],
   }),
   'a page of the web with a picture': Buffer.from('<html><body><p>one<img src=a></p></body></html>'),
-  'letters that are guessed': Buffer.from('one M\u00fcller\nand two', 'latin1'),
+  'letters of another alphabet': Buffer.from('one \u00cf\u00f0\u00e8\nand two', 'latin1'),
 };
 
 /**
@@ -143,6 +155,7 @@ test('exact: a file that is wholly understood gives exact answers, in every oper
   const sound: [string, Buffer, Record<string, Ask>][] = [
     ['a workbook', oneSheet([K_V, ['a', 1], ['b', 5], ['c', 7]]), ofTables('Data!A1:B4')],
     ['a workbook with a total', oneSheet([K_V, ['a', 1], ['b', 5], ['Total', 6]]), ofTables('Data!A1:B4')],
+    ['a CSV of an old program', Buffer.from('K;V\nM\u00fcller;1\nx;2\n', 'latin1'), ofTables('Sheet1!A1:B3')],
     ['a CSV', csv('K,V\na,1\nb,5\nc,7\n'), ofTables('Sheet1!A1:B4')],
     ['a text of Word', makeWord({ body: para('one') }), ofTexts],
     ['a PDF', makePdf([[[50, 800, 'one']]]), ofTexts],

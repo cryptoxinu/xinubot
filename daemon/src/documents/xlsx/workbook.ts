@@ -38,6 +38,8 @@ export interface Book {
   dates: '1900' | '1904';
   calc: 'auto' | 'manual';
   signed: boolean;
+  /** The day on which the file is read, by which a year of two digits lies ahead or not. */
+  today: string;
   entries: readonly SheetEntry[];
   tables: readonly NamedTable[];
   keeps: ReadonlySet<Kept>;
@@ -160,7 +162,7 @@ async function readTable(p: Package, part: string, sheet: string): Promise<Named
   return made;
 }
 
-export async function openWorkbook(p: Package, main: string): Promise<Book> {
+export async function openWorkbook(p: Package, main: string, today: string): Promise<Book> {
   const facts = await readMain(p, main);
   if (facts.sheets.length === 0) throw broken('it has no sheet');
   const parts = new Map(p.relations(main).map((r) => [r.id, r]));
@@ -190,6 +192,7 @@ export async function openWorkbook(p: Package, main: string): Promise<Book> {
   const read = new Map<string, Promise<Sheet>>();
   return {
     kind: keeps.has('macros') ? 'xlsm' : 'xlsx',
+    today,
     dates: facts.from1904 ? '1904' : '1900',
     calc: facts.manual ? 'manual' : 'auto',
     signed: names.some((n) => n.startsWith('_xmlsignatures/')),
