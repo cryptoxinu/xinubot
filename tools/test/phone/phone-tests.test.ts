@@ -41,10 +41,10 @@ test('the project has no other tests than these two bundles', () => {
 
 test('no part takes much longer than another', () => {
   const seconds = new Map(suites(ROOT).map((s) => [`XinuPhoneUITests/${s.name}`, s.seconds]));
-  const [one = 0, two = 0] = ['1/2', '2/2'].map((part) =>
+  const parts = (partsOf('lane.yml') as string[]).map((part) =>
     phoneParts(ROOT, part).reduce((sum, name) => sum + (seconds.get(name) ?? 0), 0),
   );
-  assert.ok(Math.abs(one - two) <= 0.2 * (one + two), `${String(one)} and ${String(two)} seconds`);
+  assert.ok(Math.max(...parts) <= 1.5 * Math.min(...parts), `${parts.join(', ')} seconds`);
 });
 
 test('a test that no part would run stops the check', () => {

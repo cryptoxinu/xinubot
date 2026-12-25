@@ -619,7 +619,8 @@ not as a failure of the run.
 - **Slack.** `delete_own` removes a message Xinu Bot posted 59 minutes ago after an ordinary ask, and is refused after
   61 and for anybody else's message.
 - **MCP.** The prefix holds no vendor prose, only local summaries of at most 100 characters. For a server added by
-  address, a hostile description reaches the model only through `tool_search`, labelled `untrusted`. Before the one
+  address, a hostile description reaches the model only through `tool_search`, and only once the owner has signed it
+  (R-539); every answer of a tool is labelled `untrusted`. Before the one
   signature a pending connection has made only the requests of R-124.
 - **Connections.** Each provider's sign-in runs against the fake authorisation server with that provider's profile. A
   scripted usability test counts taps on our own controls and seconds, on iPhone and Mac: at most 3 and 60. A suite

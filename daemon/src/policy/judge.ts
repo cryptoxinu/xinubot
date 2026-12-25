@@ -4,6 +4,7 @@ import { signedAheadCovers } from './floor.data.ts';
 import { floorOf } from './floor.ts';
 import { type Match, type Which, coversDisclosureTo, matchGrant } from './grants.ts';
 import type { Outward } from './composed.ts';
+import { mcpServer } from './settings.ts';
 import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
 import { tightenersOf } from './tighteners.ts';
 import type { Decision } from './types.ts';
@@ -79,6 +80,8 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   for (const [ruleId, asks, noted] of step7)
     if (asks || noted) log.push({ step: 7, ruleId, answer: asks ? 'ask' : 'allow' });
 
+  // The owner has said "Always" to this tool of a server, and it asks only for what the chat has read since (R-539).
+  const taskFirst = mcpServer(c.a.tool) !== null && match.grant !== null && (left.tainted || left.disclosure);
   const tightened = step7.some(([, asks]) => asks);
   const allowed = !onFloor && !tightened && (start.answer === 'allow' || match.grant !== null);
   const covers: GrantSwitch[] = [
@@ -95,7 +98,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
       covers: allowed || onFloor ? [] : covers,
       earlier: floor.copies.map((x) => x.id),
       ...(allowed && match.grant !== null ? { grantId: match.grant.id } : {}),
-      choices: allowed ? [] : choicesOf(c, { onFloor, uncovered }),
+      choices: allowed ? [] : choicesOf(c, { onFloor, uncovered, taskFirst }),
       ...(c.a.store === undefined ? {} : { store: c.a.store }),
     },
     log,
@@ -104,12 +107,23 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   };
 }
 
-/** What the owner can answer (rule 11). What cannot be shown whole can only be refused. */
-function choicesOf(c: Case, o: { onFloor: boolean; uncovered: boolean }): ApprovalDecision[] {
+/**
+ * What the owner can answer (rule 11), the one that a card offers first at the front. What cannot be shown whole can only
+ * be refused.
+ */
+function choicesOf(
+  c: Case,
+  o: { onFloor: boolean; uncovered: boolean; taskFirst: boolean },
+): ApprovalDecision[] {
   if (shownText(c.a.payload) === null) return ['deny'];
   if (o.onFloor) return ['once', 'deny'];
-  const more = o.uncovered || !mayBeGranted(c) ? [] : (['task', 'always'] as const);
-  return ['once', ...more, 'never', 'deny'];
+  if (o.uncovered || !mayBeGranted(c)) return ['once', 'never', 'deny'];
+  return [
+    ...(o.taskFirst ? (['task', 'once'] as const) : (['once', 'task'] as const)),
+    'always',
+    'never',
+    'deny',
+  ];
 }
 
 /** From a card the owner grants one named thing; a whole mail contact, a site and a host only in Settings. */
