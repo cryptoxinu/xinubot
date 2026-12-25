@@ -178,7 +178,11 @@ test('newcomer.passed_on: with nobody left to answer, the question waits for the
   const id = cardOf(p, mac);
   g.host.port('devices').revoke(phone.id, 'host');
   assert.deepEqual(cardState(p, id), ['open', null]);
-  assert.deepEqual(await asked(mac), []);
+  // It is not asked about itself, and reads how it gets out.
+  assert.deepEqual(
+    (await inbox(mac)).cards.map((c) => [c.body.code, c.body.actions]),
+    [['device_unanswered', []]],
+  );
   await assert.rejects(mac.change('POST', '/resume', {}), {
     message: /"First pair your phone at Xinu Host, and say there that this Mac is yours"/,
   });

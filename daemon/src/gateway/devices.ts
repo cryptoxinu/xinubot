@@ -165,8 +165,9 @@ export class Devices implements DeviceService {
       .map((row) => row['kind'] as DeviceKind);
   }
 
+  /** One that the owner is still asked about lets nobody in for them. */
   someoneCanApprove(r: Reader): boolean {
-    const rows = r.prepare("SELECT * FROM devices WHERE state = 'enrolled'").all();
+    const rows = r.prepare("SELECT * FROM devices WHERE state = 'enrolled' AND is_owners = 1").all();
     return rows.some((row) => this.approvalKey(r, toDevice(row)) !== null);
   }
 

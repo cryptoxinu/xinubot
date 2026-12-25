@@ -1,11 +1,11 @@
-import type { CardRecord, DeviceKind, Json, NoticeCard, RouteId } from '@xinu/proto';
+import type { CardRecord, DeviceKind, Json, NoticeCard, RouteId, WhoseDevice } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import { noticeThread } from '../engine/health.ts';
 import type { Host } from '../host.ts';
 import type { CallContext } from '../ports.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
 import { type Device, type Devices, ENDED_BEFORE, LEDGER } from './devices.ts';
-import { isHeld, requireTheirs, sayFirst } from './held.ts';
+import { CALLED, isHeld, requireTheirs, sayFirst } from './held.ts';
 import { readMeta, writeMeta } from './meta.ts';
 import { whatItDid } from './named.ts';
 import { openFirst } from './open-thread.ts';
@@ -18,6 +18,8 @@ type Notice = NoticeCard & Required<Pick<NoticeCard, 'device'>>;
 export const ENROLLED = 'device_enrolled';
 /** What was taken back when the owner said "This was not me". */
 export const ENDED = 'device_ended';
+/** For the device in question itself, when nobody is left who could say that it is the owner's: how it gets out. */
+const UNANSWERED = 'device_unanswered';
 /** As much of a name as a sentence on a card can take. */
 const NAME_LENGTH = 60;
 /** What a device says of itself stands on one line, and cannot end the quotation it stands in. */
@@ -47,6 +49,7 @@ export class Newcomers {
     const isHeldUp = this.#isAsked(t, id) && this.#devices.find(t, id)?.letInBy != null;
     this.#vouch(t, id, isHeldUp ? null : this.#h().clock.now());
     if (by === 'host') this.#pass(t);
+    this.#tellAlone(t);
   }
 
   #askAbout(t: Tx, { id, by, isNew }: { id: string; by: string; isNew: boolean }): void {
@@ -90,6 +93,7 @@ export class Newcomers {
       (n) => (isOver && n.device.id === id) || (!this.#hasAsker(t, n) && !isHeld(t, n.device.id)),
     );
     this.#pass(t);
+    this.#tellAlone(t);
   }
 
   #enrolled(r: Reader): string[] {
@@ -123,11 +127,78 @@ export class Newcomers {
       if (body !== null) t.updateCard(id, { body });
     }
     const owed = this.#owed(t);
-    if (owed.some((n) => passed(n) !== null))
+    if (owed.some((n) => n.code !== UNANSWERED && passed(n) !== null))
       this.#owe(
         t,
-        owed.map((n) => passed(n) ?? n),
+        owed.map((n) => (n.code === UNANSWERED ? n : (passed(n) ?? n))),
       );
+  }
+
+  /**
+   * Those that the owner is asked about while nobody is left to answer. What they sign counts for nothing, so each of
+   * them has to know why, and the way out (R-541).
+   */
+  unanswered(r: Reader): { id: string; name: string }[] {
+    return able(r).length > 0 ? [] : held(r).map(({ id, name }) => ({ id, name }));
+  }
+
+  /** An app in question says so itself for as long as no other can. A command line reads it when it is refused. */
+  #tellAlone(t: Tx): void {
+    const alone = this.unanswered(t).map((d) => d.id);
+    const isOver = (n: Notice): boolean => !alone.includes(n.device.id);
+    const cards = openNotices(t, [UNANSWERED]);
+    for (const { id, notice } of cards) if (isOver(notice)) t.updateCard(id, { state: 'superseded' });
+    const owed = this.#owed(t);
+    const stays = owed.filter((n) => n.code !== UNANSWERED || !isOver(n));
+    if (stays.length < owed.length) this.#owe(t, stays);
+    const told = [...cards.map((c) => c.notice), ...stays.filter((n) => n.code === UNANSWERED)];
+    for (const { id, kind } of held(t)) {
+      if (kind === 'cli' || !alone.includes(id) || told.some((n) => n.device.id === id)) continue;
+      this.#ask(t, {
+        ...{ code: UNANSWERED, text: `${sayFirst(t, { id, kind })}.`, actions: [] },
+        device: { id, shownTo: [id] },
+      });
+    }
+  }
+
+  /**
+   * In the request that removes a device, before it goes: what the owner says about others that they are still asked
+   * about. The last one that could answer does not remove itself without a word, or what it let in could never sign.
+   * Whoever removes another one is not held up: that phone may be stolen.
+   */
+  beforeItGoes(
+    t: Tx,
+    id: string,
+    c: Pick<CallContext, 'deviceId' | 'kind'>,
+    about: readonly WhoseDevice[],
+  ): void {
+    for (const a of about) this.#say(t, a, c);
+    if (id !== c.deviceId || !able(t).some((d) => d.id === id) || able(t).length > 1) return;
+    const open = held(t).filter((d) => !about.some((a) => a.deviceId === d.id));
+    const [first] = open;
+    if (first === undefined) return;
+    const which =
+      open.length === 1 ? quoted(first.name) : `each of ${open.map((d) => quoted(d.name)).join(', ')}`;
+    throw new XinuError(
+      'conflict',
+      `First say whether ${which} is yours. Open “Needs you” on this ${CALLED[c.kind]}`,
+      { reason: 'whose_first', devices: open.map(({ id, name }) => ({ id, name })) },
+    );
+  }
+
+  /** The same answers as on the card. */
+  #say(t: Tx, { deviceId, is }: WhoseDevice, c: Pick<CallContext, 'deviceId' | 'kind'>): void {
+    const isIt = (n: Notice): boolean =>
+      n.code === ENROLLED && n.device.id === deviceId && n.device.shownTo.includes(c.deviceId);
+    const card = openNotices(t).find((o) => isIt(o.notice));
+    const n = card?.notice ?? this.#owed(t).find(isIt);
+    if (n === undefined) throw new XinuError('conflict', 'nobody asks here whose this device is any more');
+    if (is === 'later') return;
+    if (is === 'not_me') return this.#isNotTheirs(t, { cardId: card?.id, device: n.device }, c);
+    this.vouches(t, n.device, c);
+    if (card !== undefined) t.updateCard(card.id, { state: 'resolved', resolvedBy: c.deviceId });
+    this.#drop(t, (o) => o.code === ENROLLED && o.device.id === deviceId);
+    this.#theirs(t, deviceId);
   }
 
   #drop(t: Tx, isOver: (n: Notice) => boolean): void {
@@ -166,10 +237,14 @@ export class Newcomers {
   /** The owner has said that this device is theirs: its word counts, and nobody has to know what it did before. */
   isTheirs(t: Tx, card: CardRecord): void {
     if (card.kind !== 'notice' || card.body.device === undefined) return;
-    const { id } = card.body.device;
+    this.#theirs(t, card.body.device.id);
+  }
+
+  #theirs(t: Tx, id: string): void {
     forgetDeeds(t, id);
     this.#vouch(t, id, this.#h().clock.now());
     this.#pass(t);
+    this.#tellAlone(t);
   }
 
   /** Throws unless an OK of this device settles the notice for all the others that are asked. */
@@ -210,15 +285,23 @@ export class Newcomers {
   notMe(t: Tx, card: CardRecord, c: Pick<CallContext, 'deviceId' | 'kind'>): 'stays' {
     const device = card.kind === 'notice' ? card.body.device : undefined;
     if (device === undefined) throw new XinuError('invalid_argument', 'the card is about no device');
+    this.#isNotTheirs(t, { cardId: card.id, device }, c);
+    return 'stays';
+  }
+
+  #isNotTheirs(
+    t: Tx,
+    { cardId, device }: { cardId: string | undefined; device: Notice['device'] },
+    c: Pick<CallContext, 'deviceId' | 'kind'>,
+  ): void {
     this.mayEnd(t, c, device.id);
     // First, so that the card says who answered it, and not only that its device is gone.
-    t.updateCard(card.id, { state: 'resolved', resolvedBy: c.deviceId });
+    if (cardId !== undefined) t.updateCard(cardId, { state: 'resolved', resolvedBy: c.deviceId });
     this.#takeBack(t, {
       strangers: cameThrough(t, device.id, device.shownTo),
       shownTo: device.shownTo,
       by: c.deviceId,
     });
-    return 'stays';
   }
 
   /**
@@ -333,6 +416,16 @@ const able = (r: Reader): { id: string; signPub: string }[] =>
     )
     .all()
     .map((d) => ({ id: String(d['id']), signPub: String(d['sign_pub']) }));
+
+/** Those that are paired and that the owner has still to answer for, oldest first. */
+const held = (r: Reader): { id: string; name: string; kind: DeviceKind }[] =>
+  r
+    .prepare(
+      `SELECT id, name, kind FROM devices
+       WHERE state = 'enrolled' AND is_owners = 0 AND kind IN ('phone', 'mac', 'cli') ORDER BY created_at, id`,
+    )
+    .all()
+    .map((d) => ({ id: String(d['id']), name: String(d['name']), kind: d['kind'] as DeviceKind }));
 
 /** A device and all that came in through it, but for those that were there before it. */
 const cameThrough = (r: Reader, id: string, before: readonly string[]): string[] =>
