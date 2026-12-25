@@ -19,6 +19,7 @@ import { NOT_OPEN, TOO_LONG, waysIn } from '../../src/gateway/link.ts';
 import type { Door, Listener } from '../../src/gateway/ports.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { fakeGateway } from '../support/fake-gateway.ts';
+import { HOST_LINK } from '../support/link-way.ts';
 import { onEnd } from '../support/on-end.ts';
 import { until } from '../support/scripted-client.ts';
 import { codeIs } from '../support/temp-store.ts';
@@ -139,9 +140,9 @@ test('link.sockets: the gateway answers there under its fixed name and no other'
 // A phone whose Mac came back from a backup has only the key of the code, and asks for the proof before all else.
 test('link.sockets: the door for a code leads to the greeting and to the proof of a restore', async (t) => {
   const run = runFolder(t);
-  const l = waysIn({ run, address: null });
-  await fakeGateway(t, { listener: l });
-  await l.pairing?.(true);
+  const g = await fakeGateway(t, { listener: waysIn({ run, address: { port: 0 } }) });
+  const pairing = g.host.port('pairing');
+  await pairing.reachable(pairing.begin(HOST_LINK).pairingId);
   const path = join(run, 'pairing.sock');
   assert.equal(await hello(path), 200);
   assert.equal(await ask(path, '/pair/successor', { nonce }), 200);
