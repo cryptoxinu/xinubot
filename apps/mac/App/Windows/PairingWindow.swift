@@ -53,7 +53,7 @@ struct PairingWindow: View {
         .background(.white, in: .rect(cornerRadius: 12))
         .accessibilityLabel("Pairing code")
     }
-    if model.inputs.startedWith?.name == nil {
+    if model.inputs.link == nil && model.inputs.startedWith?.name == nil {
       Label(
         "A phone cannot reach this Mac yet. Health says what to do.",
         systemImage: "exclamationmark.triangle")
@@ -91,10 +91,17 @@ struct PairingWindow: View {
       } while true
     } catch is CancellationError {
       await pairing.close()
-    } catch let failure as HelperFailure where failure.code == .hostLocked {
-      fault = "The Mac was locked."
     } catch {
-      fault = "Xinu Bot could not make a code."
+      fault = Self.words(error)
+    }
+  }
+
+  /// A conflict says itself what is in the way. The state in Health may be a moment older or newer than that.
+  static func words(_ error: any Error) -> String {
+    switch error as? HelperFailure {
+    case let failure? where failure.code == .conflict: failure.message
+    case let failure? where failure.code == .hostLocked: "The Mac was locked."
+    default: "Xinu Bot could not make a code."
     }
   }
 

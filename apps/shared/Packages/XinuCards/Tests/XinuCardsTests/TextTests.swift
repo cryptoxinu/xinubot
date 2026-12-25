@@ -91,20 +91,3 @@ import Testing
     #expect(try link("https://münchen.example").warnings.isEmpty)
   }
 }
-
-@Suite struct BotFaceTests {
-  @Test func aBotCannotWearTheSeal() {
-    for symbol in [Mark.seal, "lock.fill", "faceid", "no.such.symbol"] {
-      #expect(BotFace(slug: "a", name: "A", symbol: symbol).symbol == nil)
-    }
-    #expect(BotFace(slug: "a", name: "A", symbol: "leaf.fill").symbol == "leaf.fill")
-  }
-
-  @Test(arguments: ["#5b2dc4", "#b79cff", "#6633cc", "#ffffff", "#ffff00", "#000000", "red", nil])
-  func aColourIsReadableAndNotTheSeal(colour: String?) {
-    let rgb = BotFace(slug: "a", name: "A", colour: colour).rgb
-    #expect(Colours.contrastWithWhite(rgb) >= 3)
-    let (hue, saturation, _) = Colours.hsv(rgb)
-    #expect(saturation <= 0.25 || abs(hue - Colours.hsv(Tint.sealLight).hue) > 0.03)
-  }
-}

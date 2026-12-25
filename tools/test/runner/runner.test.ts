@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { PACKAGES, partOf, runTests, selectTests } from '../../src/run-tests.ts';
+import { LIMITS, PACKAGES, partOf, runTests, selectTests } from '../../src/run-tests.ts';
 import { scratchDir } from '../helpers.ts';
 
 const GOOD = "import { test } from 'node:test'; test('a', () => {});";
@@ -141,4 +142,59 @@ test('runner: a file that never ends is a failure, and nothing of it is left', a
   };
   for (let i = 0; alive() && i < 100; i += 1) await new Promise((done) => setTimeout(done, 50));
   assert.equal(alive(), false);
+});
+
+test('runner: a file that never ends is named with what it was at, all its processes go, and the others still report', (t) => {
+  const root = scratchDir(t);
+  const area = join(root, 'proto/test/area');
+  mkdirSync(area, { recursive: true });
+  const pids = join(root, 'pids');
+  const says = `import { appendFileSync } from 'node:fs'; import { spawn } from 'node:child_process';
+    import { createSocket } from 'node:dgram'; import { test } from 'node:test';
+    const here = (pid) => appendFileSync(${JSON.stringify(pids)}, pid + '\\n'); here(process.pid);`;
+  const deaf = "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)";
+  const put = (name: string, text: string): void => writeFileSync(join(area, `${name}.test.ts`), text);
+  put('a-open', `${says} test('a.passes', () => { createSocket('udp4').bind(0, '127.0.0.1'); });`);
+  put('b-busy', `${says} test('b.never_yields', () => { for (;;); });`);
+  put(
+    'c-child',
+    `${says} test('c.waits', async () => {
+       here(spawn(process.execPath, ['-e', ${JSON.stringify(deaf)}], { stdio: 'inherit' }).pid);
+       await new Promise(() => setInterval(() => {}, 1000)); });`,
+  );
+  put('d-good', "import { test } from 'node:test'; test('d.is_told', () => {});");
+  const files = selectTests(root, { area: 'area', package: 'proto' });
+  const program = `import { runTests } from ${JSON.stringify(join(import.meta.dirname, '../../src/run-tests.ts'))};
+    process.exitCode = runTests(${JSON.stringify(root)}, ${JSON.stringify(files)}, { fileMs: 3000 });`;
+  const run = spawnSync(process.execPath, ['--input-type=module-typescript', '-e', program], {
+    ...{ encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' },
+  });
+  const said = run.stdout + run.stderr;
+  assert.equal(run.status, 1, said);
+  assert.match(
+    said,
+    /a-open\.test\.ts did not end in 3 seconds\. Its tests have ended, and something is still open/,
+  );
+  assert.match(said, /b-busy\.test\.ts did not end in 3 seconds\. It has said nothing of any test/);
+  // One that only waits is ended by name before its file is, and what it had started goes with the file.
+  assert.match(said, /✖ c\.waits/);
+  assert.match(said, /c-child\.test\.ts did not end in 3 seconds\./);
+  assert.doesNotMatch(said, /Warning/);
+  assert.match(said, /✔ a\.passes/);
+  assert.match(said, /✔ d\.is_told/);
+  assert.ok(existsSync(pids));
+  const all = readFileSync(pids, 'utf8').trim().split('\n').map(Number);
+  assert.equal(all.length, 4);
+  for (const pid of all) assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+});
+
+test('runner: a file ends well before the job does, and a test before its file', () => {
+  const minute = 60_000;
+  const jobs = { linux: 20 * minute, darwin: 40 * minute };
+  for (const system of ['linux', 'darwin'] as const) {
+    const { fileMs, limitMs } = LIMITS(system, true);
+    // A file can begin when half of the time is over.
+    assert.ok(fileMs <= jobs[system] * 0.4, system);
+    assert.ok(limitMs <= jobs[system] - 3 * minute && limitMs > fileMs, system);
+  }
 });
