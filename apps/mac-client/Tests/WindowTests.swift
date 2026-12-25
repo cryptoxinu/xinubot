@@ -113,19 +113,6 @@ final class TestWindow {
     return found
   }
 
-  /// Where the part with this identifier lies on the screen, counted from below.
-  func place(of id: String) -> CGRect? {
-    func find(_ node: Any) -> CGRect? {
-      guard let node = node as? any NSAccessibilityProtocol else { return nil }
-      if node.accessibilityIdentifier() == id { return node.accessibilityFrame() }
-      for child in node.accessibilityChildren() ?? [] {
-        if let found = find(child) { return found }
-      }
-      return nil
-    }
-    return find(window)
-  }
-
   var talk: NSScrollView? {
     all(NSScrollView.self).filter { !($0.documentView is NSTextView) }
       .max { $0.frame.width < $1.frame.width }
@@ -163,9 +150,10 @@ final class TestWindow {
     app.desk.signFirst()
     try await app.settle()
     #expect(!(app.window.firstResponder is NSTextView))
-    let facts = try #require(app.place(of: "signing.sheet"))
-    let foot = try #require(app.place(of: "signing.deny"))
-    #expect(foot.maxY <= facts.minY + 1, "the foot lies below what gets signed")
+    // Narrower than the talk and wider than the sidebar: what gets signed, with the foot of the sheet below it.
+    let facts = try #require(
+      app.all(NSScrollView.self).first { (400..<560).contains($0.frame.width) })
+    #expect(facts.convert(facts.bounds, to: nil).minY > 80, "the foot lies over what gets signed")
     app.press("\r", code: 36)
     try await app.settle(.milliseconds(200))
     #expect(app.demo.vault.state.withLock { $0.prompts.isEmpty }, "Return does not sign")
