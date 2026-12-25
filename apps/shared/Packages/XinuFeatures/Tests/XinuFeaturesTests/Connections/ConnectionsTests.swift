@@ -63,6 +63,10 @@ typealias Seen = FakeDaemon.Seen
     #expect(
       Words.leftBehind("Google")
         == "What your bots read at Google is still here: in talks, notes and memory.")
+    #expect(
+      Words.removal("Google", "sam@example.com")
+        == "Your bots lose sam@example.com at once, and Xinu Bot ends its access at Google. What they have read stays."
+    )
     #expect(Words.connect(to: "work") == "Connect for Work")
     #expect(Words.connect(to: "personal") == "Connect for Personal")
     #expect(
@@ -506,6 +510,18 @@ typealias Seen = FakeDaemon.Seen
     try await scene.workspace.submit(body, reason: "Confirm")
     await scene.model.load()
     #expect(flow.row?.words == .working)
+  }
+
+  /// Another connection signs in as the same program, so the service is not asked, and the owner reads it before the yes.
+  @Test func anAccessThatStaysAtTheServiceIsNamedBeforeTheRemoval() async throws {
+    var row = DemoConnections.connected("acc_1", "sam@example.com")
+    row.stays = "The access is deleted here, but it still exists at Google."
+    let scene = try await ConnectionsScene([row])
+    let shown = try #require(scene.flow(.confirmRemoval(nil), id: "acc_1").row)
+    #expect(
+      Words.removal("Google", shown.label, stays: shown.stays)
+        == "Your bots lose sam@example.com at once. The access is deleted here, but it still exists at Google. What they have read stays."
+    )
   }
 
   @Test func aPartIsPausedAndRemovedByItself() async throws {
