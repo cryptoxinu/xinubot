@@ -68,6 +68,11 @@ test('restore.crash_matrix: killed before and after each step and between any tw
   assert.equal(done.status.state, 'awaiting_owner');
   const wanted = endOf(whole.mac, done.status.report);
   assert.deepEqual([wanted['restores'], wanted['audit'], wanted['left']], [['1'], ['restore 1'], []]);
+  // A restore into a folder that lies deeper: the link stays off there, and nothing else is different.
+  const far = copyOf(first, disk, join(parent, 'x'.repeat(100)));
+  const there = await tryRestore(t, far.mac, env);
+  assert.ok(there.status !== null, there.lines.slice(-6).join('\n'));
+  assert.deepEqual(endOf(far.mac, there.status.report), wanted, 'a long path');
   const blobs = readdirSync(join(whole.mac.root, 'blobs')).length;
   assert.ok(blobs >= 1);
 
@@ -92,7 +97,7 @@ test('restore.crash_matrix: killed before and after each step and between any tw
     assert.deepEqual(endOf(mac, again.status.report), wanted, fault);
     const { manifest } = await openSet(t, its, key, setsIn(its).at(-1) ?? '');
     assert.equal(manifest.epoch, again.status.report['epoch'], 'a first set of what was restored');
-    rmSync(dirname(dirname(mac.root)), { recursive: true, force: true });
+    rmSync(dirname(mac.root), { recursive: true, force: true });
   });
   assert.equal(kills, cases.length);
   t.diagnostic(`${kills} kills`);
@@ -133,7 +138,7 @@ test('restore.crash_matrix: killed inside and between the migrations of a newer 
   const wanted = await ended(copyOf(first, disk, join(parent, 'whole')).mac, 'whole');
   const cases = ['migration_run:1', 'migration_done:1', 'migration_run:2', 'migration_done:2'];
   await inLanes(2, cases, async (fault) => {
-    const { mac } = copyOf(first, disk, join(parent, fault.replace(':', '-')));
+    const { mac } = copyOf(first, disk, join(parent, String(cases.indexOf(fault))));
     const killed = await tryRestore(t, mac, { ...env, XINU_FAULT: fault }, main);
     assert.equal(killed.signal, 'SIGKILL', fault);
     assert.ok(!killed.lines.some((l) => l.includes('"step":"serve"')), fault);
