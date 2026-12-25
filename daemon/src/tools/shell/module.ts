@@ -7,7 +7,7 @@ import { registerFacts, registerSubjectRule } from '../../policy/index.ts';
 import type { Tx } from '../../store/index.ts';
 import type {} from '../core-tools.ts';
 import type { FileParts } from '../files/parts.ts';
-import { canary } from './canary.ts';
+import { UNFINISHED, canary } from './canary.ts';
 import { developerTools } from './developer.ts';
 import { type ShellParser, shellParser } from './parse.ts';
 import { ownRuntime } from './runtime.ts';
@@ -26,7 +26,7 @@ export interface ShellTestParts {
   /** What the start tries. */
   canary?: typeof canary;
   keeper?: KeeperParts['keeper'];
-  /** Between two looks for something that could not be ended. */
+  /** Between two looks for something that could not be ended, and between two tries of the canary. */
   againMs?: number;
 }
 
@@ -50,6 +50,8 @@ export function coreShellModule(o: { folder: string } & ShellTestParts): DaemonM
   /** One notice for one event, also when the owner has put it away. */
   let isTold = false;
   let next: ReturnType<Clock['setTimer']> | null = null;
+  /** How often in a row the tries of the canary did not come to their end. */
+  let unfinished = 0;
 
   /** Ends what is left of earlier jobs, and lets commands run when nothing is left and the sandbox holds. */
   async function look(h: Host, mac: MacSandbox, signal: AbortSignal): Promise<void> {
@@ -66,12 +68,20 @@ export function coreShellModule(o: { folder: string } & ShellTestParts): DaemonM
     if (mac.hasAlive) return later(h, mac, signal);
     mac.holds(worked.length === 0);
     isTold = false;
+    const isUnknown = worked.length > 0 && worked.every((word) => word === UNFINISHED);
+    unfinished = isUnknown ? unfinished + 1 : 0;
     h.store.tx((tx) => {
       settle(tx, STILL_ALIVE.code);
-      if (worked.length > 0) tell(tx, NOT_HOLDING);
-      else settle(tx, NOT_HOLDING.code);
+      // A Mac that has just started is busy. The owner hears of it once, when the second time is no better.
+      if (unfinished === 2) tell(tx, NOT_TRIED);
+      if (!isUnknown) settle(tx, NOT_TRIED.code);
+      if (worked.length === 0) settle(tx, NOT_HOLDING.code);
+      else if (!isUnknown) tell(tx, NOT_HOLDING);
     });
-    if (worked.length > 0)
+    if (isUnknown) {
+      h.log.info('shell.canary_unfinished', { times: unfinished });
+      again(h, mac, signal);
+    } else if (worked.length > 0)
       h.log.error('shell.canary', new XinuError('sandbox_unavailable', 'the sandbox does not hold'), {
         worked: worked.join(' '),
       });
@@ -81,6 +91,9 @@ export function coreShellModule(o: { folder: string } & ShellTestParts): DaemonM
     finds += 1;
     mac.holds(false);
     if (!isTold) isTold = h.store.tx((tx) => tell(tx, STILL_ALIVE));
+    again(h, mac, signal);
+  }
+  function again(h: Host, mac: MacSandbox, signal: AbortSignal): void {
     next?.cancel();
     next = h.clock.setTimer(o.againMs ?? AGAIN_MS, () => {
       look(h, mac, signal).catch((e: unknown) => {
@@ -141,6 +154,10 @@ const AGAIN_MS = 60_000;
 const NOT_HOLDING = {
   code: 'sandbox_off',
   text: 'Bots run no commands for now: a test showed that the sandbox of this Mac does not hold. Everything else works.',
+};
+const NOT_TRIED = {
+  code: 'sandbox_not_tried',
+  text: 'Bots run no commands for now: this Mac is too busy to test its sandbox. The test is made again every minute, and commands come back by themselves. Everything else works.',
 };
 const STILL_ALIVE = {
   code: 'job_alive',

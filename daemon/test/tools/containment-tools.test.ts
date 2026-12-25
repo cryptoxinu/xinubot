@@ -16,7 +16,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import type { Json, JsonObject } from '@xinu/proto';
 import type { Called } from '../../src/tools/types.ts';
 import { treeDigest } from '../../src/tools/files/tree.ts';
-import { canary } from '../../src/tools/shell/canary.ts';
+import { UNFINISHED, canary } from '../../src/tools/shell/canary.ts';
 import type { Reach } from '../../src/tools/shell/profile.ts';
 import type { Job, MacSandbox } from '../../src/tools/shell/runner.ts';
 import { isSensitive } from '../../src/tools/paths/sensitive.ts';
@@ -145,6 +145,42 @@ test('containment.canary_that_gets_out', ON_MAC, async (t) => {
   refusedWith(await run(x, w, 'touch ran'), 'sandbox_unavailable', /Nothing was run/);
   assert.equal(existsSync(x.ws(w, 'ran')), false);
   assert.match(JSON.stringify(x.p.cards('notice')), /sandbox_off/);
+});
+
+/** A busy Mac is no hole in the sandbox: nothing runs, and it is tried again until there is an answer. */
+test('containment.canary_without_an_answer', ON_MAC, async (t) => {
+  const answers = [[UNFINISHED], [UNFINISHED], []];
+  const goOn = Promise.withResolvers<void>();
+  const x = await coreTools(t, {
+    againMs: 300,
+    canary: async () => {
+      if (answers.length === 1) await goOn.promise;
+      return answers.shift() ?? [];
+    },
+  });
+  const w = await x.p.atWork();
+  const notices = (): Json[] =>
+    x.p.cards('notice').flatMap((c) => (c.state === 'open' ? [c.body['code'] ?? null] : []));
+  for (let n = 0; n < 100 && notices().length === 0; n++) await wait(50);
+  assert.deepEqual(notices(), ['sandbox_not_tried'], 'and not that it does not hold');
+  refusedWith(await run(x, w, 'touch ran'), 'sandbox_unavailable', /Nothing was run/);
+  goOn.resolve();
+  for (let n = 0; n < 100 && !(await x.p.port('sandbox').available()); n++) await wait(50);
+  assert.deepEqual(notices(), []);
+  assert.match(words(await run(x, w, 'touch ran; echo done')), /done/);
+});
+
+test('containment.canary_that_is_cut_off', async (t) => {
+  const root = ownerRoot(t);
+  const answer = (status: 'exited' | 'timed_out', said: string): Promise<string[]> => {
+    const output = join(root, 'said');
+    writeFileSync(output, said);
+    const start = (): Promise<unknown> => Promise.resolve({ status, output });
+    return canary({ start } as unknown as MacSandbox, join(root, 'canary'), new AbortController().signal);
+  };
+  assert.deepEqual(await answer('timed_out', ''), [UNFINISHED]);
+  assert.deepEqual(await answer('exited', 'net'), [UNFINISHED]);
+  assert.deepEqual(await answer('timed_out', 'network\nbli'), ['network', UNFINISHED], 'a hole is a hole');
 });
 
 /** What is closed is refused at both doors, for reading and for writing. */
