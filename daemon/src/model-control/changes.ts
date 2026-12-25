@@ -3,6 +3,7 @@ import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { PartChange } from '../bots/model-part.ts';
 import type { Bot, Roster } from '../bots/roster.ts';
 import type { Reader } from '../engine/rows.ts';
+import type { Disowned } from '../gateway/ports.ts';
 import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
 import type { ModelControl, Skipped } from '../models/types.ts';
@@ -96,7 +97,7 @@ export class Changes {
       [{ ...place, before, after: choice }],
       places.write(t, [{ ...place, choice }], c.deviceId),
     );
-    const id = this.#keep(t, 'applied', place, { choice }, steps, c.threadId);
+    const id = this.#keep(t, 'applied', place, { choice }, steps, c);
     return { changeId: id };
   }
 
@@ -107,7 +108,7 @@ export class Changes {
     const everyone: Place = { scope: 'everyone', id: '', role };
     if (choice !== null) checkChoice(t, this.#checks(), everyone, choice);
     const seen = this.#look(t, { role, choice, keepPerBot }, threadId);
-    const id = this.#keep(t, 'shown', everyone, { choice, keepPerBot }, [], threadId, seen.digest);
+    const id = this.#keep(t, 'shown', everyone, { choice, keepPerBot }, [], { threadId }, seen.digest);
     return { id, digest: seen.digest, lines: seen.lines, talks: this.#talks(t, role, threadId) };
   }
 
@@ -126,9 +127,9 @@ export class Changes {
       seen.steps.map(({ after, ...place }) => ({ ...place, choice: after })),
       deviceId,
     );
-    t.prepare("UPDATE model_changes SET state = 'applied', steps = ?, updated_at = ? WHERE id = ?").run([
-      ...[JSON.stringify(withParts(seen.steps, parts)), this.#o.clock.now(), id],
-    ]);
+    t.prepare(
+      "UPDATE model_changes SET state = 'applied', steps = ?, device_id = ?, updated_at = ? WHERE id = ?",
+    ).run([...[JSON.stringify(withParts(seen.steps, parts)), deviceId, this.#o.clock.now(), id]]);
     return { changeId: id, lines: seen.lines };
   }
 
@@ -152,10 +153,44 @@ export class Changes {
       })),
       deviceId,
     );
-    t.prepare("UPDATE model_changes SET state = 'undone', updated_at = ? WHERE id = ?").run([
-      ...[this.#o.clock.now(), id],
-    ]);
+    // From here on it is the act of whoever took it back, but for one's own.
+    t.prepare(
+      `UPDATE model_changes SET state = 'undone', device_id = iif(device_id IS ?1, NULL, ?1), updated_at = ?2
+       WHERE id = ?3`,
+    ).run([deviceId, this.#o.clock.now(), id]);
     return { left: others.filter((s) => s.scope === 'bot' && !back.includes(s)).map((s) => s.id) };
+  }
+
+  /**
+   * Takes back what devices that were never the owner's have chosen, the last first. What the owner has changed since is
+   * theirs, and stays.
+   */
+  takeBack(t: Tx, { devices, by }: Pick<Disowned, 'devices' | 'by'>): string[] {
+    const theirs = (state: 'applied' | 'undone') =>
+      t
+        .prepare(
+          `SELECT id FROM model_changes WHERE state = ?
+             AND device_id IN (SELECT value FROM json_each(?)) ORDER BY updated_at DESC, id DESC`,
+        )
+        .all([state, JSON.stringify(devices)]);
+    const all = theirs('applied');
+    const undone = theirs('undone').length;
+    let [back, stays] = [0, 0];
+    for (const { id } of all)
+      try {
+        const { left } = t.savepoint(() => this.undo(t, String(id), by));
+        back++;
+        stays += left.length;
+      } catch (e) {
+        // The tap must not fail for a bot that went, or for a choice that the owner has made since.
+        if (!(e instanceof XinuError)) throw e;
+        stays++;
+      }
+    return [
+      ...(back === 0 ? [] : ['The models are again those that you had chosen.']),
+      ...(stays === 0 ? [] : ['A model that it had chosen was changed again since. Look at your models.']),
+      ...(undone === 0 ? [] : ['It took back a model that you had chosen. Choose it again.']),
+    ];
   }
 
   /** The card that shows a change, so that its button finds it. */
@@ -273,22 +308,24 @@ export class Changes {
     { scope, id: scopeId, role }: Place,
     asked: object,
     steps: readonly Step[],
-    threadId?: string,
+    { deviceId, threadId }: { deviceId?: string; threadId?: string | undefined },
     digest?: string,
   ): string {
     const now = this.#o.clock.now();
     const id = this.#o.newId('prp').slice('prp_'.length);
     t.prepare("DELETE FROM model_changes WHERE state = 'shown' AND created_at < ?").run([now - DAY_MS]);
     t.prepare(
+      // Those of a device that the owner is asked about stay, or it could push out what the first of them had replaced.
       `DELETE FROM model_changes WHERE id IN (
-         SELECT id FROM model_changes WHERE state <> 'shown' ORDER BY id DESC LIMIT -1 OFFSET ?)`,
+         SELECT id FROM model_changes WHERE state <> 'shown' ORDER BY id DESC LIMIT -1 OFFSET ?)
+         AND (device_id IS NULL OR device_id NOT IN (SELECT device_id FROM device_deeds))`,
     ).run([KEPT]);
     t.prepare(
       `INSERT INTO model_changes (id, state, scope_kind, scope_id, role, asked, digest, steps, thread_id,
-         created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         device_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run([
       ...[id, state, scope, scopeId, role, JSON.stringify(asked), digest ?? null, JSON.stringify(steps)],
-      ...[threadId ?? null, now, now],
+      ...[threadId ?? null, deviceId ?? null, now, now],
     ]);
     return id;
   }
