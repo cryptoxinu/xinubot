@@ -445,12 +445,15 @@ export class Backups {
   olderSets(): { count: number; deleteBy: number | null; waitsForNewSet: boolean } {
     return this.#p.runner.olderSets();
   }
-  /** The sets that hold what came at `since` and is removed now, and when they go (L81, rule 34); null: none does. */
+  /**
+   * The sets that hold what came at `since` and is removed now, and when they go (L81, rule 34); null: none does. A set
+   * knows its time to the second, so one of the same second counts: rather one too many than one that nobody names.
+   */
   holding(since: number): { sets: number[]; goBy: number } | null {
     const { runner, clock } = this.#p;
     const sets = runner
       .sets()
-      .filter((s) => s.at >= since && runner.isKnown(s.name))
+      .filter((s) => s.at + 1000 > since && runner.isKnown(s.name))
       .map((s) => s.at)
       .toReversed();
     return sets.length === 0 ? null : { sets, goBy: clock.now() + STALE_MS };

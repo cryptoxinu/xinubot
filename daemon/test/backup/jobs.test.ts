@@ -297,6 +297,18 @@ test('sets.stale: from the fifth day a new set is tried each hour, and the owner
   );
 });
 
+test('purge.names_sets: a set of the same second counts, one from before the item does not, and none is no answer', async (t) => {
+  const lab = await backupLab(t);
+  const { b } = jobsOf(lab);
+  assert.equal(b.holding(0), null);
+  b.configure({ label: 'Disk', fingerprint: lab.key.fingerprint });
+  await b.idle();
+  const at = b.status().sets[0]?.at ?? 0;
+  const goBy = lab.clock.now() + STALE_MS;
+  for (const since of [0, at, at + 999]) assert.deepEqual(b.holding(since), { sets: [at], goBy });
+  assert.equal(b.holding(at + 1000), null);
+});
+
 test('a clock that was set back does not hold up the backups', async (t) => {
   const lab = await backupLab(t);
   const { b, hour } = jobsOf(lab);

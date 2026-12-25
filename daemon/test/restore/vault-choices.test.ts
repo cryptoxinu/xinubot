@@ -80,6 +80,8 @@ test('daemon.vault_restore: on another Mac nothing is released without the devic
   const { backups } = await forget('');
   assert.deepEqual(backups?.sets, [readSetName(set)?.at]);
   assert.ok(backups.goBy >= from + STALE_MS && backups.goBy <= Date.now() + STALE_MS);
+  // The name of a set has its time to the second.
+  was.later(2000);
   assert.equal((await forget('the garage code is 771204')).backups, undefined);
   await was.host.port('backupService').idle();
   await was.stop();
