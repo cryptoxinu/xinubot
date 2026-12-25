@@ -1,4 +1,4 @@
-import { constants, lstatSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
+import { constants, existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
 import { cp, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
@@ -28,7 +28,7 @@ import {
 } from './parts.ts';
 import { isBesideBuild } from './plain-document.ts';
 import { textOf } from './read.ts';
-import { type Starts, startsAfterMove, startsItself, startsOf } from './starts.ts';
+import { type Starts, startsAfterMove, startsItself, startsOf, strictest } from './starts.ts';
 import { digestOf, treeDigest } from './tree.ts';
 
 export interface MoveArgs {
@@ -135,7 +135,7 @@ async function startsIn(m: Pick<Move, 'from' | 'to'>, named: string, isDelivery:
       else found.add(isLink ? startsLinked(path) : await startsDelivered(real, path));
       if (isLink) found.add(startsBehind({ real, path, to, isDelivery }));
     }
-  return found.has('itself') ? 'itself' : found.has('later') ? 'later' : undefined;
+  return strictest(found);
 }
 async function startsDelivered(real: string, path: string): Promise<Starts | undefined> {
   const { data, mode } = await readWhole(real);
@@ -233,7 +233,8 @@ export async function makeMove(p: FileParts, args: MoveArgs, ctx: ToolContext): 
   }
   if (m.isCopy) return takeCopy(p, m, ctx);
   await noteOrigins(p, m, ctx);
-  const act = (): Promise<void> => moveTo(m.from.real, m.to.real);
+  const stop = AbortSignal.any([ctx.signal, ctx.stopping]);
+  const act = (): Promise<void> => moveTo(m.from.real, m.to.real, stop);
   try {
     const { folderId } = m.from.inWorkspace === undefined ? m.from : m.to;
     if (m.to.inWorkspace !== undefined || folderId === undefined) await act();
@@ -289,12 +290,22 @@ async function noteOrigins(p: FileParts, m: Move, ctx: ToolContext): Promise<voi
   await p.outside.moved(files, digestOf);
 }
 async function isBrought(p: FileParts, m: Pick<Move, 'from' | 'to'>, ctx: ToolContext): Promise<boolean> {
+  if (await p.outside.anyOf(endsOfLinks(m))) return true;
   if (m.from.inWorkspace !== undefined) return (await broughtIn(p, m, ctx)).length > 0;
   const paths = filesUnder(m.from.real);
   const digests: string[] = [];
   for (const path of paths) digests.push(await digestOf(path));
   return p.outside.anyOf(paths, digests);
 }
+/** What its links lead to from their new place. What lies in it itself is not there yet, and is judged as a file. */
+const endsOfLinks = (m: Pick<Move, 'from' | 'to'>): string[] =>
+  thingsUnder(m.from.real)
+    .filter((x) => x.isLink)
+    .map(({ real }) => {
+      const at = `${m.to.real}${real.slice(m.from.real.length)}`;
+      return endOf(resolve(dirname(at), readlinkSync(real)));
+    })
+    .filter((end) => existsSync(end));
 /** Those files of a workspace that hold text from outside, by their new places. */
 async function broughtIn(p: FileParts, m: Pick<Move, 'from' | 'to'>, ctx: ToolContext): Promise<Brought[]> {
   const found: Brought[] = [];
@@ -331,6 +342,8 @@ export interface Trashing {
   /** What a copy of each takes, and whether all of them can be kept so that Undo brings them back. */
   bytes: number[];
   isKept: boolean;
+  /** Whether that is because a named pipe or a socket lies in it, of which there is no copy. */
+  hasPipe: boolean;
 }
 export async function planTrash(p: FileParts, args: TrashArgs, ctx: ToolContext): Promise<Trashing> {
   const all = [...new Map(args.paths.map((x) => [x, movable(p, x, ctx)])).values()];
@@ -340,7 +353,7 @@ export async function planTrash(p: FileParts, args: TrashArgs, ctx: ToolContext)
   const sizes = all.map((r) => (r.inWorkspace === undefined ? sizeInside(r.real) : 0));
   const whole = sizes.reduce<number>((n, size) => n + (size ?? Infinity), 0);
   const isKept = whole <= MAX_KEPT_AT_ONCE && p.kept.hasRoomFor(whole);
-  return { all, files, trees, isKept, bytes: sizes.map((size) => size ?? 0) };
+  return { all, files, trees, isKept, hasPipe: sizes.includes(null), bytes: sizes.map((size) => size ?? 0) };
 }
 const thingsOf = ({ all, files, trees }: Trashing): JsonObject => ({
   ...{ paths: all.map((r) => r.real), files, trees, folderIds: folderIdsOf(all) },
@@ -372,7 +385,9 @@ export async function makeTrash(p: FileParts, args: TrashArgs, ctx: ToolContext)
       else {
         const [tree = '', bytes = 0] = [plan.trees[n], plan.bytes[n]];
         const { folderId } = at;
-        await p.kept.place({ kind: 'trash', runId: ctx.runId, folderId, path: at.real, tree, bytes }, act);
+        const { runId, signal, stopping } = ctx;
+        const stop = AbortSignal.any([signal, stopping]);
+        await p.kept.place({ kind: 'trash', runId, folderId, path: at.real, tree, bytes, stop }, act);
       }
       trashed.push(nameOf(at));
     } catch (given) {
@@ -384,8 +399,9 @@ export async function makeTrash(p: FileParts, args: TrashArgs, ctx: ToolContext)
     }
   }
   const isGone = trashed.length > 0 && !plan.isKept && plan.all.some((r) => r.folderId !== undefined);
+  const why = plan.hasPipe ? 'it holds a named pipe or a socket' : 'there was no room for it';
   const notes = [
-    ...(isGone ? ['No copy is kept for Undo, because there was no room for it. It is in the Trash.'] : []),
+    ...(isGone ? [`No copy is kept for Undo, because ${why}. It is in the Trash.`] : []),
     ...(failed.length === 0 ? [] : ['What failed is where it was. Nothing is ever deleted for good.']),
   ];
   const content = facts({ trashed, failed, ...(notes.length === 0 ? {} : { note: notes.join(' ') }) });

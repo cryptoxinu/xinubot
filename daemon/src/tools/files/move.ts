@@ -57,8 +57,11 @@ export function isSameEntry(a: string, b: string): boolean {
 /** Whether it stands there under this very name, letter by letter. */
 export const hasName = (path: string): boolean => readdirSync(dirname(path)).includes(basename(path));
 
-/** Moves a file or folder to a free name. At no moment is there none, and nothing that stands there is replaced. */
-export async function moveTo(from: string, to: string): Promise<void> {
+/**
+ * Moves a file or folder to a free name. At no moment is there none, and nothing that stands there is replaced. `stop`
+ * ends the copy to another disk; what is done in one step is done.
+ */
+export async function moveTo(from: string, to: string, stop?: AbortSignal): Promise<void> {
   try {
     const what = await lstat(from);
     if (what.isSymbolicLink())
@@ -82,7 +85,7 @@ export async function moveTo(from: string, to: string): Promise<void> {
     }
     await syncFolder(dirname(to));
   } catch (e) {
-    if (codeOf(e) === 'EXDEV') return acrossVolumes(from, to);
+    if (codeOf(e) === 'EXDEV') return acrossVolumes(from, to, stop);
     if (codeOf(e) === 'EEXIST' || codeOf(e) === 'ENOTEMPTY')
       throw new XinuError('conflict', `there is something at ${to} already; choose another name`);
     throw e instanceof XinuError ? e : pathError(e, from);
@@ -90,7 +93,7 @@ export async function moveTo(from: string, to: string): Promise<void> {
 }
 
 /** To another disk: a copy with all that belongs to it, whole and read back before the first one goes. For one file. */
-export async function acrossVolumes(from: string, to: string): Promise<void> {
+export async function acrossVolumes(from: string, to: string, stop?: AbortSignal): Promise<void> {
   if ((await lstat(from)).isDirectory())
     throw new XinuError(
       'invalid_argument',
@@ -98,7 +101,7 @@ export async function acrossVolumes(from: string, to: string): Promise<void> {
     );
   const temporary = join(dirname(to), `.${basename(to).slice(0, 60)}.${randomUUID()}.new`);
   try {
-    await copyTree(from, temporary);
+    await copyTree(from, temporary, stop);
     const file = await openReal(temporary, constants.O_RDONLY);
     try {
       await file.sync();

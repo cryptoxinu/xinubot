@@ -85,6 +85,8 @@ export interface Placing {
   bytes?: number;
   /** The folders that were made for it. Undo takes them away again when they are empty. */
   madeFolders?: readonly MadeFolder[];
+  /** Of `trash`: ends the copy, and then nothing goes there. */
+  stop?: AbortSignal;
 }
 const rowOf = (r: Record<string, unknown>): Row => ({
   ...{ id: Number(r['id']), runId: String(r['run_id']), folderId: String(r['folder_id']) },
@@ -224,7 +226,7 @@ export class KeptFiles {
     this.#busy.add(row.id);
     try {
       FAULT: await faultAt('kept_after_row');
-      if (c.kind === 'trash') await keepCopy(this.#p.folder, row);
+      if (c.kind === 'trash') await keepCopy(this.#p.folder, row, c.stop);
       await act();
       FAULT: await faultAt('kept_after_place');
     } finally {
@@ -554,6 +556,8 @@ export class KeptFiles {
         const why = this.#closed(row);
         at = 'writing';
         if (why !== null) return waits(why);
+        if (row.kind !== 'trash' && this.#isBackSince(row))
+          return row.kind === 'move' ? { state: 'left', why: 'moved' } : { state: 'undone', why: null };
         const became = await putPlaceBack(row, {
           ...{ kept: this.#p.folder, toTrash: this.#p.toTrash },
           aside: (path) =>
@@ -564,6 +568,7 @@ export class KeptFiles {
         if (became.state === 'undone') await removeMade(row.madeFolders, this.#p.log);
         return became;
       }
+      if (this.#isBackSince(row)) return { state: 'undone', why: null };
       const old = row.oldBlob;
       if (row.temporary !== null && old !== null) await this.#clear(row, { ours: old, old: row.newDigest });
       const now = await this.#digestAt(row);
@@ -601,6 +606,17 @@ export class KeptFiles {
       }
       return waits(whyOf(e));
     }
+  }
+
+  /**
+   * Whether what stood in its place before is there again, because an older move or the Trash was taken back after this
+   * one. It can have the same bytes, and it is the owner's own.
+   */
+  #isBackSince(row: Row): boolean {
+    const at = row.movedTo ?? row.path;
+    return this.#where("kind IN ('move', 'trash') AND state = 'undone'").some(
+      (r) => r.id < row.id && (r.askedAt ?? 0) >= row.createdAt && isIn(at, r.path),
+    );
   }
 
   async #bytes(blob: string): Promise<Uint8Array> {

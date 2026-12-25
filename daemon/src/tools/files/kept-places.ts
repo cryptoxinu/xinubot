@@ -4,7 +4,7 @@ import { basename, dirname, join } from 'node:path';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import { isIn } from '../paths/guard.ts';
-import { copyTree, removeTree } from './copy-tree.ts';
+import { copyTree, removeTree, requireNoStop } from './copy-tree.ts';
 import type { Row, State, Why } from './kept-words.ts';
 import { hasName, isSameEntry, moveTo } from './move.ts';
 import { nameBeside } from './safe-write.ts';
@@ -62,12 +62,13 @@ export const copyOf = (kept: string, row: Pick<Row, 'id' | 'path'>): string =>
   join(kept, String(row.id), basename(row.path));
 
 /** Before it goes to the Trash. The Trash itself is closed to programs without a right to the whole disk. */
-export async function keepCopy(kept: string, row: Row): Promise<void> {
+export async function keepCopy(kept: string, row: Row, stop?: AbortSignal): Promise<void> {
   const copy = copyOf(kept, row);
   await mkdir(dirname(copy), { recursive: true, mode: 0o700 });
-  await copyTree(row.path, copy);
+  await copyTree(row.path, copy, stop);
   if ((await treeDigest(copy)) !== row.newDigest)
     throw new XinuError('conflict', `${row.path} has changed meanwhile. Nothing was moved`);
+  requireNoStop(stop);
 }
 
 /** What the files say has become of the act, or null when nothing was done. */
@@ -102,9 +103,11 @@ export async function putPlaceBack(row: Row, o: BackParts): Promise<Became> {
     return done;
   }
   if (isThere(row.path)) {
-    const isBack = row.kind === 'move' ? !isThere(from) : (await treeDigest(row.path)) === row.newDigest;
-    if (isBack) return done;
-    if (!isThere(from) || !isFolder(from)) return left('taken');
+    const isGone = !isThere(from);
+    // A kill can have come right after it went back. Else the owner has put it away, and this is another one.
+    if ((row.kind === 'trash' || isGone) && (await treeDigest(row.path)) === row.newDigest) return done;
+    if (isGone && row.kind === 'move') return left('moved');
+    if (isGone || !isFolder(from)) return left('taken');
     await putAside(row.path, o);
   }
   if (!isThere(from)) return { state: 'undo', why: row.kind === 'move' ? 'gone' : 'lost' };

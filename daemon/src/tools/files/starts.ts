@@ -16,6 +16,10 @@ import {
  * asking for that. `later`: somebody has to run it, as a script or a Makefile. Undefined: a document that is only read.
  */
 export type Starts = 'itself' | 'later';
+export function strictest(all: Iterable<Starts | undefined>): Starts | undefined {
+  const found = new Set(all);
+  return found.has('itself') ? 'itself' : found.has('later') ? 'later' : undefined;
+}
 
 /** Folders whose files git, an editor, an agent or macOS takes up by itself. */
 const STARTING_FOLDERS = new Set([
@@ -153,6 +157,11 @@ export function startsAfterMove({ from, to, inside = '' }: Moved): Starts | unde
 const isSamePlace = (from: string, to: string): boolean =>
   dirname(from) === dirname(to) && kindOf(from) === kindOf(to);
 
+/** Files that are packed into one and only unpacked or read, never run. A `.jar` or an `.xpi` is another thing. */
+const ARCHIVES = new Set([
+  ...['.zip', '.rar', '.7z', '.tar', '.gz', '.tgz', '.bz2', '.xz', '.zst'],
+  ...['.cbz', '.cbr', '.cb7', '.cbt'],
+]);
 const BUILD_NAMES = new Set(BUILDS.map(folded));
 /** The ending, or the whole name where that says what a program does with it. In a folder like `.git` any name can. */
 function kindOf(real: string): string {
@@ -162,7 +171,8 @@ function kindOf(real: string): string {
     [BUILD_NAMES.has(name), STARTING_NAMES.test(name), SETTINGS.test(name)].includes(true) ||
     ORDERS.test(basename(name, kind)) ||
     ORDER_FOLDERS.test(name);
-  return isNamed || (kind === '' && startsItself(real)) ? name : `*${kind}`;
+  if (isNamed || (kind === '' && startsItself(real))) return name;
+  return ARCHIVES.has(kind) ? '*archive' : `*${kind}`;
 }
 /** What a program goes by: the kind, and the folders that make a text an order. */
 const marksOf = (real: string): Set<string> =>

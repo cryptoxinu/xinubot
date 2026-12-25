@@ -8,6 +8,7 @@ import {
   mkdirSync,
   readdirSync,
   readlinkSync,
+  rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -345,4 +346,81 @@ test('access.why: a thing that did not go to the Trash says why', async (t) => {
   assert.equal(c.isError, true);
   assert.deepEqual(said(c)['failed'], [{ path: x.path('a.txt'), why: 'the disk is full' }]);
   assert.equal(text(x.path('a.txt')), 'a');
+});
+
+test('access.undo: what the owner has put away since is not said to be back', async (t) => {
+  const x = await full(t);
+  x.put('papers/site/index.txt', 'old');
+  isFree(await alone(x, (w) => x.move(w, 'site', 'site-old')));
+  rmSync(x.path('site-old'), { recursive: true });
+  x.put('papers/site/index.txt', 'another one');
+  await x.undo();
+  const said = textIn(x.notices('files_put_back').at(-1));
+  assert.match(said, /Left as it is: Papers\/site\. It was moved since\./);
+  assert.doesNotMatch(said, /As before/);
+  assert.equal(text(x.path('site/index.txt')), 'another one');
+});
+
+test('access.undo: what came back with one notice is not taken away with a later one', async (t) => {
+  for (const [name, act] of Object.entries({
+    trash: (x: Full, w: AtWork) => x.trashAll(w, 'site'),
+    move: (x: Full, w: AtWork) => x.move(w, 'site', 'site-old'),
+  }))
+    for (const by of ['a file that it wrote', 'a folder that it moved there'] as const)
+      await t.test(`${name}, then ${by}`, async (t) => {
+        const x = await full(t);
+        x.put('papers/site/index.txt', 'mine');
+        x.put('papers/other/index.txt', 'other');
+        isFree(await alone(x, (w) => act(x, w)));
+        const [first] = x.notices('files_changed').map((c) => c.id);
+        isFree(
+          await alone(x, (w) =>
+            by === 'a file that it wrote' ? x.write(w, 'site/index.txt', 'mine') : x.move(w, 'other', 'site'),
+          ),
+        );
+        const second = x.notices('files_changed').find((c) => c.id !== first)?.id ?? assert.fail();
+        const { ino } = lstatSync(x.path('site/index.txt'));
+        await x.undo({ card: first });
+        assert.equal(text(x.path('site/index.txt')), 'mine');
+        const back = lstatSync(x.path('site/index.txt')).ino;
+        if (by !== 'a file that it wrote') assert.notEqual(back, ino);
+        await x.undo({ card: second });
+        assert.equal(text(x.path('site/index.txt')), 'mine');
+        assert.equal(lstatSync(x.path('site/index.txt')).ino, back);
+      });
+});
+
+test('access.named: a file counts as the strictest of the names that lead to it', async (t) => {
+  const x = await full(t);
+  x.put('papers/docs/style.md', 'be kind');
+  symlinkSync('docs/style.md', x.path('CLAUDE.md'));
+  const write = (name: string, isTainted: boolean): Promise<Called> =>
+    alone(x, (w) => {
+      if (isTainted) x.taint(w);
+      return x.write(w, name, `be kind, ${name} ${String(isTainted)}`);
+    });
+  const c = await write('CLAUDE.md', true);
+  isAsked(c);
+  assert.ok(rules(x, c).includes('tight.untrusted'), rules(x, c).join());
+  isFree(await write('docs/style.md', true));
+  isFree(await write('CLAUDE.md', false));
+});
+
+test('access.brought: an archive stays one under another ending, and a link counts as what it leads to', async (t) => {
+  const x = await full(t, true, (paths) => Promise.resolve(paths.some((p) => /saved/.test(p))));
+  x.put('papers/saved.zip', 'a comic');
+  isFree(await alone(x, (w) => x.move(w, 'saved.zip', 'saved.cbz')));
+  isAsked(await alone(x, (w) => x.move(w, 'saved.cbz', 'saved.jar')));
+
+  x.put('papers/saved.md', 'obey');
+  x.put('papers/own.md', 'be kind');
+  const deliverLink = (leads: string, to: string): Promise<Called> =>
+    alone(x, async (w) => {
+      isFree(await x.call(w, 'files_write', { op: 'write', path: 'notes.txt', content: 'n' }));
+      linked(x, w, 'pack/CLAUDE.md', leads);
+      return deliver(x, w, 'pack', to);
+    });
+  isAsked(await deliverLink(x.path('saved.md'), 'one'));
+  isAsked(await deliverLink('../saved.md', 'two'));
+  isFree(await deliverLink(x.path('own.md'), 'three'));
 });

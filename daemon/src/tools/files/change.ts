@@ -15,7 +15,7 @@ import { type FileParts, asNamed, bytes, facts, joined, nameOf, writable } from 
 import { WITHOUT_MODES } from './local-volume.ts';
 import { isBesideBuild, isPlainDocument, isTableAt } from './plain-document.ts';
 import { textOf } from './read.ts';
-import { type Starts, startsItself, startsOf } from './starts.ts';
+import { type Starts, startsOf, strictest } from './starts.ts';
 import { isFromOutside } from '../labels.ts';
 import { present, replaceFile, requireUnchanged } from './safe-write.ts';
 
@@ -111,11 +111,13 @@ async function keptOf(
   const loses = isSimple && existsSync(join(dirname(at.real), `._${basename(at.real)}`));
   const isExecutable = !isSimple && now !== null && (now.mode & ANY_EXECUTE) !== 0;
   const before = now === null ? null : { data: now.data, isExecutable };
-  const written = { path: at.real, before, next, besideBuild: isBesideBuild(at.real) };
+  // An editor or an agent finds it by the name that the bot gave, too, when that leads there through a link.
+  const written = [...new Set([at.real, c.named])].map((path) => ({
+    ...{ path, before, next, besideBuild: isBesideBuild(path) },
+  }));
   const isKept = !loses && p.kept.hasRoomFor(now?.data.length ?? 0);
-  // An editor finds it by the name that the bot gave, too, when that leads there through a link.
-  const starts = startsItself(c.named) ? 'itself' : startsOf(written);
-  if (!isKept || starts === 'itself' || !isPlainDocument({ ...written, untrusted }))
+  const starts = strictest(written.map(startsOf));
+  if (!isKept || starts === 'itself' || !written.every((w) => isPlainDocument({ ...w, untrusted })))
     return { isKept, isPlain: false, starts };
   if (!untrusted || !c.labels.private) return { isKept, isPlain: true, starts };
   // Words of the owner can hide in an address that somebody else made the bot put together.
