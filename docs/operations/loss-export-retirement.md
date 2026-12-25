@@ -7,6 +7,7 @@ works from another device alone. The rules behind it are SEC-125 and R-276 in `d
 ## Before anything happens
 
 - A backup runs every night to a place that is not the Mac. The recovery key is on paper, somewhere else.
+- Two volumes of one external disk are lost together, and a cloud folder on this Mac counts as this Mac's own disk.
 - You have restored once on a clean account with trial data, and you repeat that every 90 days.
 - This page was printed after the last account or device was added.
 
@@ -63,12 +64,15 @@ Then:
 
 ## 4. Restore
 
-1. On the new or cleaned Mac, after `set-up-once.md`: in Xinu Host open "Backup" and choose "I Have a Backup…". Pick the
-   folder, and type the recovery key from paper.
+1. On the new or cleaned Mac, after `set-up-once.md`: in Xinu Host open "Backup" and choose "Restore from a Backup…".
+   Pick the folder, and type the recovery key from paper. On a Mac that still has the key you are not asked for it.
 2. Xinu Bot asks whether the old Mac is gone. Say so only when it is: two at once would both act for you.
 3. It checks the set and the list of deletions that belongs to it, and applies those deletions before it shows anything.
    A power cut or a restart in the middle does no harm; it goes on by itself.
 4. If some files in the set are damaged, it names them and asks whether to go on without them. An older set may have them.
+   "Cannot be read right now" is something else: connect the disk again, or answer the question of macOS on the screen.
+   What was on this Mac before is put aside and not deleted. "Stop Restoring…" brings it back, and once the restore is
+   done you delete it yourself under "Backup".
 5. It starts **paused** and says what is not as it was. Pair your phone first, sign in to your accounts again, and look at
    what was waiting to be sent. Nothing old is sent by itself.
 6. If the list of deletions is missing, Xinu Bot stays paused and uses no outside service until your other devices

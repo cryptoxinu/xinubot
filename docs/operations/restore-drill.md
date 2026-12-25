@@ -32,7 +32,7 @@ On a Mac account that holds nothing of yours, and never beside a running Xinu Bo
 
 **Then, on the clean account:**
 
-6. Install as in `set-up-once.md`. Open "Backup", choose "I Have a Backup…", and type the key from the paper.
+6. Install as in `set-up-once.md`. Open "Backup", choose "Restore from a Backup…", and type the key from the paper.
 7. Say that the old Mac is gone. It is: you have stopped it.
 8. While it works, end Xinu Host once by force and open it again. It has to go on by itself.
 9. Read what it says has changed, and choose "I Have Read This".

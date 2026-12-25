@@ -6777,3 +6777,15 @@ the environment of another program with the rules of the shell (LK-10). Measured
    (`csops`), for which there is no rule.
 
 Tests: `other_processes.*` (L07), again on each release of macOS (ST-34).
+
+**R-546. Where the backups go is the owner's choice, and the devices hear of it.** Whoever holds the folder and the key
+holds everything that is in the backups. An audit found that anybody who sat at an unlocked Mac could choose another folder
+or have a new key shown, without a question and without a trace elsewhere (BR-4). Settled:
+
+1. Choosing or changing the backup folder, showing or making the recovery key, and turning the backups off each ask at the
+   Mac for Touch ID or its password, as the other changes in Xinu Host do. The question names the folder.
+2. Each of them tells the owner's devices with a notice. It says what was done, and that somebody else did it when the owner
+   did not. The notice of a new folder also says when a new key goes with it.
+3. No tool, no bot and no command has a way to any of the three.
+
+Tests: `backup.told` (L34), `BackupModelTests` and `HealthTests` (Swift).
