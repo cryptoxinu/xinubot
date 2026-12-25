@@ -71,7 +71,13 @@ test('R-542: it says that the copy is missing, or that the data is not back yet'
   assert.equal((await mac.status()).state?.reason, 'no_copy');
   await mac.down();
 
-  writeFileSync(join(mac.root, 'update', 'back.json'), JSON.stringify({ v: 1 }));
+  writeFileSync(
+    join(mac.root, 'update', 'back.json'),
+    JSON.stringify({
+      ...{ v: 1, step: 'agreed', from: '1.1.0', to: '1.0.0', startedAt: 1, minEpoch: 2 },
+      ...{ swaps: true, dataFrom: 1 },
+    }),
+  );
   await mac.inRescue();
   assert.equal((await mac.status()).state?.reason, 'not_restored');
   await mac.down();

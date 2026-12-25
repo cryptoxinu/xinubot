@@ -52,6 +52,11 @@ export interface LedgerParts {
   identity: () => IdentityKey;
   audit: () => AuditSink;
   purger: () => Pick<Purger, 'entries' | 'reapply'> | null;
+  /**
+   * The database is only a copy, on which a daemon waits for the owner's word (L86). Nobody can read content there, and it
+   * goes: what a line removes is removed from the data itself, when that is back.
+   */
+  isCopy: boolean;
   /** Does what a line on trust says, where the database lacks it. */
   end: (t: Tx, e: TrustEntry) => void;
   backups: () => { halt(): Promise<void>; copyLedger(): Promise<void> } | null;
@@ -313,6 +318,7 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
         this.#p.store().tx((t) => by.again(t, entry, this.#lineOf(entry)));
         return { remaining: [], unresolved: [] };
       }
+      if (this.#p.isCopy) return { remaining: [], unresolved: [] };
       const purger = this.#p.purger();
       if (purger === null) throw new XinuError('unsupported', 'nobody here can remove anything');
       return await purger.reapply(entry);

@@ -6,7 +6,7 @@ import { Ledger } from './ledger.ts';
 import { endTrust } from './trust.ts';
 
 /** Before the part that purges (L12) and before anything listens. */
-export function ledgerModule(o: { dir: DataDir }): DaemonModule {
+export function ledgerModule(o: { dir: DataDir; isCopy?: boolean }): DaemonModule {
   let ledger: Ledger | null = null;
   return {
     name: 'ledger',
@@ -19,6 +19,7 @@ export function ledgerModule(o: { dir: DataDir }): DaemonModule {
         identity: () => h.port('identity'),
         audit: () => h.port('audit'),
         purger: () => h.optional('purger'),
+        isCopy: o.isCopy ?? false,
         backups: () => h.optional('backupService'),
         updates: () => h.optional('updates'),
         pause: () => h.port('engine').pause('ledger'),

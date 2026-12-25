@@ -35,8 +35,8 @@ interface Updating {
   state(): string | undefined;
   /** Until the daemon has said "install": what comes then is the work of Xinu Host. */
   asksToInstall(): Promise<void>;
-  /** Xinu Host has put the new build in its place, and starts it. `turns`: what the model says from then on. */
-  asNew(turns?: Turn[]): Promise<WholeDaemon>;
+  /** Xinu Host has put the new build in its place, and starts it. */
+  asNew(): Promise<WholeDaemon>;
   /** The same build starts again, and what begins before its part for updates needs until `turn`. */
   asBefore(turn: Promise<void>): Promise<WholeDaemon>;
 }
@@ -84,10 +84,9 @@ async function updating(
   const again = async (
     version: string,
     more: Parameters<typeof wholeDaemon>[2] = {},
-    next = turns,
   ): Promise<WholeDaemon> => {
     await d.stop();
-    runs = await wholeDaemon(t, next, {
+    runs = await wholeDaemon(t, turns, {
       ...{ ...o, ...more, web, update: { ...update, version } },
       again: { root: d.root, secrets: Object.fromEntries(d.mac.secrets) },
     });
@@ -105,10 +104,10 @@ async function updating(
       });
     },
     asksToInstall: () => until('install', () => asked.some((a) => a.startsWith('install'))),
-    async asNew(next) {
+    async asNew() {
       await d.stop();
       Object.assign(seen, { state: 'good', from: '1.0.0', to: '1.1.0', previous: '1.0.0' });
-      return again('1.1.0', {}, next);
+      return again('1.1.0');
     },
     asBefore: (turn) =>
       again('1.0.0', {
@@ -182,7 +181,8 @@ function takesPhone(n: WholeDaemon, d: WholeDaemon): void {
 
 test('R-542: what waits for the yes of the owner waits over the update, and goes on with it on the new build', async (t) => {
   const post = postTool();
-  const u = await updating(t, [POST], { tools: [post] });
+  // The account of the model leads to the same place on both builds.
+  const u = await updating(t, [POST, says('It is sent.')], { tools: [post] });
   const { d } = u;
   const { runId } = await d.phone.send(await d.thread(), 'Tell them.');
   assert.equal(await d.settled(runId as string), 'needs_owner');
@@ -190,7 +190,7 @@ test('R-542: what waits for the yes of the owner waits over the update, and goes
   await u.asksToInstall();
   assert.equal(metaOf(d, 'paused'), '1');
   assert.equal(d.rows('SELECT state FROM runs WHERE id = ?', runId as string)[0]?.['state'], 'needs_owner');
-  const n = await u.asNew([says('It is sent.')]);
+  const n = await u.asNew();
   await isGood(n);
   takesPhone(n, d);
   assert.equal(post.ran.length, 0);

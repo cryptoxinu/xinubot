@@ -77,7 +77,7 @@ export const modules = (o: {
     { module: engineModule({ folder: o.dir.root }), whenPaused: true },
     // The ledger is that of the data folder itself, also while the rest works on a copy of it.
     {
-      module: ledgerModule({ dir: o.waits === undefined ? o.dir : dataDir(o.waits.root) }),
+      module: ledgerModule(o.waits === undefined ? o : { dir: dataDir(o.waits.root), isCopy: true }),
       whenPaused: true,
     },
     // Of the copy of a daemon that waits nothing is purged, as its line in the ledger would end the way back, and a backup

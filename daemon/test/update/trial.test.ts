@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -112,10 +112,12 @@ test('R-542: a purge during the trial leaves the copy that the way back needs, s
   await mac.takes();
   await mac.up();
   await mac.rests('trial');
-  const copy = join(mac.root, 'previous', 'snapshot', 'snapshot.json');
-  assert.ok(existsSync(copy));
+  const copy = join(mac.root, 'previous', 'snapshot');
+  const files = (): string[] => readdirSync(copy, { recursive: true, encoding: 'utf8' }).sort();
+  const held = files();
+  assert.ok(held.includes('xinu.db'));
   await mac.purge(said);
-  assert.ok(existsSync(copy), 'the copy is held');
+  assert.deepEqual(files(), held, 'the whole copy is held');
   assert.match(await mac.told('update_holds_copy'), /still has it/);
 
   // The new build falls. The one before waits, gets its data back, and the ledger takes the same out of it.
