@@ -7,7 +7,7 @@ import type { CallContext, Clock } from '../ports.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../runtime/turn-handlers.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { Cause, Started, Target } from './acts.ts';
-import { type CardParts, houseCard } from './cards.ts';
+import { type CardParts, type Happened, houseCard, setBackLine } from './cards.ts';
 import { type Act, type Command, type RunScene, houseCommands } from './commands.ts';
 import { Doings, type Group, setBack, spaceOf } from './doing.ts';
 import type { House } from './house.ts';
@@ -211,7 +211,12 @@ export class HouseTalk {
     if (undo === undefined) throw new XinuError('invalid_argument', 'there is nothing to take back');
     if (undo.until <= this.#p.clock.now())
       throw new XinuError('conflict', 'the time to take it back is over');
-    const says = { sent: 'Setting it back.', done: 'Set back as it was.' };
+    // Of a value that was old when the act began he has not seen what it was, so it is said.
+    const old = new Set(undo.before.flatMap((b) => (b.at === undefined ? [] : [b.part])));
+    const says = {
+      sent: 'Setting it back.',
+      done: (all: readonly Happened[]) => setBackLine(all.filter((h) => old.has(h.part.id))),
+    };
     const groups = [{ targets: setBack(t, undo.before), says }];
     let final: HouseCard | null = null;
     this.#doings.begin(t, { groups, cause, isUndo: true }, (c) => {

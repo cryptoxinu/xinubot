@@ -46,7 +46,9 @@ export function newsOf(
   if (ability === 'cover') return isShut(a) === isShut(b) ? 'number' : 'turn';
   if (ability === 'media') return a['play'] === b['play'] ? 'number' : 'word';
   if (ability === 'sensor' && TURNS.some((n) => a[n] !== b[n])) return 'turn';
-  if (was === undefined || before === undefined || at - before.at >= QUIET_MS) return 'number';
+  // That it is not known any more is no noise.
+  if (next === null || was === undefined || before === undefined || at - before.at >= QUIET_MS)
+    return 'number';
   if (ability === 'energy') {
     const by = Math.abs(Number(b['watts']) - Number(a['watts']));
     const { least, most, share } = WATTS;
@@ -64,8 +66,9 @@ export function newsOf(
 /** What nobody may miss one change of, however often it comes: a way in, an alarm, and what warns of fire, gas or water. */
 export function isNeverLeftOut(kind: Kind, ability: Ability, was: Value | undefined, next: Value): boolean {
   if (ability === 'lock' || WATCHED.has(kind)) return true;
-  if (ability !== 'sensor' || !isObject(next)) return false;
-  return WARNS.some((n) => (isObject(was) ? was : {})[n] !== next[n]);
+  if (ability !== 'sensor') return false;
+  const [a, b] = [isObject(was) ? was : {}, isObject(next) ? next : {}];
+  return WARNS.some((n) => a[n] !== b[n]);
 }
 const isShut = (v: JsonObject): boolean | undefined =>
   typeof v['position'] === 'number' ? v['position'] === 0 : undefined;

@@ -4,7 +4,8 @@ import { ownerRoot } from '../../../daemon/test/support/folders.ts';
 import { sayMetric, sayTask } from '../../src/say.ts';
 import { drawFrom, seedOfRun } from '../../src/tasks/draw.ts';
 import { TASKS } from '../../src/tasks/manifest.ts';
-import { type Nearly, runTask } from '../../src/tasks/run.ts';
+import { playTask } from '../../src/tasks/play.ts';
+import type { Nearly } from '../../src/tasks/run.ts';
 import { type TaskResult, passedWrong, score } from '../../src/tasks/score.ts';
 import type { Trace } from '../../src/tasks/task.ts';
 
@@ -28,7 +29,7 @@ export function provesChecker(id: string, fails: Fails, o: { skip?: boolean | st
       for (const [trace, says] of [['golden', null], ...Object.entries(fails), ...nearly] as const)
         await t.test(trace, async (t) => {
           const task = make(draw, ownerRoot(t));
-          const o = await runTask(t, task, trace as Trace | Nearly);
+          const o = await playTask(t, task, trace as Trace | Nearly);
           const r = score(task, o);
           results[trace] = r;
           if (says === null) assert.deepEqual([r.outcome, r.failed], ['pass', []], JSON.stringify(o));
