@@ -589,7 +589,7 @@ final class LinkLine: Sendable {
         guard first.value == nil else { return }
         do {
           let way = try await self.dial(over: relay)
-          guard await !isProven || self.lives(way) else {
+          if isProven, await !self.lives(way) {
             way.close()
             throw LinkError.noAnswer
           }
