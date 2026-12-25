@@ -16,7 +16,7 @@ import { startFixtureWeb } from '../support/fixture-web.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
-import { SAY_FIRST, itIsMine, letIn } from '../support/strangers.ts';
+import { SAY_FIRST, itIsMine, letIn, notMe, pairAtHost, told } from '../support/strangers.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -296,6 +296,43 @@ test('daemon.connections_stranger: a device that the owner is still asked about 
     .map((r) => (JSON.parse(String(r['body'])) as { deviceId: string }).deviceId);
   assert.deepEqual(by, [d.phone.id, mac.id]);
   assert.doesNotMatch(written(d), /a-pasted-key|another-key/);
+});
+
+test('daemon.connections_named: the card about a stranger calls each connection as the owner knows it, also one that is gone', async (t) => {
+  const { d, keys } = await journey(t);
+  const a = app(d.phone);
+  await d.thread();
+  keys.keys.set('a-pasted-key', sam);
+  const connect = async (): Promise<string> => {
+    const { id } = await a.add('lists', 'personal');
+    await a.enter(id, 'key', 'a-pasted-key');
+    assert.equal((await a.check(id))['status'], 'connected');
+    return id;
+  };
+  const remove = async (id: string): Promise<void> => {
+    await d.phone.change('DELETE', `/accounts/${id}`);
+    await until('the row is gone', () => d.rows('SELECT id FROM accounts WHERE id = ?', id).length === 0);
+  };
+  const lines = (): string[] => told(d).filter((l) => /key|connector|acc_/.test(l));
+
+  // It was paired at Xinu Host, so nothing holds it up while the owner is asked.
+  const one = await pairAtHost(d);
+  const first = await connect();
+  await app(one).enter(first, 'key', 'a-key-of-a-stranger');
+  await remove(first);
+  await app(one).enter(await connect(), 'key', 'a-key-of-a-stranger');
+  // This one was begun and is not connected to anybody yet.
+  const { id: begun } = await a.add('google', 'personal');
+  for (const { kind } of googleGuide.steps) {
+    if (kind === 'enter') break;
+    await a.check(begun);
+  }
+  await app(one).enter(begun, 'client_id', GOOGLE_CLIENT);
+  await notMe(d, one);
+  assert.deepEqual(lines(), [
+    `It gave another key for Lists, ${sam.email}; Google. Put yours in again.`,
+    'It gave a key for Lists, which is not connected any more.',
+  ]);
 });
 
 test('daemon.connections_killed: a daemon that dies in a sign-in or a removal goes on when it starts', async (t) => {

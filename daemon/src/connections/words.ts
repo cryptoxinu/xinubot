@@ -1,13 +1,23 @@
 import { descriptorNamed, suiteOf } from './registry.ts';
-import { type Account } from './types.ts';
+import { type Account, type ConnectionDescriptor } from './types.ts';
 import { stateOf } from './rows.ts';
 
 // The few sentences that the daemon itself writes. The apps have those of the page and of the sign-in card.
 
 /** What the owner calls the service of this row. */
 export function nameOf(a: Account): string {
-  const { service } = stateOf(a);
-  return suiteOf(service)?.name ?? descriptorNamed(service)?.name ?? a.label;
+  return serviceName(stateOf(a).service) ?? a.label;
+}
+export const serviceName = (service: string): string | undefined =>
+  suiteOf(service)?.name ?? descriptorNamed(service)?.name;
+/** What the page says under the name of the service: the address of the account, mostly. */
+export const lineOf = (a: Account, d: ConnectionDescriptor | null | undefined): string =>
+  d?.line?.(a) ?? stateOf(a).shown ?? a.label;
+/** The connection in one line of a card: "Google, you@example.com". */
+export function calledOf(a: Account): string {
+  const [name, line] = [nameOf(a), lineOf(a, descriptorNamed(stateOf(a).service))];
+  // Part of it is what the service said, and the card has one line for each thing.
+  return (line === name ? name : `${name}, ${line}`).replace(/\s+/g, ' ');
 }
 export const removeByOf = (a: Account): string | undefined => {
   const { service } = stateOf(a);
