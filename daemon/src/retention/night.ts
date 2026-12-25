@@ -1,3 +1,4 @@
+import { COUNTED } from '../engine/nights.ts';
 import type { ActionPurge } from '../engine/types.ts';
 import { dayStart, monthOf, ownerZone } from '../engine/zone.ts';
 import type { Logger } from '../log.ts';
@@ -56,12 +57,20 @@ export function nightOf(p: NightParts): Night | null {
   return { ...p, now, last, zone, before };
 }
 
-export function noteNight(p: Pick<NightParts, 'store'>, at: number): void {
+/** `counted`: the night before, once this one has counted. One that does not count takes back what lies ahead of it. */
+export function noteNight(p: Pick<NightParts, 'store'>, at: number, counted?: number): void {
   p.store().tx((t) => {
-    t.prepare(
+    const put = t.prepare(
       `INSERT INTO meta (key, value, created_at) VALUES (?1, ?2, ?3)
        ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-    ).run([LAST, String(at), at]);
+    );
+    put.run([LAST, String(at), at]);
+    if (counted !== undefined) put.run([COUNTED, String(counted), at]);
+    else
+      t.prepare('UPDATE meta SET value = ?1 WHERE key = ?2 AND CAST(value AS INTEGER) > ?1').run([
+        at,
+        COUNTED,
+      ]);
   });
 }
 

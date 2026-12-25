@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { watchFaults } from '../../src/engine/fault.ts';
 import { XinuError } from '../../src/errors.ts';
+import { noteNight } from '../../src/retention/night.ts';
 import { cardRecord } from '../../src/store/index.ts';
 import { cardWaits } from '../../src/store/inbox.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
@@ -303,6 +304,12 @@ test('kept.bound', async (t) => {
     // The same bytes are there once.
     await change(run(), 'c2', 'cccccccccc').catch(() => undefined);
     await s.clock.jump(6 * DAY + 1);
+    assert.deepEqual(
+      [keeper.hasRoomFor(0), keeper.hasRoomFor(1)],
+      [true, false],
+      'the clock alone frees none',
+    );
+    noteNight({ store: () => s.store }, s.clock.now(), s.clock.now());
     assert.deepEqual([keeper.hasRoomFor(20), keeper.hasRoomFor(21)], [true, false]);
     await change(run(), 'd', 'dddddddddd');
     assert.deepEqual(names().slice(0, 2).includes('a'), false);
