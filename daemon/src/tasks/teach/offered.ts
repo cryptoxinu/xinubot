@@ -4,7 +4,7 @@ import { sentencesOf } from '../../memory/pass/own-words.ts';
 import { chip } from '../../vault/chip.ts';
 import type { Source } from '../../vault/items.ts';
 import { nameIn, theirs } from '../../vault/replaced.ts';
-import { saysUse } from '../route/using.ts';
+import { namesALogin, saysUse } from '../route/using.ts';
 import type { Placed } from './keep.ts';
 import type { Said } from './said.ts';
 
@@ -73,12 +73,14 @@ const waits = (r: Reader, item: string, source: string): boolean =>
     )
     .get([item, source]) !== undefined;
 
-const SPEAKS_OF_IT =
-  /(?<!\p{L})(?:password|passcode|passwort|contraseña|mot de passe|code|key|login|number|kept yours)(?!\p{L})/iu;
+/** "Flight number KL1601 or the other one?" is of the flight, so only words for a password or a login count (TK-38). */
+const speaksOfIt = (words: string): boolean =>
+  namesALogin(words) || /(?<!\p{L})kept yours(?!\p{L})/iu.test(words);
 /**
  * "Yes, take that one.", right after the line that offers a password of somebody else: what a tap on "Use this one"
- * does. Code does it when the offer is what was said last, or when the owner names the thing; where the bot has said
- * something else since, a card asks, and after a question of the bot these words answer that (R-529, point 5).
+ * does. Code does it when the offer is what was said last, or when the owner says "password" or "login"; where the bot
+ * has said something else since, a card asks, and after a question of the bot these words answer that (R-529, point 5).
+ * `isAll`: the message says this and nothing more. Beside a card it can be of something else, so a model answers it too.
  */
 export function usesIn(
   r: Reader,
@@ -102,7 +104,7 @@ export function usesIn(
   const [first] = meant;
   if (first === undefined) return null;
   const end = sentencesOf(first.after).at(-1)?.text ?? '';
-  const isLast = end === '' || SPEAKS_OF_IT.test(end);
+  const isLast = end === '' || speaksOfIt(end);
   if (!use.isNamed && !isLast && end.endsWith('?')) return null;
   const isSure = use.says === 'sure' && meant.length === 1 && (use.isNamed || isLast);
   const { start, end: to } = use;
@@ -110,5 +112,5 @@ export function usesIn(
     ...{ messageId: only.messageId, start, end: to, home: 'vault', sure: true },
     uses: { offers: meant, isSure },
   };
-  return { placed, isAll: use.isAll };
+  return { placed, isAll: use.isAll && isSure };
 }

@@ -94,7 +94,8 @@ test('dictated: the text itself teaches nothing, whoever takes it for more (R-52
 });
 
 /** A teaching whose lasting word stands right after a colon: how something is to be done, and no text for anybody. */
-const COLON_TEACHES = `Answer the neighbours: always friendly, never longer than two lines.
+const COLON_TEACHES = `Reply to this kind of mail: always in French.
+Answer the neighbours: always friendly, never longer than two lines.
 Post to the club page: never without a photo.
 Reply to my landlord: from now on only in writing.
 Write the weekly letter to the team: always with three points.
@@ -107,6 +108,7 @@ Tell the kids at breakfast: always the weather first.`.split('\n');
 /** Said to somebody else, in words that would be a rule for a bot. */
 const CALLED_A_TEXT = `Send the neighbours this message: always shut the gate.
 Write this sentence on the board: never run in the hall.
+Reply to Ida with this message: always bring a coat.
 Tell the kids the following: always wash your hands.
 Text the sitter: "Always call before noon."`.split('\n');
 
@@ -162,11 +164,13 @@ test('dictated.not_lost: the whole daemon keeps a teaching with a colon, and not
     },
   });
   const rules = (): string => d.file('bots/primary/corrections.md') ?? '';
-  for (const words of COLON_TEACHES.slice(0, 6)) {
+  for (const words of COLON_TEACHES.slice(0, 7)) {
     await d.ask(await d.thread(), words);
     assert.ok(seen.includes(words), `the model was not asked: ${words}`);
     assert.ok(rules().includes(words.slice(words.indexOf(':') + 2).replace(/\.$/u, '')), words);
   }
+  await d.ask(await d.thread(), 'Answer these mails: always formal.');
+  assert.match(rules(), /always formal/iu);
   const before = rules();
   for (const words of CALLED_A_TEXT) {
     const thread = await d.thread();

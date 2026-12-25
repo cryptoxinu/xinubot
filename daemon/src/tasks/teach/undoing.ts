@@ -52,6 +52,10 @@ const OF_TASKS = /(?<![\p{L}])(?:tasks?|aufgaben?|tareas?|tâches?)(?![\p{L}])/u
 /** "Forget my last message.", right after it changed something: what it said. */
 const LAST_WORDS =
   /(?<![\p{L}])(?:(?:my|the) last (?:message|sentence|words?)|meine letzte nachricht|mi último mensaje|mon dernier message)(?![\p{L}])/u;
+/** "Undo that rule.": one, and not all that were changed together. */
+const ONE_OF_THEM = /(?<![\p{L}])(?:rule|task|regel|aufgabe|regla|tarea|règle|tâche)(?![\p{L}])/u;
+const ALL_OF_THEM =
+  /(?<![\p{L}])(?:all|both|every|each|everything|alles?|beide[ns]?|jede[nrs]?|tod[oa]s?|ambas|ambos|cada|tout(?:es)?|tous|deux|chaque)(?![\p{L}])/u;
 const ONCE_MORE = /(?<![\p{L}])(?:again|wieder|otra vez|de nuevo|encore|as usual|like always)(?![\p{L}])/u;
 const FEW_WORDS = 6;
 /** "Get rid of that.", "Disregard it.": a verb, whatever it is, and nothing but the last change to be its object. */
@@ -81,8 +85,10 @@ function namedIn(plain: string, changes: NonNullable<UndoAround['changes']>): nu
     c.kind === kind && (all.length === 0 || all.includes(i)) ? [i] : [],
   );
   const named = ofKind.length > 0 && ofKind.length < changes.length ? ofKind : all;
-  const place = PLACES[IN_ORDER.exec(plain)?.[1] ?? ''];
-  const counted = named.length > 0 ? named : changes.map((_, i) => i);
+  const isOne = all.length === 0 && ofKind.length > 1 && ONE_OF_THEM.test(plain) && !ALL_OF_THEM.test(plain);
+  // "That rule", right after two of them, is the last one, and the answer names it (TK-39).
+  const place = PLACES[IN_ORDER.exec(plain)?.[1] ?? (isOne ? 'last' : '')];
+  const counted = isOne ? ofKind : named.length > 0 ? named : changes.map((_, i) => i);
   const inOrder = place === undefined || counted.length < 2 ? undefined : counted.at(place);
   return inOrder === undefined ? named : [inOrder];
 }

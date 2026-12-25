@@ -263,10 +263,18 @@ const NO_QUOTE_AND_NO_QUESTION = [
   'I said "no" to Marta. The password for point.me is V',
   'Marta and I changed the password for point.me to V',
   'Let me tell you the password for point.me: V',
+  // The name of the bot comes before what it is asked to do (TK-37).
+  'Atlas, can you update the password for point.me to V?',
+  'Hey Dr. Eggbot, could you save the password for point.me, it is V?',
+];
+/** The same names before a question. */
+const CALLED_AND_ASKED = [
+  'Atlas, is my password for point.me still V?',
+  'Hey Atlas, was the password for point.me V before?',
 ];
 
 test("vault.whose: labels, the names of bots and tasks, and a value alone in quotation marks are the owner's (TK-32)", () => {
-  for (const words of [...LABELS, ...NO_QUOTE_AND_NO_QUESTION]) {
+  for (const words of [...LABELS, ...NO_QUOTE_AND_NO_QUESTION, ...CALLED_AND_ASKED]) {
     const text = words.replace(/\bV\b/u, 'kettledrum55');
     const [thing] = gather([text], [recognise(text)]);
     assert.ok(thing !== undefined, words);
@@ -275,6 +283,7 @@ test("vault.whose: labels, the names of bots and tasks, and a value alone in quo
       'Dr. Eggbot',
       'Book hunt',
     ]);
-    assert.equal(whose(thing.places, { labels: [thing.title] }), null, words);
+    const by = CALLED_AND_ASKED.includes(words) ? { by: 'asked' } : null;
+    assert.deepEqual(whose(thing.places, { labels: [thing.title] }), by, words);
   }
 });

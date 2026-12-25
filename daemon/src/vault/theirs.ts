@@ -92,10 +92,46 @@ const ASKS_TO_KEEP = new RegExp(
   `${POLITELY}(?:(?:can|could|would|will) you (?:please |also |just |now )*(?:save|keep|store|remember|put|add|update|change|set|replace|note|use|log|sign)|(?:kannst|könntest|puedes|podrías|peux|pourrais)(?![\\p{L}]).*(?:speicher|merk|änder|aktualisier|guard|recuerd|recorda|cambi|enregistr|reten|retien|chang))`,
   'iu',
 );
-function isAsked(text: string, p: Place): boolean {
+/** "Is this right, my password is ...?": it asks about the value, whatever stands between. */
+const ASKS_IF_RIGHT = new RegExp(
+  `${POLITELY}(?:is|was) (?:this|that|it) (?:still )?(?:right|correct|true|ok|okay)(?![\\p{L}])`,
+  'iu',
+);
+/** "Did I change my password to ...?", "What is my password, ...?", "Can you check if my password is ...?" */
+const ASKS_ABOUT_MINE = new RegExp(
+  `${POLITELY}(?:(?:do|did|have|had|should|shall|was|am) (?:i|we)|(?:did|have) you|(?:what|which|why)(?:['’]s| is| was| did)|(?:habe|hatte|soll) ich|(?:haben|hatten|sollen) wir|ai-je|(?:[^\\s,;:]+ ){1,6}(?:if|whether|ob) (?:my|our|mein\\p{L}*|unser\\p{L}*))(?![\\p{L}])`,
+  'iu',
+);
+const COURTESY = new RegExp(POLITELY, 'iu');
+const CLAUSE = /[,;:–—](?=\s)/u;
+/**
+ * The sentence asks about the value. Any question mark after it says so, unless it is "my password": then a request can
+ * follow the value or stand before it, and only a sentence that begins like a question about it is one (TK-37).
+ */
+function isAsked(text: string, p: Place, o: { isOwn: boolean; calls: RegExp | null }): boolean {
   const s = sentencesOf(text).find((x) => x.start <= p.start && p.start < x.end);
-  if (s === undefined || ASKS_TO_KEEP.test(s.text)) return false;
-  return text.slice(p.end, s.end).includes('?') || ASKS_WHETHER.test(s.text);
+  if (s === undefined) return false;
+  const lead = o.calls?.exec(s.text)?.[0].length ?? 0;
+  const said = s.text.slice(lead);
+  if (ASKS_TO_KEEP.test(said) || ASKS_TO_KEEP.test(s.text)) return false;
+  const hasMark = text.slice(p.end, s.end).includes('?');
+  if (!o.isOwn) return hasMark || ASKS_WHETHER.test(said);
+  if (ASKS_IF_RIGHT.test(said)) return true;
+  const from = lead + (COURTESY.exec(said)?.[0].length ?? 0);
+  const [first = '', ...more] = text.slice(s.start + from, p.start).split(CLAUSE);
+  if (ASKS_WHETHER.test(said)) return isMine(first);
+  // "Did you get my new password, it is ...?" gives it: words of their own stand before the value.
+  return hasMark && ASKS_ABOUT_MINE.test(said) && !more.some((x) => /\p{L}/u.test(x));
+}
+/** "Atlas, ..." and "Hey Atlas ...": a bot is called before it is told or asked something. */
+function callsOf(names: readonly string[]): RegExp | null {
+  const known = names.filter((n) => n.trim() !== '').map((n) => n.replace(/[\\^$.*+?()[\]{}|/]/gu, '\\$&'));
+  return known.length === 0
+    ? null
+    : new RegExp(
+        `^(?:(?:hey|hi|hello|ok|okay|so|and|now|please)[ ,]+)*(?:${known.join('|')})(?:[ ,:!–—-]+)`,
+        'iu',
+      );
 }
 
 const IN_QUOTES = /"[^"]*"|“[^”]*”|„[^“”]*[“”]|«[^»]*»|(?<![\p{L}\p{N}])‘[^’]*’(?![\p{L}\p{N}])/gu;
@@ -167,6 +203,7 @@ export function told(blocks: readonly MessageBlock[], announced: Announced, name
   const own = typed.map((x, i) => rest.slice(starts[i], (starts[i] ?? 0) + x.length));
 
   const calls = names.map(letters);
+  const called = callsOf(names);
   const hosts = texts
     .flatMap((x) => x.split(/\s+/u))
     .flatMap(
@@ -223,7 +260,7 @@ export function told(blocks: readonly MessageBlock[], announced: Announced, name
     if (HEADER.test(text.slice(0, line))) return { by: 'mail' };
     const speaker = speakerOf(text.slice(line, p.start), isLabel(labels));
     if (speaker !== null) return speaker;
-    if (isAsked(text, p)) return { by: 'asked' };
+    if (isAsked(text, p, { isOwn: isMineAt(at), calls: called })) return { by: 'asked' };
     if (isQuoted(text, p, all)) return { by: 'quoted' };
     if (isMineAt(at)) return null;
     return announced ?? reported.find(isIn)?.whose ?? null;

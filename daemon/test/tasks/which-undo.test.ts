@@ -23,6 +23,10 @@ const NAMES_ONE: [string, Changes, number[]][] = [
   ['Undo the second rule.', TWO_RULES, [1]],
   ['Undo the first one.', TWO_RULES, [0]],
   ['Undo the last rule.', TWO_RULES, [1]],
+  // "That rule" is one of them, and the last (TK-39).
+  ['Undo that rule.', TWO_RULES, [1]],
+  ['Undo the rules.', TWO_RULES, []],
+  ['Undo both rules.', TWO_RULES, []],
   ['Take all of that back.', TWO_RULES, []],
   ['Undo both.', TWO_RULES, []],
   ['Roll that back.', TWO_RULES, []],

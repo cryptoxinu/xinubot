@@ -6779,7 +6779,7 @@ its best guess, and of the sentences that nobody had shown it one in eight went 
    text alone: the next sentence, or a quoted text as a whole. What follows it may still be of it, so it goes to the model
    with that mark, and the model decides. After "Forward the next invoice to Ida." the next message is read like any other.
    "Write mails to clients: always formal." says how, and is no such text: a lasting word right after a plain colon leaves
-   the sentence to the model. A sentence with a lasting word that code does not act on has a line in the note, also when it
+   the sentence to the model, also after "Reply to this kind of mail:" and "Answer these mails:". A sentence with a lasting word that code does not act on has a line in the note, also when it
    stands in a dictated text. So no plain teaching disappears without a word.
 2. **What is left goes to the model that answers, in the turn that it runs anyway.** The note beside the message lists
    those sentences with what code takes them for and the tasks that there are. The model answers with `skill.teach`: the
@@ -6794,19 +6794,23 @@ its best guess, and of the sentences that nobody had shown it one in eight went 
    code is not sure of is asked with a card too. An `undo` of the model is held against his words like a removal:
    "Cancel my trip to Rome." and "Good night." take nothing back, and where they may mean it a card asks. When the change
    came directly before, any words of taking back are enough ("Can we undo that?", "never mind that rule"). They are held
-   against each change of that answer by itself: "Undo the German rule." takes back that one, "Undo that." all of them, and
-   the answer says each. Once other talk lies between, only a word for what was taught ("rule", "task", "what you learnt")
+   against each change of that answer by itself: "Undo the German rule." takes back that one, "Undo that rule." the last of
+   them, "Undo that." all of them, and the answer says each. Once other talk lies between, only a word for what was taught ("rule", "task", "what you learnt")
    or for what it is about makes it an undo; "it", "that" and "the old one" alone are asked with a card at most.
 5. **A value or a rule that takes the place of another says so.** By its form alone a value never replaces one that the
    owner has when it was pasted, quoted, attached, forwarded or surely dictated for somebody else, when it stands in a
    question or, with more than itself, in quotation marks, and when a name or "from <name>" stands before the colon ("Tom:",
    "From Tom:", "[10:42] Tom:"; the names of the bots and tasks, and labels such as "Update:", are none). Then "my" or "our"
-   beside the value makes it the owner's, whatever stands around it, and plain words such as "Tom says ..." are a hint that it
+   beside the value makes it the owner's, whatever stands around it; with them only a sentence that begins like a question
+   about the password is one ("Is my password still ...?"), and a request beside it is not ("My new password is ..., can you
+   check the fares?"). The name of a bot at the beginning is not counted. Plain words such as "Tom says ..." are a hint that it
    is not. For everything else "said, with Undo" is the rule: no list of verbs is ever complete, so the newer value takes
    its place, code says so and one tap or word brings the older one back. A value alone that he pasted into his own sentence
    is his, and a value alone in the next message is of the login that the first message named. What does not replace is
    kept beside his own and offered with "Use this one", and the line says where it comes from: "The mail you forwarded gives
-   another password for point.me. I kept yours." Its stand-in shows only what its own text said. Right after that line his own "yes, take that one" does what the tap does, and an Undo offers it again. Whichever way a newer value comes, code says "Your password for point.me was replaced.", with Undo. Of the matters that can have one answer only
+   another password for point.me. I kept yours." Its stand-in shows only what its own text said. Right after that line his own "yes, take that one" does what the tap does, and an Undo offers it again. Only "password", "login" and
+   the like name it: "Use point.me." and "the other one" after a question of the bot answer that question, and beside a card
+   the message still goes to the model. Whichever way a newer value comes, code says "Your password for point.me was replaced.", with Undo. Of the matters that can have one answer only
    (the language, the length of an answer, the form of address and his name) the newer rule ends the older one, says
    which one that was, and one Undo brings both back to what they were.
 

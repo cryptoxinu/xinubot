@@ -56,6 +56,10 @@ const FOR_GOOD =
   /(?<![\p{L}])(?:always|never|whenever|every ?time|each time|any ?time|from (?:now|here|today) on|in (?:the )?future|going forward|by default|immer|nie|niemals|jedes mal|ab (?:jetzt|heute|sofort)|künftig|siempre|nunca|cada vez|de ahora en adelante|toujours|jamais|chaque fois|désormais|dorénavant)(?![\p{L}])/iu;
 export const holdsForGood = (words: string): boolean =>
   FOR_GOOD.test(words) || STANDING.test(spokenPlainly(words));
+/** "Reply to this kind of mail:", "Answer these mails:": it says how they are answered, and no text is there yet (TK-40). */
+const ANSWERS_MANY = start(
+  '(?:reply|respond|answer)(?: to)?(?: all)?(?: of)? (?:(?:this|these|that|those) (?:kinds?|sorts?|types?) of|these|those)(?: \\p{L}+){0,2} (?:mails?|e-?mails?|messages?|letters?|texts?|posts?|tweets?)$',
+);
 /** "Email: ann@example.com": alone before a colon it is no verb. */
 const NAMES_A_FIELD = /^(?:e-?mail|text|message|post)$/u;
 const ONE_SENTENCE =
@@ -84,7 +88,11 @@ function opening(sentence: string): {
   const isPointing = POINTS_ON.some((p) => p.test(head));
   const isToHim = TO_HIM.test(head);
   if (isToHim && !isPointing) return null;
-  const about = { isOne: ONE_SENTENCE.test(head), isSure: !isToHim, isPlain: colon >= 0 && !isPointing };
+  const about = {
+    isOne: ONE_SENTENCE.test(head),
+    isSure: !isToHim,
+    isPlain: colon >= 0 && (!isPointing || ANSWERS_MANY.test(head)),
+  };
   if (colon >= 0) {
     if (!isPointing && !BEFORE_A_COLON.test(head)) return null;
     return { at: /\p{L}/u.test(sentence.slice(colon + 1)) ? colon + 1 : null, ...about };

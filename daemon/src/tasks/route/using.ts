@@ -17,6 +17,11 @@ const TAKES = word(
 const THING =
   'password|passcode|passphrase|pass word|pw|pwd|pin|login|log-in|credentials|code|key|number|value|passwort|kennwort|zugangsdaten|schlüssel|nummer|wert|contraseña|clave|código|número|mot de passe|mdp|clé|numéro|wachtwoord|sleutel';
 const NAMES_IT = word(THING);
+/** What only a password or a login is called. "Number", "code" and "key" are said of flights and of doors as well. */
+const OF_A_LOGIN = word(
+  'passwords?|passcode|passphrase|pass word|pw|pwd|login|log-in|credentials|passwort|kennwort|zugangsdaten|contraseña|clave|mot de passe|mdp|wachtwoord',
+);
+export const namesALogin = (words: string): boolean => OF_A_LOGIN.test(words.toLowerCase());
 /** "The other one" can be of an offer alone, also without a verb. */
 const OTHER = word(
   "(?:the|that|this) (?:other|new|newer|offered)(?: one)?|the one (?:from|in) (?:the|that|this) (?:e-?mail|mail|message|text|note|letter)|(?:das|den|die|dem) (?:andere[nrs]?|neue[nrs]?)|(?:el|la|lo) (?:otr[oa]|nuev[oa])|(?:l'autre|le nouveau|la nouvelle)|(?:de|het) (?:andere|nieuwe)",
@@ -50,7 +55,7 @@ const ASKS_FOR_IT = word(
 /** `sure`: a clause says this and nothing more. `ask`: they may mean it. */
 export interface SaysUse extends Span {
   says: 'sure' | 'ask';
-  /** They name the thing itself, and do not only point at something. */
+  /** They say "password" or "login", and do not only point at something or name the site, which is of much else too. */
   isNamed: boolean;
   /** Nothing else stands in the message. */
   isAll: boolean;
@@ -63,7 +68,9 @@ const gone = (s: string, ...forms: RegExp[]): string =>
 function readClause(words: string, names: readonly string[]): Pick<Clause, 'is' | 'isNamed'> {
   const plain = spokenPlainly(words);
   const lower = names.map((n) => n.toLowerCase()).filter((n) => n !== '');
-  const isNamed = NAMES_IT.test(plain) || lower.some((n) => plain.includes(n));
+  const isNamed = OF_A_LOGIN.test(plain);
+  const isOfSite = lower.some((n) => plain.includes(n));
+  const isAbout = isOfSite || NAMES_IT.test(plain);
   const as = (is: Clause['is']): Pick<Clause, 'is' | 'isNamed'> => ({ is, isNamed });
   const without = lower.reduce((w, n) => w.replaceAll(n, ' '), plain);
   const strange =
@@ -76,13 +83,14 @@ function readClause(words: string, names: readonly string[]): Pick<Clause, 'is' 
     // "Not mine, the other one.": what they do take stands beside it.
     return as(takes || other ? 'sure' : 'filler');
   }
-  if (REFUSES.test(plain) && (takes || other || isNamed || POINTS.test(plain))) return as('no');
-  if (OWN_ONE.test(plain)) return as(takes || other || isNamed ? 'no' : 'other');
+  if (REFUSES.test(plain) && (takes || other || isAbout || POINTS.test(plain))) return as('no');
+  if (OWN_ONE.test(plain)) return as(takes || other || isAbout ? 'no' : 'other');
   if (/\?\s*$/u.test(words) && !ASKS_FOR_IT.test(plain)) return as(takes || other ? 'no' : 'other');
   if (NO.test(plain) && strange.length === 0 && !takes && !other) return as('no');
-  if (!takes && !other) return as(strange.length === 0 && !isNamed ? 'filler' : 'other');
-  const points = other || isNamed || POINTS.test(plain);
-  if (!points) return as('other');
+  if (!takes && !other) return as(strange.length === 0 && !isAbout ? 'filler' : 'other');
+  const points = other || NAMES_IT.test(plain) || POINTS.test(without);
+  // "Use point.me." can be the answer to anything, so the site alone is no word for its password (TK-38).
+  if (!points) return as(isOfSite && strange.length === 0 ? 'ask' : 'other');
   if (strange.length === 0) return as('sure');
   return as(isNamed || other ? 'ask' : 'other');
 }

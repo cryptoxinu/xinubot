@@ -39,7 +39,10 @@ What is the weather?
 Take a photo of it.
 I will take the bus.
 He said "use that one".
-Use my own password.`.split('\n');
+Use my own password.
+Use point.me.
+Go with Point.
+Take point.me for the flights.`.split('\n');
 
 test('use_by_word: a clause that says it and nothing more is sure, and a refusal or other work never is', () => {
   for (const words of TAKES) assert.equal(saysUse(words, ['point.me', 'point'])?.says, 'sure', words);
@@ -67,10 +70,15 @@ async function day(t: TestContext, answers: (words: string) => string) {
     const { runId } = await d.phone.send(thread, blocks === undefined ? words : '', body);
     await d.settled(runId as string);
   };
+  /** A mail of somebody else, in a message of the owner's. */
+  const forwards = (): Promise<void> => {
+    const text = `Begin forwarded message:\nFrom: Marta\n\nThe password for https://point.me is ${THEIRS}.`;
+    return send('', [{ type: 'text', text, inputKind: 'typed' }]);
+  };
   const offers = (): Promise<void> => send(`Marta says the password for https://point.me is ${THEIRS}.`);
   await send(`My password for https://point.me is ${OWN}.`);
   const [first] = [version()];
-  return { d, thread, send, offers, version, first };
+  return { d, thread, send, offers, forwards, version, first };
 }
 
 test('use_by_word: right after the offer "take that one" does what the tap does, and an undo offers it again', async (t) => {
@@ -123,10 +131,40 @@ test('use_by_word: where the bot has spoken of something else, a card asks which
     () => 'The flights to Porto are cheap today.',
   );
   await offers();
+  const chats = d.chats().length;
   await send('Take that one.');
   assert.equal(version(), first);
   const card = d.question(thread);
   assert.match(card?.prompt ?? '', /Use the other password for point\.me instead of yours\?/);
   await d.phone.answer(card?.id ?? '', { option: 'Use it' });
+  assert.notEqual(version(), first);
+  // It can be of the flights as well, so the model has read it too.
+  assert.ok(d.chats().length > chats);
+});
+
+/** What the bot asks after the mail, and an ordinary answer to it that names the site or only points. */
+const ANSWERS_THE_BOT = [
+  ['Point.me or KLM: which one shall I use?', 'Use point.me.'],
+  ['Point.me or KLM: which one shall I use?', 'Go with the one on point.me.'],
+  ['Flight number KL1601 or the other one?', 'The other one.'],
+  ['Which key do you want, C or D?', 'Take that one.'],
+] as const;
+
+test('use_by_word: the answer to a question of the bot is that, and puts no password of a mail in force (TK-38)', async (t) => {
+  let asks = '';
+  const { d, thread, send, forwards, version, first } = await day(t, () => asks);
+  for (const [question, answer] of ANSWERS_THE_BOT) {
+    asks = question;
+    await forwards();
+    const chats = d.chats().length;
+    await send(answer);
+    assert.equal(version(), first, answer);
+    assert.equal(d.question(thread), null, answer);
+    assert.ok(d.chats().length > chats, `the model did not read: ${answer}`);
+  }
+  // A question about the password itself is answered so.
+  asks = 'Do you want the other password, or yours?';
+  await forwards();
+  await send('The other one.');
   assert.notEqual(version(), first);
 });
