@@ -222,7 +222,8 @@
       "properties": {
         "blob": { "$ref": "common.json#/$defs/Sha256" },
         "name": { "type": "string" },
-        "preview": { "type": "string" }
+        "preview": { "type": "string" },
+        "lost": { "type": "boolean", "description": "As in AttachmentBlock." }
       }
     },
     "ProgressStep": {
