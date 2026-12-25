@@ -52,6 +52,8 @@ Only these. Do not load the rest of the plan.
 - **One line when another model answers**, with the reason and the time at which the chosen one is back (R-126).
 - **The use** of each sign-in and each bot, today, this month and what is left.
 - **The routes, `xinu model`, and the screen spec** (`screens/L40-models.md`).
+- **Slice two (R-563):** Automatic, the picker of all models by vendor, the sign-ins from the apps, and their screens in
+  the shared package (`screens/L40-picker.md`).
 
 ## Out of scope
 
@@ -59,7 +61,7 @@ Only these. Do not load the rest of the plan.
   whether one may follow another at a limit. All L04, which asks R-148 before each hop.
 - The runtime of a Claude plan: L39. Here a plan is one kind of sign-in.
 - The files of the home folder: L11 writes them; this lane changes `model` in a `BOT.yaml` through it.
-- The Swift screens. A later lane builds them from the screen spec.
+- The Swift page "Models". L09b builds it from the screen spec; the picker, the bounds and the sign-ins are slice two.
 - Budgets and reservations: L03.
 - A choice for an automation. The lane of the automations keeps it in `automation.json`; until then the scope is refused
   with `unsupported` and is not offered.
@@ -88,6 +90,33 @@ interface ModelChoice {
   answered(ctx: Pick<RunContext, 'run' | 'commit'>, a: { role: Role; ref: ModelRef; wanted: readonly ModelRef[];
     passed: readonly Skipped[] }): void;
   askForWriting(t: Tx, a: { threadId: string; runId: string; bot: string; space: string }): string;
+}
+```
+
+**Slice two.** `Selection.mode` gains `automatic`, whose `refs` are empty. `automatic.ts` holds the one pure function:
+
+```ts
+type Strength = 'small' | 'middle' | 'strong' | 'top';
+interface Candidate { ref: ModelRef; vendor: string; family: string | null; strength: Strength; isPlan: boolean;
+  price: { input: number; cached: number; output: number } | null; usable: boolean; until?: number; isAllowed: boolean }
+interface Facts { kind: 'talk' | 'part' | 'background' | 'write_out' | 'automation'; ask: Ask; wish?: Strength;
+  isTainted: boolean; last: { ref: ModelRef; strength: Strength; at: number; tokens: number } | null;
+  above?: { ref: ModelRef; strength: Strength }; isCareful: boolean; leftMicro: number | null; now: number }
+decide(f: Facts, all: readonly Candidate[], first: string | null): { chain: ModelRef[]; strength: Strength; why: Why } | null
+```
+
+`ask.ts` reads the owner's words into `Ask`; `strengths.ts` gives each model its strength; `facts.ts` reads the rest from
+the store. The registry `registerPlanDoor(door: PlanDoor)` is filled by L39 and L32:
+
+```ts
+interface PlanDoor {
+  runtime: PlanRuntime;
+  state(r: Reader, profile: string | null): { step: 'absent' | 'installing' | 'signed_out' | 'signing_in' | 'ready' | 'lost';
+    says?: string; url?: string; code?: string; until?: number };
+  begin(profile: string): Promise<void>;     // installs if need be, then starts the sign-in; `state` tells the rest
+  stop(profile: string): Promise<void>;      // gives up a sign-in that is under way
+  signOut(profile: string): Promise<void>;
+  models(profile: string): Promise<ConfiguredModel[]>;   // what the plan offers now, by its own program
 }
 ```
 

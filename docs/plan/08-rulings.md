@@ -7013,3 +7013,95 @@ site says so". Lane L42e builds and measures it; every lane holds it.
    such words: it cannot stop a bot either.
 
 Tests: `told.*` (L42e), `sites.owner_named` (L89d), `watch.owner_named` (L19a), `support.as_owner` (L46b).
+
+## 32. Which model answers: the picker and "Automatic"
+
+The owner's words of 2026-12-25: "I want to have a picker where I can switch between haiku, Sonnet, Opus, and then
+even let the bots be able to determine within it. And even fable if I want. Same thing for OpenAI ... and then the
+ambient API key and whatever open frontier models is available to it", and "there should be nothing I decide, you
+figure out what's best". R-148 gave one resolver, five places for a choice and the bounds between sign-ins. It left out
+how a run gets a small or a strong model without anybody choosing, and there was no screen.
+
+**R-563. "Automatic" chooses by the task, in code, and only inside the owner's bounds.** It adds a third mode to a
+choice of R-148, beside `fixed` and `balanced`. Everything R-148, R-114 and R-117 say stays in force around it: the
+signed entry of a space, the spending limits, the hops between sign-ins.
+
+1. **What it is.** A choice `{ mode: "automatic", refs: [] }` can stand at each place where a choice can stand. It is
+   the **preset**: a space whose signed entries give no model a role is on Automatic. An entry that names the roles
+   `primary`, `writing` or `background`, as before, stays what it was.
+2. **Four strengths.** Each model has one: `small`, `middle`, `strong`, `top`. Where the vendor has families, they stand
+   in the dated list `daemon/data/vendor-models.json` as a word of the name, a strength and a few words on what it is
+   good for; so a new version of a known family has its place on the day its catalogue lists it. No id and no family is
+   named in code. Of a provider without families (Ambient) the models are ranked by the price that its catalogue
+   states: the cheapest third is small, the dearest third strong, the rest middle; of two, the cheaper is small and the
+   dearer both others. A model that costs more than 30 dollars for a million tokens of output and has no family is `top`.
+   One without a price and without a family has no strength, and Automatic never takes it.
+3. **What decides, in this order.** The first that applies wins.
+
+   | | Fact | Strength | Said as |
+   |---|---|---|---|
+   | a | The owner names a model for this message ("use Opus for this") | that model, bounds or not | you asked for it |
+   | b | The run is a part of the work that a bot handed on | what the bot asked for, by point 6 | it is a part of the work |
+   | c | Work in the background; an automation | small; middle | |
+   | d | Writing to other people | strong | it writes in your name |
+   | e | The owner asks for care or speed: "think hard", "take your time"; "quick question" | strong; small | |
+   | f | A greeting, a thank-you, a sum, a time, one word to translate | small | it is a quick question |
+   | g | Three or more things asked for in a list, or a word for hard work: compare, plan, analyse, debug, review | strong | this is hard work |
+   | h | A short message (at most 120 characters) within 30 minutes of an answer to hard work | strong | it goes on with hard work |
+   | i | Anything else | middle | it is an ordinary question |
+
+   Only the owner's own typed or spoken words count, and of those the first and the last 300 characters outside quotes
+   and code: a long pasted text lifts nothing by its length or its words. The words are English; a message in another
+   language is told apart by its form (c, g with a list, h) and is else ordinary. No model is ever asked which model to
+   ask.
+4. **What bounds it.** (1) The policy of the space, as always. (2) The owner's list of what Automatic may take, by
+   family; `top` is off until the owner turns it on, all else is on. (3) **"Careful from":** once the spending of the
+   day has reached this amount, Automatic takes only small models and plans. Preset: 60 percent of the limit of the day
+   that the owner signed, so that a day of hard questions does not leave the bot without an answer in the evening. The
+   signed limits of the day, the month and the run stay above it. (4) A request that would take more than a third of
+   what the run or the day has left goes one strength down. A strength that nobody in the bounds has becomes the next
+   lower one, and only when there is none the next higher one.
+5. **Which vendor.** One that the owner puts first; else a plan that has room, as its use costs nothing more; else the
+   provider whose entry was signed first. All strengths of a talk come from there as long as it has a model that
+   answers. When a model of a talk has answered within 5 minutes and going down to a smaller one would cost more than
+   staying, as the new one has to read the whole talk afresh, it stays.
+6. **A bot's own wish.** `spawn_task` can ask for a part of the work to be done by a small, a middle or a strong model
+   (`tier`: `background`, `primary`, `strong`). It is a wish: it holds inside the bounds of point 4, never reaches `top`
+   by itself, and where the owner has chosen one model it changes nothing but `background`. A bot cannot change a
+   choice, the list or an amount; it can put up the card of L40, rule 9.
+7. **Text from outside moves nothing.** When a talk holds text from outside (its label `untrusted`, a file in the
+   message included): its vendor stays the one that answered last, unless that one cannot answer now by its own state (a
+   limit, an outage, a lost sign-in, seen before the run begins); the chain of the run holds only models of the same
+   vendor that cost no more than the first; a handed-on part gets at most the strength and the price of the run that
+   hands it on. The strength is still read from the owner's own words (point 3), which no page can write. When nobody of
+   that shorter chain answers, the run ends with a plain sentence and the next message is decided anew.
+8. **What the owner sees.** Under an answer that Automatic gave, one quiet line made by code: "Opus 5.6, because this is
+   hard work". When another one had to answer, the same line says why and until when. It is stored with the message
+   (`messages.answered_by`, metadata). No card and no notice is made for it. A fixed choice has no such line; its name
+   stands in the head of the talk.
+9. **"Use Opus for this" always wins** over Automatic, its list and "careful from", and over any choice at a wider place.
+   It holds for that message. Said alone it holds for the talk. A name that fits several versions of one family means the
+   newest that may be used. It does not win over the policy of the space or a signed limit; then the line says so.
+10. **Writing to other people** gets the best model inside the bounds, and nobody stands in for it: rule 4 of L40 holds,
+    with its card.
+
+**The doors.** A sign-in is added, seen and taken away on one page, from the apps. A key at a vendor's own address needs
+the key alone; Ambient's address is known (`daemon/data/vendor-models.json`) and can be changed; any other compatible
+endpoint needs its address. A key goes by `POST /secrets/{name}`, never through a model or a talk. A plan is opened by its
+vendor's own program: each program registers one `PlanDoor` (state, begin, stop, sign out, models), and the page draws
+what it says, so the Claude plan (L39) and the OpenAI plan (L32) need no page of their own. Taking a sign-in away stops
+its use at once and deletes its key; what it cost stays counted.
+
+**A new model.** The picker shows every model that a sign-in offers. One that a space has not allowed yet is shown with
+that reason and one button, which puts down the change of the space's entry for the owner's signature: one Face ID. A
+signature names models and never "whatever comes" (R-114), so no new model is asked by itself.
+
+*Not taken.* A small model that sorts the messages: it costs a request and 1 to 2 seconds for each message, and what it
+reads can be written by others. A score learned from thumbs: there are no figures yet. Letting a run change to a stronger
+model in the middle: whatever the tools bring in could then cause it; a part handed on by `spawn_task` does the same
+inside point 7.
+
+*Tests:* `automatic.table` (every row of point 3 and 4 with its reason, and the pairs of facts that meet),
+`automatic.outside` (random talks with outside text: never dearer, never another vendor), `automatic.owner_words` (a page,
+a mail and a pasted text that say "use the best model"), `automatic.whole` (the whole daemon: preset, line, "use X for
+this", handed-on part, careful, stand-in), `picker.*`, `doors.*`, `migration.automatic`.

@@ -1,0 +1,85 @@
+# The picker, Automatic and the sign-ins (L40, R-563)
+
+What a Swift builder needs for the three surfaces that R-563 adds. They stand beside `L40-models.md`, which keeps the page
+"Models" (who answers, your bots, what is used). Where both describe the picker, this file counts. Tokens and parts are
+those of `docs/design/DESIGN.md`; nothing here is a form.
+
+## 1. The picker
+
+**Where it opens.** From the name of the model in the head of a talk: one tap from the talk, on the phone and the Mac. On
+the phone it is a sheet of half the height that can be drawn up; on the Mac a popover below the name, as wide as the
+column of a list. Also from the page of a bot ("Thinks with") and from "Models" (for everyone).
+
+**What it shows,** from top to bottom, all from `GET /models/picker?scope=&id=`:
+
+1. *Who it is for:* a line with three words to tap, "This chat", "Ada", "Everyone". The one the sheet was opened for is
+   chosen. Under it, small, who is answering now and why: "Now: Opus 5.6, because this is hard work."
+2. *Automatic,* a row of its own, first and larger: "Automatic. Small things go to Haiku 5.5, ordinary ones to Sonnet 5.6,
+   hard ones to Opus 5.6." (`automatic.words`). A tick when it is chosen. At its end "Bounds", which opens section 2.
+3. *The groups:* Claude, OpenAI, Ambient, then others by the name of their sign-in. The head of a group says how it is
+   paid: "On your plan", "Paid by use", or both when there are two sign-ins. A row for each model:
+
+   > **Opus 5.6** ✓
+   > Hard work · about 4 cents an answer
+
+   Name; what it is good for; on the plan or the price in cents of a usual answer (8,000 tokens in, 600 out, called
+   "about"). "Answers now" stands in small type at the one that does. Of a family only the newest is shown; "Older
+   versions" at the end of the group opens the rest.
+4. *One that cannot be used now* is dimmed but not hidden, and its second line says why: "At its limit until 18:00",
+   "Work may not use it yet", "Its price is not known", "Needs you to sign in again". When something can be done, the
+   line ends with one button: "Allow" (a signature), "Sign in", "Tell the price". It can be chosen all the same when it
+   only waits; then the line under Automatic says who answers until then.
+5. *At the end* "Add a sign-in", which opens section 3.
+
+**What a tap does.** For this chat or a bot it holds at once: `POST /models/choice` with `mode: "fixed"` and the `ref` as it
+came, or `mode: "automatic"` and no `refs`. The sheet closes and one line stands above the composer for some seconds: "This
+chat uses Opus 5.6 from now on", with "Undo". For everyone it first shows the change (`L40-models.md`, "For everyone").
+
+**States.** *Loading:* the last list stays; the first time three quiet rows. *No sign-in:* no groups; "No model is signed in
+yet" and the four doors as rows. *One out of order:* as in 4. *Everything out:* the sentence of the daemon in the place of
+"Now". *Mac not reached:* the last list with "Not up to date"; a tap says that it cannot be changed now. *Large text:* the
+price goes below what it is good for, buttons below their row; nothing is cut. *VoiceOver:* a row is one sentence, "Opus
+5.6, hard work, about 4 cents an answer, chosen".
+
+## 2. Bounds of Automatic
+
+A sheet over the picker, from `automatic` of the same answer, changed by `POST /models/automatic`.
+
+- "Automatic may take": a row for each family with its tick; the top ones are off at first and say why: "Fable 5.2. The
+  hardest work, about 9 cents an answer. Off until you say so."
+- "Ask first": the vendor that is asked before the others, "whoever costs least" at first.
+- "Careful from": one amount, at first "$6.00, 60 % of the day's limit". "From there on only small models and your plans."
+  It can be set lower or higher, at most to the limit of the day; changing that limit is a signature and stands under
+  "Limits".
+
+Each change holds at once, with "Undo".
+
+## 3. Sign-ins
+
+A page, "Sign-ins", from the picker, from "Models" and from "Set up". From `GET /models/doors`: a row for each door, first
+those in use.
+
+| Door | Asks for | Says when it is open |
+|---|---|---|
+| Claude plan | the sign-in at Claude, by its own program | "Signed in. 62 % left, full again at 18:00" |
+| Claude key | a key | "Works. $3.10 this month" |
+| OpenAI plan | the sign-in at OpenAI, by its own program | the same as the Claude plan |
+| OpenAI key, Google key | a key | the same as the Claude key |
+| Ambient key | a key; the address stands there already and can be changed | the same |
+| Another address | an address, a name, a key or none | the same |
+
+- *A key:* one secret field and one button, "Hand it to my Mac". The key goes from the app to the Mac and is not kept by
+  the app. Then "The key works" with the models that it opens, whether the company trains on what it is sent, and for which
+  spaces it is; one signature allows them all. Nobody is asked which model does what: that is Automatic.
+- *A plan:* `PlanDoor.state` says the step, and the page shows one thing for each: being installed, a button "Sign in" that
+  opens the vendor's page, a code to type there with "Copy", waiting, signed in, or lost with the reason. A plan that can
+  only be used in talks that the owner begins says so in one line.
+- *State:* working, at its limit until, needs a new sign-in, paused, the address does not answer.
+- *Take away:* at the end of a sign-in, in the words "Take this sign-in away". It asks once, says which bots chose one of
+  its models, and holds at once.
+
+## 4. In the talk
+
+- Under the last message of an answer from Automatic: one quiet line in the small letters, `answeredBy` of the message:
+  "Opus 5.6, because this is hard work". A tap opens the picker. With a fixed choice there is none.
+- The card `model_picker` is drawn with the same rows; its action `automatic` stands first.
