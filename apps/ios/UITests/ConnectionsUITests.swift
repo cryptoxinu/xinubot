@@ -137,7 +137,12 @@ final class ConnectionsUITests: DemoCase {
     shot("unanswered")
     tap("help.organisation")
     comesToRest("help.request")
+    // The daemon heard it, for the sign-in was still open: it says which part waits.
+    see("help.without.acc_1_1")
     shot("administrator")
+    // It signs in once more. A look at an account that never worked would say something else.
+    tap("help.again")
+    comesToRest("help.organisation")
   }
   func testAClosedWindowLeadsOnLight() { isNotFinished() }
   func testAClosedWindowLeadsOnLargest() {

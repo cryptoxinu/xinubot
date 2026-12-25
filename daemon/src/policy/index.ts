@@ -38,7 +38,10 @@ declare module '../host.ts' {
     contactsSent: ContactsSent;
     grants: Grants;
     /** Changes of the policy that wait for the owner, for the lane whose files hold some of it (L11). */
-    policyChanges: Pick<PolicyChanges, 'stage' | 'stageFor' | 'decline' | 'offerAgain' | 'offer' | 'offered'>;
+    policyChanges: Pick<
+      PolicyChanges,
+      'stage' | 'stageFor' | 'decline' | 'offerAgain' | 'offer' | 'offered' | 'endHostApproval'
+    >;
     ownerAuthority: OwnerAuthority;
     trust: TrustFeed;
     /** L05. */

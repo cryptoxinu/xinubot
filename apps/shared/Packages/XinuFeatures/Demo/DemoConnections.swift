@@ -406,6 +406,8 @@
         }
         return put(&state, row.id)
       }
+      // Nobody is signed in, so there is nothing to look at.
+      if row.words == .notFinished { throw refusal("expired") }
       if row.words == .needsYou { throw refusal(row.reason ?? "expired") }
       return SignInAnswer(
         status: .connected, proof: SignInProof(account: row.label, item: state.item))
@@ -454,13 +456,14 @@
         throw refusal("finished")
       }
       state.open = nil
+      var outcome = state.outcome
       switch text("error") {
       case nil: break
       case "closed": throw Refusal(.conflict)
-      case "admin_consent_required": state.outcome = .refused("admin_must_approve")
+      case "admin_consent_required": outcome = .refused("admin_must_approve")
       default: throw refusal("denied_by_owner")
       }
-      switch state.outcome {
+      switch outcome {
       case .granted, .closed: return put(&state, open.row)
       case .refused(let reason):
         change(&state, open.row) { row in

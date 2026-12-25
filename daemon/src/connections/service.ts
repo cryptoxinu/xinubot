@@ -311,7 +311,7 @@ export class Connections {
     return this.#p.store().readTx((r) => rootOf(r, rowOf(r, id))).id;
   }
 
-  /** "Refresh", a step of a guide, or values that were just typed: whichever this row waits for. */
+  /** "Check now", a step of a guide, or values that were just typed: whichever this row waits for. */
   async check(id: string, by: By): Promise<SignInAnswer | GuideAnswer> {
     const [a, root] = this.#p.store().readTx((r) => {
       const row = rowOf(r, id);

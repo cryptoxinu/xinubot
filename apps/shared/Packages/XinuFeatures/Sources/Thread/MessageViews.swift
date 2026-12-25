@@ -39,19 +39,21 @@ struct AttachmentView: View {
   let stage: Stage
   @State private var image: Image?
 
+  private var shown: ShownFile { ShownFile(file) }
+
   var body: some View {
     Group {
-      if let image {
+      if let image, !shown.isLost {
         image.resizable().scaledToFit().frame(maxHeight: Size.picture)
           .clipped(to: .bubble)
           .accessibilityLabel(Text("Picture: \(file.name)"))
       } else {
-        FileView(file: ShownFile(file), stage: stage, hasPage: !ShownFile(file).isPicture)
+        FileView(file: shown, stage: stage, hasPage: !shown.isPicture)
       }
     }
     // It comes only over a verified link, so it is asked for again when there is one.
-    .task(id: "\(file.blob) \(stage.host.link.isLive)") {
-      guard ShownFile(file).isPicture, image == nil,
+    .task(id: "\(file.blob) \(stage.host.link.isLive) \(shown.isLost)") {
+      guard shown.isPicture, !shown.isLost, image == nil,
         let data = try? await stage.host.unaskedBlob(file.blob)
       else { return }
       image = await Compat.picture(data, longest: Int(Size.column) * 3)

@@ -333,6 +333,16 @@ export class PolicyChanges {
     });
   }
 
+  /** Of the ledger (L34): approving at the host was switched off after this copy of the database was made. */
+  endHostApproval(t: Tx): void {
+    if (!hostMayApprove(t)) return;
+    this.#apply(t, { kind: 'thing_setting', key: HOST_APPROVAL, value: null }, 'ledger', null);
+    this.#bump(t, policyVersion(t) + 1);
+    this.#lapseShown(t);
+    const body = { policyVersion: policyVersion(t), by: 'ledger', items: [HOST_APPROVAL] };
+    this.#o.audit.append(t, { kind: 'policy', body });
+  }
+
   /** The grants of an edited file: those that go, and those that come, each with a signature of its own (R-106). */
   #exchange(t: Tx, lines: readonly FileLine[], signed: readonly SignedAuthority[], deviceId: string): void {
     const wanted = lines.flatMap((l) => (l.grant === undefined ? [] : [l.grant]));

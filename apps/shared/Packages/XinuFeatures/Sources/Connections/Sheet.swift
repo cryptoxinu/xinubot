@@ -13,7 +13,8 @@ struct ConnectionSheet: View {
     page
       .disabled(flow.isBusy)
       .onChange(of: flow.isDone) { _, isDone in if isDone { dismiss() } }
-      .onDisappear { flow.closed() }
+      // Behind the page, because the page itself disappears each time that another one takes its place.
+      .background { Color.clear.onDisappear { flow.closed() } }
       .accessibilityElement(children: .contain).accessibilityIdentifier("connection.sheet")
   }
 
@@ -236,7 +237,8 @@ private struct Administrator: View {
 
   var body: some View {
     CopyRequest(flow: flow)
-    BigPill("Try again", .pale, id: "help.again") { await flow.check() }
+    // They may have allowed it by now, and only a new sign-in shows that.
+    BigPill("Try again", .pale, id: "help.again") { await flow.signInOnceMore() }
     // Of a suite with one part nothing would be left.
     if let all = flow.row?.parts?.count, parts.count < all || all > 1 {
       ForEach(parts, id: \.id) { part in

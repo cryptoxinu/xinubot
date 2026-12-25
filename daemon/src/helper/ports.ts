@@ -1,5 +1,5 @@
 import type { DateRow } from '@xinu/proto';
-import type { Helper } from './client.ts';
+import type { Helper, HelperClient } from './client.ts';
 
 /** Every clock that can stop something (R-122). */
 export interface Dates {
@@ -9,9 +9,13 @@ export interface Dates {
   read(which?: 'all' | 'announced'): { rows: DateRow[]; notKnown: string[] };
 }
 
+/** In `wire` only, through `Host.extend`: what a lane answers when Xinu Host asks for it. */
+export type HostAnswers = Pick<HelperClient, 'handle'>;
+
 declare module '../host.ts' {
   interface PortMap {
     helper: Helper;
     dates: Dates;
+    hostAnswers: HostAnswers;
   }
 }

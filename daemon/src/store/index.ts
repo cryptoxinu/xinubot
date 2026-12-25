@@ -85,10 +85,12 @@ export interface Store {
   readTx<T>(fn: (r: Pick<SqlDriver, 'prepare'>) => T): T;
   readEvents(q: EventQuery): EventRow[];
   head(): { epoch: number; seq: number };
-  snapshotInto(path: string): Promise<void>;
+  /** `goOn` is asked every 256 pages; on a no the copy is given up and its file removed. */
+  snapshotInto(path: string, goOn?: () => boolean): Promise<void>;
   /** Writes the file anew, without what was deleted from it. For a purge. */
   compact(): void;
-  bumpEpoch(reason: 'restore', atLeast: number): number;
+  /** `also`: what changes with it, in the same transaction. */
+  bumpEpoch(reason: 'restore', atLeast: number, also?: (t: Tx, epoch: number) => void): number;
   onCommit(fn: (events: EventRow[]) => void): () => void;
   ownerState(q: StateQuery): OwnerStateRow[];
   /** Where unsent text has this file attached, and as what. */
@@ -375,13 +377,14 @@ class SqliteStore implements OpenedStore {
     return { epoch: Number(readMeta(this.#db, 'epoch')), seq: Number(row?.['seq']) };
   }
 
-  async snapshotInto(path: string): Promise<void> {
+  async snapshotInto(path: string, goOn?: () => boolean): Promise<void> {
     if (existsSync(path)) fail('invalid_argument', 'a snapshot is never written over a file');
     touchPrivate(path);
     try {
-      await this.#db.copyTo(path, COPY_PAGES);
+      await this.#db.copyTo(path, COPY_PAGES, goOn);
     } catch (e) {
       rmSync(path, { force: true });
+      rmSync(`${path}-journal`, { force: true });
       throw e;
     }
   }
@@ -391,14 +394,15 @@ class SqliteStore implements OpenedStore {
     compact(this.#db);
   }
 
-  bumpEpoch(reason: 'restore', atLeast: number): number {
+  bumpEpoch(reason: 'restore', atLeast: number, also?: (t: Tx, epoch: number) => void): number {
     if (!Number.isSafeInteger(atLeast)) fail('invalid_argument', 'an epoch is a whole number');
     const epoch = Math.max(Number(this.#epoch) + 1, atLeast);
     if (!Number.isSafeInteger(epoch)) fail('invalid_argument', 'the epoch cannot rise any further');
-    this.#run((o) => {
+    this.#run((o, t) => {
       const set = o.db.prepare('UPDATE meta SET value = ? WHERE key = ?');
       set.run([String(epoch), 'epoch']);
       set.run(['1', 'paused']);
+      also?.(t, epoch);
     }, String(epoch));
     this.#o.log.info('store.epoch', { reason, epoch });
     return epoch;

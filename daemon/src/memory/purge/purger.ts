@@ -1,5 +1,5 @@
 import { stat } from 'node:fs/promises';
-import type { JsonObject, Proof } from '@xinu/proto';
+import type { JsonObject } from '@xinu/proto';
 import type { HomeRepo } from '../../bots/home-repo.ts';
 import { defineFaultPoints, fault, faultAt } from '../../engine/fault.ts';
 import { HealthReports, putNotice } from '../../engine/health.ts';
@@ -511,7 +511,7 @@ export class DataPurger implements Purger {
       this.#withoutTarget(t, refs);
       letGoOfThreads(t, accountsIn(refs));
       clearState(t, refs);
-      const proof = this.#p.revocations()?.proof(id) as Proof | undefined;
+      const proof = this.#p.revocations()?.proof(id);
       t.append({
         type: 'purge.applied',
         payload: {

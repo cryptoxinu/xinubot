@@ -204,15 +204,16 @@ test('daemon.connections_forgotten: after a removal the owner has everything for
   });
   const search: Turn = {
     events: [
-      { tool_call: { name: 'memory', args: { op: 'search', query: 'When is dinner?' } } },
+      { tool_call: { name: 'memory', args: { op: 'search', query: 'Where is dinner?' } } },
       { tool_call: { name: 'session_search', args: { op: 'search', query: 'dinner' } } },
       { stop: 'tool_calls' },
     ],
   };
-  const save = { op: 'save', kind: 'fact', subject: 'Dinner', predicate: 'day', value: 'on Friday with Ada' };
+  // The word that is looked for afterwards is one that no line about the date can hold.
+  const save = { op: 'save', kind: 'fact', subject: 'Dinner', predicate: 'place', value: 'at the Pelican' };
   const turns = [
-    ...[READ, call('memory', save), says('Dinner is on Friday, with Ada.')],
-    ...[search, says('It is on Friday.'), search, says('I do not know.')],
+    ...[READ, call('memory', save), says('Dinner is at the Pelican.')],
+    ...[search, says('It is at the Pelican.'), search, says('I do not know.')],
   ];
   const { d, google } = await journey(t, turns, () => mail);
   const a = app(d.phone);
@@ -231,22 +232,21 @@ test('daemon.connections_forgotten: after a removal the owner has everything for
   // What a bot worked out from a mail is asked about first, and the owner says yes.
   const [asks] = d.rows("SELECT id FROM proposals WHERE state = 'open'");
   await d.phone.change('POST', `/proposals/${String(asks?.['id'])}/resolve`, { decision: 'accept' });
-  assert.match(await ask('What do you know?'), /with Ada/);
-  assert.match(await known(), /with Ada/);
+  assert.match(await ask('What do you know?'), /the Pelican/);
+  assert.match(await known(), /the Pelican/);
 
   await d.phone.change('DELETE', `/accounts/${id}`);
   await until('the row is gone', () => d.rows('SELECT id FROM accounts WHERE id = ?', id).length === 0);
-  assert.match(await known(), /with Ada/, 'a removal alone forgets nothing');
+  assert.match(await known(), /the Pelican/, 'a removal alone forgets nothing');
 
   const refs = [id, ...parts].map((x) => `from:${x}`);
   await assert.rejects(d.phone.change('POST', '/memory/purge', { refs }), /invalid_argument|approval/);
   const authority = d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
   await d.phone.change('POST', '/memory/purge', { refs, authority });
   await d.host.port('purger').idle();
-  assert.doesNotMatch(await known(), /Friday|Ada/);
-  // The prompt also says which day it is, so the word "Friday" alone proves nothing.
+  assert.doesNotMatch(await known(), /Pelican|Dinner on/);
   const asked = await ask('What do you know now?');
-  assert.doesNotMatch(asked, /on Friday|Ada/);
+  assert.doesNotMatch(asked, /Pelican|Dinner on/);
   for (const table of [
     'facts',
     'chunks',
@@ -257,7 +257,7 @@ test('daemon.connections_forgotten: after a removal the owner has everything for
     'recall_fts',
     'messages_fts',
   ])
-    assert.doesNotMatch(JSON.stringify(d.rows(`SELECT * FROM ${table}`)), /with Ada|Dinner on/, table);
+    assert.doesNotMatch(JSON.stringify(d.rows(`SELECT * FROM ${table}`)), /Pelican|Dinner on/, table);
 });
 
 test('daemon.connections_killed: a daemon that dies in a sign-in or a removal goes on when it starts', async (t) => {
