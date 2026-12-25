@@ -4,19 +4,22 @@ import type { idMaker } from '../ids.ts';
 import { siteKey } from '../policy/named-sites.ts';
 import type { Tx } from '../store/index.ts';
 import { keepsLogin } from '../vault/items.ts';
-import { isSiteOfOwner } from '../web/address-record.ts';
+import { lastWordOn } from './said-of-sites.ts';
+import { isFromOwner, listOf } from './sites.ts';
 
 export interface NewSite {
   space: string;
   /** As `URL.origin` gives it. */
   origin: string;
-  /** The run that needs it. What the owner wrote there, and who began it, is the proof. */
+  /** The run that needs it. What the owner wrote in its talk, and who began it, is the proof. */
   runId: string;
 }
 
 /**
  * The connection for a site that the owner named, or whose login he keeps, made without a question (R-498). It gives
- * nobody a session: that begins when the owner signs in. Null: neither holds, and then only the owner can add it.
+ * nobody a session: that begins when the owner signs in. Null: neither holds, and then only the owner can add it. No
+ * run that began by itself has a proof, no task that another bot gave is one, and the owner's "no" to a site, in any talk
+ * of the space, stands against both (R-531).
  */
 export function ensureSite(
   t: Tx,
@@ -34,10 +37,11 @@ export function ensureSite(
   // Where somebody is signed in, the owner alone says which bot may use it.
   if (there !== undefined && there['state'] !== 'needs_sign_in') return String(there['id']);
   const root = readRun(t, run.rootId);
-  const isFromOwner = root.source === 'owner' && root.automation === undefined;
   const isProved =
-    isSiteOfOwner(t, run.threadId, origin) ||
-    (isFromOwner && keepsLogin(t, { space, bot: run.bot, site: origin }));
+    isFromOwner(root) &&
+    lastWordOn(t, { space }, origin) !== 'forbids' &&
+    (lastWordOn(t, { threadId: run.threadId }, origin) === 'names' ||
+      (root.bot === run.bot && keepsLogin(t, { space, bot: run.bot, site: origin })));
   if (!isProved) return there === undefined ? null : String(there['id']);
   if (there !== undefined) {
     const config = JSON.parse(String(there['config'])) as { namedTo?: string[] };
@@ -60,4 +64,29 @@ export function ensureSite(
   ).run([id, space, host, origin, JSON.stringify(config), o.at]);
   t.append({ type: 'connection.changed', payload: { accountId: id, rev: 1 } });
   return id;
+}
+
+/**
+ * Ends what the owner had connected by naming it, where their last word on the site forbids it now (R-531). A list that
+ * they signed is theirs to change. Gives the connections that ended.
+ */
+export function endForbidden(t: Tx, space: string): string[] {
+  const rows = t
+    .prepare(
+      `SELECT id, origin_url, config FROM accounts
+       WHERE space = ? AND kind = 'site' AND json_array_length(config, '$.namedTo') > 0`,
+    )
+    .all([space])
+    .filter((a) => listOf(t, String(a['id'])) === null)
+    .filter((a) => lastWordOn(t, { space }, String(a['origin_url'])) === 'forbids');
+  return rows.map((a) => {
+    const id = String(a['id']);
+    const config = JSON.stringify({ ...(JSON.parse(String(a['config'])) as object), namedTo: [] });
+    t.prepare(
+      "UPDATE accounts SET config = ?, state = 'needs_sign_in', rev = rev + 1 WHERE id = ? AND state <> 'removing'",
+    ).run([config, id]);
+    const rev = Number(t.prepare('SELECT rev FROM accounts WHERE id = ?').get([id])?.['rev']);
+    t.append({ type: 'connection.changed', payload: { accountId: id, rev } });
+    return id;
+  });
 }

@@ -17,6 +17,7 @@ export class Guard {
   readonly #page: Page;
   readonly #rules: GuardRules;
   #cdp: CDPSession | null = null;
+  #frame = '';
   /** The last address that was refused since `take` was called. */
   #refused: Refusal | null = null;
   #askedToSignIn = false;
@@ -36,6 +37,7 @@ export class Guard {
     this.#cdp = cdp;
     const { frameTree } = await cdp.send('Page.getFrameTree');
     const top = frameTree.frame.id;
+    this.#frame = top;
     cdp.on('Fetch.requestPaused', ({ requestId, frameId, request }) => {
       const why = frameId === top ? this.#judge(request.url) : null;
       const go =
@@ -76,6 +78,10 @@ export class Guard {
     return said;
   }
 
+  /** The name that Chrome has for the page. */
+  get frame(): string {
+    return this.#frame;
+  }
   get session(): CDPSession | null {
     return this.#cdp;
   }

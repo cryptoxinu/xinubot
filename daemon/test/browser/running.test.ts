@@ -18,7 +18,9 @@ function lab(t: TestContext) {
   const clock = new FakeClock();
   const s = {
     ...{ version: '159.0', safe: true, genuine: true, calm: true, inUse: true, memory: 0.4 * GB },
-    ...{ answers: true, hangs: 0 },
+    ...{ answers: true, hangs: 0, startMs: 0 },
+    /** What the next starts fail with, one after the other. */
+    fails: [] as string[],
   };
   const [log, open, told]: [string[], Set<string>, string[]] = [[], new Set(), []];
   const starts: ChromeStart[] = [];
@@ -36,9 +38,12 @@ function lab(t: TestContext) {
       ...{ processesOf: () => Promise.resolve([]), footprint: () => Promise.resolve(0) },
       ...{ socketsOf: () => Promise.resolve([]), end: () => Promise.resolve() },
     },
-    start(o) {
+    async start(o) {
       const name = o.profile.slice(profiles.length + 1);
+      const why = s.fails.shift();
+      if (why !== undefined) throw new Error(why);
       log.push(`start ${name}`);
+      if (s.startMs > 0) await new Promise((resolve) => void clock.setTimer(s.startMs, () => resolve(null)));
       open.add(name);
       starts.push(o);
       const chrome = {
@@ -49,7 +54,7 @@ function lab(t: TestContext) {
           return Promise.resolve();
         },
       };
-      return Promise.resolve(chrome as unknown as Chrome);
+      return chrome as unknown as Chrome;
     },
     tryOut: async () => {
       if (s.hangs-- > 0) await new Promise((resolve) => void clock.setTimer(40_000, () => resolve(null)));
@@ -156,6 +161,60 @@ test('chrome.new_version: a wrong answer is off at once, a slow one later and on
   await y.clock.advance(MINUTE);
   assert.deepEqual([y.told.at(-1), y.running.why], ['ok', null]);
   await y.running.need('work');
+});
+
+test('chrome.new_version: a start that fails says nothing of the version, and is tried again by itself', async (t) => {
+  for (const why of ['/bin/ps gave no answer', 'ENOSPC: no space left on device', 'no way out']) {
+    const x = lab(t);
+    x.s.fails = [why, why];
+    x.s.calm = false;
+    await assert.rejects(x.running.need('work'), codeIs('tool_failed'), why);
+    assert.equal(
+      x.told.at(-1),
+      'degraded Chrome 159.0 could not be started. I try again when the computer is calmer.',
+    );
+    assert.deepEqual(readdirSync(x.profiles), [], 'no mark that outlives this');
+    x.s.calm = true;
+    await x.clock.advance(MINUTE);
+    assert.deepEqual([x.told.at(-1), x.running.why], ['ok', null]);
+    await x.running.need('work');
+    await x.running.close();
+  }
+  // One that fails once and answers the second time is not even spoken of.
+  const y = lab(t);
+  y.s.fails = ['/bin/ps gave no answer'];
+  await y.running.need('work');
+  assert.deepEqual(y.told, ['ok']);
+});
+
+test('lifecycle.pause_in_start: what was starting is closed too, and the close waits for it', async (t) => {
+  for (const at of [1000, 5000]) {
+    const x = lab(t);
+    x.s.startMs = 3000;
+    const job = assert.rejects(x.running.need('work'), codeIs('tool_failed'));
+    await x.clock.advance(at);
+    let isClosed = false;
+    const closing = x.running.close({ atOnce: true }).then(() => (isClosed = true));
+    await settle();
+    assert.equal(isClosed, false, 'something of it is still there');
+    await x.clock.advance(6000);
+    await Promise.all([job, closing]);
+    assert.deepEqual([x.open.size, x.running.state('work'), x.told], [0, 'stopped', []], x.log.join());
+    // Afterwards it works again.
+    x.s.startMs = 0;
+    await x.running.need('work');
+    assert.deepEqual([...x.open], ['work']);
+  }
+  // A profile is not deleted under a browser that is starting.
+  const y = lab(t);
+  await y.running.need('personal');
+  y.s.startMs = 3000;
+  const job = assert.rejects(y.running.need('work'), codeIs('tool_failed'));
+  await y.clock.advance(1000);
+  const cleared = y.running.clear('work').then(() => y.open.size);
+  await y.clock.advance(6000);
+  assert.equal(await cleared, 0);
+  await job;
 });
 
 test('chrome.launch_checks, chrome.owner: a foreign app is not started, and a crash is told', async (t) => {

@@ -222,7 +222,9 @@ export class Tabs {
     if (url === undefined || url === 'about:blank' || url === o.address || url.startsWith('chrome-error:'))
       return;
     o.address = url;
-    if (this.#all.get(o.id) === o) this.#p.leases().note(o.id, { resource: url.slice(0, 2048) });
+    // The row is for whoever asks where a tab is. A code of a sign-in stands behind `?` or `#`.
+    const [plain = ''] = url.split(/[?#]/, 1);
+    if (this.#all.get(o.id) === o) this.#p.leases().note(o.id, { resource: plain.slice(0, 2048) });
   }
 
   /**

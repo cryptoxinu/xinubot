@@ -125,11 +125,11 @@ export function signInTool(p: SignInParts): Tool {
           'unsupported',
           'connections to sites are not in this build yet, so nobody can sign in',
         );
-      const { bot, space, runId } = ctx;
+      const { space, runId } = ctx;
       const { account: given, site } = asked(args);
       const account = given ?? browser.ensureSite(space, site, { runId });
       if (account === null) return answer({ ok: false, reason: 'needs_owner' }, null, UNNAMED);
-      return signIn(browser.sites.need(account, { bot, space, signingIn: true }), ctx);
+      return signIn(browser.siteFor(account, { runId, space, signingIn: true }), ctx);
     },
     async resume(_op, _args, _ctx, end) {
       const h = held.get(end.stepId);

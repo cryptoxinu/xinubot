@@ -46,6 +46,8 @@ export interface Snapshot {
   /** Frames of another origin whose elements are in the outline. */
   frames?: { ref: string; origin: string }[];
   challenge?: ChallengeSeen;
+  /** What the reader of the outline has to know of it: a part of the page is closed to every reader. */
+  note?: string;
 }
 export interface ActResult {
   outcome: 'done' | 'no_change' | 'navigated' | 'unverified';

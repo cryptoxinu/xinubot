@@ -4,7 +4,7 @@ import type { Browser, BrowserContext, Page } from 'playwright-core';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import { type EgressCredential, type EgressProxy, PRIME_HOST } from '../../web/egress/proxy.ts';
-import { DROPPED, OURS, PREFERENCES, forbiddenIn } from './flags.ts';
+import { DROPPED, NO_COPY, OURS, PREFERENCES, forbiddenIn } from './flags.ts';
 import { type BrowserSystem, type Proc, faultsIn } from './system.ts';
 
 const START_MS = 60_000;
@@ -18,6 +18,8 @@ const MOST_SILENT = 4;
 const LOOK_MS = 250;
 /** Rule 4: once before the first page, and once more. */
 const SECOND_LOOK_MS = 60_000;
+/** One silent answer of a busy Mac is no fault, so it is asked again after this. */
+const LOOK_AGAIN_MS = 5000;
 
 export interface ChromeParts {
   clock: Clock;
@@ -35,6 +37,8 @@ export interface ChromeStart {
   /** Where the library puts what is downloaded before we look at it. */
   downloads: string;
   refuses?: (host: string) => boolean;
+  /** Ends it while it starts: nothing of it is left, and `start` fails. */
+  signal?: AbortSignal;
   /** Something that no browser of ours may have (rule 4). It is being closed when this is called. */
   onFault(what: string): void;
   onGone(): void;
@@ -72,15 +76,27 @@ export class Chrome {
     }).catch((e: NodeJS.ErrnoException) => {
       if (e.code !== 'EEXIST') throw e;
     });
-    for (let n = 1; ; n++) {
-      try {
-        return await Chrome.#once(p, o);
-      } catch (e) {
-        // Whatever failed: what did start is ended by its folder, also when the library knows nothing of it.
-        await endAll(p, o.profile);
-        if (n === TRIES || !isWayOut(e)) throw e;
-        await after(p.clock, AGAIN_MS);
+    const { signal } = o;
+    const stop = (): void => void endAll(p, o.profile).catch(() => undefined);
+    signal?.addEventListener('abort', stop, { once: true });
+    try {
+      for (let n = 1; ; n++) {
+        try {
+          signal?.throwIfAborted();
+          const c = await Chrome.#once(p, o);
+          if (signal?.aborted === true) await c.close({ atOnce: true });
+          signal?.throwIfAborted();
+          return c;
+        } catch (e) {
+          // Whatever failed: what did start is ended by its folder, also when the library knows nothing of it.
+          await endAll(p, o.profile);
+          signal?.throwIfAborted();
+          if (n === TRIES || !isWayOut(e)) throw e;
+          await after(p.clock, AGAIN_MS);
+        }
       }
+    } finally {
+      signal?.removeEventListener('abort', stop);
     }
   }
 
@@ -100,6 +116,7 @@ export class Chrome {
       });
       const c = new Chrome(p, o, context);
       c.#credentials.set(context, credential);
+      await context.addInitScript(NO_COPY);
       await c.#begin(credential);
       return c;
     } catch (e) {
@@ -126,12 +143,20 @@ export class Chrome {
     this.profile.on('close', () => void this.close());
     await this.#noFault(credential);
     await prime(clock, await this.blank(), credential);
-    this.#look = clock.setTimer(SECOND_LOOK_MS, () => {
-      void this.#noFault(credential).catch(async (e: unknown) => {
-        this.#o.onFault(e instanceof Error ? e.message : 'its sockets cannot be read');
-        await this.close();
-      });
-    });
+    this.#look = clock.setTimer(SECOND_LOOK_MS, () => void this.#lookAgain(credential, true));
+  }
+  async #lookAgain(credential: EgressCredential, isAskedAgain: boolean): Promise<void> {
+    try {
+      await this.#noFault(credential);
+    } catch (e) {
+      if (this.#closing !== null) return;
+      if (isAskedAgain && !(e instanceof XinuError)) {
+        this.#look = this.#p.clock.setTimer(LOOK_AGAIN_MS, () => void this.#lookAgain(credential, false));
+        return;
+      }
+      this.#o.onFault(e instanceof Error ? e.message : 'its sockets cannot be read');
+      await this.close();
+    }
   }
 
   async #noFault(credential: EgressCredential): Promise<void> {
@@ -169,6 +194,7 @@ export class Chrome {
         ...{ acceptDownloads: true, viewport: null, permissions: [] },
       });
       this.#credentials.set(context, credential);
+      await context.addInitScript(NO_COPY);
       const page = await context.newPage();
       await prime(this.#p.clock, page, credential);
       await page.close();

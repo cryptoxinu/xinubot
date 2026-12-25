@@ -61,6 +61,19 @@ export const PREFERENCES = {
 };
 
 /**
+ * The one script of ours in a page. The clipboard belongs to whoever sits at the Mac: a page that the bot presses in
+ * could put its own words there, and the owner would paste them. Chrome already refuses the newer way, for no
+ * permission is given; the older command needs none, so it answers `false`, as it does in a page nobody has pressed in.
+ */
+export const NO_COPY = `(() => {
+  const real = Document.prototype.execCommand;
+  Document.prototype.execCommand = function execCommand(name, ...more) {
+    const what = String(name);
+    return /^(?:copy|cut)$/i.test(what) ? false : real.call(this, what, ...more);
+  };
+})()`;
+
+/**
  * What must never stand on the command line, whoever put it there: a way to drive the browser from outside, one past
  * the proxy, one that hides the automation or changes what the browser says of itself, and what loads foreign code.
  */

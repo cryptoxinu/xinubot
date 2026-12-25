@@ -82,6 +82,7 @@ export function browserModule(o: BrowserOptions): DaemonModule {
         http: () => http,
         helper: () => h.optional('helper'),
         connections: () => h.optional('siteConnections'),
+        policy: () => h.optional('policyChanges'),
         load: () => (loadavg()[0] ?? 0) / availableParallelism(),
         tell: (state, text) => {
           tell(h, health, state, text);

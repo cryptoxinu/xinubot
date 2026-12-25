@@ -1,6 +1,6 @@
 import type { Json, MessageBlock } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import { addressIn, ownParts, ownWords, siteKey } from '../policy/named-sites.ts';
+import { addressIn, ownParts, ownWords } from '../policy/named-sites.ts';
 import type { AddressFacts } from '../policy/types.ts';
 import { Registry } from '../registry.ts';
 import type { BlobStore, Store } from '../store/index.ts';
@@ -103,10 +103,6 @@ export function isGivenByOwner(r: Reader, threadId: string, url: string): boolea
   const asked = plainAddress(url)?.href;
   return asked !== undefined && ownAddresses(r, threadId).some((u) => u.href === asked);
 }
-/** Whether the owner wrote an address of this site there. With and without `www.` is one site. */
-export const isSiteOfOwner = (r: Reader, threadId: string, origin: string): boolean =>
-  ownAddresses(r, threadId).some((u) => siteKey(u.origin) === siteKey(origin));
-
 function ownAddresses(r: Reader, threadId: string): URL[] {
   const blocks = threadsAbove(r, threadId).flatMap((id) =>
     messagesIn(r, id).flatMap((m) => (m.own ? m.blocks : [])),
@@ -260,6 +256,18 @@ function messagesIn(r: Reader, id: string): { id: string; blocks: MessageBlock[]
       // A program can write as a `cli` device, so its words are a source like any other.
       own: m['source'] === 'owner' && m['kind'] !== null && m['kind'] !== 'cli',
     }));
+}
+/** What the owner wrote on a device of theirs, the newest first: in one talk since it was last emptied, or in a space. */
+export function ownMessages(r: Reader, where: { threadId: string } | { space: string }): MessageBlock[][] {
+  if ('threadId' in where) return messagesIn(r, where.threadId).flatMap((m) => (m.own ? [m.blocks] : []));
+  return r
+    .prepare(
+      `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id JOIN threads t ON t.id = m.thread_id
+       WHERE t.space = ? AND m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli'
+       ORDER BY m.id DESC LIMIT ?`,
+    )
+    .all([where.space, MAX_MESSAGES])
+    .map((m) => JSON.parse(String(m['blocks'])) as MessageBlock[]);
 }
 function stepsIn(r: Reader, id: string): { id: string; tool: string; blob: string }[] {
   return r

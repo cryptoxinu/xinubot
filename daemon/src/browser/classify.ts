@@ -1,10 +1,13 @@
 import {
   isBooking,
   isJoin,
+  isMoreOfNotice,
   isOrder,
   isPasswordChange,
   isRefusal,
   isSearch,
+  isStepper,
+  isTakingCode,
   isSignature,
   isWrite,
   moneyWords,
@@ -50,6 +53,8 @@ export interface PaymentFacts {
 export interface FormOfControl {
   method: 'get' | 'post' | 'dialog';
   actionOrigin: string;
+  /** False when there is no form around the control, only a part of the page with fields. */
+  isReal?: boolean;
   isSearch: boolean;
   hasTypedText: boolean;
   /** Set by the check of `registerPlanned`, never by a page. */
@@ -83,8 +88,10 @@ export interface ControlFacts {
   /** A day or month in a calendar. */
   isCalendar: boolean;
   opensFileChooser: boolean;
-  /** It stands in a banner or a dialog over a public page. */
+  /** It stands in a notice about cookies, or in a banner or a dialog over a public page. */
   inNotice: boolean;
+  /** The tab is one of a site where the owner is signed in. */
+  isAccount?: boolean;
 }
 export type ControlClass = 'read' | 'write' | 'order' | 'sign' | 'password_change' | 'unclassified';
 /** What the owner confirmed for a site, or what a task fixed for it. */
@@ -136,15 +143,19 @@ export function classify(a: BrowserAct, f: ControlFacts | null, site: SiteRule |
   if (site?.allow?.some((n) => same(n, f.name)) === true && same(f.name, f.visibleText))
     return is('read', 'the owner allowed this control');
 
+  // Many a site saves a choice at once, and there it would be the owner's own setting.
+  if (f.isAccount === true && isChoice(a, f) && f.form?.isSearch !== true)
+    return is('write', 'a choice on a signed-in site can be saved at once');
   if (isField || !presses)
     return a.kind === 'upload' ? is('write', 'it uploads') : is('read', 'it fills a field');
   if (f.opensFileChooser) return is('write', 'it opens a choice of files');
-  if (isRefusal(words) && f.inNotice) return is('read', 'it says no to a banner');
+  if (f.inNotice && saysNo(words)) return is('read', 'it says no to a notice, or shows what it offers');
   return ofPress(a, f, words);
 }
 
 function ofPress(a: BrowserAct, f: ControlFacts, words: readonly string[]): Classed {
   const link = isPlainLink(f);
+  if (!link && isOfSearch(f, words)) return is('read', 'it changes a search');
   if (isWrite(words) || (isJoin(words) && !link))
     // The field that takes the text has a name too, and pressing it only puts the cursor there.
     return isPlainField(a, f)
@@ -160,13 +171,45 @@ function ofPress(a: BrowserAct, f: ControlFacts, words: readonly string[]): Clas
   if (!sends && (f.opensMenu || f.isTab || f.isPaging || f.isCalendar))
     return is('read', 'it shows more of the page');
   if (isPlainField(a, f)) return is('read', 'it goes to a field');
-  if (CHOICE_ROLES.has(f.role) && a.kind !== 'key' && (form !== undefined || f.role === 'option'))
+  if (isChoice(a, f) && (form !== undefined || f.role === 'option'))
     return is('read', 'it makes a choice in a form');
   if (sends && form.method === 'get' && form.isSearch) return is('read', 'it sends a search');
   if (form !== undefined && isPlannedSearch(f, form)) return is('read', 'a planned search');
   if (sends) return is('write', 'it sends a form');
   if (form?.hasTypedText === true) return is('write', 'it is pressed in a form with typed text');
   return is('unclassified', 'it is none of the known kinds');
+}
+
+/** A tick, a radio button, or one entry of a list. */
+const isChoice = (a: BrowserAct, f: ControlFacts): boolean =>
+  a.kind === 'select' || (CHOICE_ROLES.has(f.role) && (a.kind === 'click' || isSpace(a)));
+const isSpace = (a: BrowserAct): boolean => a.kind === 'key' && a.key === 'Space';
+
+/** Each thing it is called by refuses, closes or shows the choices. A cross alone says nothing. */
+function saysNo(words: readonly string[]): boolean {
+  const names = words
+    .join(' ')
+    .split(' | ')
+    .map((n) => n.split(' '));
+  const isX = (n: readonly string[]): boolean => n.length === 1 && n[0] === 'x';
+  return names.some((n) => !isX(n)) && names.every((n) => isX(n) || isRefusal(n) || isMoreOfNotice(n));
+}
+
+/** "Add adult" and "Apply" beside a code: they change what is looked for and send nothing that stays (BW-10). */
+function isOfSearch(f: ControlFacts, words: readonly string[]): boolean {
+  const { form } = f;
+  const looksUp =
+    form?.isReal === true &&
+    form.passwordFields === 0 &&
+    form.payment.fields + form.payment.frames + form.payment.unreadable === 0 &&
+    (form.isSearch || (form.submits.length > 0 && form.submits.every((s) => isSearch(plainWords(s) ?? []))));
+  const names = words
+    .join(' ')
+    .split(' | ')
+    .map((n) => n.split(' '));
+  if (f.submits) return false;
+  if (names.every(isStepper)) return looksUp || (f.isAccount !== true && form?.hasTypedText !== true);
+  return looksUp && names.every(isTakingCode);
 }
 
 /** What a page says of money: an order, or a booking that nothing hangs on. Null when neither is named. */

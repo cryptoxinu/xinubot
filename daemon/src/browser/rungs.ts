@@ -157,8 +157,7 @@ const publicPage = (p: RungParts, kind: 'web' | 'x'): Rung => ({
 
 /** Rung 6: the search of a site where the owner is signed in, when this bot may use it. */
 const signedInPage = (p: RungParts, kind: 'web' | 'x'): Rung => {
-  const siteFor = (q: Question) =>
-    p.browser.sites.thatSearch({ bot: p.browser.whoIs(q.runId).bot, space: q.space, kind })[0];
+  const siteFor = (q: Question) => p.browser.sites.thatSearch({ runId: q.runId, space: q.space, kind })[0];
   return {
     ...{ n: 6, name: `browser-account-${kind}` },
     offers: (q) => q.kind === kind && p.browser.running.why === null && siteFor(q) !== undefined,

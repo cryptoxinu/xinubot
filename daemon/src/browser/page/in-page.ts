@@ -40,6 +40,8 @@ export interface RawControl {
   isCalendar: boolean;
   opensFileChooser: boolean;
   inNotice: boolean;
+  /** That dialog or banner says of itself that it is about cookies or consent. */
+  inConsent: boolean;
   isSecret: boolean;
   isFilled: boolean;
   value: string;
@@ -60,9 +62,28 @@ export function readControl(el: Dom): RawControl {
       /(?:^|\s)(?:current-password|new-password|one-time-code|cc-(?!name|given|family)[\w-]+)/.test(complete)
     )
       return true;
-    const names = [e.name, e.id, e.getAttribute('aria-label'), e.getAttribute('placeholder')].join(' ');
-    return /passw|passcode|\bpwd\b|kennwort|contrase|mot de passe|\botp\b|one.?time|\bcvv|\bcvc|csc\b|card.?(?:number|num|no)\b|cc.?num|\biban\b|\bpin\b/i.test(
-      names,
+    // `otpCode`, `user[pass]` and `sms_code` in single words, small and without accents.
+    const words = (s: string | null | undefined): string =>
+      (s ?? '')
+        .replace(/([a-z])([A-Z])/g, '$1 $2')
+        .replace(/([a-z])(\d)/gi, '$1 $2')
+        .normalize('NFD')
+        .replace(/\p{M}/gu, '')
+        .replace(/[^\p{L}\p{N}]+/gu, ' ')
+        .trim()
+        .toLowerCase();
+    const own = [e.name, e.id].map(words);
+    const seen = [e.getAttribute('aria-label'), e.getAttribute('placeholder')].map(words);
+    return (
+      // A ski pass has a label with that word too, so these two count only in what the site itself calls the field.
+      own.some((w) =>
+        /^(?:(?:user|login|account|admin|my|new|old|current) )*pass(?: \d)?$|\btoken\b/.test(w),
+      ) ||
+      [...own, ...seen].some((w) =>
+        /passw|passcode|passphrase|\bpwd\b|kennwort|contrase|mot de passe|\bt?otp(?:code)?\b|one ?time|\bcvv|\bcvc|csc\b|card ?(?:number|num|no|nr)\b|kartennummer|cc ?num|\biban\b|\bpin\b|\bm?tan\b|\bmfa|\b2 ?fa\b|(?:verification|verify|security|sms|auth(?:entication)?|authenticator|login) ?code|(?:sicherheits|bestatigungs|prufungs?)code|code de (?:verification|securite)|codigo de (?:verificacion|seguridad)|account ?(?:number|num|no)\b|kontonummer|routing ?number|\bssn\b|social security/.test(
+          w,
+        ),
+      )
     );
   };
   const TEXT =
@@ -123,10 +144,11 @@ export function readControl(el: Dom): RawControl {
       isReal: real !== null,
       method: (pressed.getAttribute('formmethod') ?? real?.getAttribute('method') ?? 'get').toLowerCase(),
       action: action ?? el.ownerDocument.location.href,
+      // Without a form the fields around it say nothing: a page with a search box is no search as a whole.
       isSearch:
-        holder.closest('[role=search], search') !== null ||
-        texts.some((e) => e.type === 'search') ||
-        (texts.length === 1 && named.length === 1),
+        el.closest('[role=search], search') !== null ||
+        (real !== null &&
+          (texts.some((e) => e.type === 'search') || (texts.length === 1 && named.length === 1))),
       hasTypedText: typed.length > 0,
       typed: typed.filter((e) => !secret(e)).map(valueOf),
       hasTypedSecret: typed.some(secret),
@@ -159,6 +181,9 @@ export function readControl(el: Dom): RawControl {
   const notice = el.closest(
     'dialog, [role=dialog], [role=alertdialog], [aria-modal=true], [id*=cookie i], [class*=cookie i], [id*=consent i], [class*=consent i], [class*=gdpr i]',
   );
+  const consent = el.closest(
+    '[id*=cookie i], [class*=cookie i], [id*=consent i], [class*=consent i], [class*=gdpr i]',
+  );
   const label = pressed.matches('label') ? pressed : null;
   const file = (e: Dom | null): boolean => e?.type === 'file';
   const filled = pressed.type === 'checkbox' || pressed.type === 'radio' ? '' : valueOf(pressed);
@@ -189,12 +214,70 @@ export function readControl(el: Dom): RawControl {
       (label !== null && list(label.querySelectorAll('input')).some(file)) ||
       file(label === null ? null : label.ownerDocument.getElementById(label.getAttribute('for') ?? '')),
     inNotice: notice !== null,
+    inConsent: consent !== null,
     isSecret: secret(pressed),
     isFilled: filled !== '',
     value: secret(pressed) ? '' : filled.slice(0, 2000),
     isChecked: pressed.checked === true || el.getAttribute('aria-checked') === 'true',
     form,
   };
+}
+
+/** Hides what stands in a field, and gives the style that it had. */
+export function cover(el: unknown): string {
+  const { style } = el as Dom;
+  const before = style.cssText;
+  const how = {
+    transition: 'none',
+    '-webkit-text-security': 'disc',
+    '-webkit-text-fill-color': 'transparent',
+  };
+  for (const [name, value] of Object.entries(how)) style.setProperty(name, value, 'important');
+  return before;
+}
+export function uncover(el: unknown, before: string): void {
+  (el as Dom).style.cssText = before;
+}
+
+/** Elements that take up room, hold nothing that can be read and could have a closed part. The first forty of them. */
+export function maybeClosed(): Dom[] {
+  const tags =
+    'article aside blockquote body div footer h1 h2 h3 h4 h5 h6 header main nav p section span'.split(' ');
+  const found: Dom[] = [];
+  for (const e of Array.prototype.slice.call(document.querySelectorAll('body *')) as Dom[]) {
+    const tag = e.tagName.toLowerCase();
+    if (e.shadowRoot !== null || !(tag.includes('-') || tags.includes(tag))) continue;
+    if (!tag.includes('-') && (e.childElementCount > 0 || (e.textContent ?? '').trim() !== '')) continue;
+    const box = e.getBoundingClientRect();
+    if (box.width < 20 || box.height < 8) continue;
+    if (found.push(e) === 40) break;
+  }
+  return found;
+}
+
+/** Whether this document wants somebody to sign in, as a person would see it. */
+export function readSignIn(): 'form' | 'link' | null {
+  const list = (s: string): Dom[] => Array.prototype.slice.call(document.querySelectorAll(s)) as Dom[];
+  const isSeen = (e: Dom): boolean =>
+    e.getBoundingClientRect().width > 1 &&
+    e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  const says = (e: Dom): boolean =>
+    /^(?:sign ?in|log ?in|log ?on|anmelden|einloggen|se connecter|connexion|s.identifier|iniciar sesi[oó]n|acceder|entrar)(?: now| jetzt)?$/i.test(
+      (e.innerText || e.value || e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim(),
+    );
+  const code =
+    'input[type=password], input[autocomplete~=one-time-code], input[autocomplete~=current-password]';
+  if (list(code).some(isSeen)) return 'form';
+  const buttons = list('button, input[type=submit], a[href], [role=button]').filter(
+    (e) => isSeen(e) && says(e),
+  );
+  const asks =
+    'input[type=text], input[type=email], input[type=tel], input:not([type]), input[autocomplete~=username]';
+  const inForm = buttons.some((b) => {
+    const form = b.closest('form');
+    return form !== null && (Array.prototype.slice.call(form.querySelectorAll(asks)) as Dom[]).some(isSeen);
+  });
+  return inForm ? 'form' : buttons.length > 0 ? 'link' : null;
 }
 
 /** What a person meets at this place of the window; without a place, what the keyboard writes into. */

@@ -1,5 +1,6 @@
 import type { Json } from '@xinu/proto';
-import type { Reader } from '../engine/rows.ts';
+import { type Reader, readRun } from '../engine/rows.ts';
+import type { Run } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import { isControlSite, isPrivateHost } from '../policy/hard-blocks.ts';
 import { findItem, itemsInForce } from '../policy/signed-items.ts';
@@ -48,8 +49,9 @@ export interface Site {
 
 /** The settings of the owner for pages, as keys of `thing_setting`. */
 export const SETTINGS = 'browser.';
+export const listKey = (account: string): string => PLACES.account + account;
 const PLACES = {
-  /** Which bots may use this connection: a list of names. Nobody may before that (rule 39). */
+  /** Which bots may use this connection: a list of names. Before that only the one to which it was named (rule 39). */
   account: 'browser.account.',
   /** `{ alwaysAsk?, allow?, ads? }` of one origin. */
   site: 'browser.site.',
@@ -118,6 +120,8 @@ export class Sites {
   readonly #p: SitesParts;
   /** When it was last seen who is signed in. Nothing of it outlives the Chrome that it was seen in. */
   readonly #seen = new Map<string, number>();
+  /** Those that asked for a password since the owner said that they are signed in. */
+  readonly #asks = new Set<string>();
   /** The answer for each host, for as long as the policy stands. */
   #control: { version: string; hosts: string[] } = { version: '', hosts: [] };
 
@@ -130,7 +134,7 @@ export class Sites {
   }
 
   /** The connection, when this bot may use it now (rule 39). `signingIn`: also one where nobody is signed in. */
-  need(account: string, o: { bot: string | null; space: string; signingIn?: true }): Site {
+  need(account: string, o: { runId: string | null; space: string; signingIn?: true }): Site {
     const row = this.#read((r) =>
       r
         .prepare("SELECT * FROM accounts WHERE id = ? AND space = ? AND kind = 'site'")
@@ -139,11 +143,15 @@ export class Sites {
     if (row === undefined) throw new XinuError('not_found', 'this space has no such site');
     if (row['paused'] === 1 || row['state'] === 'removing')
       throw new XinuError('paused', 'the owner has paused this site');
-    const { bot } = o;
-    if (bot !== null && !this.#read((r) => isAllowed(r, account, bot)))
+    const { runId } = o;
+    const may = runId === null ? 'yes' : this.#read((r) => mayUse(r, account, runId));
+    if (may !== 'yes')
       throw new XinuError(
         'policy_blocked',
-        'this bot may not use the signed-in site; the owner can allow it in Settings',
+        may === 'ask'
+          ? 'the owner has not said yet whether a run that begins by itself may use their login there'
+          : 'this bot may not use the signed-in site; the owner can allow it in Settings',
+        ...(may === 'ask' ? [{ reason: 'needs_list' }] : []),
       );
     const site = siteOf(row);
     if (!site.isSignedIn && o.signingIn !== true)
@@ -151,7 +159,7 @@ export class Sites {
     return site;
   }
   /** Every site of a space that this bot may use at this moment and that finds something of this kind. */
-  thatSearch(o: { bot: string; space: string; kind: 'web' | 'x' }): Site[] {
+  thatSearch(o: { runId: string; space: string; kind: 'web' | 'x' }): Site[] {
     const rows = this.#read((r) =>
       r
         .prepare(
@@ -159,7 +167,7 @@ export class Sites {
            ORDER BY id`,
         )
         .all([o.space])
-        .filter((row) => isAllowed(r, String(row['id']), o.bot)),
+        .filter((row) => mayUse(r, String(row['id']), o.runId) === 'yes'),
     );
     return rows.map(siteOf).filter((s) => s.searchUrl !== null && s.searches === o.kind);
   }
@@ -220,6 +228,18 @@ export class Sites {
     if (account === undefined) this.#seen.clear();
     else this.#seen.delete(account);
   }
+  /** The site wanted a password, or led away: whoever was signed in there is so no more. */
+  signedOut(account: string): void {
+    this.forget(account);
+    this.#asks.add(account);
+  }
+  /**
+   * Whether the owner's word that they are signed in still stands, at a site that shows no name. It does until the site
+   * asks for a password.
+   */
+  isConfirmed(site: Site): boolean {
+    return site.isSignedIn && (site.identity !== null || !this.#asks.has(site.account));
+  }
 
   /**
    * Who is signed in, before anything of the site reaches a model, a log or a file (rule 40). Throws `needs_sign_in`
@@ -263,11 +283,12 @@ export class Sites {
   async claim(site: Site, page: PageView): Promise<boolean> {
     const connections = this.#connections();
     const who = await this.whoIn(site, page);
-    // Where the site shows no name, the owner has confirmed the account with "Done".
-    if (site.identity !== null && (who === null || connections.owns(site.account, who) === false))
-      return false;
+    // Where the site shows no name, the owner has confirmed the account with "Done", unless the page still asks.
+    if (site.identity === null ? await isAsking(site, page) : who === null) return false;
+    if (who !== null && connections.owns(site.account, who) === false) return false;
     await connections.signedIn(site.account, who);
     this.#seen.set(site.account, this.#p.clock.elapsed());
+    this.#asks.delete(site.account);
     return true;
   }
   #connections(): SiteConnections {
@@ -277,18 +298,43 @@ export class Sites {
   }
 }
 
-/**
- * By the owner's signature, read anew each time. While there is no such list, the bot to which he named the site may use
- * it: he signed in there for it (R-498). A list of his always wins, also one whose signature no longer holds.
- */
-const isAllowed = (r: Reader, account: string, bot: string): boolean => {
-  const list = findItem(r, 'thing_setting', PLACES.account + account);
-  if (list !== null)
-    return list.trust === 'in_force' && Array.isArray(list.value) && list.value.includes(bot);
+/** The page that the owner left still wants somebody to sign in, and so does the site when it is opened anew. */
+async function isAsking(site: Site, page: PageView): Promise<boolean> {
+  if ((await page.asksToSignIn()) !== 'form') return false;
+  await page.open(site.signInUrl);
+  return (await page.asksToSignIn()) === 'form';
+}
+
+/** The owner's own list of who may use a connection. One whose signature no longer holds lets nobody. Null: none. */
+export function listOf(r: Reader, account: string): string[] | null {
+  const list = findItem(r, 'thing_setting', listKey(account));
+  if (list === null) return null;
+  return list.trust === 'in_force' && Array.isArray(list.value) ? list.value.map(text) : [];
+}
+/** The bots to which the owner named this site. */
+export function namedTo(r: Reader, account: string): string[] {
   const row = r.prepare('SELECT config FROM accounts WHERE id = ?').get([account]);
-  const { namedTo } = record(JSON.parse(text(row?.['config']) || '{}'));
-  return Array.isArray(namedTo) && namedTo.includes(bot);
-};
+  const { namedTo: bots } = record(JSON.parse(text(row?.['config']) || '{}'));
+  return Array.isArray(bots) ? bots.map(text) : [];
+}
+/**
+ * By the owner's signature, read anew each time. While there is no such list, the bot to which they named the site may
+ * use it, in what their own message began: they signed in there for that (R-498, R-531). `ask`: it is that bot, in an
+ * automation, for which only a signed list is enough.
+ */
+function mayUse(r: Reader, account: string, runId: string): 'yes' | 'no' | 'ask' {
+  const { bot, rootId } = readRun(r, runId);
+  const list = listOf(r, account);
+  if (list !== null) return list.includes(bot) ? 'yes' : 'no';
+  if (!namedTo(r, account).includes(bot)) return 'no';
+  const root = readRun(r, rootId);
+  if (isFromOwner(root)) return 'yes';
+  return root.automation === undefined ? 'no' : 'ask';
+}
+
+/** Whether the owner's own message began it, and not a time, a mail or the program. */
+export const isFromOwner = (root: Run): boolean =>
+  root.source === 'owner' && root.automation === undefined;
 
 function siteOf(row: Record<string, unknown>): Site {
   const config = record(JSON.parse(text(row['config']) || '{}'));

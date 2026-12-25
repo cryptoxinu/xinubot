@@ -22,10 +22,14 @@ import {
   type RawField,
   type RawMoney,
   controlAt,
+  cover,
+  maybeClosed,
   readAround,
   readControl,
   readField,
   readMoney,
+  readSignIn,
+  uncover,
 } from './in-page.ts';
 import { FIELDS, type Line, isControl, parseOutline, pieceOfOutline, pruned, shown } from './outline.ts';
 
@@ -62,6 +66,8 @@ interface Look {
   rows: { line: Line; text: string }[];
   money: PaymentFacts;
   challenge: ChallengeSeen | null;
+  /** Something stands there that the outline does not hold. */
+  hasUnread: boolean;
   /** The references of frames of a challenge. */
   guarded: Set<string>;
   frames: Map<string, string>;
@@ -85,6 +91,8 @@ export interface Seen {
   nextOffset?: number;
   frames?: { ref: string; origin: string }[];
   challenge?: ChallengeSeen;
+  /** What the reader of the outline has to know of it. */
+  note?: string;
 }
 /** One act as it was judged, with everything that must stand unchanged when it is done. */
 export interface Judged extends Classed {
@@ -267,6 +275,7 @@ export class Tab {
       ...(nextOffset === undefined ? {} : { nextOffset }),
       ...(frames.length === 0 ? {} : { frames: frames.map(([ref, origin]) => ({ ref, origin })) }),
       ...(look.challenge === null ? {} : { challenge: look.challenge }),
+      ...(look.hasUnread ? { note: UNREAD } : {}),
     };
   }
 
@@ -291,7 +300,11 @@ export class Tab {
     });
     this.#before = text;
     const lines = pruned(parseOutline(text));
-    const [frames, documents] = await Promise.all([this.#framesOf(lines), this.#documentsOf()]);
+    const [frames, documents, hasUnread] = await Promise.all([
+      this.#framesOf(lines),
+      this.#documentsOf(),
+      this.#hasClosedPart(),
+    ]);
     const money = paymentFacts({
       texts: documents.said.map((d) => d.text),
       fields: sum(documents.said.map((d) => d.fields)),
@@ -312,10 +325,33 @@ export class Tab {
       .filter((l) => l.frame === null || !guarded.has(l.frame))
       .map((line) => ({ line, text: shown(clean(line, known.get(line.ref ?? ''))) }));
     return {
-      ...{ id: randomUUID(), known, rows, money, guarded },
+      ...{ id: randomUUID(), known, rows, money, guarded, hasUnread },
       challenge: this.#challengeIn(frames, guarded, documents.said),
       frames: new Map([...frames].flatMap(([ref, f]) => (f === null ? [] : [[ref, originOf(f.url())]]))),
     };
+  }
+
+  /**
+   * Whether a part that somebody sees is closed to every reader of the page, by the page's own wish. Only Chrome itself
+   * can say it, so it is asked of the few elements that show something and hold nothing.
+   */
+  async #hasClosedPart(): Promise<boolean> {
+    const { session } = this.#guard;
+    if (session === null) return false;
+    const look = async (): Promise<boolean> => {
+      const expression = `(${String(maybeClosed)})()`;
+      const { result } = await session.send('Runtime.evaluate', { expression });
+      const { objectId } = result;
+      if (objectId === undefined) return false;
+      const { result: all } = await session.send('Runtime.getProperties', { objectId, ownProperties: true });
+      for (const { value } of all.filter((p) => /^\d+$/.test(p.name))) {
+        if (value?.objectId === undefined) continue;
+        const { node } = await session.send('DOM.describeNode', { objectId: value.objectId });
+        if (node.shadowRoots?.some((r) => r.shadowRootType === 'closed') === true) return true;
+      }
+      return false;
+    };
+    return (await this.#soon(look())) === true;
   }
 
   /** Which frame stands behind each reference to one. The library says it, not the page. */
@@ -360,14 +396,16 @@ export class Tab {
       ...{ submits: raw.submits, opensMenu: raw.opensMenu, isPaging: raw.isPaging, isTab: raw.isTab },
       ...{ isCalendar: raw.isCalendar, opensFileChooser: raw.opensFileChooser },
       // On a site where the owner is signed in, a dialog can ask for more than cookies.
-      inNotice: raw.inNotice && this.#p.isPublic,
+      inNotice: raw.inConsent || (raw.inNotice && this.#p.isPublic),
+      isAccount: !this.#p.isPublic,
       ...(f === null
         ? {}
         : {
             form: {
               method: f.method === 'get' && f.isReal ? 'get' : f.method === 'dialog' ? 'dialog' : 'post',
               actionOrigin: URL.parse(f.action, at)?.origin ?? 'null',
-              ...{ isSearch: f.isSearch, hasTypedText: f.hasTypedText, submits: f.submits },
+              ...{ isReal: f.isReal, isSearch: f.isSearch },
+              ...{ hasTypedText: f.hasTypedText, submits: f.submits },
               allTypedPlanned:
                 f.typed.length > 0 && !f.hasTypedSecret && f.typed.every((x) => this.#p.isPlanned(origin, x)),
               ...{ passwordFields: f.passwordFields, payment: money },
@@ -449,11 +487,16 @@ export class Tab {
     return now;
   }
 
-  /** Does it. Whoever calls has judged it, and has what is asked for in hand. */
+  /**
+   * Does it. Whoever calls has judged it, and has what is asked for in hand. `again` looks once more when the pointer is
+   * there and before anything is pressed. An error with `applied: false` proves that the page was given nothing; after
+   * any other one it may have taken it.
+   */
   async act(
     snapshotId: string,
     a: BrowserAct,
     files: readonly string[] = [],
+    again: () => Promise<unknown> = () => Promise.resolve(),
   ): Promise<{
     outcome: 'done' | 'no_change' | 'navigated' | 'unverified';
     dialog?: { type: string; message: string; answered: 'dismissed' };
@@ -466,10 +509,17 @@ export class Tab {
     this.#dialog = null;
     this.#guard.take();
     if (a.kind === 'click' || a.kind === 'key') this.#sent = null;
+    try {
+      await this.#reach(a, target, look);
+      if (CHANGES.has(a.kind)) await again();
+    } catch (e) {
+      throw notGiven(e, this.page.isClosed());
+    }
     this.#isPressing = a.kind === 'click' || a.kind === 'key';
     try {
       await this.#do(a, target, look, files);
     } catch (e) {
+      this.#isPressing = false;
       if (e instanceof XinuError) throw e;
       if (this.page.isClosed()) throw new XinuError('tool_failed', 'the page is gone');
       throw actFailure(firstLine(e));
@@ -498,6 +548,37 @@ export class Tab {
     const all = await Promise.all(this.#checks().map((f) => this.#soon(f.evaluate('document.hasFocus()'))));
     return all.includes(true);
   }
+  /**
+   * Until the element can take what comes to it. Nothing is pressed or typed here, so what ends here was not given to
+   * the page. The library's own trial press is not used: its events can be heard by a page that listens early enough.
+   */
+  async #reach(a: BrowserAct, target: Locator | null, look: Look): Promise<void> {
+    const timeout = ACT_MS;
+    if (a.kind === 'key' && target === null) {
+      // Nobody can say where the next field is, and it could be the one of the check.
+      if ((a.key === 'Tab' && this.#checks().length > 0) || (await this.#isInCheck())) throw ofTheCheck();
+      return;
+    }
+    if (a.kind === 'scroll' && target === null) return;
+    if (target === null) throw stale();
+    const raw = 'ref' in a && a.ref !== undefined ? (look.known.get(a.ref)?.raw ?? null) : null;
+    const points = a.kind === 'click' || (a.kind === 'upload' && raw?.inputType !== 'file');
+    if (points || a.kind === 'hover' || a.kind === 'scroll') await target.hover({ timeout, trial: true });
+    else await target.waitFor({ state: a.kind === 'upload' ? 'attached' : 'visible', timeout });
+    if (a.kind === 'hover' || a.kind === 'scroll') return;
+    if (!(await target.isEnabled({ timeout }))) throw new XinuError('tool_failed', NOT_USABLE);
+    if (a.kind === 'select' && raw?.tag !== 'select')
+      throw new XinuError('unsupported', 'this is no list of the page: click it, then click a choice');
+    if (a.kind === 'type') {
+      if (raw?.isSecret === true)
+        throw new XinuError('policy_blocked', 'this field is for a secret, and those the owner types');
+      const isField = raw?.tag === 'input' || raw?.tag === 'textarea';
+      if (isField && !(await target.isEditable({ timeout }))) throw new XinuError('tool_failed', NOT_USABLE);
+    }
+    // The pointer arrives for real, so that whatever the page makes of that is there before the last look.
+    if (points) await target.hover({ timeout });
+  }
+
   async #do(a: BrowserAct, target: Locator | null, look: Look, files: readonly string[]): Promise<void> {
     const timeout = ACT_MS;
     const { keyboard, mouse } = this.page;
@@ -513,10 +594,7 @@ export class Tab {
       return mouse.wheel(0, by * down);
     }
     if (a.kind === 'key') {
-      if (target !== null) return target.press(a.key, { timeout });
-      // Nobody can say where the next field is, and it could be the one of the check.
-      if ((a.key === 'Tab' && this.#checks().length > 0) || (await this.#isInCheck())) throw ofTheCheck();
-      return keyboard.press(a.key);
+      return target === null ? keyboard.press(a.key) : target.press(a.key, { timeout });
     }
     if (target === null) throw stale();
     const raw = look.known.get(a.ref)?.raw ?? null;
@@ -526,8 +604,6 @@ export class Tab {
       case 'hover':
         return target.hover({ timeout });
       case 'select':
-        if (raw?.tag !== 'select')
-          throw new XinuError('unsupported', 'this is no list of the page: click it, then click a choice');
         return void (await target.selectOption(a.values, { timeout }));
       case 'type':
         return this.#type(a.text, a.replace === true, target, raw);
@@ -544,8 +620,6 @@ export class Tab {
 
   async #type(text: string, replaces: boolean, target: Locator, raw: RawControl | null): Promise<void> {
     const timeout = ACT_MS;
-    if (raw?.isSecret === true)
-      throw new XinuError('policy_blocked', 'this field is for a secret, and those the owner types');
     const whole = ['date', 'time', 'month', 'week', 'datetime-local', 'color', 'range', 'number'];
     if (whole.includes(raw?.inputType ?? '')) return target.fill(text, { timeout });
     if (replaces) await target.fill('', { timeout });
@@ -607,14 +681,40 @@ export class Tab {
   async picture(at?: { snapshotId: string; ref: string }): Promise<Uint8Array> {
     const target = at === undefined ? null : this.page.getByRef(at.ref);
     if (at !== undefined) this.#at(at.snapshotId, at.ref);
-    await this.#soon(this.page.evaluate(TWO_FRAMES));
     const o = { type: 'png' as const, scale: 'css' as const, timeout: ACT_MS };
-    if (target === null) return this.page.screenshot(o);
+    if (target === null) return this.#covered(() => this.page.screenshot(o));
     await target.scrollIntoViewIfNeeded({ timeout: ACT_MS }).catch(() => undefined);
-    const box = await target.boundingBox({ timeout: TELL_MS }).catch(() => null);
-    if (box === null || box.width < 1 || box.height < 1) throw stale();
-    const [width, height] = [Math.min(box.width, MOST_PIXELS), Math.min(box.height, MOST_PIXELS)];
-    return this.page.screenshot({ ...o, fullPage: false, clip: { ...box, width, height } });
+    return this.#covered(async () => {
+      const box = await target.boundingBox({ timeout: TELL_MS }).catch(() => null);
+      if (box === null || box.width < 1 || box.height < 1) throw stale();
+      const [width, height] = [Math.min(box.width, MOST_PIXELS), Math.min(box.height, MOST_PIXELS)];
+      return this.page.screenshot({ ...o, fullPage: false, clip: { ...box, width, height } });
+    });
+  }
+  /**
+   * What every field for a secret holds is not to be seen while `take` makes a picture of the page: the same fields that
+   * the outline keeps back. A part of the page that does not answer could hold one, and then there is no picture.
+   */
+  async #covered<T>(take: () => Promise<T>): Promise<T> {
+    const frames = this.page.frames();
+    const found = await Promise.all(frames.map((f) => this.#soon(secretsIn(f))));
+    if (found.some((x, i) => x === null && frames[i]?.isDetached() === false))
+      throw new XinuError('tool_failed', 'a part of the page does not answer, so there is no picture of it');
+    const secrets = found.flatMap((x) => x ?? []);
+    const before = await Promise.all(secrets.map((e) => e.evaluate(cover)));
+    try {
+      await this.#soon(this.page.evaluate(TWO_FRAMES));
+      return await take();
+    } finally {
+      await this.#soon(
+        Promise.all(
+          secrets.map(async (e, i) => {
+            await e.evaluate(uncover, before[i] ?? '').catch(() => undefined);
+            await e.dispose();
+          }),
+        ),
+      );
+    }
   }
 
   /** The elements of the last snapshot with this role and name, by code. */
@@ -657,6 +757,15 @@ export class Tab {
       this.page.frames().map((f) => this.#soon(f.locator('input[type=password]:visible').count())),
     );
     return seen.some((n) => (n ?? 0) > 0);
+  }
+
+  /**
+   * Whether the page wants somebody to sign in. `form`: a field for a password or a code, or a form with a name whose
+   * button says so. `link`: it only leads there, as a page does that nobody is signed in at.
+   */
+  async asksToSignIn(): Promise<'form' | 'link' | null> {
+    const seen = await Promise.all(this.page.frames().map((f) => this.#soon(f.evaluate(readSignIn))));
+    return seen.includes('form') ? 'form' : seen.includes('link') ? 'link' : null;
   }
 
   /** A password stands in the page now, whoever put it there. */
@@ -768,7 +877,9 @@ export class Tab {
 
   /** The whole page as it stands, for the owner's records. */
   async print(): Promise<{ bytes: Uint8Array; mediaType: string }> {
-    await this.#soon(this.page.evaluate(TWO_FRAMES));
+    return this.#covered(() => this.#print());
+  }
+  async #print(): Promise<{ bytes: Uint8Array; mediaType: string }> {
     const { session } = this.#guard;
     const pdf = await withDeadline(
       this.#p.clock,
@@ -825,6 +936,21 @@ const ROLES: Partial<Record<string, string>> = {
   ...{ checkbox: 'checkbox', radio: 'radio', search: 'searchbox', number: 'spinbutton', range: 'slider' },
 };
 const noop = (): null => null;
+/** These give something to the page. What only moves or types is not looked at twice. */
+const CHANGES: ReadonlySet<BrowserAct['kind']> = new Set<BrowserAct['kind']>([
+  'click',
+  'key',
+  'select',
+  'upload',
+]);
+const UNREAD = 'a part of this page cannot be read; a screenshot shows it';
+/** Every field of a frame that counts as a secret, by the one rule that the outline goes by. */
+async function secretsIn(f: Frame): Promise<ElementHandle[]> {
+  const read = readControl as unknown as (e: unknown) => RawControl;
+  const all = await f.locator('input:not([type=hidden]), textarea').elementHandles();
+  const said = await Promise.all(all.map((e) => e.evaluate(read)));
+  return all.filter((_, i) => said[i]?.isSecret !== false);
+}
 /** Where a frame stands in the window. */
 const boxOf = async (f: Frame): Promise<{ x: number; y: number; width: number; height: number } | null> =>
   (await f.frameElement()).boundingBox();
@@ -876,10 +1002,24 @@ function openFailure(why: string): XinuError {
   if (/closed|crashed/i.test(why)) return new XinuError('tool_failed', 'the browser ended');
   return new XinuError('tool_failed', 'the page does not open');
 }
+const NOT_USABLE = 'the element is hidden, covered or cannot be used now';
+/** It ended before anything was given to the page, and says so. */
+function notGiven(e: unknown, isGone: boolean): XinuError {
+  if (e instanceof XinuError) return new XinuError(e.code, e.message, { ...e.details, applied: false });
+  const why = firstLine(e);
+  const say = isGone
+    ? 'the page is gone'
+    : /Timeout/.test(why)
+      ? NOT_USABLE
+      : `the page did not take it: ${why.replace(/^\w+\.\w+: /, '')}`;
+  return new XinuError('tool_failed', say, { applied: false });
+}
+/** It was given to the page. Without an answer nobody knows what became of it. */
 function actFailure(why: string): XinuError {
   if (/Timeout/.test(why))
-    return new XinuError('tool_failed', 'the element is hidden, covered or cannot be used now', {
-      applied: false,
-    });
+    return new XinuError(
+      'timeout',
+      'the page gave no answer in time, so it may have taken it: look at the page before you do it again',
+    );
   return new XinuError('tool_failed', `the page did not take it: ${why.replace(/^\w+\.\w+: /, '')}`);
 }

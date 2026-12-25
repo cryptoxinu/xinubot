@@ -7,6 +7,8 @@ const list = (text: string): readonly (readonly string[])[] =>
     .split(/\s*[\n,]\s*/)
     .map((p) => p.split(' '));
 
+const words = (text: string): ReadonlySet<string> => new Set(list(text).flat());
+
 /** It places an order or pays. `book` and `reserve` stand apart, for they alone can be free. */
 const ORDER = list(`
   buy, purchase*, pay, pay now, payment*, order, order now, preorder, pre order, checkout, check out, donate, donation*
@@ -97,6 +99,45 @@ const REFUSE = list(`
   tout refuser, refuser, refuser tout, continuer sans accepter, uniquement les necessaires, non merci, pas maintenant, plus tard, fermer, ignorer
   rechazar todo, rechazar todas, rechazar, solo necesarias, solo las necesarias, continuar sin aceptar, no gracias, ahora no, mas tarde, cerrar, omitir
 `);
+/** In a notice: it shows the choices that somebody has, and takes none of them. */
+const NOTICE_MORE = list(`
+  manage options, manage preferences, manage cookies, manage choices, manage settings, manage my choices, more options, options, cookie settings, cookies settings, cookie preferences, privacy settings, settings
+  preferences, customize, customise, customize settings, customise settings, show details, details, show purposes, view purposes, vendor list, learn more, read more, privacy policy, cookie policy
+  einstellungen, cookie einstellungen, datenschutzeinstellungen, einstellungen verwalten, optionen verwalten, optionen, mehr optionen, weitere optionen, anpassen, individuell anpassen, auswahl anpassen, details, details anzeigen, details zeigen, zwecke anzeigen, mehr erfahren, mehr informationen
+  parametrer, parametres, parametres des cookies, personnaliser, personnaliser mes choix, gerer les options, gerer mes choix, gerer les cookies, plus d options, plus d informations, afficher les details, en savoir plus
+  configurar, configuracion, configurar cookies, ajustes, ajustes de cookies, preferencias, personalizar, gestionar opciones, gestionar cookies, gestionar preferencias, mas opciones, mas informacion, ver detalles, mostrar detalles
+`);
+/** One more or one less of what somebody looks for. */
+const STEP = words(`
+  add, remove, increase, decrease, plus, minus, more, fewer, less, another, extra
+  hinzufugen, entfernen, erhohen, verringern, mehr, weniger, weitere, weiteren, weiterer
+  ajouter, supprimer, retirer, augmenter, diminuer, reduire, moins, autre
+  anadir, agregar, quitar, aumentar, reducir, disminuir, mas, menos, otro, otra
+`);
+const FILLER = words(`
+  one, a, an, number, of, by, 1, the, anzahl, ein, eine, einen, der, die, nombre, de, un, une, d, des, le, la, les, numero, una, el
+`);
+const STEPPED = words(`
+  adult, adults, child, children, infant, infants, baby, babies, senior, seniors, student, students, youth, youths, teen, teens, kid, kids, passenger, passengers, traveler, travelers, traveller, travellers
+  guest, guests, room, rooms, night, nights, stop, stops, flight, flights, leg, legs, city, cities, destination, destinations, person, people, bed, beds
+  erwachsene, erwachsener, erwachsenen, kind, kinder, kleinkind, kleinkinder, senioren, jugendliche, passagier, passagiere, reisende, reisender, reisenden, gast, gaste, zimmer, nacht, nachte, flug, fluge, stopp, person, personen, ziel
+  adulte, adultes, enfant, enfants, bebe, bebes, passager, passagers, voyageur, voyageurs, chambre, chambres, nuit, nuits, vol, vols, etape, etapes, ville, personne, personnes
+  adulto, adultos, nino, ninos, menor, menores, bebe, bebes, pasajero, pasajeros, viajero, viajeros, huesped, huespedes, habitacion, habitaciones, noche, noches, vuelo, vuelos, ciudad, persona, personas
+`);
+/** Beside a code in a search. Anywhere else the same word sends an application. */
+const TAKE_CODE = list(`
+  apply, apply code, apply promo code, apply discount, apply coupon, use code, add code, anwenden, code anwenden, code einlosen, gutschein anwenden
+  appliquer, appliquer le code, utiliser le code, aplicar, aplicar codigo, usar codigo
+`);
+/** In an address: opening it may do something, and not only show it. As one word stands there, also with its umlaut spelt out. */
+const DOING = list(`
+  accept, approve, agree, confirm, verify, validate, activate, deactivate, enable, disable, subscribe, unsub*, optin, optout, opt in, opt out, invite, join, leave, follow, unfollow, like, unlike, dislike, vote, upvote, downvote, rate
+  delete, remove, destroy, cancel, revoke, reset, logout, logoff, signout, log out, sign out, log off, disconnect, connect, authorize, authorise, grant, allow, deny, reject, decline, block, unblock, mute, unmute, dismiss
+  send, resend, submit, publish, repost, retweet, share, add, create, update, change, save, enroll, enrol, register, apply, claim, redeem, renew, pay, buy, purchase, checkout, donate, transfer, withdraw, execute, trigger, action
+  bestatigen, bestaetigen, annehmen, akzeptieren, zustimmen, abmelden, abbestellen, kundigen, kuendigen, loschen, loeschen, entfernen, einladen, beitreten, folgen, senden, absenden, teilen, hinzufugen, hinzufuegen, stornieren, bezahlen, kaufen, buchen, widerrufen, ablehnen
+  confirmer, accepter, valider, supprimer, annuler, desabonner, sabonner, inviter, rejoindre, suivre, envoyer, partager, ajouter, payer, refuser, resilier, deconnexion
+  confirmar, aceptar, validar, eliminar, borrar, cancelar, anular, invitar, unirse, seguir, enviar, compartir, anadir, pagar, rechazar, baja, suscribir*, cerrar sesion
+`);
 /** Nothing is charged, held or due when it is cancelled. */
 const FREE = list(`
   free cancellation, cancel for free, cancel free of charge, no payment needed, no payment required, no payment is needed, no payment is required, no card needed, no card required
@@ -175,6 +216,27 @@ export const isPasswordChange = (words: readonly string[]): boolean => holds(PAS
 export const isJoin = (words: readonly string[]): boolean => holds(JOIN, words);
 export const isWrite = (words: readonly string[]): boolean => holds(WRITE, words);
 export const isRefusal = (words: readonly string[]): boolean => isWhole(REFUSE, words);
+export const isMoreOfNotice = (words: readonly string[]): boolean => isWhole(NOTICE_MORE, words);
+/** "Add adult", "Weniger Kinder": a word of more or less, and what is counted, and nothing else. */
+export const isStepper = (words: readonly string[]): boolean =>
+  words.some((w) => STEPPED.has(w)) &&
+  words.some((w) => STEP.has(w)) &&
+  words.every((w) => STEP.has(w) || STEPPED.has(w) || FILLER.has(w));
+export const isTakingCode = (words: readonly string[]): boolean => isWhole(TAKE_CODE, words);
+
+/** Whether an address does something by being opened, as far as it can be seen: it asks for something, or says so. */
+export function mayDoByOpening(url: URL): boolean {
+  const hash = url.hash.slice(1);
+  if (url.search.length > 1 || hash.includes('?') || hash.includes('=')) return true;
+  let path = `${url.pathname} ${hash}`;
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    return true; // nobody can read it
+  }
+  const said = plainWords(path.replaceAll(/([a-z])([A-Z])/g, '$1 $2'));
+  return said === null || holds(DOING, said);
+}
 /** It begins or ends with a word of search and is on no other list. */
 export const isSearch = (words: readonly string[]): boolean =>
   beginsOrEnds(SEARCH, words) &&

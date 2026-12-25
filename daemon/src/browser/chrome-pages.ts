@@ -1,6 +1,7 @@
-import type { BrowserContext, Page } from 'playwright-core';
+import type { BrowserContext, CDPSession, Page } from 'playwright-core';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
+import { PRIME_HOST } from '../web/egress/proxy.ts';
 import type { Chrome } from './chrome/chrome.ts';
 import type { SiteRule } from './classify.ts';
 import { Tab } from './page/tab.ts';
@@ -28,6 +29,9 @@ export interface ChromePagesParts extends PageRules {
 export class ChromePages implements Pages {
   readonly #p: ChromePagesParts;
   readonly #tabs = new Map<Page, OpenTab>();
+  /** The same, by the name that Chrome has for the page: only those whose own rules stand before their addresses. */
+  readonly #ruled = new Map<string, OpenTab>();
+  readonly #stood = new WeakMap<Chrome, Promise<void>>();
   readonly #watched = new WeakSet<BrowserContext>();
   /** What we ourselves are opening in a context: until it is there, nobody knows whose a new page is. */
   readonly #making = new Map<BrowserContext, Promise<unknown>>();
@@ -40,6 +44,7 @@ export class ChromePages implements Pages {
     for (let n = 1; ; n++) {
       const chrome = await this.#p.running.need(o.chrome);
       try {
+        await this.#stand(chrome);
         const context = o.as === 'public' ? await chrome.publicFor(ownerOf(o.runId)) : chrome.profile;
         this.#watch(context);
         const page = await this.#own(context, async () => {
@@ -59,13 +64,55 @@ export class ChromePages implements Pages {
 
   async #dress(o: OpenTab, page: Page, chrome: Chrome): Promise<PageView> {
     page.once('close', () => this.#tabs.delete(page));
-    return Tab.on(page, {
+    const tab = await Tab.on(page, {
       ...{ clock: this.#p.clock, isPublic: o.as === 'public' },
       rules: { why: (url) => this.#p.why(o, url) },
       isPlanned: (origin, text) => this.#p.isPlanned(o, origin, text),
       siteRule: (origin) => this.#p.siteRule(o, origin),
       reopenWay: () => this.#own(page.context(), () => chrome.reopenWay(page.context())),
     });
+    const { frame } = tab.guard;
+    this.#ruled.set(frame, o);
+    page.once('close', () => this.#ruled.delete(frame));
+    return tab;
+  }
+
+  /**
+   * Before the documents of a window that a page has opened, for the library tells of it only when its first one is
+   * there. Until the window has rules of its own, those of the tab that opened it hold, at every address it is led to
+   * (rule 25). What has rules already is let through here, and nothing but documents is stopped at all.
+   */
+  #stand(chrome: Chrome): Promise<void> {
+    const there = this.#stood.get(chrome);
+    if (there !== undefined) return there;
+    const begin = async (): Promise<void> => {
+      const browser = chrome.profile.browser();
+      if (browser === null) throw new XinuError('tool_failed', 'the browser is gone');
+      const cdp = await browser.newBrowserCDPSession();
+      cdp.on('Fetch.requestPaused', ({ requestId, frameId, request }) => {
+        const answer = async (): Promise<void> => {
+          const may = await this.#mayLoad(cdp, frameId, request.url).catch(() => false);
+          if (may) await cdp.send('Fetch.continueRequest', { requestId });
+          else await cdp.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
+        };
+        void answer().catch(() => undefined);
+      });
+      await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*', resourceType: 'Document' }] });
+    };
+    const work = begin();
+    this.#stood.set(chrome, work);
+    return work;
+  }
+  async #mayLoad(cdp: CDPSession, frame: string, address: string): Promise<boolean> {
+    if (this.#ruled.has(frame)) return true;
+    const url = URL.parse(address);
+    if (url?.hostname === PRIME_HOST) return true;
+    const { targetInfos } = await cdp.send('Target.getTargets');
+    const window = targetInfos.find((t) => t.targetId === frame);
+    // It is a frame inside a page, and rule 25 is about the page.
+    if (window?.type !== 'page') return true;
+    const from = this.#ruled.get(window.openerId ?? '');
+    return from !== undefined && url !== null && this.#p.why(from, url) === null;
   }
 
   #own<T>(context: BrowserContext, make: () => Promise<T>): Promise<T> {
@@ -97,7 +144,7 @@ export class ChromePages implements Pages {
       (await this.#p.adopt(from, async (o) => {
         this.#tabs.set(page, o);
         const view = await this.#dress(o, page, chrome);
-        // It began to load before anybody could look at where it goes.
+        // Its first document was judged by the rules of `from`; where it is now is looked at once more.
         await page.waitForLoadState('domcontentloaded', { timeout: 10_000 }).catch(() => undefined);
         const url = URL.parse(page.url());
         const why = url === null ? 'it is no address' : this.#p.why(o, url);

@@ -7,6 +7,7 @@ import type { BrowserAct } from '../../browser/classify.ts';
 import type { Judged } from '../../browser/page/tab.ts';
 import type { Browser } from '../../browser/service.ts';
 import type { OpenTab } from '../../browser/tabs.ts';
+import { mayDoByOpening } from '../../browser/write-words.ts';
 import type { Snapshot } from '../../browser/types.ts';
 import type { Workspace } from '../../engine/workspace.ts';
 import { XinuError } from '../../errors.ts';
@@ -75,6 +76,10 @@ export function browserTool(p: BrowserToolParts): Tool {
   const mine = (tab: string, ctx: ToolContext): OpenTab => browser.tabs.get(tab, ctx.runId);
   const isHttp = (url: string): boolean => URL.parse(url)?.protocol === 'http:';
 
+  /** An address that a stranger gave does things as the owner by being opened in an account (S3). */
+  const isOwn = (account: string, url: string, ctx: ToolContext): boolean =>
+    p.store().readTx((r) => isGivenByOwner(r, ctx.threadId, url)) || browser.sites.isOwnPage(account, url);
+
   const actOf = (op: string, args: unknown): { tab: string; id: string; act: BrowserAct } => {
     if (op === 'act') {
       const { tab, snapshotId, action } = args as ActArgs;
@@ -119,7 +124,7 @@ export function browserTool(p: BrowserToolParts): Tool {
   const factsOfOpen = async ({ url, account }: OpenArgs, ctx: ToolContext): Promise<ActionFacts> => {
     const origin = URL.parse(url)?.origin ?? '';
     // Whoever may not use the site hears it before the owner is asked for anything.
-    if (account !== undefined) browser.sites.need(account, { bot: ctx.bot, space: ctx.space });
+    if (account !== undefined) browser.siteFor(account, ctx);
     const as = account === undefined ? '' : ` as the owner, in ${account}`;
     return {
       ...{ subject: null, risks: [], machine: 'host', account: account ?? null },
@@ -304,11 +309,7 @@ export function browserTool(p: BrowserToolParts): Tool {
         effect: (args, ctx) => {
           const { url, account } = args as OpenArgs;
           if (isHttp(url)) return 'external_effect';
-          if (account === undefined) return 'read';
-          // An address that a stranger gave does things as the owner by being opened (S3).
-          const isOwners = p.store().readTx((r) => isGivenByOwner(r, ctx.threadId, url));
-          const isStart = browser.sites.isOwnPage(account, url);
-          return isOwners || isStart ? 'read' : 'external_effect';
+          return account === undefined || isOwn(account, url, ctx) ? 'read' : 'external_effect';
         },
         ...{ labels: 'per_result', waits: true, timeoutMs: OPEN_MS, maxChars: MOST_CHARS },
       },
@@ -402,7 +403,13 @@ export function browserTool(p: BrowserToolParts): Tool {
     const o = mine(tab, ctx);
     // Then only the card for the owner is made, and nothing is sent.
     if (browser.standsBefore(o, snapshotId, a)) return 'read';
-    return browser.judged(o, snapshotId, a).class === 'read' ? 'read' : 'external_effect';
+    const { class: is, url } = browser.judged(o, snapshotId, a);
+    if (is !== 'read') return 'external_effect';
+    const presses = a.kind === 'click' || (a.kind === 'key' && (a.key === 'Enter' || a.key === 'Space'));
+    const to = presses && url !== null && o.as !== 'public' ? URL.parse(url) : null;
+    // A link on a page of the account is the same as its address given to `open`. Plain pages of the site pass.
+    if (to === null || o.as === 'public' || !mayDoByOpening(to)) return 'read';
+    return isOwn(o.as.account, to.href, ctx) ? 'read' : 'external_effect';
   }
 }
 

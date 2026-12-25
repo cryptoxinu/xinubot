@@ -17,6 +17,9 @@ export interface Dom {
   name?: string;
   id: string;
   className: unknown;
+  childElementCount: number;
+  shadowRoot: unknown;
+  style: { cssText: string; setProperty(name: string, value: string, priority: string): void };
   innerText?: string;
   textContent: string | null;
   href?: unknown;

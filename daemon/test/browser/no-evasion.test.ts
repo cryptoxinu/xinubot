@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { DROPPED, OURS } from '../../src/browser/chrome/flags.ts';
+import { DROPPED, NO_COPY, OURS } from '../../src/browser/chrome/flags.ts';
 
 const ROOT = join(import.meta.dirname, '../../..');
 const BROWSER = join(ROOT, 'daemon/src/browser');
@@ -19,7 +19,8 @@ const CODE =
 const evasions = (o: { packages: string[]; flags: readonly string[]; code: string[] }): string[] => [
   ...o.packages.filter((p) => PACKAGES.test(p)),
   ...o.flags.filter((f) => FLAGS.test(f)),
-  ...o.code.flatMap((c) => CODE.exec(c)?.[0] ?? []),
+  // One script stands in the pages, and it only keeps their hands off the clipboard of the Mac.
+  ...o.code.flatMap((c) => CODE.exec(c.replaceAll('addInitScript(NO_COPY)', ''))?.[0] ?? []),
 ];
 const packages = (): string[] => {
   const lock = readFileSync(join(ROOT, 'pnpm-lock.yaml'), 'utf8');
@@ -35,6 +36,9 @@ test('chrome.no_evasion: no package, flag or line of ours hides what the browser
   assert.ok(all.includes('playwright-core') && all.length > 100, `${all.length} packages are read`);
   assert.ok(own.length > 10);
   assert.deepEqual(evasions({ packages: all, flags: OURS, code: own }), []);
+
+  assert.match(NO_COPY, /execCommand/);
+  assert.doesNotMatch(NO_COPY, /navigator|screen|plugins|chrome|Date|Intl|WebGL|canvas/i);
 
   const planted = {
     packages: [...all, 'puppeteer-extra-plugin-stealth'],

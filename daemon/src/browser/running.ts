@@ -54,7 +54,8 @@ interface Off {
 export class Running {
   readonly #p: RunningParts;
   #now: { key: string; chrome: Chrome } | null = null;
-  #starting: { key: string; work: Promise<Chrome> } | null = null;
+  /** One that is starting. `stop` ends it: whoever closes the browser means that one too. */
+  #starting: { key: string; work: Promise<Chrome>; stop: AbortController } | null = null;
   #off: Off | null = null;
   #rest: { cancel(): void } | null = null;
   #watch: { cancel(): void } | null = null;
@@ -94,10 +95,15 @@ export class Running {
   /** The Chrome of this profile, started if need be. Another one that is open is closed before. */
   async need(key: string): Promise<Chrome> {
     this.#rest?.cancel();
-    if (this.#now?.key === key) return this.#now.chrome;
-    if (this.#starting?.key === key) return this.#starting.work;
-    await this.#starting?.work.catch(() => undefined);
-    const mine = { key, work: this.#open(key) };
+    for (;;) {
+      if (this.#now?.key === key) return this.#now.chrome;
+      const other = this.#starting;
+      if (other === null) break;
+      if (other.key === key && !other.stop.signal.aborted) return other.work;
+      await other.work.catch(() => undefined);
+    }
+    const stop = new AbortController();
+    const mine = { key, work: this.#open(key, stop.signal), stop };
     this.#starting = mine;
     try {
       return await mine.work;
@@ -107,14 +113,13 @@ export class Running {
     }
   }
 
-  async #open(key: string): Promise<Chrome> {
-    await this.close();
-    const app = await this.#checked();
-    const chrome = await this.#start(app, join(this.#p.profiles, key));
-    if (this.#isStopped) {
-      await chrome.close();
-      throw new XinuError('tool_failed', 'the browser is off');
-    }
+  async #open(key: string, signal: AbortSignal): Promise<Chrome> {
+    await this.#closeOpen();
+    signal.throwIfAborted();
+    const app = await this.#checked(signal);
+    const chrome = await this.#start(app, join(this.#p.profiles, key), signal);
+    if (signal.aborted) await chrome.close();
+    signal.throwIfAborted();
     this.#now = { key, chrome };
     this.#off = null;
     this.#p.tell('ok', '');
@@ -122,11 +127,11 @@ export class Running {
     return chrome;
   }
 
-  #start(app: string, profile: string): Promise<Chrome> {
+  #start(app: string, profile: string, signal: AbortSignal): Promise<Chrome> {
     const { clock, downloads } = this.#p;
     let mine: Chrome | null = null;
     const begun = this.#p.start({
-      ...{ app, profile, downloads, refuses: (h: string) => this.#p.refuses(h) },
+      ...{ app, profile, downloads, signal, refuses: (h: string) => this.#p.refuses(h) },
       onFault: (what) => this.#switchOff({ say: `${what}.`, until: clock.now() + HOUR }, 'critical'),
       onGone: () => {
         if (mine === null || this.#now?.chrome !== mine) return;
@@ -134,11 +139,15 @@ export class Running {
         this.#p.lost('crash');
       },
     });
-    return begun.then((c) => (mine = c));
+    return begun.then((c) => {
+      // Whatever is done with it while it is not open yet ends with it.
+      signal.addEventListener('abort', () => void c.close({ atOnce: true }), { once: true });
+      return (mine = c);
+    });
   }
 
   /** The app is there, is the vendor's, can be changed by nobody else, and this version of it answers as it should. */
-  async #checked(): Promise<string> {
+  async #checked(signal: AbortSignal): Promise<string> {
     if (this.#isStopped) throw new XinuError('tool_failed', 'the browser is off');
     const app = this.#p.app();
     if (app === null) throw new XinuError('unsupported', NO_CHROME);
@@ -151,29 +160,34 @@ export class Running {
     if (!(await system.isSafe(app)) || !(await system.isGenuine(app))) {
       const say =
         'This is not the Chrome that Google signed, or others can change it. The browser stays off.';
-      this.#switchOff({ say, version }, 'critical');
+      // Looked at again later: while Chrome updates itself its signature does not hold for a moment.
+      this.#switchOff({ say, version, until: this.#p.clock.now() + HOUR }, 'critical');
       throw new XinuError('tool_failed', say);
     }
-    if (this.#tried !== version) await this.#try(app, version);
+    if (this.#tried !== version) await this.#try(app, version, signal);
     return app;
   }
 
-  /** On a folder of its own, before anybody gets a tab. Too slow is not broken. */
-  async #try(app: string, version: string): Promise<void> {
+  /**
+   * On a folder of its own, before anybody gets a tab. Broken is only what answered and answered wrongly. One that was
+   * too slow, or did not start because the disk was full or the Mac did not say something, is tried again.
+   */
+  async #try(app: string, version: string, signal: AbortSignal): Promise<void> {
     const { clock, profiles, build } = this.#p;
     const marks = join(profiles, '.known-broken');
     if ((await readFile(marks, 'utf8').catch(() => '')) === `${build} ${version}`)
       return this.#broken(version);
+    let how = '';
     for (const [n, ms] of CHECK_MS.entries()) {
       const profile = join(profiles, `.check-${n}`);
       let chrome: Chrome | null = null;
       const steps = async (): Promise<boolean> => {
-        chrome = await this.#start(app, profile);
+        chrome = await this.#start(app, profile, signal);
         return this.#p.tryOut(chrome);
       };
       const work = steps();
       const verdict = await withDeadline(clock, ms, work, () => new Late()).catch((e: unknown) =>
-        e instanceof Late ? 'late' : false,
+        e instanceof Late ? 'late' : 'failed',
       );
       // One that comes late is closed when it comes, and the next one has a folder of its own.
       const end = async (): Promise<void> => {
@@ -183,6 +197,7 @@ export class Running {
       };
       if (verdict === 'late') void end().catch(() => undefined);
       else await end();
+      signal.throwIfAborted();
       if (verdict === true) {
         this.#tried = version;
         return;
@@ -193,8 +208,9 @@ export class Running {
         await rename(`${marks}.new`, marks);
         return this.#broken(version);
       }
+      how = verdict === 'late' ? 'was too slow to start' : 'could not be started';
     }
-    const say = `Chrome ${version} was too slow to start. I try again when the computer is calmer.`;
+    const say = `Chrome ${version} ${how}. I try again when the computer is calmer.`;
     this.#switchOff({ say, calm: true }, 'degraded');
     this.#waitForCalm();
     throw new XinuError('tool_failed', say);
@@ -266,8 +282,16 @@ export class Running {
     this.#watch?.cancel();
     [this.#rest, this.#watch] = [null, null];
   }
-  /** Closes it and waits until nothing of it is left. Its profile stays. */
+  /** Closes it, also one that is only starting, and waits until nothing of it is left. Its profile stays. */
   async close(o: { atOnce?: true } = {}): Promise<void> {
+    const under = this.#starting;
+    under?.stop.abort(
+      new XinuError('tool_failed', this.#isStopped ? 'the browser is off' : 'the browser was closed'),
+    );
+    await this.#closeOpen(o);
+    await under?.work.catch(() => undefined);
+  }
+  async #closeOpen(o: { atOnce?: true } = {}): Promise<void> {
     const { chrome } = this;
     this.#gone();
     await chrome?.close(o);
@@ -275,7 +299,7 @@ export class Running {
 
   /** Forgets who is signed in there, for the purge of a space. Its accounts' folders lie in the same one. */
   async clear(space: string): Promise<void> {
-    if (this.key?.split('/')[0] === space) await this.close();
+    if ([this.key, this.#starting?.key].some((k) => k?.split('/')[0] === space)) await this.close();
     await rm(join(this.#p.profiles, space), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
   /** What the tries of a daemon that ended in the middle have left. */
@@ -289,7 +313,6 @@ export class Running {
     this.#isStopped = true;
     this.#calm?.cancel();
     await this.close();
-    await this.#starting?.work.catch(() => undefined);
   }
 }
 
