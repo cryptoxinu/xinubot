@@ -25,6 +25,7 @@ import {
   noted,
   plainText,
   resultPart,
+  splitResults,
   tokensOf,
   userEntry,
   withVolatile,
@@ -168,8 +169,11 @@ export class NativeRuntime implements AgentRuntime {
     if (this.#session?.id !== spec.sessionId) throw new XinuError('conflict', 'this session is over');
     this.#spec = spec;
     this.#prefix = spec.prefix;
-    this.#history = spec.history;
-    this.#cached = spec.history.findIndex((e) => e.mark === true);
+    // The plan lane keeps a call and its result in one assistant entry; the native lane keeps the result in a user
+    // entry right behind the call. On a takeover (fallback to the next model) split them so finished work is read as
+    // answered, not as not started (LN-29).
+    this.#history = splitResults(spec.history);
+    this.#cached = this.#history.findIndex((e) => e.mark === true);
     return { sessionId: spec.sessionId, resumed: spec.history.length > 0 };
   }
   steer(parts: Part[]): void {
