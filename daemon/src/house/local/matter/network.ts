@@ -1,4 +1,5 @@
 import {
+  AddressInUseError,
   type Bytes,
   ChannelType,
   InterfaceType,
@@ -48,7 +49,14 @@ export class HouseNetwork extends Network {
       throw new NoAddressAvailableError(`the home has no address of ${o.type}`);
     if (o.listeningPort === MDNS_PORT)
       return asMatterSocket(await this.#dialer.udp('mdns', { family }), 'mdns');
-    return asMatterSocket(await this.#dialer.udp('home', { family, port: o.listeningPort ?? 0 }), 'home');
+    try {
+      return asMatterSocket(await this.#dialer.udp('home', { family, port: o.listeningPort ?? 0 }), 'home');
+    } catch (e) {
+      // matter.js wants one number for both kinds of address. Told in its own words that another program has it, it
+      // takes the next. Any other error ends the start, and with it the pairing.
+      if ((e as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw e;
+      throw new AddressInUseError('another program has this port', { cause: e });
+    }
   }
 }
 
