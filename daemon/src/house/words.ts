@@ -1,6 +1,6 @@
-import type { HouseKind, HouseSetting, HouseState } from '@xinu/proto';
+import type { HouseKind } from '@xinu/proto';
 import type { Candidate, HouseFault } from '@xinu/proto/house';
-import { type Ability, type Value, stateOf } from './model.ts';
+import type { Ability, Value } from './model.ts';
 import type { End } from './results.ts';
 
 // Every sentence that the house says (R-474, R-488). A name in one of them can come from a device: it is quoted text.
@@ -48,7 +48,7 @@ export const handedOver = (bridge: string, n: number): string =>
   `${bridge} handed over ${n === 1 ? '1 thing' : `${n} things`}. What it does not pass on stays in its own app.`;
 
 /** "The front door" for a door, a gate or a lock, whose name is a thing; a name of the owner's for a lamp stays bare. */
-const thing = (name: string, kind: HouseKind): string =>
+export const thing = (name: string, kind: HouseKind): string =>
   (kind === 'lock' || kind === 'garage' || kind === 'gate') && /^[A-Z][a-z]+( [a-z]+)*$/.test(name)
     ? `The ${name[0]?.toLowerCase()}${name.slice(1)}`
     : name;
@@ -98,7 +98,7 @@ export function didNot(w: Wish, result: End = 'no_answer', isQuiet = false): str
 export const noAnswer = (what: string): string => `${what} did not answer.`;
 export const replaced = (name: string): string => `${name}: something else was asked of it since.`;
 
-const degrees = (tenths: number): string => `${tenths / 10}°`;
+export const degrees = (tenths: number): string => `${tenths / 10}°`;
 /** A value in one or two words, for a line that says what was done. */
 export function saying(ability: Ability, value: Value): string {
   if (typeof value === 'string') return ability === 'cover' && value === 'stop' ? 'stopped' : value;
@@ -111,7 +111,7 @@ export function saying(ability: Ability, value: Value): string {
   return volume === undefined ? 'set' : `volume ${volume}`;
 }
 /** "Radio", "Radio and Lamp", "Radio, Lamp and Fan". */
-const listed = (names: readonly string[]): string =>
+export const listed = (names: readonly string[]): string =>
   names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 /** A few by their names, and more of them by their number: "12 lights". */
 export function together(of: readonly { name: string; kind: HouseKind }[]): string {
@@ -192,57 +192,6 @@ export const leftOut = (names: readonly string[]): string =>
       ? ` Left as they are: ${listed(names)}.`
       : ` Left as they are: ${names.slice(0, 3).join(', ')} and ${names.length - 3} more.`;
 
-interface Said {
-  name: string;
-  kind: HouseKind;
-  state: HouseState[];
-  reach: string;
-  asked?: HouseSetting;
-}
-/** What somebody goes to bed on: a lock, a garage door, a gate. */
-const isWay = (p: Said): boolean => p.kind === 'lock' || p.kind === 'garage' || p.kind === 'gate';
-/** So many ways are named. The others are counted. */
-const NAMED = 3;
-/**
- * The one sentence above the rooms: how much is on, the door, and then what is wrong, or how warm it is. A lock is said
- * to be locked by its own newest word alone (R-537), and one that is silent is called by its name.
- */
-export function sentence(parts: readonly Said[], on: number): string {
-  const said = [on === 0 ? 'Nothing is on.' : on === 1 ? '1 thing is on.' : `${on} things are on.`];
-  const lockOf = (p: Said): Value | undefined =>
-    p.kind === 'lock' ? stateOf(p.state, 'lock')?.value : undefined;
-  const isKnown = (p: Said): boolean => p.reach === 'ok' || p.reach === 'sleeping';
-  const still = parts.filter((p) => p.asked === undefined && isKnown(p));
-  const lost = parts.find((p) => p.asked === undefined && p.reach === 'unconfirmed');
-  const is = (what: string): Said | undefined => still.find((p) => lockOf(p) === what);
-  const asked = parts.find((p) => p.asked !== undefined);
-  const door = is('jammed') ?? asked ?? is('unlocked') ?? is('locked');
-  if (lost !== undefined) said.push(`${thing(lost.name, lost.kind)} did not confirm. Look at it.`);
-  else if (door?.asked !== undefined) said.push(isAsked({ ...door, ...door.asked }));
-  else if (door !== undefined) said.push(`${thing(door.name, door.kind)} is ${lockOf(door) as string}.`);
-  const silent = parts.filter((p) => p.reach === 'no_answer');
-  if (silent.length > 0) said.push(doNotAnswer(silent));
-  else {
-    const warm = parts.flatMap((p) => {
-      const v = (stateOf(p.state, 'sensor')?.value as { temperature?: number } | undefined)?.temperature;
-      return v === undefined ? [] : [{ v, isHeating: p.kind === 'thermostat' }];
-    });
-    const inside = warm.find((w) => w.isHeating) ?? warm[0];
-    if (inside !== undefined) said.push(`${degrees(inside.v)} inside.`);
-  }
-  return said.join(' ');
-}
-function doNotAnswer(silent: readonly Said[]): string {
-  if (silent.length === 1) return `${silent[0]?.name ?? ''} does not answer.`;
-  const named = silent
-    .filter(isWay)
-    .slice(0, NAMED)
-    .map((p) => p.name);
-  if (named.length === 0) return `${silent.length} things do not answer.`;
-  const more = silent.length - named.length;
-  const all = more === 0 ? named : [...named, more === 1 ? '1 other thing' : `${more} other things`];
-  return `${listed(all)} do not answer.`;
-}
 export const heard = (n: number): string => `I can hear ${n === 1 ? '1 thing' : `${n} things`} at home.`;
 
 /** What is known of the signs of makers, by their name in `signs.json`. */

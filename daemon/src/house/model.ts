@@ -84,7 +84,12 @@ const TOLD: Readonly<Record<Ability, (v: unknown) => boolean>> = {
   energy: (v) => isObject(v) && whole(v['watts'], -100_000, 1_000_000),
   camera: (v) => v === 'present',
 };
-export const isTold = (ability: Ability, value: Value): boolean => TOLD[ability](value);
+/** The ability whose word says whether a way into the house is shut. */
+const WAYS: Partial<Record<Kind, Ability>> = { lock: 'lock', garage: 'cover', gate: 'cover' };
+export const wayOf = (kind: Kind): Ability | undefined => WAYS[kind];
+/** A null is the word of a way that does not know how it is: what it said before counts no more (R-537). */
+export const isTold = (ability: Ability, value: Value): boolean =>
+  value === null ? Object.values(WAYS).includes(ability) : TOLD[ability](value);
 
 const near = (a: unknown, b: unknown, by: number): boolean =>
   typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= by;
@@ -138,9 +143,21 @@ const only = (v: Value | undefined): Value[] => (v === undefined || v === null ?
 export const stateOf = (states: readonly HouseState[], ability: Ability): HouseState | undefined =>
   states.find((s) => s.ability === ability);
 
+/** What a thing says of itself, or said a moment ago: a sensor with a battery sleeps between two words. */
+export const isOfNow = (reach: HousePart['reach']): boolean => reach === 'ok' || reach === 'sleeping';
+
+/** What somebody goes to bed on: a way into the house, an alarm, and a sensor on a door or a window. */
+export const isWatched = ({ kind, state }: Pick<HousePart, 'kind' | 'state'>): boolean =>
+  wayOf(kind) !== undefined || kind === 'alarm' || contactOf(state) !== undefined;
+/** Whether the door or the window that a sensor sits on is closed. */
+export function contactOf(state: readonly HouseState[]): boolean | undefined {
+  const told = stateOf(state, 'sensor')?.value;
+  return isObject(told) && typeof told['contact'] === 'boolean' ? told['contact'] : undefined;
+}
+
 /** Whether a part counts as on for the sentence above the rooms: it burns, plays or cleans, and has said so itself. */
 export function isOn({ reach, state }: Pick<HousePart, 'reach' | 'state'>): boolean {
-  if (reach !== 'ok' && reach !== 'sleeping') return false;
+  if (!isOfNow(reach)) return false;
   const media = stateOf(state, 'media')?.value;
   return (
     stateOf(state, 'power')?.value === 'on' ||

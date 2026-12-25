@@ -10,7 +10,7 @@ import type {
   Operation,
 } from '@xinu/proto';
 import { canonicalJson, parseSignedBody, sha256Hex } from '@xinu/proto/signing';
-import { XinuError } from '../../errors.ts';
+import { XinuError, mustBeInTime } from '../../errors.ts';
 import type { CallContext } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import { type CardPatch, type SqlDriver, type Tx, cardRecord } from '../../store/index.ts';
@@ -165,6 +165,7 @@ export function mountCards(p: Parts): void {
     },
     handle(t, { params, body }, c, prepared) {
       const taken = prepared as Taken | undefined;
+      mustBeInTime(body.until, h().clock.now());
       const card = visibleCard(t, params['id'] ?? '', c.deviceId);
       if (c.kind === 'cli' && card.kind !== 'question' && card.kind !== 'notice') {
         throw new XinuError('policy_blocked', 'a command line answers questions and notices only');

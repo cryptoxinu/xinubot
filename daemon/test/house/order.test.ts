@@ -28,7 +28,7 @@ test('house.order: a lock that was asked and said nothing is not known, until it
     [['unconfirmed', undefined]],
     'who looks at it hears it in the same word that ends the asking',
   );
-  assert.match(h.view().line, /The front door did not confirm\./);
+  assert.match(h.view().line, /^The lock did not confirm\. Check the door\.$/);
 
   // That it can be reached, and how full its battery is, says nothing about the bolt.
   h.driver.isNow(1, 'no_answer');
@@ -40,7 +40,7 @@ test('house.order: a lock that was asked and said nothing is not known, until it
   h.driver.tells(1, 'lock', 'unlocked');
   await h.clock.advance(10);
   assert.equal(h.part(1)?.reach, 'ok');
-  assert.match(h.view().line, /The front door is unlocked\./);
+  assert.match(h.view().line, /^“Front door” is unlocked\.$/);
 });
 
 test('house.order: "Check again" is an answer, with the time of the house on it', async (t) => {
@@ -96,7 +96,7 @@ test('house.order: of two taps the later one counts, also when it is the first t
   assert.deepEqual(tap('off', now - 3_600_000).outcomes, []);
 });
 
-test('house.order: the line calls a silent lock by its name, and says of none that it is locked but by its word', async (t) => {
+test('house.order: the line calls a silent lock by its name, and says of no other that it is locked beside it', async (t) => {
   const lamp = (name: string) => ({ name, kind: 'light', told: { power: 'on' } }) as const;
   const h = await fakeHouse(t, {
     has: (d: FakeDriver) =>
@@ -110,10 +110,7 @@ test('house.order: the line calls a silent lock by its name, and says of none th
   h.driver.isNow(3, 'no_answer');
   await h.clock.advance(10);
   // The lamp that is silent is not counted as on either.
-  assert.equal(
-    h.view().line,
-    '1 thing is on. The front door is locked. Back door and 1 other thing do not answer.',
-  );
+  assert.equal(h.view().line, '1 thing is on. “Back door” and 1 other thing do not answer.');
   h.driver.isNow(1, 'no_answer');
   await h.clock.advance(10);
   assert.doesNotMatch(h.view().line, /is locked/);

@@ -1,6 +1,6 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import type { PairedPart } from '@xinu/proto/house';
-import { type Ability, type Kind, type Limits, type Value, isTold, shownText } from '../../model.ts';
+import { type Ability, type Kind, type Limits, type Value, isTold, shownText, wayOf } from '../../model.ts';
 
 /** An endpoint as this file sees it: its device types and the state of its clusters, by matter.js's names. */
 export interface View {
@@ -246,11 +246,17 @@ function valuesOf(t: Thing): [Ability, Value | null][] {
   );
 }
 
-/** What a thing tells now. A value in a form that the model does not know is dropped. */
+/**
+ * What a thing tells now. A value in a form that the model does not know is dropped. That a lock or a door does not know
+ * how it is, is told as a null: its last word would stand there as one of now.
+ */
 export function toldBy(t: Thing): Told {
   const told: Told = {};
   for (const [ability, value] of valuesOf(t)) {
-    if (value === null) continue;
+    if (value === null) {
+      if (ability === wayOf(t.kind)) told[ability] ??= null;
+      continue;
+    }
     const before = told[ability];
     const whole = isObject(value) && isObject(before) ? { ...before, ...value } : value;
     if (isTold(ability, whole)) told[ability] = whole;

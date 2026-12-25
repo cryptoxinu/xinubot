@@ -236,7 +236,7 @@ export const NO_DIALER: LocalDialer = {
 /** The house of `xinud` over a fake driver, on a clock that a test moves. */
 export async function fakeHouse(
   t: TestContext,
-  o: { mark?: string | null; confirmed?: boolean; has?: (d: FakeDriver) => void } = {},
+  o: { mark?: string | null; confirmed?: boolean; named?: true; has?: (d: FakeDriver) => void } = {},
 ) {
   let end = (): Promise<void> => Promise.resolve();
   // Before the store is closed, as in the daemon.
@@ -278,6 +278,8 @@ export async function fakeHouse(
   if (driver.parts.size > 0) {
     await house.find();
     await clock.advance(31_000);
+    // By the owner. A name that a device gave itself stands in quotation marks.
+    if (o.named === true) store.tx((x) => x.prepare("UPDATE house_parts SET name_by = 'owner'").run([]));
   }
   end = house.end;
   return {

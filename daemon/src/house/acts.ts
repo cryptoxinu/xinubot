@@ -387,6 +387,7 @@ export class Acts {
     if (!isOld) this.#heard.set(key(s.part, ability), at);
     const hasSaid = part.reach !== 'unconfirmed' || isAnswerTo(lastSilence(t, part.device), s);
     if (!isOld && setReach(t, part.device, 'ok', at, hasSaid)) this.#o.moved(s.part);
+    if (s.value === null && part.isBlank) return;
     const before = stateOf(part.state, ability);
     const value =
       isPress(s) && before !== undefined ? { ...(before.value as object), ...(s.value as object) } : s.value;

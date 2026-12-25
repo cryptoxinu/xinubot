@@ -12,9 +12,12 @@ import { type FakeDriver, fakeHouse, prt } from './support/fake-house.ts';
  */
 const FILE = join(import.meta.dirname, '../../../proto/fixtures/house.json');
 
-/** One word of the house in its order: what the stream says, what an act is answered, what a reading brings. */
+/**
+ * One word of the house in its order: what the stream says, what an act is answered, what a reading brings. With one that
+ * says `again` stands what the house is read as then.
+ */
 type Word =
-  | { at: number; now: HouseNow }
+  | { at: number; now: HouseNow; view?: HouseView }
   | { at: number; answer: HouseActAnswer }
   | { at: number; read: HouseReadAnswer };
 interface Story {
@@ -35,7 +38,8 @@ async function tell(
   const h = await fakeHouse(t, { has });
   const words: Word[] = [];
   const before = h.view();
-  h.live.told = (now) => words.push({ at: h.clock.now(), now });
+  h.live.told = (now) =>
+    words.push({ at: h.clock.now(), now, ...(now.again === true ? { view: h.view() } : {}) });
   const view = (await goes({ ...h, words })) ?? before;
   h.live.told = () => undefined;
   return { view, words };
@@ -94,6 +98,22 @@ function stories(t: TestContext): Record<string, () => Promise<Story>> {
         const late = h.words.findIndex((w) => 'answer' in w);
         h.words.push(...h.words.splice(late, 1));
       }),
+    // Its program ends and does not come up for ten minutes. Then it does.
+    lost: () =>
+      tell(
+        t,
+        (d) =>
+          d
+            .has(1, { name: 'Front door', kind: 'lock', told: { lock: 'locked' } })
+            .has(2, { name: 'Lamp', kind: 'light', told: { power: 'on' } }),
+        async (h) => {
+          h.host.isBroken = true;
+          h.host.dies();
+          await h.clock.advance(600_000);
+          h.host.isBroken = false;
+          await h.clock.advance(60_000);
+        },
+      ),
     lamp: () =>
       tell(
         t,

@@ -31,7 +31,6 @@ import {
   QrPairingCodeCodec,
   StatusResponseError,
 } from '@matter/types';
-import type { HouseReach } from '@xinu/proto';
 import type { Candidate, Described, PairProof, Paired, PairedDevice, Reach, State } from '@xinu/proto/house';
 import { withDeadline } from '../../../clock.ts';
 import type { Logger } from '../../../log.ts';
@@ -114,7 +113,7 @@ interface NodeHere {
   parts: Map<string, PartHere>;
   /** The devices of a bridge that the bridge itself does not reach. */
   gone: Set<string>;
-  reach: HouseReach;
+  reach: Reach['state'];
   since: number;
   /** What it is, or what it tells, has changed and is looked at in a moment. */
   isStale?: boolean;
@@ -496,7 +495,7 @@ export class MatterDriver implements HouseDriver {
     const state = here.reach === 'ok' && here.gone.has(device) ? 'no_answer' : here.reach;
     return { device, state, since: here.since };
   }
-  #reached(here: NodeHere, state: HouseReach): void {
+  #reached(here: NodeHere, state: Reach['state']): void {
     if (here.reach === state) return;
     here.reach = state;
     here.since = this.#o.clock.now();

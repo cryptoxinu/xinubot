@@ -33,7 +33,7 @@
         }
       ],
       "candidates": [],
-      "line": "Nothing is on. The front door is unlocked.",
+      "line": "“Front door” is unlocked.",
       "bare": [],
       "rooms": [],
       "groups": [],
@@ -76,7 +76,7 @@
               ]
             }
           ],
-          "line": "Nothing is on. The front door is unlocked.",
+          "line": "“Front door” is unlocked.",
           "on": 0
         }
       },
@@ -102,7 +102,7 @@
               }
             }
           ],
-          "line": "Nothing is on. Locking the front door ...",
+          "line": "Locking the front door ...",
           "on": 0
         }
       },
@@ -124,7 +124,7 @@
               ]
             }
           ],
-          "line": "Nothing is on. The front door is locked.",
+          "line": "“Front door” is locked.",
           "on": 0
         }
       },
@@ -176,7 +176,7 @@
         }
       ],
       "candidates": [],
-      "line": "Nothing is on. The front door is unlocked.",
+      "line": "“Front door” is unlocked.",
       "bare": [],
       "rooms": [],
       "groups": [],
@@ -219,7 +219,7 @@
               ]
             }
           ],
-          "line": "Nothing is on. The front door is unlocked.",
+          "line": "“Front door” is unlocked.",
           "on": 0
         }
       },
@@ -245,7 +245,7 @@
               }
             }
           ],
-          "line": "Nothing is on. Locking the front door ...",
+          "line": "Locking the front door ...",
           "on": 0
         }
       },
@@ -267,7 +267,7 @@
               ]
             }
           ],
-          "line": "Nothing is on. The front door is jammed.",
+          "line": "“Front door” is jammed.",
           "on": 0
         }
       },
@@ -322,7 +322,7 @@
         }
       ],
       "candidates": [],
-      "line": "Nothing is on. The front door is unlocked.",
+      "line": "“Front door” is unlocked.",
       "bare": [],
       "rooms": [],
       "groups": [],
@@ -365,7 +365,7 @@
               ]
             }
           ],
-          "line": "Nothing is on. The front door is unlocked.",
+          "line": "“Front door” is unlocked.",
           "on": 0
         }
       },
@@ -391,7 +391,7 @@
               }
             }
           ],
-          "line": "Nothing is on. Locking the front door ...",
+          "line": "Locking the front door ...",
           "on": 0
         }
       },
@@ -426,7 +426,7 @@
               ]
             }
           ],
-          "line": "Nothing is on. The front door did not confirm. Look at it.",
+          "line": "The lock did not confirm. Check the door.",
           "on": 0
         }
       },
@@ -448,7 +448,7 @@
               ]
             }
           ],
-          "line": "Nothing is on. The front door is unlocked.",
+          "line": "“Front door” is unlocked.",
           "on": 0
         }
       },
@@ -521,7 +521,7 @@
         }
       ],
       "candidates": [],
-      "line": "Nothing is on. The front door is unlocked.",
+      "line": "“Front door” is unlocked.",
       "bare": [],
       "rooms": [],
       "groups": [],
@@ -564,7 +564,7 @@
               ]
             }
           ],
-          "line": "Nothing is on. The front door is unlocked.",
+          "line": "“Front door” is unlocked.",
           "on": 0
         }
       },
@@ -590,7 +590,7 @@
               }
             }
           ],
-          "line": "Nothing is on. Locking the front door ...",
+          "line": "Locking the front door ...",
           "on": 0
         }
       },
@@ -612,7 +612,7 @@
               ]
             }
           ],
-          "line": "Nothing is on. The front door is locked.",
+          "line": "“Front door” is locked.",
           "on": 0
         }
       },
@@ -634,7 +634,7 @@
               ]
             }
           ],
-          "line": "Nothing is on. The front door is unlocked.",
+          "line": "“Front door” is unlocked.",
           "on": 0
         }
       },
@@ -648,6 +648,466 @@
               "at": 1800000032501
             }
           ]
+        }
+      }
+    ]
+  },
+  "lost": {
+    "view": {
+      "asOf": 1800000031000,
+      "place": "here",
+      "parts": [
+        {
+          "id": "prt_00000000000000000000000001",
+          "device": "dev_00000000000000000000000001",
+          "name": "Front door",
+          "nameBy": "device",
+          "kind": "lock",
+          "icon": "lock",
+          "abilities": [
+            "lock"
+          ],
+          "state": [
+            {
+              "ability": "lock",
+              "value": "locked",
+              "at": 1800000000000,
+              "source": "told"
+            }
+          ],
+          "reach": "ok",
+          "since": 1800000000000,
+          "class": "guarded",
+          "choice": "ask",
+          "limits": {},
+          "leaveAlone": false,
+          "order": 1,
+          "link": "hl_00000000000000000000000001"
+        },
+        {
+          "id": "prt_00000000000000000000000002",
+          "device": "dev_00000000000000000000000002",
+          "name": "Lamp",
+          "nameBy": "device",
+          "kind": "light",
+          "icon": "light",
+          "abilities": [
+            "power"
+          ],
+          "state": [
+            {
+              "ability": "power",
+              "value": "on",
+              "at": 1800000000000,
+              "source": "told"
+            }
+          ],
+          "reach": "ok",
+          "since": 1800000000000,
+          "class": "open",
+          "choice": "ask",
+          "limits": {},
+          "leaveAlone": false,
+          "order": 2,
+          "link": "hl_00000000000000000000000001"
+        }
+      ],
+      "candidates": [],
+      "line": "1 thing is on. “Front door” is locked.",
+      "bare": [],
+      "rooms": [],
+      "groups": [],
+      "links": [
+        {
+          "id": "hl_00000000000000000000000001",
+          "driver": "matter",
+          "kind": "fabric",
+          "name": "Matter",
+          "reach": "ok",
+          "since": 1800000000000,
+          "devices": 2
+        }
+      ],
+      "names": [],
+      "counts": {
+        "on": 1,
+        "candidates": 0,
+        "hubs": 0,
+        "speakers": 0,
+        "noAnswer": 0
+      }
+    },
+    "words": [
+      {
+        "at": 1800000031000,
+        "now": {
+          "parts": [],
+          "line": "1 thing is on.",
+          "on": 1,
+          "again": true
+        },
+        "view": {
+          "asOf": 1800000031000,
+          "place": "here",
+          "parts": [
+            {
+              "id": "prt_00000000000000000000000001",
+              "device": "dev_00000000000000000000000001",
+              "name": "Front door",
+              "nameBy": "device",
+              "kind": "lock",
+              "icon": "lock",
+              "abilities": [
+                "lock"
+              ],
+              "state": [
+                {
+                  "ability": "lock",
+                  "value": "locked",
+                  "at": 1800000000000,
+                  "source": "told"
+                }
+              ],
+              "reach": "lost",
+              "since": 1800000031000,
+              "class": "guarded",
+              "choice": "ask",
+              "limits": {},
+              "leaveAlone": false,
+              "order": 1,
+              "link": "hl_00000000000000000000000001"
+            },
+            {
+              "id": "prt_00000000000000000000000002",
+              "device": "dev_00000000000000000000000002",
+              "name": "Lamp",
+              "nameBy": "device",
+              "kind": "light",
+              "icon": "light",
+              "abilities": [
+                "power"
+              ],
+              "state": [
+                {
+                  "ability": "power",
+                  "value": "on",
+                  "at": 1800000000000,
+                  "source": "told"
+                }
+              ],
+              "reach": "ok",
+              "since": 1800000000000,
+              "class": "open",
+              "choice": "ask",
+              "limits": {},
+              "leaveAlone": false,
+              "order": 2,
+              "link": "hl_00000000000000000000000001"
+            }
+          ],
+          "candidates": [],
+          "line": "1 thing is on.",
+          "bare": [],
+          "rooms": [],
+          "groups": [],
+          "links": [
+            {
+              "id": "hl_00000000000000000000000001",
+              "driver": "matter",
+              "kind": "fabric",
+              "name": "Matter",
+              "reach": "ok",
+              "since": 1800000000000,
+              "devices": 2
+            }
+          ],
+          "names": [],
+          "counts": {
+            "on": 1,
+            "candidates": 0,
+            "hubs": 0,
+            "speakers": 0,
+            "noAnswer": 0
+          }
+        }
+      },
+      {
+        "at": 1800000036000,
+        "now": {
+          "parts": [],
+          "line": "Reconnecting to the house",
+          "on": 0,
+          "again": true
+        },
+        "view": {
+          "asOf": 1800000036000,
+          "place": "here",
+          "parts": [
+            {
+              "id": "prt_00000000000000000000000001",
+              "device": "dev_00000000000000000000000001",
+              "name": "Front door",
+              "nameBy": "device",
+              "kind": "lock",
+              "icon": "lock",
+              "abilities": [
+                "lock"
+              ],
+              "state": [
+                {
+                  "ability": "lock",
+                  "value": "locked",
+                  "at": 1800000000000,
+                  "source": "told"
+                }
+              ],
+              "reach": "lost",
+              "since": 1800000031000,
+              "class": "guarded",
+              "choice": "ask",
+              "limits": {},
+              "leaveAlone": false,
+              "order": 1,
+              "link": "hl_00000000000000000000000001"
+            },
+            {
+              "id": "prt_00000000000000000000000002",
+              "device": "dev_00000000000000000000000002",
+              "name": "Lamp",
+              "nameBy": "device",
+              "kind": "light",
+              "icon": "light",
+              "abilities": [
+                "power"
+              ],
+              "state": [
+                {
+                  "ability": "power",
+                  "value": "on",
+                  "at": 1800000000000,
+                  "source": "told"
+                }
+              ],
+              "reach": "lost",
+              "since": 1800000031000,
+              "class": "open",
+              "choice": "ask",
+              "limits": {},
+              "leaveAlone": false,
+              "order": 2,
+              "link": "hl_00000000000000000000000001"
+            }
+          ],
+          "candidates": [],
+          "line": "Reconnecting to the house",
+          "bare": [],
+          "rooms": [],
+          "groups": [],
+          "links": [
+            {
+              "id": "hl_00000000000000000000000001",
+              "driver": "matter",
+              "kind": "fabric",
+              "name": "Matter",
+              "reach": "ok",
+              "since": 1800000000000,
+              "devices": 2
+            }
+          ],
+          "names": [],
+          "counts": {
+            "on": 0,
+            "candidates": 0,
+            "hubs": 0,
+            "speakers": 0,
+            "noAnswer": 0
+          }
+        }
+      },
+      {
+        "at": 1800000634000,
+        "now": {
+          "parts": [],
+          "line": "Reconnecting to the house",
+          "on": 0,
+          "again": true
+        },
+        "view": {
+          "asOf": 1800000634000,
+          "place": "here",
+          "parts": [
+            {
+              "id": "prt_00000000000000000000000001",
+              "device": "dev_00000000000000000000000001",
+              "name": "Front door",
+              "nameBy": "device",
+              "kind": "lock",
+              "icon": "lock",
+              "abilities": [
+                "lock"
+              ],
+              "state": [
+                {
+                  "ability": "lock",
+                  "value": "locked",
+                  "at": 1800000000000,
+                  "source": "told"
+                }
+              ],
+              "reach": "lost",
+              "since": 1800000031000,
+              "class": "guarded",
+              "choice": "ask",
+              "limits": {},
+              "leaveAlone": false,
+              "order": 1,
+              "link": "hl_00000000000000000000000001"
+            },
+            {
+              "id": "prt_00000000000000000000000002",
+              "device": "dev_00000000000000000000000002",
+              "name": "Lamp",
+              "nameBy": "device",
+              "kind": "light",
+              "icon": "light",
+              "abilities": [
+                "power"
+              ],
+              "state": [
+                {
+                  "ability": "power",
+                  "value": "on",
+                  "at": 1800000000000,
+                  "source": "told"
+                }
+              ],
+              "reach": "lost",
+              "since": 1800000031000,
+              "class": "open",
+              "choice": "ask",
+              "limits": {},
+              "leaveAlone": false,
+              "order": 2,
+              "link": "hl_00000000000000000000000001"
+            }
+          ],
+          "candidates": [],
+          "line": "Reconnecting to the house",
+          "bare": [],
+          "rooms": [],
+          "groups": [],
+          "links": [
+            {
+              "id": "hl_00000000000000000000000001",
+              "driver": "matter",
+              "kind": "fabric",
+              "name": "Matter",
+              "reach": "ok",
+              "since": 1800000000000,
+              "devices": 2
+            }
+          ],
+          "names": [],
+          "counts": {
+            "on": 0,
+            "candidates": 0,
+            "hubs": 0,
+            "speakers": 0,
+            "noAnswer": 0
+          }
+        }
+      },
+      {
+        "at": 1800000634000,
+        "now": {
+          "parts": [],
+          "line": "1 thing is on. “Front door” is locked.",
+          "on": 1,
+          "again": true
+        },
+        "view": {
+          "asOf": 1800000634000,
+          "place": "here",
+          "parts": [
+            {
+              "id": "prt_00000000000000000000000001",
+              "device": "dev_00000000000000000000000001",
+              "name": "Front door",
+              "nameBy": "device",
+              "kind": "lock",
+              "icon": "lock",
+              "abilities": [
+                "lock"
+              ],
+              "state": [
+                {
+                  "ability": "lock",
+                  "value": "locked",
+                  "at": 1800000000000,
+                  "source": "told"
+                }
+              ],
+              "reach": "ok",
+              "since": 1800000000000,
+              "class": "guarded",
+              "choice": "ask",
+              "limits": {},
+              "leaveAlone": false,
+              "order": 1,
+              "link": "hl_00000000000000000000000001"
+            },
+            {
+              "id": "prt_00000000000000000000000002",
+              "device": "dev_00000000000000000000000002",
+              "name": "Lamp",
+              "nameBy": "device",
+              "kind": "light",
+              "icon": "light",
+              "abilities": [
+                "power"
+              ],
+              "state": [
+                {
+                  "ability": "power",
+                  "value": "on",
+                  "at": 1800000000000,
+                  "source": "told"
+                }
+              ],
+              "reach": "ok",
+              "since": 1800000000000,
+              "class": "open",
+              "choice": "ask",
+              "limits": {},
+              "leaveAlone": false,
+              "order": 2,
+              "link": "hl_00000000000000000000000001"
+            }
+          ],
+          "candidates": [],
+          "line": "1 thing is on. “Front door” is locked.",
+          "bare": [],
+          "rooms": [],
+          "groups": [],
+          "links": [
+            {
+              "id": "hl_00000000000000000000000001",
+              "driver": "matter",
+              "kind": "fabric",
+              "name": "Matter",
+              "reach": "ok",
+              "since": 1800000000000,
+              "devices": 2
+            }
+          ],
+          "names": [],
+          "counts": {
+            "on": 1,
+            "candidates": 0,
+            "hubs": 0,
+            "speakers": 0,
+            "noAnswer": 0
+          }
         }
       }
     ]

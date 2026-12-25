@@ -51,6 +51,7 @@ export class Keeper {
   #upAt = 0;
   #fails = 0;
   #lostAt: number | null = null;
+  #lastHere: number | null = null;
   #again: { cancel(): void } | null = null;
   #says: { cancel(): void } | null = null;
   #searchEnd: { at: number; timer: { cancel(): void } } | null = null;
@@ -93,6 +94,10 @@ export class Keeper {
   }
   get isReconnecting(): boolean {
     return this.#lostAt !== null && this.#o.clock.elapsed() - this.#lostAt >= SAID_MS;
+  }
+  /** When the program was last there. Null when it was not since the start of the daemon. */
+  get lastHere(): number | null {
+    return this.#lastHere;
   }
   get searchUntil(): number | null {
     return this.#searchEnd?.at ?? null;
@@ -161,6 +166,7 @@ export class Keeper {
 
   async #start(): Promise<void> {
     this.#startedIn = this.mark;
+    this.#isMissed();
     let client: HouseClient | null = null;
     try {
       await withDeadline(
@@ -197,6 +203,7 @@ export class Keeper {
         fail(late());
         if (this.#client !== client) return;
         this.#client = null;
+        this.#lastHere = this.#o.clock.now();
         this.#o.log().info('house.ended');
         if (this.#o.clock.elapsed() - this.#upAt >= WELL_MS) this.#fails = 0;
         this.#o.onDown('lost');
@@ -210,6 +217,7 @@ export class Keeper {
 
   async #stop(): Promise<void> {
     const client = this.#client;
+    if (client !== null) this.#lastHere = this.#o.clock.now();
     this.#client = null;
     // It gets the time to write what it holds. Whatever it does with it, the host ends it then.
     await client?.ask('stop', {}, STOP_MS).catch(() => undefined);
@@ -217,9 +225,13 @@ export class Keeper {
     await this.#o.host.stop();
   }
 
-  #lost(): void {
+  /** From now on something waits for the program, also for one that is only on its way. */
+  #isMissed(): void {
     this.#lostAt ??= this.#o.clock.elapsed();
     this.#says ??= this.#o.clock.setTimer(SAID_MS, () => this.#o.onOther());
+  }
+  #lost(): void {
+    this.#isMissed();
     const wait = Math.min(AGAIN_MS * 2 ** this.#fails, MOST_MS);
     this.#fails += 1;
     this.#again?.cancel();
@@ -233,11 +245,11 @@ export class Keeper {
     this.#again = null;
   }
   #isBack(): void {
-    const wasSaid = this.isReconnecting;
+    const wasMissed = this.#lostAt !== null;
     this.#says?.cancel();
     this.#says = null;
     this.#lostAt = null;
-    if (wasSaid) this.#o.onOther();
+    if (wasMissed) this.#o.onOther();
   }
 
   async #moved(m: Mark | null): Promise<void> {

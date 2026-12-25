@@ -432,11 +432,15 @@
       }
     },
     "CardAnswerRequest": {
-      "description": "The lane that owns the card kind fixes the form of answer.",
+      "description": "The lane that owns the card kind fixes the form of answer. until: the latest time at which it may be taken, by the clock of the daemon. After it the answer is refused with house_too_late.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "answer"],
-      "properties": { "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" }, "answer": { "x-json": true, "x-maxSize": 200000 } }
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "answer": { "x-json": true, "x-maxSize": 200000 },
+        "until": { "$ref": "common.json#/$defs/Millis" }
+      }
     },
     "DeviceTime": {
       "type": "object",
@@ -1595,7 +1599,7 @@
       }
     },
     "HouseActRequest": {
-      "description": "tTap is the time of the tap by the clock of the phone.",
+      "description": "tTap is the time of the tap and until the latest time at which it may be done, both by the clock of the daemon as the app knows it from the pings of the stream. After until it is refused with house_too_late.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "ability", "value"],
@@ -1605,7 +1609,8 @@
         "value": { "x-json": true, "x-maxSize": 500 },
         "part": { "$ref": "common.json#/$defs/PartId" },
         "group": { "$ref": "common.json#/$defs/HouseGroupId" },
-        "tTap": { "$ref": "common.json#/$defs/Millis" }
+        "tTap": { "$ref": "common.json#/$defs/Millis" },
+        "until": { "$ref": "common.json#/$defs/Millis" }
       },
       "x-exactlyOne": ["part", "group"]
     },

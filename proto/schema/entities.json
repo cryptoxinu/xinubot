@@ -578,7 +578,11 @@
       ]
     },
     "HouseClass": { "type": "string", "enum": ["open", "safer", "guarded"] },
-    "HouseReach": { "type": "string", "enum": ["ok", "no_answer", "sleeping", "away", "unconfirmed"] },
+    "HouseReach": {
+      "description": "unconfirmed: nobody knows how it is, for it did not confirm an act or says itself that it does not know. lost: what speaks with it is gone, so its state is of before since. It is worked out when it is asked for and never stored.",
+      "type": "string",
+      "enum": ["ok", "no_answer", "sleeping", "away", "unconfirmed", "lost"]
+    },
     "HouseState": {
       "description": "The form of value goes by the ability (contracts, section 7).",
       "type": "object",
