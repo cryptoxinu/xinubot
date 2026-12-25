@@ -68,7 +68,10 @@ final class AttachUITests: DemoCase {
     app.buttons["Remove IMG_1001.jpg"].firstMatch.tap()
     isGone("composer.file.1")
     tap("composer.file.0")
-    let original = app.buttons["Send original"].firstMatch
+    // It says in the same breath that the place goes along.
+    let words = NSPredicate(
+      format: "label BEGINSWITH %@ AND label CONTAINS %@", "Send original", "place")
+    let original = app.buttons.matching(words).firstMatch
     XCTAssertTrue(comes(original))
     original.tap()
     let says = NSPredicate(format: "value CONTAINS %@", "Original")

@@ -53,7 +53,7 @@
       let first = try await App(Cuts(), mirror: FolderVault(folder: folder))
         .pair(.first, try await server.code())
       let talk = try await first.newThread(bot: "primary", space: "work").id
-      let data = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ $0 >> 9) })
+      let data = invented(bytes: 3_000_000)
       let file = try await first.attach(data, name: "film.mov", mediaType: "video/quicktime")
       try await first.send([.attachment(file)], in: talk)
       await first.ownerState.type(unsent("half a thought"), in: talk)
@@ -295,8 +295,16 @@
   }
 
   /// Goes in five parts.
-  private let largeFile = Data(
-    (0..<24_000_000).map { UInt8(truncatingIfNeeded: ($0 &* 31 >> 9) ^ ($0 >> 20)) })
+  private let largeFile = invented(bytes: 24_000_000)
+
+  /// No two parts are alike. Made in blocks: byte by byte takes seconds on the main thread, and all apps of the tests
+  /// stand still for them.
+  private func invented(bytes: Int) -> Data {
+    let block = Data((0..<10_000).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ $0 >> 9) })
+    return (0..<bytes / block.count).reduce(into: Data(capacity: bytes)) { data, number in
+      data += withUnsafeBytes(of: number.littleEndian) { Data($0) } + block.dropFirst(8)
+    }
+  }
 
   /// What the Keychain holds of a real app.
   private struct KeptPairing: Codable {

@@ -10,10 +10,9 @@ import XinuVerify
 public actor SyncEngine {
   static let quietLimit: Duration = .seconds(45)
   private static let backfilledThreads = 20
-  /// A busy Mac can refuse connections for some seconds. Until this many tries failed, or this long, the app only says
-  /// that it connects.
+  /// A busy Mac can refuse connections for some seconds. Until this many tries failed, or `quietTime` passed, the app only
+  /// says that it connects.
   private static let quietTries = 5
-  private static let quietTime: Duration = .seconds(10)
   /// So many answers in a row about the clocks, and only a changed clock or the owner begins again.
   private static let clockTries = 2
   /// So many snapshots while it catches up, and it says that the daemon is not well (contracts section 4).
@@ -45,6 +44,7 @@ public actor SyncEngine {
   private var heard: ContinuousClock.Instant = .now
   private var current: LinkState = .connecting
   private var paused = false
+  private var quietTime: Duration = .seconds(10)
   private var watchers: [UUID: AsyncStream<LinkState>.Continuation] = [:]
   private var presence: StreamPresence.Presence = .active
   /// The host proved itself in this try, and nothing stands before Stop and Deny, whatever else goes wrong. Each
@@ -90,6 +90,9 @@ public actor SyncEngine {
   }
 
   private func forget(_ id: UUID) { watchers[id] = nil }
+
+  /// Tests do not wait as long as a person does.
+  func stayQuiet(for time: Duration) { quietTime = time }
 
   private func set(_ state: LinkState) {
     guard state != current else { return }
@@ -171,14 +174,15 @@ public actor SyncEngine {
   private func run() async {
     var failures = 0
     var clocks = 0
+    // Since when the link is gone.
     var began = ContinuousClock.now
     var pauses = Pauses.connecting
     daemon.transport.woke()
     while !Task.isCancelled {
-      if failures == 0 { began = .now }
       var liveSince: ContinuousClock.Instant?
       var readsAgain = false
       do {
+        defer { if liveSince != nil { began = .now } }
         try await connect { (failures, clocks, liveSince) = (0, 0, .now) }
       } catch  where Task.isCancelled {
         break
@@ -191,7 +195,7 @@ public actor SyncEngine {
       } catch {
         failures += 1
         let error = reason(error)
-        let isEarly = failures < Self.quietTries && began.duration(to: .now) < Self.quietTime
+        let isEarly = failures < Self.quietTries && began.duration(to: .now) < quietTime
         let isOffline = [.noInternet, .signInPage].contains(error as? TransportError)
         if Self.mayPass(error), isEarly, !isOffline || failures == 1 {
           // What was said last stays until there is something new to say.

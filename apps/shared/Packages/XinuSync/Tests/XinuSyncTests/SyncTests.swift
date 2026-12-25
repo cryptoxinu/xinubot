@@ -187,6 +187,32 @@ import XinuVerify
     #expect(await told.value.allSatisfy { $0 == .live || $0 == .connecting })
   }
 
+  /// What counts is how long the link is gone, and not how long ago the app was opened.
+  @Test func aCutAfterALongTimeIsNoNews() async throws {
+    let daemon = FakeDaemon()
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    let quiet = Duration.milliseconds(100)
+    await workspace.engine.stayQuiet(for: quiet)
+    let opened = ContinuousClock.now
+    try await eventually("it is open longer than that") {
+      opened.duration(to: .now) > quiet
+    }
+    let states = await workspace.engine.state
+    let told = Task {
+      var told: [LinkState] = []
+      for await state in states {
+        told.append(state)
+        if told.count > 1, state.isLive { break }
+      }
+      return told
+    }
+    await daemon.turn { $0.cut() }
+    #expect(await told.value.allSatisfy { $0 == .live || $0 == .connecting })
+    await daemon.turn { $0.loseAnswers = 1 }
+    _ = try await workspace.newThread(bot: "sage", space: "personal")
+  }
+
   /// The greeting goes well each time and nothing after it does. Such a server is asked less and less, or a phone would
   /// be empty by the evening.
   @Test(arguments: FakeDaemon.Broken.connecting)
