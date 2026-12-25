@@ -37,7 +37,8 @@ test('add.two_signatures: nothing is asked before the first one, and no tool is 
   assert.equal(await x.sheet(id), null);
   const found = await x.search(w, 'tasks list');
   assert.match(words(found), /mcp:tasks:list_tasks/);
-  assert.equal(found.labels?.untrusted, true);
+  // Whatever the owner has signed is no text from outside any more when it is found (R-539).
+  assert.equal(found.labels?.untrusted, false);
   // What tells other people something begins switched off.
   assert.doesNotMatch(words(found), /send_note/);
   const done = await x.call(w, 'mcp:tasks:list_tasks');

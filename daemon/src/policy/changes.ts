@@ -22,7 +22,7 @@ import { proposalRecord } from '../gateway/records.ts';
 import { checkSigned } from './keys.ts';
 import { checkMinted, putGrant } from './minting.ts';
 import { type ChangeRule, applierOf, changeRulesOf } from './registries.ts';
-import { HOST_APPROVAL, type KeptSignature, endedRights, hostMayApprove } from './signed-items.ts';
+import { HOST_APPROVAL, type KeptSignature, endedRights, findItem, hostMayApprove } from './signed-items.ts';
 import {
   type SettingItem,
   folderDiff,
@@ -309,11 +309,17 @@ export class PolicyChanges {
     const hostCounted = hostMayApprove(t);
     // With each of its items a large change would be there as many times as it has items. The proposal keeps it.
     const kept = items.length > KEPT_WITH_EACH ? { ...signed } : { ...signed, diff };
+    const before = new Map(
+      items.flatMap(({ kind, key }) => {
+        const item = findItem(t, kind, key);
+        return item === null ? [] : [[key, item.value as Json] as const];
+      }),
+    );
     for (const item of items) this.#apply(t, item, body.deviceId, kept);
     const under = new Map<ChangeRule, SettingItem[]>();
     for (const i of items)
       for (const rule of changeRulesOf(i.kind, i.key)) under.set(rule, [...(under.get(rule) ?? []), i]);
-    for (const [rule, its] of under) rule.after?.(t, its, body.deviceId);
+    for (const [rule, its] of under) rule.after?.(t, its, body.deviceId, before);
     if (automations.length > 0) this.#o.digests()?.approve(t, automations);
     if (hostCounted && !hostMayApprove(t)) this.#o.ledger()?.hostApprovalOff(t, HOST_APPROVAL);
     this.#bump(t, version + 1);

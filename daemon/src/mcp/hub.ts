@@ -11,7 +11,7 @@ import type {
   LastCredentials,
 } from '../connections/types.ts';
 import type { Reader } from '../engine/rows.ts';
-import type { Action } from '../engine/types.ts';
+import type { Action, ActionStates } from '../engine/types.ts';
 import type { Logger } from '../log.ts';
 import { dropSettings, settingKeysOf } from '../policy/index.ts';
 import type { Grants } from '../policy/types.ts';
@@ -44,6 +44,7 @@ import {
   signedServer,
   signedTool,
 } from './rows.ts';
+import type { SignedNow } from './settings.ts';
 import type { Sheets } from './sheets.ts';
 import { MAX_DESCRIPTION, RESOURCES, plainWords, shownSchema } from './tools.ts';
 
@@ -52,6 +53,7 @@ export interface HubParts extends Omit<Beginning, 'settle'> {
   log: () => Logger;
   audit: () => AuditSink;
   grants: () => Pick<Grants, 'revoke'> | null;
+  states: () => Pick<ActionStates, 'supersede'>;
   connections: () => Pick<Connections, 'ask' | 'use' | 'check' | 'remove'>;
   http: Http;
   copies: PinnedCopies;
@@ -101,7 +103,8 @@ export class McpHub implements DeferredSource, HubPart {
             const theirs = signed.description === '' ? '' : `: ${cut(signed.description)}`;
             return [
               {
-                ...{ name: keyOf(s.server, x.name), operation: 'call', vendorText: ours === undefined },
+                // These very words are signed, so to find them is to read nothing from outside (R-539).
+                ...{ name: keyOf(s.server, x.name), operation: 'call', vendorText: false },
                 description: `${s.label}. ${signed.localSummary}${theirs}`,
                 parameters: shownSchema(ours?.schema ?? offered.schema),
               },
@@ -305,20 +308,17 @@ export class McpHub implements DeferredSource, HubPart {
     this.#p.changes().offer(t, key, []);
     dropNews(t, server);
     dropSettings(t, settingKeysOf(t, key));
-    const grants = t
-      .prepare(
-        `SELECT id FROM grants WHERE state <> 'revoked' AND (tool = ? OR substr(tool, 1, ?) = ?) ORDER BY id`,
-      )
-      .all([key, key.length + 1, `${key}:`]);
-    for (const { id } of grants) this.#p.grants()?.revoke(t, String(id), 'connector_removed');
+    const its = [key, key.length + 1, `${key}:`];
+    this.#endGrants(t, '(tool = ? OR substr(tool, 1, ?) = ?)', its, 'connector_removed');
     this.#audit(t, server, 'removed');
   }
 
   // -- What follows from a change
 
   /** In the transaction in which the owner has signed something of these servers. */
-  signed(t: Tx, servers: readonly { server: string; tools: string[] }[], deviceId: string): void {
-    for (const { server, tools } of servers) {
+  signed(t: Tx, servers: readonly SignedNow[], deviceId: string): void {
+    for (const { server, tools, others } of servers) {
+      for (const tool of others) this.#isOther(t, keyOf(server, tool));
       const s = findServer(t, server);
       if (s === null) continue;
       const i = signedServer(t, server);
@@ -333,6 +333,16 @@ export class McpHub implements DeferredSource, HubPart {
       const isReady = s.signIn === undefined && (s.asks ?? []).length === 0 && !hasWorked(s);
       if (isReady) openOf(t).afterCommit.push(() => this.#begin(() => this.#connect(s.id, deviceId)));
     }
+  }
+  /** "Always" was said of what the tool was, and so was every question that still waits (R-539). */
+  #isOther(t: Tx, tool: string): void {
+    this.#endGrants(t, 'tool = ?', [tool], 'tool_changed');
+    const waiting = t.prepare("SELECT id FROM actions WHERE tool = ? AND state = 'proposed' ORDER BY id");
+    for (const { id } of waiting.all([tool])) this.#p.states().supersede(t, String(id), 'tool_changed');
+  }
+  #endGrants(t: Tx, where: string, of: (string | number)[], reason: string): void {
+    const grants = t.prepare(`SELECT id FROM grants WHERE state <> 'revoked' AND ${where} ORDER BY id`);
+    for (const { id } of grants.all(of)) this.#p.grants()?.revoke(t, String(id), reason);
   }
   /** What the owner had let go for the account before is confirmed for this one, all of it (rule 32). */
   #isAllConfirmed(r: Reader, s: Server, now: readonly string[]): boolean {

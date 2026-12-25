@@ -30,27 +30,36 @@ const changed = (why: string): never => {
   throw new XinuError('conflict', why);
 };
 
+/** What the owner has signed of one server in one change. */
+export interface SignedNow {
+  server: string;
+  tools: string[];
+  /** Those of them that are not what was signed under their names until then. */
+  others: string[];
+}
+const digestIn = (v: Json | undefined): Json | undefined => (isObject(v) ? v['toolDigest'] : undefined);
+
 /** In `wire`. `after`: once the owner has signed something of these servers. */
 export function registerSettings(o: {
-  after: (t: Tx, servers: { server: string; tools: string[] }[], deviceId: string) => void;
+  after: (t: Tx, servers: SignedNow[], deviceId: string) => void;
 }): void {
   onPolicyChange(
     'thing_setting',
     {
       check,
       words,
-      after(t, items, deviceId) {
-        const servers = new Map<string, string[]>();
-        for (const { key } of items) {
+      after(t, items, deviceId, before) {
+        const servers = new Map<string, SignedNow>();
+        for (const { key, value } of items) {
           const at = partsOfKey(key);
           if (at === null) continue;
-          servers.set(at.server, [...(servers.get(at.server) ?? []), ...(at.tool === null ? [] : [at.tool])]);
+          const its = servers.get(at.server) ?? { server: at.server, tools: [], others: [] };
+          servers.set(at.server, its);
+          if (at.tool === null) continue;
+          its.tools.push(at.tool);
+          if (digestIn(before.get(key)) !== digestIn(value)) its.others.push(at.tool);
         }
-        o.after(
-          t,
-          [...servers].map(([server, tools]) => ({ server, tools })),
-          deviceId,
-        );
+        o.after(t, [...servers.values()], deviceId);
       },
     },
     'mcp:',

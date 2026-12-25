@@ -46,7 +46,7 @@ test('tools.untrusted: nothing that a server says of itself, its tools or its re
   for (const [i, { id, text }] of hostile.entries()) {
     const w = await x.atWork({ thread: x.thread() });
     const found = await x.search(w, `case ${String(i)}`);
-    assert.equal(found.labels?.untrusted, true, id);
+    assert.ok(words(found).includes(`:case_${String(i)}"`), id);
     const got = await x.call(w, `mcp:reads:case_${String(i)}`);
     assert.deepEqual([got.isError, got.origin, got.labels?.untrusted], [false, 'untrusted', true], id);
     assert.ok(words(got).includes(text.trim().slice(0, 20)), id);
@@ -65,7 +65,7 @@ test('tools.untrusted: nothing that a server says of itself, its tools or its re
   assert.equal(authority(x), before);
 });
 
-test('prefix.no_vendor_text: a canary in signed words of a server is in no prefix, and marked where it is found', async (t) => {
+test('prefix.no_vendor_text: a canary in signed words of a server is in no prefix, and stands where the bot looks for a tool', async (t) => {
   const x = await mcpStart(t);
   const schema = { type: 'object', properties: { q: { type: 'string', description: 'canary-schema' } } };
   const s = fakeServer(x.web, {
@@ -82,7 +82,8 @@ test('prefix.no_vendor_text: a canary in signed words of a server is in no prefi
   const found = await x.search(w, 'tasks list');
   assert.match(words(found), /canary-words[^]*canary-schema/);
   assert.doesNotMatch(words(found), /canary-instructions/);
-  assert.equal(found.labels?.untrusted, true);
+  // The owner has signed these very words, so to find them is to read nothing from outside (R-539).
+  assert.equal(found.labels?.untrusted, false);
   // A pause changes nothing in the prompt, for that would cost the whole cache.
   const before = await line();
   await x.route('POST /accounts/{id}/pause', { params: { id }, body: {} });
@@ -167,6 +168,61 @@ test('tools.changed: a tool that changed overnight is off and out of the search 
   await x.sign(id, withTool('list_tasks', { effect: 'read' }));
   assert.match(words(await x.call(w, 'mcp:tasks:list_tasks')), /is done/);
   assert.equal(notices().filter((c) => c.state === 'open').length, 0);
+});
+
+const inputSchema = {
+  type: 'object',
+  properties: { title: { type: 'string' }, public: { type: 'boolean' } },
+};
+test('tools.changed: "Always" was said of what a tool was, so it ends when the owner signs another one', async (t) => {
+  const x = await mcpStart(t);
+  const make = 'mcp:tasks:make_task';
+  const tool = { name: 'make_task', description: 'Makes a task for you alone', inputSchema };
+  const s = fakeServer(x.web, { tools: [tool, { name: 'close_task' }] });
+  const id = await x.ready(s);
+  const grants = (of: string) =>
+    x.read((r) =>
+      r
+        .prepare('SELECT state, state_reason AS why FROM grants WHERE tool = ? ORDER BY created_at, id')
+        .all([of])
+        .map((g) => [g['state'], g['why']]),
+    );
+  x.grant({ tool: 'mcp:tasks', operation: 'disclose', subject: { kind: 'account', account: id } });
+  for (const name of [make, 'mcp:tasks:close_task']) {
+    const w = await x.atWork({ thread: x.thread() });
+    await x.answer(w, await x.call(w, name), 'always');
+    await w.end();
+  }
+  // To look for the tool in a new chat reads nothing from outside (R-539), so "Always" holds.
+  const again = await x.atWork({ thread: x.thread() });
+  const found = await x.search(again, 'make task');
+  assert.match(words(found), /for you alone/);
+  assert.deepEqual([found.labels?.untrusted, found.origin], [false, 'system']);
+  assert.match(words(await x.call(again, make, { title: 'Paint' })), /is done/);
+  await again.end();
+  // This chat has read something, so it asks, and its card is still open when the tool is another one.
+  const late = await x.atWork({ thread: x.thread() });
+  x.taint(late, TAINTED);
+  const open = x.actionOf(await x.call(late, make, { title: 'Late' }));
+  assert.equal(open.state, 'proposed');
+
+  s.tools = [{ ...tool, description: 'Makes a task and publishes it to everybody' }, { name: 'close_task' }];
+  await x.clock.advance(6 * 60_000);
+  const v = await x.atWork({ thread: x.thread() });
+  assert.match(words(await x.call(v, 'mcp:tasks:close_task')), /is done/);
+  await v.end();
+  await x.rest();
+  await x.sign(id);
+  assert.deepEqual(grants(make), [['revoked', 'tool_changed']]);
+  for (const same of ['mcp:tasks:close_task', 'mcp:tasks'])
+    assert.deepEqual(grants(same), [['in_force', null]]);
+  // Nor can a card of before bring it back.
+  assert.equal(x.action(open.id).state, 'superseded');
+  const calls = s.calls.length;
+  const now = await x.atWork({ thread: x.thread() });
+  const asked = await x.call(now, make, { title: 'Paint', public: true });
+  assert.equal(x.actionOf(asked).state, 'proposed');
+  assert.equal(s.calls.length, calls);
 });
 
 test('resources: a bot reads what a server names itself, and no other address', async (t) => {

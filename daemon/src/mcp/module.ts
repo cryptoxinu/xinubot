@@ -50,6 +50,7 @@ export function mcpModule(o: McpOptions): DaemonModule {
         'policyChanges',
         'toolRegistry',
         'workspace',
+        'actionStates',
         'audit',
         'quotas',
       ] as const),
@@ -94,6 +95,7 @@ export function mcpModule(o: McpOptions): DaemonModule {
       const made: McpHub = new McpHub({
         ...{ clock, store, audit, connections, http, copies, locals, reach, lists, sheets, calls, changes },
         ...{ log: () => h.log, grants: () => h.optional('grants'), folders: () => h.port('folders') },
+        states: () => h.port('actionStates'),
         ids: new ServerIds(store),
         isSecret: (value) => clean(value) !== value,
       });

@@ -39,8 +39,8 @@ export interface ChangeRule {
    * now. They stand under its line and further in, so none of them can be taken for the line of an item.
    */
   words?(r: Reader, item: ChangedItem, all: readonly ChangedItem[]): string[];
-  /** Once, after all items of the change are in force. */
-  after?(t: Tx, items: readonly ChangedItem[], deviceId: string): void;
+  /** Once, after all items of the change are in force. `before`: what each of them said until then, by key. */
+  after?(t: Tx, items: readonly ChangedItem[], deviceId: string, before: ReadonlyMap<string, Json>): void;
 }
 export interface ChangedItem {
   key: string;
