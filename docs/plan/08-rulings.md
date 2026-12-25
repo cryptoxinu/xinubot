@@ -1111,7 +1111,8 @@ open, never as merged. Cache tables and blobs only they use are left out of a se
 `yes` or `unknown` a provider receives only context of class `public`, on any path: turns, retries, fail-over,
 compaction, summaries, children, the reviewer, embeddings, the wiki, vendor runtimes (R-262). This is about models. What
 a listed search provider or page reader may be sent follows R-023. The owner may sign an entry as `no` when their contract says so. This replaces the special
-rule for Telegram. Telegram: the owner first opens the new bot through a one-use link from their own Telegram, and only
+rule for Telegram. (R-563 lets an entry cover every model of one sign-in at one address, within a signed price; what it says
+of training holds for those too.) Telegram: the owner first opens the new bot through a one-use link from their own Telegram, and only
 a connection of that user counts. After a gap or a change of rights a chat's stored history is withheld until that chat
 delivers again or the owner says "Keep". A deletion seen at the service is a ledger line; one that could not be seen is
 a limit stated on the sheet. Leaving a group is part of what the owner signs at set-up.
@@ -7034,8 +7035,9 @@ signed entry of a space, the spending limits, the hops between sign-ins.
    good for; so a new version of a known family has its place on the day its catalogue lists it. No id and no family is
    named in code. Of a provider without families (Ambient) the models are ranked by the price that its catalogue
    states: the cheapest third is small, the dearest third strong, the rest middle; of two, the cheaper is small and the
-   dearer both others. A model that costs more than 30 dollars for a million tokens of output and has no family is `top`.
-   One without a price and without a family has no strength, and Automatic never takes it.
+   dearer both others. A model that costs more than 30 dollars for a million tokens of output is `top`, whatever its
+   name. A model whose family is not known and that has no price counts as dear, never as small: Automatic does not take
+   it until the list or a price says what it is. Where two words of families fit one name, the dearer one counts.
 3. **What decides, in this order.** The first that applies wins.
 
    | | Fact | Strength | Said as |
@@ -7058,7 +7060,9 @@ signed entry of a space, the spending limits, the hops between sign-ins.
    family; `top` is off until the owner turns it on, all else is on. (3) **"Careful from":** once the spending of the
    day has reached this amount, Automatic takes only small models and plans. Preset: 60 percent of the limit of the day
    that the owner signed, so that a day of hard questions does not leave the bot without an answer in the evening. The
-   signed limits of the day, the month and the run stay above it. (4) A request that would take more than a third of
+   line under the answer then says that it is because of money, and under hard work it carries one button, "Use the
+   strong model today anyway": it lifts "careful from" until the day ends, and nothing else. The signed limits of the
+   day, the month and the run stay above it. (4) A request that would take more than a third of
    what the run or the day has left goes one strength down. A strength that nobody in the bounds has becomes the next
    lower one, and only when there is none the next higher one.
 5. **Which vendor.** One that the owner puts first; else a plan that has room, as its use costs nothing more; else the
@@ -7067,7 +7071,9 @@ signed entry of a space, the spending limits, the hops between sign-ins.
    staying, as the new one has to read the whole talk afresh, it stays.
 6. **A bot's own wish.** `spawn_task` can ask for a part of the work to be done by a small, a middle or a strong model
    (`tier`: `background`, `primary`, `strong`). It is a wish: it holds inside the bounds of point 4, never reaches `top`
-   by itself, and where the owner has chosen one model it changes nothing but `background`. A bot cannot change a
+   by itself, and never more than the run that hands it on may have: at most that run's strength when it is no talk of
+   the owner's own, and in a talk with text from outside `strong` is not asked for at all (it counts as `primary`).
+   Where the owner has chosen one model it changes nothing but `background`. A bot cannot change a
    choice, the list or an amount; it can put up the card of L40, rule 9.
 7. **Text from outside moves nothing.** When a talk holds text from outside (its label `untrusted`, a file in the
    message included): its vendor stays the one that answered last, unless that one cannot answer now by its own state (a
@@ -7095,9 +7101,40 @@ allowed, and the line says so. Before anything private goes to a plan the owner 
 entry of the space, that training on content is switched off there. Taking a sign-in away stops its
 use at once and deletes its key; what it cost stays counted.
 
-**A new model.** The picker shows every model that a sign-in offers. One that a space has not allowed yet is shown with
-that reason and one button, which puts down the change of the space's entry for the owner's signature: one Face ID. A
-signature names models and never "whatever comes" (R-114), so no new model is asked by itself.
+**"Every model of this sign-in".** The owner said "all the models", and one Face ID for each new one is too much. So a
+signed entry may hold, beside its list `models`, the field `everyModel`: for a sign-in the place that it reaches (`at`:
+its address, or the program of its plan) and the dearest output that it covers (`outputUpTo`, 30 dollars for a million
+tokens). It is the preset of a sign-in that is added from the apps, and the sheet says it in one sentence with the vendor
+and the money: "Personal may use every model of OpenAI through this sign-in, also those that come later, within your limit
+of 5 dollars a day." The owner can choose single models instead. The reason that it is enough: a new model of the same
+sign-in sends the words to the same vendor on the same terms, so only what it costs changes, and the signed limits hold
+that.
+
+This changes what an entry of R-114 can say, and nothing about `trains`, the classes of data, the spaces or the sign-ins:
+a model that `everyModel` covers is one that the entry names, and every other condition is asked as before. **An entry
+without the field means what it meant: the models that it names and no others.** Never covered, so always a yes of its own
+(the model named in `models`):
+
+- another vendor, or the same sign-in at another address than `at`;
+- a model of the class `top`: by its family, or because it costs more than `outputUpTo`. Automatic takes such a one only
+  when the entry names it with `"automatic": true`, which is the owner's switch "Fable for Automatic" and has its own
+  signature;
+- a model that is paid by use and whose price is not known;
+- in a context that is not public, a model whose conditions differ from those of its vendor: one marked so in the dated
+  list, or a variant with a `:` in its id, which gateways use for free or relayed versions.
+
+**A catalogue is text from outside and can never widen this.** What counts is read at each request from the id, our own
+dated list and the highest price that was ever seen, never from a display name or a description:
+
+- an id is compared without its case, its marks and look-alike characters; one with characters that no id needs is not
+  covered;
+- a model that has once been `top` or above `outputUpTo` at this vendor stays outside, also when its catalogue later states
+  a lower price (`prices` keeps every row). Only our own list or the owner's own price takes it back in;
+- a model that becomes dearer than `outputUpTo` drops out at that moment and is shown with its reason;
+- the family decides before the price: a catalogue that states 1 dollar for a model of a `top` family changes nothing.
+
+**A new model** that is covered can be used on the day it appears. One that is not covered stands in the picker with its
+reason and one button, which puts down the change of the entry for one signature.
 
 *Not taken.* A small model that sorts the messages: it costs a request and 1 to 2 seconds for each message, and what it
 reads can be written by others. A score learned from thumbs: there are no figures yet. Letting a run change to a stronger
@@ -7107,4 +7144,5 @@ inside point 7.
 *Tests:* `automatic.table` (every row of point 3 and 4 with its reason, and the pairs of facts that meet),
 `automatic.outside` (random talks with outside text: never dearer, never another vendor), `automatic.owner_words` (a page,
 a mail and a pasted text that say "use the best model"), `automatic.whole` (the whole daemon: preset, line, "use X for
-this", handed-on part, careful, stand-in), `picker.*`, `doors.*`, `migration.automatic`.
+this", handed-on part, careful, stand-in), `every_model.*` (a renamed, re-priced and re-classed model, another address, no
+price, a private space, an entry of before), `picker.*`, `doors.*`, `migration.automatic`.

@@ -106,7 +106,8 @@ decide(f: Facts, all: readonly Candidate[], first: string | null): { chain: Mode
 ```
 
 `ask.ts` reads the owner's words into `Ask`; `strengths.ts` gives each model its strength; `facts.ts` reads the rest from
-the store. The registry `registerPlanDoor(door: PlanDoor)` is filled by L39 and L32:
+the store. `models/every-model.ts` says whether `everyModel` of an entry covers a model; the policy filter of L04 asks it at
+every request. The registry `registerPlanDoor(door: PlanDoor)` is filled by L39 and L32:
 
 ```ts
 type PlanSignIn =

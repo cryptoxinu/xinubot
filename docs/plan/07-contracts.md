@@ -1040,6 +1040,12 @@ sets `no`. A `checkedAt` older than 12 months is a date in `GET /health` and sto
 `profiles?` says for each sign-in (the id of its `accounts` row) `true` or `false`: whether this space may use it. A
 sign-in of a provider belongs to the installation and to no space, whatever `accounts.space` holds. Where nothing is
 said of a profile, the Personal space may use it, and any other space only once an entry signed by the owner says `true`.
+`everyModel?` says for a sign-in that the entry covers every model of it, those of later too (R-563): by the id of the
+`accounts` row an object with `at` (the address of the sign-in, or `plan:<program>`) and `outputUpTo` (whole dollars for a
+million tokens of output). It never covers another address, a model of the class `top` or dearer than that, one that is
+paid by use without a known price, nor, for anything but public data, one whose conditions differ. Such a model is named
+in `models`, and `automatic: true` on its line there lets Automatic take one of the class `top`. An entry without the
+field allows the models that it names and no others.
 `socket?` is the whole path of the Unix socket of a model on this Mac: the only kind a space set to "This Mac only" may
 use. The settings of the sign-in (`config.provider.socket`, in place of `baseUrl`, in the compatible format under `/v1`)
 name the same path, or the entry does not count. The socket and its folder belong to the installation's account, the

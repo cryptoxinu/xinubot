@@ -46,13 +46,14 @@ price goes below what it is good for, buttons below their row; nothing is cut. *
 A sheet over the picker, from `automatic` of the same answer, changed by `POST /models/automatic`.
 
 - "Automatic may take": a row for each family with its tick; the top ones are off at first and say why: "Fable 5.2. The
-  hardest work, about 9 cents an answer. Off until you say so."
+  hardest work, about 9 cents an answer. Off until you say so." Turning a top one on asks for Face ID; all else holds at
+  once.
 - "Ask first": the vendor that is asked before the others, "whoever costs least" at first.
 - "Careful from": one amount, at first "$6.00, 60 % of the day's limit". "From there on only small models and your plans."
   It can be set lower or higher, at most to the limit of the day; changing that limit is a signature and stands under
   "Limits".
 
-Each change holds at once, with "Undo".
+Each other change holds at once, with "Undo".
 
 ## 3. Sign-ins
 
@@ -70,7 +71,10 @@ those in use.
 
 - *A key:* one secret field and one button, "Hand it to my Mac". The key goes from the app to the Mac and is not kept by
   the app. Then "The key works" with the models that it opens, whether the company trains on what it is sent, and for which
-  spaces it is; one signature allows them all. Nobody is asked which model does what: that is Automatic.
+  spaces it is. One sentence stands over the signature: "Personal may use every model of OpenAI through this sign-in, also
+  those that come later, within your limit of 5 dollars a day." Under it "Choose single models" opens the list with ticks.
+  Below, small, what asks again on its own: "Fable, models dearer than 30 dollars for a million tokens, and models without
+  a price." Nobody is asked which model does what: that is Automatic.
 - *A plan:* one page for every vendor, drawn from its `PlanDoor`. First the program ("Getting ready", or why it could not be
   put in place), then the sign-in: a button "Sign in"; while it waits the address as a button and the one-time code in large
   letters with "Copy", and "Give up"; then "Signed in", the plan and the masked address; or lost since when, with "Sign in
@@ -86,4 +90,8 @@ those in use.
 
 - Under the last message of an answer from Automatic: one quiet line in the small letters, `answeredBy` of the message:
   "Opus 5.6, because this is hard work". A tap opens the picker. With a fixed choice there is none.
+- When only small models are left because of money, the line says so: "Haiku 5.5, because today's spending has reached
+  $6.00". Under hard work a button stands at its end, "Use the strong model today anyway" (`offer: "strong_today"`,
+  `POST /models/automatic` with `strongToday: true`). It lifts "careful from" until the day ends; the limit of the day
+  stays. The line then says "Strong models are back for today" with "Undo".
 - The card `model_picker` is drawn with the same rows; its action `automatic` stands first.
