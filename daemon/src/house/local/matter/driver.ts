@@ -551,8 +551,9 @@ export class MatterDriver implements HouseDriver {
       cluster: Descriptor,
       attributes: 'partsList',
     });
+    const request: ClientRead = { ...Read(root), abort: stop.signal };
     const ask = async (): Promise<void> => {
-      for await (const _ of node.interaction.read({ ...Read(root), abort: stop.signal })) void _;
+      for await (const _ of node.interaction.read(request)) void _;
     };
     try {
       await withDeadline(this.#o.clock, HERE_MS, ask(), late);
