@@ -100,6 +100,24 @@ final class TestWindow {
     }
   }
 
+  /// Where something with this name lies, counted from the top left.
+  func place(of name: String) -> CGRect? {
+    func find(_ node: Any) -> CGRect? {
+      guard let node = node as? any NSAccessibilityProtocol else { return nil }
+      if node.accessibilityLabel() == name || node.accessibilityValue() as? String == name {
+        return node.accessibilityFrame()
+      }
+      for child in node.accessibilityChildren() ?? [] {
+        if let found = find(child) { return found }
+      }
+      return nil
+    }
+    guard let content = window.contentView, let found = find(content) else { return nil }
+    let frame = window.convertFromScreen(found)
+    return CGRect(
+      x: frame.minX, y: window.frame.height - frame.maxY, width: frame.width, height: frame.height)
+  }
+
   /// The messages on screen by how they begin, each with its place. Views are used again for other rows; words are not.
   func words() -> [String: CGFloat] {
     var found: [String: CGFloat] = [:]
@@ -175,9 +193,10 @@ final class TestWindow {
     #expect(await answers() == 0)
     let composer = try #require(app.window.firstResponder as? NSTextView)
     #expect(composer.string == "b")
-    // Between two rows of the card.
-    app.click(700, 252)
+    let row = try #require(app.place(of: "Friday at 20:30"))
+    app.click(row.minX - 8, row.midY)
     try await app.settle()
+    #expect(await answers() == 0, "a click beside the rows picks nothing")
     #expect(app.window.firstResponder !== composer)
     app.press("b", code: 11)
     for _ in 0..<100 where await answers() == 0 { try await app.settle(.milliseconds(25)) }
@@ -198,6 +217,22 @@ final class TestWindow {
       let document = try #require(talk.documentView)
       let gap = document.frame.height + talk.contentInsets.bottom - talk.documentVisibleRect.maxY
       #expect(abs(gap) < 2, "at \(size) the end is \(gap) away")
+    }
+  }
+
+  /// With very large letters the computer covers the talk, and its steps still stand below its picture.
+  @Test func theStepsStandBelowTheScreen() async throws {
+    defer { TextSize.shared.show(1) }
+    let app = try await TestWindow()
+    for size in [1, 2] as [CGFloat] {
+      TextSize.shared.show(size)
+      app.desk.togglePanel(Desk.computer)
+      try await app.settle(.milliseconds(900))
+      let screen = try #require(app.place(of: "Live picture of trattoria.example"))
+      let step = try #require(app.place(of: "Found Trattoria Example"))
+      #expect(step.minY >= screen.maxY, "at \(size): \(step) and \(screen)")
+      app.desk.closePanel()
+      try await app.settle()
     }
   }
 

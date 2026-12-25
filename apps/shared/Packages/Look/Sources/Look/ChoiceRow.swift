@@ -78,7 +78,7 @@ extension View {
       self
     } else {
       focusShape(.rect(cornerRadius: Corner.tile).inset(by: -Space.xs))
-        .contentShape(.interaction, .rect)
+        .contentShape(.interaction, BesideRows())
         .focusable()
         .onKeyPress(characters: .letters, phases: .down) { press in
           guard press.modifiers.isSubset(of: [.shift, .capsLock]),
@@ -89,6 +89,11 @@ extension View {
         }
     }
   }
+}
+
+/// The rows fill their list, so what can be clicked beside them is the edge of the card.
+private struct BesideRows: Shape {
+  func path(in rect: CGRect) -> Path { Path(rect.insetBy(dx: -Space.l, dy: 0)) }
 }
 
 struct KeyCap: View {

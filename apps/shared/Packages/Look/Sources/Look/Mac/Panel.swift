@@ -48,10 +48,14 @@ public struct SidePanel<Content: View, Foot: View>: View {
         }
         FlatButton("Close", "xmark", id: "panel.close", action: close)
       }
-      ScrollView { content.frame(maxWidth: .infinity, alignment: .leading) }
-        .scrollBounceBehavior(.basedOnSize).scrollClipDisabled()
-        .frame(maxHeight: .infinity)
-        .clipShape(PanelClip())
+      // Its own stack: without one the parts of a panel that covers the talk lie on top of each other.
+      ScrollView {
+        VStack(alignment: .leading, spacing: Space.s) { content }
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .scrollBounceBehavior(.basedOnSize).scrollClipDisabled()
+      .frame(maxHeight: .infinity)
+      .clipShape(PanelClip())
       HStack(spacing: Space.card) { foot }.padding(.top, Space.m)
     }
     .padding(.horizontal, Space.card).padding(.top, Space.m).padding(.bottom, Space.card)
