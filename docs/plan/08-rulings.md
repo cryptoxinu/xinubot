@@ -7043,12 +7043,18 @@ Host alone. Whether a signed app can open the volume that way is what E14 has to
 1. The secret is made by the machine and lies in one file of root (mode 0400) on the start disk, which FileVault encrypts. A
    small job of root opens the volume at the start and ends. A stolen Mac gives away as little as with the Keychain, and an
    administrator of the Mac could read the data either way.
-2. The secret is in no argument, log, backup or repository, and no program of the bot can read it.
+2. The secret is in no argument, log, backup or repository, and no program of the bot can read it. Time Machine leaves out the
+   file and the volume, and the setup checks that it does.
 3. The volume keeps room for itself (20 GB), so that a disk that others fill does not stop the daemon, and has an upper limit
-   (70 GB), so that the bot never fills it for others.
-4. Where the volume should be, there is an empty folder that only root can write. While the volume is closed the bot cannot
-   start beside it.
-5. **The way back:** once E14 has passed, Xinu Host takes the secret into its Keychain, and the job and the file are deleted.
+   (70 GB, and less where 100 GB would not stay free after all of it is used).
+4. The volume opens in `/Library/Application Support/XinuHome/<account>/data`, and Xinu Host takes its data from there when that
+   folder exists. Only root can write above it: root never works by a path that the account could turn elsewhere. While the
+   volume is closed an empty folder of root stands there, and the bot cannot start beside it.
+5. What was made is taken away by an identity that nothing else has: the UUID of the volume, the `GeneratedUID` and the number
+   of the account. What is missing, doubled or unreadable stops it. The secret goes last, when the volume is seen to be gone.
+6. The account is outside of the group `staff`. Before the app is installed the setup stops when the account could enter the home
+   folder of another user or sign in by SSH. It changes neither by itself.
+7. **The way back:** once E14 has passed, Xinu Host takes the secret into its Keychain, and the job and the file are deleted.
 
 After a restart of the Mac somebody still has to sign in there: without it the disk is closed, for the bot and for all other
 work. Health and `docs/operations` say so.

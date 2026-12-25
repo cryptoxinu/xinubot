@@ -4,11 +4,20 @@ import Foundation
 /// `main.ts` names the same one for a start without `--data`, and a test holds the two together.
 public enum DataRoot {
   static let path = ["Library", "Application Support", "XinuBot"]
-  public static var folder: URL {
-    path.reduce(URL.homeDirectory) { $0.appending(path: $1, directoryHint: .isDirectory) }
+  /// Where `home-setup.sh` made a volume for the data of an account, it opens in here, in `<account>/data` (R-561).
+  /// Only root can write above it, so nothing of the account can stand in its way or lead root elsewhere.
+  static let volumes = "/Library/Application Support/XinuHome"
+  public static var folder: URL { folder(volumes: URL(filePath: volumes)) }
+
+  static func folder(volumes: URL) -> URL {
+    if let account = getpwuid(getuid()).map({ String(cString: $0.pointee.pw_name) }) {
+      let own = volumes.appending(path: "\(account)/data", directoryHint: .isDirectory)
+      if FileManager.default.fileExists(atPath: own.path(percentEncoded: false)) { return own }
+    }
+    return path.reduce(URL.homeDirectory) { $0.appending(path: $1, directoryHint: .isDirectory) }
   }
 
-  /// Where the data has a volume of its own, an empty folder of root holds its place until the volume is open (R-561).
+  /// Until the volume is open, an empty folder of root holds its place.
   public static func isClosed(_ data: URL = folder) -> Bool {
     var facts = stat()
     return lstat(data.path(percentEncoded: false), &facts) == 0 && facts.st_uid != getuid()

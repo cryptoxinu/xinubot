@@ -7,70 +7,117 @@ import { scratchDir } from '../helpers.ts';
 
 /** What the stand-ins for the Mac's own tools remember. */
 export interface FakeMac {
-  users: Record<string, { uid: number; admin?: boolean; token: boolean }>;
+  users: Record<string, { uid: number; guid: string; admin?: boolean; token: boolean }>;
   volumes: { uuid: string; name: string; key: string; locked: boolean; options: string[] }[];
   /** Where a volume is open: the place, and its identity. */
   open: Record<string, string>;
   /** Jobs that launchd knows. */
   jobs: string[];
+  excluded: string[];
   freeGb: number;
   fileVault: boolean;
   signedIn: boolean;
+  /** Numbers of users for whom something runs. */
+  running: number[];
+  /** `all`: Remote Login is on for every user. `some`: a group says who may. */
+  ssh: 'off' | 'all' | 'some' | 'some and the bot';
   /** The Mac takes another key than it was given. */
   badKey?: boolean;
+  /** What `diskutil apfs list` answers instead of the truth. */
+  listing?: string;
   mountedWith?: string;
 }
+export const OURS = '11111111-2222-3333-4444-555555555555';
 
 /** One program for all of them. The first word says which one it is. */
 const TOOLS = `
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { basename } from 'node:path';
 const [name, file, users, ...a] = process.argv.slice(2);
 const mac = JSON.parse(readFileSync(file, 'utf8'));
-const end = (code, text = '') => { process.stdout.write(text); process.exit(code); };
-const save = () => { writeFileSync(file, JSON.stringify(mac)); end(0); };
+const end = (code, text = '') => { for (let b = Buffer.from(text); b.length > 0; ) b = b.subarray(writeSync(1, b)); process.exit(code); };
+const keep = () => writeFileSync(file, JSON.stringify(mac));
+const save = () => { keep(); end(0); };
 const of = (id) => mac.volumes.find((v) => v.uuid === id);
+const user = mac.users[(a[2] ?? '').replace('/Users/', '')];
+if (name === 'chown' || name === 'mdutil') end(0);
 if (name === 'id') {
   if (a[1] === undefined) end(0, a[0] === '-un' ? 'admin' : '501');
-  const user = mac.users[a[1]];
-  if (user === undefined) end(1);
-  end(0, a[0] === '-Gn' ? (user.admin ? 'staff admin' : 'staff') : String(user.uid));
+  end(0, mac.users[a[1]].admin ? 'staff admin' : 'everyone');
 }
-if (name === 'pgrep') end(mac.signedIn ? 0 : 1);
-if (name === 'mdutil') end(0);
-if (name === 'fdesetup') end(0, 'FileVault is ' + (mac.fileVault ? 'On.' : 'Off.'));
-if (name === 'createhomedir') { mkdirSync(users + '/' + a[2]); end(0); }
+if (name === 'dscl') {
+  if (a[1] === '-list')
+    end(0, ['root 0', ...Object.entries(mac.users).map(([n, u]) => n + '     ' + u.uid)].join('\\n') + '\\n');
+  if (a[1] === '-search') {
+    const found = Object.entries(mac.users).find(([, u]) => u.guid === a[4]);
+    end(0, found ? found[0] + '  GeneratedUID = ( "' + a[4] + '" )' : '');
+  }
+  if (a[2].startsWith('/Groups/')) end(mac.ssh.startsWith('some') ? 0 : 56);
+  if (user === undefined) end(56);
+  end(0, a[3] === 'GeneratedUID' ? 'GeneratedUID: ' + user.guid : 'NFSHomeDirectory: ' + users + '/' + a[2].slice(7));
+}
+if (name === 'dsmemberutil') end(0, 'user is ' + (mac.ssh === 'some and the bot' ? '' : 'not ') + 'a member of the group');
+if (name === 'tmutil') {
+  if (a[0] === 'isexcluded')
+    end(0, a.slice(1).map((p) => (mac.excluded.includes(p) ? '[Excluded]  ' : '[Included]  ') + p).join('\\n'));
+  mac.excluded = [...new Set([...mac.excluded, a.at(-1)])];
+  save();
+}
+if (name === 'pgrep') {
+  const known = a.includes('-x') ? [] : mac.running.filter((n) => String(n) === a.at(-1));
+  end(known.length > 0 ? 0 : 1, a[0] === '-q' ? '' : '99 something');
+}
+if (name === 'fdesetup') end(mac.fileVault ? 0 : 1, String(mac.fileVault));
 if (name === 'sysadminctl') {
-  const user = a[1];
+  const who = a[1];
   if (a[0] === '-secureTokenStatus') {
-    process.stderr.write('Secure token is ' + (mac.users[user].token ? 'ENABLED' : 'DISABLED'));
+    process.stderr.write('Secure token is ' + (mac.users[who].token ? 'ENABLED' : 'DISABLED'));
     end(0);
   }
   if (a[0] === '-addUser') {
-    mac.users[user] = { uid: 777, token: a.includes('-adminUser') };
-    mkdirSync(users + '/' + user);
+    const uid = Number(a[a.indexOf('-UID') + 1]);
+    mac.users[who] = { uid, guid: '${OURS}', token: a.includes('-adminUser') };
+    mkdirSync(users + '/' + who);
   }
   if (a[0] === '-deleteUser') {
-    delete mac.users[user];
-    rmSync(users + '/' + user, { recursive: true, force: true });
+    delete mac.users[who];
+    rmSync(users + '/' + who, { recursive: true, force: true });
   }
   save();
 }
 if (name === 'launchctl') {
-  const label = basename(a.at(-1), '.plist');
+  const target = a.at(-1);
+  const label = basename(target, '.plist');
   const known = mac.jobs.includes(label);
-  if (a[0] === 'print') end(known ? 0 : 1);
+  if (a[0] === 'print') {
+    if (target === 'system/com.openssh.sshd') end(mac.ssh === 'off' ? 113 : 0);
+    if (target.startsWith('gui/')) end(mac.signedIn ? 0 : 113);
+    end(known ? 0 : 113);
+  }
+  if (a[0] === 'bootout' && target.startsWith('user/')) {
+    mac.running = [];
+    save();
+  }
   if (a[0] === 'bootout' && !known) end(3);
   if (a[0] === 'bootstrap' && known) end(5);
-  mac.jobs = mac.jobs.filter((j) => j !== label).concat(a[0] === 'bootstrap' ? [label] : []);
-  save();
+  if (a[0] === 'kickstart' && !known) end(113);
+  mac.jobs = mac.jobs.filter((j) => j !== label).concat(a[0] === 'bootout' ? [] : [label]);
+  keep();
+  // It runs what stands in the file of the job, as the real one does.
+  if (a[0] !== 'bootout') {
+    const plist = readFileSync(file.replace('mac.json', 'Library/LaunchDaemons/' + label + '.plist'), 'utf8');
+    spawnSync(/<array><string>(.*?)<\\/string>/.exec(plist)[1], { stdio: 'ignore' });
+  }
+  end(0);
 }
 if (name === 'mount') {
   if (a.length === 0)
-    end(0, Object.keys(mac.open).map((p) => '/dev/fake on ' + p + ' (apfs, local)\\n').join(''));
+    end(0, Object.entries(mac.open).map(([p, id]) => '/dev/' + id + ' on ' + p + ' (apfs, local)\\n').join(''));
   const [device, place] = a.slice(-2);
   const v = of(device.replace('/dev/', ''));
   if (v === undefined || v.locked || !existsSync(place) || lstatSync(place).isSymbolicLink()) end(1);
+  if (mac.open[place] !== undefined) end(1);
   mac.open[place] = v.uuid;
   mac.mountedWith = a[3];
   save();
@@ -78,15 +125,19 @@ if (name === 'mount') {
 if (name === 'diskutil') {
   if (a[0] === 'info' && a[2] === '/System/Volumes/Data')
     end(0, JSON.stringify({ APFSContainerReference: 'disk9', APFSContainerFree: mac.freeGb * 1e9 }));
-  if (a[0] === 'info') end(of(a[2]) ? 0 : 1, JSON.stringify({ DeviceNode: '/dev/' + a[2] }));
+  if (a[0] === 'info') end(of(a[2]) ? 0 : 1, JSON.stringify({ DeviceNode: '/dev/' + a[2], Locked: of(a[2])?.locked }));
   if (a[0] === 'unmount') {
-    delete mac.open[a[1]];
-    rmSync(a[1] + '/.metadata_never_index', { force: true });
+    const place = Object.keys(mac.open).find((p) => mac.open[p] === a[1]);
+    if (place === undefined) end(1);
+    delete mac.open[place];
+    rmSync(place + '/.metadata_never_index', { force: true });
     save();
   }
-  const ours = mac.volumes.map((v) => ({ Name: v.name, APFSVolumeUUID: v.uuid }));
-  if (a[1] === 'list')
-    end(0, JSON.stringify({ Containers: [{ Volumes: [{ Name: 'Data', APFSVolumeUUID: 'x' }, ...ours] }] }));
+  const system = { Name: 'Data', APFSVolumeUUID: '0'.repeat(36), CapacityInUse: 5 };
+  const ours = mac.volumes.map((v) => ({ Name: v.name, APFSVolumeUUID: v.uuid, CapacityInUse: 7e6 }));
+  const other = { ContainerReference: 'disk1', Volumes: [] };
+  const all = { Containers: [other, { ContainerReference: 'disk9', Volumes: [system, ...ours] }] };
+  if (a[1] === 'list') end(0, mac.listing ?? JSON.stringify(all));
   const v = of(a[2]);
   if (a[1] === 'addVolume')
     mac.volumes.push({
@@ -101,7 +152,9 @@ if (name === 'diskutil') {
     v.locked = true;
   }
   if (a[1] === 'unlockVolume') {
-    if (!v.locked || v.key !== readFileSync(0, 'utf8')) end(1);
+    if (v.key !== readFileSync(0, 'utf8')) end(1);
+    if (a.includes('-verify')) end(0);
+    if (!v.locked) end(1);
     v.locked = false;
   }
   if (a[1] === 'deleteVolume') mac.volumes = mac.volumes.filter((o) => o !== v);
@@ -125,8 +178,8 @@ export function homeLab(t: TestContext, o: Partial<FakeMac> = {}) {
     writeFileSync(state, JSON.stringify(mac));
   };
   const empty: FakeMac = {
-    ...{ users: {}, volumes: [], open: {}, jobs: [] },
-    ...{ freeGb: 200, fileVault: true, signedIn: false },
+    ...{ users: {}, volumes: [], open: {}, jobs: [], excluded: [], running: [] },
+    ...{ freeGb: 200, fileVault: true, signedIn: false, ssh: 'some' },
   };
   write({ ...empty, ...o });
   const program = (path: string, text: string) => {
@@ -136,31 +189,20 @@ export function homeLab(t: TestContext, o: Partial<FakeMac> = {}) {
   };
   writeFileSync(at('bin/tools.mjs'), TOOLS);
   const variables: Record<string, string> = {
-    // Nothing in a test belongs to root. The script can end right before one of its steps, without a word.
+    // Nothing in a test belongs to root. The script can end right before one of its steps, without a word, or be refused it.
     SUDO: program(
       at('bin/sudo'),
       `[ ! -e '${at('refused')}' ] || exit 1
 tr '\\n' ' ' <<< "$*" >> '${at('sudo.log')}'
 echo >> '${at('sudo.log')}'
-if [ "$(cat '${at('cut')}')" = "$(grep -c '' '${at('sudo.log')}')" ]; then
+nr=$(grep -c '' '${at('sudo.log')}')
+[ "$(cat '${at('refuse')}')" != "$nr" ] || exit 1
+if [ "$(cat '${at('cut')}')" = "$nr" ]; then
   kill -9 $PPID
   exit 1
 fi
-if [ "$1" = -u ]; then shift 2; fi
-case "$1" in
-  -v | */chown) exit 0 ;;
-  */install)
-    args=()
-    while [ $# -gt 0 ]; do
-      case "$1" in
-        -o | -g) shift ;;
-        *) args+=("$1") ;;
-      esac
-      shift
-    done
-    exec "\${args[@]}"
-    ;;
-esac
+[ "$1" != -u ] || shift 2
+case "$1" in -v | -k) exit 0 ;; esac
 exec "$@"`,
     ),
     LIBRARY: at('Library'),
@@ -170,22 +212,24 @@ exec "$@"`,
   const tools = {
     ...{ DISKUTIL: 'diskutil', SYSADMINCTL: 'sysadminctl', FDESETUP: 'fdesetup' },
     ...{ LAUNCHCTL: 'launchctl', MOUNT: 'mount', MDUTIL: 'mdutil', PGREP: 'pgrep' },
-    ...{ ID: 'id', HOMEDIR: 'createhomedir' },
+    ...{ ID: 'id', DSCL: 'dscl', MEMBER: 'dsmemberutil', TMUTIL: 'tmutil', CHOWN: 'chown' },
   };
   for (const [variable, name] of Object.entries(tools))
     variables[variable] = program(
       at('bin', name),
       `exec '${process.execPath}' '${at('bin/tools.mjs')}' ${name} '${state}' '${at('Users')}' "$@"`,
     );
-  // It also installs what puts later builds in place, and takes that away again.
-  const placer = at('Library/LaunchDaemons/org.example.place.777.plist');
+  // It also installs what puts later builds in place, and takes that away again. The number of the user is on the list.
   program(
     at('scripts/install-mac.sh'),
-    `echo "$*" >> '${at('install.log')}'
-if [ "$1" = --remove ]; then exec rm '${placer}'; fi
-mkdir -p '${at('Applications/Xinu Host.app')}'
-touch '${placer}'`,
+    `# --account <name>, --remove <account>
+echo "$*" >> '${at('install.log')}'
+if [ "$1" = --remove ]; then exec rm '${at('Library/LaunchDaemons')}/org.example.place.'"$2".plist; fi
+mkdir -p '${at('Applications/Xinu Host.app/Contents')}'
+echo '{"XinuPlaceId":"org.example.place"}' > '${at('Applications/Xinu Host.app/Contents/Info.plist')}'
+touch '${at('Library/LaunchDaemons')}/org.example.place.'"$(sed -n 's/^uid.//p' '${at('Library/Application Support/XinuHome')}'/"$2"/installed.txt)".plist`,
   );
+  program(at('scripts/verify-release.sh'), '');
   const script = readFileSync(join(ROOT, 'scripts/home-setup.sh'), 'utf8')
     // A path of the real Mac that no stand-in replaces ends the test before anything runs.
     .replace(/^([A-Z]+)=\/.*$/gm, (line, name: string) => {
@@ -193,10 +237,14 @@ touch '${placer}'`,
       if (mine === undefined) throw new Error(`the lab has nothing for ${line}`);
       return `${name}='${mine}'`;
     })
-    .replace('|| sleep 2', '|| true')
-    .replace('[ "$n" -le 30 ]', '[ "$n" -le 2 ]');
+    .replace(/^ROOT=.*$/m, `ROOT=${String(process.getuid?.())}`)
+    // Nothing here needs time.
+    .replaceAll('sleep 2', 'true')
+    .replace('[ "$n" -le 30 ]', '[ "$n" -le 2 ]')
+    .replace('[ "$n" -le 40 ]', '[ "$n" -le 1 ]');
   writeFileSync(at('scripts/home-setup.sh'), script, { mode: 0o755 });
   writeFileSync(at('host.dmg'), '');
+  writeFileSync(at('release.json'), '');
   return {
     at,
     image: at('host.dmg'),
@@ -208,20 +256,24 @@ touch '${placer}'`,
       fn(mac);
       write(mac);
     },
-    /** The Mac was switched off and on: what was on the volume cannot be seen, and nothing is open. */
-    restart() {
+    /** The Mac was switched off and on: what was on the volume cannot be seen, nothing is open, and launchd runs the jobs. */
+    restart(label: string) {
       const mac = read();
       for (const place of Object.keys(mac.open))
         rmSync(join(place, '.metadata_never_index'), { force: true });
       write({ ...mac, open: {}, volumes: mac.volumes.map((v) => ({ ...v, locked: true })) });
+      const plist = readFileSync(at('Library/LaunchDaemons', `${label}.plist`), 'utf8');
+      return spawnSync(/<array><string>(.*?)<\/string>/.exec(plist)?.[1] ?? '').status;
     },
     /** What ran as root in the last run. */
     steps: () => (existsSync(at('sudo.log')) ? readFileSync(at('sudo.log'), 'utf8') : ''),
-    /** `cut` ends the script right before that step as root. */
-    run(args: string[] = [], how: { answer?: string; cut?: number } = {}) {
+    /** `cut` ends the script right before that step as root, `refuse` refuses it, and `mask` is the umask of its account. */
+    run(args: string[] = [], how: { answer?: string; cut?: number; refuse?: number; mask?: string } = {}) {
       writeFileSync(at('sudo.log'), '');
       writeFileSync(at('cut'), String(how.cut ?? ''));
-      const r = spawnSync(at('scripts/home-setup.sh'), args, {
+      writeFileSync(at('refuse'), String(how.refuse ?? ''));
+      const begin = ['-c', `umask ${how.mask ?? '022'}; exec "$0" "$@"`, at('scripts/home-setup.sh')];
+      const r = spawnSync('/bin/bash', [...begin, ...args], {
         encoding: 'utf8',
         input: how.answer ?? '',
         env: { ...process.env, TMPDIR: at('tmp') },

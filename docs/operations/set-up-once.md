@@ -6,15 +6,15 @@ in `docs/plan/08-rulings.md`.
 
 ## Why these steps
 
-Xinu Bot gets a user account of its own on the Mac, and a locked volume of its own for everything it stores. Other
-programs on the Mac then cannot read its files, its keys or its browser, and Xinu Bot cannot read theirs. You set this
-up once. After that it asks you nothing about it.
+Xinu Bot gets a user account of its own on the Mac, and a locked volume of its own for everything it stores. Other users
+of the Mac then cannot read its files, its keys or its browser, and it cannot read what they keep closed to it. You set
+this up once. After that it asks you nothing about it.
 
 ## The steps
 
 One command does steps 2 and 3 and makes the locked volume: `scripts/home-setup.sh <image of Xinu Host>`, from your
-administrator account. With `--dry-run` it shows each step and changes nothing. If the Mac has other work to do as well,
-read `shared-mac.md` first.
+administrator account. It makes the user itself, so do not make one first. With `--dry-run` it shows each step and changes
+nothing. If the Mac has other work to do as well, read `shared-mac.md` first.
 
 1. **Check the Mac.** In System Settings: FileVault is on, automatic login is off, the screen locks by itself, and the
    firewall is on.

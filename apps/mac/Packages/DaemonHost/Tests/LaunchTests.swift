@@ -98,11 +98,21 @@ import Testing
     var root = URL(filePath: #filePath)
     for _ in 0..<6 { root.deleteLastPathComponent() }
     let daemon = try String(contentsOf: root.appending(path: "daemon/src/main.ts"), encoding: .utf8)
-    #expect(
-      daemon.contains("join(userInfo().homedir, '\(DataRoot.path.joined(separator: "', '"))')"))
+    #expect(daemon.contains("join(homedir, '\(DataRoot.path.joined(separator: "', '"))')"))
+    #expect(daemon.contains("join('\(DataRoot.volumes)', username, 'data')"))
     let tool = try String(
       contentsOf: root.appending(path: "apps/mac/StopTool/main.swift"), encoding: .utf8)
     #expect(tool.contains("RunFolder(data: DataRoot.folder)"))
+  }
+
+  @Test func theDataLiesInItsVolumeWhereThereIsOne() throws {
+    let volumes = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: volumes) }
+    #expect(DataRoot.folder(volumes: volumes).path().hasSuffix("/XinuBot/"))
+    let own = volumes.appending(path: NSUserName()).appending(path: "data")
+    try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
+    let found = DataRoot.folder(volumes: volumes).path(percentEncoded: false)
+    #expect(found == own.path(percentEncoded: false) + "/")
   }
 
   @Test func aFolderOfRootMeansThatTheVolumeIsNotOpen() throws {
