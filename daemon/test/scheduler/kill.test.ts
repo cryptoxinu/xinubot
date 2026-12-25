@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { watchFaults } from '../../src/engine/fault.ts';
+import { faultPoints, watchFaults } from '../../src/engine/fault.ts';
 import type { Occurrence } from '../../src/scheduler/rows.ts';
 import { automation, every } from '../support/automations.ts';
 import { rest } from '../support/engine-start.ts';
@@ -71,7 +71,8 @@ test('occurrence.at_most_once: a hundred kills, and each firing is done once and
   }
   await lab.pass(10 * MINUTE, MINUTE);
   await rest();
-  assert.ok(places.size >= 6, `it died in many places: ${JSON.stringify([...places])}`);
+  const never = faultPoints().filter((p) => p.includes('_occ_') && !places.has(p));
+  assert.deepEqual(never, [], `it died at each point of the scheduler: ${JSON.stringify([...places])}`);
 
   const times = Math.floor((lab.b.clock.now() - began) / (HOUR / 2));
   for (const slug of ['script', 'prompt']) {
