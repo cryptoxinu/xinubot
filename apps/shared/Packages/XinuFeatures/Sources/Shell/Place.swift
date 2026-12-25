@@ -22,6 +22,8 @@ public enum Place: Hashable, Sendable {
   case folder
   /// What was written for a Mac before this one.
   case kept
+  /// A page of another lane, by its line in `Registrations.swift`.
+  case surface(SurfaceRoute)
 }
 
 /// The phone: one page at a time. The bars of the system are hidden; every page brings its own header.
@@ -118,6 +120,7 @@ struct PhoneShell: View {
       case "waiting": return .waiting
       case "folder": return .folder
       case "kept": return .kept
+      case _ where stage.catalog.hasSurface(name): return .surface(SurfaceRoute(surface: name))
       case _ where name.hasPrefix("bot."): return .bot(String(name.dropFirst(4)))
       default: return roster.entry(name)?.toOpen.map { .thread($0.id) }
       }
@@ -128,7 +131,8 @@ struct PhoneShell: View {
 #if DEBUG
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "you", "mac", "device",
-    /// "setup", "key", "limits", "models", "waiting", "folder", "kept", or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules.
+    /// "setup", "key", "limits", "models", "waiting", "folder", "kept", the name of a surface,
+    /// or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
   }
 #endif
@@ -165,6 +169,7 @@ struct PlaceView: View {
     case .waiting: WaitingPage(workspace: workspace, stage: stage, go: go)
     case .folder: FolderPage(workspace: workspace, stage: stage)
     case .kept: KeptPage(workspace: workspace, stage: stage)
+    case .surface(let route): stage.catalog.screen(route, stage)
     }
   }
 }

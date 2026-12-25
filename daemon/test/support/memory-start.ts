@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { JsonObject, Labels, MessageBlock, Origin } from '@xinu/proto';
 import { botsModule } from '../../src/bots/module.ts';
-import { folderOf } from '../../src/bots/recipe.ts';
 import type { ProposalDraft } from '../../src/bots/proposals.ts';
 import { noticeActs } from '../../src/gateway/ports.ts';
 import { visibleCard } from '../../src/gateway/routes/cards.ts';
@@ -16,11 +15,11 @@ import { policyModule } from '../../src/policy/module.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { namedIn } from './capture-lab.ts';
-import { RECIPE } from './bots-start.ts';
-import { rest, signed } from './engine-start.ts';
+import { rest } from './engine-start.ts';
 import { type LoopTest, loopLab, says } from './loop-lab.ts';
 import { FakeEmbedder } from './memory-lab.ts';
-import type { Turn } from './scripted-provider/script.ts';
+import { putBot } from './put-bot.ts';
+import type { ScriptModel, Seen, Turn } from './scripted-provider/script.ts';
 import { DEVICE, NO_LABELS, tempRoot } from './temp-store.ts';
 
 /** What the scripted writer finds in the owner's words of one request. */
@@ -47,7 +46,7 @@ export interface MemoryTest extends LoopTest {
   port<K extends keyof PortMap>(k: K): PortMap[K];
   chat(o?: { bot?: string; space?: string; privateTo?: string; labels?: Partial<Labels> }): string;
   /** A bot beside the first, with the owner's word for its spaces. */
-  bot(slug: string, spaces?: string[]): void;
+  bot(slug: string, spaces?: string[], soul?: string): void;
   /** The owner says it, the bot answers, and the pass has read it. The whole request that the bot was asked. */
   tell(threadId: string, text: string | MessageBlock[], ...turns: Turn[]): Promise<string>;
   /** The block of recalled things in the last request to the bot. */
@@ -75,7 +74,14 @@ export interface MemoryTest extends LoopTest {
 /** The loop, the policy, the bots and memory as the daemon runs them, with a scripted provider and a scripted writer. */
 export async function memoryStart(
   t: TestContext,
-  o: { tools?: Tool[]; extend?: (h: Host) => void; modules?: DaemonModule[] } = {},
+  o: {
+    tools?: Tool[];
+    extend?: (h: Host) => void;
+    /** More parts, given the data folder, which is there once they are wired. */
+    modules?: DaemonModule[] | ((dir: DataDir) => DaemonModule[]);
+    models?: ScriptModel[];
+    answer?: (seen: Seen) => Turn | undefined;
+  } = {},
 ): Promise<MemoryTest> {
   let dir: DataDir | null = null;
   // The folder is made when the daemon starts, after its parts.
@@ -98,7 +104,12 @@ export async function memoryStart(
       return policyModule({ dir: d });
     },
     ...(o.tools === undefined ? {} : { tools: o.tools }),
-    modules: [botsModule({ dir: folder }), purgeModule({ dir: folder }), memory, ...(o.modules ?? [])],
+    ...(o.models === undefined ? {} : { models: o.models }),
+    ...(o.answer === undefined ? {} : { answer: o.answer }),
+    modules: [
+      ...[botsModule({ dir: folder }), purgeModule({ dir: folder }), memory],
+      ...(typeof o.modules === 'function' ? o.modules(folder) : (o.modules ?? [])),
+    ],
     extend(h) {
       h.extend('modelClient', (c) => {
         const stream = c.stream.bind(c);
@@ -142,17 +153,9 @@ export async function memoryStart(
     );
     return id;
   };
-  x.bot = (slug, spaces = ['work']) =>
+  x.bot = (slug, spaces = ['work'], soul = 'It helps.\n') =>
     x.tx((tx) => {
-      const home = x.port('homeRepo');
-      const { bot } = folderOf(
-        { ...RECIPE, profile: { name: slug.charAt(0).toUpperCase() + slug.slice(1), soul: 'It helps.\n' } },
-        { slug, spaces, check: () => undefined },
-      );
-      home.commitIn(tx, {
-        ...{ verb: 'create', files: bot.files, origin: 'owner', actor: { kind: 'system', job: 'test' } },
-      });
-      signed(tx, { kind: 'bot_permission', key: `${slug}.spaces`, value: spaces, at: x.clock.now() });
+      putBot(x.h, tx, { slug, spaces, soul, at: x.clock.now() });
     });
   x.tell = async (threadId, text, ...turns) => {
     x.script.add(...(turns.length === 0 ? [says('Fine.')] : turns));

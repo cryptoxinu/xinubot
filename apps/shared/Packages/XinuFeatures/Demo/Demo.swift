@@ -103,6 +103,7 @@
     public let notifier = TestNotifier()
     public let links = TestLinks()
     public let desk: NoticeDesk
+    public let connections: DemoConnections
     private static let device = "dev_01JZ0000000000000000000001"
 
     public init(
@@ -113,6 +114,7 @@
     ) async throws {
       let daemon = FakeDaemon()
       self.daemon = daemon
+      connections = DemoConnections(daemon)
       vault = SoftwareVault(biometry: biometry)
       let pinned = trouble.contains(.anotherMac) ? otherMac.publicKey : daemon.publicKey
       var mirror = mirror
@@ -151,6 +153,8 @@
       let isNew = [.fresh, .new].contains(scenario)
       await daemon.set { $0 = isNew ? .fresh : Self.settings }
       if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
+      await connections.install(links: links)
+      if case .scene(let name) = scenario { connections.fill(name) }
       let answers = DemoAnswers(pace: pace)
       await daemon.turn { daemon in
         daemon.script = { await answers.answer($0, $1, $2) }

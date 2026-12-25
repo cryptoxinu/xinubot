@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { CardRecord, DeviceRecord, JsonObject, PushBody, RunStateChanged } from '@xinu/proto';
+import { mayPush } from '../../connections/cards.ts';
 import { XinuError } from '../../errors.ts';
 import type { Host } from '../../host.ts';
 import type { EventRow, OwnerStateRow, Row, SqlDriver, Tx } from '../../store/index.ts';
@@ -220,10 +221,9 @@ export class Sender implements PushSender, NotifyPort {
 
   #run(t: Tx, p: RunStateChanged): void {
     const { runId, state, needs } = p;
-    const run = t
-      .prepare('SELECT bot, space, source, parent_id, thread_id FROM runs WHERE id = ?')
-      .get([runId]);
-    if (run === undefined || run['parent_id'] !== null) return;
+    const run = runRow(t, runId);
+    const heard = run === undefined ? null : heardAs(t, run);
+    if (run === undefined || heard === null) return;
     if (needs === 'draft_review') {
       const card = t
         .prepare(
@@ -233,15 +233,15 @@ export class Sender implements PushSender, NotifyPort {
       if (card !== undefined) this.#offer(t, itemOfCard(t, cardRecord(card)), cardRecord(card));
       return;
     }
-    const isAsked = run['source'] === 'owner';
+    const isAsked = heard === 'answer';
     // Of work nobody asked for just now, only a result speaks. One without anything to say is `nothing_to_do`.
-    if (isAsked ? !ENDED.has(state) : run['source'] !== 'automation' || state !== 'succeeded') return;
+    if (isAsked ? !ENDED.has(state) : state !== 'succeeded') return;
     const [bot, space, threadId] = [String(run['bot']), String(run['space']), String(run['thread_id'])];
     const item = {
       id: runId,
       bot,
       space,
-      kind: isAsked ? 'answer' : 'result',
+      kind: heard,
       subject: `run:${runId}`,
       asked: isAsked,
     };
@@ -255,6 +255,9 @@ export class Sender implements PushSender, NotifyPort {
   }
 
   #offer(t: Tx, item: AttentionItem, card: CardRecord): void {
+    // A connection that is lost again and again rings once a day.
+    if (card.kind === 'sign_in' && card.body.name !== undefined && !mayPush(t, this.#h().clock, card.id))
+      return;
     this.#put(t, item, { threadId: card.threadId, noticeId: card.id, expiresAt: endOf(card), but: null });
   }
 
@@ -629,6 +632,29 @@ const OF_INTEREST: ReadonlySet<string> = new Set([
   ...['card.created', 'card.seen', 'card.updated', 'run.state', 'device.enrolled', 'device.changed'],
   'purge.applied',
 ]);
+
+const runRow = (r: Reader, id: string): Row | undefined =>
+  r.prepare('SELECT bot, space, source, link, parent_id, thread_id FROM runs WHERE id = ?').get([id]);
+
+/**
+ * What the end of a run is to the owner: the answer to them, a result that came later, or nothing. What bots say to each
+ * other calls nobody. The news of it goes on in the talk of the run that asked, and speaks there; a task in another
+ * space speaks for itself, as the one that asked may not tell of it (R-437).
+ */
+function heardAs(r: Reader, run: Row): 'answer' | 'result' | null {
+  let at = run;
+  while (at['link'] === 'result' || at['link'] === 'report') {
+    const before = runRow(r, String(at['parent_id']));
+    if (before === undefined) return null;
+    at = before;
+  }
+  if (at['parent_id'] !== null)
+    return at['link'] === 'handoff' && runRow(r, String(at['parent_id']))?.['space'] !== at['space']
+      ? 'result'
+      : null;
+  if (at['source'] === 'owner') return at === run ? 'answer' : 'result';
+  return at['source'] === 'automation' ? 'result' : null;
+}
 
 /** The newest address of the app on this phone. */
 function addressOf(r: Reader, deviceId: string): Address | null {

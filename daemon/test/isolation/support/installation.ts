@@ -98,7 +98,7 @@ export class Installation {
   /** Where its own mark was found after it had been planted. */
   readonly seeded: Place[] = [];
   /** The things of this owner that the other one asks for by name. */
-  ids = { threadId: '', sha: '', runId: '', cardId: '', deviceId: '' };
+  ids = { threadId: '', sha: '', runId: '', cardId: '', deviceId: '', taskId: '' };
   readonly helperCalls: FakeHelper['calls'][] = [];
 
   constructor(t: TestContext, parent: string, id: Mark['id']) {

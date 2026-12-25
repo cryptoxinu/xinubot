@@ -354,7 +354,7 @@ test('day.cost, day.gaps: a part over its share and a ratio over 1.5 fail, and a
     ['pass', 'fail'],
   );
   assert.deepEqual(
-    [4316, 4317].map((v) => statusOf('prefix.whole_daemon', v)),
+    [4964, 4965].map((v) => statusOf('prefix.whole_daemon', v)),
     ['pass', 'fail'],
   );
   assert.deepEqual([statusOf('cost.day_chat'), statusOf('cost.day')], ['not_measured', 'not_measured']);

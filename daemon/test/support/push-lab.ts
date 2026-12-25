@@ -20,7 +20,7 @@ export interface PushLab extends Paired {
   /** Everything that could go out now has gone out. */
   calm(): Promise<void>;
   /** A run of the primary bot in this thread, begun by the owner. */
-  run(threadId: string, o?: { source?: string; parent?: string }): string;
+  run(threadId: string, o?: { source?: string; parent?: string; link?: string; space?: string }): string;
   /** The run ends, with an answer when there are words. */
   ends(runId: string, words?: string, state?: string): void;
 }
@@ -76,16 +76,16 @@ export async function pushLab(t: TestContext, o: GatewayOptions = {}): Promise<P
       }
       await quiet(5);
     },
-    run(threadId, { source = 'owner', parent } = {}) {
+    run(threadId, { source = 'owner', parent, link, space = 'work' } = {}) {
       const id = `run_${String(++made).padStart(26, '0')}`;
       p.g.host.store.tx((t2) =>
         t2
           .prepare(
             `INSERT INTO runs (id, root_id, parent_id, thread_id, bot, space, source, mode, attended, state, model, lane,
-               budget_micro, spent_micro, generation, created_at)
-             VALUES (?, ?, ?, ?, 'primary', 'work', ?, 'ask', 1, 'running', 'm', 'native', 0, 0, 1, 0)`,
+               budget_micro, spent_micro, generation, created_at, link)
+             VALUES (?, ?, ?, ?, 'primary', ?, ?, 'ask', 1, 'running', 'm', 'native', 0, 0, 1, 0, ?)`,
           )
-          .run([id, parent ?? id, parent ?? null, threadId, source]),
+          .run([id, parent ?? id, parent ?? null, threadId, space, source, link ?? null]),
       );
       return id;
     },

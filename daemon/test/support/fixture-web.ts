@@ -18,7 +18,7 @@ export interface Answer {
   stall?: 'start' | 'middle' | 'cut';
 }
 /** `n` counts how often the path was asked before, from 1, so that a page can change. */
-export type Behaviour = Answer | ((n: number, r: Asked) => Answer);
+export type Behaviour = Answer | ((n: number, r: Asked) => Answer | Promise<Answer>);
 export interface Asked {
   host: string;
   path: string;
@@ -53,6 +53,11 @@ const SERVICES = [
   'anthropic.com',
   'openai.com',
 ];
+/** Where the sign-ins of the big providers are (`fake-auth`). */
+const SIGN_INS = [
+  ...['accounts.google.com', 'oauth2.googleapis.com', 'login.microsoftonline.com', 'slack.com'],
+  ...['auth.example.com', 'own.example.com', 'key.example.com', 'api.example.com'],
+];
 
 let made: { key: string; cert: string } | null = null;
 /** One certificate for all names of a test process, and for this Mac. Its key is gone with the process. */
@@ -60,7 +65,7 @@ export function certificate(): { key: string; cert: string } {
   if (made !== null) return made;
   const folder = mkdtempSync(join(tmpdir(), 'xinu-cert-'));
   try {
-    const names = [...HOSTS, ...SERVICES]
+    const names = [...HOSTS, ...SERVICES, ...SIGN_INS]
       .flatMap((h) => [`DNS:${h}`, `DNS:*.${h}`])
       .join(',')
       .concat(',IP:127.0.0.1');
@@ -94,6 +99,7 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
       ...['www', 'news', 'shop', 'docs', 'blog', 'a', 'b', 'c'].map((s) => `${s}.${h}`),
     ]),
     ...SERVICES.flatMap((h) => [`api.${h}`, `r.${h}`]),
+    ...SIGN_INS,
   ];
   for (const name of names) net.names.set(name, [PUBLIC.a]);
   const behaviours = new Map<string, Behaviour>();
@@ -119,8 +125,10 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
       const n = asked.filter((x) => x.host === host && x.path.replace(/[?#].*$/, '') === plain).length;
       const said =
         b === undefined ? { status: 404, body: 'not here' } : typeof b === 'function' ? b(n, one) : b;
-      statuses.set(one, said.status ?? 200);
-      answer(res, said);
+      void Promise.resolve(said).then((x) => {
+        statuses.set(one, x.status ?? 200);
+        answer(res, x);
+      });
     });
   });
   server.on('connection', (s) => {

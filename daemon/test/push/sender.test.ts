@@ -183,6 +183,35 @@ test('push: a finished answer is told when the phone is not listening, and only 
   assert.equal(x.apple.alerts.length, 2);
 });
 
+test('push: of bots that work together the owner hears the news once, where they asked', async (t) => {
+  const x = await pushLab(t);
+  const [talk, other, away] = [x.g.thread(), x.g.thread(), x.g.thread({ space: 'personal' })];
+  const bot = 'bot';
+  const asked = x.run(talk);
+  x.ends(asked, 'I gave it to Research.');
+  await x.told(1);
+  for (const link of ['consult', 'spawn', 'handoff'])
+    x.ends(x.run(other, { source: bot, parent: asked, link }), `of a ${link}`);
+  // The news of a child of that task goes on among the bots, too.
+  const task = x.run(other, { source: bot, parent: asked, link: 'handoff' });
+  x.ends(x.run(other, { source: bot, parent: task, link: 'result' }), 'of the news below');
+  const first = x.run(talk, { source: bot, parent: asked, link: 'report' });
+  x.ends(first, 'Research has found it.');
+  x.ends(x.run(talk, { source: bot, parent: first, link: 'result' }), 'And here is the rest.');
+  // Nobody may tell of this one in the talk.
+  x.ends(x.run(away, { source: bot, parent: asked, link: 'handoff', space: 'personal' }), 'It is booked.');
+  const said = await x.told(4);
+  assert.deepEqual(said.map((m) => [m.kind, m.body, m.url]).sort(), [
+    ['answer', 'I gave it to Research.', `xinubot://thread/${talk}`],
+    ['result', 'And here is the rest.', `xinubot://thread/${talk}`],
+    ['result', 'It is booked.', `xinubot://thread/${away}`],
+    ['result', 'Research has found it.', `xinubot://thread/${talk}`],
+  ]);
+  await x.g.clock.advance(60_000);
+  await x.calm();
+  assert.equal(x.apple.alerts.length, 4);
+});
+
 test('push: an answer to a phone whose stream turns out to be dead is told after all', async (t) => {
   const x = await pushLab(t);
   await listening(x);

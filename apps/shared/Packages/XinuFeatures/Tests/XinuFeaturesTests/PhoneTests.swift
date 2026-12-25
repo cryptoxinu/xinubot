@@ -86,6 +86,11 @@ import XinuVerify
         payload: "make all"),
       payload: "make all", rule: "Ask", floor: true, choices: [.once, .deny], expiresIn: 5)
     #expect(line(command) == "make all")
+    // Never the word of the program for it.
+    let lost = SignInCard(accountId: "acc_1", reason: "expired", name: "Google")
+    #expect(line(.signIn(lost)) == "Google signed Xinu Bot out. Sign in to carry on.")
+    #expect(
+      line(.signIn(SignInCard(accountId: "acc_1", reason: "expired"))) == "The sign-in expired.")
     for greeting in ["Hi Mara,", "Dear Dr Holt:", "Hello!"] {
       #expect(ActionWords.isGreeting(greeting), "\(greeting)")
     }

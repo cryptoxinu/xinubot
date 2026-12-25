@@ -1,5 +1,6 @@
 import Look
 import SwiftUI
+import XinuCards
 import XinuCompat
 import XinuSync
 
@@ -27,6 +28,9 @@ struct YouPage: View {
           }
           PageCard("dollarsign.circle", "Models", line: "What they cost", id: "you.models") {
             go(.models)
+          }
+          PageCard("link", "Connections", line: "What your bots may read", id: "you.connections") {
+            go(.surface(SurfaceRoute(surface: ConnectionsSurface.id)))
           }
           PageCard("display", "This Mac", line: mac, id: "you.mac") { go(.mac) }
           PageCard(

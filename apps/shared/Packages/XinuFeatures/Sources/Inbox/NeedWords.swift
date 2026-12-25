@@ -52,7 +52,9 @@ enum NeedWords {
       return [subject(draft), first(draft.text, isLetter: true)].compactMap(\.self)
         .joined(separator: ": ")
     case .challenge(let challenge): return challenge.reason
-    case .signIn(let account): return first(account.reason) ?? "Your bot cannot go on without it"
+    case .signIn(let account):
+      return account.name.map { ConnectionWords.card(account, $0) }
+        ?? SignInModule.words(account.reason)
     case .grantRenewal(let renewal):
       return renewal.grants.map {
         "\(GrantWords.what($0.body)) \(GrantWords.subject($0.body.subject))"
