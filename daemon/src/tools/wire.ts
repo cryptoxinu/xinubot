@@ -1,4 +1,5 @@
 import { intentOf } from '../engine/module.ts';
+import { onRunEnd } from '../engine/registry.ts';
 import type { Host } from '../host.ts';
 import { registerFacts } from '../policy/index.ts';
 import { names, toolsOf } from '../policy/settings.ts';
@@ -47,6 +48,9 @@ export function wireTools(h: Host): { tools: Tools; labels: ThreadLabels; execut
     cite: (runId, text) => h.optional('citations')?.render(runId, text) ?? text,
     need: (module) => h.need(module),
     whyOff: (module) => h.health().find((x) => x.module === module)?.reason,
+  });
+  onRunEnd((t, runId) => {
+    executor.endOf(t, runId);
   });
   return { tools, labels, executor };
 }

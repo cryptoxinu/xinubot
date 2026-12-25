@@ -7,6 +7,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -136,6 +137,52 @@ test('kept.runs_later: what holds when it is judged must hold when it is written
     const c = await x.write(await x.p.atWork(), 'a.txt', 'new');
     assert.match(words(c), /^conflict: /);
     assert.equal(textOf(x.path('a.txt')), 'old');
+  });
+});
+
+test('kept.approved: what stood there is kept too when the owner said yes to the change', async (t) => {
+  const asked = async (x: Papers, name: string, next: string) => {
+    const w = await x.p.atWork();
+    const c = await x.write(w, name, next);
+    assert.equal(c.wait?.needs, 'approval', words(c));
+    return x.answer(w, c);
+  };
+  await t.test('a program goes back with Undo, and can still be run', async (t) => {
+    const x = await papers(t);
+    x.put('papers/run.sh', 'echo old\n');
+    chmodSync(x.path('run.sh'), 0o755);
+    assert.equal((await asked(x, 'run.sh', 'echo new\n')).isError, false);
+    assert.equal(textOf(x.path('run.sh')), 'echo new\n');
+    assert.deepEqual([x.rows().length, x.rows()[0]?.['old_blob']], [1, digest('echo old\n')]);
+    assert.match(
+      textAt(x.notices('files_changed')[0]?.body ?? {}, 'text'),
+      /^Changed Papers\/run\.sh\. Undo puts back/,
+    );
+    await x.undo();
+    assert.equal(textOf(x.path('run.sh')), 'echo old\n');
+    assert.notEqual(statSync(x.path('run.sh')).mode & 0o100, 0);
+  });
+  await t.test(
+    'a new script is taken away by Undo (R-535), and the same bytes again leave nothing',
+    async (t) => {
+      const x = await papers(t);
+      await asked(x, 'run.sh', 'echo new\n');
+      await asked(x, 'run.sh', 'echo new\n');
+      assert.deepEqual(
+        x.rows().map((r) => r['old_blob']),
+        [null],
+      );
+      await x.undo();
+      assert.equal(existsSync(x.path('run.sh')), false);
+    },
+  );
+  await t.test('with no room it is written, since the owner said yes, and the bot says so', async (t) => {
+    const x = await papers(t);
+    x.put('papers/run.sh', 'echo old\n');
+    t.mock.method(x.p.port('fileParts').kept, 'hasRoomFor', () => false);
+    const c = await asked(x, 'run.sh', 'echo new\n');
+    assert.deepEqual([textOf(x.path('run.sh')), x.rows()], ['echo new\n', []]);
+    assert.match(words(c), /The version before is not kept/);
   });
 });
 

@@ -143,7 +143,10 @@ export class KeptFiles {
     }
   }
 
-  /** Writes a file of the owner that no version is kept of: the owner has said yes to this very change. */
+  /**
+   * Writes a file of the owner that no version is kept of: the owner has said yes to this very change, and nothing stood
+   * there, or there is no room for it.
+   */
   write(c: Change): Promise<void> {
     return this.#write(c.path, c.next, {
       ...{ old: c.old?.sha256 ?? null, temporary: temporaryFor(c.path) },

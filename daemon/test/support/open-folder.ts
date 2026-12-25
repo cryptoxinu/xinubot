@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { renameSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import type { DaemonModule } from '../../src/host.ts';
@@ -26,8 +28,14 @@ export async function openFolder(d: WholeDaemon, path: string, signs: JsonObject
   });
 }
 
-/** Every other part is the one that ships; only the list of disks is that of a Mac. */
+/** Every other part is the one that ships; only the list of disks is that of a Mac, and nothing goes to a real Trash. */
 export const onOneDisk = (m: DaemonModule, root: string): DaemonModule =>
   m.name === 'core-tools'
-    ? coreToolsModule({ folder: root, volumes: oneDisk(), quarantined: () => Promise.resolve(false) })
+    ? coreToolsModule({
+        ...{ folder: root, volumes: oneDisk(), quarantined: () => Promise.resolve(false) },
+        toTrash: (real) =>
+          Promise.try(() => {
+            renameSync(real, join(root, `trashed ${basename(real)}`));
+          }),
+      })
     : m;

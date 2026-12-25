@@ -1,6 +1,5 @@
 import {
   type BigIntStats,
-  chmodSync,
   closeSync,
   existsSync,
   fsyncSync,
@@ -18,10 +17,13 @@ import { readFile } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 import type { Labels, Origin } from '@xinu/proto';
 import { XinuError, diskError } from '../errors.ts';
+import { unlock } from '../store/datadir.ts';
 import type { BlobStore, Store } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { sha256 } from '../tools/files/hash.ts';
 import { plainName } from '../tools/paths/sensitive.ts';
+
+export { unlock };
 
 /** What is known of one file in a workspace. `relPath` begins with `files/` or `tmp/`. */
 export type FileRecord = { relPath: string; sha256: string; origin: Origin; labels: Labels };
@@ -360,13 +362,6 @@ function realFolder(path: string): void {
   if (lstatSync(path, { throwIfNoEntry: false }) !== undefined && !isFolder(path))
     renameSync(path, join(dirname(path), freeName(dirname(path), `${basename(path)}-old`)));
   mkdirSync(path, { recursive: true, mode: 0o700 });
-}
-
-/** Who has no right to look into a folder can delete nothing in it: a job can take it away, and copies have none to write. */
-export function unlock(folder: string): void {
-  chmodSync(folder, 0o700);
-  for (const e of readdirSync(folder, { withFileTypes: true }))
-    if (e.isDirectory()) unlock(join(folder, e.name));
 }
 
 /** The old file or the new one, whenever the process is killed. For files of ours alone. */

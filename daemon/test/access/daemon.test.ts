@@ -4,19 +4,13 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ApprovalCard, JsonObject } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
-import type { DaemonModule } from '../../src/host.ts';
-import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import { ownerRoot } from '../support/folders.ts';
-import { oneDisk } from '../support/mac-disk.ts';
 import { until } from '../support/model-lab.ts';
+import { onOneDisk } from '../support/open-folder.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
-const onOneDisk = (m: DaemonModule, root: string): DaemonModule =>
-  m.name === 'core-tools'
-    ? coreToolsModule({ folder: root, volumes: oneDisk(), quarantined: () => Promise.resolve(false) })
-    : m;
 const calls = (name: string, args: JsonObject): Turn => ({
   events: [{ tool_call: { name, args } }, { stop: 'tool_calls' }],
 });
