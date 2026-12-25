@@ -6861,6 +6861,27 @@ the environment of another program with the rules of the shell (LK-10). Measured
 
 Tests: `other_processes.*` (L07), again on each release of macOS (ST-34).
 
+**R-539. "Always" for the tool of a connector holds in daily use, and what a server told may go back to it.** An audit
+showed that a search for a tool marked the chat as having read something from outside, so "Always" never held, and that
+every second reading at a server asked whether that server may be told what it had just said. After ten such questions
+a person taps without reading. Settled:
+
+1. The names and descriptions of tools that the owner has signed, and that have not changed since, are no outside text:
+   `tool_search` over them marks nothing. One that is not signed or has changed is never shown to a bot.
+2. What came only from a server may go back to that same server and the same account of it without a question. It is
+   noted. The source in the labels names the account and its `binding`, so after another sign-in it is a question again.
+   One private thing from anywhere else makes it a question too.
+3. What a server has said stays outside text for everything else, and for acts at the same server, because somebody
+   else may have written it there. With "Always" on a tool that reads nothing asks. With "Always" on one that acts, it
+   goes without a question while the chat has read nothing from outside. After that it asks once for the task: "for
+   this task" stands first on the card, and the page that is signed says what it lets in.
+4. "Always" ends with the digest of the tool: another description or shape is another tool, and the grant is revoked in
+   the transaction that puts the new one in force.
+5. The owner's own settings stay. "Ask me" asks at every call. "Always" with "also when it has read text from outside"
+   does not ask in the case of 3 either.
+
+Tests: `always.own`, `always.act`, `always.settings`, `tools.changed` (L28a), `theTaskComesFirstWhereAlwaysIsNotEnough`.
+
 **R-543. Not every word of something sensitive tells it.** Changes R-526. Its comparison asked about "Ask Kim from sales"
 because of a therapist of that name, and let "a dentist for people with HIV" past. An ordinary week must hardly ask: at
 most 3 of 100 harmless hand-offs, in one long chat as with a new chat for each.

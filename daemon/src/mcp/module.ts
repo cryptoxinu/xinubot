@@ -1,0 +1,144 @@
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { registerConnectionSource, registerGuide } from '../connections/registry.ts';
+import { XinuError } from '../errors.ts';
+import type { Reader } from '../engine/rows.ts';
+import type { DaemonModule } from '../host.ts';
+import { registerSubjectRule } from '../policy/index.ts';
+import { promptPart } from '../prompt/parts.ts';
+import type { Store } from '../store/index.ts';
+import { NONE } from '../tools/labels.ts';
+import { developerTools } from '../tools/shell/developer.ts';
+import { registerLinks } from '../web/address-record.ts';
+import { Http } from '../web/http.ts';
+import { ServerIds } from './begin.ts';
+import { McpCalls } from './calls.ts';
+import { OWN_APP, OWN_APP_SECRET, descriptorOfRow } from './descriptors.ts';
+import { McpHub } from './hub.ts';
+import { indexText } from './index-text.ts';
+import { linksIn } from './links.ts';
+import { Lists } from './lists.ts';
+import { LocalServers } from './local.ts';
+import { PinnedCopies } from './pinned-copy.ts';
+import { Reach } from './reach.ts';
+import { registerSettings } from './settings.ts';
+import { Sheets } from './sheets.ts';
+
+declare module '../host.ts' {
+  interface PortMap {
+    mcpHub: McpHub;
+  }
+}
+
+export interface McpOptions {
+  /** The data folder. */
+  folder: string;
+  /** Only a test gives it: who signed the certificates of its internet. */
+  ca?: string;
+}
+
+/** Servers of the Model Context Protocol: added by the owner, signed by the owner, and looked up only when needed. */
+export function mcpModule(o: McpOptions): DaemonModule {
+  let hub: McpHub | null = null;
+  let unhook: (() => void) | null = null;
+  return {
+    name: 'mcp',
+    core: false,
+    requires: [
+      ...([
+        'connections',
+        'policy',
+        'policyChanges',
+        'toolRegistry',
+        'workspace',
+        'actionStates',
+        'audit',
+        'quotas',
+      ] as const),
+      ...(['guardedDialer', 'egressProxy', 'folders', 'botList', 'redactor'] as const),
+    ],
+    wire(h) {
+      const { clock } = h;
+      const store = (): Store => h.store;
+      const audit = () => h.port('audit');
+      const clean = (text: string): string => h.port('redactor').redact(text, 'store').text;
+      const http = new Http({
+        ...{ dialer: () => h.port('guardedDialer'), clock },
+        ...(o.ca === undefined ? {} : { ca: o.ca }),
+      });
+      const copies = new PinnedCopies({
+        folder: join(o.folder, 'extensions'),
+        room: () => h.port('quotas').assertRoom('files'),
+      });
+      const locals = new LocalServers({
+        ...{ clock, log: h.log, node: process.execPath, developer: developerTools() },
+        sandbox: () => h.optional('sandbox'),
+        ready: () => h.need('core-shell'),
+        proxy: () => h.port('egressProxy'),
+        jobs: join(o.folder, 'workspaces', '.connectors', 'jobs'),
+        onChanged: (server) => made.changed(server),
+        onStopped: (server, why) => made.stoppedByItself(server, why),
+        audit: (server, what, details) => made.noted(server, what, details),
+      });
+      const reach = new Reach({
+        ...{ http, locals, copies, folders: () => h.port('folders'), data: o.folder },
+        onChanged: (server) => made.changed(server),
+        onSpoiled: (s) => made.spoiled(s),
+      });
+      const lists = new Lists({
+        ...{ store, clock, clean },
+        onRestless: (t, s) => made.restless(t, s),
+      });
+      const changes = () => h.port('policyChanges');
+      const bots = (r: Reader) => h.port('botList').list(r as never);
+      const sheets = new Sheets({ clock, changes, bots });
+      const connections = () => h.port('connections');
+      const calls = new McpCalls({
+        ...{ clock, store, audit, connections, reach, lists, clean, newId: () => randomUUID().slice(0, 8) },
+        workspace: () => h.port('workspace'),
+      });
+      const made: McpHub = new McpHub({
+        ...{ clock, store, audit, connections, http, copies, locals, reach, lists, sheets, calls, changes },
+        ...{ log: () => h.log, grants: () => h.optional('grants'), folders: () => h.port('folders') },
+        states: () => h.port('actionStates'),
+        ids: new ServerIds(store),
+        isSecret: (value) => clean(value) !== value,
+      });
+      hub = made;
+      h.provide('mcpHub', made);
+      registerConnectionSource('mcp', {
+        list: () => made.offered(),
+        get: (a) => descriptorOfRow(made, a),
+        async begin(definition, q) {
+          // Its sheets follow from what is committed, which it hears once it works.
+          if ((await h.need('mcp')) === 'off')
+            throw new XinuError('unsupported', 'connectors are switched off on this Mac');
+          return made.begin(definition, q);
+        },
+      });
+      registerGuide(OWN_APP);
+      registerGuide(OWN_APP_SECRET);
+      registerSettings({ bots, after: (t, servers, deviceId) => made.signed(t, servers, deviceId) });
+      registerSubjectRule('mcp:*', '*', 'mcp', ({ account }) =>
+        typeof account === 'string' ? [{ kind: 'account', account }] : [],
+      );
+      registerLinks('mcp:*', linksIn, { opens: true });
+      h.extend('toolRegistry', (r) => r.addSource(made));
+      promptPart(
+        'indexes',
+        // Every word of it is of the owner or of ours, so it makes no chat a foreign one.
+        async (bot, space) => ({ connectors: indexText(await made.servers({ bot, space })), labels: NONE }),
+        ['connectors'],
+      );
+    },
+    async work(h) {
+      unhook ??= h.store.onCommit((events) => hub?.saw(events));
+      await hub?.start();
+    },
+    async stop() {
+      unhook?.();
+      unhook = null;
+      await hub?.close();
+    },
+  };
+}

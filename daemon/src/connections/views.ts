@@ -8,6 +8,7 @@ import {
   allGuards,
   allSuites,
   descriptorNamed,
+  descriptorNow,
   descriptorOf,
   guideOf,
   offered,
@@ -86,14 +87,14 @@ export class Views {
   ): ConnectionView {
     const c = stateOf(a);
     const suite = suiteOf(c.service);
-    const d = known.get(a.id) ?? descriptorNamed(c.service) ?? null;
+    const d = known.get(a.id) ?? descriptorNow(a) ?? descriptorNamed(c.service) ?? null;
     const parts = suite === undefined ? [] : partRows(r, a.id);
     const words = wordOf(a, a);
     const under = this.#attempts.shown(a.id);
     const by = under?.deviceId ?? this.#attempts.finishedBy(a.id);
     const on = by === null || by === deviceId ? undefined : this.#device(r, by);
     const open = openGuide(a);
-    const next = this.#next(a, { words, d, suite, choosing: under?.phase === 'choice' });
+    const asked = this.#next(a, { words, d, suite, choosing: under?.phase === 'choice' });
     const catching = words === 'working' && [a, ...parts].some((x) => this.#health.isCatchingUp(x.id));
     const reason: string | undefined = catching
       ? 'catching_up'
@@ -101,16 +102,27 @@ export class Views {
         ? undefined
         : c.reason;
     const can = suite === undefined ? (d?.can ?? { reads: [], asks: [] }) : canOf(partsOf(suite.id), parts);
+    const sign = words === 'removing' ? null : (d?.waits?.(r, a) ?? null);
+    // With nothing to sign, all that is left to do is said by the reason.
+    const next = asked === 'signature' && sign === null && open === null ? undefined : asked;
+    const settings = d?.settings?.(a) ?? null;
+    const address = words === 'not_finished' ? (d?.address?.(a) ?? null) : null;
+    const isListed = suite !== undefined || d === null || descriptorNamed(c.service) === d;
     const had = new Set(parts.map((x) => stateOf(x).service));
     const canAdd = words === 'removing' ? [] : partsOf(c.service).filter((x) => !had.has(x.id));
     return {
       ...{ id: a.id, service: c.service, space: a.space, label: lineOf(a, d) },
       ...{ rev: a.rev, words, paused: a.paused, can },
       ...(reason === undefined ? {} : { reason }),
+      ...(reason === 'moved' && c.leadsTo !== undefined ? { leadsTo: c.leadsTo } : {}),
+      ...(address === null ? {} : { address }),
       ...(open === null
         ? {}
         : { step: { guide: open.guide.id, n: open.at + 1, of: open.guide.steps.length } }),
       ...(next === undefined ? {} : { next }),
+      ...(sign === null ? {} : { pendingId: sign }),
+      ...(isListed ? {} : { own: this.#serviceOf(d, allRows(r)) }),
+      ...(settings === null ? {} : { settings }),
       deadlines: [...c.deadlines, ...(under === null ? [] : [{ kind: under.phase, at: under.at }])],
       ...(lastSync([a, ...parts]) === 0 ? {} : { lastSync: lastSync([a, ...parts]) }),
       bots: this.#bots(r).flatMap((b) => (b.spaces.includes(a.space) ? [b.slug] : [])),
@@ -149,25 +161,9 @@ export class Views {
 
   /** Every service that this build can connect. A suite is one of them, and its parts are none. */
   services(r: Reader): ServiceView[] {
-    const connected = allRows(r).filter((a) => isRoot(a) && a.state !== 'removing' && stateOf(a).inForce > 0);
-    const isDone = (guide: string): boolean =>
-      guideOf(guide)?.serves === 'several_accounts' &&
-      connected.some((a) => {
-        const { service } = stateOf(a);
-        return (suiteOf(service)?.registration ?? descriptorNamed(service)?.registration) === guide;
-      });
+    const rows = allRows(r);
     const has = (service: string, space?: string): boolean =>
-      connected.some((a) => stateOf(a).service === service && (space ?? a.space) === a.space);
-    const setup = (guide: string | undefined): Pick<ServiceView, 'setup' | 'minutes' | 'place' | 'guide'> => {
-      const g = guideOf(guide);
-      if (g === undefined) return { setup: 'none' };
-      return {
-        setup: isDone(g.id) ? 'done' : 'once',
-        minutes: g.minutes,
-        place: g.place,
-        guide: viewOfGuide(g),
-      };
-    };
+      rows.some((a) => isConnected(a) && stateOf(a).service === service && (space ?? a.space) === a.space);
     return [
       ...allSuites().map((s): ServiceView => ({
         ...{
@@ -178,30 +174,38 @@ export class Views {
           route: 'built_in',
           signIn: 'oauth',
         },
-        ...{ available: true, ...setup(s.registration), can: canOf(partsOf(s.id)), redirect: s.redirect },
+        ...{
+          available: true,
+          ...setupOf(s.registration, rows),
+          can: canOf(partsOf(s.id)),
+          redirect: s.redirect,
+        },
         parts: partsOf(s.id).map((d) => ({ id: d.id, name: d.name, can: d.can })),
         ...(s.signInLasts === undefined ? {} : { signInLasts: s.signInLasts.days }),
         // Whoever has an account of it has met what these two announce.
         ...(s.note === undefined || has(s.id) ? {} : { note: s.note }),
         ...(s.workNote === undefined || has(s.id, 'work') ? {} : { workNote: s.workNote }),
       })),
-      ...offered().map((d): ServiceView => ({
-        ...{
-          id: d.id,
-          name: d.name,
-          aliases: d.aliases ?? [],
-          group: d.group,
-          route: d.route,
-          signIn: d.signIn,
-        },
-        ...{ available: true, ...setup(d.registration), can: d.can },
-        ...(d.redirect === undefined ? {} : { redirect: d.redirect }),
-        ...(d.signInLasts === undefined ? {} : { signInLasts: d.signInLasts.days }),
-        ...(d.keyPage === undefined ? {} : { keyPage: d.keyPage }),
-        ...(d.entries === undefined ? {} : { entries: d.entries }),
-        ...(d.note === undefined ? {} : { note: d.note }),
-      })),
+      ...offered().map((d) => this.#serviceOf(d, rows)),
     ];
+  }
+  #serviceOf(d: ConnectionDescriptor, rows: readonly Account[]): ServiceView {
+    return {
+      ...{
+        id: d.id,
+        name: d.name,
+        aliases: d.aliases ?? [],
+        group: d.group,
+        route: d.route,
+        signIn: d.signIn,
+      },
+      ...{ available: true, ...setupOf(d.registration, rows), can: d.can },
+      ...(d.redirect === undefined ? {} : { redirect: d.redirect }),
+      ...(d.signInLasts === undefined ? {} : { signInLasts: d.signInLasts.days }),
+      ...(d.keyPage === undefined ? {} : { keyPage: d.keyPage }),
+      ...(d.entries === undefined ? {} : { entries: d.entries }),
+      ...(d.note === undefined ? {} : { note: d.note }),
+    };
   }
 
   /** The row "Connect accounts" of the screen "Set up" (rule 51). */
@@ -219,6 +223,25 @@ export class Views {
       : { name: 'accounts', state: 'later', reason };
   }
 }
+
+/** What has to be done before the first sign-in, and whether another account has brought it. */
+function setupOf(
+  guide: string | undefined,
+  rows: readonly Account[],
+): Pick<ServiceView, 'setup' | 'minutes' | 'place' | 'guide'> {
+  const g = guideOf(guide);
+  if (g === undefined) return { setup: 'none' };
+  const isDone =
+    g.serves === 'several_accounts' &&
+    rows.some((a) => {
+      const { service } = stateOf(a);
+      if (!isConnected(a)) return false;
+      return (suiteOf(service)?.registration ?? descriptorNamed(service)?.registration) === g.id;
+    });
+  return { setup: isDone ? 'done' : 'once', minutes: g.minutes, place: g.place, guide: viewOfGuide(g) };
+}
+
+const isConnected = (a: Account): boolean => isRoot(a) && a.state !== 'removing' && stateOf(a).inForce > 0;
 
 const lastSync = (rows: readonly Account[]): number =>
   Math.max(0, ...rows.map((a) => stateOf(a).lastSync ?? 0));
