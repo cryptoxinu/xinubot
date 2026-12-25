@@ -280,7 +280,7 @@ extension GuideModel {
     let guide = GuideModel(registry, installed: ["apple.calendar"], mac.parts())
     await guide.open()
     let press = Task { await guide.press(row.id) }
-    await until { guide.act(row.id) == .wait }
+    while guide.act(row.id) != .wait { await Task.yield() }
     await mac.minute(guide)
     #expect(guide.act(row.id) == .ask && wanted(mac).isEmpty)
     // The answer comes much later and is only shown.

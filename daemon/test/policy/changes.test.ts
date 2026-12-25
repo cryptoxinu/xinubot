@@ -22,7 +22,10 @@ test('policy.confirm', async (t) => {
     assert.equal(a.diff.split('\n').filter((line) => line.includes(' -> ')).length, 2);
     assert.equal(itemOf(p, SEND), null);
     assert.equal((await p.judge(w.ctx, send(reply(p.mail)))).answer, 'ask');
-    assert.deepEqual(await confirm(p, a), { policyVersion: a.policyVersion + 1 });
+    assert.deepEqual(await confirm(p, a), {
+      policyVersion: a.policyVersion + 1,
+      rules: [`thing_setting ${SEND}`, 'thing_setting primary/work/fixture_other.do'],
+    });
     assert.equal((await p.judge(w.ctx, send(reply(p.mail)))).answer, 'block');
     assert.equal((await p.judge(w.ctx, other())).floor, true);
     await assert.rejects(confirm(p, a), { code: 'conflict' });

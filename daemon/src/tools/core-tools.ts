@@ -64,7 +64,10 @@ export function coreToolsModule(o: {
     requires: ['toolRegistry', 'labels', 'quotas', 'policy'],
     wire(h) {
       const read = <T>(fn: (r: Reader) => T): T => h.store.readTx(fn);
-      const folders = new StoredFolders({ read, clock: h.clock, dataRoot: o.folder });
+      const folders = new StoredFolders({
+        ...{ read, clock: h.clock, dataRoot: o.folder },
+        tell: () => h.optional('hostRules')?.tell(),
+      });
       const workspaces = new RunWorkspaces({
         ...{ dataRoot: o.folder, blobs: () => h.port('blobs'), store: () => h.store },
         rescue: (runId, copies) => rescueCopies({ store: h.store, kept: keeper, toTrash }, runId, copies),

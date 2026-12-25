@@ -37,6 +37,8 @@ export interface Others {
   audit(t: Tx, rows: number[], tombstoneId: string): void;
   contact(t: Tx, account: string, handle: string): void;
   grant(t: Tx, id: string): void;
+  denial(t: Tx, id: string): void;
+  rule(t: Tx, id: string): void;
   vaultItem(t: Tx, id: string): void;
 }
 
@@ -253,12 +255,18 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   },
   {
     ...{ name: 'denials.subject denials.reason', table: 'denials', kind: 'permission', ids: 'den:' },
-    ...{ key: 'x.id', at: 'x.created_at', remove: 'DELETE FROM denials WHERE id = :key' },
+    ...{ key: 'x.id', at: 'x.created_at' },
+    // A refusal goes on without the words for whom it is about. Only the owner's signature ends one.
+    remove: (t, keys) => {
+      for (const k of keys) o.denial(t, k);
+    },
   },
   {
     ...{ name: 'policy_items.value policy_items.signature', table: 'policy_items', kind: 'setting' },
     ...{ ids: 'pol:', key: 'x.id', at: 'x.created_at' },
-    remove: 'DELETE FROM policy_items WHERE id = :key',
+    remove: (t, keys) => {
+      for (const k of keys) o.rule(t, k);
+    },
   },
   {
     // What a change of a model would give back holds the part of a bot's file as it stood.

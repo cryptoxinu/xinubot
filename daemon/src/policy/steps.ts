@@ -11,6 +11,7 @@ import { hardBlock } from './hard-blocks.ts';
 import { neededFacts, unattendedGate } from './registries.ts';
 import { isLocalOnly, mcpServer, names, settingOf, toolsOf } from './settings.ts';
 import type { Decision } from './types.ts';
+import { refusalFor } from './untold.ts';
 
 export type Fired = Decision['rules'][number];
 const fired = (step: Fired['step'], ruleId: string): Fired => ({ step, ruleId });
@@ -40,13 +41,8 @@ export function blockOf(c: Case, o: { dataRoot: string; signed: boolean }): Fire
 function refusalOf(c: Case): Fired | null {
   const { a, t } = c;
   const mine = new Set([...c.subjects, exactTarget(a.target)].map((s) => canonicalJson(s as JsonObject)));
-  const rows = t
-    .prepare(
-      `SELECT id, subject FROM denials WHERE tool = ? AND operation = ? AND (bot IS NULL OR bot = ?) ORDER BY id`,
-    )
-    .all([a.tool, a.operation, a.run.bot]);
-  const hit = rows.find((r) => mine.has(canonicalJson(JSON.parse(String(r['subject'])) as JsonObject)));
-  return hit === undefined ? null : fired(2, `denial.${String(hit['id'])}`);
+  const id = refusalFor(t, { tool: a.tool, operation: a.operation, bot: a.run.bot }, mine);
+  return id === null ? null : fired(2, `denial.${id}`);
 }
 
 /** Step 3. */

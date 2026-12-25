@@ -220,23 +220,30 @@ test('access.of_a_bot: its own choice goes with the bot, and nobody chooses for 
     b.read((r) =>
       r
         .prepare(
-          "SELECT key FROM policy_items WHERE key LIKE '%full_access' AND state = 'in_force' ORDER BY key",
+          "SELECT key, value FROM policy_items WHERE key LIKE '%full_access' AND state = 'in_force' ORDER BY key",
         )
         .all()
-        .map((x) => String(x['key'])),
+        .map((x) => `${String(x['key'])} ${String(x['value']).includes('on') ? 'on' : 'ask'}`),
     );
   await b.made('ada');
   await b.made('ben');
   await confirm(b, await stage(b, setting(ON, 'ada.full_access')));
   await stage(b, setting('ask_first', 'ben.full_access'));
-  assert.deepEqual([keys(), b.port('access').on('ada')], [['ada.full_access', 'ben.full_access'], true]);
+  assert.deepEqual(
+    [keys(), b.port('access').on('ada')],
+    [['ada.full_access on', 'ben.full_access ask'], true],
+  );
   const remove = (slug: string) =>
     b.route<{ changeId: string }>('DELETE /bots/{slug}', {
       ...{ params: { slug }, body: { keepKnowledge: false, clientOpId: 'op' } },
     });
   const { changeId } = await remove('ada');
   await remove('ben');
-  assert.deepEqual(keys(), ['ben.full_access'], 'what narrows stays, and does no harm');
+  assert.deepEqual(
+    keys(),
+    ['ada.full_access ask', 'ben.full_access ask'],
+    'the next bot of the name asks first, whatever every bot has',
+  );
   const back = await b.route<{ pendingId: string }>('POST /home/revert', {
     body: { commit: changeId, clientOpId: 'op' },
   });

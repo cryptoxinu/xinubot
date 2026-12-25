@@ -1,8 +1,7 @@
 import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
-import { ASK_FIRST, ownKey } from './access-items.ts';
-import type { KeptSignature } from './signed-items.ts';
+import { type KeptSignature, noteSigned } from './signed-items.ts';
 
 /** The keys of the items that name a primary bot, the last one first. */
 export const primaryKeys = (r: Reader): string[] =>
@@ -21,28 +20,16 @@ export function putBotItems(
   o: { newId: () => string; at: number; deviceId: string; signed: KeptSignature | null },
 ): void {
   for (const { key, value } of items) {
-    dropItem(t, key);
+    const kept = o.signed === null ? null : noteSigned(t, { kind: 'bot_permission', key, value }, o.signed);
+    t.prepare(
+      "DELETE FROM policy_items WHERE kind = 'bot_permission' AND key = ? AND state = 'in_force'",
+    ).run([key]);
     t.prepare(
       `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
        VALUES (?, 'bot_permission', ?, ?, 'in_force', ?, ?, ?)`,
     ).run([
       ...[o.newId(), key, JSON.stringify(value), o.deviceId],
-      ...[o.signed === null ? null : JSON.stringify(o.signed), o.at],
+      ...[kept === null ? null : JSON.stringify(kept), o.at],
     ]);
   }
 }
-/** Takes one item of a bot out of force. */
-export const dropItem = (t: Tx, key: string): void => {
-  t.prepare("DELETE FROM policy_items WHERE kind = 'bot_permission' AND key = ?").run([key]);
-};
-/**
- * Takes everything out of force that the owner signed for a bot. A slug has no character that LIKE knows. "Ask first" of
- * its own stays: a bot that is brought back does no more than before.
- */
-export const dropBotItems = (t: Tx, slug: string): void => {
-  t.prepare("DELETE FROM policy_items WHERE kind = 'bot_permission' AND key LIKE ? || '.%'").run([slug]);
-  t.prepare("DELETE FROM policy_items WHERE kind = 'thing_setting' AND key = ? AND value <> ?").run([
-    ownKey(slug),
-    JSON.stringify(ASK_FIRST),
-  ]);
-};
