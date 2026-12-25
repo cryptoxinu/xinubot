@@ -69,14 +69,15 @@ function oldStore(t: TestContext): string {
       audit.append(tx, { kind: 'decision', body: { runId: run } });
     });
   }
-  // It is due at the next start.
-  s.store.tx((tx) =>
-    tx
-      .prepare(
-        "INSERT INTO system_jobs (name, schedule, next_due_at, failure_count, created_at) VALUES ('retention', 'daily@04:40', 0, 0, 0)",
-      )
-      .run([]),
-  );
+  // It is due at the next start, and ran the day before.
+  s.store.tx((tx) => {
+    tx.prepare("INSERT INTO meta (key, value, created_at) VALUES ('retention_at', ?, 0)").run([
+      String(systemClock.now() - DAY_MS),
+    ]);
+    tx.prepare(
+      "INSERT INTO system_jobs (name, schedule, next_due_at, failure_count, created_at) VALUES ('retention', 'daily@04:40', 0, 0, 0)",
+    ).run([]);
+  });
   s.close();
   return s.dir.root;
 }

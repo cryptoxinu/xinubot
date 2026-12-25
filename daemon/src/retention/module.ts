@@ -1,10 +1,10 @@
 import { registerSystemJob } from '../engine/module.ts';
 import type { DaemonModule } from '../host.ts';
-import { SWEEP_AGE_MS } from '../store/blobs.ts';
 import type { DataDir } from '../store/datadir.ts';
 import { emptyTemp } from '../store/temp.ts';
+import { spendCalls } from './calls.ts';
 import { expireLogs } from './logs.ts';
-import { DAY_MS, type NightParts, nightOf } from './night.ts';
+import { type NightParts, agedBefore, nightOf, noteNight } from './night.ts';
 import { expireAudit, expirePolicyLog, expireSessions } from './rows.ts';
 import { expireRuns } from './runs.ts';
 
@@ -18,11 +18,12 @@ export function retentionModule(o: { dir: DataDir }): DaemonModule {
   return {
     name: 'retention',
     core: false,
-    requires: ['blobs', 'actionPurge'],
+    requires: ['blobs', 'actionPurge', 'toolRegistry'],
     wire(h) {
       const p: NightParts = {
         ...{ clock: h.clock, log: () => h.log, store: () => h.store, blobs: () => h.port('blobs') },
-        ...{ actionPurge: () => h.port('actionPurge'), stopping: () => stopped },
+        ...{ actionPurge: () => h.port('actionPurge'), tools: () => h.port('toolRegistry') },
+        ...{ stopping: () => stopped },
       };
       registerSystemJob('retention', 'daily@04:40', () => (working = expire(p, o.dir)));
     },
@@ -33,19 +34,26 @@ export function retentionModule(o: { dir: DataDir }): DaemonModule {
   };
 }
 
+const LOG_DAYS = 7;
+
 /** Each part by itself, so that one that fails holds up no other. */
 export async function expire(p: NightParts, dir: DataDir): Promise<void> {
   const n = nightOf(p);
   const began = p.clock.elapsed();
   const parts: [string, () => Promise<unknown>][] = [
-    ['runs', () => expireRuns(n)],
-    ['sessions', () => expireSessions(n)],
-    ['audit', () => expireAudit(n)],
-    ['policy_log', () => expirePolicyLog(n)],
-    ['logs', () => expireLogs(dir, n.now)],
-    ['temp', () => emptyTemp(dir, { log: p.log(), before: n.now - DAY_MS })],
-    ['files', () => p.blobs().sweep(SWEEP_AGE_MS)],
+    // It goes by what is over and not by the clock.
+    ['calls', () => spendCalls(p)],
   ];
+  if (n !== null)
+    parts.push(
+      ['runs', () => expireRuns(n)],
+      ['sessions', () => expireSessions(n)],
+      ['audit', () => expireAudit(n)],
+      ['policy_log', () => expirePolicyLog(n)],
+      ['logs', () => expireLogs(dir, agedBefore(n, LOG_DAYS))],
+      ['temp', () => emptyTemp(dir, { log: p.log(), before: agedBefore(n, 1) })],
+      ['files', () => p.blobs().sweep(p.clock.now() - agedBefore(n, 1))],
+    );
   let failure: unknown;
   for (const [part, fn] of parts) {
     if (p.stopping()) return;
@@ -56,7 +64,8 @@ export async function expire(p: NightParts, dir: DataDir): Promise<void> {
       failure ??= e;
     }
   }
-  p.log().info('retention.done', {
+  if (n !== null) noteNight(p, n.now);
+  p.log().info(n === null ? 'retention.waits' : 'retention.done', {
     ms: Math.round(p.clock.elapsed() - began),
     failed: failure !== undefined,
   });

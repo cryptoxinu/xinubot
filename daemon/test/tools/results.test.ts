@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { Json } from '@xinu/proto';
 import { XinuError } from '../../src/errors.ts';
 import type { DeferredSource } from '../../src/tools/types.ts';
-import { atWork, signed } from '../support/engine-start.ts';
+import { atWork, rest, signed } from '../support/engine-start.ts';
 import { decision } from '../support/fake-gate.ts';
 import { fakeModule } from '../support/fake-start.ts';
 import { fakeTool, textIn, toolStart, words } from '../support/tool-start.ts';
@@ -220,4 +220,31 @@ test('cards.no_spoof: a tool makes only the cards of a bot, in its own thread', 
   );
   assert.equal(x.cards('approval').length, 0);
   await w.end();
+});
+
+test('redaction.tool_args: a run that is stopped while a call waits keeps nothing that the tool forgets (OA-4)', async (t) => {
+  const wait = { needs: 'limit', expiresAt: 9e12 } as const;
+  const x = await toolStart(t, [
+    fakeTool(
+      't',
+      { ask: { waits: true, does: () => words('', { wait }) }, go: outside() },
+      { forgets: ['text'], resume: () => Promise.resolve(words('it goes on')) },
+    ),
+  ]);
+  const args = { text: 'only for the call', n: 1 };
+  const ended = { args: { n: 1 }, left: ['text'] };
+  const calls = async (runId: string): Promise<Json[]> =>
+    Promise.all(x.steps(runId).map(async (s) => (await x.stored(s.blob ?? '')).call));
+  // The tool itself waits, then the owner is asked. A worker that takes over goes on with what the call was given.
+  for (const op of ['ask', 'go']) {
+    x.policy.usual = decision(op === 'ask' ? 'allow' : 'ask');
+    const w = await atWork(x);
+    await x.call(w.ctx, 't', { op, ...args });
+    assert.deepEqual(await calls(w.run.id), [{ name: 't', operation: op, args }]);
+    x.e.cancel(w.run.id, 'test');
+    await w.end();
+    await rest();
+    assert.equal(x.run(w.run.id).state, 'cancelled');
+    assert.deepEqual(await calls(w.run.id), [{ name: 't', operation: op, ...ended }], op);
+  }
 });

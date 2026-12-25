@@ -4,8 +4,9 @@ import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { foldUsage } from '../engine/usage-months.ts';
 import { type StoredStep, expired, isGone } from '../runtime/context.ts';
 import type { Row, Tx } from '../store/index.ts';
+import { letGoIn } from '../store/purge.ts';
 import { heldBy, jsonBlob, readJson } from '../tools/stored.ts';
-import { type Night, letGo } from './night.ts';
+import type { Night } from './night.ts';
 
 FAULT: defineFaultPoints('retention', ['after_expired_talk', 'after_expired_steps', 'after_expired_run']);
 
@@ -60,13 +61,13 @@ async function expireRun(n: Night, run: Row): Promise<void> {
   for (let i = 0; i < going.length; i += STEPS) {
     if (n.stopping()) return;
     const slice = await Promise.all(
-      going.slice(i, i + STEPS).map(async (s) => ({ s, held: await held(n, s) })),
+      going.slice(i, i + STEPS).map(async (s) => ({ s, held: await held(n, s['result_blob']) })),
     );
     n.store().tx((t) => {
       const take = t.prepare('DELETE FROM steps WHERE id = ? AND result_blob IS ?');
       for (const { s, held: files } of slice)
         if (take.run([s['id'] as string, s['result_blob'] as string | null]).changes > 0)
-          for (const sha256 of files) letGo(t, n.blobs(), sha256);
+          for (const sha256 of files) letGoIn(t, sha256);
     });
     FAULT: fault('after_expired_steps');
     await othersFirst();
@@ -103,11 +104,12 @@ async function expireTalk(n: Night, end: Row): Promise<void> {
   const labels = JSON.parse(String(end['labels'])) as Labels;
   const mark = expired(String(end['session_id']), step?.through ?? Number(end['input_seq']));
   const to = jsonBlob(n.blobs(), mark, { origin: 'agent', labels });
+  await to.ready();
   n.store().tx((t) => {
     const set = t.prepare('UPDATE steps SET result_blob = ? WHERE id = ? AND result_blob IS ?');
     if (set.run([to.sha256, String(end['id']), blob]).changes === 0) return;
     to.put(t);
-    for (const sha256 of files) letGo(t, n.blobs(), sha256);
+    for (const sha256 of files) letGoIn(t, sha256);
   });
   FAULT: fault('after_expired_talk');
 }
@@ -133,9 +135,8 @@ function expireActions(n: Night, t: Tx, runId: string): boolean {
   return true;
 }
 
-/** The files that a step has a reference to, its own among them. */
-async function held(n: Night, step: Row): Promise<string[]> {
-  const blob = step['result_blob'];
+/** The files that a step or the opening of a session has a reference to, its own among them. */
+export async function held(n: Night, blob: Row[string] | undefined): Promise<string[]> {
   if (typeof blob !== 'string') return [];
   const stored = await read<Parameters<typeof heldBy>[0]>(n, blob);
   return [blob, ...(stored === null ? [] : heldBy(stored))];

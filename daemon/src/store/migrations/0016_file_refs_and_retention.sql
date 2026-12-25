@@ -78,6 +78,8 @@ CREATE INDEX usage_months_by_provider ON usage_months (provider, from_at);
 
 -- When the detail of a run went. Empty: there is some, or nobody has looked yet.
 ALTER TABLE runs ADD COLUMN detail_gone_at INTEGER;
+-- When the calls in the steps of a session that is over lost the arguments that their tools forget.
+ALTER TABLE sessions ADD COLUMN args_gone_at INTEGER;
 CREATE INDEX runs_with_detail ON runs (ended_at, id) WHERE ended_at IS NOT NULL AND detail_gone_at IS NULL;
 CREATE INDEX reservations_by_run ON reservations (run_id);
 CREATE INDEX audit_log_of_runs ON audit_log (n) WHERE salt <> '' AND kind IN (

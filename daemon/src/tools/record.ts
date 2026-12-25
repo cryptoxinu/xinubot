@@ -6,10 +6,11 @@ import type { Logger } from '../log.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
+import { TOOL_CALL } from './call.ts';
 import { MAX_RESULT_CHARS, cutResult, textLength, wholeText } from './cut.ts';
 import { NONE, resultLabels } from './labels.ts';
 import type { CallLimits } from './limits.ts';
-import { type Outcome, called, refused } from './outcome.ts';
+import { type Outcome, called, refused, targetOf } from './outcome.ts';
 import { type StoredCall, type StoredResult, jsonBlob } from './stored.ts';
 import type { Called, LabelStore, Operation, ToolWait } from './types.ts';
 import type { Tools } from './registry.ts';
@@ -62,20 +63,37 @@ export class StepRecords {
   over(at: At): StoredCall {
     const whole = this.of(at);
     // The model has read that it still waits, and it does.
-    if (at.late === 'waiting') return whole;
+    return at.late === 'waiting' ? whole : { ...whole, call: this.#spent(whole.call, at.stepId) };
+  }
+  #spent(call: StoredCall['call'], stepId: string): StoredCall['call'] {
     const { tools, redactor, log } = this.#p;
-    const forgets = tools.all().find((t) => t.name === at.name)?.forgets ?? [];
-    const { args } = whole.call;
+    const { args } = call;
     try {
-      if (!isObject(args))
-        return { ...whole, call: { ...whole.call, args: redactor().redactJson(args, 'store').value } };
-      const left = forgets.filter((name) => Object.hasOwn(args, name));
-      const rest = Object.fromEntries(Object.entries(args).filter(([name]) => !left.includes(name)));
+      const { rest, left } = without(args, forgottenBy(tools)(call.name));
       const { value } = redactor().redactJson(rest, 'store');
-      return { ...whole, call: { ...whole.call, args: value, ...(left.length === 0 ? {} : { left }) } };
+      return { ...call, args: value, ...(left.length === 0 ? {} : { left }) };
     } catch (e) {
-      log().error('tools.redact', e, { step: at.stepId });
-      return { ...whole, call: { ...whole.call, args: {}, left: isObject(args) ? Object.keys(args) : [] } };
+      log().error('tools.redact', e, { step: stepId });
+      return { ...call, args: {}, left: isObject(args) ? Object.keys(args) : [] };
+    }
+  }
+
+  /** Of a run that ends: a call that still waited goes on no more, so that it is over as any other. */
+  endOf(t: Tx, runId: string): void {
+    const rows = t
+      .prepare(
+        `SELECT id, result_blob, labels FROM steps s WHERE run_id = ? AND kind = 'tool' AND result_blob IS NOT NULL
+           AND (status IN ('started', 'interrupted') OR EXISTS (SELECT 1 FROM actions a WHERE a.step_id = s.id))`,
+      )
+      .all([runId]);
+    for (const row of rows) {
+      const [stepId, blob] = [String(row['id']), String(row['result_blob'])];
+      const bytes = this.#p.blobs().readNow(blob);
+      if (bytes === null) continue;
+      const stored = JSON.parse(new TextDecoder().decode(bytes)) as StoredCall;
+      if (stored.result !== undefined && stored.late !== 'waiting') continue;
+      const labels = JSON.parse(String(row['labels'])) as Labels;
+      this.replace(t, { stepId, blob }, { ...stored, call: this.#spent(stored.call, stepId) }, labels);
     }
   }
 
@@ -84,7 +102,7 @@ export class StepRecords {
     const { labels } = this.#p.labels.read(at.ctx.run.threadId);
     at.ctx.commit((t) => this.replace(t, at, { ...this.of(at), ...lateOf(at) }, labels));
   }
-  replace(t: Tx, at: At, value: StoredCall, labels: Labels): void {
+  replace(t: Tx, at: Pick<At, 'stepId' | 'blob'>, value: StoredCall, labels: Labels): void {
     const blob = jsonBlob(this.#p.blobs(), value, { origin: 'agent', labels });
     if (blob.sha256 === at.blob) return;
     blob.put(t);
@@ -184,4 +202,32 @@ export class StepRecords {
 }
 
 const lateOf = ({ late }: At): Pick<StoredCall, 'late'> => (late === undefined ? {} : { late });
-const isObject = (v: Json): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isObject = (v: Json | undefined): v is JsonObject =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** The arguments that the tool of this name forgets. */
+export const forgottenBy =
+  (tools: Pick<Tools, 'all'>) =>
+  (name: string): readonly string[] =>
+    tools.all().find((t) => t.name === name)?.forgets ?? [];
+
+function without(args: Json, forgets: readonly string[]): { rest: Json; left: string[] } {
+  if (!isObject(args)) return { rest: args, left: [] };
+  const left = forgets.filter((name) => Object.hasOwn(args, name));
+  return { rest: Object.fromEntries(Object.entries(args).filter(([name]) => !left.includes(name))), left };
+}
+
+/** What a model wrote to make a call, without what its tool forgets. Null: that is all of it. */
+export function spentArgs(
+  name: string,
+  args: Json,
+  forgets: (name: string) => readonly string[],
+): Json | null {
+  if (name !== TOOL_CALL) {
+    const { rest, left } = without(args, forgets(name));
+    return left.length === 0 ? null : rest;
+  }
+  const inner = targetOf(name, args);
+  const { rest, left } = without(inner.args, forgets(inner.name));
+  return left.length === 0 || !isObject(args) ? null : { ...args, args: rest };
+}

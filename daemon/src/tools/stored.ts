@@ -29,6 +29,10 @@ export interface StoredResult {
   holds?: string[];
 }
 
+// eslint-disable-next-line @typescript-eslint/require-await
+async function* whole(data: Uint8Array): AsyncGenerator<Uint8Array> {
+  yield data;
+}
 const bytesOf = (v: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(v));
 
 export async function readBlob(blobs: Pick<BlobStore, 'open'>, sha256: string): Promise<Uint8Array> {
@@ -52,6 +56,8 @@ export function heldBy(stored: {
 /** A blob that is known by name before the transaction that stores it. */
 export interface JsonBlob {
   sha256: string;
+  /** Puts its file on the disk, so that the transaction that stores it afterwards does not wait for that. */
+  ready(): Promise<void>;
   /** Stores it with one reference. */
   put(t: Tx): void;
 }
@@ -64,6 +70,9 @@ export function jsonBlob(
   const sha256 = sha256Hex(data);
   return {
     sha256,
+    async ready() {
+      await blobs.put(whole(data), { mediaType: 'application/json', ...about, maxBytes: data.length });
+    },
     put(t) {
       blobs.putIn(t, data, { mediaType: 'application/json', ...about });
       blobs.addRef(t, sha256);

@@ -13,7 +13,7 @@ import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { type Decision, type Policy, type ProposedAction, storedFacts } from '../policy/types.ts';
-import type { BlobStore, Store } from '../store/index.ts';
+import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { botCards } from './bot-cards.ts';
 import { TOOL_CALL } from './call.ts';
@@ -112,6 +112,11 @@ export class Executor implements ToolExecutor {
     this.#p = p;
     this.#steps = new StepRecords(p);
     this.#view = view;
+  }
+
+  /** In the transaction in which a run ends: its calls that waited keep nothing that their tools forget. */
+  endOf(t: Tx, runId: string): void {
+    this.#steps.endOf(t, runId);
   }
 
   /** The same executor for one turn. */

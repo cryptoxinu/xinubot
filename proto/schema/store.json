@@ -266,6 +266,7 @@
         "observation_blob": { "type": "text", "optional": true, "mark": "content" },
         "labels": { "type": "json", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },
+        "args_gone_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "from_seq": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
