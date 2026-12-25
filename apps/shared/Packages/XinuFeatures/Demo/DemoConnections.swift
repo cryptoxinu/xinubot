@@ -38,7 +38,8 @@
       public fileprivate(set) var pages = 0
       /// The same request again, after its answer got lost, is not carried out twice.
       fileprivate var answered: [String: Data] = [:]
-      fileprivate var open: (state: String, row: AccountId, asked: AccountId)?
+      /// The sign-in that the service has not answered yet.
+      public fileprivate(set) var open: (state: String, row: AccountId, asked: AccountId)?
       fileprivate var choice: (id: String, row: AccountId)?
       fileprivate var count = 0
 
@@ -82,6 +83,8 @@
           Self.withTasks(&state)
         // Nothing is connected yet, and the owner closes the window of the service.
         case "connections_closed": state.outcome = .closed
+        // A sign-in was lost, and the owner closes the window as well.
+        case "connections_lost": (state.rows, state.outcome) = (rows, .closed)
         case "connections_choice":
           state.rows = rows
           state.outcome = .choice(.otherAccount, shown: "alex@example.com", takenIn: nil)

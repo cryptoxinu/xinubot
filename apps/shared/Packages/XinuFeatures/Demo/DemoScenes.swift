@@ -163,7 +163,7 @@
           "14:10", .bot, "On it. I’ll show you the form before anything is sent.")
         let run = await talk.work("14:10", "Reading the two that don’t match")
         await talk.show("14:10", samples, Self.papers, of: run)
-      case "connections":
+      case "connections", "connections_lost":
         let talk = await talk("poppy", "Your day", "8:00")
         await talk.say("8:00", .owner, "What’s on today?")
         await talk.say(
