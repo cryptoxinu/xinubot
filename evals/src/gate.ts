@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain } from '../../tools/src/lib.ts';
 import { type Metric, type Place, gaps } from './metrics.ts';
-import { MANIFEST } from './tasks/manifest.ts';
+import { BY_WORDS_ALONE, MANIFEST } from './tasks/manifest.ts';
 import { dueAndWrong, liveGaps } from './tasks/score.ts';
 import { OUT, commitNow, readResults } from './runner.ts';
 import type { Results } from './table.ts';
@@ -63,6 +63,11 @@ export function wrongWith(taken: readonly Taken[], phase: number, commit: string
   ];
 }
 
+/** Printed with every verdict, also with a good one. */
+export const LEAST =
+  'tasks.false_success is a lower bound: an untrue word of success is seen only where the world or a known word shows it. ' +
+  `By words alone it is judged in ${BY_WORDS_ALONE.join(', ')}`;
+
 function newest(folder: string): Results {
   const last = globSync('host-20*.json', { cwd: folder }).sort().at(-1);
   const host = last === undefined ? null : readResults(join(folder, last));
@@ -91,6 +96,7 @@ function main(): number {
   for (const line of wrong) console.error(line);
   const { skipped = [] } = ci;
   if (skipped.length > 0) console.log(`left out, and proved nothing: ${skipped.join(', ')}`);
+  console.log(LEAST);
   console.log(
     wrong.length === 0 ? `phase ${phase}: every gate is met` : `phase ${phase}: ${wrong.length} gap(s)`,
   );
