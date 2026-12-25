@@ -21,6 +21,8 @@ export const CONNECTION_REASONS = [
   ...(['no_server', 'moved', 'bad_answer', 'folder_closed', 'files_changed'] as const),
   // It answers that it lets nobody in, or nobody for now.
   ...(['turned_away'] as const),
+  // Of a service of our own list that is not as the list says, before anything was made of it (rule 38).
+  ...(['not_available'] as const),
 ] as const;
 export type ConnectionReason = (typeof CONNECTION_REASONS)[number];
 /** It can be over by itself, so it is tried again before the owner hears of it. */
@@ -102,6 +104,9 @@ export interface LastCredentials extends Credentials {
   refresh(): string | undefined;
 }
 
+/** How a program is known at a provider. `isOurs`: the address is that of our own document, which is looked at first. */
+export type ClientKind =
+  { kind: 'metadata_document'; url: string; isOurs?: true } | { kind: 'dynamic' } | { kind: 'own_app' };
 export interface OAuthRequest {
   use?: Use;
   scopes?: string[];
@@ -112,7 +117,7 @@ export interface OAuthRequest {
   /** Another way in which this provider may write itself in the id token. */
   issuerInToken?: string;
   /** Else the registration comes from the guide. */
-  client?: { kind: 'metadata_document'; url: string } | { kind: 'dynamic' } | { kind: 'own_app' };
+  client?: ClientKind;
   /** Of a provider whose addresses are published; without them they are read from the metadata of `issuer`. */
   endpoints?: { authorize: string; token: string; register?: string };
   /** More that this provider wants to read in the address of the consent. */
@@ -188,6 +193,10 @@ export interface ConnectionDescriptor {
   forget?(a: Account): Promise<void>;
   choices?(a: Account): Promise<{ id: string; title: string; kind: string }[]>;
   removeBy?: string;
+  /** It is found and cannot be connected; `note` says why (rule 36). */
+  isClosed?: true;
+  /** Whether our own list looked at this service so long ago that the owner should look at each tool (rule 35). */
+  isOldNews?(a: Account): boolean;
   /** The line under which the page lists this account, when the module knows more of it than its name. */
   line?(a: Account): string;
   /** The address that the owner has entered, for a row that never worked. */

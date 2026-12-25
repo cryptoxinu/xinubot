@@ -15,6 +15,8 @@ import type {
 } from '../connections/types.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { ConnectionReason } from '../connections/types.ts';
+import { guideOf } from '../connections/registry.ts';
+import { guideId } from '../connections/directory.ts';
 import { type Listed, knownOf } from './entry.ts';
 import { type Server, keyOf, serverOf } from './rows.ts';
 
@@ -33,6 +35,8 @@ export interface HubPart {
   revoke(s: Server, c: LastCredentials, registration?: Record<string, string>): Promise<void>;
   /** Whether our own list has this service today. */
   isListed(id: string): boolean;
+  /** Whether what our own list said of this server was old already when nobody had looked at its tools. */
+  isOldNews(s: Server): boolean;
 }
 
 const can = {
@@ -81,6 +85,10 @@ function common(hub: HubPart): Omit<ConnectionDescriptor, 'id' | 'name' | 'signI
       // One that holds a secret is not whole here, so nobody can put it right by a change of it.
       return d?.kind === 'remote' && d.urlSecretKeys === undefined ? d.url : null;
     },
+    isOldNews(a) {
+      const s = serverOf(a);
+      return s !== null && hub.isOldNews(s);
+    },
     line(a) {
       const { shown } = stateOf(a);
       const entry = serverOf(a)?.entry;
@@ -112,9 +120,14 @@ export const addressDescriptor = (hub: HubPart): ConnectionDescriptor => ({
 });
 /** A service of our own list, as the page offers it. What becomes a row of it is looked at first (`McpHub.begin`). */
 export const listedDescriptor = (hub: HubPart, l: Listed): ConnectionDescriptor => ({
-  ...{ ...common(hub), id: listedId(l.entry.id), name: l.entry.name, group: l.group, signIn: l.signIn },
+  ...{ ...common(hub), id: listedId(l.entry.id), name: l.entry.name, group: l.group },
   removeBy: REMOVE_BY,
-  ...(l.signIn === 'oauth' ? { redirect: 'loopback' as const, oauth: () => ({}) } : { entries: [] }),
+  ...(l.isClosed === true
+    ? { signIn: 'none', isClosed: true }
+    : l.signIn === 'oauth'
+      ? { signIn: 'oauth', redirect: 'loopback' as const, oauth: () => ({}) }
+      : { signIn: 'key', entries: [] }),
+  ...(l.guide === undefined ? {} : { registration: l.guide }),
   ...(l.aliases === undefined ? {} : { aliases: l.aliases }),
   ...(l.note === undefined ? {} : { note: l.note }),
   ...knownOf(l).words,
@@ -138,28 +151,43 @@ export function descriptorOfRow(hub: HubPart, a: Account): ConnectionDescriptor 
   if (signIn !== undefined && definition.kind === 'remote')
     return {
       ...{ ...d, signIn: 'oauth', redirect: 'loopback', oauth: () => requestOf(s) },
-      ...(signIn.registration === 'dynamic' || definition.oauth?.clientId !== undefined
+      ...(['dynamic', 'metadata_document'].includes(signIn.registration) ||
+      definition.oauth?.clientId !== undefined
         ? {}
-        : { registration: signIn.registration === 'own_app_secret' ? OWN_APP_SECRET.id : OWN_APP.id }),
+        : { registration: guideFor(s, signIn.registration === 'own_app_secret') }),
       ...(asks.length === 0 ? {} : { keeps: asks }),
       ...(signIn.revocation === undefined
         ? {}
         : { revoke: (_, c, registration) => hub.revoke(s, c, registration) }),
     };
-  if (asks.length > 0) return { ...d, signIn: 'key', entries: asks.map(entryOf) };
+  // The header of a service of our own list is no word for its owner, who has one key.
+  if (asks.length > 0) {
+    const entries = asks.map(entryOf);
+    const isOne = s.entry !== undefined && entries.length === 1;
+    return { ...d, signIn: 'key', entries: isOne ? entries.map((e) => ({ ...e, label: 'Key' })) : entries };
+  }
   return { ...d, signIn: 'none' };
 }
 function requestOf(s: Server): OAuthRequest {
   if (s.signIn === undefined || s.definition.kind !== 'remote') return {};
-  const { issuer, resource, scopes, issAdvertised, registration } = s.signIn;
+  const { issuer, resource, scopes, issAdvertised, registration, document } = s.signIn;
   const { clientId } = s.definition.oauth ?? {};
   return {
     ...{ issuer, resource, scopes, issAdvertised },
     client:
       clientId !== undefined
         ? { kind: 'metadata_document', url: clientId }
-        : { kind: registration === 'dynamic' ? 'dynamic' : 'own_app' },
+        : document !== undefined
+          ? { kind: 'metadata_document', url: document, isOurs: true }
+          : { kind: registration === 'dynamic' ? 'dynamic' : 'own_app' },
   };
+}
+/** The guide of our own list, as long as it is there and asks for all that this service wants. Else the one for any. */
+function guideFor(s: Server, hasSecret: boolean): string {
+  const own = s.entry === undefined ? undefined : guideOf(guideId(s.entry.id));
+  const asks = own?.steps.flatMap((x) => (x.kind === 'enter' ? [x.entry] : [])) ?? [];
+  if (own !== undefined && (!hasSecret || asks.includes('client_secret'))) return own.id;
+  return hasSecret ? OWN_APP_SECRET.id : OWN_APP.id;
 }
 /** `env.NAME`, `headers.Name` or `url.name`, as the bundle keeps it. */
 const entryOf = (name: string): Entry => ({

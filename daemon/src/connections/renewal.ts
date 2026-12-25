@@ -98,7 +98,9 @@ export class Access {
   }
 
   async clientOf(q: OAuthRequest, registration: Record<string, string> | undefined): Promise<Client> {
-    const id = q.client?.kind === 'metadata_document' ? q.client.url : registration?.['client_id'];
+    // Who was registered instead of the document is known there under that name alone.
+    const id =
+      registration?.['client_id'] ?? (q.client?.kind === 'metadata_document' ? q.client.url : undefined);
     if (id === undefined) throw new ConnectionError('setup_incomplete');
     const secret = registration?.['client_secret'];
     return {

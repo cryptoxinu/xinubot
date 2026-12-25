@@ -2896,6 +2896,7 @@ export interface ConnectionView {
   step?: ConnectionStep;
   next?: "guide" | "sign_in" | "key" | "code" | "mac" | "live_view" | "signature" | "choose" | "resume";
   pendingId?: ProposalId;
+  checkedLongAgo?: boolean;
   own?: ServiceView;
   settings?: string;
   deadlines: ConnectionDeadline[];

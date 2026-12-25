@@ -93,6 +93,11 @@ export class Connections {
     return this.#p.ask;
   }
 
+  /** Where our own document is published, for a server that knows programs by theirs (rule 37). */
+  get document(): string | null {
+    return this.#p.document.address;
+  }
+
   /**
    * One piece of work of a connector at a service. `space`: that of the bot, and an account of another one is not there
    * for it. A pause or a removal ends the signal, and nothing begins after it. `binding`: the one of the

@@ -1,6 +1,6 @@
 import { join, normalize } from 'node:path';
 import type { Json, JsonObject } from '@xinu/proto';
-import { ConnectionError } from '../connections/oauth.ts';
+import { reachable } from '../connections/probe.ts';
 import type { Begun } from '../connections/types.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -76,6 +76,8 @@ export interface Beginning {
   isSecret: (value: string) => boolean;
   /** Offers the first sheet of a server, in the transaction that makes its row. */
   settle: (t: Tx, s: Server) => void;
+  /** The address of our own document, when there is one. */
+  document: () => string | null;
   /** Puts what stood in the address into the key store, once the row is there. */
   keep: (t: Tx, id: string, values: Record<string, string>) => void;
 }
@@ -118,12 +120,16 @@ export async function begin(
     if (definition.kind === 'local') {
       await p.copies.claim(id);
       ({ digest } = await p.copies.copy(pathOf(p.folders(), definition.folder, q.space), id, definition));
-    } else if (!hasKey && asks.every(isOfAddress))
-      // One that has a key shows by an answer whether it wants a sign-in as well.
-      signIn = await discover(definition, { http: p.http, server: id, signal });
-    // Whoever took the place of the service meanwhile gets nothing, and no other address is tried.
-    if (listed !== null && signIn?.issuer !== listed.entry.issuer)
-      throw new ConnectionError('issuer_changed');
+    } else {
+      const parts = { http: p.http, server: id, signal, document: p.document() };
+      if (listed !== null) {
+        const { issuer } = listed.entry;
+        const expected = { kind: listed.signIn, at: definition, ...(issuer === undefined ? {} : { issuer }) };
+        signIn = await reachable(expected, parts);
+      } else if (!hasKey && asks.every(isOfAddress))
+        // One that has a key shows by an answer whether it wants a sign-in as well.
+        signIn = await discover(definition, parts);
+    }
     const row: ServerConfig = {
       ...{ server: id, definition, digest },
       ...(signIn === null ? {} : { signIn }),

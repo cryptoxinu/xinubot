@@ -50,6 +50,8 @@ export const modules = (o: {
   web?: Pick<WebOptions, 'net' | 'ca'>;
   /** Only a test gives it: its server on this Mac stands for one of a vendor. */
   models?: Pick<ModelsOptions, 'vendorHere'>;
+  /** Only a test gives it: the services that the build knows, and where our own document is published. */
+  connections?: { directory?: unknown; document?: string };
 }): ModuleEntry[] => [
   { module: storeModule(o) },
   { module: restoreModule({ dir: o.dir }), whenPaused: true },
@@ -72,11 +74,17 @@ export const modules = (o: {
     module: connectionsModule({
       isTest: BUILD_KIND !== 'release',
       ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
+      ...(o.connections?.document === undefined ? {} : { document: o.connections.document }),
     }),
     whenPaused: true,
   },
   // Servers of the Model Context Protocol. Each is an account, and its tools are found when they are needed.
-  { module: mcpModule({ folder: o.dir.root, ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }) }) },
+  {
+    module: mcpModule({
+      ...{ folder: o.dir.root, directory: o.connections?.directory },
+      ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
+    }),
+  },
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
   { module: policyModule({ dir: o.dir }), whenPaused: true },
   // A send that is under way has two seconds, and then its receipt is written.

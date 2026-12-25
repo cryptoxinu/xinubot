@@ -149,6 +149,12 @@ export class Flow {
     return (await this.#registrationOf(root, guide)) === undefined ? guide : null;
   }
 
+  /** Whether this program enters itself there: as the service wants it, or since our own document is not as it was. */
+  async #registers({ client }: OAuthRequest): Promise<boolean> {
+    if (client?.kind !== 'metadata_document') return client?.kind === 'dynamic';
+    return client.isOurs === true && !(await this.#p.document.isPublished(client.url));
+  }
+
   async start(accountId: string, o: { redirect: Redirect; use?: Use }, by: By): Promise<OAuthStart> {
     const target = await this.#targetOf(accountId);
     const { root, suite, parts } = target;
@@ -163,9 +169,10 @@ export class Flow {
     const q = this.#requestOf(target, use, accountId);
     const { guide } = await serviceOf(root);
     let registration = await this.#registrationOf(root, guide);
-    if (registration === undefined && q.client?.kind === 'dynamic') {
+    if (registration === undefined && (await this.#registers(q))) {
       const { register: address } = await this.#access.endpointsOf(q);
-      if (address === undefined) throw new ConnectionError('not_supported');
+      if (address === undefined)
+        throw new ConnectionError(q.client?.kind === 'dynamic' ? 'not_supported' : 'client_not_accepted');
       const ways =
         redirect.kind === 'app_scheme' ? [redirect] : LOOPBACK_PORTS.map((port) => ({ ...redirect, port }));
       registration = await register(
