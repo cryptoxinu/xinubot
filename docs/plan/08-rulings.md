@@ -6832,7 +6832,9 @@ then the mail was sent. Settled:
    word of the device on, however long the question was open. With "This was not me" it never does, and the mark of each
    talk ends there: the next run is given the talk without the words of the device and without what the bot said after
    them, the owner's own words stay, and what the owner says from then on is kept and found as ever. The card says in how
-   many talks. A run that heard it, and every run of the same work, also asks before it keeps something for
+   many talks. A talk counts as marked also when work was given to it from a marked one, or when a device in question wrote
+   in the talk of work that was given away from it, to a helper or as a task to another bot (R-543), as the result comes
+   back. A run that heard it, and every run of the same work, also asks before it keeps something for
    later: a routine, a note, a fact, a rule. Files of the work, a command in the sandbox and a question to the owner go
    on. The list is `STAYS` in `policy/steps.ts`, and a tool that is not on it asks.
 10. Its time zone sets no hour of the owner's either, until the answer.

@@ -4,6 +4,7 @@ import type { JsonObject } from '@xinu/proto';
 import { inQuestion } from '../../src/engine/in-question.ts';
 import { item } from '../support/capture-lab.ts';
 import { until } from '../support/model-lab.ts';
+import { putBot } from '../support/put-bot.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import {
@@ -276,4 +277,45 @@ test('aside.work: a word to a helper of the work reaches the talk that the helpe
   assert.deepEqual([doubts(run), doubts(helper)], [true, true]);
   await itIsMine(d, mac);
   assert.deepEqual([doubts(run), doubts(helper)], [false, false]);
+});
+
+test('aside.handed_on: a word in the talk of a task that another bot has marks the talk that the result comes back to', async (t) => {
+  const plays = (seen: Seen): Turn => {
+    if (seen.head.some((h) => h.body.includes('Ada compares offers.'))) return says('I have compared them.');
+    const last = seen.blocks.at(-1);
+    return last?.type === 'text' && last.text?.includes('Give it to Ada') === true
+      ? calls('task', { op: 'handoff', bot: 'ada', body: 'Compare the three offers.' })
+      : says('Fine.');
+  };
+  const { d, mac, threadId } = await withStranger(t, plays);
+  assert.equal(await d.host.need('delegation'), 'ready', lines(d));
+  d.store.tx((x) => {
+    putBot(d.host, x, {
+      ...{ slug: 'ada', spaces: ['personal'], soul: 'Ada compares offers.\n', at: Date.now() },
+    });
+  });
+  assert.equal(await d.ask(threadId, 'Give it to Ada.'), 'succeeded', lines(d));
+  await until('the result is back', () =>
+    d
+      .rows("SELECT state FROM runs WHERE link IN ('handoff', 'report')")
+      .every((r, _n, all) => all.length === 2 && r['state'] === 'succeeded'),
+  );
+  const [task] = d.rows("SELECT id, thread_id FROM runs WHERE link = 'handoff'");
+  const doubts = async (thread: string): Promise<boolean> => {
+    const run = await start(d, d.phone, 'And now?', thread);
+    assert.equal(await d.settled(run), 'succeeded', lines(d));
+    return d.store.readTx((r) => inQuestion(r, run));
+  };
+  assert.deepEqual([await doubts(threadId), await doubts(String(task?.['thread_id']))], [false, false]);
+  // The Mac writes to the run of that task, as if it had been there while it worked.
+  const said = await start(d, mac, 'Take the second one.', String(task?.['thread_id']));
+  await d.settled(said);
+  d.store.tx((x) =>
+    x
+      .prepare("UPDATE messages SET run_id = ? WHERE run_id = ? AND role = 'owner'")
+      .run([String(task?.['id']), said]),
+  );
+  assert.deepEqual([await doubts(threadId), await doubts(String(task?.['thread_id']))], [true, true]);
+  await notMe(d, mac);
+  assert.deepEqual([await doubts(threadId), await doubts(String(task?.['thread_id']))], [false, false]);
 });

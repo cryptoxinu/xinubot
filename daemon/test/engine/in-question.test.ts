@@ -47,13 +47,14 @@ function rows() {
         ...{ id: id('thr', name), bot: 'primary', space: 'personal', title: '', session_no: 1 },
         ...{ labels: LABELS, taint_sources: '[]', created_at: 0 },
       }),
-    run(name: string, talk: string, at: number, parent?: string): string {
+    /** `isOwn`: handed on to another bot, as a work of its own. */
+    run(name: string, talk: string, at: number, parent?: string, isOwn = false): string {
       const up =
         parent === undefined ? undefined : db.prepare('SELECT root_id FROM runs WHERE id = ?').get(parent);
       add('runs', {
         ...{
           id: id('run', name),
-          root_id: String(up?.['root_id'] ?? id('run', name)),
+          root_id: isOwn ? id('run', name) : String(up?.['root_id'] ?? id('run', name)),
           parent_id: parent ?? null,
         },
         ...{ thread_id: id('thr', talk), bot: 'primary', space: 'personal', source: 'owner', mode: 'ask' },
@@ -153,6 +154,45 @@ test('in_question.above: what a run above had heard goes down with it, and what 
   assert.equal(goesOn(x.r, next, 'one', 500, 50), true);
 });
 
+test('in_question.handed_on: the result of what another bot was given comes back with what was said there', () => {
+  const x = rows();
+  const gives = x.run('a', 'one', 100);
+  const task = x.run('b', 'two', 150, gives, true);
+  assert.equal(inQuestion(x.r, x.run('c', 'one', 160)), false);
+  x.says('s1', task, 'two', 200);
+  // The run that tells of the end, and what the owner says after it.
+  const [told, later] = [x.run('d', 'one', 250, gives), x.run('e', 'one', 300)];
+  assert.deepEqual(
+    [told, later].map((run) => inQuestion(x.r, run)),
+    [true, true],
+  );
+  x.out('s1', 400);
+  const next = x.run('f', 'one', 500);
+  assert.deepEqual(
+    [later, next].map((run) => inQuestion(x.r, run)),
+    [true, false],
+  );
+  assert.equal(goesOn(x.r, next, 'one', 500, 300), true);
+});
+
+test('in_question.given: a talk to which work was given holds what was known where it came from, and nothing later', () => {
+  const x = rows();
+  // Of another work, so that only what stood in the talk brings it along.
+  x.says('s1', x.run('z', 'one', 50), 'one', 50);
+  const gives = x.run('a', 'one', 100);
+  const before = x.run('b', 'two', 120);
+  x.run('c', 'two', 150, gives, true);
+  const after = x.run('d', 'two', 200);
+  assert.deepEqual([inQuestion(x.r, before, 130), inQuestion(x.r, after)], [false, true]);
+  x.out('s1', 300);
+  const next = x.run('e', 'two', 400);
+  assert.equal(inQuestion(x.r, next), false);
+  assert.equal(goesOn(x.r, next, 'two', 400, 150), true);
+  // Said there after it was given away.
+  x.says('s2', x.run('f', 'one', 500), 'one', 500);
+  assert.deepEqual([inQuestion(x.r, next), inQuestion(x.r, x.run('g', 'one', 600))], [false, true]);
+});
+
 test('in_question.compacted: a run that goes on over the answer hands on nothing by its compaction', () => {
   const x = rows();
   const run = x.run('a', 'one', 100);
@@ -191,6 +231,6 @@ test('in_question.quick: no table is gone through, however long the talk is', ()
   for (const sql of x.asked) {
     const plan = x.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all();
     for (const { detail } of plan)
-      assert.doesNotMatch(String(detail), /^SCAN (?:m|c|s|r|runs|messages|cards|steps)\b/, sql);
+      assert.doesNotMatch(String(detail), /^SCAN (?:m|c|s|r|h|above|runs|messages|cards|steps)\b/, sql);
   }
 });

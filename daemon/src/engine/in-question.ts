@@ -11,7 +11,7 @@ interface Word {
 }
 interface Known {
   words: Word[];
-  /** By talk the works of those words that have a run there, with the time at which that began. */
+  /** By talk the works that such a word was said in and that have a run there, with the time at which that began. */
   works: Map<string, { root: string; begun: number }[]>;
 }
 
@@ -24,9 +24,28 @@ const WORDS = `WITH strange (id, out) AS MATERIALIZED (SELECT id, disowned_at FR
   SELECT w.*, r.root_id AS root FROM said w LEFT JOIN runs r ON r.id = w.run`;
 
 /**
- * Where a device had a word that the owner has not called theirs, or has said is not (R-541). A word reaches its talk and
- * each talk that has a part in the same work, whose results come back to it, up to a reset. What a bot answered to such
- * words still stands there.
+ * Each run that had a part in one work with one of these. What was handed on to another bot is a work of its own, whose
+ * result comes back all the same, so for this they are one.
+ */
+const WORKS = `WITH RECURSIVE part (root, own) AS (
+    SELECT value, value FROM json_each(?)
+    UNION SELECT part.root, above.root_id FROM part CROSS JOIN runs h ON h.id = part.own
+      CROSS JOIN runs above ON above.id = h.parent_id
+    UNION SELECT part.root, h.id FROM part CROSS JOIN runs above ON above.root_id = part.own
+      CROSS JOIN runs h ON h.parent_id = above.id WHERE h.root_id = h.id)
+  SELECT part.root, r.thread_id, r.created_at FROM part CROSS JOIN runs r ON r.root_id = part.own`;
+/**
+ * What runs of other talks have begun in this one: with it came what was known there by then. By the index that holds
+ * these few alone, else each run of a long talk would be looked at.
+ */
+const GIVEN = `SELECT c.id, c.created_at, above.thread_id FROM runs c INDEXED BY runs_given
+  CROSS JOIN runs above ON above.id = c.parent_id
+  WHERE c.thread_id = ?1 AND c.parent_id IS NOT NULL AND c.created_at BETWEEN ?2 AND ?3 AND above.thread_id <> ?1`;
+
+/**
+ * Where a device had a word that the owner has not called theirs, or has said is not (R-541). A word reaches its talk,
+ * each talk that has a part in the same work, whose results come back to it, and each to which work was given from there
+ * afterwards, up to a reset. What a bot answered to such words still stands there.
  *
  * With "This was not me" that ends: a run that begins after it is given the talk without those words, and without what was
  * answered after them (`entriesFromRows`). A run that had begun before keeps what it was given.
@@ -56,21 +75,17 @@ export class Strangers {
     const works: Known['works'] = new Map();
     const roots = [...new Set(words.flatMap((w) => w.root ?? []))];
     if (roots.length > 0)
-      for (const row of r
-        .prepare(
-          'SELECT thread_id, root_id, created_at FROM runs WHERE root_id IN (SELECT value FROM json_each(?))',
-        )
-        .all([JSON.stringify(roots)])) {
+      for (const row of r.prepare(WORKS).all([JSON.stringify(roots)])) {
         const thread = String(row['thread_id']);
         const there = works.get(thread) ?? [];
-        there.push({ root: String(row['root_id']), begun: Number(row['created_at']) });
+        there.push({ root: String(row['root']), begun: Number(row['created_at']) });
         works.set(thread, there);
       }
     return (this.#known = { words, works });
   }
 
-  /** The words that a talk holds at a time, since its last reset before that. */
-  #in(thread: string, until: number): Word[] {
+  /** The words that a talk holds at a time, since its last reset before that. `seen`: the runs that were looked at. */
+  #in(thread: string, until: number, seen = new Set<string>()): Word[] {
     const { words, works } = this.#all();
     if (words.length === 0) return [];
     // The first session of a chat begins after the words that began the chat, so its time says nothing.
@@ -85,10 +100,17 @@ export class Strangers {
     const roots = new Set(
       (works.get(thread) ?? []).flatMap((w) => (w.begun >= since && w.begun <= until ? [w.root] : [])),
     );
-    return words.filter(
+    const said = words.filter(
       (w) =>
         w.at <= until && ((w.thread === thread && w.at >= since) || (w.root !== null && roots.has(w.root))),
     );
+    for (const c of this.#r.prepare(GIVEN).all([thread, since, until])) {
+      const id = String(c['id']);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      said.push(...this.#in(String(c['thread_id']), Number(c['created_at']), seen));
+    }
+    return said;
   }
 
   /**
