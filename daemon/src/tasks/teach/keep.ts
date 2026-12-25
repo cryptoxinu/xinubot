@@ -822,7 +822,10 @@ function checkTitles(view: HomeView | null, bot: string, files: readonly HomeFil
 /** Whether this message brought a new value for an item that was there. */
 const isNewValue = (r: Reader, messageId: string, item: string): boolean => {
   const how = r
-    .prepare('SELECT how FROM vault_takes WHERE source = ? AND item_id = ?')
+    .prepare(
+      `SELECT k.how FROM vault_takes k JOIN vault_versions v ON v.item_id = k.item_id AND v.version = k.version
+       WHERE k.source = ? AND k.item_id = ? AND v.offered IS NULL`,
+    )
     .get([messageId, item])?.['how'];
   return how === 'version' || how === 'pending';
 };

@@ -21,8 +21,8 @@ struct ReceiptView: View {
       }
       if let words = TaskWords.receipt(receipt) {
         QuietLine(
-          line: MessageLine(words, undo: TaskWords.undo(receipt, bot: bot.slug)), isOwners: false,
-          stage: stage)
+          line: MessageLine(words, undo: TaskWords.act(receipt, bot: bot.slug)), isOwners: false,
+          stage: stage, act: receipt.change == .offered ? .use : .undo)
       }
     }
     .accessibilityElement(children: .contain).accessibilityIdentifier("receipt")

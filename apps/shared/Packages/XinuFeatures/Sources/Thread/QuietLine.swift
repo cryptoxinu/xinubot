@@ -9,12 +9,21 @@ struct QuietLine: View {
   /// Below a bubble on the right.
   let isOwners: Bool
   let stage: Stage
-  @State private var isUndone = false
+  var act = Act.undo
+  @State private var isDone = false
+
+  /// What the tap does, and what stands there afterwards.
+  enum Act: String {
+    case undo, use
+
+    var title: LocalizedStringKey { self == .undo ? "Undo" : "Use this one" }
+    var done: LocalizedStringKey { self == .undo ? "Undone" : "Done" }
+  }
 
   var body: some View {
     HStack(spacing: Space.s) {
-      if isUndone {
-        Text("Undone").accessibilityIdentifier("line.undone")
+      if isDone {
+        Text(act.done).accessibilityIdentifier("line.\(act == .undo ? "undone" : "used")")
       } else {
         if let route = line.opens {
           Button {
@@ -29,7 +38,7 @@ struct QuietLine: View {
           words
         }
         if let change = line.undo {
-          FootButton("Undo", id: "line.undo") { send(change) }
+          FootButton(act.title, id: "line.\(act.rawValue)") { send(change) }
         }
       }
     }
@@ -51,7 +60,7 @@ struct QuietLine: View {
         } else {
           try await stage.host.queue(change)
         }
-        isUndone = true
+        isDone = true
       } catch { stage.problem = Words.problem(error) }
     }
   }

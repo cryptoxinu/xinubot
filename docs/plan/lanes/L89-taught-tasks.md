@@ -432,7 +432,8 @@ tools/fixtures/travel-sites/ (the kit of R-389 on L16's fixture web)
 | suite `task-routes` of `live.yml` | live, costs money | 200 sentences with a real model in the loop: at least 190 in their home, 0 where code was sure and wrong (R-374, R-529). `route.live.ts <file>` takes another set |
 | `sure-is-earned` | unit | over all sets and some thousands of made sentences with fillers and typing errors: 0 where code is sure and wrong; how often it hands over is only reported |
 | `beside` | unit | 5,000 messages of two and three sentences: 0 where code is sure and wrong; dictated text is never a teaching |
-| `taken-back`, `replaced`, `newer-rule` | integration, the whole daemon | an undo needs words that ask for it; a pasted mail changes no password, and a replaced one is said and comes back; one rule for one matter |
+| `dictated` | integration, the whole daemon | 40 plain teachings after each kind of frame: each is heard, none is blanked |
+| `taken-back`, `replaced`, `of-others`, `newer-rule` | integration, the whole daemon | an undo needs words that ask for it; 55 ways to say it take back what came directly before; 44 texts of other people change no password and each is offered, 40 of the owner's own change it at once; a replaced one is said and comes back; one rule for one matter |
 | `ordinary-work`, `tainted`, `talked-of`, `not-lost`, `secret-in-task` | integration, the whole daemon | work on a thing with the name of a task is work; after a page was read whatever takes away asks; "that" means the answer before it; nothing that was taught is lost without a word; a password is an item of its site and is never shown |
 | `tasks.purge` | integration, the whole daemon | after a full purge with the places of the home no table, event, file, stored file or git object holds a word of what was taught (R-528) |
 | `one-question` | integration | missing inputs come on one card; a second question is refused by code; every value has a source |

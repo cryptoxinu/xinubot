@@ -58,7 +58,7 @@ enum TaskWords {
     let name = receipt.title
     return switch receipt.change {
     // The words over it have said all: only "Undo" stands there.
-    case .learnt, .replaced: ""
+    case .learnt, .replaced, .offered: ""
     case .changed: name.map { "\($0) changed" } ?? "Changed"
     case .pickedUp: name.map { "Picked up as \($0)" } ?? "Picked up"
     case .removed: name.map { "\($0) removed" } ?? "Removed"
@@ -67,15 +67,21 @@ enum TaskWords {
     }
   }
 
-  static func undo(_ receipt: ReceiptBlock, bot: Slug) -> Mutation? {
-    if receipt.change == .replaced { return olderValue(receipt) }
+  /// What the tap under the line does: "Undo", or "Use this one" where other people's words gave a value.
+  static func act(_ receipt: ReceiptBlock, bot: Slug) -> Mutation? {
+    if receipt.change == .replaced {
+      return ofValue(receipt, "put-back", ["valueOnly": .bool(true)])
+    }
+    if receipt.change == .offered { return ofValue(receipt, "use") }
     guard let version = receipt.version else { return nil }
     let route = receipt.task.map { "POST /tasks/\(bot)/\($0)/undo" } ?? "POST /rules/\(bot)/undo"
     return Mutation(kind: .other, route: route, body: ["version": .string(version)])
   }
 
-  /// A thing in the vault has a newer value: the one before it holds again, and the message that gave it stays.
-  private static func olderValue(_ receipt: ReceiptBlock) -> Mutation? {
+  /// Of a thing in the vault, by the message or the card that gave the value. The message itself stays as it is.
+  private static func ofValue(
+    _ receipt: ReceiptBlock, _ act: String, _ more: JSONObject = [:]
+  ) -> Mutation? {
     guard let item = receipt.item else { return nil }
     let source: [String: JSONValue]
     if let message = receipt.messageId {
@@ -86,7 +92,6 @@ enum TaskWords {
       return nil
     }
     return Mutation(
-      kind: .other, route: "POST /vault/items/\(item)/put-back",
-      body: source.merging(["valueOnly": .bool(true)]) { $1 })
+      kind: .other, route: "POST /vault/items/\(item)/\(act)", body: source.merging(more) { $1 })
   }
 }

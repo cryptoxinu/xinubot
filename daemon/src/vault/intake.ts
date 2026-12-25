@@ -13,7 +13,7 @@ import { XinuError } from '../errors.ts';
 import type { Helper } from '../helper/client.ts';
 import { idMaker } from '../ids.ts';
 import type { Logger } from '../log.ts';
-import { ownWords } from '../memory/pass/own-words.ts';
+import { sentencesOf } from '../memory/pass/own-words.ts';
 import { sitesIn } from '../policy/named-sites.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { PLACEHOLDERS, placeholder } from '../redact/patterns.ts';
@@ -28,6 +28,7 @@ import { type Kind, KINDS } from './kinds.ts';
 import { type Found, leftIn, recognise, signInCodes } from './recognise.ts';
 import { fileNameInShort } from './short.ts';
 import { atMost, isAddress, isStrong } from './text.ts';
+import { isAnnounced, isTheirOwn, ownTexts } from './theirs.ts';
 
 /*
  * The one module of the daemon that holds a value on its way in (rule 21). It keeps none: a value lives as long as the
@@ -94,8 +95,14 @@ const CODE = placeholder('one_time_code');
 FAULT: defineFaultPoints('intake', ['intake.before_seal', 'intake.after_seal']);
 
 /** "No sorry, 9043": the next version of exactly the item that the message before it gave, and never one more. */
-function corrected(groups: Gathered[], texts: readonly string[], last: Earlier | undefined): Gathered[] {
-  if (last?.item === undefined || !texts.some(isCorrection)) return groups;
+function corrected(
+  groups: Gathered[],
+  { texts, own }: { texts: readonly string[]; own: readonly string[] },
+  last: Earlier | undefined,
+): Gathered[] {
+  // What somebody else puts right does not put right what the owner gives beside it.
+  const said = groups[0]?.isTheirs === true ? texts : own;
+  if (last?.item === undefined || !said.some(isCorrection)) return groups;
   const [first, ...more] = withoutWrong(groups, texts);
   if (first === undefined) return groups;
   if (first.kind !== last.kind || !mayBeNamed(first.title, last.title)) return groups;
@@ -177,8 +184,14 @@ export class Intake {
         ? { ...g, title: before.title }
         : g,
     );
-    groups = corrected(groups, texts, last);
-    if (file === undefined) groups = this.#ofTasks(input.thread, blocks, groups);
+    if (file === undefined) {
+      const own = this.#ownTexts(input.thread, blocks);
+      const isOpen = before !== undefined && !before.gave;
+      groups = groups.map((g) =>
+        g.places.every((p) => isTheirOwn(p, texts, own, isOpen)) ? g : { ...g, isTheirs: true },
+      );
+      groups = this.#ofTasks(input.thread, { texts, own }, corrected(groups, { texts, own }, last));
+    }
     if (groups.length === 0 && how.whole === true) groups = whole(texts, codes);
     const removed = codes.flatMap((list, block) => list.map((c) => ({ ...c, block })));
     const gone = removed.filter((c) => !groups.some((g) => g.places.some((p) => overlaps(p, c))));
@@ -190,27 +203,42 @@ export class Intake {
     return { ...written, codes: gone.length, renamed, net, stamp };
   }
 
+  #ownTexts(thread: string, blocks: readonly MessageBlock[]): string[] {
+    const isTheirs = this.#o.store().readTx((r) => isAnnounced(r, thread, this.#o.clock.now()));
+    return isTheirs
+      ? blocks.map((b) => (b.type === 'text' ? ' '.repeat(b.text.length) : ''))
+      : ownTexts(blocks);
+  }
+
   /**
    * "Change Award fares: the password is ...": it is of the site of that task, and "Change Award fares" is no name for it.
-   * Only what the owner typed or spoke can say so. The same words in a mail that they paste are of whoever wrote it, and
-   * would put a value of theirs in the place of the owner's (R-529).
+   * Only what the owner typed or spoke can say so. The same words in a mail that they paste are of whoever wrote it: they
+   * only name the item that the value is offered for (R-529).
    */
-  #ofTasks(thread: string, blocks: readonly MessageBlock[], groups: Gathered[]): Gathered[] {
+  #ofTasks(
+    thread: string,
+    { texts, own }: { texts: readonly string[]; own: readonly string[] },
+    groups: Gathered[],
+  ): Gathered[] {
     const { itemOfTask, store, log } = this.#o;
     if (itemOfTask === undefined || groups.length === 0) return groups;
-    const own = blocks.map((b) => (b.type === 'text' ? ownWords([b]) : ''));
-    const isOwn = (g: Gathered): boolean =>
-      g.places.every((p) => /\S/.test(own[p.block]?.slice(p.start, p.end) ?? ''));
     const from = (block: number): number =>
       Math.min(...groups.flatMap((g) => g.places.filter((p) => p.block === block).map((p) => p.start)));
     try {
       return store().readTx((r) =>
         groups.map((g) => {
           const [first] = g.places;
-          if (first === undefined || g.corrects !== undefined || !isOwn(g)) return g;
+          if (first === undefined || g.corrects !== undefined) return g;
           // Only what stands before every value leaves this module.
-          const before = (own[first.block] ?? '').slice(0, from(first.block));
-          return { ...g, ...itemOfTask(r, { thread, kind: g.kind, before }) };
+          const before = (g.isTheirs === true ? texts : own)
+            .slice(0, first.block + 1)
+            .map((text, block) => text.slice(0, from(block)))
+            .join('\n');
+          const its = (words: string): ReturnType<typeof itemOfTask> =>
+            itemOfTask(r, { thread, kind: g.kind, before: words });
+          if (g.isTheirs !== true) return { ...g, ...its(before) };
+          const corrects = its(before)?.corrects ?? its(lastSentence(before))?.corrects;
+          return corrects === undefined ? g : { ...g, corrects };
         }),
       );
     } catch (e) {
@@ -245,9 +273,14 @@ export class Intake {
     const newId = idMaker(this.#o.clock);
     const { outlines, known, stamp } = this.#o.store().readTx((r) => {
       const sites = { here: sitesHere(blocks, groups), before: lastSite(r, input.thread) };
-      const outlines = groups.map((g) => outlineOf(g, texts, sites));
+      const named = { here: sitesHere(asTyped(blocks), groups), before: undefined };
+      const outlines = groups.map((g): Outline => {
+        const o = outlineOf(g, texts, sites);
+        const theirSite = g.isTheirs === true ? outlineOf(g, texts, named).site : undefined;
+        return theirSite === undefined ? o : { ...o, theirSite };
+      });
       if (file !== undefined) return { outlines, known: [], stamp: null };
-      return { outlines, ...knownFor(r, input.space, outlines) };
+      return knownFor(r, input.space, outlines);
     });
     const parts = groups.map((g, i): VaultSealItem => sealItem(g, texts, newId('itm'), known[i] ?? []));
     FAULT: await faultAt('intake.before_seal');
@@ -508,6 +541,7 @@ function outlineOf(
     ...{ kind: g.kind, hint, plain: plainFields },
     title: g.title !== '' ? g.title : site !== undefined ? siteName(site) : (brand ?? ''),
     ...(g.corrects === undefined ? {} : { corrects: g.corrects }),
+    ...(g.isTheirs === true ? { isTheirs: true } : {}),
     ...(site === undefined ? {} : { site, isSiteSaid: site === g.site || sites.here.includes(site) }),
   };
 }
@@ -534,6 +568,12 @@ function sitesHere(blocks: readonly MessageBlock[], groups: readonly Gathered[])
   });
   return [...new Set(sites)];
 }
+/** What a text ends with, without the sign of a quoted line: a mail names a task in the middle of its words. */
+const lastSentence = (text: string): string =>
+  (sentencesOf(text.replace(/^[ \t]*>+[ \t]?/gmu, '')).at(-1)?.text ?? '') + ' ';
+/** The same words as if nobody had copied them: a mail that names a site names it, whoever wrote it. */
+const asTyped = (blocks: readonly MessageBlock[]): MessageBlock[] =>
+  blocks.map((b) => (b.type === 'text' ? { type: 'text', text: b.text, inputKind: 'typed' } : b));
 const isSameName = (title: string, host: string): boolean =>
   host
     .split('.')

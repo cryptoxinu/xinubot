@@ -1,7 +1,7 @@
 import type { MessageBlock } from '@xinu/proto';
 import type { SqlDriver, Tx } from '../store/index.ts';
 import { chip } from './chip.ts';
-import { type SealedItem, type Source } from './items.ts';
+import { type SealedItem, type Source, isOffered } from './items.ts';
 import { type Kind, KINDS } from './kinds.ts';
 
 type Receipt = Extract<MessageBlock, { type: 'receipt' }>;
@@ -31,17 +31,30 @@ export function theirs(kind: Kind, title: string): string {
 
 /**
  * Whoever gives a new value for a thing that has one is told so by code, whatever a model or a task says beside it: a
- * value that was not meant for it would be lost without a word (R-529). Undo puts the older one back in force.
+ * value that was not meant for it would be lost without a word (R-529). Undo puts the older one back in force. What
+ * other people's words gave for it is only offered.
  */
 export function tellReplaced(
   t: Tx,
-  o: { source: Source; threadId: string; items: readonly SealedItem[] },
+  o: {
+    source: Source;
+    threadId: string;
+    items: readonly Pick<SealedItem, 'item' | 'kind' | 'how' | 'isTheirs'>[];
+  },
 ): void {
   const blocks = o.items.flatMap((s): MessageBlock[] => {
     const shown = chip(t, s.item);
     if (shown === null || (s.how !== 'version' && s.how !== 'pending')) return [];
     // The name as the stand-in in his words has it: the user can say more than the title does.
     const it = theirs(s.kind, `${shown.title}, ${shown.hint.user ?? ''}`);
+    if (isOffered(s)) {
+      const place = 'messageId' in o.source ? 'message' : 'answer';
+      const isMany = s.kind === 'bank' || s.kind === 'recovery';
+      const other = it.replace(/^your /u, isMany ? 'are other ' : 'is another ');
+      const text = `There ${other} in this ${place}. I kept yours.`;
+      const offer: Receipt = { type: 'receipt', change: 'offered', item: s.item, ...o.source, lines: [] };
+      return [{ type: 'text', text }, offer];
+    }
     const text =
       s.how === 'version'
         ? `${it.charAt(0).toUpperCase()}${it.slice(1)} was replaced.`

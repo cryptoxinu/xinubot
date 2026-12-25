@@ -465,6 +465,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "BlobAnswer": BlobAnswer.self,
   "PushRequest": PushRequest.self,
   "VaultPutBackRequest": VaultPutBackRequest.self,
+  "VaultUseRequest": VaultUseRequest.self,
   "VaultPutBackAnswer": VaultPutBackAnswer.self,
   "VaultForgetAnswer": VaultForgetAnswer.self,
   "VaultSaveRequest": VaultSaveRequest.self,

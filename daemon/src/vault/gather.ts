@@ -22,6 +22,8 @@ export interface Gathered {
   person?: string;
   /** The item that this puts right. */
   corrects?: string;
+  /** Other people's words gave it, so it replaces nothing by itself (R-529). */
+  isTheirs?: boolean;
   /** Where it is used, when that is known by something else than the words of the message. */
   site?: string;
 }

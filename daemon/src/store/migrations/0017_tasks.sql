@@ -1,3 +1,6 @@
+-- 1: other people's words gave this value (R-529). It lies beside the one in force until the owner taps "Use this one".
+ALTER TABLE vault_versions ADD COLUMN offered INTEGER CHECK (offered = 1);
+
 -- Tasks the owner teaches: which of their sentences were handled and where they went, and what each run made of a task.
 -- Rules: docs/plan/lanes/L89-taught-tasks.md.
 

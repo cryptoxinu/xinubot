@@ -284,7 +284,7 @@ public struct ReceiptLine: Codable, Sendable, Equatable {
   }
 }
 
-/// Under a short answer that says what a bot learnt: the quiet line with its Undo, made by code (R-371). version is a change id; without it nothing was changed and there is nothing to undo. Without task it is of a rule, and of a task that is gone it takes back the removal. replaced is of the vault: item got a newer value from messageId or cardId, and Undo puts the older one back in force.
+/// Under a short answer that says what a bot learnt: the quiet line with its Undo, made by code (R-371). version is a change id; without it nothing was changed and there is nothing to undo. Without task it is of a rule, and of a task that is gone it takes back the removal. replaced is of the vault: item got a newer value from messageId or cardId, and Undo puts the older one back in force. offered is of the vault as well: other people's words gave another value for item, the owner's own holds, and the app offers "Use this one".
 public struct ReceiptBlock: Codable, Sendable, Equatable {
   public let type: String
   public var change: Change
@@ -334,9 +334,10 @@ public struct ReceiptBlock: Codable, Sendable, Equatable {
     case removed
     case rule
     case replaced
+    case offered
     case unknown(String)
 
-    public static let known: [Self] = [.learnt, .changed, .pickedUp, .undone, .removed, .rule, .replaced]
+    public static let known: [Self] = [.learnt, .changed, .pickedUp, .undone, .removed, .rule, .replaced, .offered]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -347,6 +348,7 @@ public struct ReceiptBlock: Codable, Sendable, Equatable {
       case "removed": self = .removed
       case "rule": self = .rule
       case "replaced": self = .replaced
+      case "offered": self = .offered
       default: self = .unknown(rawValue)
       }
     }
@@ -360,6 +362,7 @@ public struct ReceiptBlock: Codable, Sendable, Equatable {
       case .removed: "removed"
       case .rule: "rule"
       case .replaced: "replaced"
+      case .offered: "offered"
       case .unknown(let value): value
       }
     }

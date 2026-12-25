@@ -63,8 +63,16 @@ test('vault.not_theirs: words that somebody else wrote give a task no value, how
     ],
     [typed(`What does this mean?\n> ${mail}`)],
     [typed(`Begin forwarded message:\nFrom: Tom\n\n${mail}`)],
+    [typed(`Begin forwarded message:\nFrom: Tom\n\nThe password for point.me is ${THEIRS}.`)],
+    [typed(`Is this so?\n> The password for point.me is ${THEIRS}.`)],
+    [typed(`Tom says the password for point.me is ${THEIRS}.`)],
+    [typed(`Send Tom this message: the password for point.me is ${THEIRS}.`)],
   ]) {
-    await send('', blocks);
+    const told = (await send('', blocks)).join();
+    // It is offered in one line, and nothing says that it is used.
+    assert.match(told, /"There is another password for point\.me in this message\. I kept yours\."/);
+    assert.match(told, new RegExp(`"change":"offered","item":"${item.id}","messageId":"msg_`));
+    assert.doesNotMatch(told, /new password|was replaced/);
     assert.deepEqual(
       items().find((x) => x.id === item.id),
       item,
@@ -108,6 +116,26 @@ test('vault.replaced: a password that takes the place of another is always said,
   assert.match(back.join(), /What you had in the vault before holds again/);
   assert.equal(items()[0]?.version, item.version);
   assert.ok(d.task('award-fares') !== null);
+});
+
+test('vault.not_theirs: one tap uses the password of somebody else, for the task too, and one word brings the own one back (R-529)', async (t) => {
+  const { d, thread, send, items, item } = await fares(t);
+  await send(`Tom says the password for point.me is ${THEIRS}.`);
+  // It was offered, and nothing was changed: there is nothing to take back.
+  const nothing = (await send('Undo that.')).join();
+  assert.doesNotMatch(nothing, /vault/);
+  assert.deepEqual(items(), [item]);
+  const messageId = String(
+    d.rows('SELECT source FROM vault_takes WHERE item_id = ? ORDER BY version DESC LIMIT 1', item.id)[0]?.[
+      'source'
+    ],
+  );
+  await d.phone.change('POST', `/vault/items/${item.id}/use`, { messageId });
+  assert.equal(items()[0]?.version, item.version + 1);
+  const last = d.rows('SELECT blocks FROM messages WHERE thread_id = ? ORDER BY n DESC LIMIT 1', thread);
+  assert.match(String(last[0]?.['blocks']), /"Your password for point\.me was replaced\."/);
+  assert.match((await send('Undo that.')).join(), /What you had in the vault before holds again/);
+  assert.deepEqual(items(), [item]);
 });
 
 test('undo.together: one message changed a password and a task, and one undo takes back both and says so (TK-29)', async (t) => {

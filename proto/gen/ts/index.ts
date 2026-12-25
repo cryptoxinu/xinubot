@@ -1178,10 +1178,10 @@ export interface ReceiptLine {
   say?: string;
 }
 
-/** Under a short answer that says what a bot learnt: the quiet line with its Undo, made by code (R-371). version is a change id; without it nothing was changed and there is nothing to undo. Without task it is of a rule, and of a task that is gone it takes back the removal. replaced is of the vault: item got a newer value from messageId or cardId, and Undo puts the older one back in force. */
+/** Under a short answer that says what a bot learnt: the quiet line with its Undo, made by code (R-371). version is a change id; without it nothing was changed and there is nothing to undo. Without task it is of a rule, and of a task that is gone it takes back the removal. replaced is of the vault: item got a newer value from messageId or cardId, and Undo puts the older one back in force. offered is of the vault as well: other people's words gave another value for item, the owner's own holds, and the app offers "Use this one". */
 export interface ReceiptBlock {
   type: "receipt";
-  change: "learnt" | "changed" | "picked_up" | "undone" | "removed" | "rule" | "replaced";
+  change: "learnt" | "changed" | "picked_up" | "undone" | "removed" | "rule" | "replaced" | "offered";
   version?: string;
   item?: ItemId;
   messageId?: MessageId;
@@ -1768,11 +1768,11 @@ export interface RecordChanged {
   rev: number;
 }
 
-/** An item was made, got a new version, or was given once more. `messageId` or `cardId` says where it stood. */
+/** An item was made, got a new version, or was given once more. offered: other people's words gave a value for it, which is not in force. `messageId` or `cardId` says where it stood. */
 export interface VaultSaved {
   chip: VaultChip;
   version: number;
-  how: "new" | "version" | "same" | "pending";
+  how: "new" | "version" | "same" | "pending" | "offered";
   messageId?: MessageId;
   cardId?: CardId;
   blockIndex?: number;
@@ -3187,6 +3187,13 @@ export interface VaultPutBackRequest {
   valueOnly?: boolean;
 }
 
+/** "Use this one": the value that other people's words in this message or card gave for the item takes the place of the owner's own. */
+export interface VaultUseRequest {
+  clientOpId: ClientOpId;
+  messageId?: MessageId;
+  cardId?: CardId;
+}
+
 export interface VaultPutBackAnswer {
   runId?: RunId;
 }
@@ -4508,6 +4515,7 @@ export const ROUTES = {
   "POST /push/register": {"method":"POST","path":"/push/register","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "WS /computer/{id}": {"method":"WS","path":"/computer/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /vault/items/{id}/put-back": {"method":"POST","path":"/vault/items/{id}/put-back","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /vault/items/{id}/use": {"method":"POST","path":"/vault/items/{id}/use","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/items/{id}/forget": {"method":"POST","path":"/vault/items/{id}/forget","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/save": {"method":"POST","path":"/vault/save","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /secrets/{name}": {"method":"POST","path":"/secrets/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

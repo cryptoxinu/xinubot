@@ -819,10 +819,10 @@ export interface ReceiptLine {
   say?: string;
 }
 
-/** Under a short answer that says what a bot learnt: the quiet line with its Undo, made by code (R-371). version is a change id; without it nothing was changed and there is nothing to undo. Without task it is of a rule, and of a task that is gone it takes back the removal. replaced is of the vault: item got a newer value from messageId or cardId, and Undo puts the older one back in force. */
+/** Under a short answer that says what a bot learnt: the quiet line with its Undo, made by code (R-371). version is a change id; without it nothing was changed and there is nothing to undo. Without task it is of a rule, and of a task that is gone it takes back the removal. replaced is of the vault: item got a newer value from messageId or cardId, and Undo puts the older one back in force. offered is of the vault as well: other people's words gave another value for item, the owner's own holds, and the app offers "Use this one". */
 export interface ReceiptBlock {
   type: "receipt";
-  change: "learnt" | "changed" | "picked_up" | "undone" | "removed" | "rule" | "replaced" | "unknown";
+  change: "learnt" | "changed" | "picked_up" | "undone" | "removed" | "rule" | "replaced" | "offered" | "unknown";
   version?: string;
   item?: ItemId;
   messageId?: MessageId;
@@ -1409,11 +1409,11 @@ export interface RecordChanged {
   rev: number;
 }
 
-/** An item was made, got a new version, or was given once more. `messageId` or `cardId` says where it stood. */
+/** An item was made, got a new version, or was given once more. offered: other people's words gave a value for it, which is not in force. `messageId` or `cardId` says where it stood. */
 export interface VaultSaved {
   chip: VaultChip;
   version: number;
-  how: "new" | "version" | "same" | "pending" | "unknown";
+  how: "new" | "version" | "same" | "pending" | "offered" | "unknown";
   messageId?: MessageId;
   cardId?: CardId;
   blockIndex?: number;
@@ -2826,6 +2826,13 @@ export interface VaultPutBackRequest {
   messageId?: MessageId;
   cardId?: CardId;
   valueOnly?: boolean;
+}
+
+/** "Use this one": the value that other people's words in this message or card gave for the item takes the place of the owner's own. */
+export interface VaultUseRequest {
+  clientOpId: ClientOpId;
+  messageId?: MessageId;
+  cardId?: CardId;
 }
 
 export interface VaultPutBackAnswer {
@@ -4427,6 +4434,7 @@ export interface ReceivedTypes {
   "BlobAnswer": BlobAnswer;
   "PushRequest": PushRequest;
   "VaultPutBackRequest": VaultPutBackRequest;
+  "VaultUseRequest": VaultUseRequest;
   "VaultPutBackAnswer": VaultPutBackAnswer;
   "VaultForgetAnswer": VaultForgetAnswer;
   "VaultSaveRequest": VaultSaveRequest;

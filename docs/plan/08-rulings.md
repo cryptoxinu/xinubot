@@ -6774,7 +6774,10 @@ its best guess, and of the sentences that nobody had shown it one in eight went 
    **A sentence is read with its neighbours.** It is sure only when each of the others in the message is small talk, a
    step that joins on, or itself sure. A question, a request, "Not today." or a text that was pasted beside it sends the
    message to the model. What follows "translate the next sentence", "write on the card:" or "send Tom the following" is
-   a text for somebody else: it teaches nothing, and the model cannot make it teach either.
+   a text for somebody else: it teaches nothing, and the model cannot make it teach either. That holds for the dictated
+   text alone: the next sentence, or a quoted text as a whole. What follows it may still be of it, so it goes to the model
+   with that mark, and the model decides. After "Forward the next invoice to Ida." the next message is read like any other.
+   No plain teaching disappears without a word.
 2. **What is left goes to the model that answers, in the turn that it runs anyway.** The note beside the message lists
    those sentences with what code takes them for and the tasks that there are. The model answers with `skill.teach`: the
    message, the number of the sentence, `as` (what it is) and `task`. It can still pass no word (R-373, point 2, is
@@ -6786,10 +6789,14 @@ its best guess, and of the sentences that nobody had shown it one in eight went 
    a rename, passes one function, which compares the files before and after. In a thread that has read text from outside
    it asks with a card; otherwise it is done at once, with Undo. There the model can also add nothing by itself: what
    code is not sure of is asked with a card too. An `undo` of the model is held against his words like a removal:
-   "Cancel my trip to Rome." and "Good night." take nothing back, and where they may mean it a card asks.
+   "Cancel my trip to Rome." and "Good night." take nothing back, and where they may mean it a card asks. When the change
+   came directly before, any words of taking back are enough ("Can we undo that?", "never mind that rule"). One undo takes
+   back all that the last answer changed, and says each of it.
 5. **A value or a rule that takes the place of another says so.** Only words that he typed or spoke himself can change
-   the password of a task; words that he pasted, quoted, attached or passed on never do. Whichever way a newer value
-   comes, code says "Your password for point.me was replaced.", with Undo. Of the matters that can have one answer only
+   the password of a task; words that he pasted, quoted, attached or passed on never do, nor "Tom says ..." and a text that he
+   dictates. A value alone that he pasted into his own sentence is his. What other people's words give for a thing that the
+   vault has is kept beside it and offered: "There is another password for point.me in this message. I kept yours.", with
+   "Use this one". Whichever way a newer value comes, code says "Your password for point.me was replaced.", with Undo. Of the matters that can have one answer only
    (the language, the length of an answer, the form of address and his name) the newer rule ends the older one, says
    which one that was, and one Undo brings both back to what they were.
 6. The figure that counts is "sure and wrong", and it must be 0 over the builder's sentences, over some thousands that a
@@ -6797,7 +6804,7 @@ its best guess, and of the sentences that nobody had shown it one in eight went 
    How often code hands over is only reported. The 190 of 200 of R-374 are judged with the model in the loop
    (`live.yml`, suite `task-routes`).
 
-Tests: `sure-is-earned`, `beside`, `ordinary-work`, `tainted`, `taken-back`, `replaced`, `newer-rule`,
+Tests: `sure-is-earned`, `beside`, `ordinary-work`, `tainted`, `dictated`, `taken-back`, `replaced`, `of-others`, `newer-rule`,
 `teach-from-outside` (ST-240, ST-241).
 
 **R-534. What a program was started with is closed by the rules of each sandbox.** An audit read a planted key out of

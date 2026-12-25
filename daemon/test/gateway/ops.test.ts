@@ -104,6 +104,11 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
       const { messageId } = await x.say(g.thread(), 'the door code is 4471');
       return [`/vault/items/${x.items().find((i) => i.kind === 'code')?.id}/put-back`, { messageId }];
     },
+    'POST /vault/items/{id}/use': async () => {
+      await x.say(g.thread(), 'my password for https://point.me is marmaladejar7');
+      const { messageId } = await x.say(g.thread(), '> my password for https://point.me is kettledrum55');
+      return [`/vault/items/${x.items().find((i) => i.kind === 'login')?.id}/use`, { messageId }];
+    },
     'POST /vault/items/{id}/forget': async () => {
       await x.say(g.thread(), 'the alarm code is 9082');
       const item = x.items().find((i) => i.kind === 'code' && i.state !== 'removed');

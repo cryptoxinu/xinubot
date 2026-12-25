@@ -493,7 +493,7 @@ export function saved(
   messageId?: string,
 ): void {
   if (receipt?.task === undefined || receipt.version === undefined) return;
-  if (receipt.change === 'rule' || receipt.change === 'replaced') return;
+  if (receipt.change === 'rule' || receipt.change === 'replaced' || receipt.change === 'offered') return;
   t.append({
     ...{ type: 'task.saved', ...(w.threadId === undefined ? {} : { threadId: w.threadId }) },
     payload: {

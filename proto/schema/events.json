@@ -324,14 +324,14 @@
       }
     },
     "VaultSaved": {
-      "description": "An item was made, got a new version, or was given once more. `messageId` or `cardId` says where it stood.",
+      "description": "An item was made, got a new version, or was given once more. offered: other people's words gave a value for it, which is not in force. `messageId` or `cardId` says where it stood.",
       "type": "object",
       "additionalProperties": false,
       "required": ["chip", "version", "how"],
       "properties": {
         "chip": { "$ref": "entities.json#/$defs/VaultChip" },
         "version": { "type": "integer", "minimum": 1 },
-        "how": { "type": "string", "enum": ["new", "version", "same", "pending"] },
+        "how": { "type": "string", "enum": ["new", "version", "same", "pending", "offered"] },
         "messageId": { "$ref": "common.json#/$defs/MessageId" },
         "cardId": { "$ref": "common.json#/$defs/CardId" },
         "blockIndex": { "type": "integer", "minimum": 0 },

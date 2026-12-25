@@ -462,7 +462,7 @@ public struct RecordChanged: Codable, Sendable, Equatable {
   }
 }
 
-/// An item was made, got a new version, or was given once more. `messageId` or `cardId` says where it stood.
+/// An item was made, got a new version, or was given once more. offered: other people's words gave a value for it, which is not in force. `messageId` or `cardId` says where it stood.
 public struct VaultSaved: Codable, Sendable, Equatable {
   public var chip: VaultChip
   public var version: Int
@@ -487,9 +487,10 @@ public struct VaultSaved: Codable, Sendable, Equatable {
     case version
     case same
     case pending
+    case offered
     case unknown(String)
 
-    public static let known: [Self] = [.new, .version, .same, .pending]
+    public static let known: [Self] = [.new, .version, .same, .pending, .offered]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -497,6 +498,7 @@ public struct VaultSaved: Codable, Sendable, Equatable {
       case "version": self = .version
       case "same": self = .same
       case "pending": self = .pending
+      case "offered": self = .offered
       default: self = .unknown(rawValue)
       }
     }
@@ -507,6 +509,7 @@ public struct VaultSaved: Codable, Sendable, Equatable {
       case .version: "version"
       case .same: "same"
       case .pending: "pending"
+      case .offered: "offered"
       case .unknown(let value): value
       }
     }

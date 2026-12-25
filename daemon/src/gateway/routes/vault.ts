@@ -8,6 +8,7 @@ import type {
   VaultPutBackRequest,
   VaultSaveAnswer,
   VaultSaveRequest,
+  VaultUseRequest,
 } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import type { CallContext } from '../../ports.ts';
@@ -16,6 +17,7 @@ import type { SqlDriver, Tx } from '../../store/index.ts';
 import { type KeptWords } from '../../redact/kept.ts';
 import { type TextRange, without } from '../../vault/chip.ts';
 import type { Taken } from '../../vault/intake.ts';
+import { tellReplaced } from '../../vault/replaced.ts';
 import {
   type Source,
   blocksWith,
@@ -28,6 +30,7 @@ import {
   readTake,
   sourceId,
   takeValueBack,
+  useOffered,
 } from '../../vault/items.ts';
 import {
   inFile,
@@ -179,6 +182,19 @@ export function mountVault(p: Parts): void {
       runId === undefined ? {} : { runId },
   });
 
+  mount<RouteInput<VaultUseRequest>, { threadId: string }>('POST /vault/items/{id}/use', {
+    handle(t, { params, body }, c) {
+      const item = params['id'] ?? '';
+      const source = sourceOf(body);
+      const threadId = threadIn(t, source, c.deviceId);
+      const used = useOffered(t, item, source, { audit: h().port('audit'), clock: h().clock });
+      tellReplaced(t, { source, threadId, items: [used] });
+      p.devices.ownerActed(t, c.deviceId);
+      return { status: 200, response: { threadId } };
+    },
+    present: () => ({}),
+  });
+
   mount<RouteInput<Operation>, VaultForgetAnswer & { item: string }>('POST /vault/items/{id}/forget', {
     handle(t, { params }, c) {
       const item = params['id'] ?? '';
@@ -264,7 +280,7 @@ function withoutChip(t: Tx, card: CardRecord, item: string, deviceId: string): v
   t.updateCard(card.id, chips.length > 0 ? { body } : { body, state: 'resolved', resolvedBy: deviceId });
 }
 
-const sourceOf = ({ messageId, cardId }: VaultPutBackRequest): Source =>
+const sourceOf = ({ messageId, cardId }: VaultPutBackRequest | VaultUseRequest): Source =>
   messageId === undefined ? { cardId: cardId ?? '' } : { messageId };
 const spaceIn = (r: Reader, threadId: string): string =>
   String(r.prepare('SELECT space FROM threads WHERE id = ?').get([threadId])?.['space']);

@@ -67,13 +67,13 @@ import XinuSync
     #expect(TaskWords.receipt(block(.pickedUp, "c1", "trip-search")) == "Picked up as Trip search")
     #expect(TaskWords.receipt(block(.undone, "c3", "trip-search")) == nil)
     #expect(
-      TaskWords.undo(block(.changed, "c2", "trip-search"), bot: "atlas")
+      TaskWords.act(block(.changed, "c2", "trip-search"), bot: "atlas")
         == Mutation(
           kind: .other, route: "POST /tasks/atlas/trip-search/undo",
           body: ["version": .string("c2")]))
     #expect(
-      TaskWords.undo(block(.rule, "c4", nil), bot: "atlas")?.route == "POST /rules/atlas/undo")
-    #expect(TaskWords.undo(block(.rule, nil, nil), bot: "atlas") == nil)
+      TaskWords.act(block(.rule, "c4", nil), bot: "atlas")?.route == "POST /rules/atlas/undo")
+    #expect(TaskWords.act(block(.rule, nil, nil), bot: "atlas") == nil)
   }
 
   @Test func aNewerPasswordIsTakenBackByItself() {
@@ -83,17 +83,28 @@ import XinuSync
     // The bot's words have said it: "Your password for point.me was replaced."
     #expect(TaskWords.receipt(block("itm_1", "msg_1", nil)) == "")
     #expect(
-      TaskWords.undo(block("itm_1", "msg_1", nil), bot: "atlas")
+      TaskWords.act(block("itm_1", "msg_1", nil), bot: "atlas")
         == Mutation(
           kind: .other, route: "POST /vault/items/itm_1/put-back",
           body: ["messageId": .string("msg_1"), "valueOnly": .bool(true)]))
     #expect(
-      TaskWords.undo(block("itm_1", nil, "crd_1"), bot: "atlas")
+      TaskWords.act(block("itm_1", nil, "crd_1"), bot: "atlas")
         == Mutation(
           kind: .other, route: "POST /vault/items/itm_1/put-back",
           body: ["cardId": .string("crd_1"), "valueOnly": .bool(true)]))
-    #expect(TaskWords.undo(block("itm_1", nil, nil), bot: "atlas") == nil)
-    #expect(TaskWords.undo(block(nil, "msg_1", nil), bot: "atlas") == nil)
+    #expect(TaskWords.act(block("itm_1", nil, nil), bot: "atlas") == nil)
+    #expect(TaskWords.act(block(nil, "msg_1", nil), bot: "atlas") == nil)
+  }
+
+  /// "There is another password for point.me in this message. I kept yours." and below it "Use this one".
+  @Test func aPasswordOfSomebodyElseIsOffered() {
+    let offer = ReceiptBlock(change: .offered, item: "itm_1", messageId: "msg_1", lines: [])
+    #expect(TaskWords.receipt(offer) == "")
+    #expect(
+      TaskWords.act(offer, bot: "atlas")
+        == Mutation(
+          kind: .other, route: "POST /vault/items/itm_1/use",
+          body: ["messageId": .string("msg_1")]))
   }
 
   @Test func theTaskGoesInFrontOfTheWords() {
