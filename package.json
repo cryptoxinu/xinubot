@@ -25,6 +25,8 @@
     "check:seams": "node tools/check-seams.ts",
     "check:parity": "node tools/check-parity.ts",
     "check:descriptors": "node tools/check-descriptors.ts",
+    "directory:probe": "node tools/directory/probe.ts",
+    "directory:record": "node tools/directory/record.ts",
     "check:vulns": "node tools/src/vulns.ts",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm codegen:check && pnpm check:licences && pnpm check:secrets && pnpm check:leaks && pnpm check:workflows && pnpm check:seams && pnpm check:parity && pnpm check:descriptors && pnpm check:vulns",
     "evals": "node evals/src/runner.ts",
