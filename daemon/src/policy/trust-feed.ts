@@ -27,9 +27,12 @@ export class StoredTrustFeed implements TrustFeed {
   readonly #store: () => Store;
   readonly #clock: Clock;
   readonly #log: Logger;
+  /** A receiver has heard of a key that may count from now on. */
+  readonly #onKeys: () => void;
   readonly #receivers = new Map<string, Receiver>();
 
-  constructor(o: { store: () => Store; clock: Clock; log: Logger }) {
+  constructor(o: { store: () => Store; clock: Clock; log: Logger; onKeys?: () => void }) {
+    this.#onKeys = o.onKeys ?? (() => undefined);
     this.#store = o.store;
     this.#clock = o.clock;
     this.#log = o.log;
@@ -80,16 +83,21 @@ export class StoredTrustFeed implements TrustFeed {
   }
 
   async #deliver(r: Receiver): Promise<void> {
+    let hasKeys = false;
     for (;;) {
       const fresh = this.#store()
         .readTx(trustList)
         .filter((c) => !r.told.has(keyOf(c)));
-      if (fresh.length === 0) return;
+      if (fresh.length === 0) {
+        if (hasKeys) this.#onKeys();
+        return;
+      }
       for (const c of fresh) {
         if (this.#receivers.get(r.id) !== r) throw new XinuError('tool_failed', 'the receiver is gone');
         const late = (): Error => new XinuError('timeout', 'the receiver did not answer');
         await withDeadline(this.#clock, ANSWER_MS, r.send(c), late);
         r.told.add(keyOf(c));
+        hasKeys ||= c.kind === 'device_enrol' || (c.kind === 'key_retired' && c.activates !== undefined);
       }
     }
   }

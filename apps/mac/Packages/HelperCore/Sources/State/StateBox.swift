@@ -43,6 +43,10 @@ public final class StateBox: Sendable {
     try state.withLock { current in
       var next = current
       let result = try change(&next)
+      // The memory of the rules begins with the first key that can sign one.
+      if current.keys.isEmpty, !next.keys.isEmpty {
+        next.policyRules = next.policyRules ?? [:]
+      }
       if next != current {
         try storage.save(JSONEncoder().encode(next))
         current = next
