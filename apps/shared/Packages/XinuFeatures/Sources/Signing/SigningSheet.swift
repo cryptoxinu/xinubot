@@ -323,7 +323,9 @@ struct SigningFoot: View {
       notes
       if case .refused = model.content {
         Pill("Close", size: .large, id: "signing.not_now") { model.dismiss() }
-      } else if model.note != nil {
+      } else if let note = model.note {
+        Text(note).font(Letters.message).foregroundStyle(Tint.ink)
+          .multilineTextAlignment(.center).accessibilityIdentifier("signing.note")
         Pill("Done", size: .large, id: "signing.done") { model.dismiss() }
       } else {
         Pill(size: .large, id: "signing.approve") {
@@ -342,10 +344,6 @@ struct SigningFoot: View {
   }
 
   @ViewBuilder private var notes: some View {
-    if let note = model.note {
-      Text(note).font(Letters.small).foregroundStyle(Tint.text2)
-        .multilineTextAlignment(.center).accessibilityIdentifier("signing.note")
-    }
     if let problem = model.problem {
       Text(problem).font(Letters.small).foregroundStyle(Tint.danger)
         .multilineTextAlignment(.center).accessibilityIdentifier("signing.problem")

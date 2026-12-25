@@ -21,6 +21,17 @@ import XinuProtocol
     #expect(ActionWords.act(content) == pill)
   }
 
+  @Test func thePillsOfTheHouse() {
+    let removed = OwnerBody.houseRemove(
+      OwnerHouseRemove(expiresAt: 0, epoch: 1, deviceId: "", nonce: ""))
+    #expect(OwnerWords.act(removed) == "Remove the house")
+    let harmless = OwnerBody.houseNoHeat(
+      OwnerHouseNoHeat(
+        expiresAt: 0, epoch: 1, deviceId: "", nonce: "", part: "", name: "Desk plug"))
+    #expect(OwnerWords.title(harmless) == "Let Desk plug go on without your signature")
+    #expect(OwnerWords.act(harmless) == "Let it go on")
+  }
+
   /// What the line below the question leaves out has to stand among the facts.
   @Test func thePlaceLeavesNothingOut() throws {
     let plain = try #require(ActionWords.place(["origin": .string("https://shop.example")]))
