@@ -120,7 +120,17 @@ private func checkedPayload(
 /// A grant may never reach further than the action that is shown with it.
 private func check(_ grant: GrantBody?, against content: ActionContent, epoch: Int) throws {
   guard let grant else { return }
-  guard grant.tool == content.tool, grant.operation == content.operation, grant.bot == content.bot,
+  // Of a tool that only reads at a server the question is what that server may be told. The permission is about the
+  // server then, for all its tools that only read, and allows nothing that they do.
+  let tells =
+    grant.operation == "disclose" && grant.toolDigest == nil
+    && content.tool.hasPrefix("mcp:") && content.tool.hasPrefix(grant.tool + ":")
+    && grant.tool.split(separator: ":", omittingEmptySubsequences: false).count == 2
+  let isSameTool =
+    grant.tool == content.tool && grant.operation == content.operation
+    && (grant.toolDigest == nil
+      || content.target["toolDigest"] == grant.toolDigest.map(JSONValue.string))
+  guard tells || isSameTool, grant.bot == content.bot,
     grant.space == content.space, grant.binding == content.binding, grant.epoch == epoch,
     grant.scope == .standing, grant.runId == nil, !grant.coversTainted, !grant.coversDisclosure
   else { throw VerifyError.grantMismatch }
