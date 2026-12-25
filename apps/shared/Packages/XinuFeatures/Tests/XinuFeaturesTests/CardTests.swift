@@ -89,6 +89,25 @@ import XinuSync
     #expect(ids(other, CardStatus(state: .resolved)) == [])
   }
 
+  /// "3 connections need you." leads to them, and is not only answered.
+  @Test func aNoticeOfConnectionsOpensThePage() async {
+    for code in ["connections_need_you", "connection_moved"] {
+      let card = samples.card(Samples.notice("3 connections need you.", code: code, [.open, .ack]))
+      let actions = catalog.actions(card, CardStatus())
+      #expect(actions.map(\.id) == ["open", "ack"])
+      #expect(actions.map(\.style) == [.main, .plain])
+      let stage = Stage(host: HarnessHost(), catalog: catalog)
+      await stage.perform(actions[0].effect, card: card)
+      #expect(stage.surface?.surface == "connections")
+    }
+    let other = Samples.notice("Look at this.", code: "x", [.open])
+    let action = catalog.actions(samples.card(other), CardStatus()).first
+    guard case .answer? = action?.effect else {
+      Issue.record("another notice leads to Connections")
+      return
+    }
+  }
+
   @Test func aLostFileSaysSoAndNothingMore() {
     let blob = String(repeating: "a", count: 64)
     let there = AttachmentBlock(blob: blob, name: "plan.pdf", mediaType: "application/pdf", size: 9)

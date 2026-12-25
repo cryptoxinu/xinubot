@@ -27,6 +27,10 @@ const OTHER_PARTS = new RegExp(
     ...['ledger_\\w+', 'restore_\\w+', 'expired_\\w+'],
   ].join('|')})$)`,
 );
+/** Of a sign-in, its renewal and its move to another space. The tests of Connections kill there. */
+const OF_CONNECTIONS = [
+  ...['exchanged', 'proved', 'slot_stored', 'in_force', 'transferred', 'token_renewed', 'token_stored'],
+];
 const TICK_MS = 5000;
 const TICKS = 60;
 
@@ -175,7 +179,7 @@ async function endOf(w: World): Promise<Required<End> & { runs: string[] }> {
 
 test('composition.fault_each_step: every point of the daemon is one of these', () => {
   const its = faultPoints().filter((p) => !OTHER_PARTS.test(p));
-  assert.deepEqual([...POINTS, ...ELSEWHERE].sort(), its);
+  assert.deepEqual([...POINTS, ...ELSEWHERE, ...OF_CONNECTIONS].sort(), its);
   const named = Object.keys(ENDS).map((k) => k.split(':')[0] ?? '');
   assert.ok(named.every((p) => POINTS.includes(p)));
 });

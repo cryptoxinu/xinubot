@@ -1,0 +1,292 @@
+import type { Json, JsonObject } from '@xinu/proto';
+import type { TokenAddress } from './oauth.ts';
+
+/** Why a connection does not do what it should. The apps have one sentence and one button for each. */
+export const SIGN_IN_FAILURES = [
+  ...(['expired', 'revoked', 'denied_by_owner', 'more_access_needed', 'client_not_accepted'] as const),
+  ...(['issuer_changed', 'server_unreachable', 'key_missing', 'key_rejected', 'not_supported'] as const),
+] as const;
+export type SignInFailure = (typeof SIGN_IN_FAILURES)[number];
+export const CONNECTION_REASONS = [
+  ...SIGN_IN_FAILURES,
+  ...(['admin_must_approve', 'already_connected', 'setup_incomplete', 'restore_not_proven'] as const),
+  // `access_unknown`: the service did not say whether a part is allowed, and no cheap read could tell.
+  ...(['drill_overdue', 'host_permission', 'access_unknown'] as const),
+] as const;
+export type ConnectionReason = (typeof CONNECTION_REASONS)[number];
+
+export type SignInLasts = { days: number; counted: 'from_sign_in' | 'from_last_renewal' };
+export type Use = 'read' | 'read_write';
+export type Choice = 'move' | 'keep' | 'cancel';
+export type Redirect = { kind: 'app_scheme' } | { kind: 'loopback'; port: number };
+
+/** A row of `accounts`. It holds no secret. */
+export interface Account {
+  id: string;
+  space: string;
+  kind: string;
+  label: string;
+  state: 'ok' | 'needs_sign_in' | 'removing';
+  paused: boolean;
+  identityKey: string | null;
+  binding: number;
+  generation: number;
+  rev: number;
+  config: JsonObject;
+  /** Null for a row that no part of Connections made. */
+  connection: ConnectionState | null;
+}
+
+/** `accounts.config.connection`. State, pause flag, identity key, binding and generation are columns. */
+export interface ConnectionState {
+  /** The id of its descriptor or suite. */
+  service: string;
+  /** The number of the slot in force; 0: never connected. A part has the number of its suite. */
+  inForce: number;
+  reason?: ConnectionReason;
+  shown?: string;
+  guide?: string;
+  setupStep?: number;
+  /** Since when it is in this state; of a try that nobody finished: when somebody last went on with it. */
+  since: number;
+  deadlines: { kind: 'sign_in' | 'grant'; at: number }[];
+  lastSync?: number;
+  lastCheck?: number;
+  /** On a part's row: the id of its row of kind `suite`. */
+  suite?: string;
+  /** On a `removing` row: rule 24 without the service, R-141. */
+  localOnly?: true;
+  /** Set by a rollback without a note: no slot is cleaned, R-141. */
+  slotsUnknown?: true;
+  /** On a `removing` row: the identity that it held, so that access which another row uses by now is left alone. */
+  held?: string;
+  /** The owner gave it its name; it does not follow the name at the service. */
+  named?: true;
+  /** What the owner allowed. */
+  use?: Use;
+  /** The one card for the present trouble, so that one which the owner has put away does not come back. */
+  told?: { card: string | null; at: number; of: ConnectionReason | 'ahead' };
+  /** When a sign-in failed whose access could not be ended at the service without ending this connection too. */
+  left?: number;
+  /** Entries of a key service that are no secret, such as an address and a server. */
+  entries?: Record<string, string>;
+}
+
+/** What is being tried, or what is in force. A descriptor never picks a bundle itself. */
+export interface Credentials {
+  token(): Promise<string>;
+  entry(name: string): string | undefined;
+  /** What the service said of the person at the sign-in, read from the id token that came with the access. */
+  claims(): JsonObject | null;
+  /** Ends with a pause or a removal. Every request goes with it: then nothing runs on once the owner reads "Paused". */
+  signal?: AbortSignal;
+}
+
+/** What a `revoke` gets. */
+export interface LastCredentials extends Credentials {
+  /** What the access is renewed with. Unlike the access token it does not run out by itself. */
+  refresh(): string | undefined;
+}
+
+export interface OAuthRequest {
+  use?: Use;
+  scopes?: string[];
+  issuer?: string;
+  resource?: string;
+  /** The server says that it sends `iss` (rule 7). */
+  issAdvertised?: boolean;
+  /** Another way in which this provider may write itself in the id token. */
+  issuerInToken?: string;
+  /** Else the registration comes from the guide. */
+  client?: { kind: 'metadata_document'; url: string } | { kind: 'dynamic' } | { kind: 'own_app' };
+  /** Of a provider whose addresses are published; without them they are read from the metadata of `issuer`. */
+  endpoints?: { authorize: string; token: string; register?: string };
+  /** More that this provider wants to read in the address of the consent. */
+  extra?: Record<string, string>;
+  /** Slack: where the scopes of a person stand in the address, and where the answer holds that person's tokens. */
+  scopeParam?: string;
+  tokensIn?: string;
+  /** The name under which this Mac is entered at the provider for a loopback redirect. */
+  loopbackHost?: '127.0.0.1' | 'localhost';
+  /** The callback of the app. */
+  appCallback?: string;
+}
+
+export interface Identity {
+  service: string;
+  tenant?: string;
+  /** What stays the same for one person at this service, whatever they rename. */
+  principal: string;
+  shown: string;
+  /** Of an organisation, if the service says so. */
+  managed?: boolean;
+  organisation?: string;
+}
+/** Plain text for the owner. It is stored nowhere and no model reads it. */
+export interface Proof {
+  account: string;
+  item: string;
+}
+export interface Entry {
+  name: string;
+  label: string;
+  secret: boolean;
+  default?: string;
+  optional?: boolean;
+}
+export type Allowed = 'yes' | 'no' | 'unknown';
+export type Group = 'mail' | 'calendar' | 'chat' | 'files' | 'apple' | 'models' | 'other';
+
+/** One service. A connector registers one of these and has no screen of its own (R-098). */
+export interface ConnectionDescriptor {
+  id: string;
+  name: string;
+  aliases?: string[];
+  suite?: string;
+  group: Group;
+  accountKind: string;
+  route: 'built_in' | 'mcp' | 'plug_in' | 'browser';
+  signIn: 'oauth' | 'key' | 'code' | 'mac_permission' | 'live_view' | 'none';
+  redirect?: Redirect['kind'];
+  /** The id of its guide. */
+  registration?: string;
+  /**
+   * Pieces of one sentence: "Xinu Bot reads `reads`. It asks you before it `asks`." So `reads` are things ("your mail")
+   * and `asks` are what it does ("sends mail").
+   */
+  can: { reads: string[]; asks: string[] };
+  signInLasts?: SignInLasts;
+  keyPage?: string;
+  entries?: Entry[];
+  oauth?(a: Account, use: Use): OAuthRequest;
+  /** `use`: what was asked for. With `read_write` the answer is `yes` only when the part may write too. */
+  granted?(a: Account, c: Credentials, scopes: string[] | null, use: Use): Promise<Allowed>;
+  identity?(a: Account, c: Credentials): Promise<Identity | null>;
+  proof(a: Account, c: Credentials): Promise<Proof>;
+  health(a: Account, c: Credentials): Promise<ConnectionReason | null>;
+  catchUp?(a: Account): Promise<void>;
+  ownStep?(a: Account, c: Credentials, step: number): Promise<{ url?: string; missing?: string }>;
+  revoke?(a: Account, c: LastCredentials): Promise<void>;
+  stop?(a: Account, reason: string): Promise<void>;
+  forget?(a: Account): Promise<void>;
+  choices?(a: Account): Promise<{ id: string; title: string; kind: string }[]>;
+  removeBy?: string;
+  /** The line under which the page lists this account, when the module knows more of it than its name. */
+  line?(a: Account): string;
+  /** Rows of `accounts.config` beside `connection` that this service begins with. */
+  config?(id: string): JsonObject;
+  /** Shown on the sheet before anything is asked, for example whether a model provider trains on what it gets. */
+  note?: string;
+}
+
+export interface Suite {
+  id: string;
+  name: string;
+  aliases?: string[];
+  registration?: string;
+  redirect: Redirect['kind'];
+  signInLasts?: SignInLasts;
+  removeBy: string;
+  /** Issuer, addresses and the scopes that say who it is. What a part reads, the part adds. */
+  oauth(a: Account): OAuthRequest;
+  identity(a: Account, c: Credentials): Promise<Identity>;
+  revoke?(a: Account, c: LastCredentials): Promise<void>;
+  /** Said on the sheet until an account of it works, for what the owner meets at the first sign-in. */
+  note?: string;
+  /** Said after Work was chosen, until an account of it works there: whom it may need first. */
+  workNote?: string;
+}
+
+export type SetupStep = { say: string } &
+  /** Without an address the owner goes on at the page of the step before. */
+  (
+    | { kind: 'open'; url?: string; run?: never }
+    /** The descriptor's `ownStep` makes the address. */
+    | { kind: 'open'; run: 'own'; url?: never }
+    | { kind: 'copy'; value: string }
+    | { kind: 'enter'; entry: string; secret: boolean; fromFile?: 'google_client_json' }
+    | { kind: 'check'; run: 'registration' | 'reachable' | 'own' }
+    | { kind: 'sign'; key: string }
+    | { kind: 'admin'; request: string }
+  );
+export interface SetupGuide {
+  id: string;
+  name: string;
+  ownedBy: 'personal_account' | 'organisation';
+  /** Whether the owner's other accounts may use what this guide makes (rule 15). */
+  serves: 'several_accounts' | 'one_account';
+  minutes: number;
+  place: string;
+  steps: SetupStep[];
+  /** Tries the values that were entered at the service. Null: they are good. Else one sentence that says what is wrong. */
+  check?(entered: Readonly<Record<string, string>>, at: TokenAddress): Promise<string | null>;
+}
+
+export interface OAuthStart {
+  url: string;
+  state: string;
+  expiresAt: number;
+  show: 'open' | 'code';
+}
+export type SignInAnswer =
+  | { status: 'connected'; proof?: Proof }
+  | {
+      status: 'pending_identity';
+      choiceId: string;
+      why: 'space' | 'other_account';
+      shown: string;
+      /** The space where this account is connected already. Without it, it only looks like one of the other space. */
+      takenIn?: string;
+      until: number;
+      choices: Choice[];
+    };
+/** A check while a guide is open: the step where it stands now, counted from 1, and what is missing. */
+export type GuideAnswer =
+  | { status: 'step'; step: { guide: string; n: number; of: number }; missing?: string; url?: string }
+  | { status: 'ready' };
+
+export type ConnectGuard = (space: string, d: { id: string; group: Group }) => ConnectionReason | null;
+export interface ConnectionSource {
+  /** What it offers. */
+  list(): ConnectionDescriptor[];
+  /** Of a row that exists. */
+  get(a: Account): Promise<ConnectionDescriptor | null> | ConnectionDescriptor | null;
+}
+
+/** The bundle `connector.<account id>`. Only the slot that the row names counts. */
+export interface Bundle {
+  registration?: Record<string, string>;
+  /** Typed, and not tried yet. */
+  entered?: Record<string, string>;
+  slots: Record<string, Slot>;
+}
+export interface Slot {
+  tokens?: Tokens;
+  entries?: Record<string, string>;
+}
+export interface Tokens {
+  access: string;
+  refresh?: string;
+  /** When it was given, and for how long, by the clock of this Mac. */
+  at: number;
+  lasts?: number;
+  /** How long the refresh token itself lasts, when the service says so, as Google does for a program under test. */
+  ends?: number;
+  scope?: string;
+  id?: string;
+}
+
+/** One request to a service. It goes through the guarded way out and follows no redirect. */
+export interface ServiceAsk {
+  url: string;
+  method?: 'GET' | 'POST';
+  headers?: Record<string, string>;
+  form?: Record<string, string>;
+  json?: Json;
+  signal?: AbortSignal;
+}
+export interface ServiceSaid {
+  status: number;
+  body: Json;
+}
+export type AskService = (q: ServiceAsk) => Promise<ServiceSaid>;

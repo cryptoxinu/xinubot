@@ -776,10 +776,14 @@ public struct ChallengeCard: Codable, Sendable, Equatable {
 public struct SignInCard: Codable, Sendable, Equatable {
   public var accountId: AccountId
   public var reason: String
+  public var name: String?
+  public var ahead: Millis?
 
-  public init(accountId: AccountId, reason: String) {
+  public init(accountId: AccountId, reason: String, name: String? = nil, ahead: Millis? = nil) {
     self.accountId = accountId
     self.reason = reason
+    self.name = name
+    self.ahead = ahead
   }
 }
 

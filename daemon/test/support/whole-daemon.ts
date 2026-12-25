@@ -103,11 +103,11 @@ export interface WholeDaemon {
   device(kind: DeviceKind): ScriptedDevice;
   stop(): Promise<void>;
   /**
-   * Ends what runs here, and starts the real program as a process of its own on the same folder, port, keys and model, so
-   * that a test can kill it. The phone goes on with it, and so do `settled` and `ask`. `host` and `store` have ended, and
-   * the program keeps its database to itself, so `rows` reads only when it has ended too.
+   * Ends what runs here, and starts the real program, or `main`, as a process of its own on the same folder, port, keys and
+   * model, so that a test can kill it. The phone goes on with it, and so do `settled` and `ask`. `host` and `store` have
+   * ended, and the program keeps its database to itself, so `rows` reads only when it has ended too.
    */
-  asProcess(env?: NodeJS.ProcessEnv): Promise<DaemonProcess>;
+  asProcess(env?: NodeJS.ProcessEnv, main?: string): Promise<DaemonProcess>;
   /** After a restore: the owner enters the key of the model again, and signs again on the phone what it may do. */
   signIn(): void;
 }
@@ -168,8 +168,8 @@ export async function wholeDaemon(
     fixtures?: FixtureMap;
     /** The module of this name throws when it starts to work. */
     broken?: string;
-    /** The module of this name is not there. */
-    without?: string;
+    /** The modules of these names are not there. */
+    without?: string[];
   } = {},
 ): Promise<WholeDaemon> {
   const root = o.again?.root ?? o.root ?? tempRoot(t);
@@ -233,6 +233,7 @@ export async function wholeDaemon(
     },
     ...(o.backup === undefined ? {} : { backup: { root: o.backup.root, data: root } }),
   });
+  let { secrets } = mac;
   mac.memory.now = () => clock.now();
   macs.set(root, mac.memory);
   let link!: HelperLink;
@@ -281,7 +282,7 @@ export async function wholeDaemon(
     ...{ clock, log },
     entries: [
       ...shipped({ dir, redactor, address, ...(web === undefined ? {} : { web }) }, () => link)
-        .filter((e) => e.module.name !== o.without)
+        .filter((e) => !(o.without ?? []).includes(e.module.name))
         .map((e) => {
           const module = { ...(o.swap?.(e.module, root) ?? e.module) };
           if (module.name === 'memory' && o.background !== true) delete module.work;
@@ -418,12 +419,14 @@ export async function wholeDaemon(
       await yes(JSON.parse(String(card['body'])) as ApprovalCard, String(card['digest']), by);
       return String(card['run_id']);
     },
-    async asProcess(env = {}) {
+    async asProcess(env = {}, main) {
       await stop();
       const child = await startDaemon(t, {
-        ...{ data: root, port, env },
-        helper: { fixtures: o.fixtures ?? {}, secrets: Object.fromEntries(mac.secrets), memory: mac.memory },
+        ...{ data: root, port, env, ...(main === undefined ? {} : { main }) },
+        helper: { fixtures: o.fixtures ?? {}, secrets: Object.fromEntries(secrets), memory: mac.memory },
       });
+      // The Keychain outlives each of them.
+      ({ secrets } = child.helper);
       // Its gateway listens before any module begins to work.
       await child.logged('start.step', { step: 'work' });
       process = child;
