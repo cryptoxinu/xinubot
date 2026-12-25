@@ -72,8 +72,9 @@ Message: no idea, ask tom, he is back at 1130
 NONE`;
 
 /**
- * The second question, about one part alone, where the first answer and the code do not agree or only one of them spoke.
- * One word is the answer, and how sure the model is of it.
+ * The second question, about one place alone: one that the first answer names, one where code would have held the words
+ * back, or one that code took for the word beside it. The first question misses a value in a list or a story and says
+ * NONE; asked about the place itself the model knows it. One word is the answer, and how sure the model is of it.
  */
 export const HOW_TO_CHECK = `You are shown a message that a person wrote to their own assistant, sometimes with what was said just before it, and one piece of the message. Decide whether that piece is itself a secret value.
 
@@ -91,6 +92,40 @@ Not a secret value:
 - the number of an order, booking, flight, invoice, ticket, room, seat, house, desk, model or version
 - a time, a date, a size, a price, an amount, a phone number, an error
 
+Examples:
+Message: picked up the van at eight. the shop had closed their account page but rosa got in, she had changed it to birdhouse. we eat at seven
+Piece: birdhouse
+yes
+Message: picked up the van at eight. the shop had closed their account page but rosa got in, she had changed it to birdhouse. we eat at seven
+Piece: closed
+no
+Message: printer is admin and rusty nail, the scanner is admin and wet paint
+Piece: wet paint
+yes
+Message: printer is admin and rusty nail, the scanner is admin and wet paint
+Piece: admin
+no
+Message: the password is far too short for them
+Piece: far too short
+no
+They wrote: what do i type at the boat house
+Message: walnut
+Piece: walnut
+yes
+The assistant asked: What is the alarm code?
+Message: ask tom, he is back at 1130
+Piece: 1130
+no
+Message: both lockers: his 338, hers 7120
+Piece: 7120
+yes
+Message: set MAX_LOGINS to 40 and restart it
+Piece: 40
+no
+Message: my new song is called Sesame
+Piece: Sesame
+no
+
 Answer yes or no.`;
 
 /** A line of the message that begins like one of ours would be read as the end of it. */
@@ -104,13 +139,27 @@ const before = ({ before = [] }: Said): string =>
 /** The message as the model sees it. */
 export const question = (said: Said): string => `${before(said)}Message: ${inOne(said.text)}`;
 export const checkOf = (said: Said, piece: string): string => `${question(said)}\nPiece: ${inOne(piece)}`;
-/** The values that an answer names, each as the model wrote it. `isPart`: it calls it a piece of one. */
-export const valuesIn = (answer: string): { value: string; isPart: boolean }[] =>
+/** A value that an answer names, as the model wrote it, and what it says of it. */
+export interface Named {
+  value: string;
+  /** It calls it a piece of one. */
+  isPart: boolean;
+  /** It says that it opens or proves something. */
+  isSecret: boolean;
+}
+export const valuesIn = (answer: string): Named[] =>
   answer.split('\n').flatMap((line) => {
     const at = line.indexOf('=>');
     const value = (at < 0 ? line : line.slice(at + 2)).trim();
     if (value === '' || /^none\W*$/i.test(value)) return [];
-    return [{ value, isPart: at >= 0 && IS_PART.test(line.slice(0, at)) }];
+    const what = at < 0 ? '' : line.slice(0, at).replace(/^\W*secret value/i, '');
+    // It lists what else it has seen now and then, and says so itself: "date => 1930".
+    if (IS_NONE.test(what) && !IS_SECRET.test(what)) return [];
+    return [{ value, isPart: IS_PART.test(what), isSecret: IS_SECRET.test(what) }];
   });
+const IS_SECRET =
+  /(?<!\p{L})(?:pass(?:word|phrase|code)|log-?in|pin|codes?|combination|word|answer|question|key|token|licen[cs]e|card|account|member\p{L}*)(?!\p{L})/iu;
+const IS_NONE =
+  /(?<!\p{L})(?:dates?|times?|years?|people|price|cost|amount|size|order|booking|reservation|flight|parcel|invoice|ticket|room|seat|address|phone number|user ?names?)(?!\p{L})/iu;
 const IS_PART =
   /^\W*(?:the )?(?:end(?:ing)?|rest|beginning|start|part|piece|missing|(?:first|second|last|other) (?:half|part|digits?|signs?|letters?|bit)|(?:digit|sign|letter)s? (?:of|in|for))(?!\p{L})/iu;

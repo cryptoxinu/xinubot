@@ -247,7 +247,7 @@ const lines: Line[] = [];
 try {
   if (!isCodeAlone) {
     process.stderr.write('The reader starts...\n');
-    await reader.read({ text: 'hello' });
+    await reader.read((q) => q.find({ text: 'hello' }));
   }
   for (const m of messages) {
     const line = await one(m);

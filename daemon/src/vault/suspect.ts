@@ -1,7 +1,7 @@
 import { reading } from '../redact/remembered.ts';
 import { cueOf } from './cues.ts';
 import type { Before } from './followup.ts';
-import { type Token, NUMBER_WORDS, bare, isNumber, isOdd, tokens } from './text.ts';
+import { type Token, NUMBERS_ELSEWHERE, NUMBER_WORDS, bare, isNumber, isOdd, tokens } from './text.ts';
 
 /*
  * What a second reader should see before a provider does (R-312, step 4): a message with a word of the vault, or with
@@ -22,12 +22,19 @@ const FORMS =
  * phrases are how a word is given that somebody has to say.
  */
 export const NAMES_A_SERVICE =
-  /(?<!\p{L})(?:netflix|spotify|hulu|disney|prime|hbo|youtube|steam|xbox|playstation|patreon|canva|reddit|ebay|amazon|icloud|gmail|outlook|quickbooks|dropbox|airbnb|i?pads?|tablet|laptop|router|modem|wi-?fi|wlan|network|hotspot|vpn|printer|suitcase|luggage|padlock|(?:sim|gift|library) card)(?!\p{L})/iu;
+  /(?<!\p{L})(?:netflix|spotify|hulu|disney|prime|hbo|youtube|steam|xbox|playstation|patreon|canva|reddit|ebay|amazon|icloud|gmail|outlook|quickbooks|dropbox|airbnb|facebook|instagram|tiktok|linkedin|github|paypal|i?pads?|tablet|laptop|router|modem|nas|admin|camera|wi-?fi|wlan|network|hotspot|vpn|printer|suitcase|luggage|padlock|(?:sim|gift|library) card)(?!\p{L})/iu;
 const TO_SAY =
   /(?<!\p{L})(?:(?:just|only|to|pickup|they ask|if asked),? say|is under|goes under|the word|(?:sag|sagt|sagen sie) (?:einfach|nur|bloß)|(?:nur|bloß|einfach) [\p{L}"„“ ]{2,30} sagen|(?:que|solo|sólo|basta(?: con)?) (?:decir|di)|(?:faut|suffit de|juste) dire|(?:devi|basta) dire)(?!\p{L})/iu;
 /** What people get into, without a word for the secret: "i need to log in to the pharmacy", "geht mit … auf". */
 const GETS_IN =
   /(?<!\p{L})(?:(?:log|sign|logging|signing|get|gets|lets?) (?:\p{L}+ )?(?:in|into|on to|onto)|opens? (?:with|to)|unlocks?|locked|accounts?|an(?:zu)?melden|ein(?:zu)?loggen|(?:geht|gehen|geht's) (?:\p{L}+ )?mit|auf mit|gesperrt|konto|iniciar sesión|(?:se )?abren? con|cuenta|bloquead[oa]|(?:me |se )connecter|s['’]ouvre(?:nt)? avec|compte|accedere|si apr(?:e|ono) con|maiden name|mädchenname|(?:apellido|nombre) de soltera|jeune fille|(?:check|prove|verify|sure|know) (?:that )?(?:it['’]?s|its|i['’]?m|im) (?:really )?(?:me|who i say)|first (?:pet|car|school|street|teacher)|erste[srn]? (?:haustier|auto|schule)|primer[ao]? (?:mascota|coche|colegio))(?!\p{L})/iu;
+/**
+ * In a long message a value is told in passing, and only what it opens or how it is given says that there is one: "i let
+ * him into the share, its still peppermint". In a short one these words are of every day.
+ */
+const IN_PASSING =
+  /(?<!\p{L})(?:doors?|gates?|garage|shed|barn|cellar|attic|cabin|hut|keys?|keypad|lock(?:er|box)?|alarm|intercom|guests?|share[ds]?|(?:the|her|his|my|our) (?:drive|folder|stream(?:ing)?|portal|site)|web ?site|app|let (?:him|her|them|me|us) in|type[ds]?|enter(?:ed)?|press(?:ed)?|changed it to|set (?:it )?to|türe?n?|haustür|tor|gartentor|schuppen|keller|schlüssel|alarmanlage|gäste|freigabe|ordner|tipp(?:t|st|en)|eingeben|puertas?|portal|garaje|llaves?|alarma|invitados|carpeta|teclea[rs]?|portes?|clés?|alarme|invités|dossier|tape[rz]?)(?!\p{L})/iu;
+const LONG = 25;
 /** "0 4 7", "2, 5, 8, 0", "88 30": figures said one by one or two by two. */
 export const ONE_BY_ONE = /(?<![\d.,:/-])(?:\d(?:[ ,.-]{1,2}\d){2,}|\d{2}(?:[ -]\d{2})+)(?![\d:/])/;
 
@@ -35,7 +42,7 @@ export const isInWords = (t: Token | undefined): boolean =>
   t !== undefined &&
   bare(t.text)
     .split('-')
-    .every((w) => NUMBER_WORDS.has(w));
+    .every((w) => NUMBER_WORDS.has(w) || NUMBERS_ELSEWHERE.has(w));
 /** Mixed signs, a number of three or more digits, or two words of a number side by side. One alone is a count. */
 export const isValueLike = (list: readonly Token[], i: number): boolean =>
   isOdd(list[i]!.text) || isNumber(list[i]!.text) || (isInWords(list[i]) && isInWords(list[i + 1]));
@@ -59,5 +66,10 @@ export const suspect = (text: string, before?: Before): boolean => reading(() =>
 function isSuspect(text: string, before?: Before): boolean {
   const list = tokens(text.replace(/\[(?:vault|removed): [^\][\n]{0,400}\]/g, (m) => '.'.repeat(m.length)));
   if (before !== undefined && list.length > 0 && list.length <= MOST_AFTER) return true;
-  return isNamed(text) || ONE_BY_ONE.test(text) || list.some((_, i) => isValueLike(list, i));
+  return (
+    isNamed(text) ||
+    ONE_BY_ONE.test(text) ||
+    (list.length >= LONG && IN_PASSING.test(text)) ||
+    list.some((_, i) => isValueLike(list, i))
+  );
 }

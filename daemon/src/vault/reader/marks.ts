@@ -54,7 +54,7 @@ const REFERENCE = wordSet(
   'uuid guid employee staff zip postal postcode plz confirmation conf booking reservation order invoice ticket case tracking parcel flight train',
   'bus tram room error errors commit branch build digest hash sha checksum reference ref version release model vehicle',
   'meeting desk seat platform page chapter lot channel promo ending ends isbn doi edition bestellung rechnung buchung personal',
-  'colour color farbe ral pantone flug zug zimmer pedido factura reserva vuelo tren commande facture vol ordine fattura fatura encomenda bestelling',
+  'contract vertrag contrato contrat colour color farbe ral pantone flug zug zimmer pedido factura reserva vuelo tren commande facture vol ordine fattura fatura encomenda bestelling',
 );
 /** What can stand between such a word and its number. */
 const FILLS = wordSet(
@@ -68,6 +68,8 @@ export function isReference(before: readonly Token[]): boolean {
   for (const t of before.toReversed()) {
     if (endsClause(t)) return false;
     const word = bare(t.text);
+    // "Ends in 40TR" by itself is the rest of a value, and "the card ending 4242" one that is known.
+    if (t === before[0] && /^end(?:s|ing)$/.test(word)) return false;
     if (isNamed && OF.test(word)) isNamed = false;
     if (REFERENCE.has(word)) return !isNamed;
     if (word === '' || FILLS.has(word)) continue;
@@ -83,7 +85,21 @@ const ORDERS =
 /** "The magic word is please" */
 const COURTESY = /^(?:please|thanks|thank you|bitte|danke|por favor|gracias|merci|per favore|grazie)$/i;
 /** What a manual writes where a value belongs. */
-const EXAMPLE = /^(?:your[-_ ]|<|\$\{?[A-Z_]|x{4}|\*{3})/i;
+const EXAMPLE = /^(?:[A-Z_]+=)?(?:your[-_ ]|<|\$\{?[A-Z_]|x{4}|\*{3})/i;
+
+/** The name of a secret in the words themselves: "la contraseña del wifi" is what somebody shall be told. */
+const NAMES_IT =
+  /pass(?:word|wort|code|phrase)|contrase[ñn]a|mots? de passe|kennwort|wachtwoord|(?<!\p{L})(?:log-?in|zugangsdaten|credentials)(?!\p{L})/iu;
+/** "The one with dads email", "i know i know", "ask me again tonight": somebody speaks, and these are no value. */
+const SPEAKS =
+  /^(?:(?:the|same|das|der|die|la|el|le) (?:one|same|other|usual|gleiche|selbe|misma|mismo|même)|i|we|you|he|she|they|it|what|whatever|ask|found|ich|wir|er|sie|es|was|frag|yo|lo|que|je|il|elle|on) \S/iu;
+/** Several words that say something of a secret or ask for one. */
+const isTalk = (value: string): boolean => {
+  const words = tokens(value);
+  if (words.length < 2) return false;
+  if (REFERENCE.has(bare(words[0]!.text))) return true;
+  return SPEAKS.test(value) || (!hasDigit(value) && NAMES_IT.test(value));
+};
 
 /** What was said before the number of a thing: that it is bought, or "Which model is your machine?". */
 function isOfAThing(said: string): boolean {
@@ -153,6 +169,7 @@ export function marks(
     if (value === text.trim() && hasDigit(value) && isOfAThing(last)) continue;
     // "Password" is the name of what is looked for.
     if (tokens(value).length === 1 && !hasDigit(value) && cueOf(bare(value)) !== undefined) continue;
+    if (isTalk(value)) continue;
     for (const p of placesOf(text, value)) {
       if (own.some((x) => x.start <= p.start && p.end <= x.end) || holds(closed, p)) continue;
       if (taken.some((x) => x.start <= p.start && p.end <= x.end)) continue;

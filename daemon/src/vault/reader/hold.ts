@@ -17,13 +17,21 @@ interface Place {
   end: number;
 }
 
+/** While the reader still reads, when nobody will read, and what the reader is asked about place by place. */
+type How = 'late' | 'unread' | 'ask';
+
+interface About {
+  isKnown?: boolean;
+  follows?: boolean;
+}
+
 const STANDS_FOR_ANOTHER = /\[(?:vault|removed): [^\][\n]{0,400}\]/g;
 /** So many words behind the name of a secret wait. */
 const MOST_WORDS = 6;
 const MOST_HELD = 50;
 
 /** A number that says itself that it is none: a price, a measure, a date, a telephone number, the number of an order. */
-function isOpen(text: string, list: readonly Token[], i: number): boolean {
+function isOpen(text: string, list: readonly Token[], i: number, how: How): boolean {
   const t = list[i]!;
   const next = bare(list[i + 1]?.text ?? '');
   const said = t.text.replace(/[.,;:!?)]+$/, '');
@@ -35,11 +43,16 @@ function isOpen(text: string, list: readonly Token[], i: number): boolean {
     isPhone(text, list, t) ||
     /^[~<>]?[$€£]/.test(t.text) ||
     (hasDigit(t.text) && UNIT.test(next)) ||
-    (/\p{L}/u.test(said) && isPlainThing(said)) ||
+    (how !== 'ask' && /\p{L}/u.test(said) && isPlainThing(said)) ||
     isPriceOrTown(said, list, i) ||
+    isYear(said, list[i - 1]) ||
     isReference(list.slice(0, i))
   );
 }
+/** "Expires in 2027" */
+const isYear = (said: string, before: Token | undefined): boolean =>
+  /^(?:19|20)\d\d$/.test(said) &&
+  /^(?:in|since|from|until|by|bis|seit|von|en|desde|hasta|depuis|dal)$/.test(bare(before?.text ?? ''));
 
 /** "17,99", "28012 Madrid", "10115 Berlin": what a thing costs, and where somebody lives. */
 const isPriceOrTown = (said: string, list: readonly Token[], i: number): boolean =>
@@ -67,6 +80,9 @@ const WHERE =
   /^(?:with|by|for|from|inside|somewhere|nowhere|behind|there|mit|bei|von|für|hinter|dort|con|de|para|por|detrás|allí|avec|chez|pour|derrière|per|dietro|met|bij|voor)$/;
 /** Where a new thought begins in a sentence. */
 const BREAKS = /^(?:and|but|or|so|then|und|aber|oder|y|pero|et|mais|e|ma|en|maar)$/;
+/** "And it ends in 40TR", "plus 88": what leads on to the rest of a value. */
+const REST =
+  /^(?:it|ends?|ending|starts?|begins?|in|with|plus|the|rest|last|first|second|other|part|half|ones?|two|endet|auf|hinten|der|die|das|termina|empieza|en|el|la|lo|finit|par|le)$/;
 /** "Just say magnolia at the desk", "sag einfach Magnolie". */
 const TOLD = /^(?:say|says|sag|sagt|sagen|decir|decid|dis|dites|dire|dica|zeg)$/;
 /** What leads on to the value behind either: "is still", "lautet immer noch", "sag einfach". */
@@ -83,15 +99,23 @@ function behindName(
   text: string,
   list: readonly Token[],
   { from, to }: { from: number; to: number },
-  how: 'late' | 'unread',
+  how: How,
+  { isKnown = false, follows = false }: About,
 ): Token[] {
   if (list[to]!.text.endsWith('?')) return [];
   const starts: number[] = [];
+  // "And then 4 left": the rest of what the message before began.
+  if (follows) {
+    let first = from;
+    while (first < to && GOES_ON.some((r) => r.test(bare(list[first]!.text)))) first++;
+    starts.push(first);
+  }
   let begin = from;
   for (let i = from; i < to; i++) {
     const word = bare(list[i]!.text);
-    const said = text.slice(list[begin]!.start, list[i]!.end);
-    const isLink = i > from && LINK.test(word) && isNamed(said);
+    // In a story the name of what it opens stands sentences before: "the account was locked, emil had set it to dinosaur".
+    const said = text.slice(how === 'ask' ? 0 : list[begin]!.start, list[i]!.end);
+    const isLink = i > from && LINK.test(word) && (isKnown || isNamed(said));
     if (isLink || (TOLD.test(word) && isNamed(text.slice(list[from]!.start, list[i]!.end)))) {
       let next = i + 1;
       while (next < to && isOnTheWay(bare(list[next]!.text))) next++;
@@ -103,17 +127,36 @@ function behindName(
   // "Hulu marigold": nothing links the two.
   const cue = list.findLastIndex((t, i) => i >= from && i < to && cueOf(bare(t.text)) !== undefined);
   if (starts.length === 0 && cue >= 0 && how === 'late') starts.push(cue + 1);
-  const open = starts.filter((i) => !isOpen(text, list, i));
+  if (how === 'ask') return starts.flatMap((i, n) => clauses(text, list, i, (starts[n + 1] ?? to + 1) - 1));
+  const open = starts.filter((i) => !isOpen(text, list, i, how));
   const last = how === 'late' ? open : open.filter((i) => !isRemark(list, i)).slice(-1);
   return last.map((i) => span(list, i, Math.min(to, i + MOST_WORDS - 1)));
+}
+
+const GOES_ON = [BREAKS, REST, LINK, STILL, JUST];
+
+/** "Admin and thunder road, the camera": each thought behind the "is" by itself, as any of them can be the value. */
+function clauses(text: string, list: readonly Token[], from: number, to: number): Token[] {
+  const out: Token[] = [];
+  let begin = from;
+  for (let i = from; i <= to; i++) {
+    const isBreak = BREAKS.test(bare(list[i]!.text));
+    if (!isBreak && i < to && !/[,;:]$/.test(list[i]!.text)) continue;
+    const end = isBreak ? i - 1 : i;
+    if (end >= begin && !isOpen(text, list, begin, 'ask') && !isRemark(list, begin))
+      out.push(span(list, begin, Math.min(end, begin + MOST_WORDS - 1)));
+    begin = i + 1;
+  }
+  return out;
 }
 
 /**
  * The places to hold back. `late`: the reader will still answer, so whatever could be a value waits for it. `unread`:
  * nobody will, so only what stands in one sentence with the name of a secret stays back, and the owner may undo it at any
- * time.
+ * time. `ask`: what the reader is asked about, place by place; `isKnown`: there is a secret in this message, `follows`: there
+ * was one just before.
  */
-export function held(text: string, taken: readonly Place[], how: 'late' | 'unread'): Place[] {
+export function held(text: string, taken: readonly Place[], how: How, about: About = {}): Place[] {
   const said = [...text.matchAll(STANDS_FOR_ANOTHER)].map((m) => ({
     start: m.index,
     end: m.index + m[0].length,
@@ -134,15 +177,20 @@ export function held(text: string, taken: readonly Place[], how: 'late' | 'unrea
     for (let i = from; i <= to; i++) {
       if (!isValueLike(list, i) && !(isInWords(list[i]) && i > from && isInWords(list[i - 1]))) continue;
       const place = span(list, i, i);
-      if (place.end > place.start && isFree(place) && !isOpen(blank, list, i)) out.push(place);
+      if (place.end > place.start && isFree(place) && !isOpen(blank, list, i, how)) out.push(place);
     }
     const single = ONE_BY_ONE.exec(sentence);
     if (single !== null) {
       const start = list[from]!.start + single.index;
       out.push({ start, end: start + single[0].length });
     }
-    if (!names || out.length > before) continue;
-    out.push(...behindName(blank, list, { from, to }, how).filter(isFree));
+    if (
+      how === 'ask'
+        ? about.isKnown !== true && about.follows !== true && !isNamed(blank)
+        : !names || out.length > before
+    )
+      continue;
+    out.push(...behindName(blank, list, { from, to }, how, about).filter(isFree));
   }
   return together(blank, out.filter(isFree));
 }

@@ -23,17 +23,21 @@ const ms = async (work: () => Promise<unknown>): Promise<number> => {
   await work();
   return Math.round(performance.now() - from);
 };
+/** Both questions, as for a message in which one value is found. */
+const one = (text: string): Promise<number> =>
+  reader.read(async (q) => {
+    await q.find({ text });
+    return q.check({ text }, text.split(' ').at(-1) ?? text);
+  });
 const footprint = (): string =>
   /Footprint: [\d.]+ \w+/.exec(
     spawnSync('/usr/bin/footprint', ['-p', String(reader.pid)], { encoding: 'utf8' }).stdout,
   )?.[0] ?? 'no footprint';
 try {
   const cases = READER_CASES.filter((c) => c.set === 'dev').slice(0, Number(process.argv[2] ?? 100));
-  process.stdout.write(
-    `start and first answer: ${await ms(() => reader.read({ text: cases[0]?.text ?? '' }))} ms\n`,
-  );
+  process.stdout.write(`start and first answer: ${await ms(() => one(cases[0]?.text ?? ''))} ms\n`);
   const times: number[] = [];
-  for (const { text } of cases) times.push(await ms(() => reader.read({ text })));
+  for (const { text } of cases) times.push(await ms(() => one(text)));
   times.sort((a, b) => a - b);
   const at = (p: number): number => times[Math.min(times.length - 1, Math.floor(p * times.length))] ?? 0;
   process.stdout.write(
@@ -53,7 +57,7 @@ try {
         socket: join(dir, 'r.sock'),
         log: () => log,
       });
-      await again.read({ text: 'the gate is 4471' }).finally(() => again.stop());
+      await again.read((q) => q.find({ text: 'the gate is 4471' })).finally(() => again.stop());
     })} ms\n`,
   );
 } finally {

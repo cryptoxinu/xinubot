@@ -10,8 +10,12 @@ export class FakeReader implements VaultReader {
   /** What it says of a message. `null`: it gives no answer, and says why. */
   answer: (said: Said) => string | null | Promise<string | null>;
 
-  /** How sure it is of one part of a message, when it is asked once more. */
-  sure: (said: Said, piece: string) => number = () => 1;
+  #named = '';
+  /**
+   * How sure it is of one part of a message, when it is asked once more. Of what it has not named it does not know: so
+   * much does not take a part away that code has found, and gives no new one.
+   */
+  sure: (said: Said, piece: string) => number = (_, piece) => (this.#named.includes(piece) ? 1 : 0.1);
 
   constructor(answer: FakeReader['answer'] = () => 'NONE') {
     this.answer = answer;
@@ -29,6 +33,7 @@ export class FakeReader implements VaultReader {
         this.asked.push(said);
         const answer = await this.answer(said);
         if (answer === null) throw new Error('the reader gave no answer');
+        this.#named = answer;
         return answer;
       },
       check: (said, piece) => Promise.resolve(this.sure(said, piece)),

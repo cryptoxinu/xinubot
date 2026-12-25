@@ -3,6 +3,7 @@ import type { Clock } from '../../ports.ts';
 import { isSecretField } from '../kinds.ts';
 import type { Before, Found } from '../recognise.ts';
 import { MOST_AFTER, isNamed, suspect } from '../suspect.ts';
+import { isMoment } from '../moment.ts';
 import { tokens } from '../text.ts';
 import { type Said, type Turn, valuesIn } from './ask.ts';
 import type { Asks, VaultReader } from './child.ts';
@@ -12,8 +13,11 @@ import { MOST_PIECES, moved, pieces } from './pieces.ts';
 
 /** So long a message waits for the reader (rule 27). */
 export const WAIT_MS = 2_000;
-/** So sure of a part the reader must be: that it alone has named, that only a word beside it says, and a whole answer. */
-const SURE_OF = { own: 0.03, word: 0.03, answer: 0.5 };
+/**
+ * So sure of a place the reader must be: one that it has named, one that code asks about, one that code took for a word
+ * beside it, and a whole answer to a question. Measured on the sets of `evals/vault-intake`.
+ */
+const SURE_OF = { own: 0.1, asked: 0.15, word: 0.05, answer: 0.5 };
 /** So many parts of one message are looked at once more. */
 const MOST_CHECKS = 12;
 
@@ -163,19 +167,48 @@ async function readOne(
   const before = o.said.map((x) => x.text).join('\n');
   const taken = [...o.found, ...o.closed];
   const more: Found[] = [];
-  for (const f of marks(text, values, taken, before))
-    if (await isSure(f, SURE_OF.own, true)) more.push(isPart(f) ? { ...f, isPart: true } : f);
-  // Asked for a secret, a person answers with it alone. What it is called stands in the question.
-  if (more.length === 0 && taken.length === 0 && isAskedFor(said)) {
-    const [whole] = marks(text, [text.trim()], taken, before);
-    if (whole !== undefined && (await isSure(whole, SURE_OF.answer, false))) more.push(whole);
+  for (const f of marks(text, values, taken, before)) {
+    const words = text.slice(f.start, f.end);
+    // "What is the wifi?", "otterpoint": the whole answer. Looking at the word alone it doubts, as a word can be anything.
+    const isWhole = words === text.trim() && answer.some((v) => v.isSecret && v.value === words);
+    if (isWhole || (await isSure(f, SURE_OF.own, true))) more.push(isPart(f) ? { ...f, isPart: true } : f);
   }
   // A form is a proof. A word beside a value is a guess, and the reader knows what the sentence says of it.
   const named = values.flatMap((v) => placesNamed(text, v));
   const isGuess = (f: Found): boolean => f.by === 'word' || f.by === 'pair';
   const no: Found[] = [];
   for (const f of o.found.filter((f) => isGuess(f) && isSecretField(f.kind, f.field)))
-    if (!named.some((p) => overlaps(p, f)) && !(await isSure(f, SURE_OF.word, true))) no.push(f);
+    if (
+      isMoment(text.slice(f.start, f.end), `${before}\n${text}`) ||
+      (!named.some((p) => overlaps(p, f)) && !(await isSure(f, SURE_OF.word, true)))
+    )
+      no.push(f);
+  // What it knows to be none is free again: of "simply internet" the last word can be one.
+  const stay = taken.filter((f) => !no.includes(f));
+  const about = (): { isKnown: boolean; follows: boolean } => ({
+    isKnown: stay.length + more.length > 0,
+    follows: said.before !== undefined && isGiven(said.before),
+  });
+  // The places where code would have held the words back. A first value says what the others in the message are.
+  const asked = new Set<number>();
+  for (let isNew = true; isNew;) {
+    isNew = false;
+    for (const p of held(text, [...stay, ...more], 'ask', about())) {
+      if (asked.has(p.start) || left <= 0) continue;
+      asked.add(p.start);
+      const [f] = marks(text, [text.slice(p.start, p.end)], [...stay, ...more], before).filter((x) =>
+        overlaps(x, p),
+      );
+      if (f === undefined || !(await isSure(f, SURE_OF.asked, false))) continue;
+      isNew = true;
+      more.push(f);
+    }
+  }
+  // Asked for a secret, a person answers with it alone. What it is called stands in the question.
+  if (more.length === 0 && stay.length === 0 && isAskedFor(said)) {
+    const [whole] = marks(text, [text.trim().replace(LEADS_ON, '')], stay, before);
+    if (whole !== undefined && (await isSure(whole, SURE_OF.answer, false))) more.push(whole);
+  }
   const stays = (f: Found): boolean =>
     o.found.some((x) => x.kind === f.kind && isSecretField(x.kind, x.field) && !no.includes(x));
   const drop = o.found.filter((f) => no.includes(f) || (no.length > 0 && isGuess(f) && !stays(f)));
@@ -186,6 +219,11 @@ interface Read1 {
   drop: Found[];
   left: number;
 }
+/** "Its strong and steady" */
+const LEADS_ON = /^(?:(?:its|it['’]s|it is|thats|that['’]s|is|es ist|ist|es|c['’]est|è|é)\s+)(?=\S)/iu;
+/** The owner gave a secret, or a part of one, just before. */
+const isGiven = (before: readonly Turn[]): boolean =>
+  before.some((x) => x.isBot !== true && (/\[vault: /.test(x.text) || isNamed(x.text)));
 const isAskedFor = ({ before = [] }: Said): boolean => {
   const last = before.at(-1);
   return last?.isBot === true && last.text.includes('?') && isNamed(last.text);
