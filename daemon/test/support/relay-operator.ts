@@ -9,6 +9,7 @@ const TO_RELAY = [4, 5];
 const FROM_RELAY = [6, 7];
 const KEY = 32;
 const BINARY = 2;
+const CONTROL = 8;
 const FINAL = 0x80;
 const MASKED = 0x80;
 
@@ -193,7 +194,9 @@ export class RelayOperator {
         },
         message: (bytes, first) => {
           if (first !== (FINAL | BINARY)) {
-            this.unread.push(first);
+            // Words of the WebSocket itself, as its end.
+            if ((first & CONTROL) !== 0) this.requests.push(bytes);
+            else this.unread.push(first);
             to.write(frame(bytes, first, side === 'up'));
             return;
           }

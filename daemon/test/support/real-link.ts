@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { createPrivateKey, sign } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { type Socket, connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -17,6 +18,32 @@ const RELAY = join(import.meta.dirname, '../../../relay/src/main.ts');
 const ED25519 = Buffer.from('302e020100300506032b657004220420', 'hex');
 /** Every packet has to pass through the relay: nothing leaves these programs by UDP. */
 const NO_UDP = '(version 1)(allow default)(deny network-outbound (remote udp "*:*"))';
+
+/** Where the stock relay listens behind the door, as `relay/src/main.ts` has it. */
+const RELAY_PORT = 3340;
+
+const answers = (port: number): Promise<boolean> =>
+  new Promise((resolve) => {
+    const s = connect(port, '127.0.0.1');
+    const said = (is: boolean) => (): void => {
+      s.destroy();
+      resolve(is);
+    };
+    s.on('connect', said(true)).on('error', said(false));
+  });
+
+/** Lets the door end its relay, whose port the next one needs. */
+async function endOf(door: ChildProcess): Promise<void> {
+  if (door.exitCode === null && door.signalCode === null) {
+    const gone = once(door, 'exit');
+    door.kill('SIGTERM');
+    await gone;
+  }
+  for (let tries = 0; await answers(RELAY_PORT); tries++) {
+    if (tries === 250) throw new Error('the relay of this test did not end');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
 
 /** The programs of `relay/test/sealed.sh`: `xlink`, which holds the real library, and the stock relay. */
 export interface Programs {
@@ -120,7 +147,7 @@ export class RealLink {
       ...{ RELAY_URL: this.relay, HOST_KEYS: this.host, RELAY_BIN: this.#programs.relay },
     };
     const door = spawn(process.execPath, [RELAY], { env, stdio: ['ignore', 'pipe', 'inherit'] });
-    killOnEnd(this.#t, door);
+    onEnd(this.#t, () => endOf(door));
     let isReady = false;
     door.stdout.on('data', (d: Buffer) => (isReady ||= d.toString().includes('relay ready')));
     await until(() => isReady, 'our relay');

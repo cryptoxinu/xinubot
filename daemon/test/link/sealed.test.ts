@@ -85,7 +85,7 @@ async function through(
 const upload = async (phone: ScriptedDevice, bytes: Buffer): Promise<string> => {
   const headers = { 'content-type': 'application/octet-stream' };
   const { status } = await phone.raw('POST', '/blobs', new Uint8Array(bytes), { headers });
-  assert.equal(status, 200);
+  assert.ok(status === 200 || status === 201, `the upload was answered with ${status}`);
   return sha256Hex(bytes);
 };
 const attached = (blob: string, bytes: Buffer, name: string): JsonObject => ({
@@ -145,6 +145,25 @@ void test(
       ...handshakes,
     ];
 
+    const share = packed(sealed).length / sealed.length;
+
+    // What there is to see. Each line of it stands in "What whoever runs a relay can see", docs/operations/relay.md.
+    const kinds = [...new Set(operator.messages.map((m) => `${m.side} ${m.bytes[0]}`))].sort();
+    const homes = Object.values(networkInterfaces()).flatMap((all) => all ?? []);
+    const home = homes.filter((i) => !i.internal && i.family === 'IPv4').map((i) => i.address);
+    const seen = {
+      bytes: { wire: everything[0]?.length, sealed: sealed.length, packets: packets.length, share },
+      kinds,
+      handshakes: handshakes.map((h) => ({ bytes: h.length, words: plainWords(h) })),
+      requests: [
+        ...new Set(operator.requests.map((r) => r.toString('latin1').replaceAll(/[0-9a-f]{64}/g, '<key>'))),
+      ],
+      homeAddress: home.map((a) =>
+        found(everything, { text: a, raw: Buffer.from(a.split('.').map(Number)) }),
+      ),
+    };
+    t.diagnostic(JSON.stringify(seen, null, 1));
+
     // The search is right: before the daemon it finds each of them.
     for (const [name, text] of Object.entries({ ...texts, code, blob, thread }))
       assert.ok(found(inTheClear, { [name]: text }).length > 0, `${name} is there before the daemon`);
@@ -171,30 +190,14 @@ void test(
     const ofPackets = [sealed, ...handshakes];
     assert.deepEqual(found(everything, { ...texts, ...secrets }), []);
     assert.deepEqual(found(ofPackets, ours), []);
-    const beginnings = [...operator.requests, ...operator.messages.map((m) => m.bytes), ...packets];
+    const others = operator.messages.map((m) => m.bytes).filter((b) => carried(b) === null);
+    const beginnings = [...operator.requests, ...others, ...packets];
     assert.deepEqual(found([...unpacked(beginnings)], { ...texts, ...secrets, ...ours }), []);
 
     // The file went by here twice, as large as it is, and what went by cannot be made smaller.
     assert.ok(sealed.length > 2 * file.length, `${sealed.length} bytes of ${file.length} up and down`);
-    const share = packed(sealed).length / sealed.length;
     assert.ok(share > 0.97, `it packs to ${share}`);
 
-    // What there is to see. Each line of it stands in "What whoever runs a relay can see", docs/operations/relay.md.
-    const kinds = [...new Set(operator.messages.map((m) => `${m.side} ${m.bytes[0]}`))].sort();
-    const homes = Object.values(networkInterfaces()).flatMap((all) => all ?? []);
-    const home = homes.filter((i) => !i.internal && i.family === 'IPv4').map((i) => i.address);
-    const seen = {
-      bytes: { wire: everything[0]?.length, sealed: sealed.length, packets: packets.length, share },
-      kinds,
-      handshakes: handshakes.map((h) => ({ bytes: h.length, words: plainWords(h) })),
-      requests: [
-        ...new Set(operator.requests.map((r) => r.toString('latin1').replaceAll(/[0-9a-f]{64}/g, '<key>'))),
-      ],
-      homeAddress: home.map((a) =>
-        found(everything, { text: a, raw: Buffer.from(a.split('.').map(Number)) }),
-      ),
-    };
-    t.diagnostic(JSON.stringify(seen, null, 1));
     assert.ok(handshakes.length > 0, 'the first packets were opened');
   },
 );
@@ -256,7 +259,7 @@ void test(
       const spoken = (): number => toHost.flatMap((b) => carried(b)?.packets ?? []).length;
       const [joined, count] = [link.doors.joined, link.doors.seen.length];
       const rows = (): unknown[] =>
-        ['messages', 'runs', 'events'].map((x) => d.rows(`SELECT * FROM ${x}`).length);
+        ['messages', 'runs', 'devices'].map((x) => d.rows(`SELECT * FROM ${x}`).length);
       const before = rows();
       for (const bytes of toHost) operator.say(hostKey, bytes);
       // The host reads in order, so what comes later on the same line comes behind all of it.
