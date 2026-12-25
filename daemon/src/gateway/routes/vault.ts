@@ -8,6 +8,7 @@ import type {
   VaultPutBackRequest,
   VaultSaveAnswer,
   VaultSaveRequest,
+  VaultUseRequest,
 } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import type { CallContext } from '../../ports.ts';
@@ -16,6 +17,7 @@ import type { SqlDriver, Tx } from '../../store/index.ts';
 import { type KeptWords } from '../../redact/kept.ts';
 import { type TextRange, chip, placesOf, without } from '../../vault/chip.ts';
 import type { Taken } from '../../vault/intake.ts';
+import { tellOwnAgain, tellReplaced } from '../../vault/replaced.ts';
 import {
   type Source,
   blocksWith,
@@ -29,6 +31,8 @@ import {
   sinceOf,
   sourceId,
   sourceOf,
+  takeValueBack,
+  useOffered,
 } from '../../vault/items.ts';
 import {
   inFile,
@@ -52,7 +56,7 @@ interface OwnMessage {
   blocks: MessageBlock[];
 }
 /** A message of the owner that this device sees. */
-function ownMessage(r: Reader, id: string, deviceId: string): OwnMessage {
+export function ownMessage(r: Reader, id: string, deviceId: string): OwnMessage {
   const row = r.prepare("SELECT thread_id, blocks FROM messages WHERE id = ? AND role = 'owner'").get([id]);
   if (row === undefined || !new Visibility(r, deviceId).thread(String(row['thread_id'])))
     return hidden('message');
@@ -130,10 +134,13 @@ export function mountVault(p: Parts): void {
   };
   /** The owner's words, and what takes back that the redactor leaves them alone. */
   type Words = { said: string[]; unkeep: (() => void)[] };
+  /** Only the newer value goes: no word comes back, so nobody has to open anything. */
+  const NO_WORDS: Words = { said: [], unkeep: [] };
   mount<RouteInput<VaultPutBackRequest>, PutBack>('POST /vault/items/{id}/put-back', {
     async prepare({ params, body }, c): Promise<Words> {
       const item = params['id'] ?? '';
       const source = sourceOf(body);
+      if (body.valueOnly === true) return NO_WORDS;
       const { words } = body;
       const take = h().store.readTx((r) => {
         threadIn(r, source, c.deviceId);
@@ -158,6 +165,13 @@ export function mountVault(p: Parts): void {
       const source = sourceOf(body);
       const { said } = prepared as Words;
       const threadId = threadIn(t, source, c.deviceId);
+      if (body.valueOnly === true) {
+        const isOffered = takeValueBack(t, item, source, { audit: h().port('audit'), clock: h().clock });
+        if (isOffered) tellOwnAgain(t, { source, threadId, item });
+        p.devices.ownerActed(t, c.deviceId);
+        const removed = chip(t, item) === null ? { removed: item } : {};
+        return { status: 200, response: { threadId, ...removed } };
+      }
       let runId: string | null = null;
       const there = inFile(t, sourceId(source), item);
       if (there !== undefined) {
@@ -195,6 +209,19 @@ export function mountVault(p: Parts): void {
     },
     present: (_, { runId }): VaultPutBackAnswer & Record<string, string> =>
       runId === undefined ? {} : { runId },
+  });
+
+  mount<RouteInput<VaultUseRequest>, { threadId: string }>('POST /vault/items/{id}/use', {
+    handle(t, { params, body }, c) {
+      const item = params['id'] ?? '';
+      const source = sourceOf(body);
+      const threadId = threadIn(t, source, c.deviceId);
+      const used = useOffered(t, item, source, { audit: h().port('audit'), clock: h().clock });
+      tellReplaced(t, { source, threadId, items: [used] });
+      p.devices.ownerActed(t, c.deviceId);
+      return { status: 200, response: { threadId } };
+    },
+    present: () => ({}),
   });
 
   mount<RouteInput<Operation>, VaultForgetAnswer & { item: string }>('POST /vault/items/{id}/forget', {

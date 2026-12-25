@@ -49,6 +49,38 @@
       .text(TextCard(markdown: markdown))
     }
 
+    /// What the house did, with what it left alone.
+    public static func house(until: Millis, ask: HouseAsk? = nil) -> CardRecord.Body {
+      let parts = [
+        ("Big lamp", HouseKind.light, "Living room"), ("Shelf strip", .light, "Living room"),
+        ("Counter lights", .light, "Kitchen"),
+      ].enumerated().map { index, thing in
+        HouseCardPart(
+          id: housePart(index + 1), name: thing.0, kind: thing.1, icon: "light", room: thing.2,
+          state: HouseSetting(ability: .power, value: .string("off")))
+      }
+      return .house(
+        HouseCard(
+          line: ask == nil
+            ? "Turned off 3 things. Left on: Hall light, as you said, and Fish tank, which you marked “leave alone”. The door stays locked."
+            : ask?.kind == .which ? "Which one?" : "Turn off 3 things?", parts: parts,
+          undo: ask == nil
+            ? HouseUndo(
+              until: until,
+              before: parts.map {
+                HouseBefore(part: $0.id, ability: .power, value: .string("on"))
+              }) : nil, ask: ask))
+    }
+    public static let askWhich = HouseAsk(
+      kind: .which, parts: [housePart(1), housePart(2)],
+      set: [HouseSetting(ability: .power, value: .string("off"))])
+    public static let askDo = HouseAsk(
+      kind: .do, parts: [housePart(1), housePart(2), housePart(3)],
+      set: [HouseSetting(ability: .power, value: .string("off"))])
+    public static func housePart(_ number: Int) -> PartId {
+      "prt_01JZ000000000000000000000\(number)"
+    }
+
     public static let question = CardRecord.Body.question(
       QuestionCard(
         prompt: "Which train should I look at for Friday?",
@@ -400,6 +432,17 @@
           Self.proposal(oneLine: "You prefer an aisle seat"), Self.proposal("+ " + trick),
         ]
       case .grantRenewal: return [renewal(), renewal(1), renewal(20), renewal(0)]
+      case .house:
+        let strange = HouseCardPart(
+          id: Self.housePart(1), name: trick, kind: HouseKind(rawValue: "hologram"), icon: word,
+          room: long)
+        return [
+          Self.house(until: at(minutes: 10)), Self.house(until: 0, ask: Self.askWhich),
+          Self.house(until: 0, ask: Self.askDo),
+          .house(HouseCard(line: "", parts: [])),
+          .house(HouseCard(line: long, parts: [strange], more: 40)),
+          .house(HouseCard(line: Self.lookAlike + trick, parts: [strange])),
+        ]
       case .notice:
         return [
           Self.notice(), Self.notice(long, NoticeAction.known), Self.notice("", code: "", []),

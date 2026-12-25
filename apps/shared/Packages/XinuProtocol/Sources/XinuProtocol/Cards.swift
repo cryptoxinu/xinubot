@@ -1077,7 +1077,7 @@ public struct ModelPickerCard: Codable, Sendable, Equatable {
   }
 }
 
-/// state is what the card did to it.
+/// state is what it was when the card was written, with its time and who said so. How it is now stands in the house, not here.
 public struct HouseCardPart: Codable, Sendable, Equatable {
   public var id: PartId
   public var name: String
@@ -1085,14 +1085,48 @@ public struct HouseCardPart: Codable, Sendable, Equatable {
   public var icon: String
   public var room: String?
   public var state: HouseSetting?
+  public var at: Millis?
+  public var source: Source?
 
-  public init(id: PartId, name: String, kind: HouseKind, icon: String, room: String? = nil, state: HouseSetting? = nil) {
+  public init(id: PartId, name: String, kind: HouseKind, icon: String, room: String? = nil, state: HouseSetting? = nil, at: Millis? = nil, source: Source? = nil) {
     self.id = id
     self.name = name
     self.kind = kind
     self.icon = icon
     self.room = room
     self.state = state
+    self.at = at
+    self.source = source
+  }
+
+  public enum Source: OpenEnum {
+    case told
+    case read
+    case set
+    case assumed
+    case unknown(String)
+
+    public static let known: [Self] = [.told, .read, .set, .assumed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "told": self = .told
+      case "read": self = .read
+      case "set": self = .set
+      case "assumed": self = .assumed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .told: "told"
+      case .read: "read"
+      case .set: "set"
+      case .assumed: "assumed"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -1106,15 +1140,18 @@ public struct HouseUndo: Codable, Sendable, Equatable {
   }
 }
 
+/// at: when the thing last said so, only of a value that was old already when the act began.
 public struct HouseBefore: Codable, Sendable, Equatable {
   public var part: PartId
   public var ability: HouseAbility
   public var value: JSONValue
+  public var at: Millis?
 
-  public init(part: PartId, ability: HouseAbility, value: JSONValue) {
+  public init(part: PartId, ability: HouseAbility, value: JSONValue, at: Millis? = nil) {
     self.part = part
     self.ability = ability
     self.value = value
+    self.at = at
   }
 }
 

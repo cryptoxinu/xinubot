@@ -101,6 +101,60 @@ test('question.undo: undoing a later password of the owner never brings one of t
   assert.deepEqual([only(x).version, only(x).versions, password(x)], [1, [1, 2], OWN]);
 });
 
+const lastLine = (x: VaultLab): string =>
+  String(x.g.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY n DESC LIMIT 1")[0]?.['blocks']);
+
+test('question.line: the chat says that its password lies beside the one of the owner, and never that it replaced it', async (t) => {
+  const { x, thread } = await given(t);
+  assert.match(lastLine(x), /I kept your new password for [^\"]+ beside the one you had\./);
+  assert.doesNotMatch(lastLine(x), /was replaced/);
+  await x.say(thread, login(LATER));
+  assert.match(lastLine(x), /Your password for [^\"]+ was replaced\./);
+});
+
+test('question.value_undo: Undo of a new password does not mind what that device gave after it', async (t) => {
+  const x = await vaultLab(t);
+  const thread = x.g.thread();
+  await x.say(thread, login(OWN));
+  const { messageId } = await x.say(thread, login(LATER));
+  const mac = await letIn(x, x.phone, 'mac');
+  await x.say(thread, login(THEIRS), mac);
+  assert.equal(password(x), LATER);
+  await x.phone.change('POST', `/vault/items/${only(x).id}/put-back`, { messageId, valueOnly: true });
+  assert.deepEqual([only(x).version, only(x).versions, password(x)], [1, [1, 3], OWN]);
+});
+
+/** Such a device pastes what somebody else wrote. It is on offer, and the owner is still asked about the device. */
+async function pasted(t: TestContext) {
+  const x = await vaultLab(t);
+  const thread = x.g.thread();
+  await x.say(thread, login(OWN));
+  const mac = await letIn(x, x.phone, 'mac');
+  const blocks = [{ type: 'text', text: login(THEIRS), inputKind: 'pasted' }];
+  const { messageId } = await mac.send(thread, '', { blocks });
+  const use = () =>
+    x.phone.change('POST', `/vault/items/${only(x).id}/use`, { messageId: String(messageId) });
+  return { x, mac, use };
+}
+
+test('question.offered: "It was me" puts no password of other people in force, and only then it can be used', async (t) => {
+  const { x, mac, use } = await pasted(t);
+  assert.deepEqual([only(x).versions, password(x), hows(x)], [[1, 2], OWN, ['new', 'offered']]);
+  await assert.rejects(use(), /conflict/);
+  assert.equal(password(x), OWN);
+  await isTheirs(x, mac);
+  assert.equal(password(x), OWN);
+  await use();
+  assert.deepEqual([only(x).version, password(x)], [2, THEIRS]);
+});
+
+test('question.offered_not_me: "This was not me" takes the offer away', async (t) => {
+  const { x, mac, use } = await pasted(t);
+  await x.phone.answer(cardOf(x, mac), NOT_ME);
+  assert.deepEqual([only(x).versions, password(x)], [[1], OWN]);
+  await assert.rejects(use(), /not_found/);
+});
+
 /** The bot gives the login the name that this device said for it, in the talk that the login was given in. */
 async function named(x: VaultLab, thread: string, by: ScriptedDevice, title: string, person?: string) {
   const { messageId } = await x.say(thread, `call it ${title}, it belongs to ${person ?? 'us'}`, by);

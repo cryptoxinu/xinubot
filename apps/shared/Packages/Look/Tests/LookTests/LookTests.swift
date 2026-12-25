@@ -32,6 +32,7 @@ import XinuCompat
       packages.appending(path: "XinuCards/Sources"), packages.appending(path: "XinuCards/Testing"),
       packages.appending(path: "XinuSeal/Sources"),
       packages.appending(path: "XinuFeatures/Sources"),
+      packages.appending(path: "XinuRooms/Sources"),
       packages.appending(path: "../../ios/App"), packages.appending(path: "../../ios/Platform"),
     ].map(\.standardized)
     var seen = 0
@@ -56,6 +57,22 @@ import XinuCompat
     #expect(seen > 30)
   }
 
+  /// Under its tile, above it where the page ends, and on the page in every case.
+  @Test func whatBelongsToATileStaysOnThePage() {
+    let page = CGRect(x: 0, y: 0, width: 1000, height: 700)
+    let size = CGSize(width: 232, height: 300)
+    func corner(_ x: CGFloat, _ y: CGFloat, high: CGFloat = 300) -> CGPoint {
+      TilePlace.corner(
+        of: CGSize(width: size.width, height: high),
+        under: CGRect(x: x, y: y, width: 224, height: 76), in: page)
+    }
+    #expect(corner(40, 100) == CGPoint(x: 36, y: 184))
+    #expect(corner(40, 500) == CGPoint(x: 36, y: 192))
+    #expect(corner(900, 100).x == 760)
+    #expect(corner(40, 300, high: 400) == CGPoint(x: 36, y: 292))
+    #expect(corner(40, 300, high: 900).y == 8)
+  }
+
   @MainActor @Test(arguments: QuietAction.Act.allCases)
   func everyQuietActHasASignTheSystemKnows(act: QuietAction.Act) {
     #expect(act.symbol.map(Compat.symbolExists) ?? (act == .stop))
@@ -78,6 +95,17 @@ import XinuCompat
     let (words, bubble) = (value(.canvas), value(.ink))
     #expect(
       words.over(page, Fade.waiting).contrast(bubble.over(page, Fade.waiting)) >= 4.5)
+  }
+
+  /// A thing at home that is silent has a pale sign. What it is stands in words, which are as readable as any, on the
+  /// page and inside a card.
+  @Test(arguments: [false, true]) func aSilentThingIsReadable(inTheDark isDark: Bool) {
+    func value(_ pair: Tint.Pair) -> Mix { Mix(isDark ? pair.dark : pair.light) }
+    func part(_ part: Tint.Part) -> Double { isDark ? part.dark : part.light }
+    let ink = value(.ink)
+    for ground in [value(.raised), ink.over(value(.canvas), part(.fillSoft))] {
+      #expect(ink.over(ground, part(.text2)).contrast(ground) >= 4.5)
+    }
   }
 
   /// Text has 4.5 to 1 on every ground it can lie on, in both modes.

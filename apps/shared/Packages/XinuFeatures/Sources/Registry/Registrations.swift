@@ -17,10 +17,12 @@ public let registrations: [Registration] = [
   .card(GrantRenewalModule.self),
   .card(NoticeModule.self),
   .card(SecretFormModule.self),
+  .card(HouseModule.self),
   .surface(VaultOpeners.self),
   .surface(VaultTurnOn.self),
   .surface(VaultCopy.self),
   .part(SignInPart.self),
   .part(ConnectorPart.self),
   .surface(ConnectionsSurface.self),
+  .surface(CanDoSurface.self),
 ]

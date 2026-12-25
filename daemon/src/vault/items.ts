@@ -14,6 +14,7 @@ import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { XinuError } from '../errors.ts';
 import { idMaker } from '../ids.ts';
 import type { AuditSink, Clock, PurgeEntry } from '../ports.ts';
+import { addressIn } from '../policy/named-sites.ts';
 import { type KeptWords, sentenceOf } from '../redact/kept.ts';
 import type { CardContent, Row, SqlDriver, Tx } from '../store/index.ts';
 import { isOpened } from './asks.ts';
@@ -21,6 +22,7 @@ import { type TextRange, chip, forgotten, without } from './chip.ts';
 import { type FoundBy, type Kind, KINDS } from './kinds.ts';
 import { mayWrite } from './rekey.ts';
 import { atMost } from './text.ts';
+import type { Whose } from './theirs.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 export type How = 'new' | 'version' | 'same' | 'pending';
@@ -49,6 +51,14 @@ export interface Outline {
   plain: Record<string, string>;
   /** The item that these words put right: this is its next version, whatever else they say. */
   corrects?: string;
+  /** Other people's words gave it: it never takes the place of the owner's own by itself (R-529). */
+  isTheirs?: boolean;
+  /** Whose words those are, for the line that offers it. */
+  whose?: Whose;
+  /** The name that those words give it themselves. */
+  titleSaid?: string;
+  /** The site that those words name, which only says whose value of the owner it could replace. */
+  theirSite?: string;
 }
 /** What the transaction of a message writes for one item. It holds no value: those are in the envelope alone. */
 export interface SealedItem extends Outline {
@@ -65,6 +75,9 @@ export interface SealedItem extends Outline {
   /** Where it stands first. */
   at: { blockIndex: number; range: TextRange };
 }
+/** Whether this lies beside the value in force until the owner says "Use this one". */
+export const isOffered = (s: Pick<SealedItem, 'how' | 'isTheirs'>): boolean =>
+  s.isTheirs === true && (s.how === 'version' || s.how === 'pending');
 
 const parsed = <T>(v: unknown): T => JSON.parse(String(v)) as T;
 const same = (a: string | undefined, b: string | undefined): boolean =>
@@ -125,7 +138,9 @@ function meant(o: Outline, there: readonly Candidate[]): Candidate | undefined {
     if (plain['user'] === undefined) return place.length === 1 ? place[0] : undefined;
     const its = own.filter((c) => same(c.plain['user'], plain['user']));
     return (
-      its.find((c) => place.includes(c)) ?? its.find((c) => same(c.title, title) && !differ(c.site, o.site))
+      its.find((c) => place.includes(c)) ??
+      its.find((c) => same(c.title, title) && !differ(c.site, o.site)) ??
+      atHost(plain['user'], own)
     );
   }
   if (kind === 'wifi') {
@@ -136,6 +151,17 @@ function meant(o: Outline, there: readonly Candidate[]): Candidate | undefined {
     : own.find((c) => c.hint.ending === hint.ending && !differ(c.hint.brand, hint.brand));
 }
 
+/** "The password for point.me": a name of a site in the place of the user says where it is used, like an address. */
+function atHost(user: string, own: readonly Candidate[]): Candidate | undefined {
+  const host = addressIn(user) === null ? undefined : user.replace(/^www\./iu, '');
+  const its = own.filter(
+    (c) => same(c.plain['user'], host) || same(c.title, host) || same(hostOf(c.site), host),
+  );
+  return its.length === 1 ? its[0] : undefined;
+}
+const hostOf = (site: string | undefined): string | undefined =>
+  site === undefined ? undefined : URL.parse(site)?.host.replace(/^www\./u, '');
+
 /** Whether these can be one thing, should their values be the same: a password that two sites share is two items. */
 function mayBe(o: Outline, c: Candidate): boolean {
   if (c.kind !== o.kind) return false;
@@ -144,23 +170,31 @@ function mayBe(o: Outline, c: Candidate): boolean {
   return !['user', 'network'].some((name) => differ(o.plain[name], c.plain[name]));
 }
 
-/** For each thing of a message the items that are there and may be it, for the helper to compare. */
+/**
+ * For each thing of a message the items that are there and may be it, for the helper to compare. `outlines`: the same
+ * things, without the site of one that other people gave where the owner has one of their own.
+ */
 export function knownFor(
   r: Reader,
   space: string,
   outlines: readonly Outline[],
-): { known: VaultKnown[][]; stamp: string } {
-  if (outlines.length === 0) return { known: [], stamp: '' };
+): { known: VaultKnown[][]; stamp: string; outlines: Outline[] } {
+  if (outlines.length === 0) return { known: [], stamp: '', outlines: [] };
   const there = candidates(r, space, [...new Set(outlines.map((o) => o.kind))]);
   const claimed = new Set<string>();
-  const named = outlines.map((o) => {
+  const claim = (o: Outline): Candidate | undefined => {
+    const asked = o.theirSite === undefined ? o : { ...o, site: o.theirSite, isSiteSaid: true };
     const c = meant(
-      o,
+      asked,
       there.filter((x) => !claimed.has(x.id)),
     );
     if (c !== undefined) claimed.add(c.id);
     return c;
-  });
+  };
+  // What the owner gives comes first, wherever it stands.
+  const own = outlines.map((o) => (o.isTheirs === true ? undefined : claim(o)));
+  const named = outlines.map((o, i) => (o.isTheirs === true ? claim(o) : own[i]));
+  const sites = [...there, ...outlines.filter((o) => o.isTheirs !== true)].map((c) => c.site);
   const known = outlines.map((o, i) => {
     const first = named[i];
     const isExact = first !== undefined && o.corrects !== undefined;
@@ -181,7 +215,12 @@ export function knownFor(
     }
     return out;
   });
-  return { known, stamp: stamp(there) };
+  const kept = outlines.map((o, i): Outline => {
+    const { site, isSiteSaid, ...rest } = o;
+    const isApart = o.isTheirs === true && named[i] === undefined;
+    return isApart && (isSiteSaid !== true || sites.some((x) => same(x, site))) ? rest : o;
+  });
+  return { known, stamp: stamp(there), outlines: kept };
 }
 
 /** The item changed between the seal and the commit, so what was sealed belongs to no version any more. */
@@ -195,12 +234,15 @@ export const isMoved = (e: unknown): boolean =>
 const row = (r: Reader, item: string): Row | undefined =>
   r.prepare("SELECT * FROM vault_items WHERE id = ? AND state <> 'removed'").get([item]);
 /** Whether a device gave this version of which the owner has still to say that it is theirs (R-541). */
-const isHeldUp = (r: Reader, { item, version }: Pick<SealedItem, 'item' | 'version'>): boolean =>
+export const isHeldUp = (r: Reader, { item, version }: Pick<SealedItem, 'item' | 'version'>): boolean =>
   r
     .prepare('SELECT 1 FROM vault_versions WHERE item_id = ? AND version = ? AND held_by IS NOT NULL')
     .get([item, version]) !== undefined;
-/** What came of it: such a version waits beside the one in force. */
-const cameAs = (r: Reader, s: SealedItem): How => (s.how === 'version' && isHeldUp(r, s) ? 'pending' : s.how);
+/** What came of it: such a version waits beside the one in force, and what others gave is only offered, also from there. */
+const cameAs = (r: Reader, s: SealedItem): How | 'offered' => {
+  if (isOffered(s)) return 'offered';
+  return s.how === 'version' && isHeldUp(r, s) ? 'pending' : s.how;
+};
 
 /** What an item shows, with what was learnt of it since. */
 function learnt(r: Reader, s: SealedItem): { title: string; hint: VaultHint; plain: object; places: string } {
@@ -208,8 +250,9 @@ function learnt(r: Reader, s: SealedItem): { title: string; hint: VaultHint; pla
   const site = s.site === undefined ? '[]' : JSON.stringify([{ kind: 'site', origin: s.site }]);
   const fresh = s.title === '' ? KINDS[s.kind].title : s.title;
   if (old === undefined) return { title: fresh, hint: s.hint, plain: s.plain, places: site };
-  const title = isGeneric(s.kind, String(old['title'])) ? fresh : String(old['title']);
-  const places = String(old['places']) === '[]' ? site : String(old['places']);
+  const isLearnt = !isOffered(s);
+  const title = isLearnt && isGeneric(s.kind, String(old['title'])) ? fresh : String(old['title']);
+  const places = isLearnt && String(old['places']) === '[]' ? site : String(old['places']);
   const isValue = s.how === 'version' || s.how === 'pending';
   return {
     ...{ title, places },
@@ -220,6 +263,8 @@ function learnt(r: Reader, s: SealedItem): { title: string; hint: VaultHint; pla
 
 /** What the chip of a sealed item will show, for its stand-in. */
 export function shownAs(r: Reader, s: SealedItem): { title: string; hint: VaultHint } {
+  // The text goes on to others as it stands, so it says nothing that it did not say itself.
+  if (isOffered(s)) return { title: s.titleSaid || KINDS[s.kind].title, hint: s.hint };
   const { title, hint } = learnt(r, s);
   // A pending value may turn out to be the one that is there, so its item shows what it showed.
   return s.how === 'pending'
@@ -262,7 +307,7 @@ export function writeItems(
         ...[s.item, o.space, s.kind, clean, s.person ?? null, places, ...shows],
         ...[s.envelope?.owner === undefined ? 'provisional' : 'in_force', at, at],
       ]);
-    } else if (heldBy === undefined) {
+    } else if (heldBy === undefined && !isOffered(s)) {
       t.prepare(
         'UPDATE vault_items SET title = ?, person = ifnull(person, ?), places = ?, updated_at = ? WHERE id = ?',
       ).run([clean, s.person ?? null, places, at, s.item]);
@@ -271,12 +316,14 @@ export function writeItems(
       if (s.envelope === undefined) throw new XinuError('tool_failed', 'a version came without its envelope');
       if (!mayWrite(t, s.envelope)) moved();
       t.prepare(
-        `INSERT INTO vault_versions (item_id, version, envelope, host_wrap, fields, hint, plain, created_at, held_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO vault_versions (item_id, version, envelope, host_wrap, fields, hint, plain, offered, created_at,
+           held_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run([
         ...[s.item, s.version, JSON.stringify(s.envelope)],
         ...[s.hostWrap === undefined ? null : JSON.stringify(s.hostWrap)],
-        ...[JSON.stringify(s.envelope.fields), ...shows, at, s.how === 'new' ? null : (heldBy ?? null)],
+        ...[JSON.stringify(s.envelope.fields), ...shows, isOffered(s) ? 1 : null, at],
+        ...[s.how === 'new' ? null : (heldBy ?? null)],
       ]);
     }
     const what = cameAs(t, s);
@@ -296,7 +343,8 @@ export function inForce(t: Tx, item: string, version: number): void {
   t.prepare(
     `UPDATE vault_items SET version = v.version, hint = v.hint, plain = v.plain,
        state = CASE WHEN json_extract(v.envelope, '$.owner') IS NULL THEN 'provisional'
-         WHEN EXISTS (SELECT 1 FROM vault_versions p WHERE p.item_id = v.item_id AND p.version > v.version)
+         WHEN EXISTS (SELECT 1 FROM vault_versions p WHERE p.item_id = v.item_id AND p.version > v.version
+           AND p.offered IS NOT 1)
          THEN 'pending_same' ELSE 'in_force' END
      FROM vault_versions v WHERE vault_items.id = ?1 AND v.item_id = ?1 AND v.version = ?2`,
   ).run([item, version]);
@@ -311,13 +359,14 @@ function putInForce(t: Tx, item: string, version: number, clock: Clock): void {
 
 /**
  * The owner has said that this device is theirs. The newest value that it gave for an item counts from now on, unless the
- * owner gave a later one. One that this Mac could not compare waits on, as it would from any device of the owner.
+ * owner gave a later one. One that this Mac could not compare waits on, as it would from any device of the owner, and one
+ * from other people's words stays on offer.
  */
 export function countsNow(t: Tx, device: string, o: { audit: AuditSink; clock: Clock }): void {
   const given = t
     .prepare(
       `SELECT i.id, i.kind, max(v.version) AS version FROM vault_versions v JOIN vault_items i ON i.id = v.item_id
-       WHERE v.held_by = ? AND v.version > i.version AND EXISTS (SELECT 1 FROM vault_takes k
+       WHERE v.held_by = ? AND v.offered IS NOT 1 AND v.version > i.version AND EXISTS (SELECT 1 FROM vault_takes k
          WHERE k.item_id = v.item_id AND k.version = v.version AND k.how = 'version')
        GROUP BY i.id ORDER BY i.id`,
     )
@@ -520,8 +569,9 @@ export function putBack(t: Tx, item: string, source: Source, o: { audit: AuditSi
   const kind = its['kind'] as Kind;
   const last = t
     .prepare(
-      // Never one that a device gave which the owner is asked about.
-      'SELECT max(version) AS n FROM vault_versions WHERE item_id = ? AND version <= ? AND held_by IS NULL',
+      // Never one that a device gave which the owner is asked about, nor one that is only offered.
+      `SELECT max(version) AS n FROM vault_versions WHERE item_id = ? AND version <= ? AND held_by IS NULL
+         AND offered IS NOT 1`,
     )
     .get([item, Number(its['version'])])?.['n'];
   const left = typeof last === 'number';
@@ -533,6 +583,87 @@ export function putBack(t: Tx, item: string, source: Source, o: { audit: AuditSi
   if (shown === null) t.append({ type: 'vault.removed', payload: { item, why: 'put_back' } });
   else
     t.append({ type: 'vault.changed', payload: { chip: shown, version: Number(row(t, item)?.['version']) } });
+}
+
+/**
+ * Undo of a value that took the place of an older one: the older one holds again, and the message keeps its stand-in. No
+ * value is opened or shown. What was given after it is not taken back with it. True: it came from somebody else's words, and
+ * lies beside the owner's own again, for "Use this one".
+ */
+export function takeValueBack(
+  t: Tx,
+  item: string,
+  source: Source,
+  o: { audit: AuditSink; clock: Clock },
+): boolean {
+  const take = t
+    .prepare(
+      `SELECT k.how, k.version, (SELECT offered FROM vault_versions
+         WHERE item_id = k.item_id AND version = k.version) AS offered, (SELECT max(version) FROM vault_versions
+         WHERE item_id = k.item_id AND offered IS NOT 1 AND (held_by IS NULL OR version = k.version)) AS newest
+       FROM vault_takes k WHERE k.source = ? AND k.item_id = ?`,
+    )
+    .get([sourceId(source), item]);
+  if (take === undefined || take['offered'] === 1 || !['version', 'pending'].includes(String(take['how'])))
+    throw nothingThere();
+  if (take['newest'] !== take['version'])
+    throw new XinuError('conflict', 'It was changed again since, so I left it as it is.');
+  if (take['offered'] !== 0) {
+    putBack(t, item, source, o);
+    return false;
+  }
+  const version = Number(take['version']);
+  t.prepare('UPDATE vault_versions SET offered = 1 WHERE item_id = ? AND version = ?').run([item, version]);
+  const own = t
+    .prepare(
+      `SELECT max(version) AS n FROM vault_versions WHERE item_id = ? AND version < ? AND held_by IS NULL
+         AND offered IS NOT 1`,
+    )
+    .get([item, version])?.['n'];
+  if (typeof own !== 'number') throw nothingThere();
+  inForce(t, item, own);
+  t.prepare('UPDATE vault_items SET updated_at = ? WHERE id = ?').run([o.clock.now(), item]);
+  const kind = row(t, item)?.['kind'] as Kind;
+  o.audit.append(t, { kind: 'vault', body: { item, kind, by: 'owner', what: 'offered', version } });
+  t.append({ type: 'vault.changed', payload: { chip: chip(t, item) ?? moved(), version: own } });
+  return true;
+}
+
+/**
+ * "Use this one": the value that other people's words gave takes the place of the owner's own, which stays there for an
+ * Undo. No value is opened or shown.
+ */
+export function useOffered(
+  t: Tx,
+  item: string,
+  source: Source,
+  o: { audit: AuditSink; clock: Clock },
+): Pick<SealedItem, 'item' | 'kind' | 'how'> {
+  const its = row(t, item);
+  const take = t
+    .prepare(
+      `SELECT k.version, v.offered FROM vault_takes k JOIN vault_versions v ON v.item_id = k.item_id AND v.version = k.version
+       WHERE k.source = ? AND k.item_id = ?`,
+    )
+    .get([sourceId(source), item]);
+  if (its === undefined || take === undefined)
+    throw new XinuError('not_found', 'It is no longer in the vault. Type it here to use it.');
+  const version = Number(take['version']);
+  if (take['offered'] !== 1 || Number(its['version']) > version)
+    throw new XinuError('conflict', 'It was changed since, so I left it as it is.');
+  if (isHeldUp(t, { item, version }))
+    throw new XinuError(
+      'conflict',
+      'It came from a device that I asked you about. Say first whether it is yours.',
+    );
+  t.prepare('UPDATE vault_versions SET offered = 0 WHERE item_id = ? AND version = ?').run([item, version]);
+  t.prepare("UPDATE vault_takes SET how = 'version' WHERE item_id = ? AND version = ?").run([item, version]);
+  inForce(t, item, version);
+  t.prepare('UPDATE vault_items SET updated_at = ? WHERE id = ?').run([o.clock.now(), item]);
+  const kind = its['kind'] as Kind;
+  o.audit.append(t, { kind: 'vault', body: { item, kind, by: 'owner', what: 'used', version } });
+  t.append({ type: 'vault.changed', payload: { chip: chip(t, item) ?? moved(), version } });
+  return { item, kind, how: 'version' };
 }
 
 /** Leaves of an item only that it was there. */

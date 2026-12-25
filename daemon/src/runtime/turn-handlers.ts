@@ -9,6 +9,8 @@ import { ownMessage } from './input.ts';
 
 /** How long an answer is waited for. One that is there is used, however long the computer stood still before it. */
 export const HANDLER_MS = 200;
+/** The most that a handler may ask for, which writes up what the owner has said before a model answers (R-371). */
+const LONGEST_MS = 5_000;
 
 type Reader = Pick<Tx, 'prepare'>;
 
@@ -28,27 +30,42 @@ export interface HandlerContext {
 }
 /**
  * `pass`, or what to write. `handled` runs in the transaction that ends the run, so both are there or neither. It puts
- * at least one card with the `runId` of the message, and nothing in it waits. What it throws counts as `pass`.
+ * at least one card or one message of the bot with the `runId` of the message, and nothing in it waits. `also` writes
+ * too, and the run goes on with what else was asked. What either throws counts as `pass`.
  */
-export type HandlerAnswer = 'pass' | { handled: (t: Tx) => undefined };
+export type HandlerAnswer = 'pass' | { handled: (t: Tx) => undefined } | { also: (t: Tx) => undefined };
 /** Code that ships in `xinud`. Outside `handled` it writes nothing. */
 export type TurnHandler = (m: FirstMessage, ctx: HandlerContext) => HandlerAnswer | Promise<HandlerAnswer>;
 
-const handlers = new Registry<string, { order: number; handler: TurnHandler }>('turn handler');
+interface Entry {
+  order: number;
+  handler: TurnHandler;
+  ms: number;
+}
+const handlers = new Registry<string, Entry>('turn handler');
 
-/** In `wire` only. The lowest `order` is asked first; of two with the same one, the first by name. */
-export function registerTurnHandler(name: string, order: number, handler: TurnHandler): void {
-  handlers.add(name, { order, handler });
+/** In `wire` only. The lowest `order` is asked first. Each has a number of its own, given by a ruling (R-509, R-527). */
+export function registerTurnHandler(
+  name: string,
+  order: number,
+  handler: TurnHandler,
+  { ms = HANDLER_MS }: { ms?: number } = {},
+): void {
+  if (ms > LONGEST_MS) throw new XinuError('invalid_argument', `${name} may take ${LONGEST_MS} ms at most`);
+  const there = handlers.keys().find((k) => k !== name && handlers.get(k)?.order === order);
+  if (there !== undefined)
+    throw new XinuError('conflict', `${name} and ${there} cannot both answer at ${order}`, { order });
+  handlers.add(name, { order, handler, ms });
 }
 
-const inOrder = (): { name: string; order: number; handler: TurnHandler }[] =>
+const inOrder = (): (Entry & { name: string })[] =>
   handlers
     .keys()
     .flatMap((name) => {
       const entry = handlers.get(name);
       return entry === undefined ? [] : [{ name, ...entry }];
     })
-    .sort((a, b) => a.order - b.order || (a.name < b.name ? -1 : 1));
+    .sort((a, b) => a.order - b.order);
 
 /** What code can answer without a model is answered before the first request of a run (R-445). */
 export class TurnHandlers {
@@ -66,38 +83,42 @@ export class TurnHandlers {
     if (found === null) return false;
     const { id: runId, threadId, bot, space } = ctx.run;
     const message = { id: found.id, words: found.words, threadId, runId, bot, space };
-    for (const { name, handler } of all) {
+    for (const { name, handler, ms } of all) {
       const ask = (signal: AbortSignal): HandlerAnswer | Promise<HandlerAnswer> =>
         handler(message, { signal, read: (fn) => this.#p.store().readTx(fn) });
-      if (await this.#ask(name, ask, found.seq, ctx)) return true;
+      if (await this.#ask({ name, ms, readTo: found.seq }, ask, ctx)) return true;
     }
     return false;
   }
 
   async #ask(
-    name: string,
+    { name, ms, readTo }: { name: string; ms: number; readTo: number },
     ask: (signal: AbortSignal) => HandlerAnswer | Promise<HandlerAnswer>,
-    readTo: number,
     ctx: RunContext,
   ): Promise<boolean> {
     const { clock, log } = this.#p;
     const began = clock.elapsed();
     const over = new AbortController();
-    const late = (): Error => new XinuError('timeout', `it took more than ${HANDLER_MS} ms`);
+    const late = (): Error => new XinuError('timeout', `it took more than ${ms} ms`);
     try {
       const work = Promise.try(ask, AbortSignal.any([ctx.signal, over.signal]));
-      const answer = await withDeadline(clock, HANDLER_MS, work, late);
+      const answer = await withDeadline(clock, ms, work, late);
       if (answer === 'pass') return false;
-      ctx.endHandled({ by: name, readTo }, (t) => {
+      const write = (t: Tx): void => {
         // The type says so, but an async function can still get here, and what it writes later would be lost.
-        const more: unknown = answer.handled(t);
+        const more: unknown = 'also' in answer ? answer.also(t) : answer.handled(t);
         if (more !== undefined) throw new XinuError('conflict', 'a handler writes in one go');
-        const card = t.prepare('SELECT 1 AS n FROM cards WHERE run_id = ? LIMIT 1').get([ctx.run.id]);
-        if (card === undefined) throw new XinuError('conflict', 'a handler that answers shows a card');
-      });
-      const ms = Math.round(clock.elapsed() - began);
-      if (ms > HANDLER_MS) log().info('runtime.handler_slow', { run: ctx.run.id, handler: name, ms });
-      return true;
+      };
+      if ('also' in answer) ctx.commit(write);
+      else
+        ctx.endHandled({ by: name, readTo }, (t) => {
+          write(t);
+          if (!isAnswered(t, ctx.run.id))
+            throw new XinuError('conflict', 'a handler that answers shows a card or a message');
+        });
+      const took = Math.round(clock.elapsed() - began);
+      if (took > ms) log().info('runtime.handler_slow', { run: ctx.run.id, handler: name, ms: took });
+      return !('also' in answer);
     } catch (e) {
       if (e instanceof LeaseLost || ctx.signal.aborted) throw new LeaseLost();
       log().error('runtime.handler', e, { run: ctx.run.id, handler: name });
@@ -108,5 +129,12 @@ export class TurnHandlers {
   }
 }
 
+const isAnswered = (t: Tx, runId: string): boolean =>
+  t
+    .prepare(
+      `SELECT 1 AS n FROM cards WHERE run_id = ?1
+       UNION SELECT 1 FROM messages WHERE run_id = ?1 AND role = 'bot' LIMIT 1`,
+    )
+    .get([runId]) !== undefined;
 const isOwners = (r: Run): boolean =>
   r.source === 'owner' && r.attended && r.parentId === undefined && r.automation === undefined;

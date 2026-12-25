@@ -5,7 +5,8 @@ import type { CallContext } from '../ports.ts';
 import type { OwnerMessage, SqlDriver, Tx } from '../store/index.ts';
 import type { Intake, Taken } from '../vault/intake.ts';
 import type { Typed } from '../vault/left-out.ts';
-import { type Source, isMoved, noteTakes, writeItems } from '../vault/items.ts';
+import { type Source, isHeldUp, isMoved, noteTakes, writeItems } from '../vault/items.ts';
+import { tellReplaced } from '../vault/replaced.ts';
 import type { Devices } from './devices.ts';
 import { Files } from './files.ts';
 import { isHeld } from './held.ts';
@@ -98,6 +99,9 @@ export class OwnerWords {
   }
   note(t: Tx, source: Source, threadId: string, { items }: Taken): void {
     noteTakes(t, { source, threadId, items, clock: this.#h().clock });
+    // What waits for the owner's word about the device has replaced nothing (R-541).
+    const told = items.map((s) => (isHeldUp(t, s) ? { ...s, how: 'pending' as const } : s));
+    tellReplaced(t, { source, threadId, items: told });
   }
 }
 

@@ -28,7 +28,7 @@ test('house.guard: a lock that jams says so at once, on the line, the tile, the 
 
   h.driver.tells(1, 'lock', 'jammed');
   await h.clock.advance(1);
-  assert.match(h.view().line, /The front door is jammed\./);
+  assert.match(h.view().line, /“Front door” is jammed\./);
   assert.equal(h.part(1)?.state[0]?.value, 'jammed');
   assert.equal(h.part(1)?.asked, undefined);
   assert.equal(h.last().body.line, 'The front door is jammed. It did not lock.');
@@ -39,7 +39,7 @@ test('house.guard: a lock that jams says so at once, on the line, the tile, the 
   await h.clock.advance(5_000);
   h.driver.tells(1, 'lock', 'locked');
   await h.clock.advance(1);
-  assert.match(h.view().line, /The front door is locked\./);
+  assert.match(h.view().line, /“Front door” is locked\./);
   assert.equal(h.last().body.line, 'Front door: locked.');
 });
 
@@ -123,6 +123,7 @@ test('house.guard: a lock, a door, an alarm, a valve and a heater that say nothi
       'Kettle did not say that it is off.',
     ],
   );
+  assert.deepEqual(new Set(h.view().parts.map((p) => p.reach)), new Set(['unconfirmed']));
   // After a restart the log says the same.
   const again = h.make();
   assert.deepEqual(
@@ -146,7 +147,10 @@ test('house.guard: of two things under way the line names the one that is wrong 
   for (let n = 1; n <= 3; n++) h.driver.answers.set(prt(n), () => Promise.resolve('sent'));
   h.act(1, 'lock', 'locked');
   await h.clock.advance(10);
-  assert.match(h.view().line, /The back door is jammed\./);
+  assert.match(
+    h.view().line,
+    /^“Back door” is jammed\. “Garage door” is open\. Locking the front door \.\.\.$/,
+  );
   h.act(3, 'cover', 0);
   for (const position of [70, 30]) {
     await h.clock.advance(20_000);
