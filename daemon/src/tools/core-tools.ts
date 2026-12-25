@@ -104,6 +104,7 @@ export function coreToolsModule(o: {
       h.provide('pathGuard', guard);
       h.provide('folders', folders);
       h.provide('fileParts', parts);
+      h.extend('devices', (d) => d.onDisowned((t, { devices }) => folders.close(t, devices)));
 
       const tools = [
         askOwnerTool({ store: () => h.store }),

@@ -45,7 +45,7 @@ export function mountMandates(o: {
       // What a device is not told of, it cannot edit either.
       const run = draft.pendingId === undefined ? undefined : mandates.runOf(t, draft.pendingId);
       if (run !== undefined && !new Visibility(t, c.deviceId).shows('runId', run)) hidden('sheet');
-      return ok(mandates.stage(t, draft, { labels: OWN_WISH }));
+      return ok(mandates.stage(t, draft, { labels: OWN_WISH, deviceId: c.deviceId }));
     },
   });
 

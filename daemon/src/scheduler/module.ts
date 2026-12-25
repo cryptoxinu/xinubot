@@ -18,6 +18,7 @@ import { ownerBack } from './away.ts';
 import { answerDigest, askSections, composeBrief, registerBriefGate } from './brief.ts';
 import { convert, offerCode } from './convert-offer.ts';
 import { AutomationFiles } from './digest.ts';
+import { takeBackAutomations } from './disowned.ts';
 import { nextExpected } from './expected.ts';
 import type { TaskForm } from './forms.ts';
 import { type Holds, StoredHolds, inForce } from './holds.ts';
@@ -158,6 +159,10 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       });
       h.extend('homeRepo', (home) => home.onChange((t, c, info) => versions.fileChanged(t, c, info)));
       h.extend('purger', (purger) => purger.onDone((t) => versions.purged(t)));
+      h.extend('devices', (d) => {
+        const cancel = (runId: string, by: string): void => h.port('engine').cancel(runId, by);
+        d.onDisowned((t, gone) => takeBackAutomations(t, { holds, cancel }, gone));
+      });
       h.extend('mandates', (m) => {
         m.onStop((t, id) => {
           const all = automationsWhere(t, 'mandate_id = ?', [id]);

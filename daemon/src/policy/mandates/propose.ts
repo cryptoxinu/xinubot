@@ -1,5 +1,6 @@
 import type { GrantSwitch, Labels, MandateDraft, TermDraft } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import { inQuestion } from '../../engine/in-question.ts';
 import { findRun } from '../../engine/rows.ts';
 import type { Tx } from '../../store/index.ts';
 import { omit, sameJson } from '../case.ts';
@@ -60,7 +61,8 @@ function isRefused(p: MandateParts, t: Tx, mine: readonly Draft[], runId: string
   const last = Math.max(0, ...mine.flatMap((d) => (d.state === 'rejected' ? (d.decidedAt ?? 0) : [])));
   if (last === 0 || p.clock.now() - last >= REFUSED_MS) return false;
   const run = findRun(t, runId);
-  if (run?.attended !== true) return true;
+  // What a device says that the owner has not called theirs does not take back their "Not now".
+  if (run?.attended !== true || inQuestion(t, runId)) return true;
   const spoke = t
     .prepare("SELECT 1 AS n FROM messages WHERE run_id = ? AND role = 'owner' AND created_at > ? LIMIT 1")
     .get([runId, last]);

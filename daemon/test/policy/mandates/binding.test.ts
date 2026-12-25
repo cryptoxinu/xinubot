@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TermDraft } from '@xinu/proto';
-import { LEE, SAM, mandateLab, reserve, spend } from '../../support/mandate-lab.ts';
+import { LEE, SAM, mandateLab, reserve, spend, inQuestion } from '../../support/mandate-lab.ts';
 import { rest } from '../../support/engine-start.ts';
 
 const DOLLAR = 1_000_000;
@@ -141,13 +141,23 @@ test('mandate.binding: a job that two could carry asks once, before it costs any
   const options = card?.body['options'] as string[];
   assert.deepEqual([p.cards('question').length, options.length], [1, 2]);
   assert.equal(link().find((x) => x['slug'] === 'news')?.['mandate_id'], null);
-  p.tx((t) =>
-    t.updateCard(asked.cardId, {
-      ...{ state: 'resolved', resolvedBy: p.phone.deviceId },
-      body: { ...card?.body, answer: options.find((x) => x.startsWith('More')) } as never,
-    }),
-  );
-  await rest();
+  const says = async (cardId: string, deviceId: string): Promise<void> => {
+    p.tx((t) =>
+      t.updateCard(cardId, {
+        ...{ state: 'resolved', resolvedBy: deviceId },
+        body: { ...card?.body, answer: options.find((x) => x.startsWith('More')) } as never,
+      }),
+    );
+    await rest();
+  };
+  // One that the owner has not called theirs decides nothing, and the work asks again when it is due.
+  const other = p.device('A Mac');
+  inQuestion(p, other.deviceId);
+  await says(asked.cardId, other.deviceId);
+  assert.equal(link().find((x) => x['slug'] === 'news')?.['mandate_id'], null);
+  const anew = choose('news');
+  assert.ok(anew !== null && 'cardId' in anew && anew.cardId !== asked.cardId);
+  await says(anew.cardId, p.phone.deviceId);
   assert.deepEqual(
     link().map((x) => [x['slug'], x['mandate_id']]),
     [

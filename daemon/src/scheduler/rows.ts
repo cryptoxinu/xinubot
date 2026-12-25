@@ -13,6 +13,7 @@ export type HoldCause =
   | 'mandate'
   | 'check_failed'
   | 'model'
+  | 'device'
   | `account:${string}`
   // The reasons are an open list: whoever adds one gives its words.
   | (string & {});

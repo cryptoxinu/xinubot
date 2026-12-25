@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Labels, MandateDraft, TermDraft } from '@xinu/proto';
 import type { AtWork } from '../../support/engine-start.ts';
-import { DAY, LEE, type MandateLab, mandateLab, reserve } from '../../support/mandate-lab.ts';
+import { DAY, LEE, type MandateLab, mandateLab, reserve, inQuestion } from '../../support/mandate-lab.ts';
 
 const DOLLAR = 1_000_000;
 const OUTSIDE: Partial<Labels> = { untrusted: true, private: true };
@@ -148,6 +148,12 @@ test('mandate.asked: a "Not now" holds for a week, or until the owner speaks', a
   assert.throws(() => ask(lab, next, wish('In other words.')), refused, 'nor by other words');
   p.clock.set(5 * DAY);
   assert.throws(() => ask(lab, next, wish()), refused, 'nor days later');
+  // A device that the owner has not called theirs yet says nothing for them.
+  inQuestion(p, p.phone.deviceId);
+  const strange = await p.atWork({ thread: p.thread() });
+  assert.throws(() => ask(lab, strange, wish()), refused, 'nor for a stranger');
+  await strange.end();
+  inQuestion(p, p.phone.deviceId, false);
   // The owner wrote something since.
   const talk = await p.atWork({ thread: p.thread() });
   const again = ask(lab, talk, wish());

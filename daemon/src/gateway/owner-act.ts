@@ -12,8 +12,11 @@ const rights = new Registry<string, Right>('listener for a clock that is right')
 export const onClockRight = (fn: Right): void => rights.add('right', fn);
 /** So long without a sign is a while. */
 const AWAY_MS = 24 * 60 * 60_000;
-/** Devices in the hand of the owner. A command line may be a script, and a node only works. In a `WHERE` on `devices`. */
-export const IN_HAND = "state = 'enrolled' AND kind NOT IN ('node', 'cli')";
+/**
+ * Devices in the hand of the owner. A command line may be a script, a node only works, and one that the owner has not called
+ * theirs yet may be anybody's (R-530). In a `WHERE` on `devices`.
+ */
+export const IN_HAND = "state = 'enrolled' AND is_owners = 1 AND kind NOT IN ('node', 'cli')";
 
 /** A sign of the owner: a message, an answer, a decision. Work that nobody attends goes on for so long after the last. */
 export function ownerActed(t: Tx, deviceId: string, now: number): void {

@@ -16,6 +16,8 @@ export interface StagedFrom {
   runId?: string;
   /** The act on whose card "From now on" stands. */
   actionId?: string;
+  /** The device that asks, or that changes one that waits. */
+  deviceId?: string;
 }
 
 /** What the draft starts from: the mandate that it names, or the everyday one of the bot here. */
@@ -48,6 +50,7 @@ export function stage(p: MandateParts, t: Tx, draft: Want, from: StagedFrom): Ma
     ...{ bot: want.bot, space: want.space, untrusted: before?.untrusted ?? from.labels.untrusted },
     ...some(before ?? from),
     ...(before === null ? {} : { offer: before.offer }),
+    ...(from.deviceId === undefined ? {} : { deviceId: from.deviceId }),
   });
   if (made.cardId !== undefined) settleCard(t, made.cardId, null);
   if (made.actionId !== undefined && before !== null) p.redrawAction(t, made.actionId);

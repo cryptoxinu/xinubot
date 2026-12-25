@@ -17,6 +17,7 @@ import type { Action, ActionStates, LimitName } from '../../engine/types.ts';
 import { noticeThread, putNotice } from '../../engine/health.ts';
 import { noteWrongClock } from '../../engine/wrong-clock.ts';
 import { XinuError } from '../../errors.ts';
+import type { Disowned } from '../../gateway/ports.ts';
 import type { Row, Store, Tx } from '../../store/index.ts';
 import { findAccount, omit } from '../case.ts';
 import { type OfMandates, accountOf, readGrant } from '../grants.ts';
@@ -100,6 +101,19 @@ export interface Mandates {
 
 /** What another part does in the transaction that signs a mandate. */
 export type OnSigned = (t: Tx, mandateId: string) => void;
+
+/** What "This was not me" did, by name. */
+export interface TakenBack {
+  ended: string[];
+  /** These wait for the owner's own signature. */
+  rests: string[];
+  /** The owner has signed these since one of the devices had. */
+  since: string[];
+  /** How many sheets waited. */
+  asked: number;
+}
+const nameOf = (m: Mandate): string =>
+  m.everyday ? `what “${m.bot}” may do from now on` : `the mandate “${visible(m.purpose)}”`;
 
 export class StoredMandates implements Mandates, OfMandates {
   readonly #p: MandateParts;
@@ -200,6 +214,46 @@ export class StoredMandates implements Mandates, OfMandates {
     for (const id of openIds(t, 'bot = ?', [bot]))
       this.#end(t, id, { deviceId: null, reason: 'bot_removed' });
     this.#lapse(t, draftsWhere(t, "state = 'open' AND bot = ?", [bot]));
+  }
+
+  /**
+   * "This was not me", once every term that these devices signed has ended. What one of them signed last ends for good, so
+   * that nobody is asked to sign it again. The everyday sheet of a bot is not theirs alone: what the owner had allowed on
+   * it waits for their signature. Sheets that they asked for, or a run of theirs, wait no more.
+   */
+  notMe(t: Tx, { devices, runs, by }: Pick<Disowned, 'devices' | 'runs' | 'by'>): TakenBack {
+    const [all, ofRuns] = [JSON.stringify(devices), JSON.stringify(runs)];
+    const ended: Mandate[] = [];
+    const rests: Mandate[] = [];
+    for (const id of openIds(t, 'device_id IN (SELECT value FROM json_each(?))', [all])) {
+      const m = readMandate(t, id);
+      if (m.everyday && termRows(t, id).length + termRows(t, id, 'suspended').length > 0) rests.push(m);
+      else {
+        // The ledger has the devices, and with them all of this.
+        this.#end(t, id, { deviceId: by, reason: 'not_me', state: 'ended', isKnown: true });
+        ended.push(m);
+      }
+    }
+    const asked = draftsWhere(
+      t,
+      `state = 'open' AND (device_id IN (SELECT value FROM json_each(?)) OR run_id IN (SELECT value FROM json_each(?)))`,
+      [all, ofRuns],
+    );
+    this.#lapse(t, asked);
+    for (const { actionId } of asked) if (actionId !== undefined) this.#p.redrawAction(t, actionId);
+    const since = t
+      .prepare(
+        `SELECT * FROM mandates m WHERE state = 'in_force' AND device_id NOT IN (SELECT value FROM json_each(?1))
+           AND EXISTS (SELECT 1 FROM mandate_drafts d WHERE d.mandate_id = m.id AND d.state = 'accepted'
+             AND d.decided_by IN (SELECT value FROM json_each(?1))) ORDER BY id`,
+      )
+      .all([all])
+      .map(mandateOf);
+    return {
+      ...{ ended: ended.map(nameOf), rests: rests.map(nameOf), since: since.map(nameOf) },
+      // One on the card of an act goes with the act, which the engine counts.
+      asked: asked.filter((d) => d.actionId === undefined).length,
+    };
   }
 
   /**

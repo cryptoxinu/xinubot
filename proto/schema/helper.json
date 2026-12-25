@@ -127,7 +127,10 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["code", "text"],
-      "properties": { "code": { "type": "string", "maxLength": 64 }, "text": { "type": "string", "maxLength": 200 } }
+      "properties": {
+        "code": { "type": "string", "maxLength": 64 },
+        "text": { "type": "string", "maxLength": 200 }
+      }
     },
     "NotifyResult": {
       "type": "object",
@@ -148,11 +151,15 @@
       "properties": { "value": { "type": "string" } }
     },
     "SecretPutParams": {
-      "description": "For connector.<account id> the value is {entry, value}.",
+      "description": "For connector.<account id> the value is {entry, value}. by: the device that gave it, while the owner is still asked whether it is theirs. Then nothing that is there is replaced, and a new one is kept aside until system.device_vouched.",
       "type": "object",
       "additionalProperties": false,
       "required": ["name", "value"],
-      "properties": { "name": { "type": "string", "maxLength": 200 }, "value": { "x-json": true, "x-maxSize": 100000 } }
+      "properties": {
+        "name": { "type": "string", "maxLength": 200 },
+        "value": { "x-json": true, "x-maxSize": 100000 },
+        "by": { "$ref": "common.json#/$defs/DeviceId" }
+      }
     },
     "SecretStoreParams": {
       "type": "object",
@@ -242,6 +249,13 @@
         "keyIds": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 1000 }
       }
     },
+    "DeviceVouchedParams": {
+      "description": "The owner has said that this device is theirs. Until then no signature of one that came in through another device counts.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId"],
+      "properties": { "deviceId": { "$ref": "common.json#/$defs/DeviceId" } }
+    },
     "DeviceRevokedResult": {
       "type": "object",
       "additionalProperties": false,
@@ -319,7 +333,15 @@
       "properties": {
         "kind": {
           "type": "string",
-          "enum": ["thing_setting", "text_rule", "limit", "provider_entry", "bot_permission", "folder", "denial"]
+          "enum": [
+            "thing_setting",
+            "text_rule",
+            "limit",
+            "provider_entry",
+            "bot_permission",
+            "folder",
+            "denial"
+          ]
         },
         "key": { "type": "string", "maxLength": 1024 },
         "value": { "$ref": "#/$defs/RefusedForGood" },
@@ -934,7 +956,10 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["sha256", "size"],
-      "properties": { "sha256": { "$ref": "common.json#/$defs/Sha256" }, "size": { "type": "integer", "minimum": 0 } }
+      "properties": {
+        "sha256": { "$ref": "common.json#/$defs/Sha256" },
+        "size": { "type": "integer", "minimum": 0 }
+      }
     },
     "NodeHelloParams": {
       "type": "object",
@@ -1212,7 +1237,9 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["items"],
-      "properties": { "items": { "type": "array", "items": { "$ref": "#/$defs/VaultSettleItem" }, "maxItems": 50 } }
+      "properties": {
+        "items": { "type": "array", "items": { "$ref": "#/$defs/VaultSettleItem" }, "maxItems": 50 }
+      }
     },
     "VaultSettled": {
       "description": "The answer for one version. Without an envelope this Mac cannot open it: it is of another vault, or damaged.",
@@ -1358,7 +1385,11 @@
       "additionalProperties": false,
       "required": ["files"],
       "properties": {
-        "files": { "type": "integer", "minimum": 1, "description": "How many lost files the owner has read of. With another number now nothing is done." }
+        "files": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many lost files the owner has read of. With another number now nothing is done."
+        }
       }
     },
     "RestoreDrillParams": {
@@ -1446,6 +1477,12 @@
       "params": { "$ref": "#/$defs/PairingCancelParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
+    "system.device_vouched": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/DeviceVouchedParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
     "system.device_revoked": {
       "from": "daemon",
       "changes": true,
@@ -1530,7 +1567,12 @@
       "params": { "$ref": "#/$defs/CodeParams" },
       "result": { "$ref": "#/$defs/CodeResult" }
     },
-    "cred.vault_sync": { "from": "daemon", "changes": true, "params": { "$ref": "#/$defs/Nothing" }, "result": { "x-json": true } },
+    "cred.vault_sync": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "x-json": true }
+    },
     "apple.messages.search": {
       "from": "daemon",
       "changes": false,
@@ -1597,7 +1639,12 @@
       "params": { "$ref": "#/$defs/ReminderListParams" },
       "result": { "$ref": "#/$defs/RemindersResult" }
     },
-    "apple.reminders.get": { "from": "daemon", "changes": false, "params": { "$ref": "#/$defs/IdParams" }, "result": { "x-json": true } },
+    "apple.reminders.get": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/IdParams" },
+      "result": { "x-json": true }
+    },
     "apple.reminders.create": {
       "from": "daemon",
       "changes": true,
@@ -1634,9 +1681,24 @@
       "params": { "$ref": "#/$defs/NoteListParams" },
       "result": { "$ref": "#/$defs/NotesResult" }
     },
-    "apple.notes.get": { "from": "daemon", "changes": false, "params": { "$ref": "#/$defs/IdParams" }, "result": { "x-json": true } },
-    "apple.notes.create": { "from": "daemon", "changes": true, "params": { "$ref": "#/$defs/NoteCreateParams" }, "result": { "x-json": true } },
-    "apple.notes.append": { "from": "daemon", "changes": true, "params": { "$ref": "#/$defs/NoteAppendParams" }, "result": { "x-json": true } },
+    "apple.notes.get": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/IdParams" },
+      "result": { "x-json": true }
+    },
+    "apple.notes.create": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NoteCreateParams" },
+      "result": { "x-json": true }
+    },
+    "apple.notes.append": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NoteAppendParams" },
+      "result": { "x-json": true }
+    },
     "files.stat": {
       "from": "daemon",
       "changes": false,
@@ -1679,8 +1741,18 @@
       "params": { "$ref": "#/$defs/DesktopObserveParams" },
       "result": { "x-json": true }
     },
-    "desktop.act": { "from": "daemon", "changes": true, "params": { "$ref": "#/$defs/DesktopActParams" }, "result": { "x-json": true } },
-    "desktop.apps": { "from": "daemon", "changes": false, "params": { "$ref": "#/$defs/Nothing" }, "result": { "x-json": true } },
+    "desktop.act": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/DesktopActParams" },
+      "result": { "x-json": true }
+    },
+    "desktop.apps": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "x-json": true }
+    },
     "desktop.windows": {
       "from": "daemon",
       "changes": false,
@@ -1795,8 +1867,18 @@
       "params": { "$ref": "#/$defs/HostOAuthFinishParams" },
       "result": { "$ref": "routes.json#/$defs/SignInAnswer" }
     },
-    "daemon.pause": { "from": "helper", "changes": true, "params": { "$ref": "#/$defs/PauseParams" }, "result": { "$ref": "#/$defs/Done" } },
-    "daemon.resume": { "from": "helper", "changes": true, "params": { "$ref": "#/$defs/Nothing" }, "result": { "$ref": "#/$defs/Done" } },
+    "daemon.pause": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/PauseParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.resume": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
     "daemon.device_list": {
       "from": "helper",
       "changes": false,
@@ -1851,7 +1933,17 @@
       "params": { "$ref": "#/$defs/RestoreDrillParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
-    "daemon.restore_status": { "from": "helper", "changes": false, "params": { "$ref": "#/$defs/Nothing" }, "result": { "x-json": true } },
-    "daemon.shutdown": { "from": "helper", "changes": true, "params": { "$ref": "#/$defs/Nothing" }, "result": { "$ref": "#/$defs/Done" } }
+    "daemon.restore_status": {
+      "from": "helper",
+      "changes": false,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "x-json": true }
+    },
+    "daemon.shutdown": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/Done" }
+    }
   }
 }

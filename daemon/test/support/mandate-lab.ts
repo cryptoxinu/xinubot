@@ -164,3 +164,11 @@ export function hold(c: Asks, amountMicro: number): string {
 }
 export const spend = (c: Asks, costMicro: number): void =>
   c.budget.settle(hold(c, costMicro), usage(costMicro));
+
+/** Whether the owner has still to say that this device, which another one let in, is theirs. */
+export const inQuestion = (p: PolicyTest, deviceId: string, is = true): void =>
+  p.tx((t) => {
+    t.prepare('UPDATE devices SET let_in_by = ?, vouched_at = ? WHERE id = ?').run([
+      ...['dev_00000000000000000000000000', is ? null : p.clock.now(), deviceId],
+    ]);
+  });

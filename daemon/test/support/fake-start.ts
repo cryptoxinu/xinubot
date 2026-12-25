@@ -43,6 +43,8 @@ export interface FakeStart {
   store: OpenedStore | null;
   /** The last daemon is gone as after a kill: its database is closed, its lock is free and nobody stops it. */
   abandon(): void;
+  /** Stops it as the system does. The end of a test does it too. */
+  stop(): Promise<void>;
   start(
     modules: readonly (DaemonModule | ModuleEntry)[],
     o?: { steps?: Partial<Steps>; buildKind?: StartOptions['buildKind']; clock?: Clock },
@@ -63,6 +65,13 @@ export function fakeStart(t: TestContext, dir = dataDir(tempRoot(t))): FakeStart
       f.store?.close();
       unlock();
       running.pop();
+    },
+    async stop() {
+      for (const daemon of running.splice(0)) {
+        const stopped = daemon.stop();
+        await clock.advance(10_000);
+        await stopped;
+      }
     },
     async start(modules, o = {}) {
       const steps: Steps = {
@@ -108,12 +117,6 @@ export function fakeStart(t: TestContext, dir = dataDir(tempRoot(t))): FakeStart
       return daemon;
     },
   };
-  onEnd(t, async () => {
-    for (const daemon of running) {
-      const stopped = daemon.stop();
-      await clock.advance(10_000);
-      await stopped;
-    }
-  });
+  onEnd(t, () => f.stop());
   return f;
 }

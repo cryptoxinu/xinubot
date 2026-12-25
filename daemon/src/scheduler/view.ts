@@ -8,7 +8,7 @@ import { reasonOf } from '../model-control/labels.ts';
 import { standInsOf } from '../model-control/stand-in.ts';
 import { type Automation, isTimed } from './automation.ts';
 import { type CostLine, costLine } from './cost-line.ts';
-import { holdWords, inForce } from './holds.ts';
+import { WAITS_FOR_OWNER, holdWords, inForce } from './holds.ts';
 import { nextTimes } from './missed.ts';
 import type { Parts } from './parts.ts';
 import { REFUSED, judge } from './right.ts';
@@ -79,9 +79,7 @@ function nextOf(p: Parts, s: Stored, a: Automation, owner: string): number[] {
 }
 /** The sheet that starts it again, when only a signature does. */
 function mayNot(p: Parts, r: Reader, versions: Versions, s: Stored): Partial<AutomationView> {
-  const signs = s.holds.some((h) =>
-    ['owner', 'budget', 'failures', 'restore', 'check_failed', 'model'].includes(h.cause),
-  );
+  const signs = s.holds.some((h) => h.cause === 'owner' || WAITS_FOR_OWNER.includes(h.cause));
   const why = s.holds.length > 0 ? null : judge(p, r, s);
   const wants = signs || !s.enabled || (why !== null && !why.ok && why.why !== 'archived');
   const sheet = wants ? versions.againSheet(r, s) : null;

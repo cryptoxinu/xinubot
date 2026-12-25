@@ -94,7 +94,9 @@ interface Waiting {
 const waitingOf = (p: Pick<Proposal, 'change'>): Waiting | null =>
   (p.change as { automation?: Waiting } | null)?.automation ?? null;
 /** The holds that a signature on "enable" ends (rule 29), with those that this lane set and nobody else ends. */
-const ENDED_BY_ENABLE = ['owner', 'budget', 'failures', 'restore', 'mandate', 'check_failed', 'model'];
+const ENDED_BY_ENABLE = [
+  ...['owner', 'budget', 'failures', 'restore', 'mandate', 'check_failed', 'model', 'device'],
+];
 const PATH = /^bots\/([^/]+)\/automations\/([^/]+)\/automation\.json$/;
 
 const refuse = (what: string, field: string): never => {

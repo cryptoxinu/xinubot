@@ -36,6 +36,8 @@ export type On = AutomationId | 'all' | { account: string };
 export interface Holds {
   add(t: Tx, on: On, cause: HoldCause): void;
   end(t: Tx, on: On, cause: HoldCause): void;
+  /** What the owner calls this one. Null: there is none. */
+  nameOf(r: Reader, id: AutomationId): string | null;
 }
 
 const words = new Registry<string, string>('words of a hold');
@@ -50,6 +52,7 @@ const WORDS: Readonly<Record<string, string>> = {
   mandate: 'The mandate that it works under does not count any more.',
   check_failed: 'Its check failed, and so did the repair.',
   model: 'The model that was chosen for it is gone.',
+  device: 'A device that was never yours made or changed it. Start it again only if you want it.',
   'account:': 'One of its connections does not work or is paused.',
 };
 export function holdWords(cause: string): string {
@@ -82,7 +85,14 @@ export function tellIn(p: Parts, t: Tx, s: Stored): string {
 }
 
 /** Causes that end by nothing but the owner's word. */
-const WAITS_FOR_OWNER = ['budget', 'failures', 'restore', 'check_failed', 'model'];
+export const WAITS_FOR_OWNER: readonly string[] = [
+  'budget',
+  'failures',
+  'restore',
+  'check_failed',
+  'model',
+  'device',
+];
 /** Those that stand until the owner starts them, and whose card they have put away. */
 export const waitingForOwner = (r: Reader): Stored[] =>
   automationsWhere(r, "enabled = 1 AND holds <> '[]'").filter((s) => {
@@ -127,6 +137,11 @@ export class StoredHolds implements Holds {
     }
   }
 
+  nameOf(r: Reader, id: AutomationId): string | null {
+    const s = findAutomation(r, id);
+    return s === null ? null : (inForce(this.#p, r, s)?.name ?? s.slug);
+  }
+
   /** Leaves out what was due up to now, and waits for the next time. */
   fromNow(t: Tx, s: Stored, reason: string): void {
     skipWaiting(this.#p, t, s, reason);
@@ -152,7 +167,7 @@ export class StoredHolds implements Holds {
 
   /**
    * One card for each automation, which names all that stands. What the owner did themself needs none of its own, and
-   * the end of a mandate is told for all of its work at once.
+   * the end of a mandate is told for all of its work at once, as is what a device did that was never the owner's.
    */
   #tell(t: Tx, s: Stored): void {
     const key = cardKey(s);
@@ -161,7 +176,7 @@ export class StoredHolds implements Holds {
       there !== null &&
       t.prepare("SELECT 1 AS n FROM cards WHERE id = ? AND state = 'open'").get([there]) !== undefined;
     const others = s.holds.filter(
-      (h) => h.cause !== 'owner' && !(h.cause === 'mandate' && isMandateOver(t, s)),
+      (h) => h.cause !== 'owner' && h.cause !== 'device' && !(h.cause === 'mandate' && isMandateOver(t, s)),
     );
     if (others.length === 0) {
       if (isOpen) t.updateCard(there, { state: 'superseded' });

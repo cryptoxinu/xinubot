@@ -96,6 +96,12 @@ export function hostTag(secret: Uint8Array, daemonKeyHash: string, offerId: stri
   return createHmac('sha256', secret).update(canonicalJson({ daemonKeyHash, offerId })).digest('base64url');
 }
 
+/** What a restored daemon answers for a device whose secret it holds: HMAC-SHA256 as base64url. */
+export function successorProof(secret: Uint8Array, o: { nonce: string; daemonKeyHash: string }): string {
+  const { nonce, daemonKeyHash } = o;
+  return createHmac('sha256', secret).update(canonicalJson({ daemonKeyHash, nonce })).digest('base64url');
+}
+
 function parseCanonical(body: string): Json {
   const value = JSON.parse(body) as Json;
   // This also refuses a key given twice, an escape that is not needed and any space outside a string.

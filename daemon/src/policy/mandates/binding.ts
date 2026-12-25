@@ -105,19 +105,27 @@ export function choose(
   return { cardId };
 }
 
-/** Binds what the owner has chosen since. After any commit that settled a question, and at a start. */
+/**
+ * Binds what the owner has chosen since. After any commit that settled a question, and at a start. What a device chose that is
+ * not the owner's binds nothing, and the work asks again when it is due.
+ */
 export function settleChoices(p: MandateParts, t: Tx): Work[] {
   const all = read(t);
   const done: Work[] = [];
   const left: Choices = {};
   for (const [cardId, choice] of Object.entries(all)) {
-    const row = t.prepare('SELECT state, body FROM cards WHERE id = ?').get([cardId]);
+    const row = t
+      .prepare(
+        `SELECT state, body, EXISTS (SELECT 1 FROM devices d WHERE d.id = resolved_by AND d.is_owners = 0) AS strange
+         FROM cards WHERE id = ?`,
+      )
+      .get([cardId]);
     if (row?.['state'] === 'open') {
       left[cardId] = choice;
       continue;
     }
     const { answer = '' } = JSON.parse(String(row?.['body'] ?? '{}')) as { answer?: string };
-    const id = choice.options[answer];
+    const id = row?.['strange'] === 1 ? undefined : choice.options[answer];
     try {
       if (id !== undefined) t.savepoint(() => bind(p, t, choice.work, id));
     } catch (e) {

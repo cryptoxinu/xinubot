@@ -78,7 +78,7 @@ import XinuSync
 
   @Test func aNewDeviceCanBeDenied() {
     let body = Samples.notice(
-      "A device was added.", code: "device_enrolled", [.ack, NoticeAction(rawValue: "not_me")])
+      "A device was added.", code: "device_enrolled", [.ack, .notMe])
     #expect(ids(body) == ["ack", "not_me"])
     #expect(ids(Samples.notice("", code: "x", [NoticeAction(rawValue: "later")])) == [])
   }

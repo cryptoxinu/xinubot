@@ -28,7 +28,16 @@ import { checkGrant, readGrant } from './grants.ts';
 import { folderPlace } from './registries.ts';
 import { hostRule, isWidening } from './host-view.ts';
 import { requireHost } from './keys.ts';
-import { findItem, hostMayApprove, isBroken, itemsInForce, limitKey, noteSigned } from './signed-items.ts';
+import { noteRule } from './rule-log.ts';
+import {
+  findItem,
+  hostMayApprove,
+  isBroken,
+  itemsInForce,
+  limitKey,
+  noteSigned,
+  raises,
+} from './signed-items.ts';
 import type { FoundPlace } from './staging.ts';
 import type { Grants, OwnerAuthority } from './types.ts';
 
@@ -120,6 +129,10 @@ export function mountPolicy(o: RouteParts): void {
       if (newest !== null && newest.epoch === epoch && newest.revision >= expiresAt)
         throw new XinuError('conflict', 'a newer limit was signed already; try it again in a moment');
       if (!isLower(t, key, ceilingMicro)) requireHost(t);
+      noteRule(t, {
+        ...{ kind: 'limit', key, after: { ceilingMicro }, deviceId: c.deviceId, at: now },
+        loosens: raises(t, key, ceilingMicro),
+      });
       noteSigned(t, { kind: 'limit', key, value: { ceilingMicro } }, body.authority);
       t.prepare("DELETE FROM policy_items WHERE kind = 'limit' AND key = ? AND state = 'in_force'").run([
         key,

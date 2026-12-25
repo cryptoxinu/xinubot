@@ -12,7 +12,7 @@ import {
 } from './grants.ts';
 import { canCover } from './mandates/terms.ts';
 import type { Outward } from './composed.ts';
-import { type Fired, blockOf, isFromCli, startOf } from './steps.ts';
+import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
 import { tightenersOf } from './tighteners.ts';
 import type { Decision } from './types.ts';
 
@@ -46,8 +46,8 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   const blocked = blockOf(c, { dataRoot: o.dataRoot, signed: false });
   if (blocked !== null) return blockedBy(blocked);
 
-  // A program could have written its words, so nothing signed beforehand lets it reach outside (R-264).
-  const fromCli = c.external && isFromCli(c.t, c.run);
+  // Somebody else could have written its words, so nothing signed beforehand lets it reach outside (R-264, R-541).
+  const doubt = c.external ? doubtOf(c.t, c.run) : carriesOn(c) ? 'device_cap' : null;
   const tight = tightenersOf(c);
   if (tight.address === 'masked') return blockedBy({ step: 7, ruleId: 'tight.address' });
   if (tight.address !== 'none' && tight.address !== 'logged')
@@ -55,7 +55,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   if (tight.typed === 'refused') return blockedBy({ step: 7, ruleId: 'tight.typed_refused' }, tight.outward);
 
   const floor = floorOf(c);
-  const start = startOf(c, fromCli);
+  const start = startOf(c, doubt);
   const log: Judged['log'] = [
     ...floor.rules.map((r) => ({ ...r, answer: 'ask' as const })),
     ...start.rules.map((r) => ({ ...r, answer: start.answer })),
@@ -65,13 +65,13 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   const onFloor = asks.some((a) => a.list === 'signature');
   const conditions = asks.flatMap((a) => (a.list === 'term' ? [a.condition] : []));
   // What a server may be told is covered by a grant of its own, which covers nothing else.
-  const told = tight.disclosure === 'ask' && !onFloor && !fromCli && coversDisclosureTo(c);
+  const told = tight.disclosure === 'ask' && !onFloor && doubt === null && coversDisclosureTo(c);
   const need: Need = {
     tainted: tight.untrusted,
     disclosure: tight.disclosure === 'ask' && !told,
     conditions,
   };
-  const uncovered = tight.typed === 'ask' || tight.control || fromCli;
+  const uncovered = tight.typed === 'ask' || tight.control || doubt !== null;
   const wanted = start.answer === 'ask' || need.tainted || need.disclosure || conditions.length > 0;
   const match: Match =
     onFloor || uncovered || !wanted ? { grant: null, limited: null } : matchGrant(c, need, o.grant);

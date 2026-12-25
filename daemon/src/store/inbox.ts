@@ -45,7 +45,8 @@ export function countInbox(db: SqlDriver, deviceId: string | null): InboxCounts 
   const cards = db
     .prepare(
       `SELECT kind, count(*) AS n FROM cards JOIN threads ON threads.id = cards.thread_id
-       WHERE state = 'open' AND ${SHOWN} 
+       WHERE state = 'open' AND ${SHOWN} AND (?1 IS NULL OR json_type(cards.body, '$.device.shownTo') IS NULL
+         OR ?1 IN (SELECT value FROM json_each(cards.body, '$.device.shownTo')))
          AND NOT (kind = 'notice' AND json_extract(cards.body, '$.code') IN (SELECT value FROM json_each(?3)))
          AND (kind IN (SELECT value FROM json_each(?2)) OR (kind = 'digest' AND EXISTS (
          SELECT 1 FROM json_each(cards.body, '$.items') WHERE json_extract(value, '$.asksOwner') = 1)))

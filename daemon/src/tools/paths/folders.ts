@@ -136,6 +136,21 @@ export class StoredFolders implements Folders {
     this.#tell();
   }
 
+  /** Those that a device opened which was never the owner's. */
+  close(t: Tx, devices: readonly string[]): string[] {
+    const theirs = t
+      .prepare(
+        `SELECT id, label FROM folders WHERE revoked_at IS NULL
+           AND device_id IN (SELECT value FROM json_each(?)) ORDER BY id`,
+      )
+      .all([JSON.stringify(devices)]);
+    for (const { id } of theirs) this.revoke(t, String(id));
+    if (theirs.length === 0) return [];
+    return [
+      `Closed to every bot: the folders that it had opened (${theirs.map((f) => String(f['label'])).join(', ')}).`,
+    ];
+  }
+
   tellMoved(t: Tx): void {
     const open = t.prepare(
       `SELECT 1 AS n FROM cards WHERE kind = 'notice' AND state = 'open'

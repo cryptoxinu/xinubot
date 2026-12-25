@@ -26,13 +26,18 @@ export function endTrust(
     return again(t, e.id);
   }
   if (e.kind === 'host_approval') by.policy.endHostApproval(t);
-  else if (e.kind === 'device') by.devices.endAgain(t, { deviceId: e.deviceId, at: e.at });
+  else if (e.kind === 'device')
+    by.devices.endAgain(t, {
+      ...{ deviceId: e.deviceId, at: e.at },
+      ...(e.notMe === undefined ? {} : { notMe: e.notMe }),
+    });
   else by.devices.endAgain(t, { deviceId: e.deviceId, at: e.at, key: { id: e.keyId, why: e.why } });
 }
 
 /**
  * The revoked devices and retired keys of the database, as lines. What a restore alone revoked is not among them: such
- * a device comes back by pairing again, and one with a line never does.
+ * a device comes back by pairing again, and one with a line never does. Those that the owner has disowned are named with
+ * all that ended by the same tap.
  */
 export function trustIn(r: Reader): LedgerEntry[] {
   const restored = new Set(restoresIn(r).map((x) => x.at));
@@ -40,11 +45,22 @@ export function trustIn(r: Reader): LedgerEntry[] {
   const keysOf = r.prepare(
     "SELECT key_id FROM approval_keys WHERE device_id = ? AND retired_why = 'revoked' ORDER BY created_at",
   );
-  for (const d of r.prepare("SELECT id, revoked_at FROM devices WHERE state = 'revoked'").all()) {
-    const at = Number(d['revoked_at']);
-    if (restored.has(at)) continue;
+  const gone = r
+    .prepare(
+      "SELECT id, revoked_at, disowned_at FROM devices WHERE state = 'revoked' ORDER BY created_at, id",
+    )
+    .all();
+  const taps = Map.groupBy(gone, (d) => d['disowned_at']);
+  const tapOf = (d: (typeof gone)[number]): { notMe?: string[] } =>
+    d['disowned_at'] === null
+      ? {}
+      : { notMe: (taps.get(d['disowned_at']) ?? []).map((x) => String(x['id'])) };
+  for (const d of gone) {
+    const isTheirs = d['disowned_at'] !== null;
+    const at = Number(d[isTheirs ? 'disowned_at' : 'revoked_at']);
+    if (!isTheirs && restored.has(at)) continue;
     const keyIds = keysOf.all([String(d['id'])]).map((k) => String(k['key_id']));
-    entries.push({ v: 1, kind: 'device', at, deviceId: String(d['id']), keyIds });
+    entries.push({ v: 1, kind: 'device', at, deviceId: String(d['id']), keyIds, ...tapOf(d) });
   }
   const ended = r.prepare(
     `SELECT key_id, device_id, retired_at, retired_why FROM approval_keys

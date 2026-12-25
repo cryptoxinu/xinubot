@@ -8,7 +8,7 @@ import { isActive, readRun } from '../engine/rows.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import type { DataDir } from '../store/datadir.ts';
-import type { EventRow, Tx } from '../store/index.ts';
+import { type EventRow, type Tx, openOf } from '../store/index.ts';
 import { Approvals } from './approvals.ts';
 import { Bots } from './bots.ts';
 import { CardAnswers } from './card-answers.ts';
@@ -16,6 +16,7 @@ import { PolicyChanges } from './changes.ts';
 import { StoredContactsSent } from './contacts-sent.ts';
 import { dropCounts } from './composed.ts';
 import { Decisions } from './decision.ts';
+import { takeBackRules } from './disowned.ts';
 import { StoredPolicy } from './engine.ts';
 import { CODE as FLOOD, release } from './flood.ts';
 import { acknowledged, cardAnswers } from '../gateway/ports.ts';
@@ -39,6 +40,9 @@ import { verifier } from './verify.ts';
 export * from './index.ts';
 
 const TRUST_EVENTS: ReadonlySet<string> = new Set(['device.changed', 'grant.changed']);
+/** The answer to a card about a device can make its word count. */
+const isAnswered = (e: { type: string; payload: unknown }): boolean =>
+  e.type === 'card.updated' && (e.payload as { card: CardRecord }).card.kind === 'notice';
 
 /** After these something may have to be signed again. */
 const MAY_END: ReadonlySet<string> = new Set(['grant.changed', 'mandate.changed']);
@@ -50,6 +54,8 @@ const isChoice = ({ type, payload }: EventRow): boolean => {
 
 const NO_LABELS: Labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
 const MOST_NAMED = 5;
+/** When a Xinu Host that did not take the list of ended trust gets it again. */
+const HOST_AGAIN_MS = 30_000;
 /** Of a right of a bot the bot, as it has several and all of them end together. */
 const nameOf = (key: string): string => {
   const bot = /^([\w-]+)\.(?:spaces|primary|mode|tools\.\w+|peers_readable)$/.exec(key)?.[1];
@@ -86,11 +92,13 @@ export function policyModule(o: { dir: DataDir }): DaemonModule {
       const p = built();
       p.upkeep();
       await p.whenBroken(p.auditLog.verify());
-      await p.attachHost();
+      // One that hangs would use up the whole time that this module has to start, and leave the policy off.
+      void p.attachHost();
     },
     stop() {
       parts?.trust.close();
       parts?.hostRules.stop();
+      parts?.leaveHost();
       return Promise.resolve();
     },
   };
@@ -130,6 +138,8 @@ function build(h: Host, dir: DataDir) {
     ledger: () => h.optional('ledgerPort'),
   });
   const health = new HealthReports();
+  let hostAgain: ReturnType<typeof clock.setTimer> | null = null;
+  let hasStopped = false;
   const authority = new SignedByOwner(() => h.optional('ownerSigned'));
   // A key that Xinu Host has learned of may be the one of a signature that it refused before.
   const trust = new StoredTrustFeed({ store, clock, log, onKeys: () => void hostRules.ask() });
@@ -180,7 +190,13 @@ function build(h: Host, dir: DataDir) {
   h.extend('revocationLedger', (l) => {
     for (const thing of STOPPED_THINGS) l.onStopped(thing, (t, line) => mandates.replay(t, thing, line));
   });
-  h.extend('devices', (d) => d.onRevoked((t, _, { keyIds }) => keysGone(t, keyIds)));
+  h.extend('devices', (d) => {
+    d.onRevoked((t, _, { keyIds }) => keysGone(t, keyIds));
+    d.onDisowned((t, gone) => {
+      openOf(t).afterCommit.push(upkeep);
+      return takeBackRules(t, { audit, grants, changes, mandates }, gone);
+    });
+  });
   cardAnswers.add('approval', (t, card, answer) => answers.approval(t, card, answer));
   cardAnswers.add('grant_renewal', (_, __, answer) => answers.dismissed(answer));
   cardAnswers.add('mandate', (t, card, answer, c) => {
@@ -268,9 +284,23 @@ function build(h: Host, dir: DataDir) {
     store().tx((t) => changes.offerAgain(t));
   }
 
+  /** A silent Xinu Host hears of it later: the owner's own answers do not wait for it. */
   async function attachHost(): Promise<void> {
     const send = h.optional('hostTrust');
-    if (send !== null && !trust.isAttached('host')) await trust.attach('host', send);
+    if (send === null || trust.isAttached('host')) return;
+    try {
+      await trust.attach('host', send);
+    } catch (e) {
+      if (hasStopped) return;
+      log.error('policy.trust', e, { receiver: 'host' });
+      hostAgain?.cancel();
+      hostAgain = clock.setTimer(HOST_AGAIN_MS, () => void attachHost());
+    }
+  }
+
+  function leaveHost(): void {
+    hasStopped = true;
+    hostAgain?.cancel();
   }
 
   /** Rule 22: a log that is not whole stops everything until the owner has seen it. */
@@ -335,22 +365,13 @@ function build(h: Host, dir: DataDir) {
     if (has(isChoice))
       safely('policy.mandate_choice', () => store().tx((t) => void mandates.settleChoices(t)));
     if (has((e) => e.type === 'grant.changed')) files.sync();
-    if (has((e) => TRUST_EVENTS.has(e.type))) trust.changed();
+    if (has((e) => TRUST_EVENTS.has(e.type) || isAnswered(e))) trust.changed();
     if (store().readTx(isUntold)) hostRules.tell();
     if (has((e) => e.type === 'device.changed')) safely('policy.offer_again', offerAgain);
   }
 
   return {
-    auditLog,
-    approvals,
-    changes,
-    grants,
-    mandates,
-    trust,
-    hostRules,
-    saw,
-    upkeep,
-    attachHost,
-    whenBroken,
+    ...{ auditLog, approvals, changes, grants, mandates, trust, hostRules },
+    ...{ saw, upkeep, attachHost, leaveHost, whenBroken },
   };
 }

@@ -18,6 +18,7 @@ import { requireNoValue } from '../vault/file-text.ts';
 import { botAdmin, registerBotAdminFacts } from '../tools/bot-admin/index.ts';
 import { readBot } from './bot-file.ts';
 import { applierOfBots } from './bot-proposals.ts';
+import { takeBackBots } from './disowned.ts';
 import { Edits } from './edits.ts';
 import { Ends } from './ends.ts';
 import { applierOfFiles, lapseStale } from './file-proposals.ts';
@@ -116,7 +117,7 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
   });
   const tools = () => h.port('toolRegistry').all();
   const rights = new RightsChange({
-    ...{ home: repo, roster },
+    ...{ home: repo, roster, clock },
     isDeferred: (name) => tools().some((t) => t.name === name && t.load === 'deferred'),
     endRuns: stopRuns,
   });
@@ -152,7 +153,11 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
   home.addCheck('bots/*/BOT.yaml', readBy(readBot));
   home.addCheck('spaces/*/sharing.yaml', readBy(readSharing));
   home.addCheck('spaces/*/providers.yaml', readBy(readProviders));
-  h.extend('devices', (d) => d.onRevoked((t) => stopRuns(t)));
+  h.extend('devices', (d) => {
+    d.onRevoked((t) => stopRuns(t));
+    const holds = () => h.port('holds');
+    d.onDisowned((t, gone) => takeBackBots(t, { log, roster, ends, proposals: queue, holds }, gone));
+  });
   home.onChange((t, { proposalId }, { commit, paths }) => {
     const again = (x: Tx, file: HomeFile): void => outside.askAgain(x, file);
     lapseStale(t, { home, proposals: queue, again }, paths, proposalId);

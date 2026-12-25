@@ -12,14 +12,15 @@ export interface OwnMessage {
   at: number;
 }
 /**
- * The messages of the owner that this run answers. Only what they typed counts: no file, no page,
- * and nothing that a program wrote as a `cli` device.
+ * The messages of the owner that this run answers. Only what they typed counts: no file, no page, nothing that a program
+ * wrote as a `cli` device, and nothing from a device that they have not called theirs.
  */
 export function ownMessages(r: Reader, runId: string): OwnMessage[] {
   return r
     .prepare(
       `SELECT m.blocks, m.created_at FROM messages m JOIN devices d ON d.id = m.device_id
-       WHERE m.run_id = ? AND m.role = 'owner' AND m.origin = 'owner' AND d.kind <> 'cli' ORDER BY m.id`,
+       WHERE m.run_id = ? AND m.role = 'owner' AND m.origin = 'owner' AND d.kind <> 'cli'
+         AND d.is_owners = 1 ORDER BY m.id`,
     )
     .all([runId])
     .map((m) => ({

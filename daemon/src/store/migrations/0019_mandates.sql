@@ -46,6 +46,8 @@ CREATE TABLE mandate_drafts (
   run_id TEXT,
   action_id TEXT,
   card_id TEXT,
+  -- The device that asked for it, or changed it last. None: a bot or code did.
+  device_id TEXT,
   state TEXT NOT NULL CHECK (state IN ('open', 'accepted', 'rejected', 'lapsed')),
   decided_by TEXT,
   decided_at INTEGER,

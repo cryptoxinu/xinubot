@@ -21,6 +21,8 @@ export interface Draft {
   runId?: string;
   actionId?: string;
   cardId?: string;
+  /** The device that asked for it, or changed it last. */
+  deviceId?: string;
   state: string;
   /** When it was signed, put away or let go. */
   decidedAt?: number;
@@ -28,7 +30,8 @@ export interface Draft {
 
 export function draftOf(row: Row): Draft {
   const { want, offer } = JSON.parse(String(row['draft'])) as Pick<Draft, 'want' | 'offer'>;
-  const some = (name: 'source' | 'runId' | 'actionId' | 'cardId', v: SqlValue | undefined): Partial<Draft> =>
+  type Name = 'source' | 'runId' | 'actionId' | 'cardId' | 'deviceId';
+  const some = (name: Name, v: SqlValue | undefined): Partial<Draft> =>
     typeof v === 'string' ? { [name]: v } : {};
   return {
     ...{ id: String(row['id']), mandateId: String(row['mandate_id']), bot: String(row['bot']) },
@@ -41,6 +44,7 @@ export function draftOf(row: Row): Draft {
     },
     ...{ ...some('source', row['source']), ...some('runId', row['run_id']) },
     ...{ ...some('actionId', row['action_id']), ...some('cardId', row['card_id']) },
+    ...some('deviceId', row['device_id']),
     state: String(row['state']),
     ...(typeof row['decided_at'] === 'number' ? { decidedAt: row['decided_at'] } : {}),
   };
@@ -65,12 +69,14 @@ export function putDraft(t: Tx, d: Omit<Draft, 'state'>, now: number): void {
   if (t.clean(draft) !== draft) throw new XinuError('invalid_argument', 'a mandate holds no secret');
   t.prepare(
     `INSERT INTO mandate_drafts (id, mandate_id, bot, space, why, base_revision, draft, labels, source, untrusted, run_id,
-       action_id, card_id, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
+       action_id, card_id, device_id, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
      ON CONFLICT (id) DO UPDATE SET mandate_id = excluded.mandate_id, base_revision = excluded.base_revision,
-       why = excluded.why, draft = excluded.draft, card_id = excluded.card_id`,
+       why = excluded.why, draft = excluded.draft, card_id = excluded.card_id,
+       device_id = ifnull(excluded.device_id, device_id)`,
   ).run([
     ...[d.id, d.mandateId, d.bot, d.space, d.why, d.baseRevision, draft, JSON.stringify(d.labels)],
-    ...[d.source ?? null, d.untrusted ? 1 : 0, d.runId ?? null, d.actionId ?? null, d.cardId ?? null, now],
+    ...[d.source ?? null, d.untrusted ? 1 : 0, d.runId ?? null, d.actionId ?? null, d.cardId ?? null],
+    ...[d.deviceId ?? null, now],
   ]);
 }
 
