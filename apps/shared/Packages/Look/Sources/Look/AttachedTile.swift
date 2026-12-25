@@ -52,7 +52,7 @@ public struct AttachedTile: View {
   }
 }
 
-/// Takes one of them away. The mark is small and what a finger hits is not.
+/// Takes one of them away. The mark is small, and what a finger hits is larger.
 public struct RemoveMark: View {
   private let name: String
   private let action: () -> Void
@@ -70,7 +70,7 @@ public struct RemoveMark: View {
         .frame(width: Size.removeMark, height: Size.removeMark)
         .background(Tint.ink, in: .circle)
         .padding(Space.xs)
-        .frame(width: Size.touch, height: Size.touch, alignment: .topTrailing)
+        .frame(width: Size.removeTouch, height: Size.removeTouch, alignment: .topTrailing)
         .contentShape(.rect)
     }
     .buttonStyle(.plain)

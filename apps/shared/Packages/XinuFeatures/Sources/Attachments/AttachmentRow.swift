@@ -10,7 +10,8 @@ struct AttachmentRow: View {
 
   var body: some View {
     ScrollView(.horizontal) {
-      LazyHStack(spacing: Space.s) {
+      // Not a lazy one: there are twelve at most, and VoiceOver names those out of view too.
+      HStack(spacing: Space.s) {
         ForEach(Array(model.attachments.enumerated()), id: \.offset) { index, file in
           AttachmentTile(file: file, index: index, model: model)
         }

@@ -127,6 +127,8 @@ public enum Size {
   public static let attached: CGFloat = 64
   public static let attachedWide: CGFloat = 164
   public static let removeMark: CGFloat = 20
+  /// What a finger hits of the mark. It leaves the middle of the tile free, where a tap means the file itself.
+  public static let removeTouch: CGFloat = attached / 2
 
   public static let rosterRow: CGFloat = 68
   public static let row: CGFloat = 60
