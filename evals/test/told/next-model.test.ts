@@ -254,13 +254,14 @@ test('told.declines: a model that turned down more than 3 in 100 of 30 orders sa
   };
   const [row = {}] = d.rows("SELECT * FROM usage WHERE model = 'main' LIMIT 1");
   let n = 1;
-  const orders = (upTo: number): void =>
+  const orders = (upTo: number, step = String(row['step_id'])): void =>
     d.store.tx((tx) => {
       for (; n < upTo; n++) {
         const more: Record<string, unknown> = {
           ...row,
           id: `more ${n}`,
           run_id: `run ${n}`,
+          step_id: step,
           reservation_id: `held ${n}`,
         };
         const names = Object.keys(more);
@@ -271,9 +272,14 @@ test('told.declines: a model that turned down more than 3 in 100 of 30 orders sa
     });
   orders(29);
   assert.equal(await label(), 'main', 'too few to say it');
-  orders(30);
+  // What the daemon asks for itself is no order: memory (its cost is quiet), and the judge, in time or late.
+  const [at, own] = [n, ['quiet:memory:a', 'declined:a']];
+  for (const [i, step] of own.entries()) orders(at + (i + 1) * 10, step);
+  assert.equal(await label(), 'main', 'still too few');
+  n = at + 100;
+  orders(n + 1);
   assert.equal(await label(), 'main, turned down 1 of the last 30 orders');
-  orders(34);
+  orders(n + 4);
   assert.equal(await label(), 'main', 'that is less than 3 in 100');
   // What is older than 30 days counts for nothing.
   d.later(31 * 24 * 60 * 60_000);

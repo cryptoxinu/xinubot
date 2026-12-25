@@ -1,5 +1,6 @@
 import type { PickerOption } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import { QUIET } from '../engine/usage.ts';
 import { ownerZone } from '../engine/zone.ts';
 import type { ContextPolicy, ModelControl, ModelRef, PlanRuntime, Skipped } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
@@ -79,8 +80,9 @@ function turnsDownOften(r: Reader, now: number): (ref: ModelRef) => string {
   if (declined.size === 0) return () => '';
   const orders = by(
     `SELECT provider, model, count(DISTINCT run_id) AS n FROM usage
-     WHERE created_at >= ? AND step_id NOT LIKE 'memory:%' AND step_id NOT LIKE ? || '%' GROUP BY 1, 2`,
-    JUDGE,
+     WHERE created_at >= ? AND step_id NOT GLOB ? || '*' AND step_id NOT GLOB ? || '*'
+     GROUP BY 1, 2`,
+    ...[JUDGE, QUIET],
   );
   return ({ provider, model }) => {
     const [n, of] = [declined, orders].map((m) => m.get(key(provider, model)) ?? 0) as [number, number];
