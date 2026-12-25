@@ -31,6 +31,7 @@ struct LockedEntry: View {
         Button(action: go) { ComposerButton(.send, isReady: canSend).accessibilityLabel("Send") }
           .buttonStyle(.plain).disabled(!canSend).accessibilityIdentifier("composer.secret.send")
       }
+      NotYet().padding(.bottom, problem == nil ? Space.s : 0)
       if let problem {
         Text(verbatim: problem).font(Letters.small).foregroundStyle(Tint.danger)
           .padding(.bottom, Space.s).accessibilityIdentifier("composer.secret.problem")

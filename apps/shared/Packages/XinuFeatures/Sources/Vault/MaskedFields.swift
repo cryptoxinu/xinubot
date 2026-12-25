@@ -33,6 +33,17 @@ struct Typed: Equatable {
   static let patience = Duration.seconds(120)
 }
 
+/// Why nothing real belongs in the vault yet.
+struct NotYet: View {
+  var body: some View {
+    if let words = VaultWords.notYet {
+      Text(verbatim: words).font(Letters.small).foregroundStyle(Tint.danger)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("vault.not_yet")
+    }
+  }
+}
+
 struct MaskedFields: View {
   let fields: [VaultWords.FieldRow]
   let id: String
@@ -54,6 +65,7 @@ struct MaskedFields: View {
         .entryLook().privacySensitive()
         .accessibilityIdentifier("\(id).\(field.name)")
       }
+      NotYet()
     }
     .onChange(of: desk?.leaves) { typed.forget() }
     .onDisappear { typed.forget() }

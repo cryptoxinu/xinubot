@@ -224,7 +224,8 @@ struct VaultItemView: View {
     }
   }
 
-  /// An address or a name is never cut or broken: what is too long goes sideways (rule 23a).
+  /// An address is never cut or broken: what is too long goes sideways (rule 23a). A field below wraps, so that all of it
+  /// is seen at once.
   private func unbroken(_ text: Text) -> some View {
     // What scrolls has no baseline. The hidden text gives the row its size and its line.
     text.lineLimit(1).textSelection(.disabled).hidden().overlay(alignment: .leading) {
@@ -247,8 +248,6 @@ struct VaultItemView: View {
         FactRow(Text(verbatim: name)) {
           if field.secret {
             Text(verbatim: Self.dots)
-          } else if let value = field.value, !value.contains(where: \.isWhitespace) {
-            unbroken(Text(verbatim: value).exactly()).textSelection(.enabled)
           } else {
             Text(verbatim: field.value ?? "").exactly().textSelection(.enabled)
           }

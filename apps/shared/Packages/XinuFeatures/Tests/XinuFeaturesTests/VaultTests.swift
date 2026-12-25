@@ -111,6 +111,26 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
     #expect(VaultWords.grouped("number", .bank, "0012347700") == "0012347700")
   }
 
+  @Test func aLoginHasTheLetterOfItsNameOnTheColourOfItsSite() throws {
+    let items = DemoVault.items(now: Self.now)
+    let cinema = try #require(items.first { $0.title == "Harbour Cinema" })
+    guard case .letter(let letter, let ground) = VaultWords.face(cinema),
+      case .letter(_, let other) = VaultWords.face(.login, "Kino", site: "cinema.example"),
+      case .letter(let first, _) = VaultWords.face(.login, "“Kino”")
+    else {
+      Issue.record("a login has a letter")
+      return
+    }
+    #expect(letter == "H" && ground == other)
+    #expect(first == "K")
+  }
+
+  /// L81b takes the line away, and this with it.
+  @Test func theOwnerIsToldThatNothingRealBelongsHereYet() throws {
+    let line = try #require(VaultWords.notYet)
+    #expect(line.hasPrefix("Don’t save real passwords or cards yet: if this "))
+  }
+
   @Test func aPlaceIsASite() {
     #expect(VaultWords.origin(" Shop.example/basket ") == "https://shop.example")
     #expect(VaultWords.origin("http://shop.example:8443/x") == "https://shop.example:8443")

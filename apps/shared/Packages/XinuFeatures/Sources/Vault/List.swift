@@ -82,6 +82,9 @@ struct VaultRows: View {
   var body: some View {
     let found = found
     LazyVStack(alignment: .leading, spacing: 0) {
+      if state == .read {
+        NotYet().padding(.horizontal, Space.page).padding(.vertical, Space.s)
+      }
       if state == .coming {
         ComingRows("Your vault is on its way")
       } else if state != .read {

@@ -30,6 +30,13 @@ enum VaultGroup: CaseIterable {
 /// What the app says about an item of the vault and about what bots may do with it. Every line is made of the item's own
 /// bots, places and limits (R-326).
 enum VaultWords {
+  /// Until the recovery key opens the vault as well (L81b, which takes this line away) only the devices of the owner do,
+  /// so nothing real may lie in it. It stands over the list and wherever something secret is typed.
+  static let notYet: String? =
+    "Don’t save real passwords or cards yet: if this \(Compat.deviceWord) is lost or its "
+    + (Compat.isPhone ? "Face ID changes" : "fingerprints change")
+    + ", nobody can open them again."
+
   // MARK: An item
 
   static func kind(_ kind: VaultKind) -> String {
@@ -75,12 +82,12 @@ enum VaultWords {
   }
 
   static func face(_ item: VaultItem) -> VaultFace.Kind {
-    face(item.kind, site(item) ?? item.title)
+    face(item.kind, item.title, site: site(item))
   }
 
-  static func face(_ kind: VaultKind, _ title: String) -> VaultFace.Kind {
+  static func face(_ kind: VaultKind, _ title: String, site: String? = nil) -> VaultFace.Kind {
     switch kind {
-    case .login: .site(title)
+    case .login: .login(title, site: site)
     case .card, .bank: .card
     case .identity: .paper
     case .wifi, .code, .key, .licence, .recovery: .code

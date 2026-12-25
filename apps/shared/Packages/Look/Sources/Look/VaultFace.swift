@@ -3,13 +3,15 @@ import SwiftUI
 /// The face of a thing in the vault, drawn on a grid of 44 so it is known before its name is read.
 public struct VaultFace: View {
   public enum Kind: Sendable, Equatable {
-    /// A login: the first letter of the site on the site's own colour, as 0xRRGGBB.
+    /// A login: the first letter of its name on the site's own colour, as 0xRRGGBB.
     case letter(Character, UInt32)
     case card, paper, code, form
 
-    /// The letter of a site that has sent no icon, on the ground that it has everywhere.
-    public static func site(_ host: String) -> Kind {
-      .letter(SiteIcon.letter(host).first ?? "?", SiteIcon.rgb(host))
+    /// A login whose site has sent no icon: the letter that its name starts with, as in the row beside it, on the ground
+    /// that the site has everywhere.
+    public static func login(_ name: String, site: String?) -> Kind {
+      .letter(
+        name.first { $0.isLetter || $0.isNumber } ?? "?", SiteIcon.rgb(site ?? name))
     }
   }
 

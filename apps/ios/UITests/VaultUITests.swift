@@ -69,6 +69,7 @@ final class VaultUITests: DemoCase {
     XCTAssertTrue(comes(lock))
     lock.tap()
     let secret = see("composer.secret")
+    see("vault.not_yet")
     secret.typeText("4417-heron")
     picture("vault-lock")
     tap("composer.secret.send")
@@ -82,11 +83,13 @@ final class VaultUITests: DemoCase {
 
   func testSomethingIsPutIn() {
     vault()
+    see("vault.not_yet")
     tap("vault.add")
     tap("vault.kind.login")
     let title = see("vault.new.title")
     title.tap()
     title.typeText("Garden")
+    see("vault.not_yet")
     let word = see("vault.new.password")
     word.tap()
     word.typeText("quill-otter-9")
