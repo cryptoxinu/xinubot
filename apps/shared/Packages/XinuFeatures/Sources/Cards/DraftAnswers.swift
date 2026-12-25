@@ -86,8 +86,9 @@ struct DraftTyping: Equatable {
     }
   }
 
-  static let behind: LocalizedStringKey =
+  static var behind: LocalizedStringKey {
     "This draft has changed while you were typing. Your words are kept, and saving puts them in place of the new ones."
+  }
 
   var now: Fields
   /// What is on the card.
