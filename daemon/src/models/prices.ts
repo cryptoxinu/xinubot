@@ -1,4 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
+import { usedSince } from '../engine/usage-months.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Row, Store, Tx } from '../store/index.ts';
@@ -306,15 +307,11 @@ export class PriceBook implements Prices {
            GROUP BY provider, profile ORDER BY provider, profile`,
         )
         .all();
-      const spent = q.prepare(
-        `SELECT ifnull(sum(cost_micro), 0) AS micro FROM usage
-         WHERE provider = ? AND created_at >= ? AND (? IS NULL OR profile = ?)`,
-      );
       return rows.map((r) => {
         const provider = String(r['provider']);
         const profile = r['profile'] === null ? null : String(r['profile']);
         const loadedMicro = Number(r['loaded']);
-        const used = Number(spent.get([provider, Number(r['since']), profile, profile])?.['micro']);
+        const used = usedSince(q, provider, Number(r['since']), profile);
         return { provider, profile, loadedMicro, leftMicro: loadedMicro - used };
       });
     });

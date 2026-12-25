@@ -139,6 +139,7 @@ export class Compactor {
     const opening: Opening = {
       ...{ v: 2, notes: written.lines, words: written.words },
       entries: [...notes, ...entries.map(bare)],
+      ...(wholes.length === 0 ? {} : { holds: wholes.map((w) => w.sha256) }),
     };
     let session: Session | null = null;
     ctx.commit((t) => {
@@ -211,7 +212,10 @@ export class Compactor {
   }
 }
 
-/** Keeps the whole of each text that was cut, under the name that the cut one gives. */
+/**
+ * Keeps the whole of each text that was cut, under the name that the cut one gives. What the caller stores says so in
+ * `holds`, or nobody ever lets go of it.
+ */
 export function keepWhole(
   t: Tx,
   blobs: BlobStore,
