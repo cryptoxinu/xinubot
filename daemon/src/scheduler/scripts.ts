@@ -56,16 +56,22 @@ exit 3
 `;
 const quoted = (path: string): string => `'${path.replaceAll("'", `'\\''`)}'`;
 
+interface ScriptParts {
+  /** Once the sandbox has shown whether it holds, which at a start takes a moment. */
+  sandbox: () => Promise<SandboxRunner | null>;
+  folder: string;
+  developer: string | null;
+}
 export class SandboxedScripts implements Scripts {
-  readonly #o: { sandbox: () => SandboxRunner | null; folder: string; developer: string | null };
+  readonly #o: ScriptParts;
 
   /** `folder`: below the workspaces, where a start looks for what a crash left at work. */
-  constructor(o: { sandbox: () => SandboxRunner | null; folder: string; developer: string | null }) {
+  constructor(o: ScriptParts) {
     this.#o = o;
   }
 
   async run({ id, script, input, pages, otherwise }: ScriptJob, signal: AbortSignal): Promise<Ran> {
-    const sandbox = this.#o.sandbox();
+    const sandbox = await this.#o.sandbox();
     if (sandbox === null || !(await sandbox.available()))
       throw new XinuError(
         'sandbox_unavailable',

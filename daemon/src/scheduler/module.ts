@@ -188,7 +188,10 @@ function partsOf(h: Host, o: SchedulerOptions): SchedulerParts & { runLog: RunLo
   const scripts =
     o.scripts ??
     new SandboxedScripts({
-      sandbox: () => h.optional('sandbox'),
+      async sandbox() {
+        await h.need('core-shell');
+        return h.optional('sandbox');
+      },
       folder: join(o.dir.root, 'workspaces', '.automations'),
       developer: developerTools(),
     });

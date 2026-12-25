@@ -22,7 +22,11 @@ const PAGES: ReadPage[] = [
 function start(t: TestContext) {
   const lab = sandboxLab(t);
   const folder = join(lab.root, 'automations');
-  const scripts = new SandboxedScripts({ sandbox: () => lab.sandbox, folder, developer: developerTools() });
+  const scripts = new SandboxedScripts({
+    sandbox: () => Promise.resolve(lab.sandbox),
+    folder,
+    developer: developerTools(),
+  });
   let n = 0;
   const run = (
     script: Script,

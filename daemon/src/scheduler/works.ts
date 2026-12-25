@@ -136,11 +136,13 @@ async function runScript(p: WorkParts, s: Stored, script: Script, input: GateInp
   for (const url of script.reads ?? []) pages.push(await readPage(p, s, url, signal));
   return p.scripts().run({ id: input.occurrenceId, script, input, pages, otherwise: 'not declared' }, signal);
 }
+/** Work of one moment on the same page asks its site once. An older copy would hide what a watch is there to see. */
+const READ_AGE_MS = 60_000;
 /** One that cannot be read is a failure and no change: the script would take an empty page for one (rule 39). */
 async function readPage(p: WorkParts, s: Stored, url: string, signal: AbortSignal): Promise<ReadPage> {
   const fetch = p.fetchPage();
   if (fetch === null) throw new XinuError('unsupported', 'no page can be read now', { reason: 'web_off' });
-  const page = await fetch(s.space, url, 'owner', signal);
+  const page = await fetch(s.space, url, 'owner', signal, READ_AGE_MS);
   if (page.status !== 'ok') throw failed('a page that it reads could not be read', 'page_unread');
   return { url, text: page.text };
 }

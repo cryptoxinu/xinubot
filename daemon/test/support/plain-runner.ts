@@ -1,0 +1,31 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { closeSync, openSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import type { SandboxRunner } from '../../src/tools/shell/runner.ts';
+
+/**
+ * Runs a job as it is, with nothing around it. For scripts that a test wrote itself, on a computer that has no sandbox of
+ * ours, so that what comes after a script can be tested there too. It says nothing about the sandbox.
+ */
+export const plainRunner: SandboxRunner = {
+  available: () => Promise.resolve(true),
+  async run(job, signal) {
+    const began = performance.now();
+    const output = join(job.folder, 'output');
+    const file = openSync(output, 'w');
+    try {
+      const env = { ...job.env, PATH: `${job.env['PATH'] ?? ''}:${dirname(process.execPath)}` };
+      const child = spawn('/bin/bash', ['--noprofile', '--norc', job.commandFile], {
+        ...{ cwd: job.cwd, env, signal, timeout: job.limits.timeoutMs, stdio: ['ignore', file, 'ignore'] },
+      });
+      const [exitCode] = (await once(child, 'close')) as [number | null];
+      const durationMs = performance.now() - began;
+      return { status: 'exited', ...(exitCode === null ? {} : { exitCode }), output, durationMs };
+    } finally {
+      closeSync(file);
+    }
+  },
+  isAlive: () => false,
+  abandoned: () => undefined,
+};
