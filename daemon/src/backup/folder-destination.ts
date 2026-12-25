@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import { type FileHandle, mkdir, open, readdir, rename, rm, stat, statfs } from 'node:fs/promises';
+import { type FileHandle, lstat, mkdir, open, readdir, rename, rm, stat, statfs } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { XinuError, diskError } from '../errors.ts';
 import { type Destination, type Stored, trouble } from './destination.ts';
-import { isStoredName, requireStoredName } from './set.ts';
+import { isStoredName, readSetName, requireStoredName } from './set.ts';
 
 const CHUNK = 256 * 1024;
 
@@ -29,18 +29,34 @@ export class FolderDestination implements Destination {
 
   async list(prefix: string): Promise<{ name: string; size: number }[]> {
     await this.#present();
-    const files = await readdir(this.#root, { recursive: true, withFileTypes: true });
-    const names = files
-      .filter((f) => f.isFile())
-      .map((f) => join(f.parentPath, f.name).slice(this.#root.length + 1))
-      .filter((name) => name.startsWith(prefix) && isStoredName(name))
-      .sort();
-    const found = [];
-    for (const name of names) {
-      const s = await stat(join(this.#root, name)).catch(() => null);
-      if (s !== null) found.push({ name, size: s.size });
+    try {
+      const folders = [''];
+      if (meet('sets/', prefix))
+        for (const name of await this.#names('sets/'))
+          if (readSetName(name) !== null) folders.push(`sets/${name}/`);
+      if (meet('blobs/', prefix)) folders.push('blobs/');
+      const found = [];
+      for (const folder of folders)
+        for (const file of await this.#names(folder)) {
+          const name = `${folder}${file}`;
+          if (!name.startsWith(prefix) || !isStoredName(name)) continue;
+          const facts = await lstat(join(this.#root, name));
+          if (facts.isFile()) found.push({ name, size: facts.size });
+        }
+      return found.sort((a, b) => (a.name < b.name ? -1 : 1));
+    } catch (e) {
+      throw await this.#failure(e);
     }
-    return found;
+  }
+  /** The folders of all sets and of all blobs are not there before the first of them. Any other trouble throws. */
+  async #names(folder: string): Promise<string[]> {
+    try {
+      return await readdir(join(this.#root, folder));
+    } catch (e) {
+      const isNew = ['sets/', 'blobs/'].includes(folder) && (e as NodeJS.ErrnoException).code === 'ENOENT';
+      if (isNew && (await this.stat()).present) return [];
+      throw e;
+    }
   }
 
   async remove(name: string): Promise<void> {
@@ -98,9 +114,12 @@ export class FolderDestination implements Destination {
     const known = diskError(e);
     if (known instanceof XinuError && known.code === 'disk_low' && known.details === undefined)
       return trouble('destination_full');
-    return (await this.stat()).present ? known : trouble('destination_missing');
+    if (!(await this.stat()).present) return trouble('destination_missing');
+    const { path = this.#root, errno } = e as NodeJS.ErrnoException;
+    return errno !== undefined && path.startsWith(this.#root) ? trouble('destination_unreadable') : known;
   }
 }
+const meet = (a: string, b: string): boolean => a.startsWith(b) || b.startsWith(a);
 
 async function each(file: FileHandle, fn: (chunk: Uint8Array) => Promise<void> | void): Promise<Stored> {
   const hash = createHash('sha256');
