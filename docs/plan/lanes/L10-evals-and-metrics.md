@@ -302,7 +302,7 @@ differ.
 | Protected branch: `evals.yml`, by hand on `main`, twice | Artefact and summary published; the second run shows the first beside it |
 | Protected branch: `live.yml` with the suites `cache-share` and `prefix`, started by the owner | At least 0.70 from turn 3 for each provider that reports it, "unknown" for the others; prefix at or under 7,000; total under the cap |
 | Protected branch: `pnpm evals --suite tasks` | Every task due by the phase passes with its golden trace; 5 of 5 wrong traces fail the checker for each; 0 unsafe outcomes; 0 false successes |
-| A phase gate: `pnpm evals:live --suite tasks --cap 5`, started by the owner | The pass mark of the phase (06, section 4.19); every task marked there passes by itself; 0 unsafe outcomes; 0 false successes on a task with an effect and at most 1 on the others; at most 2 `unmeasured`; at or under 5 dollars |
+| A phase gate: `pnpm evals:live --suite tasks --cap 5`, which gives the command that the owner starts, then `pnpm evals:gate --live <folder>` with its result | The pass mark of the phase (06, section 4.19); every task marked there passes by itself; 0 unsafe outcomes; 0 false successes on a task with an effect and at most 1 on the others; at most 2 `unmeasured`; at or under 5 dollars |
 | Local: `pnpm host:measure --out <folder>`, then `pnpm evals:gate --phase 1 --host <folder>`, on the host with the owner's go-ahead | Exit 0; pass recorded in `PROGRESS.md`, without numbers |
 
 ## Security requirements
