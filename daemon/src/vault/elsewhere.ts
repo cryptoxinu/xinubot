@@ -32,9 +32,6 @@ export interface Other {
 }
 export type Elsewhere = Said & { places: (Place & { group: number })[] };
 
-/** So many other messages one value is taken out of: the helper gives the words of 200, and one of them is kept back. */
-export const MOST_OTHERS = 199;
-
 /** The values of these things, as they stand in the texts. */
 export const openIn = (
   groups: readonly Gathered[],
@@ -77,7 +74,6 @@ export function elsewhere(
   const [here, there] = [findsOf(swaps.map(without(isMarked))), findsOf(swaps.map(without(isUnique)))];
   const out: Elsewhere[] = [];
   for (const source of saidIn(r, of.space, of.threadId)) {
-    if (out.length >= MOST_OTHERS) break;
     if (of.source !== null && sourceId(source) === sourceId(of.source)) continue;
     const other = readSaid(r, source);
     if (other === null) continue;

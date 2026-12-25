@@ -30,6 +30,7 @@ public final class VaultSealer: NamespaceHandling {
     let p = params.fields
     switch method {
     case .vaultSeal: return try jsonValue(try seal(p))
+    case .vaultSealMore: return try jsonValue(try sealMore(p))
     case .vaultPutBack:
       let words = try putBack(
         p["said"]?.text ?? "", of: try fromJSON(VaultEnvelope.self, p["envelope"] ?? .null),
@@ -88,11 +89,8 @@ public final class VaultSealer: NamespaceHandling {
       item = p["item"]?.text ?? ""
       kind = try fromJSON(VaultKind.self, p["kind"] ?? .null)
       known = try fromJSON([VaultKnown].self, p["known"] ?? .array([]))
-      let words = { (list: JSONValue?) in
-        (list?.items ?? []).map { SecretBytes(copying: ($0.text ?? "").utf8) }
-      }
-      said = words(p["said"])
-      elsewhere = (p["elsewhere"]?.items ?? []).map { words($0) }
+      said = wordsIn(p["said"])
+      elsewhere = (p["elsewhere"]?.items ?? []).map { wordsIn($0) }
       held = p["held"] == .bool(true)
       var ending: String?
       fields = try (p["fields"]?.items ?? []).map { field in
@@ -155,7 +153,7 @@ public final class VaultSealer: NamespaceHandling {
     where try guesses.allows(known.envelope.item) && holds(fields, given.main) {
       if given.fields.allSatisfy({ holds(fields, $0) }) {
         let e = known.envelope
-        undo.hold(key, item: e.item, version: e.version)
+        undo.hold(key, item: e.item, version: e.version, VaultBox.header(e))
         return VaultSealed(
           item: e.item, version: e.version, how: .same, ending: given.ending,
           said: try VaultBox.sealSaid(given.said, key, VaultBox.header(e)),
@@ -210,7 +208,7 @@ public final class VaultSealer: NamespaceHandling {
     let hostWrap =
       forHost || given.held ? try VaultBox.wrap(key, to: try host.publicKey(), header) : nil
     let said = try VaultBox.sealSaid(given.said, key, header)
-    undo.hold(key, item: item, version: version)
+    undo.hold(key, item: item, version: version, header)
     return VaultSealed(
       item: item, version: version, how: how, ending: given.ending, envelope: envelope,
       hostWrap: hostWrap, said: said, elsewhere: try elsewhere(given, key, header))
@@ -219,6 +217,17 @@ public final class VaultSealer: NamespaceHandling {
   private func elsewhere(_ given: Given, _ key: SymmetricKey, _ header: Data) throws -> [String]? {
     if given.elsewhere.isEmpty { return nil }
     return try given.elsewhere.map { try VaultBox.sealSaid($0, key, header) }
+  }
+
+  /// The owner's words in further messages, for a version that was sealed just now. It compares nothing, so it tells
+  /// nothing of what the item holds, and no guess is counted.
+  private func sealMore(_ p: JSONObject) throws -> VaultSealMoreResult {
+    let (key, header) = try undo.key(
+      of: p["item"]?.text ?? "", version: Int(p["version"]?.integer ?? 0))
+    return VaultSealMoreResult(
+      elsewhere: try (p["elsewhere"]?.items ?? []).map {
+        try VaultBox.sealSaid(wordsIn($0), key, header)
+      })
   }
 
   // MARK: Put back
@@ -273,4 +282,8 @@ public final class VaultSealer: NamespaceHandling {
     undo.replace(key, item: e.item, version: e.version)
     return VaultSettled(item: e.item, version: e.version, envelope: envelope, said: said)
   }
+}
+
+private func wordsIn(_ list: JSONValue?) -> [SecretBytes] {
+  (list?.items ?? []).map { SecretBytes(copying: ($0.text ?? "").utf8) }
 }

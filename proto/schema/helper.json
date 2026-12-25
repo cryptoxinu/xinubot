@@ -1178,6 +1178,27 @@
       "required": ["items"],
       "properties": { "items": { "type": "array", "items": { "$ref": "#/$defs/VaultSealed" } } }
     },
+    "VaultSealMoreParams": {
+      "description": "The owner's words in further messages, for a version that was sealed just now: under the key that the helper still holds for it, so nothing is compared.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item", "version", "elsewhere"],
+      "properties": {
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "version": { "type": "integer", "minimum": 1 },
+        "elsewhere": {
+          "type": "array",
+          "items": { "type": "array", "items": { "type": "string", "maxLength": 100000 }, "maxItems": 1000 },
+          "maxItems": 200
+        }
+      }
+    },
+    "VaultSealMoreResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["elsewhere"],
+      "properties": { "elsewhere": { "type": "array", "items": { "type": "string" }, "maxItems": 200 } }
+    },
     "VaultPutBackParams": {
       "description": "Works for 10 minutes after the seal, once, from a key the helper holds in memory; for `held` words at any time, with the wrap for this Mac.",
       "type": "object",
@@ -1209,7 +1230,7 @@
       "properties": {
         "envelope": { "$ref": "#/$defs/VaultEnvelope" },
         "hostWrap": { "$ref": "#/$defs/VaultWrap" },
-        "said": { "type": "array", "items": { "type": "string", "maxLength": 1400000 }, "maxItems": 1000 }
+        "said": { "type": "array", "items": { "type": "string", "maxLength": 1400000 }, "maxItems": 40000 }
       }
     },
     "VaultSettleParams": {
@@ -1498,6 +1519,12 @@
       "changes": false,
       "params": { "$ref": "#/$defs/VaultSealParams" },
       "result": { "$ref": "#/$defs/VaultSealResult" }
+    },
+    "vault.seal_more": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VaultSealMoreParams" },
+      "result": { "$ref": "#/$defs/VaultSealMoreResult" }
     },
     "vault.put_back": {
       "from": "daemon",

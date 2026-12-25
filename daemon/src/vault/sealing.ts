@@ -56,6 +56,8 @@ const MAX_FIELD_BYTES = 65_536;
 const MOST_ITEMS = 50;
 const MOST_CHARS = 1024 * 1024;
 const MOST_PLACES = 1000;
+/** So many other messages in one call. A value that stands in more of them takes more calls (LC-36). */
+const MOST_OTHERS = 199;
 const SLOW_MS = 200;
 /** How far back the thread is looked through for the site it is about. */
 const MESSAGES_BACK = 20;
@@ -91,11 +93,16 @@ export class Sealing {
       if (o.isFile === true) return { outlines, known: [], stamp: null };
       return { outlines, ...knownFor(r, input.space, outlines, o.apart) };
     });
+    const others = groups.map((_, i) => [...inParts(o.elsewhere?.[i] ?? [], MOST_OTHERS)]);
     const parts = groups.map((g, i): VaultSealItem =>
-      sealItem(g, texts, newId('itm'), { known: known[i] ?? [], elsewhere: o.elsewhere?.[i] }),
+      sealItem(g, texts, newId('itm'), { known: known[i] ?? [], elsewhere: others[i]?.[0] }),
     );
     FAULT: await faultAt('intake.before_seal');
-    const answers = await this.#ask(input, parts);
+    const answers = await this.#ask(
+      input,
+      parts,
+      others.map((o) => o.slice(1)),
+    );
     FAULT: await faultAt('intake.after_seal');
     const sealed = answers.map((a, i): Sealed => {
       const [g, o] = [groups[i], outlines[i]];
@@ -114,19 +121,37 @@ export class Sealing {
     return { sealed, stamp };
   }
 
-  async #ask(input: SealFor, parts: readonly VaultSealItem[]): Promise<VaultSealed[]> {
+  /** `more`: of each thing, the words of the other messages that its own call has no room for. */
+  async #ask(
+    input: SealFor,
+    parts: readonly VaultSealItem[],
+    more: readonly (readonly string[][][])[],
+  ): Promise<VaultSealed[]> {
     const { clock, log } = this.#o;
     const helper = this.#o.helper();
     const from = clock.elapsed();
     const sealed: VaultSealed[] = [];
     try {
       if (helper === null) throw unavailable();
-      for (const items of inCalls(parts)) {
+      for (const items of inParts(parts, MOST_ITEMS)) {
         const answer = await helper.call('vault.seal', { op: input.op, space: input.space, items });
         sealed.push(...answer.items);
         if (answer.items.length !== items.length) throw unavailable();
       }
       if (new Set(sealed.map((s) => s.item)).size !== sealed.length) throw unavailable();
+      for (const [i, s] of sealed.entries()) {
+        const said = [...(s.elsewhere ?? [])];
+        for (const elsewhere of more[i] ?? []) {
+          const answer = await helper.call('vault.seal_more', {
+            item: s.item,
+            version: s.version,
+            elsewhere,
+          });
+          if (answer.elsewhere.length !== elsewhere.length) throw unavailable();
+          said.push(...answer.elsewhere);
+        }
+        if (said.length > 0) sealed[i] = { ...s, elsewhere: said };
+      }
     } catch (e) {
       this.#count.failed += 1;
       log().error('vault.seal_failed', e);
@@ -359,14 +384,13 @@ function sealItem(
   };
 }
 
-/** The things of a long paste, in calls that each fit into a line of the channel. */
-function* inCalls(parts: readonly VaultSealItem[]): Generator<VaultSealItem[]> {
-  const size = (p: VaultSealItem): number => JSON.stringify(p).length;
-  let call: VaultSealItem[] = [];
+/** A long list, in parts that each fit into a line of the channel. */
+export function* inParts<T>(list: readonly T[], most: number): Generator<T[]> {
+  let call: T[] = [];
   let chars = 0;
-  for (const p of parts) {
-    const n = size(p);
-    if (call.length > 0 && (call.length === MOST_ITEMS || chars + n > MOST_CHARS)) {
+  for (const p of list) {
+    const n = JSON.stringify(p).length;
+    if (call.length > 0 && (call.length === most || chars + n > MOST_CHARS)) {
       yield call;
       [call, chars] = [[], 0];
     }

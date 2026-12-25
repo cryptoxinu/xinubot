@@ -3995,6 +3995,17 @@ export interface VaultSealResult {
   items: VaultSealed[];
 }
 
+/** The owner's words in further messages, for a version that was sealed just now: under the key that the helper still holds for it, so nothing is compared. */
+export interface VaultSealMoreParams {
+  item: ItemId;
+  version: number;
+  elsewhere: string[][];
+}
+
+export interface VaultSealMoreResult {
+  elsewhere: string[];
+}
+
 /** Works for 10 minutes after the seal, once, from a key the helper holds in memory; for `held` words at any time, with the wrap for this Mac. */
 export interface VaultPutBackParams {
   op: ClientOpId;
@@ -4480,6 +4491,7 @@ export interface HelperParams {
   "system.policy_seen": PolicyRule;
   "system.policy_closed": PolicyClosed;
   "vault.seal": VaultSealParams;
+  "vault.seal_more": VaultSealMoreParams;
   "vault.put_back": VaultPutBackParams;
   "vault.forget": VaultForgetParams;
   "vault.settle": VaultSettleParams;
@@ -4572,6 +4584,7 @@ export interface HelperResults {
   "system.policy_seen": PolicyVerdict;
   "system.policy_closed": PolicyVerdict;
   "vault.seal": VaultSealResult;
+  "vault.seal_more": VaultSealMoreResult;
   "vault.put_back": VaultPutBackResult;
   "vault.forget": Done;
   "vault.settle": VaultSettleResult;

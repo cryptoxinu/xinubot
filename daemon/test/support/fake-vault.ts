@@ -5,6 +5,7 @@ import type {
   VaultKnown,
   VaultPutBackParams,
   VaultSealItem,
+  VaultSealMoreParams,
   VaultSealParams,
   VaultSealed,
   VaultSettleParams,
@@ -121,6 +122,12 @@ export class FakeVault {
   #words({ said, elsewhere = [] }: VaultSealItem, key: Buffer): Pick<VaultSealed, 'said' | 'elsewhere'> {
     const [own, ...others] = [said, ...elsewhere].map((words) => lock(key, JSON.stringify(words)));
     return { said: own!, ...(others.length === 0 ? {} : { elsewhere: others }) };
+  }
+
+  sealMore({ item, version, elsewhere }: VaultSealMoreParams): { elsewhere: string[] } {
+    const held = this.#undo.get(`${item} ${version}`);
+    if (held === undefined) throw new VaultRefusal('it is too late');
+    return { elsewhere: elsewhere.map((words) => lock(held.key, JSON.stringify(words))) };
   }
 
   #hold(item: string, version: number, key: Buffer): void {

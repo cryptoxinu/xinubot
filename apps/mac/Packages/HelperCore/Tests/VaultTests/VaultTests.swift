@@ -352,6 +352,30 @@ private let login = [("site", "shop.example"), ("user", "sam"), ("password", "ma
     #expect(again.how == .same && again.elsewhere?.count == 1)
   }
 
+  @Test func moreMessagesAreSealedUnderTheKeyOfTheVersion() async throws {
+    let b = Bench()
+    let s = try await b.seal(login)
+    let e = try #require(s.envelope)
+    let more = { (version: Int, words: [String]) async throws -> [String] in
+      let answer = try await b.sealer.handle(
+        .vaultSealMore,
+        .object([
+          "item": .string(s.item), "version": .integer(Int64(version)),
+          "elsewhere": .array(words.map { .array([.string($0)]) }),
+        ]))
+      return try fromJSON(VaultSealMoreResult.self, answer).elsewhere
+    }
+    // More often than an item is compared with a value.
+    for n in 0..<30 {
+      let sealed = try await more(e.version, ["made-Up-9 \(n)", "Made Up 9"])
+      #expect(sealed.count == 2)
+      #expect(try await b.putBack(e, sealed[0]) == ["made-Up-9 \(n)"])
+    }
+    #expect(await lateCode { try await more(e.version + 1, ["x"]) } == .needsDevice)
+    b.clock.advance(600)
+    #expect(await lateCode { try await more(e.version, ["x"]) } == .needsDevice)
+  }
+
   @Test func theKeyIsGoneWithoutACall() async throws {
     let b = Bench()
     _ = try await b.seal(login)

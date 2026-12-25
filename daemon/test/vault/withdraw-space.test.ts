@@ -209,3 +209,36 @@ test('a take that finds its value nowhere else writes no purge', async (t) => {
   assert.deepEqual(d.rows('SELECT id FROM tombstones'), []);
   assert.deepEqual(d.rows("SELECT seq FROM events WHERE type = 'purge.applied'"), []);
 });
+
+test('a value that stands in more messages than one call to the helper takes goes out of all of them, each with its Undo (LC-36)', async (t) => {
+  const d = await wholeDaemon(t, [says('Kept.')]);
+  const [threadId, another] = [await d.thread(), await d.thread()];
+  const newId = idMaker(systemClock);
+  const ids = Array.from({ length: 430 }, () => newId('msg'));
+  d.store.tx((tx) => {
+    for (const [i, id] of ids.entries())
+      tx.putMessage({
+        ...{
+          id,
+          threadId: i % 2 === 0 ? threadId : another,
+          role: 'owner',
+          source: 'owner',
+          origin: 'owner',
+        },
+        blocks: [{ type: 'text', text: `line ${i} for ${VALUE}`, inputKind: 'typed' }],
+      });
+  });
+  await d.ask(threadId, `my netflix password is ${VALUE}`);
+  assert.equal(items(d).length, 1);
+  const kept = [...textsOf(d, threadId, 'owner'), ...textsOf(d, another, 'owner')].filter((text) =>
+    text.includes(VALUE),
+  );
+  assert.deepEqual([kept.length, kept.slice(0, 3)], [0, []]);
+  const item = String(items(d)[0]?.['id']);
+  for (const i of [0, 215, 429]) {
+    const messageId = String(ids[i]);
+    await d.phone.change('POST', `/vault/items/${item}/put-back`, { messageId });
+    const [row] = d.rows('SELECT blocks FROM messages WHERE id = ?', messageId);
+    assert.ok(String(row?.['blocks']).includes(`line ${i} for ${VALUE}`), `the ${i}th has its own words`);
+  }
+});

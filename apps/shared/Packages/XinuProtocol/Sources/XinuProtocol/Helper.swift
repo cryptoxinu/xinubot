@@ -2085,6 +2085,27 @@ public struct VaultSealResult: Codable, Sendable, Equatable {
   }
 }
 
+/// The owner's words in further messages, for a version that was sealed just now: under the key that the helper still holds for it, so nothing is compared.
+public struct VaultSealMoreParams: Codable, Sendable, Equatable {
+  public var item: ItemId
+  public var version: Int
+  public var elsewhere: [[String]]
+
+  public init(item: ItemId, version: Int, elsewhere: [[String]]) {
+    self.item = item
+    self.version = version
+    self.elsewhere = elsewhere
+  }
+}
+
+public struct VaultSealMoreResult: Codable, Sendable, Equatable {
+  public var elsewhere: [String]
+
+  public init(elsewhere: [String]) {
+    self.elsewhere = elsewhere
+  }
+}
+
 /// Works for 10 minutes after the seal, once, from a key the helper holds in memory; for `held` words at any time, with the wrap for this Mac.
 public struct VaultPutBackParams: Codable, Sendable, Equatable {
   public var op: ClientOpId
@@ -2407,6 +2428,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemPolicySeen = "system.policy_seen"
   case systemPolicyClosed = "system.policy_closed"
   case vaultSeal = "vault.seal"
+  case vaultSealMore = "vault.seal_more"
   case vaultPutBack = "vault.put_back"
   case vaultForget = "vault.forget"
   case vaultSettle = "vault.settle"

@@ -8,6 +8,7 @@ import { CATCH_TOOL, catchTool } from './catch.ts';
 import { keptInFiles, leaveFiles, withoutItem } from './files.ts';
 import { type Rename, forgetAgain, forgottenIn, inForce, keptWords, rename } from './items.ts';
 import type { ReaderFault, VaultReader } from './reader/child.ts';
+import { inParts } from './sealing.ts';
 
 export interface VaultPort {
   /**
@@ -129,7 +130,10 @@ export function vaultModule(o: VaultOptions = {}): DaemonModule {
     let last = { item: '', version: 0 };
     let closed = 0;
     for (;;) {
-      const open = host.store.readTx((r) => provisional(r, last));
+      const [open = []] = inParts(
+        host.store.readTx((r) => provisional(r, last)),
+        AT_ONCE,
+      );
       if (open.length === 0) {
         host.store.tx((t) => {
           if (closed === 0) health.report(t, 'vault', 'ok');

@@ -225,6 +225,8 @@ export class FakeHelper {
     try {
       if (method === 'vault.seal')
         return this.vault.seal(p as unknown as HelperParams['vault.seal']) as unknown as Json;
+      if (method === 'vault.seal_more')
+        return this.vault.sealMore(p as unknown as HelperParams['vault.seal_more']);
       if (method === 'vault.put_back')
         return this.vault.putBack(p as unknown as HelperParams['vault.put_back']);
       if (method === 'vault.settle')
