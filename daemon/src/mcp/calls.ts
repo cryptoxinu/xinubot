@@ -14,7 +14,7 @@ import { CODES, type McpClient, NotSent, type Published, RpcError, STOPPED } fro
 import type { Lists } from './lists.ts';
 import { type Reach, connectionReason } from './reach.ts';
 import { Challenge, Forgotten } from './remote.ts';
-import { contentOf, fitted, oneLine } from './results.ts';
+import { contentOf, cutAtSpace, fitted, oneLine } from './results.ts';
 import {
   type OpenTool,
   type Server,
@@ -382,7 +382,7 @@ export class McpCalls {
       if (e instanceof NeedsSignIn) return this.#waits(s);
       if (isOther(e)) return this.#afterSignIn(s, 'answer');
       if (e instanceof SaidNo) {
-        const text = `The server said no: ${oneLine(this.#p.clean(e.words), 500)}`;
+        const text = `The server said no: ${oneLine(this.#p.clean(cutAtSpace(e.words, 10_000)), 500)}`;
         return { ...this.#theirs(s, [{ type: 'text', text }]), isError: true };
       }
       throw e;

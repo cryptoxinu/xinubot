@@ -3,11 +3,15 @@ import type { ContentBlock } from '../models/types.ts';
 import type { BlobStore } from '../store/index.ts';
 import { headOf } from '../tools/cut.ts';
 import { isPage, withoutOutward } from '../tools/files/outward.ts';
+import { othersFirst } from '../clock.ts';
+import { cleanLong } from './clean-long.ts';
 
 /** What the model sees of one answer, what is kept of it as a file, and what is read of it at all (rule 24). */
 export const SEEN_CHARS = 12_000;
 export const KEPT_BYTES = 5_000_000;
-export const READ_BYTES = 50_000_000;
+export const READ_BYTES = 20_000_000;
+/** A page is gone through as a whole, so a longer one is cut. */
+const PAGE_CHARS = 1_000_000;
 const MAX_BINARY = 20;
 const MAX_PARTS = 500;
 const LONGEST_WORD = 10_000;
@@ -28,7 +32,9 @@ const text = (v: Json | undefined): string => (typeof v === 'string' ? v : '');
 /** One line of what somebody else calls a thing. */
 export const oneLine = (v: Json | undefined, most = 200): string =>
   headOf(
+    // Of a whole book nobody needs one line.
     text(v)
+      .slice(0, Math.max(LONGEST_WORD, most * 10))
       .replaceAll(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ')
       .trim(),
     most,
@@ -39,6 +45,8 @@ export const oneLine = (v: Json | undefined, most = 200): string =>
  * what it would load (S2), and whatever is no text is kept as a file.
  */
 export async function contentOf(result: JsonObject, p: ResultParts): Promise<ContentBlock[]> {
+  // It has just been read, and each step from here on takes its time as well.
+  await othersFirst();
   const all = Array.isArray(result['content']) ? result['content'] : [];
   const given = all.slice(0, MAX_PARTS);
   const texts: string[] = [];
@@ -64,22 +72,22 @@ export async function contentOf(result: JsonObject, p: ResultParts): Promise<Con
     if (PICTURES.has(mediaType)) pictures.push({ type: 'image', blob: sha256, mediaType });
     else texts.push(`[A file of the type ${mediaType}, ${size} bytes, kept as the blob ${sha256}.]`);
   }
-  function addText(whole: string, type = ''): void {
+  async function addText(whole: string, type = ''): Promise<void> {
     const words = cutAtSpace(whole, room);
     isCut ||= words.length < whole.length;
     room -= words.length;
-    texts.push(
-      isPage(type === 'image/svg+xml' ? '.svg' : type === 'text/html' ? '.html' : '', words)
-        ? withoutOutward(words).text
-        : words,
-    );
+    if (!isPage(type === 'image/svg+xml' ? '.svg' : type === 'text/html' ? '.html' : '', words))
+      return void texts.push(words);
+    texts.push(withoutOutward(cutAtSpace(words, PAGE_CHARS)).text);
+    await othersFirst();
+    if (words.length > PAGE_CHARS) texts.push('[This page is longer than 1 MB and was cut there.]');
   }
 
   for (const part of given) {
     if (!isObject(part)) continue;
     switch (oneLine(part['type'], 40)) {
       case 'text':
-        addText(text(part['text']));
+        await addText(text(part['text']));
         break;
       case 'image':
       case 'audio':
@@ -90,7 +98,7 @@ export async function contentOf(result: JsonObject, p: ResultParts): Promise<Con
         break;
       case 'resource': {
         const r = isObject(part['resource']) ? part['resource'] : {};
-        if (typeof r['text'] === 'string') addText(r['text'], text(r['mimeType']));
+        if (typeof r['text'] === 'string') await addText(r['text'], text(r['mimeType']));
         else await keepBinary(r['blob'], r['mimeType']);
         break;
       }
@@ -100,8 +108,9 @@ export async function contentOf(result: JsonObject, p: ResultParts): Promise<Con
   }
   if (all.length > MAX_PARTS) texts.push(`[${all.length - MAX_PARTS} more parts are left out.]`);
   if (texts.length === 0 && pictures.length === 0 && result['structuredContent'] !== undefined)
-    addText(JSON.stringify(result['structuredContent']));
-  const whole = p.clean(texts.join('\n'));
+    await addText(JSON.stringify(result['structuredContent']));
+  await othersFirst();
+  const whole = await cleanLong(texts.join('\n'), p.clean);
   return [{ type: 'text', text: await fitted(whole, p, isCut) }, ...pictures];
 }
 
@@ -117,7 +126,7 @@ export async function fitted(whole: string, p: Pick<ResultParts, 'keep'>, isCut 
 }
 
 /** Half of a key would not be known as one, so nothing is cut inside a word, as far as a word can be that long. */
-function cutAtSpace(s: string, most: number): string {
+export function cutAtSpace(s: string, most: number): string {
   if (s.length <= most) return s;
   for (let at = most; at > Math.max(0, most - LONGEST_WORD); at -= 1)
     if (/\s/.test(s.charAt(at))) return s.slice(0, at);

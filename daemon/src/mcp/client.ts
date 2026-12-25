@@ -20,8 +20,11 @@ const MAX_PAGES = 50;
 export const LIST_BYTES = 4_000_000;
 /** What a server publishes. Of tools it is their own limit. */
 const MAX_PUBLISHED = 1000;
-/** So many lists and objects hold no sense any more, and take many times the room of their letters. */
-const MAX_BRACKETS = 1_000_000;
+/**
+ * So many commas, colons and brackets outside of texts. Each brings a value, a name or a list, and those take a hundred
+ * times the room and the time of their letters. An answer of whole sentences has a few of them.
+ */
+const MAX_SIGNS = 200_000;
 
 export const CODES = {
   methodNotFound: -32601,
@@ -342,13 +345,9 @@ export interface Answered {
   result?: JsonObject;
   error?: RpcError;
 }
-/** The text of a message as JSON, without what it says back of the server's own `key`. A server can put a million empty lists into a few letters, and that is none. */
+/** The text of a message as JSON, without what it says back of the server's own `key`. One of too many small parts is none. */
 export function parsed(text: string, key?: OwnKey): unknown {
-  let brackets = 0;
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i);
-    if ((c === 0x5b || c === 0x7b) && (brackets += 1) > MAX_BRACKETS) throw broken();
-  }
+  if (!isWithin(text, MAX_SIGNS)) throw broken();
   let read: unknown;
   try {
     read = JSON.parse(text) as unknown;
@@ -356,6 +355,18 @@ export function parsed(text: string, key?: OwnKey): unknown {
     throw broken();
   }
   return key === undefined ? read : key.outOf(text, read);
+}
+function isWithin(text: string, most: number): boolean {
+  let signs = 0;
+  let isInside = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 0x22) isInside = !isInside;
+    else if (isInside) {
+      if (c === 0x5c) i++;
+    } else if ((c === 0x2c || c === 0x3a || c === 0x5b || c === 0x7b) && (signs += 1) > most) return false;
+  }
+  return true;
 }
 /** One message of a server: an answer, something that it tells by itself, or something that it asks, which is null. */
 export function readMessage(raw: unknown): Answered | { notice: string } | null {

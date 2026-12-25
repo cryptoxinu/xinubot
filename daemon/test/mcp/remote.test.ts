@@ -128,6 +128,17 @@ test('client: a list ends at 4 MB in all, however few letters bring it here, and
   // A few letters that would take a hundred times their room.
   server.instead = (m) => page(m, `{"name":"a","x":[${'[],'.repeat(1_100_000)}0]}`);
   await failsAfter(1, () => c.tools(o()));
+  // Names and numbers stand between no brackets, and are as many things to keep.
+  const names = Array.from({ length: 101_000 }, (_, i) => `"k${String(i)}":1`).join(',');
+  server.instead = (m) => page(m, `{"name":"a","x":{${names}}}`);
+  await failsAfter(1, () => c.tools(o()));
+  // In a text they are letters like any other, whatever stands before them.
+  const words = JSON.stringify('\\",:[{'.repeat(100_000));
+  server.instead = (m) => ({
+    type: 'application/json',
+    body: `{"jsonrpc":"2.0","id":${JSON.stringify(m['id'])},"result":{"tools":[{"name":"a","description":${words}}]}}`,
+  });
+  assert.equal((await c.tools(o())).given.length, 1);
   server.instead = (m) => page(m, Array.from({ length: 90 }, (_, i) => `{"name":"t${String(i)}"}`).join(','));
   const before = server.messages.length;
   assert.equal((await c.tools(o())).given.length, 270);

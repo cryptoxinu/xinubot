@@ -77,7 +77,8 @@ test('results.cap: what will not be kept is cut off before anything is done with
   );
   assert.ok(long?.type === 'text');
   assert.match(long.text, /More than \d+ characters in all.*truncated at 5 MB/);
-  assert.ok(Math.max(...seen) <= KEPT_BYTES + 100, String(seen));
+  // The daemon answers nobody while one of them is cleaned, and all of them are what is kept and not more.
+  assert.ok(Math.max(...seen) <= 500_000, String(seen));
   assert.ok((files[0]?.data.byteLength ?? 0) > KEPT_BYTES - 100);
   // Nor is a word cut in two, for half of a key is not known as one.
   assert.match(
@@ -125,6 +126,15 @@ test('results.cap: secrets are out of what is seen, and structured content stand
   const blocks = await contentOf({ structuredContent: { n: 1 } }, parts);
   assert.deepEqual(blocks, [{ type: 'text', text: '{"n":1}' }]);
   assert.deepEqual(await contentOf({}, parts), [{ type: 'text', text: '' }]);
+});
+
+test('results.cap: a page of more than 1 MB is cut, and says so', async () => {
+  const { files, of } = lab();
+  const { text } = await of([{ type: 'text', text: `<html>${'<p>word</p>\n'.repeat(150_000)}` }]);
+  const kept = Buffer.from(files[0]?.data ?? []).toString();
+  assert.ok(kept.length > 900_000 && kept.length < 1_100_000, String(kept.length));
+  assert.match(kept, /longer than 1 MB and was cut there\.\]$/);
+  assert.match(text, /The whole text is the file/);
 });
 
 test('mcp.child_args: a page in a result is kept without what it would load', async () => {
