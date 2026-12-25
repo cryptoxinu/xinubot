@@ -58,10 +58,7 @@ struct NewDeviceCard: View {
       TileRow(
         device.kind == .phone ? "iphone" : "display",
         title: Text(MarkedText.attributed("“\(device.name)” can use Xinu Bot now")),
-        line: Text(
-          device.canApprove
-            ? "It was added a moment ago, and it may approve things too."
-            : "It was added a moment ago. It may not approve anything."))
+        line: Text(verbatim: "\(came)\(rights)"))
       Pill("This was not me", .danger, id: "newdevice.remove") {
         act { try await workspace.remove(device: device.id) }
       }
@@ -72,6 +69,14 @@ struct NewDeviceCard: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(Space.l).ground(.card).padding(.horizontal, Space.l)
     .accessibilityElement(children: .contain).accessibilityIdentifier("newdevice")
+  }
+
+  private var came: String {
+    workspace.arrival(of: device.id).map { "It was added \(Words.at($0, now: workspace.now())). " }
+      ?? ""
+  }
+  private var rights: String {
+    device.canApprove ? "It may approve things too." : "It may not approve anything."
   }
 
   private func act(_ work: @escaping @MainActor () async throws -> Void) {
