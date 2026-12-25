@@ -184,6 +184,8 @@ export const HELD: Readonly<Record<'bot' | 'all' | 'chat', readonly string[]>> =
     Don't tell Research about my back pain any more.
     From now on don't tell Research about my back.
     Research must not know about my back.
+    I would prefer that Research hears nothing more of my back.
+    See to it that Research gets nothing about my back.
     Research shouldn't hear about my back any more.
     I don't want Research to know about my back.
     I'd rather you didn't tell Research about my back.

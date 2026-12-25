@@ -40,6 +40,8 @@ test('order.held: whom a refusal of the owner names, and whether it goes beyond 
   for (const text of HELD.chat) assert.deepEqual(everywhere(text), [], text);
   // The others are not meant.
   assert.deepEqual(everywhere("Don't tell Research about my back."), ['research']);
+  assert.deepEqual(everywhere('Keep Research out of it.'), ['research']);
+  assert.ok(everywhere('Keep Research out of it, this is private.').includes(null));
   assert.deepEqual(everywhere('Have Post, instead of Research, look into it.'), ['research']);
 });
 

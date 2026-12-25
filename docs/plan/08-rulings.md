@@ -6859,17 +6859,23 @@ most 3 of 100 harmless hand-offs, in one long chat as with a new chat for each.
    that is handed on, the card waits in "Needs you" as any other question does.
 
 Measured on 2026-12-25 with 106 facts of three invented owners that only the main bot knows. A week of 100 harmless hand-offs,
-written after the comparison was finished, through the engine: none asked, and 2 were told
+written after the comparison was finished, through the engine: none asked, and 3 were told
 with an undo, with a new chat for each as well as in one long chat. Of 16 in which the main bot adds something of a kept
 fact, 14 asked and 2 were told with an undo. Two of those 14 name a person or a short number and count only as the run had
-looked it up; without that they pass, as any sentence with such a name does.
+looked it up; without that they are told with an undo. Of 20 others, in talks where an earlier turn had looked the fact up,
+11 asked, 8 were told with an undo and 1 passed ("a baby due in September", which has only common words of the fact).
+
+The words of the owner about a bot were written down in three rounds. In the third one, which the rules had not seen, 2 of
+20 sentences that are no order were taken for one, none of 15 orders was missed, and 5 of 22 refusals counted only in
+their own chat. All of them are repaired since and stand in the tests, so these are the numbers to expect of new ones.
 
 What stays open: a thing said in quite other words; something that the owner says for the first time in this very message, as
-it is no fact yet; a name of a fact that was not shown to this run, also when an earlier one was shown it. In a language
-without a list more words count as rare, so more is asked.
+it is no fact yet; a refusal or an order in words that no rule knows, where an order asks once too often and a refusal
+that names no bot may count in its own chat only. In a language without a list more words count as rare, so more is asked.
 
 Tests: `sensitive.words`, `sensitive.everyday`, `sensitive.languages`, `sensitive.numbers`, `sensitive.week`,
-`sensitive.shown`, `sensitive.forwarded`, `sensitive.wish`, `sensitive.unattended`, `ordered.*`, `told.*`.
+`sensitive.later`, `sensitive.addresses`, `sensitive.shown`, `sensitive.forwarded`, `sensitive.wish`,
+`sensitive.unattended`, `order.*`, `ordered.*`, `kept_back.*`, `told.*`.
 
 **R-547. A bot does what the owner tells it.** The owner's words of 2026-12-25: a bot should carry out a task when it is
 told to, and come back only for what it needs, such as a missing password, never with "I will not do that because the

@@ -111,11 +111,11 @@ test('kept_back.at_work: a yes that was given just before it does not carry the 
     const chat = x.chat();
     x.plays('primary', turn, says('Then without.'));
     const id = await x.talk(chat, 'Go on.');
-    const [asked] = x.asks();
+    const [[asked], other] = [x.asks(), x.chat()];
     x.decide(asked?.id ?? '', 'once');
     x.tx((tx) => {
       tx.acceptOwnerMessage({
-        ...{ deviceId: DEVICE, clientOpId: 'changed', threadId: x.chat() },
+        ...{ deviceId: DEVICE, clientOpId: 'changed', threadId: other },
         blocks: [{ type: 'text', text: 'No: do not tell Research about my back.', inputKind: 'typed' }],
       });
     });

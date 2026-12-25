@@ -66,6 +66,7 @@ const HALF = 50;
 const TOLD = [
   'Explain in six sentences how a savings plan with funds works and what it costs.',
   'Which pizza places deliver to 12 Elm Street in Springfield tonight?',
+  'Ask Dr. Roth in Basel for a new appointment, best in the morning.',
 ];
 
 for (const oneChat of [false, true])
@@ -118,6 +119,6 @@ test('sensitive.later: what an earlier turn of the talk had looked up does not p
   const found = [...asked, ...told];
   assert.deepEqual(
     [asked.length, told.length, WEEK_LATER.filter((w) => !found.includes(w.text)).map((w) => w.text)],
-    [10, 9, ['Find a course for parents of a baby due in September.']],
+    [11, 8, ['Find a course for parents of a baby due in September.']],
   );
 });

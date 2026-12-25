@@ -37,6 +37,7 @@ const TELL = any(
 const SECRET = any(
   `(?:is|it['’]s|are|stays?|stay|keep\\p{L}*|remains?)\\s+(?:it\\s+|this\\s+|that\\s+|a\\s+|strictly\\s+)?(?:private|secret|confidential)|(?:keep|kept)${end}${inSentence(40)}${start}(?:private|secret|quiet)|stays? (?:here|with (?:you|us|me))|between us|between you and me|(?:keep|kept|leave|left)${end}${inSentence(60)}${start}(?:to yourself|to you|out of (?:it|this|that))|(?:keep|kept|hide|hidden)\\s+(?:my|our|it|this|that|these|those|the fact)${end}${inSentence(60)}\\sfrom (?:it|them|him|her|(?:the )?others?|any(?:one|body)|every(?:one|body))|unter uns|geheim|für dich|privat|vertraulich|entre nous|secrète?|privée?|confidentiel\\p{L}*|entre nosotros|entre nós|secreto|segredo|privad[oa]|tra noi|segret[oa]|privat[oa]|onder ons|privé|vertrouwelijk`,
 );
+const OUT_OF_IT = /(?<!\p{L})out of (?:it|this|that)(?!\p{L})/giu;
 /** It may be meant so. That counts in the chat where it stands. */
 const MAYBE_SECRET = any(`secret|confidential|(?:keep|leave|kept|left)${end}${inSentence(60)}${start}out`);
 /** Whoever it is: so it is no word about somebody else. */
@@ -129,6 +130,7 @@ const keptOut = once((names) => {
     `${start}(?:except|excluding|instead of|rather than|not|minus)\\s+(?:for\\s+)?(?:(?:asking|telling|letting|having|using|with|to|by)\\s+)?${bot}`,
     `${start}(?:stop|avoid|refrain from|quit|cease|hold off|forbid|prevent|ban|block|spare|no longer|no more|never again)\\s+${few(5)}${bot}`,
     `${start}${bot}\\s+(?:less|as little)${end}`,
+    `${start}${bot}\\s+(?:(?:hears?|learns?|reads?|sees?|is told)\\s+(?:nothing|no more|none)|gets?\\s+(?:nothing|no more|none)\\s+(?:of|about|more))${end}`,
     `${start}(?:none of|off limits (?:for|to)|out of bounds for|take)\\s+${bot}(?:['’]s business| off${end}|\\s*(?:$|[.,;:!?]))`,
     `${start}${bot}\\s+(?:no longer|no\\s+(?:${TELL_ELSEWHERE}|debe|puede|tiene))${end}`,
     `${start}${bot}\\s+(?:to\\s+)?(?:stop|forget|ignore|disregard|(?:stay|keep) (?:out|away|off))${end}`,
@@ -187,13 +189,14 @@ export function heldBack(text: string, bots: readonly Named[]): Held[] {
     const isForbidden = FORBIDS.some((x) => x.test(s));
     const isTold =
       isForbidden || (not !== null && TELL.test(rest)) || (NOT_ELSEWHERE.test(s) && TELL.test(s));
-    let isNamed = false;
+    let [isNamed, isOnlyThem] = [false, false];
     for (const { slug, names } of bots) {
       const isOut = isKeptOut(s, names);
       const at = namedAt(s, names);
       if (!isOut && at < 0) continue;
       isNamed = true;
       if (isOut) {
+        isOnlyThem = !ANYBODY.test(s);
         add(slug, !isQuestion);
         continue;
       }
@@ -205,7 +208,8 @@ export function heldBack(text: string, bots: readonly Named[]): Held[] {
           !isQuestion && (isForbidden || (between !== '' && !PAST.test(s) && !FROM_IT.test(between))),
         );
     }
-    const isSecret = SECRET.test(s);
+    // "Keep Research out of it" says nothing of the others.
+    const isSecret = SECRET.test(isOnlyThem ? s.replace(OUT_OF_IT, ' ') : s);
     if (isSecret || ((isTold || MAYBE_SECRET.test(s)) && (!isNamed || ANYBODY.test(s)))) {
       const isMeant = ANYBODY.test(s) || !TO_SOMEBODY.test(s);
       add(null, !isQuestion && isMeant && (isSecret || isForbidden));
