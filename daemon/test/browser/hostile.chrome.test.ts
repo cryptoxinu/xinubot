@@ -56,16 +56,9 @@ test(
     // The page did try: the proxy was asked for these, and refused each.
     const refused = refusedPorts();
     const byProxy = Object.entries(ports).flatMap(([way, n]) => (refused.has(n) ? [way] : []));
-    for (const way of [
-      'img',
-      'fetch',
-      'localhost',
-      'decimal',
-      'websocket',
-      'worker',
-      'service_worker',
-      'form',
-    ])
+    const ways =
+      'img fetch localhost decimal websocket worker service_worker eventsource beacon prefetch preload';
+    for (const way of `${ways} redirect iframe form popup download turn`.split(' '))
       assert.ok(byProxy.includes(way), way);
     t.diagnostic(`refused by the proxy: ${byProxy.join(', ')}`);
     t.diagnostic(`how they ended: ${JSON.stringify(tried)}`);

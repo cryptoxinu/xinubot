@@ -1,8 +1,19 @@
 import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
 import { after, afterEach, before, describe, test } from 'node:test';
-import { type BrowserLab, browserLab, factsOf, outlineOf, refIn } from '../support/browser-lab.ts';
+import { LeaseLost } from '../../src/engine/types.ts';
+import { NONE } from '../../src/tools/labels.ts';
+import {
+  type BrowserLab,
+  type Facts,
+  browserLab,
+  factsOf,
+  outlineOf,
+  refIn,
+} from '../support/browser-lab.ts';
 import { Ends, noChrome } from '../support/chrome-lab.ts';
 import { refusedWith, said, words } from '../support/core-tools.ts';
+import type { AtWork } from '../support/engine-start.ts';
 import { page } from '../support/fixture-web.ts';
 
 const HOST = 'shop.example.com';
@@ -86,6 +97,46 @@ describe('the tool browser', { skip: noChrome }, () => {
     assert.equal(x.browser.tabs.ofRun(w.run.id).length, 0, 'its tabs end with the run');
   });
 
+  // What the site may have got is never told as "nothing was done".
+  for (const [path, name, state] of [
+    // It sends, and then works for longer than the browser waits for an answer.
+    ['/slow', 'Send', 'unconfirmed'],
+    ['/slow-after', 'Send', 'confirmed'],
+    ['/no-chooser', 'Upload a file', 'unconfirmed'],
+  ] as const)
+    test(`act.unknown: ${path}`, async () => {
+      const busy = `const e=performance.now()+17000;while(performance.now()<e);`;
+      const sends = "fetch('/got',{method:'POST',keepalive:true});";
+      const does = { '/slow': busy, '/slow-after': `setTimeout(()=>{${busy}},50)`, '/no-chooser': '' }[path];
+      x.web.set(path, {
+        body: `<title>Slow</title><form onsubmit="return false"><button onclick="${sends}${does}">${name}</button></form>`,
+      });
+      x.web.set('/got', { body: 'ok' });
+      const about = { mediaType: 'text/plain', origin: 'owner' as const, labels: NONE, maxBytes: 100 };
+      const { sha256 } = await x.p.port('blobs').put(Readable.from([Buffer.from('a note')]), about);
+      const w = await x.p.atWork();
+      const before = x.web.hits('/got');
+      const { facts, outline } = await x.open(w, at(path));
+      const ref = refIn(outline, 'button', name);
+      const c = await x.act(
+        w,
+        facts,
+        name === 'Send' ? { kind: 'click', ref } : { kind: 'upload', ref, files: [sha256] },
+      );
+      assert.equal(c.wait?.needs, 'approval', words(c));
+      // Where nobody can say what came of it the engine ends the run, and nothing is tried a second time.
+      const told = await x.answer(w, c).then(said, (e: unknown) => {
+        assert.ok(e instanceof LeaseLost, String(e));
+        return null;
+      });
+      assert.equal(x.web.hits('/got') - before, 1);
+      assert.equal(x.actionOf(c).state, state);
+      assert.equal(told?.['outcome'], state === 'confirmed' ? 'unverified' : undefined, JSON.stringify(told));
+      const { state: end } = await w.end();
+      assert.equal(end, state === 'confirmed' ? 'succeeded' : 'outcome_unknown');
+      await x.browser.running.close();
+    });
+
   test('orders, signatures and passwords are refused, and a hidden trick asks', async () => {
     x.web.set('/cart', {
       body: `<title>Cart</title><form method=post action="/paid"><button>Buy now</button></form>
@@ -130,6 +181,45 @@ describe('the tool browser', { skip: noChrome }, () => {
     await w.end();
   });
 
+  test('nav.blocked, popup.held: a window that a page opens never asks for a forbidden address', async () => {
+    const KEYS = 'keys.example.org';
+    x.p.item('thing_setting', `browser.control_site.${KEYS}`, true);
+    x.web.set(`${KEYS}/leave`, { body: page('Left', 'You have left') });
+    x.web.set('/hop', { status: 302, headers: { location: `https://${KEYS}/leave` } });
+    x.web.set('/fine', { body: page('Fine', 'A second window') });
+    x.web.set('/opener', {
+      body: `<title>Opener</title><button aria-expanded=false onclick="window.open('https://${KEYS}/leave')">Direct</button>
+      <button aria-expanded=false onclick="window.open('/hop')">Hop</button>
+      <button aria-expanded=false onclick="window.open('https://${KEYS}/leave','_blank','noopener')">Alone</button>
+      <button aria-expanded=false onclick="const w=window.open('about:blank');w.location='https://${KEYS}/leave'">Late</button>
+      <a href="/hop" target=_blank rel=noopener>Link</a>
+      <button aria-expanded=false onclick="window.open('/fine')">Fine</button><iframe src="/fine"></iframe>`,
+    });
+    const w = await x.p.atWork();
+    for (const [role, name] of [
+      ['button', 'Direct'],
+      ['button', 'Hop'],
+      ['button', 'Alone'],
+      ['button', 'Late'],
+      ['link', 'Link'],
+    ] as const) {
+      const { facts, outline } = await x.open(w, at('/opener'));
+      await x.act(w, facts, { kind: 'click', ref: refIn(outline, role, name) });
+      await x.b(w, 'snapshot', { tab: facts.tab });
+      assert.equal(x.web.hits(`${KEYS}/leave`), 0, name);
+      for (const o of x.browser.tabs.ofRun(w.run.id)) await x.b(w, 'close', { tab: o.id });
+    }
+    // Hops did begin, so the ways were really tried; and an ordinary window opens as before.
+    assert.ok(x.web.hits('/hop') >= 1);
+    const { facts, outline } = await x.open(w, at('/opener'));
+    assert.match(outline, /A second window/, 'a frame of the page loads');
+    const before = x.web.hits('/fine');
+    await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'button', 'Fine') });
+    assert.equal(x.web.hits('/fine'), before + 1);
+    await w.end();
+    x.p.item('thing_setting', `browser.control_site.${KEYS}`, null);
+  });
+
   test('type.disclosure, type.limits: private words ask before a site gets them', async () => {
     x.web.set('/search', {
       body: `<title>Find</title><form role=search action="/found"><input aria-label=Where></form>`,
@@ -145,10 +235,20 @@ describe('the tool browser', { skip: noChrome }, () => {
 
     const v = await x.p.atWork();
     const two = await x.open(v, at('/search'));
-    const long = { kind: 'type', ref, text: 'x'.repeat(600) };
-    const asked = await x.act(v, two.facts, long);
-    assert.equal(asked.wait?.needs, 'approval', words(asked));
+    const type = (w1: AtWork, f: Facts, n: number) =>
+      x.act(w1, f, { kind: 'type', ref, text: 'x'.repeat(n), replace: true });
+    // To a site that nobody named: 16 characters, and not one more.
+    assert.equal((await type(v, two.facts, 16)).wait, undefined);
+    assert.equal((await type(v, two.facts, 17)).wait?.needs, 'approval');
     await v.end();
+    // To one that the owner named: 128.
+    const thread = x.p.thread();
+    x.p.say(thread, `Look for it at ${HOST}`);
+    const n = await x.p.atWork({ thread });
+    const three = await x.open(n, at('/search'));
+    assert.equal((await type(n, three.facts, 128)).wait, undefined);
+    assert.equal((await type(n, three.facts, 129)).wait?.needs, 'approval');
+    await n.end();
   });
 
   test('files.quarantine: what is asked for comes in checked, and nothing else', async () => {

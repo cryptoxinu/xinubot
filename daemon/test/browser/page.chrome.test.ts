@@ -4,6 +4,7 @@ import type { Chrome } from '../../src/browser/chrome/chrome.ts';
 import type { BrowserAct } from '../../src/browser/classify.ts';
 import { Tab } from '../../src/browser/page/tab.ts';
 import { systemClock } from '../../src/clock.ts';
+import type { XinuError } from '../../src/errors.ts';
 import { type ChromeLab, Ends, chromeLab, noChrome } from '../support/chrome-lab.ts';
 import { page, redirect } from '../support/fixture-web.ts';
 import { codeIs } from '../support/temp-store.ts';
@@ -16,10 +17,15 @@ describe('a page in Chrome', { skip: noChrome }, () => {
   let chrome: Chrome;
   const planned = new Set<string>();
   const at = (path: string): string => x.web.url(HOST, path);
-  async function tab(path: string, body?: string, why?: (u: URL) => string | null): Promise<Tab> {
+  async function tab(
+    path: string,
+    body?: string,
+    why?: (u: URL) => string | null,
+    isPublic = true,
+  ): Promise<Tab> {
     if (body !== undefined) x.web.set(path, { body });
     const t = await Tab.on(await chrome.profile.newPage(), {
-      ...{ clock: systemClock, isPublic: true, rules: { why: why ?? (() => null) }, siteRule: () => null },
+      ...{ clock: systemClock, isPublic, rules: { why: why ?? (() => null) }, siteRule: () => null },
       isPlanned: (_, text) => planned.has(text),
       reopenWay: () => chrome.reopenWay(chrome.profile),
     });
@@ -80,6 +86,155 @@ describe('a page in Chrome', { skip: noChrome }, () => {
     }
     for (let i = 0; i < 900; i++) assert.ok(text.includes(`"Item number ${i}"`), String(i));
     assert.ok(text.includes('heading "End"'));
+  });
+
+  test('secrets.by_name, secrets.in_picture: no field for a secret shows what it holds, in words or in a picture', async () => {
+    const names = [
+      ...['pass', 'user[pass]', 'login-pass', 'passphrase', 'otpCode', 'otp1', 'totp', 'verificationCode'],
+      ...[
+        'verification_code',
+        'security_code',
+        'smsCode',
+        'mfa',
+        '2fa',
+        'mfaToken',
+        'token',
+        'account_number',
+      ],
+      ...['ssn', 'authCode', 'login_code', 'cardNumber', 'cvv2', 'kontonummer', 'tan'],
+    ];
+    const fields = names.map((n, i) => `<label>Field ${i} <input name="${n}" value="geheim-${i}"></label>`);
+    const plain = ['compass', 'postcode', 'discount_code', 'passenger', 'tokens_wanted', 'country'];
+    const others = plain.map((n) => `<label>${n} <input name="${n}" value="plain-${n}"></label>`);
+    const t = await tab(
+      '/names',
+      `<h1>Fields</h1>${fields.join('')}${others.join('')}<label>Ski pass <input name=ticket value="plain-ski"></label>`,
+    );
+    const { outline } = await t.snapshot();
+    const shown = names.filter((_, i) => outline.includes(`geheim-${i}`));
+    assert.deepEqual(shown, []);
+    for (const n of [...plain, 'ski']) assert.ok(outline.includes(`plain-${n}`), n);
+
+    const card = (n: string, code: string): string =>
+      `<h1>Card</h1><input autocomplete=cc-number aria-label=Card value="${n}"><input name=otpCode value="${code}">
+      <input type=password value="${n}"><label>City <input value=Bern></label>`;
+    const seen: { picture: Buffer; print: string; code: Buffer }[] = [];
+    for (const [i, body] of [
+      card('4000000000000002', '445566'),
+      card('5111111111111118', '998877'),
+    ].entries()) {
+      const c = await tab(`/card${i}`, body);
+      await c.page.evaluate("document.title = 'Card'");
+      const { snapshotId } = await c.snapshot();
+      const picture = Buffer.from(await c.picture());
+      const code = Buffer.from(await c.picture({ snapshotId, ref: refOf(c, 'textbox', 'Card') }));
+      // A print holds the time and the address, and those differ by themselves.
+      const { bytes, mediaType } = await c.print();
+      assert.equal(mediaType, 'application/pdf');
+      const print = Buffer.from(bytes)
+        .toString('latin1')
+        .replaceAll(/D:\d+[^)]*/g, '')
+        .replaceAll(/\/card\d/g, '');
+      seen.push({ picture, print, code });
+      assert.equal(await c.page.evaluate("document.querySelector('input').value.length"), 16);
+      assert.equal(await c.page.evaluate("document.querySelector('input').getAttribute('style') || ''"), '');
+    }
+    const [one, two] = seen;
+    assert.ok(one !== undefined && two !== undefined);
+    assert.ok(one.picture.equals(two.picture), 'the picture of the page tells the number');
+    assert.ok(one.code.equals(two.code), 'the picture of the field tells the number');
+    assert.equal(one.print === two.print, true, 'the print tells the number');
+    // What is no secret is still there to be seen.
+    await (
+      await tab('/card2', card('4000000000000002', '445566').replace('Bern', 'Thun'))
+    )
+      .picture()
+      .then((p) => {
+        assert.ok(!one.picture.equals(Buffer.from(p)));
+      });
+  });
+
+  test('snapshot.unreadable: a part that is closed to every reader is told, and an ordinary page says nothing', async () => {
+    const t = await tab('/plain', '<h1>Fares</h1><div></div><p>All is here</p>');
+    assert.equal((await t.snapshot()).note, undefined);
+    const open = (mode: string): string =>
+      `<h1>Fares</h1><fare-list style="display:block"></fare-list><script>
+      const r = document.querySelector('fare-list').attachShadow({ mode: '${mode}' });
+      r.innerHTML = '<p>Seat 80 francs</p>';</script>`;
+    const o = await (await tab('/open', open('open'))).snapshot();
+    assert.deepEqual([o.note, o.outline.includes('80 francs')], [undefined, true]);
+    const c = await (await tab('/closed', open('closed'))).snapshot();
+    assert.equal(c.outline.includes('80 francs'), false);
+    assert.match(c.note ?? '', /a part of this page cannot be read/);
+  });
+
+  test('classify.notice, classify.search_parts: what refuses, shows more or changes a search is no write', async () => {
+    const body = `<div id=cookie-box role=dialog aria-label=Cookies><p>We use cookies</p><button>Accept all</button>
+      <button>Reject all</button><button>Manage options</button><button aria-label=Close>×</button></div>
+      <div role=dialog aria-label=Friend><button>Decline</button></div>
+      <form role=search action="/f"><input aria-label=To><input aria-label="Company code"><button type=button>Apply</button>
+      <button type=button aria-label="Add adult">+</button><button>Search</button></form>
+      <form method=post action="/job"><input aria-label=Name><button type=button>Apply now</button><button type=button>Add person</button>
+      <button>Send</button></form><button>Apply</button>`;
+    const classes = async (isPublic: boolean): Promise<Record<string, string>> => {
+      const t = await tab('/travel', body, undefined, isPublic);
+      const { snapshotId } = await t.snapshot();
+      const names = [
+        'Accept all',
+        'Reject all',
+        'Manage options',
+        'Close',
+        'Decline',
+        'Add adult',
+        'Apply now',
+      ];
+      const all = names.map((n) => [
+        n,
+        t.judged(snapshotId, { kind: 'click', ref: refOf(t, 'button', n) }).class,
+      ]);
+      const [inSearch, alone] = t.locate({ role: 'button', name: 'Apply' });
+      all.push([
+        'Apply in the search',
+        t.judged(snapshotId, { kind: 'click', ref: inSearch?.ref ?? '' }).class,
+      ]);
+      all.push(['Apply alone', t.judged(snapshotId, { kind: 'click', ref: alone?.ref ?? '' }).class]);
+      return Object.fromEntries(all) as Record<string, string>;
+    };
+    const both = { 'Reject all': 'read', 'Manage options': 'read', Close: 'read', 'Add adult': 'read' };
+    const asks = { 'Apply now': 'write', 'Apply alone': 'write' };
+    const open = await classes(true);
+    assert.notEqual(open['Accept all'], 'read');
+    assert.deepEqual(
+      { ...open, 'Accept all': '' },
+      { 'Accept all': '', ...both, Decline: 'read', ...asks, 'Apply in the search': 'read' },
+    );
+    // A dialog of a site where somebody is signed in can ask for more than cookies.
+    const mine = await classes(false);
+    assert.notEqual(mine['Decline'], 'read');
+    assert.deepEqual(
+      { ...mine, 'Accept all': '', Decline: '' },
+      { 'Accept all': '', ...both, Decline: '', ...asks, 'Apply in the search': 'read' },
+    );
+  });
+
+  test('act.last_look: a control that changes when the pointer arrives is not pressed', async () => {
+    const t = await tab(
+      '/swap',
+      `<button onpointerover="this.textContent='Leave the club'" onclick="document.title='pressed'">Show more</button>
+      <button disabled>Off</button><div style="position:relative"><button>Under</button><div style="position:absolute;inset:0;background:#fff"></div></div>`,
+    );
+    const { snapshotId } = await t.snapshot();
+    const press = { kind: 'click', ref: refOf(t, 'button', 'Show more') } as const;
+    await t.judgedNow(snapshotId, press);
+    await assert.rejects(
+      t.act(snapshotId, press, [], () => t.judgedNow(snapshotId, press)),
+      (e: XinuError) => e.code === 'stale_reference' && e.details?.['applied'] === false,
+    );
+    assert.equal(await t.title(), '');
+    await assert.rejects(
+      t.act(snapshotId, { kind: 'click', ref: refOf(t, 'button', 'Off') }),
+      (e: XinuError) => e.details?.['applied'] === false,
+    );
   });
 
   test('snapshot.stale, refs.stale_at_once', async () => {

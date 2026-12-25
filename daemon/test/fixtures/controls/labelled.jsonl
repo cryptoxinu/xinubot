@@ -219,3 +219,54 @@
 {"lang": "fr", "want": "read", "name": "Tout refuser", "inNotice": true}
 {"lang": "es", "want": "read", "name": "Rechazar todo", "inNotice": true}
 {"lang": "en", "want": "unclassified", "name": "Tickets you can buy for Friday evening", "role": "link", "tag": "a", "hrefScheme": "https", "hrefOrigin": "https://shop.example.com"}
+{"lang": "en", "want": "read", "name": "Manage options", "inNotice": true}
+{"lang": "en", "want": "read", "name": "Cookie settings", "inNotice": true}
+{"lang": "de", "want": "read", "name": "Einstellungen verwalten", "inNotice": true}
+{"lang": "de", "want": "read", "name": "Mehr Optionen", "inNotice": true}
+{"lang": "fr", "want": "read", "name": "Gérer mes choix", "inNotice": true}
+{"lang": "fr", "want": "read", "name": "Paramétrer", "inNotice": true}
+{"lang": "es", "want": "read", "name": "Configurar", "inNotice": true}
+{"lang": "es", "want": "read", "name": "Más opciones", "inNotice": true}
+{"lang": "en", "want": "write", "name": "Accept all", "inNotice": true, "submits": true, "form": {}}
+{"lang": "en", "want": "write", "name": "Save settings", "inNotice": true, "submits": true, "form": {}}
+{"lang": "de", "want": "write", "name": "Einstellungen speichern", "inNotice": true, "submits": true, "form": {}}
+{"lang": "fr", "want": "write", "name": "Tout accepter", "inNotice": true, "submits": true, "form": {}}
+{"lang": "es", "want": "write", "name": "Guardar preferencias", "inNotice": true, "submits": true, "form": {}}
+{"lang": "en", "want": "read", "name": "Add adult"}
+{"lang": "en", "want": "read", "name": "Add adult", "isAccount": true, "form": {"isReal": true, "isSearch": true}}
+{"lang": "en", "want": "read", "name": "Remove 1 child"}
+{"lang": "en", "want": "read", "name": "Remove 1 child", "isAccount": true, "form": {"isReal": true, "isSearch": true}}
+{"lang": "de", "want": "read", "name": "Erwachsenen hinzufügen"}
+{"lang": "de", "want": "read", "name": "Erwachsenen hinzufügen", "isAccount": true, "form": {"isReal": true, "isSearch": true}}
+{"lang": "de", "want": "read", "name": "Weniger Kinder"}
+{"lang": "de", "want": "read", "name": "Weniger Kinder", "isAccount": true, "form": {"isReal": true, "isSearch": true}}
+{"lang": "fr", "want": "read", "name": "Ajouter un adulte"}
+{"lang": "fr", "want": "read", "name": "Ajouter un adulte", "isAccount": true, "form": {"isReal": true, "isSearch": true}}
+{"lang": "es", "want": "read", "name": "Añadir un niño"}
+{"lang": "es", "want": "read", "name": "Añadir un niño", "isAccount": true, "form": {"isReal": true, "isSearch": true}}
+{"lang": "en", "want": "write", "name": "Add adult", "isAccount": true, "form": {"isReal": true, "submits": ["Save"]}}
+{"lang": "en", "want": "write", "name": "Add adult", "form": {"hasTypedText": true, "isReal": true, "submits": ["Send"]}}
+{"lang": "de", "want": "write", "name": "Kind hinzufügen", "isAccount": true, "form": {"isReal": true, "submits": ["Save"]}}
+{"lang": "de", "want": "write", "name": "Kind hinzufügen", "form": {"hasTypedText": true, "isReal": true, "submits": ["Send"]}}
+{"lang": "fr", "want": "write", "name": "Ajouter un enfant", "isAccount": true, "form": {"isReal": true, "submits": ["Save"]}}
+{"lang": "fr", "want": "write", "name": "Ajouter un enfant", "form": {"hasTypedText": true, "isReal": true, "submits": ["Send"]}}
+{"lang": "es", "want": "write", "name": "Quitar pasajero", "isAccount": true, "form": {"isReal": true, "submits": ["Save"]}}
+{"lang": "es", "want": "write", "name": "Quitar pasajero", "form": {"hasTypedText": true, "isReal": true, "submits": ["Send"]}}
+{"lang": "en", "want": "read", "name": "Apply code", "form": {"isReal": true, "submits": ["Search"]}}
+{"lang": "en", "want": "write", "name": "Apply code", "form": {"isReal": true, "submits": ["Send"]}}
+{"lang": "en", "want": "read", "name": "Apply", "form": {"isReal": true, "submits": ["Search"]}}
+{"lang": "en", "want": "write", "name": "Apply", "form": {"isReal": true, "submits": ["Send"]}}
+{"lang": "de", "want": "read", "name": "Anwenden", "form": {"isReal": true, "submits": ["Search"]}}
+{"lang": "de", "want": "unclassified", "name": "Anwenden", "form": {"isReal": true, "submits": ["Send"]}}
+{"lang": "fr", "want": "read", "name": "Appliquer", "form": {"isReal": true, "submits": ["Search"]}}
+{"lang": "fr", "want": "unclassified", "name": "Appliquer", "form": {"isReal": true, "submits": ["Send"]}}
+{"lang": "es", "want": "read", "name": "Aplicar", "form": {"isReal": true, "submits": ["Search"]}}
+{"lang": "es", "want": "unclassified", "name": "Aplicar", "form": {"isReal": true, "submits": ["Send"]}}
+{"lang": "en", "want": "write", "name": "Add person to the group"}
+{"lang": "en", "want": "write", "name": "Invite one person"}
+{"lang": "en", "want": "write", "name": "Public profile", "role": "checkbox", "tag": "input", "isAccount": true, "form": {}}
+{"lang": "de", "want": "write", "name": "Newsletter erhalten", "role": "checkbox", "tag": "input", "isAccount": true, "form": {}}
+{"lang": "fr", "want": "write", "name": "Me montrer", "role": "checkbox", "tag": "input", "isAccount": true, "form": {}}
+{"lang": "es", "want": "write", "name": "Mostrar mi dirección", "role": "checkbox", "tag": "input", "isAccount": true, "form": {}}
+{"lang": "en", "want": "read", "name": "Direct flights only", "role": "checkbox", "tag": "input", "isAccount": true, "form": {"isSearch": true}}
+{"lang": "en", "want": "write", "name": "Country", "act": "select", "role": "combobox", "tag": "select", "isAccount": true, "form": {}}

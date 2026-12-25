@@ -631,9 +631,14 @@ export class Tab {
     return this.page.keyboard.insertText(text);
   }
 
-  async #afterwards(documents: number, before: string): Promise<'done' | 'no_change' | 'navigated'> {
+  async #afterwards(
+    documents: number,
+    before: string,
+  ): Promise<'done' | 'no_change' | 'navigated' | 'unverified'> {
+    let isSilent = false;
     const changed = async (): Promise<boolean> => {
       const now = await this.#soon(this.page.ariaSnapshot({ mode: 'ai', timeout: TELL_MS }));
+      isSilent = now === null;
       if (now === null || withoutFocus(now) === withoutFocus(before)) return false;
       this.#before = now;
       return true;
@@ -651,7 +656,9 @@ export class Tab {
         if (this.#documents === documents) return 'done';
       }
     }
-    return this.#documents === documents ? 'no_change' : 'navigated';
+    if (this.#documents !== documents) return 'navigated';
+    // A page that is busy with what it was given has not said that nothing came of it.
+    return isSilent ? 'unverified' : 'no_change';
   }
   /** What the controls are after an act, for the next one that is judged by the same snapshot. */
   async #again(look: Look): Promise<void> {

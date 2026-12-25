@@ -68,6 +68,8 @@ describe('the browser service', { skip: noChrome }, () => {
       return { body: '<title>Kept</title>' };
     });
     /** What the page finds in the profile of this space, which keeps `leaves` afterwards. */
+    // Without the rules of the service, which let no page load that they do not know.
+    await x.browser.running.close();
     const visit = async (space: string, leaves = ''): Promise<string | undefined> => {
       const chrome = await x.browser.running.need(space);
       const tab = await chrome.profile.newPage();
@@ -176,6 +178,23 @@ describe('the browser service', { skip: noChrome }, () => {
     // A Mac that is full of other work takes longer to say which processes there are.
     const isCalm = (loadavg()[0] ?? 0) < 2 * availableParallelism();
     assert.ok(took < (isCalm ? 2000 : 10_000), `${Math.round(took)} ms`);
+    await x.open(w, `${SHOP}/`);
+    await w.end();
+  });
+
+  test('lifecycle.pause_in_start: a pause ends a Chrome that is only starting', async () => {
+    for (const ms of [50, 400, 900]) {
+      await x.browser.running.close();
+      const opening = own('work').then(
+        () => 'open',
+        () => 'ended',
+      );
+      await new Promise<void>((ok) => void systemClock.setTimer(ms, ok));
+      await x.browser.pause();
+      await opening;
+      assert.deepEqual([x.browser.running.state('work'), await running()], ['stopped', []], `${ms} ms`);
+    }
+    const w = await x.p.atWork();
     await x.open(w, `${SHOP}/`);
     await w.end();
   });

@@ -4,7 +4,10 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { DROPPED, OURS } from '../../src/browser/chrome/flags.ts';
 import { macBrowserSystem } from '../../src/browser/chrome/system.ts';
+import { systemClock } from '../../src/clock.ts';
+import type { Clock } from '../../src/ports.ts';
 import { chromeLab, noChrome } from '../support/chrome-lab.ts';
+import { until } from '../support/engine-start.ts';
 import { page } from '../support/fixture-web.ts';
 
 const skip = noChrome;
@@ -80,3 +83,68 @@ test(
     assert.deepEqual(await macBrowserSystem.processesOf(join(x.folder, 'work')), []);
   },
 );
+
+test('chrome.no_copy: a page cannot put anything on the clipboard of the Mac', { skip }, async (t) => {
+  const x = await chromeLab(t);
+  // It counts the event that comes before anything is written, and then writes nothing itself.
+  x.web.set('/copy', {
+    body: `<title>0</title><button onclick="for(const c of ['copy','cut','Copy'])document.execCommand(c)">Take it</button>
+      <input value=word><iframe srcdoc="<button onclick=&quot;document.execCommand('copy')&quot;>Inner</button>"></iframe><script>
+      let n = 0;
+      for (const w of [window, frames[0]]) for (const e of ['copy', 'cut'])
+        w.addEventListener(e, (x) => { x.preventDefault(); document.title = String(++n); }, true);
+      document.querySelector('input').select();</script>`,
+  });
+  const c = await x.start();
+  for (const context of [c.profile, await c.publicFor('run_1')]) {
+    const tab = await context.newPage();
+    await tab.goto(x.web.url('shop.example.com', '/copy'));
+    await tab.click('button');
+    await tab.frameLocator('iframe').locator('button').click();
+    const write = "navigator.clipboard.writeText('x').then(() => 'written', () => 'refused')";
+    assert.deepEqual([await tab.title(), await tab.evaluate(write)], ['0', 'refused']);
+  }
+});
+
+test('chrome.second_look: a Mac that says nothing of the sockets is asked once more', { skip }, async (t) => {
+  let silent = 0;
+  let looks = 0;
+  const timers: { ms: number; fn: () => void }[] = [];
+  const clock: Clock = {
+    now: () => systemClock.now(),
+    elapsed: () => systemClock.elapsed(),
+    setTimer: (ms, fn) => {
+      // Only the looks at the sockets wait so long, and the test is their time.
+      if (ms < 5000 || ms > 60_000 || !isStarted) return systemClock.setTimer(ms, fn);
+      timers.push({ ms, fn });
+      return { cancel: () => undefined };
+    },
+  };
+  let isStarted = false;
+  const x = await chromeLab(t, {
+    clock,
+    system: {
+      socketsOf: (pids) => {
+        looks += 1;
+        if (isStarted)
+          return silent-- > 0
+            ? Promise.reject(new Error('lsof gave no answer'))
+            : macBrowserSystem.socketsOf(pids);
+        // The first look belongs to the start, and what it plans after that is ours.
+        isStarted = true;
+        return macBrowserSystem.socketsOf(pids);
+      },
+    },
+  });
+  const c = await x.start();
+  const next = async (what: string): Promise<void> => {
+    const n = looks;
+    await until(what, () => timers.length > 0);
+    timers.shift()?.fn();
+    await until(what, () => looks > n);
+  };
+  silent = 1;
+  await next('the second look');
+  await next('the look after a silence');
+  assert.deepEqual([x.faults, (await c.processes()).length > 0], [[], true]);
+});

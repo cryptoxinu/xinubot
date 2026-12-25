@@ -4,7 +4,7 @@ import type { JsonObject } from '@xinu/proto';
 import { type BrowserLab, SPACE, browserLab, factsOf, outlineOf, refIn } from '../support/browser-lab.ts';
 import { Ends, noChrome } from '../support/chrome-lab.ts';
 import { refusedWith, said, words } from '../support/core-tools.ts';
-import type { AtWork } from '../support/engine-start.ts';
+import { type AtWork, until } from '../support/engine-start.ts';
 import { page } from '../support/fixture-web.ts';
 
 const HOST = 'shop.example.org';
@@ -215,13 +215,212 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     await w.end();
   });
 
-  test('an address of a stranger is not opened as the owner without a word', async () => {
+  test('site.link: a link that does something is not followed as the owner without a word, and a plain one is', async () => {
     who = 'Alex@example.com';
+    x.web.set(`${HOST}/news`, {
+      body: `<title>News</title><a href="/photos">Photos</a><a href="/friends/accept/7">See the photos</a>
+        <a href="/list?leave=1">The list</a><a href="/#/account/delete">Old things</a>`,
+    });
+    x.web.set(`${HOST}/photos`, { body: page('Photos', 'Of the tents') });
     const account = x.site('club', HOST);
-    const w = await x.p.atWork();
+    const thread = x.p.thread();
+    x.p.say(thread, `Look at https://${HOST}/list?leave=1 for me`);
+    const w = await x.p.atWork({ thread });
     const c = await x.b(w, 'open', { url: `https://${HOST}/leave?confirm=1`, account });
     assert.equal(c.wait?.needs, 'approval', words(c));
     assert.equal(x.web.hits(`${HOST}/leave`), 0);
+    await x.answer(w, c, 'deny');
+
+    // It was reached by a plain link of the site, and what a stranger wrote there is a link too.
+    x.web.set(`${HOST}/`, { body: '<title>Club</title><a href="/news">News</a>' });
+    const start = await x.open(w, url, { account });
+    const news = async () => {
+      const { facts, outline } = await x.open(w, url, { account, tab: start.facts.tab });
+      const n = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'link', 'News') });
+      assert.equal(said(n)['outcome'], 'navigated', words(n));
+      return { facts: factsOf(n), outline: outlineOf(n) };
+    };
+    for (const name of ['See the photos', 'Old things'])
+      for (const kind of ['click', 'key']) {
+        const { facts, outline } = await news();
+        const ref = refIn(outline, 'link', name);
+        const pressed = await x.act(w, facts, kind === 'key' ? { kind, key: 'Enter', ref } : { kind, ref });
+        assert.equal(pressed.wait?.needs, 'approval', `${kind} ${name}: ${words(pressed)}`);
+        assert.match(JSON.stringify(x.p.card(x.actionOf(pressed).id).body), /accept\/7|account\/delete/);
+        await x.answer(w, pressed, 'deny');
+      }
+    assert.equal(x.web.hits(`${HOST}/friends/accept/7`), 0);
+    // The owner gave this very address, and that one only shows something.
+    for (const [name, path] of [
+      ['The list', '/list'],
+      ['Photos', '/photos'],
+    ] as const) {
+      const { facts, outline } = await news();
+      const c2 = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'link', name) });
+      assert.equal(c2.wait, undefined, words(c2));
+      assert.ok(x.web.hits(`${HOST}${path}`) > 0, name);
+    }
+    // In a public tab the same link is only a link.
+    await x.b(w, 'close', { tab: start.facts.tab });
+    const open = await x.open(w, `https://${HOST}/news`);
+    const free = await x.act(w, open.facts, {
+      kind: 'click',
+      ref: refIn(open.outline, 'link', 'See the photos'),
+    });
+    assert.equal(free.wait, undefined, words(free));
     await w.end();
+  });
+
+  test('site.choice: a tick on a signed-in site can be saved at once, so it asks', async () => {
+    who = 'Alex@example.com';
+    x.web.set(`${HOST}/`, {
+      body: `<title>Privacy</title><form method=post><input type=checkbox aria-label="Show my address to everyone" onchange="fetch('/saved',{method:'POST'})"></form>
+        <form role=search action="/find"><input aria-label=What><input type=checkbox aria-label="Only new"></form>`,
+    });
+    const account = x.site('club', HOST);
+    const w = await x.p.atWork();
+    const { facts, outline } = await x.open(w, url, { account });
+    const tick = (name: string) => x.act(w, facts, { kind: 'click', ref: refIn(outline, 'checkbox', name) });
+    const saves = await tick('Show my address to everyone');
+    assert.equal(saves.wait?.needs, 'approval', words(saves));
+    await x.answer(w, saves, 'deny');
+    assert.equal(x.web.hits(`${HOST}/saved`), 0);
+    const inSearch = await tick('Only new');
+    assert.equal(inSearch.wait, undefined, words(inSearch));
+    await w.end();
+  });
+
+  /** A run that began by itself. The engine has no gate for automations here, so it is one from its start on. */
+  const automated = async (thread: string): Promise<AtWork> => {
+    const w = await x.p.atWork({ thread, source: 'automation' });
+    x.p.tx((t) => t.prepare("UPDATE runs SET automation = 'daily' WHERE id = ?").run([w.run.id]));
+    return w;
+  };
+  /** A site that has no place for a name, where the owner has signed in for the bot that he named it to. */
+  const named = async (): Promise<{ thread: string; account: string; w: AtWork; tab: string }> => {
+    x.connections.onSignedIn = (id) => {
+      x.p.tx((t) => t.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([id]));
+    };
+    const thread = x.p.thread();
+    x.p.say(thread, `Compare https://${HOST}/prices with others, I sign in there myself`);
+    const w = await x.p.atWork({ thread });
+    x.web.set(`${HOST}/`, {
+      body: '<title>Club</title><form><input type=email aria-label=Mail><button>Sign in</button></form>',
+    });
+    const c = await x.call(w, 'sign_in', { op: 'sign_in', site: `https://${HOST}` });
+    assert.equal(c.wait?.needs, 'sign_in', words(c));
+    const { tab } = said(c) as { tab: string };
+    const account = String(
+      x.p.read((r) => r.prepare("SELECT id FROM accounts WHERE kind = 'site'").get([]))?.['id'],
+    );
+    // Rule 32: "Done" is looked at on the page, and there somebody is still asked to sign in.
+    assert.equal(await x.browser.challenges.look(tab, { asked: true }), false, 'a form with a mail address');
+    x.web.set(`${HOST}/`, { body: '<title>Club</title><form><input type=password></form>' });
+    await x.browser.tabs.get(tab).page?.page.reload();
+    assert.equal(await x.browser.challenges.look(tab, { asked: true }), false, 'a field for a password');
+    assert.equal(x.connections.told.at(-1)?.startsWith('signed in'), false);
+    x.web.set(`${HOST}/`, { body: '<title>Club</title><h1>Your prices</h1><a href="/prices">Prices</a>' });
+    assert.equal(await x.browser.challenges.look(tab, { asked: true }), true);
+    assert.deepEqual(said(await x.goOn(w, c, 'answer')), { ok: true, how: 'owner', tab });
+    await x.b(w, 'close', { tab });
+    return { thread, account, w, tab };
+  };
+
+  test('signin.done_is_checked: "Done" counts when the page asks no more, and then no second card comes', async () => {
+    x.connections.told.push('begin');
+    const { account, w } = await named();
+    const again = await x.call(w, 'sign_in', { op: 'sign_in', account });
+    assert.equal(said(again)['how'], 'already_signed_in', words(again));
+    await x.b(w, 'close', { tab: (said(again) as { tab: string }).tab });
+    // The session is over: the site asks, so the next sign-in is a card for the owner.
+    x.web.set(`${HOST}/prices`, { body: '<title>Prices</title><form><input type=password></form>' });
+    const over = await x.b(w, 'open', { url: `https://${HOST}/prices`, account });
+    refusedWith(over, 'needs_sign_in', /asks for a password/);
+    const third = await x.call(w, 'sign_in', { op: 'sign_in', account });
+    assert.equal(third.wait?.needs, 'sign_in', words(third));
+    await w.end();
+    x.web.set(`${HOST}/prices`, { body: page('Prices', 'Members pay 80 francs') });
+  });
+
+  test('signin.only_own_runs: the login serves what the owner began, and an automation asks once for a list', async () => {
+    x.connections.told.push('begin');
+    const { thread, account, w } = await named();
+    const read = (of: AtWork) => x.b(of, 'open', { url, account });
+    const mine = await read(w);
+    assert.match(outlineOf(mine), /Your prices/);
+    await w.end();
+    const proposals = () => x.p.cards('proposal').filter((k) => k.state === 'open');
+    const row = () =>
+      x.p.read((r) => r.prepare('SELECT state, config FROM accounts WHERE id = ?').get([account]));
+
+    const system = await x.p.atWork({ thread, source: 'system' });
+    refusedWith(await read(system), 'policy_blocked', /may not use/);
+    await system.end();
+    assert.equal(proposals().length, 0);
+
+    // One question for the site, whatever the automation tries and however often it runs.
+    for (let i = 0; i < 2; i++) {
+      const timed = await automated(thread);
+      refusedWith(await read(timed), 'policy_blocked', /has not said yet/);
+      refusedWith(
+        await x.call(timed, 'sign_in', { op: 'sign_in', account }),
+        'policy_blocked',
+        /has not said yet/,
+      );
+      await timed.end();
+    }
+    const [card, ...more] = proposals();
+    assert.ok(card !== undefined && more.length === 0);
+    assert.match(JSON.stringify(card.body), new RegExp(HOST));
+    x.p.item('thing_setting', `browser.account.${account}`, ['primary']);
+    const allowed = await automated(thread);
+    assert.match(outlineOf(await read(allowed)), /Your prices/);
+    await allowed.end();
+    x.p.item('thing_setting', `browser.account.${account}`, null);
+
+    // A bot that was only given a task gets no place on the list.
+    x.p.tx((t) => t.prepare("UPDATE accounts SET state = 'needs_sign_in' WHERE id = ?").run([account]));
+    const from = await x.p.atWork({ thread });
+    const given = await x.p.atWork({
+      ...{ bot: 'second', thread: x.p.thread('work', 'second') },
+      ...{ parent_id: from.run.id, root_id: from.run.id },
+    });
+    assert.equal(x.browser.ensureSite(SPACE, `https://${HOST}`, { runId: given.run.id }), account);
+    refusedWith(await read(given), 'policy_blocked', /may not use/);
+    await given.end();
+    await from.end();
+    assert.deepEqual((JSON.parse(String(row()?.['config'])) as { namedTo: string[] }).namedTo, ['primary']);
+
+    // The owner's "no", in whatever talk, ends it; and it is no reason to connect the site anew.
+    x.p.tx((t) => t.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([account]));
+    x.p.say(x.p.thread(), `Never go to https://${HOST} again`);
+    await until('the connection has ended', () => row()?.['state'] === 'needs_sign_in');
+    assert.deepEqual((JSON.parse(String(row()?.['config'])) as { namedTo: string[] }).namedTo, []);
+    const after = await x.p.atWork({ thread });
+    refusedWith(await read(after), 'policy_blocked', /may not use/);
+    assert.equal(x.browser.ensureSite(SPACE, `https://${HOST}`, { runId: after.run.id }), account);
+    refusedWith(await read(after), 'policy_blocked', /may not use/);
+    await after.end();
+  });
+
+  test('signin.by_site: a talk in which the owner forbids a site connects none, nor does a run of its own', async () => {
+    const rows = () => x.p.read((r) => r.prepare("SELECT id FROM accounts WHERE kind = 'site'").all([]));
+    const site = 'https://forum.example.org';
+    const ensure = async (text: string, source?: 'automation' | 'system'): Promise<string | null> => {
+      const thread = x.p.thread();
+      x.p.say(thread, text);
+      const w = await (source === 'automation'
+        ? automated(thread)
+        : x.p.atWork({ thread, ...(source === undefined ? {} : { source }) }));
+      const id = x.browser.ensureSite(SPACE, site, { runId: w.run.id });
+      await w.end();
+      return id;
+    };
+    assert.equal(await ensure(`Use ${site}`, 'automation'), null);
+    assert.equal(await ensure(`Use ${site}`, 'system'), null);
+    assert.equal(await ensure(`Never go to ${site} again`), null);
+    assert.equal(await ensure(`Use blog.example.org instead of ${site}`), null);
+    assert.equal(rows().length, 0);
+    assert.match((await ensure(`Now you may use ${site}`)) ?? '', /^acc_/);
   });
 });

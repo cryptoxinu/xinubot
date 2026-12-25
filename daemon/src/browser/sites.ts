@@ -333,8 +333,7 @@ function mayUse(r: Reader, account: string, runId: string): 'yes' | 'no' | 'ask'
 }
 
 /** Whether the owner's own message began it, and not a time, a mail or the program. */
-export const isFromOwner = (root: Run): boolean =>
-  root.source === 'owner' && root.automation === undefined;
+export const isFromOwner = (root: Run): boolean => root.source === 'owner' && root.automation === undefined;
 
 function siteOf(row: Record<string, unknown>): Site {
   const config = record(JSON.parse(text(row['config']) || '{}'));
