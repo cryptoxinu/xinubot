@@ -304,8 +304,9 @@ export function wordInBlocks(
   const own = wordIn(text, origin);
   if (own === 'forbids') return own;
   const called = named(text, origin);
-  // A name stands for the house, whatever the address of its search begins with.
-  const words = called === text ? [] : (called.match(/https:\/\/[^\s/]+/g) ?? []);
+  // A name stands for the house, whatever the address of its search begins with. A sign behind it, as in "skip Kayak.",
+  // is no part of it.
+  const words = called === text ? [] : (called.match(/https:\/\/[a-z0-9.-]*[a-z0-9]/g) ?? []);
   const houses = new Set(words.flatMap((w) => URL.parse(w)?.origin ?? []));
   const said = [...houses].filter((h) => isBelow(origin, h)).map((h) => wordIn(called, h));
   return said.includes('forbids') ? 'forbids' : (own ?? said.find((w) => w !== null) ?? null);

@@ -193,6 +193,11 @@ const word = (text: string, origin: string) =>
 
 test('lookup.named: a site is named by its address or by its name as a place to look, and never by an everyday word', () => {
   const google = 'https://www.google.com';
+  const wrong: string[] = [];
+  const says = (text: string, origin: string, is: ReturnType<typeof word>): void => {
+    const said = word(text, origin);
+    if (said !== is) wrong.push(`${text} (${origin}): ${said}`);
+  };
   for (const [text, origin] of [
     ['Look at Google Flights as well', google],
     ['Check award fares on kayak.com', 'https://www.kayak.com'],
@@ -205,9 +210,11 @@ test('lookup.named: a site is named by its address or by its name as a place to 
     ['Busca en Iberia', 'https://www.iberia.com'],
     ['go through kayak.com', 'https://flights.kayak.com'],
     ['Go to Kayak, then Expedia', 'https://www.kayak.com'],
+    ['Have a look at Kayak.', 'https://www.kayak.com'],
+    ['Check Kayak! It is cheap.', 'https://www.kayak.com'],
     ['Find a hotel in Lisbon on lisbon.com', 'https://lisbon.com'],
   ] as const)
-    assert.equal(word(text, origin), 'names', `${text}: ${origin}`);
+    says(text, origin, 'names');
   for (const [text, origin] of [
     ['Compare hotels near the beach', 'https://hotels.com'],
     ['Look at rental cars', 'https://www.rentalcars.com'],
@@ -233,12 +240,14 @@ test('lookup.named: a site is named by its address or by its name as a place to 
     ['Trouve un vol pour Aldertown avec Birchport', 'https://www.birchport.com'],
     ["Don't skip Aldertown", 'https://www.aldertown.com'],
   ] as const)
-    assert.equal(word(text, origin), null, `${text}: ${origin}`);
+    says(text, origin, null);
   // To leave it out is said with a name as well as with an address (U-5).
   for (const text of [
     "Compare prices, but don't use Kayak",
     'Nutze Kayak nicht',
     'Skip Kayak',
+    'Skip Kayak.',
+    'Skip Kayak, please',
     'Compare flights and skip Kayak',
     'Stay away from Kayak',
     'Leave Kayak alone',
@@ -248,13 +257,14 @@ test('lookup.named: a site is named by its address or by its name as a place to 
     'Évite Kayak',
     'Olvida Kayak',
   ])
-    assert.equal(word(text, 'https://www.kayak.com'), 'forbids', text);
+    says(text, 'https://www.kayak.com', 'forbids');
   for (const text of [
     'Search everywhere except Kayak',
     'Compare flights without Kayak',
     'Alles ausser Kayak',
   ])
-    assert.equal(word(text, 'https://www.kayak.com'), 'doubts', text);
+    says(text, 'https://www.kayak.com', 'doubts');
+  assert.deepEqual(wrong, []);
   // A doubt is no yes, and it ends no login either.
   assert.equal(word('Search everywhere except on kayak.com', 'https://www.kayak.com'), 'doubts');
   assert.deepEqual(mainOf('https://www.booking.co.uk'), { label: 'booking', host: 'booking.co.uk' });
