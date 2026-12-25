@@ -23,6 +23,7 @@ import { visible } from '../../policy/odd-characters.ts';
 import type { BlobStore, EventRow, Store, Tx } from '../../store/index.ts';
 import { STATE, clearState, sharedState } from '../../store/purge.ts';
 import { sentence } from '../../host.ts';
+import { isFewWords, speaksOfTask, taughtBy } from '../../tasks/purge.ts';
 import { NOT_ME, linesGone } from '../forget.ts';
 import { note, noted } from '../ledger.ts';
 import { type Match, digests, matchOf, putTombstone } from '../tombstones.ts';
@@ -55,10 +56,11 @@ import {
   removeRows,
   rowPlaces,
   rowsOf,
+  type Narrow,
   searchRows,
 } from './rows.ts';
 import { askedAbout, shownTo } from './shown.ts';
-import { finderOf, soughtIn } from './texts.ts';
+import { finderOf, isOwnText, soughtIn } from './texts.ts';
 
 const POINTS = ['record', 'ledger', 'places', 'rows', 'history', 'compact'] as const;
 FAULT: defineFaultPoints('purge', [...POINTS.map((p) => `purge_after_${p}`), 'purge_before_rows_commit']);
@@ -275,10 +277,26 @@ export class DataPurger implements Purger {
     const isAccount = own.runs !== null;
     const [texts, short, passages] = isAccount ? [[], [], []] : [own.texts, own.short, own.passages];
     const base = read((r) => matchOf(r, own.refs, { said: false }));
-    const there = await this.#search([...texts, ...passages]);
-    const near = short.length === 0 ? null : await this.#search(short);
+    // Only a message that goes takes its teaching along. What the owner taught in a run that read there is the owner's.
+    const taught = read((r) => taughtBy(r, own.refs));
+    const isTaught = taught.tasks.size > 0 || taught.words.length > 0;
     // Of a chat no line is looked for in a note: with the news of an account it may hold any other words.
-    const { hits, lines } = await searchHome(home(), { texts: isAccount ? own.facts : texts, short }, digest);
+    const inHome = await searchHome(
+      home(),
+      { texts: isAccount ? own.facts : texts, short, taught, refs: own.refs },
+      digest,
+    );
+    const { hits, lines } = inHome;
+    // What was made of a message stands elsewhere without the rest of it. A few words of it, such as the title "Travel",
+    // are its own only where code has written of that task.
+    const made = isAccount && !isTaught ? [] : [...taught.words, ...inHome.tasks];
+    const few = made.filter((x) => !isOwnText(x));
+    const there = await this.#search([...texts, ...passages, ...made.filter(isOwnText)], {
+      find: finderOf(few),
+      isOf: read((r) => speaksOfTask(r, [...taught.tasks, ...inHome.ids], inHome.folders)),
+    });
+    const vague = [...short, ...few.filter((x) => !isFewWords(x))];
+    const near = vague.length === 0 ? null : await this.#search(vague);
     const written = await writtenBy(read, home(), own.runs ?? [], digest);
     const { found, files, notOpened, closed, links } = there;
 
@@ -331,7 +349,7 @@ export class DataPurger implements Purger {
     };
     const { left, shown } = rest(
       found,
-      isAccount ? [] : hits.map((h) => ({ item: homeItem(h), path: h.path })),
+      isAccount && !isTaught ? [] : hits.map((h) => ({ item: homeItem(h), path: h.path })),
     );
     const may = rest(near?.found ?? [], lines).shown;
     const goesToo = may.length === 0 ? null : await this.#ifTicked(given, shown, own, digest);
@@ -379,8 +397,8 @@ export class DataPurger implements Purger {
     return (ref) => refs.has(ref) || gone.has(ref);
   }
 
-  /** Every place that holds one of these texts, without `home/`, where the lines count. */
-  async #search(texts: readonly string[]): Promise<Searched> {
+  /** Every place that holds one of these texts, without `home/`, where the lines count. `narrow`: only in some rows. */
+  async #search(texts: readonly string[], narrow?: Narrow): Promise<Searched> {
     const { store, blobs, root } = this.#p;
     const read = <T>(fn: (r: Reader) => T): T => store().readTx(fn);
     // Waits for the disk, and so lets everything else have its turn.
@@ -390,10 +408,10 @@ export class DataPurger implements Purger {
     const found: (PlaceItem & { place: string })[] = [];
     const add = (place: string, items: readonly PlaceItem[]): void =>
       void found.push(...items.map((i) => ({ ...i, place })));
-    for (const p of this.#mine()) add(p.table, await searchRows(read, p, find, digest, breath));
+    for (const p of this.#mine()) add(p.table, await searchRows(read, p, find, digest, breath, narrow));
     for (const p of this.#given)
       for (const text of new Set(texts)) add(p.name, p.clearOnly === true ? [] : await p.find(text));
-    const files = await searchBlobs(read, blobs(), find, digest);
+    const files = await searchBlobs(read, blobs(), find, digest, narrow?.find);
     add(
       'blobs/',
       files.flatMap((f) => (f.session ? [] : [f.item])),

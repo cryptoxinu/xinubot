@@ -6,6 +6,8 @@ import type { HomeRepo, Rewritten } from '../../bots/home-repo.ts';
 import { othersFirst } from '../../clock.ts';
 import type { Logger } from '../../log.ts';
 import type { PlaceItem } from '../../ports.ts';
+import { type TaughtBy, skillOf, taskIn, wordsOf } from '../../tasks/purge.ts';
+import type { TaskJson } from '../../tasks/schema/types.ts';
 import { filesBelow, isAway } from '../../store/datadir.ts';
 import type { BlobStore, Row, Tx } from '../../store/index.ts';
 import { letGoIn } from '../../store/purge.ts';
@@ -14,7 +16,7 @@ import { placesOf, plain, wordsOnly } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
 import { fileNamed, lineIn } from './names.ts';
 import type { Digest } from './rows.ts';
-import { type Finder, LEAST, finderOf, preview } from './texts.ts';
+import { type Finder, LEAST, finderOf, isOwnText, preview } from './texts.ts';
 
 const LARGEST = 8 * 1024 * 1024;
 const REFS = '(SELECT value FROM json_each(?1))';
@@ -31,13 +33,14 @@ export const blobRef = (digest: Digest, sha256: string): string => `blob:${diges
 
 /**
  * Which stored files hold the words. `session`: nobody asks for it, or a session
- * is made of it and is written again without them.
+ * is made of it and is written again without them. `inSessions`: looked for in those alone.
  */
 export async function searchBlobs(
   read: <T>(fn: (r: Reader) => T) => T,
   blobs: Pick<BlobStore, 'open'>,
   find: Finder,
   digest: Digest,
+  inSessions: Finder = () => null,
 ): Promise<{ item: PlaceItem; session: boolean }[]> {
   const rows = read((r) =>
     r
@@ -54,7 +57,8 @@ export async function searchBlobs(
   for (const row of rows) {
     const sha256 = String(row['sha256']);
     const bytes = await readBlob(blobs, sha256).catch(() => null);
-    const hit = bytes === null ? null : find(textOf(bytes));
+    const text = bytes === null ? null : textOf(bytes);
+    const hit = find(text) ?? (row['session'] === 1 ? inSessions(text) : null);
     if (hit !== null)
       found.push({
         item: {
@@ -209,7 +213,10 @@ type Kept = Parameters<typeof heldBy>[0];
 
 export const HOME = 'home/ home_paths.path';
 export interface HomeHit {
-  /** `home:` with a digest of the path: lines of the file. `path:`: its name holds the words, so all of it. */
+  /**
+   * `home:` with a digest of the path: lines of the file. `path:`: its name holds the words, so all of it. With the
+   * digest of a folder it is a task, which goes whole with every version of it: one with a hole is none.
+   */
   ref: string;
   path: string;
   preview: string;
@@ -258,23 +265,38 @@ export interface HomeLine {
   item: PlaceItem;
   path: string;
 }
+const NONE: TaughtBy = { tasks: new Set(), words: [] };
 /**
  * The files that hold one of these texts, each once, and the lines beside them that only have one of the short ones. Each
- * of those is a thing of its own, so that the owner decides on what they see.
+ * of those is a thing of its own, so that the owner decides on what they see. A task is one thing, by its folder.
+ * `refs`: named already. `tasks`: the owner's words in the tasks among the hits, which stand in other places too. `ids`,
+ * `folders`: those tasks.
  */
 export async function searchHome(
   home: Pick<HomeRepo, 'versions'>,
-  { texts, short }: { texts: readonly string[]; short: readonly string[] },
+  o: { texts: readonly string[]; short: readonly string[]; taught?: TaughtBy; refs?: readonly string[] },
   digest: Digest,
-): Promise<{ hits: HomeHit[]; lines: HomeLine[] }> {
+): Promise<{ hits: HomeHit[]; lines: HomeLine[]; tasks: string[]; ids: string[]; folders: string[] }> {
+  const { taught = NONE, refs = [] } = o;
+  const texts = [...o.texts, ...taught.words.filter(isOwnText)];
+  const short = [...o.short, ...taught.words.filter((x) => !isOwnText(x))];
   const [own, few] = [texts, short].map((list) => ({
     find: finderOf(list),
     words: [...new Set(list.map(plain))].filter((x) => x.length >= LEAST).map(wordsOnly),
   })) as [Sought, Sought];
   const hits = new Map<string, HomeHit>();
   const alone = new Map<string, HomeLine>();
-  if (own.words.length + few.words.length === 0) return { hits: [], lines: [] };
+  const folders = new Map<string, Folder>();
+  const named = new Set(refs.filter((ref) => ref.startsWith('path:')));
+  if (own.words.length + few.words.length + taught.tasks.size + named.size === 0)
+    return { hits: [], lines: [], tasks: [], ids: [], folders: [] };
   for await (const { path, blobId, text } of home.versions()) {
+    const folder = skillOf(path);
+    if (folder !== null) {
+      const task = taskIn(path, text);
+      const { blobs, tasks } = folders.get(folder) ?? { blobs: [], tasks: [] };
+      folders.set(folder, { blobs: [...blobs, blobId], tasks: task === null ? tasks : [...tasks, task] });
+    }
     const name = pathRef(digest, path);
     if (own.find(path) !== null) {
       const hit = hits.get(name) ?? {
@@ -345,15 +367,58 @@ export async function searchHome(
           alone.set(ref, { path, item });
         }
   }
-  return { hits: [...hits.values()], lines: [...alone.values()].filter((l) => !hits.has(l.item.ref)) };
+  const gone = wholeTasks(folders, { hits, alone }, { digest, taught, named });
+  return {
+    ...{ hits: [...hits.values()], lines: [...alone.values()].filter((l) => !hits.has(l.item.ref)) },
+    ...{ tasks: [...new Set(gone.flatMap((x) => x.tasks.flatMap(wordsOf)))] },
+    ...{ ids: [...new Set(gone.flatMap((x) => x.tasks.map((task) => task.id)))] },
+    folders: gone.map((x) => x.folder),
+  };
+}
+interface Folder {
+  blobs: string[];
+  tasks: TaskJson[];
+}
+/** Puts a task in the place of what was found in its folder. With a hole it is none, so it goes whole or not at all. */
+function wholeTasks(
+  folders: ReadonlyMap<string, Folder>,
+  { hits, alone }: { hits: Map<string, HomeHit>; alone: Map<string, HomeLine> },
+  o: { digest: Digest; taught: TaughtBy; named: ReadonlySet<string> },
+): (Folder & { folder: string })[] {
+  const gone: (Folder & { folder: string })[] = [];
+  for (const [folder, { blobs, tasks }] of folders) {
+    const [first] = tasks;
+    if (first === undefined) continue;
+    const takeOut = (from: Map<string, { path: string }>): boolean => {
+      const inside = [...from].filter(([, x]) => x.path.startsWith(`${folder}/`));
+      for (const [ref] of inside) from.delete(ref);
+      return inside.length > 0;
+    };
+    const [isHit, isNear] = [takeOut(hits), takeOut(alone)];
+    const ref = pathRef(o.digest, folder);
+    // A message that only gave it a new name takes all of it along, and the owner has to know that.
+    const shown = preview(`The whole task ${first.title}: ${first.when}`);
+    if (isHit || o.named.has(ref) || tasks.some((x) => o.taught.tasks.has(x.id))) {
+      hits.set(ref, {
+        ...{ ref, path: folder, preview: shown, versions: blobs },
+        ...{ lines: [], blocks: [], all: [] },
+      });
+      gone.push({ folder, blobs, tasks });
+    } else if (isNear)
+      alone.set(ref, { path: folder, item: { ref, kind: 'file', at: 0, preview: shown, title: A_TASK } });
+  }
+  return gone;
 }
 interface Sought {
   find: Finder;
   words: string[];
 }
+const A_TASK = 'A task';
+/** Of a skill. Of these only a task is named whole. */
+const FOLDER = /^bots\/[^/]+\/skills\/[^/]+$/;
 export const homeItem = (h: HomeHit): PlaceItem => ({
   ...{ ref: h.ref, kind: 'file', at: 0, preview: h.preview },
-  title: h.ref.startsWith('path:') ? fileNamed(h.path) : lineIn(h.path),
+  title: !h.ref.startsWith('path:') ? lineIn(h.path) : FOLDER.test(h.path) ? A_TASK : fileNamed(h.path),
 });
 
 /** An example of how the owner writes is its text. With the head alone it is none, and goes. */
@@ -384,7 +449,8 @@ export async function removeFromHome(
   const paths = new Set<string>();
   await home.rebuildHistory(
     (path, blobId, text) => {
-      if (refs.has(pathRef(digest, path))) {
+      const folder = skillOf(path);
+      if (refs.has(pathRef(digest, path)) || (folder !== null && refs.has(pathRef(digest, folder)))) {
         paths.add(path);
         return null;
       }

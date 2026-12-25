@@ -51,6 +51,8 @@ test('S10.approve_once: one signature sends one reply, after the undo time, what
   await w.phone.call('POST', path, body);
   const until = await undoUntil(a);
   assert.ok(until > w.clock.now());
+  // At rest: right after the answer a send that comes too early has only not happened yet.
+  await w.passes(0);
   assert.equal(w.outside.done.length, 0);
 
   w.provider.add(says('It went out.'));

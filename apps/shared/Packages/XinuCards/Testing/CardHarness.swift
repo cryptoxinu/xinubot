@@ -173,6 +173,7 @@
     public var canApprove = true
     public private(set) var queued: [Mutation] = []
     public private(set) var sentNow: [Mutation] = []
+    public private(set) var sentHome: [Mutation] = []
     public private(set) var sentAgain: [String] = []
     public private(set) var discarded: [String] = []
     public private(set) var browsed: [URL] = []
@@ -181,7 +182,20 @@
     public var answers: [String: Data] = [:]
     public var failure: (any Error)?
 
+    public var tasks: TaskList?
+    public var notes: [Slug: TaskNote] = [:]
+
     public init() {}
+
+    public func tasks(of bot: Slug) async throws -> TaskList {
+      guard let tasks, tasks.bot == bot else { throw TransportError.hostSilent }
+      return tasks
+    }
+
+    public func task(_ name: Slug, of bot: Slug) async throws -> TaskNote {
+      guard let note = notes[name], note.bot == bot else { throw TransportError.hostSilent }
+      return note
+    }
 
     public func queue(_ mutation: Mutation) async throws {
       if let failure { throw failure }
@@ -198,6 +212,11 @@
       if let failure { throw failure }
       guard let data = answers[path] else { throw TransportError.hostSilent }
       return data
+    }
+
+    public func atHome(_ mutation: Mutation) async throws {
+      if let failure { throw failure }
+      sentHome.append(mutation)
     }
 
     public func sendAgain(_ item: String) async throws { sentAgain.append(item) }

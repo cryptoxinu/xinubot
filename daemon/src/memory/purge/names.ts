@@ -22,6 +22,7 @@ const KINDS: Readonly<Record<string, string>> = {
   lease: 'Something a bot is working on',
   task: 'A task',
   record: 'A row of a tracker',
+  run: 'What a task was given to work with',
   permission: 'A permission',
   setting: 'A setting',
   person: 'Somebody you know',

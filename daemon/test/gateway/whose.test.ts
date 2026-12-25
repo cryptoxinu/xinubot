@@ -1,34 +1,27 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
+import type { FixtureMap } from '../support/fake-helper.ts';
 import { until } from '../support/model-lab.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
-import { cardAbout, itIsMine, letIn, pairAtHost, posting, setting, signs } from '../support/strangers.ts';
+import {
+  agree,
+  cardAbout,
+  itIsMine,
+  letIn,
+  newKey,
+  pairAtHost,
+  posting,
+  setting,
+  sides,
+  signs,
+} from '../support/strangers.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 // Whose a device is has one answer: what the daemon holds for the owner's, Xinu Host does as well, and nothing else.
 
 const SEND = '*/*/post.send';
 
-/** Each device that is paired, as the daemon sees it and as Xinu Host does. */
-const sides = (d: WholeDaemon): { daemon: Json; host: Json } => {
-  const all = d.rows("SELECT id, is_owners FROM devices WHERE state = 'enrolled' ORDER BY id");
-  return {
-    daemon: Object.fromEntries(all.map((x) => [String(x['id']), x['is_owners'] === 1])),
-    host: Object.fromEntries(all.map((x) => [String(x['id']), !d.mac.memory.isAsked(String(x['id']))])),
-  };
-};
-/** Xinu Host hears of an answer a moment after it was given. */
-async function agree(d: WholeDaemon, after: string): Promise<void> {
-  const same = (): boolean => {
-    const { daemon, host } = sides(d);
-    return JSON.stringify(daemon) === JSON.stringify(host);
-  };
-  const end = Date.now() + 5_000;
-  while (!same() && Date.now() < end) await new Promise((r) => setTimeout(r, 10));
-  const { daemon, host } = sides(d);
-  assert.deepEqual(host, daemon, after);
-}
 const isOwners = (d: WholeDaemon, x: ScriptedDevice): unknown =>
   d.rows('SELECT is_owners FROM devices WHERE id = ?', x.id)[0]?.['is_owners'];
 /** The first Mac of an installation, by its offer at Xinu Host. That gives it no approval key. */
@@ -55,12 +48,6 @@ async function macAtHost(d: WholeDaemon): Promise<ScriptedDevice> {
   await it.call('GET', '/inbox');
   return it;
 }
-/** A device that is there already gets another approval key through this one. */
-async function newKey(by: ScriptedDevice, it: ScriptedDevice): Promise<void> {
-  await by.enrol(it.offer({ approve: true }));
-  await it.call('GET', '/inbox');
-}
-
 test('whose.every_way: Xinu Host counts the devices that the daemon calls the owner’s, whatever way they came', async (t) => {
   /** Xinu Host has taken the enrolment, and its answer is lost. */
   let isLost = false;
@@ -135,4 +122,60 @@ test('whose.every_way: Xinu Host counts the devices that the daemon calls the ow
   await agree(d, 'a restart');
   assert.deepEqual(sides(d).daemon, before);
   await until('no question was lost', () => isOwners(d, second) === 0);
+});
+
+/** The owner's phone and another one that they have called theirs, and Xinu Host as the trust feed speaks to it. */
+async function withSecond(t: TestContext, fixtures: FixtureMap = {}) {
+  const d = await wholeDaemon(t, [], { fixtures });
+  await d.thread();
+  const second = await letIn(d, d.phone, 'phone');
+  await itIsMine(d, second);
+  await agree(d, 'both are theirs');
+  /** Xinu Host is there again, and gets the whole list. */
+  const attach = (before: () => Promise<void>): Promise<void> =>
+    d.host.port('trust').attach('host', async (c) => {
+      await before();
+      if (c.kind === 'device_vouched') d.mac.memory.vouch(c.deviceId, d.mac.secrets);
+      else d.mac.memory.hear(`system.${c.kind}`, c as unknown as JsonObject);
+    });
+  return { d, second, attach };
+}
+
+test('whose.slow: what Xinu Host hears late of a device is still true when it is said', async (t) => {
+  const { d, second, attach } = await withSecond(t);
+  const slow = Promise.withResolvers<void>();
+  const heard = attach(() => slow.promise);
+  await newKey(d.phone, second);
+  slow.resolve();
+  await heard;
+  await agree(d, 'let in once more while Xinu Host was slow');
+  assert.equal(isOwners(d, second), 0);
+  await d.phone.answer(cardAbout(d, second, 'open'), { action: 'ack' });
+  await agree(d, 'theirs again');
+  assert.equal(isOwners(d, second), 1);
+});
+
+test('whose.under_way: nothing is said of a device while Xinu Host has its new key and the daemon has not', async (t) => {
+  const answers = Promise.withResolvers<void>();
+  /** From then on, this one is slow. */
+  let slow: WholeDaemon | null = null;
+  const { d, second, attach } = await withSecond(t, {
+    'system.device_enrol': async (params) => {
+      if (slow === null) return undefined;
+      slow.mac.memory.hear('system.device_enrol', params as JsonObject);
+      await answers.promise;
+      return { stored: true };
+    },
+  });
+  slow = d;
+  const enrolled = newKey(d.phone, second);
+  await until('Xinu Host has the new key', () => d.mac.memory.isAsked(second.id));
+  slow = null;
+  await attach(() => Promise.resolve());
+  const isAsked = d.mac.memory.isAsked(second.id);
+  answers.resolve();
+  await enrolled;
+  assert.equal(isAsked, true);
+  await agree(d, 'the daemon has it too');
+  assert.equal(isOwners(d, second), 0);
 });
