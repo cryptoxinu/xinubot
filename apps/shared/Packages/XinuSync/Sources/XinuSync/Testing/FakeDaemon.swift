@@ -568,6 +568,12 @@
         else { throw refusal(.approvalMismatch) }
       case ("update", "start"): updates.append(try owner(fields, [.release], device))
       case ("update", "back"): updates.append(try owner(fields, [.rollback], device))
+      case ("update", let name):
+        guard let asides = update.aside, asides.contains(where: { $0.id == name }) else {
+          throw refusal(.notFound)
+        }
+        let left = asides.filter { $0.id != name }
+        update.aside = left.isEmpty ? nil : left
       case ("devices", "revoke"): try drop(words[1])
       case ("drafts", "prepare"): return try prepare(words[1], read(PrepareRequest.self, body))
       default: break

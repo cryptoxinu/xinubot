@@ -3,6 +3,7 @@ import SwiftUI
 import XinuCards
 import XinuCompat
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 /// The page about the version at the Mac: what is there, how it goes, and the way back.
@@ -16,6 +17,7 @@ enum UpdateSurface: Surface {
 @MainActor @Observable
 final class UpdateModel {
   private(set) var status: UpdateStatus?
+  private(set) var problem: String?
   @ObservationIgnored private let stage: Stage
 
   init(stage: Stage) { self.stage = stage }
@@ -63,6 +65,16 @@ final class UpdateModel {
     }
   }
 
+  /// The owner has said yes to it. What went wrong is said on the page.
+  func delete(_ aside: UpdateLook.Aside) async {
+    problem = nil
+    do {
+      _ = try await stage.host.now(
+        Mutation(kind: .other, route: "DELETE /update/aside/\(aside.id)"))
+      await read()
+    } catch { problem = Words.problem(error) }
+  }
+
   private func sign(_ body: OwnerBody) async {
     await stage.perform(.sign(.owner(body)), card: nil)
   }
@@ -70,6 +82,7 @@ final class UpdateModel {
 
 struct UpdateScreen: View {
   @State private var model: UpdateModel
+  @State private var goes: UpdateLook.Aside?
   private let stage: Stage
 
   init(stage: Stage) {
@@ -102,6 +115,24 @@ struct UpdateScreen: View {
           Text(foot).font(Letters.label).foregroundStyle(Tint.quiet)
             .accessibilityIdentifier("update.foot")
         }
+        if let added = look.added {
+          Text(added).font(Letters.label).foregroundStyle(Tint.quiet)
+            .accessibilityIdentifier("update.added")
+        }
+        ForEach(look.asides) { aside in
+          VStack(alignment: .leading, spacing: Space.s) {
+            Text(aside.title).font(Letters.label).foregroundStyle(Tint.quiet)
+            Text(aside.text).multilineTextAlignment(.leading)
+            QuietButton("Delete it", role: .destructive, id: "update.aside.delete") { goes = aside }
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(Space.l)
+          .ground(.notice)
+          .accessibilityElement(children: .contain).accessibilityIdentifier("update.aside")
+        }
+        if let problem = model.problem {
+          Text(problem).foregroundStyle(Tint.warn).accessibilityIdentifier("update.problem")
+        }
       } buttons: {
         if let step = look.step {
           MainButton(Self.words(step), id: "update.step") { Task { await model.take(step) } }
@@ -111,6 +142,15 @@ struct UpdateScreen: View {
             Task { await model.take(.back(other)) }
           }
         }
+      }
+      .confirmationDialog(
+        "Delete what was put aside?",
+        isPresented: Binding(get: { goes != nil }, set: { if !$0 { goes = nil } }),
+        titleVisibility: .visible, presenting: goes
+      ) { aside in
+        Button("Delete it", role: .destructive) { Task { await model.delete(aside) } }
+      } message: { _ in
+        Text("What came in between the update and your way back is then gone for good.")
       }
       .navigationTitle("Update")
       .inlineTitle()

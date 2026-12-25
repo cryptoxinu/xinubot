@@ -62,14 +62,14 @@ enum OwnerWords {
     }
   }
 
-  /// What the owner loses with it, or what else they have to know before they sign.
+  /// What the owner goes without after it, or what else they have to know before they sign.
   static func warning(_ body: OwnerBody, now: Date) -> String? {
     switch body {
     case .release:
       "Your bots stop for a few minutes. If the new version does not come up, or falls in its first ten minutes at work, the one before returns."
     case .rollback(let rollback):
       if let from = rollback.dataFrom {
-        "Everything that came in after \(Words.moment(Date(millis: from), now: now)) is lost: messages, drafts and what your bots learned. What was already sent stays sent. Bots stay paused until you resume.\n\nEvery “Never”, every device that you removed and everything that you deleted for good stays as you left it. A rule that you changed since then lets nothing through until you sign it again. What you only told a bot to forget or to keep to itself comes back as it was then."
+        "Everything that came in after \(Words.moment(Date(millis: from), now: now)) leaves your bots and your chats: messages, drafts and what your bots learned. It is put aside on your Mac until you delete it, and the version before cannot read it. What was already sent stays sent. Bots stay paused until you resume.\n\nEvery “Never”, every device that you removed and everything that you deleted for good stays as you left it. A rule that you changed since then lets nothing through until you sign it again. What you only told a bot to forget or to keep to itself comes back as it was then."
       } else {
         "Your data stays as it is. Your bots stop for a few minutes."
       }

@@ -25,6 +25,16 @@ struct UpdateLook: Equatable {
   var other: UpdatePrevious?
   /// When it was looked for a release, and what else is there that is old.
   var foot: String?
+  /// What a way back would put aside.
+  var added: String?
+  /// What an earlier one has put aside.
+  var asides: [Aside] = []
+
+  struct Aside: Equatable, Identifiable {
+    let id: String
+    let title: String
+    let text: String
+  }
 
   /// Longer than this without a look nobody can say that nothing newer is there.
   static let looksOld: TimeInterval = 14 * 24 * 60 * 60
@@ -43,9 +53,53 @@ struct UpdateLook: Equatable {
     if let state = status.state, isMoving(state) { return moving(state, link) }
     guard link.takesUpdate else { return silent }
     if status.state?.state == .rescue { return rescue(status) }
+    var look = page(status, link, at: time)
+    if case .back(let previous)? = look.step { look.added = added(previous, at: time) }
+    if let other = look.other { look.added = added(other, at: time) }
+    // The daemon that waits answers nothing but this page and the way back.
+    if link != .updateWaits { look.asides = (status.aside ?? []).map { aside($0, at: time) } }
+    return look
+  }
+
+  private static func page(_ status: UpdateStatus, _ link: LinkState, at time: Date) -> UpdateLook {
     if link == .updateWaits || status.state?.state == .waitsForOwner { return waiting(status) }
     if let state = status.state, state.state == .trial { return trial(state, status) }
     return resting(status, at: time)
+  }
+
+  private static func added(_ previous: UpdatePrevious, at time: Date) -> String? {
+    guard let from = previous.dataFrom else { return nil }
+    let since = Words.moment(Date(millis: from), now: time)
+    let came = previous.added.flatMap(count).map { "\(since): \($0)" } ?? since
+    return
+      "If you go back, your Mac puts aside what came since \(came). The version before cannot read it. It stays on your Mac until you delete it."
+  }
+
+  private static func aside(_ aside: UpdateAside, at time: Date) -> Aside {
+    let version = aside.from.map { " by version \($0)" } ?? ""
+    let holds = count(aside.added).map { " More than your data of now it has \($0)." } ?? ""
+    let purged =
+      aside.holdsPurged == true
+      ? " Something that you deleted for good since then may still be in it." : ""
+    return Aside(
+      id: aside.id, title: "Put aside \(Words.moment(Date(millis: aside.at), now: time))",
+      text:
+        "Your data as it was left\(version), \(Int64(aside.size).formatted(.byteCount(style: .file))) on your Mac.\(holds)\(purged)"
+    )
+  }
+
+  /// Nothing when nobody could count, and when nothing came.
+  private static func count(_ added: UpdateAdded) -> String? {
+    let kinds: [(Int?, String, String)] = [
+      (added.messages, "message", "messages"), (added.files, "file", "files"),
+      (added.vault, "vault item", "vault items"),
+      (added.house, "device of your home", "devices of your home"),
+      (added.devices, "paired device", "paired devices"),
+    ]
+    let parts = kinds.compactMap { number, one, more in
+      number.flatMap { $0 > 0 ? "\($0) \($0 == 1 ? one : more)" : nil }
+    }
+    return parts.isEmpty ? nil : parts.formatted(.list(type: .and))
   }
 
   static func isMoving(_ state: UpdateState) -> Bool {

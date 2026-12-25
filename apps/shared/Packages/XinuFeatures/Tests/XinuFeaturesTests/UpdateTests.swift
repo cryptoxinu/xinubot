@@ -84,7 +84,7 @@ import XinuSync
       })
     let warning = OwnerWords.warning(body, now: Date())
     // What cannot be brought over is said before the owner signs.
-    for part in ["is lost", "“Never”", "until you sign it again", "to forget"] {
+    for part in ["is put aside on your Mac", "“Never”", "until you sign it again", "to forget"] {
       #expect(warning?.contains(part) == true, "\(part)")
     }
     try await sign(stage, workspace)
@@ -95,6 +95,46 @@ import XinuSync
     #expect(signed.version == "1.0.0" && signed.dataFrom == from)
     await demo.daemon.turn { $0.waitsForUpdate = false }
     try await eventually("live again") { workspace.link.isLive }
+  }
+
+  @Test func whatWasPutAsideIsCountedAndGoesOnlyByTheOwnersWord() async throws {
+    let from = 1_700_000_000_000
+    let (demo, _, _, model) = try await page {
+      $0.state = UpdateState(state: .trial, at: 1, version: "2.0.0")
+      $0.previous = UpdatePrevious(
+        version: "1.0.0", until: 2, dataFrom: from,
+        added: UpdateAdded(messages: 12, files: 1, vault: 0))
+      $0.aside = [
+        UpdateAside(
+          id: "1700000000001", at: from + 1, from: "1.9.0", dataFrom: from,
+          added: UpdateAdded(messages: 1, house: 2), size: 3_000_000, holdsPurged: true)
+      ]
+    }
+    await model.read()
+    // Before the owner signs they read how much it is. A kind of which there is none is not named.
+    #expect(model.look.added?.contains(": 12 messages and 1 file.") == true)
+    let aside = try #require(model.look.asides.first)
+    for part in [
+      "version 1.9.0", "3 MB", "1 message and 2 devices of your home", "deleted for good",
+    ] {
+      #expect(aside.text.contains(part), "\(part)")
+    }
+    await model.delete(aside)
+    #expect(model.problem == nil && model.look.asides.isEmpty)
+    #expect(await demo.daemon.update.aside == nil)
+    // It is gone already: the page says that this did nothing.
+    await model.delete(aside)
+    #expect(model.problem != nil)
+    // The one that waits can delete nothing, and nobody can count what it cannot open.
+    var status = UpdateStatus(
+      current: UpdateCurrent(version: "1.0.0", commit: ""),
+      previous: UpdatePrevious(version: "1.0.0", until: 2, dataFrom: from, added: UpdateAdded()),
+      state: UpdateState(state: .waitsForOwner, at: 1, version: "2.0.0"), ways: .ready)
+    status.aside = [UpdateAside(id: "1", at: 1, added: UpdateAdded(), size: 0)]
+    let waits = UpdateLook.now(status, .updateWaits, releases: nil, isPhone: true)
+    #expect(waits.asides.isEmpty && waits.added?.contains("The version before cannot") == true)
+    status.previous?.dataFrom = nil
+    #expect(UpdateLook.now(status, .live, releases: nil, isPhone: true).added == nil)
   }
 
   @Test func eachSideThatIsTooOldHasItsPage() {
