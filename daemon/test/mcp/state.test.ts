@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { removeRows, rowPlaces } from '../../src/memory/purge/rows.ts';
 import { fakeServer } from '../fakes/mcp-server.ts';
 import { until } from '../support/model-lab.ts';
+import { confirm } from '../support/policy-changes.ts';
 import { mcpStart, withTool, words } from '../support/mcp-start.ts';
 
 const reads = withTool('list_tasks', { effect: 'read' });
@@ -33,6 +34,31 @@ test('state.pause: a running call ends before the pause has answered, and nothin
   assert.equal((await x.call(w, 'mcp:tasks:list_tasks')).isError, true);
   assert.equal(s.calls.length, 1);
   assert.match((await x.sheet(id))?.diff ?? '', /Now it also deletes them/);
+});
+
+test('state.interrupted: a start that ended while it asked a new server is not repeated by itself', async (t) => {
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web);
+  const { id } = await x.put({ url: s.url });
+  s.instead = () => ({ stall: 'start' });
+  const sheet = (await x.sheet(id)) ?? assert.fail('nothing waits for a signature');
+  await confirm(x, sheet);
+  await until('it is asked', () => s.messages.length === 1);
+  s.instead = null;
+  await x.restart();
+  await x.rest();
+  assert.equal(s.messages.length, 1);
+  const { words: word, reason, next } = await x.view(id);
+  assert.deepEqual([word, reason, next], ['not_finished', 'interrupted', 'signature']);
+  await x.restart();
+  await x.rest();
+  assert.equal(s.messages.length, 1);
+
+  // The owner tries it again, and it works.
+  await x.check(id);
+  await x.rest();
+  assert.equal((await x.view(id)).words, 'working');
+  assert.equal(x.mcp(id).connecting, undefined);
 });
 
 test('state.down: a server that is away ends no run, gets a second try, and makes no second card', async (t) => {

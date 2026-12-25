@@ -34,6 +34,8 @@ export interface ServerConfig {
   entry?: Known;
   /** The files of the copy are not those that were signed. It never starts again. */
   spoiled?: true;
+  /** It is being asked for the first time. Whoever finds this at a start knows that the last one ended in it. */
+  connecting?: true;
   /** Of which change of its tools the owner has been told. */
   told?: string;
 }

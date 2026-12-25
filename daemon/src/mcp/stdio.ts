@@ -3,16 +3,17 @@ import type { Clock } from '../ports.ts';
 import type { ServerChild } from '../tools/shell/runner.ts';
 import {
   type Asking,
+  LIST_BYTES,
   type Line,
   NotSent,
   OldServer,
   type Request,
   STOPPED,
   broken,
+  parsed,
   readMessage,
 } from './client.ts';
 import { XinuError } from '../errors.ts';
-import { READ_BYTES } from './results.ts';
 
 /** So long a server may take to say that it knows the present revision. One of before may stay silent instead. */
 const DISCOVER_MS = 10_000;
@@ -21,6 +22,7 @@ const NEWLINE = 0x0a;
 interface Pending {
   resolve: (r: JsonObject) => void;
   reject: (e: unknown) => void;
+  maxBytes: number;
 }
 
 /** One message on each line of the pipes of a child. It ends the child that floods it or answers with nonsense. */
@@ -50,7 +52,11 @@ export class StdioLine implements Line {
     child.exited.then(ended, ended);
   }
 
-  ask(r: Request, version: string, { signal, timeoutMs }: Asking): Promise<JsonObject> {
+  ask(
+    r: Request,
+    version: string,
+    { signal, timeoutMs, maxBytes = LIST_BYTES }: Asking,
+  ): Promise<JsonObject> {
     void version;
     if (signal.aborted) return Promise.reject(new NotSent('tool_failed', 'stopped before it began', STOPPED));
     const id = ++this.#id;
@@ -59,7 +65,7 @@ export class StdioLine implements Line {
     const { promise, resolve, reject } = Promise.withResolvers<JsonObject>();
     if (!this.#write({ jsonrpc: '2.0', id, method: r.method, params: r.params }))
       return Promise.reject(new NotSent('tool_failed', 'the server has ended', UNREACHABLE));
-    this.#pending.set(id, { resolve, reject });
+    this.#pending.set(id, { resolve, reject, maxBytes });
     const leave = (e: Error): void => {
       this.#write({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id } });
       reject(e);
@@ -87,10 +93,14 @@ export class StdioLine implements Line {
     return true;
   }
 
+  /** Whose answer it is stands inside it, so the longest that anybody waits for is let in. */
+  #most(): number {
+    return Math.max(LIST_BYTES, ...[...this.#pending.values()].map((p) => p.maxBytes));
+  }
   #take(part: Buffer): void {
     if (!this.#isOpen) return;
     this.#bytes += part.byteLength;
-    if (this.#bytes > READ_BYTES) return this.#end(broken());
+    if (this.#bytes > this.#most()) return this.#end(broken());
     let from = 0;
     for (let at = part.indexOf(NEWLINE); at >= 0; at = part.indexOf(NEWLINE, from)) {
       this.#parts.push(part.subarray(from, at));
@@ -109,7 +119,7 @@ export class StdioLine implements Line {
   /** Some libraries greet on the wrong pipe. A line that is no object is passed over, and counts as part of a flood. */
   #line(line: string): void {
     if (!line.startsWith('{')) return;
-    const raw = JSON.parse(line) as JsonObject;
+    const raw = parsed(line) as JsonObject;
     const m = readMessage(raw);
     if (m === null) return this.#refuse(raw);
     if ('notice' in m) return this.onNotice?.(m.notice);

@@ -5,16 +5,17 @@ import type { Http } from '../web/http.ts';
 import {
   type Answered,
   type Asking,
+  LIST_BYTES,
   type Line,
   MODERN,
   NotSent,
   OldServer,
   type Request,
   broken,
+  parsed,
   readMessage,
 } from './client.ts';
 import { originOf, type RemoteServer } from './config.ts';
-import { READ_BYTES } from './results.ts';
 
 /** The server wants to know who asks, or wants more than this sign-in may do. */
 export class Challenge extends XinuError {
@@ -153,7 +154,7 @@ export class RemoteLine implements Line {
       try {
         const got = await http.ask({
           ...{ url, method: 'POST', headers, body: JSON.stringify(message), signal: o.signal },
-          ...{ totalMs: o.timeoutMs, maxBytes: READ_BYTES },
+          ...{ totalMs: o.timeoutMs, maxBytes: o.maxBytes ?? LIST_BYTES },
           asker: { credentialId: `mcp:${server}`, ...(runId === undefined ? {} : { runId }) },
           onLine: () => (stands = true),
           wants: (status, h) => {
@@ -257,7 +258,13 @@ class BodyReader {
       this.#parts.push(text);
       return true;
     }
-    const lines = (this.#rest + text).split('\n');
+    // Only what is new is looked through, for a line can be as long as a whole answer.
+    const [first = '', ...more] = text.split('\n');
+    if (more.length === 0) {
+      this.#rest += first;
+      return true;
+    }
+    const lines = [this.#rest + first, ...more];
     this.#rest = lines.pop() ?? '';
     for (const line of lines) {
       this.#line(line.endsWith('\r') ? line.slice(0, -1) : line);
@@ -286,12 +293,5 @@ class BodyReader {
     } catch (e) {
       if (status >= 200 && status < 300 && status !== 202) throw e;
     }
-  }
-}
-function parsed(text: string): unknown {
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    throw broken();
   }
 }

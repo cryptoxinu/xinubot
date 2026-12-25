@@ -1,7 +1,7 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import { ConnectionError } from '../connections/oauth.ts';
-import { findRow } from '../connections/rows.ts';
+import { changeRow, findRow, stateOf } from '../connections/rows.ts';
 import type { Connections } from '../connections/service.ts';
 import type {
   Begun,
@@ -196,6 +196,7 @@ export class McpHub implements DeferredSource, HubPart {
     if (!this.mayAsk(s)) throw new ConnectionError('setup_incomplete');
     // The owner looks at it now, so whatever kept it from starting is over.
     this.#p.locals.forgive(s.server);
+    if (!hasWorked(s)) this.#noteTry(s.id, true);
     try {
       return (await this.#refresh(s, c, this.#end.signal))?.tools?.list.length ?? 0;
     } catch (e) {
@@ -207,7 +208,26 @@ export class McpHub implements DeferredSource, HubPart {
       if (e instanceof XinuError && e.code === 'sandbox_unavailable')
         throw new ConnectionError('not_supported');
       throw connectionReason(e) ?? e;
+    } finally {
+      if (!hasWorked(s)) this.#noteTry(s.id, undefined);
     }
+  }
+  /** A server whose answer ends Xinu Bot would else end it again at each start, before the owner can remove it. */
+  #noteTry(accountId: string, connecting: true | undefined): void {
+    this.#p.store().tx((t) => {
+      if (findRow(t, accountId) !== null) changeServer(t, this.#p.clock, accountId, { connecting });
+    });
+  }
+  /** Only the owner tries it again. */
+  #interrupted(): void {
+    this.#p.store().tx((t) => {
+      for (const s of allServers(t)) {
+        if (s.connecting !== true) continue;
+        changeServer(t, this.#p.clock, s.id, { connecting: undefined });
+        if (s.account.state !== 'removing')
+          changeRow(t, this.#p.clock, s.id, { connection: { reason: 'interrupted' } });
+      }
+    });
   }
   /** It said that nobody has to sign in, and now it wants that. The owner is shown where, before anything goes there. */
   async #wantsSignIn(s: Server, named: string | null): Promise<void> {
@@ -450,6 +470,7 @@ export class McpHub implements DeferredSource, HubPart {
   // -- At a start, and from the parts below
 
   async start(): Promise<void> {
+    this.#interrupted();
     this.settle(undefined, [], true);
     await this.tidyCopies();
     const all = this.#p.store().readTx((r) => allServers(r).filter((s) => isInForce(r, s)));
@@ -459,7 +480,8 @@ export class McpHub implements DeferredSource, HubPart {
       if (s.definition.kind === 'local' && !(await this.#isIntact(s))) continue;
       // A crash can have come between the signature and the first connection.
       const isReady = s.signIn === undefined && (s.asks ?? []).length === 0 && !hasWorked(s);
-      if (isReady && !s.account.paused) this.#begin(() => this.#connect(s.id, 'host'));
+      const isOff = s.account.paused || stateOf(s.account).reason === 'interrupted';
+      if (isReady && !isOff) this.#begin(() => this.#connect(s.id, 'host'));
     }
   }
   /** Rule 8. What was signed is these files and no others. */

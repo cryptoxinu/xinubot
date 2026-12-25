@@ -9,6 +9,8 @@ export const SEEN_CHARS = 12_000;
 export const KEPT_BYTES = 5_000_000;
 export const READ_BYTES = 50_000_000;
 const MAX_BINARY = 20;
+const MAX_PARTS = 500;
+const LONGEST_WORD = 10_000;
 const PICTURES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const MEDIA_TYPE = /^[a-z]+\/[a-z0-9.+-]{1,64}$/;
 
@@ -37,8 +39,13 @@ export const oneLine = (v: Json | undefined, most = 200): string =>
  * what it would load (S2), and whatever is no text is kept as a file.
  */
 export async function contentOf(result: JsonObject, p: ResultParts): Promise<ContentBlock[]> {
-  const given = Array.isArray(result['content']) ? result['content'] : [];
+  const all = Array.isArray(result['content']) ? result['content'] : [];
+  const given = all.slice(0, MAX_PARTS);
   const texts: string[] = [];
+  // Whatever is done with a text takes the longer the longer it is, and nobody is answered meanwhile. So what will not
+  // be kept is cut off first.
+  let room = KEPT_BYTES;
+  let isCut = false;
   const pictures: ContentBlock[] = [];
   let binary = 0;
 
@@ -57,7 +64,10 @@ export async function contentOf(result: JsonObject, p: ResultParts): Promise<Con
     if (PICTURES.has(mediaType)) pictures.push({ type: 'image', blob: sha256, mediaType });
     else texts.push(`[A file of the type ${mediaType}, ${size} bytes, kept as the blob ${sha256}.]`);
   }
-  function addText(words: string, type = ''): void {
+  function addText(whole: string, type = ''): void {
+    const words = cutAtSpace(whole, room);
+    isCut ||= words.length < whole.length;
+    room -= words.length;
     texts.push(
       isPage(type === 'image/svg+xml' ? '.svg' : type === 'text/html' ? '.html' : '', words)
         ? withoutOutward(words).text
@@ -88,23 +98,31 @@ export async function contentOf(result: JsonObject, p: ResultParts): Promise<Con
         texts.push('[A part of an unknown kind is left out.]');
     }
   }
+  if (all.length > MAX_PARTS) texts.push(`[${all.length - MAX_PARTS} more parts are left out.]`);
   if (texts.length === 0 && pictures.length === 0 && result['structuredContent'] !== undefined)
-    texts.push(JSON.stringify(result['structuredContent']));
+    addText(JSON.stringify(result['structuredContent']));
   const whole = p.clean(texts.join('\n'));
-  return [{ type: 'text', text: await fitted(whole, p) }, ...pictures];
+  return [{ type: 'text', text: await fitted(whole, p, isCut) }, ...pictures];
 }
 
-/** A short text as it is. A long one is cut at a line break, and the whole of it is a file. */
-export async function fitted(whole: string, p: Pick<ResultParts, 'keep'>): Promise<string> {
+/** A short text as it is. A long one is cut at a line break, and the whole of it is a file. `isCut`: there was more. */
+export async function fitted(whole: string, p: Pick<ResultParts, 'keep'>, isCut = false): Promise<string> {
   if (whole.length <= SEEN_CHARS) return whole;
   const data = Buffer.from(whole);
-  const isMore = data.byteLength > KEPT_BYTES;
-  const kept = isMore ? cutBytes(data, KEPT_BYTES) : data;
+  const isLong = data.byteLength > KEPT_BYTES;
+  const kept = isLong ? cutBytes(data, KEPT_BYTES) : data;
   const path = await p.keep('answer.txt', kept);
-  const more = isMore ? ' The file is truncated at 5 MB; ask for less to see the rest.' : '';
-  return `${cutAtLine(whole, SEEN_CHARS)}\n[${whole.length} characters in all. The whole text is the file ${path}.${more}]`;
+  const more = isLong || isCut ? ' The file is truncated at 5 MB; ask for less to see the rest.' : '';
+  return `${cutAtLine(whole, SEEN_CHARS)}\n[${isCut ? 'More than ' : ''}${whole.length} characters in all. The whole text is the file ${path}.${more}]`;
 }
 
+/** Half of a key would not be known as one, so nothing is cut inside a word, as far as a word can be that long. */
+function cutAtSpace(s: string, most: number): string {
+  if (s.length <= most) return s;
+  for (let at = most; at > Math.max(0, most - LONGEST_WORD); at -= 1)
+    if (/\s/.test(s.charAt(at))) return s.slice(0, at);
+  return most <= 0 ? '' : headOf(s, most);
+}
 /** The last line break in the second half, so that one long line does not leave nothing. */
 export function cutAtLine(s: string, most: number): string {
   if (s.length <= most) return s;

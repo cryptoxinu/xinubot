@@ -57,6 +57,41 @@ test('results.cap: 5 MB are kept whole, one byte more says that it is truncated'
   assert.doesNotMatch(Buffer.from(files[2]?.data ?? []).toString(), /\ufffd/);
 });
 
+test('results.cap: what will not be kept is cut off before anything is done with it', async () => {
+  const seen: number[] = [];
+  const { files, parts } = lab();
+  const clean = (s: string): string => {
+    seen.push(s.length);
+    return s;
+  };
+  const text = 'a@b.example.com '.repeat(1_000_000);
+  const [long] = await contentOf(
+    {
+      content: [
+        { type: 'text', text },
+        { type: 'text', text },
+      ],
+    },
+    { ...parts, clean },
+  );
+  assert.ok(long?.type === 'text');
+  assert.match(long.text, /More than \d+ characters in all.*truncated at 5 MB/);
+  assert.ok(Math.max(...seen) <= KEPT_BYTES + 100, String(seen));
+  assert.ok((files[0]?.data.byteLength ?? 0) > KEPT_BYTES - 100);
+  // Nor is a word cut in two, for half of a key is not known as one.
+  assert.match(
+    Buffer.from(files[0]?.data ?? [])
+      .toString()
+      .trimEnd(),
+    /example\.com$/,
+  );
+  const many = Array.from({ length: 400_000 }, () => ({ type: 'text', text: 'x' }));
+  const [all] = await contentOf({ content: many }, parts);
+  assert.ok(all?.type === 'text');
+  assert.match(all.text, /\d+ more parts are left out/);
+  assert.ok(all.text.length < 2000);
+});
+
 test('results.cap: pictures and files become blobs, too large ones are named, links are not opened', async () => {
   const { blobs, of } = lab();
   const data = Buffer.from('picture').toString('base64');

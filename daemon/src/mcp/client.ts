@@ -1,5 +1,7 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
+import { READ_BYTES } from './results.ts';
+import { MAX_TOOLS } from './tools.ts';
 
 /**
  * The part of the Model Context Protocol that a client needs: finding out which revision a server speaks, its lists, and
@@ -13,6 +15,12 @@ const KNOWN_LEGACY = new Set([LEGACY, '2025-06-18', '2025-03-26']);
 const META = 'io.modelcontextprotocol/';
 const CLIENT = { name: 'xinu-bot', version: '1' };
 const MAX_PAGES = 50;
+/** All pages of one list together, and whatever else is neither a call nor a file (rule 20). */
+export const LIST_BYTES = 4_000_000;
+/** What a server publishes. Of tools it is their own limit. */
+const MAX_PUBLISHED = 1000;
+/** So many lists and objects hold no sense any more, and take many times the room of their letters. */
+const MAX_BRACKETS = 1_000_000;
 
 export const CODES = {
   methodNotFound: -32601,
@@ -34,6 +42,8 @@ export interface Request {
 export interface Asking {
   signal: AbortSignal;
   timeoutMs: number;
+  /** The longest answer that is read. Without it: `LIST_BYTES`. */
+  maxBytes?: number;
 }
 /** How messages get to one server and back. */
 export interface Line {
@@ -176,12 +186,12 @@ export class McpClient {
 
   async tools(o: Asking): Promise<{ given: JsonObject[]; ttlMs: number | null }> {
     if (!isObject(this.#capabilities['tools']) && this.#version !== MODERN) return { given: [], ttlMs: null };
-    return this.#pages('tools/list', 'tools', o);
+    return this.#pages('tools/list', 'tools', MAX_TOOLS, o);
   }
 
   /** All that the server publishes and nothing that a result or a model names. */
   async resources(o: Asking): Promise<Published[]> {
-    const { given } = await this.#pages('resources/list', 'resources', o);
+    const { given } = await this.#pages('resources/list', 'resources', MAX_PUBLISHED, o);
     const text = (v: Json | undefined): string => (typeof v === 'string' ? v : '');
     return given.flatMap((r) =>
       typeof r['uri'] === 'string' && r['uri'].length <= 2048
@@ -196,7 +206,7 @@ export class McpClient {
   }
 
   read(uri: string, o: Asking): Promise<JsonObject> {
-    return this.#ask('resources/read', { uri }, o);
+    return this.#ask('resources/read', { uri }, { ...o, maxBytes: READ_BYTES });
   }
 
   /** Once, whatever comes of it. */
@@ -206,7 +216,12 @@ export class McpClient {
     headers: Record<string, string>,
     o: Asking,
   ): Promise<JsonObject> {
-    const result = await this.#ask('tools/call', { name, arguments: args }, o, headers);
+    const result = await this.#ask(
+      'tools/call',
+      { name, arguments: args },
+      { ...o, maxBytes: READ_BYTES },
+      headers,
+    );
     const kind = result['resultType'];
     if (kind === undefined || kind === 'complete') return result;
     if (kind === 'input_required')
@@ -232,17 +247,22 @@ export class McpClient {
     );
   }
 
+  /** One more than `most` is enough to say that there are more. */
   async #pages(
     method: string,
     field: string,
+    most: number,
     o: Asking,
   ): Promise<{ given: JsonObject[]; ttlMs: number | null }> {
     const given: JsonObject[] = [];
     let ttlMs: number | null = null;
     let cursor: string | undefined;
     const seen = new Set<string>();
+    let maxBytes = LIST_BYTES;
     for (let n = 0; n < MAX_PAGES; n++) {
-      const page = await this.#ask(method, cursor === undefined ? {} : { cursor }, o);
+      const page = await this.#ask(method, cursor === undefined ? {} : { cursor }, { ...o, maxBytes });
+      maxBytes -= Buffer.byteLength(JSON.stringify(page));
+      if (maxBytes <= 0) throw broken();
       const list = page[field];
       if (!Array.isArray(list)) throw broken();
       given.push(...list.filter(isObject));
@@ -250,7 +270,7 @@ export class McpClient {
       if (typeof ttl === 'number' && ttl >= 0) ttlMs = Math.min(ttlMs ?? Infinity, ttl);
       const next = page['nextCursor'];
       // A server that hands out the same page without end is cut off here.
-      if (typeof next !== 'string' || next === '' || seen.has(next) || given.length > 1000)
+      if (typeof next !== 'string' || next === '' || seen.has(next) || given.length > most)
         return { given, ttlMs };
       seen.add(next);
       cursor = next;
@@ -296,6 +316,19 @@ export interface Answered {
   id: number;
   result?: JsonObject;
   error?: RpcError;
+}
+/** The text of a message as JSON. A server can put a million empty lists into a few letters, and that is none. */
+export function parsed(text: string): unknown {
+  let brackets = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if ((c === 0x5b || c === 0x7b) && (brackets += 1) > MAX_BRACKETS) throw broken();
+  }
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw broken();
+  }
 }
 /** One message of a server: an answer, something that it tells by itself, or something that it asks, which is null. */
 export function readMessage(raw: unknown): Answered | { notice: string } | null {

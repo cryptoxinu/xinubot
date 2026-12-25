@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { systemClock } from '../../src/clock.ts';
@@ -13,7 +14,7 @@ import { EgressLog } from '../../src/web/egress/log.ts';
 import { Http } from '../../src/web/http.ts';
 import { type FakeServer, fakeServer, said } from '../fakes/mcp-server.ts';
 import { PUBLIC, scratch } from '../support/fake-network.ts';
-import { redirect, startFixtureWeb } from '../support/fixture-web.ts';
+import { type Answer, redirect, startFixtureWeb } from '../support/fixture-web.ts';
 
 const o = () => ({ signal: new AbortController().signal, timeoutMs: 5000 });
 const definition = (url: string, more: JsonObject = {}): RemoteServer =>
@@ -99,6 +100,38 @@ test('client: a stream of events, a list on several pages, and a list without en
   const before = server.messages.length;
   await c.tools(o());
   assert.equal(server.messages.length - before, 2);
+});
+
+test('client: a list ends at 4 MB in all, however few letters bring it here, and after the 200th tool', async (t) => {
+  const { server, client } = await lab(t);
+  const c = client();
+  await c.connect(o());
+  const page = (m: JsonObject, tools: string): Answer => ({
+    type: 'application/json',
+    headers: { 'content-encoding': 'gzip' },
+    body: gzipSync(
+      `{"jsonrpc":"2.0","id":${JSON.stringify(m['id'])},"result":{"nextCursor":"${String(server.messages.length)}","tools":[${tools}]}}`,
+    ),
+  });
+  const tool = (n: number): string => `{"name":"t${String(n)}","description":"${'x'.repeat(100_000)}"}`;
+  const failsAfter = async (most: number, run: () => Promise<unknown>): Promise<void> => {
+    const before = server.messages.length;
+    await assert.rejects(run(), (e) => e instanceof XinuError);
+    assert.ok(server.messages.length - before <= most, String(server.messages.length - before));
+  };
+  // One page that is too long, and many that are it together.
+  server.instead = (m) => page(m, Array.from({ length: 50 }, (_, i) => tool(i)).join(','));
+  await failsAfter(1, () => c.tools(o()));
+  server.instead = (m) => page(m, [1, 2, 3, 4].map(tool).join(','));
+  await failsAfter(11, () => c.tools(o()));
+  await failsAfter(11, () => c.resources(o()));
+  // A few letters that would take a hundred times their room.
+  server.instead = (m) => page(m, `{"name":"a","x":[${'[],'.repeat(1_100_000)}0]}`);
+  await failsAfter(1, () => c.tools(o()));
+  server.instead = (m) => page(m, Array.from({ length: 90 }, (_, i) => `{"name":"t${String(i)}"}`).join(','));
+  const before = server.messages.length;
+  assert.equal((await c.tools(o())).given.length, 270);
+  assert.equal(server.messages.length - before, 3);
 });
 
 test('client: a server of before gets the handshake, and one that nobody understands is refused', async (t) => {

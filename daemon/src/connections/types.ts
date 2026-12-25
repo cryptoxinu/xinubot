@@ -14,6 +14,8 @@ export const CONNECTION_REASONS = [
   ...(['admin_must_approve', 'already_connected', 'setup_incomplete', 'restore_not_proven'] as const),
   // `access_unknown`: the service did not say whether a part is allowed, and no cheap read could tell.
   ...(['drill_overdue', 'host_permission', 'access_unknown'] as const),
+  // `interrupted`: Xinu Bot ended in the middle of the first try, so it does not begin another one by itself.
+  ...(['interrupted'] as const),
 ] as const;
 export type ConnectionReason = (typeof CONNECTION_REASONS)[number];
 
