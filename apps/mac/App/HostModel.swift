@@ -163,6 +163,16 @@ final class HostModel {
     await refresh()
   }
 
+  func isolate() async {
+    await attempt { try await self.core.isolate() }
+    await refresh()
+  }
+
+  func rejoin() async {
+    await attempt { try await self.core.rejoin() }
+    await refresh()
+  }
+
   func tryAgain() async { await core.supervisor.start() }
 
   /// Runs what a button asks for and keeps the reason when it did not work.

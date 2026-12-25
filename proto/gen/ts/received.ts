@@ -3553,6 +3553,37 @@ export interface NodeCapabilities {
   namespaces: NodeNamespace[];
 }
 
+/** A key of the link, Ed25519. It opens the way to the daemon and nothing else (R-352). */
+export type LinkKey = string;
+
+export interface LinkRelay {
+  kind: "own" | "free" | "unknown";
+  url: string;
+}
+
+/** Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352). */
+export interface LinkPlace {
+  id: LinkKey;
+  relays: LinkRelay[];
+}
+
+/** The whole list of who may call over the link. `code` is the key of the open pairing code. */
+export interface LinkAdmitParams {
+  devices: LinkKey[];
+  code?: LinkKey;
+  gone?: LinkGone[];
+}
+
+/** `word` is the signature of the daemon over the proof body of the revoked device, without refs. */
+export interface LinkGone {
+  key: LinkKey;
+  word: string;
+}
+
+export interface PairingBeginParams {
+  link?: LinkPlace;
+}
+
 export interface PairingBegun {
   pairingId: PairingId;
   code: string;
@@ -4488,6 +4519,12 @@ export interface ReceivedTypes {
   "NodeHelloResult": NodeHelloResult;
   "NodeNamespace": NodeNamespace;
   "NodeCapabilities": NodeCapabilities;
+  "LinkKey": LinkKey;
+  "LinkRelay": LinkRelay;
+  "LinkPlace": LinkPlace;
+  "LinkAdmitParams": LinkAdmitParams;
+  "LinkGone": LinkGone;
+  "PairingBeginParams": PairingBeginParams;
   "PairingBegun": PairingBegun;
   "VaultField": VaultField;
   "VaultFieldName": VaultFieldName;

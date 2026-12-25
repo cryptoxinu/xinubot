@@ -72,6 +72,8 @@ public struct HealthInputs: Sendable {
   public var address = HostAddress()
   /// The address the running daemon was told.
   public var startedWith: HostAddress?
+  /// Nil in a build without the link, whose devices come over the private network.
+  public var link: LinkHealth?
   public var now = Date()
   /// The rows the daemon knows: its modules, the disk, the audit chain, jobs, accounts.
   public var reported: [HealthComponent] = []
@@ -172,6 +174,7 @@ private func permissionRow(_ row: HelperNamespace, _ i: HealthInputs) -> HealthR
 }
 
 func addressRow(_ i: HealthInputs) -> HealthRow {
+  if let link = i.link { return link.row }
   if let name = i.address.name, let told = i.startedWith, told.name != name {
     return .init(
       "address", "changed",

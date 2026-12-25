@@ -86,6 +86,10 @@ private struct EnrolCase {
       (.approvalMismatch, try c.params(change: { $0.signPub = stranger.signPub })),
       (.approvalMismatch, try c.params(change: { $0.approvePub = stranger.approvePub })),
       (.approvalMismatch, try c.params(change: { $0.hostInstalled = false })),
+      // The key of the link is one of the things that the owner signed.
+      (
+        .approvalMismatch, try c.params(change: { $0.linkPub = String(repeating: "0a", count: 32) })
+      ),
       (.approvalMismatch, try c.params(change: { $0.offerExpiresAt = 2001 })),
       (.approvalMismatch, try c.params(change: { $0.deviceId = other })),
       (.approvalMismatch, try c.params(kind: .phone)),

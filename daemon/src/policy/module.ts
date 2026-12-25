@@ -114,6 +114,7 @@ function build(h: Host, dir: DataDir) {
   });
   const health = new HealthReports();
   let hostAgain: ReturnType<typeof clock.setTimer> | null = null;
+  let hasStopped = false;
   const authority = new SignedByOwner(() => h.optional('ownerSigned'));
   // A key that Xinu Host has learned of may be the one of a signature that it refused before.
   const trust = new StoredTrustFeed({ store, clock, log, onKeys: () => void hostRules.ask() });
@@ -243,15 +244,16 @@ function build(h: Host, dir: DataDir) {
     try {
       await trust.attach('host', send);
     } catch (e) {
+      if (hasStopped) return;
       log.error('policy.trust', e, { receiver: 'host' });
-      leaveHost();
+      hostAgain?.cancel();
       hostAgain = clock.setTimer(HOST_AGAIN_MS, () => void attachHost());
     }
   }
 
   function leaveHost(): void {
+    hasStopped = true;
     hostAgain?.cancel();
-    hostAgain = null;
   }
 
   /** Rule 22: a log that is not whole stops everything until the owner has seen it. */

@@ -1,10 +1,12 @@
+import { join } from 'node:path';
 import { accessModule } from './access/module.ts';
 import { backupModule } from './backup/module.ts';
 import { botsModule } from './bots/module.ts';
 import { BUILD_KIND } from './build-info.ts';
 import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
-import { type Address, loopback } from './gateway/loopback.ts';
+import { waysIn } from './gateway/link.ts';
+import type { Address } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import type { ModuleEntry } from './host.ts';
@@ -13,7 +15,7 @@ import { memoryModule } from './memory/module.ts';
 import { purgeModule } from './memory/purge/module.ts';
 import { modelControlModule } from './model-control/module.ts';
 import { houseModule } from './house/module.ts';
-import { type ModelsOptions, modelsModule } from './models/module.ts';
+import { modelsModule } from './models/module.ts';
 import { policyModule } from './policy/module.ts';
 import { retentionModule } from './retention/module.ts';
 import type { Redactor } from './ports.ts';
@@ -25,6 +27,7 @@ import type { DataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
 import { coreToolsModule } from './tools/core-tools.ts';
 import { coreShellModule } from './tools/shell/module.ts';
+import type { ToTrash } from './tools/files/trash.ts';
 import { vaultModule } from './vault/module.ts';
 import { viewsModule } from './views/module.ts';
 import { type WebOptions, webModule } from './web/module.ts';
@@ -37,26 +40,27 @@ import type { Health } from './works.ts';
 export const modules = (o: {
   dir: DataDir;
   redactor: Redactor;
-  address: Address;
+  /** The port of this Mac, or null: then only the sockets lead here. */
+  address: Address | null;
   link: () => HelperLink;
   shutdown: () => void;
   parts: () => Health[];
+  /** Where a tool puts what the owner no longer wants. */
+  toTrash: ToTrash;
   /** Only a test gives it: an internet of its own. */
   web?: Pick<WebOptions, 'net' | 'ca'>;
-  /** Only a test gives it: its server on this Mac stands for one of a vendor. */
-  models?: Pick<ModelsOptions, 'vendorHere'>;
 }): ModuleEntry[] => [
   { module: storeModule(o) },
   { module: restoreModule({ dir: o.dir }), whenPaused: true },
   { module: helperModule(o), whenPaused: true },
-  { module: modelsModule(o.models) },
+  { module: modelsModule() },
   // Model control (L40): the owner's scoped model choices and the Fixed/Balanced switching orders, above L04.
   { module: modelControlModule() },
   { module: agentLoopModule() },
   // Claude on the owner's subscription (L39). A second runtime beside the native loop, chosen by the bot's model.
   { module: claudePlanModule() },
   { module: botsModule({ dir: o.dir }), whenPaused: true },
-  { module: coreToolsModule({ folder: o.dir.root }) },
+  { module: coreToolsModule({ folder: o.dir.root, toTrash: o.toTrash }) },
   { module: coreShellModule({ folder: o.dir.root }) },
   // A switch on the wall and its tile stay in step while the bots are paused.
   { module: houseModule({ dir: o.dir }), whenPaused: true },
@@ -76,5 +80,10 @@ export const modules = (o: {
   { module: vaultModule(), whenPaused: true },
   { module: viewsModule(), whenPaused: true },
   { module: retentionModule({ dir: o.dir }), whenPaused: true },
-  { module: gatewayModule({ listener: loopback(o.address), release: BUILD_KIND === 'release' }) },
+  {
+    module: gatewayModule({
+      listener: waysIn({ run: join(o.dir.root, 'run'), address: o.address }),
+      release: BUILD_KIND === 'release',
+    }),
+  },
 ];
