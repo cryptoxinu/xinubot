@@ -127,6 +127,7 @@ public enum Words {
     case let problem as VaultProblem: vault(problem)
     case WorkspaceError.wrongBytes, is VerifyError:
       "What came back is not what was asked for. Nothing was done."
+    case DaemonError.refused(let body) where body.countsLater: countsLater
     case DaemonError.refused(let body): body.maxBytes.map(tooLong) ?? refusal(body.code)
     case DaemonError.notVerified:
       "This host did not prove that it is your Mac. Nothing was sent."
@@ -147,6 +148,9 @@ public enum Words {
     case .broken: "This does not open. Nothing was shown."
     }
   }
+
+  /// What was signed is kept. The daemon says it with the same words.
+  public static let countsLater = "This counts as soon as Xinu Host answers."
 
   public static func tooLong(_ limit: Int) -> String {
     "This is too long for one message (\(Int64(limit).formatted(.byteCount(style: .file))) at most). Send it in parts or as a file."

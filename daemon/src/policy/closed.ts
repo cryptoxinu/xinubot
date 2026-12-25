@@ -1,11 +1,8 @@
 import type { SignedEarlier } from '@xinu/proto';
 import { epochOf } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
-import { earlierOf, isTold } from './earlier.ts';
+import { allOf, earlierOf, isTold } from './earlier.ts';
 import { FIRST_BOT, heardFrom } from './host-view.ts';
-
-/** The key under which everything that was signed for a bot is closed at once. */
-const allOf = (bot: string): string => `${bot}.*`;
 
 /**
  * In the transaction that takes a rule away without a signature. Xinu Host remembers only what was signed, so without
@@ -59,7 +56,7 @@ function leaves(t: Tx, kind: string, key: string, isOf: string, of: (string | nu
   const rows = t
     .prepare(
       `SELECT id, key, value, signature, state FROM policy_items WHERE kind = ? AND ${isOf}
-       ORDER BY created_at, rowid`,
+       ORDER BY rowid`,
     )
     .all(all);
   const earlier = earlierOf(t, kind, rows);
@@ -93,9 +90,7 @@ export function purgeRule(t: Tx, id: string): void {
   // Such a word holds nothing of the owner.
   if (signature === null && row['state'] === 'pending') return;
   const all = t
-    .prepare(
-      'SELECT id, value, signature FROM policy_items WHERE kind = ? AND key = ? ORDER BY created_at, rowid',
-    )
+    .prepare('SELECT id, value, signature FROM policy_items WHERE kind = ? AND key = ? ORDER BY rowid')
     .all([kind, key]);
   t.prepare('DELETE FROM policy_items WHERE id = ?').run([id]);
   const isNewest = all.at(-1)?.['id'] === id;

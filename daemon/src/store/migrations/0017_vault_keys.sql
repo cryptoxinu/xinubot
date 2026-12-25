@@ -29,6 +29,7 @@ CREATE INDEX cards_open ON cards (state) WHERE state = 'open';
 CREATE INDEX cards_by_action ON cards (action_id) WHERE action_id IS NOT NULL;
 CREATE INDEX cards_by_kind ON cards (kind, created_at);
 CREATE INDEX cards_by_run ON cards (run_id) WHERE run_id IS NOT NULL;
+CREATE INDEX cards_by_file ON cards (json_extract(body, '$.blob')) WHERE kind = 'file';
 -- It went with the old table (0011).
 CREATE TRIGGER views_of_card AFTER DELETE ON cards BEGIN
   DELETE FROM views WHERE card_id = OLD.id AND kept_at IS NULL;

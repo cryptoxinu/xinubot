@@ -1,6 +1,7 @@
 import type { ErrorCode, JsonObject, Labels, NoticeAction } from '@xinu/proto';
 import { defineFaultPoints, faultAt } from '../../engine/fault.ts';
 import { putNotice } from '../../engine/health.ts';
+import { sureTime } from '../../engine/nights.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { XinuError, diskError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
@@ -114,7 +115,10 @@ export class KeptFiles {
     }
   }
 
-  /** Writes a file of the owner that no version is kept of: the owner has said yes to this very change. */
+  /**
+   * Writes a file of the owner that no version is kept of: the owner has said yes to this very change, and nothing stood
+   * there, or there is no room for it.
+   */
   write(c: Change): Promise<void> {
     return this.#write(c.path, c.next, {
       ...{ old: c.old?.sha256 ?? null, temporary: temporaryFor(c.path) },
@@ -161,7 +165,7 @@ export class KeptFiles {
   /** Rows of runs that are older than the owner was promised at least, and that nobody wants back, the oldest first. */
   #oldRuns(r: Pick<Tx, 'prepare'>): Row[] {
     const rows = r.prepare('SELECT * FROM kept_files ORDER BY id').all().map(rowOf);
-    const end = this.#p.clock.now() - LEAST_DAYS * DAY_MS;
+    const end = sureTime(r, this.#p.clock.now()) - LEAST_DAYS * DAY_MS;
     const stay = new Set(
       rows
         .filter((x) => x.createdAt > end || x.state === 'undo' || x.state === 'kept' || this.#busy.has(x.id))
@@ -469,7 +473,7 @@ export class KeptFiles {
   expire(t: Tx): void {
     const old = t
       .prepare('SELECT * FROM kept_files WHERE not_after <= ?')
-      .all([this.#p.clock.now()])
+      .all([sureTime(t, this.#p.clock.now())])
       .map(rowOf)
       .filter((r) => !this.#busy.has(r.id));
     this.#letGo(t, old);

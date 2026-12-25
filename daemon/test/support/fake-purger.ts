@@ -78,7 +78,7 @@ export class FakePurger implements Pick<Purger, 'reapply'> {
             `SELECT json_extract(b.value, '$.blob') AS sha256 FROM messages m, json_each(m.blocks) b
              WHERE m.id = ? AND json_extract(b.value, '$.blob') IS NOT NULL`,
           );
-          for (const { sha256 } of files.all([ref])) dropRef(db, String(sha256));
+          for (const { sha256 } of files.all([ref])) dropRef(openOf(t), String(sha256));
           db.prepare("UPDATE messages SET blocks = '[]' WHERE id = ?").run([ref]);
         } else
           t.prepare(

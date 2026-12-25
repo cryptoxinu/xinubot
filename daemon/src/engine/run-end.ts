@@ -1,6 +1,6 @@
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
-import { byOwner, sentByEngine } from './registry.ts';
+import { byOwner, endHooks, sentByEngine } from './registry.ts';
 import { actionsWhere, findRun } from './rows.ts';
 import { type EndState, moveRun, pushInput } from './run-states.ts';
 import type { Action, Run } from './types.ts';
@@ -31,6 +31,13 @@ export function endWork(e: Engine, t: Tx, run: Run, how: 'ends' | 'winds_down' |
     t.prepare(
       "UPDATE steps SET status = 'interrupted', ended_at = ? WHERE run_id = ? AND status = 'started'",
     ).run([...[e.clock.now(), run.id]]);
+  if (how !== 'ends') return;
+  for (const hook of endHooks())
+    try {
+      hook(t, run.id);
+    } catch (error) {
+      e.log.error('engine.run_end', error, { run: run.id });
+    }
 }
 
 /** Ends a run with everything that hangs on it, in one transaction. */
