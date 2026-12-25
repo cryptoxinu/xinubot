@@ -107,7 +107,7 @@ function isHeldBack(t: Tx, a: Action): boolean {
 /** What a restore does to runs and actions, inside its own transaction (R-044). */
 export function epochChange(e: Engine, t: Tx): { expired: number; unconfirmed: string[] } {
   const waiting = actionsWhere(t, "state IN ('proposed', 'approved')");
-  for (const a of waiting) e.states.expire(t, a.id);
+  for (const a of waiting) e.states.expire(t, a.id, 'restore');
   const inFlight = actionsWhere(t, "state = 'dispatched'");
   for (const a of inFlight) e.states.unconfirm(t, a.id, 'restore', null);
   e.budget.settleLeft(t);

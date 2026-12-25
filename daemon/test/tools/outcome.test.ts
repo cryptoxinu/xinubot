@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { EffectNotApplied } from '../../src/engine/module.ts';
+import type { DraftCard } from '@xinu/proto';
+import { EffectNotApplied, epochChanged } from '../../src/engine/module.ts';
 import { LeaseLost } from '../../src/engine/types.ts';
 import { resultsFor } from '../../src/runtime/results.ts';
 import type { StoredStep } from '../../src/runtime/context.ts';
 import type { Tool, ToolResult } from '../../src/tools/types.ts';
-import { atWork, rest, until } from '../support/engine-start.ts';
+import { atWork, draftSend, rest, until } from '../support/engine-start.ts';
 import { decision } from '../support/fake-gate.ts';
 import { fakeModule } from '../support/fake-start.ts';
-import { DEVICE } from '../support/temp-store.ts';
+import { CARD, DEVICE, NO_LABELS } from '../support/temp-store.ts';
 import { type ToolTest, factsOf, fakeTool, textIn, toolStart, words } from '../support/tool-start.ts';
 
 type Does = NonNullable<Parameters<typeof fakeTool>[1][string]['does']>;
@@ -316,6 +317,153 @@ test('executor.outcome: what the owner allowed on a card is sent by the engine, 
   assert.match(textIn(mine?.result ?? words('')), /allowed.*sends it itself.*not gone out yet/s);
   await w.end();
 });
+
+/** A mail on a card, made by a call that waits for the owner to look at it, and what the bot reads of that call later. */
+async function mailOnCard(t: TestContext) {
+  const mail = fakeTool('desk', {
+    draft: {
+      ...{ effect: 'internal_write', waits: true },
+      async does(_, { stepId }) {
+        const { action, draftId } = await draftSend(x, w.ctx, { stepId });
+        x.tx((tx) => {
+          tx.putCard({
+            ...{
+              id: CARD,
+              threadId: w.run.threadId,
+              runId: w.run.id,
+              createdBy: 'engine',
+              actionId: action.id,
+            },
+            ...{ kind: 'draft', labels: NO_LABELS, body: { ...DRAFT, draftId, actionId: action.id } },
+          });
+        });
+        const wait = { needs: 'draft_review', draftId, expiresAt: action.expiresAt } as const;
+        return words('The draft is on a card.', { wait });
+      },
+    },
+  });
+  const x = await toolStart(t, [mail]);
+  x.policy.allow('desk.draft');
+  const w = await atWork(x);
+  const parked = await x.call(w.ctx, 'desk', { op: 'draft' });
+  assert.equal(parked.wait?.needs, 'draft_review', `${textIn(parked)} ${x.f.lines.slice(-3).join('')}`);
+  const { id, step_id: stepId } =
+    x.store.readTx((r) => r.prepare('SELECT id, step_id FROM actions').get()) ?? {};
+  return {
+    ...{ x, w, id: String(id) },
+    /** The next run, after an end that came before the wait was noted, so the step holds nothing. */
+    later(): string {
+      const step = { id: String(stepId), stored: null };
+      const tail = { runId: w.run.id, stopped: false, step: {} as StoredStep, tools: [step] };
+      const calls = [{ id: 'call_1', name: 'desk', args: { op: 'draft' } }];
+      return JSON.stringify(resultsFor(x.store, { calls, tail, resumed: [] }));
+    },
+    /** The same run, which the owner has written to. */
+    async now(): Promise<Pick<ToolResult, 'content' | 'isError'>> {
+      const resumed = { ref: 'the draft', by: 'owner_message' } as const;
+      const [mine] = await x.executor.resume({ ...w.ctx, resumed });
+      return mine?.result ?? words('nothing');
+    },
+    /** As L13b does when a send has come to nothing: the draft can be changed and sent again. */
+    opens(): void {
+      x.tx((tx) => void tx.prepare("UPDATE drafts SET state = 'open', action_id = NULL").run());
+    },
+  };
+}
+
+test('executor.draft_stands: while its card is open, a send that came to nothing is told with its draft, and never as a mail to write again', async (t) => {
+  const over = (x: ToolTest, id: string, why: string): void =>
+    x.tx((tx) => x.e.states.supersede(tx, id, why));
+  const cases = {
+    'nobody answered in time': ({ x, id }) => Promise.resolve(x.tx((tx) => x.e.states.expire(tx, id))),
+    async 'allowed, held, and never sent'({ x, id }) {
+      x.approve(id);
+      x.tx((tx) => x.e.states.hold(tx, id));
+      await rest();
+      x.tx((tx) => x.e.states.expire(tx, id));
+    },
+    async undone({ x, id }) {
+      x.approve(id);
+      await x.clock.advance(100);
+      over(x, id, 'undone');
+    },
+    edited: ({ x, id }) => Promise.resolve(over(x, id, 'edited')),
+    async 'a send that failed'({ x, id }) {
+      x.service.mode = 'refuse';
+      x.approve(id);
+      await x.clock.advance(20_000);
+    },
+  } satisfies Record<string, (m: Awaited<ReturnType<typeof mailOnCard>>) => Promise<void>>;
+  const ends = ['expired', 'expired', 'superseded', 'superseded', 'failed'];
+  for (const [i, [how, happens]] of Object.entries(cases).entries())
+    await t.test(how, async (t) => {
+      const m = await mailOnCard(t);
+      await happens(m);
+      await rest();
+      assert.deepEqual([states(m.x), m.x.service.done], [[ends[i]], []]);
+      m.opens();
+      const heard = await m.now();
+      assert.equal(heard.isError, false);
+      for (const text of [textIn(heard), m.later()]) {
+        assert.match(text, /this send did not happen.* still on a card of the owner.* do not write it again/);
+        assert.doesNotMatch(text, /was not done|did not answer/);
+      }
+      if (how === 'undone' || how === 'edited') assert.ok(textIn(heard).includes(`(${how})`));
+      await m.w.end();
+    });
+  await t.test('once the owner has put the draft away there is none to speak of', async (t) => {
+    const m = await mailOnCard(t);
+    over(m.x, m.id, 'discarded');
+    m.x.tx((tx) => {
+      tx.prepare("UPDATE drafts SET state = 'discarded', action_id = NULL").run();
+      tx.updateCard(CARD, { state: 'resolved', resolvedBy: null });
+    });
+    for (const text of [textIn(await m.now()), m.later()]) {
+      assert.match(text, /was not done \(discarded\)/);
+      assert.doesNotMatch(text, /still on a card/);
+    }
+    await m.w.end();
+  });
+  await t.test('a restore: what went out after the backup was made is not in its data', async (t) => {
+    for (const allowed of [false, true]) {
+      const m = await mailOnCard(t);
+      if (allowed) m.x.approve(m.id);
+      m.x.e.queue.close();
+      m.x.tx((tx) => {
+        epochChanged(tx);
+        // As the transaction of a restore goes on (L34).
+        tx.prepare("UPDATE drafts SET state = 'expired'").run();
+        tx.updateCard(CARD, { state: 'expired' });
+      });
+      assert.deepEqual(states(m.x), ['expired']);
+      assert.match(
+        m.later(),
+        /outcome_unknown: .*restored from a backup.* ask the owner before you do it again/,
+      );
+      assert.doesNotMatch(m.later(), /was not done|did not happen|did not answer/);
+      await m.w.end();
+    }
+  });
+});
+
+const TO = {
+  channel: 'mail',
+  account: 'acc_0000000000000000000000MAIL',
+  to: ['sam@known.example'],
+  cc: [],
+  bcc: [],
+};
+const DRAFT = {
+  ...{
+    rev: 1,
+    state: 'open',
+    target: { ...TO, subject: 'Lunch', attachments: [] },
+    recipients: [],
+    text: 'See you at noon',
+  },
+  ...{ withSignature: false, voice: 'plain', voiceVersion: 1, voiceReason: 'the only one', language: 'en' },
+  ...{ flags: [], claims: [], lint: {}, grantMaySend: false, earlier: [] },
+} as unknown as DraftCard;
 
 test('executor.ask_again: a card that was held back is asked for with the effect that was judged', async (t) => {
   const x = await toolStart(t, [fakeTool('desk', { keep: { effect: 'internal_write' } })]);

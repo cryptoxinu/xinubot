@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '../../../proto/gen/ts/index.ts';
 import type { ScriptedDevice } from '../../../daemon/test/support/scripted-client.ts';
-import { posting } from '../../src/world/story.ts';
+import { calls, posting, says } from '../../src/world/story.ts';
 import { Refused, newWorld } from '../../src/world/world.ts';
 
 type Say = 'once' | 'deny';
+const HOUR_MS = 61 * 60_000;
+/** Past the time in which the owner can take a send back. */
+const UNDO_MS = 11_000;
 
 async function race(t: TestContext, first: 'phone' | 'mac', says: [Say, Say]): Promise<void> {
   const w = await newWorld(t, { turns: posting() });
@@ -60,3 +63,53 @@ for (const says of [
   for (const first of ['phone', 'mac'] as const)
     test(`composition.first_answer_wins: ${first} first, ${says.join(' against ')}`, (t) =>
       race(t, first, says));
+
+test('composition.draft_stands: a mail that did not go out is still on its card, and the bot reads that and writes no second one', async (t) => {
+  const w = await newWorld(t, {
+    mac: false,
+    turns: (seen) =>
+      JSON.stringify(seen.blocks).includes('See you there')
+        ? says('It waits on your card.')
+        : calls('fixture_mail', { op: 'draft', to: 'sam@known.example', text: 'See you there' }),
+  });
+  const cases: Record<string, (mail: string) => Promise<unknown>> = {
+    async undone(mail) {
+      await w.approve(w.phone, mail);
+      await w.onDraft(w.phone, mail, 'undo');
+    },
+    edited: (mail) => w.onDraft(w.phone, mail, 'edit', { text: 'See you there at one' }),
+    async failed(mail) {
+      await w.daemon.arm({ fault: 'after_dispatch_commit:1' });
+      await w.approve(w.phone, mail);
+      await w.later(UNDO_MS).catch(() => undefined);
+      await w.died();
+      await w.start();
+      await w.actionIs(mail, 'failed');
+    },
+    // Nobody writes: the wait of the run ends with the approval.
+    expired: () => w.later(HOUR_MS),
+  };
+  for (const [how, happens] of Object.entries(cases)) {
+    const thread = await w.thread();
+    const run = (await w.phone.send(thread, 'Write to Sam.'))['runId'] as string;
+    await w.runIs(run, 'needs_owner');
+    const mail = await w.actionOf(run);
+    await happens(mail);
+    if (how !== 'expired') await w.phone.send(thread, 'And now?');
+    await w.runIs(run, 'succeeded');
+    const heard = w.provider.seen.at(-1)?.blocks.filter((b) => b.type === 'tool_result') ?? [];
+    const [text = ''] = heard.map((b) => String((JSON.parse(b.body) as { content: unknown }).content));
+    assert.match(
+      text,
+      /this send did not happen.* still on a card of the owner.* do not write it again/,
+      how,
+    );
+    const { state, body } = await w.one(
+      "SELECT state, body FROM cards WHERE run_id = ? AND kind = 'draft'",
+      run,
+    );
+    assert.deepEqual([state, (JSON.parse(String(body)) as { state: string }).state], ['open', 'open'], how);
+  }
+  assert.equal(w.outside.done.length, 0);
+  assert.equal((await w.rows('SELECT 1 FROM drafts')).length, Object.keys(cases).length, 'one each');
+});
