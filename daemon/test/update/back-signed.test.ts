@@ -74,17 +74,20 @@ test('update.back_signed, journey.OJ17: after a schema change nothing switches b
   assert.deepEqual(mac.left(), ['previous/aside']);
 });
 
-test('update.back_signed: a build that waits leaves alone the sign-in that the newer one has renewed, and the way back goes on with it', async (t) => {
+test('update.back_signed: a build that waits has no part that reaches the sign-ins, and the way back goes on with the renewed one', async (t) => {
   const shelf = await Shelf.open(t);
   const mac = new UpdateMac(t, shelf);
   mac.builds.set('2.0.0', await newerSchema(t, '2.0.0', true));
+  // These parts begin within the first minute, so what they would do is not there to be seen at once.
+  const parts = async (): Promise<string[]> => {
+    const { components = [] } = await mac.daemon.helper.call('daemon.status', {});
+    return components
+      .map((c) => c.component)
+      .filter((c) => ['module.connections', 'module.delegation'].includes(c));
+  };
   await mac.up();
   await mac.pair();
-  const name = `connector.${ACCOUNT.slack}`;
-  const signedIn = (n: number): string =>
-    JSON.stringify({ slots: { [n]: { tokens: { access: `made up ${n}`, at: Date.now() } } } });
-  const slot =
-    "SELECT state, json_extract(config, '$.connection.inForce') FROM accounts WHERE kind = 'slack'";
+  assert.deepEqual(await parts(), ['module.connections', 'module.delegation']);
 
   await mac.down();
   const connection = { service: 'slack', inForce: 1, since: 0, deadlines: [] };
@@ -94,33 +97,28 @@ test('update.back_signed: a build that waits leaves alone the sign-in that the n
     `INSERT INTO accounts (${columns.join()}) VALUES (${columns.map(() => '?').join()})`,
     ...Object.values(row),
   );
-  mac.secrets[name] = signedIn(1);
   await mac.up();
-
   const { entry } = shelf.put('2.0.0');
   await mac.offered('2.0.0');
   await mac.sign(entry);
   await mac.hostGoesOn();
   assert.equal((await mac.status()).state?.state, 'waits_for_owner');
+  // By its older rows it would clear away what the newer build has signed in with since.
+  assert.deepEqual(await parts(), []);
 
-  // In its trial the newer build had signed in anew, which the older rows do not know.
   await mac.down();
   mac.change("UPDATE accounts SET config = json_set(config, '$.connection.inForce', 2) WHERE kind = 'slack'");
-  const renewed = signedIn(2);
-  mac.secrets[name] = renewed;
   await mac.up();
-  const s = await mac.status();
-  assert.equal(s.state?.state, 'waits_for_owner');
-  assert.ok(s.previous);
-  await mac.goBack(s.previous);
+  const { previous } = await mac.status();
+  assert.ok(previous);
+  await mac.goBack(previous);
   await mac.daemon.ended;
-  assert.equal(mac.daemon.helper.secrets.get(name), renewed);
-
-  mac.secrets = Object.fromEntries(mac.daemon.helper.secrets);
   await mac.up();
   mac.phone.epoch = Number((await mac.daemon.helper.call('daemon.status', {})).epoch);
   await mac.rests('went_back');
+  assert.deepEqual(await parts(), ['module.connections', 'module.delegation']);
   await mac.down();
-  assert.deepEqual(mac.rows(slot), ['ok 2']);
-  assert.equal(mac.daemon.helper.secrets.get(name), renewed);
+  const inForce =
+    "SELECT state, json_extract(config, '$.connection.inForce') FROM accounts WHERE kind = 'slack'";
+  assert.deepEqual(mac.rows(inForce), ['ok 2']);
 });
