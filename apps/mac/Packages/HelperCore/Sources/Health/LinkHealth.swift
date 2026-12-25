@@ -13,6 +13,8 @@ public enum LinkHealth: Sendable, Equatable {
   case blocked
   /// The owner cut this Mac off here.
   case isolated
+  /// The daemon could not open its side of the way, and says why.
+  case off(String)
 
   public var sentence: String {
     switch self {
@@ -31,6 +33,7 @@ public enum LinkHealth: Sendable, Equatable {
         + "If this stays after you unlocked the Mac, install Xinu Bot again."
     case .isolated:
       "This Mac is isolated. No device reaches it, until you choose Connect Again in the menu of Xinu Host."
+    case .off(let why): why
     }
   }
 
@@ -43,6 +46,7 @@ public enum LinkHealth: Sendable, Equatable {
     case .down: .init("address", "down", sentence, .fault)
     case .blocked: .init("address", "blocked", sentence, .fault)
     case .isolated: .init("address", "isolated", sentence, .notice)
+    case .off: .init("address", "off", sentence, .fault)
     }
   }
 }
