@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import type { JsonObject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
+import type { DaemonModule } from '../../src/host.ts';
+import { coreToolsModule } from '../../src/tools/core-tools.ts';
+import { oneDisk } from './mac-disk.ts';
 import type { WholeDaemon } from './whole-daemon.ts';
 
 /** What the owner does in the app: names a folder and signs that bots may write in it. */
@@ -22,3 +25,7 @@ export async function openFolder(d: WholeDaemon, path: string, signs: JsonObject
     authority: { body, keyId: key.keyId, signature: key.sign(body) },
   });
 }
+
+/** Every other part is the one that ships; only the list of disks is that of a Mac. */
+export const onOneDisk = (m: DaemonModule, root: string): DaemonModule =>
+  m.name === 'core-tools' ? coreToolsModule({ folder: root, volumes: oneDisk() }) : m;

@@ -421,3 +421,32 @@ test('wakes.one_throws', async () => {
   assert.deepEqual(seen, ['two', 'three']);
   assert.deepEqual(errors, [['engine.wake', broken]]);
 });
+
+test('wakes.clock_set: nothing waits longer than it was to wait, whichever way the time of day is put', async () => {
+  const clock = new FakeClock();
+  const wakes = new Wakes(clock, { error: () => assert.fail('nothing throws') });
+  const seen: string[] = [];
+  // What it is for is still to come by the time of day, so it looks again and waits for the rest.
+  const day = clock.now() + 24 * 3_600_000;
+  const look = (): void => {
+    seen.push('looked');
+    if (clock.now() < day) wakes.set('day', day, look);
+  };
+  wakes.set('day', day, look);
+  await clock.advance(1000);
+  clock.set(-3_600_000);
+  await clock.advance(24 * 3_600_000 - 1000);
+  assert.deepEqual(seen, ['looked']);
+  await clock.advance(3_600_000);
+  assert.deepEqual(seen, ['looked', 'looked']);
+  assert.equal(clock.waiting, 0);
+
+  seen.length = 0;
+  wakes.set('minute', clock.now() + 60_000, () => void seen.push('minute'));
+  wakes.set('week', clock.now() + 7 * 24 * 3_600_000, () => void seen.push('week'));
+  clock.set(6 * 24 * 3_600_000);
+  await clock.advance(60_000);
+  assert.deepEqual(seen, ['minute']);
+  await clock.advance(24 * 3_600_000);
+  assert.deepEqual(seen, ['minute', 'week'], 'a day is left of the week');
+});

@@ -8,6 +8,9 @@ const MINUTE = 60_000;
 /** A job that runs more often than this keeps its due time in memory: written each time, it would be a commit a minute. */
 const WRITTEN_FROM_MS = 10 * MINUTE;
 
+/** NaN for one that has its time of the day or the week. */
+const everyMs = (schedule: string): number => Number(SCHEDULE.exec(schedule)?.[1]) * MINUTE;
+
 /** The first due time after `at`. */
 export function nextDue(schedule: string, at: number, zone: string): number {
   const m = SCHEDULE.exec(schedule);
@@ -34,7 +37,10 @@ export class SystemJobs {
     this.#e = e;
   }
 
-  /** At a start: a row for each registered job, with its due time kept when it was missed. */
+  /**
+   * At a start, and when the clock was put back: a row for each registered job, with its due time kept when it was missed.
+   * One later than the next time from now on was counted from a clock that ran ahead, and is counted anew.
+   */
   reconcile(): void {
     const e = this.#e;
     e.store.tx((t) => {
@@ -42,12 +48,13 @@ export class SystemJobs {
       const zone = ownerZone(t);
       for (const name of jobs.keys()) {
         const schedule = jobs.get(name)?.schedule ?? '';
-        const row = t.prepare('SELECT schedule FROM system_jobs WHERE name = ?').get([name]);
-        if (row?.['schedule'] === schedule) continue;
+        const due = nextDue(schedule, now, zone);
+        const row = t.prepare('SELECT schedule, next_due_at FROM system_jobs WHERE name = ?').get([name]);
+        if (row?.['schedule'] === schedule && Number(row['next_due_at']) <= due) continue;
         t.prepare(
           `INSERT INTO system_jobs (name, schedule, next_due_at, failure_count, created_at) VALUES (?, ?, ?, 0, ?)
            ON CONFLICT (name) DO UPDATE SET schedule = excluded.schedule, next_due_at = excluded.next_due_at`,
-        ).run([name, schedule, nextDue(schedule, now, zone), now]);
+        ).run([name, schedule, due, now]);
       }
     });
   }
@@ -67,24 +74,49 @@ export class SystemJobs {
     }
   }
 
+  /** Whether a due time is later than the next one from now on. */
+  #isAhead(): boolean {
+    const now = this.#e.clock.now();
+    return this.#e.store.readTx((r) => {
+      const zone = ownerZone(r);
+      return r
+        .prepare(
+          'SELECT schedule, next_due_at FROM system_jobs WHERE name IN (SELECT value FROM json_each(?))',
+        )
+        .all([JSON.stringify([...jobs.keys()])])
+        .some((j) => Number(j['next_due_at']) > nextDue(String(j['schedule']), now, zone));
+    });
+  }
+
+  /** The due time that is in no row. One that is further away than its job ever waits is from a clock that was set back. */
+  #keptDue(name: string, now: number): number | undefined {
+    const due = this.#kept.get(name);
+    return due !== undefined && due > now + everyMs(jobs.get(name)?.schedule ?? '') ? 0 : due;
+  }
+
   #next(): void {
     const e = this.#e;
     if (this.#running || e.stopping || this.#ready.size === 0) return;
+    if (this.#isAhead()) this.reconcile();
+    const now = e.clock.now();
     const rows = e.store.readTx((r) =>
       r
         .prepare(
-          'SELECT name, next_due_at FROM system_jobs WHERE name IN (SELECT value FROM json_each(?)) ORDER BY name',
+          // A last run in the future: the clock was set back, and the due time was counted from the wrong one.
+          `SELECT name, CASE WHEN last_run_at > ?2 THEN 0 ELSE next_due_at END AS due FROM system_jobs
+           WHERE name IN (SELECT value FROM json_each(?1)) ORDER BY name`,
         )
-        .all([JSON.stringify([...this.#ready])]),
+        .all([JSON.stringify([...this.#ready]), now]),
     );
     const [next] = rows
       .map((r) => ({
         name: String(r['name']),
-        at: this.#kept.get(String(r['name'])) ?? Number(r['next_due_at']),
+        due: this.#keptDue(String(r['name']), now) ?? Number(r['due']),
       }))
-      .sort((a, b) => a.at - b.at);
+      .sort((a, b) => a.due - b.due);
     if (next === undefined) return;
-    e.wakes.set('job', next.at, () => {
+    e.wakes.set('job', next.due, () => {
+      if (next.due > e.clock.now()) return this.#next();
       this.#running = true;
       void this.#run(next.name).finally(() => {
         this.#running = false;
@@ -98,7 +130,7 @@ export class SystemJobs {
     const job = jobs.get(name);
     if (job === undefined) return;
     const now = e.clock.now();
-    const every = Number(SCHEDULE.exec(job.schedule)?.[1]) * MINUTE;
+    const every = everyMs(job.schedule);
     try {
       if (every < WRITTEN_FROM_MS) this.#kept.set(name, now + every);
       else

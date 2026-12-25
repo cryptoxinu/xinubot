@@ -79,6 +79,19 @@ export const PLANTS = {
       const bytes = Buffer.from(line + '\\n' + ${FS}.readFileSync(${SHARED} + '/lines', 'utf8'));`,
     },
   ),
+  /** One key for the backups of the whole Mac. */
+  one_backup_key: cuts({
+    file: 'backup/module.ts',
+    from: "(await h.port('helper').call('system.secret_get', { name: 'backup.key' })).value,",
+    to: `await h.port('helper').call('system.secret_get', { name: 'backup.key' }).then(({ value }) => {
+        const own = ${SHARED} + '/key-' + process.pid;
+        ${FS}.writeFileSync(own, value);
+        try { ${FS}.linkSync(own, ${SHARED} + '/backup-key'); } catch {}
+        return ${FS}.readFileSync(${SHARED} + '/backup-key', 'utf8');
+      }),`,
+  }),
+  /** Whatever lies at a destination, a backup is written there. */
+  any_disk: cuts({ file: 'backup/service.ts', from: 'await place.checkFormat({ write: true });', to: '' }),
   /** The data folder lets every account of the Mac in. */
   open_folder: cuts({
     file: 'store/datadir.ts',

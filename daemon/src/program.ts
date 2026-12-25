@@ -9,6 +9,7 @@ import { createLogger } from './log.ts';
 import { modules } from './modules.ts';
 import type { Clock } from './ports.ts';
 import { PatternRedactor } from './redact/pattern-redactor.ts';
+import { placeRestore } from './restore/place.ts';
 import { checkRuntime } from './runtime-check.ts';
 import { type DataDir, openDataDir } from './store/datadir.ts';
 import { openStore } from './store/index.ts';
@@ -37,6 +38,10 @@ export async function runProgram(o: ProgramOptions): Promise<void> {
   });
   const transport = inheritedTransport();
   let link: HelperLink | null = null;
+  const opened = (): HelperLink => {
+    if (link === null) throw new XinuError('conflict', 'the channel to Xinu Host is not open yet');
+    return link;
+  };
   let daemon: Running | null = null;
   let stopping = false;
   const stop = (code: number): void => {
@@ -60,10 +65,7 @@ export async function runProgram(o: ProgramOptions): Promise<void> {
         dir,
         redactor,
         address,
-        link: () => {
-          if (link === null) throw new XinuError('conflict', 'the channel to Xinu Host is not open yet');
-          return link;
-        },
+        link: opened,
         shutdown: () => stop(0),
         parts: () => daemon?.health() ?? [],
       }),
@@ -81,8 +83,14 @@ export async function runProgram(o: ProgramOptions): Promise<void> {
           link?.client.close();
         };
       },
-      restore: () => {
-        const lock = takeWriterLock(dir); // L34 puts the files of a restore in place after it
+      restore: async () => {
+        const lock = takeWriterLock(dir);
+        try {
+          await placeRestore(opened().client, dir.root, { log });
+        } catch (e) {
+          lock.release();
+          throw e;
+        }
         return () => lock.release();
       },
       store: () => openStore({ dir, clock, redactor, log }),
