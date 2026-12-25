@@ -5,7 +5,7 @@ import { withoutBot } from '../../src/vault/choice.ts';
 import { KINDS, type Kind } from '../../src/vault/kinds.ts';
 import { live, rowsOf } from '../support/lived.ts';
 import { textOf } from '../support/fake-vault.ts';
-import { until } from '../support/scripted-client.ts';
+import { Refused, until } from '../support/scripted-client.ts';
 import { type VaultLab, vaultLab } from '../support/vault-lab.ts';
 import { vaultOwner } from '../support/vault-owner.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
@@ -425,7 +425,7 @@ describe('the started daemon', { concurrency: 2 }, () => {
       assert.deepEqual(rowsOf(x.data, 'SELECT host_wrap FROM vault_versions'), [{ host_wrap: null }]);
     });
 
-    void test(`choice.always_signed: killed at ${point}, "Always" holds once the app has sent it again`, async (t) => {
+    void test(`choice.always_signed: killed at ${point}, "Always" holds once the app has sent it again, or the owner has signed again`, async (t) => {
       const x = await live(t);
       const owner = vaultOwner(x.phone, x.vault());
       const first = await x.start();
@@ -441,7 +441,15 @@ describe('the started daemon', { concurrency: 2 }, () => {
       await assert.rejects(x.phone.call('POST', `/vault/items/${id}/choice`, body));
       assert.equal((await killed.ended).signal, 'SIGKILL');
       const last = await x.start();
-      await x.phone.call('POST', `/vault/items/${id}/choice`, body);
+      // The start tells Xinu Host what the row says. Where that comes first, the app hears that the item has changed, and
+      // the owner signs once more, for the number after it.
+      const isTaken = (e: unknown): false => {
+        if (e instanceof Refused && e.code === 'conflict') return false;
+        throw e;
+      };
+      let holds = await x.phone.call('POST', `/vault/items/${id}/choice`, body).then(() => true, isTaken);
+      for (let n = 0; !holds && n < 100; n++)
+        holds = await owner.choose(id, 'always').then(() => true, isTaken);
       await x.end(last);
       const [row] = rowsOf(
         x.data,

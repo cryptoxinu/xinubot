@@ -81,7 +81,7 @@ test('question.not_me: "This was not me" throws the password away, and the card 
   const { x, mac, thread } = await given(t);
   await x.say(thread, 'the door code of the shed is 447133', mac);
   await x.phone.answer(cardOf(x, mac), NOT_ME);
-  const [item, shed] = x.items();
+  const [item, shed] = ['login', 'code'].map((kind) => x.items().find((i) => i.kind === kind));
   assert.deepEqual([item?.version, item?.versions, item?.fields()['password']], [1, [1], OWN]);
   assert.notEqual(item?.state, 'pending_same');
   const lines = told(x);
@@ -89,7 +89,7 @@ test('question.not_me: "This was not me" throws the password away, and the card 
     'Thrown away: what it gave as another value for one thing in your vault. Yours stayed in use.';
   assert.ok(lines.includes(thrown), lines.join('\n'));
   // What is new came from it as well, and the owner looks at it.
-  assert.equal(shed?.kind, 'code');
+  assert.equal(shed?.fields()['code'], '447133');
   const kept = 'It also put one thing into your vault, or changed them. Look at them there.';
   assert.ok(lines.includes(kept), lines.join('\n'));
 });

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { OnRevoked } from '../../src/gateway/ports.ts';
@@ -122,8 +123,10 @@ test('revoked.no_throw: a fault in the vault keeps no device and stops no start,
   const { x, mac, other, atStart } = await heard(t);
   await x.say(x.g.thread(), WIFI, other);
   const [item] = x.items();
-  const sql = (text: string): void => x.g.host.store.tx((tx) => void tx.prepare(text).run());
-  sql("CREATE TRIGGER no_change BEFORE UPDATE ON vault_keys BEGIN SELECT RAISE(ABORT, 'made up'); END");
+  // Past the store, which lets no module make a trigger.
+  const db = new DatabaseSync(x.g.dir.database);
+  db.exec("CREATE TRIGGER no_change BEFORE UPDATE ON vault_keys BEGIN SELECT RAISE(ABORT, 'made up'); END");
+  db.close();
   await other.change('POST', `/devices/${mac.id}/revoke`);
   await isOut(mac);
   assert.ok(x.log().includes('vault.revoke_failed'));
