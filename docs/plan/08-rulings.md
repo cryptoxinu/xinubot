@@ -6802,7 +6802,9 @@ most 3 of 100 harmless hand-offs, in one long chat as with a new chat for each.
    - *Sure anywhere:* a rare word of something about health or identity, also in the form of the same family ("asthmatic"
      for asthma); two words of it that stand side by side ("back pain"), or all of it beside its topic; a number of six
      digits or more and the number of a paper, however they are grouped; a part of three words or more of anything else, as
-     "12 Elm Street"; the psychiatrist, psychologist or oncologist whom the owner sees.
+     "12 Elm Street"; the psychiatrist, psychologist or oncologist whom the owner sees. A number of a phone is the same one
+     with the code of its country and with a 0 in its place, and a street with the number of the house is an address
+     whichever stands first, also when its name is one word ("27 Ahornweg").
    - *Sure when it was shown:* a name or a shorter number with a second sign of the same fact, which is another word of it
      or a word of what it is kept as.
    - *Doubtful:* one name or one common word with little beside it, the sum of an amount without its topic, a rare word inside
@@ -6815,17 +6817,32 @@ most 3 of 100 harmless hand-offs, in one long chat as with a new chat for each.
    Spanish, French, Italian, Portuguese and Dutch, and are asked for the written word and for its stem.
 2. **Shown means shown to this run:** what came with its prompt, what `memory` and `session_search` found for it, and what the
    owner told in messages that still stand in its prompt. Not everything that was ever shown in the chat: in a long
-   one that is soon everything.
-3. **The owner's own order is the yes (R-547).** Where a message of theirs in this chat names both the bot and the thing, that
-   bot may be told that thing from this chat: "Have Research find stretches for lower back pain".
+   one that is soon everything. What would be sure if it had been shown is doubtful when it was not: a bot does not make up
+   a salary, so an earlier turn had looked it up.
+3. **The owner's own order is the yes (R-547).** Where a message of theirs in this chat is an order to that bot and names the
+   thing, that bot may be told that thing from this chat: "Have Research find stretches for lower back pain".
+   - *An order to that bot* is a sentence that sends it to work or gives it something: "have, ask, let, tell Research", "give
+     it to Research", "Research, …", "Research should …", "can Research find …?", and the same in six more languages. To name
+     both is not enough. No order is what says the opposite ("keep Research away from", "anyone but Research", "Post
+     instead of Research"), what asks ("should I ask Research?"), what tells ("I asked Research", "my wife told
+     Research"), what somebody else said, what holds only later ("if I", "once I say so"), and what excepts something
+     ("only leave out my back"). When they want to be asked first, the message is no yes. The thing may stand in another
+     sentence of the same message, but not in one that only speaks of the bot. What is unclear asks.
    - Only what they typed or spoke on a device of theirs counts, never a paste, a quote, a file, a page, a mail, a view or
      another bot.
    - Only as much as they said. What the text says beyond their words is compared as before.
-   - A message that keeps something back ("don't tell it about my back", "that stays between us") is no yes, and from then
-     on no earlier order in that chat and no earlier yes holds. Nor is a question whether the bot knows of it.
+   - **"Don't tell" ends the yes everywhere and for good.** A message that keeps something back is no yes, and no earlier order
+     and no earlier yes on a card holds from then on. When it names the bot, or plainly refuses for everybody ("don't tell
+     anyone", "that stays between us"), that is so in every chat of that space and for a run that nobody watches. Any
+     other refusal, as "don't tell Ines" or "I can't tell", counts in its own chat. Code writes down the moment as the
+     message comes in (`kept_back`), and none of its words, so a run that is thinking and has not read it is bound too,
+     and neither newer messages nor a restart bring the old yes back. A yes on a card that was given before it does
+     not carry the text over any more. What refuses wins over a yes of the same moment; only a newer clear order or a
+     newer yes allows it again. It ends the yes for all facts, as code cannot tell for sure which one was meant.
    - "Tell Post this", "Send it to Post" and "Tell Post: …", with nothing added, pass on that message or the one right
      before it as it is, whatever stands in it.
-4. **A yes on the card holds for the facts it asked about and for that bot,** in other words and in other chats of that space.
+4. **A yes on the card holds for the facts it asked about and for that bot,** in other words and in other chats of that space,
+   until the owner takes it back (point 3).
    `target.facts` of the action names them by id, never by value. A fact that has changed since is another one.
 5. **What the owner has said that only some may know stays strict.** For a fact whose list of bots they set themselves, neither
    point 3 nor point 4 holds, a doubt asks as well, and it is asked each time. The choice "Ask me" of an item in the vault is
