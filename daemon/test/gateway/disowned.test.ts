@@ -299,7 +299,7 @@ test('disowned.bots: a bot that it made and an automation that it wrote stand st
     d.rows("SELECT path FROM home_paths WHERE path = 'bots/ada/BOT.yaml'").length > 1,
     'its file stays',
   );
-  const holds = d.rows('SELECT slug, holds FROM automations WHERE slug IN ('dawn', 'dusk') ORDER BY slug');
+  const holds = d.rows("SELECT slug, holds FROM automations WHERE slug IN ('dawn', 'dusk') ORDER BY slug");
   assert.deepEqual(
     holds.map((a) => [
       a['slug'],

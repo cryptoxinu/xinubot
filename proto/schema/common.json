@@ -238,11 +238,7 @@
         "spaces": { "type": "array", "items": { "$ref": "#/$defs/Slug" }, "maxItems": 64 },
         "private": { "type": "boolean" },
         "untrusted": { "type": "boolean" },
-        "privateSources": {
-          "type": "array",
-          "items": { "type": "string", "maxLength": 512 },
-          "maxItems": 1000
-        }
+        "privateSources": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 1000 }
       }
     },
     "Attachment": {
