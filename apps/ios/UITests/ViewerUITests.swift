@@ -18,14 +18,16 @@ final class ViewerUITests: DemoCase {
     XCTAssertTrue(comes(cover))
     XCTAssertLessThanOrEqual(cover.frame.height, 261)
     cover.tap()
-    let bar = app.navigationBars.containing(NSPredicate(format: "identifier CONTAINS 'Cover 2'"))
-    XCTAssertTrue(comes(app.buttons["Done"].firstMatch) || comes(bar.firstMatch))
+    // The viewer of the system shows the picture alone at first, and its bars after a tap.
+    see("QLPreviewControllerView")
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    XCTAssertTrue(comes(app.navigationBars["Cover 2"]))
     // The next one of the same row.
     app.swipeLeft()
-    let next = app.descendants(matching: .any).matching(
-      NSPredicate(format: "label CONTAINS 'Cover 3' OR identifier CONTAINS 'Cover 3'")
-    ).firstMatch
+    let next = app.navigationBars["Cover 3"]
     XCTAssertTrue(comes(next))
+    next.buttons.firstMatch.tap()
+    isGone("QLPreviewControllerView")
   }
 
   func testAPictureOffersWhatCanBeDoneWithIt() {

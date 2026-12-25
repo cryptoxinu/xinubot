@@ -8,7 +8,8 @@ import Testing
     var end = KeptEnd()
     end.go()
     // A row of pictures came in below, so the end is further down when the movement is over.
-    #expect(end.rests(isAtEnd: false))
+    let movesOn = end.rests(isAtEnd: false)
+    #expect(movesOn)
     #expect(end.follows)
   }
 
@@ -16,13 +17,15 @@ import Testing
     var end = KeptEnd()
     end.go()
     end.moved(isAtEnd: false)
-    #expect(!end.rests(isAtEnd: false))
+    let movesOn = end.rests(isAtEnd: false)
+    #expect(!movesOn)
     #expect(!end.follows)
   }
 
   @Test func aJumpOfTheSystemToTheTopEndsIt() {
     var end = KeptEnd()
-    #expect(!end.rests(isAtEnd: false))
+    let movesOn = end.rests(isAtEnd: false)
+    #expect(!movesOn)
     #expect(!end.follows)
   }
 
@@ -30,7 +33,8 @@ import Testing
     var end = KeptEnd()
     end.moved(isAtEnd: false)
     end.moved(isAtEnd: true)
-    #expect(!end.rests(isAtEnd: true))
+    let movesOn = end.rests(isAtEnd: true)
+    #expect(!movesOn)
     #expect(end.follows)
   }
 }
