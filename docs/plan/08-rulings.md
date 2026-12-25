@@ -6756,7 +6756,9 @@ Tests: `daemon/test/runtime/turn-handlers.test.ts`.
 2. **A purge knows what a message taught.** A task holds parts of his message and never all of it, so a search for the
    whole message does not find it. Code reads from `taught` which tasks the message made or changed, and offers each as
    one place in `home/`. Ticked, the task goes whole: its folder in every version of the history and its paths. A task
-   with a hole in it would be no task. A line of a rule goes in the same way, by the message that it names.
+   with a hole in it would be no task, and the list of what goes says that it is all of it. A line of a rule goes in the
+   same way, by the message that it names. A title or a step of one or two words is looked for only where it can speak of
+   this task: in its receipts, cards and events and in the index of the skills, and not in his other messages.
 3. The files of a conversation that hold the first words, the steps or the rules of such a task go with it, since the
    index of the skills stands in them.
 
@@ -6768,9 +6770,13 @@ its best guess, and of the sentences that nobody had shown it one in eight went 
 
 1. **"Sure" is earned.** Code acts without a model only when one closed form takes the whole sentence: a lasting word or
    the word "task" or "rule", an object that is known, and nothing left over. A question, reported speech, a verb of
-   ordinary work, "this time", "today", "for now" and an object that is only guessed are not sure. Nor is a teaching
-   beside a sentence that is no matter of its own ("Not today.", "This is what Tom wrote."), nor a new name that he did
-   not write as one, with a capital or in quotes ("something shorter").
+   ordinary work, "this time", "today", "for now" and an object that is only guessed are not sure. Nor is a new name that
+   he did not write as one, with a capital or in quotes ("something shorter").
+
+   **A sentence is read with its neighbours.** It is sure only when each of the others in the message is small talk, a
+   step that joins on, or itself sure. A question, a request, "Not today." or a text that was pasted beside it sends the
+   message to the model. What follows "translate the next sentence", "write on the card:" or "send Tom the following" is
+   a text for somebody else: it teaches nothing, and the model cannot make it teach either.
 2. **What is left goes to the model that answers, in the turn that it runs anyway.** The note beside the message lists
    those sentences with what code takes them for and the tasks that there are. The model answers with `skill.teach`: the
    message, the number of the sentence, `as` (what it is) and `task`. It can still pass no word (R-373, point 2, is
@@ -6781,12 +6787,20 @@ its best guess, and of the sentences that nobody had shown it one in eight went 
 4. **One check before every loss.** Whatever takes away or loosens something he taught, by a sentence, a tool, an undo or
    a rename, passes one function, which compares the files before and after. In a thread that has read text from outside
    it asks with a card; otherwise it is done at once, with Undo. There the model can also add nothing by itself: what
-   code is not sure of is asked with a card too.
-5. The figure that counts is "sure and wrong", and it must be 0 over the builder's sentences, over some thousands
-   that a generator makes with fillers and typing errors, and over the auditor's hidden set. How often code hands over
-   is only reported. The 190 of 200 of R-374 are judged with the model in the loop (`live.yml`, suite `task-routes`).
+   code is not sure of is asked with a card too. An `undo` of the model is held against his words like a removal:
+   "Cancel my trip to Rome." and "Good night." take nothing back, and where they may mean it a card asks.
+5. **A value or a rule that takes the place of another says so.** Only words that he typed or spoke himself can change
+   the password of a task; words that he pasted, quoted, attached or passed on never do. Whichever way a newer value
+   comes, code says "Your password for point.me was replaced.", with Undo. Of the matters that can have one answer only
+   (the language, the length of an answer, the form of address and his name) the newer rule ends the older one, says
+   which one that was, and one Undo brings both back to what they were.
+6. The figure that counts is "sure and wrong", and it must be 0 over the builder's sentences, over some thousands that a
+   generator makes with fillers and typing errors, one by one and beside each other, and over the auditor's hidden set.
+   How often code hands over is only reported. The 190 of 200 of R-374 are judged with the model in the loop
+   (`live.yml`, suite `task-routes`).
 
-Tests: `sure-is-earned`, `ordinary-work`, `tainted`, `teach-from-outside` (ST-240, ST-241).
+Tests: `sure-is-earned`, `beside`, `ordinary-work`, `tainted`, `taken-back`, `replaced`, `newer-rule`,
+`teach-from-outside` (ST-240, ST-241).
 
 **R-534. What a program was started with is closed by the rules of each sandbox.** An audit read a planted key out of
 the environment of another program with the rules of the shell (LK-10). Measured on macOS 27.3 (26C62, Apple silicon):

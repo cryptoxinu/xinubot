@@ -4,9 +4,14 @@ Sentences for the one call that reads a sentence, `readSentence` in `daemon/src/
 builder's own. The gate of R-374 uses another set of 200, which the auditor wrote and the builder has not seen.
 
 **What counts is "sure and wrong", and it is 0 (R-529).** Code acts alone only where a closed form takes the whole
-sentence, and hands every other one to the model that answers. Of the 712 sentences here it takes 51 by itself, and
-none of them wrongly. `daemon/test/tasks/sure.test.ts` also makes some thousands of sentences, from templates, objects, fillers and
-typing errors whose home is known, and allows none that is sure and wrong.
+sentence, and hands every other one to the model that answers. Of the 712 sentences here code is sure of 74: 51 it keeps
+or does by itself, and of 23 it is sure that they teach nothing. None of them is wrong. `daemon/test/tasks/sure.test.ts`
+also makes some thousands of sentences, from templates, objects, fillers and typing errors whose home is known, and
+allows none that is sure and wrong.
+
+**These sets hold single sentences, and people write several.** A sentence that is right alone can be wrong beside
+another: a question, "scrap that", or "translate this:". `daemon/test/tasks/beside.test.ts` makes 5,000 messages of two
+and three sentences, and allows none that is sure and wrong there either.
 
 **These sets say little about sentences that nobody has seen.** The reader was changed for each of them. On the
 auditor's first 180 its earlier form was sure and wrong in about 22, though all sets here were right. So the guess that
