@@ -49,7 +49,7 @@ test('cache-share: the ten warm turns pass on a provider that caches, and print 
 
 test('cache-share: what the daemon asks about an answer is no request of the talk (R-547)', async (t) => {
   // This one says nothing of what was wanted, so another model is asked what it is.
-  const idle: Turn = { events: [{ text: 'ready' }, { stop: 'end' }] };
+  const idle: Turn = { events: [{ text: 'All of that is behind us.' }, { stop: 'end' }] };
   const turns = [idle, ...Array.from({ length: 10 }, () => [call, call, idle]).flat()];
   const { report } = await play(t, { turns });
   assert.deepEqual([report.verdict, report.trouble], ['pass', undefined]);

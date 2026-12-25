@@ -1,5 +1,6 @@
 import type { Reader } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
+import { itemsInForce } from '../policy/signed-items.ts';
 import type { Resolver } from './resolver.ts';
 import { type From, SCOPES } from './types.ts';
 
@@ -21,7 +22,7 @@ export function chosenAt(
   const changes: Readonly<Record<Exclude<(typeof SCOPES)[number], 'message'>, () => number>> = {
     thread: () => Math.max(at(CHANGED, 'thread', threadId), at(SWITCHED, threadId)),
     bot: () => at(BOT_FILE, `bots/${bot}/BOT.yaml`),
-    space: () => at(SIGNED, `${space}/`, `${space}0`),
+    space: () => signedAt(r, space),
     everyone: () => at(CHANGED, 'everyone', ''),
   };
   return Math.max(
@@ -43,6 +44,12 @@ const SWITCHED = `SELECT max(created_at) AS at FROM (
 /** What the owner wrote in the file of the bot, or accepted. */
 const BOT_FILE = `SELECT max(c.created_at) AS at FROM home_paths p JOIN home_changes c ON c.n = p.n
   WHERE p.path = ? AND (c.origin = 'owner' OR c.verb = 'accept')`;
-/** The choice for a space stands in the entries of its providers. */
-const SIGNED = `SELECT max(created_at) AS at FROM policy_items
-  WHERE kind = 'provider_entry' AND state = 'in_force' AND key > ? AND key < ?`;
+
+/** The choice for a space stands in the entries of its providers, and counts from the signature on. */
+const signedAt = (r: Reader, space: string): number =>
+  Math.max(
+    0,
+    ...itemsInForce(r, 'provider_entry').flatMap(({ key, trust, since }) =>
+      trust === 'in_force' && key.startsWith(`${space}/`) ? [since] : [],
+    ),
+  );
