@@ -6,7 +6,7 @@ final class LinkUITests: DemoCase {
   /// (ST-06).
   func testAnApprovalWhoseAnswerIsLostCountsOnce() {
     start("talks", trouble: "lost-answers")
-    open("sage")
+    open("poppy")
     review()
     approve()
     wait(for: "tries", 3)
@@ -17,7 +17,7 @@ final class LinkUITests: DemoCase {
 
   func testAMessageWhoseAnswerIsLostIsThereOnce() {
     start("talks", trouble: "lost-answers")
-    open("sage")
+    open("poppy")
     send("hello")
     seeText("Noted: hello")
     stays("messages", 1)
@@ -27,16 +27,18 @@ final class LinkUITests: DemoCase {
   /// A server with another key gets the greeting and nothing else (ST-05).
   func testAnImpostorGetsNothing() {
     start("talks", trouble: "impostor")
-    see("link.banner")
+    banner("This is not your Mac")
+    tap("link.banner")
     seeText("did not prove that it is your Mac")
+    see("link.pair_again")
     stays("requests", 0)
   }
 
   func testAnImpostorInTheMiddleOfATalkGetsNothing() {
     start("talks")
-    open("sage")
+    open("poppy")
     send("impostor")
-    seeText("did not prove that it is your Mac")
+    banner("This is not your Mac")
     send("a secret")
     seeText("Waiting to send")
     // Not the count of all requests: one that left before the change can be counted late.
@@ -46,16 +48,27 @@ final class LinkUITests: DemoCase {
 
   func testInternetWithoutAWayToTheHost() {
     start("talks", trouble: "no-way")
-    seeText("Cannot reach your bot’s computer")
-    see("link.action")
+    banner("Not connected")
+    tap("link.banner")
+    seeText("Cannot reach your Mac")
+    tap("link.action")
+    isGone("link.sheet")
   }
 
   /// Without a live link nothing can be signed, and the card says why.
   func testNothingIsSignedWithoutInternet() {
     start("talks")
-    open("sage")
+    open("poppy")
     send("off")
-    seeText("No internet")
+    banner("No internet")
     XCTAssertFalse(see("action.review").isEnabled)
+  }
+
+  /// Before the first list has come, nobody knows that there are no bots.
+  func testTheFirstStartDoesNotSayThatThereAreNoBots() {
+    start("talks", trouble: "slow-list")
+    see("coming")
+    XCTAssertFalse(app.staticTexts["No bots yet"].exists)
+    XCTAssertFalse(element("roster.search").exists)
   }
 }
