@@ -6,6 +6,7 @@ import type { Redactor } from '../../ports.ts';
 import { placeAttachments } from '../files/attachments.ts';
 import { type FileParts, bytes, facts, joined, labelsOutside, provably } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
+import { requireGoing } from '../limits.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult } from '../types.ts';
 import { classify } from './classify.ts';
 import { interpreters, jobEnvironment } from './developer.ts';
@@ -137,6 +138,7 @@ export function shellTool(p: ShellParts): Tool {
     const read = joined([p.workspaces.labelsIn(ctx.runId), ...mounted, { ...NONE, untrusted: true }]);
     let result: JobResult;
     let changed: string[] = [];
+    requireGoing(ctx);
     try {
       result = await p.sandbox.run(
         {

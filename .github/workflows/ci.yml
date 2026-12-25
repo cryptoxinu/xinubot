@@ -66,6 +66,8 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm check:secrets
       - run: pnpm check:leaks
+      # Every commit that the log names has to be there, so it runs where the whole history is.
+      - run: pnpm evals:log-check
 
   guard:
     runs-on: ubuntu-24.04

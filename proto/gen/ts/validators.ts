@@ -53389,7 +53389,7 @@ return errors === 0;
 }
 
 const checkProposalResolveAnswer = validate1395;
-const schema432 = {"type":"object","additionalProperties":false,"required":["proposal"],"properties":{"proposal":{"$ref":"#/$defs/ProposalRecord"},"commit":{"type":"string"},"pendingId":{"type":"string"}}};
+const schema432 = {"type":"object","additionalProperties":false,"required":["proposal"],"properties":{"proposal":{"$ref":"#/$defs/ProposalRecord"},"commit":{"type":"string"},"pendingId":{"type":"string"},"countsLater":{"type":"boolean"}}};
 
 function validate1395(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -53404,7 +53404,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((key0 === "proposal") || (key0 === "commit")) || (key0 === "pendingId"))){
+if(!((((key0 === "proposal") || (key0 === "commit")) || (key0 === "pendingId")) || (key0 === "countsLater"))){
 validate1395.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -53445,6 +53445,19 @@ var valid0 = _errs5 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.countsLater !== undefined){
+const _errs7 = errors;
+if(typeof data.countsLater !== "boolean"){
+validate1395.errors = [{instancePath:instancePath+"/countsLater",schemaPath:"#/properties/countsLater/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs7 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
