@@ -11,12 +11,7 @@ final class SetupUITests: DemoCase {
   }
 
   private func sign(_ line: UInt = #line) {
-    let button = see("signing.approve", line)
-    if !button.isEnabled {
-      touch("signing.scroll", line)
-      XCTAssertTrue(
-        button.wait(for: \.isEnabled, toEqual: true, timeout: Self.patience), line: line)
-    }
+    if readsToTheEnd(see("signing.approve", line), line) { taps += 1 }
     touch("signing.approve", line)
     isGone("signing.sheet", line)
   }
@@ -163,7 +158,10 @@ final class SetupUITests: DemoCase {
 
   func testWhatIsSpent() {
     start("talks")
+    // Its frame is that of the button, not of the bar in which it stands alone until the bots are there.
+    XCTAssertLessThan(see("roster.you").frame.width, 100)
     touch("roster.you")
+    comesToRest("you.models")
     picture("you")
     touch("you.models")
     see("models.month")
