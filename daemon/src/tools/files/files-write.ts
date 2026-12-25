@@ -74,6 +74,9 @@ export function touchedBy(target: JsonObject): string[] {
 export function filesWriteTool(p: FileParts): Tool {
   const effect = (args: unknown, ctx: ToolContext): Effect => {
     try {
+      // Into the workspace goes a copy, which changes nothing where it comes from.
+      const { to } = args as Partial<MoveArgs>;
+      if (to !== undefined && p.guard.resolve(to, ctx.runId).zone === 'workspace') return 'internal_write';
       return pathsIn(args).every((x) => p.guard.resolve(x, ctx.runId).zone === 'workspace')
         ? 'internal_write'
         : 'external_effect';
@@ -89,13 +92,19 @@ export function filesWriteTool(p: FileParts): Tool {
     if (op === 'move') {
       const m = await planMove(p, args as MoveArgs, ctx);
       const says = `Move ${m.from.real}\nto ${m.to.real}${m.files > 1 ? `\n(${m.files} files and folders)` : ''}`;
-      return { ...common, ...own, ...aimed(targetOfMove(m)), payload: bytes(says) };
+      return {
+        ...{ ...common, ...own, ...aimed(targetOfMove(m)), payload: bytes(says), keepsEarlier: true },
+        // Out of a folder of the owner, a large one counts as one to the Trash does (R-535).
+        ...(m.from.inWorkspace === undefined ? { trashes: m.files } : {}),
+        ...(m.starts === undefined ? {} : { starts: m.starts }),
+      };
     }
     if (op === 'trash') {
       const t = await planTrash(p, args as TrashArgs, ctx);
       const isOutside = folderIdsOf(t.all).length > 0;
       return {
         ...{ ...common, ...own, ...aimed(targetOfTrash(t)), ...(isOutside ? { trashes: t.files } : {}) },
+        ...(t.isKept ? { keepsEarlier: true } : {}),
         ...(isOutside && t.files > BULK ? { risks: ['bulk_trash' as const] } : {}),
         payload: bytes(
           `Move to the Trash, ${t.files} files and folders in all:\n${t.all.map((r) => r.real).join('\n')}`,
@@ -106,6 +115,8 @@ export function filesWriteTool(p: FileParts): Tool {
     return {
       ...{ ...common, ...own, ...aimed(targetOfChange(p, c, ctx.space)), payload: bytes(c.diff) },
       ...(c.isKept ? { keepsEarlier: true } : {}),
+      ...(c.isPlain ? { plain: true } : {}),
+      ...(c.starts === undefined ? {} : { starts: c.starts }),
     };
   }
 
@@ -119,7 +130,7 @@ export function filesWriteTool(p: FileParts): Tool {
   return {
     name: 'files_write',
     description:
-      'Change files in your workspace or in a folder opened for writing. To change a file, read it first and give its sha256.',
+      'Change files in your workspace or an open folder. Read a file first, for its sha256. Moves into your workspace copy.',
     load: 'always',
     operations,
     async run(op, args, ctx): Promise<ToolResult> {

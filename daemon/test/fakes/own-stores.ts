@@ -77,7 +77,10 @@ export class OwnStores {
           facts: (op, args) =>
             Promise.resolve(
               factsOf({
-                ...(op === 'trash' ? { trashes: Number((args as JsonObject)['items']) } : {}),
+                // Without `items` it does not say how many.
+                ...(op === 'trash' && 'items' in (args as JsonObject)
+                  ? { trashes: Number((args as JsonObject)['items']) }
+                  : {}),
                 ...{ target: { ...(args as JsonObject), account: this.account() }, account: this.account() },
                 ...{ payload: new TextEncoder().encode(JSON.stringify(args)), reach: 'own' },
                 // Only the engine says who has access. This claim must count for nothing.

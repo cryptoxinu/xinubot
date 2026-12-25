@@ -16,7 +16,7 @@ import { sha256 } from '../../src/tools/files/hash.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
 import { words } from '../support/core-tools.ts';
 import { ownerRoot } from '../support/folders.ts';
-import { keeperOf } from '../support/kept-lab.ts';
+import { keeperOf, keptIn } from '../support/kept-lab.ts';
 import { hostOfFiles, oneDisk } from '../support/mac-disk.ts';
 import { type Papers, isFree, papers } from '../support/papers.ts';
 import { ruleIds } from '../support/policy-table.ts';
@@ -290,7 +290,7 @@ test('kept.stays_untrusted: no change and no undo makes a file of the owner trus
 
 const CHILD = join(import.meta.dirname, '../support/kept-child.ts');
 /** One file, a run, and a daemon that is killed at `point` while it changes the file or puts it back. */
-async function killed(t: TestContext, point: string | null, was: string | null) {
+async function killed(t: TestContext, point: string | null, was: string | null, what = 'change') {
   const s = tempStore(t);
   const file = join(ownerRoot(t), 'a.txt');
   if (was !== null) writeFileSync(file, was);
@@ -314,8 +314,11 @@ async function killed(t: TestContext, point: string | null, was: string | null) 
     s.reopen();
     s.blobs.recover();
   };
-  await child(point, 'change');
-  const kept = keeperOf({ store: () => s.store, blobs: s.blobs, clock: s.clock, log: s.log });
+  await child(point, what);
+  const kept = keeperOf({
+    ...{ store: () => s.store, blobs: s.blobs, clock: s.clock, log: s.log },
+    folder: keptIn(s.dir.root),
+  });
   const rows = () => s.store.readTx((r) => r.prepare('SELECT * FROM kept_files').all());
   const now = (): string | null => (existsSync(file) ? textOf(file) : null);
   return { s, kept, rows, now, child, file };
@@ -387,4 +390,38 @@ test('kept.killed', async (t) => {
     );
     assert.equal(told.length, 1);
   });
+});
+
+test('kept.killed_place: a move and the Trash are whole or not done, and go back after a kill too', async (t) => {
+  await Promise.all(
+    (['move', 'trash'] as const).flatMap((what) => [
+      ...(['kept_after_row', 'kept_after_place'] as const).map((point) =>
+        t.test(`${what}, ${point}`, async (t) => {
+          const { s, kept, rows, now } = await killed(t, point, 'old', what);
+          const isDone = point === 'kept_after_place';
+          assert.equal(now(), isDone ? null : 'old');
+          await kept.resume();
+          assert.deepEqual(
+            rows().map((r) => r['state']),
+            isDone ? ['written'] : [],
+          );
+          if (isDone) {
+            s.store.tx((tx) => kept.undo(tx, String(rows()[0]?.['card_id']), false));
+            await kept.resume();
+          }
+          assert.equal(now(), 'old');
+          await kept.resume();
+          assert.deepEqual(existsSync(keptIn(s.dir.root)) ? readdirSync(keptIn(s.dir.root)) : [], []);
+        }),
+      ),
+      t.test(`${what}, while it is put back`, async (t) => {
+        const { rows, now, child, kept } = await killed(t, null, 'old', what);
+        assert.equal(now(), null);
+        await child('kept_after_restore', 'undo', String(rows()[0]?.['card_id']));
+        assert.deepEqual([now(), rows()[0]?.['state']], ['old', 'undo']);
+        await kept.resume();
+        assert.deepEqual([now(), rows()[0]?.['state'], rows()[0]?.['why']], ['old', 'undone', null]);
+      }),
+    ]),
+  );
 });

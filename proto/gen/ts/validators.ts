@@ -1142,7 +1142,7 @@ return errors === 0;
 }
 
 const checkLabels = validate64;
-const schema49 = {"type":"object","additionalProperties":false,"required":["spaces","private","untrusted","privateSources"],"properties":{"spaces":{"type":"array","items":{"$ref":"#/$defs/Slug"},"maxItems":64},"private":{"type":"boolean"},"untrusted":{"type":"boolean"},"privateSources":{"type":"array","items":{"type":"string","maxLength":512},"maxItems":1000}}};
+const schema49 = {"type":"object","additionalProperties":false,"required":["spaces","private","untrusted","privateSources"],"properties":{"spaces":{"type":"array","items":{"$ref":"#/$defs/Slug"},"maxItems":64},"private":{"type":"boolean"},"untrusted":{"type":"boolean"},"privateSources":{"type":"array","items":{"type":"string","maxLength":512},"maxItems":1000},"ownFiles":{"type":"boolean"}}};
 
 function validate64(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -1157,7 +1157,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((key0 === "spaces") || (key0 === "private")) || (key0 === "untrusted")) || (key0 === "privateSources"))){
+if(!(((((key0 === "spaces") || (key0 === "private")) || (key0 === "untrusted")) || (key0 === "privateSources")) || (key0 === "ownFiles"))){
 validate64.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -1267,6 +1267,19 @@ var valid0 = _errs9 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.ownFiles !== undefined){
+const _errs13 = errors;
+if(typeof data.ownFiles !== "boolean"){
+validate64.errors = [{instancePath:instancePath+"/ownFiles",schemaPath:"#/properties/ownFiles/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs13 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -28548,7 +28561,7 @@ validate775.errors = vErrors;
 return errors === 0;
 }
 
-const schema256 = {"type":"object","additionalProperties":false,"required":["proposalId","diff"],"properties":{"proposalId":{"$ref":"#/$defs/ProposalId"},"diff":{"type":"string"},"diffBlob":{"$ref":"#/$defs/Sha256"},"contradicts":{"type":"string"},"oneLine":{"type":"string"}}};
+const schema256 = {"type":"object","additionalProperties":false,"required":["proposalId","diff"],"properties":{"proposalId":{"$ref":"#/$defs/ProposalId"},"diff":{"type":"string"},"diffBlob":{"$ref":"#/$defs/Sha256"},"contradicts":{"type":"string"},"oneLine":{"type":"string"},"fullAccess":{"type":"boolean"}}};
 
 function validate784(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -28563,7 +28576,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((((key0 === "proposalId") || (key0 === "diff")) || (key0 === "diffBlob")) || (key0 === "contradicts")) || (key0 === "oneLine"))){
+if(!((((((key0 === "proposalId") || (key0 === "diff")) || (key0 === "diffBlob")) || (key0 === "contradicts")) || (key0 === "oneLine")) || (key0 === "fullAccess"))){
 validate784.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -28628,6 +28641,19 @@ var valid0 = _errs8 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.fullAccess !== undefined){
+const _errs10 = errors;
+if(typeof data.fullAccess !== "boolean"){
+validate784.errors = [{instancePath:instancePath+"/fullAccess",schemaPath:"#/properties/fullAccess/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs10 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -38969,7 +38995,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((((key0 === "proposalId") || (key0 === "diff")) || (key0 === "diffBlob")) || (key0 === "contradicts")) || (key0 === "oneLine"))){
+if(!((((((key0 === "proposalId") || (key0 === "diff")) || (key0 === "diffBlob")) || (key0 === "contradicts")) || (key0 === "oneLine")) || (key0 === "fullAccess"))){
 validate1046.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -39034,6 +39060,19 @@ var valid0 = _errs8 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.fullAccess !== undefined){
+const _errs10 = errors;
+if(typeof data.fullAccess !== "boolean"){
+validate1046.errors = [{instancePath:instancePath+"/fullAccess",schemaPath:"#/properties/fullAccess/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs10 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

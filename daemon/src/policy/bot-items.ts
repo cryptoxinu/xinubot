@@ -1,6 +1,7 @@
 import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
+import { ASK_FIRST, ownKey } from './access-items.ts';
 import type { KeptSignature } from './signed-items.ts';
 
 /** The keys of the items that name a primary bot, the last one first. */
@@ -34,7 +35,14 @@ export function putBotItems(
 export const dropItem = (t: Tx, key: string): void => {
   t.prepare("DELETE FROM policy_items WHERE kind = 'bot_permission' AND key = ?").run([key]);
 };
-/** Takes everything out of force that the owner signed for a bot. A slug has no character that LIKE knows. */
+/**
+ * Takes everything out of force that the owner signed for a bot. A slug has no character that LIKE knows. "Ask first" of
+ * its own stays: a bot that is brought back does no more than before.
+ */
 export const dropBotItems = (t: Tx, slug: string): void => {
   t.prepare("DELETE FROM policy_items WHERE kind = 'bot_permission' AND key LIKE ? || '.%'").run([slug]);
+  t.prepare("DELETE FROM policy_items WHERE kind = 'thing_setting' AND key = ? AND value <> ?").run([
+    ownKey(slug),
+    JSON.stringify(ASK_FIRST),
+  ]);
 };

@@ -9,6 +9,7 @@ import type { PathGuard, Resolved } from '../paths/guard.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
 import type { KeptFiles } from './kept.ts';
 import type { DiskOf } from './local-volume.ts';
+import type { OutsideFiles } from './outside.ts';
 import type { ToTrash } from './trash.ts';
 
 /** What the file tools, the cards and the shell share. */
@@ -26,6 +27,7 @@ export interface FileParts {
   toTrash: ToTrash;
   kept: KeptFiles;
   diskOf: DiskOf;
+  outside: OutsideFiles;
 }
 /** The run that a call belongs to. */
 export type InRun = Pick<ToolContext, 'runId' | 'threadId'>;
@@ -84,6 +86,22 @@ export function knownOf(p: FileParts, at: Resolved, digest: string, runId: strin
   return row === undefined
     ? { origin: 'untrusted', labels }
     : { origin: row['origin'] as Origin, labels: { ...labels, untrusted: false } };
+}
+
+/** The same, and whether it is text from outside as far as acts on the owner's own files go (R-535). */
+export async function knownAt(p: FileParts, at: Resolved, digest: string, runId: string): Promise<Known> {
+  const known = knownOf(p, at, digest, runId);
+  return { ...known, labels: await ownIn(p, at, known.labels, { paths: [at.real], digests: [digest] }) };
+}
+/** Says of what was read in a folder that the owner opened that it is the owner's own, unless any of it came from outside. */
+export async function ownIn(
+  p: FileParts,
+  at: Pick<Resolved, 'folderId'>,
+  labels: Labels,
+  read: { paths: readonly string[]; digests?: readonly string[] },
+): Promise<Labels> {
+  if (at.folderId === undefined || !labels.untrusted) return labels;
+  return (await p.outside.anyOf(read.paths, read.digests)) ? labels : { ...labels, ownFiles: true };
 }
 
 export const joined = (all: readonly Labels[]): Labels => all.reduce(unionLabels, NONE);

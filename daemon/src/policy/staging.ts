@@ -1,6 +1,6 @@
 import type { GrantBody, Json, JsonObject, Subject } from '@xinu/proto';
-import { SEND_KEY, isAccessKey } from './access-items.ts';
-import { accessText, checkAccess } from './access.ts';
+import { SEND_KEY, isAccessKey, isOfAccess } from './access-items.ts';
+import { checkAccess } from './access.ts';
 import { canonicalJson, parseSignedBody } from '@xinu/proto/signing';
 import { type Reader, epochOf } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -8,6 +8,7 @@ import type { Tx } from '../store/index.ts';
 import type { Bots } from './bots.ts';
 import { findAccount } from './case.ts';
 import { accountOf, bindingOf, longestGrant } from './grants.ts';
+import { wordsOfItem } from './item-words.ts';
 import { mint } from './minting.ts';
 import { oddCharacters } from './odd-characters.ts';
 import { applierOf } from './registries.ts';
@@ -62,6 +63,9 @@ export function settingItems(given: readonly Json[]): SettingItem[] {
   const items = given.map(settingItem);
   if (new Set(items.map((i) => i.kind)).size > 1) wrong('the items of a change are of one kind');
   if (new Set(items.map((i) => i.key)).size < items.length) wrong('an item is there twice');
+  // Its sheet says "Turn on full access", so nothing else stands on it.
+  if (items.some(isOfAccess) && !items.every(isOfAccess))
+    wrong('full access and whom bots may write to are changed by themselves');
   return items;
 }
 
@@ -195,12 +199,7 @@ export function mintFrom(
   }
 }
 
-/** Accepted risk 20 in words. The sheet shows them before the owner signs. */
-const HOST_RISK =
-  'Accepted risk 20: a program that runs as you on the Mac with Xinu Host could cover or forge what is shown while ' +
-  'you touch the sensor, so that your touch approves something else.';
-
-/** What each item changes, in words that code writes. */
+/** What each item changes: the line that is signed letter by letter, and what it means in sentences of code. */
 export function itemTexts(r: Reader, items: readonly SettingItem[]): string[][] {
   const loose = loosenedBy(r, items);
   return items.map(({ kind, key, value }) =>
@@ -208,10 +207,7 @@ export function itemTexts(r: Reader, items: readonly SettingItem[]): string[][] 
       ? [takenBack(r, key)]
       : [
           itemLine(kind, key, countingValue(r, kind, key), value, loose.has(key)),
-          ...(kind === 'thing_setting' && key === HOST_APPROVAL && value === 'allow' ? [HOST_RISK] : []),
-          ...(kind === 'thing_setting' && (isAccessKey(key) || SEND_KEY.test(key))
-            ? accessText(r, key, value)
-            : []),
+          ...wordsOfItem(r, kind, key, value),
         ],
   );
 }

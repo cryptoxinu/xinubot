@@ -18,9 +18,10 @@ CREATE TABLE contacts_new (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (account_id, binding, handle)
 ) STRICT;
--- Until now a first send always took the owner's approval, so each row is the proof of one.
+-- Until now a first send always took the owner's approval, so each row is the proof of one. It does not say at which
+-- mailbox, so it counts only where the account was never connected anew.
 INSERT INTO contacts_new (account_id, binding, handle, owner_send_at, first_confirmed_at, last_confirmed_at, count, created_at)
 SELECT c.account_id, a.binding, c.handle, c.first_confirmed_at, c.first_confirmed_at, c.last_confirmed_at, c.count, c.created_at
-FROM contacts_sent c JOIN accounts a ON a.id = c.account_id;
+FROM contacts_sent c JOIN accounts a ON a.id = c.account_id AND a.binding = 1;
 DROP TABLE contacts_sent;
 ALTER TABLE contacts_new RENAME TO contacts_sent;

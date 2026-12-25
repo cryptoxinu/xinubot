@@ -28,6 +28,21 @@ export function countInside(real: string): number {
   return count;
 }
 
+/** How many bytes a copy of it takes, or null when it holds something that is no file, folder or link. */
+export function sizeInside(real: string): number | null {
+  const s = lstatSync(real);
+  if (s.isFile()) return s.size;
+  if (s.isSymbolicLink()) return 0;
+  if (!s.isDirectory()) return null;
+  let size = 0;
+  for (const name of readdirSync(real)) {
+    const inside = sizeInside(join(real, name));
+    if (inside === null) return null;
+    size += inside;
+  }
+  return size;
+}
+
 /** Moves a file or folder to a free name. At no moment is there none, and nothing that stands there is replaced. */
 export async function moveTo(from: string, to: string): Promise<void> {
   try {

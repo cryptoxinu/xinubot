@@ -11,6 +11,7 @@ const FOLDERS = [
     'house',
     'workspaces',
     'quarantine',
+    'kept',
     'extensions',
     'ledger',
     'profiles',

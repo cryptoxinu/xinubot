@@ -28,4 +28,6 @@ export async function openFolder(d: WholeDaemon, path: string, signs: JsonObject
 
 /** Every other part is the one that ships; only the list of disks is that of a Mac. */
 export const onOneDisk = (m: DaemonModule, root: string): DaemonModule =>
-  m.name === 'core-tools' ? coreToolsModule({ folder: root, volumes: oneDisk() }) : m;
+  m.name === 'core-tools'
+    ? coreToolsModule({ folder: root, volumes: oneDisk(), quarantined: () => Promise.resolve(false) })
+    : m;

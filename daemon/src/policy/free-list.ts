@@ -3,6 +3,9 @@ import type { Case } from './case.ts';
 import { mcpServer } from './settings.ts';
 import type { ProposedAction } from './types.ts';
 
+/** The tool that changes files in the folders which the owner opened. */
+export const FILES = 'files_write';
+
 type Call = Pick<ProposedAction, 'tool' | 'operation' | 'effect' | 'reach'>;
 interface Item {
   /** The rule id is `free.<item>`. */
@@ -17,7 +20,8 @@ const isEmpty = (v: unknown): boolean =>
 const namesNobody = ({ target }: { target: JsonObject }): boolean =>
   isEmpty(target['attendees']) && isEmpty(target['invitees']);
 /** The folder is one that the owner signed for writing: the tool names it only then, and refuses any other place. */
-const keepsInFolder = (a: ProposedAction): boolean => a.keepsEarlier === true && a.subject?.kind === 'folder';
+const keepsInFolder = (a: ProposedAction): boolean =>
+  a.keepsEarlier === true && a.plain === true && a.subject?.kind === 'folder';
 
 /**
  * What needs no approval on day one (R-155), of the effects that go to a store: adding to the owner's own, where it can be

@@ -1,6 +1,6 @@
 import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import { FULL_ACCESS, SEND_KEY, botOfAccess, isAccessKey, isWideAccess } from './access-items.ts';
+import { ASK_FIRST, FULL_ACCESS, SEND_KEY, botOfAccess, isAccessKey, isWideAccess } from './access-items.ts';
 import {
   MODES,
   isLocalOnlyKey,
@@ -86,8 +86,8 @@ function isLooser({ kind, key, value: after }: Change, before: unknown, ofAll: (
   if (SEND_KEY.test(key)) return after === 'send' && before !== 'send';
   if (isAccessKey(key)) {
     if (isWideAccess(after)) return true;
-    // A bot without a choice of its own goes by that of every bot.
-    return after === null && botOfAccess(key) !== null && before === 'ask_first' && isWideAccess(ofAll());
+    // Without "Ask first" a bot goes by the choice of every bot, or by its mode where there is none.
+    return after === null && before === ASK_FIRST && (botOfAccess(key) === null || ofAll() !== ASK_FIRST);
   }
   if (key === HOST_APPROVAL) return after !== null;
   if (key === 'undo_seconds')

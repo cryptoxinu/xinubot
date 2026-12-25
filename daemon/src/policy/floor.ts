@@ -17,11 +17,11 @@ export interface Floor {
 /** A read sends nothing, and what it brings back carries its space in the labels. A server is told something by it. */
 const isMereRead = (c: Case): boolean => c.a.effect === 'read' && !c.external && mcpServer(c.a.tool) === null;
 
-/** What full access moves to the Trash in one move, and in the owner's day (contracts, section 11). */
-const TRASH_AT_ONCE = 20;
-const TRASH_A_DAY = 100;
-function trashesTooMany({ a, t, now }: Case, items: number): boolean {
-  if (items > TRASH_AT_ONCE) return true;
+/** What full access moves in one act, to the Trash or elsewhere, and in the owner's day (contracts, section 11). */
+const MOVED_AT_ONCE = 20;
+const MOVED_A_DAY = 100;
+function movesTooMany({ a, t, now }: Case, items: number): boolean {
+  if (items > MOVED_AT_ONCE) return true;
   const { from, to } = dayOf(now, ownerZone(t));
   const row = t
     .prepare(
@@ -30,7 +30,7 @@ function trashesTooMany({ a, t, now }: Case, items: number): boolean {
          AND dispatched_at >= ? AND dispatched_at < ? AND id <> ?`,
     )
     .get([from, to, a.actionId ?? '']);
-  return Number(row?.['n']) + items > TRASH_A_DAY;
+  return Number(row?.['n']) + items > MOVED_A_DAY;
 }
 
 /** Step 4 (R-021): what needs a signature on this exact action, whatever the mode and the grants. */
@@ -46,7 +46,11 @@ export function floorOf(c: Case, access: AccessAnswer | null = null): Floor {
   if (c.external && a.labels.spaces.some((s) => s !== run.space)) add('crosses_spaces');
   if (c.account !== null && c.account.space !== run.space && !isMereRead(c)) add('crosses_spaces');
   // One move of up to 20 goes unasked with full access, so a hundred small ones a day are the most (R-163).
-  if (access?.goes === 'own' && a.trashes !== undefined && trashesTooMany(c, a.trashes)) add('bulk_trash');
+  if (access?.goes === 'own') {
+    // A tool that does not say how much it moves to the Trash could mean everything.
+    const items = a.trashes ?? (a.operation === 'trash' ? Infinity : 0);
+    if (items > 0 && movesTooMany(c, items)) add(a.operation === 'trash' ? 'bulk_trash' : 'bulk_move');
+  }
 
   let copies: Copy[] = [];
   if (c.sends && c.keys !== null) {

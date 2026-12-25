@@ -1,3 +1,6 @@
+import { readdirSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { ErrorCode, JsonObject, Labels, NoticeAction } from '@xinu/proto';
 import { defineFaultPoints, faultAt } from '../../engine/fault.ts';
 import { putNotice } from '../../engine/health.ts';
@@ -8,7 +11,8 @@ import { visible } from '../../policy/odd-characters.ts';
 import type { Clock } from '../../ports.ts';
 import { type BlobStore, type Store, type Tx, openOf } from '../../store/index.ts';
 import type { Folders } from '../paths/folders.ts';
-import type { PathGuard } from '../paths/guard.ts';
+import { type PathGuard, isIn } from '../paths/guard.ts';
+import { unlock } from '../../engine/workspace.ts';
 import { sha256 } from './hash.ts';
 import {
   KEPT_DAYS,
@@ -23,15 +27,24 @@ import {
   ofLastRun,
   withoutVersions,
 } from './kept-words.ts';
+import { isThere, keepCopy, placeState, putPlaceBack, touchesSame } from './kept-places.ts';
 import { type Publish, present, replaceOwn, settle, temporaryFor } from './safe-write.ts';
 import type { ToTrash } from './trash.ts';
 
-const POINTS = ['kept_before_row', 'kept_after_row', 'kept_after_restore', 'kept_before_told'] as const;
+const POINTS = [
+  'kept_before_row',
+  'kept_after_row',
+  'kept_after_place',
+  'kept_after_restore',
+  'kept_before_told',
+] as const;
 FAULT: defineFaultPoints('L42a', POINTS);
 
 const DAY_MS = 24 * 60 * 60_000;
 /** All versions together. The oldest make room once they are older than `LEAST_DAYS`; else the change asks. */
 export const MAX_KEPT_BYTES = 2_000_000_000;
+/** What one act may move to the Trash and still be taken back. A larger one asks (R-535). */
+export const MAX_KEPT_AT_ONCE = 1_000_000_000;
 /** The notice with Undo, the one that says how it went, and the one of a save that got a name of its own. */
 export const CHANGED = 'files_changed';
 export const PUT_BACK = 'files_put_back';
@@ -46,8 +59,22 @@ export interface Change {
   old: { data: Uint8Array; sha256: string } | null;
   next: Uint8Array;
 }
+/** A move, something that came out of a workspace, or what goes to the Trash. */
+export interface Placing {
+  kind: 'move' | 'made' | 'trash';
+  runId: string;
+  folderId: string;
+  /** Where it was; of `made` where it comes to stand. */
+  path: string;
+  movedTo?: string;
+  /** The digest of everything in it. */
+  tree: string;
+  /** Of `trash`: what a copy of it takes. */
+  bytes?: number;
+}
 const rowOf = (r: Record<string, unknown>): Row => ({
   ...{ id: Number(r['id']), runId: String(r['run_id']), folderId: String(r['folder_id']) },
+  ...{ kind: r['kind'] as Row['kind'], movedTo: r['moved_to'] as string | null, bytes: Number(r['bytes']) },
   ...{ path: String(r['path']), temporary: r['temporary'] as string | null },
   ...{ oldBlob: r['old_blob'] as string | null, newDigest: String(r['new_digest']) },
   ...{ cardId: r['card_id'] as string | null, state: r['state'] as State, why: r['why'] as Why | null },
@@ -66,6 +93,8 @@ export interface KeeperParts {
   guard: Pick<PathGuard, 'resolve'>;
   toTrash: ToTrash;
   publish: Publish;
+  /** Where copies of what went to the Trash lie. No bot can reach it. */
+  folder: string;
   /** For tests. */
   maxBytes?: number;
 }
@@ -139,11 +168,54 @@ export class KeptFiles {
     });
   }
 
+  /**
+   * Does something with a file or folder of the owner that Undo can take back: what is needed for that is kept first, or
+   * nothing is done.
+   */
+  async place(c: Placing, act: () => Promise<void>): Promise<void> {
+    const row = this.#p.store().tx((t) => {
+      if (c.kind === 'trash') this.#makeRoom(t, c.bytes ?? 0);
+      const now = this.#p.clock.now();
+      const made = t
+        .prepare(
+          `INSERT INTO kept_files (run_id, folder_id, kind, path, moved_to, new_digest, bytes, not_after, state, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'kept', ?) RETURNING *`,
+        )
+        .get([
+          ...[c.runId, c.folderId, c.kind, c.path, c.movedTo ?? null, c.tree, c.bytes ?? 0],
+          ...[now + KEPT_DAYS * DAY_MS, now],
+        ]);
+      if (made === undefined) throw new XinuError('tool_failed', 'what is needed for Undo could not be kept');
+      return rowOf(made);
+    });
+    this.#busy.add(row.id);
+    try {
+      FAULT: await faultAt('kept_after_row');
+      if (c.kind === 'trash') await keepCopy(this.#p.folder, row);
+      await act();
+      FAULT: await faultAt('kept_after_place');
+    } finally {
+      // Whether it was done or not, the files say it best.
+      await this.#look(row);
+      this.#busy.delete(row.id);
+    }
+  }
+
+  /** Whether a bot moved this file of the owner somewhere where it still is, or into the Trash. */
+  knowsWhere(path: string): boolean {
+    return this.#where("kind IN ('move', 'trash') AND state IN ('written', 'crossed', 'left', 'undo')").some(
+      (r) => isIn(path, r.path) && (r.kind === 'trash' || (r.movedTo !== null && isThere(r.movedTo))),
+    );
+  }
+
   /** Whether a version of this size can be kept, once those that are old enough have made room. */
   hasRoomFor(bytes: number): boolean {
     return this.#p.store().readTx((r) => {
       const goes = new Set(this.#oldRuns(r).map((x) => x.id));
-      const stays = r.prepare('SELECT * FROM kept_files WHERE old_blob IS NOT NULL').all().map(rowOf);
+      const stays = r
+        .prepare('SELECT * FROM kept_files WHERE old_blob IS NOT NULL OR bytes > 0')
+        .all()
+        .map(rowOf);
       return (
         bytesOf(
           r,
@@ -208,6 +280,15 @@ export class KeptFiles {
   /** What became of a file that was to be written: the file itself says it. While nobody can read it, the row waits. */
   async #look(row: Row): Promise<void> {
     try {
+      if (row.kind !== 'change') {
+        if (this.#closed(row) !== null) return;
+        const state = await placeState(row);
+        this.#p.store().tx((t) => {
+          if (state === null) this.#drop(t, row);
+          else this.#tell(t, row, state);
+        });
+        return;
+      }
       await this.#clear(row, { ours: row.newDigest, old: row.oldBlob });
       const now = await this.#digestAt(row);
       if (typeof now === 'object' && now !== null) return;
@@ -245,10 +326,13 @@ export class KeptFiles {
   #closed(row: Row): 'away' | 'closed' | 'unlike' | null {
     if (this.#p.folders.isAway(row.folderId)) return 'away';
     try {
-      const at = this.#p.guard.resolve(row.path, row.runId);
-      if (at.real !== row.path) return 'unlike';
-      // The owner may have closed the folder and opened it again, which counts as well.
-      return at.zone === 'folder_write' ? null : 'closed';
+      for (const path of [row.path, ...(row.movedTo === null ? [] : [row.movedTo])]) {
+        const at = this.#p.guard.resolve(path, row.runId);
+        if (at.real !== path) return 'unlike';
+        // The owner may have closed the folder and opened it again, which counts as well.
+        if (at.zone !== 'folder_write') return 'closed';
+      }
+      return null;
     } catch (e) {
       if (e instanceof XinuError) return 'closed';
       throw e;
@@ -329,6 +413,7 @@ export class KeptFiles {
   }
 
   async #goOn(): Promise<void> {
+    await this.#sweepCopies();
     for (const row of this.#where("state = 'kept'"))
       if (!this.#busy.has(row.id) && !this.#stopping) await this.#look(row);
     // Those of a press that were all put back, too, as long as nobody was told.
@@ -362,6 +447,7 @@ export class KeptFiles {
           became.why,
           row.id,
         ]);
+        if (became.state === 'undone') this.#dropCopy(t, row);
       });
     }
     FAULT: await faultAt('kept_before_told');
@@ -375,11 +461,12 @@ export class KeptFiles {
    * work of this one, and what the owner wrote in between is then only in the version that the later one kept.
    */
   #later(row: Row): Pick<Row, 'state' | 'why'> | undefined {
-    const later = this.#where("state <> 'undone'").find((r) => r.id > row.id && r.path === row.path);
+    const later = this.#where("state <> 'undone'").find((r) => r.id > row.id && touchesSame(r, row));
     if (later === undefined) return undefined;
     // One that is asked for, or not looked at yet, can still go back.
     const waits = later.state === 'undo' || later.state === 'kept';
-    return waits ? { state: 'undo', why: later.why } : { state: 'left', why: 'edited' };
+    if (waits) return { state: 'undo', why: later.why };
+    return { state: 'left', why: later.kind === 'change' ? 'edited' : 'moved' };
   }
 
   /** One notice for each press. While something waits it is written again when there is news, and not at each try. */
@@ -424,6 +511,13 @@ export class KeptFiles {
     const waits = (why: Why) => ({ state: 'undo', why }) as const;
     let at: 'reading' | 'writing' = 'reading';
     try {
+      if (row.kind !== 'change') {
+        const why = this.#closed(row);
+        at = 'writing';
+        return why === null
+          ? await putPlaceBack(row, { kept: this.#p.folder, toTrash: this.#p.toTrash })
+          : waits(why);
+      }
       const old = row.oldBlob;
       if (row.temporary !== null && old !== null) await this.#clear(row, { ours: old, old: row.newDigest });
       const now = await this.#digestAt(row);
@@ -449,6 +543,8 @@ export class KeptFiles {
       this.#p.log.error('files.put_back', e, { run: row.runId });
       if (at === 'reading') return waits('lost');
       // The owner saved at that very moment.
+      if (row.kind !== 'change' && e instanceof XinuError && e.code === 'conflict')
+        return { state: 'left', why: 'taken' };
       if (e instanceof XinuError && e.code === 'conflict') {
         const now = await this.#digestAt(row);
         if (typeof now === 'string' && now !== row.newDigest) return { state: 'left', why: 'edited' };
@@ -490,6 +586,30 @@ export class KeptFiles {
   #drop(t: Tx, row: Row): void {
     t.prepare('DELETE FROM kept_files WHERE id = ?').run([row.id]);
     if (row.oldBlob !== null) this.#p.blobs().dropRef(t, row.oldBlob);
+    this.#dropCopy(t, row);
+  }
+
+  #dropCopy(t: Tx, row: Row): void {
+    if (row.kind !== 'trash') return;
+    t.prepare('UPDATE kept_files SET bytes = 0 WHERE id = ?').run([row.id]);
+    openOf(t).afterCommit.push(() => void this.#removeCopy(String(row.id)));
+  }
+  async #removeCopy(id: string): Promise<void> {
+    try {
+      const folder = join(this.#p.folder, id);
+      if (!isThere(folder)) return;
+      unlock(folder);
+      await rm(folder, { recursive: true, force: true });
+    } catch (e) {
+      // The next look at them takes it away.
+      this.#p.log.error('files.kept_copy', e, {});
+    }
+  }
+  /** Copies that no row stands for any more, as after a purge, a restore or a kill. */
+  async #sweepCopies(): Promise<void> {
+    if (!isThere(this.#p.folder)) return;
+    const known = new Set(this.#where("kind = 'trash' AND state <> 'undone'").map((r) => String(r.id)));
+    for (const id of readdirSync(this.#p.folder)) if (!known.has(id)) await this.#removeCopy(id);
   }
 }
 
@@ -539,6 +659,7 @@ function sayBoth(
 }
 /** The same bytes are there once, however many versions they are. */
 const bytesOf = (r: Pick<Tx, 'prepare'>, rows: readonly Row[]): number =>
+  rows.reduce((n, x) => n + x.bytes, 0) +
   Number(
     r
       .prepare('SELECT ifnull(sum(size), 0) AS n FROM blobs WHERE sha256 IN (SELECT value FROM json_each(?))')

@@ -4,6 +4,7 @@ import { type Reader, findRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import type { Case } from './case.ts';
 import { sinkOf } from './disclosure.ts';
+import { isHeldToAsk } from './access.ts';
 import { freeRule, sharedRule } from './free-list.ts';
 import type { AccessAnswer } from './kinds.ts';
 import { hardBlock } from './hard-blocks.ts';
@@ -135,6 +136,7 @@ export function startOf(
   if (free !== null) return { answer: 'allow', rules: [fired(5, free)] };
   if (access !== null) return byAccess(c, access);
   if (run.mode === 'run_everything') {
+    if (isHeldToAsk(c.t, run)) return { answer: 'ask', rules: [fired(5, sharedRule(c) ?? 'ask_first')] };
     if (run.attended && run.source === 'owner')
       return { answer: 'allow', rules: [fired(5, 'mode.run_everything')] };
     return { answer: 'ask', rules: [fired(5, sharedRule(c) ?? 'unattended_cap')] };
@@ -144,7 +146,10 @@ export function startOf(
 
 /** What the owner chose with full access, attended or not (R-163). */
 function byAccess({ a }: Case, access: AccessAnswer): { answer: 'allow' | 'ask'; rules: Fired[] } {
-  if (access.goes === 'own') return { answer: 'allow', rules: [fired(5, 'full_access.own')] };
+  if (access.goes === 'own')
+    return access.asks === undefined
+      ? { answer: 'allow', rules: [fired(5, 'full_access.own')] }
+      : { answer: 'ask', rules: [fired(5, `full_access.asks.${access.asks}`)] };
   if (access.goes === 'send')
     return { answer: 'allow', rules: access.kinds.map((k) => fired(5, `full_access.send.${k}`)) };
   const shared = a.store === undefined || a.store.access === 'only_owner' ? [] : [`store.${a.store.access}`];

@@ -1,5 +1,6 @@
-import type { Json } from '@xinu/proto';
-import type { Reader } from '../engine/rows.ts';
+import type { Json, JsonObject } from '@xinu/proto';
+import { type Reader, findRun } from '../engine/rows.ts';
+import type { Run } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
 import {
@@ -11,20 +12,72 @@ import {
   botOfAccess,
   countingAccess,
   isAccessKey,
+  isWideAccess,
+  ownKey,
 } from './access-items.ts';
 import { isImported } from './correspondents.ts';
 import { accessManifest } from './registries.ts';
+import { modeOf } from './settings.ts';
 import { type ItemInForce, findItem, itemsInForce } from './signed-items.ts';
 import type { Access, RecipientKind } from './types.ts';
 
-/** The digest that the owner signed for this bot, or null: this bot asks first. Read at every use (R-265). */
-export function signedAccess(r: Reader, bot: string): string | null {
-  const item =
-    findItem(r, 'thing_setting', `${bot}.${FULL_ACCESS}`) ?? findItem(r, 'thing_setting', FULL_ACCESS);
-  if (item === null) return null;
-  const said = countingAccess(item.key, item.value, item.trust) as AccessValue;
-  return said === ASK_FIRST ? null : said.manifest;
+/** What counts for this bot now: its own choice, else that of every bot. Null: nobody ever chose. Read at every use (R-265). */
+export function choiceOf(r: Reader, bot: string): AccessValue | null {
+  const item = findItem(r, 'thing_setting', ownKey(bot)) ?? findItem(r, 'thing_setting', FULL_ACCESS);
+  return item === null ? null : (countingAccess(item.key, item.value, item.trust) as AccessValue);
 }
+/** What counts for a run and for each one above it, so that no bot works through another (R-536). */
+export function choicesAbove(r: Reader, run: Pick<Run, 'bot' | 'parentId'>): (AccessValue | null)[] {
+  const all = [choiceOf(r, run.bot)];
+  for (let up = run.parentId; up !== undefined;) {
+    const parent = findRun(r, up);
+    if (parent === null) return [...all, ASK_FIRST];
+    all.push(choiceOf(r, parent.bot));
+    up = parent.parentId;
+  }
+  return all;
+}
+/** "Ask first" holds whatever the mode of the bot is, and so does a choice whose signature has ended. */
+export const isHeldToAsk = (r: Reader, run: Pick<Run, 'bot' | 'parentId'>): boolean =>
+  choicesAbove(r, run).includes(ASK_FIRST);
+
+/** Whether a bot does things without a word: by its mode, and never against "Ask first". */
+export const worksByMode = (r: Reader, run: Pick<Run, 'bot' | 'parentId'>): boolean =>
+  modeOf(r, run.bot) === 'run_everything' && !isHeldToAsk(r, run);
+
+/** The bots with a choice of their own that is wide. One tap on "Ask first" for every bot takes these back too. */
+export const botsWithOwn = (r: Reader): string[] =>
+  itemsInForce(r, 'thing_setting').flatMap((i) => {
+    const bot = isAccessKey(i.key) ? botOfAccess(i.key) : null;
+    return bot !== null && isWideAccess(i.value) ? [bot] : [];
+  });
+
+/** What a choice comes to now. `other_version`: signed for a list that this build does not have, so it turns nothing on. */
+export type AccessHolds = 'none' | 'ask_first' | 'full' | 'other_version';
+function holdsNow(said: AccessValue | null): { holds: AccessHolds; news: boolean } {
+  if (said === null || said === ASK_FIRST) return { holds: said ?? 'none', news: false };
+  const manifest = accessManifest();
+  if (manifest?.byDigest(said.manifest) === undefined) return { holds: 'other_version', news: false };
+  return { holds: 'full', news: manifest.added(said.manifest).length > 0 };
+}
+/** What the page "Full access" says, for every bot and for each one that is there. The app adds nothing to it. */
+export function accessNow(r: Reader, bots: readonly string[]): JsonObject {
+  const manifest = accessManifest()?.current();
+  const every = findItem(r, 'thing_setting', FULL_ACCESS);
+  return {
+    manifest: manifest?.digest ?? null,
+    // Whether what it turns on reaches anybody but the owner. As long as nothing does, no message goes out by itself.
+    reaches: manifest?.manifest.on.some((x) => x.kind === 'operation' && x.reach === 'others') ?? false,
+    every: holdsNow(
+      every === null ? null : (countingAccess(every.key, every.value, every.trust) as AccessValue),
+    ),
+    bots: bots.map((bot) => ({
+      ...{ bot, own: findItem(r, 'thing_setting', ownKey(bot)) !== null },
+      ...holdsNow(choiceOf(r, bot)),
+    })),
+  };
+}
+
 export function sendChoice(r: Reader, kind: RecipientKind): 'show' | 'send' {
   const item = findItem(r, 'thing_setting', `send.${kind}`);
   return item !== null && countingAccess(item.key, item.value, item.trust) === 'send' ? 'send' : 'show';
@@ -66,8 +119,8 @@ export function olderChoices(r: Reader): { key: string; from: string }[] {
 
 /** Accepted risks 23, 25 and 26 in words (04-security.md, section 6). */
 const RISKS = [
-  'Accepted risk 23: text from outside can fool a bot into changing your own things, or into a message to people you set to "send". The list "Done for you" shows what was done, and Undo cannot call back a message.',
-  'Accepted risk 25: programs that a bot writes run on this Mac in a closed workspace without you reading them.',
+  'Accepted risk 23: text from outside can fool a bot into changing your own things, or into a message to people you set to "send". The list "Done for you" shows what was done, and Undo brings your files back for at least 7 days, but cannot call back a message.',
+  'Accepted risk 25: programs that a bot writes and runs itself run on this Mac in a closed workspace without you reading them. A script, a Makefile or a package.json that it writes into your folders runs outside of that, with all your rights, once you or a program of yours starts it.',
   'Accepted risk 26: a message can steer the answer that its own sender gets. For money and promises code looks for a list of words, so "no amount or commitment was detected" does not mean that there is none.',
 ];
 const PEOPLE: Record<RecipientKind, string> = {
@@ -114,7 +167,10 @@ export class StoredAccess implements Access {
     this.#store = store;
   }
   on(bot: string): boolean {
-    return this.#store().readTx((r) => signedAccess(r, bot)) !== null;
+    return this.#store().readTx((r) => {
+      const said = choiceOf(r, bot);
+      return said !== null && said !== ASK_FIRST;
+    });
   }
   choice(kind: RecipientKind): 'show' | 'send' {
     return this.#store().readTx((r) => sendChoice(r, kind));

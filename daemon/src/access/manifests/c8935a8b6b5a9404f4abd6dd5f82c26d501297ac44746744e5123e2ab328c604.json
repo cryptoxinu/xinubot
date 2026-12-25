@@ -407,6 +407,10 @@
       "rule": "R-154"
     },
     {
+      "what": "starts_itself",
+      "rule": "R-535"
+    },
+    {
       "what": "other_space",
       "rule": "R-154"
     },

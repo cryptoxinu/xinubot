@@ -14,8 +14,9 @@ const GIVEN: readonly string[] = ['ok', 'not_needed'];
  * The owner gives each in the window of Xinu Host. A switch that is off there is their choice and no gap.
  */
 export function permissionsRow(manifest: Manifest, health: HealthResult | null): Row {
-  if (health === null) return next('Xinu Host on the Mac does not answer. Open it there.');
   const wanted = manifest.on.flatMap((r) => (r.kind === 'namespace' && r.machines !== 'node' ? [r] : []));
+  if (wanted.length === 0) return { state: 'done' };
+  if (health === null) return next('Xinu Host on the Mac does not answer. Open it there.');
   const missing = wanted.filter(({ namespace }) => {
     const seen = health.namespaces.find((n) => n.name === namespace);
     return seen === undefined || !GIVEN.includes(seen.permission);

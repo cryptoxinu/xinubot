@@ -99,6 +99,7 @@ export interface Labels {
   private: boolean;
   untrusted: boolean;
   privateSources: string[];
+  ownFiles?: boolean;
 }
 
 export interface Attachment {
@@ -2013,6 +2014,7 @@ export interface ProposalCard {
   diffBlob?: Sha256;
   contradicts?: string;
   oneLine?: string;
+  fullAccess?: boolean;
 }
 
 /** replaces is the id of the grant that ends. */

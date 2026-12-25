@@ -2,6 +2,7 @@ import type {
   AuditHead,
   AuditPage,
   Json,
+  JsonObject,
   Operation,
   OwnerSigned,
   PolicyConfirmRequest,
@@ -22,9 +23,10 @@ import type { Logger } from '../log.ts';
 import type { AuditSink, CallContext, Clock } from '../ports.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { Row, Tx } from '../store/index.ts';
+import { accessNow } from './access.ts';
 import { type PolicyChanges, policyVersion } from './changes.ts';
 import { checkGrant, readGrant } from './grants.ts';
-import { accessManifest, folderPlace } from './registries.ts';
+import { folderPlace } from './registries.ts';
 import type { Renewal } from './renewal.ts';
 import { hostMayApprove, isBroken, itemsInForce, limitKey } from './signed-items.ts';
 import type { FoundPlace } from './staging.ts';
@@ -55,7 +57,11 @@ export function mountPolicy(o: RouteParts): void {
   mount<RouteInput, Json>('GET /policy', {
     handle(t, _, c) {
       const seen = new Visibility(t, c.deviceId);
-      return ok(policyOf(t, o.changes, o.clock.now(), (id) => seen.shows('proposalId', id)));
+      const sees = (id: string): boolean => seen.shows('proposalId', id);
+      return ok({
+        ...policyOf(t, o.changes, o.clock.now(), sees),
+        fullAccess: accessNow(t, o.changes.bots(t)),
+      });
     },
   });
 
@@ -231,7 +237,7 @@ function countsNow(r: Reader, row: Row, now: number): { counts: boolean; why?: s
 }
 
 /** What is in force and what waits, for the screen "Rules and grants". */
-function policyOf(r: Reader, changes: PolicyChanges, now: number, sees: (id: string) => boolean): Json {
+function policyOf(r: Reader, changes: PolicyChanges, now: number, sees: (id: string) => boolean): JsonObject {
   const items = itemsInForce(r).map((i) => {
     const { id, kind, key, value, since, revision, trust } = i;
     const why = trust === false ? 'unsigned' : 'signer_or_restore';
@@ -270,8 +276,6 @@ function policyOf(r: Reader, changes: PolicyChanges, now: number, sees: (id: str
   const all = {
     ...{ policyVersion: policyVersion(r), epoch: epochOf(r), hostApproval: hostMayApprove(r) },
     ...{ items, grants, denials, pending: changes.waiting(r, sees) },
-    // What a device names when it asks for full access. The sheet then shows it in words.
-    fullAccess: { manifest: accessManifest()?.current().digest ?? null },
   };
-  return JSON.parse(canonicalJson(all)) as Json;
+  return JSON.parse(canonicalJson(all)) as JsonObject;
 }

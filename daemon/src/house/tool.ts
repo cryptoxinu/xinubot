@@ -1,9 +1,9 @@
 import type { HouseSetting, JsonObject, Labels, MessageBlock } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
-import type { Reader } from '../engine/rows.ts';
+import { type Reader, readRun } from '../engine/rows.ts';
 import { EffectNotApplied } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
-import { modeOf } from '../policy/settings.ts';
+import { worksByMode } from '../policy/access.ts';
 import { saidIn } from '../runtime/history.ts';
 import { messageParts } from '../runtime/input.ts';
 import type { Store } from '../store/index.ts';
@@ -105,7 +105,7 @@ export function houseTool(p: HouseToolParts): Tool {
 
   /** Whether the parts are listed first, with "Do it" (rule 24). */
   function asksFirst(r: Reader, op: string, targets: readonly Target[], ctx: ToolContext): boolean {
-    if (op !== 'act' || !ctx.attended || modeOf(r, ctx.bot) === 'run_everything') return false;
+    if (op !== 'act' || !ctx.attended || worksByMode(r, readRun(r, ctx.runId))) return false;
     if (targets.length > MOST_AT_ONCE) return true;
     const named = namedIn(house, r, ownWords(r, ctx.runId));
     return targets.some((x) => !named.has(x.part));

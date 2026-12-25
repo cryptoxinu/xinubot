@@ -141,13 +141,15 @@ test('manifest.never: each row that full access never turns on still asks, is bl
       return await answer(call());
     },
   };
+  // With the real tool for files: `access.starts` in `test/tools/full-access.test.ts`.
+  const elsewhere = 'starts_itself';
   assert.deepEqual(
-    Object.keys(cases).sort(),
+    [...Object.keys(cases), elsewhere].sort(),
     PRESENT.never.map((n) => n.what).sort(),
     'every row has its case',
   );
   const x = await full(t);
-  for (const { what } of PRESENT.never) {
+  for (const what of Object.keys(cases)) {
     if (what !== 'always_ask') assert.equal(await x.answer(x.call()), 'allow', `before ${what}`);
     assert.match(await (cases[what] ?? assert.fail(what))(x), /^(ask|block)$/, what);
   }

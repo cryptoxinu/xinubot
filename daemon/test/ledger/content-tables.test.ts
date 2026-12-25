@@ -43,7 +43,7 @@ const GOES: Record<string, Record<string, string>> = {
   // The tables came with other lanes, and the list of what L12 purges names them at its join.
   'the screens of a talk and the versions of files that were kept in it (L12, by its list of rows)': {
     ...{ views: 'title body name', view_revs: 'body change', view_state: 'state' },
-    kept_files: 'path temporary old_blob',
+    kept_files: 'path moved_to temporary old_blob',
   },
   'the house (L92a, its own rows in the list of L12)': {
     ...{ house: 'name place_label lat_tenths lon_tenths tz', house_rooms: 'name', house_links: 'name' },

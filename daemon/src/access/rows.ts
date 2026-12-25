@@ -68,6 +68,7 @@ const NEVER: NeverRow[] = [
   { what: 'vault', rule: 'R-195' },
   { what: 'connect', rule: 'R-154' },
   { what: 'delete_for_good', rule: 'R-154' },
+  { what: 'starts_itself', rule: 'R-535' },
   { what: 'other_space', rule: 'R-154' },
   { what: 'house_guarded', rule: 'R-477' },
   // They go by the mode of the bot. A lane of the house moves them to `on` once they state whose the parts are.

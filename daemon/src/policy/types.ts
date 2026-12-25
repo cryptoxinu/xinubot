@@ -101,7 +101,7 @@ export interface StoredFacts extends EffectFacts {
   audience?: Audience;
   /** Of a drafted message: its check passed the first time, and all else of SEC-177 holds. Missing: it goes out shown. */
   draftHolds?: boolean;
-  /** How many things it moves to the Trash, all that lies in them counted. */
+  /** How many things it moves to the Trash, or out of their place in a folder of the owner, all that lies in them counted. */
   trashes?: number;
   /** What it does, for the second judgement at dispatch. An action that keeps none counts as an external effect. */
   effect?: Effect | 'unknown';
@@ -210,6 +210,8 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.canShare === undefined ? {} : { canShare: p.canShare }),
     ...(p.reach === undefined ? {} : { reach: p.reach }),
     ...(p.keepsEarlier === undefined ? {} : { keepsEarlier: p.keepsEarlier }),
+    ...(p.plain === undefined ? {} : { plain: p.plain }),
+    ...(p.starts === undefined ? {} : { starts: p.starts }),
     ...(p.trashes === undefined ? {} : { trashes: p.trashes }),
     ...(p.draftHolds === undefined ? {} : { draftHolds: p.draftHolds }),
   };

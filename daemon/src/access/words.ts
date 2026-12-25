@@ -4,7 +4,10 @@ const TALK = 'Ask you things and show you cards, files and progress in your chat
 const VIEWS = 'Show you tables, charts and small screens it puts together, and change them';
 const TOOLS = 'Look up its own tools and skills, and use them';
 const FILES = 'Read, list and search the folders you opened';
-const CHANGE = 'Write, change, rename and move files in the folders you opened for writing';
+const CHANGE =
+  'Write and change files in the folders you opened for writing, also scripts, a Makefile or a package.json. Undo brings the earlier version back';
+const MOVE =
+  'Rename and move your files there, and put them into the Trash: up to 20 at once and 100 a day in all. Undo brings them back';
 const WEB = 'Search the web and read pages';
 const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
@@ -37,8 +40,8 @@ const ROWS: Readonly<Record<string, string>> = {
   'files.search': FILES,
   'files.write': CHANGE,
   'files.edit': CHANGE,
-  'files.move': CHANGE,
-  'files.trash': 'Move your files to the Trash, up to 20 at once and 100 a day',
+  'files.move': MOVE,
+  'files.trash': MOVE,
   'shell.run': 'Run commands in a closed workspace of its own. A package it has not used before still asks',
   'web.search': WEB,
   'web.x_search': WEB,
@@ -65,13 +68,15 @@ const NEVER: Readonly<Record<string, string>> = {
   money: 'Spending real money',
   vault: 'Using a login, card or paper in your vault that is set to "Ask me" or "Never"',
   connect: 'Installing something new, or connecting an account',
-  delete_for_good: 'Deleting anything for good',
+  delete_for_good: 'Deleting anything for good, or changing a file so that Undo could not bring it back',
+  starts_itself:
+    'Writing a file that starts by itself, such as a git hook, a task of an editor, a .command file or a login item',
   other_space: 'Taking something from one space to another',
   house_guarded: 'Locks, garage doors, alarms, valves and heating at home',
   'house.act': ACTS,
   'house.scene': ACTS,
   outside_text:
-    'What text from outside leads to, such as a web page or a mail, unless it stays with you and can be undone',
+    'What a bot wants to do after it has read a web page, a mail or a file from outside. Only plain documents, moves and the Trash go on',
   earlier_copy: 'Sending again when an earlier copy may have gone',
   failed_check: 'Sending a draft that failed its check twice',
   authority: 'Giving a bot more rights, or raising a limit',

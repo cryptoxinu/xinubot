@@ -116,7 +116,10 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   },
   // What stood in a file of the owner before a bot changed it. Its notice names the files, so they go together.
   {
-    ...{ name: 'kept_files.path kept_files.temporary kept_files.old_blob', table: 'kept_files' },
+    ...{
+      name: 'kept_files.path kept_files.moved_to kept_files.temporary kept_files.old_blob',
+      table: 'kept_files',
+    },
     ...{ kind: 'file', ids: 'kpt:', key: 'x.id', at: 'x.created_at', blobs: ['old_blob'] },
     goes: `SELECT 'kpt:' || id AS ref FROM kept_files WHERE card_id IN ${REFS} OR back_card IN ${REFS}
              OR run_id IN (SELECT run_id FROM messages WHERE id IN ${REFS})`,

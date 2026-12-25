@@ -60,11 +60,10 @@ export function sendTargetOf(target: JsonObject): SendTarget | null {
   return target as unknown as SendTarget;
 }
 
-/** An address in the form in which two are compared. The part before the sign is the receiver's to read. */
+/** An address in the form in which two are compared, without regard to capitals. An id of a service has no sign in it. */
 export function handleOf(handle: string): string {
   const plain = handle.trim().normalize('NFC');
-  const at = plain.lastIndexOf('@');
-  return at === -1 ? plain : plain.slice(0, at) + plain.slice(at).toLowerCase();
+  return plain.includes('@') ? plain.toLowerCase() : plain;
 }
 
 /** An entry that a mail program could read as two addresses, or as a name beside one, would hide who gets it. */

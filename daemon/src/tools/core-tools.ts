@@ -24,8 +24,10 @@ import { filesWriteTool, folderSubjects, touchedBy } from './files/files-write.t
 import { fileLinks, filesTool } from './files/files.ts';
 import { CHANGED, KeptFiles } from './files/kept.ts';
 import { type VolumeReader, WITHOUT_MODES, macVolumes } from './files/local-volume.ts';
+import { OutsideFiles, type Quarantined, macQuarantine } from './files/outside.ts';
 import type { FileParts } from './files/parts.ts';
 import { accessAt, placeFinder } from './files/place.ts';
+import { rescueCopies } from './files/rescue.ts';
 import { type ToTrash, macTrash } from './files/trash.ts';
 import { type Folders, StoredFolders } from './paths/folders.ts';
 import { FileGuard, type PathGuard, isIn } from './paths/guard.ts';
@@ -52,6 +54,7 @@ export function coreToolsModule(o: {
   toTrash?: ToTrash;
   /** For tests, which mount nothing and have no Xinu Host. */
   volumes?: VolumeReader;
+  quarantined?: Quarantined;
   helper?: Pick<Helper, 'call'>;
 }): DaemonModule {
   let kept: KeptFiles | null = null;
@@ -64,6 +67,7 @@ export function coreToolsModule(o: {
       const folders = new StoredFolders({ read, clock: h.clock, dataRoot: o.folder });
       const workspaces = new RunWorkspaces({
         ...{ dataRoot: o.folder, blobs: () => h.port('blobs'), store: () => h.store },
+        rescue: (runId, copies) => rescueCopies({ store: h.store, kept: keeper, toTrash }, runId, copies),
       });
       const guard = new FileGuard({
         ...{ dataRoot: o.folder, layers: (space) => folders.layers(space) },
@@ -74,7 +78,7 @@ export function coreToolsModule(o: {
       const host = (): Pick<Helper, 'call'> => o.helper ?? h.port('helper');
       const keeper = new KeptFiles({
         ...{ store: () => h.store, blobs: () => h.port('blobs'), clock: h.clock, log: h.log },
-        ...{ folders, guard, toTrash },
+        ...{ folders, guard, toTrash, folder: join(o.folder, 'kept') },
         async publish(p) {
           try {
             await host().call('system.file_publish', { ...p });
@@ -97,6 +101,9 @@ export function coreToolsModule(o: {
         addresses: (threadId) =>
           h.optional('addressRecord')?.addresses(threadId) ?? Promise.resolve(new Set<string>()),
         room: () => h.port('quotas').assertRoom('files'),
+        outside: new OutsideFiles({
+          ...{ store: () => h.store, clock: h.clock, quarantined: o.quarantined ?? macQuarantine },
+        }),
       };
       h.provide('workspace', workspaces);
       h.provide('pathGuard', guard);

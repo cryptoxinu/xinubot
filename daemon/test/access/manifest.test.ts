@@ -108,4 +108,6 @@ test('setup.row: next with the count, then done', () => {
   assert.match(said(health('ok', 'missing')), /^next: One permission is/);
   // Turned off by the owner at the Mac: that is their choice, and nothing is missing.
   assert.deepEqual(permissionsRow(m, health('ok', 'ok')), { state: 'done' });
+  // A list that names no permission has none to wait for, also while Xinu Host does not answer.
+  assert.deepEqual(permissionsRow(manifest(2, [row('read.1', 'read')]), null), { state: 'done' });
 });

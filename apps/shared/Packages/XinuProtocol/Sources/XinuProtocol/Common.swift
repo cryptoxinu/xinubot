@@ -259,12 +259,14 @@ public struct Labels: Codable, Sendable, Equatable {
   public var `private`: Bool
   public var untrusted: Bool
   public var privateSources: [String]
+  public var ownFiles: Bool?
 
-  public init(spaces: [Slug], `private`: Bool, untrusted: Bool, privateSources: [String]) {
+  public init(spaces: [Slug], `private`: Bool, untrusted: Bool, privateSources: [String], ownFiles: Bool? = nil) {
     self.spaces = spaces
     self.`private` = `private`
     self.untrusted = untrusted
     self.privateSources = privateSources
+    self.ownFiles = ownFiles
   }
 }
 

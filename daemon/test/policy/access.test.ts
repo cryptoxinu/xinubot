@@ -201,7 +201,8 @@ test('access.new_version: one card asks for what is new, once', async (t) => {
   p.tx((t) => p.port('policyChanges').offerAgain(t));
   const [card, ...more] = offer();
   assert.deepEqual([more.length, waiting(p).length], [0, 1]);
-  assert.match(card?.['oneLine'] as string, /can do more with full access/);
+  assert.equal(card?.['fullAccess'], true);
+  assert.match(card['oneLine'] as string, /can do more with full access/);
   assert.match(card?.['diff'] as string, /with what is new in this version:\n• Search the web/);
   assert.doesNotMatch(card?.['diff'] as string, /What stays off/);
   assert.equal(await answerOf(p, w), 'allow', 'what was signed before goes on');

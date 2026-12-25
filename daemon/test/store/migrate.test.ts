@@ -182,27 +182,39 @@ test('migrate.row_ids: a row that stays as it is cannot be moved by its hidden n
   });
 });
 
-test('migrate.written_to: an address that the owner had approved a send to stays known, at the account as it is', (t) => {
+test('migrate.written_to: an address that the owner had approved a send to stays known, unless the account is another since', (t) => {
   const all = shippedMigrations();
   const at = all.findIndex((m) => m.name.endsWith('_written_to.sql'));
   assert.ok(at > 0);
   const s = tempStore(t, { migrations: all.slice(0, at) });
-  const account = `acc_${'A'.repeat(26)}`;
+  const [account, anew] = [`acc_${'A'.repeat(26)}`, `acc_${'B'.repeat(26)}`];
   s.raw((db) => {
-    db.prepare(
+    const connect = db.prepare(
       `INSERT INTO accounts (id, space, kind, label, state, paused, identity_key, binding, generation, rev, config, created_at)
-       VALUES (?, 'work', 'mail', 'Mail', 'ok', 0, 'one', 3, 1, 1, '{}', 1)`,
-    ).run(account);
-    db.prepare(
+       VALUES (?1, 'work', 'mail', 'Mail', 'ok', 0, ?1, ?2, 1, 1, '{}', 1)`,
+    );
+    const wrote = db.prepare(
       `INSERT INTO contacts_sent (account_id, handle, first_confirmed_at, last_confirmed_at, count, created_at)
        VALUES (?, 'sam@known.example', 5, 9, 2, 5)`,
-    ).run(account);
+    );
+    for (const [id, binding] of [
+      [account, 1],
+      [anew, 3],
+    ] as const) {
+      connect.run(id, binding);
+      wrote.run(id);
+    }
   });
   s.close();
   tempStore(t, { dir: s.dir }).raw((db) => {
-    const { binding, owner_send_at, sent_import_at, bot_send_at, count } =
-      db.prepare('SELECT * FROM contacts_sent').get() ?? {};
-    assert.deepEqual([binding, owner_send_at, sent_import_at, bot_send_at, count], [3, 5, null, null, 2]);
+    const [row = {}, ...more] = db.prepare('SELECT * FROM contacts_sent').all();
+    const { binding, owner_send_at, sent_import_at, bot_send_at, count } = row;
+    assert.deepEqual(
+      [row['account_id'], more],
+      [account, []],
+      'nobody can say at which mailbox the other was',
+    );
+    assert.deepEqual([binding, owner_send_at, sent_import_at, bot_send_at, count], [1, 5, null, null, 2]);
   });
 });
 

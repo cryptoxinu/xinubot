@@ -5,7 +5,7 @@ import type { ToolContext, ToolResult } from '../types.ts';
 import { readBlob } from '../stored.ts';
 import { MAX_READ_BYTES, readWhole, sha256 } from './hash.ts';
 import { pictureType, unreadKind } from './kinds.ts';
-import { type FileParts, type Known, facts, knownOf, nameOf, readable } from './parts.ts';
+import { type FileParts, type Known, facts, knownAt, nameOf, readable } from './parts.ts';
 
 export interface ReadArgs {
   path: string;
@@ -41,7 +41,7 @@ interface Bytes {
 async function onDisk(p: FileParts, path: string, ctx: ToolContext): Promise<Bytes> {
   const at = readable(p, path, ctx.runId);
   const { data } = await readWhole(at.real);
-  return { name: nameOf(at), data, known: knownOf(p, at, sha256(data), ctx.runId) };
+  return { name: nameOf(at), data, known: await knownAt(p, at, sha256(data), ctx.runId) };
 }
 
 async function kept(p: FileParts, digest: string, ctx: ToolContext): Promise<Bytes> {

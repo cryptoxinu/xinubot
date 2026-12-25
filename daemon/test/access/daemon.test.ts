@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ApprovalCard, JsonObject } from '@xinu/proto';
@@ -14,10 +14,13 @@ import type { Turn } from '../support/scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 const onOneDisk = (m: DaemonModule, root: string): DaemonModule =>
-  m.name === 'core-tools' ? coreToolsModule({ folder: root, volumes: oneDisk() }) : m;
-const files = (args: JsonObject): Turn => ({
-  events: [{ tool_call: { name: 'files_write', args } }, { stop: 'tool_calls' }],
+  m.name === 'core-tools'
+    ? coreToolsModule({ folder: root, volumes: oneDisk(), quarantined: () => Promise.resolve(false) })
+    : m;
+const calls = (name: string, args: JsonObject): Turn => ({
+  events: [{ tool_call: { name, args } }, { stop: 'tool_calls' }],
 });
+const files = (args: JsonObject): Turn => calls('files_write', args);
 const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 const approvals = (d: WholeDaemon): number => d.rows("SELECT id FROM cards WHERE kind = 'approval'").length;
 
@@ -62,6 +65,41 @@ function folder(t: TestContext): string {
 }
 const script = (path: string, n: number): JsonObject => ({ op: 'write', path, content: `echo ${n}\n` });
 
+test('access.day_a: the bot looks at the folder, reads and searches it, then tidies it, with 0 questions', async (t) => {
+  const at = folder(t);
+  const path = (name: string): string => join(at, name);
+  writeFileSync(path('list.sh'), 'echo 1\n');
+  writeFileSync(path('old.txt'), 'of last year\n');
+  const d = await wholeDaemon(
+    t,
+    [
+      calls('files', { op: 'list', path: at }),
+      calls('files', { op: 'read', path: path('list.sh') }),
+      calls('files', { op: 'search', path: at, query: 'last year' }),
+      files({ ...script(path('list.sh'), 2), expectedSha256: sha256Hex('echo 1\n') }),
+      files({ op: 'move', from: path('list.sh'), to: path('tools/list.sh') }),
+      files({ op: 'trash', paths: [path('old.txt')] }),
+      says('It is done.'),
+    ],
+    { swap: onOneDisk },
+  );
+  assert.equal(await d.host.need('core-tools'), 'ready');
+  await openFolder(d, at);
+  await turnOn(d);
+  assert.equal(await d.ask(await d.thread(), 'Tidy my papers.'), 'succeeded');
+  assert.equal(approvals(d), 0);
+  assert.deepEqual([readdirSync(at), readFileSync(path('tools/list.sh'), 'utf8')], [['tools'], 'echo 2\n']);
+
+  // One press on the button of the notice, over HTTP, and all three are as they were.
+  const [notice] = d.rows(
+    "SELECT id, body FROM cards WHERE kind = 'notice' AND json_extract(body, '$.code') = 'files_changed'",
+  );
+  assert.match(String(notice?.['body']), /"actions":\["undo","ack"\]/);
+  await d.phone.change('POST', `/cards/${String(notice?.['id'])}/answer`, { answer: { action: 'undo' } });
+  await until('the files are back', () => existsSync(path('old.txt')) && existsSync(path('list.sh')));
+  await until('the first version, too', () => readFileSync(path('list.sh'), 'utf8') === 'echo 1\n');
+});
+
 test('access.daemon: one signature and the bot works without a question; one tap and it asks again', async (t) => {
   const at = folder(t);
   const path = (name: string): string => join(at, name);
@@ -84,7 +122,7 @@ test('access.daemon: one signature and the bot works without a question; one tap
   assert.equal(approvals(d), 1);
 
   const sheet = await turnOn(d);
-  assert.match(sheet, /^• Write, change, rename and move files in the folders you opened for writing$/m);
+  assert.match(sheet, /^• Write and change files in the folders you opened for writing, also scripts/m);
   assert.match(sheet, /^• Spending real money$/m);
   assert.equal(await d.ask(await d.thread(), 'Make me a script and tidy up.'), 'succeeded');
   assert.equal(approvals(d), 1, 'three steps and no question');

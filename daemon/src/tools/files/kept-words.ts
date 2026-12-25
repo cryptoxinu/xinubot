@@ -1,5 +1,6 @@
 import { visible } from '../../policy/odd-characters.ts';
 import type { Folder } from '../paths/folders.ts';
+import { isIn } from '../paths/guard.ts';
 
 export type State = 'kept' | 'written' | 'crossed' | 'undo' | 'undone' | 'left';
 /** Why a file is not back yet, or was left as it is. */
@@ -8,7 +9,12 @@ export interface Row {
   id: number;
   runId: string;
   folderId: string;
+  kind: 'change' | 'move' | 'made' | 'trash';
   path: string;
+  /** Of a move. */
+  movedTo: string | null;
+  /** Of what went to the Trash: the size of the copy that is kept. */
+  bytes: number;
   temporary: string | null;
   oldBlob: string | null;
   newDigest: string;
@@ -28,6 +34,8 @@ const NAMED = 5;
 
 const WHY = {
   edited: 'It was changed since.',
+  moved: 'It was moved since.',
+  taken: 'Something else is in its old place now.',
   gone: 'It is not there now.',
   no_room: 'There was no room on the disk.',
   away: 'Its folder is not there now.',
@@ -45,23 +53,35 @@ export interface WordParts {
 }
 
 /** The files by the name that the owner gave their folder. */
-function names(rows: readonly Row[], { folders }: WordParts): string {
-  const all = [...new Map(rows.map((r) => [r.path, r])).values()].map(({ path, folderId }) => {
-    const folder = folders.find((f) => f.id === folderId);
-    return visible(folder === undefined ? path : `${folder.label}${path.slice(folder.path.length)}`);
-  });
+function nameAt(path: string, { folders }: WordParts, folderId?: string): string {
+  // The innermost one, where one folder that the owner opened lies in another.
+  const folder =
+    folders.find((f) => f.id === folderId) ??
+    folders.filter((f) => isIn(path, f.path)).sort((a, b) => b.path.length - a.path.length)[0];
+  return visible(folder === undefined ? path : `${folder.label}${path.slice(folder.path.length)}`);
+}
+const names = (rows: readonly Row[], p: WordParts): string =>
+  listed([...new Map(rows.map((r) => [r.path, nameAt(r.path, p, r.folderId)])).values()]);
+const moves = (rows: readonly Row[], p: WordParts): string =>
+  listed(rows.map((r) => `${nameAt(r.path, p, r.folderId)} to ${nameAt(r.movedTo ?? r.path, p)}`));
+function listed(all: readonly string[]): string {
   const more = all.length - NAMED;
   return more > 0 ? `${all.slice(0, NAMED).join(', ')} and ${more} more` : all.join(', ');
 }
 
 function changes(rows: readonly Row[], p: WordParts): string {
   const crossed = rows.filter((r) => r.state === 'crossed');
-  const sure = rows.filter((r) => r.state !== 'crossed');
+  const placed = rows.filter((r) => r.state !== 'crossed');
+  const moved = placed.filter((r) => r.kind === 'move');
+  const trashed = placed.filter((r) => r.kind === 'trash');
+  const sure = placed.filter((r) => r.kind === 'change' || r.kind === 'made');
   const made = new Set(sure.filter((r) => r.oldBlob === null).map((r) => r.path));
   const [edited, isNew] = [sure.filter((r) => !made.has(r.path)), sure.filter((r) => made.has(r.path))];
   return [
     ...(edited.length === 0 ? [] : [`Changed ${names(edited, p)}.`]),
     ...(isNew.length === 0 ? [] : [`Made ${names(isNew, p)}.`]),
+    ...(moved.length === 0 ? [] : [`Moved ${moves(moved, p)}.`]),
+    ...(trashed.length === 0 ? [] : [`Moved to the Trash: ${names(trashed, p)}.`]),
     ...(crossed.length === 0
       ? []
       : [`${names(crossed, p)} got another change while Xinu Bot was at it. See whether all is well there.`]),
@@ -117,7 +137,9 @@ const DAY = (timeZone: string) => ({ timeZone, day: 'numeric', month: 'short' })
 export function backText(rows: readonly Row[], p: WordParts): string {
   const [left, waits] = [rows.filter((r) => r.state === 'left'), rows.filter((r) => r.state === 'undo')];
   const others = new Set([...left, ...waits].map((r) => r.path));
-  const back = rows.filter((r) => r.state === 'undone' && !others.has(r.path));
+  const undone = rows.filter((r) => r.state === 'undone' && !others.has(r.path));
+  // Where it had been moved to is no place of it any more.
+  const back = undone.filter((r) => !undone.some((m) => m.movedTo !== null && isIn(r.path, m.movedTo)));
   const because = (what: string, some: readonly Row[]): string[] =>
     [...new Set(some.map((r) => r.why ?? 'failed'))].map((why) => {
       const its = some.filter((r) => (r.why ?? 'failed') === why);
@@ -125,6 +147,7 @@ export function backText(rows: readonly Row[], p: WordParts): string {
     });
   return [
     ...(back.length === 0 ? [] : [`As before: ${names(back, p)}.`]),
+    ...(back.some((r) => r.kind === 'trash') ? ['What is in the Trash stays there too.'] : []),
     ...because('Left as it is', left),
     ...because('Not back yet', waits),
     ...(waits.length === 0 ? [] : [AGAIN]),

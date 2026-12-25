@@ -24,6 +24,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   'memory_due',
   ...['recall_log', 'tasks', 'automations', 'occurrences', 'deliveries', 'system_jobs'],
   ...['collections', 'records', 'record_history', 'accounts', 'telegram_messages', 'folders', 'cursors'],
+  // Without it what a bot saved out of the web would pass for the owner's own after a restore.
+  'outside_files',
   ...['model_choices', 'model_changes', 'views', 'view_revs', 'view_state'],
   ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
   ...['house_seen', 'house_state', 'house_log', 'house_days'],
@@ -52,6 +54,8 @@ export const PATHS: Readonly<Record<string, PathUse>> = {
   'ledger/revocations.jsonl': 'alone',
   'workspaces/<run>/': { out: 'scratch of a run' },
   'quarantine/': { out: 'downloads nobody trusts' },
+  // The owner was promised them for 30 days. A restore ends the offer of Undo.
+  'kept/<row>/': { out: 'copies of what went to the Trash, for a short time' },
   'extensions/<id>/<digest>/': { out: 'installed again' },
   'profiles/<space>/': { out: 'live sessions; the owner signs in again' },
   'runtimes/': { out: 'installed again' },

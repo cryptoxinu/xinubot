@@ -6,6 +6,7 @@ import { isFirstContact } from './correspondents.ts';
 import type { DuplicateRule } from './duplicates.ts';
 import { floorSentence } from './floor.data.ts';
 import { oddCharacters, visible } from './odd-characters.ts';
+import { OUTSIDE } from '../tools/labels.ts';
 import type { LabelStore, StoredFacts } from './types.ts';
 
 /** Words of a tool, a server or a sender are cut here in a sentence of the card. */
@@ -18,6 +19,7 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   'mode.computer': 'This app could reach somebody, or what the bot read could have steered it.',
   other_space: 'This looks into an account of another space.',
   unattended_cap: 'Nobody was there, so this asks.',
+  ask_first: 'You chose "Ask first", so this asks whatever its mode is.',
   cli_cap: 'A command line had a word in this chat, so everything with an effect outside asks.',
   'full_access.show.kind.known': 'You want to see messages to people you have written to first.',
   'full_access.show.kind.wrote_first': 'You want to see messages to people who wrote to you first.',
@@ -25,6 +27,8 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   'full_access.show.kind.group': 'This goes to a group, and you want to see that first.',
   'full_access.show.kind.public': 'This is public, and you want to see that first.',
   'full_access.show.kind.site': 'This goes to a site, and you want to see that first.',
+  'full_access.asks.not_kept': 'This cannot be undone.',
+  'full_access.asks.starts': 'Something could start this file by itself.',
   'full_access.show.draft': 'The draft did not pass every check, so you see it first.',
   'full_access.show.text': 'You have not signed for texts to this person, so this asks.',
   'grant.limit': 'A grant fits, but its limit is reached.',
@@ -118,7 +122,7 @@ export function wordsFor(
   a: Action,
   o: { text: string | null; asked: readonly string[]; sources: ReturnType<LabelStore['read']>['sources'] },
 ): Said {
-  const source = o.sources.find((s) => s.label === 'untrusted');
+  const source = broughtBy(o.sources);
   const others = [
     ...[a.tool, a.operation, a.facts.typed?.origin ?? '', a.facts.sink?.names ?? ''],
     ...[...a.labels.privateSources, source?.tool ?? '', source?.stepId ?? ''],
@@ -150,13 +154,17 @@ export function wordsFor(
   };
 }
 
+/** What brought text from outside, before what was only read in the owner's own folders. */
+const broughtBy = <S extends { label: string }>(sources: readonly S[]): S | undefined =>
+  sources.find((s) => s.label === OUTSIDE) ?? sources.find((s) => s.label === 'untrusted');
+
 /** What a run has read from outside, for every card that asks the owner for a yes. Empty when there is nothing. */
 export function taintIn(
   labels: Pick<Labels, 'untrusted'>,
   sources: ReturnType<LabelStore['read']>['sources'],
 ): { taintSource?: string } {
   if (!labels.untrusted) return {};
-  const source = sources.find((s) => s.label === 'untrusted');
+  const source = broughtBy(sources);
   return {
     taintSource:
       source === undefined
