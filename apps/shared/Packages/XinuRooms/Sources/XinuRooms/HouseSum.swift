@@ -146,7 +146,9 @@ extension HouseSum {
   /// by this one order, and so does the line of the server (`sentence.ts`).
   var worries: [Worry] {
     let others = parts.filter { $0.kind != .lock }
-    let isBlank = { (part: HousePart) in part.isBlank && (part.answers || part.reach == .unconfirmed) }
+    let isBlank = { (part: HousePart) in
+      part.isBlank && (part.answers || part.reach == .unconfirmed)
+    }
     let isUnsure = { (part: HousePart) in part.reach == .unconfirmed && !part.isBlank }
     let isSilent = { (part: HousePart) in part.reach == .noAnswer && part.isEntry }
     let isLockBlank = locks.contains(where: isBlank)

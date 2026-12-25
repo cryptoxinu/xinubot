@@ -139,14 +139,15 @@ public final class RoomsModel {
   /// What stands beside the rooms: devices that have not said yet what they are.
   var bare: [HouseDevice] { view?.bare ?? [] }
 
-  /// The things for the strip on Home: what a tap can switch, in the order of the rooms. What is to be left alone is
-  /// never one tap away.
+  /// The things for the strip on Home: what a tap can switch, first those that the owner uses most and then in the order
+  /// of the rooms. What is to be left alone is never one tap away.
   public var often: [HousePart] {
     let all = rooms.flatMap(\.parts)
     let switches = all.filter {
       !$0.isGuarded && !$0.leaveAlone && ($0.moves(.power) || $0.moves(.cover))
     }
-    return Array(switches.prefix(4))
+    let used = (view?.often ?? []).compactMap { id in switches.first { $0.id == id } }
+    return Array((used + switches.filter { !used.contains($0) }).prefix(4))
   }
 
   // MARK: Following
@@ -177,6 +178,7 @@ public final class RoomsModel {
     switch news {
     case .linked: link(isLive: true, anew: true)
     case .changed: read()
+    case .doubtful: opens()
     case .now(let now, let at):
       for part in now.parts { take(part, at: at) }
       if now.again == true { read() }
@@ -196,11 +198,12 @@ public final class RoomsModel {
     }
   }
 
-  /// For a page that opens: what is on it is of now, or says that it is not.
+  /// For a page that opens, an app that comes to the front and a line that may be dead: what is shown is of now, or says
+  /// that it is not.
   func opens() {
     guard isLinked, now().timeIntervalSince(lastRead) > Self.readEnd else { return }
     age()
-    read()
+    if reading == nil { read() }
   }
 
   /// Without a word of the whole house within a moment, all of it is shown as it was.

@@ -231,6 +231,27 @@ import XinuSync
     #expect(house.look("Big lamp").line == "Off")
   }
 
+  /// The line is dead and has not said so. A ping that is late is enough to ask, and without an answer it "was" so.
+  @Test func aLineThatMayBeDeadIsAsked() async throws {
+    let house = try await open()
+    house.host.say(.doubtful)
+    try await Task.sleep(for: .milliseconds(30))
+    #expect(house.host.reads == 1, "read a moment ago")
+    house.watch.now += 16
+    house.host.holdsReads = true
+    house.host.say(.doubtful)
+    try await eventually("asked") { house.host.reads == 2 }
+    house.host.say(.doubtful)
+    try await eventually("a wait") { house.clock.waits == [RoomsModel.grace] }
+    #expect(house.look("Front door").line == "Locked")
+    house.clock.pass(RoomsModel.grace)
+    try await eventually("old") { house.look("Front door").line == "Was locked at 19:10" }
+    #expect(house.look("Big lamp").line == "Was on · 62% at 19:10")
+    house.host.holdsReads = false
+    try await eventually("of now") { house.look("Front door").line == "Locked" }
+    #expect(house.host.reads == 2)
+  }
+
   /// What the stream says while the house is being read may be newer than the answer.
   @Test func nothingIsLostWhileTheHouseIsRead() async throws {
     let house = try await open()

@@ -1,3 +1,4 @@
+import Foundation
 import XinuProtocol
 
 /// What the house says of itself in words. Every one of them is made here, from what the parts have told.
@@ -164,7 +165,8 @@ enum HouseWords {
     let names = parts.prefix(named).map(thing)
     let more = parts.count - named
     return list(
-      names.prefix(1) + names.dropFirst().map { $0.hasPrefix("The ") ? "the \($0.dropFirst(4))" : $0 }
+      names.prefix(1)
+        + names.dropFirst().map { $0.hasPrefix("The ") ? "the \($0.dropFirst(4))" : $0 }
         + (more > 0 ? ["\(more) more"] : []))
   }
   private static let named = 3
@@ -212,6 +214,34 @@ extension HouseWords {
       return value.fields["play"]?.word.map(capital)
         ?? "Volume \(value.fields["volume"]?.whole ?? 0)%"
     default: return value.word.map(capital) ?? ""
+    }
+  }
+}
+
+extension HouseUndo {
+  /// What "Undo" goes back to, where the owner cannot have seen it: a thing that does not tell by itself was read long
+  /// before the act. "Undo goes back to what was last heard: Big lamp off, at 14:02." Nil when all of it was known.
+  public func old(of parts: [HouseCardPart], time: HouseTime = HouseTime(now: .now)) -> String? {
+    let old = Dictionary(grouping: before.filter { $0.at != nil }, by: \.part)
+    guard !old.isEmpty else { return nil }
+    let lead = "Undo goes back to what was last heard"
+    let named = parts.compactMap { part in old[part.id].flatMap(Self.word).map { (part, $0) } }
+    guard named.count == old.count, named.count <= 3 else {
+      return "\(lead) of \(old.count == 1 ? "1 thing" : "\(old.count) things")."
+    }
+    let words = named.map { part, word in
+      "\(part.name) \(HouseWords.done(word.setting).lowercased()), \(time.at(word.at))"
+    }
+    return "\(lead): \(words.joined(separator: "; "))."
+  }
+
+  /// One word for a thing: that it was off, or else how much of it was on.
+  private static func word(_ all: [HouseBefore]) -> (setting: HouseSetting, at: Millis)? {
+    let word =
+      all.first { $0.ability == .power && $0.value.word == "off" }
+      ?? all.first { $0.ability == .level } ?? all.first { $0.ability != .power } ?? all.first
+    return word.flatMap { word in
+      word.at.map { (HouseSetting(ability: word.ability, value: word.value), $0) }
     }
   }
 }

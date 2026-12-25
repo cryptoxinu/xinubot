@@ -44,7 +44,8 @@ extension HousePart {
   }
   /// Not all the way shut by its own word, or on its way.
   var isOpen: Bool {
-    [.garage, .gate].contains(kind) ? position.map { $0 > 0 || isMoving } ?? false : contact == false
+    [.garage, .gate].contains(kind)
+      ? position.map { $0 > 0 || isMoving } ?? false : contact == false
   }
 
   /// Whether it has said that what was asked of it is so.

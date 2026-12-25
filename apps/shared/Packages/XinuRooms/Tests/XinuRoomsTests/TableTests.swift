@@ -71,7 +71,9 @@ extension CertaintyTests {
       ] {
         #expect(line.hasPrefix(safe) == isSafe, "\(at), \(surface): \(line)")
         if !isKnown {
-          let isOpenAbout = ["Was ", "Not known", "No answer since "].contains { line.hasPrefix($0) }
+          let isOpenAbout = ["Was ", "Not known", "No answer since "].contains {
+            line.hasPrefix($0)
+          }
           #expect(isOpenAbout, "\(at), \(surface): \(line)")
         }
       }
@@ -91,7 +93,9 @@ extension CertaintyTests {
     if way == .up { #expect(page == all.view.line, "\(at)") }
     guard isUp else { return }
     // What is not in order is named on the page, and the gravest of it in the strip.
-    if all.lock != "locked" { #expect(page.localizedStandardContains("front door"), "\(at): \(page)") }
+    if all.lock != "locked" {
+      #expect(page.localizedStandardContains("front door"), "\(at): \(page)")
+    }
     if all.garage != "closed" {
       #expect(page.localizedStandardContains("garage door"), "\(at): \(page)")
     }

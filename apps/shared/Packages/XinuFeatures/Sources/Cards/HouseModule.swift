@@ -47,7 +47,7 @@ public enum HouseModule: CardModule {
       default: return []
       }
     }
-    guard let undo = model.body.undo, Date(millis: undo.until) > status.now else { return [] }
+    guard undo(model.body, status) != nil else { return [] }
     return [
       CardAction(id: "undo", title: "Undo", symbol: "arrow.uturn.backward", effect: now("undo"))
     ]
@@ -59,6 +59,11 @@ public enum HouseModule: CardModule {
 
   public static func detail(_ model: Model, _ context: CardContext) -> some View {
     HouseView(card: model.body, context: context)
+  }
+
+  /// What can be taken back now.
+  fileprivate static func undo(_ card: HouseCard, _ status: CardStatus) -> HouseUndo? {
+    card.ask == nil ? card.undo.flatMap { Date(millis: $0.until) > status.now ? $0 : nil } : nil
   }
 
   /// The first sentence says what was done, and the others what was left out and why.
@@ -86,6 +91,10 @@ private struct HouseView: View {
       if card.ask?.kind != .which, !card.parts.isEmpty { tiles }
       if let rest {
         Text(verbatim: rest).font(Letters.second).foregroundStyle(Tint.text2)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      if let old = HouseModule.undo(card, context.status)?.old(of: card.parts) {
+        Text(verbatim: old).font(Letters.second).foregroundStyle(Tint.text2)
           .fixedSize(horizontal: false, vertical: true)
       }
     }

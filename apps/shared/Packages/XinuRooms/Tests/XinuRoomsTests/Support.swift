@@ -99,12 +99,18 @@ let greenwich: Calendar = {
 let evening = HouseTime(
   now: SampleHouse.now, calendar: greenwich)
 
+/// The time of day in a test.
+final class Watch {
+  var now = SampleHouse.now
+}
+
 /// A house that is followed for the length of a test.
 @MainActor
 final class Followed {
   let host: StandInHouse
   let clock = HeldClock()
   let model: RoomsModel
+  let watch: Watch
   private var following: Task<Void, Never>?
 
   convenience init(_ house: SampleHouse, link: LinkState = .live) {
@@ -114,8 +120,10 @@ final class Followed {
   init(_ view: HouseView, link: LinkState = .live) {
     host = StandInHouse(view)
     host.link = link
+    let watch = Watch()
+    self.watch = watch
     model = RoomsModel(
-      host: host, clock: clock, calendar: greenwich, now: { SampleHouse.now })
+      host: host, clock: clock, calendar: greenwich, now: { watch.now })
   }
 
   func start() async throws {

@@ -93,6 +93,17 @@ private struct Story: Decodable {
     #expect(await news.next() == .linked)
   }
 
+  /// A line can be dead without having said so. Who comes back to the app gets the house read again.
+  @Test func whoComesBackIsNotShownAnOldHouse() async throws {
+    let workspace = try await open()
+    var news = workspace.house.news.makeAsyncIterator()
+    await workspace.left()
+    await workspace.touched()
+    #expect(await news.next() == .doubtful)
+    // The daemon pings every 15 seconds, so nothing is asked for on a line that lives.
+    #expect(SyncEngine.lateLimit > .seconds(15) && SyncEngine.lateLimit < SyncEngine.quietLimit)
+  }
+
   @Test func anAnswerThatIsLostSwitchesNothingTwice() async throws {
     let workspace = try await open()
     await daemon.turn { $0.lostRoutes = ["/house/act": 1] }

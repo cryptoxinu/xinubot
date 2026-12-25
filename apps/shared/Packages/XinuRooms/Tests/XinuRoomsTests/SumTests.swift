@@ -154,7 +154,9 @@ import XinuProtocol
     #expect(
       sum(house).sentence
         == "5 things are on. The garage door is open. The front door is unlocked.")
-    house.room("Garden") { $0.part("Window", .sensor, [(.sensor, .object(["contact": .bool(false)]))]) }
+    house.room("Garden") {
+      $0.part("Window", .sensor, [(.sensor, .object(["contact": .bool(false)]))])
+    }
     #expect(sum(house).short == "5 on · 2 things are open")
     house.change("Garage door") { $0.state = cover(0) }
     house.change("Window") { $0.state[0].value = .object(["contact": .bool(true)]) }
@@ -242,6 +244,47 @@ import XinuProtocol
     model.show(house.view)
     #expect(
       model.often.map(\.name) == ["Hall light", "Shelf strip", "Speaker", "Counter lights"])
+  }
+
+  /// What he uses most comes first. What the house names and a tap must not switch stays out.
+  @Test func theStripBeginsWithWhatHeUses() {
+    var house = SampleHouse.design()
+    house.change { view in
+      view.often = ["Front door", "Speaker", "Fish tank", "Bedside lamp"].map { name in
+        view.parts.first { $0.name == name }!.id
+      }
+    }
+    let model = RoomsModel(host: StandInHouse(house.view))
+    model.show(house.view)
+    #expect(model.often.map(\.name) == ["Speaker", "Bedside lamp", "Hall light", "Big lamp"])
+  }
+
+  /// "Undo" says what it goes back to where nobody has looked at it lately.
+  @Test func undoSaysWhatAnOldValueWas() {
+    let house = SampleHouse.design()
+    let parts = ["Big lamp", "Shelf strip", "Hall light", "Speaker"].map { name in
+      let part = house.view.parts.first { $0.name == name }!
+      return HouseCardPart(id: part.id, name: name, kind: part.kind, icon: part.icon)
+    }
+    func before(_ index: Int, _ ability: HouseAbility, _ value: JSONValue, at: Millis?)
+      -> HouseBefore
+    { HouseBefore(part: parts[index].id, ability: ability, value: value, at: at) }
+    func old(_ before: [HouseBefore]) -> String? {
+      HouseUndo(until: 0, before: before).old(of: parts, time: evening)
+    }
+    let at = SampleHouse.evening
+    let lead = "Undo goes back to what was last heard"
+    #expect(old([before(0, .power, .string("off"), at: nil)]) == nil)
+    #expect(
+      old([before(0, .power, .string("off"), at: at), before(0, .level, .integer(62), at: at)])
+        == "\(lead): Big lamp off, at 19:10.")
+    #expect(
+      old([
+        before(0, .power, .string("on"), at: at), before(0, .level, .integer(62), at: at),
+        before(1, .power, .string("on"), at: at), before(2, .power, .string("on"), at: nil),
+      ]) == "\(lead): Big lamp 62%, at 19:10; Shelf strip on, at 19:10.")
+    #expect(
+      old((0..<4).map { before($0, .power, .string("on"), at: at) }) == "\(lead) of 4 things.")
   }
 
   @Test func theDayOfASilenceIsSaid() {

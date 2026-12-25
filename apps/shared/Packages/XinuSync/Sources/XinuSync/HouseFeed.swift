@@ -7,6 +7,9 @@ public enum HouseNews: Sendable, Equatable {
   case linked
   /// Something was done, or a part, a room, a link or a candidate came or went.
   case changed
+  /// The owner has come back to the app, or the line has been quiet for longer than it ever is. What is shown may be
+  /// old, without anything having said so.
+  case doubtful
   /// What some parts are now, and when the daemon said so.
   case now(HouseNow, at: Millis?)
 }

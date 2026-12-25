@@ -9,6 +9,8 @@ import XinuVerify
 /// follows the stream and empties the outbox.
 public actor SyncEngine {
   static let quietLimit: Duration = .seconds(45)
+  /// The daemon sends a ping every 15 seconds. When one is late, the line may be dead already.
+  static let lateLimit: Duration = .seconds(16)
   private static let backfilledThreads = 20
   /// A busy Mac can refuse connections for some seconds. Until this many tries failed, or this long, the app only says
   /// that it connects.
@@ -321,7 +323,10 @@ public actor SyncEngine {
     watch = Task { [clock] in
       while !Task.isCancelled {
         try? await clock.sleep(for: .seconds(5))
-        if heard.duration(to: .now) > Self.quietLimit { socket.close() }
+        guard !Task.isCancelled else { return }
+        let quiet = heard.duration(to: .now)
+        if quiet > Self.lateLimit { await house.say(.doubtful) }
+        if quiet > Self.quietLimit { socket.close() }
       }
     }
   }
@@ -524,6 +529,7 @@ public actor SyncEngine {
   func set(presence: StreamPresence.Presence) async {
     guard presence != self.presence else { return }
     self.presence = presence
+    if presence == .active { await house.say(.doubtful) }
     try? await tellPresence()
   }
 
