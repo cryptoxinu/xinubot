@@ -25,12 +25,12 @@ export async function startDaemon(
   t: TestContext,
   o: {
     data: string;
+    /** Without it, a free one. */
+    port?: number;
     helper?: Omit<FakeHelperOptions, 'stream'>;
     main?: string;
     args?: string[];
     env?: NodeJS.ProcessEnv;
-    /** Without it, a free one. */
-    port?: number;
     /** Options for the runtime. */
     runtime?: string[];
   },

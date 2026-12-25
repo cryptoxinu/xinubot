@@ -1,0 +1,449 @@
+import type { JsonObject, MessageBlock } from '@xinu/proto';
+import { type Reader, readRun } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
+import { mountTaught } from '../gateway/routes/taught.ts';
+import type { DaemonModule, Host } from '../host.ts';
+import { idMaker } from '../ids.ts';
+import { modelPicker, modelResolver } from '../runtime/resolve-models.ts';
+import { promptPart } from '../prompt/parts.ts';
+import { registerTurnHandler } from '../runtime/turn-handlers.ts';
+import type { EventRow, Tx } from '../store/index.ts';
+import type { QuestionPort } from '../tools/cards/ask-owner.ts';
+import type { TaskPort } from '../tools/skill/skill.ts';
+import type { ToolContext } from '../tools/types.ts';
+import { takeValueBack, useOffered } from '../vault/items.ts';
+import { usedLine } from '../vault/replaced.ts';
+import type { Kind } from '../vault/kinds.ts';
+import { valuesFrom } from './inputs/ask.ts';
+import {
+  type InputValue,
+  headOf,
+  labelsOfInputs,
+  questionFor,
+  resolveInputs,
+  shownValue,
+} from './inputs/resolve.ts';
+import { valueIn } from './inputs/values.ts';
+import { taskNote } from './note.ts';
+import { keepNotFor, lastTaskRun, saysNotThis } from './pick/not-this.ts';
+import { askedByName, startTask, taskRunsOf, writeInputs } from './pick/runs.ts';
+import { checkTask } from './schema/check.ts';
+import type { Statement } from './schema/types.ts';
+import { taskOf, tasksOf } from './teach/files.ts';
+import { Keep } from './teach/keep.ts';
+import type { Places } from './teach/proposal.ts';
+import { isInQuestion } from './teach/said.ts';
+import { type Doubted, Teacher } from './teach/teacher.ts';
+import { type ItemToChange, itemOf, namesOfVault, siteOfItem } from './teach/vault-names.ts';
+import type { WriterParts } from './teach/writer.ts';
+import { dayIn } from '../memory/dates.ts';
+import { ownerZone } from '../engine/zone.ts';
+
+/** The first answer of a teaching comes within five seconds (rule 11). */
+const FIRST_MS = 5_000;
+const NAME = 'tasks';
+
+/** Where the sentences of the owner go, what is written of them, and how it is taken back (section 26 of the rulings). */
+export interface Teaching {
+  /** Each statement of these messages with its one home. A message of anybody else gives none. */
+  route(turn: { threadId: string; messageIds: string[] }): Promise<Statement[]>;
+  write(req: {
+    runId: string;
+    messageIds: string[];
+    task?: string;
+  }): Promise<{ task?: string; version?: string; messageId: string; notSure: string[] }>;
+  undo(bot: string, task: string, version: string, deviceId: string): Promise<void>;
+}
+export interface Tasks extends TaskPort, QuestionPort {
+  teaching: Teaching;
+  /** What a value for the vault is of when the words before it speak to a task by its name. Null: they do not. */
+  itemToChange(r: Reader, at: { thread: string; kind: Kind; before: string }): ItemToChange | null;
+  /** What the tasks of the bot of a thread are called. */
+  titles(r: Reader, thread: string): string[];
+}
+declare module '../host.ts' {
+  interface PortMap {
+    tasks: Tasks;
+    /** Addresses of places that the owner names: from the list of sites (L89d), a connection or an item of the vault. */
+    taskPlaces: (r: Reader, bot: string, space: string) => Places;
+  }
+}
+
+/** What the owner teaches a bot by talking: picked up, asked for, looked at, changed and forgotten in the same way. */
+export function tasksModule(): DaemonModule {
+  let start: ((h: Host) => Promise<void>) | null = null;
+  let stop: (() => void) | null = null;
+  return {
+    name: NAME,
+    core: false,
+    requires: ['homeRepo', 'memoryService', 'toolRegistry', 'policy'],
+    wire(h) {
+      const { clock } = h;
+      const newId = idMaker(clock);
+      const store = () => h.store;
+      const home = () => h.port('homeRepo');
+      const chain = modelResolver(
+        modelPicker({
+          ...{ store, sources: () => h.port('promptSources') },
+          ...{ control: () => h.optional('modelControl'), choice: () => h.optional('modelChoice') },
+        }),
+      );
+      const writer: WriterParts = {
+        ...{
+          clock,
+          log: () => h.log,
+          redactor: () => h.port('redactor'),
+          client: () => h.port('modelClient'),
+        },
+        ...{ allowed: () => h.port('allowedChain'), budget: () => h.port('budget') },
+        chain: (of) => chain('talk', of),
+      };
+      const keep = new Keep({
+        ...{ clock, newId, home },
+        takeValueBack: (t, item, source) => takeValueBack(t, item, source, { audit: h.port('audit'), clock }),
+        bots: (r) =>
+          h
+            .port('roster')
+            .list(r)
+            .filter((b) => b.state === 'active'),
+        useOffered: (t, item, source) =>
+          usedLine(t, useOffered(t, item, source, { audit: h.port('audit'), clock }), source),
+        places: (r, bot, space) => ({
+          // The order of R-498: a kept item of that name, and then what the lists of L89d know.
+          siteOf: (name) =>
+            siteOfItem(r, space, name) ?? h.optional('taskPlaces')?.(r, bot, space).siteOf(name) ?? null,
+        }),
+      });
+      const teacher = new Teacher({
+        ...{ clock, newId, store, keep, writer, log: () => h.log },
+        names: (_bot, space) =>
+          Promise.resolve({
+            tools: h
+              .port('toolRegistry')
+              .all()
+              .map((t) => t.name),
+            ...h.store.readTx((r) => namesOfVault(r, space)),
+          }),
+      });
+      const ready = (): Promise<unknown> => h.need(NAME);
+
+      h.extend('homeRepo', (repo) => repo.addCheck('bots/*/skills/*/task.json', checkTask));
+      h.extend('memoryService', (m) => m.onTeaching(teacher.heard, teacher.elsewhere));
+      // What it said is read by the memory pass now, which hands on what teaches. Its answers on cards wait here.
+      h.extend('devices', (d) =>
+        d.onVouched(
+          () =>
+            void clock.setTimer(0, () => {
+              try {
+                teacher.redoAnswers();
+              } catch (e) {
+                h.log.error('tasks.vouched', e);
+              }
+            }),
+        ),
+      );
+      mountTaught({
+        ...{ home, keep },
+        spacesOf: (r, bot) => h.port('roster').find(r, bot)?.rights.spaces ?? null,
+      });
+
+      // -- Before a model is asked
+
+      registerTurnHandler(
+        NAME,
+        5,
+        async (m, ctx) => {
+          if ((await ready()) === 'off') return 'pass';
+          if (saysNotThis(m.words) && !ctx.read((r) => isInQuestion(r, m.id))) {
+            const last = ctx.read((r) => lastTaskRun(r, m.threadId, m.bot, m.runId));
+            if (last !== null) return { handled: (t) => notThis(t, m, last) };
+          }
+          const answer = await teacher.first(m, ctx);
+          if (answer !== 'pass') return answer;
+          const task = ctx.read((r) => askedByName(home().view(r), m.bot, m.space, m.words));
+          if (task === null) return 'pass';
+          return {
+            also(t) {
+              const at = { id: newId('trn'), at: clock.now(), view: home().view(t) };
+              startTask(t, { ...at, bot: m.bot, task: task.name, threadId: m.threadId, runId: m.runId });
+            },
+          };
+        },
+        { ms: FIRST_MS },
+      );
+      promptPart(
+        'volatile',
+        async ({ runId }) => {
+          if ((await ready()) === 'off') return { task: '', labels: labelsOfInputs([], '') };
+          return h.store.readTx((r) => {
+            const run = readRun(r, runId);
+            // What waits for this run is not marked with it before the first answer.
+            const messageIds = r
+              .prepare(
+                `SELECT id FROM messages WHERE role = 'owner'
+                   AND (run_id = ?1 OR (run_id IS NULL AND thread_id = ?2)) ORDER BY n`,
+              )
+              .all([runId, run.threadId])
+              .map((x) => String(x['id']));
+            const read = doubtsIn(r, run, messageIds);
+            const inputs = taskRunsOf(r, runId).flatMap((x) => x.inputs);
+            return {
+              task: taskNote(r, home(), { ...run, runId }, { messageIds, ...read }),
+              labels: labelsOfInputs(inputs, run.space),
+            };
+          });
+        },
+        ['task'],
+      );
+      /** The sentences of these messages that may teach and that code is not sure of; none when somebody else speaks. */
+      const doubtsIn = (
+        r: Reader,
+        w: { bot: string; space: string; threadId: string },
+        ids: string[],
+      ): { doubts: Doubted[]; changes: string[] } => {
+        const none = { doubts: [], changes: [] };
+        try {
+          const theirs = ids.filter((id) => !isInQuestion(r, id));
+          if (theirs.length === 0) return none;
+          const { doubts, changes } = teacher.read(r, w, theirs);
+          return { doubts, changes };
+        } catch (e) {
+          if (e instanceof XinuError && e.code === 'policy_blocked') return none;
+          throw e;
+        }
+      };
+
+      /** The words that had started the task become a case that it is not for, and the bot says so. */
+      function notThis(
+        t: Tx,
+        m: { id: string; threadId: string; bot: string; runId: string },
+        last: { task: string; words: string },
+      ): undefined {
+        const deviceId = String(
+          t.prepare('SELECT device_id FROM messages WHERE id = ?').get([m.id])?.['device_id'],
+        );
+        const task = keepNotFor(t, home(), { bot: m.bot, deviceId }, last);
+        const text =
+          task === null
+            ? 'All right. What did you mean?'
+            : `All right, that was not for **${task.title}**. What did you mean?`;
+        t.putMessage({
+          ...{ role: 'bot', source: 'bot', origin: 'system', threadId: m.threadId, runId: m.runId },
+          blocks: [{ type: 'text', text }],
+        });
+      }
+
+      // -- In a run
+
+      /** The first task of a run that waits for inputs, with what the owner taught. */
+      const open = (r: Reader, runId: string) => {
+        const run =
+          taskRunsOf(r, runId).find((x) => x.missing.length > 0 || x.asked) ?? taskRunsOf(r, runId)[0];
+        const task = run === undefined ? null : taskOf(home().view(r), run.bot, run.task);
+        return run === undefined || task === null ? null : { run, task };
+      };
+      h.provide('tasks', {
+        async teach(ctx, ask) {
+          const run = h.store.readTx((r) => readRun(r, ctx.runId));
+          if (run.source !== 'owner' || run.parentId !== undefined || run.automation !== undefined)
+            throw new XinuError('policy_blocked', 'only the owner teaches, in a chat of theirs', {
+              reason: 'not_the_owner',
+            });
+          const w = {
+            bot: ctx.bot,
+            space: ctx.space,
+            threadId: ctx.threadId,
+            runId: ctx.runId,
+            deviceId: '',
+          };
+          const { replies, messageId } = await teacher.teach(w, ask, ctx.signal);
+          const id = replies.find((x) => x.task !== undefined)?.task;
+          // The model calls a task by its folder, as the index of the skills does.
+          const name =
+            id === undefined ? undefined : h.store.readTx((r) => taskOf(home().view(r), ctx.bot, id)?.name);
+          return {
+            ...(name === undefined ? {} : { task: name }),
+            ...{ messageId, said: replies.map((x) => x.text || (x.ask?.prompt ?? '')) },
+          };
+        },
+        loaded(ctx, name) {
+          const row = h.store.tx((t) => {
+            const at = { id: newId('trn'), at: clock.now(), view: home().view(t) };
+            return startTask(t, {
+              ...at,
+              bot: ctx.bot,
+              task: name,
+              threadId: ctx.threadId,
+              runId: ctx.runId,
+            });
+          });
+          if (row === null) return null;
+          const inputs: JsonObject = Object.fromEntries(
+            row.inputs.map((i) => [i.name, { value: i.value, from: i.from }]),
+          );
+          const labels = labelsOfInputs(row.inputs, ctx.space);
+          return { head: headOf(row.json.title, row.inputs), inputs, missing: row.missing, labels };
+        },
+        question(runId, prompt) {
+          return h.store.tx((t) => {
+            const now = open(t, runId);
+            if (now === null) return null;
+            const { run, task } = now;
+            if (run.asked)
+              throw new XinuError(
+                'policy_blocked',
+                `the owner was asked once in this run already. Leave out what is open (${run.missing.join(', ') || 'nothing'}) and say so in the result`,
+                { reason: 'second_question' },
+              );
+            writeInputs(t, run, { ...run, asked: true });
+            return run.missing.length === 0 ? prompt : questionFor(task, run.missing);
+          });
+        },
+        answered: (ctx, answer) => answered(ctx, answer),
+        itemToChange(r, { thread, ...at }) {
+          const tasks = tasksIn(r, thread);
+          return tasks === null ? null : itemOf(r, tasks, at);
+        },
+        titles: (r, thread) => tasksIn(r, thread)?.map((x) => x.title) ?? [],
+        teaching: {
+          route: (turn) =>
+            Promise.try(() =>
+              h.store.readTx((r) => {
+                const x = r.prepare('SELECT bot, space FROM threads WHERE id = ?').get([turn.threadId]);
+                return teacher.route(r, { ...turn, bot: String(x?.['bot']), space: String(x?.['space']) });
+              }),
+            ),
+          async write({ runId, messageIds, task }) {
+            const { bot, space, threadId } = h.store.readTx((r) => readRun(r, runId));
+            const w = { bot, space, threadId, runId, deviceId: '' };
+            const { replies, messageId } = await teacher.teach(
+              w,
+              { messageIds, ...(task === undefined ? {} : { task }) },
+              new AbortController().signal,
+            );
+            const [first] = replies;
+            return {
+              ...(first?.task === undefined ? {} : { task: first.task }),
+              ...(first?.receipt?.version === undefined ? {} : { version: first.receipt.version }),
+              ...{ messageId, notSure: (first?.receipt?.lines ?? []).map((l) => l.text) },
+            };
+          },
+          undo: (bot, task, version, deviceId) =>
+            Promise.try(() => void h.store.tx((t) => keep.undo(t, { bot, deviceId }, task, version))),
+        },
+      });
+      /** Reads the answer to the one question: by code where it can, by one call for the rest (rule 24). */
+      function tasksIn(r: Reader, thread: string): ReturnType<typeof tasksOf> | null {
+        const x = r.prepare('SELECT bot, space FROM threads WHERE id = ?').get([thread]);
+        return x === undefined ? null : tasksOf(home().view(r), String(x['bot']), String(x['space']));
+      }
+      async function answered(ctx: ToolContext, answer: string): Promise<JsonObject | null> {
+        const now = h.store.readTx((r) => open(r, ctx.runId));
+        if (now === null) return null;
+        const { run, task } = now;
+        const today = h.store.readTx((r) => dayIn(clock.now(), ownerZone(r)));
+        const wanted = task.inputs.filter((i) => run.missing.includes(i.name));
+        const found = new Map(
+          wanted.flatMap((i) => {
+            const value = valueIn(i, answer, today);
+            return value === null ? [] : [[i.name, value] as const];
+          }),
+        );
+        const left = wanted.filter((i) => !found.has(i.name));
+        const [only] = left;
+        const isFree = only !== undefined && ['text', 'place', 'person'].includes(only.type);
+        // With one thing to say, the sentence is the answer to it.
+        if (left.length === 1 && wanted.length === 1 && isFree && answer.trim() !== '')
+          found.set(
+            only.name,
+            answer
+              .trim()
+              .replace(/[.!]+$/u, '')
+              .slice(0, 200),
+          );
+        else if (left.length > 0) {
+          const of = { runId: ctx.runId, bot: ctx.bot, space: ctx.space, threadId: ctx.threadId };
+          for (const [name, value] of await valuesFrom(writer, of, answer, left, ctx.signal))
+            found.set(name, value);
+        }
+        const known: InputValue[] = [...found].map(([name, value]) => ({ name, value, from: 'answer' }));
+        const after = h.store.tx((t) => {
+          const next = resolveInputs(t, task, ctx, [
+            ...run.inputs.filter((i) => i.from === 'answer'),
+            ...known,
+          ]);
+          writeInputs(t, run, { ...next, asked: true });
+          return next;
+        });
+        ctx.progress(headOf(task.title, after.inputs));
+        return {
+          inputs: Object.fromEntries(after.inputs.map((i) => [i.name, shownValue(i.value)])),
+          leftOpen: after.missing,
+          ...(after.missing.length === 0
+            ? {}
+            : { note: 'Do not ask again: leave it out and say so in the result.' }),
+        };
+      }
+
+      // -- After a turn
+
+      function saw(events: readonly EventRow[]): void {
+        for (const e of events) {
+          const p = e.payload as {
+            card?: { id: string; kind: string; state: string };
+            message?: {
+              id: string;
+              role: string;
+              runId?: string;
+              threadId?: string;
+              blocks?: MessageBlock[];
+            };
+          };
+          if (e.type === 'card.updated' && p.card?.kind === 'question' && p.card.state !== 'open')
+            teacher.answered(p.card.id);
+          else if (
+            e.type === 'message.created' &&
+            p.message?.role === 'owner' &&
+            p.message.runId !== undefined
+          )
+            stoppedBy(p.message.id, p.message.runId);
+        }
+      }
+      /** "Not this" while the task runs has stopped it (`engine/stop-words.ts`); the words are kept with the task. */
+      function stoppedBy(id: string, runId: string): void {
+        h.store.tx((t) => {
+          const run = readRun(t, runId);
+          const blocks = t.prepare('SELECT blocks FROM messages WHERE id = ?').get([id])?.['blocks'];
+          const [first] = JSON.parse(String(blocks ?? '[]')) as MessageBlock[];
+          if (first?.type !== 'text' || !saysNotThis(first.text) || isInQuestion(t, id)) return;
+          const last = lastTaskRun(t, run.threadId, run.bot, runId);
+          if (last?.runId === runId) notThis(t, { id, runId, threadId: run.threadId, bot: run.bot }, last);
+        });
+      }
+      let unfollow: (() => void) | null = null;
+      start = async () => {
+        unfollow ??= h.store.onCommit((events) => {
+          try {
+            saw(events);
+          } catch (e) {
+            h.log.error('tasks.follow', e);
+          }
+        });
+        teacher.redoAnswers();
+        await teacher.redo();
+      };
+      stop = () => {
+        unfollow?.();
+        teacher.stop();
+      };
+    },
+    work: async (h) => {
+      await h.need('bots');
+      await start?.(h);
+    },
+    stop() {
+      stop?.();
+      return Promise.resolve();
+    },
+  };
+}

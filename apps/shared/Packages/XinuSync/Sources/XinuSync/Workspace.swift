@@ -38,6 +38,8 @@ public final class Workspace {
   public let ownerState: OwnerState
   public let outbox: any Outbox
   public let live: LiveTexts
+  /// What the stream says of the house.
+  public let house: HouseFeed
   public let deviceId: DeviceId
   public private(set) var link: LinkState = .connecting
   public private(set) var lastContact: Date?
@@ -51,7 +53,9 @@ public final class Workspace {
   @ObservationIgnored private let vault: any KeyVault
   @ObservationIgnored private let keys: KeyRef
   @ObservationIgnored private let links: any LinkOpener
-  @ObservationIgnored private let clock: any Clock<Duration>
+  @ObservationIgnored let clock: any Clock<Duration>
+  /// When the last thing at home was asked for.
+  @ObservationIgnored var lastTap = ContinuousClock.now
   @ObservationIgnored private var watching: [Task<Void, Never>] = []
   @ObservationIgnored private var idling: Task<Void, Never>?
 
@@ -72,12 +76,13 @@ public final class Workspace {
     deviceId = identity.deviceId
     canApprove = signers.approval != nil
     live = LiveTexts()
+    house = HouseFeed()
     engine = SyncEngine(
       store: store,
       daemon: Daemon(
         transport: transport, signer: signers.device, deviceId: identity.deviceId,
         daemonPub: identity.daemonPub, epoch: identity.epoch, now: now),
-      notifier: platform.notifier, live: live, clock: clock, onEpoch: onEpoch,
+      notifier: platform.notifier, live: live, house: house, clock: clock, onEpoch: onEpoch,
       onRevoked: onRevoked)
     ownerState = OwnerState(store: store, engine: engine, clock: clock)
     outbox = StoreOutbox(store: store, engine: engine, now: now)
@@ -260,13 +265,20 @@ public final class Workspace {
   }
 
   /// Which build runs at the Mac, what is there, and how an update goes.
-  public func updateStatus() async throws -> UpdateStatus {
-    let data = try await engine.read("/update")
-    guard
-      let status: UpdateStatus = Lenient.decode(
-        try JSONDecoder().decode(JSONValue.self, from: data))
+  public func updateStatus() async throws -> UpdateStatus { try await read("/update") }
+
+  // MARK: What a bot can do
+
+  public func tasks(of bot: Slug) async throws -> TaskList { try await read("/tasks/\(bot)") }
+  public func task(_ name: Slug, of bot: Slug) async throws -> TaskNote {
+    try await read("/tasks/\(bot)/\(name)")
+  }
+
+  private func read<T: Decodable>(_ path: String) async throws -> T {
+    let data = try await engine.read(path)
+    guard let answer: T = Lenient.decode(try JSONDecoder().decode(JSONValue.self, from: data))
     else { throw DaemonError.unreadable }
-    return status
+    return answer
   }
 
   // MARK: Signing

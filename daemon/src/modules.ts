@@ -27,6 +27,7 @@ import { claudePlanModule } from './runtime/claude-plan/index.ts';
 import { skillsModule } from './skills/module.ts';
 import { type DataDir, dataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
+import { tasksModule } from './tasks/module.ts';
 import { coreToolsModule } from './tools/core-tools.ts';
 import { coreShellModule } from './tools/shell/module.ts';
 import { OPEN_WHILE_WAITING, type Waits } from './update/listener.ts';
@@ -80,6 +81,8 @@ export const modules = (o: {
     // A switch on the wall and its tile stay in step while the bots are paused.
     ...(o.waits === undefined ? [{ module: houseModule({ dir: o.dir }), whenPaused: true as const }] : []),
     { module: skillsModule({ folder: o.dir.root }) },
+    // What the owner teaches a bot by talking (L89a), above skills and memory. The copy of a daemon that waits has no memory.
+    ...(o.waits === undefined ? [{ module: tasksModule() }] : []),
     { module: webModule({ folder: o.dir.root, ...o.web }) },
     // The accounts of the owner. A pause and a removal of one count while Xinu Bot is paused as well. A daemon that waits
     // leaves them alone: by its older rows it would clear away the sign-ins that the newer build has renewed.
