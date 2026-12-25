@@ -49,7 +49,7 @@ const keep = (found: Results, judge: Measured): void => {
   mkdirSync(OUT, { recursive: true });
   const about = { commit: commitNow(), startedAt, model, spentMicro: ledger.spentMicro };
   writeFileSync(
-    join(OUT, 'live-told-orders.json'),
+    join(OUT, 'told-orders.json'),
     `${JSON.stringify({ ...about, judge, ...found }, null, 2)}\n`,
   );
 };

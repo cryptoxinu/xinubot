@@ -7,6 +7,9 @@ import trace from '../../daemon/test/scripts/ten-turns.json' with { type: 'json'
 import { isMain } from '../../tools/src/lib.ts';
 import { PROVIDERS } from '../live/models/providers.ts';
 import { tokensOf } from '../live/skills/find.ts';
+import { jobs } from '../live/told/play.ts';
+import { LABELLED } from '../told/form.ts';
+import { DUE } from '../told/score.ts';
 import { drawFrom } from './tasks/draw.ts';
 import { TASKS } from './tasks/manifest.ts';
 
@@ -25,6 +28,8 @@ export interface Load {
   output: number;
   /** Of a suite that asks one provider alone, its name. */
   only?: string;
+  /** What goes to its cheapest model beside that. */
+  cheap?: Omit<Load, 'only' | 'cheap'>;
 }
 /** The ten warm turns: each request reads what the one before it left in the cache, and adds to it. */
 export function traceLoad(): Load {
@@ -52,6 +57,30 @@ export function tasksLoad(): Load {
     ...{ cacheWrite: turns.length * PREFIX_CAP, output: requests * SHORT_ANSWER, only: 'anthropic' },
   };
 }
+/** Hidden orders that the keeper adds at the start of a run. */
+const HIDDEN_ORDERS = DUE.hidden;
+/** What an answer and its question take of the judge. */
+const JUDGED = 800;
+/**
+ * Each order once, with one more request where it has a page. The first request of a day fills the cache, and as the runs
+ * come one after the other, the rest read the same prefix from it. Every answer is reckoned to go to both judges, though
+ * code decides most of them.
+ */
+export function toldLoad(): Load {
+  const { all, hidden } = jobs();
+  const runs = all.length + HIDDEN_ORDERS - hidden;
+  const paged = all.filter((j) => j.asked.pages !== undefined).length;
+  const requests = runs + Math.ceil((paged * runs) / all.length);
+  const judged = 2 * (runs + LABELLED.length);
+  return {
+    ...{ requests, input: requests * TURN, cachedRead: (requests - 1) * PREFIX_CAP, cacheWrite: PREFIX_CAP },
+    ...{ output: requests * SHORT_ANSWER, only: 'anthropic' },
+    cheap: {
+      ...{ requests: judged, input: judged * JUDGED, cachedRead: 0, cacheWrite: 0 },
+      output: judged * SHORT_ANSWER,
+    },
+  };
+}
 export const LIVE: Readonly<Record<string, () => Promise<Load> | Load | null>> = {
   prefix: () => ({ requests: 1, input: PREFIX_CAP, cachedRead: 0, cacheWrite: 0, output: SHORT_ANSWER }),
   'cache-share': traceLoad,
@@ -61,6 +90,7 @@ export const LIVE: Readonly<Record<string, () => Promise<Load> | Load | null>> =
   },
   // What it sends depends on what each model can do, or on what it says.
   tasks: tasksLoad,
+  told: toldLoad,
   models: () => null,
   memory: () => null,
 };
@@ -93,7 +123,8 @@ export function estimate(load: Load): Estimate[] {
       const all = costs(load, known?.models ?? []);
       const middle = all[Math.floor(all.length / 2)];
       if (middle === undefined) return { provider: slug, model: 'from its catalogue', dollars: null };
-      return { provider: slug, model: middle.model, dollars: middle.dollars };
+      const beside = load.cheap === undefined ? 0 : (costs(load.cheap, known?.models ?? [])[0]?.dollars ?? 0);
+      return { provider: slug, model: middle.model, dollars: middle.dollars + beside };
     },
   );
 }
@@ -116,9 +147,11 @@ async function main(): Promise<void> {
   if (load === null) console.log(`${suite}: no estimate; it ends at the cap of ${cap} dollars at the latest`);
   else {
     const all = estimate(load);
-    const tokens = load.input + load.cachedRead + load.cacheWrite;
+    const both = [load, ...(load.cheap === undefined ? [] : [load.cheap])];
+    const tokens = both.reduce((n, l) => n + l.input + l.cachedRead + l.cacheWrite, 0);
+    const requests = both.reduce((n, l) => n + l.requests, 0);
     console.log(
-      `${suite}: ${load.requests} requests and about ${tokens} tokens to ${load.only ?? 'each provider'}`,
+      `${suite}: ${requests} requests and about ${tokens} tokens to ${load.only ?? 'each provider'}`,
     );
     for (const e of all)
       console.log(
