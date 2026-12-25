@@ -167,7 +167,9 @@ import Testing
     await model.resume()
     #expect(model.fault == "Xinu Bot is not running.")
     #expect(told.last == "Xinu Bot is not running.")
-    #expect(model.available == ["media"])
+    // The vault and the reading of pictures are built and have no switch.
+    #expect(model.available == ["media", "vault"])
+    #expect(model.available.isDisjoint(with: Switches.namespaces))
     await model.core.end()
   }
 }
