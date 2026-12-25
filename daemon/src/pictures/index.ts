@@ -1,8 +1,10 @@
-import type { EntryIndex, FilesPlace, PlaceItem } from '../documents/index.ts';
+import type { EntryIndex } from '../documents/index.ts';
 import { finderOf } from '../memory/purge/texts.ts';
-import type { Clock } from '../ports.ts';
+import type { Clock, PlaceItem, PurgePlace } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { asData, type PictureRef, type PictureRows } from './rows.ts';
+
+export type PicturePlace = PurgePlace & Required<Pick<PurgePlace, 'ids' | 'read' | 'derived'>>;
 
 const PREVIEW = 120;
 /** The search takes 2,000 characters in one entry, the title among them, and drops a longer one. */
@@ -66,7 +68,7 @@ export class PictureIndex {
   }
 
   /** As a place of the purge (L12, `PurgePlace`): the references, the notes, and the copies behind them (rule 29). */
-  purgePlace(): FilesPlace {
+  purgePlace(): PicturePlace {
     const { rows, store } = this.#p;
     const all = (sql: string, ...args: string[]): Record<string, unknown>[] =>
       store().readTx((r) => r.prepare(sql).all(args));

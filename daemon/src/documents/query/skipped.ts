@@ -8,6 +8,7 @@ export const FIRST = 20;
 /** Two values are one when they have one key. */
 export function keyOf(v: Value): string {
   if (v.kind === 'number') {
+    if (/^[1-9]\d{0,14}$/.test(v.text)) return `n:${v.text}`;
     const n = parse(v.text);
     return `n:${n === null ? v.text : format(n)}`;
   }

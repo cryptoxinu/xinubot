@@ -23,6 +23,12 @@ export interface Whole {
   /** Sticky, and matches one whole element or nothing. */
   pattern: RegExp;
   take: (found: RegExpExecArray) => void;
+  /**
+   * Sticky, for the step from the last element of `path` into the next one of the same name, as `</row><row r="5">`. The
+   * parser stays where it is, as it is inside such an element before the step and after it.
+   */
+  step: RegExp;
+  stepped: (found: RegExpExecArray) => void;
 }
 
 const locals = new Map<string, string>();
@@ -66,7 +72,7 @@ function decoderFor(first: Buffer): TextDecoder {
 
 /** Gives a piece to the parser, but for the elements that `whole` takes. What is not of its form goes the slow way. */
 function feed(parser: ReturnType<typeof sax.parser>, piece: string, whole: Whole): void {
-  const { path, start, pattern } = whole;
+  const { path, start, pattern, step } = whole;
   const isInside = (): boolean =>
     parser.state === sax.STATE.TEXT &&
     parser.tags.length === path.length &&
@@ -77,9 +83,16 @@ function feed(parser: ReturnType<typeof sax.parser>, piece: string, whole: Whole
     from = at;
     if (!isInside()) continue;
     pattern.lastIndex = at;
-    for (let found = pattern.exec(piece); found !== null; found = pattern.exec(piece)) {
-      whole.take(found);
-      from = pattern.lastIndex;
+    for (;;) {
+      for (let found = pattern.exec(piece); found !== null; found = pattern.exec(piece)) {
+        whole.take(found);
+        from = pattern.lastIndex;
+      }
+      step.lastIndex = from;
+      const next = step.exec(piece);
+      if (next === null) break;
+      whole.stepped(next);
+      pattern.lastIndex = from = step.lastIndex;
     }
   }
   parser.write(piece.slice(from));

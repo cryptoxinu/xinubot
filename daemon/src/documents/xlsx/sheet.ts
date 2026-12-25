@@ -33,6 +33,8 @@ interface Open {
 /** A cell as nearly every program writes it: place, style, kind, formula, value, and nothing else. */
 const PLAIN =
   /<c r="([A-Z]{1,3}[1-9]\d{0,6})"(?: s="(\d{1,5})")?(?: t="([A-Za-z]+)")?>(?:<f>([^<&]*)<\/f>)?<v>([^<&]*)<\/v><\/c>/y;
+/** The end of a row and the start of the next one, when it is shown and a cell follows. */
+const NEXT_ROW = /<\/row><row r="([1-9]\d{0,6})"(?: (?!hidden=)[A-Za-z][\w:]*="[^"<&]*")*>(?=<c )/y;
 
 /** Reads the cells of one sheet into its grid, and what else is on it. */
 export async function readSheet(p: Package, part: string, grid: Grid): Promise<SheetFacts> {
@@ -114,6 +116,12 @@ export async function readSheet(p: Package, part: string, grid: Grid): Promise<S
     text.add(t);
     return own(text.take());
   };
+  const nextRow = (n: number): void => {
+    row = n;
+    column = 0;
+    if (!Number.isInteger(row)) throw broken('a row has no sound number');
+    checkPlace(row, 1);
+  };
   await p.xml(part, {
     whole: {
       path: ['worksheet', 'sheetData', 'row'],
@@ -126,6 +134,8 @@ export async function readSheet(p: Package, part: string, grid: Grid): Promise<S
         c.hasValue = true;
         end(c);
       },
+      step: NEXT_ROW,
+      stepped: ([, r]) => nextRow(Number(r)),
     },
     open: (tag, a) => {
       switch (tag) {
@@ -148,10 +158,7 @@ export async function readSheet(p: Package, part: string, grid: Grid): Promise<S
           if (a['t'] === 'shared') cell.shared = a['si'] ?? '';
           return;
         case 'row':
-          row = a['r'] === undefined ? row + 1 : Number(a['r']);
-          column = 0;
-          if (!Number.isInteger(row)) throw broken('a row has no sound number');
-          checkPlace(row, 1);
+          nextRow(a['r'] === undefined ? row + 1 : Number(a['r']));
           if (isTrue(a['hidden'])) grid.hiddenRows.add(row);
           return;
         case 'sheetFormatPr':

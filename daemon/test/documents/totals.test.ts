@@ -16,10 +16,11 @@ async function summed(bytes: Buffer, column = 'Amount') {
   const sum = typeof value === 'object' && value !== null && 'n' in value ? value.n : null;
   return { sum, exact: r.exact, leftOut: r.totalsLeftOut, notes: r.notes.join('\n'), totals: t?.totals };
 }
-const asks = async (bytes: Buffer, column = 'Amount'): Promise<void> => {
-  const [t] = await tablesIn(bytes);
-  assert.equal(t?.totals, 'maybe');
-  await refuses(ask(bytes, { table: t.id, ...sumOf(column) }), /leave_out" or "keep"/);
+/** The more likely sum, with a word on the other one. */
+const doubts = async (bytes: Buffer, sum: string, other: string): Promise<void> => {
+  const r = await summed(bytes);
+  assert.deepEqual([r.sum, r.exact, r.totals], [sum, false, 'maybe'], r.notes);
+  assert.ok(r.notes.includes(`With it, "s" is ${other}. Say totals: "leave_out"`), r.notes);
 };
 
 test('tables.totals: subtotals and a grand total are left out of a sum, wherever they stand and whatever they are called', async () => {
@@ -77,11 +78,11 @@ test('tables.totals: subtotals and a grand total are left out of a sum, wherever
   }
 });
 
-test('tables.totals: what is called a total and is not proven is asked about, and a name that sums nothing is a row', async () => {
-  await asks(csv('Item,Amount\na,10.4\nb,10.4\nTotal,21\nc,5\n'));
-  await asks(csv('Shop,Amount\nShell,1.79\nTotal,1.79\nEsso,1.85\n'));
-  // The sum is there, but nobody knows of what.
-  await asks(
+test('tables.totals: what is called a total and is not proven is left out with a word, and a name that sums nothing is a row', async () => {
+  await doubts(csv('Item,Amount\na,10.4\nb,10.4\nTotal,21\nc,5\n'), '25.8', '46.8');
+  await doubts(csv('Shop,Amount\nShell,1.79\nTotal,1.79\nEsso,1.85\n'), '3.64', '5.43');
+  // A figure over the rows above it, and no longer over all of them.
+  await doubts(
     oneSheet([
       ['Item', 'Amount'],
       ['a', 10],
@@ -89,6 +90,8 @@ test('tables.totals: what is called a total and is not proven is asked about, an
       ['Mean', { f: 'AVERAGE(B2:B3)', v: 15 }],
       ['c', 7],
     ]),
+    '37',
+    '52',
   );
   const wine = await summed(csv('Customer,Amount\nAda,5\nBen,12\nTotal Wine,7\nEve,9\n'));
   assert.deepEqual([wine.sum, wine.exact, wine.totals], ['33', true, 'none']);
@@ -104,7 +107,7 @@ test('tables.totals: what is called a total and is not proven is asked about, an
   assert.deepEqual([running.sum, running.totals], ['8', 'none'], 'a running sum is a figure of its row');
 });
 
-test('tables.totals: 30 subtotals are counted where only 20 are named, and a total that is asked for is not "none"', async () => {
+test('tables.totals: 30 subtotals are counted where only 20 are named, and a total that is asked for by its name is read', async () => {
   const lines = Array.from({ length: 30 }, (_, i) => `a${i},10\nb${i},${i + 1}\nTotal,${i + 11}`);
   const bytes = csv(`Item,Amount\n${lines.join('\n')}\n`);
   const r = await summed(bytes);
@@ -113,7 +116,10 @@ test('tables.totals: 30 subtotals are counted where only 20 are named, and a tot
   const [t] = await tablesIn(bytes);
   assert.match(t?.totalsRef ?? '', / and 10 more$/);
   const only = { table: t?.id ?? '', where: [{ field: 'Item', op: 'eq' as const, value: 'Total' }] };
-  await refuses(ask(bytes, only), /only totals meet these conditions.*totals: "keep"/);
+  const named = await ask(bytes, only);
+  assert.deepEqual([named.total, named.exact], [30, true]);
+  assert.match(named.notes.join(), /The conditions name totals, so these were read: A4:B4/);
+  await refuses(ask(bytes, { ...only, totals: 'leave_out' }), /only totals meet these conditions.*"keep"/);
   assert.equal((await ask(bytes, { ...only, totals: 'keep' })).total, 30);
 });
 

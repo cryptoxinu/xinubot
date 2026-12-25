@@ -83,6 +83,8 @@ export interface DateText {
   time: string;
   /** The zone as written, else empty. It is never used to move the time. */
   zone: string;
+  /** The year has two digits, so its century is a guess. */
+  isShort?: true;
 }
 
 /** Null for a time that there is not. */
@@ -111,18 +113,30 @@ function yearOf(text: string): number {
 export function dateText(text: string): DateText | null {
   const t = text.trim();
   if (!/\d/.test(t)) return null;
-  const same = (day: string | null, rest: string[]): DateText | null => {
+  const guess = (year = ''): { isShort?: true } =>
+    year.replace("'", '').length === 2 ? { isShort: true } : {};
+  const same = (day: string | null, rest: string[], year?: string): DateText | null => {
     const time = timeOf(rest);
-    return day === null || time === null ? null : { days: { dmy: day, mdy: day, ymd: day }, ...time };
+    return day === null || time === null
+      ? null
+      : { days: { dmy: day, mdy: day, ymd: day }, ...time, ...guess(year) };
   };
   const iso = ISO.exec(t);
   if (iso !== null) return same(dayText(Number(iso[1]), Number(iso[2]), Number(iso[3])), iso.slice(4));
   const named = DAY_FIRST.exec(t);
   if (named !== null)
-    return same(dayText(yearOf(named[3] ?? ''), monthOf(named[2] ?? ''), Number(named[1])), named.slice(4));
+    return same(
+      dayText(yearOf(named[3] ?? ''), monthOf(named[2] ?? ''), Number(named[1])),
+      named.slice(4),
+      named[3],
+    );
   const month = MONTH_FIRST.exec(t);
   if (month !== null)
-    return same(dayText(yearOf(month[3] ?? ''), monthOf(month[1] ?? ''), Number(month[2])), month.slice(4));
+    return same(
+      dayText(yearOf(month[3] ?? ''), monthOf(month[1] ?? ''), Number(month[2])),
+      month.slice(4),
+      month[3],
+    );
   const m = DIGITS.exec(t);
   const [, a = '', , b = '', c = ''] = m ?? [];
   if (m === null || a.length === 3 || c.length === 3 || (a.length > 2 && c.length > 2)) return null;
@@ -140,5 +154,7 @@ export function dateText(text: string): DateText | null {
     ],
   ];
   const days = Object.fromEntries(made.filter(([, day]) => day !== null)) as DateText['days'];
-  return Object.keys(days).length === 0 ? null : { days, ...time };
+  return Object.keys(days).length === 0
+    ? null
+    : { days, ...time, ...(a.length < 4 && c.length < 4 ? { isShort: true } : {}) };
 }

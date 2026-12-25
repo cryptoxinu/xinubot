@@ -10,6 +10,8 @@ const PROGRAMS = [
   { entry: 'daemon/src/main.ts', out: 'xinud.mjs' },
   { entry: 'daemon/src/tools/shell/keeper.ts', out: 'keeper.mjs' },
   { entry: 'daemon/src/documents/parser.ts', out: 'parser.mjs' },
+  { entry: 'daemon/src/backup/worker.ts', out: 'backup-worker.mjs' },
+  { entry: 'daemon/src/restore/rehearsal-worker.ts', out: 'rehearsal.mjs' },
   { entry: 'daemon/src/house/local/main.ts', out: 'xinu-house.mjs' },
   { entry: 'cli/src/main.ts', out: 'xinu.mjs' },
   // Reads web pages, away from the daemon.

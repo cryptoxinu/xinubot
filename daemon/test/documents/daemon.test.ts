@@ -22,7 +22,9 @@ import { ScriptedClients } from '../support/scripted-client.ts';
 import { ScriptedProvider, type Turn, nothingToKeep } from '../support/scripted-provider/script.ts';
 import { wireServer } from '../support/scripted-provider/wire-server.ts';
 import { tempRoot } from '../support/temp-store.ts';
-import { KEY, type WholeDaemon, knowsModel, wholeDaemon } from '../support/whole-daemon.ts';
+import { signed } from '../support/engine-start.ts';
+import { putSignIn } from '../support/sign-in.ts';
+import { KEY, type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import { oneSheet } from '../fixtures/workbooks/book.ts';
 import { makePdf } from '../fixtures/workbooks/docs.ts';
 import { PlainRunner } from './support/runner.ts';
@@ -44,8 +46,14 @@ const SUM: JsonObject = {
 };
 
 const ON_ANY = ON_MAC.skip ? { sandbox: new PlainRunner() } : {};
-async function started(t: TestContext, turns: Turn[], runner?: PlainRunner): Promise<WholeDaemon> {
+async function started(
+  t: TestContext,
+  turns: Parameters<typeof wholeDaemon>[1],
+  runner?: PlainRunner,
+  o: Pick<NonNullable<Parameters<typeof wholeDaemon>[2]>, 'root' | 'spaces' | 'without'> = {},
+): Promise<WholeDaemon> {
   const d = await wholeDaemon(t, turns, {
+    ...o,
     // The real sandbox where there is one.
     swap: (m, folder) =>
       m.name === 'documents'
@@ -92,6 +100,90 @@ test('the daemon reads a workbook that comes with a message, and the reply carri
     d.rows('SELECT kind, name FROM doc_files').map((r) => r['kind']),
     ['xlsx'],
   );
+
+  // The rows of the file are found in the memory by who asks for them, and a purge takes them with the file.
+  const words = () =>
+    d.host.port('retriever').search({
+      ...{
+        ctx: d.host.port('spaceContext').of(runId),
+        text: 'North March',
+        purpose: 'tool',
+        kinds: ['document'],
+      },
+      ...{ limit: 10, maxTokens: 4000 },
+    });
+  const file = String(d.rows('SELECT id FROM doc_files')[0]?.['id']);
+  await until('its entries', () => d.host.port('indexer').has(file));
+  const found = (await words()).filter((i) => i.ref.startsWith(`${file}#`));
+  assert.match(found.map((i) => i.value).join('\n'), /1,200\.10 €/);
+  const purger = d.host.port('purger');
+  const all = await purger.gather([file]);
+  d.store.tx((tx) => purger.begin(tx, all, false));
+  await purger.resume();
+  assert.deepEqual([d.rows('SELECT id FROM doc_files'), await words()], [[], []]);
+});
+
+test('daemon.purge: what goes in one space stays in the other, and stays while another message has it', async (t) => {
+  const fine: Turn = { events: [{ text: 'Fine.' }, { stop: 'end' }] };
+  const d = await started(t, () => fine, undefined, { spaces: ['personal', 'work'] });
+  // A file gets its entries when it comes while the module is there.
+  assert.equal(await d.host.need('documents'), 'ready');
+  const pdf = makePdf([[[50, 800, 'The ferry is at nine']]]);
+  /** The same file, in a conversation of its own. Gives its message, and what a search in that conversation finds. */
+  const comes = async (space: string) => {
+    const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space });
+    const { id } = thread as { id: string };
+    const run = await sends(d.phone, id, 'Keep this, please.', 'trip.pdf', pdf);
+    assert.equal(await d.settled(run), 'succeeded', d.lines.slice(-8).join(''));
+    const finds = async (): Promise<number> => {
+      const ctx = d.host.port('spaceContext').of(run);
+      const at = { ctx, text: 'ferry', purpose: 'tool' as const, kinds: ['document' as const] };
+      return (await d.host.port('retriever').search({ ...at, limit: 10, maxTokens: 4000 })).length;
+    };
+    const [said] = d.rows("SELECT id FROM messages WHERE thread_id = ? AND role = 'owner'", id);
+    return { message: String(said?.['id']), finds };
+  };
+  const [first, second, work] = [await comes('personal'), await comes('personal'), await comes('work')];
+  const known = (): string[] =>
+    d.rows('SELECT id, space FROM doc_files ORDER BY space').map((r) => String(r['space']));
+  const isDone = (): boolean => d.rows('SELECT 1 FROM doc_files WHERE indexed_tag IS NOT NULL').length === 2;
+  await until('the entries', isDone);
+  const found = async (): Promise<boolean[]> => [(await second.finds()) > 0, (await work.finds()) > 0];
+  assert.deepEqual(
+    [known(), await found()],
+    [
+      ['personal', 'work'],
+      [true, true],
+    ],
+  );
+
+  /** Purges a message. Gives the documents that its card says go with it. */
+  const purges = async (at: WholeDaemon, message: string): Promise<number> => {
+    const purger = at.host.port('purger');
+    const all = await purger.gather([message]);
+    at.store.tx((tx) => purger.begin(tx, all, false));
+    await purger.resume();
+    return all.going.filter((i) => i.kind === 'document').length;
+  };
+  assert.equal(await purges(d, first.message), 0);
+  assert.deepEqual(
+    [known(), await found()],
+    [
+      ['personal', 'work'],
+      [true, true],
+    ],
+  );
+  assert.equal(await purges(d, second.message), 1);
+  assert.deepEqual([known(), await found()], [['work'], [false, true]]);
+
+  // The same while the module is off: the reference goes, and the words of the file with it.
+  await d.stop();
+  const off = await started(t, () => fine, undefined, { root: d.root, without: 'documents' });
+  const left = (): number =>
+    off.rows("SELECT id FROM doc_files UNION ALL SELECT id FROM chunks WHERE kind = 'document'").length;
+  assert.ok(left() > 1);
+  assert.equal(await purges(off, work.message), 1);
+  assert.equal(left(), 0);
 });
 
 test('the daemon asks before it opens a file in no folder, and reads it after the signed yes', async (t) => {
@@ -210,7 +302,14 @@ test(
     const redactor = new PatternRedactor();
     const log = createLogger({ write: () => undefined, clock: systemClock, redactor });
     const store = quickStore({ dir: dataDir(root), clock: systemClock, redactor, log });
-    knowsModel(store, systemClock, (wire) => server.baseUrl(wire));
+    store.tx((tx) => {
+      putSignIn(tx, {
+        ...{ id: '', label: 'A key', slug: 'fake', wire: 'anthropic', model: 'main', role: 'primary' },
+        ...{ baseUrl: server.baseUrl('anthropic'), keyName: KEY, store: () => store, clock: systemClock },
+      });
+      for (const key of ['day', 'month'])
+        signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at: systemClock.now() });
+    });
     store.close();
 
     // As a crash in the middle of a reading leaves it.

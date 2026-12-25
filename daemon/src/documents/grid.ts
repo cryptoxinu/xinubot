@@ -163,8 +163,13 @@ export class Grid {
   }
   /** The same in a row whose place is known. */
   findIn(i: number, column: number): number {
-    let [low, high] = this.bounds(i);
-    const end = high;
+    let low = this.#starts.at(i);
+    const end = i + 1 < this.rows ? this.#starts.at(i + 1) : this.#columns.length;
+    // In a row without a gap it stands at once where it belongs, and with gaps never behind that.
+    const guess = low + column - this.#columns.at(low);
+    if (guess < low) return -1;
+    if (guess < end && this.#columns.at(guess) === column) return guess;
+    let high = Math.min(end, guess);
     while (low < high) {
       const middle = (low + high) >> 1;
       if (this.#columns.at(middle) < column) low = middle + 1;

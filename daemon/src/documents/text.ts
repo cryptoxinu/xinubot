@@ -1,7 +1,7 @@
 import { short, tokensOf } from './answer.ts';
 import { ANSWER_TOKENS, DocFault, wrong } from './limits.ts';
 import { folded } from './query/conditions.ts';
-import { Telling, plural } from './telling.ts';
+import { OF_TEXTS, Telling, plural } from './telling.ts';
 import type { DocResult } from './types.ts';
 
 /** One piece of a document with the place by which a reader finds it: a paragraph, a slide, a page. */
@@ -181,12 +181,16 @@ async function pieces(
   }
   const looked = next === undefined ? o.to : Math.floor(next / STEP);
   const telling = tellingOf(doc);
-  if (bare > 0)
-    telling.doubt(
-      `${plural(bare, 'page')} ${bare === 1 ? 'holds' : 'hold'} no text, only pictures or nothing; see scanned.`,
-    );
-  if (sought !== null && next !== undefined)
-    telling.doubt(`Looked through ${looked} of ${doc.count} so far. Go on with offset.`);
+  telling.settle('cells', [
+    ...(bare > 0
+      ? [
+          `${plural(bare, 'page')} ${bare === 1 ? 'holds' : 'hold'} no text, only pictures or nothing; see scanned.`,
+        ]
+      : []),
+    ...(sought !== null && next !== undefined
+      ? [`Looked through ${looked} of ${doc.count} so far. Go on with offset.`]
+      : []),
+  ]);
   return {
     ...base,
     text: lines.join('\n'),
@@ -199,8 +203,9 @@ async function pieces(
 /** Room for the places, the empty pages and the notes. */
 const NOTE_TOKENS = 1_000;
 function tellingOf(doc: Doc): Telling {
-  const telling = new Telling();
-  telling.add(doc);
+  const telling = new Telling(OF_TEXTS);
+  telling.settle('file', doc.doubts);
+  telling.note(...doc.notes);
   return telling;
 }
 function said(telling: Telling): { exact: boolean; notes?: string[] } {
@@ -228,12 +233,16 @@ async function outline(doc: Doc, base: DocResult, o: ReadArgs): Promise<DocResul
   const next = from + items.length;
   const telling = tellingOf(doc);
   if (all.length === 0) telling.note('The file has no headings. Read part text.');
-  if (scanned.length > 0)
-    telling.doubt(
-      scanned.length === looked
-        ? `None of the first ${looked} pages holds text. They are pictures, so nothing of them could be read here.`
-        : `${scanned.length} of the first ${looked} pages hold no text; see scanned.`,
-    );
+  telling.settle(
+    'cells',
+    scanned.length === 0
+      ? []
+      : [
+          scanned.length === looked
+            ? `None of the first ${looked} pages holds text. They are pictures, so nothing of them could be read here.`
+            : `${scanned.length} of the first ${looked} pages hold no text; see scanned.`,
+        ],
+  );
   return {
     ...{ ...base, outline: items, locators: range(items.map((x) => x.at)) },
     ...(next < all.length ? { nextOffset: next } : {}),
@@ -256,9 +265,10 @@ function remarks(doc: Doc, base: DocResult, o: ReadArgs): DocResult {
     places.push(c.at);
   }
   const next = from + lines.length;
-  const telling = new Telling();
-  if (doc.kind === 'pdf') telling.doubt('Comments of a PDF are not read, so 0 of them are told here.');
-  else if (found.length === 0) telling.note('There are no comments.');
+  const isPdf = doc.kind === 'pdf';
+  const telling = new Telling(['cells']);
+  telling.settle('cells', isPdf ? ['Comments of a PDF are not read, so 0 of them are told here.'] : []);
+  if (!isPdf && found.length === 0) telling.note('There are no comments.');
   return {
     ...{ ...base, total: found.length, text: lines.join('\n'), locators: [...new Set(places)] },
     ...(next < found.length ? { nextOffset: next } : {}),

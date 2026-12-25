@@ -89,6 +89,8 @@ function linesOf(items: readonly (Item | { type: string })[]): string {
     const height: number = item.height || last?.height || 10;
     if (last !== null && item.str !== '') {
       const gap = x - last.x;
+      // A blank behind the word before a field ends no line.
+      if (item.str.trim() === '' && gap < 0 && Math.abs(y - last.y) <= height * 0.5 && !item.hasEOL) continue;
       if (Math.abs(y - last.y) > height * 0.5 || gap < -height * 2) end();
       else if (gap > height * 1.5 && line !== '') line = `${line.trimEnd()}\t`;
       else if (gap > height * 0.15 && line !== '' && !/\s$/.test(line) && !/^\s/.test(item.str)) line += ' ';
@@ -163,7 +165,7 @@ export async function openPdf(bytes: Buffer): Promise<Doc> {
       const { filled, empty, unread, names } = made.fields;
       if (filled + empty + unread > 0) fields.set(i, made.fields);
       text = linesOf(made.items);
-      if (text === '' && empty > 0)
+      if (filled === 0 && empty > 0 && linesOf(texts.items) === '')
         text = `[a form with ${plural(empty, 'empty field')}${
           names.length === 0
             ? ''
@@ -222,7 +224,7 @@ export async function openPdf(bytes: Buffer): Promise<Doc> {
       return filled + empty === 0
         ? []
         : [
-            `The pages read have fields of a form: ${filled} with a value, as [filled in: …], [typed in: …] or [box: yes], and ${empty} empty.`,
+            `The pages read have fields of a form: ${filled} with a value, as [filled in: …], [typed in: …] or [box "name": yes], and ${empty} empty, as [empty].`,
           ];
     },
   };

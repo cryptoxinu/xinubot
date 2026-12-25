@@ -4,7 +4,7 @@ import { open } from '../../src/documents/parse.ts';
 import type { DocResult } from '../../src/documents/types.ts';
 import { JAPANESE, makeDeck, makePdf, makeWord, para, run, table } from '../fixtures/workbooks/docs.ts';
 import { writeZip } from '../fixtures/workbooks/zip.ts';
-import { readFile, refuses } from './support/books.ts';
+import { TODAY, readFile, refuses } from './support/books.ts';
 
 test('doc.read: a Word file with headings, a table, notes, comments and changes that nobody has accepted', async () => {
   const change = `<w:ins w:author="Ada">${run('12')}</w:ins><w:del w:author="Ada"><w:r><w:delText>9</w:delText></w:r></w:del>`;
@@ -165,13 +165,17 @@ test('open.limits: a document that is locked, too large, damaged or of another k
   await refuses(readFile(Buffer.from('%PDF-1.7\nnothing')), /no sound PDF/, 'invalid_file');
   const zip = (...names: string[]) => writeZip(names.map((n) => [n, 'x'] as const));
   await refuses(
-    open(zip('Index/Document.iwa'), 'a.numbers'),
+    open(zip('Index/Document.iwa'), 'a.numbers', { today: TODAY }),
     /Numbers cannot be read.*saved as/,
     'unsupported',
   );
-  await refuses(open(zip('Index.zip'), 'x'), /Numbers, Pages or Keynote/, 'unsupported');
-  await refuses(open(zip('mimetype', 'content.xml'), 'a.ods'), /OpenDocument/, 'unsupported');
-  await refuses(open(zip('a.txt'), 'a.zip'), /no Office file/, 'invalid_file');
-  await refuses(open(Buffer.from('{\\rtf1 x}'), 'a.rtf'), /RTF/, 'unsupported');
-  await refuses(open(Buffer.from([1, 0, 2, 255, 0]), 'a.bin'), /no text/, 'invalid_file');
+  await refuses(open(zip('Index.zip'), 'x', { today: TODAY }), /Numbers, Pages or Keynote/, 'unsupported');
+  await refuses(
+    open(zip('mimetype', 'content.xml'), 'a.ods', { today: TODAY }),
+    /OpenDocument/,
+    'unsupported',
+  );
+  await refuses(open(zip('a.txt'), 'a.zip', { today: TODAY }), /no Office file/, 'invalid_file');
+  await refuses(open(Buffer.from('{\\rtf1 x}'), 'a.rtf', { today: TODAY }), /RTF/, 'unsupported');
+  await refuses(open(Buffer.from([1, 0, 2, 255, 0]), 'a.bin', { today: TODAY }), /no text/, 'invalid_file');
 });

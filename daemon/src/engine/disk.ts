@@ -5,7 +5,8 @@ import { putNotice } from './health.ts';
 import type { HostProbe } from './types.ts';
 
 const GB = 1024 ** 3;
-const FLOOR = 5 * GB;
+/** What a backup, a download and a run leave free. */
+export const DISK_FLOOR = 5 * GB;
 /** Under this not even the owner's question is answered. */
 const LAST = 500 * 1024 ** 2;
 const SPARE = GB;
@@ -63,7 +64,7 @@ export class HostRoom {
   #take({ loadPerCore, freeDiskBytes }: HostSample): void {
     this.#load = loadPerCore;
     const before = this.#room;
-    const floor = before === 'enough' ? FLOOR : FLOOR + SPARE;
+    const floor = before === 'enough' ? DISK_FLOOR : DISK_FLOOR + SPARE;
     this.#room = freeDiskBytes < LAST ? 'none' : freeDiskBytes < floor ? 'low' : 'enough';
     if (this.#room !== before) this.#tell(before);
   }

@@ -1,5 +1,5 @@
 import type { Labels } from '@xinu/proto';
-import type { EntryIndex, FilesPlace } from '../documents/index.ts';
+import type { EntryIndex } from '../documents/index.ts';
 import { registerSystemJob } from '../engine/module.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
@@ -10,7 +10,7 @@ import { registerLinks } from '../web/address-record.ts';
 import { lookLinks, lookTool } from '../tools/look/look.ts';
 import type {} from '../runtime/module.ts';
 import { PictureDesk } from './desk.ts';
-import { PictureIndex } from './index.ts';
+import { PictureIndex, type PicturePlace } from './index.ts';
 import { PictureRows } from './rows.ts';
 import { judge } from './secrets.ts';
 import { PictureService } from './service.ts';
@@ -22,7 +22,7 @@ export interface PicturesOptions {
   /** The search that the entries go to. Without it pictures are read and nothing is indexed. */
   search?: (h: Host) => EntryIndex | null;
   /** Takes the place where a purge finds what this module keeps. */
-  places?: (h: Host, place: FilesPlace) => void;
+  places?: (h: Host, place: PicturePlace) => void;
 }
 
 /** What models get of pictures, what is written down of them, and the tool that looks again (L48b). */

@@ -1,5 +1,6 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { type Link, type ReadStep, addressesIn } from '../web/address-record.ts';
+import { CUT } from './answer.ts';
 
 /** What of an answer stood in the file. The rest is of code or of the model, such as the name that it gave a sum. */
 const FROM_FILE = ['sheets', 'rows', 'hits', 'outline'] as const;
@@ -23,7 +24,8 @@ export function documentLinks({ result }: ReadStep): Link[] {
   const { path, nextOffset } = said;
   if (result.origin !== 'owner' && !(typeof path === 'string' && path.startsWith('/'))) return [];
   const texts = FROM_FILE.flatMap((name) => [...textsIn(said[name])]);
-  return [...texts, nextOffset === undefined ? text : withoutCut(text)]
+  // The word at a cut is half an address at most.
+  return [...texts.map((t) => t.replace(CUT, '')), nextOffset === undefined ? text : withoutCut(text)]
     .flatMap(addressesIn)
     .map((url) => ({ url, from: 'file' }));
 }

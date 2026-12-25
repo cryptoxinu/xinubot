@@ -1,18 +1,23 @@
 import type { Column } from './columns.ts';
 import { monthOf } from './dates.ts';
-import { type Decimal, ZERO, add, format, isClose, magnitude, negate, parse, slackOf } from './decimal.ts';
 import type { Grid } from './grid.ts';
 import type { Range } from './refs.ts';
+import { type Figures, type Row, type Sign, sumsIn } from './sums.ts';
 import { addsOwnColumn } from './xlsx/formula.ts';
 
 /** Any of these somewhere in a text, so that most texts are not looked at twice. */
 const MAYBE_WORD =
-  /tot[aàe]|totaux|sum|som[am]|gesamt|ergebnis|razem|ogółem|итог|всего|сумма|[計计總总]|總和|合/iu;
+  /tot[aàe]|totaux|sum|som[am]|gesamt|ergebnis|razem|ogółem|итог|всего|сумма|[計计總总]|總和|合|[∑Σ]|av(?:g|er)|m(?:ean|edian|[ei]tt?el|oyen|[íi]n|ax|edia|édia)|schnitt|count|anzahl|nombre|lowest|highest|std/iu;
 const TOTAL =
-  /^(?:(?:sub|grand)?totals?|(?:sub)?tota(?:le[sn]?|li|is|ux|al)|(?:zwischen|gesamt|end|teil|haupt)?summen?|gesamt|insgesamt|(?:zwischen|gesamt|end|teil)?ergebnis|gesamt(?:betrag|wert|zahl|kosten|umsatz|preis|menge)|sums?|suma|soma|somma|razem|ogółem|итого|всего|сумма|итог)$/u;
+  /^(?:(?:sub|grand)?totals?|(?:sub)?tota(?:le[sn]?|li|is|ux|al|lt)|(?:zwischen|gesamt|end|teil|haupt)?summen?|summa|gesamt|insgesamt|(?:zwischen|gesamt|end|teil)?ergebnis|gesamt(?:betrag|wert|zahl|kosten|umsatz|preis|menge)|sums?|suma|soma|somma|razem|ogółem|итого|всего|сумма|итог)$/u;
 /** Also the name of a place. */
 const HALF_TOTAL = /^(?:somme|gesamt\p{L}{3,})$/u;
 const EASTERN = /^(.{0,40}?)[\s・:：]*(?:合計|小計|総計|總計|总计|合计|小计|总和|總和|계|합계|소계|총계)$/u;
+/** Figures over a column that are no sum of it. */
+const FIGURES =
+  /^(?:averages?|avg|mean|median|durchschnitt|mittelwert|mittel|schnitt|moyenne|mediane?|promedio|gemiddelde|minimum|maximum|lowest|highest|std|stdev|stddev|count)$/u;
+/** The same, and names of people or of other things. */
+const HALF_FIGURES = /^(?:min|max|media|média|nombre|anzahl)$/u;
 /** Words beside a total that name no thing of their own: how, of what kind and of when it is. */
 const BESIDE = new Set(
   (
@@ -43,22 +48,30 @@ const isBeside = (word: string): boolean =>
   BESIDE.has(word) || /^(?:\d+|q[1-4]|h[12]|[1-4]q)$/.test(word) || monthOf(word) > 0;
 
 /** What a text says of its row. `of`: the words beside the total, as in `North Total`. */
-export interface Sign {
+export interface Named {
   isSure: boolean;
   of: string;
+  figure?: true;
 }
-export function signOf(text: string): Sign | null {
+export function signOf(text: string): Named | null {
   if (text.length > 120 || !MAYBE_WORD.test(text)) return null;
+  if (/^\s*[∑Σ]\s*$/u.test(text)) return { isSure: true, of: '' };
   const eastern = EASTERN.exec(text.normalize('NFKC').trim());
   if (eastern !== null) return { isSure: eastern[1] === '', of: wordsOf(eastern[1] ?? '').join(' ') };
   // `Total -- Receipts` and `Receipts: total`: what stands apart from the word is what was added up, and no name.
   const apart = text.split(/\s*(?:--+|[–—:])\s*|\s+-\s+/).filter((part) => part !== '');
   const [head = '', tail = ''] = [apart[0], apart.at(-1)];
-  if (apart.length > 1 && (signOf(head)?.isSure === true || signOf(tail)?.isSure === true))
-    return { isSure: true, of: '' };
-  // `Sub-total` is one word in two.
-  const words = wordsOf(text.replace(/\b(sub|sous)[\s-]+(?=tota)/iu, 'sub'));
-  if (words.length > MOST_WORDS) return null;
+  if (apart.length > 1) {
+    const sure = [signOf(head), signOf(tail)].find((s) => s?.isSure === true);
+    if (sure != null) return { ...sure, of: '' };
+  }
+  // `Sub-total` is one word in two, and `Tot.` one that is cut.
+  const words = wordsOf(text.replace(/\b(sub|sous)[\s-]+(?=tota)/iu, 'sub').replace(/^tot\.?$/iu, 'total'));
+  if (words.length === 0 || words.length > MOST_WORDS) return null;
+  if (words.every((w) => FIGURES.test(w) || HALF_FIGURES.test(w) || isBeside(w))) {
+    if (words.some((w) => FIGURES.test(w))) return { isSure: true, of: '', figure: true };
+    if (words.some((w) => HALF_FIGURES.test(w))) return { isSure: false, of: '', figure: true };
+  }
   const isTotal = (w: string): boolean => TOTAL.test(w) || w === 'subtotaux';
   const own = words.filter((w) => isTotal(w) || !isBeside(w));
   const [first = '', last = ''] = [own[0], own.at(-1)];
@@ -70,136 +83,23 @@ export function signOf(text: string): Sign | null {
 }
 
 export interface Totals {
-  /** Rows that the numbers show to be sums of others. */
+  /** Rows that say that they are a total or another figure over the column, and whose numbers show it. */
   proven: number[];
-  /** Rows that are called a total, or add up others, without a proof. */
+  /** Rows that are more likely a total than not: by their name without a proof, or by their numbers without a name. */
+  likely: number[];
+  /** Rows whose numbers fit, though it is more likely chance. */
   maybe: number[];
   /** Rows with such a word in a longer name that are the sum of nothing. */
   named: number[];
+  /**
+   * Rows of a kind that comes again and again beside others, as `Total income` or `World`, with the column that names
+   * it. Whoever asks for one kind, or for each kind apart, adds up nothing twice.
+   */
+  kinds: number[];
+  /** The columns, from 0, in which a row says what it is. */
+  signs: Map<number, number[]>;
 }
-const NONE: Totals = { proven: [], maybe: [], named: [] };
-
-/** `sure`: a total by its name. `formula`: it adds up its own column. `name`: the word in a longer name. */
-type Kind = 'sure' | 'formula' | 'name' | 'bare' | 'last';
-interface Candidate {
-  kind: Kind;
-  /** `North Total` below rows of `North`. */
-  isOfPart: boolean;
-}
-
-interface Mark {
-  sums: Decimal[];
-  sizes: Decimal[];
-  count: number;
-}
-/** How far a total reaches back, in totals before it; the beginning of the table is always looked at too. */
-const MARKS = 24;
-/** A part may also begin below a heading. So a total is tried against this many rows above it, one by one. */
-const NEAR = 64;
-
-/** Adds up the rows of data in one direction, and knows the sums since each total before. */
-class Running {
-  #now: Mark;
-  readonly #start: Mark;
-  #marks: Mark[] = [];
-  /** The sums before each of the last rows. */
-  #near: Mark[] = [];
-  /** Whether a column went up by one from row to row so far. */
-  readonly #isIndex: boolean[];
-  readonly #last: (Decimal | null)[];
-
-  constructor(columns: number) {
-    const zeros = Array.from({ length: columns }, () => ZERO);
-    this.#start = this.#now = { sums: zeros, sizes: zeros, count: 0 };
-    this.#isIndex = zeros.map(() => true);
-    this.#last = zeros.map(() => null);
-  }
-  add(values: readonly (Decimal | null)[]): void {
-    const { sums, sizes, count } = this.#now;
-    const next = { sums: [...sums], sizes: [...sizes], count: count + 1 };
-    values.forEach((n, k) => {
-      if (n === null) return;
-      const last = this.#last[k] ?? null;
-      if (last !== null && format(add(n, negate(last))) !== '1') this.#isIndex[k] = false;
-      this.#last[k] = n;
-      next.sums[k] = add(sums[k] ?? ZERO, n);
-      next.sizes[k] = add(sizes[k] ?? ZERO, magnitude(n));
-    });
-    this.#near.push(this.#now);
-    if (this.#near.length > 2 * NEAR) this.#near = this.#near.slice(-NEAR);
-    this.#now = next;
-  }
-  get count(): number {
-    return this.#now.count;
-  }
-  /** A total stands here, so another part begins. */
-  mark(): void {
-    if (this.#marks.at(-1)?.count === this.#now.count) return;
-    this.#marks.push(this.#now);
-    if (this.#marks.length > MARKS) this.#marks.shift();
-  }
-  /** 1, 2, 3, …: the numbers of the rows, of which the third is the sum of the others by chance. */
-  #isNext(n: Decimal, k: number): boolean {
-    const last = this.#last[k] ?? null;
-    return this.#isIndex[k] === true && last !== null && format(add(n, negate(last))) === '1';
-  }
-  /** Which numbers of a row are the sums since one of the totals before. `isAnywhere`: or since any row close above. */
-  match(values: readonly (Decimal | null)[], isAnywhere: boolean): Match | null {
-    const whole = this.#best(values, [...this.#marks.toReversed(), this.#start]);
-    if (whole !== null || !isAnywhere) return whole;
-    const part = this.#best(values, this.#near.slice(-NEAR).toReversed());
-    // Where the part begins is not known here, so small numbers could fit by chance.
-    return part !== null && part.rows > 1 && (part.same > 1 || values.some(isLong)) ? part : null;
-  }
-  /** The best of all that fit. */
-  #best(values: readonly (Decimal | null)[], starts: readonly Mark[]): Match | null {
-    let best: Match | null = null;
-    for (const from of starts) {
-      const rows = this.#now.count - from.count;
-      if (rows === 0) continue;
-      let [same, zeros, off] = [0, 0, 0];
-      values.forEach((n, k) => {
-        if (n === null || this.#isNext(n, k)) return;
-        const part = add(this.#now.sums[k] ?? ZERO, negate(from.sums[k] ?? ZERO));
-        const size = add(this.#now.sizes[k] ?? ZERO, negate(from.sizes[k] ?? ZERO));
-        if (!isClose(part, n, slackOf(size, rows))) off++;
-        else if (n.c === 0n) zeros++;
-        else same++;
-      });
-      if (same + zeros === 0 || (same === 0 && off > 0)) continue;
-      if (best === null || off < best.off || (off === best.off && rows < best.rows))
-        best = { rows, same, off };
-      if (best.off === 0) break;
-    }
-    return best;
-  }
-}
-/** So many digits do not come together by chance. */
-const isLong = (n: Decimal | null): boolean =>
-  n !== null && format(magnitude(n)).replaceAll(/\D/g, '').length > 3;
-interface Match {
-  rows: number;
-  /** Numbers that fit and are no zero, and numbers that do not fit. */
-  same: number;
-  off: number;
-}
-
-/** The numbers prove a total, or they only fit. A chance is ruled out by how many of them there are. */
-function verdictOf(
-  c: Candidate,
-  m: Match | null,
-  values: readonly (Decimal | null)[],
-): 'proven' | 'maybe' | 'no' {
-  if (c.kind === 'formula') return m === null ? 'maybe' : 'proven';
-  if (c.kind === 'sure') {
-    if (m === null) return 'maybe';
-    // One row above with the same number can be a chance, as with two shops that have one price.
-    return m.rows > 1 || c.isOfPart || (m.off === 0 && m.same > 1) ? 'proven' : 'maybe';
-  }
-  if (m === null || m.same === 0 || m.rows < 2) return 'no';
-  if (c.kind !== 'name' || m.off > 0) return c.kind === 'bare' && m.off > 0 ? 'no' : 'maybe';
-  return m.same > 1 || values.some(isLong) ? 'proven' : 'maybe';
-}
+const NONE: Totals = { proven: [], likely: [], maybe: [], named: [], kinds: [], signs: new Map() };
 
 export interface TotalsOf {
   grid: Grid;
@@ -210,112 +110,256 @@ export interface TotalsOf {
   column: (i: number) => Column;
 }
 
+/** From so many rows of one name on it can be a kind of row. */
+const OFTEN = 3;
+
 /**
  * The rows that are totals, wherever they stand (L45, rule 6): by a word in any of their texts, by a formula over their
- * own column, or because the last one is the sum of those above. The numbers prove it or leave it open; a total may
- * stand below its rows or above them.
+ * own column, or by their numbers alone, whatever they are called. The numbers prove what a name says; without a name
+ * they only make it likely.
  */
 export function totalsOf(t: TotalsOf): Totals {
   const { grid, rows } = t;
-  const signs = signsIn(t);
+  if (rows.length < 2) return NONE;
+  const { signs, columns: where, isBare, isLess } = signsIn(t);
   const numbers = t.names
     .map((_, i) => t.column(i))
     .filter((c) => c.info.type === 'number' || c.info.type === 'mixed');
-  const last = rows.length - 1;
-  // Most tables have no total. A quick look with numbers of the machine says so, and then it is all that is done.
-  if (signs.size === 0 && !numbers.some((c) => isNear(t, c))) return NONE;
-  if (!signs.has(last) && last > 0) signs.set(last, { kind: 'last', isOfPart: false });
-  const valuesOf = (i: number): (Decimal | null)[] =>
-    numbers.map((c) => {
-      const cell = grid.findIn(rows[i] ?? 0, c.column);
-      // A sum that the app stored before its cells changed is a total all the same.
-      const worked = grid.differs.get(cell);
-      const v = c.value(cell);
-      return worked !== undefined ? parse(worked) : v.kind === 'number' ? parse(v.text) : null;
-    });
-  const verdicts = new Map<number, 'proven' | 'maybe'>();
-  /** A row that is open and is called a total is none of the parts of another one. */
-  const isPart = (i: number): boolean => {
-    const c = signs.get(i);
-    return c === undefined || (verdicts.get(i) !== 'proven' && c.kind !== 'sure' && c.kind !== 'formula');
+  const figures = numbers.map((c) => figuresOf(grid, rows, c));
+  const found = sumsIn({ columns: figures, count: rows.length, sign: (i) => signs.get(i), isBare, isLess });
+  const kinds = new Set<number>();
+  sameName(t, signs, where, found.rows, kinds);
+  if (found.rows.every((r) => r === 'data')) sameKind(t, figures, found.rows, where, kinds);
+  const of = (...all: Row[]): number[] =>
+    found.rows.flatMap((r, i) => (all.includes(r) ? [rows[i] ?? 0] : []));
+  return {
+    ...{ proven: of('proven'), likely: of('open', 'likely'), maybe: of('maybe') },
+    named: [...signs]
+      .filter(([i, s]) => s === 'name' && where.has(i) && found.rows[i] === 'data')
+      .map(([i]) => rows[i] ?? 0),
+    kinds: [...kinds].map((i) => rows[i] ?? 0),
+    signs: new Map([...where].map(([i, columns]) => [rows[i] ?? 0, columns])),
   };
-  const pass = (order: Iterable<number>, isUp: boolean): void => {
-    const running = new Running(numbers.length);
-    for (const i of order) {
-      const c = signs.get(i);
-      const values = valuesOf(i);
-      if (c !== undefined && verdicts.get(i) !== 'proven' && !(isUp && c.kind === 'last')) {
-        const match = running.match(values, c.kind === 'sure' || c.kind === 'formula');
-        const verdict = verdictOf(c, match, values);
-        if (verdict !== 'no') verdicts.set(i, verdict);
-        // A total above its rows counts the last one among them, so that one is no total.
-        if (isUp && verdict === 'proven' && match?.rows === running.count && signs.get(last)?.kind === 'last')
-          verdicts.delete(last);
-      }
-      if (isPart(i)) running.add(values);
-      else running.mark();
-    }
-  };
-  pass(rows.keys(), false);
-  const isOpen = [...signs].some(([i, c]) => c.kind !== 'last' && verdicts.get(i) !== 'proven');
-  if (isOpen)
-    pass(
-      rows.map((_, i) => last - i),
-      true,
-    );
-  const of = (verdict: 'proven' | 'maybe'): number[] =>
-    [...verdicts].flatMap(([i, v]) => (v === verdict ? [rows[i] ?? 0] : [])).sort((a, b) => a - b);
-  const named = [...signs]
-    .filter(([i, c]) => c.kind === 'name' && !verdicts.has(i))
-    .map(([i]) => rows[i] ?? 0);
-  return { proven: of('proven'), maybe: of('maybe'), named };
 }
 
+function figuresOf(grid: Grid, rows: readonly number[], c: Column): Figures {
+  const values = new Float64Array(rows.length).fill(NaN);
+  let places = 0;
+  rows.forEach((at, i) => {
+    const cell = grid.findIn(at, c.column);
+    // A sum that the app stored before its cells changed is a total all the same.
+    let text = grid.differs.size === 0 ? undefined : grid.differs.get(cell);
+    if (text === undefined) {
+      const v = c.value(cell);
+      if (v.kind !== 'number') return;
+      text = v.text;
+    }
+    values[i] = Number(text);
+    const dot = text.indexOf('.');
+    if (dot >= 0) places = Math.max(places, text.length - dot - 1);
+  });
+  return { values, places };
+}
+
+/**
+ * Rows of one name are of one kind. Where the numbers show most of them to be totals, so are the others, and a name that
+ * comes again and again without a proof is a row like any other: `Total income` beside `Sales`.
+ */
+function sameName(
+  { grid, rows, range }: TotalsOf,
+  signs: ReadonlyMap<number, Sign>,
+  where: ReadonlyMap<number, readonly number[]>,
+  found: Row[],
+  kinds: Set<number>,
+): void {
+  const byName = new Map<string, number[]>();
+  const nameOf = (i: number, column: number): string | null => {
+    const text = grid.textOf(grid.findIn(rows[i] ?? 0, range.left + column));
+    return text === null || text.length > 120 ? null : `${column}:${wordsOf(text).join(' ')}`;
+  };
+  for (const [i, columns] of where)
+    for (const column of columns) {
+      const name = nameOf(i, column);
+      if (name !== null) byName.set(name, [...(byName.get(name) ?? []), i]);
+    }
+  for (const all of byName.values()) {
+    if (all.length < OFTEN || !all.every((i) => signs.get(i) === 'sure' || signs.get(i) === 'part')) continue;
+    const proven = all.filter((i) => found[i] === 'proven').length;
+    if (proven * 2 >= all.length) continue;
+    for (const i of all) {
+      found[i] = 'maybe';
+      kinds.add(i);
+    }
+  }
+  // Rows without such a word: a name that only totals have.
+  const plain = found.flatMap((r, i) => (r === 'likely' && !where.has(i) ? [i] : []));
+  if (plain.length < 2) return;
+  const width = range.right - range.left + 1;
+  for (let column = 0; column < width; column++) {
+    const seen = new Map<string, number>();
+    for (const i of plain) {
+      const name = nameOf(i, column);
+      if (name !== null) seen.set(name, (seen.get(name) ?? 0) + 1);
+    }
+    const [top] = [...seen].sort((a, b) => b[1] - a[1]);
+    if (top === undefined || top[1] < 2) continue;
+    const all = rows.flatMap((_, i) => (nameOf(i, column) === top[0] ? [i] : []));
+    if (top[1] * 2 < all.length) continue;
+    for (const i of all) if (found[i] === 'data') found[i] = 'likely';
+  }
+}
+
+/** So many different names in a column still are kinds and no names of their own. */
+const MOST_KINDS = 300;
+/** `World` beside the parts of the world, in each month: one kind of row that is the sum of all others together. */
+function sameKind(
+  { grid, rows, range, names }: TotalsOf,
+  numbers: readonly Figures[],
+  found: Row[],
+  where: Map<number, number[]>,
+  kinds: Set<number>,
+): void {
+  if (rows.length < 2 * OFTEN || numbers.length === 0) return;
+  /** Whether each of these rows is the sum of the others that have its value in some other column, as its year. */
+  const isEach = (own: readonly number[], of: number): boolean =>
+    names.some((_, key) => {
+      if (key === of) return false;
+      const keyOf = (i: number): string => grid.shown(grid.findIn(rows[i] ?? 0, range.left + key));
+      const left = new Map(own.map((i) => [keyOf(i), i]));
+      if (left.size !== own.length || left.has('')) return false;
+      const totals = new Set(own);
+      return numbers.some(({ values }) => {
+        const sums = new Map<string, number>();
+        rows.forEach((_, i) => {
+          if (!totals.has(i)) sums.set(keyOf(i), (sums.get(keyOf(i)) ?? 0) + (values[i] || 0));
+        });
+        return [...left].every(([k, i]) => {
+          const v = values[i] ?? NaN;
+          return Math.abs((sums.get(k) ?? NaN) - v) <= 1e-9 * Math.max(1, Math.abs(v));
+        });
+      });
+    });
+  for (let column = 0; column < names.length; column++) {
+    const byKind = new Map<string, number[]>();
+    for (let i = 0; i < rows.length && byKind.size <= MOST_KINDS; i++) {
+      const text = grid.textOf(grid.findIn(rows[i] ?? 0, range.left + column));
+      if (text === null) continue;
+      const own = byKind.get(text);
+      if (own === undefined) byKind.set(text, [i]);
+      else own.push(i);
+    }
+    if (byKind.size < OFTEN || byKind.size > MOST_KINDS || byKind.size * 1.2 > rows.length) continue;
+    // The parts and their sum, each as one row of a small table.
+    const all = [...byKind.values()];
+    const sums = numbers.map(({ values, places }) =>
+      all.map((own) => {
+        let [sum, isAny] = [0, false];
+        for (const i of own) {
+          const v = values[i] ?? NaN;
+          if (Number.isNaN(v)) continue;
+          sum += v;
+          isAny = true;
+        }
+        return isAny ? sum.toFixed(Math.min(places, 6)) : null;
+      }),
+    );
+    const whole = sums.map((s) => s.reduce((n, v) => n + Number(v ?? 0), 0));
+    const fits = (k: number): boolean => {
+      const same = sums.map(
+        (s, c) => Math.abs(2 * Number(s[k] ?? NaN) - (whole[c] ?? 0)) < 1e-9 * Math.abs(whole[c] ?? 0),
+      );
+      return same.some(Boolean) && same.every((f, c) => f || s0(sums[c]?.[k]));
+    };
+    // Few parts can be as much as one of them by chance, so each of its rows has to be the sum of others too.
+    const total = all.findIndex((own, k) => own.length > 1 && fits(k) && isEach(own, column));
+    if (total < 0) continue;
+    for (const i of all[total] ?? []) {
+      found[i] = 'likely';
+      where.set(i, [...(where.get(i) ?? []), column]);
+      kinds.add(i);
+    }
+  }
+}
+const s0 = (v: string | null | undefined): boolean => v == null || Number(v) === 0;
+
 /** What each row says of itself, by its place in the list of rows. */
-function signsIn({ grid, rows, range, names }: TotalsOf): Map<number, Candidate> {
-  const known = new Map<string, Sign | null>();
-  const found = new Map<number, Candidate>();
+function signsIn({ grid, rows, range, names }: TotalsOf): {
+  signs: Map<number, Sign>;
+  columns: Map<number, number[]>;
+  isBare: (i: number) => boolean;
+  isLess: (a: number, b: number) => boolean;
+} {
+  const known = new Map<string, { named: Named | null; isWord: boolean }>();
+  const signs = new Map<number, Sign>();
+  const columns = new Map<number, number[]>();
   const parts: { i: number; column: number; of: string }[] = [];
-  const bare: number[] = [];
   const body = { ...range, top: grid.rowNumber(rows[0] ?? 0) };
+  const width = range.right - range.left + 1;
+  /** How many rows have a word in each column, and the first columns of each row as bits. */
+  const worded = new Uint32Array(width);
+  const has = new Uint32Array(rows.length);
+  /** How many cells of each row hold something, and the first column that does. */
+  const [filled, firsts] = [new Uint16Array(rows.length), new Uint16Array(rows.length)];
   rows.forEach((at, i) => {
     const [from, to] = grid.bounds(at);
-    let hasText = false;
-    let kind: Kind | null = null;
+    let sign: Sign | null = null;
     for (let cell = from; cell < to; cell++) {
       const column = grid.columnOf(cell);
       if (column < range.left || column > range.right) continue;
-      const formula = grid.formulas.get(cell);
-      const own = { row: grid.rowNumber(at), column, name: names[column - range.left] ?? '', body };
-      if (formula !== undefined && addsOwnColumn(formula, own)) kind = kind === 'sure' ? kind : 'formula';
+      const k = column - range.left;
+      const formula = grid.formulas.size === 0 ? undefined : grid.formulas.get(cell);
+      const adds =
+        formula !== undefined &&
+        addsOwnColumn(formula, {
+          ...{ sheet: grid.name, row: grid.rowNumber(at), column, name: names[k] ?? '', body },
+        });
+      if (adds === true) sign = sign === 'sure' ? sign : 'formula';
+      else if (adds === 'perhaps') sign ??= 'name';
       const text = grid.textOf(cell);
-      if (text === null) continue;
-      hasText ||= /\p{L}/u.test(text);
-      let sign = known.get(text);
-      if (sign === undefined) {
-        sign = signOf(text);
-        if (known.size < 10_000) known.set(text, sign);
+      if (text !== '') {
+        if (filled[i] === 0) firsts[i] = k;
+        filled[i] = (filled[i] ?? 0) + 1;
       }
-      if (sign === null) continue;
-      if (sign.isSure) kind = 'sure';
+      if (text === null) continue;
+      let seen = known.get(text);
+      if (seen === undefined) {
+        seen = { named: signOf(text), isWord: /\p{L}/u.test(text) };
+        if (known.size < 10_000) known.set(text, seen);
+      }
+      const { named, isWord } = seen;
+      if (isWord) {
+        worded[k] = (worded[k] ?? 0) + 1;
+        if (k < 32) has[i] = (has[i] ?? 0) | (1 << k);
+      }
+      if (named === null) continue;
+      columns.set(i, [...(columns.get(i) ?? []), k]);
+      if (named.figure === true) {
+        if (sign === null || sign === 'name') sign = named.isSure ? 'figure' : 'person';
+      } else if (named.isSure) sign = 'sure';
       else {
-        kind ??= 'name';
-        if (sign.of !== '') parts.push({ i, column, of: sign.of });
+        sign ??= 'name';
+        if (named.of !== '') parts.push({ i, column, of: named.of });
       }
     }
-    if (kind !== null) found.set(i, { kind, isOfPart: false });
-    else if (!hasText) bare.push(i);
+    if (sign !== null) signs.set(i, sign);
   });
-  // Numbers without a word say something only where the other rows have words.
-  if (bare.length * 5 <= rows.length) for (const i of bare) found.set(i, { kind: 'bare', isOfPart: false });
-  ofParts({ grid, rows }, parts, found);
-  return found;
+  ofParts({ grid, rows }, parts, signs);
+  // Columns with a word in most rows. A row without it leaves out what the others name.
+  let most = 0;
+  worded.forEach((n, k) => (most |= k < 32 && n * 2 >= rows.length ? 1 << k : 0));
+  const at = (all: Uint16Array, i: number): number => all[i] ?? 0;
+  return {
+    ...{ signs, columns, isBare: (i) => ((has[i] ?? 0) & most) !== most },
+    // The name of a group stands before those of its rows.
+    isLess: (a, b) =>
+      at(filled, a) < at(filled, b) || (at(filled, a) === at(filled, b) && at(firsts, a) < at(firsts, b)),
+  };
 }
 /** `North Total` is a total by its name where another row of the same column says `North`. */
 function ofParts(
   { grid, rows }: Pick<TotalsOf, 'grid' | 'rows'>,
   parts: readonly { i: number; column: number; of: string }[],
-  found: Map<number, Candidate>,
+  signs: Map<number, Sign>,
 ): void {
   const sought = new Map<string, number[]>();
   for (const { i, column, of } of parts) {
@@ -331,23 +375,8 @@ function ofParts(
       const key = `${column}:${wordsOf(text)
         .filter((w) => !isBeside(w))
         .join(' ')}`;
-      for (const i of sought.get(key) ?? []) {
-        const kind = found.get(i)?.kind === 'formula' ? 'formula' : 'sure';
-        found.set(i, { kind, isOfPart: true });
-      }
+      for (const i of sought.get(key) ?? []) if (signs.get(i) !== 'formula') signs.set(i, 'part');
       sought.delete(key);
     }
   });
-}
-
-/** Whether the last value of a column could be the sum of the others. */
-function isNear({ grid, rows }: TotalsOf, c: Column): boolean {
-  let [sum, size, last] = [0, 0, 0];
-  rows.forEach((at, i) => {
-    const v = c.value(grid.findIn(at, c.column));
-    const n = v.kind === 'number' ? Number(v.text) : 0;
-    if (i === rows.length - 1) last = n;
-    else [sum, size] = [sum + n, size + Math.abs(n)];
-  });
-  return last !== 0 && Math.abs(sum - last) <= 1e-6 * size;
 }

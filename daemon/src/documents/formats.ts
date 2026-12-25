@@ -26,12 +26,14 @@ export const LOCAL_UNIT = 'local currency';
 const CURRENCIES: Record<string, string> = {
   ...{ '€': 'EUR', '£': 'GBP', US$: 'USD', CA$: 'CAD', C$: 'CAD', A$: 'AUD', zł: 'PLN', Kč: 'CZK' },
   ...{ 'Fr.': 'CHF', SFr: 'CHF', 'SFr.': 'CHF', '₹': 'INR', '₽': 'RUB', '₺': 'TRY', '₴': 'UAH', '₩': 'KRW' },
+  ...{ Euro: 'EUR', euro: 'EUR', EURO: 'EUR', Euros: 'EUR', euros: 'EUR' },
 };
 const SIGNS = '$¥';
 const CODES = new Set(
   (
     'AED ARS AUD BGN BRL CAD CHF CLP CNY COP CZK DKK EGP EUR GBP HKD HUF IDR ILS INR ISK JPY KRW MXN MYR NGN NOK ' +
-    'NZD PHP PKR PLN QAR RON RSD RUB SAR SEK SGD THB TRY TWD UAH USD VND ZAR'
+    'NZD PHP PKR PLN QAR RON RSD RUB SAR SEK SGD THB TRY TWD UAH USD VND ZAR ' +
+    'BDT BHD BTC BYN DZD ETB ETH GHS IQD IRR JOD KES KWD KZT LBP LKR MDL MKD NPR OMR PYG TND TZS UGX UYU XAF XOF ZMW'
   ).split(' '),
 );
 const DOLLARS: Record<string, string> = { '1009': 'CAD', c0c: 'CAD', c09: 'AUD', '1409': 'NZD' };
