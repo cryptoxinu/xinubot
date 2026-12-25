@@ -1,10 +1,10 @@
+import type { LabelStore } from '../tools/types.ts';
 import type { PolicyChanges } from './changes.ts';
 import type {
   AuditLog,
   AutomationDigests,
   ContactsSent,
   Grants,
-  LabelStore,
   OwnerAuthority,
   Policy,
   TrustChange,
