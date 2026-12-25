@@ -7,6 +7,7 @@ import { Devices } from './devices.ts';
 import { FileIntake } from './file-intake.ts';
 import { forgetUploads } from './files.ts';
 import { HostCalls } from './host-calls.ts';
+import { Admission, AdmissionFeed } from './link.ts';
 import { Offers } from './offers.ts';
 import { Owners } from './owners.ts';
 import { OwnerSignedBodies } from './owner-signed.ts';
@@ -36,6 +37,8 @@ export function gatewayModule(o: {
   let pairing: Pairing;
   let devices: Devices;
   let offers: Offers;
+  let admission: Admission;
+  let feed: AdmissionFeed;
   let parts: Parts;
   let serving: Serving | null = null;
   const h = (): Host => host;
@@ -65,13 +68,17 @@ export function gatewayModule(o: {
         pairing.close();
       } finally {
         await server.stop().finally(() => {
+          unwatch();
           streams.close();
           closeSync();
         });
       }
     };
+    const unwatch = admission.open();
     await server.listen();
     try {
+      // Now that something answers behind the link, whoever starts it learns who may call.
+      feed.send();
       tellStatus(o.listener.port);
       devices.watchLate();
       devices.sendHostCalls();
@@ -107,8 +114,16 @@ export function gatewayModule(o: {
       calls = new HostCalls(h, owners);
       devices = new Devices({ host: h, presence, calls });
       offers = new Offers({ host: h, devices, newDeviceId });
-      const address = (): string => o.listener.address;
-      pairing = new Pairing({ host: h, devices, offers, owners, newDeviceId, address, release: o.release });
+      const address = (): string | null => o.listener.address;
+      admission = new Admission(h);
+      feed = new AdmissionFeed(h, admission);
+      const codeKey = (key: string | null): void => {
+        o.listener.pairing?.(key !== null);
+        admission.setCode(key);
+      };
+      pairing = new Pairing({
+        ...{ host: h, devices, offers, owners, newDeviceId, address, codeKey, release: o.release },
+      });
       const intake = new Intake({
         ...{ helper: () => host.optional('helper'), store: () => host.store, clock: host.clock },
         ...{ redactor: () => host.port('redactor'), log: () => host.log },
@@ -126,6 +141,7 @@ export function gatewayModule(o: {
       host.provide('ownerSigned', ownerSigned);
       host.provide('presence', presence);
       host.provide('pairing', pairing);
+      host.provide('linkAdmission', admission);
       host.provide('deltas', {
         push: (d) => serving?.streams.push(d),
         restart: (d) => serving?.streams.restart(d),
@@ -147,6 +163,7 @@ export function gatewayModule(o: {
     },
     stop() {
       calls.close();
+      feed.close();
       devices.close();
       return Promise.resolve();
     },
