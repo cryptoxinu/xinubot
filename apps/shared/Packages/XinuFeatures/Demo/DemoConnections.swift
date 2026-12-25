@@ -317,6 +317,13 @@
           })
         else { return [AccountId]() }
         let change = state.rules.pending.remove(at: at)
+        // What a row asked for before the owner changed it is asked for no more.
+        let signed = Set((change.items ?? []).map(\.key))
+        let asked = Set(state.rows.compactMap(\.pendingId))
+        state.rules.pending.removeAll { other in
+          asked.contains(other.pendingId)
+            && Set((other.items ?? []).map(\.key)).isSubset(of: signed)
+        }
         return (change.items ?? []).compactMap { Self.signed(&state, $0) }
       }
       Task { for id in Set(ids) { await say(id) } }

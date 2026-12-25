@@ -556,7 +556,8 @@ typealias Seen = FakeDaemon.Seen
   @Test func whatCanBeAddedStandsUnderOneHeadingWithTheSuitesFirst() async throws {
     let scene = try await ConnectionsScene()
     #expect(
-      scene.model.services.map(\.id) == ["google", "microsoft", "imap", "notes", "lists"])
+      scene.model.services.map(\.id)
+        == ["google", "microsoft", "imap", "notes", "lists", "mcp_address"])
   }
 
   /// What another device does is on this one without anybody asking for it.
