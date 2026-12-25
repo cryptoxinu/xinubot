@@ -145,8 +145,20 @@ enum HouseWords {
 
   // MARK: The house in one sentence
 
+  /// A name that a device gave itself is its own word, and stands in quotation marks in a sentence of ours.
+  static func called(_ part: HousePart) -> String {
+    part.nameBy == .device ? "“\(part.name)”" : part.name
+  }
+
+  /// "One", "One and Two", "One, Two and Three".
+  static func list(_ names: [String]) -> String {
+    names.count < 2
+      ? names.joined() : "\(names.dropLast().joined(separator: ", ")) and \(names[names.count - 1])"
+  }
+
   /// "The front door" for a lock or a gate, whose name is a thing. A name of the owner's own stays as it is.
   static func thing(_ part: HousePart) -> String {
+    if part.nameBy == .device { return called(part) }
     let isThing =
       [.lock, .garage, .gate].contains(part.kind)
       && part.name.wholeMatch(of: /[A-Z][a-z]+( [a-z]+)*/) != nil
@@ -155,6 +167,15 @@ enum HouseWords {
 }
 
 extension HouseWords {
+  /// What a thing was when a card was written: "Was locked at 19:02", or what it was asked for.
+  static func was(_ part: HouseCardPart, _ time: HouseTime) -> String? {
+    guard let state = part.state else { return nil }
+    if part.source == .assumed { return doing(state) }
+    let words = done(state)
+    return part.at.map { "Was \(words.prefix(1).lowercased())\(words.dropFirst()) \(time.at($0))" }
+      ?? words
+  }
+
   /// What a card says was done to a thing.
   static func done(_ setting: HouseSetting) -> String {
     let value = setting.asTold(before: nil)

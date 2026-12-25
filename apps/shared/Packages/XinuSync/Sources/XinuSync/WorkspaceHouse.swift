@@ -22,19 +22,22 @@ extension Workspace {
   }
 
   public func act(_ part: PartId, _ setting: HouseSetting) async throws -> HouseActAnswer {
-    try await ask(
+    // Two taps in one millisecond have an order too: the server lets the later one win.
+    lastTap = max(now().millis, lastTap + 1)
+    return try await ask(
       "POST /house/act",
       [
         "part": .string(part), "ability": .string(setting.ability.rawValue),
-        "value": setting.value, "tTap": .integer(Int64(now().millis)),
+        "value": setting.value, "tTap": .integer(Int64(lastTap)),
       ])
   }
 
+  /// An answer to a card that moves things: "Undo", "Do it". It has the time of a tap on a tile and no more.
+  public func atHome(_ mutation: Mutation) async throws { _ = try await askData(mutation) }
+
   /// Asks the device once what it is.
-  public func check(_ part: PartId) async throws -> HousePart {
-    let answer: HouseReadAnswer = try await ask(
-      "POST /house/read", ["part": .string(part)])
-    return answer.part
+  public func check(_ part: PartId) async throws -> HouseReadAnswer {
+    try await ask("POST /house/read", ["part": .string(part)])
   }
 
   /// Listens for what announces itself. Returns when that ends.
@@ -79,16 +82,19 @@ extension Workspace {
   private func ask<Answer: Decodable>(
     _ route: String, _ body: JSONObject = [:], as op: UUID = UUID()
   ) async throws -> Answer {
-    let data: Data
+    try JSONDecoder().decode(
+      Answer.self,
+      from: await askData(Mutation(kind: .other, route: route, body: body), as: op))
+  }
+
+  private func askData(_ mutation: Mutation, as op: UUID = UUID()) async throws -> Data {
     do {
-      data = try await engine.now(
-        Mutation(kind: .other, route: route, body: body), as: op, patience: Self.housePatience,
-        waits: true, unsent: HouseError.notSent)
+      return try await engine.now(
+        mutation, as: op, patience: Self.housePatience, waits: true, unsent: HouseError.notSent)
     } catch let error as DaemonError {
       throw error.body.map { HouseError.refused($0.code) } ?? HouseError.noWord
     } catch is TransportError {
       throw HouseError.noWord
     }
-    return try JSONDecoder().decode(Answer.self, from: data)
   }
 }

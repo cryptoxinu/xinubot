@@ -18,12 +18,17 @@
     @ObservationIgnored public private(set) var removed: [String] = []
     /// How an act ends. Nil: it waits.
     @ObservationIgnored public var ending: Result<HouseActOutcome.Result, HouseError>?
+    /// The same, word for word.
+    @ObservationIgnored public var answer: HouseActAnswer?
+    /// Each next reading fails while this is above zero.
+    @ObservationIgnored public var failures = 0
     /// Reads wait until this is off.
     @ObservationIgnored public var holdsReads = false
     @ObservationIgnored public var pairing = HousePairAnswer(state: .added, words: "Added.")
     /// What a change says that it changed as well.
     @ObservationIgnored public var also: String?
     @ObservationIgnored public var checked: Result<HousePart, HouseError> = .failure(.noWord)
+    @ObservationIgnored public var checkedAt = SampleHouse.evening + 2000
     @ObservationIgnored private let feed = HouseFeed()
 
     public init(_ view: HouseView) { self.view = view }
@@ -52,6 +57,10 @@
       let now = view
       while holdsReads { try await Task.sleep(for: .milliseconds(1)) }
       guard link.isLive else { throw HouseError.notSent }
+      guard failures == 0 else {
+        failures -= 1
+        throw HouseError.noWord
+      }
       return now
     }
     public func keptHouse() async -> HouseView? { kept }
@@ -59,12 +68,15 @@
 
     public func act(_ part: PartId, _ setting: HouseSetting) async throws -> HouseActAnswer {
       acts.append((part, setting))
-      while ending == nil { try await Task.sleep(for: .milliseconds(1)) }
+      while ending == nil, answer == nil { try await Task.sleep(for: .milliseconds(1)) }
+      if let answer { return answer }
       let result = try ending!.get()
       return HouseActAnswer(
         outcomes: [HouseActOutcome(part: part, result: result, at: SampleHouse.evening + 500)])
     }
-    public func check(_ part: PartId) async throws -> HousePart { try checked.get() }
+    public func check(_ part: PartId) async throws -> HouseReadAnswer {
+      HouseReadAnswer(part: try checked.get(), asOf: checkedAt)
+    }
     public func change(_ part: PartId, _ change: JSONObject) async throws -> String? {
       changes.append((part, change))
       return also

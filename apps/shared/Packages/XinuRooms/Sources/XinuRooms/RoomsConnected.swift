@@ -80,15 +80,25 @@ extension RoomsModel {
         return Connected(
           id: part.device, name: part.name, line: roomName(of: part) ?? "No room yet",
           symbol: HouseIcon.symbol(part),
-          warning: "It leaves Rooms, and everything that uses it here stops.")
+          warning: Self.leaves)
+      }
+      // They have not said what they are, so they have no tile.
+      + bare.map { device in
+        Connected(
+          id: device.id, name: device.name,
+          line: view.rooms.first { $0.id == device.room }?.name ?? "No room yet",
+          symbol: HouseIcon.symbol(kind: device.kind, icon: "", name: device.name),
+          warning: Self.leaves)
       }
   }
+
+  private static let leaves = "It leaves Rooms, and everything that uses it here stops."
 
   /// Returns what is left to say when it is gone, or why it is not.
   func remove(_ thing: Connected) async -> String? {
     do {
       let answer = try await host.removeDevice(thing.id)
-      if let new = try? await host.readHouse() { take(new) }
+      await readAgain()
       return answer.words ?? "\(thing.name) is removed."
     } catch { return AddingModel.words(error) }
   }

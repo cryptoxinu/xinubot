@@ -54,6 +54,8 @@ public final class Workspace {
   @ObservationIgnored private let keys: KeyRef
   @ObservationIgnored private let links: any LinkOpener
   @ObservationIgnored let clock: any Clock<Duration>
+  /// When the last thing at home was asked for.
+  @ObservationIgnored var lastTap: Millis = 0
   @ObservationIgnored private var watching: [Task<Void, Never>] = []
   @ObservationIgnored private var idling: Task<Void, Never>?
 

@@ -116,10 +116,11 @@
     }
 
     /// What can be heard at home and is not in the house: a new plug, three things of another home app, two bridges.
+    /// As the server tells it on the first evening, when nothing is new to it because everything is.
     public static let heard: [HouseCandidate] = [
       HouseCandidate(
         key: "matter:new", driver: "matter", sign: "matter_new", shown: "Tavo Mini P110",
-        way: .code, says: "speaks Matter, and is ready to be added with its code", isNew: true,
+        way: .code, says: "speaks Matter, and is ready to be added with its code", isNew: false,
         kind: .plug),
       heard("a"), heard("b"), heard("c"),
       HouseCandidate(

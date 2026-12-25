@@ -125,6 +125,22 @@ final class HouseUITests: DemoCase {
     says("rooms.sentence", "5 things are on. The front door is locked.")
   }
 
+  /// The lock says yes and does nothing. Whoever looks at any time sees that it is on its way, or that nobody knows.
+  func testALockThatSaysYesAndStaysOpenIsNeverCalledLocked() {
+    rooms("house.stays")
+    says("rooms.sentence", "The front door is unlocked.")
+    tap("tile.Front door")
+    XCTAssertEqual(see("part.safer").label, "Lock")
+    tap("part.safer")
+    says("part.line", "Not known since")
+    pullDown("part")
+    says("tile.Front door", "Not known since")
+    XCTAssertEqual(
+      see("rooms.sentence").label, "The lock did not confirm. Check the door.")
+    tap("rooms.check")
+    says("tile.Front door", "Unlocked")
+  }
+
   func testAHouseOfSixtyIsWholeAndMoves() {
     rooms("house.large")
     XCTAssertTrue(see("rooms.sentence").label.hasPrefix("20 things are on."))
@@ -165,6 +181,21 @@ final class HouseUITests: DemoCase {
     tap("rooms.add")
     comesToRest("add.sentence")
     apart(["add.not_mine", "add.yes"], by: 20)
+    rooms("house.stays")
+    tap("tile.Front door")
+    comesToRest("part.safer")
+    large(["part.safer"])
+    pullDown("part")
+    tap("rooms.more")
+    app.buttons["What is connected"].tap()
+    comesToRest("connected.remove")
+    large(["connected.remove"])
+    start("scene.house", ["XINU_FACTS": "0"])
+    comesToRest("strip.rooms")
+    large(["strip.rooms", "strip.Hall light", "strip.Big lamp", "strip.all"])
+    start("scene.house", ["XINU_FACTS": "0", "XINU_OPEN": "poppy"])
+    comesToRest("action.undo")
+    large(["action.undo"])
   }
 
   private func large(_ ids: [String], _ line: UInt = #line) {

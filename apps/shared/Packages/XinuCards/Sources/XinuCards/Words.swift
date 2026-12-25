@@ -129,6 +129,10 @@ public enum Words {
     case DaemonError.notVerified:
       "This host did not prove that it is your Mac. Nothing was sent."
     case DaemonError.tooOld: "This app and your bot’s computer have to be updated first."
+    case HouseError.notSent: "Not sent: no way to the server."
+    // It left, so nobody may say that nothing was done.
+    case HouseError.noWord: "Not known whether it was done."
+    case HouseError.refused(let code): refusal(code)
     case TransportError.noInternet: "No internet. Nothing was done."
     case is TransportError, is DaemonError: "Cannot reach your bot’s computer. Nothing was done."
     default: "That did not work. Nothing was done."

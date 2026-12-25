@@ -97,6 +97,17 @@ import XinuCompat
       words.over(page, Fade.waiting).contrast(bubble.over(page, Fade.waiting)) >= 4.5)
   }
 
+  /// A thing at home that is silent has a pale sign. What it is stands in words, which are as readable as any, on the
+  /// page and inside a card.
+  @Test(arguments: [false, true]) func aSilentThingIsReadable(inTheDark isDark: Bool) {
+    func value(_ pair: Tint.Pair) -> Mix { Mix(isDark ? pair.dark : pair.light) }
+    func part(_ part: Tint.Part) -> Double { isDark ? part.dark : part.light }
+    let ink = value(.ink)
+    for ground in [value(.raised), ink.over(value(.canvas), part(.fillSoft))] {
+      #expect(ink.over(ground, part(.text2)).contrast(ground) >= 4.5)
+    }
+  }
+
   /// Text has 4.5 to 1 on every ground it can lie on, in both modes.
   @Test(arguments: [false, true]) func textIsReadable(inTheDark isDark: Bool) {
     typealias Pair = Tint.Pair

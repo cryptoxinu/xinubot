@@ -25,7 +25,10 @@ public struct RoomsPage: View {
       .accessibilityIdentifier("rooms")
       .overlay(alignment: .bottom) { if bot != nil { field } }
       .opensUnderTile(model)
-      .onAppear { model.opensOnPage = !Compat.isPhone }
+      .onAppear {
+        model.opensOnPage = !Compat.isPhone
+        model.opens()
+      }
       .onDisappear { if model.opensOnPage { (model.opensOnPage, model.opened) = (false, nil) } }
       .safeAreaBar(edge: .top, spacing: 0) { header.padding(.bottom, Space.tight) }
       .background(Tint.canvas)
@@ -39,7 +42,7 @@ public struct RoomsPage: View {
       TitlePill("Rooms")
     } trailing: {
       RoundButton("Add a device", "plus", id: "rooms.add") { model.isAdding = true }
-      if model.hasDevices {
+      if !model.connected.isEmpty {
         Menu {
           Button("What is connected", systemImage: "wifi.router") { model.showsConnected = true }
         } label: {
@@ -82,11 +85,17 @@ struct RoomsList: View {
     LazyVStack(alignment: .leading, spacing: 0) {
       Text(verbatim: model.sentence).font(Compat.isPhone ? Letters.heading : Letters.title)
         .foregroundStyle(Tint.ink)
+        // At the largest letters the whole sentence would fill the page before the first room.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, Self.words).padding(.top, Space.l)
         .accessibilityAddTraits(.isHeader).accessibilityIdentifier("rooms.sentence")
       if let part = model.unconfirmed {
         CheckAgain(model: model, part: part)
+          .padding(.horizontal, Self.words).padding(.top, Space.m)
+      }
+      if let left = model.left {
+        Pill(left.short, .pale, id: "rooms.adding") { model.isAdding = true }
           .padding(.horizontal, Self.words).padding(.top, Space.m)
       }
       if model.hasDevices {

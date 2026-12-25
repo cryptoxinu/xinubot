@@ -149,6 +149,8 @@ public enum ActionEffect: Sendable {
   case queue(Mutation)
   /// With `orSign`, the sheet opens when the daemon says that this needs a signature.
   case now(Mutation, orSign: SigningRequest? = nil)
+  /// It moves things that stand in a room: within 3 seconds, or not at all.
+  case atHome(Mutation)
   /// An item of the outbox, by its id: sent once more, or dropped.
   case sendAgain(String)
   case discard(String)
@@ -175,7 +177,7 @@ extension ActionEffect {
   /// Needs the daemon now, so a queue is of no use.
   var needsLink: Bool {
     switch self {
-    case .now, .sign: true
+    case .now, .atHome, .sign: true
     case .answer, .queue, .sendAgain, .discard, .open, .system: false
     }
   }

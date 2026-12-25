@@ -38,7 +38,8 @@ import XinuSync
     plug(in: &host.view)
     adding.add(new, code: code)
     #expect(adding.step == .adding)
-    try await eventually("added") { adding.step == .added(["prt_01JZ0000000000000000000099"]) }
+    try await eventually("added") { adding.step == .added }
+    #expect(adding.added.map(\.id) == ["prt_01JZ0000000000000000000099"])
     #expect(host.codes == [code])
     for model in [adding as Any, rooms as Any] {
       // The stand-in for the server remembers what it was sent. Everything else is looked through.
@@ -57,6 +58,70 @@ import XinuSync
     host.pairing = HousePairAnswer(state: .wrongCode, words: "That code did not work.")
     adding.add(new, code: code)
     try await eventually("said") { adding.step == .failed("That code did not work.", new) }
+  }
+
+  /// Whether it has a home is in its sign. "New" is only how the server tells what turned up later.
+  @Test(arguments: [("firstEvening", ["matter_new"], ["matter"]), ("nextWeek", [], ["matter"])])
+  func whatHasAHomeIsSharedFromThere(story: String, new: [String], shared: [String]) throws {
+    let house = try Story.named(story).view
+    let rooms = RoomsModel(host: StandInHouse(house))
+    rooms.show(house)
+    let adding = AddingModel(rooms: rooms)
+    #expect(adding.new.map(\.sign) == new)
+    #expect(adding.shared.map(\.sign) == shared)
+  }
+
+  /// The code is used up: "not added" would send somebody back to it for nothing.
+  @Test func whatIsAddedIsAddedAlsoWhenTheHouseCannotBeRead() async throws {
+    let house = Followed(.design())
+    try await house.start()
+    let adding = AddingModel(rooms: house.model)
+    plug(in: &house.host.view)
+    house.host.failures = 1
+    adding.add(nil, code: code)
+    try await eventually("added") { adding.step == .added }
+    #expect(adding.added.isEmpty)
+    try await eventually("a wait") { house.clock.waits.contains(.seconds(1)) }
+    house.clock.pass(.seconds(1))
+    try await eventually("there") { adding.added.map(\.name) == ["Plug"] }
+
+    house.host.failures = 1
+    adding.rename("prt_01JZ0000000000000000000099", "Kettle")
+    try await eventually("changed") { house.host.changes.count == 1 && house.host.failures == 0 }
+    try await Task.sleep(for: .milliseconds(20))
+    #expect(adding.problem == nil)
+  }
+
+  @Test func aClosedPageLeavesTheEndForRooms() async throws {
+    let (host, rooms, adding) = open()
+    host.pairing = HousePairAnswer(state: .noAnswer, words: "It does not answer.")
+    adding.add(nil, code: code)
+    adding.close()
+    #expect(rooms.left === adding)
+    try await eventually("ended") { adding.step == .failed("It does not answer.", nil) }
+    #expect(rooms.left?.short == "Not added")
+    // Seen and closed, it is over.
+    adding.close()
+    #expect(rooms.left == nil)
+  }
+
+  @Test func aDeviceWithoutPartsCanBeSeenAndRemoved() async throws {
+    var sample = SampleHouse.small()
+    sample.change {
+      $0.bare = [
+        HouseDevice(
+          id: "dev_01JZ0000000000000000000077", name: "Box", kind: .other, reach: .noAnswer,
+          since: SampleHouse.evening, room: $0.rooms[0].id)
+      ]
+    }
+    let house = Followed(sample)
+    try await house.start()
+    let box = try #require(house.model.connected.last)
+    #expect([box.name, box.line] == ["Box", "Living room"])
+    house.host.view.bare = []
+    #expect(await house.model.remove(box) == "Box is removed.")
+    #expect(house.host.removed == ["dev_01JZ0000000000000000000077"])
+    #expect(!house.model.connected.contains { $0.name == "Box" })
   }
 
   @Test func whatANewNameChangedElsewhereIsSaid() async throws {

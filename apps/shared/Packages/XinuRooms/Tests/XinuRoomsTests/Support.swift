@@ -64,6 +64,25 @@ extension Duration {
   }
 }
 
+/// What the house of the server says in the moments that matter, as its own test writes it down.
+struct Story: Decodable {
+  struct Word: Decodable {
+    let at: Millis
+    let now: HouseNow?
+    let answer: HouseActAnswer?
+    let read: HouseReadAnswer?
+  }
+  let view: HouseView
+  let words: [Word]
+
+  static func named(_ name: String) throws -> Story {
+    var root = URL(filePath: #filePath)
+    for _ in 0..<7 { root.deleteLastPathComponent() }
+    let data = try Data(contentsOf: root.appending(path: "proto/fixtures/house.json"))
+    return try #require(try JSONDecoder().decode([String: Story].self, from: data)[name])
+  }
+}
+
 let greenwich: Calendar = {
   var calendar = Calendar(identifier: .gregorian)
   calendar.timeZone = .gmt
@@ -82,8 +101,12 @@ final class Followed {
   let model: RoomsModel
   private var following: Task<Void, Never>?
 
-  init(_ house: SampleHouse, link: LinkState = .live) {
-    host = StandInHouse(house.view)
+  convenience init(_ house: SampleHouse, link: LinkState = .live) {
+    self.init(house.view, link: link)
+  }
+
+  init(_ view: HouseView, link: LinkState = .live) {
+    host = StandInHouse(view)
     host.link = link
     model = RoomsModel(
       host: host, clock: clock, calendar: greenwich, now: { SampleHouse.now })

@@ -33,13 +33,12 @@ public struct TileLook: Identifiable, Equatable, Sendable {
 
 extension TileLook {
   init(
-    _ part: HousePart, room: String?, doing: HouseSetting?, note: RoomsModel.Note?, isOld: Bool,
-    asOf: Millis, time: HouseTime
+    _ part: HousePart, room: String?, doing: HouseSetting?, note: RoomsModel.Note?, asOf: Millis,
+    time: HouseTime
   ) {
-    let isKnown = part.answers && !isOld
     look =
       part.reach == .unconfirmed
-      ? .unknown : !isKnown ? .silent : HouseSum.isOn(part) || part.isPlaying ? .on : .off
+      ? .unknown : !part.answers ? .silent : HouseSum.isOn(part) ? .on : .off
     // What is not known has no ring: nothing is on its way there that anybody waits for.
     isWaiting = doing != nil && look != .unknown
     line =
@@ -52,9 +51,9 @@ extension TileLook {
         case .noAnswer: "No answer since \(time.words(part.since))"
         case .away: "Out of reach"
         case .unconfirmed: "Not known since \(time.words(part.since))"
-        default:
-          (isOld ? HouseWords.was(part).map { "\($0) \(time.at(asOf))" } : nil)
-            ?? HouseWords.state(part)
+        case .ok, .sleeping: HouseWords.state(part)
+        // Only what was heard since the link was made is of now.
+        case .unknown: HouseWords.was(part).map { "\($0) \(time.at(asOf))" } ?? "Not known yet"
         }
       }
     id = part.id
@@ -65,18 +64,18 @@ extension TileLook {
     spokenLine = Self.aloud(line)
     switches = part.answers && part.flip != nil
     isNote = note != nil
-    names = note == .isSilent
+    names = note != nil && line.contains(part.name)
   }
 
-  /// A thing that a card names, with what was done to it.
-  public init(_ part: HouseCardPart) {
+  /// A thing that a card names and that is not in the house any more, as it was when the card was written.
+  public init(_ part: HouseCardPart, time: HouseTime = HouseTime(now: .now)) {
     id = part.id
     name = part.name
     room = part.room
-    symbol = HouseIcon.symbol(kind: part.kind, icon: part.icon, name: part.name)
-    look = part.state?.ability == .power && part.state?.value.word == "on" ? .on : .off
+    symbol = HouseIcon.symbol(part)
+    look = .off
     isWaiting = false
-    line = part.state.map(HouseWords.done) ?? part.room ?? ""
+    line = HouseWords.was(part, time) ?? part.room ?? ""
     spokenLine = Self.aloud(line)
     switches = false
   }
@@ -84,22 +83,17 @@ extension TileLook {
   private static func words(_ note: RoomsModel.Note, _ part: HousePart) -> String {
     switch note {
     case .notSent: "Not sent: no way to the server."
-    case .noWord: "No word from the server."
-    case .didNotAnswer: "Did not answer"
+    case .noWord: "Not known whether it was done."
+    case .didNotAnswer(let words): words ?? "Did not answer"
+    case .didNotConfirm: "Did not confirm"
     case .isSilent: "\(part.name) did not answer."
-    case .refused: "Not done"
+    case .refused(let words): words ?? "Not done"
     }
   }
 
   private static func aloud(_ line: String) -> String {
     line.replacing(" · ", with: ", ").replacing("%", with: " percent")
       .replacing("°", with: " degrees")
-  }
-}
-
-extension HousePart {
-  var isPlaying: Bool {
-    told(.media)?.fields["play"]?.word == "playing" || told(.vacuum)?.word == "cleaning"
   }
 }
 

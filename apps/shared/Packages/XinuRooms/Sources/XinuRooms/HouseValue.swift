@@ -22,6 +22,20 @@ extension HousePart {
 
   /// Only a person at the door, a signature or a refusal ends what it does.
   var isGuarded: Bool { `class` == .guarded }
+  var isPlaying: Bool {
+    told(.media)?.fields["play"]?.word == "playing" || told(.vacuum)?.word == "cleaning"
+  }
+
+  /// A way into the house. It is called locked or closed by its own word of now alone, and by its name when it is silent.
+  var isWay: Bool { [.lock, .garage, .gate].contains(kind) }
+  /// What somebody goes to bed on: a way, an alarm, and a sensor on a door or a window.
+  var isWatched: Bool {
+    isWay || kind == .alarm || told(.sensor)?.fields["contact"] != nil
+  }
+
+  /// Whether it has said that what was asked of it is so.
+  func has(_ setting: HouseSetting) -> Bool { told(setting.ability).map(setting.isMet) ?? false }
+
   /// The last answer is as good as a new one: a sensor with a battery sleeps between two of them.
   var answers: Bool { reach == .ok || reach == .sleeping }
 
@@ -34,7 +48,8 @@ extension HousePart {
   /// What a tap asks for: always a value, never "the other one". Nil where a tap opens the thing instead: it is
   /// guarded, it only tells, or nobody knows how it is now.
   var flip: HouseSetting? {
-    guard !isGuarded else { return nil }
+    // Whether a room is heated at all is no matter for a tap.
+    guard !isGuarded, kind != .thermostat else { return nil }
     if moves(.power), let isPowered {
       return HouseSetting(ability: .power, value: .string(isPowered ? "off" : "on"))
     }
@@ -54,20 +69,27 @@ extension HousePart {
 }
 
 extension HousePart {
-  /// The one act that only makes things safer: it needs no signature. Nil when it is so already.
+  /// The one act that only makes things safer: it needs no signature. It is offered where a tap does not switch, so no
+  /// thing has two ways off. Nil when it is so already.
   var safer: (words: String, setting: HouseSetting)? {
     func act(_ words: String, _ ability: HouseAbility, _ value: JSONValue) -> (
       String, HouseSetting
     )? {
-      let isSo = told(ability).map(HouseSetting(ability: ability, value: value).isMet) ?? true
-      return moves(ability) && !isSo
-        ? (words, HouseSetting(ability: ability, value: value)) : nil
+      let setting = HouseSetting(ability: ability, value: value)
+      let isSo = told(ability).map(setting.isMet) ?? true
+      return moves(ability) && !isSo ? (words, setting) : nil
     }
+    let hasOff = limits.modes?.contains("off") == true
+    let modeOff = hasOff ? act("Turn off", .mode, .string("off")) : nil
+    if kind == .thermostat { return modeOff }
+    guard isGuarded else { return nil }
+    let off = act("Turn off", .power, .string("off"))
     return switch kind {
     case .lock: act("Lock", .lock, .string("locked"))
     case .garage, .gate: act("Close", .cover, .integer(0))
-    case .valve: act("Close", .cover, .integer(0)) ?? act("Turn off", .power, .string("off"))
-    case .cooker, .heater, .plug: act("Turn off", .power, .string("off"))
+    case .valve: act("Close", .cover, .integer(0)) ?? off
+    case .heater: off ?? modeOff
+    case .cooker, .light, .plug, .switch, .fan, .blind, .speaker, .vacuum: off
     default: nil
     }
   }

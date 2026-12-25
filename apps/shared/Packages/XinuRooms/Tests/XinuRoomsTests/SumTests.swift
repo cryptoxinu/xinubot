@@ -95,6 +95,112 @@ import XinuProtocol
     #expect(sum(house).sentence.hasPrefix("No devices yet."))
   }
 
+  /// One word for all of the doors only when all of them say it.
+  @Test func eachDoorThatIsSilentIsNamed() {
+    var house = SampleHouse.design()
+    house.room("Garden") {
+      $0.part("Back door", .lock, [(.lock, .string("locked"))])
+      $0.part("Gate", .gate, [(.cover, .object(["position": .integer(0)]))])
+    }
+    #expect(sum(house).short == "5 on · doors locked")
+    house.change("Back door") { $0.reach = .noAnswer }
+    #expect(sum(house).short == "5 on · Back door is silent")
+    #expect(
+      sum(house).sentence
+        == "5 things are on. The front door is locked. Back door and 1 other thing do not answer.")
+    house.change("Gate") { $0.reach = .noAnswer }
+    #expect(sum(house).short == "5 on · 2 doors are silent")
+    #expect(sum(house).sentence.hasSuffix("Back door, Gate and 1 other thing do not answer."))
+    // One that did not confirm comes first, and hides none of the others.
+    house.change("Front door") { $0.reach = .unconfirmed }
+    #expect(sum(house).short == "5 on · check the lock")
+    #expect(
+      sum(house).sentence
+        == "The front door did not confirm. Check it. Back door, Gate and 1 other thing do not answer."
+    )
+  }
+
+  @Test func whatPlaysOrCleansIsOnEverywhere() {
+    var house = SampleHouse.design()
+    house.room("Attic") {
+      $0.part("Radio", .speaker, [(.media, .object(["play": .string("playing")]))])
+      $0.part("Vacuum", .vacuum, [(.vacuum, .string("cleaning"))])
+    }
+    #expect(sum(house).sentence.hasPrefix("7 things are on."))
+    #expect(sum(house).short.hasPrefix("7 on"))
+  }
+
+  /// A lamp can call itself "The house is safe". In a sentence of ours it is marked as its own word.
+  @Test func aNameOfTheMakerIsNoWordOfOurs() {
+    var house = SampleHouse.design()
+    house.change("Desk lamp") { ($0.name, $0.nameBy) = ("All doors are locked", .device) }
+    #expect(sum(house).sentence.hasSuffix("“All doors are locked” does not answer."))
+  }
+
+  /// Closed is drawn for what says that it is closed.
+  @Test func noSignOfACloseDoorWithoutItsWord() {
+    var house = SampleHouse.design()
+    func symbol(_ name: String, _ ability: HouseAbility, _ value: JSONValue?) -> String {
+      house.change(name) { part in
+        part.state =
+          value.map { [HouseState(ability: ability, value: $0, at: 0, source: .told)] } ?? []
+      }
+      return HouseIcon.symbol(house.view.parts.first { $0.name == name }!)
+    }
+    #expect(symbol("Front door", .lock, .string("locked")) == "lock")
+    #expect(symbol("Front door", .lock, .string("unlocked")) == "lock.open")
+    #expect(symbol("Front door", .lock, .string("jammed")) == HouseIcon.unknown)
+    #expect(symbol("Front door", .lock, nil) == HouseIcon.unknown)
+    let closed = JSONValue.object(["position": .integer(0)])
+    #expect(symbol("Garage door", .cover, closed) == "door.garage.closed")
+    #expect(symbol("Garage door", .cover, nil) == HouseIcon.unknown)
+  }
+
+  /// A card is a record. What it names is drawn as it is now, or with the time of the card when it is gone.
+  @Test func aCardSaysWhenItWasSo() {
+    func look(_ word: String, _ source: HouseCardPart.Source) -> TileLook {
+      TileLook(
+        HouseCardPart(
+          id: "prt_01JZ0000000000000000000001", name: "Front door", kind: .lock, icon: "lock",
+          state: HouseSetting(ability: .lock, value: .string(word)), at: SampleHouse.evening,
+          source: source), time: evening)
+    }
+    #expect(look("unlocked", .told).line == "Was unlocked at 19:10")
+    #expect(look("unlocked", .told).symbol == "lock.open")
+    #expect(look("locked", .assumed).line == "Locking")
+    #expect(look("locked", .assumed).symbol == HouseIcon.unknown)
+    #expect(look("locked", .told).look == .off)
+  }
+
+  /// One way off for each thing, and none for what heats would be the worst of all.
+  @Test func eachThingHasOneWayOff() throws {
+    var house = SampleHouse.design()
+    house.change("Heating") { part in
+      part.abilities.append(.mode)
+      part.state.append(HouseState(ability: .mode, value: .string("heat"), at: 0, source: .told))
+      part.limits.modes = ["off", "heat"]
+    }
+    house.change("Hall light") { $0.class = .guarded }
+    house.change("Fish tank") { $0.class = .guarded }
+    for name in ["Heating", "Hall light", "Fish tank"] {
+      let part = try #require(house.view.parts.first { $0.name == name })
+      #expect(part.safer?.words == "Turn off", "\(name)")
+      #expect(part.flip == nil, "\(name)")
+    }
+    for part in house.view.parts where !part.isGuarded && part.kind != .thermostat {
+      #expect(part.safer == nil, "\(part.name)")
+    }
+  }
+
+  @Test func whatIsLeftAloneIsNotOneTapAway() async throws {
+    var house = SampleHouse.design()
+    house.change("Big lamp") { $0.leaveAlone = true }
+    let model = RoomsModel(host: StandInHouse(house.view))
+    model.show(house.view)
+    #expect(
+      model.often.map(\.name) == ["Hall light", "Shelf strip", "Speaker", "Counter lights"])
+  }
+
   @Test func theDayOfASilenceIsSaid() {
     let day = 86_400_000
     #expect(evening.words(SampleHouse.evening - day) == "yesterday")

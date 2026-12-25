@@ -78,12 +78,14 @@ import XinuSync
     for ask in [nil, Samples.askDo, Samples.askWhich] {
       let card = samples.card(Samples.house(until: now + 60_000, ask: ask))
       for action in catalog.actions(card, CardStatus()) {
-        guard case .now = action.effect else {
-          Issue.record("\(action.id) waits in the outbox")
+        guard case .atHome = action.effect else {
+          Issue.record("\(action.id) may be done later")
           continue
         }
       }
     }
+    #expect(Words.problem(HouseError.notSent) == "Not sent: no way to the server.")
+    #expect(Words.problem(HouseError.noWord) == "Not known whether it was done.")
     let line = HouseModule.split("Turned off 3 things. Left on: Hall light.")
     #expect(line.lead == "Turned off 3 things.")
     #expect(line.rest == "Left on: Hall light.")

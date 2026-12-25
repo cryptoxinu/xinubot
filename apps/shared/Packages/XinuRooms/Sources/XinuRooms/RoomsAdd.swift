@@ -12,10 +12,13 @@ public struct RoomsAdd: View {
   private let close: () -> Void
   @State private var model: AddingModel
   @State private var isTyping = false
+  /// The camera may not look. Then the code is typed, and nothing points at one.
+  @State private var isRefused = false
 
   /// `camera` hands over what it reads. The Mac has none, and the code is typed there.
   public init(rooms: RoomsModel, camera: Camera?, close: @escaping () -> Void) {
-    self.init(rooms: rooms, model: AddingModel(rooms: rooms), camera: camera, close: close)
+    self.init(
+      rooms: rooms, model: rooms.left ?? AddingModel(rooms: rooms), camera: camera, close: close)
   }
 
   init(rooms: RoomsModel, model: AddingModel, camera: Camera?, close: @escaping () -> Void) {
@@ -27,8 +30,12 @@ public struct RoomsAdd: View {
 
   public var body: some View {
     ScrollView {
-      AddingStep(rooms: rooms, model: model, camera: camera, isTyping: $isTyping, close: close)
-        .padding(.bottom, Space.xxl)
+      AddingStep(
+        rooms: rooms, model: model, camera: isRefused ? nil : camera, isTyping: $isTyping,
+        close: close
+      )
+      .padding(.bottom, Space.xxl)
+      .onPreferenceChange(CameraRefused.self) { if $0 { isRefused = true } }
     }
     .scrollBounceBehavior(.basedOnSize)
     .scrollDismissesKeyboard(.interactively)
@@ -47,7 +54,9 @@ public struct RoomsAdd: View {
       .padding(.bottom, Space.tight)
     }
     .background(Tint.canvas)
-    .task { await model.listen() }
+    .task { if model.step == .list { await model.listen() } }
+    .onAppear { rooms.left = nil }
+    .onDisappear { model.close() }
     .accessibilityIdentifier("add")
   }
 
@@ -80,10 +89,13 @@ struct AddingStep: View {
     case .steps(let app): steps(app)
     case .code(let thing): code(thing)
     case .adding:
-      Hero(.app, state: .working, title: Text("Adding it"), line: Text("This can take a minute."))
-        .padding(.top, Space.xxl).accessibilityElement(children: .combine)
-        .accessibilityIdentifier("add.adding")
-    case .added(let parts): AddedThings(rooms: rooms, model: model, ids: parts, close: close)
+      Hero(
+        .app, state: .working, title: Text("Adding it"),
+        line: Text("This can take a minute. It goes on when you close this page.")
+      )
+      .padding(.top, Space.xxl).accessibilityElement(children: .combine)
+      .accessibilityIdentifier("add.adding")
+    case .added: AddedThings(rooms: rooms, model: model, close: close)
     case .failed(let words, let thing):
       VStack(spacing: Space.xl) {
         Hero(.app, state: .asleep, title: Text("Not added"), line: Text(verbatim: words))
@@ -142,7 +154,7 @@ struct AddingStep: View {
       Text(title).font(Letters.heading).foregroundStyle(Tint.ink)
         .accessibilityAddTraits(.isHeader)
       Text(
-        verbatim: thing?.isNew == false
+        verbatim: thing.map(AddingModel.isShared) == true
           ? "The app it lives in shows it: a small square, or eleven digits."
           : "It is on \(name) or on its box: a small square with eleven digits beside it."
       )
@@ -259,7 +271,6 @@ private struct HeardList: View {
 private struct AddedThings: View {
   let rooms: RoomsModel
   let model: AddingModel
-  let ids: [PartId]
   let close: () -> Void
   @State private var asks: Ask?
   @State private var text = ""
@@ -272,7 +283,7 @@ private struct AddedThings: View {
   }
 
   var body: some View {
-    let parts = ids.compactMap(rooms.part)
+    let parts = model.added
     VStack(alignment: .leading, spacing: Space.l) {
       if parts.isEmpty {
         Text("Added. It has not said yet what it is, and stands in Rooms as soon as it does.")

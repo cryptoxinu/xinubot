@@ -55,7 +55,7 @@
     static let plugCode = "34970112332"
 
     /// "house" is that of the design. Behind a dot stands what is another about it: "small", "large", "away", "none",
-    /// "lost" for a lock that did not confirm.
+    /// "lost" for a lock that did not confirm, "stays" for one that is open, says yes and stays as it is.
     private func house(_ kind: String) async {
       await quiet()
       await addHouseTalk()
@@ -80,6 +80,10 @@
       if kind == "lost" {
         sample.change("Front door") { ($0.reach, $0.since) = (.unconfirmed, now - 60_000) }
       }
+      let door = sample.id("Front door")
+      if kind == "stays" {
+        sample.change("Front door") { $0.state[0].value = .string("unlocked") }
+      }
       var new = SampleHouse(now: now)
       new.part("Plug", .plug, [(.power, .string("off"))])
       let plug = new.view.parts.first.map { part in
@@ -94,6 +98,7 @@
         var house = FakeHouse(view)
         house.delay = .milliseconds(400)
         house.silent = [desk]
+        if kind == "stays" { (house.stays, house.patience) = ([door], .seconds(2)) }
         house.codes = plug.map { [Self.plugCode: $0] } ?? [:]
         daemon.house = house
       }

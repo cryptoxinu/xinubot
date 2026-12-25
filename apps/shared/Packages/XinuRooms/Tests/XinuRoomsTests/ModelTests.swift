@@ -85,10 +85,12 @@ import XinuSync
     #expect(house.look("Porch light").isWaiting)
     try await eventually("a wait") { house.clock.waits.contains(RoomsModel.answerEnd) }
     house.clock.pass(RoomsModel.answerEnd)
-    try await eventually("ended") { house.look("Porch light").line == "No word from the server." }
+    try await eventually("ended") {
+      house.look("Porch light").line == "Not known whether it was done."
+    }
     // The words stay for a while, also when the house was read again, and then the tile says how the lamp is.
     try await eventually("read again") { house.host.reads == 2 }
-    #expect(house.look("Porch light").line == "No word from the server.")
+    #expect(house.look("Porch light").line == "Not known whether it was done.")
     try await eventually("a wait") { house.clock.waits.contains(RoomsModel.noteEnd) }
     house.clock.pass(RoomsModel.noteEnd)
     try await eventually("gone") { house.look("Porch light").line == "Off" }
@@ -120,8 +122,11 @@ import XinuSync
     #expect(house.look("Front door").isWaiting)
     #expect(house.model.sum?.sentence.contains("The front door is unlocked.") == true)
     house.host.tell(door) { $0.asked = nil }
-    try await eventually("as it was") { house.look("Front door").line == "Unlocked" }
+    try await eventually("said") { house.look("Front door").line == "Did not confirm" }
     #expect(!house.look("Front door").isWaiting)
+    try await eventually("a wait") { house.clock.waits.contains(RoomsModel.noteEnd) }
+    house.clock.pass(RoomsModel.noteEnd)
+    try await eventually("as it was") { house.look("Front door").line == "Unlocked" }
   }
 
   /// It tried and it is stuck. The ring ends with the lock's own word, whichever way that comes.
@@ -204,10 +209,11 @@ import XinuSync
     let house = try await open()
     house.host.link = .hostSilent(.now)
     try await eventually("a wait") { house.clock.waits.contains(RoomsModel.grace) }
-    // A short break of the link changes nothing.
+    // A short break of the link changes nothing, but for what somebody goes to bed on.
     #expect(house.look("Big lamp").line == "On · 62%")
+    #expect(house.look("Front door").line == "Was locked at 19:10")
     house.clock.pass(RoomsModel.grace)
-    try await eventually("old") { house.model.isOld }
+    try await eventually("old") { house.model.isStale }
     #expect(house.look("Big lamp").line == "Was on · 62% at 19:10")
     // What was set and what is left alone were not of that minute.
     #expect(house.look("Heating").line == "Was 21.5° at 19:10")
@@ -221,7 +227,7 @@ import XinuSync
     }
     house.host.link = .live
     house.host.say(.linked)
-    try await eventually("read again") { !house.model.isOld }
+    try await eventually("read again") { !house.model.isStale }
     #expect(house.look("Big lamp").line == "Off")
   }
 

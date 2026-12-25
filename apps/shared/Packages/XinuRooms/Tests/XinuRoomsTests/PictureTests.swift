@@ -186,7 +186,8 @@ import XinuSync
     signs += HouseKind.known.map { HouseIcon.symbol(kind: $0, icon: "") }
     signs += HomeApp.allCases.map(\.symbol)
     signs += [
-      "lock.open", "door.garage.open", "blinds.horizontal.open", "light.strip.2", "lamp.table",
+      "lock.open", "door.garage.open", "door.sliding.left.hand.closed",
+      "door.sliding.left.hand.open", "blinds.horizontal.open", "light.strip.2", "lamp.table",
       "wifi.router", "square.split.2x2", "square.dashed", "qrcode",
     ]
     for sign in signs { #expect(Compat.symbolExists(sign), "\(sign)") }

@@ -15,7 +15,14 @@ public struct RoomsPartSheet: View {
 
   public var body: some View {
     FittedSheet(id: "part") {
-      if let part = model.part(id) { PartView(model: model, part: part) }
+      if let part = model.part(id) {
+        PartView(model: model, part: part)
+      } else {
+        // A card names it still.
+        Text(model.isKnown ? "It is no longer in Rooms." : "Rooms was not read yet.")
+          .font(Letters.message).foregroundStyle(Tint.text2)
+          .accessibilityIdentifier("part.gone")
+      }
     } foot: { _ in
       Color.clear.frame(height: Space.l)
     }
@@ -41,7 +48,7 @@ struct PartView: View {
         .multilineTextAlignment(.center)
         .padding(.top, Space.l)
         .accessibilityIdentifier("part.line")
-      if !part.answers || model.isOld {
+      if !part.answers {
         CheckAgain(model: model, part: part).padding(.top, Space.l)
       } else if let safer = part.safer {
         Pill(LocalizedStringKey(safer.words), size: .large, id: "part.safer") {
@@ -66,12 +73,12 @@ struct PartView: View {
 
   /// What is on its way or did not happen, and otherwise since when it is as it is.
   private func line(_ look: TileLook) -> String {
-    if look.isWaiting || look.isNote || !part.answers || model.isOld { return look.line }
+    if look.isWaiting || look.isNote || !part.answers { return look.line }
     return HouseWords.since(part, model.time) ?? look.line
   }
 
   @ViewBuilder private func controls(_ look: TileLook) -> some View {
-    if !part.answers || model.isOld || part.isGuarded {
+    if !part.answers || part.isGuarded {
       KindDisc(look.symbol, look.look, isWaiting: look.isWaiting, place: .sheet)
     } else if part.moves(.level) || part.moves(.cover) || part.target != nil {
       VStack(spacing: Space.m) {

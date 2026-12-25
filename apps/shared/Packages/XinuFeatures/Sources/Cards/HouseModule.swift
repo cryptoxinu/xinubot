@@ -24,7 +24,7 @@ public enum HouseModule: CardModule {
 
   public static func actions(_ model: Model, _ status: CardStatus) -> [CardAction] {
     func now(_ action: String, _ fields: JSONObject = [:]) -> ActionEffect {
-      .now(
+      .atHome(
         Mutation(
           kind: .answer, route: "POST /cards/\(model.card.id)/answer",
           body: ["answer": CardAnswerBody(action: action, fields).answer],
@@ -94,7 +94,7 @@ private struct HouseView: View {
   @ViewBuilder private var tiles: some View {
     TileGrid(across: context.textSize.isAccessibilitySize ? 1 : 2, spacing: Space.tight) {
       ForEach(card.parts, id: \.id) { part in
-        RoomsTile(TileLook(part), ground: .card) {
+        RoomsTile(rooms?.look(of: part) ?? TileLook(part), ground: .card) {
           rooms?.opened = part.id
         } open: {
           rooms?.opened = part.id

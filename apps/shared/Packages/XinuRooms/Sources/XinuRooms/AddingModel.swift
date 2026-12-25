@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 import XinuProtocol
 import XinuSync
 
@@ -13,7 +14,7 @@ final class AddingModel {
     /// A code, for one thing that was heard or for whichever has it.
     case code(HouseCandidate?)
     case adding
-    case added([PartId])
+    case added
     case failed(String, HouseCandidate?)
   }
 
@@ -26,7 +27,8 @@ final class AddingModel {
   private let host: any HouseHost
   private let rooms: RoomsModel
   private let clock: any Clock<Duration>
-  @ObservationIgnored private var work: Task<Void, Never>?
+  /// What was there before the adding.
+  private var before: Set<PartId> = []
 
   init(rooms: RoomsModel, clock: any Clock<Duration> = ContinuousClock()) {
     self.rooms = rooms
@@ -36,12 +38,16 @@ final class AddingModel {
 
   // MARK: What is heard
 
-  /// What the owner may add with a yes, the new ones that say so.
-  var new: [HouseCandidate] { candidates.filter { $0.isNew && canAdd($0) } }
+  /// What the owner may add with a yes: it waits for somebody to add it.
+  var new: [HouseCandidate] { candidates.filter { canAdd($0) && !Self.isShared($0) } }
   /// What lives in another home app already and is shared from there.
-  var shared: [HouseCandidate] { candidates.filter { !$0.isNew && canAdd($0) } }
+  var shared: [HouseCandidate] { candidates.filter { canAdd($0) && Self.isShared($0) } }
   /// It can be heard, and there is no way to it yet.
   var others: [HouseCandidate] { candidates.filter { !canAdd($0) } }
+
+  /// It says so itself, with the sign of Matter for a thing that has a home. When it was first heard says nothing of
+  /// that: on the first evening everything is heard for the first time.
+  static func isShared(_ thing: HouseCandidate) -> Bool { thing.sign == "matter" }
 
   private var candidates: [HouseCandidate] { rooms.view?.candidates ?? [] }
   private func canAdd(_ thing: HouseCandidate) -> Bool {
@@ -90,19 +96,37 @@ final class AddingModel {
 
   /// The code goes into the request and is kept nowhere.
   func add(_ thing: HouseCandidate?, code: String?) {
-    let before = Set(rooms.view?.parts.map(\.id) ?? [])
+    before = Set(rooms.view?.parts.map(\.id) ?? [])
     step = .adding
-    work = Task {
+    Task {
       do {
         let answer = try await host.pair(candidate: thing?.key, code: code)
         guard answer.state == .added else {
           step = .failed(answer.words, thing)
           return
         }
-        let now = try await host.readHouse()
-        rooms.take(now)
-        step = .added(now.parts.map(\.id).filter { !before.contains($0) })
-      } catch { step = .failed(Self.words(error), thing) }
+      } catch {
+        step = .failed(Self.words(error), thing)
+        return
+      }
+      // It is added, whatever becomes of this reading. What it is stands there as soon as one succeeds.
+      await rooms.readAgain()
+      step = .added
+    }
+  }
+
+  /// The parts that came with it.
+  var added: [HousePart] { (rooms.view?.parts ?? []).filter { !before.contains($0.id) } }
+
+  /// The page is closed. What is under way goes on, and how it ends waits in Rooms.
+  func close() { rooms.left = step == .adding ? self : nil }
+
+  /// How it stands, for the page of the rooms.
+  var short: LocalizedStringKey {
+    switch step {
+    case .added: "Added a device"
+    case .failed: "Not added"
+    default: "Adding a device"
     }
   }
 
@@ -137,8 +161,11 @@ final class AddingModel {
     Task {
       do {
         alsoChanged = try await host.change(id, change)
-        rooms.take(try await host.readHouse())
-      } catch { problem = Self.words(error) }
+      } catch {
+        problem = Self.words(error)
+        return
+      }
+      await rooms.readAgain()
     }
   }
 

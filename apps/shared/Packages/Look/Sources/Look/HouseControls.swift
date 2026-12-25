@@ -258,7 +258,8 @@ public struct LevelBar: View {
   private let zero: String
   private let id: String
   private let pick: (Int) -> Void
-  @State private var moved: Int?
+  /// Where the finger is. It ends with the touch, also when the system takes that away: then nothing was picked.
+  @GestureState private var moved: Int?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   /// `level` is a percentage, and `zero` the word for none of it.
@@ -290,11 +291,8 @@ public struct LevelBar: View {
       .animation(Motion.unless(reduceMotion || moved != nil), value: shown)
       .highPriorityGesture(
         DragGesture(minimumDistance: 0)
-          .onChanged { moved = Self.level(at: $0.location.y) }
-          .onEnded {
-            pick(Self.level(at: $0.location.y))
-            moved = nil
-          }
+          .updating($moved) { touch, moved, _ in moved = Self.level(at: touch.location.y) }
+          .onEnded { pick(Self.level(at: $0.location.y)) }
       )
       .sensoryFeedback(.selection, trigger: shown) { $1 == 0 || $1 == 100 }
       .accessibilityElement()

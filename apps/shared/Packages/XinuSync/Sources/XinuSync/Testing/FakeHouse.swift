@@ -8,6 +8,11 @@
     public var view: HouseView
     /// These never answer.
     public var silent: Set<PartId> = []
+    /// These locks jam.
+    public var jams: Set<PartId> = []
+    /// These say yes and nothing more. After `patience` nobody knows how they are.
+    public var stays: Set<PartId> = []
+    public var patience: Duration = .seconds(30)
     /// So long a device needs.
     public var delay: Duration = .zero
     /// What each code adds. Any other code is a wrong one.
@@ -44,8 +49,8 @@
           throw refusal(.notFound)
         }
         if house?.silent.contains(id) == true { throw refusal(.houseNoAnswer) }
-        tell(id) { part, _ in part.reach = .ok }
-        answer = try encodedHouse(HouseReadAnswer(part: self.part(id) ?? part))
+        tell(id) { if $0.reach != .ok { ($0.reach, $0.since) = (.ok, $1) } }
+        answer = try encodedHouse(HouseReadAnswer(part: self.part(id) ?? part, asOf: time))
       case "find": answer = try encodedHouse(HouseFindAnswer(until: time + 30_000))
       case "pair":
         answer = try encodedHouse(add(JSONDecoder().decode(HousePairRequest.self, from: body)))
@@ -81,22 +86,53 @@
         set(id, request, .assumed)
       }
       try? await Task.sleep(for: house?.delay ?? .zero)
+      if isLocking, let ended = lockEnds(id, part.name) { return ended }
       if house?.silent.contains(id) == true {
         tell(id) {
           $0 = before
-          ($0.reach, $0.since) = (.noAnswer, $1)
+          // A lock that was asked and says nothing may be open or locked.
+          ($0.reach, $0.since) = (isLocking ? .unconfirmed : .noAnswer, $1)
         }
         return HouseActAnswer(
           outcomes: [HouseActOutcome(part: id, result: .noAnswer, at: time)], code: .houseNoAnswer)
       }
-      set(id, request, .told)
+      set(id, request, .set)
       return HouseActAnswer(outcomes: [HouseActOutcome(part: id, result: .confirmed, at: time)])
+    }
+
+    /// How a lock ends that does not lock, in the words of the house.
+    private func lockEnds(_ id: PartId, _ name: String) -> HouseActAnswer? {
+      let name = name.prefix(1).lowercased() + name.dropFirst()
+      if house?.jams.contains(id) == true {
+        tell(id) {
+          $0.state = [HouseState(ability: .lock, value: .string("jammed"), at: $1, source: .told)]
+          $0.asked = nil
+        }
+        let words = "The \(name) is jammed. It did not lock."
+        return HouseActAnswer(
+          outcomes: [HouseActOutcome(part: id, result: .failed, at: time, words: words)],
+          code: .houseRefused, words: words)
+      }
+      guard house?.stays.contains(id) == true else { return nil }
+      let patience = house?.patience ?? .zero
+      Task {
+        try? await Task.sleep(for: patience)
+        tell(id) {
+          guard $0.asked != nil else { return }
+          ($0.asked, $0.reach, $0.since) = (nil, .unconfirmed, $1)
+        }
+      }
+      return HouseActAnswer(
+        outcomes: [
+          HouseActOutcome(
+            part: id, result: .init(rawValue: "sent"), at: time, words: "Locking the \(name) ...")
+        ])
     }
 
     private func set(_ id: PartId, _ request: HouseActRequest, _ source: HouseState.Source) {
       let state = HouseState(
         ability: request.ability,
-        value: source == .told
+        value: source == .set
           ? Self.told(request, before: part(id)?.state.first { $0.ability == request.ability })
           : request.value, at: time, source: source)
       tell(id) { part, _ in
@@ -162,6 +198,7 @@
       if route.hasPrefix("DELETE") {
         houseChanged { view in
           view.parts.removeAll { $0.device == id || $0.link == id }
+          view.bare?.removeAll { $0.id == id }
           view.links.removeAll { $0.id == id }
         }
         return try encodedHouse(HouseRemoveAnswer(removed: [id], answered: true))
