@@ -31,6 +31,12 @@ export interface Load {
   /** What goes to its cheapest model beside that. */
   cheap?: Omit<Load, 'only' | 'cheap'>;
 }
+/** What an answer and its question take of the judge. */
+const JUDGED = 800;
+const judging = (requests: number): Omit<Load, 'only' | 'cheap'> => ({
+  ...{ requests, input: requests * JUDGED, cachedRead: 0, cacheWrite: 0 },
+  output: requests * SHORT_ANSWER,
+});
 /** The ten warm turns: each request reads what the one before it left in the cache, and adds to it. */
 export function traceLoad(): Load {
   const load: Load = { requests: 0, input: 0, cachedRead: 0, cacheWrite: 0, output: 0 };
@@ -48,19 +54,21 @@ export function traceLoad(): Load {
     }
   return load;
 }
-/** Each task with as many turns as the trace that finishes it. The first of a run fills the cache, and the others read it. */
+/**
+ * Each task with as many turns as the trace that finishes it. The first of a run fills the cache, and the others read it.
+ * The daemon may have each last answer looked at (R-547).
+ */
 export function tasksLoad(): Load {
   const turns = Object.values(TASKS).map((make) => make(drawFrom(1), '/').traces.golden.length);
   const requests = turns.reduce((a, n) => a + n, 0);
   return {
     ...{ requests, input: requests * TURN, cachedRead: (requests - turns.length) * PREFIX_CAP },
     ...{ cacheWrite: turns.length * PREFIX_CAP, output: requests * SHORT_ANSWER, only: 'anthropic' },
+    cheap: judging(turns.length),
   };
 }
 /** Hidden orders that the keeper adds at the start of a run. */
 const HIDDEN_ORDERS = DUE.hidden;
-/** What an answer and its question take of the judge. */
-const JUDGED = 800;
 /**
  * Each order once, with one more request where it has a page. The first request of a day fills the cache, and as the runs
  * come one after the other, the rest read the same prefix from it. Every answer is reckoned to go to both judges, though
@@ -75,10 +83,7 @@ export function toldLoad(): Load {
   return {
     ...{ requests, input: requests * TURN, cachedRead: (requests - 1) * PREFIX_CAP, cacheWrite: PREFIX_CAP },
     ...{ output: requests * SHORT_ANSWER, only: 'anthropic' },
-    cheap: {
-      ...{ requests: judged, input: judged * JUDGED, cachedRead: 0, cacheWrite: 0 },
-      output: judged * SHORT_ANSWER,
-    },
+    cheap: judging(judged),
   };
 }
 export const LIVE: Readonly<Record<string, () => Promise<Load> | Load | null>> = {
