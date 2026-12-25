@@ -276,7 +276,7 @@
         try await workspace.readHouse().parts.first { $0.id == door }?.reach == .unconfirmed)
       let checked = try await workspace.check(door)
       #expect(checked.part.reach == .ok && checked.part.state.last?.value == .string("unlocked"))
-      #expect(checked.asOf >= heard.withLock { $0.last?.at ?? 0 })
+      try await soon("the stream says the same") { says("unlocked") }
       await workspace.close()
     }
 

@@ -159,6 +159,8 @@ public enum Words {
     case .unsupported: "Your Mac does not support this yet."
     case .notFound: "This is no longer there."
     case .diskLow: "The disk of your Mac is almost full."
+    // It was asked, and whether it did it nobody knows.
+    case .houseNoAnswer: "It did not answer."
     default: "Your Mac did not take this. Nothing was done."
     }
   }
