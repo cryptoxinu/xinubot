@@ -28,8 +28,9 @@
         .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
           box.take(count(layouts.map(\.layout)))
         }
-      _ = ImageRenderer(content: drawn).cgImage
-      return box.found
+        .background(.white)
+      // Nothing was looked at when there is no picture, and the test says so.
+      return ImageRenderer(content: drawn).whole == nil ? Found() : box.found
     }
 
     /// An added hyphen has the index of the letter that the next line begins with.
