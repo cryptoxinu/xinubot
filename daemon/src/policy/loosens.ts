@@ -1,8 +1,8 @@
 import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import { SETTING_KEY, isLocalOnlyKey } from './host-view.ts';
 import {
   MODES,
-  isLocalOnlyKey,
   isSetting,
   modeOf,
   primaryOf,
@@ -14,8 +14,7 @@ import {
 import { serverToolsRule } from './registries.ts';
 import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL, countingItems, countingValue } from './signed-items.ts';
 
-/** `<bot>/<space>/<tool>.<operation>`, where bot and space may be `*`. */
-export const SETTING_KEY = /^(\*|[\w-]{1,64})\/(\*|[\w-]{1,64})\/([\w:.-]{1,256}\.[\w-]{1,128})$/;
+export { SETTING_KEY };
 export const TOOLS_KEY = /^[\w-]{1,64}\.tools\.allow$/;
 
 interface Change {

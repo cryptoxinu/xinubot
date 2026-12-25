@@ -13,6 +13,7 @@ import { type DataDir, openDataDir } from '../../src/store/datadir.ts';
 import { type OpenedStore, type StoreOptions, openStore } from '../../src/store/index.ts';
 import { FakeClock } from './fake-clock.ts';
 import { GONE, onEnd } from './on-end.ts';
+import { withoutHost } from './without-host.ts';
 
 /** A data folder that is gone when the test ends. */
 export function tempRoot(t: TestContext): string {
@@ -59,7 +60,7 @@ export function tempStore(t: TestContext, o: Partial<StoreOptions> = {}): TempSt
   const lines: string[] = [];
   const log = createLogger({ write: (l) => lines.push(l), clock, redactor });
   const newId = idMaker(clock);
-  const open = (): OpenedStore => openStore({ dir, clock, redactor, log, ...o });
+  const open = (): OpenedStore => withoutHost(openStore({ dir, clock, redactor, log, ...o }));
   let closed = false;
   const s: TempStore = {
     ...{ dir, clock, log, lines, newId, store: open() },

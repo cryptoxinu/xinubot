@@ -5,8 +5,10 @@ import { test } from 'node:test';
 import type { Labels } from '@xinu/proto';
 import { parse } from 'yaml';
 import { indexText } from '../../src/mcp/index-text.ts';
+import { signedTool } from '../../src/mcp/rows.ts';
 import { CANARIES, type HostileCase } from '../fakes/obedient-model.ts';
 import { fakeServer, said, writeStdioServer } from '../fakes/mcp-server.ts';
+import { hostBeside, putBack, rowsOf } from '../support/host-beside.ts';
 import { type McpTest, mcpStart, withTool, words } from '../support/mcp-start.ts';
 import { BOTH, PRIVATE, TAINTED } from '../support/policy-start.ts';
 import { NO_LABELS, tempRoot } from '../support/temp-store.ts';
@@ -315,4 +317,40 @@ test('add: a server on this Mac is copied, and "Not now" leaves no copy of it', 
   await x.decline(id);
   await x.rest();
   assert.deepEqual(readdirSync(kept), []);
+});
+
+test('signed.host: Xinu Host hears of each tool of a large connector, and takes none of them back after its end', async (t) => {
+  const beside = hostBeside();
+  const x = await mcpStart(t, {
+    wire(h) {
+      h.provide('egressProxy', {} as never);
+      beside.wire(h);
+    },
+  });
+  const { ask, restart, refused } = await beside.meets(x);
+  // More than are kept with their text each, so that the text is only in the change itself.
+  const names = Array.from({ length: 30 }, (_, i) => `tool_${String(i)}`);
+  const s = fakeServer(x.web, { tools: names.map((name) => ({ name, description: `Does ${name}` })) });
+  const id = await x.ready(s, { change: withTool('tool_7', { effect: 'read' }) });
+  await ask();
+  assert.equal([...beside.memory.rules.keys()].filter((k) => k.includes(' mcp:tasks:')).length, 30);
+  assert.deepEqual(refused(), []);
+  await restart();
+  await x.rest();
+  const called = await x.call(await x.atWork(), 'mcp:tasks:tool_7');
+  assert.match(words(called), /tool_7 is done/);
+
+  const old = rowsOf(x);
+  await x.route('DELETE /accounts/{id}', { params: { id } });
+  await x.gone();
+  await x.rest();
+  await ask();
+  assert.deepEqual(
+    rowsOf(x).filter((i) => JSON.stringify(i['key']).startsWith('"mcp:')),
+    [],
+  );
+  // Somebody writes the signed rows back into the database, and they count for nothing.
+  await restart(putBack(old));
+  const left = x.read((r) => signedTool(r, 'tasks', 'tool_7'));
+  assert.equal(left, null);
 });
