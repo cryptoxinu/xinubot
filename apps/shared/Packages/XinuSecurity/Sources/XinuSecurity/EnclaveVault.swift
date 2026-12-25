@@ -5,7 +5,8 @@ import Security
 import XinuPlatform
 import XinuSigning
 
-/// Both signing keys in the Secure Enclave. The Keychain holds only the sealed blobs that the Enclave gave out.
+/// Both signing keys in the Secure Enclave. The Keychain holds only the sealed blobs that the Enclave gave out, and the
+/// key of the link, whose kind the Enclave does not know.
 public struct EnclaveVault: KeyVault {
   private let service: String
   private let group: String?
@@ -15,11 +16,12 @@ public struct EnclaveVault: KeyVault {
     self.group = group
   }
 
-  /// The kinds of entries for each pair of keys. `faces` is the enrolment that the approval key was made under.
+  /// The kinds of entries for each device id. `faces` is the enrolment that the approval key was made under.
   private enum Part: String, CaseIterable {
     case device = "device-key"
     case approval = "approval-key"
     case faces = "approval-key-faces"
+    case link = "link-key"
   }
 
   private func item(_ part: Part, _ ref: KeyRef) -> KeychainItem {
@@ -57,6 +59,16 @@ public struct EnclaveVault: KeyVault {
     if let state = Self.enrolledState() { try item(.faces, ref).write(state) }
     return EnclaveApprovalSigner(key: key, access: access)
   }
+
+  /// On this device only and after its first unlock, as every entry here.
+  public func makeLinkKey(_ ref: KeyRef) throws -> String {
+    let secret = LinkKeys.newSecret()
+    guard let key = LinkKeys.publicKey(of: secret) else { throw KeyVaultError.noKeys }
+    try item(.link, ref).write(secret)
+    return key
+  }
+
+  public func linkSecret(_ ref: KeyRef) throws -> Data? { try item(.link, ref).read() }
 
   public func signers(_ ref: KeyRef) throws -> (
     device: any DeviceSigner, approval: (any ApprovalSigner)?

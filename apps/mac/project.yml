@@ -21,6 +21,8 @@ packages:
     path: Packages/HelperCore
   DaemonHost:
     path: Packages/DaemonHost
+  LinkProgram:
+    path: Tools/xinu-link
 targets:
   XinuHost:
     type: application
@@ -31,6 +33,11 @@ targets:
       - package: DaemonHost
       - package: XinuProtocol
       - target: XinuStop
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
+      - target: LinkTool
         embed: true
         codeSign: true
         copy:
@@ -63,6 +70,19 @@ targets:
         PRODUCT_NAME: xinu-stop
         PRODUCT_MODULE_NAME: XinuStop
         ENABLE_HARDENED_RUNTIME: YES
+  # The way in for the owner's devices. Xinu Host starts it in a sandbox of its own.
+  LinkTool:
+    type: tool
+    platform: macOS
+    sources: [Tools/xinu-link/Sources/xinu-link]
+    dependencies:
+      - package: LinkProgram
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PREFIX).link
+        PRODUCT_NAME: xinu-link
+        PRODUCT_MODULE_NAME: XinuLinkTool
+        ENABLE_HARDENED_RUNTIME: YES
   XinuHostTests:
     type: bundle.unit-test
     platform: macOS
@@ -87,4 +107,5 @@ schemes:
         - XinuHostTests
         - package: HelperCore/HelperCoreTests
         - package: DaemonHost/DaemonHostTests
+        - package: LinkProgram/LinkProgramTests
         - package: XinuProtocol/XinuProtocolTests
