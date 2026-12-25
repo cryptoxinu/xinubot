@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { cleanEdition, filesOf, findingsIn, type Source } from '../../src/publish.ts';
+import { type Phrases, withoutCodes } from '../../src/publish/codes.ts';
+import { theyFor, theyInComments } from '../../src/publish/people.ts';
+import { scratchRepo } from '../helpers.ts';
+
+const PHRASES: Phrases = {
+  lanes: { L06: ['the policy engine', 'policy'], L45: ['documents', 'documents'], L45a: ['reading', 'read'] },
+  rules: { 'R-101': 'the start' },
+};
+const clean = (text: string): string => withoutCodes(text, PHRASES).text;
+const file = (path: string, text: string): Source => ({ path, mode: '100644', content: Buffer.from(text) });
+
+test('publish.codes: a code goes from a comment, and the sentence still reads', () => {
+  const table: [string, string][] = [
+    ['/** Read once (R-311). */', '/** Read once. */'],
+    ['/** Read once (R-311, point 2, and SEC-040). */', '/** Read once. */'],
+    [' * Read once (R-311,\n * step 2): then kept.', ' * Read once: then kept.'],
+    ['/** SEC-171: claimed first. */', '/** Claimed first. */'],
+    ["test('SEC-129: cut off', () => {", "test('Cut off', () => {"],
+    ['// L06 does that. L06 is asked.', '// The policy engine does that. The policy engine is asked.'],
+    ['/** Asks lane L06, as in R-101. */', '/** Asks the policy engine, as in the start. */'],
+    ["lane: 'L45', other: 'L45a'", "lane: 'documents', other: 'read'"],
+    ['// Each lane adds its own.', '// Each part adds its own.'],
+    ['const x = 1; // R-018', 'const x = 1;'],
+  ];
+  for (const [from, to] of table) assert.equal(clean(from), to);
+});
+
+test('publish.codes: what only looks like a code stays', () => {
+  for (const line of [
+    "['the machine shows code E18'],",
+    "cell('(D12)') + '(E5)'",
+    "lane: 'native', // the native lane",
+    'const path = "/x/L06/y";',
+    'https://example.com/R-101',
+    'const lane = pick(lanes);',
+  ])
+    assert.equal(clean(line), line);
+});
+
+test('publish.codes: a code without words of its own is told with its line', () => {
+  const { left } = withoutCodes('one\n// As R-999 says.\n// By rule 7.\n', PHRASES);
+  assert.deepEqual(
+    left.map((l) => l.line),
+    [2, 3],
+  );
+});
+
+test('publish.people: the owner is they, in comments and names of tests alone', () => {
+  assert.equal(
+    theyFor('He taps it, and he has his own: it is his.'),
+    'They tap it, and they have their own: it is theirs.',
+  );
+  assert.equal(theyFor('what he once called a thing of his'), 'what they once called a thing of theirs');
+  assert.equal(theyInComments("say('he waits'); // he waits"), "say('he waits'); // they wait");
+});
+
+test('publish.tree: the plan stays out, edits are applied once, and one without its place is told', () => {
+  const sources = [
+    file('docs/plan/README.md', 'the plan'),
+    file('docs/plan/dependencies.md', '# Dependencies'),
+    file('a.ts', '// As rule 7 says.\n// docs/plan/dependencies.md\n'),
+    file('tools/leak-allow.json', JSON.stringify([{ rule: 'email', path: 'gone.ts', reason: 'r' }])),
+  ];
+  const edits = [
+    { path: 'a.ts', from: 'As rule 7 says.', to: 'As always.' },
+    { path: 'a.ts', from: 'not there', to: '' },
+  ];
+  const { files, toRead } = cleanEdition(
+    sources.concat(file('docs/plan/07-contracts.md', '\n## 1. A\n\n## 13. B')),
+    PHRASES,
+    edits,
+  );
+  const text = (path: string): string | undefined => files.find((f) => f.path === path)?.content.toString();
+  assert.deepEqual(files.map((f) => f.path).sort(), [
+    'a.ts',
+    'docs/contracts.md',
+    'docs/dependencies.md',
+    'tools/leak-allow.json',
+  ]);
+  assert.equal(text('a.ts'), '// As always.\n// docs/dependencies.md\n');
+  assert.equal(text('tools/leak-allow.json'), '[]\n');
+  assert.ok(toRead.some((r) => r.file === 'a.ts' && r.text.includes('not there')));
+});
+
+test('publish.findings: a dead link, a mention of the plan, a code in a name and a private word', () => {
+  const found = findingsIn(
+    [
+      file('README.md', '[a](docs/a.md) [b](docs/b.md) [c](https://example.com)'),
+      file('docs/a.md', 'see docs/plan/README.md'),
+      file('lanes/L06-policy.ts', 'zebra'),
+    ],
+    (text) => (text.includes('zebra') ? [1] : []),
+  );
+  assert.deepEqual(
+    found.map((f) => `${f.rule} ${f.file}`),
+    [
+      'dead-link README.md',
+      'plan-mention docs/a.md',
+      'code-in-name lanes/L06-policy.ts',
+      'private-word lanes/L06-policy.ts',
+    ],
+  );
+});
+
+test('publish.files: they are read from the commit, with their modes', (t) => {
+  const repo = scratchRepo(t);
+  repo.write('a b.txt', 'first\n');
+  repo.write('empty', '');
+  const commit = repo.commit('feat: add');
+  repo.write('a b.txt', 'second\n');
+  assert.deepEqual(
+    filesOf(repo.dir, commit).map((f) => [f.path, f.mode, f.content.toString()]),
+    [
+      ['a b.txt', '100644', 'first\n'],
+      ['empty', '100644', ''],
+    ],
+  );
+});

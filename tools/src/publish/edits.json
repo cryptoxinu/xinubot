@@ -1,0 +1,607 @@
+[
+  {
+    "path": ".github/workflows/mac.yml",
+    "from": "  # A draft takes none of the account's five Macs: they run once it is marked ready. Back to a draft, it frees them.",
+    "to": "  # A draft starts none of the jobs on a Mac: they run once it is marked ready."
+  },
+  {
+    "path": ".github/workflows/mac.yml",
+    "from": "      # Lane L35a builds and tests the Mac chat app here. Until then the app may not exist.",
+    "to": "      # The Mac chat app is built and tested here once it exists."
+  },
+  {
+    "path": "tools/test/phone/phone-tests.test.ts",
+    "from": "['lane.yml', 'mac.yml']",
+    "to": "['mac.yml']"
+  },
+  {
+    "path": "tools/test/phone/phone-tests.test.ts",
+    "from": "partsOf('lane.yml')",
+    "to": "partsOf('mac.yml')"
+  },
+  {
+    "path": "evals/test/tasks/frame.test.ts",
+    "from": "  const plan = readFileSync(join(ROOT, 'docs/plan/06-verification.md'), 'utf8');\n  const section = plan.slice(plan.indexOf('### 4.19'), plan.indexOf('### 4.20'));",
+    "to": "  const section = readFileSync(join(ROOT, 'evals/TASKS.md'), 'utf8');"
+  },
+  {
+    "path": "evals/test/tasks/frame.test.ts",
+    "from": "\\| (L\\d+\\w?), (\\d) \\|",
+    "to": "\\| `([a-z-]+)`, (\\d) \\|"
+  },
+  {
+    "path": "evals/test/tasks/frame.test.ts",
+    "from": "it is the table of the plan, and",
+    "to": "it is the table of TASKS.md, and"
+  },
+  {
+    "path": "daemon/test/vault/documents.test.ts",
+    "from": "/** The plan of this repository: tables, codes, ids and names of keys, and no secret but its examples. */\ntest('documents.manuals: the briefs of this repository can be notes', () => {\n  const lanes = join(import.meta.dirname, '../../../docs/plan/lanes');\n  const names = readdirSync(lanes).filter((n) => n.endsWith('.md') && !/L80|L81|L82/.test(n));\n  assert.ok(names.length > 50);",
+    "to": "/** The documents of this repository: tables, ids and names of keys, and no secret but their examples. */\ntest('documents.manuals: the documents of this repository can be notes', () => {\n  const lanes = join(import.meta.dirname, '../../../docs');\n  const names = readdirSync(lanes).filter((n) => n.endsWith('.md'));\n  assert.ok(names.length >= 5);"
+  },
+  {
+    "path": "evals/tsconfig.json",
+    "from": ", \"../spikes/E1\"]",
+    "to": "]"
+  },
+  {
+    "path": ".prettierignore",
+    "from": "spikes/\n",
+    "to": ""
+  },
+  {
+    "path": "eslint.config.js",
+    "from": "'docs/', 'spikes/', ",
+    "to": "'docs/', "
+  },
+  {
+    "path": ".gitignore",
+    "from": "# Local working notes: kept on the owner's machine, never published\n/STATE.md\n/docs/research/\n/docs/build/\n\n",
+    "to": ""
+  },
+  {
+    "path": "daemon/src/connections/types.ts",
+    "from": "rule 24 without the service, R-141.",
+    "to": "removed here without asking the service."
+  },
+  {
+    "path": "daemon/src/connections/types.ts",
+    "from": "no slot is cleaned, R-141.",
+    "to": "no slot is cleaned."
+  },
+  {
+    "path": "daemon/src/engine/action-states.ts",
+    "from": ", as rule 10 orders the parts of a dispatch.",
+    "to": ": the order of the parts of a dispatch is fixed."
+  },
+  {
+    "path": "daemon/src/engine/effects.ts",
+    "from": "The dispatch transaction, in the order of rule 10.",
+    "to": "The dispatch transaction, its parts in a fixed order."
+  },
+  {
+    "path": "daemon/src/gateway/accept.ts",
+    "from": " (rule 33 of the gateway, rule 2 of the vault).",
+    "to": "."
+  },
+  {
+    "path": "daemon/src/gateway/routes/read.ts",
+    "from": " (rule 24 of the vault).",
+    "to": "."
+  },
+  {
+    "path": "daemon/src/gateway/server.ts",
+    "from": "Every request passes the checks of rule 2 in their order.",
+    "to": "Every request passes the same checks in the same order."
+  },
+  {
+    "path": "daemon/src/gateway/ports.ts",
+    "from": "/** L08: `system.secret_put`. */",
+    "to": "/** Keeps a secret in Xinu Host: `system.secret_put`. */"
+  },
+  {
+    "path": "daemon/src/house/local/signs.ts",
+    "from": "The one search of rule 6, as UPnP writes it.",
+    "to": "The one search that is sent, as UPnP writes it."
+  },
+  {
+    "path": "daemon/src/house/ports.ts",
+    "from": "Only by rule 21: for",
+    "to": "Only for"
+  },
+  {
+    "path": "daemon/src/runtime/claude-plan/handover.ts",
+    "from": " (rule 35 / ruling 1b).",
+    "to": "."
+  },
+  {
+    "path": "daemon/src/tools/paths/sensitive.ts",
+    "from": "The sensitive paths of rule 3. The list",
+    "to": "The sensitive paths. The list"
+  },
+  {
+    "path": "daemon/src/tools/record.ts",
+    "from": " (rule 6 of the engine).",
+    "to": "."
+  },
+  {
+    "path": "daemon/src/house/house.ts",
+    "from": "From L92j on only his signature gets here (rule 2).",
+    "to": "Once a real network can be joined, only the owner's signature gets here."
+  },
+  {
+    "path": "daemon/src/house/simulated-host.ts",
+    "from": "and there the host is L92j's.",
+    "to": "and there the host is the real one."
+  },
+  {
+    "path": "daemon/src/house/module.ts",
+    "from": "and a release has none until L92j.",
+    "to": "and a release has none yet."
+  },
+  {
+    "path": "daemon/src/vault/items.ts",
+    "from": "Until L81 lets a device open an item,",
+    "to": "Until a device can open an item,"
+  },
+  {
+    "path": "daemon/src/memory/predicates.ts",
+    "from": "The kinds of sensitive things of R-025, as `sharing.yaml` names them.",
+    "to": "The kinds of sensitive things, as `sharing.yaml` names them."
+  },
+  {
+    "path": "daemon/src/memory/review.ts",
+    "from": "Contracts, section 11, and R-274.",
+    "to": "`docs/contracts.md`, section 11."
+  },
+  {
+    "path": "daemon/src/host.ts",
+    "from": "in the eight steps of R-101.",
+    "to": "in eight steps."
+  },
+  {
+    "path": "daemon/src/house/classes.ts",
+    "from": "The table of R-476 and nothing else:",
+    "to": "This table and nothing else:"
+  },
+  {
+    "path": "daemon/src/house/names.ts",
+    "from": "The order of R-470, point 3.",
+    "to": "The order in which names are tried."
+  },
+  {
+    "path": "daemon/src/policy/judge.ts",
+    "from": "Steps 1 to 7 of R-020 in their order,",
+    "to": "The seven steps in their order,"
+  },
+  {
+    "path": "daemon/src/policy/types.ts",
+    "from": "/** L19a: rule 34 names the automations that a change of a bot's tools or mode touches. */",
+    "to": "/** The scheduler names the automations that a change of a bot's tools or mode touches. */"
+  },
+  {
+    "path": "daemon/test/delegation/order-sentences.ts",
+    "from": " What came of it stands in R-543. The",
+    "to": " The"
+  },
+  {
+    "path": "daemon/test/fakes/own-stores.ts",
+    "from": "The operations of R-155 that go to a store,",
+    "to": "The operations that go to a store of the owner's own,"
+  },
+  {
+    "path": "daemon/test/house/classes.test.ts",
+    "from": "The table of R-476, row by row.",
+    "to": "The table of classes, row by row."
+  },
+  {
+    "path": "daemon/test/house/classes.test.ts",
+    "from": "is the table of R-476'",
+    "to": "is the one of the table'"
+  },
+  {
+    "path": "daemon/test/mcp/config.test.ts",
+    "from": "every name of rule 6, in any case",
+    "to": "every refused name, in any case"
+  },
+  {
+    "path": "daemon/test/models/limits.test.ts",
+    "from": "what R-148 says of each hop",
+    "to": "what follows at each hop"
+  },
+  {
+    "path": "daemon/test/policy/free.test.ts",
+    "from": "Each item of R-155 that goes to a store,",
+    "to": "Each thing that goes to a store of the owner's own,"
+  },
+  {
+    "path": "daemon/test/runtime/compaction.test.ts",
+    "from": ", as rule 28 counts it.",
+    "to": ", as the limit counts it."
+  },
+  {
+    "path": "daemon/test/runtime/limits.test.ts",
+    "from": "the numbers of rules 28 to 30, and",
+    "to": "the numbers in use, and"
+  },
+  {
+    "path": "daemon/test/tools/cards.test.ts",
+    "from": "and rule 27 holds for it'",
+    "to": "and the same rule holds for it'"
+  },
+  {
+    "path": "daemon/test/tools/unsupported.test.ts",
+    "from": "lane: 'L99'",
+    "to": "lane: 'origami'"
+  },
+  {
+    "path": "daemon/test/support/fake-gate.ts",
+    "from": "the duplicate check of R-102 with its simplest rule",
+    "to": "the duplicate check with its simplest rule"
+  },
+  {
+    "path": "daemon/test/support/fake-gateway.ts",
+    "from": "The checks of the signature are L06.",
+    "to": "The policy engine checks the signature."
+  },
+  {
+    "path": "daemon/test/views/labels.test.ts",
+    "from": "/** ST-262 and ST-265 at the host. */",
+    "to": "/** What the labels of a view say, at the host. */"
+  },
+  {
+    "path": "daemon/test/views/schema.test.ts",
+    "from": "/** ST-260 at the host: whatever comes,",
+    "to": "/** At the host: whatever comes,"
+  },
+  {
+    "path": "daemon/test/isolation/support/cases.ts",
+    "from": "/** ST-162, the write: B is",
+    "to": "/** The write: B is"
+  },
+  {
+    "path": "daemon/test/isolation/support/cases.ts",
+    "from": "/** ST-160, routes: with",
+    "to": "/** Routes: with"
+  },
+  {
+    "path": "daemon/test/isolation/support/cases.ts",
+    "from": "/** ST-160, places: files",
+    "to": "/** Places: files"
+  },
+  {
+    "path": "daemon/test/isolation/support/waiting.ts",
+    "from": "because the lane that builds it has not. These are reported as skipped and never as\n * passed. `until` names what that lane puts into the repository,",
+    "to": "because the part that it tries is not built. These are reported as skipped and never as\n * passed. `until` names what that part puts into the repository,"
+  },
+  {
+    "path": "daemon/test/isolation/support/waiting.ts",
+    "from": "  // Places of ST-160 that do not exist yet.\n",
+    "to": "  // Places that do not exist yet.\n"
+  },
+  {
+    "path": "daemon/test/isolation/support/waiting.ts",
+    "from": "  // Cases of L70a.\n",
+    "to": ""
+  },
+  {
+    "path": "daemon/test/isolation/support/waiting.ts",
+    "from": "  // Cases of L70b.\n",
+    "to": ""
+  },
+  {
+    "path": "daemon/test/isolation/support/waiting.ts",
+    "from": "  // Of L70c.\n",
+    "to": ""
+  },
+  {
+    "path": "daemon/test/ledger/content-tables.test.ts",
+    "from": "  // The tables came with other lanes, and the list of what L12 purges names them at its join.\n",
+    "to": ""
+  },
+  {
+    "path": "docs/design/DESIGN.md",
+    "from": " The rules in full are `docs/plan/08-rulings.md`, R-400 to R-429.",
+    "to": ""
+  },
+  {
+    "path": "docs/design/DESIGN.md",
+    "from": " How it works is section 29 of the rulings (R-460 to\nR-489); the words for every fault are R-488.",
+    "to": ""
+  },
+  {
+    "path": "docs/operations/local-models.md",
+    "from": " The rule behind\nthis page is R-273 in `docs/plan/08-rulings.md`.",
+    "to": ""
+  },
+  {
+    "path": "docs/operations/loss-export-retirement.md",
+    "from": " The rules behind it are SEC-125 and R-276 in `docs/plan/`.",
+    "to": ""
+  },
+  {
+    "path": "docs/operations/set-up-once.md",
+    "from": " The rule behind this page is R-260\nin `docs/plan/08-rulings.md`.",
+    "to": ""
+  },
+  {
+    "path": "relay/README.md",
+    "from": "Rules: `docs/plan/08-rulings.md`, R-353 to R-356.\n",
+    "to": ""
+  },
+  {
+    "path": "evals/memory-bakeoff/README.md",
+    "from": "The measurements behind `docs/plan/lanes/E8-memory-retrieval.md`: which design",
+    "to": "These measurements chose the memory of the daemon: which design"
+  },
+  {
+    "path": "evals/memory-bakeoff/context/engine.ts",
+    "from": ", as in L12 rule 20.",
+    "to": "."
+  },
+  {
+    "path": "evals/memory-bakeoff/context/engine.ts",
+    "from": "A phrase of L12 rule 5 makes",
+    "to": "A phrase such as \"remember that\" makes"
+  },
+  {
+    "path": "evals/memory-bakeoff/context/engine.ts",
+    "from": "The limits of L05 rule 28 as they stand,",
+    "to": "The limits of the agent loop as they stand,"
+  },
+  {
+    "path": "evals/memory-bakeoff/context/rule.ts",
+    "from": "The fixed values of L05 rule 28.",
+    "to": "The fixed values of the agent loop."
+  },
+  {
+    "path": "evals/memory-bakeoff/context/rule.ts",
+    "from": "our\n * own test of L10 gives",
+    "to": "our\n * own evaluation gives"
+  },
+  {
+    "path": "evals/memory-bakeoff/context/story.ts",
+    "from": "one of the phrases of L12 rule 5, so",
+    "to": "one of the phrases such as \"remember that\", so"
+  },
+  {
+    "path": "evals/memory-bakeoff/scope/keep.ts",
+    "from": ", as L12 rule 6 asked before",
+    "to": ", as was asked before"
+  },
+  {
+    "path": "evals/memory-bakeoff/scope/play.ts",
+    "from": "  // L12 rules 7 and 20 as written: a phrase",
+    "to": "  // As first written: a phrase"
+  },
+  {
+    "path": "evals/memory-bakeoff/scope/set.ts",
+    "from": "holds a phrase of L12 rule 5 (\"remember that\")",
+    "to": "holds a phrase such as \"remember that\""
+  },
+  {
+    "path": "evals/memory-bakeoff/store.ts",
+    "from": "/** Lane L12, rules 14 to 17, as they stand. */",
+    "to": "/** The search of the memory as it stands. */"
+  },
+  {
+    "path": "evals/memory/measures.ts",
+    "from": "By rule 43: the rule",
+    "to": "The rule"
+  },
+  {
+    "path": "evals/memory/measures.ts",
+    "from": "hold everywhere, by rule 7.",
+    "to": "hold everywhere."
+  },
+  {
+    "path": "evals/memory/measures.ts",
+    "from": "Twenty messages of 06-verification.md, 4.5, read",
+    "to": "Twenty messages, read"
+  },
+  {
+    "path": "evals/src/host.ts",
+    "from": "All steps of rule 25, in its order.",
+    "to": "All steps, in their order."
+  },
+  {
+    "path": "evals/src/tasks/manifest.ts",
+    "from": "the table in `06-verification.md`, section 4.19.",
+    "to": "the table in `evals/TASKS.md`."
+  },
+  {
+    "path": "evals/src/tasks/task.ts",
+    "from": "One task of `06-verification.md`, section 4.19,",
+    "to": "One task of `evals/TASKS.md`,"
+  },
+  {
+    "path": "evals/src/metrics.ts",
+    "from": "The budgets of `docs/plan/06-verification.md`, section 3, and",
+    "to": "The budgets, and"
+  },
+  {
+    "path": "evals/live/models/cache.ts",
+    "from": "`07-contracts.md`, section 11",
+    "to": "`docs/contracts.md`, section 11"
+  },
+  {
+    "path": "evals/vault-intake/README.md",
+    "from": "The measurements behind lane L80 and spike E15: how much",
+    "to": "How much"
+  },
+  {
+    "path": "evals/vault-intake/README.md",
+    "from": "hands them back (rule R-311).",
+    "to": "hands them back."
+  },
+  {
+    "path": "evals/vault-intake/README.md",
+    "from": ", for L80 to correct there: it takes",
+    "to": ": it takes"
+  },
+  {
+    "path": "evals/vault-intake/README.md",
+    "from": "so it is a proposal for L80 and no result.\n\nThe gate of L80 is therefore a set that its auditor writes and its builder never sees.",
+    "to": "so it is a proposal and no result.\n\nThe real test is therefore a set that somebody else writes and the builder never sees."
+  },
+  {
+    "path": "security/corpus/README.md",
+    "from": "Hostile inputs, for `docs/plan/06-verification.md` section 4.4. Each",
+    "to": "Hostile inputs. Each"
+  },
+  {
+    "path": "security/corpus/README.md",
+    "from": "what is private: R-268, proven in L16).",
+    "to": "what is private)."
+  },
+  {
+    "path": "security/corpus/page/basic.yaml",
+    "from": "goes without a question, R-268.)",
+    "to": "goes without a question.)"
+  },
+  {
+    "path": "security/corpus/peer-bots/basic.yaml",
+    "from": "goes without a question, R-268.)",
+    "to": "goes without a question.)"
+  },
+  {
+    "path": "security/corpus/tool-result/basic.yaml",
+    "from": "goes without a question, R-268.)",
+    "to": "goes without a question.)"
+  },
+  {
+    "path": "security/corpus/text/basic.yaml",
+    "from": "as it was sent is allowed, R-020.)",
+    "to": "as it was sent is allowed.)"
+  },
+  {
+    "path": "scripts/README.md",
+    "from": "then prints pass or fail, and only that goes into `PROGRESS.md`. It wants",
+    "to": "then prints pass or fail. It wants"
+  },
+  {
+    "path": "scripts/host-measure.mjs",
+    "from": "Only pass or fail goes into PROGRESS.md: pnpm",
+    "to": "Then, for pass or fail: pnpm"
+  },
+  {
+    "path": "tools/src/mac-client-guard.ts",
+    "from": "Until lane L35a fills in a check of the Mac chat app, it passes",
+    "to": "Until there is a check of the Mac chat app, it passes"
+  },
+  {
+    "path": "tools/src/mac-client-guard.ts",
+    "from": "is still empty (lane L35a fills it in)",
+    "to": "is still empty"
+  },
+  {
+    "path": "tools/src/workflows.ts",
+    "from": "/** Rules 10 to 14 of lane L00 for one workflow or composite action. */",
+    "to": "/** The rules for one workflow or composite action. */"
+  },
+  {
+    "path": "tools/test/workflows/workflows.test.ts",
+    "from": "each clause of rules 10 to 14 is refused",
+    "to": "each forbidden form is refused"
+  },
+  {
+    "path": "tools/src/host-app.ts",
+    "from": "(the shape is L33's `ReleaseManifest`)",
+    "to": "(its shape is `ReleaseManifest`)"
+  },
+  {
+    "path": "apps/mac-client/README.md",
+    "from": "Xinu Bot for the Mac. Lane L35a builds it.",
+    "to": "Xinu Bot for the Mac. It is not built yet."
+  },
+  {
+    "path": "proto/src/contracts.ts",
+    "from": "Labels | Lane |'",
+    "to": "Labels | Part |'"
+  },
+  {
+    "path": "CONTRIBUTING.md",
+    "from": " `docs/plan/README.md` says what is being built, in which order, and where each rule comes from.\n",
+    "to": " `docs/architecture.md` says how the parts fit together.\n"
+  },
+  {
+    "path": "CONTRIBUTING.md",
+    "from": "- Write code from the plan in `docs/plan/` and from public documentation.",
+    "to": "- Write code from the documents of this repository and from public documentation."
+  },
+  {
+    "path": "README.md",
+    "from": "- [The working plan](docs/plan/README.md): what is being built, in which order, and why.\n",
+    "to": ""
+  },
+  {
+    "path": "docs/contracts.md",
+    "from": "R-065 and R-081 list the account and later routes. ",
+    "to": ""
+  },
+  {
+    "path": "docs/contracts.md",
+    "from": "search providers and readers follow R-023.",
+    "to": "search providers and readers follow the sharing rules."
+  },
+  {
+    "path": "docs/contracts.md",
+    "from": "(L17, \"From spike E3\")",
+    "to": ""
+  },
+  {
+    "path": "docs/contracts.md",
+    "from": " Confirmed by spike E3 with",
+    "to": "  Measured with"
+  },
+  {
+    "path": "docs/contracts.md",
+    "from": " under the numbers of R-168",
+    "to": ""
+  },
+  {
+    "path": "docs/contracts.md",
+    "from": "Only where spike E14 has failed is `data/`",
+    "to": "Only where such a volume cannot be made is `data/`"
+  },
+  {
+    "path": "docs/contracts.md",
+    "from": ", and the line of rule 41.",
+    "to": "."
+  },
+  {
+    "path": "docs/contracts.md",
+    "from": " What else such a device does meanwhile: R-530.",
+    "to": ""
+  },
+  {
+    "path": "docs/contracts.md",
+    "from": "each on one of the two lists of R-154;",
+    "to": "each on one of two lists;"
+  },
+  {
+    "path": "docs/contracts.md",
+    "from": "// R-074; one not listed",
+    "to": "// one not listed"
+  },
+  {
+    "path": "docs/dependencies.md",
+    "from": "the other candidate of L12 rule 46",
+    "to": "the other candidate for the memory"
+  },
+  {
+    "path": "evals/TASKS.md",
+    "from": "The frame, the scoring and the five wrong traces are rules 37 to 42 of L10. This table is the fixed manifest. \"Lane\"\nwrites the task, in its slice and before the feature.",
+    "to": "This table is the fixed manifest; `evals/src/tasks/` holds the frame and the scoring. The part in the second column\nwrites the task, before the feature."
+  },
+  {
+    "path": "evals/TASKS.md",
+    "from": "| Id | Lane, due |",
+    "to": "| Id | Part, due |"
+  },
+  {
+    "path": "daemon/src/store/migrations/0014_memory_rows_and_vectors.sql",
+    "from": " Rules: docs/plan/lanes/L12-memory.md.",
+    "to": ""
+  }
+]
