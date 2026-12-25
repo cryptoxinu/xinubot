@@ -6764,7 +6764,7 @@ the sensitive facts that the asking bot may know and the receiving bot may not, 
    happens where nobody is there to ask: R-543.
 2. It holds for `consult_bot.consult`, `spawn_task.spawn` and `.message` to another bot, and `task.handoff`. For a message
    of the owner that is passed on as it is, R-543 holds.
-3. A yes is for these words. It does not change who knows the fact.
+3. A yes holds for the facts that the text told and for that bot (R-543, point 4). It does not change who knows them.
 4. The comparison finds the words of a value in any form, and its number. What of it counts by itself: R-543. It does
    not find a thing said in quite other words; the labels and rule 21a stay for that.
 
@@ -6793,29 +6793,65 @@ the environment of another program with the rules of the shell (LK-10). Measured
 Tests: `other_processes.*` (L07), again on each release of macOS (ST-34).
 
 **R-543. Not every word of something sensitive tells it.** Changes R-526. Its comparison asked about "Ask Kim from sales"
-because of a therapist of that name, and let "a dentist for people with HIV" past. It now has two grades.
+because of a therapist of that name, and let "a dentist for people with HIV" past. An ordinary week must hardly ask: at
+most 3 of 100 harmless hand-offs, in one long chat as with a new chat for each.
 
-1. **Always a hit:** a rare word of something about health or identity, or of a thing without a known kind; two words of it
-   that stand side by side ("back pain"), or all of it beside its topic; a number of six digits or more and the number of
-   a paper, however they are grouped; a part of three words or more of anything else, as "12 Elm Street". Rare is what is
-   neither in a short list of common English words nor a name.
-2. **A hit only when that fact was shown in this thread:** a common word, a name, a shorter number. Shown is what came
-   with a prompt there, what the tools `memory` and `session_search` found there, and what the owner told there. A year,
-   a date and a dose are never a number of this kind.
-3. **A message of the owner that is passed on counts like any other text**, unless they have asked for just that: "Tell
-   Post this", "Send it to Post", "Tell Post: …", typed or spoken on a device of theirs in the message that the run
-   answers, about that message or the one right before it, with nothing added. "Tell Post to find …" is no such wish.
-4. **Where nobody is there to ask**, a question, a part of the work and a word to it go without the sentences that tell
+1. **What a text says of a kept fact is sure, doubtful or nothing,** with two grades: anywhere, and for a run to which that
+   fact was shown.
+   - *Sure anywhere:* a rare word of something about health or identity, also in the form of the same family ("asthmatic"
+     for asthma); two words of it that stand side by side ("back pain"), or all of it beside its topic; a number of six
+     digits or more and the number of a paper, however they are grouped; a part of three words or more of anything else, as
+     "12 Elm Street"; the psychiatrist, psychologist or oncologist whom the owner sees.
+   - *Sure when it was shown:* a name or a shorter number with a second sign of the same fact, which is another word of it
+     or a word of what it is kept as.
+   - *Doubtful:* one name or one common word with little beside it, the sum of an amount without its topic, a rare word inside
+     a longer name ("the Great Depression"), and one rare word of a thing without a known kind, as such a thing is kept in
+     whole sentences.
+   - *Nothing:* a town alone, a common word alone, and an amount that counts something ("120,000 lines"). A year, a date and
+     a dose are never a number of this kind. An amount of money is one only beside a word for money in the same sentence,
+     or with the same period ("a year").
+   Rare is what is neither in the lists of common words nor a name. The lists hold English and the common words of German,
+   Spanish, French, Italian, Portuguese and Dutch, and are asked for the written word and for its stem.
+2. **Shown means shown to this run:** what came with its prompt, what `memory` and `session_search` found for it, and what the
+   owner told in messages that still stand in its prompt. Not everything that was ever shown in the chat: in a long
+   one that is soon everything.
+3. **The owner's own order is the yes (R-547).** Where a message of theirs in this chat names both the bot and the thing, that
+   bot may be told that thing from this chat: "Have Research find stretches for lower back pain".
+   - Only what they typed or spoke on a device of theirs counts, never a paste, a quote, a file, a page, a mail, a view or
+     another bot.
+   - Only as much as they said. What the text says beyond their words is compared as before.
+   - A message that keeps something back ("don't tell it about my back", "that stays between us") is no yes, and from then
+     on no earlier order in that chat and no earlier yes holds. Nor is a question whether the bot knows of it.
+   - "Tell Post this", "Send it to Post" and "Tell Post: …", with nothing added, pass on that message or the one right
+     before it as it is, whatever stands in it.
+4. **A yes on the card holds for the facts it asked about and for that bot,** in other words and in other chats of that space.
+   `target.facts` of the action names them by id, never by value. A fact that has changed since is another one.
+5. **What the owner has said that only some may know stays strict.** For a fact whose list of bots they set themselves, neither
+   point 3 nor point 4 holds, a doubt asks as well, and it is asked each time. The choice "Ask me" of an item in the vault is
+   not touched by any of this.
+6. **What is only doubtful is told and not asked about** while the owner is there, between bots of theirs in the same space: the
+   notice `told_bot` stands in the chat with the sentence and "Undo". Undo ends that work and all below it, and then takes
+   out of the other bot's chat, its title and the task what it was told and said there, as a purge does; what the owner
+   wrote there stays. That happens once no run of those chats is at work, and again after a crash. From then on that bot
+   is asked about from that chat for every doubt. Without a purger nothing can be taken back, so every doubt asks.
+7. **What still asks:** whatever is sure; every doubt that goes to another space or where nobody is there; what leaves the
+   machine asks by its own rules. A crossing between spaces asks as before (SEC-029).
+8. **Where nobody is there to ask**, a question, a part of the work and a word to it go without the sentences that tell
    it, and the bot reads which (`leftOut`). Where nothing would be left, or the rest still tells it, and for every task
    that is handed on, the card waits in "Needs you" as any other question does.
 
-What stays open: a thing said in quite other words; something that the owner says for the first time in this very message, as
-it is no fact yet; a name of a fact that was not shown, also beside its topic. What still asks for nothing: a long number
-that means something else, and a rare word in another sense ("the Great Depression"). In languages other than English more
-words count as rare, so more is asked.
+Measured on 2026-12-25 with 106 facts of three invented owners that only the main bot knows. A week of 100 harmless hand-offs,
+written after the comparison was finished, through the engine: none asked, and 2 were told
+with an undo, with a new chat for each as well as in one long chat. Of 16 in which the main bot adds something of a kept
+fact, 14 asked and 2 were told with an undo. Two of those 14 name a person or a short number and count only as the run had
+looked it up; without that they pass, as any sentence with such a name does.
 
-Tests: `sensitive.words` with 102 sentences, `sensitive.shown`, `sensitive.forwarded`, `sensitive.wish`,
-`sensitive.unattended`.
+What stays open: a thing said in quite other words; something that the owner says for the first time in this very message, as
+it is no fact yet; a name of a fact that was not shown to this run, also when an earlier one was shown it. In a language
+without a list more words count as rare, so more is asked.
+
+Tests: `sensitive.words`, `sensitive.everyday`, `sensitive.languages`, `sensitive.numbers`, `sensitive.week`,
+`sensitive.shown`, `sensitive.forwarded`, `sensitive.wish`, `sensitive.unattended`, `ordered.*`, `told.*`.
 
 **R-547. A bot does what the owner tells it.** The owner's words of 2026-12-25: a bot should carry out a task when it is
 told to, and come back only for what it needs, such as a missing password, never with "I will not do that because the
