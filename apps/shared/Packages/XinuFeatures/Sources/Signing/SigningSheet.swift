@@ -328,6 +328,10 @@ struct SigningFoot: View {
         Pill("Done", size: .large, id: "signing.done") { model.dismiss() }
       } else if case .refused = model.content {
         Pill("Close", size: .large, id: "signing.not_now") { model.dismiss() }
+      } else if let note = model.note {
+        Text(note).font(Letters.message).foregroundStyle(Tint.ink)
+          .multilineTextAlignment(.center).accessibilityIdentifier("signing.note")
+        Pill("Done", size: .large, id: "signing.done") { model.dismiss() }
       } else {
         Pill(size: .large, id: "signing.approve") {
           Task { await model.sign() }

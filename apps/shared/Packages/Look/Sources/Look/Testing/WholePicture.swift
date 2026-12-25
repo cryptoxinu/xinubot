@@ -2,34 +2,66 @@
   import SwiftUI
 
   extension ImageRenderer {
-    /// The picture, drawn into memory at once, or nil when nothing came: in an empty one a test finds nothing wrong. A
-    /// simulator that has just started gives clear pictures while it builds its shaders, so it is asked again.
+    /// The picture, drawn into memory at once, or nil when nothing came: in an empty one a test finds nothing wrong.
+    /// The view brings its own ground: without one, a bare part of it cannot be told from a part that was not drawn.
     @MainActor public var whole: CGImage? {
-      // What is too long comes back empty too, without a word, so it is drawn smaller.
-      var length: CGFloat = 0
-      render { size, _ in length = max(size.width, size.height) }
-      if length * scale > Self.longest { scale = Self.longest / length }
+      var size = CGSize.zero
+      render { drawn, _ in size = drawn }
+      return size.height * scale > Self.strip ? joined(size) : drawn
+    }
+
+    /// The system draws no very long picture and says nothing, so the view is moved past a window and put together.
+    private static var strip: CGFloat { 2_000 }
+
+    @MainActor private func joined(_ size: CGSize) -> CGImage? {
+      let height = (size.height * scale).rounded(.up)
+      guard let context = Self.canvas(Int((size.width * scale).rounded(.up)), Int(height)) else {
+        return nil
+      }
+      // The last window ends with the view, over a part of the one before: the phone draws none that is nearly bare.
+      let last = height - Self.strip
+      for top in Array(stride(from: 0, to: last, by: Self.strip)) + [last] {
+        let part = ImageRenderer<AnyView>(
+          content: AnyView(
+            content.frame(width: size.width, height: size.height, alignment: .top)
+              .offset(y: -top / scale)
+              .frame(width: size.width, height: Self.strip / scale, alignment: .top).clipped()))
+        part.scale = scale
+        guard let image = part.drawn else { return nil }
+        // The first row of the picture is the last one of the context.
+        context.draw(
+          image,
+          in: CGRect(
+            x: 0, y: height - top - CGFloat(image.height), width: CGFloat(image.width),
+            height: CGFloat(image.height)))
+      }
+      return context.makeImage()
+    }
+
+    /// A simulator that has just started gives clear pictures while it builds its shaders, so it is asked again.
+    @MainActor private var drawn: CGImage? {
       for _ in 0..<8 {
-        if let picture = cgImage.flatMap(Self.drawn) { return picture }
+        if let picture = cgImage.flatMap(Self.filled) { return picture }
       }
       return nil
     }
 
-    private static var longest: CGFloat { 8_000 }
-
-    static func drawn(_ image: CGImage) -> CGImage? {
-      guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-        let context = CGContext(
-          data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
-          bytesPerRow: image.width * 4, space: space,
-          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-      else { return nil }
+    private static func filled(_ image: CGImage) -> CGImage? {
+      guard let context = canvas(image.width, image.height) else { return nil }
       context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
       let count = image.width * image.height
       guard let pixels = context.data?.bindMemory(to: UInt32.self, capacity: count),
         UnsafeBufferPointer(start: pixels, count: count).contains(where: { $0 != 0 })
       else { return nil }
       return context.makeImage()
+    }
+
+    private static func canvas(_ width: Int, _ height: Int) -> CGContext? {
+      CGColorSpace(name: CGColorSpace.sRGB).flatMap {
+        CGContext(
+          data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+          space: $0, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      }
     }
   }
 #endif
