@@ -6,6 +6,7 @@ import { plain } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
 import { type HomeHit, blobRef, homeRef, pathRef } from './files.ts';
 import { type Digest, type RowPlace, refsWhere } from './rows.ts';
+import { type Commit, isOfSkill, signedSkills, wordsOfSkill } from './skill-words.ts';
 import { LEAST, preview } from './texts.ts';
 
 /** Named in a purge: everything that came from this account, whether the account is still here or not. */
@@ -30,7 +31,10 @@ const CAME: Readonly<Record<string, string>> = {
   ...{ facts: NAMES, chunks: NAMES, recall_log: NAMES, views: NAMES, style_events: NAMES, cache: NAMES },
   ...{ entities: NOT_THEIRS, tasks: NOT_THEIRS, records: NOT_THEIRS, wiki_pages: NAMES },
   ...{ telegram_messages: of('account_id'), cursors: of('account_id'), contacts_sent: of('account_id') },
-  ...{ drafts: of('account_id'), client_ops: of('account_id') },
+  drafts: of('account_id'),
+  // The answer to the yes or no of the owner holds the whole suggestion.
+  client_ops: `(${of('account_id')} OR x.response ->> '$.proposal.id' IN (
+    SELECT p.id FROM proposals p WHERE p.source ->> 'runId' IN ${READ}))`,
   wiki_sources: `(${of('account_id')} OR ${NAMES})`,
   actions: `(${of('account')} OR ${NAMES})`,
   house_devices: of('account_id'),
@@ -108,7 +112,7 @@ export const runsOf = (r: Reader, accounts: readonly string[]): string[] =>
 function changesBy(
   r: Reader,
   runs: readonly string[],
-): { theirs: { commit: string; paths: string[] }[]; others: Set<string> } {
+): { theirs: Commit[]; all: Commit[]; others: Set<string> } {
   const rows = r
     .prepare(
       `SELECT c.commit_id, p.path, coalesce(c.run_id IN (SELECT value FROM json_each(?1)), 0) OR c.proposal_id IN (
@@ -116,24 +120,32 @@ function changesBy(
          FROM home_changes c JOIN home_paths p ON p.n = c.n ORDER BY c.n`,
     )
     .all([JSON.stringify(runs)]);
-  const theirs = new Map<string, string[]>();
+  const [theirs, all] = [new Map<string, Commit>(), new Map<string, Commit>()];
+  const put = (to: Map<string, Commit>, commit: string, path: string): void => {
+    const known = to.get(commit) ?? { commit, paths: [] };
+    known.paths.push(path);
+    to.set(commit, known);
+  };
   const others = new Set<string>();
   for (const row of rows) {
     const [commit, path] = [String(row['commit_id']), String(row['path'])];
-    if (row['theirs'] === 1) theirs.set(commit, [...(theirs.get(commit) ?? []), path]);
+    put(all, commit, path);
+    if (row['theirs'] === 1) put(theirs, commit, path);
     else others.add(path);
   }
-  return { theirs: [...theirs].map(([commit, paths]) => ({ commit, paths })), others };
+  return { theirs: [...theirs.values()], all: [...all.values()], others };
 }
 
 const FRONT = /^---\n[\s\S]*?\n?---(?:\n|$)/;
-const linesIn = (text: string | null): string[] =>
-  (text ?? '')
-    .replace(FRONT, '')
-    .split('\n')
-    .filter((line) => plain(line).length >= LEAST);
+const linesIn = (path: string, text: string | null): string[] =>
+  (isOfSkill(path) ? wordsOfSkill(text ?? '') : (text ?? '').replace(FRONT, '').split('\n')).filter(
+    (line) => plain(line).length >= LEAST,
+  );
 
-/** The lines that these runs, or suggestions of theirs, have put into notes. A note that nobody else wrote in goes whole. */
+/**
+ * The lines that these runs, or suggestions of theirs, have put into notes and skills. A file that nobody else wrote in
+ * goes whole. A skill that the owner has signed is their own text, and stays as they signed it.
+ */
 export async function writtenBy(
   read: <T>(fn: (r: Reader) => T) => T,
   home: Pick<HomeRepo, 'sides' | 'versions'>,
@@ -143,25 +155,31 @@ export async function writtenBy(
   if (runs.length === 0) return [];
   const { lines, whole } = read((r) => {
     const put = new Map<string, Set<string>>();
-    const { theirs, others } = changesBy(r, runs);
+    const { theirs, all: commits, others } = changesBy(r, runs);
+    const touched = theirs.flatMap((c) => c.paths);
+    const signed = signedSkills(r, home, touched, commits);
     for (const { commit, paths } of theirs) {
       const { before, after } = home.sides(r, commit);
-      const text = (v: HomeView | null, path: string): string[] => linesIn(v?.read(path) ?? null);
+      const text = (v: HomeView | null, path: string): string[] => linesIn(path, v?.read(path) ?? null);
       for (const path of paths) {
-        if (!reaches(path, 'owner')) continue;
-        const old = new Set(text(before, path).map(digest));
+        if (!reaches(path, 'owner') && !isOfSkill(path)) continue;
+        const stays = linesIn(path, signed.get(path) ?? null);
+        const old = new Set([...text(before, path), ...stays].map(digest));
         const all = put.get(path) ?? new Set();
         for (const d of text(after, path).map(digest)) if (!old.has(d)) all.add(d);
         put.set(path, all);
       }
     }
-    return { lines: put, whole: new Set([...put.keys()].filter((path) => !others.has(path))) };
+    return {
+      lines: put,
+      whole: new Set([...put.keys()].filter((path) => !others.has(path) && !signed.has(path))),
+    };
   });
   const hits = new Map<string, HomeHit>();
   for await (const { path, blobId, text } of home.versions()) {
     const mine = lines.get(path);
     if (mine === undefined) continue;
-    const found = linesIn(text).filter((line) => mine.has(digest(line)));
+    const found = linesIn(path, text).filter((line) => mine.has(digest(line)));
     const [first = path] = found;
     const isWhole = whole.has(path);
     if (found.length === 0 && !isWhole) continue;
