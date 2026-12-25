@@ -3,8 +3,8 @@ import { describe, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { newKey } from '@xinu/proto/keys';
 import { live, rowsOf } from '../support/lived.ts';
-
 import { filesIn, finds } from '../support/spellings.ts';
+import { SAY_FIRST, itIsMine, says, withStranger } from '../support/strangers.ts';
 import { PairOfKeys, sealFor } from '../support/vault-keys.ts';
 import { vaultLab } from '../support/vault-lab.ts';
 import { vaultOwner } from '../support/vault-owner.ts';
@@ -107,6 +107,30 @@ test('keys.setup: a further device that approves opens the vault once the first 
   assert.deepEqual(x.g.rows('SELECT wrap, state FROM vault_keys WHERE recipient = ?', mac.id), [
     { wrap: '', state: 'revoked' },
   ]);
+});
+
+test('keys.in_question: a device that the owner is still asked about sets no vault up, chooses nothing and is let in by nobody', async (t) => {
+  const { d, mac, threadId } = await withStranger(t, [says('Noted.')]);
+  const its = vaultOwner(mac, d.mac.vault);
+  await assert.rejects(its.setUp(), SAY_FIRST);
+  assert.deepEqual(d.rows('SELECT * FROM vault_keys'), []);
+  const own = vaultOwner(d.phone, d.mac.vault);
+  await own.setUp();
+  await d.ask(threadId, WIFI);
+  const item = String(d.rows('SELECT id FROM vault_items')[0]?.['id']);
+
+  // Not even by the owner's own device: that would be a yes to the question that nobody saw.
+  const chip = new PairOfKeys();
+  const letIn = (): Promise<JsonObject> => {
+    const wrap = sealFor(chip.pub, own.owner.secret);
+    const body = { kind: 'vault_device' as const, forDevice: mac.id, vaultPub: chip.pub, wrap };
+    return d.phone.change('POST', '/vault/device', { authority: d.phone.own(body) as unknown as JsonObject });
+  };
+  await assert.rejects(letIn(), { code: 'policy_blocked' });
+  await assert.rejects(mac.change('POST', `/vault/items/${item}/choice`, { choice: 'never' }), SAY_FIRST);
+  await itIsMine(d, mac);
+  await letIn();
+  assert.equal((await mac.call('GET', '/vault/items'))['opens'], true);
 });
 
 test('keys.last_device: what comes after the last device that opened the vault went stays open for this Mac, and the owner hears of it at once', async (t) => {

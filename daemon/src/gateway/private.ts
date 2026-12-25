@@ -1,4 +1,4 @@
-import type { Json, JsonObject } from '@xinu/proto';
+import type { CardRecord, Json, JsonObject } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import { type EventRow, type SqlDriver, type Store, THREAD_OF_PROPOSAL } from '../store/index.ts';
 
@@ -54,6 +54,30 @@ export class Visibility {
     return row === undefined;
   }
 
+  card(c: CardRecord): boolean {
+    return this.thread(c.threadId) && !this.#isKept(c as unknown as Json);
+  }
+
+  /** A notice about a device that was let in is for those that were there before it, and for no other (R-333). */
+  #isKept(card: Json | undefined): boolean {
+    const body = isObject(card) ? card['body'] : undefined;
+    const about = isObject(body) ? body['device'] : undefined;
+    const shownTo = isObject(about) ? about['shownTo'] : undefined;
+    return Array.isArray(shownTo) && !shownTo.includes(this.#deviceId);
+  }
+
+  /** Whether a card that is open now is kept from this device. */
+  get missesCards(): boolean {
+    return (
+      this.#r
+        .prepare(
+          `SELECT 1 FROM cards WHERE state = 'open' AND json_type(body, '$.device.shownTo') IS NOT NULL
+             AND ? NOT IN (SELECT value FROM json_each(body, '$.device.shownTo')) LIMIT 1`,
+        )
+        .get([this.#deviceId]) !== undefined
+    );
+  }
+
   threadOf(ref: Ref, id: string): string | null {
     const row = this.#r.prepare(THREAD_OF[ref]).get([id]);
     return typeof row?.['id'] === 'string' ? row['id'] : null;
@@ -89,6 +113,7 @@ export class Visibility {
       idIn(e.payload['device'], 'id') === this.#deviceId
     )
       return false;
+    if (isObject(e.payload) && this.#isKept(e.payload['card'])) return false;
     return this.all || ((e.threadId === undefined || this.thread(e.threadId)) && this.object(e.payload));
   }
 
@@ -107,6 +132,7 @@ export const hidden = (what: string): never => {
 export function frameFor(e: EventRow, v: Visibility, store: Store, deviceId: string): Json {
   if (!v.event(e)) return { seq: e.seq, type: 'withheld', payload: {}, at: e.at };
   // The stored counts are those of all threads. The present ones of this device stand in for them.
-  if (e.type === 'inbox.changed' && !v.all) return { ...e, payload: { ...store.inbox(deviceId) } };
+  if (e.type === 'inbox.changed' && (!v.all || v.missesCards))
+    return { ...e, payload: { ...store.inbox(deviceId) } };
   return { ...e };
 }

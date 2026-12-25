@@ -35,6 +35,7 @@ import { withoutHost } from './without-host.ts';
 import { DEVICE, NO_LABELS, typed } from './temp-store.ts';
 import { factsOf, fakeTool, words } from './tool-start.ts';
 import { refusalOf } from './wire-check.ts';
+import { STANDS_FOR_VENDORS } from './stands-for-vendors.ts';
 
 endWithParent();
 
@@ -404,7 +405,13 @@ const daemon = await start({
     { module: storeModule({ dir, redactor }) },
     { module: fakes },
     { module: engineModule({ folder: dir.root }), whenPaused: true },
-    { module: modelsModule({ list: { vendors: [] }, load: () => Promise.resolve(model) }) },
+    {
+      module: modelsModule({
+        ...STANDS_FOR_VENDORS,
+        list: { vendors: [] },
+        load: () => Promise.resolve(model),
+      }),
+    },
     { module: agentLoopModule() },
     { module: withDesk },
   ],

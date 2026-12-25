@@ -9,6 +9,7 @@ import { registerTurnHandler } from '../runtime/module.ts';
 import type { DataDir } from '../store/datadir.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { registerKnownLines } from '../memory/known-lines.ts';
+import { namedOfHouse } from './disowned.ts';
 import { House } from './house.ts';
 import { knownNames } from './known.ts';
 import type { HostSide } from './ports.ts';
@@ -104,6 +105,7 @@ function build(h: Host, host: HostSide): House {
   h.extend('toolRegistry', (r) =>
     r.register(houseTool({ house, talk, store, labels: () => h.port('labels') })),
   );
+  h.extend('devices', (d) => d.onDisowned(namedOfHouse));
   registerFacts('house', '*', []);
   registerKnownLines('house', knownNames);
   registerTurnHandler('house', 20, async (m, ctx) => {

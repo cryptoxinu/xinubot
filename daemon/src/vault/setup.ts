@@ -22,11 +22,13 @@ export function ownerKeyOf(r: Reader): { pub: string; generation: number } | nul
   return row === undefined ? null : { pub: String(row['owner_pub']), generation: Number(row['generation']) };
 }
 
-/** What this device opens the vault with, or null. */
+/** What this device opens the vault with, or null. While the owner is asked whether it is theirs it opens nothing (R-541). */
 export function wrapFor(r: Reader, deviceId: string): string | null {
   const row = r
     .prepare(
-      "SELECT wrap FROM vault_keys WHERE recipient = ? AND state = 'in_force' ORDER BY generation DESC LIMIT 1",
+      `SELECT wrap FROM vault_keys v WHERE recipient = ? AND state = 'in_force'
+         AND EXISTS (SELECT 1 FROM devices d WHERE d.id = v.recipient AND d.is_owners = 1)
+       ORDER BY generation DESC LIMIT 1`,
     )
     .get([deviceId]);
   return row === undefined ? null : String(row['wrap']);
@@ -38,7 +40,7 @@ export const openers = (r: Reader): string[] =>
     .prepare(
       `SELECT v.recipient FROM vault_keys v JOIN devices d ON d.id = v.recipient
        JOIN approval_keys k ON k.device_id = d.id
-       WHERE v.state = 'in_force' AND d.state = 'enrolled' AND k.state = 'active' ORDER BY v.recipient`,
+       WHERE v.state = 'in_force' AND d.state = 'enrolled' AND d.is_owners = 1 AND k.state = 'active' ORDER BY v.recipient`,
     )
     .all()
     .map((x) => String(x['recipient']));
@@ -63,7 +65,7 @@ const canApprove = (r: Reader, deviceId: string): boolean =>
   r
     .prepare(
       `SELECT 1 FROM approval_keys k JOIN devices d ON d.id = k.device_id
-       WHERE d.id = ? AND d.state = 'enrolled' AND k.state = 'active'`,
+       WHERE d.id = ? AND d.state = 'enrolled' AND d.is_owners = 1 AND k.state = 'active'`,
     )
     .get([deviceId]) !== undefined;
 
