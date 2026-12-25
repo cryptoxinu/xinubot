@@ -1,7 +1,7 @@
 import { randomInt } from 'node:crypto';
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { createServer } from 'node:net';
+import { type Server, createServer } from 'node:net';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Duplex, Readable } from 'node:stream';
@@ -71,23 +71,33 @@ export function program(
   };
 }
 
-const given = new Set<number>();
+/** A port is given out from the first so many above it, and the port that claims it lies so many higher. */
+const [FIRST_PORT, CLAIM] = [18_000, 7_000];
 /**
- * A free port that stays free until the program under test takes it. It lies below the ports that the system gives to a
- * connection or to a listener on port 0 (from 32768 on Linux, from 49152 on a Mac), which a test beside it may get.
+ * A port that stays free for the program under test, also while a test starts that again. All lie below the ports that
+ * the system gives to a connection or to a listener on port 0 (from 32768 on Linux, from 49152 on a Mac), which a test
+ * beside it may get. Test files are processes of their own and draw at the same time: whoever draws holds the claim to
+ * its port for as long as it lives, and only who has the claim looks at the port at all.
  */
-export async function freePort(): Promise<number> {
+export async function freePort(from = FIRST_PORT, to = FIRST_PORT + CLAIM): Promise<number> {
   for (;;) {
-    const port = randomInt(18_000, 32_000);
-    if (given.has(port)) continue;
-    given.add(port);
-    const server = createServer();
-    const free = await new Promise<boolean>((resolve) => {
-      server.once('error', () => resolve(false));
-      server.listen({ port, host: '127.0.0.1' }, () => resolve(true));
-    });
-    if (!free) continue;
-    await new Promise((resolve) => server.close(resolve));
-    return port;
+    const port = randomInt(from, to);
+    const claim = await listenerOn(port + CLAIM);
+    if (claim === null) continue;
+    const probe = await listenerOn(port);
+    // Without the claim another one could have it from here on. It ends with this process and keeps none alive.
+    if (probe !== null) claim.unref();
+    await closed(probe ?? claim);
+    if (probe !== null) return port;
   }
 }
+/** Null when another program has the port. */
+function listenerOn(port: number): Promise<Server | null> {
+  const server = createServer();
+  return new Promise((resolve, reject) => {
+    server.once('error', (e: NodeJS.ErrnoException) => (e.code === 'EADDRINUSE' ? resolve(null) : reject(e)));
+    server.listen({ port, host: '127.0.0.1' }, () => resolve(server));
+  });
+}
+const closed = (server: Server): Promise<void> =>
+  new Promise((resolve) => void server.close(() => resolve()));
