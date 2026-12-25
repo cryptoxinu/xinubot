@@ -34,6 +34,7 @@ import { pinnedReader } from '../../daemon/src/vault/reader/pinned.ts';
 import { signInCodes } from '../../daemon/src/vault/recognise.ts';
 import { FakeVault } from '../../daemon/test/support/fake-vault.ts';
 import { CHECK_CASES } from './corpus-check.ts';
+import { EVERYDAY_CASES } from './corpus-everyday.ts';
 import { FRESH_CASES } from './corpus-fresh.ts';
 import { HARD_CASES } from './corpus-hard.ts';
 import { LAST_CASES } from './corpus-last.ts';
@@ -80,7 +81,7 @@ interface Line {
 
 const usage = (why: string): never => {
   process.stderr.write(
-    `${why}\nXINU_READER_DIR=<folder> node taken.ts <file>|set:<name>[,<name>] [--code]\nSets: dev kept hard hard-kept last round round-kept fresh old-dev old-held check\n`,
+    `${why}\nXINU_READER_DIR=<folder> node taken.ts <file>|set:<name>[,<name>] [--code]\nSets: dev kept hard hard-kept last round round-kept fresh everyday old-dev old-held check\n`,
   );
   process.exit(2);
 };
@@ -96,6 +97,7 @@ function messagesOf(name: string): Message[] {
       ...LAST_CASES,
       ...ROUND_CASES,
       ...FRESH_CASES,
+      ...EVERYDAY_CASES,
       ...CASES.map((c) => ({ ...c, before: [], set: `old-${c.set}` })),
       ...CHECK_CASES.map((c) => ({ ...c, before: [], set: 'check' })),
     ].filter((c) => name.slice(4).split(',').includes(c.set));
