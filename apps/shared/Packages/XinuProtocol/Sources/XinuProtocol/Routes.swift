@@ -305,12 +305,14 @@ public struct BackupSet: Codable, Sendable, Equatable {
   public var at: Millis
   public var kept: Bool
   public var stale: Bool
+  public var damaged: Int?
 
-  public init(name: String, at: Millis, kept: Bool, stale: Bool) {
+  public init(name: String, at: Millis, kept: Bool, stale: Bool, damaged: Int? = nil) {
     self.name = name
     self.at = at
     self.kept = kept
     self.stale = stale
+    self.damaged = damaged
   }
 }
 
@@ -321,16 +323,20 @@ public struct BackupStatus: Codable, Sendable, Equatable {
   public var lastDrillAt: Millis?
   public var drillDueAt: Millis?
   public var sets: [BackupSet]
+  public var filesLost: Int?
+  public var filesToPutBack: Int?
   public var destination: String
   public var ledger: String
 
-  public init(state: String, lastGoodAt: Millis? = nil, lastTestAt: Millis? = nil, lastDrillAt: Millis? = nil, drillDueAt: Millis? = nil, sets: [BackupSet], destination: String, ledger: String) {
+  public init(state: String, lastGoodAt: Millis? = nil, lastTestAt: Millis? = nil, lastDrillAt: Millis? = nil, drillDueAt: Millis? = nil, sets: [BackupSet], filesLost: Int? = nil, filesToPutBack: Int? = nil, destination: String, ledger: String) {
     self.state = state
     self.lastGoodAt = lastGoodAt
     self.lastTestAt = lastTestAt
     self.lastDrillAt = lastDrillAt
     self.drillDueAt = drillDueAt
     self.sets = sets
+    self.filesLost = filesLost
+    self.filesToPutBack = filesToPutBack
     self.destination = destination
     self.ledger = ledger
   }
@@ -1299,13 +1305,15 @@ public struct MemorySearchQuery: Codable, Sendable, Equatable {
   public var q: String?
   public var space: Slug?
   public var bot: Slug?
+  public var before: String?
   public var places: Int?
   public var refs: String?
 
-  public init(q: String? = nil, space: Slug? = nil, bot: Slug? = nil, places: Int? = nil, refs: String? = nil) {
+  public init(q: String? = nil, space: Slug? = nil, bot: Slug? = nil, before: String? = nil, places: Int? = nil, refs: String? = nil) {
     self.q = q
     self.space = space
     self.bot = bot
+    self.before = before
     self.places = places
     self.refs = refs
   }
@@ -1323,6 +1331,133 @@ public struct ForgetRequest: Codable, Sendable, Equatable {
     self.refs = refs
     self.reason = reason
     self.undo = undo
+  }
+}
+
+/// Either refs with to, or undo with an audit id. For to = bot, that bot alone.
+public struct AudienceRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var refs: [FactId]?
+  public var to: To?
+  public var bot: Slug?
+  public var undo: String?
+
+  public init(clientOpId: ClientOpId, refs: [FactId]? = nil, to: To? = nil, bot: Slug? = nil, undo: String? = nil) {
+    self.clientOpId = clientOpId
+    self.refs = refs
+    self.to = to
+    self.bot = bot
+    self.undo = undo
+  }
+
+  public enum To: OpenEnum {
+    case bot
+    case all
+    case unknown(String)
+
+    public static let known: [Self] = [.bot, .all]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "bot": self = .bot
+      case "all": self = .all
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .bot: "bot"
+      case .all: "all"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct AudienceAnswer: Codable, Sendable, Equatable {
+  public var auditId: String
+
+  public init(auditId: String) {
+    self.auditId = auditId
+  }
+}
+
+/// What the owner adds by hand, read as the owner's own words. Without to, code and the pass decide who knows it.
+public struct AddFactRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var space: Slug
+  public var bot: Slug
+  public var text: String
+  public var to: To?
+
+  public init(clientOpId: ClientOpId, space: Slug, bot: Slug, text: String, to: To? = nil) {
+    self.clientOpId = clientOpId
+    self.space = space
+    self.bot = bot
+    self.text = text
+    self.to = to
+  }
+
+  public enum To: OpenEnum {
+    case bot
+    case all
+    case unknown(String)
+
+    public static let known: [Self] = [.bot, .all]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "bot": self = .bot
+      case "all": self = .all
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .bot: "bot"
+      case .all: "all"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct AddFactAnswer: Codable, Sendable, Equatable {
+  public var status: Status
+  public var id: String
+
+  public init(status: Status, id: String) {
+    self.status = status
+    self.id = id
+  }
+
+  public enum Status: OpenEnum {
+    case applied
+    case queued
+    case duplicate
+    case unknown(String)
+
+    public static let known: [Self] = [.applied, .queued, .duplicate]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "applied": self = .applied
+      case "queued": self = .queued
+      case "duplicate": self = .duplicate
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .applied: "applied"
+      case .queued: "queued"
+      case .duplicate: "duplicate"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -2929,6 +3064,305 @@ public struct DropApprovalRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// tTap is the time of the tap by the clock of the phone.
+public struct HouseActRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var ability: HouseAbility
+  public var value: JSONValue
+  public var part: PartId?
+  public var group: HouseGroupId?
+  public var tTap: Millis?
+
+  public init(clientOpId: ClientOpId, ability: HouseAbility, value: JSONValue, part: PartId? = nil, group: HouseGroupId? = nil, tTap: Millis? = nil) {
+    self.clientOpId = clientOpId
+    self.ability = ability
+    self.value = value
+    self.part = part
+    self.group = group
+    self.tTap = tTap
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case clientOpId, ability, value, part, group, tTap
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
+    self.ability = try values.decode(HouseAbility.self, forKey: .ability)
+    self.value = try values.decode(JSONValue.self, forKey: .value)
+    self.part = try values.decodeIfPresent(PartId.self, forKey: .part)
+    self.group = try values.decodeIfPresent(HouseGroupId.self, forKey: .group)
+    self.tTap = try values.decodeIfPresent(Millis.self, forKey: .tTap)
+    try decoder.require([self.part != nil, self.group != nil].count { $0 } == 1, "not exactly one of part, group")
+  }
+}
+
+/// confirmed: the device has said so after the act. sent: it has the act and is not done yet, as a lock or a blind; house.now tells its end. replaced: a newer act on the same thing came first. failed: it tried and says that it did not get there, as a lock that jams.
+public struct HouseActOutcome: Codable, Sendable, Equatable {
+  public var part: PartId
+  public var result: Result
+  public var at: Millis
+  public var words: String?
+
+  public init(part: PartId, result: Result, at: Millis, words: String? = nil) {
+    self.part = part
+    self.result = result
+    self.at = at
+    self.words = words
+  }
+
+  public enum Result: OpenEnum {
+    case confirmed
+    case sent
+    case noAnswer
+    case refused
+    case away
+    case replaced
+    case failed
+    case unknown(String)
+
+    public static let known: [Self] = [.confirmed, .sent, .noAnswer, .refused, .away, .replaced, .failed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "confirmed": self = .confirmed
+      case "sent": self = .sent
+      case "no_answer": self = .noAnswer
+      case "refused": self = .refused
+      case "away": self = .away
+      case "replaced": self = .replaced
+      case "failed": self = .failed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .confirmed: "confirmed"
+      case .sent: "sent"
+      case .noAnswer: "no_answer"
+      case .refused: "refused"
+      case .away: "away"
+      case .replaced: "replaced"
+      case .failed: "failed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// code when nothing of it was done.
+public struct HouseActAnswer: Codable, Sendable, Equatable {
+  public var outcomes: [HouseActOutcome]
+  public var code: ErrorCode?
+  public var words: String?
+
+  public init(outcomes: [HouseActOutcome], code: ErrorCode? = nil, words: String? = nil) {
+    self.outcomes = outcomes
+    self.code = code
+    self.words = words
+  }
+}
+
+public struct HouseReadRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var part: PartId
+
+  public init(clientOpId: ClientOpId, part: PartId) {
+    self.clientOpId = clientOpId
+    self.part = part
+  }
+}
+
+public struct HouseReadAnswer: Codable, Sendable, Equatable {
+  public var part: HousePart
+
+  public init(part: HousePart) {
+    self.part = part
+  }
+}
+
+public struct HouseFindAnswer: Codable, Sendable, Equatable {
+  public var until: Millis
+
+  public init(until: Millis) {
+    self.until = until
+  }
+}
+
+/// The code on the device, or the one another home app shows. Empty where none is needed.
+public struct HouseProof: Codable, Sendable, Equatable {
+  public var code: String?
+
+  public init(code: String? = nil) {
+    self.code = code
+  }
+}
+
+/// Without a candidate the code says which device it is.
+public struct HousePairRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var proof: HouseProof
+  public var candidate: String?
+
+  public init(clientOpId: ClientOpId, proof: HouseProof, candidate: String? = nil) {
+    self.clientOpId = clientOpId
+    self.proof = proof
+    self.candidate = candidate
+  }
+}
+
+public struct HousePairAnswer: Codable, Sendable, Equatable {
+  public var state: State
+  public var words: String
+
+  public init(state: State, words: String) {
+    self.state = state
+    self.words = words
+  }
+
+  public enum State: OpenEnum {
+    case pairing
+    case added
+    case wrongCode
+    case noRoom
+    case noAnswer
+    case failed
+    case unknown(String)
+
+    public static let known: [Self] = [.pairing, .added, .wrongCode, .noRoom, .noAnswer, .failed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "pairing": self = .pairing
+      case "added": self = .added
+      case "wrong_code": self = .wrongCode
+      case "no_room": self = .noRoom
+      case "no_answer": self = .noAnswer
+      case "failed": self = .failed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .pairing: "pairing"
+      case .added: "added"
+      case .wrongCode: "wrong_code"
+      case .noRoom: "no_room"
+      case .noAnswer: "no_answer"
+      case .failed: "failed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct HouseRemoveAnswer: Codable, Sendable, Equatable {
+  public var removed: [DeviceId]
+  public var answered: Bool
+  public var words: String?
+
+  public init(removed: [DeviceId], answered: Bool, words: String? = nil) {
+    self.removed = removed
+    self.answered = answered
+    self.words = words
+  }
+}
+
+public struct HousePartPatch: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var name: String?
+  public var room: Nullable<RoomId>?
+  public var newRoom: String?
+  public var runs: String?
+  public var heats: Bool?
+  public var notCalled: String?
+  public var leaveAlone: Bool?
+  public var order: Int?
+
+  public init(clientOpId: ClientOpId, name: String? = nil, room: Nullable<RoomId>? = nil, newRoom: String? = nil, runs: String? = nil, heats: Bool? = nil, notCalled: String? = nil, leaveAlone: Bool? = nil, order: Int? = nil) {
+    self.clientOpId = clientOpId
+    self.name = name
+    self.room = room
+    self.newRoom = newRoom
+    self.runs = runs
+    self.heats = heats
+    self.notCalled = notCalled
+    self.leaveAlone = leaveAlone
+    self.order = order
+  }
+}
+
+public struct HouseRoomPatch: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var name: String?
+  public var order: Int?
+
+  public init(clientOpId: ClientOpId, name: String? = nil, order: Int? = nil) {
+    self.clientOpId = clientOpId
+    self.name = name
+    self.order = order
+  }
+}
+
+public struct HouseGroupPatch: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var name: String?
+  public var members: [HouseMember]?
+
+  public init(clientOpId: ClientOpId, name: String? = nil, members: [HouseMember]? = nil) {
+    self.clientOpId = clientOpId
+    self.name = name
+    self.members = members
+  }
+}
+
+/// Saves the lights, plugs and blinds as they are now, all of them or those of parts. A scene of this name is made anew.
+public struct HouseSceneRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var name: String
+  public var parts: [PartId]?
+
+  public init(clientOpId: ClientOpId, name: String, parts: [PartId]? = nil) {
+    self.clientOpId = clientOpId
+    self.name = name
+    self.parts = parts
+  }
+}
+
+public struct HouseSceneAnswer: Codable, Sendable, Equatable {
+  public var group: HouseGroup
+  public var words: String
+
+  public init(group: HouseGroup, words: String) {
+    self.group = group
+    self.words = words
+  }
+}
+
+/// unanswered: so many bridges and devices did not answer and may still list Xinu Bot.
+public struct HouseGoneAnswer: Codable, Sendable, Equatable {
+  public var unanswered: Int
+  public var words: String?
+
+  public init(unanswered: Int, words: String? = nil) {
+    self.unanswered = unanswered
+    self.words = words
+  }
+}
+
+public struct HouseCandidatePatch: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var notMine: Bool
+
+  public init(clientOpId: ClientOpId, notMine: Bool) {
+    self.clientOpId = clientOpId
+    self.notMine = notMine
+  }
+}
+
 public struct Route: Sendable, Equatable {
   public enum Auth: Sendable { case device, none, node }
 
@@ -3001,6 +3435,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/policy/confirm", auth: .device, approvalKey: ["policy", "grant", "folder"], mutation: true, transient: false),
     Route(method: "GET", path: "/memory/search", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/memory/forget", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/memory/audience", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/memory/facts", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/memory/purge", auth: .device, approvalKey: ["purge"], mutation: true, transient: false),
     Route(method: "GET", path: "/entities", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/entities/{id}/merge", auth: .device, approvalKey: nil, mutation: true, transient: false),
@@ -3053,5 +3489,18 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/devices/enrol", auth: .device, approvalKey: ["device"], mutation: true, transient: false),
     Route(method: "POST", path: "/devices/{id}/revoke", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/devices/{id}/drop-approval", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/house", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/house/act", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/house/read", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/house/find", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/house/pair", auth: .device, approvalKey: nil, mutation: true, transient: true),
+    Route(method: "DELETE", path: "/house/devices/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/house/scenes", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/house/remove", auth: .device, approvalKey: ["house_remove"], mutation: true, transient: false),
+    Route(method: "POST", path: "/house/parts/{id}/no-heat", auth: .device, approvalKey: ["house_no_heat"], mutation: true, transient: false),
+    Route(method: "PATCH", path: "/house/parts/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "PATCH", path: "/house/rooms/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "PATCH", path: "/house/groups/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "PATCH", path: "/house/candidates/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
   ]
 }

@@ -36,7 +36,7 @@ struct FileView: View {
 
   var body: some View {
     Group {
-      if let page {
+      if let page, !file.isLost {
         PagePreview(page: page) { FileRow(file: file, stage: stage) }
       } else {
         FileRow(file: file, stage: stage).padding(Space.card)
@@ -44,8 +44,9 @@ struct FileView: View {
       }
     }
     // It comes only over a verified link, so it is asked for again when there is one.
-    .task(id: "\(file.blob) \(stage.host.link.isLive)") {
-      if page == nil { page = await FirstPage.draw(file, stage: stage, scale: displayScale) }
+    .task(id: "\(file.blob) \(stage.host.link.isLive) \(file.isLost)") {
+      guard page == nil, !file.isLost else { return }
+      page = await FirstPage.draw(file, stage: stage, scale: displayScale)
     }
   }
 }
@@ -61,6 +62,8 @@ struct ShownFile: Sendable, Equatable {
   var note: String?
   /// The owner signs it: nothing of its name is cut, and a missing size is said.
   var isSigned = false
+  /// It was damaged on the host and no backup had a good copy. A good one that turns up takes the mark away.
+  var isLost = false
 
   init(name: String, blob: Sha256, size: Int? = nil) {
     fullName = name
@@ -74,8 +77,12 @@ struct ShownFile: Sendable, Equatable {
   init(_ card: FileCard) {
     self.init(name: card.name, blob: card.blob)
     note = card.preview
+    isLost = card.lost == true
   }
-  init(_ block: AttachmentBlock) { self.init(name: block.name, blob: block.blob, size: block.size) }
+  init(_ block: AttachmentBlock) {
+    self.init(name: block.name, blob: block.blob, size: block.size)
+    isLost = block.lost == true
+  }
   /// Only what is signed is shown. What a download holds is no word about what the owner agrees to.
   init(_ signed: SignedAttachment) {
     self.init(name: signed.name, blob: signed.sha256, size: signed.size)
@@ -97,6 +104,7 @@ struct ShownFile: Sendable, Equatable {
   /// Its kind, and what the bot says about it or how large it is, in one line. What is signed says its size and no word
   /// of a bot.
   var facts: String {
+    if isLost { return "This file was lost" }
     let bytes = size.map { Int64($0).formatted(.byteCount(style: .file)) }
     let more = isSigned ? bytes ?? "Size unknown" : note ?? bytes
     return [kindWords, more].compactMap(\.self).joined(separator: " · ")
@@ -142,7 +150,9 @@ struct FileRow: View {
       FileWords(
         MarkedText.attributed(file.title), name: file.name, line: file.facts,
         isWhole: file.isSigned)
-      if isLoading {
+      if file.isLost {
+        EmptyView()
+      } else if isLoading {
         ProgressView().frame(minWidth: Size.touch, minHeight: Size.touch)
       } else {
         Menu {

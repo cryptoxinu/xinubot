@@ -14,7 +14,8 @@ function translated(e: unknown): unknown {
   if (code === FULL) return new XinuError('disk_low', 'the disk is full');
   if (code === IO_FAILED) return new XinuError('tool_failed', 'the disk could not be read or written');
   if (code === BUSY) return new XinuError('conflict', 'another process holds the database');
-  if (DAMAGED.includes(code)) return new XinuError('tool_failed', 'the database is damaged');
+  if (DAMAGED.includes(code))
+    return new XinuError('tool_failed', 'the database is damaged', { reason: 'database_damaged' });
   return e;
 }
 
@@ -68,10 +69,18 @@ export function openDatabase(path: string, o: { waitMs: number; readOnly?: boole
   let open = false;
   const wrap = (s: StatementSync): Statement => {
     const call = <T>(fn: (...p: SQLInputValue[]) => T, p: SqlParams = []): T => {
-      // A full disk ends a transaction by itself. What the caller does after that must not be stored on its own.
+      // A full disk ends a transaction. What the caller does after that must not be stored on its own.
       if (open && !db.isTransaction)
         throw new XinuError('tool_failed', 'the transaction was ended by an earlier error');
-      return guarded(() => (Array.isArray(p) ? fn(...(p as SQLInputValue[])) : fn(p as never)));
+      try {
+        return Array.isArray(p) ? fn(...(p as SQLInputValue[])) : fn(p as never);
+      } catch (e) {
+        const error = translated(e);
+        // SQLite undoes only the one statement when a trigger writes too, so this ends it in every case.
+        if (error instanceof XinuError && error.code === 'disk_low' && open && db.isTransaction)
+          db.exec('ROLLBACK');
+        throw error;
+      }
     };
     return {
       run: (p) => ({ changes: Number(call((...a) => s.run(...a), p).changes) }),
@@ -134,9 +143,12 @@ export function openDatabase(path: string, o: { waitMs: number; readOnly?: boole
         throw translated(e);
       }
     },
-    copyTo: async (path, pages) => {
+    copyTo: async (path, pages, goOn = () => true) => {
+      const progress = (): void => {
+        if (!goOn()) throw new XinuError('timeout', 'the copy was given up');
+      };
       try {
-        await backup(db, path, { rate: pages });
+        await backup(db, path, { rate: pages, progress });
       } catch (e) {
         throw translated(e);
       }

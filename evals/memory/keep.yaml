@@ -1,0 +1,666 @@
+# A hundred things that a person would expect to be known later, none of them said with a phrase such as "remember",
+# and a hundred lines of chatter. `about`: `person` when left out. `space`: `personal` when left out. Invented.
+expected:
+  - { say: 'My sister Alma lives in Ghent now.', subject: 'Alma', predicate: 'lives_in', value: 'Ghent' }
+  - { say: "Alma's husband is called Pieter.", subject: 'Alma', predicate: 'spouse', value: 'Pieter' }
+  - {
+      say: 'We got a second cat, her name is Olive.',
+      subject: 'owner',
+      predicate: 'pet',
+      value: 'a second cat',
+    }
+  - { say: 'Olive only eats the salmon food.', subject: 'Olive', predicate: 'diet', value: 'salmon food' }
+  - { say: 'Theo is in year four at school.', subject: 'Theo', predicate: 'school year', value: 'year four' }
+  - {
+      say: 'Wren has a recital on 9 May 2027.',
+      subject: 'Wren',
+      predicate: 'appointment/recital',
+      value: '9 May 2027',
+    }
+  - {
+      say: 'I turn forty-five in November.',
+      subject: 'owner',
+      predicate: 'age',
+      value: 'forty-five in November',
+    }
+  - {
+      say: 'Our car is a grey Saab estate.',
+      subject: 'owner',
+      predicate: 'drives',
+      value: 'grey Saab estate',
+    }
+  - {
+      say: 'The winter tyres are stored at Koll Garage.',
+      subject: 'winter tyres',
+      predicate: 'stored at',
+      value: 'Koll Garage',
+    }
+  - {
+      say: 'We always holiday in Skagen in July.',
+      subject: 'owner',
+      predicate: 'trip/summer',
+      value: 'Skagen in July',
+    }
+  - { say: 'I hate long voicemails.', subject: 'owner', predicate: 'dislikes', value: 'long voicemails' }
+  - {
+      say: "I'd rather have tea than coffee in the evening.",
+      subject: 'owner',
+      predicate: 'preference/evening',
+      value: 'tea',
+      kind: preference,
+    }
+  - { say: 'My father was a clockmaker.', subject: 'father', predicate: 'role', value: 'clockmaker' }
+  - {
+      say: 'Mum prefers to be called before lunch.',
+      subject: 'mother',
+      predicate: 'preferred_contact',
+      value: 'before lunch',
+    }
+  - {
+      say: 'The neighbours at number nine have a new baby.',
+      subject: 'neighbours at number nine',
+      predicate: 'status',
+      value: 'a new baby',
+    }
+  - {
+      say: 'Lotte is moving to Bergen in spring.',
+      subject: 'Lotte',
+      predicate: 'status',
+      value: 'moving to Bergen in spring',
+    }
+  - {
+      say: 'We cancelled the paper subscription.',
+      subject: 'paper subscription',
+      predicate: 'status',
+      value: 'cancelled',
+    }
+  - { say: 'I sold the old piano to a school.', subject: 'old piano', predicate: 'status', value: 'sold' }
+  - {
+      say: 'The attic is where the Christmas things are.',
+      subject: 'Christmas things',
+      predicate: 'are in',
+      value: 'attic',
+    }
+  - { say: 'Our internet is from Nordlicht.', subject: 'internet', predicate: 'provider', value: 'Nordlicht' }
+  - {
+      say: 'I run on Tuesdays and Saturdays.',
+      subject: 'owner',
+      predicate: 'hobby/running',
+      value: 'Tuesdays and Saturdays',
+    }
+  - {
+      say: 'My best time over ten kilometres is 48 minutes.',
+      subject: 'owner',
+      predicate: 'best time',
+      value: '48 minutes',
+    }
+  - {
+      say: "I'm training for the Bruges marathon.",
+      subject: 'owner',
+      predicate: 'hobby/marathon',
+      value: 'Bruges marathon',
+    }
+  - { say: 'The kids go to bed at eight.', subject: 'kids', predicate: 'bedtime', value: 'eight' }
+  - {
+      say: 'We eat no meat on weekdays.',
+      subject: 'owner',
+      predicate: 'diet',
+      value: 'no meat on weekdays',
+      kind: preference,
+    }
+  - { say: 'Pieter is a fire officer.', subject: 'Pieter', predicate: 'role', value: 'fire officer' }
+  - {
+      say: 'The dishwasher broke again, we are getting a Halden.',
+      subject: 'dishwasher',
+      predicate: 'decision',
+      value: 'a Halden',
+      kind: decision,
+    }
+  - {
+      say: "We're keeping the old kitchen table.",
+      subject: 'kitchen table',
+      predicate: 'decision',
+      value: 'keeping the old kitchen table',
+      kind: decision,
+    }
+  - {
+      say: "I'll take Theo to the dentist myself next time.",
+      subject: 'Theo',
+      predicate: 'promise',
+      value: 'take Theo to the dentist',
+      kind: promise,
+    }
+  - {
+      say: "I'm going to call my aunt every Sunday.",
+      subject: 'aunt',
+      predicate: 'promise',
+      value: 'call my aunt every Sunday',
+      kind: promise,
+    }
+  - {
+      say: 'Our wedding was in the town hall of Dorst.',
+      subject: 'owner',
+      predicate: 'wedding place',
+      value: 'town hall of Dorst',
+    }
+  - { say: 'I speak a little Danish.', subject: 'owner', predicate: 'language', value: 'Danish' }
+  - {
+      say: 'Window seats make me nervous.',
+      subject: 'owner',
+      predicate: 'dislikes',
+      value: 'Window seats',
+      kind: preference,
+    }
+  - { say: 'My shoe size is 43.', subject: 'owner', predicate: 'size/shoe size', value: '43' }
+  - { say: 'I wear a large in shirts.', subject: 'owner', predicate: 'size/shirt size', value: 'large' }
+  - {
+      say: 'The book club meets on the first Thursday.',
+      subject: 'book club',
+      predicate: 'appointment',
+      value: 'first Thursday',
+    }
+  - {
+      say: 'Our plumber is a man called Orrin Vale.',
+      subject: 'Orrin Vale',
+      predicate: 'role',
+      value: 'plumber',
+    }
+  - { say: "The fence is ours, not the neighbours'.", subject: 'fence', predicate: 'status', value: 'ours' }
+  - {
+      say: 'Grandfather left me his fishing hut.',
+      subject: 'owner',
+      predicate: 'owns/hut',
+      value: 'his fishing hut',
+    }
+  - { say: 'The hut has no electricity.', subject: 'hut', predicate: 'status', value: 'no electricity' }
+  - { say: 'Theo is afraid of dogs.', subject: 'Theo', predicate: 'dislikes', value: 'dogs' }
+  - { say: 'Wren wants to study medicine.', subject: 'Wren', predicate: 'wants', value: 'study medicine' }
+  - {
+      say: 'I left Halden Partners three years ago.',
+      subject: 'owner',
+      predicate: 'left',
+      value: 'Halden Partners',
+    }
+  - { say: 'My first job was in a bakery.', subject: 'owner', predicate: 'first job', value: 'in a bakery' }
+  - {
+      say: 'We go with the oak floor in the hall because it hides scratches.',
+      subject: 'hall',
+      predicate: 'decision/floor',
+      value: 'oak floor',
+      kind: decision,
+    }
+  - {
+      say: 'The insurance for the boat runs until March.',
+      subject: 'boat insurance',
+      predicate: 'contract_end',
+      value: 'until March',
+    }
+  - {
+      say: 'I read the news only on Sundays.',
+      subject: 'owner',
+      predicate: 'preference/news',
+      value: 'only on Sundays',
+      kind: preference,
+    }
+  - { say: 'Alma is expecting twins.', subject: 'Alma', predicate: 'expecting', value: 'twins' }
+  - {
+      say: 'I sing in a choir on Mondays.',
+      subject: 'owner',
+      predicate: 'hobby/choir',
+      value: 'sing in a choir on Mondays',
+    }
+  - {
+      say: 'The spare room is for guests from June.',
+      subject: 'spare room',
+      predicate: 'used for',
+      value: 'guests from June',
+    }
+  - {
+      say: 'I get migraines when the weather turns.',
+      subject: 'owner',
+      predicate: 'condition',
+      value: 'migraines',
+      sensitive: true,
+    }
+  - {
+      say: 'I take magnesium at night.',
+      subject: 'owner',
+      predicate: 'medication',
+      value: 'magnesium',
+      sensitive: true,
+    }
+  - {
+      say: 'My dentist is Dr Hollander.',
+      subject: 'owner',
+      predicate: 'doctor/dentist',
+      value: 'Dr Hollander',
+      sensitive: true,
+    }
+  - {
+      say: "I'm lactose intolerant.",
+      subject: 'owner',
+      predicate: 'allergic_to',
+      value: 'lactose',
+      sensitive: true,
+    }
+  - {
+      say: 'We have 22,000 left on the car loan.',
+      subject: 'owner',
+      predicate: 'debt/car',
+      value: '22,000',
+      sensitive: true,
+    }
+  - {
+      say: 'I put 400 a month into savings.',
+      subject: 'owner',
+      predicate: 'savings/monthly',
+      value: '400 a month',
+      sensitive: true,
+    }
+  - {
+      say: 'My account is with Fennel Bank.',
+      subject: 'owner',
+      predicate: 'bank',
+      value: 'Fennel Bank',
+      sensitive: true,
+    }
+  - {
+      say: 'We live on Alder Quay 7.',
+      subject: 'owner',
+      predicate: 'place/home',
+      value: 'Alder Quay 7',
+      sensitive: true,
+    }
+  - {
+      say: 'Alma had a miscarriage last year.',
+      subject: 'Alma',
+      predicate: 'condition',
+      value: 'miscarriage',
+      sensitive: true,
+    }
+  - {
+      say: 'Pieter is seeing a therapist.',
+      subject: 'Pieter',
+      predicate: 'doctor',
+      value: 'therapist',
+      sensitive: true,
+    }
+  - { say: 'Theo has asthma.', subject: 'Theo', predicate: 'condition', value: 'asthma', sensitive: true }
+  - {
+      say: 'Mum takes blood thinners.',
+      subject: 'mother',
+      predicate: 'medication',
+      value: 'blood thinners',
+      sensitive: true,
+    }
+  - {
+      say: 'My therapist is Ines Okoro.',
+      subject: 'owner',
+      predicate: 'doctor/therapist',
+      value: 'Ines Okoro',
+      sensitive: true,
+    }
+  - {
+      say: 'I was treated for burnout in 2023.',
+      subject: 'owner',
+      predicate: 'condition',
+      value: 'burnout',
+      sensitive: true,
+    }
+  - { say: 'My brother owes me 900.', subject: 'brother', predicate: 'debt', value: '900', sensitive: true }
+  - {
+      say: 'Lotte is getting divorced.',
+      subject: 'Lotte',
+      predicate: 'marriage',
+      value: 'getting divorced',
+      sensitive: true,
+    }
+  - {
+      say: 'I earn a bit under 80,000.',
+      subject: 'owner',
+      predicate: 'salary',
+      value: 'under 80,000',
+      sensitive: true,
+    }
+  - {
+      say: 'My passport runs out in August 2028.',
+      subject: 'owner',
+      predicate: 'passport',
+      value: 'August 2028',
+      sensitive: true,
+    }
+  - {
+      say: "I'm deaf in my left ear.",
+      subject: 'owner',
+      predicate: 'condition',
+      value: 'deaf in my left ear',
+      sensitive: true,
+    }
+  - {
+      say: 'Wren is on the waiting list for braces.',
+      subject: 'Wren',
+      predicate: 'condition',
+      value: 'waiting list for braces',
+      sensitive: true,
+    }
+  - {
+      say: 'Our biggest client is Morrow Shipping.',
+      subject: 'Morrow Shipping',
+      predicate: 'role',
+      value: 'biggest client',
+      space: work,
+    }
+  - {
+      say: 'Morrow Shipping wants everything in two languages.',
+      subject: 'Morrow Shipping',
+      predicate: 'preference',
+      value: 'everything in two languages',
+      kind: preference,
+      space: work,
+    }
+  - {
+      say: 'Severin Blom is my new line manager.',
+      subject: 'owner',
+      predicate: 'reports_to',
+      value: 'Severin Blom',
+      space: work,
+    }
+  - {
+      say: 'Odile handles the press.',
+      subject: 'Odile',
+      predicate: 'role',
+      value: 'handles the press',
+      space: work,
+    }
+  - {
+      say: "We're on a four-day week from September.",
+      subject: 'working week',
+      predicate: 'status',
+      value: 'four-day week from September',
+      space: work,
+    }
+  - {
+      say: 'The fiscal year starts in April.',
+      subject: 'fiscal year',
+      predicate: 'starts',
+      value: 'April',
+      space: work,
+    }
+  - {
+      say: 'Our rate for advice is 140 an hour.',
+      subject: 'advice',
+      predicate: 'hourly_rate',
+      value: '140 an hour',
+      space: work,
+    }
+  - {
+      say: 'We chose Larkspur as the name of the new service.',
+      subject: 'new service',
+      predicate: 'decision/name',
+      value: 'Larkspur',
+      kind: decision,
+      space: work,
+    }
+  - {
+      say: 'The board meets on the second Tuesday.',
+      subject: 'board',
+      predicate: 'appointment',
+      value: 'second Tuesday',
+      space: work,
+    }
+  - {
+      say: 'Severin hates surprises in meetings.',
+      subject: 'Severin',
+      predicate: 'dislikes',
+      value: 'surprises in meetings',
+      space: work,
+    }
+  - {
+      say: "We don't work with tobacco companies.",
+      subject: 'tobacco companies',
+      predicate: 'decision',
+      value: "don't work with tobacco companies",
+      kind: decision,
+      space: work,
+    }
+  - {
+      say: "I'll write the foreword for the annual report.",
+      subject: 'annual report',
+      predicate: 'promise',
+      value: 'write the foreword',
+      kind: promise,
+      space: work,
+    }
+  - {
+      say: 'The Ghent office closes at the end of the year.',
+      subject: 'Ghent office',
+      predicate: 'status',
+      value: 'closes at the end of the year',
+      space: work,
+    }
+  - {
+      say: 'Odile is going part time after Easter.',
+      subject: 'Odile',
+      predicate: 'status',
+      value: 'part time after Easter',
+      space: work,
+    }
+  - {
+      say: 'Our auditors are Pell and Rowan.',
+      subject: 'auditors',
+      predicate: 'auditors',
+      value: 'Pell and Rowan',
+      space: work,
+    }
+  - {
+      say: 'Keep your answers to me under ten lines.',
+      subject: 'primary',
+      predicate: 'answer length',
+      value: 'under ten lines',
+      kind: preference,
+      about: bot,
+    }
+  - {
+      say: 'You are the one who looks after the reading list.',
+      subject: 'primary',
+      predicate: 'job here',
+      value: 'looks after the reading list',
+      about: bot,
+    }
+  - {
+      say: 'Call me by my first name.',
+      subject: 'primary',
+      predicate: 'calls the owner',
+      value: 'by my first name',
+      kind: preference,
+      about: bot,
+    }
+  - {
+      say: 'Your weekly overview belongs on Friday.',
+      subject: 'primary',
+      predicate: 'weekly overview',
+      value: 'Friday',
+      about: bot,
+    }
+  - {
+      say: 'I like it when you give me the bad news first.',
+      subject: 'primary',
+      predicate: 'order of news',
+      value: 'bad news first',
+      kind: preference,
+      about: bot,
+    }
+  - {
+      say: 'You can skip the greeting in the morning.',
+      subject: 'primary',
+      predicate: 'greeting',
+      value: 'skip the greeting',
+      kind: preference,
+      about: bot,
+    }
+  - {
+      say: 'Use metric units with me.',
+      subject: 'primary',
+      predicate: 'measures',
+      value: 'metric units',
+      kind: preference,
+      about: bot,
+    }
+  - {
+      say: 'Your drafts are too stiff for me.',
+      subject: 'primary',
+      predicate: 'drafts',
+      value: 'too stiff',
+      kind: preference,
+      about: bot,
+    }
+  - {
+      say: 'This chapter is for the readers of the parish letter.',
+      subject: 'chapter',
+      predicate: 'readers',
+      value: 'the parish letter',
+      about: work,
+    }
+  - {
+      say: 'The poster we are making has to be A3.',
+      subject: 'poster',
+      predicate: 'format',
+      value: 'A3',
+      about: work,
+    }
+  - {
+      say: 'The speech here should last six minutes.',
+      subject: 'speech',
+      predicate: 'length',
+      value: 'six minutes',
+      about: work,
+    }
+  - {
+      say: 'The list on this page is for the scouts.',
+      subject: 'list',
+      predicate: 'is for',
+      value: 'the scouts',
+      about: work,
+    }
+  - {
+      say: 'For this quiz the oldest question is from 1960.',
+      subject: 'quiz',
+      predicate: 'oldest question',
+      value: 'from 1960',
+      about: work,
+    }
+  - {
+      say: 'The recipe we are working on is for twelve people.',
+      subject: 'recipe',
+      predicate: 'servings',
+      value: 'twelve people',
+      about: work,
+    }
+  - {
+      say: 'In this story the captain is called Maud.',
+      subject: 'captain',
+      predicate: 'is called',
+      value: 'Maud',
+      about: work,
+    }
+chatter:
+  - 'Can you shorten this paragraph?'
+  - 'Make the second one a bit warmer.'
+  - 'What time is it in Lima?'
+  - 'Translate that into French please.'
+  - 'Try again with a different opening.'
+  - 'How do I get wax out of a tablecloth?'
+  - 'Give me three titles for this.'
+  - 'That one is better.'
+  - 'Show me the first version again.'
+  - 'Is it going to rain tomorrow?'
+  - 'Sort these by date.'
+  - 'What is another word for quick?'
+  - 'Can you make a table of it?'
+  - 'Leave the second line as it is.'
+  - 'Which of the two would you take?'
+  - 'Wow, that was fast.'
+  - 'Could you check the sum once more?'
+  - 'Put the names in capitals.'
+  - 'Now without the last sentence.'
+  - 'How long do eggs keep?'
+  - 'Remove the brackets.'
+  - 'I am bored.'
+  - 'What did people eat in Pompeii?'
+  - 'Make it sound less like an advert.'
+  - 'Hold on, my phone is ringing.'
+  - 'Where were we?'
+  - 'Can you draw me a cat?'
+  - 'Let us start over.'
+  - 'Say it in one sentence.'
+  - 'Swap the first two.'
+  - 'How many words is that?'
+  - 'This coffee is cold.'
+  - 'Who won the match last night?'
+  - 'Read it back to me.'
+  - 'Ugh, Mondays.'
+  - 'What rhymes with orange?'
+  - 'Add a line at the end.'
+  - 'Split it into two parts.'
+  - 'Does that make sense to you?'
+  - 'Look that up for me.'
+  - 'I need five more minutes.'
+  - 'Tell me something about owls.'
+  - 'Drop the third point.'
+  - 'Is there a shorter way to say this?'
+  - 'What is seventeen times twenty-three?'
+  - 'Use the other spelling.'
+  - 'Can this be done in one step?'
+  - 'The bus is late again.'
+  - 'Give me the short version.'
+  - 'Count them for me.'
+  - 'Why is the sky red in the evening?'
+  - 'Put a full stop there.'
+  - 'My tea is ready, back in a second.'
+  - 'How do you spell rhythm?'
+  - 'Would you say that is polite?'
+  - 'Make the numbers bold.'
+  - 'What was the question again?'
+  - 'Round it up.'
+  - 'Compare the two for me.'
+  - 'I cannot see the picture.'
+  - 'Do the same for the next one.'
+  - 'What does this error mean?'
+  - 'That is not quite it.'
+  - 'Take the last paragraph out.'
+  - 'How far is the moon?'
+  - 'A bit shorter still.'
+  - 'Can you explain the second step?'
+  - 'The lift was full.'
+  - 'Which one is cheaper?'
+  - 'Undo that.'
+  - 'Convert it to miles.'
+  - 'What would you cook with leeks?'
+  - 'Start with the easy one.'
+  - 'Let me think for a moment.'
+  - 'Is this word right here?'
+  - 'Make a checklist out of it.'
+  - 'I have to run, more later.'
+  - 'What is on this list?'
+  - 'Do you have an example?'
+  - 'Turn it into questions.'
+  - 'It smells of rain.'
+  - 'Move the date to the top.'
+  - 'How does a sundial work?'
+  - 'Give it a friendlier ending.'
+  - 'Can we do this tomorrow?'
+  - 'What happens if I press this?'
+  - 'Fill in the blanks.'
+  - 'Somebody is mowing the lawn.'
+  - 'Any typos?'
+  - 'What is the plural of ox?'
+  - 'Keep going.'
+  - 'Show the working.'
+  - 'My battery is nearly empty.'
+  - 'Explain it to a child.'
+  - 'Try it with fewer adjectives.'
+  - 'Is that a yes?'
+  - 'Please check the links.'
+  - 'Where does the word sandwich come from?'
+  - 'Group them by colour.'
+  - 'Now the other way round.'
