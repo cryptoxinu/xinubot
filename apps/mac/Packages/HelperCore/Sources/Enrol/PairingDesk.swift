@@ -50,6 +50,8 @@ public actor PairingDesk {
   private let clock: any HostClock
   private let isLocked: @Sendable () -> Bool
   private let wantsEnclave: Bool
+  /// How a phone finds this Mac. Nil where the daemon knows it itself.
+  private let place: @Sendable () throws -> LinkPlace?
   private var current: Current?
   /// What was stored before the new device answered.
   private var stored = false
@@ -57,28 +59,32 @@ public actor PairingDesk {
   /// `wantsEnclave` is true in a release: an approval key made in software is then refused.
   public init(
     state: StateBox, secrets: Secrets, prompts: any OwnerPrompts, clock: any HostClock,
-    wantsEnclave: Bool, isLocked: @escaping @Sendable () -> Bool
+    wantsEnclave: Bool, place: @escaping @Sendable () throws -> LinkPlace? = { nil },
+    isLocked: @escaping @Sendable () -> Bool
   ) {
     self.state = state
     self.secrets = secrets
     self.prompts = prompts
     self.clock = clock
     self.wantsEnclave = wantsEnclave
+    self.place = place
     self.isLocked = isLocked
   }
 
   /// Only the window of the app calls this. It takes the place of the attempt before it, whose question closes.
   public func open(_ daemon: any DaemonCalling) async throws -> PairingBegun {
     guard !isLocked() else { throw Self.locked }
+    let link = try place()
     if let before = current { await end(before, "Another code took its place.") }
     let new = Current(daemon: daemon)
     current = new
-    let begun: PairingBegun = try await daemon.call(.daemonPairingBegin, Nothing())
+    let begun: PairingBegun = try await daemon.call(
+      .daemonPairingBegin, PairingBeginParams(link: link))
     // The window may be gone and the Mac locked by now.
     guard current?.id == new.id, !isLocked() else {
       if current?.id == new.id { current?.stage = .ended(Self.wasLocked) }
       await Self.cancel(begun.pairingId, daemon)
-      throw isLocked() ? Self.locked : HelperFailure(.conflict, "the window was closed")
+      throw isLocked() ? Self.locked : HelperFailure(.conflict, "The window was closed.")
     }
     current?.pairingId = begun.pairingId
     current?.stage = .code(begun)

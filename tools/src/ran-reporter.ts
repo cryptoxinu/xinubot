@@ -1,8 +1,11 @@
 import type { TestEvent } from 'node:test/reporters';
+import { FILE_MS, endsFiles } from './file-ends.ts';
 
-/** Writes the test file of every test that ran and passed or failed, one a line. */
+/** Writes the test file of every test that ran and passed or failed, one a line, and ends a file that does not end. */
 export default async function* ran(source: AsyncIterable<TestEvent>): AsyncGenerator<string> {
+  const watch = endsFiles(Number(process.env[FILE_MS]));
   for await (const event of source) {
+    watch(event);
     if (event.type !== 'test:pass' && event.type !== 'test:fail') continue;
     // The entry of a whole file has no `entryFile`; a test has one, also when another file declares it.
     const { skip, todo, details, entryFile } = event.data;
