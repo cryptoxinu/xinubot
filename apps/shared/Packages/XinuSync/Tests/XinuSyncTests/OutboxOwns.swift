@@ -34,19 +34,21 @@ import XinuStore
     .text(TextBlock(text: text, inputKind: .typed))
   }
 
-  @Test func twelveGoTenAtATimeAndMakeOneMessage() async throws {
+  @Test func twelveGoAFewAtATimeAndMakeOneMessage() async throws {
     defer { clean() }
     let workspace = try await device().open()
     await daemon.turn { $0.line.isHeld = true }
     let blocks = try await files(12, workspace)
     try await workspace.send(blocks, in: thread)
-    try await eventually("ten are on their way") { await daemon.line.begun == 10 }
+    try await eventually("some are on their way") { await daemon.line.begun == Transfers.mostUp }
     #expect(await daemon.messages.isEmpty)
-    #expect(workspace.shares.bySha.count == 10)
+    try await eventually("each says how far it is") {
+      workspace.shares.bySha.count == Transfers.mostUp
+    }
     await daemon.letFilesGo()
     try await eventually("one message") { await daemon.messages.count == 1 }
     #expect(await daemon.messages.first?.blocks == blocks)
-    #expect(await daemon.line.most == 10)
+    #expect(await daemon.line.most == Transfers.mostUp)
     #expect(await daemon.taken.count == 12)
     await workspace.close()
   }

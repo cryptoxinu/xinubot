@@ -58,6 +58,8 @@ public actor SyncEngine {
   private var gotThrough = false
   private var onLive: [@Sendable () async -> Void] = []
 
+  let transfers = Transfers()
+
   init(
     store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts,
     uploads: Uploads, clock: any Clock<Duration> = ContinuousClock(),
@@ -649,7 +651,9 @@ public actor SyncEngine {
   func fetch(_ path: String, to file: BodyFile, isUnasked: Bool) async throws -> Sha256 {
     guard isLive else { throw TransportError.hostSilent }
     let limit = daemon.transport.isCostly ? Self.largestUnaskedCostly : Self.largestUnasked
-    return try await daemon.fetch(path, to: file, atMost: isUnasked ? limit : nil)
+    return try await transfers.inTurn(.down, path) {
+      try await daemon.fetch(path, to: file, atMost: isUnasked ? limit : nil)
+    }
   }
 
   /// What is loaded without a tap of the owner, in bytes: over Wi-Fi, and where each byte costs something.

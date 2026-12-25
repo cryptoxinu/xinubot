@@ -17,11 +17,12 @@ public final class UploadShares {
   }
 }
 
-/// Brings the files of waiting messages to the host, ten at a time. Each file goes on its own, so one that breaks off
-/// begins again without the others, and nothing else that the owner does waits behind a large one. A large one goes in
-/// parts, and the store knows which are up: after a cut, or an end of the app, only the others go.
+/// Brings the files of waiting messages to the host. Each file goes on its own, so one that breaks off begins again
+/// without the others, and nothing else that the owner does waits behind a large one. A large one goes in parts, and the
+/// store knows which are up: after a cut, or an end of the app, only the others go. `Transfers` says whose turn it is.
 actor Uploads {
-  static let atOnce = 10
+  /// So many files are looked at together. Fewer of them move.
+  private static let atOnce = 10
   /// The way was cut, or the host said not now.
   private static let again = Pauses([.milliseconds(500), .seconds(2), .seconds(5), .seconds(15)])
 
@@ -100,9 +101,11 @@ actor Uploads {
     }
     do {
       if parts.isEmpty {
-        try await engine.daemon.upload(file, as: sha, name: sha, share: told)
+        try await engine.transfers.inTurn(.up, sha) {
+          try await engine.daemon.upload(file, as: sha, name: sha, share: told)
+        }
       } else {
-        try await bring(parts, of: sha, file, engine.daemon, told)
+        try await bring(parts, of: sha, file, engine.daemon, engine.transfers, told)
       }
       guard !Task.isCancelled else { return }
       try await store.uploaded(sha, from: parts.map(\.sha), at: engine.daemon.now().millis)
@@ -122,10 +125,10 @@ actor Uploads {
     }
   }
 
-  /// Brings the parts that are not up yet, all at once, and has the host put them together.
+  /// Brings the parts that are not up yet side by side, and has the host put them together.
   private func bring(
     _ parts: [Store.Part], of sha: Sha256, _ file: Store.OwnFile, _ daemon: Daemon,
-    _ share: @escaping @Sendable (Double) -> Void
+    _ transfers: Transfers, _ share: @escaping @Sendable (Double) -> Void
   ) async throws {
     let names = parts.map(\.sha)
     let up = try await store.areUp(names, at: daemon.now().millis)
@@ -137,8 +140,10 @@ actor Uploads {
         group.addTask {
           do {
             let name = "\(sha)-\(number)"
-            try await daemon.upload(part.file, as: part.sha, name: name, to: "/blobs/parts") {
-              sum.set(part.sha, $0)
+            try await transfers.inTurn(.up, sha) {
+              try await daemon.upload(part.file, as: part.sha, name: name, to: "/blobs/parts") {
+                sum.set(part.sha, $0)
+              }
             }
             try await store.uploaded(part.sha, at: daemon.now().millis)
             await daemon.transport.endUpload(name)
@@ -156,7 +161,13 @@ actor Uploads {
     } catch DaemonError.refused(let body) where body.code == .notFound {
       // It has them no more, as after a purge, or it is a host from before there were parts.
       try await store.forgetParts(names)
-      try await daemon.upload(file, as: sha, name: sha, share: share)
+      try await transfers.inTurn(.up, sha) {
+        try await daemon.upload(file, as: sha, name: sha, share: share)
+      }
+    } catch DaemonError.refused(let body) where !body.isForNow && !body.needsSnapshot {
+      // The same parts would be refused again, so "Send again" brings each of them anew.
+      try await store.forgetParts(names)
+      throw DaemonError.refused(body)
     }
   }
 

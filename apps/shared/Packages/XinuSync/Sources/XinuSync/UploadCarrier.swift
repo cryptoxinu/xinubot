@@ -59,17 +59,17 @@ public final class UploadCarrier: NoRedirects, URLSessionDataDelegate, @unchecke
   init(system: URLSessionConfiguration?, copies: URL?) {
     self.copies = copies
     super.init()
-    background = system.map { session($0, atOnce: Uploads.atOnce) }
-    // One that waits for a free connection would run out of time. Ten files may be ten parts each.
-    plain = session(.ephemeral, atOnce: Uploads.atOnce * 10)
+    background = system.map { session($0) }
+    plain = session(.ephemeral)
     dropOldAnswers()
   }
 
-  private func session(_ configuration: URLSessionConfiguration, atOnce: Int) -> URLSession {
+  private func session(_ configuration: URLSessionConfiguration) -> URLSession {
     configuration.urlCache = nil
     configuration.httpCookieStorage = nil
     configuration.urlCredentialStorage = nil
-    configuration.httpMaximumConnectionsPerHost = atOnce
+    // One that waits for a free connection would run out of time.
+    configuration.httpMaximumConnectionsPerHost = Transfers.most
     // The host may take a while to store the last part of a large file.
     configuration.timeoutIntervalForRequest = 60
     return URLSession(configuration: configuration, delegate: self, delegateQueue: nil)

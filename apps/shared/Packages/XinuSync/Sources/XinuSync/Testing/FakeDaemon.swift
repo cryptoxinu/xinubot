@@ -191,8 +191,11 @@
       heldFiles = []
     }
 
-    fileprivate func carry(_ share: @Sendable (Double) -> Void) async throws {
+    fileprivate func carry(
+      _ request: WireRequest, _ share: @Sendable (Double) -> Void
+    ) async throws {
       if let unreachable { throw unreachable }
+      line.signedAt.append(request.headers["X-Xinu-Time"].flatMap { Millis($0) } ?? 0)
       line.now += 1
       line.begun += 1
       line.most = max(line.most, line.now)
@@ -1020,6 +1023,8 @@
     /// How many were on their way at once, at most, and how many began.
     public internal(set) var most = 0
     public internal(set) var begun = 0
+    /// When each of them was signed, in the order in which they began.
+    public internal(set) var signedAt: [Millis] = []
     var now = 0
   }
 
@@ -1044,7 +1049,7 @@
       let request = WireRequest(
         method: request.method, path: request.path, headers: request.headers,
         body: try WireBody(file))
-      try await daemon.carry(share)
+      try await daemon.carry(request, share)
       do {
         let answer = try await daemon.take(request)
         await daemon.carried()

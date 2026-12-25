@@ -107,6 +107,83 @@ import XinuStore
     await later.close()
   }
 
+  /// Seventy parts wait, and each is signed when it leaves: a signature counts for a minute (FP-14).
+  @Test func sevenFilmsLeaveAFewPartsAtATimeAndStandInNobodysWay() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let shown = Data("a picture of another device".utf8)
+    await daemon.turn { daemon in
+      daemon.line.isHeld = true
+      daemon.keep(shown)
+    }
+    let workspace = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
+      .open()
+    var films: [MessageBlock] = []
+    for number in 0..<7 {
+      films.append(
+        .attachment(
+          try await workspace.attach(
+            film(number), name: "\(number).mov", mediaType: "video/quicktime")))
+    }
+    try await workspace.send(films, in: thread)
+    try await eventually("they are on their way") {
+      await daemon.line.begun == Transfers.mostUp
+    }
+    #expect(try await workspace.blob(sha256Hex(shown)) == shown)
+
+    let freed = Date().millis
+    await daemon.turn { daemon in
+      daemon.letFilesGo()
+      daemon.line.isHeld = true
+    }
+    try await eventually("the next ones begin") {
+      await daemon.line.begun == 2 * Transfers.mostUp
+    }
+    #expect(await daemon.line.most == Transfers.mostUp)
+    #expect(await daemon.line.signedAt.dropFirst(Transfers.mostUp).allSatisfy { $0 >= freed })
+    await daemon.turn { daemon in
+      daemon.unreachable = .hostSilent
+      daemon.letFilesGo()
+    }
+    await workspace.close()
+  }
+
+  /// Ten parts, no two of all films the same.
+  private func film(_ number: Int) -> Data {
+    var data = Data(count: 49_000_000)
+    for (part, start) in stride(from: 0, to: data.count, by: Store.partSize).enumerated() {
+      data[start] = UInt8(number * 10 + part + 1)
+    }
+    return data
+  }
+
+  /// The parts count as up, so only the joining would be asked for again and again (FP-18).
+  @Test func aJoinThatWasRefusedIsRepairedBySendingAgain() async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    await daemon.turn {
+      $0.refusals["/blobs/join"] = ErrorBody(
+        code: .invalidFile, message: "other bytes", retryable: false)
+    }
+    let file = try await workspace.attach(
+      Self.large, name: "large.pdf", mediaType: "application/pdf")
+    try await workspace.send([.attachment(file)], in: thread)
+    try await eventually("it is refused") {
+      try await workspace.store.outbox().first?.state == .refused
+    }
+    #expect(try await workspace.store.areUp(partsOfLarge(), at: Date().millis).isEmpty)
+    await daemon.turn { $0.refusals = [:] }
+    let item = try #require(try await workspace.store.outbox().first)
+    try await workspace.outbox.resend(item.id)
+    try await eventually("it arrives") { await daemon.messages.count == 1 }
+    #expect(await daemon.blob(file.blob) == Self.large)
+    #expect(await daemon.line.begun == 6)
+    await workspace.close()
+  }
+
   @Test func aHostThatHasNoPartsGetsTheFileWhole() async throws {
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())

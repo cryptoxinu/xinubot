@@ -51,7 +51,8 @@ final class Network: NetworkReport {
   }
 }
 
-/// Plays the daemon on a Unix socket: it speaks enough HTTP and WebSocket to show what arrived.
+/// Plays the daemon on a Unix socket: it speaks enough HTTP and WebSocket to show what arrived. With a `daemon` behind it
+/// it hands each request on to that one.
 final class Server: Sendable {
   struct Seen: Sendable {
     var connections = 0
@@ -60,12 +61,16 @@ final class Server: Sendable {
     var ended = 0
   }
   let path: String
+  /// The parts of files stand still at the door.
+  let holdsParts = Mutex(false)
+  private let daemon: (any Transport)?
   private let listener: SocketListener
   private let state = Mutex(Seen())
   var seen: Seen { state.withLock { $0 } }
 
-  init(_ path: String) throws {
+  init(_ path: String, daemon: (any Transport)? = nil) throws {
     self.path = path
+    self.daemon = daemon
     let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
     guard withUnixAddress(path, { bind(descriptor, $0, $1) == 0 }) == true else {
       throw LinkError.noDaemon
@@ -117,6 +122,21 @@ final class Server: Sendable {
       try await caller.write(Data(head.utf8))
       try await caller.write(body)
       try await caller.finish()
+    }
+    if let daemon {
+      while target[1].hasSuffix("/blobs/parts"), holdsParts.withLock({ $0 }) {
+        try await Task.sleep(for: .milliseconds(5))
+      }
+      while got.count < length { try await more() }
+      let names = lines.dropFirst().map { $0.prefix { $0 != ":" } }
+      let request = WireRequest(
+        method: String(target[0]), path: String(target[1]),
+        headers: Dictionary(
+          names.map { (String($0), headers[$0.lowercased()] ?? "") }, uniquingKeysWith: { $1 }),
+        body: got)
+      let said = try await daemon.send(request)
+      return try await answer(
+        "\(said.status) Said", said.body, said.headers.map { "\($0): \($1)\r\n" }.joined())
     }
     if let key = headers["sec-websocket-key"] {
       let proof = Data(
@@ -235,7 +255,7 @@ final class Host: Sendable {
   }()
 
   init(
-    on carrier: any LinkCarrier, relay: LinkRelay = Host.relay,
+    on carrier: any LinkCarrier, relay: LinkRelay = Host.relay, daemon: (any Transport)? = nil,
     clock: any Clock<Duration> = ContinuousClock()
   ) async throws {
     // The path of a socket has room for 103 bytes.
@@ -243,7 +263,7 @@ final class Host: Sendable {
     folder = FileManager.default.temporaryDirectory.appending(path: name)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let short = Self.isInTemporary ? name : folder.path(percentEncoded: false)
-    let (gateway, pairing) = (try Server("\(short)/g"), try Server("\(short)/p"))
+    let (gateway, pairing) = (try Server("\(short)/g", daemon: daemon), try Server("\(short)/p"))
     (self.gateway, self.pairing) = (gateway, pairing)
     self.carrier = carrier
     self.relay = relay
