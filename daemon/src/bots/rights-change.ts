@@ -1,7 +1,7 @@
 import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import { dropItem, primaryKeys } from '../policy/bot-items.ts';
+import { endItem, primaryKeys } from '../policy/bot-items.ts';
 import { type ChangedItem, onPolicyChange, onPolicyConfirm } from '../policy/registries.ts';
 import { FIRST_BOT, MODES, toolsUnset } from '../policy/settings.ts';
 import type { Clock } from '../ports.ts';
@@ -91,7 +91,7 @@ export class RightsChange {
     if (primary.length > 1) wrong('primary', 'is one bot');
     if (primary.length === 1)
       for (const key of primaryKeys(t))
-        if (key !== primary[0]) dropItem(t, key, { deviceId, at: this.#o.clock.now() });
+        if (key !== primary[0]) endItem(t, key, { deviceId, at: this.#o.clock.now() });
     for (const { key } of items) {
       const at = rightAt(key);
       // The next call of a tool is judged by the mode of the run.

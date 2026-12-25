@@ -23,6 +23,7 @@ import { fakeModule, fakeStart } from '../../../daemon/test/support/fake-start.t
 import { quickStore } from '../../../daemon/test/support/quick-store.ts';
 import { DEVICE, NO_LABELS, typed } from '../../../daemon/test/support/temp-store.ts';
 import { fakeTool, words } from '../../../daemon/test/support/tool-start.ts';
+import { withoutHost } from '../../../daemon/test/support/without-host.ts';
 import { cacheShare } from '../../src/cache-share.ts';
 import type { ProviderSpec } from '../models/lab.ts';
 import { type Verdict, verdictOf } from '../models/cache.ts';
@@ -122,7 +123,8 @@ export async function playTrace(
     steps: {
       // The usual one goes by a clock that stands still. The folder is gone afterwards.
       store: () =>
-        (f.store = store = quickStore({ dir: f.dir, clock, redactor: new PatternRedactor(), log: f.log })),
+        (f.store = store =
+          withoutHost(quickStore({ dir: f.dir, clock, redactor: new PatternRedactor(), log: f.log }))),
     },
   });
   const { host } = f;

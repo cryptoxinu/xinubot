@@ -133,10 +133,13 @@ jobs:
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/xcode
       - run: |
+          # All of them, also behind one that fails.
+          failed=""
           for folder in apps/shared/Packages/*/; do
             (cd "$folder" && xcodebuild test -scheme "$(basename "$folder")" -destination 'platform=macOS' \
-              -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO)
+              -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO) || failed="$failed $(basename "$folder")"
           done
+          [[ -z $failed ]] || { echo "::error::failed:$failed"; exit 1; }
       # The client over real HTTP and WebSockets, against the daemon beside a Mac that says yes.
       - env:
           XINU_SERVER: node ${{ github.workspace }}/daemon/test/support/mac-server.ts
