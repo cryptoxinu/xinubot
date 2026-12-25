@@ -493,7 +493,8 @@ export class NativeRuntime implements AgentRuntime {
         const added = withVolatile(news, turn.volatile).map((e) => ({ ...e, ...now }));
         for (const told of turn.told.splice(0)) told(t);
         const labels = unionLabels(this.#p.labels.read(spec.threadId).labels, labelsOf(added));
-        keepWhole(t, this.#p.blobs(), turn.wholes.splice(0), labels);
+        const wholes = turn.wholes.splice(0);
+        keepWhole(t, this.#p.blobs(), wholes, labels);
         const alone = turn.volatile.length > 0 && !this.#history.some((e) => has(e, 'volatile'));
         this.#history = [...this.#history, ...added];
         const notes = this.#notes;
@@ -509,6 +510,7 @@ export class NativeRuntime implements AgentRuntime {
             through: readTo(t, ctx.run.id),
             ...(alone ? { alone: true } : {}),
             ...(Object.keys(notes).length === 0 ? {} : { notes }),
+            ...(wholes.length === 0 ? {} : { holds: wholes.map((w) => w.sha256) }),
           },
           entries: o.sees ? entries : withoutPictures(entries),
         };

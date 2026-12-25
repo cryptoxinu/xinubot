@@ -10,7 +10,7 @@ export const primaryKeys = (r: Reader): string[] =>
   r
     .prepare(
       `SELECT key FROM policy_items WHERE kind = 'bot_permission' AND key LIKE '%.primary' AND state = 'in_force'
-       ORDER BY created_at DESC, rowid DESC`,
+       ORDER BY rowid DESC`,
     )
     .all()
     .map((x) => String(x['key']));
