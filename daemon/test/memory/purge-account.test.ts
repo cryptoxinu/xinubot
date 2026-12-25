@@ -134,6 +134,17 @@ test('purge.account: a note loses the line of a fact from there, and none that o
       )
       .run([x.e.newId('fct'), ACCOUNT]),
   );
+  // What was read has made this chat untrusted, and of such a one no round is kept. One of a chat that is only private is.
+  const labels = { spaces: [], private: true, untrusted: false, privateSources: [`${ACCOUNT}/t7`] };
+  x.tx((tx) =>
+    tx
+      .prepare(
+        `INSERT INTO chunks (id, kind, scope, space, path, heading, text, origin, labels, file_sha, created_at)
+         SELECT ?, 'round', 'thread:' || m.thread_id, 'work', m.id, '', ?, 'agent', ?, m.run_id, m.created_at
+         FROM messages m WHERE m.thread_id = ? AND m.role = 'owner' ORDER BY m.n DESC LIMIT 1`,
+      )
+      .run([x.e.newId('chk'), 'Thanks\nGood.\nThe kiln is hot.', JSON.stringify(labels), thread]),
+  );
   const round =
     "SELECT count(*) FROM chunks WHERE kind = 'round' AND text LIKE 'Thanks%' AND instr(labels, ?) > 0";
   assert.equal(x.count(round, ACCOUNT), 1);
