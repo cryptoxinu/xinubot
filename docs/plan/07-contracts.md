@@ -777,12 +777,22 @@ interface LinkedRunsPort {                               // port `linkedRuns`; N
   answerLater(t: Tx, runId: string): void;               // the call goes on; the end comes as an input
   cancelIn(t: Tx, runId: string, by: string): void;      // the run and all below it, in the caller's transaction
   cancelTree(rootId: string, by: string): Promise<{ runs: number }> }          // within 2 seconds
-function setLinkHooks(h: { starts(t: Tx, run: Run): string | null; ended(t: Tx, run: Run): void }): void;
+function setLinkHooks(h: { starts(t: Tx, run: Run): string | null; ended(t: Tx, run: Run): void;
+  works(t: Tx, run: Run): boolean;                       // its bot is at work, in its space; else no news wakes it
+  stopped(t: Tx, threadId: string): void }): void;       // after "stop": tells what goes on (R-524)
+function wasStopped(r: { state; reason }): boolean;      // engine/links.ts: the one rule for "the owner stopped this"
+function hearsOwner(run: Run): boolean;                  // no run of depth 1 reads the owner's messages: the next one does
+// EngineControl.underWay(runId): the run is active, or has ended and left something at work.
+// What a step begins and its result are one transaction: `ToolContext.commit(fn: (t: Tx) => ToolResult)`, at most once a
+// call; one that is over writes nothing (`timeout`). `approved` is there for each action that was allowed one by one.
+// LabelStore.inherit(t, thread, from): a new thread begins with the marks of the one that it came from.
+// port `pickModels`(role, { bot, space, threadId }): the models a run would have, asked before it is begun.
 // runtime/  What a run that another one began is asked, what an input tells of given work, and the line of rule 41.
 function registerLinkedInput(l: LinkedInput): void;
 // bots/delegation/  For a part that is no tool. Each call belongs to a step and gives the ToolResult of that step.
 interface Delegation {                                   // port `delegation`
-  consult: { begin; end; answer };  spawn: { begin; check; message; stop };  handoff: { facts; run };
+  consult: { facts; begin; end; answer };  handoff: { facts; run };
+  spawn: { facts; begin; check; messageFacts; message; stop };   // `budgetMicro` is given here and by no model
   cancelTree(rootId: string, by: string): Promise<{ runs: number }> }
 // port `taskBlock`, optional, for L89b (R-376): the plan and the owner's rules of a taught task, for a child of its run.
 // null: this run follows none. It throws when it cannot tell, and then `spawn_task` is refused.
@@ -1176,8 +1186,9 @@ before and after. Nobody adds them earlier. From the day the slice is merged, th
 | Slice | Kind | Name | Holds |
 |---|---|---|---|
 | L42a | facts | `ActionFacts.reach`, `.keepsEarlier`, `.store` | `own`, `others` or `money`, none meaning `others`; whether the earlier state can be put back; for a store, what its connector read when the action is judged and again just before dispatch: `ref`, `access` (`only_owner`, `shared`, `unknown`) and `version` of the access list (R-269). They count only for the operations in `free-list.ts`, never for `mcp:*` |
-| L42a | types | `Condition`, `SignatureReason` | What a term may cover: `automation`, `package`, `first_contact`, `several_people`, `group`, `invitation`, `text`, `same_text`, `desktop_commit`, `bulk_trash`, `errand`, `new_bot`. What only a signature meets: `always_ask`, `crossing`, `earlier_copy`, `lint_failed_twice`, `permanent_delete`, `credential_release`, `install`, `more_authority`, `money`, `unknown` (a rule that failed, or a name nobody knows). `registerFloor` returns every one that applies |
+| L42a | types | `Condition`, `SignatureReason` | What a term may cover: `automation`, `package`, `first_contact`, `several_people`, `group`, `invitation`, `text`, `same_text`, `desktop_commit`, `bulk_trash`, `errand`, `new_bot`. What only a signature meets: `always_ask`, `crossing`, `earlier_copy`, `lint_failed_twice`, `permanent_delete`, `credential_release`, `install`, `more_authority`, `money`, `sensitive` (L14: words for another bot, R-526), `unknown` (a rule that failed, or a name nobody knows). `registerFloor` returns every one that applies |
 | L42a | rule ids | `free.<item>`, `store.shared`, `store.unknown` | `free.<item>`: an answer of step 5 for the operations of R-155 that go to a store. Their effect stays `external_effect`. The other two: the ask of one that would be free, were it known that nobody else can read its place. The card names the place |
+| L14 | notice codes | `task_stuck` | A task that was handed on ended twice without a result. It stays `open`; the owner tells its bot to try again, or ends it |
 | L42a | notice codes | `files_changed`, `files_put_back` | One open notice for each conversation in which files of the owner were changed, with `undo` for the last run and `undo_all`; and how each Undo went, with the files that stayed as they are or wait, and why. `files_saved_beside`: a save of the owner got a name of its own |
 | L42a | table | `kept_files` | Section 2 |
 | L19a | count | free things | Free reminders, automations and systems a bot made by itself, 20 for each bot in the owner's day |

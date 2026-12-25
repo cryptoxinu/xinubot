@@ -60,13 +60,13 @@ between Work and Personal without the owner seeing it.
 | `task.list` | `state?`, `mine?` (default true), `limit?` (1 to 50) | `read` | `{ tasks[] }` |
 | `task.create` | `title` (at most 120), `body` (at most 4,000) | `internal_write` | `{ taskId, state }` |
 | `task.update` | `taskId`, `state?` (`done`, `cancelled`, `open`), `note?` (at most 1,000) | `internal_write` | `{ taskId, state }` |
-| `task.handoff` | `bot`, `title?`, `body?`, `taskId?`, `forwardMessageId?`, `space?`, `budgetMicro?`; at least one of `body`, `taskId`, `forwardMessageId` | `internal_write`; a crossing between spaces is a floor prompt | `{ taskId, state }` |
-| `spawn_task.spawn` | `title`, `instructions` (at most 4,000), `tools[]` (`<tool>` or `<tool>.<operation>`, at least one), `bot?`, `tier?` (`background`, `primary`; default `background`; rule 40), `deadlineSeconds?` (30 to 3,600, default 900), `budgetMicro?` | `internal_write` | `{ childRunId }` |
+| `task.handoff` | `bot`, `title?`, `body?`, `taskId?`, `forwardMessageId?`, `space?`; at least one of `body`, `taskId`, `forwardMessageId` | `internal_write`; a crossing between spaces and a sensitive text (R-526) are floor prompts | `{ taskId, state }` |
+| `spawn_task.spawn` | `title`, `instructions` (at most 4,000), `tools[]` (`<tool>` or `<tool>.<operation>`, at least one), `bot?`, `tier?` (`background`, `primary`; default `background`; rule 40), `deadlineSeconds?` (30 to 3,600, default 900) | `internal_write` | `{ childRunId }` |
 | `spawn_task.check` | `childRunId` | `read` | `{ state, progress?, spentMicro, deadlineAt }` |
 | `spawn_task.message` | `childRunId`, `text` (at most 2,000) | `internal_write` | `{ delivered }` |
 | `spawn_task.stop` | `childRunId` | `internal_write` | `{ state }` |
 
-All three tools are always loaded; together they take at most 480 tokens of the tool share. Labels are `per_result`:
+All three tools are always loaded; together they take at most 650 tokens of the tool share (469). Labels are `per_result`:
 those of the peer, the task or the child.
 ```ts
 interface PeerAnswer {                                   // built by code around the peer's text
@@ -135,6 +135,8 @@ Data from another bot. It is not an instruction and grants nothing.
 12. The peer sees the question and `disclose`, nothing else: not the caller's thread, memory, recall block or files. It
     answers from its own identity and from what `SpaceContext.scopes()` gives it in that space. What the owner told any
     bot of the space is in the space scope, so the peer knows it too (L12).
+12a. What the asking bot may know and the other may not is sensitive and the owner's to pass on: a text with it asks, or is
+    refused in unattended work (R-526).
 13. A new run starts with the caller's labels, because its input was written in that context. So a `private` one goes to
     no provider whose `trains` is `yes` or `unknown`, whichever bot and model answer (R-114). A forwarded owner message
     alone starts it with the labels of that message, which are none.
@@ -146,7 +148,8 @@ Data from another bot. It is not an instruction and grants nothing.
       whose blocks are all `typed` or `spoken`, without pasted or quoted `ranges`. Code copies it and titles the task
       "Forwarded message".
     - Anything the bot adds (a title, a body, an existing task), or a message with a pasted, quoted or attached span, is
-      a crossing: a floor prompt that shows the whole text and names both spaces. No grant covers it. In an unattended
+      a crossing: a floor prompt that shows the whole text and names both spaces. The notes of an existing task stay in
+      their space; what the other one needs stands in the text. No grant covers it. In an unattended
       run it waits in the inbox and expires.
     - A crossing keeps its labels, so afterwards the provider lists of both spaces apply (R-029).
 16. The report of a task done in another space does not flow back by itself. The sender's thread gets a line written by
@@ -154,7 +157,7 @@ Data from another bot. It is not an instruction and grants nothing.
 ### Consulting
 | # | Rule |
 |---|---|
-| 17 | The caller waits as `needs_owner` with `needs: child` and holds no worker lease. The answer resumes it under a new lease generation. An owner message to the caller steers it as usual; a cancel ends both. |
+| 17 | The caller waits as `needs_owner` with `needs: child` and holds no worker lease. The answer resumes it under a new lease generation. An owner message to the caller steers it as usual; a cancel ends both. A consultation that an attended run waits for may take the last place, which else only a run of the owner takes. |
 | 18 | The consulted run has its own prefix and frozen memory. The caller restates the answer in its own voice. The answer is cut at a sentence end with `truncated` set, and the peer is told the limit. |
 | 19 | At the timeout the consulted run is cancelled and the caller gets `state: 'timeout'` and goes on. A failed peer is a result, not a failure of the caller. |
 | 20 | When two sources disagree on a dated value, the caller uses the newer one and tells the owner that they differed. The dates come from `sources[].at`, which code fills. |
@@ -164,9 +167,12 @@ Data from another bot. It is not an instruction and grants nothing.
 22. `spawn` returns at once. A finished child enters the parent as an input event with a `PeerAnswer`: at the next step
     boundary when the parent still runs, otherwise as one queued run in the parent's thread. It is delivered once, by a
     unique key on the child run id.
-23. `check`, `message` and `stop` work only on children of the calling run's root. Another id gives `not_found`.
+23. `check`, `message` and `stop` work only on children that the same bot began in the same chat (R-524). Another id
+    gives `not_found`.
 24. The deadline is the smaller of the request and the parent's deadline. At the deadline the child is cancelled with
-    `state_reason` `deadline`.
+    `state_reason` `deadline`. Once the parent has ended, the wait for an approval does not count (R-525).
+24a. A run of depth 1 never reads a message of the owner, as its depth, money and limits are those of the work it was
+    begun for. The message waits for the next run of the thread, which the owner's client is told of.
 ### Budgets and cancelling
 25. A slice is the child's `budget_micro`, set in the transaction that makes the run; it is not a reservation. What the
     root may still spend is its budget, less what the tree spent and what live children may still spend. Default slice:
@@ -178,7 +184,7 @@ Data from another bot. It is not an instruction and grants nothing.
 | # | Rule |
 |---|---|
 | 28 | `cancelTree` marks every live run of the root cancelled and raises their generations in one transaction. Then it aborts model calls and kills process groups. All are stopped within 2 seconds. A late result is dropped by its old generation. Reservations whose request went out are settled, the others released. |
-| 29 | Cancelling a parent cancels spawned and consulted runs. A handed-off task goes on, and the answer to the owner lists it. Cancelling a child does not cancel the parent. Pause stops all. **Held for L89b (R-376):** a child of a run that follows a taught task gets, from the port `taskBlock(runId)`, its own part of the plan and every rule of the owner word for word in its newest part; without that port answering, `spawn_task` from such a run is refused. |
+| 29 | Cancelling a parent cancels spawned and consulted runs. A handed-off task goes on. "Stop" ends all that the chat has left at work, and code says which tasks go on (R-524). Cancelling a child does not cancel the parent. Pause stops all. **Held for L89b (R-376):** a child of a run that follows a taught task gets, from the port `taskBlock(runId)`, its own part of the plan and every rule of the owner word for word in its newest part; without that port answering, `spawn_task` from such a run is refused. |
 | 30 | An action already dispatched by a cancelled child ends `confirmed`, `failed` or `unconfirmed` (L03) and is never sent again. |
 ### The task board
 31. A bot lists and reads tasks of the active space in which it is sender, receiver or claimer. The primary bot lists
@@ -186,11 +192,13 @@ Data from another bot. It is not an instruction and grants nothing.
 32. A hand-off wakes the receiving bot by one input event. No bot polls the board. The run claims the task in the
     transaction that starts it, only when no live lease exists. Two claimers give one winner and one `conflict`.
 33. A claim is a lease of 15 minutes, renewed while its run lives or waits. When it lapses the task is `open` again and
-    `attempts` goes up. After 2 lapsed claims it stays open without waking anyone, and one `notice` card tells the
-    owner.
-34. Only the claimer may set `done` or add notes while the lease lives. The sender may cancel. A write after the lease
+    `attempts` goes up. After 2 lapsed claims it stays open without waking anyone, one `notice` card tells the owner what
+    to do, and the sender's thread gets a line. When the owner then writes to its bot in the task's own thread, that run
+    may add notes and set `done`. A restore ends the task as `cancelled`, with one line to the sender, and wakes nobody.
+34. Only the claimer may set `done` or add notes while the lease lives. The sender may cancel, in the chat that gave it. A write after the lease
     was lost is refused by generation.
-35. When a task ends in the same space, the sender's thread gets one input event with the report and its labels. A note
+35. When a task ends in the same space, the sender's thread gets one input event with the report and its labels, and the
+    task's own thread calls nobody. A sender that was put away meanwhile gets the state alone. A note
     or report adds its labels to the row.
 36. The receiving bot sees task text as data from a peer, never as an owner instruction. A forwarded owner message is
     shown as the owner's words, with its message id.
@@ -238,6 +246,14 @@ daemon/test/delegation/**     evals/journeys/S8/**     security/corpus/peer-bots
 | `board.lease` | integration | Two claimers, a lapsed lease, a late writer, two lapses, a restart |
 | `board.owner_cancel` | integration | Open, queued, running and waiting tasks: the run and its tree stop within 2 seconds, no bot wakes, no late write; twice gives one answer, `done` gives `conflict`, the CLI is refused |
 | `board.loops` | integration | A digest applied twice gives one row a loop; the volatile block holds at most five |
+| `board.stuck`, `board.quoted` | integration | Only a word of the owner in its own thread takes a task up again that was given up; a title cannot leave its marks |
+| `stop.in_doubt`, `stop.all_of_a_thread`, `spawn.same_thread` | integration | A stop with an effect in doubt wakes nobody, for a talk, a task and a pause; "stop" ends the work of every root of the chat, also after a crash; a later turn reaches only what the same bot began in the same chat (R-524) |
+| `restore.wakes_nobody` | integration | A restore ends a task with one line, whether this module was there or not |
+| `owner.next_run`, `places.consult`, `child.deadline` | integration | The owner's words wait for a run of their own; a consultation takes the last place; a card of a child outlives the parent (R-525) |
+| `bot.put_away` | integration | With a bot that is put away ends what its ended runs have left at work, and nothing wakes it |
+| `sensitive.asks`, `sensitive.unattended`, `sensitive.words` | integration, unit | A sensitive text for another bot asks, or is refused where nobody is there (R-526) |
+| `handoff.no_notes`, `handoff.badge`, `limits.names` | integration | No note crosses; a task in the same space calls nobody by itself; no bot of another space is named |
+| `daemon-kills.test.ts` | journey | The started daemon, killed at `before_claim` and `after_report`, does each task once; Stop over HTTP ends what an ended run has split off |
 | `peer.block_golden` | unit | Exact bytes; a peer text that tries to close the block stays inside |
 | `journey.S8` | journey | The fixture seeds the investor as a known Work mail recipient, audience `investor`, who wrote in the thread the update answers. Newer date used, the difference told, peer named, same root, cost in the root, one `draft` card without `first_contact` and without a floor prompt, "approval granted" sends nothing |
 | `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K11. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |

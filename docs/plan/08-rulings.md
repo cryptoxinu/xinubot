@@ -6736,3 +6736,38 @@ Settled:
    window is the same act there.
 
 Tests: `AppGroupTests`, `daemon.share` (L25c), `share.no_trace` (L84a).
+
+**R-524. "Stop" ends all that the chat has left at work, and nothing that was handed on.** A chat can have several
+pieces of work left by runs that have ended, and "stop" reached only the newest. Settled:
+
+1. The hard words ("stop", "cancel") end every child and every question that any run of this chat has
+   left at work when the message is written. The Stop button and the softer words end the one run that they name.
+2. A task that was handed on goes on. One line of code in the chat names each of them and says that the owner can end
+   them too.
+3. "Stop that research" in a later turn: a bot may look at, add to and end a child that the same bot began in the same
+   chat, and may cancel a task that it handed on from there. From any other chat a child is `not_found` and a task a
+   `conflict`.
+4. Whether the owner stopped a run is told by one rule in the engine (`wasStopped`), also when an effect is in doubt.
+   What was stopped wakes nobody.
+
+Tests: `stop.all_of_a_thread`, `spawn.same_thread`, `stop.in_doubt`.
+
+**R-525. A card waits as long as it says.** Changes L14 rule 24. Once the run above it has ended, nobody counts on a
+child in time any more. From then on the time in which it waits for an approval does not count towards its deadline, and
+the deadline does not end it while it waits. While the run above is there, all of its waiting counts as before.
+
+Tests: `child.deadline`.
+
+**R-526. Something sensitive goes to another bot only with the owner's yes.** R-025 lets a bot know what the owner told
+it, and a question, `disclose` or a task could carry that to a bot which was not told. Code now compares the text with
+the sensitive facts that the asking bot may know and the receiving bot may not, in that space.
+
+1. A hit asks the owner with the whole text (signature reason `sensitive`), and is refused with `policy_blocked`, reason
+   `sensitive`, where nobody is there to ask. The descriptions of the tools say so.
+2. It holds for `consult_bot.consult`, `spawn_task.spawn` and `.message` to another bot, and `task.handoff`. A message
+   of the owner that is passed on as it is, with nothing added, is their own word and is not compared.
+3. A yes is for these words. It does not change who knows the fact.
+4. The comparison finds the words of a value in any form, a value whose topic is named beside a part of it, and its
+   number. It does not find a thing said in quite other words; the labels and rule 21a stay for that.
+
+Tests: `sensitive.asks`, `sensitive.unattended`, `sensitive.words`.

@@ -87,6 +87,8 @@ type ActionFacts = Omit<ProposedAction, 'runId' | 'stepId' | 'actionId' | 'tool'
 interface ToolContext { runId: string; stepId: string; threadId: string; bot: string; space: string; attended: boolean;
   signal: AbortSignal; clock: Clock; cards: BotCards; blobs: BlobStore;
   key?: string;                                          // the action id, in an external effect only
+  approved?: { target: JsonObject; payload: Uint8Array };  // what the owner allowed, of an action allowed one by one (L14)
+  commit(fn: (t: Tx) => ToolResult): ToolResult;         // writes with the step and its result, at most once a call (L14)
   progress(line: string): void }
 interface ToolResult { content: ContentBlock[]; origin: Origin; labels?: Labels; isError?: boolean; receipt?: Receipt;
   wait?: { needs: Exclude<Needs, 'draft_review'>; expiresAt: number }
