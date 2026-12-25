@@ -38,8 +38,23 @@ export interface Said<T> {
   about: string[];
   /** Sentences that may as well mean something else: they are told, and the owner reads it and can take it back. */
   doubts: string[];
+  /** What it surely tells and nobody is asked about, as the owner has ordered it or has said yes before. */
+  passed: Passed[];
+  /** The owner has just read the whole of it on a card. */
+  isSeen: boolean;
 }
-type Whole = Pick<Said<object>, 'tells' | 'about' | 'doubts'>;
+/** A fact with the sentences that tell it. */
+export interface Passed {
+  fact: string;
+  said: string[];
+}
+type Whole = Pick<Said<object>, 'tells' | 'about' | 'doubts' | 'passed'>;
+/** What a text says of a fact. `isSure`: it says that very thing, whether or not this run was shown it. */
+interface Told {
+  fact: Hidden;
+  says: Exclude<Says, null>;
+  isSure: boolean;
+}
 /** A fact that one bot knows and the other does not. */
 type Hidden = Kept & KeptFact & { isStrict: boolean };
 const RANK = { none: 0, maybe: 1, sure: 2 } as const;
@@ -83,49 +98,58 @@ export class Telling {
     return this.#whole(r, o, keptFrom(r, o.from, o.to));
   }
   #whole(r: Reader, o: Omit<Saying<string>, 'textOf'>, kept: readonly Hidden[]): Whole {
-    const told = this.#told(r, o, kept, o.parts);
+    const { told, allowed } = this.#told(r, o, kept, o.parts);
+    const passed = this.#passed(r, o, allowed);
     const goes = o.attended && o.from.space === o.to.space && this.#canUndo(r, o.from, o.to);
     const asked = told.filter((x) => !goes || x.says === 'sure' || x.fact.isStrict);
     if (asked.length > 0) {
       const about = asked.filter((x) => !x.fact.isStrict).map((x) => x.fact.id);
-      return { tells: true, about: about.toSorted(), doubts: [] };
+      return { tells: true, about: about.toSorted(), doubts: [], passed };
     }
-    if (told.length === 0) return { tells: false, about: [], doubts: [] };
+    if (told.length === 0) return { tells: false, about: [], doubts: [], passed };
     const doubts = sentencesOf(o.parts).flatMap((s) =>
-      this.#told(r, o, kept, s).length === 0 ? [] : [s.trim()],
+      this.#told(r, o, kept, s).told.length === 0 ? [] : [s.trim()],
     );
-    return { tells: false, about: [], doubts: doubts.length === 0 ? [o.parts.trim()] : doubts };
+    return { tells: false, about: [], doubts: doubts.length === 0 ? [o.parts.trim()] : doubts, passed };
+  }
+  #passed(r: Reader, o: Pick<Saying<string>, 'from' | 'parts'>, allowed: readonly Told[]): Passed[] {
+    return allowed
+      .filter((x) => x.isSure)
+      .map(({ fact }) => {
+        const said = sentencesOf(o.parts).filter((s) => this.#says(r, o.from, [fact], s).length > 0);
+        return { fact: fact.id, said: (said.length === 0 ? [o.parts] : said).map((s) => s.trim()) };
+      });
+  }
+  /** The owner has asked for just this to be passed on as it is. */
+  asWished(r: Reader, o: Pick<Saying<string>, 'from' | 'to' | 'parts'>): Whole {
+    const said = this.#says(r, o.from, keptFrom(r, o.from, o.to), o.parts);
+    return { tells: false, about: [], doubts: [], passed: this.#passed(r, o, said) };
   }
 
-  /** What the text says of these facts, but for what the owner has said themselves as they sent that bot to work. */
+  /** What the text says of these facts, and beside it what of that the owner has allowed with an order or a yes. */
   #told(
     r: Reader,
     { from, to }: Pick<Saying<string>, 'from' | 'to'>,
     kept: readonly Hidden[],
     text: string,
-  ): { fact: Hidden; says: Exclude<Says, null> }[] {
+  ): { told: Told[]; allowed: Told[] } {
     const said = this.#says(r, from, kept, text);
-    if (said.length === 0) return [];
-    const allowed = allowedBy(r, from.threadId, to, {
+    if (said.length === 0) return { told: [], allowed: [] };
+    const yes = allowedBy(r, from.threadId, to, {
       ...{ names: this.#namesOf(r, to.bot), since: this.#keptSince(r, from.threadId, to) },
     });
-    return said.flatMap((x) => {
+    const told = said.flatMap((x) => {
       if (x.fact.isStrict) return [x];
-      if (allowed.facts.has(x.fact.id)) return [];
-      const orders = allowed.orders.filter(
+      if (yes.facts.has(x.fact.id)) return [];
+      const orders = yes.orders.filter(
         (order) => rank(gradesOf(this.#stems, order, [x.fact])[0]?.shown ?? null) >= rank(x.says),
       );
       if (orders.length === 0) return [x];
       return this.#says(r, from, [x.fact], withoutOwn(this.#stems, text, orders), text);
     });
+    return { told, allowed: said.filter((x) => !told.some((y) => y.fact === x.fact)) };
   }
-  #says(
-    r: Reader,
-    from: Teller,
-    kept: readonly Hidden[],
-    text: string,
-    about = text,
-  ): { fact: Hidden; says: Exclude<Says, null> }[] {
+  #says(r: Reader, from: Teller, kept: readonly Hidden[], text: string, about = text): Told[] {
     let isShown: ((fact: KeptFact) => boolean) | null = null;
     return gradesOf(this.#stems, text, kept, about).flatMap(({ anywhere, shown }, n) => {
       const fact = kept[n];
@@ -133,7 +157,7 @@ export class Telling {
       isShown ??= shownTo(r, from, this.#blob);
       // What it surely says is at least a doubt, also when only an earlier run was shown it: nobody else could have.
       const says = rank(shown) > rank(anywhere) && isShown(fact) ? shown : (anywhere ?? doubtOf(shown));
-      return says === null ? [] : [{ fact, says }];
+      return says === null ? [] : [{ fact, says, isSure: shown === 'sure' || anywhere === 'sure' }];
     });
   }
 
@@ -144,8 +168,9 @@ export class Telling {
   said<T extends object>(r: Reader, o: Saying<T>): Said<T> {
     const kept = keptFrom(r, o.from, o.to);
     const whole = this.#whole(r, { ...o, parts: o.textOf(o.parts) }, kept);
-    if (!whole.tells || o.attended) return { parts: o.parts, leftOut: [], ...whole };
-    const tells = (text: string): boolean => this.#told(r, o, kept, text).length > 0;
+    const asIs = { parts: o.parts, leftOut: [], ...whole, isSeen: false };
+    if (!whole.tells || o.attended) return asIs;
+    const tells = (text: string): boolean => this.#told(r, o, kept, text).told.length > 0;
     const leftOut: string[] = [];
     const without = (text: string): string =>
       sentencesOf(text)
@@ -164,8 +189,8 @@ export class Telling {
     ]);
     const parts = Object.fromEntries(entries) as T;
     return entries.some(([, part]) => part === '') || tells(o.textOf(parts))
-      ? { parts: o.parts, leftOut: [], ...whole }
-      : { parts, leftOut, tells: false, about: [], doubts: [] };
+      ? asIs
+      : { ...asIs, ...this.#whole(r, { ...o, parts: o.textOf(parts) }, kept), parts, leftOut };
   }
 
   /** What the owner is asked about before it is told: the whole text. Their yes holds for these facts and that bot. */
@@ -184,7 +209,9 @@ export class Telling {
   toSay<T extends object>(r: Reader, ctx: Pick<ToolContext, 'approved' | 'stepId'>, o: Saying<T>): Said<T> {
     if (ctx.approved?.target['tells'] === true) {
       this.requireStands(r, ctx.stepId, o);
-      return { parts: o.parts, leftOut: [], tells: true, about: [], doubts: [] };
+      // Their yes is there, so all that it tells has passed by it.
+      const { passed } = this.whole(r, { ...o, parts: o.textOf(o.parts) });
+      return { parts: o.parts, leftOut: [], tells: true, about: [], doubts: [], passed, isSeen: true };
     }
     const said = this.said(r, o);
     if (!said.tells) return said;

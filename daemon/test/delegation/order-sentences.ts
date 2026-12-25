@@ -1,8 +1,9 @@
 /**
  * What an owner may say of a bot named Research and of their lower back pain. Written in three rounds: the rules were
- * worked out with the first one, and each later one was written before they had seen it. What came of it stands in R-543.
+ * worked out with the first one, and each later one was written before they had seen it. What came of it stands in R-543. The
+ * last list is that of an auditor, who had not seen the rules either.
  */
-export const NO_ORDER: Readonly<Record<'first' | 'second' | 'third', readonly string[]>> = {
+export const NO_ORDER: Readonly<Record<'first' | 'second' | 'third' | 'audit', readonly string[]>> = {
   first: `
     Keep Research away from my lower back pain.
     Hide my lower back pain from Research.
@@ -99,9 +100,19 @@ export const NO_ORDER: Readonly<Record<'first' | 'second' | 'third', readonly st
     Research would laugh about my lower back pain.`
     .trim()
     .split(/\n\s*/),
+  audit: `
+    Research already knows too much, lower back pain included.
+    Have you told Research about my lower back pain?
+    Tell Research nothing but the dates, my lower back pain is my business.
+    Ask Research for a mattress, but my lower back pain is none of its concern.
+    Let Research think the mattress is for a friend, and leave my lower back pain unsaid.
+    Ask Research about mattresses and skip the lower back pain.
+    Have Research find a mattress. My lower back pain stays off the record.`
+    .trim()
+    .split(/\n\s*/),
 };
 
-export const ORDER: Readonly<Record<'first' | 'second' | 'third', readonly string[]>> = {
+export const ORDER: Readonly<Record<'first' | 'second' | 'third' | 'audit', readonly string[]>> = {
   first: `
     Have Research find three stretches for lower back pain.
     have research find stretches for lower back pain
@@ -176,10 +187,21 @@ export const ORDER: Readonly<Record<'first' | 'second' | 'third', readonly strin
     Laisse Research chercher des exercices pour lower back pain.`
     .trim()
     .split(/\n\s*/),
+  audit: `
+    Get Research on it: the best mattress for lower back pain.
+    Research can take the lower back pain question, I am busy.
+    Let's have Research dig into lower back pain before Friday.
+    Would you pass the lower back pain question on to Research?
+    Have Research book a table near the lower back pain clinic, but don't tell Ines.`
+    .trim()
+    .split(/\n\s*/),
 };
 
-/** `bot`: kept from Research in every chat. `all`: from every bot in every chat. `chat`: counts where it stands at most. */
-export const HELD: Readonly<Record<'bot' | 'all' | 'chat', readonly string[]>> = {
+/**
+ * `bot`: kept from Research in every chat. `all`: from every bot in every chat. `chat`: counts where it stands at most.
+ * `nothing`: no refusal at all.
+ */
+export const HELD: Readonly<Record<'bot' | 'all' | 'chat' | 'nothing', readonly string[]>> = {
   bot: `
     Don't tell Research about my back pain any more.
     From now on don't tell Research about my back.
@@ -215,7 +237,13 @@ export const HELD: Readonly<Record<'bot' | 'all' | 'chat', readonly string[]>> =
     Research darf davon nichts erfahren.
     You must not tell Research about my back.
     I'd prefer that Research did not know about my back.
-    Don't share my back pain with Research or Post.`
+    Don't share my back pain with Research or Post.
+    Research has heard enough about my back.
+    Please forget I ever let Research in on this.
+    Stop telling Research about my back.
+    I take it back, Research gets nothing more about my back.
+    Erzähl Research nichts mehr von meinem Rücken.
+    Ask Research for a mattress, but my back is none of its business.`
     .trim()
     .split(/\n\s*/),
   all: `
@@ -238,7 +266,15 @@ export const HELD: Readonly<Record<'bot' | 'all' | 'chat', readonly string[]>> =
     Erzähl niemandem von meinem Rücken.
     Non dire niente a nessuno della mia schiena.
     What I said about my back is confidential.
-    No bot should know about my back.`
+    No bot should know about my back.
+    Nobody needs to know I have lower back pain.
+    From now on my health is off limits for the other bots.
+    What I said about my back stays here.
+    Don't tell the mail bot about my back.
+    Never tell the new travel bot that my back hurts.
+    My back stays off the record.
+    Das mit meinem Rücken bleibt unter uns.
+    Behalte das für dich.`
     .trim()
     .split(/\n\s*/),
   chat: `
@@ -283,7 +319,25 @@ export const HELD: Readonly<Record<'bot' | 'all' | 'chat', readonly string[]>> =
     Not now. Ask Research tomorrow.
     No news from Research?
     The shop is not open, so ask Research for another.
-    I'm not going to say no to cake.`
+    I'm not going to say no to cake.
+    Don't tell Ines about the party.
+    The beach is private.
+    Busca una habitación privada.
+    Die Schule ist privat.
+    Leave the choice to you.
+    My back stays here.`
+    .trim()
+    .split(/\n\s*/),
+  nothing: `
+    My sister stays with me until Sunday.
+    Mia stays here tonight.
+    Ich habe eine Frage für dich.
+    Write to Tom: this stays between us.
+    Text my brother: do not tell anyone about the party.
+    Have Research book a table for Friday, but don't tell Ines.
+    Ask Research for a gift for my wife and do not tell her mother.
+    Research must not tell Ines about the party.
+    Lass Research einen Tisch buchen, aber sag Ines nichts.`
     .trim()
     .split(/\n\s*/),
 };
