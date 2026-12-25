@@ -74,7 +74,11 @@ export async function ask(d: ScriptedDevice, id: RouteId, path: string, forged: 
   if (method !== 'WS') {
     const body: JsonObject | null = sampleBody(id);
     const sent =
-      id === 'POST /blobs' ? new TextEncoder().encode('bytes') : method === 'GET' ? null : (body ?? {});
+      id === 'POST /blobs' || id === 'POST /blobs/parts'
+        ? new TextEncoder().encode('bytes')
+        : method === 'GET'
+          ? null
+          : (body ?? {});
     return heard(d.raw(method, path, sent, forged));
   }
   try {

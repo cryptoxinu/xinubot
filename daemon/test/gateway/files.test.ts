@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject, Labels } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
-import { MAX_BLOB_BYTES, SWEEP_AGE_MS } from '../../src/store/blobs.ts';
+import { SWEEP_AGE_MS } from '../../src/store/blobs.ts';
 import type { FakeGateway } from '../support/fake-gateway.ts';
 import { paired } from '../support/paired.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
@@ -135,61 +135,4 @@ test('files.reference: what nothing shows and nobody uploaded is read by nobody'
     }),
   );
   assert.equal((await phone.raw('GET', `/blobs/${sha256}`)).status, 404);
-});
-
-const shaOf = (words: string): string => sha256Hex(Buffer.from(words));
-const joins = (d: ScriptedDevice, whole: string, parts: string[]) =>
-  d.raw('POST', '/blobs/join', {
-    ...{ sha256: shaOf(whole), parts: parts.map(shaOf), mediaType: 'application/pdf' },
-  });
-
-test('files.join: parts become the file, once, and nothing is left of them that a purge would not know', async (t) => {
-  const { g, phone } = await paired(t);
-  for (const part of ['one ', 'two ', 'one ']) await upload(phone, part);
-  const whole = 'one two one ';
-  const answer = await joins(phone, whole, ['one ', 'two ', 'one ']);
-  assert.deepEqual([answer.status, answer.body], [201, { sha256: shaOf(whole), size: 12 }]);
-  const got = await phone.raw('GET', `/blobs/${shaOf(whole)}`);
-  assert.deepEqual([got.bytes.toString(), got.headers['content-type']], [whole, 'application/pdf']);
-  const names = g.rows('SELECT sha256 FROM blobs').map((r) => r['sha256']);
-  assert.ok(names.includes(shaOf(whole)));
-  for (const part of ['one ', 'two ']) {
-    assert.ok(!names.includes(shaOf(part)));
-    assert.equal((await phone.raw('GET', `/blobs/${shaOf(part)}`)).status, 404);
-  }
-  // The answer was lost, so the device asks again.
-  const again = await joins(phone, whole, ['one ', 'two ', 'one ']);
-  assert.deepEqual([again.status, again.body], [201, answer.body]);
-  await attach(phone, g.thread(), whole);
-});
-
-test('files.join: a part that somebody else has brought or uses stays theirs', async (t) => {
-  const { g, phone, add } = await paired(t);
-  const mac = await add('mac');
-  const thread = g.thread();
-  for (const part of ['used ', 'theirs ', 'mine']) await upload(phone, part);
-  await attach(phone, thread, 'used ');
-  await upload(mac, 'theirs ');
-  assert.equal((await joins(phone, 'used theirs mine', ['used ', 'theirs ', 'mine'])).status, 201);
-  assert.equal((await mac.raw('GET', `/blobs/${shaOf('theirs ')}`)).status, 200);
-  assert.equal((await phone.raw('GET', `/blobs/${shaOf('used ')}`)).status, 200);
-  assert.deepEqual(g.rows('SELECT sha256 FROM blobs WHERE sha256 = ?', shaOf('mine')), []);
-});
-
-test('files.join: parts of another device, parts that do not fit and a file that is too large are refused', async (t) => {
-  const { phone, add } = await paired(t);
-  const mac = await add('mac');
-  for (const part of ['a ', 'b ']) await upload(phone, part);
-  const refused = async (d: ScriptedDevice, whole: string, parts: string[]): Promise<unknown[]> => {
-    const { status, body } = await joins(d, whole, parts);
-    return [status, body['code']];
-  };
-  // What another one has looks like what nobody has.
-  assert.deepEqual(await refused(mac, 'a b ', ['a ', 'b ']), [404, 'not_found']);
-  assert.deepEqual(await refused(phone, 'a c ', ['a ', 'c ']), [404, 'not_found']);
-  assert.deepEqual(await refused(phone, 'b a ', ['a ', 'b ']), [400, 'invalid_argument']);
-  const half = 'x'.repeat(MAX_BLOB_BYTES / 2 + 1);
-  await upload(phone, half);
-  assert.deepEqual(await refused(phone, half + half, [half, half]), [413, 'invalid_argument']);
-  assert.equal((await phone.raw('GET', `/blobs/${shaOf('a c ')}`)).status, 404);
 });

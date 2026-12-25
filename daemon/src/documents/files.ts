@@ -4,6 +4,7 @@ import { type FileHandle, open, rm } from 'node:fs/promises';
 import { relative } from 'node:path';
 import { XinuError } from '../errors.ts';
 import type { Labels, Origin } from '@xinu/proto';
+import { PART_TYPE } from '../store/blob-rows.ts';
 import { lookAt } from '../tools/files/outside.ts';
 import { type FileParts, type Known, knownOf, nameOf } from '../tools/files/parts.ts';
 import { isDigest } from '../tools/files/read.ts';
@@ -118,7 +119,11 @@ export function keptFile(
 ): DocFile {
   const row = p
     .store()
-    .readTx((r) => r.prepare('SELECT origin, labels FROM blobs WHERE sha256 = ?').get([digest]));
+    .readTx((r) =>
+      r
+        .prepare('SELECT origin, labels FROM blobs WHERE sha256 = ? AND media_type <> ?')
+        .get([digest, PART_TYPE]),
+    );
   const labels = row === undefined ? null : (JSON.parse(String(row['labels'])) as Labels);
   if (row === undefined || labels === null || labels.spaces.some((s) => s !== ctx.space))
     throw new XinuError('not_found', 'there is no such file in this conversation');

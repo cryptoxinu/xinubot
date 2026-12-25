@@ -1,5 +1,6 @@
 import type { SqlDriver, Store, Tx } from '../store/index.ts';
-import { SWEEP_AGE_MS } from '../store/blobs.ts';
+import { PART_TYPE } from '../store/blob-rows.ts';
+import { type BlobStore, MAX_BLOB_BYTES, SWEEP_AGE_MS } from '../store/blobs.ts';
 import { readMeta, writeMeta } from './meta.ts';
 import { Visibility } from './private.ts';
 
@@ -58,9 +59,11 @@ export class Files {
     this.#now = o.now;
   }
 
-  /** Whether it is an upload of this device from the last day. */
-  isOwn(sha: string): boolean {
-    return this.#uploaded(sha) !== null;
+  /** What this device uploaded in the last day: a file, or bytes that are only a part of one. */
+  own(sha: string): 'file' | 'part' | null {
+    const u = this.#upload(sha);
+    if (u === null) return null;
+    return u.isPart === true ? 'part' : 'file';
   }
 
   /** To read it. */
@@ -83,9 +86,15 @@ export class Files {
       : null;
   }
 
-  #uploaded(sha: string): Held | null {
+  #upload(sha: string): Upload | null {
     const u = readMeta<Upload | null>(this.#r, uploadKey(this.#deviceId, sha), null);
-    return u !== null && this.#now - u.at < SWEEP_AGE_MS ? { mediaType: u.mediaType } : null;
+    return u !== null && this.#now - u.at < SWEEP_AGE_MS ? u : null;
+  }
+
+  /** A part is no file, so it can be joined and neither read nor named. */
+  #uploaded(sha: string): Held | null {
+    const u = this.#upload(sha);
+    return u === null || u.isPart === true ? null : { mediaType: u.mediaType };
   }
 
   #shown(sha: string, counts: (threadId: string) => boolean, only: string | null): Held | null {
@@ -109,24 +118,60 @@ export class Files {
   }
 }
 
-type Upload = { mediaType: string; at: number };
+type Upload = { mediaType: string; at: number; isPart?: boolean };
 const uploadKey = (deviceId: string, sha: string): `blob_upload:${string}` =>
   `blob_upload:${deviceId}:${sha}`;
 
-/** Remembers whose upload it was, for as long as an unused file is kept. */
+/** The parts of ten files of the largest size, which is what a device sends at once. */
+export const MAX_PART_BYTES = 10 * MAX_BLOB_BYTES;
+
+/** Remembers whose upload it was, for as long as an unused file is kept. A file stays one when it comes as a part too. */
 export function noteUpload(t: Tx, u: { deviceId: string; sha256: string } & Upload): void {
   forgetUploads(t, u.at);
-  writeMeta(t, uploadKey(u.deviceId, u.sha256), { mediaType: u.mediaType, at: u.at }, u.at);
+  const key = uploadKey(u.deviceId, u.sha256);
+  const before = u.isPart === true ? readMeta<Upload | null>(t, key, null) : null;
+  const isFile = before !== null && before.isPart !== true;
+  const isPart = u.isPart === true && !isFile;
+  const mediaType = isFile ? before.mediaType : u.mediaType;
+  writeMeta(t, key, { mediaType, at: u.at, ...(isPart ? { isPart } : {}) }, u.at);
 }
 
-/** What this device no longer needs. Gives those that nobody else has brought and nothing refers to. */
-export function letGoOf(t: Tx, deviceId: string, names: readonly string[]): string[] {
-  return [...new Set(names)].filter((sha) => {
-    t.prepare('DELETE FROM meta WHERE key = ?').run([uploadKey(deviceId, sha)]);
+/** Parts that this device no longer needs. Gives those that nobody else has brought or has as a file. */
+export function letGoOf(t: Tx, deviceId: string, parts: readonly string[]): string[] {
+  return [...new Set(parts)].filter((sha) => {
+    const own = t
+      .prepare("DELETE FROM meta WHERE key = ? AND json_extract(value, '$.isPart') = 1")
+      .run([uploadKey(deviceId, sha)]);
+    if (own.changes === 0) return false;
     const others = t.prepare("SELECT 1 FROM meta WHERE key GLOB 'blob_upload:*:' || ? LIMIT 1").get([sha]);
-    const row = t.prepare('SELECT refs FROM blobs WHERE sha256 = ?').get([sha]);
-    return others === undefined && Number(row?.['refs'] ?? 1) === 0;
+    const alone = t
+      .prepare('SELECT 1 FROM blobs WHERE sha256 = ? AND refs = 0 AND media_type = ?')
+      .get([sha, PART_TYPE]);
+    return others === undefined && alone !== undefined;
   });
+}
+
+/** The oldest parts of a device that has more of them here than it may, as of files that it never joined. */
+export function partsTooMany(t: Tx, deviceId: string, most = MAX_PART_BYTES): string[] {
+  const start = uploadKey(deviceId, '');
+  const rows = t
+    .prepare(
+      `SELECT sha256 FROM (
+         SELECT b.sha256, sum(b.size) OVER (ORDER BY m.value ->> 'at' DESC, m.rowid DESC) AS n
+         FROM meta m JOIN blobs b ON b.sha256 = substr(m.key, ?1)
+         WHERE m.key GLOB ?2 AND json_extract(m.value, '$.isPart') = 1) WHERE n > ?3`,
+    )
+    .all([start.length + 1, `${start}*`, most]);
+  return letGoOf(
+    t,
+    deviceId,
+    rows.map((r) => String(r['sha256'])),
+  );
+}
+
+export function eraseAll(blobs: Pick<BlobStore, 'erase'>, t: Tx, names: readonly string[]): void {
+  const all = new Set(names);
+  if (all.size > 0) blobs.erase(t, (sha) => all.has(sha));
 }
 
 export function forgetUploads(t: Tx, now: number): void {

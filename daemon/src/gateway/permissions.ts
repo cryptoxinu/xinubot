@@ -114,6 +114,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /resume': 'key',
   // Blobs stand with the read routes in the table of L02, uploads included.
   'POST /blobs': 'read',
+  'POST /blobs/parts': 'read',
   'POST /blobs/join': 'read',
   'GET /blobs/{sha}': 'read',
   'POST /push/register': 'write',

@@ -2713,6 +2713,7 @@ export interface BlobAnswer {
 
 export interface JoinBlobs {
   sha256: Sha256;
+  size: number;
   parts: Sha256[];
   mediaType: string;
 }

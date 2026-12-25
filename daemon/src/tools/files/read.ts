@@ -1,6 +1,7 @@
 import { extname } from 'node:path';
 import type { Labels, Origin } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import { PART_TYPE } from '../../store/blob-rows.ts';
 import { tailOf } from '../cut.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
 import { readBlob } from '../stored.ts';
@@ -50,7 +51,11 @@ async function onDisk(p: FileParts, path: string, ctx: ToolContext): Promise<Byt
 async function kept(p: FileParts, digest: string, ctx: ToolContext): Promise<Bytes> {
   const row = p
     .store()
-    .readTx((r) => r.prepare('SELECT size, origin, labels FROM blobs WHERE sha256 = ?').get([digest]));
+    .readTx((r) =>
+      r
+        .prepare('SELECT size, origin, labels FROM blobs WHERE sha256 = ? AND media_type <> ?')
+        .get([digest, PART_TYPE]),
+    );
   const labels = row === undefined ? null : (JSON.parse(String(row['labels'])) as Labels);
   if (row === undefined || labels === null || labels.spaces.some((s) => s !== ctx.space))
     throw new XinuError('not_found', 'there is no such file in this conversation');

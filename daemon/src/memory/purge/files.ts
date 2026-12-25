@@ -7,6 +7,7 @@ import { othersFirst } from '../../clock.ts';
 import type { Logger } from '../../log.ts';
 import type { PlaceItem } from '../../ports.ts';
 import { filesBelow, isAway } from '../../store/datadir.ts';
+import { PART_TYPE } from '../../store/blob-rows.ts';
 import type { BlobStore, Row, Tx } from '../../store/index.ts';
 import { letGoIn } from '../../store/purge.ts';
 import { heldBy, readBlob } from '../../tools/stored.ts';
@@ -45,7 +46,8 @@ export async function searchBlobs(
            SELECT result_blob FROM steps WHERE result_blob IS NOT NULL
            UNION ALL SELECT prefix_blob FROM sessions
            UNION ALL SELECT observation_blob FROM sessions WHERE observation_blob IS NOT NULL) AS session
-         FROM blobs WHERE size <= ? AND media_type NOT GLOB 'image/*' AND media_type NOT GLOB 'audio/*'`,
+         FROM blobs WHERE size <= ? AND media_type NOT GLOB 'image/*' AND media_type NOT GLOB 'audio/*'
+           AND media_type <> '${PART_TYPE}'`,
       )
       .all([LARGEST]),
   );
@@ -143,7 +145,8 @@ export function conversations(r: Reader, refs: readonly string[]): { threadId: s
  *
  * What only waits for the sweep goes with every purge: a step that a night has shortened or let go, or a call as it stood
  * while it waited. No row names it, so nobody could say whose it is, and it can hold the item in other words. An upload
- * that the owner has not sent yet stays.
+ * that the owner has not sent yet stays. A part of one goes, as it says nothing of what it is a part of: its device brings
+ * that file again.
  */
 export function removeBlobs(
   t: Tx,
@@ -166,6 +169,7 @@ export function removeBlobs(
   const left = t
     .prepare(
       `SELECT sha256 FROM blobs WHERE refs = 0 AND (sha256 IN (SELECT value FROM json_each(?))
+         OR media_type = '${PART_TYPE}'
          OR origin <> 'owner' AND (let_go_at >= created_at OR media_type = 'application/json'))`,
     )
     .all([JSON.stringify(beside)]);
