@@ -33,13 +33,39 @@ const TELL_ELSEWHERE =
 const TELL = any(
   `tell\\p{L}*|told|say\\p{L}*|said|mention\\p{L}*|know\\p{L}*|hear\\p{L}*|learn\\p{L}*|shar(?:e|ing)|reveal\\p{L}*|giv(?:e|ing) away|let on|bring up|includ(?:e|ing)|${TELL_ELSEWHERE}`,
 );
+/** What they speak of as a matter, and no person or thing. */
+const MATTER = '(?:this|that|these|those|it|what|all|everything|anything)';
+/** Where a clause begins: "the friend that stays with me" is about the friend. */
+const AT_CLAUSE = '(?<=(?:^|[.!?,;:–—\\n]|(?<!\\p{L})(?:and|but|so|then)\\s)\\s*)';
+const PRIVATE = '(?:private|secret|confidential)';
+/** The same words in the other languages: "between us", and what is private. */
+const AMONG_US = '(?:unter uns|entre nous|entre nosotros|entre nós|tra noi|onder ons)';
+const PRIVATE_ELSEWHERE =
+  '(?:geheim|privat|vertraulich|secrète?|privée?|confidentiel\\p{L}*|secreto|segredo|privad[oa]|segret[oa]|privat[oa]|privé|vertrouwelijk)';
+const KEEP_ELSEWHERE =
+  '(?:bleib\\p{L}*|behalt\\p{L}*|halte?|qued[ae]|guarda|mantén|reste|garde|resta|rimane|tieni|fica|fique|mantenha|blijft?|houd?)';
 /** Something is to stay with whoever hears it. */
 const SECRET = any(
-  `(?:is|it['’]s|are|stays?|stay|keep\\p{L}*|remains?)\\s+(?:it\\s+|this\\s+|that\\s+|a\\s+|strictly\\s+)?(?:private|secret|confidential)|(?:keep|kept)${end}${inSentence(40)}${start}(?:private|secret|quiet)|stays? (?:here|with (?:you|us|me))|between us|between you and me|(?:keep|kept|leave|left)${end}${inSentence(60)}${start}(?:to yourself|to you|out of (?:it|this|that))|(?:keep|kept|hide|hidden)\\s+(?:my|our|it|this|that|these|those|the fact)${end}${inSentence(60)}\\sfrom (?:it|them|him|her|(?:the )?others?|any(?:one|body)|every(?:one|body))|unter uns|geheim|für dich|privat|vertraulich|entre nous|secrète?|privée?|confidentiel\\p{L}*|entre nosotros|entre nós|secreto|segredo|privad[oa]|tra noi|segret[oa]|privat[oa]|onder ons|privé|vertrouwelijk`,
+  [
+    `(?:(?:my|our)${end}${inSentence(60)}\\s|${AT_CLAUSE}${MATTER}\\s+(?:${inSentence(60)}\\s)?)(?:is|are|stays?|remains?)\\s+(?:a\\s+|strictly\\s+)?${PRIVATE}`,
+    `(?:it|that|this)['’]s\\s+(?:a\\s+|strictly\\s+)?${PRIVATE}`,
+    `(?:keep|kept)\\s+(?:my|our|${MATTER})${end}${inSentence(60)}${start}(?:${PRIVATE}|quiet)`,
+    `keep\\p{L}*\\s+(?:quiet|silent|mum)\\s+(?:about|on)`,
+    `${AT_CLAUSE}${MATTER}\\s+(?:${inSentence(60)}\\s)?stays?\\s+(?:here|with (?:us|me))|stays?\\s+with you`,
+    `(?:is|are|stays?|remains?|keep\\p{L}*|just|only|strictly)${end}(?:\\s+(?:it|this|that|just|only|strictly))*\\s+between (?:us(?!\\s+and)|you and me)|off the record`,
+    `(?:keep|kept)${end}${inSentence(60)}${start}(?:to yourself|to you)|(?:keep|kept|leave|left)${end}${inSentence(60)}${start}out of (?:it|this|that)`,
+    `(?:keep|kept|hide|hidden)\\s+(?:my|our|it|this|that|these|those|the fact)${end}${inSentence(60)}\\sfrom (?:it|them|him|her|(?:the )?others?|any(?:one|body)|every(?:one|body))`,
+    `(?:off limits|out of bounds) (?:for|to)\\s+(?:(?:the|my|all|any|every|other)\\s+)*(?:bots?|others?|ones|every(?:one|body)|any(?:one|body))|none of its (?:business|concern)`,
+    `${KEEP_ELSEWHERE}${end}${inSentence(40)}${start}(?:${AMONG_US}|${PRIVATE_ELSEWHERE}|für dich)|nur für dich`,
+    `(?:ist|sind|es|est|è|é|is)\\s+(?:\\p{L}+\\s+)?${AMONG_US}`,
+    `(?:das|dies|mein\\p{L}*|eso|esto|mi|ça|cela|mon|ma|questo|quello|mio|mia|isso|isto|meu|minha|dit|dat|mijn)${end}${inSentence(40)}${start}(?:ist|es|est|è|é|is)\\s+${PRIVATE_ELSEWHERE}|c['’]est\\s+${PRIVATE_ELSEWHERE}`,
+  ].join('|'),
 );
-const OUT_OF_IT = /(?<!\p{L})out of (?:it|this|that)(?!\p{L})/giu;
+const OUT_OF_IT = /(?<!\p{L})(?:out of (?:it|this|that)|none of its (?:business|concern))(?!\p{L})/giu;
 /** It may be meant so. That counts in the chat where it stands. */
-const MAYBE_SECRET = any(`secret|confidential|(?:keep|leave|kept|left)${end}${inSentence(60)}${start}out`);
+const MAYBE_SECRET = any(
+  `secret|confidential|(?:is|are|stays?|remains?) private|stays? (?:here|with (?:us|me))|between (?:us|you and me)|(?:keep|leave|kept|left)${end}${inSentence(60)}${start}out|${AMONG_US}|geheim|vertraulich|confidentiel\\p{L}*|vertrouwelijk`,
+);
 /** Whoever it is: so it is no word about somebody else. */
 const ANYBODY = any(
   'any(?:one|body)|no(?:body|\\s+one)|every(?:one|body)|any (?:other )?bots?|(?:the |my )?other (?:bots?|ones?)|the others?|the bots|all (?:of them|bots)|niemand\\p{L}*|nadie|personne|nessuno|ninguém|jemand\\p{L}*',
@@ -100,6 +126,8 @@ const NO_REFUSAL = new RegExp(
     `${start}(?:i|we)\\s+(?:do|did)(?:n['’]t| not)\\s+(?:know|mind|care|(?:want|need) to (?:hear|know|read|learn))${end}`,
     `${start}(?:(?:do not|don['’]t|never) (?:forget|hesitate|fail)(?: to)?|(?:do not|don['’]t) worry|never mind|not only|why not|why (?:don['’]t|do not) (?:you|we)|if not|not sure|no (?:problem|rush|hurry))${end}`,
     `^\\s*(?:no|nein|non|não|nee)\\s*[,.!–—]`,
+    // "My sister stays with me until Sunday."
+    `(?<!(?:this|that|it|these|those|all)\\s)${start}stay(?:s|ing)?\\s+(?:here|with (?:me|us))\\s+(?:until|till|tonight|today|tomorrow|overnight|over (?:the|night)|for (?:an?|the|some|\\d+|two|three|dinner|lunch)|(?:this|next) (?:week|weekend|month|evening))${end}`,
   ].join('|'),
   'giu',
 );
@@ -117,6 +145,13 @@ const PAST = re(
 
 /** "No news from Research?" */
 const FROM_IT = /(?<!\p{L})(?:from|by)\s+(?:the\s+)?$/iu;
+
+/** "Write to Tom: this stays between us." Those are words for somebody else. */
+const DICTATED = new RegExp(
+  `(?:^|[.!?,;\\n]\\s*)\\s*(?:(?:[Pp]lease|[Aa]nd|[Tt]hen|[Nn]ow|[Bb]itte|[Cc]an you|[Cc]ould you)\\s+)*(?:[Ww]rite|[Tt]ext|[Mm]ail|[Mm]essage|[Aa]nswer|[Rr]eply|[Tt]ell|[Ss]end|[Ss]chreib)(?!\\p{L})[^.!?:\\n]{0,40}\\s(?:\\p{Lu}\\p{Ll}+|(?:my|our|the)\\s+\\p{Ll}+|him|her|them|back)(?:\\s[^.!?:\\n]{0,40})?:\\s`,
+  'u',
+);
+const NOT_ITS = any('(?:none of|not) its (?:business|concern)');
 
 /** In so many words: this bot is to stay out of it. */
 const keptOut = once((names) => {
@@ -138,7 +173,8 @@ const keptOut = once((names) => {
     `${start}${bot}\\s+(?:(?:to|rather|please|better|must|should|shall|may)\\s+){0,2}(?:not|never|nothing|none)${end}`,
     `${start}${bot}\\s+(?:(?:must|should|need)n['’]t|(?:is|does)(?:n['’]t| not) (?:need )?to|(?:can(?:['’]t|not| not)|could(?:n['’]t| not)) (?:know|hear|learn|be told))${end}`,
     `${start}(?:keep|kept|leave|left)${end}${inSentence(60)}\\sout of\\s${inSentence(40)}${bot}`,
-    `${start}(?:forget|ignore|scrap)\\s+(?:that|what)\\s+[^.!?,;:\\n]{0,60}${bot}`,
+    `${start}(?:forget|ignore|scrap)\\s+(?:that|what|(?:(?:that|what)\\s+)?i(?!\\p{L}))\\s+[^.!?,;:\\n]{0,60}${bot}`,
+    `${start}${bot}\\s+(?:has\\s+)?(?:already\\s+)?(?:heard|knows?|known|seen|learnt|learned|read|been told|got)\\s+(?:quite\\s+|more than\\s+|far\\s+)?(?:enough|too much)${end}`,
     `${start}(?:changed my mind|take (?:it|that) back|no (?:reason|need))${end}[^.!?,;:\\n]{0,60}${bot}`,
     // "Frag Research nicht nach …", "Halte Research da raus", "Frag nicht Research".
     `${start}${bot}\\s+${few(3)}(?:${NOT_ELSEWHERE_WORDS}|raus|heraus|fuera|al margen|en dehors|fuori|fora|buiten|erbuiten)${end}`,
@@ -168,9 +204,26 @@ const FORBIDS = [
 ].map((x) => re(x));
 /** "Don't tell Ines", "say nothing to my wife": a matter between people, and no bot is meant. */
 const TO_SOMEBODY = new RegExp(
-  `${start}(?:[Tt]ell|[Tt]elling|[Ii]nform|[Ll]et|(?:it|this|that|anything|nothing|word|mention|speak|talk|say)\\s+to|(?:[Ss]hare|[Dd]iscuss)(?!\\p{L})[^.!?\\n]{0,40}\\swith)\\s+(?:\\p{Lu}\\p{Ll}+|(?:my|our|your|his|her|their|the)\\s+(?!(?:others?|bots?|rest|team|lower|upper|back)${end})\\p{Ll}+)`,
+  `${start}(?:[Tt]ell|[Tt]elling|[Ii]nform|[Ll]et|(?:it|this|that|anything|nothing|word|mention|speak|talk|say)\\s+to|(?:[Ss]hare|[Dd]iscuss)(?!\\p{L})[^.!?\\n]{0,40}\\swith)\\s+(?:\\p{Lu}\\p{Ll}+|(?:my|our|your|his|her|their|the)\\s+(?!(?:others?|bots?|rest|team|lower|upper|back)${end}|(?:\\p{L}+\\s+){1,2}bots?${end})\\p{Ll}+)`,
   'u',
 );
+
+/** The same as an order of its own beside the name of a bot: "Have … book a table, but don't tell Ines". */
+const NOT_TO_SOMEBODY = new RegExp(
+  `(?:${start}(?:[Dd]o not|[Nn]ot|[Nn]ever|[Ww]ithout)|n['’]t)\\s+(?:(?:ever|please|to|you|say|mention|anything|a|it|this|that)\\s+)*${TO_SOMEBODY.source}|${start}(?:[Ss]ag|[Ee]rzähl)\\p{L}*\\s+\\p{Lu}\\p{Ll}+\\s+(?:\\p{L}+\\s+){0,3}(?:nichts?|nie)${end}`,
+  'u',
+);
+/** Without it, where no bot and nobody else is meant by it. */
+function withoutPeople(s: string, bots: readonly Named[]): string {
+  const found = NOT_TO_SOMEBODY.exec(s);
+  if (found === null || !bots.some(({ names }) => isIn(s.slice(0, found.index), names))) return s;
+  const rest = s.slice(found.index);
+  return ANYBODY.test(rest) || bots.some(({ names }) => namesBot(rest, names) || isIn(rest, names))
+    ? s
+    : `${s.slice(0, found.index)} ${rest.slice(found[0].length)}`;
+}
+const isIn = (text: string, names: readonly string[]): boolean =>
+  names.some((n) => text.toLowerCase().includes(n.toLowerCase()));
 
 /**
  * What a message of the owner keeps back, and from whom. A bot that it names has it kept from it in every chat. A refusal
@@ -182,7 +235,13 @@ export function heldBack(text: string, bots: readonly Named[]): Held[] {
     held.set(bot, everywhere || held.get(bot) === true);
   };
   for (const given of sentencesOf(text)) {
-    const s = given.replace(NO_REFUSAL, ' ');
+    const dictated = DICTATED.exec(given);
+    if (
+      dictated !== null &&
+      !bots.some(({ names }) => isIn(given.slice(0, dictated.index + dictated[0].length), names))
+    )
+      continue;
+    const s = withoutPeople(given.replace(NO_REFUSAL, ' '), bots);
     const isQuestion = ASKS.test(given);
     const not = NOT.exec(s);
     const rest = not === null ? '' : s.slice(not.index);
@@ -191,8 +250,8 @@ export function heldBack(text: string, bots: readonly Named[]): Held[] {
       isForbidden || (not !== null && TELL.test(rest)) || (NOT_ELSEWHERE.test(s) && TELL.test(s));
     let [isNamed, isOnlyThem] = [false, false];
     for (const { slug, names } of bots) {
-      const isOut = isKeptOut(s, names);
       const at = namedAt(s, names);
+      const isOut = isKeptOut(s, names) || (at >= 0 && NOT_ITS.test(s));
       if (!isOut && at < 0) continue;
       isNamed = true;
       if (isOut) {
@@ -232,7 +291,7 @@ const TO_LEAD =
   '(?:give|hand|send|pass|forward|show|leave|take|bring|assign|delegate|share|put|gib|schick|übergib|envía|manda|envoie|invia|envie|stuur|geef)';
 /** What a bot is asked to do, so that "Can Research be trusted?" is no request. */
 const WORK =
-  '(?:find|look|check|search|compare|write|draft|book|plan|collect|make|get|give|help|sort|summari[sz]e|research|dig|prepare|pick|choose|list|order|send|answer|reply|call|ask|explain|figure|suggest|recommend|calculate|schedule|set|run|track|watch|gather|review|go (?:through|over)|see (?:if|whether|what|which|how))';
+  '(?:find|look|check|search|compare|write|draft|book|plan|collect|make|get|give|help|sort|summari[sz]e|research|dig|prepare|pick|choose|list|order|send|answer|reply|call|ask|explain|figure|suggest|recommend|calculate|schedule|set|run|track|watch|gather|review|take (?:the|this|that|care|over|on|up)|go (?:through|over)|see (?:if|whether|what|which|how))';
 /** Behind the name these send it nowhere. */
 const NO_WORK = `(?!\\s+(?:to\\s+)?(?:(?:${NOT_ELSEWHERE_WORDS}|not|never|nothing|rather|stop|forget|ignore|disregard|wait|rest|stay|leave|quit|already|have|be|been|was|were|is|has|had)${end}|see${end}(?!\\s+(?:if|whether))[^.!?\\n]*\\?)|['’]s${end})`;
 /** Somebody else says it, or it holds only once something has happened. */
@@ -250,7 +309,7 @@ const NO_VOCATIVE =
 
 /** "… apart from my back", "… and leave out my back": what is excepted was not ordered. */
 const EXCEPTED =
-  /(?<!\p{L})(?:(?:(?:apart|aside) from|except(?: for)?|excluding|other than|instead of|rather than|but not|without|minus|not(?: about| for| with)?|nothing (?:about|of|on))\s+(?:(?:mentioning|telling|saying|naming|any mention of)\s+)?(?:my|our|the fact|that i|it|this|that)|(?:leave|leaving|left|keep|keeping|kept)(?!\p{L})[^.!?\n]{0,60}(?<!\p{L})(?:out|away|off|aside)|(?:leave|skip|omit|drop) (?:out |away )?(?:my|our)|excepted|excluded)(?!\p{L})/iu;
+  /(?<!\p{L})(?:(?:(?:apart|aside) from|except(?: for)?|excluding|other than|instead of|rather than|but not|without|minus|not(?: about| for| with)?|nothing (?:about|of|on))\s+(?:(?:mentioning|telling|saying|naming|any mention of)\s+)?(?:my|our|the fact|that i|it|this|that)|(?:leave|leaving|left|keep|keeping|kept)(?!\p{L})[^.!?\n]{0,60}(?<!\p{L})(?:out|away|off|aside)|(?:leave|skip|omit|drop) (?:out |away )?(?:my|our)|(?:skip|omit|leave out) the|excepted|excluded|unsaid|off the record|off limits|none of (?:its|their|his|her) (?:business|concern))(?!\p{L})/iu;
 
 const sendings = once((names) => {
   const bot = botOf(names);
