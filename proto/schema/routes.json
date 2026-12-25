@@ -2651,6 +2651,9 @@
       "response": { "x-json": true }
     },
     "GET /models/usage": { "auth": "device", "mutation": false, "response": { "x-json": true } },
+    "GET /runtime/status": { "auth": "device", "mutation": false, "response": { "x-json": true } },
+    "POST /runtime/install": { "auth": "device", "mutation": false, "response": { "x-json": true } },
+    "POST /runtime/login/{account}": { "auth": "device", "mutation": false, "response": { "x-json": true } },
     "GET /health": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/HealthAnswer" } },
     "POST /pause": {
       "auth": "device",

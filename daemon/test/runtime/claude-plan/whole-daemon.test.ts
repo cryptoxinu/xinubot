@@ -1,0 +1,341 @@
+/**
+ * The `claude-plan` lane through the WHOLE daemon (real gateway, planner, worker, executor, policy, store, history),
+ * with only the vendor program scripted at the transport ({@link planDaemon}). This file is the ground truth for the
+ * round-B audit: each `audit N*` test holds a defect the audit found, and fails until that defect is fixed.
+ */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { ApprovalCard, Json } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
+import type { SdkMessage } from '../../../src/runtime/claude-plan/transport.ts';
+import { factsOf, fakeTool, words } from '../../support/tool-start.ts';
+import { typed } from '../../support/temp-store.ts';
+import { until } from '../../support/model-lab.ts';
+import type { Step } from '../../support/plan-daemon.ts';
+import { filler } from '../../support/loop-lab.ts';
+import { SECOND } from '../../support/two-models.ts';
+import {
+  type ProbeSession,
+  answers,
+  callsTool,
+  planDaemon,
+  resultOk,
+  say,
+} from '../../support/plan-daemon.ts';
+
+/** The text the child was handed when a session opened: its first pushed user message. */
+const handoverOf = (s: ProbeSession): string =>
+  (s.pushed[0]?.message.content ?? []).flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('\n');
+
+test('harness: a plain turn runs on the forced lane and is answered', async (t) => {
+  const d = await planDaemon(t, [answers('Hello there.')]);
+  const runId = (await d.phone.send(await d.thread(), 'Hi'))['runId'] as string;
+  assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-10).join(''));
+  const said = d.rows("SELECT blocks FROM messages WHERE role = 'bot'");
+  assert.equal(said.length, 1);
+  assert.match(String(said[0]?.['blocks']), /Hello there\./);
+  // The run truly went to the subscription lane, not native.
+  assert.equal(d.rows('SELECT lane FROM runs')[0]?.['lane'], 'runtime');
+  assert.equal(d.probe.sessions.length, 1, 'one child session opened for the one turn');
+});
+
+/** Turn the one account into a plan sign-in at the `claude` program, so the planner can select the subscription lane. */
+function makePlanSignIn(d: Awaited<ReturnType<typeof planDaemon>>): string {
+  const account = String(d.rows('SELECT id FROM accounts')[0]?.['id']);
+  d.store.tx((tx) =>
+    tx.prepare('UPDATE accounts SET config = ? WHERE id = ?').run([
+      JSON.stringify({
+        provider: {
+          slug: 'fake',
+          kind: 'plan_login',
+          runtime: 'claude',
+          models: [{ id: 'main', contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] }],
+        },
+      }),
+      account,
+    ]),
+  );
+  return account;
+}
+
+// audit N1: the planner selects the subscription lane for a bot whose model is a plan sign-in proven plan-safe to bill
+// (plan on, overage off). Here the lane is NOT forced; the real planner gate chooses it, reading the lane's own billing
+// (the default plan-safe reader). What "plan-safe" means for a signed statement is proven in `billing.test.ts`.
+test('audit N1: a plan sign-in proven plan-safe runs on the runtime lane, not native', async (t) => {
+  const d = await planDaemon(t, [answers('From the plan.')], {
+    force: false,
+    native: [{ events: [{ text: 'From an endpoint.' }, { stop: 'end' }] }],
+  });
+  makePlanSignIn(d);
+  const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
+  await d.settled(runId);
+  assert.equal(
+    d.rows('SELECT lane FROM runs WHERE id = ?', runId)[0]?.['lane'],
+    'runtime',
+    'a plan sign-in proven plan-only is answered on the subscription lane',
+  );
+});
+
+// LN-4: when the login is not proven plan-safe (the lane's billing reader says so — unsigned, or silent on overage, or
+// overage on), the lane-choose gate reads the SAME reader admission uses and keeps the run off the plan lane, so it
+// falls to the native lane with its next model rather than being started on the plan and failing admission. Which
+// statements count as plan-safe is exercised against the real signed-entry reader in `billing.test.ts`.
+test('LN-4: a plan sign-in that is not proven plan-safe runs on the native lane, not the plan lane', async (t) => {
+  const d = await planDaemon(t, [answers('From the plan.')], {
+    force: false,
+    billing: () => ({ planOnly: false, overageEnabled: false }),
+    native: [{ events: [{ text: 'From an endpoint.' }, { stop: 'end' }] }],
+  });
+  makePlanSignIn(d);
+  const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
+  await d.settled(runId);
+  assert.equal(
+    d.rows('SELECT lane FROM runs WHERE id = ?', runId)[0]?.['lane'],
+    'native',
+    'an unproven plan login is kept off the subscription lane',
+  );
+});
+
+// audit N2: an action the owner approves must run once, after the yes, and hand its result to the child.
+test('audit N2: an approved action runs after the owner says yes', async (t) => {
+  const payload = new TextEncoder().encode('See you at noon');
+  const post = fakeTool(
+    'post',
+    { send: { effect: 'external_effect' } },
+    { facts: () => Promise.resolve(factsOf({ target: { to: 'the board' }, payload })) },
+  );
+  const d = await planDaemon(t, [callsTool('post', 'send', { text: 'hi' }), answers('It is sent.')], {
+    tools: [post],
+  });
+  assert.equal(await d.ask(await d.thread(), 'Tell them.'), 'needs_owner', d.lines.slice(-10).join(''));
+  assert.equal(post.ran.length, 0, 'nothing runs before the yes');
+  const [card] = d.rows("SELECT body FROM cards WHERE kind = 'approval' AND state = 'open'");
+  assert.equal((JSON.parse(String(card?.['body'])) as ApprovalCard).payload, 'See you at noon');
+
+  const ended = await d.settled(await d.approve(), 'needs_owner');
+  assert.equal(ended, 'succeeded', d.lines.slice(-10).join(''));
+  assert.equal(post.ran.length, 1, 'the effect runs exactly once after approval');
+  assert.deepEqual(
+    d.rows('SELECT state FROM actions').map((r) => r['state']),
+    ['confirmed'],
+  );
+});
+
+// audit N3: a tool call and its result belong in the history, so a later session is told the tool ran.
+test('audit N3: a later session is handed over the earlier tool call', async (t) => {
+  const lookup = fakeTool('lookup', { find: { does: () => words('the answer is 42') } });
+  const d = await planDaemon(
+    t,
+    [
+      callsTool('lookup', 'find', { text: 'q' }, [say('Looked it up.'), resultOk()]),
+      answers('Anything else?'),
+    ],
+    { tools: [lookup] },
+  );
+  const threadId = await d.thread();
+  assert.equal(await d.ask(threadId, 'Look it up.'), 'succeeded', d.lines.slice(-10).join(''));
+  assert.equal(await d.ask(threadId, 'Thanks.'), 'succeeded', d.lines.slice(-10).join(''));
+
+  assert.equal(d.probe.sessions.length, 2, 'each message opened its own fresh session');
+  const handover = handoverOf(d.probe.sessions[1] as ProbeSession);
+  assert.match(handover, /used a tool/, 'the second session is told the earlier tool call happened');
+  assert.match(handover, /lookup/, 'and which tool it was');
+});
+
+// audit N6: the system prompt and tool descriptions pass the same outbound filter as the native lane.
+test('audit N6: a secret in a tool description is redacted before it reaches the child', async (t) => {
+  const secret = 'sk-ant-api03-SECRETSECRETSECRETSECRET1234';
+  const leaky = fakeTool('leaky', { peek: {} }, { description: `A tool. Example key ${secret}` });
+  const d = await planDaemon(t, [answers('ok')], { tools: [leaky] });
+  assert.equal(await d.ask(await d.thread(), 'hi'), 'succeeded', d.lines.slice(-10).join(''));
+  const desc =
+    d.probe.lastOptions?.mcpServers['xinu']?.tools.find((x) => x.name === 'leaky')?.description ?? '';
+  assert.doesNotMatch(desc, /sk-ant/, 'the secret must not reach the child in a tool description');
+  assert.match(desc, /\[removed: api_key\]/, 'it is redacted like any other outbound text');
+});
+
+// audit N9: a reached plan limit sets a breaker, so the next message does not simply open another child.
+test('audit N9: a reached plan limit opens a breaker', async (t) => {
+  const resetsAt = Date.now() + 3_600_000;
+  const limited = (): Promise<SdkMessage[]> =>
+    Promise.resolve([
+      { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt } },
+      resultOk(),
+    ]);
+  const d = await planDaemon(t, [limited]);
+  const state = await d.ask(await d.thread(), 'Go.');
+  assert.equal(state, 'failed', `a reached limit ends the turn; got ${state}`);
+  const held = d.rows('SELECT provider, until FROM breakers');
+  assert.ok(held.length > 0, 'the limit is reported to a breaker so the next message is held back');
+  assert.ok(Number(held[0]?.['until']) > Date.now(), 'the breaker holds until the reset time');
+});
+
+// LN-6: a plan limit reached before anything was shown and before any tool ran must not lose the owner's message. The
+// same run continues on the native lane with the owner's next model, so the owner gets exactly one answer — from that
+// next model — and the plan sign-in is held at the breaker. (RED before the worker fallback.)
+test('LN-6: a plan limit before any output continues the same run on the native lane with the next model', async (t) => {
+  const resetsAt = Date.now() + 3_600_000;
+  const limited = (): Promise<SdkMessage[]> =>
+    Promise.resolve([
+      { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt } },
+      resultOk(),
+    ]);
+  const d = await planDaemon(t, [limited], {
+    force: false,
+    signIns: [{ ...SECOND, role: 'primary' }],
+    native: [{ expect: { provider: 'other' }, events: [{ text: 'From your next model.' }, { stop: 'end' }] }],
+  });
+  makePlanSignIn(d);
+  const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
+  assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-12).join(''));
+  // Exactly one answer, from the native next model — the plan message was neither lost nor answered twice.
+  const said = d.rows("SELECT blocks FROM messages WHERE role = 'bot' AND run_id = ?", runId);
+  assert.equal(said.length, 1, `exactly one answer; got ${said.length}`);
+  assert.match(String(said[0]?.['blocks']), /From your next model\./);
+  assert.equal(
+    d.rows('SELECT lane FROM runs WHERE id = ?', runId)[0]?.['lane'],
+    'runtime',
+    'the run was planned on the plan lane',
+  );
+  assert.ok(d.rows('SELECT 1 AS n FROM breakers').length > 0, 'the plan limit held the sign-in at a breaker');
+});
+
+// audit N12: an attached picture reaches the child (the runtime builds a reader from the blob store).
+test('audit N12: an attached picture is passed to the child', async (t) => {
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'); // a PNG header, enough to be a blob
+  const blob = sha256Hex(png);
+  const d = await planDaemon(t, [answers('A nice picture.')]);
+  const threadId = await d.thread();
+  await d.phone.raw('POST', '/blobs', new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
+  const file = { type: 'attachment', blob, name: 'pic.png', mediaType: 'image/png', size: png.length };
+  const blocks = [...typed('Look at this'), { ...file, inputKind: 'attached' }] as unknown as Json;
+  const runId = (await d.phone.change('POST', `/threads/${threadId}/messages`, { blocks }))[
+    'runId'
+  ] as string;
+  assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-10).join(''));
+  const content = d.probe.sessions[0]?.pushed[0]?.message.content ?? [];
+  assert.ok(
+    content.some((c) => c.type === 'image'),
+    'the picture is sent to the child, not silently dropped',
+  );
+});
+
+// audit N7: an empty answer must not count as a silent success.
+test('audit N7: an empty answer does not pass as success', async (t) => {
+  const d = await planDaemon(t, [answers()]);
+  const runId = (await d.phone.send(await d.thread(), 'Well?'))['runId'] as string;
+  const state = await d.settled(runId);
+  assert.equal(state, 'failed', `an empty answer must not succeed; got ${state}`);
+});
+
+// audit N8: an owner stop uses the abort signal to end a turn still in flight (the 5 s/90 s deadlines
+// need a fake clock and are proven in the runtime unit tests, not here).
+test('audit N8: an owner stop aborts a turn still in flight', async (t) => {
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((r) => (release = r));
+  const stall: Step = async () => {
+    await gate;
+    return [resultOk()];
+  };
+  const d = await planDaemon(t, [stall]);
+  t.after(() => release());
+  const runId = (await d.phone.send(await d.thread(), 'Think hard.'))['runId'] as string;
+  await until('the turn is in flight', () => (d.probe.sessions[0]?.pushed.length ?? 0) > 0);
+  await d.phone.change('POST', `/runs/${runId}/cancel`, {});
+
+  const deadline = Date.now() + 2000;
+  let state = 'running';
+  while (Date.now() < deadline) {
+    state = (d.rows('SELECT state FROM runs WHERE id = ?', runId)[0]?.['state'] as string | undefined) ?? '';
+    if (state !== 'running' && state !== 'queued') break;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  assert.equal(state, 'cancelled', `the owner stop must abort the in-flight turn promptly; got ${state}`);
+});
+
+// LN-7: a lost sign-in puts up one sign_in card for the owner, and the next good answer clears it.
+test('LN-7: a lost sign-in shows a sign_in card, and a later good answer clears it', async (t) => {
+  const authFail: Step = () =>
+    Promise.resolve([
+      { type: 'assistant', message: { content: [] }, error: 'authentication_failed' },
+      resultOk({ is_error: true }),
+    ]);
+  const d = await planDaemon(t, [authFail, answers('Signed in and working.')]);
+  const thread = await d.thread();
+  await d.ask(thread, 'Hi');
+  const open = d.rows("SELECT state FROM cards WHERE kind = 'sign_in'");
+  assert.equal(open.length, 1, 'exactly one sign_in card went up for the lost sign-in');
+  assert.equal(open[0]?.['state'], 'open');
+  // The owner tries again and the plan answers: the mark must clear, not stand as a dead card.
+  await d.ask(thread, 'Try again');
+  const after = d.rows("SELECT state FROM cards WHERE kind = 'sign_in'");
+  assert.equal(after.length, 1, 'no second card was piled up');
+  assert.equal(after[0]?.['state'], 'superseded', 'the sign_in card is cleared on the next good answer');
+});
+
+// LN-7 (rest): a sign-in is lost for the account, not for one talk. Two talks on the same sign-in must not each raise a
+// card; one card stands for the account, and a good answer in either talk clears it, wherever it sits.
+test('LN-7: a second talk on the same lost sign-in raises no second card, and either talk clears the one card', async (t) => {
+  const authFail: Step = () =>
+    Promise.resolve([
+      { type: 'assistant', message: { content: [] }, error: 'authentication_failed' },
+      resultOk({ is_error: true }),
+    ]);
+  const d = await planDaemon(t, [authFail, authFail, answers('Signed in and working.')]);
+  const one = await d.thread();
+  const two = await d.thread();
+  await d.ask(one, 'Hi from the first talk');
+  await d.ask(two, 'Hi from the second talk');
+  const open = d.rows("SELECT thread_id, state FROM cards WHERE kind = 'sign_in' AND state = 'open'");
+  assert.equal(open.length, 1, 'one card for the account, though two talks met the same lost sign-in');
+  const where = String(open[0]?.['thread_id']);
+  assert.equal(where, one, 'the card sits in the talk that first met the lost sign-in');
+  // A good answer in the OTHER talk clears the one card, wherever it sits — the sign-in is good again for the account.
+  await d.ask(two, 'Try again');
+  const after = d.rows("SELECT state FROM cards WHERE kind = 'sign_in'");
+  assert.equal(after.length, 1, 'still one card, not a new one');
+  assert.equal(
+    after[0]?.['state'],
+    'superseded',
+    'a good answer in the other talk clears the account’s card',
+  );
+});
+
+// audit N13: a provider signed "does not train" may receive a private result; it must not be withheld.
+test('audit N13: a private result is allowed for a provider signed as not training', async (t) => {
+  const vault = fakeTool('vault', { peek: { labels: { readsPrivate: true, returnsUntrusted: false } } });
+  const d = await planDaemon(t, [callsTool('vault', 'peek', { text: 'x' }, [say('Got it.'), resultOk()])], {
+    tools: [vault],
+  });
+  const state = await d.ask(await d.thread(), 'Peek the vault.');
+  assert.equal(
+    state,
+    'succeeded',
+    `the provider_entry is signed trains:no, so a private read is allowed; got ${state}`,
+  );
+  assert.equal(vault.ran.length, 1);
+});
+
+// N25 (LN-17): a history grown past the between-turns threshold is shortened by L05's compactor before the plan
+// child starts, so the handover carries a summarized opening — not the whole raw transcript cut only by characters.
+// The native lane does this inside its own loop; without the worker wiring the plan lane never compacts (goes RED).
+test('N25: an over-long history is compacted before the plan lane starts', async (t) => {
+  const d = await planDaemon(t, [answers('ok')]);
+  const thread = await d.thread();
+  // Each message is ~12k tokens of the estimate; a handful carries the stored history well past betweenTurns (40k).
+  for (let n = 1; n <= 6; n++) {
+    const state = await d.ask(thread, `turn ${n}: ${filler(12_000, `q${n}`)}`);
+    assert.equal(state, 'succeeded', `turn ${n}: ${d.lines.slice(-8).join('')}`);
+  }
+  // A compaction session was opened for this thread: proof the compactor ran before a plan start, not a bare char-cut.
+  const reasons = d
+    .rows('SELECT reason FROM sessions WHERE thread_id = ? ORDER BY id', thread)
+    .map((r) => String(r['reason']));
+  assert.ok(reasons.includes('compaction'), `expected a compaction session; got [${reasons.join(', ')}]`);
+  // The compaction session is marked as coming from the one before it (ruling 2 / L05 bookkeeping).
+  const made = d.rows(
+    "SELECT compacted_from FROM sessions WHERE thread_id = ? AND reason = 'compaction'",
+    thread,
+  );
+  assert.ok(made[0]?.['compacted_from'] != null, 'the compaction session records which session it shortened');
+});

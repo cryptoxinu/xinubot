@@ -40,7 +40,8 @@ export interface AdmitDeps {
   /** The provider this lane serves (the subscription provider). */
   subscriptionProvider: string;
   allowed: AllowedChain;
-  billing: () => BillingStatus;
+  /** The billing of the turn's sign-in, read live (overage can be turned on or the login swapped between turns). */
+  billing: (profile: string) => BillingStatus;
 }
 
 export type AdmitCode =
@@ -77,7 +78,7 @@ export function admit(turn: TurnFacts, deps: AdmitDeps): AdmitResult {
       reason: `a contributing space does not allow ${turn.provider} for ${what}`,
     };
   }
-  const billing = deps.billing();
+  const billing = deps.billing(turn.refs[0]?.profile ?? turn.provider);
   if (!billing.planOnly) {
     return { ok: false, code: 'not_plan_only', reason: 'the login is not certain to bill the plan alone' };
   }
