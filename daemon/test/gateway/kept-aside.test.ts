@@ -288,7 +288,7 @@ test('aside.handed_on: a word in the talk of a task that another bot has marks t
       : says('Fine.');
   };
   const { d, mac, threadId } = await withStranger(t, plays);
-  assert.equal(await d.host.need('delegation'), 'ready', lines(d));
+  for (const part of ['bots', 'delegation']) assert.equal(await d.host.need(part), 'ready', lines(d));
   d.store.tx((x) => {
     putBot(d.host, x, {
       ...{ slug: 'ada', spaces: ['personal'], soul: 'Ada compares offers.\n', at: Date.now() },
