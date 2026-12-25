@@ -105,6 +105,13 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ at: 'x.created_at', remove: "UPDATE task_runs SET plan = '{}' WHERE id = :key" },
     goes: `SELECT id AS ref FROM task_runs WHERE run_id IN (SELECT run_id FROM messages WHERE id IN ${REFS})`,
   },
+  // What was asked for and is not built. No word of the owner is in it, and it goes with what was said there.
+  {
+    ...{ name: 'wishes.tool wishes.operation', table: 'wishes', kind: 'log', ids: 'wsh_', key: 'x.id' },
+    ...{ at: 'x.created_at', remove: 'DELETE FROM wishes WHERE id = :key' },
+    goes: `SELECT id AS ref FROM wishes WHERE 'title:' || thread_id IN ${REFS}
+             OR thread_id IN (SELECT thread_id FROM messages WHERE id IN ${REFS})`,
+  },
   // Conversations.
   {
     ...{ name: 'messages.blocks', table: 'messages', kind: 'message', ids: 'msg_', key: 'x.id' },
@@ -195,6 +202,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
                (j.type = 'object' AND (json_extract(j.value, '$.id') IN ${REFS}
                  OR 'title:' || json_extract(j.value, '$.id') IN ${REFS}))
                OR (e.type = 'message.block' AND j.key = 'messageId' AND j.atom IN ${REFS})
+               OR (e.type = 'run.leg' AND j.key = 'runId' AND j.atom IN (SELECT run_id FROM messages WHERE id IN ${REFS}))
                OR (j.key = 'card' AND EXISTS (SELECT 1 FROM json_each(j.value, '$.body.earlier') b
                  WHERE json_extract(b.value, '$.id') IN ${REFS})))`,
     remove: own('events'),

@@ -11,6 +11,7 @@ import {
   type RunContext,
 } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
+import type { IdPrefix } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { type Decision, type Policy, type ProposedAction, storedFacts } from '../policy/types.ts';
@@ -21,6 +22,7 @@ import { TOOL_CALL } from './call.ts';
 import { NONE } from './labels.ts';
 import { Lane } from './lane.ts';
 import { CallLimits, NeverBegun, Stopped } from './limits.ts';
+import { canBuild, kindOf, wordsFor } from './not-yet.ts';
 import {
   type Outcome,
   brokenOff,
@@ -37,6 +39,7 @@ import {
   targetOf,
   told,
   waiting,
+  wayless,
   withoutWait,
 } from './outcome.ts';
 import { type At, StepRecords } from './record.ts';
@@ -57,6 +60,7 @@ import type {
   ToolWait,
   WaitEnd,
 } from './types.ts';
+import { askedOf, isAskedAgain } from './wish/rows.ts';
 
 const HOUR_MS = 60 * 60_000;
 const CREDENTIAL_MS = 5 * 60_000;
@@ -76,6 +80,7 @@ export interface ExecutorParts {
   policy: () => Judge;
   tools: Tools;
   labels: LabelStore;
+  newId: (p: IdPrefix) => string;
   /** Starts a module, and tells why one is off. */
   need: (module: string) => Promise<'ready' | 'off'>;
   whyOff: (module: string) => string | undefined;
@@ -183,11 +188,31 @@ export class Executor implements ToolExecutor {
   }
 
   /** The end of every call, new or resumed: what waits is parked and holds back the ones after it, the rest is closed. */
-  #settle(at: At, op: Operation | null, out: Outcome): Called {
+  #settle(at: At, op: Operation | null, given: Outcome): Called {
+    const out = this.#withKind(at, given);
     if (out.wait === undefined) return this.#steps.close(at, op, out);
     // The model has gone on without a late one already.
     if (at.late === undefined) this.#lane(at.ctx).waiting = true;
     return this.#steps.park(at, op, out, out.wait);
+  }
+
+  /**
+   * Whatever cannot be done leaves here with a kind that code has set and with the words of a table (L87, rules 11 and
+   * 12): also what a part below a tool has thrown, and what was refused before the tool was called.
+   */
+  #withKind(at: At, out: Outcome): Outcome {
+    if (out.code !== 'unsupported' && out.unsupported === undefined) return out;
+    const all = this.#p.tools.all();
+    const tool = all.find((t) => t.name === at.name);
+    const why = out.unsupported ?? kindOf(tool, out.thrown?.row);
+    const asked = askedOf(all, at.name, at.operation);
+    const offers =
+      why.build !== undefined &&
+      canBuild(why.build) &&
+      !this.#p.store().readTx((r) => isAskedAgain(r, at.ctx.run.threadId, asked));
+    const text = wordsFor(why, { offers, ...(out.thrown === undefined ? {} : { said: out.thrown.message }) });
+    const content: Outcome['content'] = [...(why.kind === 'no_route' ? out.content : []), { type: 'text', text }];
+    return { ...out, content, unsupported: why };
   }
 
   // -- A call, step by step
@@ -481,6 +506,7 @@ export class Executor implements ToolExecutor {
         o.signal,
       );
       if (out.notYet !== undefined) return cannot(tool, out.notYet);
+      if (out.noRoute !== undefined) return wayless(tool, out, out.noRoute);
       const alone = effect !== 'read' || op.waits === true;
       if (out.wait === undefined || (alone && this.#view.flush !== true)) return out;
       this.#p.log().info('tools.wait', { step: at.stepId, tool: tool.name, operation: at.operation });

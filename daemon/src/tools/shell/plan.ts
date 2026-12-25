@@ -74,6 +74,7 @@ const untrustedCode = (name: string): XinuError =>
   new XinuError(
     'unsupported',
     `${name} came from outside, and code of others is not run on this Mac before Xinu Bot has containers (L31). Read it, and write what you need yourself`,
+    { notYet: 'strangers' },
   );
 
 function mountsOf(p: FileParts, ids: readonly string[], space: string): Folder[] {

@@ -49,6 +49,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /inbox': 'read',
   'GET /setup': 'read',
   'GET /tasks': 'read',
+  'GET /wishes': 'read',
   'POST /tasks/{id}/cancel': 'write',
   'GET /tasks/{bot}': 'read',
   'GET /tasks/{bot}/{name}': 'read',

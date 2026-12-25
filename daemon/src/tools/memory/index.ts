@@ -238,7 +238,8 @@ export function memoryTool(o: MemoryToolParts): Tool {
     notYet: {
       private_chat: {
         kind: 'not_allowed',
-        what: 'This chat is private to one of your devices, so nothing said here is kept outside it. Say it in another chat to have it kept.',
+        what: 'This chat is private to one of your devices, so nothing said here is kept outside it.',
+        nearest: 'Say it in another chat to have it kept.',
       },
     },
     async run(op, args, ctx) {

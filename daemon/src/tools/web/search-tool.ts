@@ -120,6 +120,18 @@ export function searchTool(p: SearchParts): Tool {
         }),
       },
     },
+    notYet: {
+      web: {
+        kind: 'no_route',
+        what: 'Every way to search the web was tried, and none works now.',
+        nearest: 'Xinu Bot reads a page whose address you send.',
+      },
+      x: {
+        kind: 'no_route',
+        what: 'Every way to search X was tried, and none works now.',
+        nearest: 'Paste the posts that matter into the chat.',
+      },
+    },
     summary: (op) => (op === 'x_search' ? 'Searching X' : 'Searching the web'),
 
     async facts(op, given, ctx): Promise<ActionFacts> {
@@ -189,10 +201,15 @@ export function searchTool(p: SearchParts): Tool {
         words,
         opts,
       });
-      return webResult({ ...(await shown(p.citations, ctx.runId, answer, isX)), ...notes });
+      const result = webResult({ ...(await shown(p.citations, ctx.runId, answer, isX)), ...notes });
+      return isWayless(answer) ? { ...result, noRoute: kind } : result;
     },
   };
 }
+
+/** Nobody could be asked, or nobody answered. One that found nothing has answered. */
+const isWayless = ({ answeredBy, tries }: Answer): boolean =>
+  answeredBy === null && !tries.some((t) => t.outcome === 'empty');
 
 interface Leaving {
   sent: string;

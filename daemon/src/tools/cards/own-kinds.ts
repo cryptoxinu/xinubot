@@ -201,7 +201,10 @@ export function registerOwnKinds(p: FileParts): void {
   registerCardKind('table', { schema: SCHEMAS.table, run: now(table) });
   registerCardKind('trip', {
     schema: SCHEMAS.trip,
-    notYet: { kind: 'not_built', what: 'Xinu Bot has no trips yet. A table can show the plan.', lane: 'L24' },
+    notYet: {
+      ...{ kind: 'not_built', what: 'Xinu Bot has no trips yet.', lane: 'L24' },
+      ...{ nearest: 'A table can show the plan.', build: 'system' },
+    },
   });
   registerCardKind('digest', { schema: SCHEMAS.digest, run: digest });
 }

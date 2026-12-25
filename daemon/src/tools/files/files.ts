@@ -179,10 +179,15 @@ export function filesTool(p: FileParts): Tool {
     notYet: {
       document: {
         kind: 'not_built',
-        what: 'Xinu Bot cannot read PDF and office files yet. The owner can paste the part that matters.',
+        what: 'Xinu Bot cannot read PDF and office files yet.',
+        nearest: 'Paste the part that matters into the chat.',
         lane: 'L45',
       },
-      sound: { kind: 'not_built', what: 'Xinu Bot cannot listen to sound or watch film yet.' },
+      sound: {
+        kind: 'not_built',
+        what: 'Xinu Bot cannot listen to sound or watch film yet.',
+        nearest: 'Paste what is said in it as text.',
+      },
     },
     async run(op, given, ctx) {
       const args = given as Args;

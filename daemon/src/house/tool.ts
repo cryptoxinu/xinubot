@@ -331,7 +331,10 @@ export function houseTool(p: HouseToolParts): Tool {
       },
     },
     notYet: {
-      rule: { kind: 'not_built', what: 'Rules for the home are not built yet.', lane: 'L92b' },
+      rule: {
+        ...{ kind: 'not_built', what: 'Rules for the home are not built yet.', lane: 'L92b' },
+        ...{ nearest: 'It saves the lights as a scene, and sets that when you ask.', build: 'job' },
+      },
     },
     facts(op, args): Promise<ActionFacts> {
       return Promise.try(() => {

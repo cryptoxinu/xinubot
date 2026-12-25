@@ -1,6 +1,7 @@
 import { intentOf } from '../engine/module.ts';
 import { onRunEnd } from '../engine/registry.ts';
 import type { Host } from '../host.ts';
+import { idMaker } from '../ids.ts';
 import { registerFacts } from '../policy/index.ts';
 import { names, toolsOf } from '../policy/settings.ts';
 import type { Store } from '../store/index.ts';
@@ -42,6 +43,7 @@ export function wireTools(h: Host): { tools: Tools; labels: ThreadLabels; execut
   registerFacts(TOOL_SEARCH, '*', []);
   const executor = new Executor({
     ...{ clock: h.clock, log: () => h.log, store, tools, labels, intent: intentOf },
+    newId: idMaker(h.clock),
     blobs: () => h.port('blobs'),
     redactor: () => h.port('redactor'),
     policy: () => h.port('policy'),

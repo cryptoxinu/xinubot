@@ -196,7 +196,14 @@ export function shellTool(p: ShellParts): Tool {
     notYet: {
       container: {
         kind: 'not_built',
-        what: 'Xinu Bot cannot run commands in a container yet; they run in the workspace only.',
+        what: 'Xinu Bot cannot run commands in a container yet.',
+        nearest: 'They run in the workspace.',
+        lane: 'L31',
+      },
+      strangers: {
+        kind: 'not_built',
+        what: 'Xinu Bot does not run the code of others on this Mac before it has containers.',
+        nearest: 'It reads that code and writes what is needed itself.',
         lane: 'L31',
       },
     },

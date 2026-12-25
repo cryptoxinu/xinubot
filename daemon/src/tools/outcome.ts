@@ -6,11 +6,18 @@ import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { TOOL_CALL } from './call.ts';
 import { NeverBegun, Stopped } from './limits.ts';
+import { rowOf } from './not-yet.ts';
 import type { StoredResult } from './stored.ts';
 import type { Called, Tool, ToolResult, ToolWait, Unsupported } from './types.ts';
 
 /** `ours`: the text was written here, so it has no labels to declare. */
-export type Outcome = ToolResult & { code?: ErrorCode; unsupported?: Unsupported; ours?: true };
+export type Outcome = ToolResult & {
+  code?: ErrorCode;
+  unsupported?: Unsupported;
+  ours?: true;
+  /** Of an `unsupported` that was thrown: what was said of this call, and the row that it named in the table. */
+  thrown?: { message: string; row?: string };
+};
 
 export const said = (text: string, code?: ErrorCode): Outcome => ({
   content: [{ type: 'text', text }],
@@ -21,17 +28,29 @@ export const said = (text: string, code?: ErrorCode): Outcome => ({
 });
 export const refused = (code: ErrorCode, text: string): Outcome => said(`${code}: ${text}`, code);
 /** What a tool cannot do, in the words of its own table (R-339). Nothing was done. */
-export function cannot({ name, notYet = {} }: Pick<Tool, 'name' | 'notYet'>, row: string): Outcome {
-  const unsupported = Object.hasOwn(notYet, row) ? notYet[row] : undefined;
-  if (unsupported === undefined) throw new XinuError('tool_failed', `${name} has no such row in notYet`);
-  const text = `unsupported (${unsupported.kind}): ${unsupported.what}`;
-  return { ...said(text, 'unsupported'), unsupported, applied: false };
+export function cannot(tool: Pick<Tool, 'name' | 'notYet'>, row: string): Outcome {
+  const unsupported = rowOf(tool, row);
+  if (unsupported === undefined) throw new XinuError('tool_failed', `${tool.name} has no such row in notYet`);
+  return { ...refused('unsupported', unsupported.what), unsupported, applied: false };
 }
+/** What was tried and led nowhere, with the row that says that no way is left. Only the kind `no_route` says so. */
+export function wayless(tool: Pick<Tool, 'name' | 'notYet'>, out: ToolResult, row: string): Outcome {
+  const unsupported = rowOf(tool, row);
+  if (unsupported?.kind !== 'no_route')
+    throw new XinuError('tool_failed', `${tool.name} has no such row of the kind no_route`);
+  return { ...out, unsupported };
+}
+const refusedBy = (e: XinuError, more = ''): Outcome => {
+  const row = e.details?.['notYet'];
+  const message = `${e.message}${more}`;
+  const thrown = { message, ...(typeof row === 'string' ? { row } : {}) };
+  return { ...refused(e.code, message), ...(e.code === 'unsupported' ? { thrown } : {}) };
+};
 export const stopped = (): Outcome => said('stopped by the owner');
 
 /** What the model may read about any failure. The message of a stranger's error can hold anything. */
 export const failure = (e: unknown): Outcome =>
-  e instanceof XinuError ? refused(e.code, e.message) : refused('tool_failed', 'the tool failed');
+  e instanceof XinuError ? refusedBy(e) : refused('tool_failed', 'the tool failed');
 
 /**
  * A call that broke off before its tool was called. It says that nothing was done: a bare "timeout" reads like the end of
@@ -41,8 +60,9 @@ export function neverRan(e: unknown): Outcome {
   if (e instanceof Stopped) return { ...stopped(), applied: false };
   const why = e instanceof NeverBegun ? e.why : e;
   if (why === null) return { ...stopped(), applied: false };
-  const { code = 'tool_failed', message } = why instanceof XinuError ? why : { message: 'the tool failed' };
-  return { ...refused(code, `${message}; nothing was done`), applied: false };
+  const more = '; nothing was done';
+  const out = why instanceof XinuError ? refusedBy(why, more) : refused('tool_failed', `the tool failed${more}`);
+  return { ...out, applied: false };
 }
 
 const unknown = (what: string): Outcome =>

@@ -7,6 +7,7 @@ import { XinuError } from '../errors.ts';
 import type { Helper } from '../helper/client.ts';
 import type { DaemonModule } from '../host.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
+import { mountWishes } from '../gateway/routes/wishes.ts';
 import { registerLinks } from '../web/address-record.ts';
 import {
   onPolicyConfirm,
@@ -27,6 +28,8 @@ import { accessAt, placeFinder } from './files/place.ts';
 import { type ToTrash, macTrash } from './files/trash.ts';
 import { type Folders, StoredFolders } from './paths/folders.ts';
 import { FileGuard, type PathGuard } from './paths/guard.ts';
+import { wishTool } from './wish/index.ts';
+import { wishesIn } from './wish/rows.ts';
 
 export { registerDigestGaps } from './cards/digest.ts';
 export { registerCardKind } from './cards/kinds.ts';
@@ -109,7 +112,9 @@ export function coreToolsModule(o: {
         askOwnerTool({ store: () => h.store, tasks: () => h.optional('tasks') }),
         filesTool(parts),
         filesWriteTool(parts),
+        wishTool({ store: () => h.store, tools: () => h.port('toolRegistry').all() }),
       ];
+      mountWishes((t, isShown) => wishesIn(t, h.port('toolRegistry').all(), isShown));
       registerOwnKinds(parts);
       // An address in a file of the owner may stand in another one. It opens no page.
       registerLinks('files', fileLinks, { opens: false });
