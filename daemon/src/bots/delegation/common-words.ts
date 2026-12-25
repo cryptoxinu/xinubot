@@ -61,7 +61,14 @@ const ENGLISH = `
   trust truth try turn twice type under understand union unit until upper use usual valley value various vegetable very
   view village visit voice wait walk wall want war warm warn wash waste watch water wave way weak wear weather wedding
   weight welcome well west wet wheel white whole wide wife wild win wind window wine wing winter wish within without woman
-  women wonder wood word work worker world worry worse worst wrong yard yellow yesterday yet young zero zone`;
+  women wonder wood word work worker world worry worse worst wrong yard yellow yesterday yet young zero zone
+  ask write lost launch kilo kilos kilogram gram litre liter metre tonne arrange belong chase clap complain dig
+  discuss explore feed fetch float forget freeze grab greet hide imagine joke kick knock lay lean melt mend pick
+  practise prefer prepare pretend promise prove realise recognise relax request rub rush score scream sew shake shine
+  shoot shut sing slip solve spill spoil succeed suppose swallow swing undress wake whisper able alive bitter bold
+  brave calm clever cloudy crazy curious dirty exciting famous firm foggy friendly funny glad handsome honest lucky
+  pink pleasant polite proud rude salty silly slim smart sour spicy stale strict sunny tasty tiny tough ugly unusual
+  windy wise north department grade government magic master midnight prize university tale trick`;
 /** Things of every day: one of them alone is about nobody. What people are often allergic to is not among them. */
 const THINGS_OF_A_DAY = `
   accounting actor adapter advert advertisement adviser advisor agenda airplane airport aisle album align alley
@@ -126,7 +133,11 @@ const THINGS_OF_A_DAY = `
   violet violin visa visitors volcano volleyball volunteers vote voucher waffle waiter wallet wardrobe warehouse
   warranty washing waterfall watering waterproof webinar webpage website weigh wheelbarrow whisk wholesale wifi wig
   willow windscreen winner wire wolf woods wool workbench workshop worm wrap wreath wrench writer yacht yoghurt zip
-  zoo zoom`;
+  zoo zoom
+  boss coworker yoga vitamin artist beef bell brush cap captain ceiling century chalk climate coal college dish dozen
+  duck duty exam farmer fashion feather flag furniture gift hobby ink instrument kitten lady loaf magazine mail moon
+  needle nest net newspaper palace passenger pet planet poem powder prince queen rainbow restaurant robot shell snake
+  soil steam stranger strawberry swan tail tool zebra`;
 /**
  * Words that say nothing about anybody by themselves, though they can stand in something sensitive: "back" and "pain" do,
  * and "sertraline" does not. In a language without a list more words count as rare, so more is asked about.

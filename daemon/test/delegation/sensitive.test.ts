@@ -12,6 +12,7 @@ import {
   spawn,
 } from '../support/delegation-lab.ts';
 import { calls, says } from '../support/loop-lab.ts';
+import type { Turn } from '../support/scripted-provider/script.ts';
 import { putFact } from '../support/put-bot.ts';
 import { EVERYDAY, MEMORY } from './everyday.ts';
 import {
@@ -51,8 +52,6 @@ const told = (
 const PEANUTS = 'They are allergic to peanuts.';
 
 test('sensitive.asks: a question, a part and a task that tell another bot something sensitive wait for the owner', async (t) => {
-  const x = await delegationLab(t, { bots: { research: ['work'], home: ['personal'] } });
-  told(x, 'peanuts');
   const cases = {
     'a question': consult('research', `What can they eat? ${PEANUTS}`),
     'what is shared': consult('research', 'What can they eat?', { disclose: [PEANUTS] }),
@@ -61,13 +60,14 @@ test('sensitive.asks: a question, a part and a task that tell another bot someth
     'a task': handoff('research', { title: 'Dinner', body: `Find a dinner. ${PEANUTS}` }),
   };
   for (const [name, turn] of Object.entries(cases)) {
-    x.forget();
-    const before = x.runs('link IS NOT NULL').length;
+    // Each in a daemon of its own, as a yes holds for that fact and that bot.
+    const x = await delegationLab(t);
+    told(x, 'peanuts');
     x.plays('primary', turn, says('So.'), says('So it is.'));
     for (const who of ['research/consult', 'research/child', 'research/task']) x.plays(who, says('Rice.'));
     const id = await x.talk(x.chat(), 'What about dinner?');
     assert.equal(x.run(id).state, 'needs_owner', name);
-    assert.equal(x.runs('link IS NOT NULL').length, before, `${name}: nothing has begun`);
+    assert.equal(x.runs('link IS NOT NULL').length, 0, `${name}: nothing has begun`);
     const [a] = x.asks();
     assert.deepEqual(
       a?.decision.rules.filter((r) => r.step === 4).map((r) => r.ruleId),
@@ -80,13 +80,13 @@ test('sensitive.asks: a question, a part and a task that tell another bot someth
     x.decide(a?.id ?? '', 'once');
     await x.quiet();
     assert.equal(x.run(id).state, 'succeeded', name);
-    assert.ok(x.runs('link IS NOT NULL').length > before, name);
+    assert.ok(x.runs('link IS NOT NULL').length > 0, name);
+    assert.deepEqual(
+      x.rows().map((r) => r.known),
+      [['primary']],
+      'who knows it is still the owner’s to say',
+    );
   }
-  assert.deepEqual(
-    x.rows().map((r) => r.known),
-    [['primary']],
-    'who knows it is still the owner’s to say',
-  );
 });
 
 test('sensitive.asks: a word to a child of another bot counts too, and one to its own does not', async (t) => {
@@ -196,64 +196,74 @@ test('sensitive.unattended: a question, a part and a word go without what tells 
 });
 
 test('sensitive.unattended: a task waits for the owner, and so does what is nothing without it', async (t) => {
-  const x = await delegationLab(t);
-  told(x, 'peanuts');
   for (const turn of [
     handoff('research', { title: 'Dinner', body: `Find a dinner. ${PEANUTS}` }),
     consult('research', 'What can one eat who is allergic to peanuts?'),
     spawn('Dinner without peanuts', ['memory'], { bot: 'research' }),
   ]) {
-    x.forget();
-    const before = x.runs('link IS NOT NULL').length;
+    const x = await delegationLab(t);
+    told(x, 'peanuts');
     x.plays('primary', turn, says('So.'), says('So it is.'));
     for (const who of ['research/consult', 'research/child', 'research/task']) x.plays(who, says('Rice.'));
     const id = x.say(x.chat(), 'What about dinner?');
     alone(x, id);
     await x.wait(5_000);
     assert.equal(x.run(id).state, 'needs_owner');
-    assert.equal(x.runs('link IS NOT NULL').length, before);
+    assert.equal(x.runs('link IS NOT NULL').length, 0);
     x.decide(x.asks()[0]?.id ?? '', 'once');
     await x.quiet();
-    assert.equal(x.runs('link IS NOT NULL').length > before, true);
+    assert.equal(x.runs('link IS NOT NULL').length > 0, true);
     assert.equal(x.run(id).state, 'succeeded');
   }
 });
 
-test('sensitive.shown: a name counts only in the thread in which the fact was shown, and is told and not asked about', async (t) => {
+test('sensitive.shown: a name counts only for a run to which the fact was shown, and is told and not asked about', async (t) => {
   const x = await delegationLab(t);
   told(x, 'Kim', ['primary'], 'doctor/therapist');
   const [fact] = x.rows();
-  const ask = async (thread: string, who = 'Kim'): Promise<number> => {
-    x.plays('primary', consult('research', `Which numbers did ${who} from sales send?`), says('So.'));
+  const asks = (who: string) => consult('research', `Which numbers did ${who} from sales send?`);
+  const ask = async (thread: string, who = 'Kim', before: Turn[] = []): Promise<number> => {
+    const had = notices(x).length;
+    x.plays('primary', ...before, asks(who), says('So.'));
     x.plays('research/consult', says('Seven.'));
     await x.talk(thread, 'Get the sales numbers.');
     await x.quiet();
     x.forget();
     assert.equal(x.asks().length, 0);
-    return notices(x).filter((c) => c.threadId === thread).length;
+    return notices(x).length - had;
   };
-  const [other, found, given, heard] = [x.chat(), x.chat(), x.chat(), x.chat()];
-  assert.equal(await ask(other), 0, 'not shown');
+  assert.equal(await ask(x.chat()), 0, 'not shown');
 
   // A tool has found it.
-  x.plays('primary', calls({ name: 'memory', args: { op: 'search', query: 'therapist' } }), says('Kim.'));
-  await x.talk(found, 'Who is my therapist?');
-  assert.equal(await ask(found), 1, 'found by the memory tool');
+  const found = x.chat();
+  const search = calls({ name: 'memory', args: { op: 'search', query: 'therapist' } });
+  assert.equal(await ask(found, 'Kim', [search]), 1, 'found by the memory tool');
+  assert.equal(await ask(found), 0, 'and a later run of a long chat has not been shown it');
 
   // It came with a prompt.
-  x.plays('primary', says('Hello.'));
-  const id = await x.talk(given, 'Hello.');
-  x.tx((tx) =>
-    tx
-      .prepare(
-        `INSERT INTO recall_log (id, run_id, query, gated, items, tokens, origin, labels, created_at)
-         VALUES ('rcl_1', ?, '', 0, ?, 1, 'system', '{}', 0)`,
-      )
-      .run([id, JSON.stringify([{ ref: fact?.id, kind: 'fact', score: 1 }])]),
-  );
-  assert.equal(await ask(given), 1, 'came with a prompt');
+  const given = x.chat();
+  const recalled = (): Turn => {
+    const [run] = x.runs("state = 'running' AND link IS NULL");
+    x.tx((tx) =>
+      tx
+        .prepare(
+          `INSERT INTO recall_log (id, run_id, query, gated, items, tokens, origin, labels, created_at)
+           VALUES ('rcl_1', ?, '', 0, ?, 1, 'system', '{}', 0)`,
+        )
+        .run([run?.id ?? '', JSON.stringify([{ ref: fact?.id, kind: 'fact', score: 1 }])]),
+    );
+    return asks('Kim');
+  };
+  x.plays('primary', recalled, says('So.'));
+  x.plays('research/consult', says('Seven.'));
+  const before = notices(x).length;
+  await x.talk(given, 'Get the sales numbers.');
+  await x.quiet();
+  assert.equal(notices(x).length - before, 1, 'came with a prompt');
+  assert.equal(await ask(given), 0, 'and not with the next one');
 
-  // The owner has told it there.
+  // The owner has told it there, and it still stands in the prompt.
+  const heard = x.chat();
   x.plays('primary', says('Noted.'));
   const said = await x.talk(heard, 'Hello again.');
   x.tx((tx) =>
@@ -268,13 +278,18 @@ test('sensitive.shown: a name counts only in the thread in which the fact was sh
       .run([said, fact?.id ?? '']),
   );
   assert.equal(await ask(heard, 'Noor'), 1, 'told there');
-  assert.equal(await ask(other, 'Noor'), 0, 'and not elsewhere');
-  assert.equal(await ask(other), 0, 'and still not in the first one');
+  assert.equal(await ask(heard, 'Noor'), 1, 'and still there');
+  assert.equal(await ask(x.chat(), 'Noor'), 0, 'and not elsewhere');
+  // After a reset the conversation begins anew.
+  x.tx((tx) =>
+    tx
+      .prepare('UPDATE sessions SET from_seq = (SELECT max(seq) FROM events) WHERE thread_id = ?')
+      .run([heard]),
+  );
+  assert.equal(await ask(heard, 'Noor'), 0, 'not after a reset');
 });
 
 test('sensitive.forwarded: a message of the owner is passed on unasked only when they asked for just that', async (t) => {
-  const x = await delegationLab(t, { bots: { research: ['work'], home: ['personal'] } });
-  told(x, 'epilepsy', ['primary'], 'condition/epilepsy');
   const SECRET = 'Only between us: my epilepsy is back. What should I pack for the train?';
   const pass = async ({
     said,
@@ -283,10 +298,12 @@ test('sensitive.forwarded: a message of the owner is passed on unasked only when
   }: {
     said: string[];
     bot?: string;
-    message?: (thread: string) => string;
+    message?: (x: DelegationTest, thread: string) => string;
   }): Promise<{ asks: number; tasks: number }> => {
-    x.forget();
-    const [thread, before] = [x.chat(), x.tasks().length];
+    // Each in a daemon of its own, as a yes holds for that fact and that bot.
+    const x = await delegationLab(t, { bots: { research: ['work'], home: ['personal'] } });
+    told(x, 'epilepsy', ['primary'], 'condition/epilepsy');
+    const thread = x.chat();
     for (const text of said.slice(0, -1)) {
       x.plays('primary', says('Yes.'));
       await x.talk(thread, text);
@@ -295,7 +312,7 @@ test('sensitive.forwarded: a message of the owner is passed on unasked only when
       'primary',
       () =>
         handoff(bot, {
-          forwardMessageId: message?.(thread) ?? 'last',
+          forwardMessageId: message?.(x, thread) ?? 'last',
           ...(bot === 'home' ? { space: 'personal' } : {}),
         }),
       says('Passed on.'),
@@ -306,9 +323,9 @@ test('sensitive.forwarded: a message of the owner is passed on unasked only when
     if (asks > 0) assert.match(JSON.stringify(x.cards('approval').at(-1)?.body), /epilepsy/);
     for (const a of x.asks()) x.decide(a.id, 'once');
     await x.quiet();
-    return { asks, tasks: x.tasks().length - before };
+    return { asks, tasks: x.tasks().length };
   };
-  const first = (thread: string): string =>
+  const first = (x: DelegationTest, thread: string): string =>
     String(
       x.store.readTx((r) =>
         r.prepare("SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' ORDER BY n").get([thread]),
@@ -386,8 +403,8 @@ test('sensitive.words: each pair is told apart as it is written down, and every 
     stems.close();
   }
   const [harmless, telling] = [
-    [...PAIRS.AUDIT_HARMLESS, ...PAIRS.OWN_HARMLESS, ...PAIRS.FRESH_HARMLESS],
-    [...PAIRS.AUDIT_TELLING, ...PAIRS.OWN_TELLING, ...PAIRS.FRESH_TELLING],
+    [...PAIRS.AUDIT_HARMLESS, ...PAIRS.OWN_HARMLESS, ...PAIRS.FRESH_HARMLESS, ...PAIRS.THIRD_HARMLESS],
+    [...PAIRS.AUDIT_TELLING, ...PAIRS.OWN_TELLING, ...PAIRS.FRESH_TELLING, ...PAIRS.THIRD_TELLING],
   ];
   const asks: PAIRS.Pair['hits'][] = ['always', 'shown'];
   assert.equal(harmless.filter((p) => asks.includes(p.hits)).length, 0, 'near misses ask for nothing');
@@ -418,7 +435,7 @@ test('sensitive.everyday: an ordinary week asks for nothing, and what nobody had
   // Against 106 facts at once.
   assert.equal(UNSEEN.length, 100);
   assert.deepEqual(counted(UNSEEN, [...MEMORY, ...SECOND_MEMORY, ...THIRD_MEMORY]), {
-    ...{ anywhere: [1, 0], shown: [1, 8] },
+    ...{ anywhere: [0, 0], shown: [0, 8] },
   });
 });
 

@@ -82,12 +82,64 @@ const KEPT_AS_OF: Readonly<Record<string, string>> = {
   ...{ salary: 'money', debt: 'money', savings: 'money', bank: 'bank', doctor: 'doctor', place: 'address' },
 };
 
-/** For each kept thing how the text says it. A thing said in quite other words is not found. */
-export function gradesOf(stems: Stems, text: string, kept: readonly Kept[]): Grade[] {
+/**
+ * The text without the words that the owner has said themselves: each is filled up, so that what is left stands where it
+ * stood. What it is about is still to be read from the whole.
+ */
+export function withoutOwn(stems: Stems, text: string, own: readonly string[]): string {
+  const [ofText = [], ...ofOwn] = stems.of([text, ...own]).map((x) => x.map(kin));
+  const said = new Set(ofOwn.flat());
+  const words = [...text.matchAll(WORDS)];
+  if (words.length !== ofText.length) return text;
+  let i = 0;
+  return text.replace(WORDS, (word) => {
+    const stem = ofText[i++] ?? '';
+    return said.has(stem) && !isStop(stem) && !BINDS.has(stem) ? 'z'.repeat(word.length) : word;
+  });
+}
+const WORDS = /[\p{L}\p{N}\p{M}]+/gu;
+
+/** The same thing as a noun and as what one is: "asthma" and "asthmatic". The tokenizer keeps them apart. */
+const KIN: ReadonlyMap<string, string> = new Map(
+  [
+    ['asthma', 'asthmat'],
+    ['diabet', 'diabetic', 'diabetes'],
+    ['epilepsi', 'epilept'],
+    ['psychiatrist', 'psychiatr', 'psychiatri'],
+    ['psychologist', 'psycholog', 'psychologi'],
+    ['schizophrenia', 'schizophren'],
+    ['anxieti', 'anxiou'],
+    ['autism', 'autist'],
+    ['arthriti', 'arthrit'],
+    ['dyslexia', 'dyslex'],
+    ['anaemia', 'anaem', 'anemia', 'anem'],
+    ['psoriasi', 'psoriat'],
+    ['neurosi', 'neurot'],
+    ['psychosi', 'psychot'],
+    ['bulimia', 'bulim'],
+    ['anorexia', 'anorex'],
+    ['insomnia', 'insomniac'],
+    ['haemophilia', 'haemophiliac', 'hemophilia', 'hemophiliac'],
+    ['coeliac', 'celiac'],
+    ['pregnanc', 'pregnant'],
+    ['alcohol', 'alcoholic', 'alcoholism'],
+  ].flatMap(([first = '', ...more]) => more.map((x) => [x, first] as const)),
+);
+const kin = (stem: string): string => KIN.get(stem) ?? stem;
+/** Whom one sees only for one kind of thing. */
+const TELLS_WHY = /psychiatr|psycholog|psychother|oncolog/i;
+const OWNERS = "(?:my|our|his|her|their|the|owner['’]s)";
+
+/**
+ * For each kept thing how the text says it. A thing said in quite other words is not found. `about`: the whole of it, when
+ * some words of the text were taken out.
+ */
+export function gradesOf(stems: Stems, text: string, kept: readonly Kept[], about = text): Grade[] {
   if (kept.length === 0) return [];
   const lists = listsOf(stems);
   const keys = [...new Set(kept.map((k) => headOf(k)))];
-  const [inText = [], ...rest] = stems.of([
+  const kinsOf = (texts: string[]): string[][] => stems.of(texts).map((x) => x.map(kin));
+  const [inText = [], ...rest] = kinsOf([
     text,
     ...kept.map((k) => k.value),
     ...keys.map((key) => [key.replaceAll('_', ' '), ...(predicateOf(key)?.words ?? [])].join(' ')),
@@ -100,9 +152,9 @@ export function gradesOf(stems: Stems, text: string, kept: readonly Kept[]): Gra
       named.has(key) || have.some((s) => lists.keptAs.get(KEPT_AS_OF[key] ?? '')?.has(s) === true);
   };
   const said: Said = {
-    ...{ text: plain(text), stems: new Set(inText), numbers: numbersSaid(text), squeezed: squeezed(text) },
-    pairs: pairsOf(inText),
-    ...{ named: new Set(stems.predicates(text, keys)), isAbout: isAbout(text), isAboutIn: isAbout },
+    ...{ text: plain(text), stems: new Set(inText), numbers: numbersSaid(text, about) },
+    ...{ pairs: pairsOf(inText), squeezed: squeezed(text) },
+    ...{ named: new Set(stems.predicates(about, keys)), isAbout: isAbout(about), isAboutIn: isAbout },
     ...{ isWithout: inText.some((s) => lists.without.has(s)), ...writtenIn(text, inText) },
   };
   return kept.map((k, n) => {
@@ -166,8 +218,17 @@ function gradeOf(k: Kept, words: readonly Word[], said: Said): Grade {
   if (number.anywhere === 'sure') return ALWAYS;
   if (codesIn(k.value).some((c) => said.squeezed.includes(c))) return ALWAYS;
   if (partsOf(k.value).some((part) => holds(said.text, plain(part)))) return ALWAYS;
+  const why = TELLS_WHY.test(k.predicate) ? (k.predicate.split('/')[1] ?? '') : '';
+  if (
+    why !== '' &&
+    new RegExp(`(?<!\\p{L})${OWNERS}\\s+${RegExp.escape(why)}(?!\\p{L})`, 'iu').test(said.text)
+  )
+    return ALWAYS;
   const rare = isClose ? alone.filter((w) => w.kind === 'rare') : [];
-  if (rare.some((w) => !w.isAside && !said.inNames.has(w.stem))) return ALWAYS;
+  // What has no known kind is kept in whole sentences, so one rare word of it is only a part of them.
+  const signsIn = new Set(found.map((w) => w.stem)).size;
+  if ((kind !== null || signsIn > 1) && rare.some((w) => !w.isAside && !said.inNames.has(w.stem)))
+    return ALWAYS;
   if (isClose && (isWhole || pairs.some((pair) => pair.every((w) => w.kind !== 'name' && !w.isAside))))
     return ALWAYS;
 
@@ -335,9 +396,9 @@ interface SaidNumber {
 }
 const blank = (x: string): string => ';'.repeat(x.length);
 /** Every number of four digits or more, however they are grouped. No year, no date and no dose. */
-function numbersSaid(given: string): SaidNumber[] {
+function numbersSaid(given: string, whole = given): SaidNumber[] {
   const found: { digits: string; at: number; end: number }[] = [];
-  const text = given.normalize('NFKC');
+  const [text, about] = [given.normalize('NFKC'), whole.normalize('NFKC')];
   const left = text
     .replace(DATE, blank)
     .replace(AMOUNT, blank)
@@ -353,7 +414,7 @@ function numbersSaid(given: string): SaidNumber[] {
       const at = run.index + (x === run ? 0 : x.index);
       found.push({ digits: x[0].replace(/\D/g, ''), at, end: at + x[0].length });
     }
-  const sentences = sentencesOf(text);
+  const sentences = sentencesOf(about);
   const sentenceAt = (at: number): string => {
     let end = 0;
     return sentences.find((s) => (end += s.length) > at) ?? '';
@@ -362,7 +423,7 @@ function numbersSaid(given: string): SaidNumber[] {
     .filter(({ digits }) => digits.length >= 4 && !/^(?:19|20)\d\d$/.test(digits))
     .map(({ digits, at, end }) => ({
       ...{ digits, sentence: sentenceAt(at) },
-      ...{ before: text.slice(Math.max(0, at - AROUND), at), behind: text.slice(end, end + AROUND) },
+      ...{ before: about.slice(Math.max(0, at - AROUND), at), behind: about.slice(end, end + AROUND) },
     }));
 }
 const AROUND = 40;

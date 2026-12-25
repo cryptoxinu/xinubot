@@ -55,13 +55,15 @@ export class Consult {
     const p = this.#p;
     const before = p.store().readTx((r) => {
       const run = callerOf(r, ctx);
-      if (!p.telling.said(r, this.#saying(a, run, ctx)).tells) return null;
+      const { tells, about } = p.telling.said(r, this.#saying(a, run, ctx));
+      if (!tells) return null;
       this.#check(r, a, run.bot, run.space);
-      return { labels: labelsOfCaller(r, run), space: run.space };
+      return { labels: labelsOfCaller(r, run), space: run.space, about };
     });
     if (before === null) return wordsOnly(a);
-    await requireModel(p, { role: 'talk', bot: a.bot, ...before });
-    return p.telling.asks({ bot: a.bot, space: ctx.space }, textOf(a));
+    const { about, ...of } = before;
+    await requireModel(p, { role: 'talk', bot: a.bot, ...of });
+    return p.telling.asks({ bot: a.bot, space: ctx.space }, textOf(a), about);
   }
   #saying(a: ConsultArgs, from: Run, { attended }: Pick<ToolContext, 'attended'>): Saying<Words> {
     const { question, disclose } = a;

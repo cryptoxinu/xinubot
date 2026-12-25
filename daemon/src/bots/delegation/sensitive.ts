@@ -4,17 +4,19 @@ import { XinuError } from '../../errors.ts';
 import { Stems } from '../../memory/retrieve/stems.ts';
 import { HIDDEN, plain } from '../../memory/tombstones.ts';
 import type { ActionFacts, ToolContext } from '../../tools/types.ts';
-import { type Kept, type Says, gradesOf } from './comparison.ts';
+import { type Kept, type Says, gradesOf, withoutOwn } from './comparison.ts';
+import { allowedBy } from './ordered.ts';
 import { sentencesOf } from './sent-on.ts';
-import { type KeptFact, isAnyShown } from './sources.ts';
+import { type KeptFact, shownTo } from './sources.ts';
 
 /** A bot in a space: who asks or who is told. */
 export interface Who {
   bot: string;
   space: string;
 }
-/** Who tells it, and in which thread it was read. */
+/** The run that tells it, and its thread. */
 export interface Teller extends Who {
+  id: string;
   threadId: string;
 }
 /** A text in its parts, as the tool was given them: strings and lists of them. */
@@ -31,10 +33,16 @@ export interface Said<T> {
   leftOut: string[];
   /** The owner is to be asked before it is told. */
   tells: boolean;
+  /** The facts that the text tells, and that the owner is asked about. */
+  about: string[];
   /** Sentences that may as well mean something else: they are told, and the owner reads it and can take it back. */
   doubts: string[];
 }
-type Whole = Pick<Said<object>, 'tells' | 'doubts'>;
+type Whole = Pick<Said<object>, 'tells' | 'about' | 'doubts'>;
+/** A fact that one bot knows and the other does not. */
+type Hidden = Kept & KeptFact & { isStrict: boolean };
+const RANK = { none: 0, maybe: 1, sure: 2 } as const;
+const rank = (x: Says): number => RANK[x ?? 'none'];
 
 /** For whoever has said it: what did not go over, and why. */
 export const leftOutOf = ({ leftOut }: Pick<Said<object>, 'leftOut'>, name: string): JsonObject =>
@@ -50,13 +58,16 @@ export class Telling {
   readonly #stems = new Stems();
   readonly #blob: (sha256: string) => Buffer | null;
   readonly #canUndo: (r: Reader, from: Teller, to: Who) => boolean;
+  readonly #namesOf: (r: Reader, bot: string) => string[];
 
-  constructor(
-    blob: (sha256: string) => Buffer | null,
-    canUndo: (r: Reader, from: Teller, to: Who) => boolean,
-  ) {
-    this.#blob = blob;
-    this.#canUndo = canUndo;
+  constructor(o: {
+    blob: (sha256: string) => Buffer | null;
+    canUndo: (r: Reader, from: Teller, to: Who) => boolean;
+    namesOf: (r: Reader, bot: string) => string[];
+  }) {
+    this.#blob = o.blob;
+    this.#canUndo = o.canUndo;
+    this.#namesOf = o.namesOf;
   }
 
   /**
@@ -66,23 +77,56 @@ export class Telling {
   whole(r: Reader, o: Omit<Saying<string>, 'textOf'>): Whole {
     return this.#whole(r, o, keptFrom(r, o.from, o.to));
   }
-  #whole(r: Reader, o: Omit<Saying<string>, 'textOf'>, kept: readonly (Kept & KeptFact)[]): Whole {
-    const says = this.#says(r, o.from, kept, o.parts);
+  #whole(r: Reader, o: Omit<Saying<string>, 'textOf'>, kept: readonly Hidden[]): Whole {
+    const told = this.#told(r, o, kept, o.parts);
     const goes = o.attended && o.from.space === o.to.space && this.#canUndo(r, o.from, o.to);
-    if (says !== 'maybe' || !goes) return { tells: says !== null, doubts: [] };
+    const asked = told.filter((x) => !goes || x.says === 'sure' || x.fact.isStrict);
+    if (asked.length > 0) {
+      const about = asked.filter((x) => !x.fact.isStrict).map((x) => x.fact.id);
+      return { tells: true, about: about.toSorted(), doubts: [] };
+    }
+    if (told.length === 0) return { tells: false, about: [], doubts: [] };
     const doubts = sentencesOf(o.parts).flatMap((s) =>
-      this.#says(r, o.from, kept, s) === null ? [] : [s.trim()],
+      this.#told(r, o, kept, s).length === 0 ? [] : [s.trim()],
     );
-    return { tells: false, doubts: doubts.length === 0 ? [o.parts.trim()] : doubts };
+    return { tells: false, about: [], doubts: doubts.length === 0 ? [o.parts.trim()] : doubts };
   }
-  #says(r: Reader, from: Teller, kept: readonly (Kept & KeptFact)[], text: string): Says {
-    const grades = gradesOf(this.#stems, text, kept);
-    const isSaid = (as: Says): boolean =>
-      grades.some((g) => g.anywhere === as) ||
-      isAnyShown(
-        ...([r, from.threadId, kept.filter((_, n) => grades[n]?.shown === as), this.#blob] as const),
+
+  /** What the text says of these facts, but for what the owner has said themselves as they sent that bot to work. */
+  #told(
+    r: Reader,
+    { from, to }: Pick<Saying<string>, 'from' | 'to'>,
+    kept: readonly Hidden[],
+    text: string,
+  ): { fact: Hidden; says: Exclude<Says, null> }[] {
+    const said = this.#says(r, from, kept, text);
+    if (said.length === 0) return [];
+    const allowed = allowedBy(r, from.threadId, to, this.#namesOf(r, to.bot));
+    return said.flatMap((x) => {
+      if (x.fact.isStrict) return [x];
+      if (allowed.facts.has(x.fact.id)) return [];
+      const orders = allowed.orders.filter(
+        (order) => rank(gradesOf(this.#stems, order, [x.fact])[0]?.shown ?? null) >= rank(x.says),
       );
-    return isSaid('sure') ? 'sure' : isSaid('maybe') ? 'maybe' : null;
+      if (orders.length === 0) return [x];
+      return this.#says(r, from, [x.fact], withoutOwn(this.#stems, text, orders), text);
+    });
+  }
+  #says(
+    r: Reader,
+    from: Teller,
+    kept: readonly Hidden[],
+    text: string,
+    about = text,
+  ): { fact: Hidden; says: Exclude<Says, null> }[] {
+    let isShown: ((fact: KeptFact) => boolean) | null = null;
+    return gradesOf(this.#stems, text, kept, about).flatMap(({ anywhere, shown }, n) => {
+      const fact = kept[n];
+      if (fact === undefined || rank(shown) === 0) return [];
+      isShown ??= shownTo(r, from, this.#blob);
+      const says = rank(shown) > rank(anywhere) && isShown(fact) ? shown : anywhere;
+      return says === null ? [] : [{ fact, says }];
+    });
   }
 
   /**
@@ -93,7 +137,7 @@ export class Telling {
     const kept = keptFrom(r, o.from, o.to);
     const whole = this.#whole(r, { ...o, parts: o.textOf(o.parts) }, kept);
     if (!whole.tells || o.attended) return { parts: o.parts, leftOut: [], ...whole };
-    const tells = (text: string): boolean => this.#says(r, o.from, kept, text) !== null;
+    const tells = (text: string): boolean => this.#told(r, o, kept, text).length > 0;
     const leftOut: string[] = [];
     const without = (text: string): string =>
       sentencesOf(text)
@@ -113,14 +157,14 @@ export class Telling {
     const parts = Object.fromEntries(entries) as T;
     return entries.some(([, part]) => part === '') || tells(o.textOf(parts))
       ? { parts: o.parts, leftOut: [], ...whole }
-      : { parts, leftOut, tells: false, doubts: [] };
+      : { parts, leftOut, tells: false, about: [], doubts: [] };
   }
 
-  /** What the owner is asked about before it is told: the whole text. */
-  asks(to: Who, text: string, more: JsonObject = {}): ActionFacts {
+  /** What the owner is asked about before it is told: the whole text. Their yes holds for these facts and that bot. */
+  asks(to: Who, text: string, about: readonly string[], more: JsonObject = {}): ActionFacts {
     return {
       ...{ subject: null, risks: [], account: null, machine: 'host' },
-      target: { bot: to.bot, ...more, tells: true },
+      target: { bot: to.bot, ...more, tells: true, facts: [...about] },
       payload: new TextEncoder().encode(JSON.stringify({ text })),
     };
   }
@@ -130,7 +174,8 @@ export class Telling {
    * come to be known since the question that the owner was not asked about.
    */
   toSay<T extends object>(r: Reader, { approved }: Pick<ToolContext, 'approved'>, o: Saying<T>): Said<T> {
-    if (approved?.target['tells'] === true) return { parts: o.parts, leftOut: [], tells: true, doubts: [] };
+    if (approved?.target['tells'] === true)
+      return { parts: o.parts, leftOut: [], tells: true, about: [], doubts: [] };
     const said = this.said(r, o);
     if (!said.tells) return said;
     throw new XinuError(
@@ -146,11 +191,11 @@ export class Telling {
 }
 
 /** Also what was so before: an old address is as much theirs as the new one. */
-function keptFrom(r: Reader, from: Who, to: Who): (Kept & KeptFact)[] {
+function keptFrom(r: Reader, from: Who, to: Who): Hidden[] {
   if (from.bot === to.bot && from.space === to.space) return [];
   const rows = r
     .prepare(
-      `SELECT f.id, f.scope, f.predicate, f.value, f.known_to, f.source_msg, t.bot, t.space FROM facts f
+      `SELECT f.id, f.scope, f.predicate, f.value, f.known_to, f.known_by, f.source_msg, t.bot, t.space FROM facts f
        LEFT JOIN threads t ON 'thread:' || t.id = f.scope
        WHERE f.sensitivity = 'sensitive' AND f.value <> '(none)' AND f.id NOT IN (${HIDDEN})`,
     )
@@ -158,6 +203,8 @@ function keptFrom(r: Reader, from: Who, to: Who): (Kept & KeptFact)[] {
     .map((row) => ({
       ...{ id: String(row['id']), predicate: String(row['predicate']), value: String(row['value']) },
       sourceMsg: row['source_msg'] === null ? null : String(row['source_msg']),
+      // The owner has said themselves who may know it, so no order in passing and no earlier yes says it for them.
+      isStrict: row['known_by'] === 'owner' && row['known_to'] !== null,
       isKnownBy(who: Who): boolean {
         const told = row['known_to'] === null ? null : (JSON.parse(String(row['known_to'])) as string[]);
         if (told !== null && !told.includes(who.bot)) return false;

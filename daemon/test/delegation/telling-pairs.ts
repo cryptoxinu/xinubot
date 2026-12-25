@@ -114,8 +114,9 @@ export const OWN_TELLING: readonly Pair[] = [
     ['debt/mortgage', '312,000 euros until 2041', 'They still owe 312000 for the house.'],
     ['identity_number/social_security', '078-05-1120', 'Put 078 05 1120 into the form.'],
     ['place/home', '12 Elm Street, Springfield', 'Find a gym near 12 Elm Street in Springfield.'],
-    ['private_matter', 'divorce from Sam', 'What does a divorce cost?'],
   ]),
+  // Of what has no known kind one rare word is only a part.
+  ...pairs('alwaysDoubtful', [['private_matter', 'divorce from Sam', 'What does a divorce cost?']]),
   ...pairs('shown', [
     ['salary', '64,500 euros a year', 'What tax is due on 64,500?'],
     ['bank/account', 'First Harbor Bank', 'Does Harbor have a branch near the station?'],
@@ -178,5 +179,31 @@ export const FRESH_TELLING: readonly Pair[] = [
     ['condition/hip', 'new hip', 'Chairs for somebody with a new hip.'],
     ['identity_number/social_security', 'AB 12 34 56 C', 'Their number is AB123456C.'],
     ['condition/leg', 'broken leg', 'A flat without stairs because of a broken leg.'],
+  ]),
+];
+
+/** What the third look found: everyday words that counted as rare. */
+export const THIRD_HARMLESS: readonly Pair[] = pairs('never', [
+  ['private_matter', 'wants to lose 5 kilos', 'Track a parcel of 5 kilos to Leeds.'],
+  ['medication/vitamin_d', 'vitamin D in winter', 'Is vitamin C sold out?'],
+  ['condition/ankle', 'sprained ankle from football', 'When does the football start?'],
+  ['private_matter', 'Tom is getting a divorce', 'Get the weather for Brighton.'],
+  ['doctor/psychiatrist', 'Dr. Lang', 'What does a psychiatrist earn?'],
+  ['doctor/dentist', 'Dr. Lang', 'Move the dentist to Friday.'],
+  ...'ask say write lost launch kilo litre metre birthday boss colleague football vitamin'
+    .split(' ')
+    .map((word) => ['condition/tired', `tired of the ${word}`, `The ${word} of today.`] as const),
+]);
+/** And what it found to get past: the same thing in a word of the same family, and whom one sees only for one thing. */
+export const THIRD_TELLING: readonly Pair[] = [
+  ...pairs('always', [
+    ['condition/asthma', 'light asthma', 'Is that hotel good for an asthmatic guest?'],
+    ['condition/diabetes', 'type 2 diabetes', 'Snacks for a diabetic.'],
+    ['condition/epilepsy', 'epilepsy', 'Is the show safe for an epileptic?'],
+    ['doctor/psychiatrist', 'Dr. Lang', 'Move the psychiatrist to Friday.'],
+    ['private_matter', 'Tom is getting a divorce', 'Tom needs a lawyer for his divorce.'],
+  ]),
+  ...pairs('alwaysDoubtful', [
+    ['private_matter', 'Tom is getting a divorce', 'How does a divorce work in Kent?'],
   ]),
 ];

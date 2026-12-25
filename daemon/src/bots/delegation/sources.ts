@@ -2,8 +2,11 @@ import type { Json, JsonObject } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { startOf } from '../../memory/dates.ts';
+import { fromOwner } from '../../runtime/history.ts';
+import type { Opening } from '../../runtime/session.ts';
 import type { StoredCall } from '../../tools/stored.ts';
 import { holds, plain } from '../../memory/tombstones.ts';
+import { wordsOfOwner } from './ordered.ts';
 import { MAX_SOURCES, type PeerAnswer } from './peer-block.ts';
 
 type Source = PeerAnswer['sources'][number];
@@ -30,7 +33,7 @@ export function sourcesOf(r: Reader, runId: string, blob: (sha256: string) => Bu
     )
     .all([runId]);
   for (const x of recalled) if (x['at'] !== null) add(String(x['ref']), Number(x['at']));
-  for (const { call, value } of resultsOf(r, 'run_id = ?', runId, blob)) {
+  for (const { call, value } of resultsOf(r, runId, blob)) {
     if (call === 'memory') for (const i of listed(value['items'])) add(i['ref'], dayStart(i['since'], zone));
     if (call === 'session_search')
       for (const m of [...listed(value['hits']), ...listed(value['messages'])])
@@ -48,16 +51,15 @@ export function sourcesOf(r: Reader, runId: string, blob: (sha256: string) => Bu
 /** What the tools that read what is kept have given. */
 function* resultsOf(
   r: Reader,
-  where: 'run_id = ?' | 'run_id IN (SELECT id FROM runs WHERE thread_id = ?)',
-  id: string,
+  runId: string,
   blob: (sha256: string) => Buffer | null,
 ): Generator<{ call: string; value: JsonObject }> {
   const steps = r
     .prepare(
-      `SELECT result_blob FROM steps WHERE ${where} AND kind = 'tool' AND status = 'done'
-         AND tool IN ('memory', 'session_search', 'files') AND result_blob IS NOT NULL ORDER BY run_id, n`,
+      `SELECT result_blob FROM steps WHERE run_id = ? AND kind = 'tool' AND status = 'done'
+         AND tool IN ('memory', 'session_search', 'files') AND result_blob IS NOT NULL ORDER BY n`,
     )
-    .all([id]);
+    .all([runId]);
   for (const s of steps) {
     const { call, value } = read(blob(String(s['result_blob'])), blob);
     if (value !== null) yield { call, value };
@@ -71,31 +73,27 @@ export interface KeptFact {
   sourceMsg: string | null;
 }
 /**
- * Whether one of these facts was shown in a thread: it came with a prompt there, a tool found it, or the owner told it
- * there. A round of another chat shows what was told in it, and a note what stands in it (R-543).
+ * Whether a fact was shown to this run: it came with its prompt, a tool of it found it, or the owner told it in a
+ * message that still stands in its prompt. What was shown to an earlier run of the chat is not: a long chat would come to
+ * have been shown everything. A round of another chat shows what was told in it, and a note what stands in it (R-543).
  */
-export function isAnyShown(
+export function shownTo(
   r: Reader,
-  threadId: string,
-  facts: readonly KeptFact[],
+  run: { id: string; threadId: string },
   blob: (sha256: string) => Buffer | null,
-): boolean {
-  if (facts.length === 0) return false;
+): (fact: KeptFact) => boolean {
   const refs = new Set(
     r
       .prepare(
-        `SELECT DISTINCT i.value ->> 'ref' AS ref FROM recall_log l JOIN runs r ON r.id = l.run_id, json_each(l.items) i
-         WHERE r.thread_id = ?`,
+        "SELECT DISTINCT i.value ->> 'ref' AS ref FROM recall_log l, json_each(l.items) i WHERE l.run_id = ?",
       )
-      .all([threadId])
+      .all([run.id])
       .map((x) => String(x['ref'])),
   );
   const add = (ref: Json | undefined): void => {
     if (typeof ref === 'string') refs.add(ref);
   };
-  for (const { call, value } of resultsOf(
-    ...([r, 'run_id IN (SELECT id FROM runs WHERE thread_id = ?)', threadId, blob] as const),
-  )) {
+  for (const { call, value } of resultsOf(r, run.id, blob)) {
     if (call === 'memory') for (const i of listed(value['items'])) add(i['ref']);
     if (call === 'session_search')
       for (const m of [...listed(value['hits']), ...listed(value['messages'])]) add(m['messageId']);
@@ -104,21 +102,55 @@ export function isAnyShown(
     `SELECT 1 FROM messages m JOIN chunks c ON c.kind = 'round' AND c.file_sha = m.run_id
      WHERE m.id = ? AND c.id IN (SELECT value FROM json_each(?))`,
   );
-  const toldIn = r.prepare('SELECT 1 FROM messages WHERE id = ? AND thread_id = ?');
   const given = JSON.stringify([...refs]);
   const texts = r
     .prepare("SELECT text FROM chunks WHERE id IN (SELECT value FROM json_each(?)) AND kind <> 'round'")
     .all([given])
     .map((c) => plain(String(c['text'])));
-  return facts.some(
-    (f) =>
-      refs.has(f.id) ||
-      (f.sourceMsg !== null &&
-        (refs.has(f.sourceMsg) ||
-          toldIn.get([f.sourceMsg, threadId]) !== undefined ||
-          inRound.get([f.sourceMsg, given]) !== undefined)) ||
-      texts.some((text) => holds(text, plain(f.value))),
+  const stands = standing(r, run.threadId, blob);
+  return (f) =>
+    refs.has(f.id) ||
+    (f.sourceMsg !== null &&
+      (refs.has(f.sourceMsg) || stands(f.sourceMsg) || inRound.get([f.sourceMsg, given]) !== undefined)) ||
+    texts.some((text) => holds(text, plain(f.value)));
+}
+
+/**
+ * Which messages of the owner still stand in what a run of this thread works with: all since the last reset, and of what a
+ * summary has replaced only those that were kept word for word.
+ */
+function standing(
+  r: Reader,
+  threadId: string,
+  blob: (sha256: string) => Buffer | null,
+): (messageId: string) => boolean {
+  const session = r
+    .prepare(
+      `SELECT s.from_seq, s.started_at, s.observation_blob FROM sessions s JOIN threads t ON t.id = s.thread_id
+       WHERE s.thread_id = ? AND s.session_no = t.session_no LIMIT 1`,
+    )
+    .get([threadId]);
+  const fromSeq = Number(session?.['from_seq'] ?? 0);
+  const shortened = session?.['observation_blob'] ?? null;
+  const data = shortened === null ? null : blob(String(shortened));
+  const opening = data === null ? null : (JSON.parse(data.toString()) as Partial<Opening>);
+  const runs = new Set(
+    (opening?.entries ?? []).flatMap((e) => (e.run !== undefined && fromOwner(e) ? [e.run] : [])),
   );
+  const words = (opening?.words ?? []).map((w) => plain(w.text)).filter((w) => w !== '');
+  const find = r.prepare(
+    `SELECT m.run_id, m.created_at, m.blocks, e.seq FROM messages m
+       JOIN events e ON e.thread_id = m.thread_id AND e.type = 'message.created'
+         AND json_extract(e.payload, '$.message.id') = m.id
+     WHERE m.id = ? AND m.thread_id = ?`,
+  );
+  return (messageId) => {
+    const m = find.get([messageId, threadId]);
+    if (m === undefined || Number(m['seq']) <= fromSeq) return false;
+    if (shortened === null || Number(m['created_at']) >= Number(session?.['started_at'])) return true;
+    const text = plain(wordsOfOwner(m['blocks']));
+    return runs.has(String(m['run_id'])) || (text !== '' && words.some((w) => w.includes(text)));
+  };
 }
 
 const dayStart = (day: Json | undefined, zone: string): number =>

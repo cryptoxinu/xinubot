@@ -56,14 +56,16 @@ export class Spawn {
     const before = p.store().readTx((r) => {
       const run = callerOf(r, ctx);
       const bot = a.bot ?? run.bot;
-      if (!p.telling.said(r, this.#saying(a, run, ctx)).tells) return null;
+      const { tells, about } = p.telling.said(r, this.#saying(a, run, ctx));
+      if (!tells) return null;
       requireBot(r, p.roster(), bot, run.space);
       this.#tools(r, a, run.bot, bot);
-      return { labels: labelsOfCaller(r, run), space: run.space, bot };
+      return { labels: labelsOfCaller(r, run), space: run.space, bot, about };
     });
     if (before === null) return wordsOnly(a);
-    await requireModel(p, { role: a.tier === 'primary' ? 'talk' : 'background', ...before });
-    return p.telling.asks(before, textOf(a));
+    const { about, ...of } = before;
+    await requireModel(p, { role: a.tier === 'primary' ? 'talk' : 'background', ...of });
+    return p.telling.asks(of, textOf(a), about);
   }
   #saying(a: SpawnArgs, from: Run, { attended }: Pick<ToolContext, 'attended'>): Saying<Words> {
     const { title, instructions } = a;
@@ -79,7 +81,7 @@ export class Spawn {
       const child = this.#mine(r, ctx, a.childRunId);
       const isOver = !isActive(stateOf(child));
       const said = isOver ? null : telling.said(r, this.#adding(a.text, callerOf(r, ctx), child, ctx));
-      return said?.tells === true ? telling.asks(child, a.text) : wordsOnly(a);
+      return said?.tells === true ? telling.asks(child, a.text, said.about) : wordsOnly(a);
     });
   }
 

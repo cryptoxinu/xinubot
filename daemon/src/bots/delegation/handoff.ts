@@ -50,6 +50,8 @@ interface Parcel {
   crosses: boolean;
   /** Something sensitive that the other bot has not been told, and the owner has not asked for just that (R-543). */
   tells: boolean;
+  /** The facts that it tells. */
+  about: string[];
   /** What may as well mean something else: told, with an undo. */
   doubts: string[];
 }
@@ -71,7 +73,7 @@ export class Handoff {
     await requireModel(this.#p, { role: 'talk', bot: a.bot, space: parcel.space, labels: parcel.labels });
     const target = targetOf(a.bot, run.space, parcel);
     if (parcel.tells)
-      return this.#p.telling.asks({ bot: a.bot, space: parcel.space }, wholeOf(parcel), target);
+      return this.#p.telling.asks({ bot: a.bot, space: parcel.space }, wholeOf(parcel), parcel.about, target);
     return {
       ...{ subject: null, risks: [], account: null, machine: 'host' },
       target,
@@ -157,7 +159,7 @@ export class Handoff {
       origin: isPure ? 'owner' : originOf(labels),
       crosses: crossing && !isPure,
       ...(isPure && this.#isWished(r, run, a.bot, forwarded)
-        ? { tells: false, doubts: [] }
+        ? { tells: false, about: [], doubts: [] }
         : this.#p.telling.whole(r, {
             ...{ from: run, to: { bot: a.bot, space }, attended: ctx.attended, parts: wholeOf(what) },
           })),

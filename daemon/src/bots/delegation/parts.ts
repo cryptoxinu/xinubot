@@ -60,10 +60,11 @@ export const partsOf = (h: Host, o: Pick<DelegationParts, 'newId' | 'blob'>): De
   taskBlock: () => h.optional('taskBlock'),
   purger: () => h.optional('purger'),
   holdsBack: holdsBack(h),
-  telling: new Telling(
-    o.blob,
-    (r, from, to) => h.optional('purger') !== null && !wasTakenBack(r, from.threadId, to.bot),
-  ),
+  telling: new Telling({
+    blob: o.blob,
+    canUndo: (r, from, to) => h.optional('purger') !== null && !wasTakenBack(r, from.threadId, to.bot),
+    namesOf: (r, bot) => [bot, h.port('roster').find(r, bot)?.file?.name ?? bot],
+  }),
 });
 
 const MOST_FOUND = 10;
