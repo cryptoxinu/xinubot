@@ -10,8 +10,8 @@
 
   @testable import XinuSync
 
-  /// The command that starts a server, such as `node daemon/test/support/mac-server.ts`. It takes `--data` and
-  /// `--port`, and prints a pairing code for each line `pair` on its input.
+  /// The command that starts a server, such as `node daemon/test/support/mac-server.ts`. It takes `--data`,
+  /// finds a free port, and prints a pairing code for each line `pair` on its input.
   private let command = ProcessInfo.processInfo.environment["XINU_SERVER"]?
     .split(separator: " ").map(String.init)
 
@@ -291,8 +291,7 @@
       let output = Pipe()
       process.executableURL = URL(filePath: "/usr/bin/env")
       process.arguments =
-        command + ["--data", folder.path, "--port", String(Int.random(in: 20_000..<60_000))]
-        + (asks ? ["--asks"] : [])
+        command + ["--data", folder.path] + (asks ? ["--asks"] : [])
       process.standardInput = input
       process.standardOutput = output
       process.standardError = FileHandle.nullDevice
