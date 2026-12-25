@@ -50,7 +50,7 @@ test('manifest.never_real: what moves at home asks, and a lock is refused by the
     call = {
       ...{ tool: 'house', operation: 'act', effect: h.effectOf('act', args, ctx) as Call['effect'] },
       ...facts,
-    } as Call;
+    };
     assert.equal(call.effect, 'external_effect');
     const open = { parts: [prt(4)], ability: 'lock', value: 'unlocked' };
     await assert.rejects(async () => h.tool.facts?.('act', open, ctx), codeIs('house_refused'));

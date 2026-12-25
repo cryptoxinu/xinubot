@@ -8,6 +8,7 @@ import { type FileParts, bytes, facts, joined, labelsOutside, provably } from '.
 import { NONE } from '../labels.ts';
 import type { Folder } from '../paths/folders.ts';
 import { isIn } from '../paths/guard.ts';
+import { requireGoing } from '../limits.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult } from '../types.ts';
 import { classify } from './classify.ts';
 import { interpreters, jobEnvironment } from './developer.ts';
@@ -149,6 +150,7 @@ export function shellTool(p: ShellParts): Tool {
     const read = joined([p.workspaces.labelsIn(ctx.runId), ...mounted, OWN_OUTPUT]);
     let result: JobResult;
     let changed: string[] = [];
+    requireGoing(ctx);
     try {
       result = await p.sandbox.run(
         {

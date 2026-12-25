@@ -2,6 +2,7 @@ import { accessModule } from './access/module.ts';
 import { backupModule } from './backup/module.ts';
 import { botsModule } from './bots/module.ts';
 import { BUILD_KIND } from './build-info.ts';
+import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
 import { type Address, loopback } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
@@ -63,7 +64,8 @@ export const modules = (o: {
   { module: policyModule({ dir: o.dir }), whenPaused: true },
   // What the owner's choice "Full access" turns on (L53).
   { module: accessModule(), whenPaused: true },
-  { module: engineModule({ folder: o.dir.root }), whenPaused: true },
+  // A send that is under way has two seconds, and then its receipt is written.
+  { module: engineModule({ folder: o.dir.root }), whenPaused: true, stopMs: GRACE_MS + 1000 },
   { module: ledgerModule({ dir: o.dir }), whenPaused: true },
   // Behind the ledger, which knows at a start what a purge that was cut off has written there.
   { module: purgeModule({ dir: o.dir }), whenPaused: true },

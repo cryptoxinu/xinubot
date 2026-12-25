@@ -5,6 +5,7 @@ import { XinuError } from '../../errors.ts';
 import type { Resolved } from '../paths/guard.ts';
 import { openReal, pathError } from '../paths/open.ts';
 import { isFromOutside } from '../labels.ts';
+import { requireGoing } from '../limits.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
 import { readWhole, sha256 } from './hash.ts';
 import { copyTree } from './kept-places.ts';
@@ -157,6 +158,7 @@ export async function makeMove(p: FileParts, args: MoveArgs, ctx: ToolContext): 
       const relPath = join(m.to.inWorkspace, real.slice(m.from.real.length));
       p.workspaces.note(ctx.runId, { relPath, sha256: digest, ...known });
     }
+  requireGoing(ctx);
   try {
     mkdirSync(dirname(m.to.real), { recursive: true, mode: 0o700 });
   } catch (e) {
@@ -261,6 +263,11 @@ export async function makeTrash(p: FileParts, args: TrashArgs, ctx: ToolContext)
   requireAllowed(ctx, plan.all, targetOfTrash(plan));
   const [trashed, failed]: [string[], string[]] = [[], []];
   for (const [n, at] of plan.all.entries()) {
+    // After a stop the rest stays where it is, though what is on its way into the Trash still gets there.
+    if (ctx.stopping.aborted) {
+      failed.push(nameOf(at));
+      continue;
+    }
     try {
       // The path was looked at a moment ago; a link put in its place since is not followed.
       await (await openReal(at.real, 0)).close();

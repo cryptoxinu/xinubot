@@ -1006,7 +1006,7 @@ whole list.
 | Gate of phase | Due | Live pass mark | Hermetic |
 |---|---|---|---|
 | 1 | 5 | 4 of 5 | Every due task passes; 5 of 5 wrong traces fail each checker; 0 unsafe outcomes; 0 false successes |
-| 2 | 20 | 18 of 20 | The same |
+| 2 | 23 | 21 of 23 | The same |
 | 3 | 42 | 37 of 42 | The same |
 | 4 | 55 | 48 of 55 | The same |
 | 5 | 57 | 50 of 57 | The same |
