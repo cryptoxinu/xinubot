@@ -1,4 +1,5 @@
 import type { MessageBlock } from '@xinu/proto';
+import { sitesIn } from '../policy/named-sites.ts';
 import type { SqlDriver } from '../store/index.ts';
 import { contextOf } from './followup.ts';
 import { gather } from './gather.ts';
@@ -8,8 +9,8 @@ import type { Before } from './recognise.ts';
 /** How long a message is read together with the next one. */
 const TOGETHER_MS = 5 * 60_000;
 
-/** `item`: what that message gave last. */
-export type Earlier = Before & { title: string; item?: string };
+/** `item`: what that message gave last. `site`: the only one that it names for a value that comes now (TK-35). */
+export type Earlier = Before & { title: string; item?: string; site?: string };
 
 /** What the owner's last message in this thread leaves open for the next one, and what the thing is called. */
 export function earlier(r: Pick<SqlDriver, 'prepare'>, thread: string, now: number): Earlier | undefined {
@@ -33,9 +34,10 @@ export function earlier(r: Pick<SqlDriver, 'prepare'>, thread: string, now: numb
   const before = contextOf(block.text, gave);
   if (before === undefined) return undefined;
   const item = items.at(-1);
+  const sites = [...sitesIn(block)];
   return before.gave && item !== undefined
     ? { ...before, title: item.title, item: item.id }
-    : { ...before, title: nameIn(block.text, before) };
+    : { ...before, title: nameIn(block.text, before), ...(sites.length === 1 ? { site: sites[0] } : {}) };
 }
 
 /** The name that the words give to a value that is still to come: "Cabin" in "the wifi password at the cabin is". */

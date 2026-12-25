@@ -86,7 +86,7 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
         { ...at, words, bot: 'main', space: o.space ?? 'personal' },
         { signal: new AbortController().signal, read: (fn) => h.store.readTx(fn) },
       );
-      if (answer === 'pass') return false;
+      if (answer === 'pass' || 'also' in answer) return false;
       h.store.tx((x) => answer.handled(x));
       return true;
     },

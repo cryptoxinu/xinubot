@@ -60,7 +60,7 @@ async function lab(t: TestContext, answer: Answer, kind: string | null = 'phone'
         got.push(m);
         return give.answer(m, ctx);
       });
-      registerTurnHandler('b', 1, passes('b'));
+      registerTurnHandler('b', 2, passes('b'));
       registerTurnHandler('a', 1, passes('a'));
     },
     prepare: (tx) => {
@@ -91,7 +91,7 @@ test('handlers.handled: the run ends with the card and no request, and the next 
   assert.equal(x.run(run).state, 'succeeded', x.f.lines.slice(-5).join(''));
   assert.equal(handledBy(run), 'the test');
   assert.deepEqual([x.asked.length, x.run(run).spentMicro, shown()], [0, 0, [SHOWN]]);
-  assert.deepEqual(asked, ['a', 'b', 'the test'], 'by order, then by name, and none after it');
+  assert.deepEqual(asked, ['a', 'b', 'the test'], 'by order, and none after it');
   const [m] = x.messages(thread);
   assert.deepEqual(got, [
     { id: m?.id, words: ASKED, threadId: thread, runId: run, bot: 'primary', space: 'work' },

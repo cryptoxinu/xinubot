@@ -69,6 +69,7 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
       const tools = [
         skillTool({
           ...{ library: made, store },
+          tasks: () => h.optional('tasks'),
           lacking: (names, ctx) => lacking({ tools: new Tools(), store }, names, ctx),
         }),
         skillAdminTool({ library: made }),
