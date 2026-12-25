@@ -112,6 +112,17 @@ import XinuSync
     #expect(ids(other, CardStatus(state: .resolved)) == [])
   }
 
+  @Test func aLostFileSaysSoAndNothingMore() {
+    let blob = String(repeating: "a", count: 64)
+    let there = AttachmentBlock(blob: blob, name: "plan.pdf", mediaType: "application/pdf", size: 9)
+    #expect(!ShownFile(there).isLost)
+    var lost = there
+    lost.lost = true
+    #expect(ShownFile(lost).facts == "This file was lost")
+    #expect(ShownFile(lost).name == "plan.pdf")
+    #expect(ShownFile(FileCard(blob: blob, name: "plan.pdf", lost: true)).isLost)
+  }
+
   @Test func aSignatureNeedsALiveLink() {
     var status = CardStatus()
     status.link = .noInternet

@@ -29,7 +29,10 @@ export class SystemJobs {
     this.#e = e;
   }
 
-  /** At a start: a row for each registered job, with its due time kept when it was missed. */
+  /**
+   * At a start, and when the clock was put back: a row for each registered job, with its due time kept when it was missed.
+   * One later than the next time from now on was counted from a clock that ran ahead, and is counted anew.
+   */
   reconcile(): void {
     const e = this.#e;
     e.store.tx((t) => {
@@ -37,12 +40,13 @@ export class SystemJobs {
       const zone = ownerZone(t);
       for (const name of jobs.keys()) {
         const schedule = jobs.get(name)?.schedule ?? '';
-        const row = t.prepare('SELECT schedule FROM system_jobs WHERE name = ?').get([name]);
-        if (row?.['schedule'] === schedule) continue;
+        const due = nextDue(schedule, now, zone);
+        const row = t.prepare('SELECT schedule, next_due_at FROM system_jobs WHERE name = ?').get([name]);
+        if (row?.['schedule'] === schedule && Number(row['next_due_at']) <= due) continue;
         t.prepare(
           `INSERT INTO system_jobs (name, schedule, next_due_at, failure_count, created_at) VALUES (?, ?, ?, 0, ?)
            ON CONFLICT (name) DO UPDATE SET schedule = excluded.schedule, next_due_at = excluded.next_due_at`,
-        ).run([name, schedule, nextDue(schedule, now, zone), now]);
+        ).run([name, schedule, due, now]);
       }
     });
   }
@@ -62,19 +66,37 @@ export class SystemJobs {
     }
   }
 
+  /** Whether a due time is later than the next one from now on. */
+  #isAhead(): boolean {
+    const now = this.#e.clock.now();
+    return this.#e.store.readTx((r) => {
+      const zone = ownerZone(r);
+      return r
+        .prepare(
+          'SELECT schedule, next_due_at FROM system_jobs WHERE name IN (SELECT value FROM json_each(?))',
+        )
+        .all([JSON.stringify([...jobs.keys()])])
+        .some((j) => Number(j['next_due_at']) > nextDue(String(j['schedule']), now, zone));
+    });
+  }
+
   #next(): void {
     const e = this.#e;
     if (this.#running || e.stopping || this.#ready.size === 0) return;
+    if (this.#isAhead()) this.reconcile();
     const row = e.store.readTx((r) =>
       r
         .prepare(
-          `SELECT name, next_due_at FROM system_jobs WHERE name IN (SELECT value FROM json_each(?))
-           ORDER BY next_due_at, name LIMIT 1`,
+          // A last run in the future: the clock was set back, and the due time was counted from the wrong one.
+          `SELECT name, CASE WHEN last_run_at > ?2 THEN 0 ELSE next_due_at END AS due FROM system_jobs
+           WHERE name IN (SELECT value FROM json_each(?1)) ORDER BY due, name LIMIT 1`,
         )
-        .get([JSON.stringify([...this.#ready])]),
+        .get([JSON.stringify([...this.#ready]), e.clock.now()]),
     );
     if (row === undefined) return;
-    e.wakes.set('job', Number(row['next_due_at']), () => {
+    const due = Number(row['due']);
+    e.wakes.set('job', due, () => {
+      if (due > e.clock.now()) return this.#next();
       this.#running = true;
       void this.#run(String(row['name'])).finally(() => {
         this.#running = false;

@@ -1,6 +1,13 @@
 import type { Host } from '../../src/host.ts';
 import type { MemoryLedgerEntry, PurgeEntry } from '../../src/ports.ts';
 
+/** What the parts beside memory ask of the ledger. */
+export const NOBODY = {
+  stopped: () => undefined,
+  onStopped: () => undefined,
+  onPurged: () => undefined,
+};
+
 /** The ledger beside the backups, in memory. It outlives a kill, and refuses while it is `broken`. */
 export class FakeLedger {
   readonly lines: MemoryLedgerEntry[] = [];
@@ -10,6 +17,7 @@ export class FakeLedger {
 
   readonly extend = (h: Host): void =>
     h.provide('revocationLedger', {
+      ...NOBODY,
       append: (e) => {
         if (this.broken) return Promise.reject(new Error('the disk of the backups is away'));
         this.before(e);
