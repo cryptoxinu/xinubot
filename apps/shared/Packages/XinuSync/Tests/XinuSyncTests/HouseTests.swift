@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import XinuProtocol
 import XinuStore
@@ -153,6 +154,50 @@ private struct Story: Decodable {
       heard.append(Heard(read.part))
     }
     #expect(heard == wanted)
+  }
+
+  /// Each act has the time of its tap and the last moment at which it may be done, by the clock of the server. The clock
+  /// of the phone has no part in it: here it runs 40 seconds late, and is put back by 10 more between two taps.
+  @Test func theTimesOfATapAreThoseOfTheServer() async throws {
+    let phone = Mutex(-40.0)
+    await daemon.turn { $0.house = FakeHouse(home()) }
+    let device = try await Device(
+      daemon, id: "dev_01JZ0000000000000000000001",
+      now: { Date(timeIntervalSinceNow: phone.withLock { $0 }) })
+    let before = Date().millis
+    let workspace = try await device.open()
+    _ = try await workspace.act(lamp, on)
+    _ = try await workspace.act(lamp, HouseSetting(ability: .power, value: .string("off")))
+    phone.withLock { $0 = -50 }
+    // The app starts anew as well, and remembers no tap.
+    let again = try await device.relaunched().open()
+    _ = try await again.act(lamp, on)
+    let after = Date().millis
+    let acts = try #require(await daemon.house?.acts)
+    let taps = try acts.map { try #require($0.tTap) }
+    #expect(taps.count == 3)
+    #expect(zip(taps, taps.dropFirst()).allSatisfy { $0 < $1 }, "\(taps)")
+    #expect(taps.allSatisfy { (before - 1000...after).contains($0) }, "\(taps) in \(before)")
+    #expect(acts.map(\.until) == taps.map { $0 + 5000 })
+  }
+
+  /// A request was held up on its way for longer than anybody waited. It does nothing any more.
+  @Test func whatArrivesTooLateIsNotDone() async throws {
+    let ahead = Mutex(0.0)
+    let daemon = FakeDaemon(now: { Date(timeIntervalSinceNow: ahead.withLock { $0 }) })
+    await daemon.turn { $0.house = FakeHouse(home()) }
+    let workspace = try await Device(daemon, id: "dev_01JZ0000000000000000000001").open()
+    await daemon.turn { $0.house?.held = .milliseconds(200) }
+    let undo = Mutation(
+      kind: .answer, route: "POST /house/act",
+      body: ["part": .string(lamp), "ability": .string("power"), "value": .string("on")])
+    let act = Task { try await workspace.act(lamp, on) }
+    let answer = Task { try await workspace.atHome(undo) }
+    try await eventually("on its way") { await daemon.house?.waiting == 2 }
+    ahead.withLock { $0 = 6 }
+    await #expect(throws: HouseError.refused(.houseTooLate)) { try await act.value }
+    await #expect(throws: HouseError.refused(.houseTooLate)) { try await answer.value }
+    #expect(await daemon.house?.acts.isEmpty == true)
   }
 
   @Test func withNoWayToTheServerNothingLeaves() async throws {

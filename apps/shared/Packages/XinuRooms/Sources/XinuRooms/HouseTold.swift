@@ -1,15 +1,11 @@
 import XinuProtocol
 
-extension HouseReach {
-  /// It was heard before, and nobody has said since that it is still so. Only this app calls a thing that.
-  static let old = HouseReach.unknown("old")
-}
-
 /// What the house has said, in the house's own order. Every reading, every word of the stream and every answer comes in
 /// here, and nothing else says what a thing is (R-537).
 ///
 /// Each word has the time of the server on it. A word replaces another only when it is not older, whenever it arrives.
-/// After a break of the link nothing is of now until the house has said so again.
+/// After a break of the link nothing is of now until the house has said so again. It is `lost` then, as the server calls
+/// it when its own way to the things is gone.
 struct HouseTold {
   /// The house as the devices told it. What is only assumed stands in `assumed`.
   private(set) var view: HouseView?
@@ -56,7 +52,8 @@ struct HouseTold {
     for index in shown.parts.indices {
       let part = shown.parts[index]
       guard part.answers, isLong || part.isWatched, !isOfNow(part.id) else { continue }
-      shown.parts[index].reach = .old
+      shown.parts[index].reach = .lost
+      shown.parts[index].since = times[part.id] ?? part.since
     }
     return shown
   }
@@ -96,7 +93,9 @@ struct HouseTold {
     guard let index = index(new.id), let before = part(new.id) else { return .unknownPart }
     let (told, setting) = Self.split(new.state, before: before.state)
     if let at, at < times[new.id] ?? .min {
-      return .older(isOther: told.map(\.value) != before.state.map(\.value))
+      return .older(
+        isOther: told.map(\.value) != before.state.map(\.value) || new.reach != before.reach
+          || new.asked != before.asked)
     }
     if let at { times[new.id] = at }
     asOf = max(asOf, at ?? asOf)

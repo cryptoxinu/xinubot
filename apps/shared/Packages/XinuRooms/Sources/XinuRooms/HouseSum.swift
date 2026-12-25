@@ -16,60 +16,63 @@ struct HouseSum: Equatable {
   static func on(_ parts: [HousePart]) -> Int { parts.count(where: isOn) }
 
   private var silent: [HousePart] { parts.filter { $0.reach == .noAnswer } }
-  private var silentWays: [HousePart] { silent.filter(\.isWay) }
-  var unconfirmed: [HousePart] { parts.filter { $0.reach == .unconfirmed } }
 
-  private var locks: [HousePart] { parts.filter { $0.told(.lock)?.word != nil } }
-  /// The lock that matters: one that is stuck, then one that is open, then the first.
-  private var lock: HousePart? {
-    let locks = locks.filter(\.answers)
-    return locks.first { $0.told(.lock)?.word == "jammed" }
-      ?? locks.first { $0.told(.lock)?.word == "unlocked" } ?? locks.first
+  /// Nothing says anything now: what fell silent is the way to all of it.
+  private var isGone: Bool {
+    place != .here
+      || (!parts.contains(where: \.answers)
+        && parts.contains { ![.noAnswer, .unconfirmed].contains($0.reach) })
   }
 
-  /// At most three parts: how much is on, the lock, and then what is wrong, or how warm it is.
+  /// At most: how much is on, each worry in its order or the lock that is locked, and how warm it is.
   var sentence: String {
     if parts.isEmpty { return line }
     if place == .away {
       return ([HouseWords.notHome] + stillThere).joined(separator: " ")
     }
-    if place != .here || parts.allSatisfy({ $0.reach == .away }) { return HouseWords.reconnecting }
-    if !unconfirmed.isEmpty {
-      // It stands alone: nothing else at home matters as much as a door that nobody knows about, but for another one.
-      return ([didNotConfirm] + (silentWays.isEmpty ? [] : [trouble].compactMap(\.self)))
-        .joined(separator: " ")
-    }
+    if isGone { return HouseWords.reconnecting }
+    let worries = worries
     var said: [String] = []
-    if parts.contains(where: { $0.answers && ($0.isPowered != nil || $0.isPlaying) }) {
+    // How much is on is nothing beside a door that nobody knows about.
+    if ![.unsure, .blank].contains(worries.first?.kind),
+      parts.contains(where: { $0.answers && ($0.isPowered != nil || $0.isPlaying) })
+    {
       let on = Self.on(parts)
       said.append(on == 0 ? "Nothing is on." : on == 1 ? "1 thing is on." : "\(on) things are on.")
     }
-    if let lock, let word = lock.told(.lock)?.word {
-      said.append("\(HouseWords.thing(lock)) is \(word).")
+    said += worries.map(words)
+    let locked = locked
+    if !locked.isEmpty {
+      said.append("\(HouseWords.things(locked)) \(locked.count == 1 ? "is" : "are") locked.")
     }
-    if let trouble { said.append(trouble) } else if let inside { said.append(inside) }
-    // Of a moment without a link nothing is said here: each tile says since when it is not known.
-    if said.isEmpty { return parts.allSatisfy(\.answers) ? "Everything answers." : line }
+    if !silent.isEmpty, !worries.contains(where: { $0.kind == .silent }) {
+      said.append(HouseWords.doNotAnswer(silent))
+    }
+    if silent.isEmpty, worries.count < 2, let inside { said.append(inside) }
+    if said.isEmpty {
+      return parts.allSatisfy(\.answers) ? "Everything answers." : HouseWords.reconnecting
+    }
     return said.joined(separator: " ")
   }
 
-  private var didNotConfirm: String {
-    let names = unconfirmed.map(HouseWords.thing)
-    if names.count > 1 { return "\(HouseWords.list(names)) did not confirm. Check them." }
-    return unconfirmed[0].kind == .lock && parts.count(where: { $0.kind == .lock }) == 1
-      ? "The lock did not confirm. Check the door." : "\(names[0]) did not confirm. Check it."
-  }
-
-  /// Each way that is silent by its name, and the rest by their number.
-  private var trouble: String? {
-    let (all, ways) = (silent, silentWays)
-    if all.isEmpty { return nil }
-    if all.count == 1 { return "\(HouseWords.called(all[0])) does not answer." }
-    if ways.isEmpty { return "\(all.count) things do not answer." }
-    let more = all.count - ways.count
-    let rest = more == 0 ? [] : [more == 1 ? "1 other thing" : "\(more) other things"]
-    let names = ways.map(HouseWords.called) + rest
-    return "\(HouseWords.list(names)) \(names.count == 1 ? "does" : "do") not answer."
+  private func words(_ worry: Worry) -> String {
+    let (parts, isOne) = (worry.parts, worry.parts.count == 1)
+    let names = HouseWords.things(parts)
+    switch worry.kind {
+    case .unsure:
+      return isOne && parts[0].kind == .lock && locks.count == 1
+        ? "The lock did not confirm. Check the door."
+        : "\(names) did not confirm. Check \(isOne ? "it" : "them")."
+    case .blank:
+      return isOne
+        ? "\(names) does not say how it is. Check it."
+        : "\(names) do not say how they are. Check them."
+    case .silent: return HouseWords.doNotAnswer(silent)
+    case .jammed: return "\(names) \(isOne ? "is" : "are") jammed."
+    case .open:
+      return "\(names) \(isOne ? "is" : "are") \(isOne && parts[0].isMoving ? "moving" : "open")."
+    case .unlocked: return "\(names) \(isOne ? "is" : "are") unlocked."
+    }
   }
 
   private var inside: String? {
@@ -96,24 +99,82 @@ struct HouseSum: Equatable {
   /// The line of the strip on Home: "5 on · door locked".
   var short: String {
     if place == .away { return "Server not at home" }
-    if place != .here || parts.allSatisfy({ $0.reach == .away }) { return "Reconnecting" }
+    if isGone { return "Reconnecting" }
     return (["\(Self.on(parts)) on"] + [door ?? quiet].compactMap(\.self)).joined(separator: " · ")
   }
 
-  /// What is to be said of the ways into the house. "Locked" only when every lock says so and no way is silent.
+  /// The gravest thing that is to be said of the ways into the house.
   private var door: String? {
-    if let first = unconfirmed.first {
-      return first.kind == .lock ? "check the lock" : "check \(first.name)"
+    guard let worry = worries.first else {
+      return locked.isEmpty ? nil : locked.count == 1 ? "door locked" : "doors locked"
     }
-    let word = lock?.told(.lock)?.word
-    if let word, word != "locked" { return "door \(word)" }
-    if silentWays.count == 1 { return "\(silentWays[0].name) is silent" }
-    if silentWays.count > 1 { return "\(silentWays.count) doors are silent" }
-    guard word != nil, locks.allSatisfy(\.answers) else { return nil }
-    return locks.count == 1 ? "door locked" : "doors locked"
+    let (first, count) = (worry.parts[0], worry.parts.count)
+    let many = "\(count) \(worry.parts.allSatisfy(\.isWay) ? "doors" : "things")"
+    return switch worry.kind {
+    case .unsure, .blank: first.kind == .lock ? "check the lock" : "check \(first.name)"
+    case .jammed: "door jammed"
+    case .silent: count == 1 ? "\(first.name) is silent" : "\(many) are silent"
+    case .open:
+      count == 1 ? "\(first.name) is \(first.isMoving ? "moving" : "open")" : "\(many) are open"
+    case .unlocked: "door unlocked"
+    }
   }
 
   private var quiet: String? {
     silent.isEmpty ? nil : silent.count == 1 ? "1 is silent" : "\(silent.count) are silent"
+  }
+}
+
+// MARK: The ways into the house
+
+extension HouseSum {
+  /// Something that is not in order with the ways into the house.
+  struct Worry: Equatable {
+    enum Kind: Equatable {
+      /// It was asked to be locked or closed, and did not confirm.
+      case unsure
+      /// It says that it does not know how it is, or never said it.
+      case blank
+      case jammed, silent, open, unlocked
+    }
+    let kind: Kind
+    let parts: [HousePart]
+  }
+
+  /// What is not in order, the gravest first: a lock that nobody knows about, then what stands open, then what is
+  /// unlocked, and then the other ways that nobody knows about. The sentence, the strip and the button "Check again" go
+  /// by this one order, and so does the line of the server (`sentence.ts`).
+  var worries: [Worry] {
+    let others = parts.filter { $0.kind != .lock }
+    let isBlank = { (part: HousePart) in part.isBlank && (part.answers || part.reach == .unconfirmed) }
+    let isUnsure = { (part: HousePart) in part.reach == .unconfirmed && !part.isBlank }
+    let isSilent = { (part: HousePart) in part.reach == .noAnswer && part.isEntry }
+    let isLockBlank = locks.contains(where: isBlank)
+    let isLockSilent = locks.contains(where: isSilent)
+    let silent = parts.filter(isSilent)
+    return [
+      Worry(kind: .unsure, parts: (locks + others).filter(isUnsure)),
+      Worry(kind: .blank, parts: isLockBlank ? (locks + others).filter(isBlank) : []),
+      Worry(
+        kind: .jammed, parts: locks.filter { $0.answers && $0.told(.lock)?.word == "jammed" }),
+      Worry(kind: .silent, parts: isLockSilent ? silent : []),
+      Worry(kind: .open, parts: others.filter { $0.answers && $0.isOpen }),
+      Worry(
+        kind: .unlocked, parts: locks.filter { $0.answers && $0.told(.lock)?.word == "unlocked" }),
+      Worry(kind: .blank, parts: isLockBlank ? [] : others.filter(isBlank)),
+      Worry(kind: .silent, parts: isLockSilent ? [] : silent),
+    ].filter { !$0.parts.isEmpty }
+  }
+
+  private var locks: [HousePart] { parts.filter { $0.kind == .lock } }
+
+  /// "Locked" is said of locks that say so themselves, while every way into the house is known and shut.
+  private var locked: [HousePart] {
+    worries.isEmpty && parts.allSatisfy({ !$0.isEntry || $0.answers }) ? locks : []
+  }
+
+  /// What nobody knows about and somebody should look at.
+  var unknown: [HousePart] {
+    worries.filter { [.unsure, .blank].contains($0.kind) }.flatMap(\.parts)
   }
 }

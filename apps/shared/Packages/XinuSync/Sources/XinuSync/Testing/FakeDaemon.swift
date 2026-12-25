@@ -898,7 +898,7 @@
       }
       for (key, value) in changesWhileOpening { store(key, value, "dev_2") }
       changesWhileOpening = [:]
-      socket.push(#"{"type":"ping"}"#)
+      socket.push(#"{"type":"ping","at":\#(now().millis)}"#)
       for event in log where event.seq > hello.after {
         if let text = try? self.text(event) { socket.push(text) }
       }

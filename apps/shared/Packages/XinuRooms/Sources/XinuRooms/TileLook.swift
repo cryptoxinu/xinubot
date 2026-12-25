@@ -9,7 +9,7 @@ public struct TileLook: Identifiable, Equatable, Sendable {
   let room: String?
   let symbol: String
   /// `silent`: it does not answer, or what it said is old. `unknown`: a lock, a garage door or an alarm that did not
-  /// confirm.
+  /// confirm or does not say how it is.
   let look: KindDisc.Look
   /// Something is on its way: the ring.
   let isWaiting: Bool
@@ -33,11 +33,10 @@ public struct TileLook: Identifiable, Equatable, Sendable {
 
 extension TileLook {
   init(
-    _ part: HousePart, room: String?, doing: HouseSetting?, note: RoomsModel.Note?, asOf: Millis,
-    time: HouseTime
+    _ part: HousePart, room: String?, doing: HouseSetting?, note: RoomsModel.Note?, time: HouseTime
   ) {
     look =
-      part.reach == .unconfirmed
+      part.reach == .unconfirmed || (part.answers && part.isBlank)
       ? .unknown : !part.answers ? .silent : HouseSum.isOn(part) ? .on : .off
     // What is not known has no ring: nothing is on its way there that anybody waits for.
     isWaiting = doing != nil && look != .unknown
@@ -52,8 +51,9 @@ extension TileLook {
         case .away: "Out of reach"
         case .unconfirmed: "Not known since \(time.words(part.since))"
         case .ok, .sleeping: HouseWords.state(part)
-        // Only what was heard since the link was made is of now.
-        case .unknown: HouseWords.was(part).map { "\($0) \(time.at(asOf))" } ?? "Not known yet"
+        // Something on the way to it is gone, or was a moment ago. Of a word that this app does not know yet, less is said.
+        case .lost, .unknown:
+          HouseWords.was(part).map { "\($0) \(time.at(part.since))" } ?? "Not known yet"
         }
       }
     id = part.id

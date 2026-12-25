@@ -44,7 +44,7 @@ struct PartView: View {
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.bottom, Space.page)
       controls(look)
-      Text(verbatim: line(look)).font(Letters.second).foregroundStyle(Tint.text2)
+      Text(verbatim: model.line(of: part)).font(Letters.second).foregroundStyle(Tint.text2)
         .multilineTextAlignment(.center)
         .padding(.top, Space.l)
         .accessibilityIdentifier("part.line")
@@ -71,19 +71,13 @@ struct PartView: View {
     return words.isEmpty ? nil : words.joined(separator: " · ")
   }
 
-  /// What is on its way or did not happen, and otherwise since when it is as it is.
-  private func line(_ look: TileLook) -> String {
-    if look.isWaiting || look.isNote || !part.answers { return look.line }
-    return HouseWords.since(part, model.time) ?? look.line
-  }
-
   @ViewBuilder private func controls(_ look: TileLook) -> some View {
     if !part.answers || part.isGuarded {
       KindDisc(look.symbol, look.look, isWaiting: look.isWaiting, place: .sheet)
-    } else if part.moves(.level) || part.moves(.cover) || part.target != nil {
+    } else if part.moves(.level) || hasPlace || part.target != nil {
       VStack(spacing: Space.m) {
         if part.moves(.level) { level }
-        if part.moves(.cover) { cover }
+        if hasPlace { cover }
         if part.moves(.target), let target = part.target {
           DegreesPicker(model: model, part: part, told: target)
         }
@@ -103,6 +97,8 @@ struct PartView: View {
     }
   }
 
+  /// A bar at its end says "Closed", and that is said of nothing whose position is not known.
+  private var hasPlace: Bool { part.moves(.cover) && part.position != nil }
   private var volume: Int? { part.told(.media)?.fields["volume"]?.whole }
 
   // MARK: A level

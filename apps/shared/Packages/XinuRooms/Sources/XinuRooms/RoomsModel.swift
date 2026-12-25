@@ -125,7 +125,7 @@ public final class RoomsModel {
   }
 
   /// The door that nobody knows about.
-  var unconfirmed: HousePart? { isStale ? nil : sum?.unconfirmed.first }
+  var unconfirmed: HousePart? { isStale ? nil : sum?.unknown.first }
 
   func part(_ id: PartId) -> HousePart? { view?.parts.first { $0.id == id } }
 
@@ -364,7 +364,11 @@ public final class RoomsModel {
       } catch HouseError.notSent {
         stop(id, ask, .notSent)
       } catch HouseError.refused(let code) {
-        stop(id, ask, code == .houseNoAnswer ? .didNotAnswer(nil) : .refused(nil))
+        switch code {
+        case .houseNoAnswer: stop(id, ask, .didNotAnswer(nil))
+        case .houseTooLate: stop(id, ask, .refused(HouseWords.tooLate))
+        default: stop(id, ask, .refused(nil))
+        }
       } catch {
         stop(id, ask, .noWord)
       }
@@ -391,8 +395,9 @@ public final class RoomsModel {
       asked[id] = ask
       end(id, ask, after: Self.moveEnd, note: .didNotConfirm)
     // Of a thing that is stuck its own word says so.
-    case "replaced", "failed": stop(id, ask, nil)
-    case "refused": stop(id, ask, .refused(words))
+    case "failed": stop(id, ask, nil)
+    // Another wish counts, or the order of the taps was lost: either way this one is not dropped without a word.
+    case "refused", "replaced": stop(id, ask, .refused(words))
     default: stop(id, ask, .didNotAnswer(words))
     }
   }
@@ -492,8 +497,14 @@ extension RoomsModel {
 
   func look(of part: HousePart) -> TileLook {
     TileLook(
-      part, room: roomName(of: part), doing: doing(part.id), note: notes[part.id], asOf: asOf,
-      time: time)
+      part, room: roomName(of: part), doing: doing(part.id), note: notes[part.id], time: time)
+  }
+
+  /// Under the thing that is held: what is on its way or did not happen, and otherwise since when it is as it is.
+  func line(of part: HousePart) -> String {
+    let look = look(of: part)
+    if look.isWaiting || look.isNote || !part.answers { return look.line }
+    return HouseWords.since(part, time) ?? look.line
   }
 
   /// A thing that a card names, as it is now. When it is gone from the house, as the card has it.

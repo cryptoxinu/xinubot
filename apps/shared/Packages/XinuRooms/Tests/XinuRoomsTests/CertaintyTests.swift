@@ -146,6 +146,101 @@ import XinuSync
     #expect(house.look("Front door").line == "Locked")
   }
 
+  /// The program that speaks with the things is gone, and nobody knows how the door is (`lost`, from the real house).
+  @Test func withoutTheProgramNoDoorIsLocked() async throws {
+    let story = try Story.named("lost")
+    let house = Followed(story.view)
+    try await house.start()
+    #expect(house.look("Front door").line == "Locked")
+    var seen: [[String]] = []
+    for word in story.words {
+      house.host.view = try #require(word.view)
+      let reads = house.host.reads
+      house.host.say(.now(try #require(word.now), at: word.at))
+      try await eventually("read") { house.host.reads == reads + 1 && !house.model.isOld }
+      try await eventually("shown") { house.model.view == word.view }
+      seen.append([
+        house.look("Front door").line, house.look("Lamp").line, house.model.shortLine,
+        house.model.sentence,
+      ])
+      #expect(house.model.sentence == word.view?.line)
+    }
+    let door = "Was locked on 15 Jan"
+    let gone = [door, "Was on on 15 Jan", "Reconnecting", "Reconnecting to the house"]
+    #expect(
+      seen == [
+        [door, "On", "1 on", "1 thing is on."], gone, gone,
+        ["Locked", "On", "1 on · door locked", "1 thing is on. “Front door” is locked."],
+      ])
+  }
+
+  /// In a small house nothing is left to sum up when the lock is not known. The old line of the server is no way out.
+  @Test func anOldLineOfTheServerIsNotSaid() async throws {
+    var sample = SampleHouse()
+    sample.room("Hall") { $0.part("Front door", .lock, [(.lock, .string("locked"))]) }
+    sample.change { $0.line = "Nothing is on. The front door is locked." }
+    let house = Followed(sample)
+    try await house.start()
+    house.host.link = .hostSilent(.now)
+    try await eventually("a wait") { house.clock.waits.contains(RoomsModel.grace) }
+    #expect(house.look("Front door").line == "Was locked at 19:10")
+    #expect(!house.model.sentence.contains("locked"), "\(house.model.sentence)")
+  }
+
+  /// A lamp speaks later than the lock. The lock was locked when the lock was heard.
+  @Test func eachThingHasItsOwnTime() async throws {
+    let house = try await open { _ in }
+    house.host.link = .hostSilent(.now)
+    try await eventually("a wait") { house.clock.waits.contains(RoomsModel.grace) }
+    house.host.failures = 100
+    house.host.link = .live
+    try await eventually("asked") { house.host.reads == 2 }
+    let later = SampleHouse.evening + 1_200_000
+    house.host.tell(house.id("Porch light"), { told(&$0, .power, .string("on")) }, at: later)
+    try await eventually("heard") { house.model.asOf == later }
+    #expect(house.look("Front door").line == "Was locked at 19:10")
+  }
+
+  /// The clock of the server was put back, so the word that the lock is silent looks like an old one.
+  @Test(arguments: [HouseReach.unconfirmed, .noAnswer])
+  func anOlderWordOnHowSureItIsAsksAgain(reach: HouseReach) async throws {
+    let house = try await open { _ in }
+    house.host.tell(
+      house.id("Front door"), { $0.reach = reach }, at: SampleHouse.evening - 60_000)
+    try await eventually("asked again") { house.look("Front door").line != "Locked" }
+    #expect(house.host.reads == 2)
+  }
+
+  /// "Closed since" needs a place. Whether it moves says nothing of that.
+  @Test func aDoorWithoutAPlaceIsNotClosed() async throws {
+    let house = try await open {
+      $0.change("Garage door") { told(&$0, .cover, .object(["moving": .bool(false)])) }
+    }
+    let part = try #require(house.model.part(house.id("Garage door")))
+    #expect(house.model.line(of: part) == "Not known yet")
+    #expect(HouseWords.since(part, evening) == nil)
+  }
+
+  /// No tap ends without a word, also when the server put another one before it or got it too late.
+  @Test func aTapThatDoesNotCountSaysSo() async throws {
+    let house = try await open { _ in }
+    let lamp = house.id("Porch light")
+    let words = "Another wish came after it, so this one was not sent."
+    house.host.answer = HouseActAnswer(
+      outcomes: [
+        HouseActOutcome(
+          part: lamp, result: .replaced, at: SampleHouse.evening + 500, words: words)
+      ])
+    house.model.tap(lamp)
+    try await eventually("said") { house.look("Porch light").line == words }
+    house.host.answer = nil
+    house.host.ending = .failure(.refused(.houseTooLate))
+    house.model.tap(lamp)
+    try await eventually("late") {
+      house.look("Porch light").line == "Not sent: it was too late."
+    }
+  }
+
   /// The words of the server for what went wrong are the ones that are shown.
   @Test func theServersOwnWordsAreKept() async throws {
     let house = try await open { _ in }

@@ -5,6 +5,7 @@ enum HouseWords {
   static let notHome = "The server is not at home."
   static let reconnecting = "Reconnecting to the house"
   static let noWay = "No way to the server."
+  static let tooLate = "Not sent: it was too late."
 
   static func degrees(_ tenths: Int) -> String {
     tenths % 10 == 0
@@ -28,6 +29,7 @@ enum HouseWords {
   }
 
   private static func facts(_ part: HousePart) -> [String] {
+    if part.isBlank { return [] }
     if let lock = part.told(.lock)?.word { return [capital(lock)] }
     if let position = part.position { return [part.isMoving ? "Moving" : open(position)] }
     if let target = part.target { return heating(part, target) }
@@ -135,7 +137,8 @@ enum HouseWords {
       switch ability {
       case .target: return "Set to \(degrees(state.value.whole ?? 0)) \(time.at(state.at))"
       case .cover:
-        return part.isMoving ? nil : "\(open(part.position ?? 0)) since \(words)"
+        // Nobody calls a door closed whose position is not known.
+        return part.isMoving ? nil : part.position.map { "\(open($0)) since \(words)" }
       case .media: return state.value.fields["play"]?.word.map { "\(capital($0)) since \(words)" }
       default: return state.value.word.map { "\(capital($0)) since \(words)" }
       }
@@ -154,6 +157,26 @@ enum HouseWords {
   static func list(_ names: [String]) -> String {
     names.count < 2
       ? names.joined() : "\(names.dropLast().joined(separator: ", ")) and \(names[names.count - 1])"
+  }
+
+  /// "The front door and the back door", three of them at most by name.
+  static func things(_ parts: [HousePart]) -> String {
+    let names = parts.prefix(named).map(thing)
+    let more = parts.count - named
+    return list(
+      names.prefix(1) + names.dropFirst().map { $0.hasPrefix("The ") ? "the \($0.dropFirst(4))" : $0 }
+        + (more > 0 ? ["\(more) more"] : []))
+  }
+  private static let named = 3
+
+  /// Each way that is silent by its name, and the rest by their number.
+  static func doNotAnswer(_ silent: [HousePart]) -> String {
+    if silent.count == 1 { return "\(called(silent[0])) does not answer." }
+    let ways = silent.filter(\.isWatched).prefix(named)
+    if ways.isEmpty { return "\(silent.count) things do not answer." }
+    let more = silent.count - ways.count
+    let rest = more == 0 ? [] : [more == 1 ? "1 other thing" : "\(more) other things"]
+    return "\(list(ways.map(called) + rest)) do not answer."
   }
 
   /// "The front door" for a lock or a gate, whose name is a thing. A name of the owner's own stays as it is.

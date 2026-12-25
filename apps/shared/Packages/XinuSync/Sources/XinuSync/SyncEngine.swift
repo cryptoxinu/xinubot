@@ -39,6 +39,7 @@ public actor SyncEngine {
   /// The stream is being opened.
   private var opening: Task<any Socket, any Error>?
   private var heard: ContinuousClock.Instant = .now
+  private var daemonClock = DaemonClock()
   private var current: LinkState = .connecting
   private var paused = false
   private var watchers: [UUID: AsyncStream<LinkState>.Continuation] = [:]
@@ -280,6 +281,7 @@ public actor SyncEngine {
     try Task.checkCancellation()
     self.socket = socket
     heard = .now
+    daemonClock.begins()
     watchForSilence(socket)
     // From the first ping on each change arrives live. What the owner changed elsewhere is read after it, so nothing
     // falls in between.
@@ -441,7 +443,9 @@ public actor SyncEngine {
       throw DaemonError.refused(.snapshotNeeded)
     }
     switch type {
-    case "ping": try await store.noteContact(at: daemon.now().millis)
+    case "ping":
+      if case .integer(let time)? = fields["at"] { daemonClock.heard(Millis(time)) }
+      try await store.noteContact(at: daemon.now().millis)
     case "message.delta", "state.changed", "house.now":
       if let frame: LiveFrame = Lenient.decode(value) { try await take(frame) }
     default:
@@ -633,10 +637,11 @@ public actor SyncEngine {
 
   /// For what may never wait in the outbox: it goes on a live, verified link or not at all. When the link is cut on the
   /// way, the same operation goes again as soon as the link is back, so that it is carried out once. `unsent` is thrown
-  /// when nothing left this device. With `waits` it also waits for a link that is being made.
+  /// when nothing left this device. With `waits` it also waits for a link that is being made. `times` go with it in the
+  /// daemon's own time, which is known once there is a link.
   func now(
     _ mutation: Mutation, as op: UUID = UUID(), patience: Duration = SyncEngine.tapPatience,
-    waits: Bool = false, unsent: any Error = TransportError.hostSilent
+    waits: Bool = false, times: TapTimes? = nil, unsent: any Error = TransportError.hostSilent
   ) async throws -> Data {
     guard current.isLive || (waits && current == .connecting) else {
       throw unsent
@@ -644,12 +649,19 @@ public actor SyncEngine {
     let (method, path) = Self.split(mutation.route)
     var body = mutation.body
     body["clientOpId"] = .string(op.uuidString.lowercased())
-    let bytes = try Daemon.bytes(body)
     let end = ContinuousClock.now + patience
+    // Every try is the same bytes, so that the daemon knows it again.
+    var sent: Data?
     var hasLeft = false
     while true {
       if isLive {
         hasLeft = true
+        for (name, after) in times?.fields ?? [:] where sent == nil {
+          body[name] = times.flatMap { daemonClock.time(at: $0.tapped + after) }
+            .map { .integer(Int64($0)) }
+        }
+        let bytes = try sent ?? Daemon.bytes(body)
+        sent = bytes
         do { return try await daemon.send(method, path, bytes, mutation: true) } catch {
           if let side = (error as? DaemonError)?.body?.tooOld {
             await say(tooOld: side, isProven: true)

@@ -11,7 +11,7 @@ enum HouseIcon {
       way(
         part.kind, lock: part.answers ? part.told(.lock)?.word : nil,
         position: part.answers ? part.position : nil)
-    case .blind: part.position ?? 0 > 0 ? "blinds.horizontal.open" : "blinds.horizontal.closed"
+    case .blind: part.position != 0 ? "blinds.horizontal.open" : "blinds.horizontal.closed"
     default: symbol(kind: part.kind, icon: part.icon, name: part.name)
     }
   }

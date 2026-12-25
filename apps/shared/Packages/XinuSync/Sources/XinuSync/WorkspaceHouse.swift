@@ -16,6 +16,9 @@ public enum HouseError: Error, Equatable {
 extension Workspace {
   /// How long a tap waits for a connection that is just coming back.
   static let housePatience: Duration = .seconds(3)
+  /// After this the server does not do it any more: a request can be held up on a line that has just died, and arrive
+  /// when nobody waits for it.
+  static let houseEnd: Duration = .seconds(5)
 
   public func readHouse() async throws -> HouseView {
     try JSONDecoder().decode(HouseView.self, from: await engine.read("/house"))
@@ -23,17 +26,21 @@ extension Workspace {
 
   public func act(_ part: PartId, _ setting: HouseSetting) async throws -> HouseActAnswer {
     // Two taps in one millisecond have an order too: the server lets the later one win.
-    lastTap = max(now().millis, lastTap + 1)
+    let tapped = max(ContinuousClock.now, lastTap + .milliseconds(1))
+    lastTap = tapped
     return try await ask(
       "POST /house/act",
       [
         "part": .string(part), "ability": .string(setting.ability.rawValue),
-        "value": setting.value, "tTap": .integer(Int64(lastTap)),
-      ])
+        "value": setting.value,
+      ], times: TapTimes(tapped: tapped, fields: ["tTap": .zero, "until": Self.houseEnd]))
   }
 
   /// An answer to a card that moves things: "Undo", "Do it". It has the time of a tap on a tile and no more.
-  public func atHome(_ mutation: Mutation) async throws { _ = try await askData(mutation) }
+  public func atHome(_ mutation: Mutation) async throws {
+    _ = try await askData(
+      mutation, times: TapTimes(tapped: .now, fields: ["until": Self.houseEnd]))
+  }
 
   /// Asks the device once what it is.
   public func check(_ part: PartId) async throws -> HouseReadAnswer {
@@ -80,17 +87,20 @@ extension Workspace {
   }
 
   private func ask<Answer: Decodable>(
-    _ route: String, _ body: JSONObject = [:], as op: UUID = UUID()
+    _ route: String, _ body: JSONObject = [:], as op: UUID = UUID(), times: TapTimes? = nil
   ) async throws -> Answer {
     try JSONDecoder().decode(
       Answer.self,
-      from: await askData(Mutation(kind: .other, route: route, body: body), as: op))
+      from: await askData(Mutation(kind: .other, route: route, body: body), as: op, times: times))
   }
 
-  private func askData(_ mutation: Mutation, as op: UUID = UUID()) async throws -> Data {
+  private func askData(
+    _ mutation: Mutation, as op: UUID = UUID(), times: TapTimes? = nil
+  ) async throws -> Data {
     do {
       return try await engine.now(
-        mutation, as: op, patience: Self.housePatience, waits: true, unsent: HouseError.notSent)
+        mutation, as: op, patience: Self.housePatience, waits: true, times: times,
+        unsent: HouseError.notSent)
     } catch let error as DaemonError {
       throw error.body.map { HouseError.refused($0.code) } ?? HouseError.noWord
     } catch is TransportError {

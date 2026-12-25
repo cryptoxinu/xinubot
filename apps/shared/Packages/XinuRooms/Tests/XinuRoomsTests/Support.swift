@@ -71,14 +71,20 @@ struct Story: Decodable {
     let now: HouseNow?
     let answer: HouseActAnswer?
     let read: HouseReadAnswer?
+    /// The whole house as it is read then.
+    let view: HouseView?
   }
   let view: HouseView
   let words: [Word]
 
-  static func named(_ name: String) throws -> Story {
+  static var fixtures: URL {
     var root = URL(filePath: #filePath)
     for _ in 0..<7 { root.deleteLastPathComponent() }
-    let data = try Data(contentsOf: root.appending(path: "proto/fixtures/house.json"))
+    return root.appending(path: "proto/fixtures")
+  }
+
+  static func named(_ name: String) throws -> Story {
+    let data = try Data(contentsOf: fixtures.appending(path: "house.json"))
     return try #require(try JSONDecoder().decode([String: Story].self, from: data)[name])
   }
 }

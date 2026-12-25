@@ -1550,15 +1550,17 @@ public enum HouseClass: OpenEnum {
   }
 }
 
+/// unconfirmed: nobody knows how it is, for it did not confirm an act or says itself that it does not know. lost: what speaks with it is gone, so its state is of before since. It is worked out when it is asked for and never stored.
 public enum HouseReach: OpenEnum {
   case ok
   case noAnswer
   case sleeping
   case away
   case unconfirmed
+  case lost
   case unknown(String)
 
-  public static let known: [Self] = [.ok, .noAnswer, .sleeping, .away, .unconfirmed]
+  public static let known: [Self] = [.ok, .noAnswer, .sleeping, .away, .unconfirmed, .lost]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -1567,6 +1569,7 @@ public enum HouseReach: OpenEnum {
     case "sleeping": self = .sleeping
     case "away": self = .away
     case "unconfirmed": self = .unconfirmed
+    case "lost": self = .lost
     default: self = .unknown(rawValue)
     }
   }
@@ -1578,6 +1581,7 @@ public enum HouseReach: OpenEnum {
     case .sleeping: "sleeping"
     case .away: "away"
     case .unconfirmed: "unconfirmed"
+    case .lost: "lost"
     case .unknown(let value): value
     }
   }

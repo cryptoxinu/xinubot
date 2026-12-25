@@ -28,9 +28,23 @@ extension HousePart {
 
   /// A way into the house. It is called locked or closed by its own word of now alone, and by its name when it is silent.
   var isWay: Bool { [.lock, .garage, .gate].contains(kind) }
-  /// What somebody goes to bed on: a way, an alarm, and a sensor on a door or a window.
-  var isWatched: Bool {
-    isWay || kind == .alarm || told(.sensor)?.fields["contact"] != nil
+  /// Whether the door or the window that a sensor sits on is closed.
+  private var contact: Bool? { told(.sensor)?.fields["contact"]?.isTrue }
+  /// A way, or a sensor on a door or a window.
+  var isEntry: Bool { isWay || contact != nil }
+  /// What somebody goes to bed on: an entry, or an alarm.
+  var isWatched: Bool { isEntry || kind == .alarm }
+  /// A way whose last word is not that it is locked, open or anything else: it does not know, or never said it.
+  var isBlank: Bool {
+    switch kind {
+    case .lock: told(.lock)?.word == nil
+    case .garage, .gate: abilities.contains(.cover) && position == nil
+    default: false
+    }
+  }
+  /// Not all the way shut by its own word, or on its way.
+  var isOpen: Bool {
+    [.garage, .gate].contains(kind) ? position.map { $0 > 0 || isMoving } ?? false : contact == false
   }
 
   /// Whether it has said that what was asked of it is so.

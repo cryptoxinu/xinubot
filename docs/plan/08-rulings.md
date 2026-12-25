@@ -6768,17 +6768,36 @@ lock that said yes and did nothing. Each was right in the order in which it arri
    cards, the strip and the sentence read that and nothing else.
 3. What was heard before the link was made is not of now. A lock, a garage, a gate, an alarm and a contact read "Was
    locked at 19:10" at once; the rest after two seconds, so that a short break is not a flicker. It is read again as
-   long as there is a link, whatever fails.
+   long as there is a link, whatever fails. The time is that of the last word on this thing, not on another.
+   The daemon does the same when its own way is gone: while the program that speaks with the things is not there, it
+   gives them the reach `lost`, at once for those five and after 5 seconds for the rest, in the view, the frame and what
+   a bot reads. No row changes, and no app has to look for this in the line.
 4. The daemon ends an act that only makes things safer and got no word with the reach `unconfirmed`, also after a
-   restart. Only the thing's own word takes that away. "Not known since 19:10" stands there until then.
-5. "Door locked" is said when every lock says so and no way into the house is silent. Each that is silent is named.
+   restart. Only the thing's own word takes that away, and neither being reachable again nor coming home does. "Not
+   known since 19:10" stands there until then. A thing's own "I do not know" is a word like any other and does the
+   same. A lock that never said how it is counts as not known.
+5. The head line of the page, the strip on Home and the daemon's own line speak of the ways into the house in one
+   order, what is not in order first: (a) a lock that did not confirm or is not known, and beside it anything else that
+   did not confirm; (b) a lock that is jammed; (c) a lock that is silent; (d) a garage, a gate, or a door or window with
+   a sensor, that is open or moving; (e) a lock that is unlocked; (f) a garage, a gate or a sensor that is not known
+   or silent. Each is named. The strip says the first of them, the lines say all. "Locked" is said only when there is
+   none of these: every lock by its own word of now, and every way that can tell is closed. The order is kept in one
+   place on each side, `sentence.ts` and `HouseSum.worries`.
 6. What is asked for is never told as a state: "Turning on", "Locking".
 7. An act at home goes out within 3 seconds or not at all, "Undo" on a card included. "Not sent" and "Nothing was
    done" are said only when nothing had left; otherwise "Not known whether it was done." Of two taps on one thing the
    later one counts, also when the earlier one arrives last.
+   What has left can be held up on a line that has just died. So each act carries `until`, 5 seconds after the tap, and
+   the daemon does nothing after it: "Not sent: it was too late." Both times are in the daemon's own time, as the app
+   knows it from the pings of the stream and a clock that only runs forward. Setting the clock of a phone changes
+   neither. No tap ends without a word, one that was refused or replaced included.
 
-Tests: `house.order`, `house.stories` (its words, `proto/fixtures/house.json`, are what the apps are tested with),
-`CertaintyTests`, `SumTests`, `HouseTests`, `ServerTests.aLockSaysWhatItDidAndWhatItDidNot`.
+Tests: `house.order`, `house.certain`, `house.stories` (its words, `proto/fixtures/house.json`, are what the apps are
+tested with), `CertaintyTests`, `SumTests`, `HouseTests`, `ServerTests.aLockSaysWhatItDidAndWhatItDidNot`. And one table
+of all combinations: six states of a lock, four of a garage door and three of the house program (`house.table` writes it to
+`proto/fixtures/house-table.json`), each with the way to the server up, broken and back. In none of them does a tile, a
+sheet, a card, a sign, the strip or a line claim more than the things have said last
+(`CertaintyTests.noSurfaceClaimsMoreThanTheThingsSaid`).
 
 **R-547. A bot does what the owner tells it.** The owner's words of 2026-12-25: a bot should carry out a task when it is
 told to, and come back only for what it needs, such as a missing password, never with "I will not do that because the

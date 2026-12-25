@@ -165,6 +165,7 @@ public enum Words {
     case .diskLow: "The disk of your Mac is almost full."
     // It was asked, and whether it did it nobody knows.
     case .houseNoAnswer: "It did not answer."
+    case .houseTooLate: "Not sent: it was too late."
     default: "Your Mac did not take this. Nothing was done."
     }
   }

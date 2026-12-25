@@ -66,7 +66,8 @@ import XinuProtocol
   }
 
   @Test func oneRoomDoesNotSpeakForAll() {
-    #expect(sum(.large()).sentence == "20 things are on. 17.6° to 23.1° inside.")
+    #expect(
+      sum(.large()).sentence == "20 things are on. Window is open. 17.6° to 23.1° inside.")
   }
 
   @Test func theServerAwayFromHomeIsSaidOnce() {
@@ -107,7 +108,7 @@ import XinuProtocol
     #expect(sum(house).short == "5 on · Back door is silent")
     #expect(
       sum(house).sentence
-        == "5 things are on. The front door is locked. Back door and 1 other thing do not answer.")
+        == "5 things are on. Back door and 1 other thing do not answer.")
     house.change("Gate") { $0.reach = .noAnswer }
     #expect(sum(house).short == "5 on · 2 doors are silent")
     #expect(sum(house).sentence.hasSuffix("Back door, Gate and 1 other thing do not answer."))
@@ -118,6 +119,48 @@ import XinuProtocol
       sum(house).sentence
         == "The front door did not confirm. Check it. Back door, Gate and 1 other thing do not answer."
     )
+  }
+
+  /// A lock that never said how it is stops the word for all of them, and is named.
+  @Test func aLockWithoutAWordIsNotKnown() {
+    var house = SampleHouse.design()
+    house.room("Garden") { $0.part("Back door", .lock, []) }
+    #expect(sum(house).short == "5 on · check the lock")
+    #expect(
+      sum(house).sentence.hasPrefix("The back door does not say how it is. Check it."))
+    #expect(sum(house).unknown.map(\.name) == ["Back door"])
+  }
+
+  /// What stands open is said before a lock that is locked, and before one that is not.
+  @Test func whatIsOpenIsSaidFirst() {
+    func cover(_ position: Int64, isMoving: Bool = false) -> [HouseState] {
+      [
+        HouseState(
+          ability: .cover,
+          value: .object(["position": .integer(position), "moving": .bool(isMoving)]), at: 0,
+          source: .told)
+      ]
+    }
+    var house = SampleHouse.design()
+    house.change("Desk lamp") { $0.reach = .ok }
+    house.change("Garage door") { $0.state = cover(100) }
+    #expect(sum(house).short == "5 on · Garage door is open")
+    #expect(sum(house).sentence == "5 things are on. The garage door is open. 21.5° inside.")
+    house.change("Garage door") { $0.state = cover(40, isMoving: true) }
+    #expect(sum(house).short == "5 on · Garage door is moving")
+    house.change("Front door") { $0.state[0].value = .string("unlocked") }
+    house.change("Garage door") { $0.state = cover(100) }
+    #expect(sum(house).short == "5 on · Garage door is open")
+    #expect(
+      sum(house).sentence
+        == "5 things are on. The garage door is open. The front door is unlocked.")
+    house.room("Garden") { $0.part("Window", .sensor, [(.sensor, .object(["contact": .bool(false)]))]) }
+    #expect(sum(house).short == "5 on · 2 things are open")
+    house.change("Garage door") { $0.state = cover(0) }
+    house.change("Window") { $0.state[0].value = .object(["contact": .bool(true)]) }
+    #expect(sum(house).short == "5 on · door unlocked")
+    house.change("Front door") { $0.state[0].value = .string("locked") }
+    #expect(sum(house).short == "5 on · door locked")
   }
 
   @Test func whatPlaysOrCleansIsOnEverywhere() {
