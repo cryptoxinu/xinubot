@@ -59,9 +59,24 @@ test('key.said_back: signs that JSON escapes, base64, and what a Basic header ho
     of({ 'headers.Authorization': both }, `of sam@home.example, with hunter:22 and ${both.slice(6)}`),
     '{"text":"of sam@home.example, with [removed: key] and [removed: key]"}',
   );
-  // Without a password the name is the key, and one letter in its place is none.
-  for (const pair of [`${KEY}:`, `${KEY}:X`])
-    assert.equal(of({ 'headers.Authorization': basic(pair) }, `by ${KEY}`), '{"text":"by [removed: key]"}');
+  // Some services want the key as the name, with nothing after it, or a letter, or a word that is always the same.
+  for (const word of ['', 'X', 'none', 'api_token', 'x-oauth-basic'])
+    assert.equal(
+      of({ 'headers.Authorization': basic(`${KEY}:${word}`) }, `by ${KEY}`),
+      '{"text":"by [removed: key]"}',
+      word,
+    );
+  // Only what is plainly a name stays, and in doubt it goes.
+  for (const [name, stays] of [
+    ['sam-the-keeper', true],
+    ['a1b2c3d4', false],
+    ['quietotterlanternharbour', false],
+  ] as const)
+    assert.equal(
+      of({ 'headers.Authorization': basic(`${name}:hunter:22`) }, `by ${name}`).includes(name),
+      stays,
+      name,
+    );
   // One that is no name and password in base64 is a key like any other, and nothing made of it is looked for.
   assert.equal(
     of({ 'headers.Authorization': 'Basic nothing-of-it' }, 'plain words'),

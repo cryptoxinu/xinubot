@@ -23,16 +23,20 @@ const codedOf = (value: string): string[] =>
   value.length < LONG
     ? []
     : (['base64', 'base64url'] as const).map((how) => Buffer.from(value).toString(how).replace(/=+$/, ''));
+/** An address, or a short word without a digit. Any other name could be a key. */
+const isName = (name: string): boolean =>
+  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(name) || (name.length < 16 && !/\d/.test(name));
 /**
- * The part of a `Basic` header that is the key: the password, or the name where none follows that could be one, as
- * some services want it. Any other name is often the address of the owner, and a bot has to read that.
+ * What of a `Basic` header may be the key. The password always; the name as well, since some services want the key there
+ * with a fixed word after it, unless it is plainly the name of somebody, which a bot has to read.
  */
-function keyIn(basic: string): string[] {
+function keysIn(basic: string): string[] {
   const text = Buffer.from(basic, 'base64').toString();
   const at = text.indexOf(':');
   if (at < 0 || text.includes('\ufffd')) return [];
-  const password = text.slice(at + 1);
-  return [password.length < SHORTEST ? text.slice(0, at) : password];
+  const [name, password] = [text.slice(0, at), text.slice(at + 1)];
+  const isAlone = password.length < SHORTEST && !name.includes('@');
+  return [...(isAlone || !isName(name) ? [name] : []), password];
 }
 
 /**
@@ -54,7 +58,7 @@ export class OwnKey {
   add(value: string): void {
     const bare = value.replace(/^(?:bearer|basic|token)\s+/i, '');
     const all = [bare, decoded(bare), encodeURIComponent(decoded(bare).toWellFormed()), ...codedOf(bare)];
-    if (/^basic\s/i.test(value)) all.push(...keyIn(bare));
+    if (/^basic\s/i.test(value)) all.push(...keysIn(bare));
     // A short word of letters alone is a word of everybody.
     const news = all.filter(
       (v) => v.length >= (/^[a-z]*$/i.test(v) ? LONG : SHORTEST) && !this.#values.has(v),
