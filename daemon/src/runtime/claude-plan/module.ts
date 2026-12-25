@@ -144,8 +144,13 @@ export interface ClaudePlanOptions {
 
 /** The ceiling on one tarball the installer will read through the egress (a platform binary is the largest). */
 const MAX_TARBALL_BYTES = 256 * 1024 * 1024;
-/** How long one tarball fetch may take, start to last byte. */
-const TARBALL_TIMEOUT_MS = 120_000;
+/**
+ * The longest one tarball fetch may go SILENT, reset on every byte (LN-25): a stalled connection is given up quickly,
+ * while an honest but slow large download (the platform binary can be well over 100 MB) is not cut off by a short
+ * whole-fetch cap. An absolute ceiling still bounds the whole fetch, generously, as a final backstop.
+ */
+const TARBALL_IDLE_MS = 120_000;
+const TARBALL_TOTAL_MS = 30 * 60_000;
 
 const DEFAULT_MAX_TURNS = 24;
 
@@ -363,7 +368,8 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           const got = await http.ask({
             url: new URL(url),
             signal: new AbortController().signal,
-            totalMs: TARBALL_TIMEOUT_MS,
+            totalMs: TARBALL_TOTAL_MS,
+            idleMs: TARBALL_IDLE_MS,
             maxBytes: MAX_TARBALL_BYTES,
             asker: { credentialId: 'runtime:claude-install' },
           });

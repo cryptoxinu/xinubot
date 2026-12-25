@@ -14,7 +14,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
-import { gunzipSync } from 'node:zlib';
+import { Readable } from 'node:stream';
+import { createGunzip, gunzipSync } from 'node:zlib';
 import { XinuError } from '../../errors.ts';
 import bundled from './sdk-pins.json' with { type: 'json' };
 
@@ -235,35 +236,113 @@ function stripPackage(name: string): string | null {
   return clean.slice(slash + 1) || null;
 }
 
-/** Writes one package's entries under `pkgDir`, refusing any path that would escape it, and tallies size and count. */
-async function layDown(
+/**
+ * Lays a gzipped ustar tarball straight to disk under `pkgDir` as it decompresses, holding at most one file in memory
+ * (bounded by `fileCap`) rather than the whole uncompressed tree — so a large runtime no longer peaks at well over a
+ * gigabyte of resident memory (LN-25). It enforces exactly the guards {@link readTarGz} does: it refuses anything but a
+ * plain file or directory inside `package/`, and refuses any path that would escape `pkgDir`; it tallies size and count
+ * against the install caps. The decompression streams, so a stall is bounded by the fetch's own idle timeout upstream.
+ */
+async function layDownTarGz(
+  gz: Uint8Array,
   pkgDir: string,
-  entries: Entry[],
   tally: { bytes: number; files: number },
   fileCap: number,
 ): Promise<string[]> {
   const root = resolve(pkgDir);
   const written: string[] = [];
-  for (const e of entries) {
-    const full = resolve(pkgDir, e.path);
-    if (full !== root && !full.startsWith(root + sep))
-      throw new XinuError('tool_failed', `the archive tried to write outside its folder (${e.path})`);
-    if (e.dir) {
-      await mkdir(full, { recursive: true });
-      continue;
+  // Chunks of decompressed tar, consumed from the front: `take(n)` copies exactly n bytes out, so no more than the
+  // current file plus a chunk is ever held, and the chained views never pin the whole uncompressed stream.
+  const q: Buffer[] = [];
+  let qLen = 0;
+  const take = (n: number): Buffer => {
+    const out = Buffer.allocUnsafe(n);
+    let off = 0;
+    while (off < n) {
+      const head = q[0] as Buffer;
+      const need = n - off;
+      if (head.length <= need) {
+        head.copy(out, off);
+        off += head.length;
+        q.shift();
+      } else {
+        head.copy(out, off, 0, need);
+        q[0] = head.subarray(need);
+        off += need;
+      }
     }
-    if (e.bytes.length > fileCap)
-      throw new XinuError('tool_failed', `a file in the archive is larger than the limit (${e.path})`);
-    tally.bytes += e.bytes.length;
-    tally.files += 1;
-    if (tally.bytes > MAX_TOTAL_BYTES || tally.files > MAX_FILES)
-      throw new XinuError('tool_failed', 'the download is larger than the runtime is allowed to be');
-    await mkdir(dirname(full), { recursive: true });
-    await writeFile(full, e.bytes);
-    // Keep the file readable and writable by us and carry only the archive's exec bit, so a 0o755 program the vendor
-    // ships still starts (LN-1); never setuid/setgid/sticky or group/other write.
-    await chmod(full, 0o644 | (e.mode & 0o111));
-    written.push(full);
+    qLen -= n;
+    return out;
+  };
+  let longName: string | null = null;
+  let paxPath: string | null = null;
+  let pending: { size: number; dataLen: number; type: string; header: Buffer } | null = null;
+  let ended = false;
+
+  const gunzip = createGunzip();
+  Readable.from([Buffer.from(gz)]).pipe(gunzip);
+  try {
+    for await (const chunk of gunzip as AsyncIterable<Buffer>) {
+      q.push(chunk);
+      qLen += chunk.length;
+      for (;;) {
+        if (ended) break;
+        if (pending === null) {
+          if (qLen < 512) break;
+          const header = take(512);
+          if (header.every((b) => b === 0)) {
+            ended = true;
+            break;
+          }
+          const size = octal(header, 124, 12);
+          const type = String.fromCharCode(header[156] ?? 0x30);
+          pending = { size, dataLen: Math.ceil(size / 512) * 512, type, header };
+        }
+        if (qLen < pending.dataLen) break; // wait for the whole entry's data (and its 512-padding) to arrive
+        const { size, dataLen, type, header } = pending;
+        const data = take(size);
+        if (dataLen > size) take(dataLen - size); // discard the 512-block padding
+        pending = null;
+        if (type === 'L') {
+          longName = data.toString('utf8').replace(/\0+$/, '');
+          continue;
+        }
+        if (type === 'x' || type === 'g') {
+          paxPath = paxField(data.toString('utf8'), 'path');
+          continue;
+        }
+        const prefix = str(header, 345, 155);
+        const raw = str(header, 0, 100);
+        const name = paxPath ?? longName ?? (prefix === '' ? raw : `${prefix}/${raw}`);
+        longName = null;
+        paxPath = null;
+        if (type !== '0' && type !== '\0' && type !== '5')
+          throw new XinuError('tool_failed', `the archive holds a ${describeType(type)}, which is refused`);
+        const inside = stripPackage(name);
+        if (inside === null) continue; // the bare `package/` dir, or an entry outside it
+        const full = resolve(pkgDir, inside);
+        if (full !== root && !full.startsWith(root + sep))
+          throw new XinuError('tool_failed', `the archive tried to write outside its folder (${inside})`);
+        if (type === '5' || name.endsWith('/')) {
+          await mkdir(full, { recursive: true });
+          continue;
+        }
+        if (size > fileCap)
+          throw new XinuError('tool_failed', `a file in the archive is larger than the limit (${inside})`);
+        tally.bytes += size;
+        tally.files += 1;
+        if (tally.bytes > MAX_TOTAL_BYTES || tally.files > MAX_FILES)
+          throw new XinuError('tool_failed', 'the download is larger than the runtime is allowed to be');
+        await mkdir(dirname(full), { recursive: true });
+        await writeFile(full, data);
+        // Keep the file readable and writable by us and carry only the archive's exec bit, so a 0o755 program the
+        // vendor ships still starts (LN-1); never setuid/setgid/sticky or group/other write.
+        await chmod(full, 0o644 | (octal(header, 100, 8) & 0o111));
+        written.push(full);
+      }
+    }
+  } finally {
+    gunzip.destroy();
   }
   return written;
 }
@@ -335,7 +414,7 @@ async function installOne(o: {
       checkIntegrity(pin.name, bytes, pin.integrity);
       const pkgDir = join(staging, 'node_modules', pin.name);
       const cap = pin.platform === undefined ? MAX_FILE_BYTES : MAX_PLATFORM_FILE_BYTES;
-      const written = await layDown(pkgDir, readTarGz(bytes), tally, cap);
+      const written = await layDownTarGz(bytes, pkgDir, tally, cap);
       for (const f of written) {
         const rel = relative(staging, f);
         const sha = sha256Hex(await readFile(f));

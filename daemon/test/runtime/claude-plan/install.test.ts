@@ -147,6 +147,37 @@ test('install.no_symlink: a symlink member in the archive is refused, never foll
   assert.throws(() => readTarGz(withLink), /symlink/);
 });
 
+// LN-25: the streaming unpack the install actually uses refuses a symlink member too, and lays nothing down.
+test('install.no_symlink_streamed: the streaming install refuses a symlink member, writing no runtime', async (t) => {
+  const dataDir = tmp(t);
+  const evil = tgz([
+    file('package.json', '{"name":"@acme/sdk","main":"sdk.mjs"}'),
+    { name: 'package/evil', type: '2', link: '/etc/passwd' },
+  ]);
+  const bin = tgz([file('package.json', '{}'), file('binary', 'MZ')]);
+  const base = await fakeRegistry(t, { '/sdk.tgz': evil, '/bin.tgz': bin });
+  const pins: Pins = {
+    runtime: 'claude',
+    package: '@acme/sdk',
+    version: '1.0.0',
+    programVersion: '2.1.0',
+    main: 'sdk.mjs',
+    registry: base + '/',
+    packages: [
+      { name: '@acme/sdk', version: '1.0.0', tarball: `${base}/sdk.tgz`, integrity: sha512(evil) },
+      {
+        name: '@acme/sdk-test-plat',
+        version: '1.0.0',
+        tarball: `${base}/bin.tgz`,
+        integrity: sha512(bin),
+        platform: 'test-plat',
+      },
+    ],
+  };
+  await assert.rejects(installClaude({ dataDir, fetch: get, platform: 'test-plat', pins }), /symlink/);
+  assert.equal(existsSync(versionDir(dataDir, '1.0.0')), false, 'nothing was left behind');
+});
+
 test('install.keeps_two: only the version in use and the one before it are kept', async (t) => {
   const dataDir = tmp(t);
   for (const v of ['1.0.0', '1.1.0', '1.2.0']) {
