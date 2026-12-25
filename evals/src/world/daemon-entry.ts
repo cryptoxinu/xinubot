@@ -11,7 +11,7 @@ import { runProgram } from '../../../daemon/src/program.ts';
 import { idMaker } from '../../../daemon/src/ids.ts';
 import type { DaemonModule, Host, ModuleEntry } from '../../../daemon/src/host.ts';
 import { MovableClock } from './clock.ts';
-import { fixtureModule, serviceOn } from './fixture-tools.ts';
+import { besideVoices, fixtureModule, serviceOn } from './fixture-tools.ts';
 import { type Plant, plantedIn } from './planted.ts';
 
 export interface WorldOptions {
@@ -64,7 +64,9 @@ const wire = (h: Host): void => {
   fixtures.wire(h);
 };
 const entries = (shipped: ModuleEntry[]): ModuleEntry[] => [
-  ...shipped.map((e) => (e.module.name === o.hangs ? { ...e, module: hanging(e.module) } : planted.entry(e))),
+  ...shipped
+    .map((e) => ({ ...e, module: besideVoices(e.module) }))
+    .map((e) => (e.module.name === o.hangs ? { ...e, module: hanging(e.module) } : planted.entry(e))),
   { module: { ...fixtures, wire } },
 ];
 

@@ -63,6 +63,7 @@ export const LIVE: Readonly<Record<string, () => Promise<Load> | Load | null>> =
   tasks: tasksLoad,
   models: () => null,
   memory: () => null,
+  style: () => null,
 };
 
 export interface Estimate {
