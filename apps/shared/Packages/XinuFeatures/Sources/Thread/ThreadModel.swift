@@ -56,6 +56,7 @@ public final class ThreadModel {
     self.id = id
     self.workspace = workspace
     self.catalog = catalog ?? Catalog([])
+    readComposer = { try await workspace.store.composer(id) }
   }
 
   // MARK: Following the store
@@ -128,7 +129,14 @@ public final class ThreadModel {
   /// the store is closed.
   @discardableResult
   private func takeStored() async -> Bool {
-    guard let composer = try? await workspace.store.composer(id) else { return false }
+    var composer: ComposerText
+    var known: Int
+    repeat {
+      known = saves
+      guard let answer = try? await readComposer() else { return false }
+      composer = answer
+      // A key that came and was saved while this was read is newer than the answer, which would take it away again.
+    } while known != saves && !isBehind
     other = composer.other
     // While keys are on their way to the store it is behind the field. The last of them looks again.
     guard !isBehind else {
@@ -171,6 +179,9 @@ public final class ThreadModel {
 
   /// Keystrokes and sent messages on their way to the store.
   @ObservationIgnored private var saving = 0
+  @ObservationIgnored private var saves = 0
+  /// A test holds the answer back.
+  @ObservationIgnored var readComposer: () async throws -> ComposerText
   @ObservationIgnored private var lastSave: Task<Void, any Error>?
   private var isBehind: Bool { saving > 0 }
   /// The store told of a change while it was behind.
@@ -182,6 +193,7 @@ public final class ThreadModel {
     _ work: @escaping @MainActor (Workspace) async throws -> Void
   ) -> Task<Void, any Error> {
     saving += 1
+    saves += 1
     let task = Task { [workspace, lastSave] in
       defer {
         saving -= 1
