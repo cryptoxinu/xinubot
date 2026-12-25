@@ -133,16 +133,56 @@ public struct UpdateOffer: Codable, Sendable, Equatable {
   }
 }
 
-/// The kept build before. dataFrom: going back loses what came after it.
+/// What came since the copy of the data was made. Without a field nobody can count that kind. house: devices of the home. devices: paired ones.
+public struct UpdateAdded: Codable, Sendable, Equatable {
+  public var messages: Int?
+  public var files: Int?
+  public var vault: Int?
+  public var house: Int?
+  public var devices: Int?
+
+  public init(messages: Int? = nil, files: Int? = nil, vault: Int? = nil, house: Int? = nil, devices: Int? = nil) {
+    self.messages = messages
+    self.files = files
+    self.vault = vault
+    self.house = house
+    self.devices = devices
+  }
+}
+
+/// The newer data that a way back has put aside, whole, until the owner deletes it. holdsPurged: the owner has purged something since, which may still stand in it.
+public struct UpdateAside: Codable, Sendable, Equatable {
+  public var id: String
+  public var at: Millis
+  public var from: String?
+  public var dataFrom: Millis?
+  public var added: UpdateAdded
+  public var size: Int
+  public var holdsPurged: Bool?
+
+  public init(id: String, at: Millis, from: String? = nil, dataFrom: Millis? = nil, added: UpdateAdded, size: Int, holdsPurged: Bool? = nil) {
+    self.id = id
+    self.at = at
+    self.from = from
+    self.dataFrom = dataFrom
+    self.added = added
+    self.size = size
+    self.holdsPurged = holdsPurged
+  }
+}
+
+/// The kept build before. dataFrom: going back puts aside what came after it, and added counts that.
 public struct UpdatePrevious: Codable, Sendable, Equatable {
   public var version: String
   public var until: Millis
   public var dataFrom: Millis?
+  public var added: UpdateAdded?
 
-  public init(version: String, until: Millis, dataFrom: Millis? = nil) {
+  public init(version: String, until: Millis, dataFrom: Millis? = nil, added: UpdateAdded? = nil) {
     self.version = version
     self.until = until
     self.dataFrom = dataFrom
+    self.added = added
   }
 }
 
@@ -155,8 +195,9 @@ public struct UpdateStatus: Codable, Sendable, Equatable {
   public var checkedAt: Millis?
   public var ways: Ways
   public var updater: String?
+  public var aside: [UpdateAside]?
 
-  public init(current: UpdateCurrent, available: UpdateOffer? = nil, previous: UpdatePrevious? = nil, state: UpdateState? = nil, checkedAt: Millis? = nil, ways: Ways, updater: String? = nil) {
+  public init(current: UpdateCurrent, available: UpdateOffer? = nil, previous: UpdatePrevious? = nil, state: UpdateState? = nil, checkedAt: Millis? = nil, ways: Ways, updater: String? = nil, aside: [UpdateAside]? = nil) {
     self.current = current
     self.available = available
     self.previous = previous
@@ -164,6 +205,7 @@ public struct UpdateStatus: Codable, Sendable, Equatable {
     self.checkedAt = checkedAt
     self.ways = ways
     self.updater = updater
+    self.aside = aside
   }
 
   public enum Ways: OpenEnum {
@@ -3567,6 +3609,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/update", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/update/start", auth: .device, approvalKey: ["release"], mutation: true, transient: false),
     Route(method: "POST", path: "/update/back", auth: .device, approvalKey: ["rollback"], mutation: true, transient: false),
+    Route(method: "DELETE", path: "/update/aside/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/blobs", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/blobs/{sha}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/push/register", auth: .device, approvalKey: nil, mutation: true, transient: false),

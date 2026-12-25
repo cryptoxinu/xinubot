@@ -1826,11 +1826,32 @@ export interface UpdateOffer {
   notes: string;
 }
 
-/** The kept build before. dataFrom: going back loses what came after it. */
+/** What came since the copy of the data was made. Without a field nobody can count that kind. house: devices of the home. devices: paired ones. */
+export interface UpdateAdded {
+  messages?: number;
+  files?: number;
+  vault?: number;
+  house?: number;
+  devices?: number;
+}
+
+/** The newer data that a way back has put aside, whole, until the owner deletes it. holdsPurged: the owner has purged something since, which may still stand in it. */
+export interface UpdateAside {
+  id: string;
+  at: Millis;
+  from?: string;
+  dataFrom?: Millis;
+  added: UpdateAdded;
+  size: number;
+  holdsPurged?: boolean;
+}
+
+/** The kept build before. dataFrom: going back puts aside what came after it, and added counts that. */
 export interface UpdatePrevious {
   version: string;
   until: Millis;
   dataFrom?: Millis;
+  added?: UpdateAdded;
 }
 
 /** ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. */
@@ -1842,6 +1863,7 @@ export interface UpdateStatus {
   checkedAt?: Millis;
   ways: "ready" | "no_updater" | "no_source" | "unknown";
   updater?: string;
+  aside?: UpdateAside[];
 }
 
 /** A ClientEntry with its ledger line n; seqs as in purge.applied. */
@@ -4246,6 +4268,8 @@ export interface ReceivedTypes {
   "HelloAnswer": HelloAnswer;
   "UpdateCurrent": UpdateCurrent;
   "UpdateOffer": UpdateOffer;
+  "UpdateAdded": UpdateAdded;
+  "UpdateAside": UpdateAside;
   "UpdatePrevious": UpdatePrevious;
   "UpdateStatus": UpdateStatus;
   "MissedEntry": MissedEntry;

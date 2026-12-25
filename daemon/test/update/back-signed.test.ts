@@ -70,5 +70,5 @@ test('update.back_signed, journey.OJ17: after a schema change nothing switches b
   await mac.down();
   assert.deepEqual(mac.rows(PAUSED), ['1'], 'a way back always starts paused');
   assert.deepEqual(mac.rows("SELECT count(*) FROM sqlite_schema WHERE name = 'planted'"), ['0']);
-  assert.deepEqual(mac.left(), []);
+  assert.deepEqual(mac.left(), ['previous/aside']);
 });

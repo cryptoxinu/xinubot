@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { WorkerLink } from '../../src/backup/worker-link.ts';
+import { watchFaults } from '../../src/engine/fault.ts';
+import { RestoreFiles } from '../../src/restore/journal.ts';
+import { place } from '../../src/restore/place.ts';
+import { asideOf, asidesIn, dropAside, notePurge, writeAside } from '../../src/update/aside.ts';
+import { makeSnapshot } from '../../src/update/snapshot.ts';
+import { says } from '../support/used-daemon.ts';
+import { tempRoot } from '../support/temp-store.ts';
+import { wholeDaemon } from '../support/whole-daemon.ts';
+
+const AT = 1_800_000_000_000;
+const messages = (path: string): number => {
+  const db = new DatabaseSync(path);
+  try {
+    return Number(db.prepare('SELECT count(*) AS n FROM messages').get()?.['n']);
+  } finally {
+    db.close();
+  }
+};
+
+test('R-542: a stop between any two files of a way back leaves the newer data aside, whole and once', async (t) => {
+  const d = await wholeDaemon(t, [says('It is noted.')]);
+  const { root } = d;
+  const house = join(root, 'house');
+  const thread = await d.thread();
+  mkdirSync(house, { recursive: true });
+  writeFileSync(join(house, 'matter.json'), 'before');
+  await d.host.need('bots');
+  const history = (commit: string): Promise<Uint8Array> => d.host.port('homeRepo').exportAt(commit);
+  const blobs = join(root, 'blobs');
+  await makeSnapshot({ root, blobs, store: d.store, history, now: AT, version: '1.0.0' });
+  await d.ask(thread, 'And this came later.');
+  await d.stop();
+  const later = 'a file that came later';
+  const name = createHash('sha256').update(later).digest('hex');
+  writeFileSync(join(blobs, name), later);
+  writeFileSync(join(house, 'matter.json'), 'after');
+  writeFileSync(join(house, 'simulated-secrets.json'), 'a key');
+  const count = messages(join(root, 'xinu.db'));
+  const files = new RestoreFiles(root);
+  mkdirSync(join(root, 'restore'), { recursive: true });
+  files.write({
+    ...{ v: 1, kind: 'rollback', set: 'before 2.0.0', step: 'begun', minEpoch: 2, startedAt: AT + 1 },
+    accounts: null,
+  });
+
+  const worker = new WorkerLink();
+  t.after(() => worker.end());
+  t.after(() => watchFaults(null));
+  const parts = { worker, open: () => Promise.reject(new Error('no disk')) };
+  /** In a copy of that folder: stopped at this step from one file to the next, and then once more. */
+  const stopped = async (step: number): Promise<number> => {
+    const copy = join(dirname(tempRoot(t)), `copy-${step}`);
+    cpSync(root, copy, { recursive: true });
+    let seen = 0;
+    watchFaults((point) => {
+      if (!point.endsWith('_restore_file')) return;
+      seen += 1;
+      if (seen === step) throw new Error('the power is gone');
+    });
+    if (step > 0) await assert.rejects(place(new RestoreFiles(copy), parts), /the power is gone/);
+    watchFaults((point) => {
+      if (point.endsWith('_restore_file')) seen += 1;
+    });
+    await place(new RestoreFiles(copy), parts);
+    watchFaults(null);
+
+    const aside = asideOf(copy, String(AT + 1));
+    const read = (...path: string[]): string => readFileSync(join(...path), 'utf8');
+    const where = `stopped at ${step}`;
+    assert.equal(messages(join(aside, 'xinu.db')), count, where);
+    assert.ok(messages(join(copy, 'xinu.db')) < count, where);
+    assert.deepEqual(
+      [read(copy, 'house', 'matter.json'), read(aside, 'house', 'matter.json')],
+      ['before', 'after'],
+    );
+    assert.ok(existsSync(join(aside, 'home', '.git')) && existsSync(join(copy, 'home', '.git')), where);
+    assert.equal(read(aside, 'blobs', name), later);
+    assert.equal(existsSync(join(copy, 'blobs', name)), false, where);
+    // The key was at its place all the time, and lies nowhere else.
+    assert.equal(read(copy, 'house', 'simulated-secrets.json'), 'a key');
+    assert.deepEqual(readdirSync(join(aside, 'house')), ['matter.json']);
+    rmSync(copy, { recursive: true, force: true });
+    return seen;
+  };
+  const steps = await stopped(0);
+  assert.ok(steps >= 14, `${steps}`);
+  for (let step = 1; step <= steps; step += 1) await stopped(step);
+});
+
+test('R-542: what lies aside is told also without a readable note, is marked by a purge once, and goes by its name alone', (t) => {
+  const root = tempRoot(t);
+  assert.deepEqual([asidesIn(root), notePurge(root)], [[], false]);
+  writeAside(root, { v: 1, id: '7', from: '2.0.0', dataFrom: 3, added: { messages: 4 }, size: 9 });
+  mkdirSync(asideOf(root, '12'));
+  writeFileSync(join(asideOf(root, '12'), 'xinu.db'), 'four');
+  assert.deepEqual(
+    asidesIn(root).map((a) => [a.id, a.size, a.added]),
+    [
+      ['12', 4, {}],
+      ['7', 9, { messages: 4 }],
+    ],
+  );
+  assert.deepEqual([notePurge(root), notePurge(root)], [true, false]);
+  assert.deepEqual(
+    asidesIn(root).map((a) => a.holdsPurged),
+    [true, true],
+  );
+  for (const id of ['..', '', '7/..', '../../home']) assert.throws(() => dropAside(root, id), TypeError);
+  assert.deepEqual([dropAside(root, '8'), dropAside(root, '7'), dropAside(root, '12')], [false, true, true]);
+  assert.equal(existsSync(join(root, 'previous', 'aside')), false);
+});

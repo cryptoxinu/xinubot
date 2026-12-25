@@ -9,7 +9,8 @@ import { snapshotOf } from '../restore/fetch.ts';
 import { type DataDir, dataDir } from '../store/datadir.ts';
 import { UpdateFiles, type UpdateJournal } from './journal.ts';
 import { isTaken } from './service.ts';
-import { type SnapshotNote, cloneFile, isReadable, snapshotNote } from './snapshot.ts';
+import { cloneFile } from './folders.ts';
+import { type SnapshotNote, isReadable, snapshotNote } from './snapshot.ts';
 
 /**
  * A newer build has changed the database and did not come up, so this one, which runs again, cannot read it. Nothing is

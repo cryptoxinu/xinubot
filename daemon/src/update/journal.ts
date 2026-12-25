@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { JsonObject } from '@xinu/proto';
+import type { JsonObject, UpdateAdded } from '@xinu/proto';
 import { flushFolder } from '../bots/git/objects.ts';
 import { defineFaultPoints } from '../engine/fault.ts';
 import { XinuError, diskError } from '../errors.ts';
@@ -63,6 +63,8 @@ export interface BackJournal {
   /** One above what this installation has signed under. */
   minEpoch: number;
   accounts?: AccountNote[] | null;
+  /** What came since the copy, counted while the newer data could still be read. */
+  added?: UpdateAdded;
 }
 
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);

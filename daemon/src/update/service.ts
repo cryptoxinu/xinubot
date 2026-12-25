@@ -2,11 +2,14 @@ import type {
   OwnerBody,
   OwnerSigned,
   ReleaseEntry,
+  UpdateAdded,
+  UpdateAside,
   UpdatePrevious,
   UpdateSeen,
   UpdateState,
   UpdateStatus,
 } from '@xinu/proto';
+import { existsSync } from 'node:fs';
 import { COMMIT } from '../build-info.ts';
 import { putNotice } from '../engine/health.ts';
 import { faultAt } from '../engine/fault.ts';
@@ -19,7 +22,9 @@ import type { Tx } from '../store/index.ts';
 import { openOf } from '../store/index.ts';
 import { shippedMigrations } from '../store/migrate.ts';
 import type { Health } from '../works.ts';
+import { addedSince, asideOf, asidesIn, dropAside, notePurge, writeAside } from './aside.ts';
 import { type Releases, freeBytes, isRepository } from './fetch.ts';
+import { sizeOf } from './folders.ts';
 import { type BackJournal, UpdateFiles, type UpdateJournal } from './journal.ts';
 import type { Waits } from './listener.ts';
 import { type ProvenanceCheck, claimOf } from './provenance.ts';
@@ -59,6 +64,11 @@ const HANDOVER_MS = 2 * MINUTE;
 /** What stays free beside the image and the copy. */
 const FLOOR = 2 * 1000 ** 3;
 
+const HOLDS_COPY =
+  'What you removed is gone from everything that Xinu Bot works with. The copy of your data from before the update still has it, because the way back needs that copy. It goes when the update is over, and if your data comes back from it, the same things are removed again.';
+const HOLDS_ASIDE =
+  'What you removed is gone from everything that Xinu Bot works with. The data that was put aside when you went back to an earlier version may still have it. Nothing deletes that but you: open "Update" to do it.';
+
 export interface UpdateParts {
   host: () => Host;
   root: string;
@@ -97,6 +107,8 @@ export class Updates {
   #trial: { worked: number; verdict: 'open' | 'good' | 'failed'; why?: string } | null = null;
   /** The owner has signed the way back in the middle of the trial. */
   #leaves = false;
+  /** What the data that a newer build left behind has more than the copy. It does not change any more. */
+  #left: UpdateAdded | undefined;
 
   constructor(p: UpdateParts) {
     this.#p = p;
@@ -129,6 +141,7 @@ export class Updates {
     const state = rows.stateIn(r);
     const offer = waits === null ? rows.offerIn(r) : null;
     const previous = this.#previous(r);
+    const aside = this.#asides();
     return {
       current: { version: version(), commit: COMMIT },
       ...(offer === null || !isNewer(offer.version, version())
@@ -139,12 +152,40 @@ export class Updates {
               notes: offer.notes ?? '',
             },
           }),
-      ...(previous === null ? {} : { previous }),
+      ...(previous === null ? {} : { previous: this.#counted(r, previous) }),
       ...(state === null ? {} : { state }),
       ...(at === null ? {} : { checkedAt: at }),
       ways: this.#ways(),
       ...(this.#seen?.updaterVersion === undefined ? {} : { updater: this.#seen.updaterVersion }),
+      ...(aside.length === 0 ? {} : { aside }),
     };
+  }
+  /** With what came since the copy, when that would go aside. It is no part of what the owner signs: it grows meanwhile. */
+  #counted(r: Reader, to: UpdatePrevious): UpdatePrevious {
+    const { waits } = this.#p;
+    if (to.dataFrom === undefined) return to;
+    if (waits === null) return { ...to, added: addedSince(r, to.dataFrom) };
+    this.#left ??= leftBehind(waits.database, to.dataFrom)?.added ?? {};
+    return { ...to, added: this.#left };
+  }
+  #asides(): UpdateAside[] {
+    return asidesIn(this.files.root).map(({ id, from, dataFrom, added, size, holdsPurged }) => ({
+      ...{ id, at: Number(id), added, size },
+      ...(from === undefined ? {} : { from }),
+      ...(dataFrom === undefined ? {} : { dataFrom }),
+      ...(holdsPurged === undefined ? {} : { holdsPurged }),
+    }));
+  }
+  /** The owner needs what a way back has put aside no longer. */
+  dropAside(t: Tx, id: string): void {
+    const { root } = this.files;
+    const found = asidesIn(root).find((a) => a.id === id);
+    if (found === undefined)
+      throw new XinuError('not_found', 'nothing of this name was put aside', { reason: 'no_aside' });
+    this.#audit(t, { what: 'aside_deleted', id, version: found.from ?? '' });
+    openOf(t).afterCommit.push(() => {
+      dropAside(root, id);
+    });
   }
 
   /** Where the way back leads, and from when on data is lost with it. Null: there is none. */
@@ -561,12 +602,19 @@ export class Updates {
     if (waits === null) await this.#h.port('engine').pause('rollback', clock.now() + AWAY_MS);
     const left =
       waits === null
-        ? store.readTx((r) => ({ epoch: store.head().epoch, accounts: accountNotes(r) }))
-        : (leftBehind(waits.database) ?? { epoch: waits.note.epoch, accounts: null });
+        ? store.readTx((r) => ({
+            ...{ epoch: store.head().epoch, accounts: accountNotes(r) },
+            added: addedSince(r, dataFrom ?? clock.now()),
+          }))
+        : (leftBehind(waits.database, waits.note.at) ?? {
+            epoch: waits.note.epoch,
+            accounts: null,
+            added: {},
+          });
     const j: BackJournal = {
       ...{ v: 1, step: 'asked', startedAt: clock.now(), swaps: waits === null },
       ...{ from: waits?.journal.to ?? version(), to, minEpoch: left.epoch + 1 },
-      ...(dataFrom === undefined ? {} : { dataFrom, accounts: left.accounts }),
+      ...(dataFrom === undefined ? {} : { dataFrom, accounts: left.accounts, added: left.added }),
     };
     try {
       FAULT: await faultAt('before_update_back_asked');
@@ -641,12 +689,22 @@ export class Updates {
   }
 
   #isBack(back: BackJournal): void {
-    dropSnapshot(this.#p.root);
+    const { root } = this.#p;
+    dropSnapshot(root);
+    const { dataFrom, added = {} } = back;
+    const id = String(back.startedAt);
+    const isAside = dataFrom !== undefined && existsSync(asideOf(root, id));
+    if (isAside)
+      writeAside(root, { v: 1, id, from: back.from, dataFrom, added, size: sizeOf(asideOf(root, id)) });
     this.#h.store.tx((t) => {
       const now = this.#h.clock.now();
       this.#say(t, { state: 'went_back', version: back.from });
       this.#audit(t, { what: 'back', version: back.to, from: back.from, dataFrom: back.dataFrom ?? 0 });
       rows.putKept(t, null, now);
+      if (isAside) {
+        const text = `Your data is as it was before version ${back.from}. What came after that is not lost: it lies aside on this Mac until you delete it. "Update" says how much it is.`;
+        putNotice(t, { code: 'update_aside', text });
+      }
       // It always starts paused, and only the owner ends that.
       this.#h.port('pauseSwitch').write(t, true, 'rollback');
     });
@@ -672,6 +730,7 @@ export class Updates {
    */
   purged(): void {
     const { files } = this;
+    if (notePurge(files.root)) this.#tell('update_holds_aside', HOLDS_ASIDE);
     if (files.journal() === null) {
       dropSnapshot(files.root);
       if (this.#p.waits === null) this.#wayGone();
@@ -679,12 +738,13 @@ export class Updates {
     }
     if (files.owesPurge()) return;
     files.owePurge();
-    const text =
-      'What you removed is gone from everything that Xinu Bot works with. The copy of your data from before the update still has it, because the way back needs that copy. It goes when the update is over, and if your data comes back from it, the same things are removed again.';
-    // The caller may be in the middle of its own transaction.
+    this.#tell('update_holds_copy', HOLDS_COPY);
+  }
+  /** The caller may be in the middle of its own transaction. */
+  #tell(code: string, text: string): void {
     queueMicrotask(() => {
       try {
-        this.#h.store.tx((t) => putNotice(t, { code: 'update_holds_copy', text }));
+        this.#h.store.tx((t) => putNotice(t, { code, text }));
       } catch (e) {
         this.#h.log.error('update.purge', e);
       }

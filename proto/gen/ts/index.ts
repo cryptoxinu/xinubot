@@ -2197,11 +2197,32 @@ export interface UpdateOffer {
   notes: string;
 }
 
-/** The kept build before. dataFrom: going back loses what came after it. */
+/** What came since the copy of the data was made. Without a field nobody can count that kind. house: devices of the home. devices: paired ones. */
+export interface UpdateAdded {
+  messages?: number;
+  files?: number;
+  vault?: number;
+  house?: number;
+  devices?: number;
+}
+
+/** The newer data that a way back has put aside, whole, until the owner deletes it. holdsPurged: the owner has purged something since, which may still stand in it. */
+export interface UpdateAside {
+  id: string;
+  at: Millis;
+  from?: string;
+  dataFrom?: Millis;
+  added: UpdateAdded;
+  size: number;
+  holdsPurged?: boolean;
+}
+
+/** The kept build before. dataFrom: going back puts aside what came after it, and added counts that. */
 export interface UpdatePrevious {
   version: string;
   until: Millis;
   dataFrom?: Millis;
+  added?: UpdateAdded;
 }
 
 /** ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. */
@@ -2213,6 +2234,7 @@ export interface UpdateStatus {
   checkedAt?: Millis;
   ways: "ready" | "no_updater" | "no_source";
   updater?: string;
+  aside?: UpdateAside[];
 }
 
 /** A ClientEntry with its ledger line n; seqs as in purge.applied. */
@@ -4486,6 +4508,7 @@ export const ROUTES = {
   "GET /update": {"method":"GET","path":"/update","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /update/start": {"method":"POST","path":"/update/start","auth":"device","approvalKey":["release"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /update/back": {"method":"POST","path":"/update/back","auth":"device","approvalKey":["rollback"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "DELETE /update/aside/{id}": {"method":"DELETE","path":"/update/aside/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /blobs": {"method":"POST","path":"/blobs","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /blobs/{sha}": {"method":"GET","path":"/blobs/{sha}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /push/register": {"method":"POST","path":"/push/register","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

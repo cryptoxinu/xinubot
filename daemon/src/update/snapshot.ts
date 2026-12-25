@@ -1,6 +1,6 @@
-import { constants, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { copyFile, open } from 'node:fs/promises';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import type { UpdateAdded } from '@xinu/proto';
 import { type CopyFacts, readFacts } from '../backup/snapshot.ts';
 import { flushFolder } from '../bots/git/objects.ts';
 import { XinuError, diskError } from '../errors.ts';
@@ -9,6 +9,8 @@ import { snapshotOf } from '../restore/fetch.ts';
 import { openDatabase } from '../store/driver-node-sqlite.ts';
 import type { SqlDriver, Store } from '../store/index.ts';
 import { knowsAll } from '../store/migrate.ts';
+import { addedSince } from './aside.ts';
+import { HELD, cloneFile, copyFolder, sizeOf } from './folders.ts';
 
 /** `previous/snapshot/snapshot.json`, written last: without it the copy is not whole and counts as none. */
 export interface SnapshotNote {
@@ -18,6 +20,8 @@ export interface SnapshotNote {
   version: string;
   schemaVersion: number;
   epoch: number;
+  /** The folders of `HELD` that are in it. Without this the build that made it knew of none, and they stay as they are. */
+  folders?: string[];
 }
 
 const folderOf = (root: string): string => dirname(snapshotOf(root).database);
@@ -30,7 +34,8 @@ export function snapshotNote(root: string): SnapshotNote | null {
     const right =
       n?.v === 1 &&
       typeof n.version === 'string' &&
-      [n.at, n.schemaVersion, n.epoch].every((x) => Number.isSafeInteger(x));
+      [n.at, n.schemaVersion, n.epoch].every((x) => Number.isSafeInteger(x)) &&
+      (n.folders === undefined || (Array.isArray(n.folders) && n.folders.every((f) => f in HELD)));
     return right ? (n as SnapshotNote) : null;
   } catch {
     return null;
@@ -51,19 +56,8 @@ export function dropSnapshot(root: string): void {
 export const snapshotSize = (database: string): number =>
   [database, `${database}-wal`].reduce(
     (sum, p) => sum + (statSync(p, { throwIfNoEntry: false })?.size ?? 0),
-    0,
+    Object.keys(HELD).reduce((sum, name) => sum + sizeOf(join(dirname(database), name)), 0),
   );
-
-/** Clones where the volume can, and copies where it cannot. */
-export async function cloneFile(from: string, to: string): Promise<void> {
-  await copyFile(from, to, constants.COPYFILE_FICLONE | constants.COPYFILE_EXCL);
-  const file = await open(to, 'r+');
-  try {
-    await file.sync();
-  } finally {
-    await file.close();
-  }
-}
 
 /**
  * Everything that the owner has, as it is while the system stands still, for a build that cannot read what the next one
@@ -87,9 +81,13 @@ export async function makeSnapshot(o: {
     if (facts.homeCommit === null) throw new XinuError('tool_failed', 'there is no history of the files');
     writeFileSync(to.pack, await o.history(facts.homeCommit), { flag: 'wx', mode: 0o600, flush: true });
     for (const { sha256 } of facts.blobs) await cloneFile(join(o.blobs, sha256), join(to.blobs, sha256));
-    for (const f of [to.blobs, folder]) flushFolder(f);
+    mkdirSync(to.folders, { mode: 0o700 });
+    for (const [name, { stays }] of Object.entries(HELD))
+      await copyFolder(join(o.root, name), join(to.folders, name), stays);
+    for (const f of [to.blobs, to.folders, folder]) flushFolder(f);
     const { schemaVersion, epoch } = facts;
-    const note: SnapshotNote = { v: 1, at: o.now, version: o.version, schemaVersion, epoch };
+    const folders = Object.keys(HELD);
+    const note: SnapshotNote = { v: 1, at: o.now, version: o.version, schemaVersion, epoch, folders };
     writeFileSync(to.about, JSON.stringify(note), { flag: 'wx', mode: 0o600, flush: true });
     flushFolder(folder);
     flushFolder(dirname(folder));
@@ -139,7 +137,10 @@ export function accountNotes(r: Reader): AccountNote[] {
 }
 
 /** Of a database that a newer build has changed, and that only it can open. Null: it cannot be read here. */
-export function leftBehind(database: string): { epoch: number; accounts: AccountNote[] | null } | null {
+export function leftBehind(
+  database: string,
+  since: number,
+): { epoch: number; accounts: AccountNote[] | null; added: UpdateAdded } | null {
   let db: SqlDriver | null = null;
   try {
     db = openDatabase(database, { waitMs: 1000, readOnly: true });
@@ -150,7 +151,7 @@ export function leftBehind(database: string): { epoch: number; accounts: Account
     } catch {
       // The newer build keeps them in another way. Each account then asks for a sign-in, and no slot is guessed.
     }
-    return Number.isSafeInteger(epoch) ? { epoch, accounts } : null;
+    return Number.isSafeInteger(epoch) ? { epoch, accounts, added: addedSince(db, since) } : null;
   } catch {
     return null;
   } finally {

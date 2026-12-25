@@ -6782,15 +6782,25 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
    counts, for one install and at most 24 hours. A slow line is never called a forgery.
 8. **A way back never loosens.** Every "Never", ended permission, retired key and removed device is put back from the memory
    of Xinu Host (SEC-293), every purge from the ledger. A signed rule that is missing in the older data is closed until it is
-   signed again. What cannot come over is named on the sheet before the owner signs: messages, drafts, what the bots
+   signed again. What the version before cannot read is named on the sheet before the owner signs: messages, drafts, what the bots
    learned, and what a bot was only told to forget or to keep to itself.
 9. **What the page offers is there.** A way back is offered only while Xinu Host says that the build lies there. The page
    says when it last looked for a release, looks when it is opened, and after two weeks without a look says that it does
    not know.
 10. **The bots go on during the backup.** They stand still for the copy on this Mac and the change alone, the devices hear a
     new time when the one that they were told is over, and a run that waits for the owner's yes goes on with it afterwards.
+11. **The copy holds every folder of the data that a way back has to return.** `daemon/src/update/folders.ts` is the one list.
+    Each path of the data folder stands in it, as held or as left out with the reason, and a test fails for one that does
+    not. Whoever adds a folder decides it there. What is sealed is copied sealed, and a key is never copied: it stays
+    where it is, in the older data too. A build that writes a held folder in a new form ships a migration, if need be an empty
+    one, as by that alone it is known that the build before cannot read it.
+12. **A way back that returns the older data loses nothing of the newer.** The database, the files, `home/` and each held folder
+    go whole to `previous/aside/<id>/`, and stay until the owner deletes them on the page. No time, no update and no purge
+    does that. A purge marks them, and a notice says that they may still hold what was removed. They are not in a backup.
+13. **The page counts.** Before the owner signs a way back it says how much came since the copy, and afterwards how much lies
+    aside. What the older build cannot count in a newer database is left out, never shown as none.
 
-Tests: `trial.test.ts`, `rescue.test.ts` and `running.test.ts` (L86), `WayBackTests`, `BuildSwitchTests`,
+Tests: `trial.test.ts`, `rescue.test.ts`, `running.test.ts`, `folders.test.ts` and `aside.test.ts` (L86), `WayBackTests`, `BuildSwitchTests`,
 `SupervisorTests`, and `JoinedTests`, in which the real Xinu Host and the real daemon meet.
 
 **R-547. A bot does what the owner tells it.** The owner's words of 2026-12-25: a bot should carry out a task when it is

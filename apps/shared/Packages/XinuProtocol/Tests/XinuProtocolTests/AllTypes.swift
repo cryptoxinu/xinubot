@@ -309,6 +309,8 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "HelloAnswer": HelloAnswer.self,
   "UpdateCurrent": UpdateCurrent.self,
   "UpdateOffer": UpdateOffer.self,
+  "UpdateAdded": UpdateAdded.self,
+  "UpdateAside": UpdateAside.self,
   "UpdatePrevious": UpdatePrevious.self,
   "UpdateStatus": UpdateStatus.self,
   "MissedEntry": MissedEntry.self,

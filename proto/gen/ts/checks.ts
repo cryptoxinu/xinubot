@@ -116,6 +116,7 @@ export const ROUTE_CHECKS: Readonly<Record<RouteId, RouteCheck>> = {
   "GET /update": { body: null, query: null, whole: [] },
   "POST /update/start": { body: validateSignedOperation, query: null, whole: [] },
   "POST /update/back": { body: validateSignedOperation, query: null, whole: [] },
+  "DELETE /update/aside/{id}": { body: validateOperation, query: null, whole: [] },
   "POST /blobs": { body: null, query: null, whole: [] },
   "GET /blobs/{sha}": { body: null, query: null, whole: [] },
   "POST /push/register": { body: validatePushRequest, query: null, whole: [] },

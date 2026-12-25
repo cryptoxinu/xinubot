@@ -133,7 +133,7 @@ test('R-542: a purge during the trial leaves the copy that the way back needs, s
   await mac.down();
   assert.deepEqual(mac.rows(PLANTED), ['0']);
   assert.deepEqual(mac.rows("SELECT id FROM messages WHERE blocks LIKE '%marzipan%'"), []);
-  assert.deepEqual(mac.left(), []);
+  assert.deepEqual(mac.left(), ['previous/aside']);
 });
 
 test('R-542: what was purged during the trial goes from the copy when the new build is good, and its way back with it', async (t) => {

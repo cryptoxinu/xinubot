@@ -3,6 +3,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ReleaseEntry } from '@xinu/proto';
+import { asidesIn } from '../../src/update/aside.ts';
 import { UPDATE_STEPS } from '../../src/update/journal.ts';
 import { inLanes } from '../support/fault-harness.ts';
 import { GONE } from '../support/on-end.ts';
@@ -114,7 +115,10 @@ async function wayBack(
   assert.equal(s.current.version, '1.0.0');
   await mac.phone.snapshot();
   await mac.down();
-  assert.deepEqual([mac.rows(PAUSED), mac.left()], [['1'], []]);
+  // The newer data lies aside once, and whole, wherever it was stopped.
+  const left = p.dataFrom === undefined ? [] : ['previous/aside'];
+  assert.deepEqual([mac.rows(PAUSED), mac.left()], [['1'], left]);
+  assert.equal(asidesIn(mac.root).length, left.length);
 }
 
 const signUp = async (mac: UpdateMac, shelf: Shelf, version: string): Promise<ReleaseEntry> => {

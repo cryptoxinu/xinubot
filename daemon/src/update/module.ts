@@ -1,4 +1,4 @@
-import type { SignedOperation, UpdateStatus } from '@xinu/proto';
+import type { Operation, SignedOperation, UpdateStatus } from '@xinu/proto';
 import { registerResumeGuard, registerSystemJob } from '../engine/registry.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { type RouteInput, mount } from '../routes.ts';
@@ -129,6 +129,13 @@ function mountUpdate(updates: () => Updates, settled: () => Promise<unknown>): v
       if (c.signed?.kind !== 'rollback') throw new TypeError('the gateway let another body through');
       updates().acceptBack(t, c.signed, body.authority);
       return { status: 200, response: { started: true } };
+    },
+  });
+  mount<RouteInput<Operation>, { deleted: true }>('DELETE /update/aside/{id}', {
+    prepare: () => settled().then(() => undefined),
+    handle(t, { params }) {
+      updates().dropAside(t, params['id'] ?? '');
+      return { status: 200, response: { deleted: true } };
     },
   });
 }
