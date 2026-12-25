@@ -26,6 +26,7 @@ export const OPEN: Partial<Record<RouteId, 'refuses' | 'greets'>> = {
   'GET /pair/status': 'refuses',
   // The key of the daemon and its versions. It names nobody.
   'POST /hello': 'greets',
+  'POST /pair/successor': 'greets',
   'POST /hooks/{hook}': 'refuses',
 };
 

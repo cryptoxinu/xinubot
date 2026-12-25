@@ -133,6 +133,7 @@ test('auth.every_route: an unsigned call of any route is refused, but for the fo
     'POST /hello',
     'POST /hooks/{hook}',
     'POST /pair/complete',
+    'POST /pair/successor',
   ]);
   assert.equal(g.host.store.head().seq, before);
 });

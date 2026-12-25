@@ -109,6 +109,34 @@ public struct HelloAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// Of a device that does not say who it is, to a daemon with another key than the one it was paired with.
+public struct SuccessorRequest: Codable, Sendable, Equatable {
+  public var nonce: String
+
+  public init(nonce: String) {
+    self.nonce = nonce
+  }
+}
+
+/// One proof for each device that a restore cut off. A device pairs again only when its own is there.
+public struct SuccessorAnswer: Codable, Sendable, Equatable {
+  public var proofs: [Base64Url32]
+
+  public init(proofs: [Base64Url32]) {
+    self.proofs = proofs
+  }
+}
+
+public struct ContinuityRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var secret: Base64Url32
+
+  public init(clientOpId: ClientOpId, secret: Base64Url32) {
+    self.clientOpId = clientOpId
+    self.secret = secret
+  }
+}
+
 /// A ClientEntry with its ledger line n; seqs as in purge.applied.
 public struct MissedEntry: Codable, Sendable, Equatable {
   public var kind: Kind
@@ -3382,6 +3410,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/pair/complete", auth: .none, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/pair/status", auth: .none, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/hello", auth: .none, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/pair/successor", auth: .none, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/hooks/{hook}", auth: .none, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/snapshot", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/sync", auth: .device, approvalKey: nil, mutation: false, transient: false),
@@ -3481,6 +3510,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/resume", auth: .device, approvalKey: ["resume"], mutation: true, transient: false),
     Route(method: "POST", path: "/blobs", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/blobs/{sha}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/devices/continuity", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/push/register", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "WS", path: "/computer/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/vault/items/{id}/put-back", auth: .device, approvalKey: nil, mutation: true, transient: false),
