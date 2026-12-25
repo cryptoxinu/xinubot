@@ -23,6 +23,7 @@ import {
   DeviceAttestationCheck,
   FabricAuthority,
   MaximumCommissionedFabricsReachedError,
+  PasscodeMismatchError,
   Read,
 } from '@matter/protocol';
 import {
@@ -30,6 +31,7 @@ import {
   ManualPairingCodeCodec,
   QrPairingCodeCodec,
   StatusResponseError,
+  type VendorId,
 } from '@matter/types';
 import type { HouseReach } from '@xinu/proto';
 import type { Candidate, Described, PairProof, Paired, PairedDevice, Reach, State } from '@xinu/proto/house';
@@ -81,6 +83,8 @@ const TELLS_MS = 1_500;
  */
 const SETTLES: readonly Ability[] = ['power', 'level', 'colour', 'white', 'target', 'mode'];
 const LEAVE_MS = 10_000;
+/** The library ends its conversations first. What it has not ended by then goes with the program, or is never used again. */
+const CLOSE_MS = 3_000;
 /** Twice the hour that Matter lets a sleeping sensor be silent. */
 const SLEEP_MS = 2 * 3_600_000;
 
@@ -210,9 +214,17 @@ export class MatterDriver implements HouseDriver {
     this.#controller = null;
     for (const here of this.#nodes.values()) here.off();
     this.#nodes.clear();
-    await controller?.close();
+    await this.#ended(controller);
     await this.#storage?.close();
     this.#storage = null;
+  }
+
+  /** Nothing waits for a controller for ever: not the end of the program, and not the next adding. */
+  async #ended(controller: ServerNode | null | undefined): Promise<void> {
+    if (controller == null) return;
+    await withDeadline(this.#o.clock, CLOSE_MS, controller.close(), late).catch((e: unknown) =>
+      this.#o.log.error('house.close_failed', e),
+    );
   }
 
   watch(tell: Sinks['tell'], reach: Sinks['reach'], paired: Sinks['paired']): () => void {
@@ -255,7 +267,7 @@ export class MatterDriver implements HouseDriver {
     if (code === null) throw new HouseError('wrong_code');
     this.#adding += 1;
     try {
-      await this.#forgetting;
+      await aborted(signal, this.#forgetting);
       return await this.#add(code, signal);
     } finally {
       this.#adding -= 1;
@@ -319,7 +331,7 @@ export class MatterDriver implements HouseDriver {
     const controller = await this.#controller?.catch(() => null);
     this.#controller = null;
     this.#fabric = null;
-    await controller?.close();
+    await this.#ended(controller);
     await this.#storage?.forget();
     this.#o.things.forget(FABRIC);
   }
@@ -659,7 +671,14 @@ function isWhole(node: ClientNode): boolean {
 const below = (e: Endpoint): Endpoint[] => [...e.parts].flatMap((p) => [p, ...below(p)]);
 
 /** A code as it is printed: eleven digits with their check digit, or the text of the square. Null for anything else. */
-type Code = { pairingCode: string } | { passcode: number; discriminator: number };
+interface Code {
+  passcode: number;
+  discriminator?: number;
+  /** The four bits of it that the digits have. matter.js reads them and then asks every device that waits to be added. */
+  shortDiscriminator?: number;
+  vendorId?: VendorId;
+  productId?: number;
+}
 function codeOf(given: string): Code | null {
   const text = given.trim();
   try {
@@ -669,8 +688,12 @@ function codeOf(given: string): Code | null {
     }
     const digits = text.replace(/[\s.-]/g, '');
     if (!/^\d{11}(\d{10})?$/.test(digits)) return null;
-    ManualPairingCodeCodec.decode(digits);
-    return { pairingCode: digits };
+    const { passcode, shortDiscriminator, vendorId, productId } = ManualPairingCodeCodec.decode(digits);
+    if (shortDiscriminator === undefined) return null;
+    return {
+      ...{ passcode, shortDiscriminator },
+      ...(vendorId === undefined || productId === undefined ? {} : { vendorId, productId }),
+    };
   } catch {
     return null;
   }
@@ -685,11 +708,16 @@ function* causes(e: unknown): Generator<Error> {
 }
 const nameOf = (e: unknown): string => [...causes(e)].map((c) => c.constructor.name).join('<') || 'unknown';
 
-/** Nothing in pairing mode answers to an old code, so a device that did not get as far is a code that did not work. */
+/**
+ * A code is wrong when each device that was asked said so. Where one did not come to an answer, or none was found, the
+ * time ran out: that can be an old code as well as a slow device, and nobody here knows which.
+ */
 function whyNot(e: unknown, isCodeRight: boolean): 'wrong_code' | 'no_room' | 'no_answer' {
-  if (!isCodeRight) return 'wrong_code';
-  const isFull = [...causes(e)].some((c) => c instanceof MaximumCommissionedFabricsReachedError);
-  return isFull ? 'no_room' : 'no_answer';
+  const has = (x: unknown, kind: new (...a: never[]) => Error): boolean =>
+    [...causes(x)].some((c) => c instanceof kind);
+  if (isCodeRight) return has(e, MaximumCommissionedFabricsReachedError) ? 'no_room' : 'no_answer';
+  const asked = (e as { errors?: unknown[] }).errors ?? [e];
+  return asked.length > 0 && asked.every((x) => has(x, PasscodeMismatchError)) ? 'wrong_code' : 'no_answer';
 }
 /** The device has spoken, and said no. */
 const isAnswer = (e: unknown): boolean => [...causes(e)].some((c) => c instanceof StatusResponseError);

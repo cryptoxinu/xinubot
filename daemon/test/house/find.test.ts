@@ -36,8 +36,13 @@ test('house.find: a silent thing takes another number when TCP has the one it wa
 test('house.find: one thing is one candidate, a home hub is none, and nobody is asked for more', async (t) => {
   const r = await runningHouse(t);
   const { others } = r.house;
-  const silent = await Promise.all(Array.from({ length: 10 }, () => silentThing()));
-  t.after(() => Promise.all(silent.map((s) => s.close())));
+  const silent = await Promise.all(
+    Array.from({ length: 10 }, async () => {
+      const s = await silentThing();
+      t.after(() => s.close());
+      return s;
+    }),
+  );
 
   // Twenty that announce themselves. One Matter lamp is in three apps, so it gives three entries.
   const lamp = { type: '_matter._tcp', host: 'LAMP' };
