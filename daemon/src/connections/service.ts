@@ -16,6 +16,7 @@ import type { Pauses } from './pause.ts';
 import { beginWith, descriptorNamed, descriptorOf, partsOf, suiteOf } from './registry.ts';
 import type { Access } from './renewal.ts';
 import type { Removals } from './remove.ts';
+import { Turns } from './turns.ts';
 import {
   allRows,
   changeRow,
@@ -80,10 +81,12 @@ export interface SignInParts {
 export class Connections {
   readonly #p: Parts;
   readonly #o: SignInParts;
+  readonly #turns: Turns;
   #repair: Promise<void> | null = null;
 
   constructor(p: Parts, o: SignInParts) {
     [this.#p, this.#o] = [p, o];
+    this.#turns = new Turns(p.clock);
   }
 
   // For connectors.
@@ -126,6 +129,16 @@ export class Connections {
       return fn(during(s, c, binding === undefined ? undefined : look), s);
     };
     return this.#o.calls.run(ids, work, signal);
+  }
+  /**
+   * Before each request to a service that counts them: all parts of one sign-in share a queue of 60 a minute (rule 56).
+   */
+  turn(accountId: string, signal: AbortSignal): Promise<void> {
+    return this.#turns.next(this.#rootId(accountId), signal);
+  }
+  /** The service said "later": nothing of this sign-in goes out for so long. */
+  quiet(accountId: string, ms: number): void {
+    this.#turns.quiet(this.#rootId(accountId), ms);
   }
   /**
    * A connector never writes a state; it says what it met (rule 19). `detail` is of the connector and names no person.

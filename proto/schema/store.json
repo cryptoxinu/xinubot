@@ -1374,6 +1374,7 @@
             "mail",
             "calendar",
             "contacts",
+            "files",
             "slack",
             "telegram",
             "site",

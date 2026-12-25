@@ -9,6 +9,7 @@ import { waysIn } from './gateway/link.ts';
 import type { Address } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
+import { cloudFilesModule } from './connections/files/module.ts';
 import { connectionsModule } from './connections/module.ts';
 import type { ModuleEntry } from './host.ts';
 import { ledgerModule } from './ledger/module.ts';
@@ -81,6 +82,8 @@ export const modules = (o: {
     }),
     whenPaused: true,
   },
+  // The files of an account at Google and at Microsoft (L36c). It brings both suites, to which other parts are added.
+  { module: cloudFilesModule({ folder: o.dir.root, ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }) }) },
   // Servers of the Model Context Protocol. Each is an account, and its tools are found when they are needed.
   {
     module: mcpModule({

@@ -29,7 +29,10 @@ export { unlock };
 export type FileRecord = { relPath: string; sha256: string; origin: Origin; labels: Labels };
 
 /** Where a file comes from that code puts into a workspace. */
-export type PlacedFrom = { blob: string } | { quarantine: string };
+export type PlacedFrom =
+  | { blob: string }
+  /** A download. `labels`: what is known of where it came from. It is untrusted, whatever they say. */
+  | { quarantine: string; labels?: Labels };
 
 export interface Workspace {
   /** Makes the workspace of a run unless it is there, and gives its real path. */
@@ -174,7 +177,8 @@ export class RunWorkspaces implements Workspace {
       if (basename(from.quarantine) !== from.quarantine || from.quarantine.startsWith('.'))
         throw new XinuError('invalid_argument', 'this names no download');
       // Whatever the network brought is untrusted. Nothing private is known of it before somebody says so.
-      const labels = { spaces: [], private: false, untrusted: true, privateSources: [] };
+      const known = from.labels ?? { spaces: [], private: false, privateSources: [] };
+      const labels = { ...known, untrusted: true };
       return { data: await readFile(join(this.#quarantine, from.quarantine)), origin: 'untrusted', labels };
     }
     const row = this.#store().readTx((r) =>
