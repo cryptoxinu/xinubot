@@ -299,7 +299,9 @@ export class PolicyChanges {
   /** Of the ledger (L34): approving at the host was switched off after this copy of the database was made. */
   endHostApproval(t: Tx): void {
     if (!hostMayApprove(t)) return;
-    this.#apply(t, { kind: 'thing_setting', key: HOST_APPROVAL, value: null }, 'ledger', null);
+    this.#apply(t, { kind: 'thing_setting', key: HOST_APPROVAL, value: null }, 'ledger', {
+      ...{ signed: null, loosens: false },
+    });
     this.#bump(t, policyVersion(t) + 1);
     this.#lapseShown(t);
     const body = { policyVersion: policyVersion(t), by: 'ledger', items: [HOST_APPROVAL] };
