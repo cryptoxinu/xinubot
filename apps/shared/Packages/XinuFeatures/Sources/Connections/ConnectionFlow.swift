@@ -52,6 +52,9 @@ final class ConnectionFlow {
     case signIn, tryAgain
     case allow(AccountId)
     case checkAgain, tryNow, startSetup, seeWhy, enterKey
+    /// Of a server that never worked: the same one at another address.
+    case changeAddress
+    case remove
     case administrator([Blocked])
     case show(AccountId)
     case openBackup
@@ -79,6 +82,8 @@ final class ConnectionFlow {
   var leftOut: Set<String> = []
   /// What the page `tools` shows and the owner sets.
   var tools: ToolChoices?
+  /// The connector whose address was wrong. The one that is added now takes its place.
+  private(set) var changing: ConnectionView?
   private(set) var isDone = false
   /// Runs once the sheet is gone, because the app shows one sheet at a time.
   @ObservationIgnored private var after: ActionEffect?
@@ -136,7 +141,8 @@ final class ConnectionFlow {
     if row.pendingId != nil, row.reason == nil { return await lookAtTools() }
     switch row.reason {
     case "issuer_changed": show(.detail)
-    case "server_unreachable": await check()
+    case "server_unreachable", "bad_answer", "interrupted", "folder_closed": await check()
+    case "no_server", "moved", "files_changed": trouble(about: row.reason ?? "")
     case "admin_must_approve": trouble(about: "admin_must_approve")
     case "more_access_needed":
       if let part = row.parts?.first(where: { $0.reason == row.reason }) {
@@ -144,7 +150,8 @@ final class ConnectionFlow {
       } else {
         await signIn()
       }
-    case _ where row.next == nil: await signIn()
+    // Without a page to sign in at, all that is left is to look once more.
+    case _ where row.next == nil && service?.signIn != ServiceView.SignIn.none: await signIn()
     default: await run { try await self.go(on: row) }
     }
   }
@@ -270,6 +277,10 @@ final class ConnectionFlow {
         ).read(AccountAnswer.self)
         guard let row = made.accounts.first else { throw DaemonError.unreadable }
         self.id = row.id
+        if let old = self.changing {
+          self.changing = nil
+          _ = try await self.host.now(Mutation(kind: .other, route: "DELETE /accounts/\(old.id)"))
+        }
       } catch DaemonError.refused(let body)
         where [.invalidArgument, .notFound, .unsupported].contains(body.code)
       {
@@ -278,6 +289,13 @@ final class ConnectionFlow {
       await self.model.load()
       if let row = self.row { try await self.go(on: row) }
     }
+  }
+
+  /// The page that adds a server, with what is known of this one.
+  func changeAddress() {
+    guard let row, row.address != nil else { return }
+    changing = row
+    show(.service(AddByAddress.service))
   }
 
   func signStep(_ key: String) async {
@@ -364,7 +382,8 @@ final class ConnectionFlow {
     switch row.next {
     case .guide: show(.guide)
     case .key: show(.key)
-    case .signature: show(.guide)
+    // With nothing to sign, only the daemon knows what is wrong.
+    case .signature: if row.step == nil { try await look() } else { show(.guide) }
     case .resume: show(.detail)
     case .mac: show(.trouble(Trouble(sentence: sentence("host_permission"))))
     case .code, .liveView, .unknown: show(.trouble(Trouble(sentence: sentence("not_supported"))))
@@ -509,7 +528,9 @@ final class ConnectionFlow {
   }
 
   private func lookAtWhatWaits() async throws {
-    guard let row, let thing = row.settings else { return show(.guide) }
+    guard let row, let thing = row.settings else {
+      return show(row?.step == nil ? .detail : .guide)
+    }
     let choices: ToolChoices
     do {
       choices = try ToolChoices(try await host.policy(), of: thing, waiting: row.pendingId)
@@ -629,6 +650,8 @@ final class ConnectionFlow {
     about.wants = (service?.entries ?? []).filter { $0.optional != true && $0.default == nil }.map(
       \.label)
     about.keeps = row?.words == .working
+    about.isNew = row?.words == .notFinished
+    about.leadsTo = row?.leadsTo
     return ConnectionWords.reason(reason, about)
   }
 
@@ -644,7 +667,9 @@ final class ConnectionFlow {
     case "already_connected": details["accountId"]?.text.map(Act.show)
     case "setup_incomplete": .startSetup
     case "client_not_accepted": row?.step == nil ? .tryAgain : .seeWhy
-    case "server_unreachable": .tryNow
+    case "server_unreachable", "bad_answer", "interrupted", "folder_closed": .tryNow
+    case "no_server", "moved": row?.address == nil ? .remove : .changeAddress
+    case "files_changed": .remove
     case "key_missing", "key_rejected": .enterKey
     case "restore_not_proven", "drill_overdue": canOpenBackup ? .openBackup : nil
     case "not_supported", "host_permission", "issuer_changed": nil

@@ -410,7 +410,9 @@
         return put(&state, row.id)
       }
       // Nobody is signed in, so there is nothing to look at.
-      if row.words == .notFinished { throw refusal("expired") }
+      if row.words == .notFinished, row.own == nil || row.reason != nil {
+        throw refusal(row.reason ?? "expired")
+      }
       if row.words == .needsYou { throw refusal(row.reason ?? "expired") }
       return SignInAnswer(
         status: .connected, proof: SignInProof(account: row.label, item: state.item))

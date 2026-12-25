@@ -127,7 +127,12 @@ private struct DetailActs: View {
   var body: some View {
     if row.words == .notFinished {
       if row.on == nil {
-        BigPill("Continue", id: "connection.continue") { await flow.repair() }
+        switch row.reason.flatMap({ flow.act(for: $0) }) {
+        case .changeAddress: Help(flow: flow, act: .changeAddress)
+        case .tryNow: Help(flow: flow, act: .tryNow)
+        case .remove: EmptyView()
+        default: BigPill("Continue", id: "connection.continue") { await flow.repair() }
+        }
       }
       WordButton("Remove", .danger, id: "connection.remove") {
         flow.show(.confirmRemoval(part: nil))

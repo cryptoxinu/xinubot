@@ -232,6 +232,75 @@ import XinuSync
     #expect(third.tools?.tools.first { $0.name == "delete_task" }?.rule.setting == .off)
   }
 
+  /// A row that was signed and does not work, with this reason.
+  private func broken(_ reason: String?, _ change: (inout ConnectionView) -> Void = { _ in })
+    -> ConnectionView
+  {
+    DemoConnections.connector("acc_wrong", "Shop", "mcp:shop", space: "work") {
+      ($0.reason, $0.next, $0.address) = (reason, nil, "https://example.com/mcp")
+      change(&$0)
+    }
+  }
+
+  @Test func aWrongAddressIsChangedOnTheSpot() async throws {
+    let scene = try await ConnectionsScene([
+      broken("moved") { $0.leadsTo = "www.example.com" }
+    ])
+    let flow = scene.flow(.detail, id: "acc_wrong")
+    #expect(flow.act(for: "moved") == .changeAddress)
+    await flow.repair()
+    #expect(
+      flow.page
+        == .trouble(
+          .init(
+            sentence:
+              "This address leads to www.example.com. Add that one if you trust it.",
+            act: .changeAddress)))
+    // It said so by itself, and nothing was asked again.
+    #expect(await scene.asked("/reauth").isEmpty)
+    flow.changeAddress()
+    #expect(flow.page == .service(AddByAddress.service))
+    let old = try #require(flow.changing)
+    #expect(AddByAddress.address(of: old) == "https://www.example.com/mcp")
+    #expect(AddByAddress.address(of: broken("no_server")) == "https://example.com/mcp")
+
+    // One that the Mac does not take leaves the old one where it is.
+    let wrong = try #require(GivenServer("http://www.example.com/mcp"))
+    await flow.add(wrong.definition(wantsKey: false, in: nil), named: "Shop", to: "work")
+    #expect(flow.missing != nil && scene.model.row("acc_wrong") != nil)
+    let right = try #require(GivenServer(AddByAddress.address(of: old)))
+    await flow.add(right.definition(wantsKey: false, in: nil), named: "Shop", to: "work")
+    #expect(scene.model.row("acc_wrong") == nil)
+    #expect(scene.model.connected.map(\.label) == ["Shop"] && flow.isDone)
+  }
+
+  @Test func whatHasNothingToSignOpensNoGuide() async throws {
+    // As a daemon says it that knows no reason: the row waits for a signature and there is none.
+    let scene = try await ConnectionsScene([broken(nil) { $0.next = .signature }])
+    let flow = scene.flow(.detail, id: "acc_wrong")
+    await flow.repair()
+    #expect(flow.page != .guide)
+    #expect(await scene.asked("/reauth").count == 1)
+
+    // What the owner can try again is tried, and what they cannot is said.
+    for (reason, act) in [
+      ("bad_answer", ConnectionFlow.Act.tryNow), ("interrupted", .tryNow),
+      ("folder_closed", .tryNow), ("server_unreachable", .tryNow), ("files_changed", .remove),
+      ("no_server", .changeAddress),
+    ] {
+      let row = broken(reason)
+      let scene = try await ConnectionsScene([row])
+      let flow = scene.flow(.detail, id: row.id)
+      await flow.repair()
+      #expect(
+        flow.page == .trouble(.init(sentence: flow.sentence(reason), act: act)), "\(reason)")
+      #expect(await scene.asked("/reauth").count == (act == .tryNow ? 1 : 0), "\(reason)")
+    }
+    // An address with a secret in it is not sent back, so it cannot be changed here.
+    let hidden = try await ConnectionsScene([broken("no_server") { $0.address = nil }])
+    #expect(hidden.flow(.detail, id: "acc_wrong").act(for: "no_server") == .remove)
+  }
+
   @Test func aToolThatChangedShowsItsOldAndItsNewWords() async throws {
     let scene = try await ConnectionsScene()
     scene.demo.connections.turn { DemoConnections.withTasks(&$0) }

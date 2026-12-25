@@ -198,7 +198,9 @@ private struct ConnectedRow: View {
   private var act: LocalizedStringResource? {
     switch row.words {
     case .needsYou: ConnectionWords.repair(row.reason)
-    case .notFinished: "Continue"
+    case .notFinished:
+      ConnectionWords.ofServers.contains(row.reason ?? "")
+        ? ConnectionWords.repair(row.reason) : "Continue"
     case .working where row.pendingId != nil: "Look"
     case .working where row.ends(within: 3, of: model.host.now()) != nil: "Sign in"
     default: nil

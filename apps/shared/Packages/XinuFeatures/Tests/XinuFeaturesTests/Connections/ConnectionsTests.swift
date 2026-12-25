@@ -133,10 +133,34 @@ typealias Seen = FakeDaemon.Seen
       "Test your backup once, then add more accounts. Nothing on your Mac is replaced by the test."
     ),
     ("host_permission", "Click Grant once in Xinu Host, at the Mac."),
+    ("no_server", "There is no MCP server at this address. Look at the address again."),
+    ("moved", "This address leads to www.example.com. Add that one if you trust it."),
+    ("bad_answer", "Google answers in a way that Xinu Bot cannot read."),
+    (
+      "interrupted",
+      "Xinu Bot stopped while it was connecting Google, so it did not try again by itself."
+    ),
+    (
+      "folder_closed",
+      "Google needs a folder that Xinu Bot may not open any more. Allow the folder, then try again."
+    ),
+    (
+      "files_changed",
+      "The files of Google on your Mac are not those that you signed, so it is off. Remove it and add it again."
+    ),
   ]) func everyReasonHasItsSentence(reason: String, sentence: String) {
     var about = Words.About(service: "Google", account: "a@x.example", ask: "sends mail")
     about.since = "9:12"
+    about.leadsTo = "www.example.com"
     #expect(Words.reason(reason, about) == sentence)
+  }
+
+  /// Nobody keeps trying what never worked.
+  @Test func aServerThatNeverAnsweredIsTriedByTheOwner() {
+    var about = Words.About(service: "Lists")
+    about.isNew = true
+    #expect(
+      Words.reason("server_unreachable", about) == "Lists does not answer. Try it again later.")
   }
 
   @Test func aKeyThatWorksStaysAndSeveralValuesArePlural() {

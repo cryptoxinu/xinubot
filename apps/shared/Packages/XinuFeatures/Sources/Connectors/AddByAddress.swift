@@ -53,13 +53,30 @@ struct AddByAddress: View {
     } buttons: {
       if given?.kind == .local, let folder {
         add(given, to: folder.space, .main)
+      } else if let old = flow.changing {
+        add(given, to: old.space, .main)
       } else {
         add(given, to: "personal", .main)
         add(given, to: "work", .pale)
       }
     }
     .privacySensitive()
+    .onAppear {
+      guard let old = flow.changing, words.isEmpty else { return }
+      (words, name) = (Self.address(of: old), old.label)
+      wantsKey = old.own?.signIn == .key
+    }
     .task { folders = await flow.folders() }
+  }
+
+  /// Where the old one leads, when the owner knows that: its host, with the path that they had typed.
+  static func address(of old: ConnectionView) -> String {
+    let typed = old.address ?? ""
+    guard let host = old.leadsTo, var parts = URLComponents(string: typed) else { return typed }
+    let named = host.split(separator: ":", maxSplits: 1).map(String.init)
+    parts.host = named.first
+    parts.port = named.count > 1 ? Int(named[1]) : nil
+    return parts.string ?? typed
   }
 
   /// A server on this Mac is copied out of a folder that the owner opened before.

@@ -50,6 +50,34 @@ import XinuProtocol
     #expect(fields.first { $0.id == "Who" }?.value.contains("no other bot") == true)
   }
 
+  /// Whoever wrote its configuration chose the id. The owner knows it by another name, its host and its account.
+  @Test func aConnectorIsNamedByTheOwnersWordForIt() throws {
+    let target: JSONObject = [
+      "account": .string("acc_1"), "server": .string("notion"), "tool": .string("make_page"),
+      "toolDigest": .string("ab12"), "label": .string("Studio wiki"),
+      "host": .string("wiki.example.com"), "signedInAs": .string("sam@example.com"),
+    ]
+    let content = samples.action(tool: "mcp:notion:make_page", operation: "call", target: target)
+    #expect(ActionWords.question(content) == "Use “make_page” of “Studio wiki”?")
+    let place = try #require(ActionWords.place(target))
+    #expect(place.words == "wiki.example.com" && place.key == "host")
+    #expect(ActionWords.account(target) == nil)
+    #expect(ActionWords.hosts(target) == ["wiki.example.com"])
+    let shown = ActionWords.fields(target)
+    #expect(shown.prefix(3).map(\.name) == ["Service", "Address", "Signed in as"])
+    #expect(Set(shown.map(\.id)) == Set(target.keys), "nothing that is signed is left out")
+
+    // "Always" on a reading is about telling the server, and names it and not one of its tools (rule 22).
+    var tells = samples.grant(content, .account(AccountSubject(account: "acc_1")))
+    tells.tool = "mcp:notion"
+    tells.operation = "disclose"
+    let who = "“Studio wiki” (wiki.example.com, signed in as sam@example.com)"
+    #expect(
+      GrantWords.question(content, tells) == "Always let it send what it has read to \(who)?")
+    #expect(GrantWords.what(tells, target: target) == "Send what it has read to \(who)")
+    #expect(GrantWords.what(tells) == "Send what it has read to the add-on “notion”")
+  }
+
   @Test func onlyAFewWordsStandBesideTheirName() {
     #expect(ShortText.of("customer 7700") == "customer 7700")
     #expect(ShortText.of("one\n\ntwo") == nil)

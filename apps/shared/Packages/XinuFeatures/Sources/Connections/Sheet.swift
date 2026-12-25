@@ -218,10 +218,20 @@ struct Help: View {
     case .seeWhy: BigPill("See why", id: "help.why") { flow.show(.guide) }
     case .enterKey: BigPill("Paste key", id: "help.key") { flow.show(.key) }
     case .show(let account): BigPill("Show it", id: "help.show") { flow.show(account: account) }
+    case .changeAddress:
+      BigPill("Change the address", id: "help.address") { flow.changeAddress() }
+      // It may be there by now.
+      BigPill("Try again", .pale, id: "help.again") { await flow.check() }
+      if flow.page != .detail { remove }
+    case .remove: remove
     case .openBackup: BigPill("Open Backup", id: "help.backup") { flow.openBackup() }
     case .administrator(let parts): Administrator(flow: flow, parts: parts)
     case nil: EmptyView()
     }
+  }
+
+  private var remove: some View {
+    WordButton("Remove", .danger, id: "help.remove") { flow.show(.confirmRemoval(part: nil)) }
   }
 
   private func again() async {

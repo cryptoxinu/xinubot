@@ -117,6 +117,35 @@ import XinuVerify
     #expect(body.scope == .task && body.runId == Samples.run)
   }
 
+  /// "Always" was said already and does not reach a chat that has read something, so one answer counts for the task.
+  @Test func theTaskComesFirstWhereAlwaysIsNotEnough() async throws {
+    let (demo, model, _) = try await sheet {
+      guard case .approval(var body) = $0.approval(covers: [.tainted]) else { return $0.approval() }
+      body.choices = [.task, .once, .always, .never, .deny]
+      return .approval(body)
+    }
+    #expect(model.standingChoices == [.task, .once, .always] && model.startsWithTask)
+    #expect(model.choice == .once && model.covering.isEmpty, "the whole act is read first")
+    model.choice = .always
+    #expect(model.covering.isEmpty)
+    model.choice = .task
+    #expect(model.covering == [.tainted])
+    let shown = try #require(model.grant)
+    #expect(
+      GrantWords.fields(shown, bot: nil, now: Date(), saysCovers: true).contains {
+        $0.value == GrantWords.sentence(.tainted)
+      }, "the page says what it lets in")
+    model.end(of: model.reading, isVisible: true)
+    await model.sign()
+    try await eventually("one decision") { try await decisions(demo).count == 1 }
+    let grant = try #require(try await decisions(demo)[0].grant)
+    guard case .grant(let body) = try parseSignedBody(grant.body, expected: [.grant]) else {
+      Issue.record("no grant")
+      return
+    }
+    #expect(body.scope == .task && body.coversTainted && !body.coversDisclosure)
+  }
+
   // MARK: What happens to the card while the sheet is open
 
   private func follow(_ model: SigningModel, _ demo: Demo) async throws -> Task<Void, Never> {

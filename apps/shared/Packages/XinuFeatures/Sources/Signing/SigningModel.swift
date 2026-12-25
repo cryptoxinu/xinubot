@@ -173,9 +173,10 @@ final class SigningModel {
     if isVisible, reading == self.reading { wasReadToTheEnd = true }
   }
 
-  /// Another choice shows other things to read, such as the whole permission, and starts with its usual limits.
+  /// Another choice shows other things to read, such as the whole permission, and starts with its usual limits. Where
+  /// the task comes first, those limits are why it asks, so they are open for the task, and the page says so.
   private func startAgain() {
-    covering = []
+    covering = choice == .task && startsWithTask ? Set(approval?.covers ?? []) : []
     changesLimits = false
     startReadingAgain()
   }
@@ -191,10 +192,13 @@ final class SigningModel {
     if case .decision(let approval, _) = content { approval } else { nil }
   }
 
-  /// How long the answer counts. A floor card offers one only.
+  /// How long the answer counts, in the order of the daemon. A floor card offers one only.
   var standingChoices: [ApprovalDecision] {
-    [.once, .task, .always].filter { approval?.choices.contains($0) == true }
+    (approval?.choices ?? []).filter { [.once, .task, .always].contains($0) }
   }
+
+  /// The owner has said "Always" already and is asked only for what it leaves out, so the daemon puts the task first.
+  var startsWithTask: Bool { standingChoices.first == .task }
 
   /// The permission exactly as it would be signed.
   var grant: GrantBody? { approval?.grant(for: choice, covering: covering) }
