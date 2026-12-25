@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { COVERED } from '../../src/memory/purge/accounts.ts';
+import { wordsOfSkill } from '../../src/memory/purge/skill-words.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { CANARY, columnsWith, plantFrom, tablesOfAccounts, traces } from '../support/canary.ts';
@@ -206,4 +207,19 @@ test('purge.account: a run that still works with it is stopped, and another acco
   assert.equal(x.count("SELECT count(*) FROM messages WHERE instr(blocks, 'The pottery opens.') > 0"), 1);
   const { items } = await x.port('purger').card([`from:${OTHER}`], DEVICE);
   assert.ok(items.some((i) => i.preview === 'The pottery opens.'));
+});
+
+test('purge.skill_words: what switches a skill off, or keeps it to a space, is no word of a mail', () => {
+  const front = [
+    ...['name: trips', 'description: >', '  Plans trips.', '  Name: Orla.', 'disable-model-invocation: true'],
+    ...['metadata:', '  xinu-spaces:', '    - work', '  xinu-enabled: false', '  xinu-when: Orla writes'],
+  ];
+  const text = (end: string): string => ['---', ...front, '---', '# Trips', 'name: by train'].join(end);
+  const words = ['description: >', '  Plans trips.', '  Name: Orla.', '  xinu-when: Orla writes'];
+  assert.deepEqual(wordsOfSkill(text('\n')), [...words, '# Trips', 'name: by train']);
+  assert.deepEqual(
+    wordsOfSkill(text('\r\n')).map((line) => line.trimEnd()),
+    [...words, '# Trips', 'name: by train'],
+  );
+  assert.deepEqual(wordsOfSkill('Just words.'), ['Just words.']);
 });

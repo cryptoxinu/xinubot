@@ -14,6 +14,9 @@ const GROUP = 4;
 const CHECK_LABEL = 'xinu-backup/check/v1';
 const AGE_INFO = 'xinu-backup/age/v1';
 const MAC_INFO = 'xinu-backup/mac/v1';
+const EXPORT_INFO = 'xinu-export/recovery/v1';
+/** Before the text in the picture of the key, so that no camera offers to search the web for it. */
+const CODE = /^xinu-recovery:/i;
 
 /** The Keychain item `backup.key`. */
 export interface KeyBundle {
@@ -23,6 +26,11 @@ export interface KeyBundle {
   macKey: string;
   /** The first 16 hex characters of the SHA-256 of the recipient `age1...`. */
   fingerprint: string;
+  /**
+   * The public half of the second lock of an export (R-532), `age1...`. Its secret half is on the owner's paper alone.
+   * A bundle that was made before the export has none.
+   */
+  exportPub?: string;
 }
 
 const wrong = (why: string): never => {
@@ -43,7 +51,13 @@ export function writeKey(key: Uint8Array): string {
 
 /** Takes the key as somebody types it: in any case, with any spaces and dashes, and with O for 0 and I or L for 1. */
 export function readKey(typed: string): Uint8Array {
-  const text = typed.replaceAll(/[\s-]/g, '').toUpperCase().replaceAll('O', '0').replaceAll(/[IL]/g, '1');
+  const text = typed
+    .trim()
+    .replace(CODE, '')
+    .replaceAll(/[\s-]/g, '')
+    .toUpperCase()
+    .replaceAll('O', '0')
+    .replaceAll(/[IL]/g, '1');
   if (text.length !== KEY_CHARACTERS + CHECK_CHARACTERS) wrong('it has the wrong length');
   let key: Uint8Array;
   try {
@@ -60,19 +74,23 @@ const derive = (key: Uint8Array, info: string): Uint8Array =>
 
 export async function deriveBundle(key: Uint8Array): Promise<KeyBundle> {
   if (key.length !== KEY_BYTES) wrong(`it has ${key.length} bytes`);
-  const ageIdentity = bech32.encodeFromBytes('AGE-SECRET-KEY-', derive(key, AGE_INFO)).toUpperCase();
+  const ageIdentity = ageSecret(derive(key, AGE_INFO));
   return {
     ageIdentity,
     macKey: Buffer.from(derive(key, MAC_INFO)).toString('base64url'),
     fingerprint: fingerprintOf(await identityToRecipient(ageIdentity)),
+    exportPub: await identityToRecipient(ageSecret(derive(key, EXPORT_INFO))),
   };
 }
+const ageSecret = (secret: Uint8Array): string =>
+  bech32.encodeFromBytes('AGE-SECRET-KEY-', secret).toUpperCase();
 
 export const fingerprintOf = (recipient: string): string =>
   createHash('sha256').update(recipient).digest('hex').slice(0, 16);
 
 const IDENTITY = /^AGE-SECRET-KEY-1[0-9A-Z]{58}$/;
 const MAC_KEY = /^[A-Za-z0-9_-]{43}$/;
+const RECIPIENT = /^age1[0-9a-z]{58}$/;
 
 const damaged = (): never => {
   // Without the text, which is a secret.
@@ -84,11 +102,16 @@ const damaged = (): never => {
 /** Reads `backup.key`. A bundle whose parts do not belong together would seal what the paper key cannot open. */
 export async function parseBundle(text: string): Promise<KeyBundle> {
   try {
-    const { ageIdentity, macKey, fingerprint } = JSON.parse(text) as Record<keyof KeyBundle, unknown>;
+    const { ageIdentity, macKey, fingerprint, exportPub } = JSON.parse(text) as Record<
+      keyof KeyBundle,
+      unknown
+    >;
     if (typeof ageIdentity !== 'string' || !IDENTITY.test(ageIdentity)) return damaged();
     if (typeof macKey !== 'string' || !MAC_KEY.test(macKey)) return damaged();
     if (fingerprintOf(await identityToRecipient(ageIdentity)) !== fingerprint) return damaged();
-    return { ageIdentity, macKey, fingerprint };
+    if (exportPub === undefined) return { ageIdentity, macKey, fingerprint };
+    if (typeof exportPub !== 'string' || !RECIPIENT.test(exportPub)) return damaged();
+    return { ageIdentity, macKey, fingerprint, exportPub };
   } catch {
     return damaged();
   }

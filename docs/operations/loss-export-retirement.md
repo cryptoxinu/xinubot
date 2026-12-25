@@ -7,6 +7,7 @@ works from another device alone. The rules behind it are SEC-125 and R-276 in `d
 ## Before anything happens
 
 - A backup runs every night to a place that is not the Mac. The recovery key is on paper, somewhere else.
+- Two volumes of one external disk are lost together, and a cloud folder on this Mac counts as this Mac's own disk.
 - You have restored once on a clean account with trial data, and you repeat that every 90 days.
 - This page was printed after the last account or device was added.
 
@@ -31,17 +32,28 @@ itself.
 
 ## 2. The Mac that runs Xinu Bot is lost or stolen
 
-1. If you can still reach it: **Stop** first, from the phone. Cutting it off the network alone does not stop work that
-   is already running on it.
-2. If you have a relay of your own, take this Mac's key out of its settings (`relay/README.md`).
-3. End every session and key on the printed list, in its order: mail and calendar accounts, Slack, Telegram, other
-   connected services, model providers, search providers, the push key, web sign-ins. Change the passwords of sites
-   Xinu Bot was signed in to.
-4. Unpair every other Mac that worked for it.
-5. Erase it through its maker's "find my device" service.
-6. Assume that someone could read what was on it if it was running when it was taken. A Mac that was off is protected
-   by its disk encryption.
-7. Set up a new Mac with `set-up-once.md`, restore (list 4), and make a new recovery key.
+The printed list has these steps in the same order, with the names. Xinu Host shows it under "Backup", "If This Mac Is
+Lost".
+
+1. **The Mac.** If you can still reach it: **Stop** first, from the phone. Cutting it off the network alone does not
+   stop work that is already running on it.
+2. **The relay.** If you have one of your own, take this Mac's key out of its settings (`relay/README.md`).
+3. **Web sign-ins.** End the sessions of Xinu Bot on the security page of each site.
+4. **Suites.** Take the access away once for each, such as one account with mail, calendar and files together.
+5. **Other accounts.** Every other mail, calendar, chat and connected service, and the Telegram bot.
+6. **Keys.** Model providers, search providers and the push key. Make new ones later, on the new Mac.
+7. **Logins in the vault.** Change the passwords of the sites that Xinu Bot was signed in to.
+8. **Vendors and other Macs.** End the sign-ins of the tools that worked for it, and unpair every other Mac that did.
+9. **Your devices.** Your phone and your Macs pair again with the new host. They keep what they hold until then.
+
+Then:
+
+- Erase the lost Mac through its maker's "find my device" service.
+- Assume that someone could read what was on it if it was running when it was taken. A Mac that was off is protected by
+  its disk encryption.
+- Set up a new Mac with `set-up-once.md` and restore (list 4). The recovery key on paper goes on working, and nobody can
+  open a backup with the Mac alone that was off when it was taken. If it was running, take a new key and a new
+  folder once you are back ("Backup", "Try My Key…", "The Paper Is Lost…"), and delete the old sets.
 
 ## 3. One provider key is lost or misused
 
@@ -52,15 +64,24 @@ itself.
 
 ## 4. Restore
 
-1. On the new or cleaned Mac, after `set-up-once.md`: choose "Restore" and type the recovery key.
-2. Xinu Bot checks the set and the list of deletions that belongs to it, and applies those deletions before it shows
-   anything.
-3. It starts **paused**. Pair your devices again, sign in to your accounts again, and look at what was waiting to be
-   sent. Nothing old is sent by itself.
-4. If the list of deletions is missing, Xinu Bot stays paused and uses no outside service until your other devices
+1. On the new or cleaned Mac, after `set-up-once.md`: in Xinu Host open "Backup" and choose "Restore from a Backup…".
+   Pick the folder, and type the recovery key from paper. On a Mac that still has the key you are not asked for it.
+2. Xinu Bot asks whether the old Mac is gone. Say so only when it is: two at once would both act for you.
+3. It checks the set and the list of deletions that belongs to it, and applies those deletions before it shows anything.
+   A power cut or a restart in the middle does no harm; it goes on by itself.
+4. If some files in the set are damaged, it names them and asks whether to go on without them. An older set may have them.
+   "Cannot be read right now" is something else: connect the disk again, or answer the question of macOS on the screen.
+   What was on this Mac before is put aside and not deleted. "Stop Restoring…" brings it back, and once the restore is
+   done you delete it yourself under "Backup".
+5. It starts **paused** and says what is not as it was. Pair your phone first, sign in to your accounts again, and look at
+   what was waiting to be sent. Nothing old is sent by itself.
+6. If the list of deletions is missing, Xinu Bot stays paused and uses no outside service until your other devices
    have connected. It tells you which deletions it cannot be sure of.
 
 ## 5. Export
+
+**This is not there yet.** It is being built, and this note goes when it works. Until then Xinu Bot cannot make such a
+copy, so wait with list 6 if there is anything that you want to keep.
 
 1. Choose what to export, one space at a time, and where to. The export is encrypted and comes with a list of what is
    in it.
@@ -70,9 +91,9 @@ itself.
 
 ## 6. Retire Xinu Bot for good
 
-1. Export what you want to keep (list 5) and check that it opens.
+1. Export what you want to keep (list 5, which is not there yet) and check that it opens.
 2. Stop all scheduled work.
-3. End every session and key on the printed list (as in list 2, step 3).
+3. End every session and key on the printed list (list 2, steps 3 to 8).
 4. Unpair and wipe the apps on your phone and Macs, and every Mac that worked for it.
 5. On the host: remove the browser profiles, the data volume, the kept previous version and Xinu Bot's user.
 6. Delete the backup sets at their destination, older versions that the destination keeps included.
