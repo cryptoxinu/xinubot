@@ -5,7 +5,9 @@ import {
   request as httpRequest,
 } from 'node:http';
 import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
-import type { Socket } from 'node:net';
+import { type Socket, connect } from 'node:net';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { ErrorBody, HelloAnswer, Json, JsonObject, Snapshot } from '@xinu/proto';
@@ -17,6 +19,8 @@ import type { Pairing } from './keys.ts';
 
 const ANSWER_MS = 30_000;
 const AGAIN_MS = [500, 1000, 2000];
+/** The system takes no longer name for a socket, in bytes, on a Mac. */
+const MAX_SOCKET_PATH = 103;
 const LOOPBACK = /^(127\.0\.0\.1|localhost)(:\d+)?$/;
 
 export interface Answer {
@@ -28,10 +32,19 @@ interface Received extends Answer {
   digest: string;
 }
 
+/** The name of the daemon of this Mac, which its programs reach over its socket (R-351). No code can name it. */
+export const HERE = 'xinu';
+
+/** A development daemon has its data where it was told, and so is the command line that talks to it. */
+export function socketHere(): string {
+  const data = process.env['XINU_DATA'] ?? join(homedir(), 'Library', 'Application Support', 'XinuBot');
+  return join(data, 'run', 'gateway.sock');
+}
+
 /** Where the daemon is. In the clear only on this computer. */
 export function addressOf(host: string): URL {
   if (!/^[a-z0-9.-]+(:\d{1,5})?$/i.test(host)) throw failed('the code holds no address');
-  return new URL(`${LOOPBACK.test(host) ? 'http' : 'https'}://${host}`);
+  return new URL(`${host === HERE || LOOPBACK.test(host) ? 'http' : 'https'}://${host}`);
 }
 
 export const newNonce = (): string => randomBytes(16).toString('base64url');
@@ -41,6 +54,8 @@ const notOurs = (): Failure =>
 /** The connection to one daemon. On each new one the daemon proves its key before anything else is sent. */
 export class Connection {
   readonly url: URL;
+  /** Null for a daemon that is reached through a port. */
+  readonly socketPath: string | null;
   readonly #isTheDaemon: (publicKey: string) => boolean;
   readonly #agent: HttpAgent;
   #greeted: Socket | null = null;
@@ -48,6 +63,7 @@ export class Connection {
 
   constructor(host: string, isTheDaemon: (publicKey: string) => boolean) {
     this.url = addressOf(host);
+    this.socketPath = host === HERE ? socketHere() : null;
     this.#isTheDaemon = isTheDaemon;
     const o = { keepAlive: true, maxSockets: 1 };
     this.#agent = this.url.protocol === 'https:' ? new HttpsAgent(o) : new HttpAgent(o);
@@ -58,6 +74,11 @@ export class Connection {
   }
 
   async hello(): Promise<void> {
+    if (this.socketPath !== null && Buffer.byteLength(this.socketPath) > MAX_SOCKET_PATH)
+      throw new Failure(
+        EXIT.unreachable,
+        'the path of the folder with the data of Xinu Bot is too long, so this command cannot reach it',
+      );
     const nonce = newNonce();
     const body = JSON.stringify({ nonce, protocol: PROTOCOL });
     let socket: Socket | null = null;
@@ -117,6 +138,7 @@ export class Connection {
     return new Promise((resolve, reject) => {
       const req: ClientRequest = make(new URL(path, this.url), {
         ...{ method, agent: this.#agent, timeout: ANSWER_MS },
+        ...(this.socketPath === null ? {} : { socketPath: this.socketPath }),
         headers: {
           ...headers,
           ...(body === ''
@@ -145,6 +167,12 @@ export class Connection {
         });
       });
     });
+  }
+
+  /** A connection for a stream, where `ws` cannot make one from the address. */
+  dial(): { createConnection?: () => Socket } {
+    const path = this.socketPath;
+    return path === null ? {} : { createConnection: () => connect({ path }) };
   }
 
   close(): void {

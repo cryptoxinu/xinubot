@@ -5,6 +5,7 @@ import XinuPlatform
 import XinuProtocol
 import XinuSecurity
 import XinuStore
+import XinuVerify
 
 @testable import XinuSync
 
@@ -13,9 +14,9 @@ import XinuStore
   let daemon = FakeDaemon(host: "bots.private.example.net")
 
   @Test func theHostIsReachedOnlyByItsPrivateName() async throws {
-    let asked = Mutex<Set<String>>([])
-    let names: @Sendable (String) -> any Transport = { [daemon] host in
-      asked.withLock { _ = $0.insert(host) }
+    let asked = Mutex<Set<HostPlace>>([])
+    let names: Ways = { [daemon] place, _ in
+      asked.withLock { _ = $0.insert(place) }
       return daemon.transport
     }
     await daemon.add(thread: plainThread())
@@ -44,7 +45,7 @@ import XinuStore
     try await eventually("silent") {
       if case .hostSilent = workspace.link { true } else { false }
     }
-    #expect(asked.withLock { $0 } == ["bots.private.example.net"])
+    #expect(asked.withLock { $0 } == [.name("bots.private.example.net")])
     await workspace.close()
   }
 
@@ -92,9 +93,14 @@ import XinuStore
     let workspace = try await device.open()
     await daemon.turn { $0.unreachable = .hostSilent }
     daemon.way.change(to: .unreachable)
-    try await eventually("cannot reach the computer") {
+    try await eventually("no way answers") { workspace.link == .unreachable }
+    // A way answers, and the computer is not there: that says since when.
+    daemon.way.change()
+    try await eventually("the computer is quiet") {
       if case .hostSilent(let last) = workspace.link { last > .distantPast } else { false }
     }
+    daemon.way.change(to: .signInPage)
+    try await eventually("a page to sign in") { workspace.link == .signInPage }
     // The tries end the same way as before. The device itself knows why.
     daemon.way.change(to: .noInternet)
     try await eventually("no internet") { workspace.link == .noInternet }
@@ -102,6 +108,26 @@ import XinuStore
     daemon.way.change()
     try await eventually("connected") { workspace.link.isLive }
     await workspace.close()
+  }
+
+  /// Over the link a device that was revoked gets no request through, so the refusal that wipes it comes another way.
+  @Test func aCallThatIsClosedWipesOnlyWithTheWordOfThePinnedKey() async throws {
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    for word in [nil, "", await FakeDaemon().goneWord("dev_1"), await daemon.goneWord("dev_2")] {
+      await daemon.turn { $0.unreachable = .notListed(word: word) }
+      await daemon.cut()
+      try await eventually("not on the list") { workspace.link == .notListed }
+      await daemon.turn { $0.unreachable = nil }
+      daemon.way.change()
+      try await eventually("connected") { workspace.link.isLive }
+    }
+    let word = await daemon.goneWord("dev_1")
+    await daemon.turn { $0.unreachable = .notListed(word: word) }
+    await daemon.cut()
+    try await eventually("wiped") {
+      if case .unpaired = device.client.phase { device.client.wasRevoked } else { false }
+    }
   }
 
   /// Nobody waits for the next try when the network is back.

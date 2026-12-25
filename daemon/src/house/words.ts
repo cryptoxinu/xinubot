@@ -29,7 +29,7 @@ export const TOO_MANY =
 export const PAIRING: Readonly<Record<'wrong_code' | 'no_room' | 'no_answer' | 'failed', string>> = {
   wrong_code: 'That code did not work. Open pairing mode again; a code lasts 15 minutes.',
   no_room: 'This device has no room for one more controller. Remove one in its own settings.',
-  no_answer: 'The device stopped answering before it was added. Try again.',
+  no_answer: 'The device did not answer in time. Open pairing mode again; a code lasts 15 minutes.',
   failed: 'That did not work. Nothing was added.',
 };
 export const pairingOf = (why: HouseFault['why']): keyof typeof PAIRING =>

@@ -17,7 +17,7 @@ import { withoutHost } from './without-host.ts';
 
 /** A data folder that is gone when the test ends. */
 export function tempRoot(t: TestContext): string {
-  const parent = mkdtempSync(join(tmpdir(), 'xinu-daemon-'));
+  const parent = mkdtempSync(join(tmpdir(), 'xd-'));
   onEnd(t, () => {
     // A copy of a skill is only read, and its folders let nothing be deleted either.
     unlock(parent);

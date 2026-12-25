@@ -61,7 +61,7 @@ Paths are absolute, or relative to the workspace. `~` and environment variables 
 | `files_write.edit` | `path`, `edits[]` of `find`, `replace`, `all?` (1 to 50), `expectedSha256` | `path`, `sha256`, `replacements` | by zone |
 | `files_write.move` | `from`, `to` | `from`, `to` | by zone, both ends |
 | `files_write.trash` | `paths[]` (1 to 100) | `trashed[]`, `failed[]` | by zone |
-| `shell.run` | `command` (1 to 8000), `environment?` (`workspace` by default, `container`), `cwd?`, `folders?` (folder ids to mount, at most 4), `timeoutSeconds?` (1 to 600), `reason?` (at most 200) | `status` (`exited`, `timed_out`, `killed`, `cancelled`), `exitCode?`, `output`, `omittedBytes`, `outputPath?`, `durationMs` | by command class |
+| `shell.run` | `command` (1 to 8000), `environment?` (`workspace` by default, `container`), `cwd?`, `folders?` (folder ids to mount, at most 4), `timeoutSeconds?` (1 to 600, from when the sandbox is up), `reason?` (at most 200) | `status` (`exited`, `timed_out`, `killed`, `cancelled`), `exitCode?`, `output`, `omittedBytes`, `outputPath?`, `durationMs` | by command class |
 | `ask_owner.ask` | `prompt` (1 to 1000), `options?` (2 to 6, each at most 80), `allowFreeText?` (default true), `missing?` (at most 4 of `{kind, name}`; kinds `connection`, `permission`, `file`, `fact`, `decision`, `tool`, `machine`, `refused`; R-178) | `cardId`, `status` (`answered`, `expired`, `cancelled`), `option?`, `text?` | internal_write |
 | `send_card.text` | `markdown` (1 to 20,000) | `cardId` | internal_write |
 | `send_card.file` | `path`, `name?` | `cardId`, `blob`; a handler from `registerFilePreview(suffix, fn)` may check the file and fill the card's `preview` (used by L27) | internal_write |
