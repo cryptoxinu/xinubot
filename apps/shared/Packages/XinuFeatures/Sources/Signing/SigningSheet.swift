@@ -92,7 +92,8 @@ struct SigningPage: View {
       }
     case .renewal(let grants): RenewalPage(grants: grants, bots: bots, now: workspace.now())
     case .owner(let body, let change): OwnerPage(request: body, change: change)
-    case .mandate(let sheets): MandatePage(model: model, sheets: sheets, bots: bots, now: workspace.now())
+    case .mandate(let sheets):
+      MandatePage(model: model, sheets: sheets, bots: bots, now: workspace.now())
     }
   }
 }

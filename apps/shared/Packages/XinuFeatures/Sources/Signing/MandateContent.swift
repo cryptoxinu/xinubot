@@ -62,7 +62,9 @@ struct MandateContent: View {
     let fresh = sheet.fresh.filter { $0.grant.grantId != shownAbove }
     if !fresh.isEmpty {
       SheetHeading(sheet.offer.baseRevision == 0 ? "Without asking" : "What you sign now")
-      ForEach(fresh, id: \.grant.grantId) { TermCard(term: $0, sheet: sheet, now: now, model: model) }
+      ForEach(fresh, id: \.grant.grantId) {
+        TermCard(term: $0, sheet: sheet, now: now, model: model)
+      }
     }
     if !sheet.staying.isEmpty {
       SheetHeading("Stays as you signed it")

@@ -224,11 +224,13 @@ import XinuVerify
       try verify(mandates: samples.card(samples.mandates[index]))[0].offer
     }
     let (gone, ended) = (try offer(7), try offer(8))
-    #expect(MandateWords.title(gone, bot: "Poppy", now: now) == "Sign again what Poppy may do alone")
+    #expect(
+      MandateWords.title(gone, bot: "Poppy", now: now) == "Sign again what Poppy may do alone")
     #expect(MandateWords.signer(gone, now: now)?.hasPrefix("“Old iPhone” signed this") == true)
     #expect(MandateWords.title(ended, bot: "Poppy", now: now) == "What Poppy did alone has ended")
     let early = now.addingTimeInterval(-60 * 60)
-    #expect(MandateWords.title(ended, bot: "Poppy", now: early) == "Go on with what Poppy does alone")
+    #expect(
+      MandateWords.title(ended, bot: "Poppy", now: early) == "Go on with what Poppy does alone")
     for offer in [gone, ended] {
       #expect(MandateWords.rests(offer, now: now) == "Nothing is done under it until you sign.")
     }
@@ -268,7 +270,8 @@ import XinuVerify
     let card = samples.card(samples.mandates[1])
     #expect(NeedWords.question(card) == "Go on with what it does alone")
     #expect(NeedWords.line(card) == "Answer mails about bookings, and 1 more")
-    #expect(NeedWords.question(samples.card(samples.mandates[5])) == "A sheet that cannot be signed")
+    #expect(
+      NeedWords.question(samples.card(samples.mandates[5])) == "A sheet that cannot be signed")
     // Where "Not now" is more than later, that is said before it is tapped.
     let ended = NeedWords.line(samples.card(samples.mandates[8]))
     #expect(ended == "“Not now” ends it for good. Answer mails about bookings")

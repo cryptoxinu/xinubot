@@ -25,7 +25,8 @@ enum MandateWords {
   /// What stands on the button. One gesture may sign several sheets.
   static func act(_ offers: [MandateOffer]) -> String {
     let goesOn = offers.allSatisfy { [.renewal, .signer, .restore, .adoption].contains($0.why) }
-    return goesOn ? "Let it go on" : offers.count > 1 ? "Sign all \(offers.count)" : "Let it do this"
+    return goesOn
+      ? "Let it go on" : offers.count > 1 ? "Sign all \(offers.count)" : "Let it do this"
   }
 
   /// What a term counts for that is signed beside an act.

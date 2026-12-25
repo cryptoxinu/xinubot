@@ -101,7 +101,8 @@ enum GrantWords {
       // `sameText` says its number above.
       (
         "Also",
-        lines((grant.covers ?? []).filter { $0 != .sameText || grant.sameText == nil }.map(sentence))
+        lines(
+          (grant.covers ?? []).filter { $0 != .sameText || grant.sameText == nil }.map(sentence))
       ), ("Code from", grant.codeSource),
     ]
     if saysCovers {

@@ -24,7 +24,8 @@ public enum MandateModule: CardModule {
     guard case .success(let sheets) = model.sheets else { return [dismiss] }
     return [
       CardAction(
-        id: "review", title: "\(MandateWords.act(sheets.map(\.offer)))", style: .main, effect: .sign(.mandate(sheets))), dismiss,
+        id: "review", title: "\(MandateWords.act(sheets.map(\.offer)))", style: .main,
+        effect: .sign(.mandate(sheets))), dismiss,
     ]
   }
 
@@ -34,8 +35,11 @@ public enum MandateModule: CardModule {
         ForEach(sheets) { sheet in
           let bot = context.bot.slug == sheet.sheet.bot ? context.bot.name : sheet.sheet.bot
           VStack(alignment: .leading, spacing: Space.xs) {
-            Text(MarkedText.attributed(MandateWords.title(sheet.offer, bot: bot, now: context.status.now)))
-              .font(Letters.question).exactly().accessibilityAddTraits(.isHeader)
+            Text(
+              MarkedText.attributed(
+                MandateWords.title(sheet.offer, bot: bot, now: context.status.now))
+            )
+            .font(Letters.question).exactly().accessibilityAddTraits(.isHeader)
             Text(MarkedText.attributed(sheet.sheet.purpose)).font(Letters.message).exactly()
             Text(
               verbatim: MandateWords.rests(sheet.offer, now: context.status.now)
