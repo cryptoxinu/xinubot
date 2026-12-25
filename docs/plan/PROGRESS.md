@@ -79,7 +79,7 @@ Trial data only. No real account is connected.
 | L89a | Tasks: teach and save | todo | | | | | | | | After L27a and L12. Its gate uses a set of 200 sentences that the auditor writes and the builder never sees (R-374) |
 | L13a | Voices | todo | | | | | | | | The owner's 30-draft review is at the phase gate, not here |
 | L14 | Bots working together | todo | | | | | | | | |
-| L34 | Backup, restore and the revocation ledger | todo | | | | | | | | Its gate holds one full restore on a clean account before any real data |
+| L34 | Backup, restore and the revocation ledger | open | | t3/backup-restore | | | Parts 1 to 3: full suite on GitHub's Linux, Swift tests of the protocol, cards, sync and screens, 2026-12-24; 200,000 messages and 1 GB of files: longest pause 111 ms | parts 1 to 3: BR-1 to BR-15 closed, each with a test | | Parts 1 to 3 are in: the backup, the restore and the ledger in the daemon. Next: part 4, the windows of Xinu Host, then the service copy. Its gate holds one full restore on a clean account before any real data |
 | L36a | Connections: registry and sign-in | todo | | | | | | | | Both suites, Google and Microsoft 365 (R-146) |
 | L36d | Connections: from a sentence | todo | | | | | | | | After L36a. A sentence offers a service on a card (R-521) |
 | L20a | Mail: read and draft | todo | | | | | | | | Opens after L34. The first real account needs a backup set that passed the light test and a retyped part of the recovery key; the owner's full drill is due within 7 days. Runs S11 |

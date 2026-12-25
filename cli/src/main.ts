@@ -1,10 +1,12 @@
 import { parseArgs } from 'node:util';
 import { versionLine } from '@xinu/daemon/build-info';
 import { Client } from './client.ts';
+import { backupRun, backupStatus, backupVerify } from './commands/backup.ts';
 import { answer, deny } from './commands/cards.ts';
 import { chat } from './commands/chat.ts';
 import { model } from './commands/model.ts';
 import { pair } from './commands/pair.ts';
+import { inspect, restoreStatus, restoreTest } from './commands/restore.ts';
 import { cancel, devices, diagnose, pause, revoke, stop, usage as costs } from './commands/system.ts';
 import { inbox, newThread, read, send, threads } from './commands/talk.ts';
 import { Failure, failed, usage } from './failure.ts';
@@ -61,6 +63,21 @@ const COMMANDS: Record<string, Command> = {
     run: (c, out, [id]) => model(c, out, id),
   },
   usage: { args: [], does: 'what it has cost', run: (c, out) => costs(c, out) },
+  'backup status': { args: [], does: 'whether the backups are good', run: (c, out) => backupStatus(c, out) },
+  'backup run': {
+    ...{ args: [], does: 'make a backup now', changes: true },
+    run: (c, out, _, op) => backupRun(c, out, op),
+  },
+  'backup verify': {
+    ...{ args: [], optional: 'set', does: 'check that a backup is whole' },
+    run: (c, out, [set]) => backupVerify(c, out, set),
+  },
+  'restore test': {
+    args: [],
+    does: 'restore the newest backup into a copy',
+    run: (c, out) => restoreTest(c, out),
+  },
+  'restore status': { args: [], does: 'where a restore stands', run: (c, out) => restoreStatus(c, out) },
   diagnose: { args: [], does: 'health, devices, link and audit log', run: (c, out) => diagnose(c, out) },
 };
 
@@ -75,12 +92,13 @@ function help(): string {
   const rows = [
     ['pair', 'pair this command line. The text of the code comes on stdin'],
     ...Object.entries(COMMANDS).map(([name, c]) => [form(name, c), c.does]),
+    ['restore inspect <folder>', 'what lies in a folder of backups. It needs no key'],
     ['stop', 'end Xinu Bot on this Mac, also when it does not answer'],
   ];
   return [
     'xinu <command> [--json]',
     '',
-    ...rows.map(([name = '', does = '']) => `  ${name.padEnd(20)} ${does}`),
+    ...rows.map(([name = '', does = '']) => `  ${name.padEnd(24)} ${does}`),
     '',
     '  --json       one JSON object on each line',
     '  --op <id>    the id of a change. The same id again gives the first answer and changes nothing',
@@ -104,13 +122,21 @@ async function main(argv: string[], out: (json: boolean) => Output): Promise<voi
     throw usage((e as Error).message);
   }
   const { values, positionals } = parsed;
-  const [name, ...args] = positionals;
+  const [first, second, ...others] = positionals;
+  const twoWords = `${first} ${second}`;
+  const isTwo = Object.hasOwn(COMMANDS, twoWords) || twoWords === 'restore inspect';
+  const name = isTwo ? twoWords : first;
+  const args = isTwo ? others : positionals.slice(1);
   const o = out(values.json === true);
   if (values.version === true) return o.put({ version: versionLine('xinu') }, versionLine('xinu'));
   if (values.help === true) return o.put({ help: help() }, help());
   if (name === undefined) throw usage('give a command. See xinu --help');
   if (APP_ONLY.includes(name)) throw failed('use the app');
 
+  if (name === 'restore inspect') {
+    if (args.length !== 1 || values.op !== undefined) throw usage('xinu restore inspect <folder>');
+    return inspect(o, args[0] ?? '');
+  }
   const file = new KeyFile();
   const plainCommand = name === 'pair' ? () => pair(o, file) : name === 'stop' ? () => stop(o) : null;
   if (plainCommand !== null) {
