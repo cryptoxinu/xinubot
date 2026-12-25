@@ -1,3 +1,4 @@
+import Look
 import SwiftUI
 import XinuCards
 import XinuProtocol
@@ -61,10 +62,14 @@ struct Addressed {
   var subject: String?
   var account: String
   var attachments: [SignedAttachment]
+  let kind: LocalizedStringKey
+  let symbol: String
 
   init(_ target: SendTarget) {
     switch target {
     case .mail(let mail):
+      kind = "Mail"
+      symbol = "envelope"
       to = mail.to
       copies = mail.cc
       hidden = mail.bcc
@@ -72,10 +77,14 @@ struct Addressed {
       account = mail.account
       attachments = mail.attachments
     case .slack(let slack):
+      kind = "Slack"
+      symbol = "number"
       to = [slack.conversation]
       account = slack.account
       attachments = slack.attachments
     case .text(let text):
+      kind = "Text"
+      symbol = "message"
       to = text.participants
       account = text.account
       attachments = text.attachments
@@ -86,22 +95,40 @@ struct Addressed {
 private struct DraftView: View {
   let model: DraftModule.Model
   let context: CardContext
-  private static let linesInThread = 14
+  @State private var isCut = false
+  private static let inTalk = 6
 
   var body: some View {
     let target = Addressed(model.draft.target)
-    VStack(alignment: .leading, spacing: Space.m) {
-      FieldLine("To", names(target.to))
-      if !target.copies.isEmpty { FieldLine("Copy", names(target.copies)) }
-      if !target.hidden.isEmpty { FieldLine("Hidden copy", names(target.hidden)) }
-      if let subject = target.subject { FieldLine("Subject", subject) }
-      Divider()
-      Text(MarkedText.attributed(model.draft.text)).lineLimit(Self.linesInThread)
-        .fixedSize(horizontal: false, vertical: true)
+    VStack(alignment: .leading, spacing: Space.card) {
+      HStack(spacing: Space.s) {
+        Tile(target.symbol, isSmall: true)
+        Text(target.kind).font(Letters.second.medium)
+      }
+      .accessibilityElement(children: .combine)
+      VStack(alignment: .leading, spacing: 0) {
+        if let subject = target.subject, !subject.isEmpty {
+          Text(MarkedText.attributed(subject)).font(Letters.message.semibold).exactly()
+        }
+        AddressRow("From", MarkedText.attributed(target.account))
+        AddressRow("To", MarkedText.attributed(names(target.to)))
+        if !target.copies.isEmpty {
+          AddressRow("Copy", MarkedText.attributed(names(target.copies)))
+        }
+        if !target.hidden.isEmpty {
+          AddressRow("Hidden copy", MarkedText.attributed(names(target.hidden)))
+        }
+      }
+      Paragraphs(text: model.draft.text, limit: context.isInTalk ? Self.inTalk : nil) {
+        isCut = $0
+      }
+      if isCut {
+        QuietAction(to: Text("Read all of it"), id: "draft.more", action: context.open)
+      }
       ForEach(target.attachments, id: \.sha256) {
         FileRow(file: ShownFile($0), stage: context.stage)
       }
-      DraftNotes(draft: model.draft)
+      if DraftNotes.has(model.draft) { DraftNotes(draft: model.draft) }
     }
   }
 
@@ -109,7 +136,7 @@ private struct DraftView: View {
   private func names(_ handles: [String]) -> String {
     handles.map { handle in
       let name = model.draft.recipients.first { $0.handle == handle }?.name
-      return name.map { "\($0) (\(handle))" } ?? handle
+      return name.map { "\($0)\n\(handle)" } ?? handle
     }
     .joined(separator: "\n")
   }
@@ -123,13 +150,13 @@ struct DraftNotes: View {
     VStack(alignment: .leading, spacing: Space.s) {
       ForEach(Array(draft.flags.enumerated()), id: \.offset) { _, flag in
         NoteLine(
-          symbol: "exclamationmark.triangle.fill", text: Self.line(flag, in: draft), tint: Tint.warn
-        )
+          symbol: "exclamationmark.triangle.fill", text: Self.line(flag, in: draft),
+          tint: Tint.danger)
       }
       if !draft.earlier.isEmpty {
         NoteLine(
           symbol: "exclamationmark.triangle.fill", text: Text("An earlier copy may have gone"),
-          tint: Tint.warn)
+          tint: Tint.danger)
       }
       if let canSend = draft.canSend, canSend != .ok {
         NoteLine(symbol: "paperplane", text: Text(Self.words(canSend)))
@@ -141,17 +168,22 @@ struct DraftNotes: View {
         _, line in
         NoteLine(symbol: "number", text: Text(line))
       }
-      NoteLine(
-        symbol: "quote.bubble",
-        text: Text(
-          draft.voiceReason.isEmpty
-            ? "Voice: \(Words.space(draft.voice))"
-            : "Voice: \(Words.space(draft.voice)), \(draft.voiceReason)"))
+      if !draft.voiceReason.isEmpty {
+        NoteLine(
+          symbol: "quote.bubble",
+          text: Text("Voice: \(Words.space(draft.voice)), \(draft.voiceReason)"))
+      }
       if draft.grantMaySend {
         NoteLine(symbol: "clock.arrow.circlepath", text: Text("A permission you gave covers this"))
       }
     }
-    .foregroundStyle(Tint.quiet)
+  }
+
+  /// Whether there is anything to say, so that nothing leaves an empty space.
+  static func has(_ draft: DraftCard) -> Bool {
+    !draft.flags.isEmpty || !draft.earlier.isEmpty || !draft.voiceReason.isEmpty
+      || draft.grantMaySend || draft.canSend.map { $0 != .ok } ?? false
+      || !DraftJSON.lint(draft.lint).isEmpty || !draft.claims.compactMap(DraftJSON.claim).isEmpty
   }
 
   /// The daemon's own words for this draft, with the time or the figure in them. Without them what the flag means.
@@ -271,11 +303,11 @@ private struct DraftEditor: View {
         DraftNotes(draft: model.draft)
         if typing.isBehind {
           NoteLine(
-            symbol: "arrow.triangle.2.circlepath", text: Text(DraftTyping.behind), tint: Tint.warn
+            symbol: "arrow.triangle.2.circlepath", text: Text(DraftTyping.behind), tint: Tint.danger
           )
           .accessibilityIdentifier("draft.behind")
         }
-        MainButton("Save changes", .card, id: "draft.save") { save() }.disabled(!isChanged)
+        Pill("Save changes", size: .large, id: "draft.save") { save() }.disabled(!isChanged)
       }
       .onChange(of: model.draft) { _, draft in typing.meet(draft) }
     } else {
@@ -286,9 +318,9 @@ private struct DraftEditor: View {
 
   private func entry(_ name: LocalizedStringKey, _ value: Binding<String>) -> some View {
     VStack(alignment: .leading, spacing: Space.xs) {
-      Text(name).font(Letters.label).foregroundStyle(Tint.quiet).accessibilityHidden(true)
+      Text(name).font(Letters.small).foregroundStyle(Tint.text2).accessibilityHidden(true)
       TextField(name, text: value, prompt: Text("None"), axis: .vertical).textFieldStyle(.plain)
-      Divider()
+      Hairline()
     }
   }
 
