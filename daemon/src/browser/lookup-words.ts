@@ -1,32 +1,60 @@
 import type { RawAsk } from './page/in-page.ts';
-import { at, holds, isWhole, list, plainWords } from './write-words.ts';
+import { isOfCalendar } from './dialog-words.ts';
+import { at, holds, isCount, isStepper, isWhole, list, plainWords } from './write-words.ts';
 
 /** The reviewed lists for what only looks something up (R-540), in English, German, French and Spanish. */
 
+const words = (text: string): ReadonlySet<string> => new Set(list(text).flat());
+
+/**
+ * How a search is called. The name begins so, and in German, where the verb comes last, it may end so. A name that holds
+ * a word of doing is none (`lookup.ts`).
+ */
+const SEARCH = list(`
+  search*, find, find a, find flights, find hotels, find cars, find rooms, find trains, look up, lookup, compare*, check availability, check prices, get quotes
+  such*, finde, finden, vergleich*, verfugbarkeit prufen, preise prufen
+  rechercher, recherche*, chercher, cherche, trouver, trouvez, comparer, verifier la disponibilite
+  buscar, busca, busqueda, encontrar, comparar, comprobar disponibilidad
+`);
+const SEARCH_LAST = list(`suchen, finden, vergleichen`);
+/** The whole name, and it holds a word of doing that is said of the search alone. */
+const SEARCH_ANEW = list(`
+  update results, update search, refresh results, edit search, modify search, change search, new search, start search, swap, swap origin and destination, switch origin and destination
+  ergebnisse aktualisieren, suche andern, suche anpassen, neue suche, suche starten, start und ziel tauschen
+  actualiser les resultats, modifier la recherche, nouvelle recherche, lancer la recherche, actualizar resultados, modificar busqueda, modificar la busqueda, nueva busqueda
+`);
 /** One step further, wherever that leads. The whole name. */
 const STEP_ON = list(`
-  next, continue, go on, next step, continue to next step, continue to results, next page, forward
-  weiter, fortfahren, nachster schritt, nachste seite, weiter zu den ergebnissen
-  suivant, suivante, continuer, etape suivante, page suivante, poursuivre
-  siguiente, continuar, siguiente paso, pagina siguiente, seguir
+  next, continue, go on, next step, continue to next step, continue to results
+  weiter, fortfahren, nachster schritt, weiter zu den ergebnissen
+  suivant, suivante, continuer, etape suivante, poursuivre
+  siguiente, continuar, siguiente paso
 `);
 /** More of the same list. The whole name, numbers aside. */
 const MORE = list(`
-  show more, load more, see more, view more, more, more results, show more results, load more results, see more results, view more results, more flights, show more flights, more hotels, show more hotels, more options, more offers, show all, see all, view all, previous, previous page, back, back to results
-  mehr anzeigen, mehr laden, mehr, mehr ergebnisse, weitere ergebnisse, weitere ergebnisse anzeigen, mehr ergebnisse anzeigen, weitere anzeigen, alle anzeigen, weitere fluge, weitere angebote, zuruck, vorherige seite
-  afficher plus, voir plus, charger plus, plus de resultats, voir plus de resultats, afficher plus de resultats, tout afficher, voir tout, precedent, page precedente, retour
-  mostrar mas, ver mas, cargar mas, mas resultados, ver mas resultados, mostrar mas resultados, ver todo, ver todos, anterior, pagina anterior, volver
+  show more, load more, see more, view more, more, more results, show more results, load more results, see more results, view more results, more flights, show more flights, more hotels, show more hotels, more options, more offers, show all, see all, view all, previous, previous page, next page, back, back to results
+  mehr anzeigen, mehr laden, mehr, mehr ergebnisse, weitere ergebnisse, weitere ergebnisse anzeigen, mehr ergebnisse anzeigen, weitere anzeigen, alle anzeigen, weitere fluge, weitere angebote, zuruck, vorherige seite, nachste seite
+  afficher plus, voir plus, charger plus, plus de resultats, voir plus de resultats, afficher plus de resultats, tout afficher, voir tout, precedent, page precedente, page suivante, retour
+  mostrar mas, ver mas, cargar mas, mas resultados, ver mas resultados, mostrar mas resultados, ver todo, ver todos, anterior, pagina anterior, pagina siguiente, volver
 `);
 /** The order of a list. The name begins so. */
 const SORT = list(`
   sort, sort by, sorted by, cheapest first, lowest price first, price low to high, price high to low, sortier*, nach preis sortieren, trier, tri par, classer par, ordenar, ordenar por
 `);
-/** Narrower or wider. The name begins so, or is it. */
+/** Narrower or wider. The name begins so. */
 const FILTER = list(`
-  filter*, all filters, more filters, apply filters, clear filters, clear all, reset, reset filters, show filters, hide filters, refine
-  alle filter, filter anwenden, filter zurucksetzen, zurucksetzen, eingrenzen
-  filtre*, filtrer, tous les filtres, appliquer les filtres, effacer les filtres, reinitialiser, affiner
-  filtro*, filtrar, todos los filtros, aplicar filtros, borrar filtros, restablecer
+  filter*, refine, eingrenzen, filtre*, filtrer, affiner, filtro*, filtrar
+`);
+/** The same with a word that alone would do something. The whole name: "Clear all" may be all of the owner's messages. */
+const FILTERS_WHOLE = list(`
+  all filters, more filters, apply filters, apply filter, clear filters, clear filter, clear all filters, reset filters, reset filter, reset all filters, remove filters, remove all filters, show filters, hide filters
+  alle filter, filter anwenden, filter zurucksetzen, alle filter zurucksetzen, filter loschen, alle filter loschen, filter leeren
+  tous les filtres, appliquer les filtres, effacer les filtres, effacer tous les filtres, reinitialiser les filtres, supprimer les filtres
+  todos los filtros, aplicar filtros, borrar filtros, borrar todos los filtros, restablecer filtros, quitar filtros
+`);
+/** Of what they are said has to be known from where they stand. */
+const CLEARS = list(`
+  clear, clear all, reset, zurucksetzen, alles zurucksetzen, alle loschen, reinitialiser, tout effacer, effacer, restablecer, borrar todo, borrar
 `);
 /** What one may want of a result. Such a choice has the name that it is, and changes nothing but the list. */
 const WISH = list(`
@@ -36,13 +64,40 @@ const WISH = list(`
   vols directs, vol direct, direct uniquement, sans escale, 1 escale, 1 escale maximum, annulation gratuite, petit dejeuner inclus, dates flexibles, aeroports a proximite
   solo directos, vuelos directos, sin escalas, 1 escala, hasta 1 escala, cancelacion gratuita, desayuno incluido, fechas flexibles, usar millas, aeropuertos cercanos
 `);
+/** What decides where a trip begins and how it is flown. The whole name, in a list of a search. */
+const TRIP = list(`
+  round trip, return, one way, multi city, economy, economy class, premium economy, business class, first class, cheapest, fastest, best flights, lowest price, highest price, price low to high, price high to low, departure time, arrival time, duration, distance, relevance
+  hin und zuruck, nur hinflug, gabelflug, gunstigste, schnellste, niedrigster preis, abflugzeit, ankunftszeit, dauer, entfernung, relevanz
+  aller retour, aller simple, multi destinations, classe economique, classe affaires, premiere classe, le moins cher, le plus rapide, prix croissant, prix decroissant, heure de depart, duree, pertinence
+  ida y vuelta, solo ida, varios destinos, clase turista, clase ejecutiva, primera clase, mas barato, mas rapido, precio mas bajo, hora de salida, duracion, relevancia
+`);
+/** They pay with what the site holds for the owner, so on a signed-in site only a form that searches makes them a filter. */
+const SPENDS = list(`use miles, use points, usar millas`);
 /** To look at one of what was found, or to take it to the next page. The name begins so. */
 const TAKE = list(`
-  select, choose, pick, view, see, details, show details, flight details, view details, price details, view deal, see deal, see rooms, view rooms, view prices, see prices
+  select, choose, pick, view, see, details, show details, flight details, view details, price details, fare details, hotel details, room details, car details, trip details, offer details, view deal, see deal, see rooms, view rooms, view prices, see prices
   auswahlen, wahlen, wahle, ansehen, details, details anzeigen, zum angebot, angebot ansehen, zimmer ansehen, preise ansehen, flug auswahlen, flug wahlen
   selectionner, choisir, voir, details, voir l offre, voir les details, voir les prix, voir les chambres
   seleccionar, elegir, escoger, ver, detalles, ver oferta, ver detalles, ver precios, ver habitaciones
 `);
+/** In German the verb comes last: "Flug auswählen". Of other languages the end of a name says nothing. */
+const TAKE_LAST = list(`auswahlen, wahlen, ansehen`);
+/** What one does with something that was found, and what was found: for a signed-in site, where both have to be there. */
+const TAKES = words(
+  `select, choose, pick, view, see, show, auswahlen, wahlen, wahle, ansehen, anzeigen, zeigen, zum, zur, selectionner, choisir, voir, afficher, seleccionar, elegir, escoger, ver, mostrar`,
+);
+const LOOKS = list(`view, see, ansehen, voir, ver`);
+const FOUND = words(`
+  result, results, flight, flights, fare, fares, hotel, hotels, room, rooms, car, cars, vehicle, vehicles, train, trains, bus, connection, connections, offer, offers, deal, deals, price, prices, details, departure, outbound, inbound, dates, listing, itinerary
+  ergebnis, ergebnisse, flug, fluge, tarif, tarife, zimmer, auto, autos, fahrzeug, mietwagen, zug, zuge, verbindung, verbindungen, angebot, angebote, preis, preise, hinflug, ruckflug
+  resultat, resultats, vol, vols, chambre, chambres, voiture, voitures, trajet, offre, offres, prix, resultado, resultados, vuelo, vuelos, habitacion, habitaciones, coche, coches, tren, trenes, oferta, ofertas, precio, precios, detalles
+`);
+const LITTLE = words(
+  `the, this, a, all, more, and, for, from, to, at, of, next, den, die, das, dieses, diesen, alle, le, la, les, ce, cette, l, el, los, las, este, esta, todos`,
+);
+/** To see what was found. "Show my profile" shows it to others, so on a signed-in site `FOUND` has to follow. */
+const SHOW = list(`show, view results, see results, afficher, voir les resultats, mostrar, ver resultados`);
+const SHOW_LAST = list(`anzeigen`);
 /** What is chosen there is an agreement or a setting, and no result. */
 const NO_RESULT = list(`
   plan, plans, membership*, subscription*, package plan, tier, trial, default, primary, winner, account, accounts, card, cards, address*, payment*, password*, all, insurance, protection, seat*, bag, bags, file, files, photo*
@@ -51,8 +106,11 @@ const NO_RESULT = list(`
 `);
 /** With a code and nothing else beside it. The name says of what. */
 const TAKE_CODE = list(`
-  apply code, apply promo code, apply discount, apply discount code, apply coupon, apply corporate code, apply company code, use code, add code, code anwenden, code einlosen, gutschein anwenden, firmencode anwenden
-  appliquer le code, utiliser le code, aplicar codigo, usar codigo
+  apply code, apply promo code, apply discount code, apply corporate code, apply company code, apply rate code, code anwenden, firmencode anwenden, rabattcode anwenden, appliquer le code, aplicar codigo
+`);
+/** The same words put a gift or a coupon into the owner's account. There only a form that searches makes them a price. */
+const KEEP_CODE = list(`
+  apply discount, apply coupon, use code, add code, code einlosen, gutschein anwenden, utiliser le code, usar codigo
 `);
 /** The same, where a form holds a code and no other text. */
 const APPLY = list(`apply, ok, go, use, add, anwenden, ubernehmen, appliquer, valider, aplicar`);
@@ -62,10 +120,14 @@ const CODE = list(`
 `);
 /** To end what one chooses in a calendar or a menu. The whole name. */
 const PICKED = list(`
-  done, ok, okay, apply, close, set, set dates, apply dates, confirm dates, select dates, confirm
-  fertig, ubernehmen, anwenden, schliessen, bestatigen, daten ubernehmen, auswahl ubernehmen
-  termine, terminer, appliquer, fermer, valider, confirmer, listo, hecho, aplicar, cerrar, aceptar, confirmar
+  done, apply, close, set, set dates, apply dates, confirm dates, select dates
+  fertig, ubernehmen, anwenden, schliessen, daten ubernehmen, auswahl ubernehmen
+  termine, terminer, appliquer, fermer, listo, hecho, aplicar, cerrar
 `);
+/** They say yes to whatever the dialog says, so that has to be known. */
+const CONFIRMS = list(
+  `confirm, ok, okay, yes, bestatigen, ja, confirmer, valider, oui, confirmar, aceptar, si`,
+);
 
 /** An act on something that has come to stay, in the address to which a form is sent. */
 const ACTS = list(`
@@ -96,6 +158,12 @@ const OF_SEARCH = list(`
   flughafen, stadt, ziel, reiseziel, wohin, woher, ort, region, abholort, ruckgabeort, bahnhof, suche*, stichwort
   aeroport, ville, destination, ou, lieu, gare, region, recherche*, aeropuerto, ciudad, destino, donde, lugar, estacion, buscar, busqueda
 `);
+/** They open a list of places. */
+const TO_LOOK = list(`
+  airport*, destination*, where, from, to, going to, leaving from, flying from, flying to, origin, pick up, pickup, drop off, search*
+  flughafen, ziel, reiseziel, wohin, woher, von, nach, abflugort, ankunftsort, abholort, ruckgabeort, suche*
+  aeroport*, depart, arrivee, de, vers, recherche*, aeropuerto*, origen, destino, desde, hacia, buscar, busqueda
+`);
 const OF_OWNER = list(
   `your, my, home, billing, shipping, mailing, postal, street, contact, ihre, meine, rechnungs*, liefer*, strasse, votre, mon, ma, domicile, rue, facturation, tu, su, mi, calle, casa, facturacion`,
 );
@@ -125,33 +193,86 @@ const namesIn = (words: readonly string[]): string[][] =>
     .split(' | ')
     .map((n) => n.split(' '));
 const isNumber = (w: string): boolean => /^\d+$/.test(w);
+const withoutNumbers = (n: readonly string[]): string[] => n.filter((w) => !isNumber(w));
 const begins = (phrases: readonly (readonly string[])[], n: readonly string[]): boolean =>
   phrases.some((p) => at(p, n, 0));
-/** In German the verb comes last: "Flug auswählen". */
-const beginsOrEnds = (phrases: readonly (readonly string[])[], n: readonly string[]): boolean =>
-  begins(phrases, n) || phrases.some((p) => n.length > p.length && at(p, n, n.length - p.length));
+const ends = (phrases: readonly (readonly string[])[], n: readonly string[]): boolean =>
+  phrases.some((p) => n.length > p.length && at(p, n, n.length - p.length));
 /** Whether each thing that a control is called by fits. */
 const each =
   (fits: (name: readonly string[]) => boolean) =>
   (words: readonly string[]): boolean =>
     words.length > 0 && namesIn(words).every(fits);
 
+const isSearchName = (n: readonly string[]): boolean =>
+  begins(SEARCH, n) || ends(SEARCH_LAST, n) || isWhole(SEARCH_ANEW, n);
 export const isStepOn = each((n) => isWhole(STEP_ON, n));
-export const isMore = each((n) => {
-  const plain = n.filter((w) => !isNumber(w));
-  return isWhole(MORE, plain);
-});
-export const isSort = each((n) => begins(SORT, n));
-export const isFilter = each((n) => begins(FILTER, n) || isWhole(FILTER, n));
+const isMoreName = (n: readonly string[]): boolean => isWhole(MORE, withoutNumbers(n));
+const isFilterName = (n: readonly string[]): boolean => isWhole(FILTERS_WHOLE, n);
 /** "Non-stop only (12)": the number of what is left says nothing of what it does. */
-export const isWish = each((n) => {
-  const last = n.at(-1) ?? '';
-  return isWhole(WISH, n) || (isNumber(last) && isWhole(WISH, n.slice(0, -1)));
-});
-export const isTake = each((n) => n.length <= 12 && beginsOrEnds(TAKE, n) && !holds(NO_RESULT, n));
-export const isPicked = each((n) => isWhole(PICKED, n));
-export const isTakingThisCode = each((n) => isWhole(TAKE_CODE, n));
+const isWishName = (n: readonly string[]): boolean => {
+  const plain = isNumber(n.at(-1) ?? '') ? n.slice(0, -1) : n;
+  return isWhole(WISH, n) || isWhole(WISH, plain) || isWhole(TRIP, plain);
+};
+/**
+ * The whole name stands on a reviewed list, so nothing else can be meant, also when a word in it would do something
+ * elsewhere: "Clear all filters", "Apply code", "Add nearby airports".
+ */
+export const isListedWhole = each(
+  (n) =>
+    isMoreName(n) ||
+    isFilterName(n) ||
+    isWishName(n) ||
+    isWhole(SEARCH_ANEW, n) ||
+    isWhole(TAKE_CODE, n) ||
+    begins([['more', 'results']], n),
+);
+export const spendsPoints = each((n) => isWhole(SPENDS, n));
+export const isClear = each((n) => isWhole(CLEARS, n));
+export const isKeepingCode = each((n) => isWhole(KEEP_CODE, n));
+export const isSearchFor = each(isSearchName);
+export const isSortOrFilter = each((n) => begins(SORT, n) || begins(FILTER, n));
+/** On a public page, where nobody is there for whom something could be kept. */
+export const isShow = each((n) => begins(SHOW, n) || ends(SHOW_LAST, n));
+export const isTake = each(
+  (n) => n.length <= 12 && (begins(TAKE, n) || ends(TAKE_LAST, n)) && !holds(NO_RESULT, n),
+);
+/** A number, a time, or a code of two or three letters, such as that of an airline or of a currency. */
+const isMark = (w: string): boolean => /\d/.test(w) || /^[a-z]{1,3}$/.test(w);
+/** "Choose flight LX 318", "View deal", "Details": what one does with it, what was found, and nothing that code does not know. */
+const isOfFound = (n: readonly string[]): boolean =>
+  n.length <= 12 &&
+  !holds(NO_RESULT, n) &&
+  (isWhole(LOOKS, n) ||
+    (n.some((w) => FOUND.has(w)) &&
+      n.every((w, i) => FOUND.has(w) || LITTLE.has(w) || TAKES.has(w) || (i > 1 && isMark(w)))));
+/** On a signed-in site: one of its names says what was found, and the others say no more than "Select". */
+export const isTakeOfFound = (given: readonly string[]): boolean => {
+  const names = namesIn(given);
+  return names.some(isOfFound) && names.every((n) => isOfFound(n) || n.every((w) => TAKES.has(w)));
+};
+export const isPicked = each((n) => isWhole(PICKED, n) || isWhole(CONFIRMS, n));
+export const isConfirming = (given: readonly string[]): boolean =>
+  namesIn(given).some((n) => isWhole(CONFIRMS, n));
 export const isApplying = each((n) => isWhole(APPLY, n));
+/** A button that a form of a search may have beside its "Search": a day, "1 adult", "Round trip", "Swap". */
+export const isPartOfSearch = (n: readonly string[]): boolean =>
+  isSearchName(n) ||
+  isMoreName(n) ||
+  isFilterName(n) ||
+  isWishName(n) ||
+  isStepper(n) ||
+  isCount(n) ||
+  isOfCalendar(n) ||
+  isWhole(TAKE_CODE, n) ||
+  isWhole(CLEARS, n);
+export { isSearchName };
+
+/** A field for a place, a day or words to look for. "Country" may be the owner's own. */
+export const isPlaceToLook = (a: RawAsk): boolean => {
+  const n = plainWords(a.label);
+  return kindOf(a) === 'plain' && n !== null && holds(TO_LOOK, n);
+};
 
 /** Whether the address to which a form is sent names something that stays. */
 export function actsByPath(path: string): boolean {

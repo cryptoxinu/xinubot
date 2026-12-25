@@ -34,7 +34,7 @@ export interface Dom {
   isContentEditable?: boolean;
   parentElement: Dom | null;
   ownerDocument: DomDocument;
-  getRootNode(): { host?: Dom };
+  getRootNode(): { host?: Dom; querySelectorAll?: (selector: string) => ArrayLike<Dom> };
   getAttribute(name: string): string | null;
   hasAttribute(name: string): boolean;
   closest(selector: string): Dom | null;

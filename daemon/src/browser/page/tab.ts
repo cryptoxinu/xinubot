@@ -24,7 +24,8 @@ import {
   paymentFacts,
 } from '../classify.ts';
 import type { FormAsks, PageFacts } from '../lookup.ts';
-import { commitsIn, kindOf, sumsIn } from '../lookup-words.ts';
+import { commitsIn, isPlaceToLook, kindOf, sumsIn } from '../lookup-words.ts';
+import { bindsIn, placeOf, stakesIn } from '../dialog-words.ts';
 import type { ChallengeSeen, FormFacts, FormField } from '../types.ts';
 import { WALL_STATUS, isChallengeFrame } from './challenge-signs.ts';
 import { type RefusalSeen, refusalIn } from './refusals.ts';
@@ -457,7 +458,11 @@ export class Tab {
       ...{ isCalendar: raw.isCalendar, opensFileChooser: raw.opensFileChooser },
       // On a site where the owner is signed in, a dialog can ask for more than cookies.
       inNotice: raw.inConsent || (raw.inNotice && this.#p.isPublic),
-      ...{ isAccount: !this.#p.isPublic, inPicker: raw.inPicker, page: about },
+      ...{ isAccount: !this.#p.isPublic, page: about },
+      ...(raw.around.length === 0
+        ? {}
+        : { standsIn: placeOf(raw.around), dialogSays: raw.around.flatMap(bindsIn) }),
+      ...(raw.askedBy === null ? {} : { isOfSearchField: isPlaceToLook(raw.askedBy) }),
       ...(raw.ask === null ? {} : { asksFor: raw.isSecret ? ('contact' as const) : kindOf(raw.ask) }),
       ...(f === null
         ? {}
@@ -1001,13 +1006,16 @@ function pageFacts(
   { said, unread }: { said: readonly RawMoney[]; unread: number },
   isClosed: boolean,
 ): PageFacts {
-  const asks = said.flatMap((d) => d.asks).map((a) => ({ kind: kindOf(a), isTyped: a.isTyped }));
+  const asks = said
+    .flatMap((d) => d.asks)
+    .map((a) => ({ kind: kindOf(a), isTyped: a.isTyped, isFilled: a.isFilled }));
   const text = said.map((d) => d.text).join('\n');
   return {
     contact: asks.filter((a) => a.kind === 'contact').length,
     drafts: asks.filter((a) => a.kind === 'long' && a.isTyped).length,
     payment: sum(said.map((d) => d.fields + d.frames.filter(isPaymentFrame).length)),
-    ...{ commits: commitsIn(text), sums: sumsIn(text) },
+    mail: asks.filter((a) => a.kind === 'mail' && a.isFilled).length,
+    ...{ commits: commitsIn(text), sums: sumsIn(text), stakes: stakesIn(text) },
     hasUnread: isClosed || unread > 0 || said.some((d) => d.hasMoreAsks),
   };
 }

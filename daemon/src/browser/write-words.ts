@@ -265,6 +265,15 @@ export const isStepper = (words: readonly string[]): boolean =>
   words.some((w) => STEPPED.has(w)) &&
   words.some((w) => STEP.has(w)) &&
   words.every((w) => STEP.has(w) || STEPPED.has(w) || FILLER.has(w));
+/** A number, or a word with which a page counts travellers, rooms and nights. */
+export const isOfCounting = (w: string): boolean =>
+  /^\d+$/.test(w) || STEP.has(w) || STEPPED.has(w) || FILLER.has(w);
+/** "2 adults", "1 room": a number, what is counted, and nothing else. */
+export const isCount = (words: readonly string[]): boolean =>
+  words.some((w) => /^\d+$/.test(w)) &&
+  words.some((w) => STEPPED.has(w)) &&
+  words.every((w) => /^\d+$/.test(w) || STEPPED.has(w) || FILLER.has(w));
+export const isCounted = (w: string): boolean => STEPPED.has(w);
 export const isTakingCode = (words: readonly string[]): boolean => isWhole(TAKE_CODE, words);
 
 /** What a query names that only looks: pages, sorting, filters, a search, and where somebody came from. */

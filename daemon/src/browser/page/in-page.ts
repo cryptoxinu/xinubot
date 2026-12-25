@@ -22,6 +22,8 @@ export interface RawAsk {
   type: string;
   /** Somebody wrote in it. */
   isTyped: boolean;
+  /** Something stands in it, whoever put it there. */
+  isFilled: boolean;
 }
 export interface RawForm {
   /** False for the nearest part of the page with fields, when there is no form around the control. */
@@ -59,8 +61,10 @@ export interface RawControl {
   isFilled: boolean;
   value: string;
   isChecked: boolean;
-  /** It stands in a calendar, a list or a menu that opened to choose from. */
-  inPicker: boolean;
+  /** The texts of the calendar, the list or the dialog that it stands in, and of what stands around that. */
+  around: string[];
+  /** The text field that opened the list of which it is an entry. */
+  askedBy: RawAsk | null;
   /** Null for what takes no text and no choice of a list. */
   ask: RawAsk | null;
   form: RawForm | null;
@@ -209,12 +213,30 @@ export function readControl(el: Dom): RawControl {
     ...{ label: labelOf(e), own: cut(`${e.name ?? ''} ${e.id}`, 200) },
     ...{ token: cut(e.getAttribute('autocomplete'), 80), type: typeOf(e) },
     isTyped: e.matches(TEXT) && valueOf(e) !== '' && valueOf(e) !== (e.defaultValue ?? ''),
+    isFilled: e.matches(TEXT) && valueOf(e) !== '',
   });
 
   // What a press on something inside a button or a link really presses.
   const pressed = el.closest('button, a[href], area[href], input, select, textarea, summary, label') ?? el;
   const link = el.closest('a[href], area[href]');
-  const real = pressed.form ?? pressed.closest('form');
+  /** Also over the edge of a part of the page that has a tree of its own. */
+  const around = (from: Dom, selector: string): Dom | null => {
+    for (let at: Dom | null = from; at !== null; at = at.getRootNode().host ?? null) {
+      const found = at.closest(selector);
+      if (found !== null) return found;
+    }
+    return null;
+  };
+  // A list of places often stands apart from the form, and the field that opened it names it.
+  const box = el.getAttribute('role') === 'option' ? around(el, '[role=listbox]') : null;
+  const opens = (e: Dom, id: string): boolean =>
+    ['aria-controls', 'aria-owns'].some((a) => (e.getAttribute(a) ?? '').split(/\s+/).includes(id));
+  const rooms: { querySelectorAll?: (selector: string) => ArrayLike<Dom> }[] =
+    box === null || box.id === '' ? [] : [box.getRootNode(), el.ownerDocument];
+  const asker =
+    rooms.flatMap((r) => list(r.querySelectorAll?.(TEXT) ?? [])).find((e) => opens(e, box?.id ?? '')) ?? null;
+  const ownForm = pressed.form ?? pressed.closest('form');
+  const real = ownForm ?? asker?.form ?? asker?.closest('form') ?? null;
   const near = (): Dom | null => {
     for (let at = el.parentElement; at !== null; at = at.parentElement)
       if (list(at.querySelectorAll(TEXT)).some((f) => f !== el)) return at;
@@ -240,7 +262,7 @@ export function readControl(el: Dom): RawControl {
       action: action ?? el.ownerDocument.location.href,
       // Without a form the fields around it say nothing: a page with a search box is no search as a whole.
       isSearch:
-        el.closest('[role=search], search') !== null ||
+        (asker ?? el).closest('[role=search], search') !== null ||
         (real !== null &&
           (texts.some((e) => e.type === 'search') || (texts.length === 1 && named.length === 1))),
       hasTypedText: typed.length > 0,
@@ -279,18 +301,16 @@ export function readControl(el: Dom): RawControl {
   const consent = el.closest(
     '[id*=cookie i], [class*=cookie i], [id*=consent i], [class*=consent i], [class*=gdpr i]',
   );
-  /** Also over the edge of a part of the page that has a tree of its own. */
-  const around = (from: Dom, selector: string): Dom | null => {
-    for (let at: Dom | null = from; at !== null; at = at.getRootNode().host ?? null) {
-      const found = at.closest(selector);
-      if (found !== null) return found;
-    }
-    return null;
-  };
-  const picker = around(
-    el,
-    '[role=dialog], [role=listbox], [role=grid], [role=menu], dialog, [class*=calendar i], [class*=datepicker i], [class*=passenger i], [class*=traveler i], [class*=traveller i], [class*=guests i]',
-  );
+  /** From the inside to the outside. A day in a calendar says what it is by itself. */
+  const picker =
+    '[role=dialog], [role=alertdialog], [aria-modal=true], dialog, [role=listbox], [role=menu], [class*=calendar i], [class*=datepicker i], [class*=passenger i], [class*=traveler i], [class*=traveller i], [class*=guests i]';
+  const texts: string[] = [];
+  let at = role === 'gridcell' ? null : around(el, picker);
+  while (at !== null && texts.length < 6) {
+    texts.push(`${cut(at.getAttribute('aria-label'), 200)}\n${(at.innerText ?? '').slice(0, 8000)}`);
+    const outside: Dom | null = at.parentElement ?? at.getRootNode().host ?? null;
+    at = outside === null ? null : around(outside, picker);
+  }
   const label = pressed.matches('label') ? pressed : null;
   const file = (e: Dom | null): boolean => e?.type === 'file';
   const filled = pressed.type === 'checkbox' || pressed.type === 'radio' ? '' : valueOf(pressed);
@@ -302,7 +322,7 @@ export function readControl(el: Dom): RawControl {
       (['submit', 'button'].includes(pressed.type ?? '') ? cut(filled, 200) : ''),
     ownLabel: cut(el.getAttribute('aria-label'), 200),
     href: typeof link?.href === 'string' ? link.href : (link?.getAttribute('href') ?? ''),
-    submits: real !== null && sends(pressed),
+    submits: ownForm !== null && sends(pressed),
     opensMenu:
       (popup !== null && popup !== 'false') ||
       el.hasAttribute('aria-expanded') ||
@@ -326,7 +346,8 @@ export function readControl(el: Dom): RawControl {
     isFilled: filled !== '',
     value: secret(pressed) ? '' : filled.slice(0, 2000),
     isChecked: pressed.checked === true || el.getAttribute('aria-checked') === 'true',
-    inPicker: picker !== null,
+    around: texts,
+    askedBy: asker === null ? null : askOf(asker),
     ask: pressed.matches(TEXT) || tagOf(pressed) === 'select' ? askOf(pressed) : null,
     form,
   };
@@ -560,6 +581,7 @@ export function readMoney(): RawMoney {
       ...{ label: names.find((n) => n !== '') ?? '', own: cut(`${e.name ?? ''} ${e.id}`) },
       ...{ token: cut(e.getAttribute('autocomplete')), type },
       isTyped: tag !== 'select' && valueOf(e) !== '' && valueOf(e) !== (e.defaultValue ?? ''),
+      isFilled: tag !== 'select' && valueOf(e) !== '',
     };
   };
   const asks = all('input, textarea, select, [contenteditable=""], [contenteditable="true"]').filter(

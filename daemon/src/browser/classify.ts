@@ -1,4 +1,5 @@
-import { type FormAsks, type PageFacts, lookupOf } from './lookup.ts';
+import type { Place } from './dialog-words.ts';
+import { type FormAsks, type PageFacts, isSearching, lookupOf } from './lookup.ts';
 import type { AskKind } from './lookup-words.ts';
 import {
   isBooking,
@@ -98,8 +99,12 @@ export interface ControlFacts {
   inNotice: boolean;
   /** The tab is one of a site where the owner is signed in. */
   isAccount?: boolean;
-  /** It stands in a calendar, a list or a menu that opened to choose from. */
-  inPicker?: boolean;
+  /** It stands in a calendar, among the numbers of travellers, or in a dialog, a menu or a list that code cannot place. */
+  standsIn?: Place;
+  /** Words around it that say that a press there does more than choose. */
+  dialogSays?: string[];
+  /** It is an entry of a list that a field for a place or a word to look for has opened. */
+  isOfSearchField?: boolean;
   /** Of a field: what it asks for. */
   asksFor?: AskKind;
   /** Without it nothing counts as looking something up. */
@@ -176,7 +181,7 @@ const UNKNOWN = 'it is none of the known kinds';
 /** Without the lists of what only looks something up. */
 function ofChange(a: BrowserAct, f: ControlFacts, words: readonly string[], isFilled: boolean): Classed {
   // Many a site saves a choice at once, and there it would be the owner's own setting.
-  if (f.isAccount === true && isChoice(a, f) && f.form?.isSearch !== true)
+  if (f.isAccount === true && isChoice(a, f) && !isSearching(f))
     return is('write', 'a choice on a signed-in site can be saved at once');
   if (isFilled) return a.kind === 'upload' ? is('write', 'it uploads') : is('read', 'it fills a field');
   if (f.opensFileChooser) return is('write', 'it opens a choice of files');
