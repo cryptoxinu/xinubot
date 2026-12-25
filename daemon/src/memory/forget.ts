@@ -38,23 +38,38 @@ export class Forgetter {
     this.#p = p;
   }
 
-  /** `threadId`: where the owner said it, for the line with the undo. */
-  async forget(refs: readonly string[], reason: string, threadId?: string): Promise<{ tombstoneId: string }> {
-    const tombstoneId = this.#p.store().tx((t) => this.begin(t, refs, reason, threadId));
+  /** `where` the owner said it, for the line with the undo. */
+  async forget(
+    refs: readonly string[],
+    reason: string,
+    where: { threadId?: string; messageId?: string } = {},
+  ): Promise<{ tombstoneId: string }> {
+    const tombstoneId = this.#p.store().tx((t) => this.begin(t, refs, reason, where));
     await this.#finish(tombstoneId);
     return { tombstoneId };
   }
-  /** The first step, in the caller's transaction. `redo` does the rest. */
-  begin(t: Tx, refs: readonly string[], reason: string, threadId?: string): string {
+  /**
+   * The first step, in the caller's transaction. `redo` does the rest. `said`: as `matchOf` has it. `messageId`: in which
+   * the owner asked for it.
+   */
+  begin(
+    t: Tx,
+    refs: readonly string[],
+    reason: string,
+    { threadId, messageId, said = true }: { threadId?: string; messageId?: string; said?: boolean } = {},
+  ): string {
     if (refs.length === 0) throw new XinuError('invalid_argument', 'nothing is named', { field: 'refs' });
     const { newId, clock, ledger, places } = this.#p;
     for (const ref of refs) this.#requireOwner(t, ref);
     const tombstoneId = newId('tmb');
-    const match = matchOf(t, refs);
+    const match = matchOf(t, refs, { said });
     const kind = refs.every((r) => r.startsWith('fct_')) ? 'fact' : 'item';
     putTombstone(t, { id: tombstoneId, kind, match, reason, mode: 'suppress', at: clock.now() });
     for (const p of places()) p.hide?.(t, match.refs, tombstoneId, false);
-    ledger.audit(t, { op: 'forget', target: tombstoneId, origin: 'owner' });
+    ledger.audit(t, {
+      ...{ op: 'forget', target: tombstoneId, origin: 'owner' },
+      ...(messageId === undefined ? {} : { before: messageId }),
+    });
     if (threadId === undefined) return tombstoneId;
     const card = putNotice(t, {
       ...{ code: FORGOTTEN, threadId, actions: ['undo', 'ack'] },
@@ -110,8 +125,11 @@ export class Forgetter {
     }
     if (there === undefined)
       store().tx((t) => {
-        const match = matchOf(t, e.refs);
-        putTombstone(t, { id, kind: 'item', match, reason: '', mode: 'suppress', at: e.at });
+        // The same words may have been said by the owner too, as `takeBackMemory` has it.
+        const match = matchOf(t, e.refs, { said: e.notMe !== true });
+        putTombstone(t, {
+          ...{ id, kind: 'item', match, reason: e.notMe === true ? NOT_ME : '', mode: 'suppress', at: e.at },
+        });
         for (const p of places()) p.hide?.(t, match.refs, id, false);
         ledger.audit(t, { op: 'forget', target: id, origin: 'owner' });
       });
@@ -140,7 +158,9 @@ export class Forgetter {
     await this.#p.revocations()?.append(this.#entry(tombstoneId, 'forget'));
     store().tx((t) => {
       if (noted(t, 'forget_done', tombstoneId)) return;
-      const view = home().view(t);
+      // Of what a stranger's device had said, the same words may stand in a line of the owner. Those stay, and are named.
+      const isTheirs = reasonIn(t, tombstoneId) === NOT_ME;
+      const view = isTheirs ? null : home().view(t);
       const files = view === null ? [] : linesGone(t, view, matchIn(t, tombstoneId).refs);
       const change =
         files.length === 0
@@ -185,12 +205,17 @@ export class Forgetter {
   #entry(tombstoneId: string, kind: ForgetEntry['kind']): ForgetEntry {
     const row = this.#p
       .store()
-      .readTx((r) => r.prepare('SELECT match, created_at FROM tombstones WHERE id = ?').get([tombstoneId]));
+      .readTx((r) =>
+        r.prepare('SELECT match, reason, created_at FROM tombstones WHERE id = ?').get([tombstoneId]),
+      );
     const { refs } = JSON.parse(String(row?.['match'])) as Match;
-    return { v: 1, kind, tombstoneId, at: Number(row?.['created_at']), refs };
+    const notMe = row?.['reason'] === NOT_ME ? { notMe: true as const } : {};
+    return { v: 1, kind, tombstoneId, at: Number(row?.['created_at']), refs, ...notMe };
   }
 }
 const ACTOR: Actor = { kind: 'system', job: 'forget' };
+/** The reason of a forget that "This was not me" begins. */
+export const NOT_ME = 'not_me';
 
 /** Each line goes that holds one of the values word for word. */
 export function withoutLines(text: string, values: readonly string[]): string {
@@ -250,5 +275,7 @@ export function reaches(path: string, scope: string): boolean {
   return bot === undefined || botOf(path) === bot;
 }
 
+const reasonIn = (r: Reader, id: string): string =>
+  String(r.prepare('SELECT reason FROM tombstones WHERE id = ?').get([id])?.['reason']);
 const matchIn = (r: Reader, id: string): Match =>
   JSON.parse(String(r.prepare('SELECT match FROM tombstones WHERE id = ?').get([id])?.['match'])) as Match;

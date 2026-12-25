@@ -3094,6 +3094,54 @@ public struct DropApprovalRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// `about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself.
+public struct RevokeRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var about: [WhoseDevice]?
+
+  public init(clientOpId: ClientOpId, about: [WhoseDevice]? = nil) {
+    self.clientOpId = clientOpId
+    self.about = about
+  }
+}
+
+public struct WhoseDevice: Codable, Sendable, Equatable {
+  public var deviceId: DeviceId
+  public var `is`: Is
+
+  public init(deviceId: DeviceId, `is`: Is) {
+    self.deviceId = deviceId
+    self.`is` = `is`
+  }
+
+  public enum Is: OpenEnum {
+    case mine
+    case notMe
+    case later
+    case unknown(String)
+
+    public static let known: [Self] = [.mine, .notMe, .later]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "mine": self = .mine
+      case "not_me": self = .notMe
+      case "later": self = .later
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .mine: "mine"
+      case .notMe: "not_me"
+      case .later: "later"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 /// tTap is the time of the tap by the clock of the phone.
 public struct HouseActRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId

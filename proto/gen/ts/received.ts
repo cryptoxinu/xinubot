@@ -1670,13 +1670,21 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "unknown";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "not_me" | "unknown";
 
 export interface NoticeCard {
   code: string;
   text: string;
   actions: NoticeAction[];
+  device?: NoticeDevice;
   chips?: VaultChip[];
+}
+
+/** The device that a notice is about. Only those in `shownTo` get the notice, and answer it. `letInBy`, when a device let it in: while another app is asked too, an `ack` from that one is refused, so it is offered none. */
+export interface NoticeDevice {
+  id: DeviceId;
+  shownTo: DeviceId[];
+  letInBy?: DeviceId;
 }
 
 export interface ModelRef {
@@ -2797,6 +2805,17 @@ export interface DropApprovalRequest {
   hostInstalled?: boolean;
 }
 
+/** `about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself. */
+export interface RevokeRequest {
+  clientOpId: ClientOpId;
+  about?: WhoseDevice[];
+}
+
+export interface WhoseDevice {
+  deviceId: DeviceId;
+  is: "mine" | "not_me" | "later" | "unknown";
+}
+
 /** tTap is the time of the tap by the clock of the phone. */
 export interface HouseActRequest {
   clientOpId: ClientOpId;
@@ -2995,10 +3014,11 @@ export interface SecretValue {
   value: string;
 }
 
-/** For connector.<account id> the value is {entry, value}. */
+/** For connector.<account id> the value is {entry, value}. by: the device that gave it, while the owner is still asked whether it is theirs. Then nothing that is there is replaced, and a new one is kept aside until system.device_vouched. */
 export interface SecretPutParams {
   name: string;
   value: Json;
+  by?: DeviceId;
 }
 
 export interface SecretStoreParams {
@@ -3052,6 +3072,11 @@ export interface LocalAuthParams {
 export interface DeviceRevokedParams {
   deviceId: DeviceId;
   keyIds: string[];
+}
+
+/** The owner has said that this device is theirs. Until then no signature of one that came in through another device counts. */
+export interface DeviceVouchedParams {
+  deviceId: DeviceId;
 }
 
 export interface DeviceRevokedResult {
@@ -4195,6 +4220,7 @@ export interface ReceivedTypes {
   "GrantRenewalCard": GrantRenewalCard;
   "NoticeAction": NoticeAction;
   "NoticeCard": NoticeCard;
+  "NoticeDevice": NoticeDevice;
   "ModelRef": ModelRef;
   "PickerOption": PickerOption;
   "ModelPickerAction": ModelPickerAction;
@@ -4374,6 +4400,8 @@ export interface ReceivedTypes {
   "EnrolRequest": EnrolRequest;
   "EnrolAnswer": EnrolAnswer;
   "DropApprovalRequest": DropApprovalRequest;
+  "RevokeRequest": RevokeRequest;
+  "WhoseDevice": WhoseDevice;
   "HouseActRequest": HouseActRequest;
   "HouseActOutcome": HouseActOutcome;
   "HouseActAnswer": HouseActAnswer;
@@ -4420,6 +4448,7 @@ export interface ReceivedTypes {
   "LocalAuthPurpose": LocalAuthPurpose;
   "LocalAuthParams": LocalAuthParams;
   "DeviceRevokedParams": DeviceRevokedParams;
+  "DeviceVouchedParams": DeviceVouchedParams;
   "DeviceRevokedResult": DeviceRevokedResult;
   "KeyRetiredParams": KeyRetiredParams;
   "KeyRetiredResult": KeyRetiredResult;

@@ -245,8 +245,14 @@ final class HelperSession: Sendable {
     case .systemSecretGet:
       return .object(["value": .string(try parts.secrets.get(params.fields["name"]?.text ?? ""))])
     case .systemSecretPut:
-      try parts.secrets.put(params.fields["name"]?.text ?? "", params.fields["value"] ?? .null)
-      return .object(["stored": .bool(true)])
+      let (name, value) = (params.fields["name"]?.text ?? "", params.fields["value"] ?? .null)
+      let by = params.fields["by"]?.text
+      if let by {
+        try parts.secrets.putAside(name, value, by: by)
+      } else {
+        try parts.secrets.put(name, value)
+      }
+      return .object(["stored": .bool(by == nil)])
     case .systemSecretStore:
       try parts.secrets.store(
         params.fields["name"]?.text ?? "", params.fields["value"]?.text ?? "")
@@ -262,9 +268,16 @@ final class HelperSession: Sendable {
       await service.pairing.cancelled(id)
       await service.offers.cancelled(id)
       return .object(["ok": .bool(true)])
+    case .systemDeviceVouched:
+      let id = try fromJSON(DeviceVouchedParams.self, params).deviceId
+      // First, so that a stop in between has it done again: the daemon says it at each start.
+      try parts.secrets.releaseAside(of: id)
+      try service.enrolment.deviceVouched(id)
+      return .object(["ok": .bool(true)])
     case .systemDeviceRevoked:
       let p = try fromJSON(DeviceRevokedParams.self, params)
       try service.enrolment.deviceRevoked(p.deviceId, keyIds: p.keyIds)
+      try parts.secrets.dropAside(of: p.deviceId)
       return .object(["removed": .bool(true)])
     case .systemLinkAdmit:
       await parts.admit(try fromJSON(LinkAdmitParams.self, params))

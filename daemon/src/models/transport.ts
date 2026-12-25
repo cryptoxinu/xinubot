@@ -1,6 +1,8 @@
+import type { Socket } from 'node:net';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { HttpFailure } from './errors.ts';
+import { askOn, openSocket } from './local-socket.ts';
 import type { QuotaSeen } from './types.ts';
 
 export const FIRST_BYTE_MS = 120_000;
@@ -53,6 +55,8 @@ export function quotaIn(h: Headers, now: number): QuotaSeen | null {
 interface TransportOptions {
   clock: Clock;
   baseUrl: string;
+  /** The model answers at this socket and at no address. */
+  socket?: string;
   signal: AbortSignal;
   /** Runs with the size of the request before it leaves; when it throws, nothing leaves. */
   gate: (requestBytes: number) => Promise<void>;
@@ -74,6 +78,8 @@ export class Transport {
   failure: HttpFailure | null = null;
   refused: unknown = null;
   unreachable = false;
+  /** The socket is not one that this account alone can answer at, so nothing was sent. */
+  misplaced: XinuError | null = null;
 
   constructor(o: TransportOptions) {
     this.#o = o;
@@ -118,6 +124,19 @@ export class Transport {
     this.sent = true;
   }
 
+  /** The connection to a model on a socket, before anything is sent on it. Null for one at an address. */
+  async #open(): Promise<Socket | null> {
+    const { socket } = this.#o;
+    if (socket === undefined) return null;
+    try {
+      return await openSocket(socket, this.#abort.signal);
+    } catch (e) {
+      if (e instanceof XinuError) this.misplaced = e;
+      else this.unreachable = true;
+      throw e;
+    }
+  }
+
   #timer(): { restart(ms: number): void; cancel(): void } {
     let timer: { cancel(): void } | null = null;
     const cancel = (): void => timer?.cancel();
@@ -140,14 +159,16 @@ export class Transport {
     await this.#ask(Buffer.byteLength(body));
     const headers = new Headers(init?.headers);
     headers.set('user-agent', 'xinud');
+    const line = await this.#open();
     this.#leave();
     const timer = this.#timer();
     timer.restart(this.#o.firstByteMs ?? FIRST_BYTE_MS);
     let res: Response;
     try {
-      res = await globalThis.fetch(url, {
-        ...{ method: init?.method ?? 'POST', headers, body, redirect: 'manual', signal: this.#abort.signal },
-      });
+      const asked = { method: init?.method ?? 'POST', headers, body, signal: this.#abort.signal };
+      res = await (line === null
+        ? globalThis.fetch(url, { ...asked, redirect: 'manual' })
+        : askOn(line, url, asked));
       this.#o.onHeaders?.(res.headers);
       if (!res.ok) {
         const text = await readText(res, ERROR_BODY_BYTES);

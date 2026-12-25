@@ -113,7 +113,7 @@ test('headers.forged: what a proxy says, another host and any origin give nothin
   assert.equal((await phone.raw('GET', '/inbox', null, localhost)).status, 200);
 });
 
-test('auth.every_route: an unsigned call of any route is refused, but for the four', async (t) => {
+test('auth.every_route: an unsigned call of any route is refused, but for the five', async (t) => {
   const { g, phone } = await paired(t);
   const before = g.host.store.head().seq;
   const open: string[] = [];
