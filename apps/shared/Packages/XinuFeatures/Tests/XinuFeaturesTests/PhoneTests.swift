@@ -237,7 +237,7 @@ import XinuVerify
   @Test func aChangeOfTheRulesIsSignedWithItsOwnText() async throws {
     let (demo, workspace) = try await open()
     let model = await signed(Samples.rules, workspace)
-    guard case .owner(_, let change, let words) = model.content else {
+    guard case .owner(_, let change, let words, _) = model.content else {
       Issue.record("not shown")
       return
     }
@@ -289,7 +289,7 @@ import XinuVerify
     // Nothing answers until it is signed, and one signature covers both spaces.
     #expect(await demo.daemon.settings.answers.isEmpty)
     let sheet = await signed(ask, workspace)
-    guard case .owner(_, let change?, _) = sheet.content else {
+    guard case .owner(_, let change?, _, _) = sheet.content else {
       Issue.record("not shown")
       return
     }
@@ -399,7 +399,7 @@ import XinuVerify
     let second = try #require(await model.use())
     #expect(await demo.daemon.settings.waiting.count == 1)
     let sheet = await signed(second, workspace)
-    guard case .owner(_, let change?, _) = sheet.content else {
+    guard case .owner(_, let change?, _, _) = sheet.content else {
       Issue.record("not shown")
       return
     }

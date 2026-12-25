@@ -3,6 +3,7 @@ import SwiftUI
 import XinuCards
 import XinuCompat
 import XinuProtocol
+import XinuRooms
 import XinuSync
 
 /// Where the owner can go from the list of bots.
@@ -10,6 +11,8 @@ public enum Place: Hashable, Sendable {
   case thread(ThreadId)
   case bot(Slug)
   case inbox
+  /// The owner's devices at home.
+  case rooms
   case you
   case mac
   case device
@@ -31,6 +34,7 @@ struct PhoneShell: View {
   let workspace: Workspace
   let stage: Stage
   let roster: RosterModel
+  let rooms: RoomsModel
   /// Where a link leads. The way back from there is to the bots.
   @Binding var jump: Place?
   @State private var path: [Place] = []
@@ -42,10 +46,12 @@ struct PhoneShell: View {
 
   var body: some View {
     NavigationStack(path: $path) {
-      RosterScreen(model: roster, stage: stage) { go($0) }
+      RosterScreen(model: roster, rooms: rooms, stage: stage) { go($0) }
         .withoutBars()
         .navigationDestination(for: Place.self) { place in
-          PlaceView(place: place, workspace: workspace, stage: stage, roster: roster) {
+          PlaceView(
+            place: place, workspace: workspace, stage: stage, roster: roster, rooms: rooms
+          ) {
             go($0)
           } replace: {
             // Another thread takes the place of this one, so that "back" always leads to the bots.
@@ -110,6 +116,7 @@ struct PhoneShell: View {
       let name = Self.signs(asked) ?? asked
       switch name {
       case "inbox": return .inbox
+      case "rooms": return .rooms
       case "you": return showsYou ? nil : .you
       case "mac": return .mac
       case "device": return .device
@@ -130,7 +137,7 @@ struct PhoneShell: View {
 
 #if DEBUG
   extension EnvironmentValues {
-    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "you", "mac", "device",
+    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "rooms", "you", "mac", "device",
     /// "setup", "key", "limits", "models", "waiting", "folder", "kept", the name of a surface,
     /// or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
@@ -143,6 +150,7 @@ struct PlaceView: View {
   let workspace: Workspace
   let stage: Stage
   let roster: RosterModel
+  let rooms: RoomsModel
   let go: (Place) -> Void
   let replace: (Place) -> Void
 
@@ -158,6 +166,16 @@ struct PlaceView: View {
       }
       .id(id)
     case .inbox: InboxScreen(model: roster, stage: stage, go: go)
+    case .rooms:
+      let keeper = roster.keeper
+      RoomsPage(model: rooms, bot: keeper?.face.name) {
+        guard let keeper else { return }
+        Task {
+          do { go(.thread(try await roster.talk(with: keeper))) } catch {
+            stage.problem = Words.problem(error)
+          }
+        }
+      }
     case .bot(let bot): BotPage(bot: bot, model: roster, stage: stage, go: go)
     case .you: YouPage(workspace: workspace, roster: roster, go: go)
     case .mac: MacPage(workspace: workspace, roster: roster, stage: stage, go: go)

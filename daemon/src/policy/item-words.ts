@@ -74,9 +74,24 @@ function said(v: Json): string {
   return typeof v === 'string' || typeof v === 'number' ? named(String(v)) : 'set';
 }
 
+/** `mcp:<server>` or `mcp:<server>:<tool>`. The names are its maker's, so they stay as they are. */
+function connector(key: string, value: Json): string {
+  const [, server = '', tool] = key.split(':');
+  const rule = (value ?? {}) as { enabled?: unknown; setting?: unknown };
+  if (tool === undefined)
+    return `Your bots may ${value === null || rule.enabled === false ? 'no longer ' : ''}use the connector ${server}`;
+  const act = `use ${tool} of ${server}`;
+  if (value === null || rule.setting === 'block') return `Your bots may never ${act}`;
+  return rule.setting === 'always_ask'
+    ? `Your bots need your OK each time to ${act}`
+    : `Your bots may ${act}`;
+}
+
 function setting(key: string, value: Json): string {
   if (key === 'mac_approval_on_host')
     return value === 'allow' ? 'This Mac may approve too' : 'Only your other devices approve';
+  if (key.startsWith('mcp:')) return connector(key, value);
+  if (key.startsWith('connection.')) return `A connection ${value === true ? 'stands still' : 'goes on'}`;
   if (key.startsWith('skill:')) return `Skill ${named(key.slice('skill:'.length))}: ${said(value)}`;
   const [bot = '', space = '', name = ''] = key.split('/');
   const who = bot === '*' ? 'Every bot' : named(bot);

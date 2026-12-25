@@ -51,6 +51,10 @@ enum ActionWords {
     let parts = content.tool.split(separator: ":").map(String.init)
     if parts.first == "mcp", parts.count >= 2 {
       let name = parts.count > 2 ? parts[2...].joined(separator: ":") : content.operation
+      // The owner's name for it. The id may have been chosen by whoever wrote its configuration.
+      if case .string(let label)? = content.target["label"], !label.isEmpty {
+        return "Use “\(name)” of “\(label)”"
+      }
       return "Use “\(name)” of the add-on “\(parts[1])”"
     }
     return "Do “\(content.operation)” with “\(content.tool)”"
@@ -131,7 +135,21 @@ enum ActionWords {
     for key in ["path", "calendar", "list", "folder"] {
       if let words = target[key].flatMap(value) { return (words, key) }
     }
+    if isOfConnector(target) { return target["host"].flatMap(value).map { ($0, "host") } }
     return nil
+  }
+
+  /// A tool of a server, which names it by the owner's word, its host and who is signed in.
+  private static func isOfConnector(_ target: JSONObject) -> Bool {
+    target["toolDigest"] != nil && target["label"] != nil
+  }
+
+  /// "“Studio wiki” (wiki.example.com, signed in as sam@example.com)", or nil for what is no connector.
+  static func connector(_ target: JSONObject) -> String? {
+    guard isOfConnector(target), let label = target["label"].flatMap(value) else { return nil }
+    let account = target["signedInAs"].flatMap(value).map { "signed in as \($0)" }
+    let more = [target["host"].flatMap(value), account].compactMap(\.self).joined(separator: ", ")
+    return more.isEmpty ? "“\(label)”" : "“\(label)” (\(more))"
   }
 
   /// "Create an event" inside a sentence.
@@ -151,11 +169,13 @@ enum ActionWords {
     ("origin", "Website"), ("path", "File"), ("from", "From"), ("command", "Command"),
     ("title", "Title"), ("start", "Start"), ("end", "End"), ("attendees", "Guests"),
     ("calendar", "Calendar"), ("location", "Place"), ("list", "List"), ("folder", "Folder"),
+    ("label", "Service"), ("host", "Address"), ("signedInAs", "Signed in as"),
+    ("listed", "In our list"),
   ]
 
   /// Every field of the target, the known ones first and with their names. None is left out.
   static func fields(_ target: JSONObject) -> [Field] {
-    var shownElsewhere: Set = ["account", "channel"]
+    var shownElsewhere: Set = isOfConnector(target) ? ["channel"] : ["account", "channel"]
     if !attachments(target).isEmpty { shownElsewhere.insert("attachments") }
     let known = names.compactMap { key, name in
       target[key].flatMap { time(key, $0) ?? value($0) }
@@ -232,7 +252,10 @@ enum ActionWords {
     }
   }
 
-  static func account(_ target: JSONObject) -> String? { target["account"].flatMap(value) }
+  /// Nil for a connector, whose account has a mere number here: `fields` names it by what the owner knows.
+  static func account(_ target: JSONObject) -> String? {
+    isOfConnector(target) ? nil : target["account"].flatMap(value)
+  }
 
   /// Every attachment. When one of them holds anything else than name, digest and size this is empty, and `fields` has
   /// all of them as they are.
@@ -270,12 +293,20 @@ enum ActionWords {
 
   static func machine(_ name: String) -> String { name == "host" ? "your Mac" : name }
 
+  /// None for a server that runs on this Mac.
+  private static func connectorHost(_ target: JSONObject) -> [String] {
+    guard isOfConnector(target), case .string(let host)? = target["host"], host.contains(".")
+    else { return [] }
+    return [host]
+  }
+
   /// Hosts in the target, to warn about look-alike letters.
   static func hosts(_ target: JSONObject) -> [String] {
     ["url", "origin"].compactMap { key in
       guard case .string(let text)? = target[key] else { return nil }
       return URL(string: text)?.host()
     }
+      + connectorHost(target)
       + ["to", "cc", "bcc"].flatMap { key -> [String] in
         guard case .array(let list)? = target[key] else { return [] }
         return list.compactMap { item in

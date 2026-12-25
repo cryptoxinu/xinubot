@@ -324,9 +324,21 @@ function policyOf(r: Reader, changes: PolicyChanges, now: number, seen: Visibili
       ...{ bot: d['bot'] === null ? null : String(d['bot']), since: Number(d['created_at']) },
       subject: JSON.parse(String(d['subject'])) as Json,
     }));
+  // The ones that `xinud` opens by itself: a connector on this Mac is copied out of one of them.
+  const folders = r
+    .prepare(
+      `SELECT id AS folderId, space, label, path, access FROM folders
+       WHERE revoked_at IS NULL AND opened_by = 'daemon' ORDER BY label, id`,
+    )
+    .all()
+    .map((f): Json => ({
+      ...{ folderId: String(f['folderId']), space: String(f['space']), label: String(f['label']) },
+      ...{ path: String(f['path']), access: String(f['access']) },
+    }));
   const all = {
     ...{ policyVersion: policyVersion(r), epoch: epochOf(r), hostApproval: hostMayApprove(r) },
-    ...{ items, grants, denials, pending: changes.waiting(r, (id) => seen.shows('proposalId', id)) },
+    ...{ items, grants, denials, folders },
+    pending: changes.waiting(r, (id) => seen.shows('proposalId', id)),
   };
   return JSON.parse(canonicalJson(all)) as Json;
 }

@@ -48,6 +48,7 @@ struct SigningSheet: View {
     .tint(Tint.ink)
     .interactiveDismissDisabled(model.isSigning)
     .task { await model.run() }
+    .task(id: workspace.link.isLive) { await model.linkChanged() }
     #if DEBUG
       .onChange(of: model.approval != nil, initial: true) { _, isThere in
         guard isThere, opensAtStart?.hasSuffix(".always") == true else { return }
@@ -92,8 +93,8 @@ struct SigningPage: View {
       }
     case .renewal(let grants): RenewalPage(grants: grants, bots: bots, now: workspace.now())
     case .limits(let limits): LimitsToSign(limits: limits)
-    case .owner(let body, let change, let words):
-      OwnerPage(request: body, change: change, words: words)
+    case .owner(let body, let change, let words, let connector):
+      OwnerPage(request: body, change: change, words: words, connector: connector)
     }
   }
 }
@@ -224,7 +225,7 @@ private struct GrantPage: View {
     SheetQuestion(
       question: model.choice == .task
         ? "Allow this for the rest of the task?"
-        : GrantWords.question(approval.content, grant.subject))
+        : GrantWords.question(approval.content, grant))
     Facts {
       SignedFact(
         "Now",
@@ -232,7 +233,9 @@ private struct GrantPage: View {
           .compactMap(\.self).joined(separator: ", ")
           + (ActionWords.excerpt(approval.payloadText).map { "\n" + $0 } ?? ""))
       ForEach(
-        GrantWords.fields(grant, bot: bot?.name, now: now, saysCovers: !model.changesLimits)
+        GrantWords.fields(
+          grant, target: approval.content.target, bot: bot?.name, now: now,
+          saysCovers: !model.changesLimits)
       ) {
         SignedFact($0.name, $0.value, bot: $0.id == "Who" ? bot : nil)
       }
@@ -310,10 +313,15 @@ private struct OwnerPage: View {
   let request: OwnerBody
   let change: String?
   let words: [String]
+  let connector: ChangeText?
   @State private var showsText = false
 
   var body: some View {
-    SheetQuestion(question: OwnerWords.title(request) + "?")
+    if let connector {
+      ConnectorPage(text: connector)
+    } else {
+      SheetQuestion(question: OwnerWords.title(request) + "?")
+    }
     if words.isEmpty {
       Facts { ForEach(OwnerWords.fields(request)) { SignedFact($0) } }.padding(.top, Space.s)
     } else {
@@ -333,7 +341,9 @@ private struct OwnerPage: View {
       }
     }
     // Without words of ours the text itself is all there is to read.
-    if let change, showsText || words.isEmpty { DiffView(diff: change).padding(.top, Space.s) }
+    if connector == nil, let change, showsText || words.isEmpty {
+      DiffView(diff: change).padding(.top, Space.s)
+    }
     if case .proposal = request, change == nil {
       SheetWarning("The text of this suggestion is not the one that would be signed.")
     }
@@ -369,20 +379,28 @@ struct SigningFoot: View {
       } else if case .refused = model.content {
         Pill("Close", size: .large, id: "signing.not_now") { model.dismiss() }
       } else {
-        Pill(size: .large, id: "signing.approve") {
-          Task { await model.sign() }
-        } words: {
-          PillWords(
-            title: Text(MarkedText.attributed(title)).exactly(),
-            symbol: Compat.isPhone ? "faceid" : "touchid")
+        if isTaskFirst {
+          // The whole act is read here, and what is allowed for the task on the page after it.
+          Pill("Allow for this task", size: .large, id: "signing.choice.task") { turn(.task) }
+            .disabled(!model.canSign)
+        } else {
+          Pill(size: .large, id: "signing.approve") {
+            Task { await model.sign() }
+          } words: {
+            PillWords(
+              title: Text(MarkedText.attributed(title)).exactly(),
+              symbol: Compat.isPhone ? "faceid" : "touchid")
+          }
+          .disabled(!model.canSign)
         }
-        .disabled(!model.canSign)
         VStack(spacing: 0) { words }.disabled(model.isSigning)
       }
     }
     .padding(.top, Corner.menu)
     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
   }
+
+  private var isTaskFirst: Bool { model.choice == .once && model.startsWithTask }
 
   @ViewBuilder private var notes: some View {
     if let problem = model.problem {
@@ -402,13 +420,21 @@ struct SigningFoot: View {
   @ViewBuilder private var words: some View {
     if let approval = model.approval {
       if model.choice == .once {
+        if isTaskFirst {
+          QuietAction(to: Text("Only this once"), id: "signing.approve") {
+            Task { await model.sign() }
+          }
+          .frame(minHeight: Size.touch).disabled(!model.canSign)
+        }
         // The whole act has to be read before anything is allowed on top of it.
-        ForEach(model.standingChoices, id: \.self) { choice in
+        ForEach(isTaskFirst ? [.always] : model.standingChoices, id: \.self) { choice in
           if choice != .once, let grant = approval.grant(for: choice, covering: []) {
             QuietAction(
               to: Text(
                 MarkedText.attributed(
-                  choice == .task ? "For the rest of this task" : GrantWords.always(grant.subject))
+                  choice == .task
+                    ? "For the rest of this task"
+                    : GrantWords.always(grant, target: approval.content.target))
               ).exactly(),
               id: "signing.choice.\(choice.rawValue)"
             ) { turn(choice) }
@@ -457,7 +483,7 @@ struct SigningFoot: View {
       return model.choice == .once ? act : "Allow, and \(ActionWords.inSentence(act))"
     case .renewal: return "Renew"
     case .limits: return "Allow these amounts"
-    case .owner(let body, _, _): return OwnerWords.act(body)
+    case .owner(let body, _, _, _): return OwnerWords.act(body)
     case .loading, .refused: return "One moment"
     }
   }

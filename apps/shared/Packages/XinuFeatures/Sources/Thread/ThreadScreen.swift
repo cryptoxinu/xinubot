@@ -86,6 +86,11 @@ public struct ThreadScreen: View {
         Text(verbatim: $0)
       }
       .task { await model.follow() }
+      .onChange(of: stage.wish, initial: true) { _, wish in
+        guard let wish, wish.bot == bot.slug else { return }
+        stage.wish = nil
+        model.take(wish)
+      }
       .task(id: ReadKey(seq: model.content.lastSeq, isAtEnd: isAtEnd, phase: scenePhase)) {
         guard isAtEnd, scenePhase == .active else { return }
         try? await Task.sleep(for: .seconds(1))
@@ -273,6 +278,10 @@ public struct ThreadScreen: View {
             ? "gauge.with.dots.needle.33percent" : "gauge.with.dots.needle.67percent"
         ) { use(stronger: !isStronger) }
         .disabled(!workspace.link.isLive)
+        Button(TaskWords.title(bot.name), systemImage: "list.bullet.rectangle") {
+          Task { await stage.perform(CanDoSurface.open(bot), card: nil) }
+        }
+        .accessibilityIdentifier("thread.can_do")
         if threads.count > 1 {
           Section("Threads") {
             ForEach(threads) { summary in
@@ -353,7 +362,7 @@ private struct TimelineRowView: View {
       if let live {
         LiveWords(live: live, bot: bot)
       } else {
-        MessageView(message: message, stage: stage, quote: model.quote)
+        MessageView(message: message, bot: bot, stage: stage, quote: model.quote)
       }
     case .line(_, _, let line): QuietLine(line: line, isOwners: item.isOwners, stage: stage)
     case .card(let card):

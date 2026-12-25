@@ -96,7 +96,7 @@ extension Store {
   public func erase() async throws {
     try await db.write { db in
       try dropMirror(db)
-      for table in ["outbox", "ledger", "composer"] {
+      for table in ["outbox", "ledger", "composer", "house"] {
         try db.execute(sql: "DELETE FROM \(table)")
       }
       try db.execute(

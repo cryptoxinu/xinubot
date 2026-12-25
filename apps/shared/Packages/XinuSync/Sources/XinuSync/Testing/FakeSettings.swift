@@ -4,6 +4,21 @@
   import XinuSigning
   import XinuVerify
 
+  /// The changes of the rules that the stand-in of another lane keeps, and what becomes of one.
+  public struct RulesBeside: Sendable {
+    let now: @Sendable () -> PolicyNow
+    /// The owner signed this one. False when it does not wait there.
+    let sign: @Sendable (OwnerPolicy) -> Bool
+    let drop: @Sendable (ProposalId) -> Bool
+
+    public init(
+      now: @escaping @Sendable () -> PolicyNow, sign: @escaping @Sendable (OwnerPolicy) -> Bool,
+      drop: @escaping @Sendable (ProposalId) -> Bool
+    ) {
+      (self.now, self.sign, self.drop) = (now, sign, drop)
+    }
+  }
+
   /// What the daemon in the process says of its Mac: limits, rules, health, the log, and how far it is set up. A plain
   /// one has everything it needs.
   public struct FakeSettings: Sendable {
@@ -141,7 +156,7 @@
       case ["devices"]:
         return try json(["devices": devices.keys.sorted().map(record)])
       case ["policy"]:
-        return try plain(["policyVersion": settings.policyVersion, "pending": waiting])
+        return try plain(rules)
       case ["usage"]: return try plain(usage)
       case ["prices"]:
         return try plain([
@@ -193,6 +208,7 @@
         if case .string(let model)? = entry["model"] { settings.unpriced.removeAll { $0 == model } }
       case ("policy", "pending"): return try stage(fields)
       case ("policy", "decline"):
+        if rulesBeside?.drop(words[2]) == true { break }
         guard settings.waiting.contains(where: { $0.id == words[2] }) else {
           throw refusal(.notFound)
         }
@@ -201,6 +217,10 @@
         guard fields["authority"] != nil else { return nil }
         guard case .policy(let body) = try owner(fields, [.policy, .folder], device) else {
           throw refusal(.unsupported)
+        }
+        if rulesBeside?.sign(body) == true {
+          if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
+          break
         }
         guard let change = settings.waiting.first(where: { $0.id == body.pendingId }),
           sha256Hex(change.diff) == body.diffDigest
@@ -275,6 +295,25 @@
         ? "You confirm that \(vendor) does not train on what you send."
         : "Nothing private goes to \(vendor)."
       return "\(vendor) may answer in \(place)\(models.isEmpty ? "" : ", with \(list)"). \(privacy)"
+    }
+
+    private var rules: [String: Any] {
+      get throws {
+        let others = rulesBeside?.now()
+        let asked = try loose(others?.pending ?? []).map {
+          $0.merging(["createdAt": now().millis, "fromDisk": false]) { given, _ in given }
+        }
+        var all: [String: Any] = [
+          "policyVersion": settings.policyVersion, "items": try loose(others?.items ?? []),
+          "pending": waiting + asked,
+        ]
+        if let folders = others?.folders { all["folders"] = try loose(folders) }
+        return all
+      }
+    }
+
+    private func loose(_ rows: [some Encodable]) throws -> [[String: Any]] {
+      try JSONSerialization.jsonObject(with: JSONEncoder().encode(rows)) as? [[String: Any]] ?? []
     }
 
     private var waiting: [[String: Any]] {

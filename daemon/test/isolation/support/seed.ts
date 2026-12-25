@@ -26,6 +26,7 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   // Text is kept of what was said, and a file of what was added: each has a row.
   wiki_sources: { kind: 'said', blob: null },
   tasks: { state: 'done' },
+  taught: { state: 'left' },
   cache: { ttl: 8e14 },
   accounts: { kind: 'mail' },
   // One that is still open would be looked up at the start, and be gone.

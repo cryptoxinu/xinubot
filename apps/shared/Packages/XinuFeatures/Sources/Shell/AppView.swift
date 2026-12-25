@@ -3,6 +3,7 @@ import SwiftUI
 import XinuCards
 import XinuCompat
 import XinuProtocol
+import XinuRooms
 import XinuSync
 
 /// The whole app, the same for both platforms: paired or not, locked or open, and covered when it is not in front.
@@ -47,7 +48,7 @@ public struct AppView: View {
       WelcomeScreen(wasRevoked: client.wasRevoked) { client.beginPairing(.first) }
     case .locked: LockScreen { Task { await client.unlock() } }
     case .open(let workspace):
-      WorkspaceView(workspace: workspace).environment(client)
+      WorkspaceView(workspace: workspace, scanner: scanner).environment(client)
         .id(ObjectIdentifier(workspace))
     case .broken:
       Steps {
@@ -105,34 +106,42 @@ struct LockScreen: View {
 /// The open app, and the layer above it for sheets and questions.
 struct WorkspaceView: View {
   let workspace: Workspace
+  private let scanner: CodeScanner
   @State private var stage: Stage
   @State private var roster: RosterModel
+  @State private var rooms: RoomsModel
   @State private var opened: Place?
   @State private var jump: Place?
   @Environment(Client.self) private var client
 
-  init(workspace: Workspace) {
+  init(workspace: Workspace, scanner: CodeScanner) {
     self.workspace = workspace
+    self.scanner = scanner
     let catalog = Catalog(registrations)
     catalog.check()
     _stage = State(initialValue: Stage(host: workspace, catalog: catalog))
     _roster = State(initialValue: RosterModel(workspace: workspace))
+    _rooms = State(initialValue: RoomsModel(host: workspace))
   }
 
   var body: some View {
     Group {
       if Compat.isPhone {
-        PhoneShell(workspace: workspace, stage: stage, roster: roster, jump: $jump)
+        PhoneShell(
+          workspace: workspace, stage: stage, roster: roster, rooms: rooms, jump: $jump)
       } else {
         window
       }
     }
     .task { await roster.follow() }
+    .task { await rooms.follow() }
     .rereads(workspace, stage, on: workspace.news.health) {
       await roster.setUp.read(from: workspace)
     }
     .onChange(of: client.destination, initial: true) { follow(client.destination) }
+    .modifier(HouseLayer(rooms: rooms, scanner: scanner))
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))
+    .environment(rooms)
   }
 
   /// A notice was tapped, or an address of the app. It opens something and does nothing else. What a sheet asks at that
@@ -143,6 +152,7 @@ struct WorkspaceView: View {
     stage.endSigning()
     stage.surface = nil
     stage.open(nil)
+    (rooms.opened, rooms.showsConnected, rooms.isAdding) = (nil, false, false)
     switch link {
     case .thread(let id): jump = .thread(id)
     case .card(let id, let thread):
@@ -157,10 +167,12 @@ struct WorkspaceView: View {
   /// Bots and talk side by side.
   private var window: some View {
     NavigationSplitView {
-      RosterScreen(model: roster, stage: stage) { opened = $0 }
+      RosterScreen(model: roster, rooms: rooms, stage: stage) { opened = $0 }
     } detail: {
       if let opened {
-        PlaceView(place: opened, workspace: workspace, stage: stage, roster: roster) {
+        PlaceView(
+          place: opened, workspace: workspace, stage: stage, roster: roster, rooms: rooms
+        ) {
           self.opened = $0
         } replace: {
           self.opened = $0
@@ -169,6 +181,37 @@ struct WorkspaceView: View {
         ContentUnavailableView("Choose a bot", systemImage: "bubble.left.and.text.bubble.right")
       }
     }
+  }
+}
+
+/// A thing of the house that is held, a device that is added, and what is connected.
+struct HouseLayer: ViewModifier {
+  @Bindable var rooms: RoomsModel
+  let scanner: CodeScanner
+
+  private struct Held: Identifiable { let id: PartId }
+  private struct Adding: Identifiable { let id = 0 }
+
+  func body(content: Content) -> some View {
+    content
+      .sheet(item: held) { RoomsPartSheet(model: rooms, id: $0.id).sheetLook() }
+      .sheet(isPresented: $rooms.showsConnected) { RoomsConnected(model: rooms).sheetLook() }
+      .cover(item: adding) { _ in
+        RoomsAdd(rooms: rooms, camera: Compat.isPhone ? scanner.view : nil) {
+          rooms.isAdding = false
+        }
+        .tint(Tint.ink)
+      }
+  }
+
+  private var held: Binding<Held?> {
+    Binding(
+      get: { rooms.opensOnPage ? nil : rooms.opened.map(Held.init) },
+      set: { rooms.opened = $0?.id })
+  }
+
+  private var adding: Binding<Adding?> {
+    Binding(get: { rooms.isAdding ? Adding() : nil }, set: { rooms.isAdding = $0 != nil })
   }
 }
 

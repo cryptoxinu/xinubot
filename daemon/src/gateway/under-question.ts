@@ -62,12 +62,20 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /models/everyone/preview': 'own',
   'POST /models/everyone/apply': 'back',
   'POST /models/everyone/undo': 'named',
+  // What a bot was taught. The way back of a task waits like that of a file.
+  'DELETE /tasks/{bot}/{name}': 'refused',
+  'DELETE /tasks/{bot}/{name}/lines/{id}': 'refused',
+  'POST /tasks/{bot}/{name}/undo': 'refused',
+  'POST /tasks/{bot}/{name}/bring-back': 'refused',
+  'POST /rules/{bot}/undo': 'refused',
+  'POST /rules/{bot}/apply': 'kept',
   // What is known.
   'POST /memory/facts': 'kept',
   'POST /memory/audience': 'back',
   'POST /memory/forget': 'named',
   'POST /memory/purge': 'refused',
   'POST /vault/items/{id}/put-back': 'refused',
+  'POST /vault/items/{id}/use': 'refused',
   'POST /vault/items/{id}/forget': 'refused',
   'POST /vault/save': 'refused',
   // Devices, and what they hold.
@@ -156,3 +164,6 @@ export function deedOf(route: RouteId, q: RouteInput, response: Json): Deed | nu
 export const ASIDE = 'aside:';
 /** Stands before the id of a forget that was taken back. */
 export const UNDONE = 'undone:';
+const OF_CONNECTION = /^connector\.(acc_[0-9A-HJKMNP-TV-Z]{26})$/;
+/** The account whose secrets have this name, or null for any other name. */
+export const connectionOf = (name: string): string | null => OF_CONNECTION.exec(name)?.[1] ?? null;

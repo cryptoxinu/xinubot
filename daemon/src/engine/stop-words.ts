@@ -24,6 +24,27 @@ export function stopWordIn(blocks: readonly MessageBlock[]): string | null {
   return (STOP_WORDS as readonly string[]).includes(words) ? words : null;
 }
 
+const NOT_THIS: ReadonlySet<string> = new Set([
+  'not this',
+  'not that',
+  'not this one',
+  'not this task',
+  'wrong task',
+]);
+/** "Not this" stops a run that has taken a task of the owner which they did not mean, and no other run (L89a, rule 20). */
+function taskStoppedBy(
+  r: Pick<Tx, 'prepare'>,
+  threadId: string,
+  blocks: readonly MessageBlock[],
+): string | null {
+  const [block, ...more] = blocks;
+  const isOwn = block?.type === 'text' && (block.inputKind === 'typed' || block.inputKind === 'spoken');
+  if (!isOwn || more.length > 0 || !NOT_THIS.has(plain(block.text))) return null;
+  const run = runsWhere(r, "thread_id = ? AND state IN ('running', 'needs_owner')", [threadId])[0];
+  const works = r.prepare('SELECT 1 AS n FROM task_runs WHERE run_id = ? LIMIT 1').get([run?.id ?? '']);
+  return works === undefined ? null : (run?.id ?? null);
+}
+
 /**
  * The run of the thread that this message stops. When none is at work, the newest one that has left something at work: a
  * hard word ends what all the others have left as well (R-524).
@@ -34,7 +55,7 @@ export function runStoppedBy(
   blocks: readonly MessageBlock[],
 ): string | null {
   const word = stopWordIn(blocks);
-  if (word === null) return null;
+  if (word === null) return taskStoppedBy(r, threadId, blocks);
   const runs = runsWhere(r, "thread_id = ? AND state IN ('queued', 'running', 'needs_owner')", [threadId]);
   const run = runs.find((x) => x.state !== 'queued') ?? runs[0];
   if (run === undefined) return HARD.has(word) ? (leftAtWork(r, threadId).at(-1)?.id ?? null) : null;
