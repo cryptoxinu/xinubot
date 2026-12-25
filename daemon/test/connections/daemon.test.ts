@@ -244,8 +244,9 @@ test('daemon.connections_forgotten: after a removal the owner has everything for
   await d.phone.change('POST', '/memory/purge', { refs, authority });
   await d.host.port('purger').idle();
   assert.doesNotMatch(await known(), /Friday|Ada/);
+  // The prompt also says which day it is, so the word "Friday" alone proves nothing.
   const asked = await ask('What do you know now?');
-  assert.doesNotMatch(asked, /Friday|Ada/);
+  assert.doesNotMatch(asked, /on Friday|Ada/);
   for (const table of [
     'facts',
     'chunks',
