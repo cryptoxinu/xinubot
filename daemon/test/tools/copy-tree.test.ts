@@ -7,6 +7,8 @@ import {
   readFileSync,
   readdirSync,
   readlinkSync,
+  renameSync,
+  rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -16,9 +18,10 @@ import { type TestContext, test } from 'node:test';
 import { copyTree } from '../../src/tools/files/copy-tree.ts';
 import { keepCopy } from '../../src/tools/files/kept-places.ts';
 import { treeDigest } from '../../src/tools/files/tree.ts';
+import type { Called } from '../../src/tools/types.ts';
 import { words } from '../support/core-tools.ts';
 import { ownerRoot } from '../support/folders.ts';
-import { alone, full, text, textIn } from '../support/full-files.ts';
+import { type Full, alone, full, text, textIn } from '../support/full-files.ts';
 import { isFree } from '../support/papers.ts';
 
 /** What the third audit of full access found in the copy that is made before the Trash. */
@@ -136,6 +139,91 @@ test('copy.sidecars: one alone, and in a folder that goes to the Trash and comes
   await x.undo();
   assert.deepEqual(readFileSync(x.path('pack/__MACOSX/src/._a.txt')), sidecar('of the zip'));
   assert.match(textIn(x.notices('files_put_back').at(-1)), /As before: Papers\/pack\./);
+});
+
+test('copy.sidecars: what network disks leave under their own names is copied too', async (t) => {
+  const { from, to, put } = place(t);
+  const names = ['.nfs000000000012', 'deep/.afpDeleted4711', 'a.txt'];
+  for (const name of names) put(name, `the text of ${name}`);
+  await copyTree(from, to);
+  for (const name of names) assert.equal(readFileSync(join(to, name), 'utf8'), `the text of ${name}`);
+  assert.equal(await treeDigest(to), await treeDigest(from));
+});
+
+/** A signal that nobody gives. `then` happens when it is first asked, which is after the look at what is to be copied. */
+function atFirstLook(then: () => void): AbortSignal {
+  const { signal } = new AbortController();
+  let isFirst = true;
+  Object.defineProperty(signal, 'aborted', {
+    get() {
+      if (isFirst) then();
+      isFirst = false;
+      return false;
+    },
+  });
+  return signal;
+}
+
+test('copy.rights: a link that comes into the folder meanwhile leads no change of rights to another file', async (t) => {
+  const { from, to, put } = place(t);
+  const elsewhere = join(from, '../elsewhere');
+  mkdirSync(elsewhere);
+  const theirs = join(elsewhere, 's.txt');
+  writeFileSync(theirs, 'of the owner');
+  chmodSync(theirs, 0o600);
+  const swaps: Record<string, () => void> = {
+    'a file': () => {
+      rmSync(join(from, 'deep/s.txt'));
+      symlinkSync(theirs, join(from, 'deep/s.txt'));
+    },
+    'a folder on the way': () => {
+      rmSync(join(from, 'deep'), { recursive: true });
+      symlinkSync(elsewhere, join(from, 'deep'));
+    },
+  };
+  for (const [name, swap] of Object.entries(swaps)) {
+    rmSync(join(from, 'deep'), { recursive: true, force: true });
+    chmodSync(put('deep/s.txt', 's'), 0o755);
+    await assert.rejects(copyTree(from, to, atFirstLook(swap)), /changed meanwhile/, name);
+    assert.equal(lstatSync(theirs).mode & 0o777, 0o600, name);
+    assert.equal(lstatSync(to, { throwIfNoEntry: false }), undefined, name);
+  }
+});
+
+test('copy.same: what is not the same any more when its copy is made does not go to the Trash', async (t) => {
+  /** Between the copy for Undo and the Trash. */
+  const meanwhile = async (then: (x: Full) => void): Promise<{ x: Full; c: Called }> => {
+    const x = await full(t);
+    x.put('papers/deep/pack/a.txt', 'a');
+    const { kept } = x.p.port('fileParts');
+    const place = kept.place.bind(kept);
+    kept.place = (c, act) =>
+      place(c, () => {
+        then(x);
+        return act();
+      });
+    return { x, c: await alone(x, (w) => x.trashAll(w, 'deep/pack')) };
+  };
+
+  await t.test('the owner saves in it', async () => {
+    const { x, c } = await meanwhile((x) => void x.put('papers/deep/pack/a.txt', 'a, and more'));
+    assert.match(words(c), /has changed meanwhile/);
+    assert.equal(c.isError, true);
+    assert.equal(text(x.path('deep/pack/a.txt')), 'a, and more');
+    assert.deepEqual([readdirSync(x.trash), x.rows()], [[], []]);
+  });
+
+  await t.test('a folder above it gives way to a link', async () => {
+    const { x, c } = await meanwhile((x) => {
+      x.put('elsewhere/pack/a.txt', 'a');
+      renameSync(x.path('deep'), x.path('deeper'));
+      symlinkSync(join(x.owner, 'elsewhere'), x.path('deep'));
+    });
+    assert.equal(c.isError, true, words(c));
+    assert.equal(text(join(x.owner, 'elsewhere/pack/a.txt')), 'a');
+    assert.equal(text(x.path('deeper/pack/a.txt')), 'a');
+    assert.deepEqual(readdirSync(x.trash), []);
+  });
 });
 
 test('copy.behind_a_link: the copy is kept also where the data folder is reached through a link', async (t) => {

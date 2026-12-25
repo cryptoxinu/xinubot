@@ -9,6 +9,7 @@ import { folded } from '../paths/sensitive.ts';
 import { isFromOutside } from '../labels.ts';
 import { requireGoing } from '../limits.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
+import { requireNoStop } from './copy-tree.ts';
 import { readWhole, sha256 } from './hash.ts';
 import { type MadeFolder, makeFolders } from './kept-places.ts';
 import { MAX_KEPT_AT_ONCE, type Placing, saysKept } from './kept.ts';
@@ -29,7 +30,7 @@ import {
 import { isBesideBuild } from './plain-document.ts';
 import { textOf } from './read.ts';
 import { type Starts, startsAfterMove, startsItself, startsOf, strictest } from './starts.ts';
-import { digestOf, treeDigest } from './tree.ts';
+import { digestOf, requireSame, treeDigest } from './tree.ts';
 
 export interface MoveArgs {
   from: string;
@@ -290,7 +291,7 @@ async function noteOrigins(p: FileParts, m: Move, ctx: ToolContext): Promise<voi
   await p.outside.moved(files, digestOf);
 }
 async function isBrought(p: FileParts, m: Pick<Move, 'from' | 'to'>, ctx: ToolContext): Promise<boolean> {
-  if (await p.outside.anyOf(endsOfLinks(m))) return true;
+  for (const end of new Set(endsOfLinks(m))) if (await isBroughtAt(p, end, ctx)) return true;
   if (m.from.inWorkspace !== undefined) return (await broughtIn(p, m, ctx)).length > 0;
   const paths = filesUnder(m.from.real);
   const digests: string[] = [];
@@ -306,14 +307,35 @@ const endsOfLinks = (m: Pick<Move, 'from' | 'to'>): string[] =>
       return endOf(resolve(dirname(at), readlinkSync(real)));
     })
     .filter((end) => existsSync(end));
+/** Whether what a link leads to came from outside, or any of it in a folder. */
+async function isBroughtAt(p: FileParts, end: string, ctx: ToolContext): Promise<boolean> {
+  const at = zoneBehind(p, end, ctx);
+  // Nobody can say it of what is closed to the run.
+  if (at === null || at.zone === 'sensitive') return true;
+  if (at.inWorkspace !== undefined) return (await theirsUnder(p, end, ctx)).length > 0;
+  return lstatSync(end).isDirectory() ? p.outside.anyIn({ path: end, ids: [] }) : p.outside.anyOf([end]);
+}
+function zoneBehind(p: FileParts, end: string, ctx: ToolContext): Resolved | null {
+  try {
+    return p.guard.zoneOf(end, ctx.runId);
+  } catch {
+    return null;
+  }
+}
 /** Those files of a workspace that hold text from outside, by their new places. */
 async function broughtIn(p: FileParts, m: Pick<Move, 'from' | 'to'>, ctx: ToolContext): Promise<Brought[]> {
-  const found: Brought[] = [];
-  for (const real of filesUnder(m.from.real)) {
+  return (await theirsUnder(p, m.from.real, ctx)).map(({ real, digest }) => ({
+    path: `${m.to.real}${real.slice(m.from.real.length)}`,
+    folderId: m.to.folderId ?? '',
+    sha256: digest,
+  }));
+}
+async function theirsUnder(p: FileParts, root: string, ctx: ToolContext) {
+  const found: { real: string; digest: string }[] = [];
+  for (const real of filesUnder(root)) {
     const digest = await digestOf(real);
     const { labels } = knownOf(p, p.guard.zoneOf(real, ctx.runId), digest, ctx.runId);
-    const path = `${m.to.real}${real.slice(m.from.real.length)}`;
-    if (isFromOutside(labels)) found.push({ path, folderId: m.to.folderId ?? '', sha256: digest });
+    if (isFromOutside(labels)) found.push({ real, digest });
   }
   return found;
 }
@@ -380,13 +402,18 @@ export async function makeTrash(p: FileParts, args: TrashArgs, ctx: ToolContext)
     try {
       // The path was looked at a moment ago; a link put in its place since is not followed.
       await (await openReal(at.real, 0)).close();
-      const act = (): Promise<void> => p.toTrash(at.real, ctx.signal);
+      const { runId, signal, stopping } = ctx;
+      const stop = AbortSignal.any([signal, stopping]);
+      const [tree = '', bytes = 0] = [plan.trees[n], plan.bytes[n]];
+      const act = async (): Promise<void> => {
+        // A copy for Undo can take minutes, and so can those before this one.
+        await requireSame(at.real, tree);
+        requireNoStop(stop);
+        await p.toTrash(at.real, signal);
+      };
       if (at.folderId === undefined || !plan.isKept) await act();
       else {
-        const [tree = '', bytes = 0] = [plan.trees[n], plan.bytes[n]];
         const { folderId } = at;
-        const { runId, signal, stopping } = ctx;
-        const stop = AbortSignal.any([signal, stopping]);
         await p.kept.place({ kind: 'trash', runId, folderId, path: at.real, tree, bytes, stop }, act);
       }
       trashed.push(nameOf(at));

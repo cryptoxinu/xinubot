@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { type Stats, chmodSync, lstatSync, lutimesSync, readdirSync } from 'node:fs';
+import { type Stats, chmodSync, constants, lstatSync, lutimesSync, readdirSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { unlock } from '../../engine/workspace.ts';
@@ -46,14 +46,16 @@ function entriesOf(path: string): Entry[] {
   return [{ path, is }, ...inside];
 }
 
+/** `ditto` leaves out what network disks name `.nfs…` and `.afpDeleted…`, as its manual says. */
+const LEFT_OUT = /^\.(?:_|nfs|afpDeleted)/;
 /**
- * Whether a file named `._name` is among them or beside the first. They come out of a zip and off a USB disk. `ditto` takes
- * each for what belongs to `name`, and makes no file of it.
+ * Whether `ditto` would not copy all of them. A file named `._name`, out of a zip or off a USB disk, it takes for what
+ * belongs to `name`, also when it stands beside the first, and makes no file of it.
  */
-function hasSides(all: readonly Entry[], from: string): boolean {
+function leavesOut(all: readonly Entry[], from: string): boolean {
   const beside = join(dirname(from), `._${basename(from)}`);
   return (
-    all.some(({ path }) => basename(path).startsWith('._')) ||
+    all.some(({ path }) => LEFT_OUT.test(basename(path))) ||
     lstatSync(beside, { throwIfNoEntry: false }) !== undefined
   );
 }
@@ -79,7 +81,7 @@ export async function copyTree(from: string, to: string, stop?: AbortSignal): Pr
     requireNoStop(stop);
     const isMac = process.platform === 'darwin';
     // `cp` keeps those as they are, but it writes each byte again: its own way to share them leaves out the rules of access.
-    const isShared = isMac && !hasSides(all, from);
+    const isShared = isMac && !leavesOut(all, from);
     const { isOk, err } = await run(
       isShared ? ['/usr/bin/ditto', '--clone', from, to] : ['/bin/cp', '-a', from, to],
       stop,
@@ -88,7 +90,8 @@ export async function copyTree(from: string, to: string, stop?: AbortSignal): Pr
     if (!isOk && /no space left|quota exceeded/i.test(err))
       throw new XinuError('disk_low', 'the disk is full');
     if (!isOk) throw new Error('not copied');
-    if (isMac) await addWhatIsLeft(all, (path) => to + path.slice(from.length));
+    addWhatIsLeft(all, from, to);
+    if (isMac && all[0]?.is.isDirectory() === true) await addFlags(from, to);
   } catch (e) {
     await removeTree(to);
     const known = diskError(e);
@@ -100,18 +103,28 @@ export async function copyTree(from: string, to: string, stop?: AbortSignal): Pr
   }
 }
 
-/** The flags of the outermost folder, as "hidden", the times of links, and the right to run as somebody else. */
-async function addWhatIsLeft(all: readonly Entry[], at: (path: string) => string): Promise<void> {
+const kindOf = (is: Stats): number => is.mode & constants.S_IFMT;
+
+/**
+ * The times of links, and the right to run as somebody else. It goes by what is in the copy: where a link came into the
+ * place of a file or a folder meanwhile, a change of rights would go through it to something elsewhere.
+ */
+function addWhatIsLeft(all: readonly Entry[], from: string, to: string): void {
+  const before = new Map(all.map(({ path, is }) => [path.slice(from.length), is]));
   // What lies in a folder comes first, for the folder can be closed to changes.
-  for (const { path, is } of all.toReversed()) {
-    const now = lstatSync(at(path));
-    if (!is.isSymbolicLink() && now.mode !== is.mode) chmodSync(at(path), is.mode & 0o7777);
-    if (is.isSymbolicLink()) lutimesSync(at(path), is.atime, is.mtime);
+  for (const { path, is: now } of entriesOf(to).toReversed()) {
+    const is = before.get(path.slice(to.length));
+    if (is === undefined || kindOf(is) !== kindOf(now))
+      throw new XinuError('conflict', `${from} has changed meanwhile. Nothing was moved`);
+    if (now.isSymbolicLink()) lutimesSync(path, is.atime, is.mtime);
+    else if (now.mode !== is.mode) chmodSync(path, is.mode & 0o7777);
   }
-  const [root] = all;
-  if (root?.is.isDirectory() !== true) return;
-  const flags = (await run(['/usr/bin/stat', '-f', '%Of', root.path])).out.trim();
-  if (/^[0-7]*[1-7][0-7]*$/.test(flags)) await run(['/usr/bin/chflags', flags, at(root.path)]);
+}
+
+/** Those of the outermost folder, as "hidden", which `ditto` leaves behind. */
+async function addFlags(from: string, to: string): Promise<void> {
+  const flags = (await run(['/usr/bin/stat', '-f', '%Of', from])).out.trim();
+  if (/^[0-7]*[1-7][0-7]*$/.test(flags)) await run(['/usr/bin/chflags', flags, to]);
 }
 
 /** Takes such a copy away, though its flags or rights say that nobody may. */

@@ -42,6 +42,13 @@ export async function treeDigest(root: string, mostMs = MOST_MS): Promise<string
   return whole.digest('hex');
 }
 
+/** Throws when it is not the same any more as when that digest was made, or when a part of its path has become a link. */
+export async function requireSame(path: string, digest: string): Promise<void> {
+  await (await openReal(path, constants.O_RDONLY)).close();
+  if ((await treeDigest(path)) !== digest)
+    throw new XinuError('conflict', `${path} has changed meanwhile. Nothing was moved`);
+}
+
 /** Of a plain file, however large it is. */
 export async function digestOf(path: string, inTime: () => void = () => undefined): Promise<string> {
   const file = await openReal(path, constants.O_RDONLY);

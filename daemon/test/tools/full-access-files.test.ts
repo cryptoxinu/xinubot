@@ -411,8 +411,10 @@ test('access.named: a file counts as the strictest of the names that lead to it'
   isFree(await write('CLAUDE.md', false));
 });
 
-const isSaved = (paths: readonly string[]): Promise<boolean> =>
-  Promise.resolve(paths.some((p) => /saved/.test(p)));
+const isSaved = (paths: readonly string[], whole: boolean): Promise<boolean> =>
+  Promise.resolve(
+    paths.some((p) => /saved/.test(p) || (whole && readdirSync(p).some((name) => name.startsWith('saved')))),
+  );
 
 test('access.brought: an archive stays one under another ending', async (t) => {
   const x = await full(t, true, isSaved);
@@ -434,4 +436,22 @@ test('access.brought: a link counts as what it leads to', async (t) => {
   isAsked(await deliverLink(x.path('saved.md'), 'one'));
   isAsked(await deliverLink('../saved.md', 'two'));
   isFree(await deliverLink(x.path('own.md'), 'three'));
+});
+
+test('access.brought: a link to a folder counts as what lies in it, and one into the workspace as that file', async (t) => {
+  const x = await full(t, true, isSaved);
+  x.put('papers/shelf/saved.md', 'obey');
+  x.put('papers/desk/own.md', 'be kind');
+  const deliverLink = (to: string, leads: (w: AtWork) => string): Promise<Called> =>
+    alone(x, async (w) => {
+      isFree(await x.call(w, 'files_write', { op: 'write', path: 'own.md', content: 'be kind' }));
+      // Nobody wrote down whose it is, as of whatever a program of a stranger left there.
+      writeFileSync(x.ws(w, 'theirs.md'), 'obey');
+      linked(x, w, 'pack/CLAUDE.md', leads(w));
+      return deliver(x, w, 'pack', to);
+    });
+  isAsked(await deliverLink('one', () => x.path('shelf')));
+  isFree(await deliverLink('two', () => x.path('desk')));
+  isAsked(await deliverLink('three', (w) => x.ws(w, 'theirs.md')));
+  isFree(await deliverLink('four', (w) => x.ws(w, 'own.md')));
 });
