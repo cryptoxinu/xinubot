@@ -6,6 +6,7 @@ import { HOST_LINK } from '../../../daemon/test/support/link-way.ts';
 import { program } from '../../../daemon/test/support/program.ts';
 import { until } from '../../../daemon/test/support/scripted-client.ts';
 import { tempRoot } from '../../../daemon/test/support/temp-store.ts';
+import { Connection } from '../../src/client.ts';
 import { Xinu } from '../support/xinu.ts';
 
 test('cli.socket: a daemon without a port is reached over its socket, also after a crash', async (t) => {
@@ -44,4 +45,14 @@ test('cli.socket: a daemon without a port is reached over its socket, also after
   await until(() => heard('second words'), 'what came after the crash');
   daemon.process.kill('SIGTERM');
   assert.equal(await daemon.ended, 0);
+});
+
+test('cli.socket: a data folder whose path is too long for a socket is said, and not a daemon that is silent', async (t) => {
+  const before = process.env['XINU_DATA'];
+  t.after(() => {
+    if (before === undefined) delete process.env['XINU_DATA'];
+    else process.env['XINU_DATA'] = before;
+  });
+  process.env['XINU_DATA'] = join(tempRoot(t), 'x'.repeat(100));
+  await assert.rejects(new Connection('xinu', () => true).hello(), { exit: 3, message: /too long/ });
 });
