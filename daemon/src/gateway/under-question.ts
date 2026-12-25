@@ -9,8 +9,10 @@ import type { RouteInput } from '../routes.ts';
  * - `own`: it is about the device itself, or nothing of it stays.
  * - `named`: no code takes it back, so it is noted with the device, and the card says it.
  * - `refused`: it waits for the owner's word.
+ * - `kept`: the same, for what a bot reads later in every talk. One that was paired at Xinu Host waits for nothing, so
+ *   what it wrote there is noted for the card.
  */
-export type Way = 'back' | 'own' | 'named' | 'refused';
+export type Way = 'back' | 'own' | 'named' | 'refused' | 'kept';
 
 /** These come before a device is known, or from a service. */
 type Unpaired = 'POST /pair/complete' | 'POST /hello' | 'POST /pair/successor' | 'POST /hooks/{hook}';
@@ -47,10 +49,10 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /resume': 'refused',
   'POST /prices': 'refused',
   // Bots, their files and what is proposed.
-  'POST /bots/{slug}/files': 'named',
+  'POST /bots/{slug}/files': 'kept',
   'POST /bots/{slug}/archive': 'named',
   'DELETE /bots/{slug}': 'refused',
-  'POST /home/file': 'named',
+  'POST /home/file': 'kept',
   'POST /home/revert': 'refused',
   'POST /imports': 'refused',
   'DELETE /extensions/{id}': 'refused',
@@ -61,7 +63,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /models/everyone/apply': 'back',
   'POST /models/everyone/undo': 'named',
   // What is known.
-  'POST /memory/facts': 'back',
+  'POST /memory/facts': 'kept',
   'POST /memory/audience': 'back',
   'POST /memory/forget': 'named',
   'POST /memory/purge': 'refused',
@@ -135,7 +137,9 @@ export interface Deed {
 /** The deed in an answered request. Null: there is nothing to say of it later. */
 export function deedOf(route: RouteId, q: RouteInput, response: Json): Deed | null {
   const way = wayOf(route);
-  if (way !== 'back' && way !== 'named') return null;
+  if (way !== 'back' && way !== 'named' && way !== 'kept') return null;
+  // It notes for itself, before the value goes, and whether that waits aside.
+  if (route === 'POST /secrets/{name}') return null;
   const [body, said] = [q.body, response] as (JsonObject | null)[];
   const text = (v: Json | undefined): string => (typeof v === 'string' ? v : '');
   const what = ((): string => {

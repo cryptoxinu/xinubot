@@ -471,6 +471,8 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "EnrolRequest": EnrolRequest.self,
   "EnrolAnswer": EnrolAnswer.self,
   "DropApprovalRequest": DropApprovalRequest.self,
+  "RevokeRequest": RevokeRequest.self,
+  "WhoseDevice": WhoseDevice.self,
   "HouseActRequest": HouseActRequest.self,
   "HouseActOutcome": HouseActOutcome.self,
   "HouseActAnswer": HouseActAnswer.self,

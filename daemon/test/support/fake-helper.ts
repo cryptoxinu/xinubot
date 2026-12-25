@@ -23,7 +23,11 @@ import { FakeVault, VaultRefusal } from './fake-vault.ts';
 import { type HelperTransport, streamTransport } from '../../src/helper/transport.ts';
 import { swapFiles } from './swap-files.ts';
 
-type Fixture = Json | { error: ErrorCode; details?: JsonObject } | ((params: Json) => Json | Promise<Json>);
+type Fixture =
+  | Json
+  | { error: ErrorCode; details?: JsonObject }
+  /** Undefined: this time it answers as it does without one. */
+  | ((params: Json) => Json | undefined | Promise<Json | undefined>);
 export type FixtureMap = Partial<Record<HelperMethod, Fixture>>;
 export type SwitchMap = Record<string, boolean>;
 export type PermissionMap = Record<string, HealthResult['namespaces'][number]['permission']>;

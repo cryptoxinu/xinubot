@@ -1666,6 +1666,25 @@
         "hostInstalled": { "type": "boolean" }
       }
     },
+    "RevokeRequest": {
+      "description": "`about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "about": { "type": "array", "items": { "$ref": "#/$defs/WhoseDevice" }, "maxItems": 64 }
+      }
+    },
+    "WhoseDevice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId", "is"],
+      "properties": {
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "is": { "type": "string", "enum": ["mine", "not_me", "later"] }
+      }
+    },
     "HouseActRequest": {
       "description": "tTap is the time of the tap by the clock of the phone.",
       "type": "object",
@@ -2441,7 +2460,7 @@
     "POST /devices/{id}/revoke": {
       "auth": "device",
       "mutation": true,
-      "request": { "$ref": "#/$defs/Operation" },
+      "request": { "$ref": "#/$defs/RevokeRequest" },
       "response": { "x-json": true }
     },
     "POST /devices/{id}/drop-approval": {
