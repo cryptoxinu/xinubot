@@ -15,7 +15,6 @@ struct Composer: View {
   let kept: CGFloat
   let openThread: (ThreadId) -> Void
   let didSend: () -> Void
-  @State private var isFocused = false
   @State private var sent = 0
   @State private var isUnderDrop = false
   @Environment(\.dynamicTypeSize) private var textSize
@@ -69,7 +68,7 @@ struct Composer: View {
       if !model.attachments.isEmpty || model.attaching > 0 { AttachmentRow(model: model) }
       HStack(alignment: .bottom, spacing: Space.xs) {
         EntryView(
-          text: $model.text, isFocused: $isFocused, label: String(localized: "Ask \(botName)"),
+          text: $model.text, label: String(localized: "Ask \(botName)"),
           maxLines: Size.fieldLines, onChange: model.edited, onSubmit: send, onFiles: take
         )
         .overlay(alignment: .topLeading) {

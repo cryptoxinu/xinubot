@@ -17,7 +17,6 @@ public struct TextChange: Equatable, Sendable {
 /// A growing text field that tells typed text from pasted text. SwiftUI's own field reports only the result.
 public struct EntryView {
   @Binding var text: String
-  @Binding var isFocused: Bool
   let label: String
   let maxLines: Int
   let onChange: (TextChange) -> Void
@@ -27,17 +26,26 @@ public struct EntryView {
   let onFiles: ([NSItemProvider]) -> Void
 
   public init(
-    text: Binding<String>, isFocused: Binding<Bool>, label: String, maxLines: Int = 8,
+    text: Binding<String>, label: String, maxLines: Int = 8,
     onChange: @escaping (TextChange) -> Void, onSubmit: @escaping () -> Void,
     onFiles: @escaping ([NSItemProvider]) -> Void = { _ in }
   ) {
     _text = text
-    _isFocused = isFocused
     self.label = label
     self.maxLines = maxLines
     self.onChange = onChange
     self.onSubmit = onSubmit
     self.onFiles = onFiles
+  }
+}
+
+extension EntryView.Coordinator {
+  /// Before SwiftUI takes the new text, it finishes what was waiting to be drawn, and that still has the old one. The
+  /// field would put it over the key that was just typed.
+  fileprivate func tell(_ text: String) {
+    isTelling = true
+    defer { isTelling = false }
+    parent.text = text
   }
 }
 
@@ -67,12 +75,8 @@ public struct EntryView {
 
     public func updateUIView(_ view: EntryTextView, context: Context) {
       context.coordinator.parent = self
+      guard !context.coordinator.isTelling else { return }
       if view.text != text, view.markedTextRange == nil { view.text = text }
-      if isFocused, !view.isFirstResponder, view.window != nil {
-        view.becomeFirstResponder()
-      } else if !isFocused, view.isFirstResponder {
-        view.resignFirstResponder()
-      }
     }
 
     public func sizeThatFits(
@@ -92,6 +96,7 @@ public struct EntryView {
     @MainActor
     public final class Coordinator: NSObject, UITextViewDelegate, UITextPasteDelegate {
       var parent: EntryView
+      fileprivate var isTelling = false
       private var pasting = false
 
       init(_ parent: EntryView) { self.parent = parent }
@@ -103,15 +108,7 @@ public struct EntryView {
         return true
       }
 
-      public func textViewDidChange(_ view: UITextView) { parent.text = view.text }
-
-      public func textViewDidBeginEditing(_ view: UITextView) {
-        if !parent.isFocused { parent.isFocused = true }
-      }
-
-      public func textViewDidEndEditing(_ view: UITextView) {
-        if parent.isFocused { parent.isFocused = false }
-      }
+      public func textViewDidChange(_ view: UITextView) { tell(view.text) }
 
       /// Every paste and drop ends here, so nothing pasted can pass for typed.
       public func textPasteConfigurationSupporting(
@@ -130,7 +127,7 @@ public struct EntryView {
         view.textStorage.replaceCharacters(
           in: NSRange(location: start, length: length),
           with: NSAttributedString(string: text, attributes: view.typingAttributes))
-        parent.text = view.text
+        tell(view.text)
         let end =
           view.position(from: view.beginningOfDocument, offset: start + text.utf16.count)
           ?? view.endOfDocument
@@ -196,10 +193,8 @@ public struct EntryView {
     public func updateNSView(_ scroll: NSScrollView, context: Context) {
       context.coordinator.parent = self
       guard let view = scroll.documentView as? EntryTextView else { return }
+      guard !context.coordinator.isTelling else { return }
       if view.string != text, !view.hasMarkedText() { view.string = text }
-      if isFocused, let window = view.window, window.firstResponder !== view {
-        window.makeFirstResponder(view)
-      }
     }
 
     public func sizeThatFits(
@@ -219,6 +214,7 @@ public struct EntryView {
     @MainActor
     public final class Coordinator: NSObject, NSTextViewDelegate {
       var parent: EntryView
+      fileprivate var isTelling = false
 
       init(_ parent: EntryView) { self.parent = parent }
 
@@ -233,11 +229,8 @@ public struct EntryView {
 
       public func textDidChange(_ notification: Notification) {
         guard let view = notification.object as? NSTextView else { return }
-        parent.text = view.string
+        tell(view.string)
       }
-
-      public func textDidBeginEditing(_ notification: Notification) { parent.isFocused = true }
-      public func textDidEndEditing(_ notification: Notification) { parent.isFocused = false }
     }
   }
 
