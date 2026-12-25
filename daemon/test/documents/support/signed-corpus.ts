@@ -137,6 +137,7 @@ const WORDS: Words[] = [
     ],
   ],
   ['a logo above an empty line', 'cannot tell', [inPara(picture('logo')), 'Signature: ____________']],
+  ['one word and what they are', 'cannot tell', ['Signature: Mark, Tenant']],
   ['a name that ends as a word does', 'cannot tell', ['Signature: Mark Fleming']],
   ['a word that a list may not know', 'cannot tell', ['Signature: Zirkumflex']],
   ['a picture that is called so', 'cannot tell', [inPara(picture('ink', 'my signature.png'))]],

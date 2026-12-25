@@ -143,7 +143,9 @@ function saysNothing(text: string): boolean {
   const kinds = words.map(kindOfWord);
   // `Will Follow` says what is to come. `Mark Fleming` and `A. Kunde` may be somebody.
   const isSaid = words.some((w, i) => kinds[i] === 'word' && w.replaceAll(/\P{L}/gu, '').length > 1);
-  if (isSaid && !kinds.includes('name')) return true;
+  // `Mark, Tenant` is somebody and what they are.
+  const isWithRole = kinds[0] === 'either' && isAskedOf(words.slice(1).join(' '));
+  if (isSaid && !isWithRole && !kinds.includes('name')) return true;
   const said = kinds.filter((k) => k === 'word' || k === 'ending').length;
   return said === words.length || (words.length > 4 && said > 0);
 }
