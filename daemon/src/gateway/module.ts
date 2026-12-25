@@ -141,6 +141,14 @@ export function gatewayModule(o: {
       const intake = new Intake({
         ...{ helper: () => host.optional('helper'), store: () => host.store, clock: host.clock },
         ...{ redactor: () => host.port('redactor'), log: () => host.log },
+        itemOfTask: (r, at) => host.optional('tasks')?.itemToChange(r, at) ?? null,
+        names: (r, thread) => [
+          ...(host
+            .optional('botList')
+            ?.list(r)
+            .map((b) => b.name) ?? []),
+          ...(host.optional('tasks')?.titles(r, thread) ?? []),
+        ],
         ...(o.recognise === undefined ? {} : { recognise: o.recognise }),
       });
       const files = new FileIntake({ host: h, intake });

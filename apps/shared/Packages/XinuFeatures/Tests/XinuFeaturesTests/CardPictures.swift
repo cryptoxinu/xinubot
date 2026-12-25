@@ -87,6 +87,17 @@ import XinuProtocol
       ])
   }
 
+  @Test(arguments: Self.sizes) func whatWasDoneAtHome(size: DynamicTypeSize) {
+    let until = Self.now.millis + 600_000
+    expectAlike(
+      "house", size,
+      [
+        Shown(body: Samples.house(until: until)),
+        Shown(body: Samples.house(until: until, ask: Samples.askDo)),
+        Shown(body: Samples.house(until: until, ask: Samples.askWhich)),
+      ])
+  }
+
   @Test(arguments: Self.sizes) func whatTheAppSays(size: DynamicTypeSize) {
     expectAlike(
       "said", size, [Shown(body: Samples.notice()), Shown(body: Samples.proposal())])

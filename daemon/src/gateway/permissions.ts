@@ -55,6 +55,15 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /setup': 'read',
   'GET /tasks': 'read',
   'POST /tasks/{id}/cancel': 'write',
+  'GET /tasks/{bot}': 'read',
+  'GET /tasks/{bot}/{name}': 'read',
+  // Each makes a bot do less, or brings back what the owner said: the device key is enough (R-387).
+  'DELETE /tasks/{bot}/{name}': 'write',
+  'POST /tasks/{bot}/{name}/undo': 'write',
+  'POST /tasks/{bot}/{name}/bring-back': 'write',
+  'DELETE /tasks/{bot}/{name}/lines/{id}': 'write',
+  'POST /rules/{bot}/undo': 'write',
+  'POST /rules/{bot}/apply': 'write',
   'GET /bots': 'read',
   'GET /bots/{slug}': 'read',
   'POST /bots/{slug}/files': 'write',
@@ -131,6 +140,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /secrets/{name}': 'write',
   // Each rewrites or removes what the owner said, so it is a tap in an app.
   'POST /vault/items/{id}/put-back': 'write',
+  'POST /vault/items/{id}/use': 'write',
   'POST /vault/items/{id}/forget': 'write',
   'POST /vault/save': 'write',
   'GET /devices': 'read',

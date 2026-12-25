@@ -687,14 +687,16 @@ public struct SteerRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// The lane that owns the card kind fixes the form of answer.
+/// The lane that owns the card kind fixes the form of answer. until: the latest time at which it may be taken, by the clock of the daemon. After it the answer is refused with house_too_late.
 public struct CardAnswerRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var answer: JSONValue
+  public var until: Millis?
 
-  public init(clientOpId: ClientOpId, answer: JSONValue) {
+  public init(clientOpId: ClientOpId, answer: JSONValue, until: Millis? = nil) {
     self.clientOpId = clientOpId
     self.answer = answer
+    self.until = until
   }
 }
 
@@ -1494,6 +1496,256 @@ public struct AddFactAnswer: Codable, Sendable, Equatable {
       case .unknown(let value): value
       }
     }
+  }
+}
+
+/// name: the id of the task, which an app passes on and never shows. line: what it does, in one sentence made by code. used: how many runs have followed it.
+public struct TaskRow: Codable, Sendable, Equatable {
+  public var name: Slug
+  public var title: String
+  public var when: String
+  public var line: String
+  public var used: Int
+  public var madeBy: MadeBy
+  public var space: Slug
+  public var lastUsedAt: Millis?
+
+  public init(name: Slug, title: String, when: String, line: String, used: Int, madeBy: MadeBy, space: Slug, lastUsedAt: Millis? = nil) {
+    self.name = name
+    self.title = title
+    self.when = when
+    self.line = line
+    self.used = used
+    self.madeBy = madeBy
+    self.space = space
+    self.lastUsedAt = lastUsedAt
+  }
+
+  public enum MadeBy: OpenEnum {
+    case owner
+    case bot
+    case unknown(String)
+
+    public static let known: [Self] = [.owner, .bot]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "owner": self = .owner
+      case "bot": self = .bot
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .owner: "owner"
+      case .bot: "bot"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// What a bot can do, in the words of the owner turned to the bot's voice by code.
+public struct TaskList: Codable, Sendable, Equatable {
+  public var bot: Slug
+  public var tasks: [TaskRow]
+
+  public init(bot: Slug, tasks: [TaskRow]) {
+    self.bot = bot
+    self.tasks = tasks
+  }
+}
+
+/// addedAt: when it came in, for a line that was not there at first.
+public struct TaskLine: Codable, Sendable, Equatable {
+  public var id: String
+  public var part: Part
+  public var text: String
+  public var addedAt: Millis?
+
+  public init(id: String, part: Part, text: String, addedAt: Millis? = nil) {
+    self.id = id
+    self.part = part
+    self.text = text
+    self.addedAt = addedAt
+  }
+
+  public enum Part: OpenEnum {
+    case `where`
+    case step
+    case rule
+    case asks
+    case unknown(String)
+
+    public static let known: [Self] = [.`where`, .step, .rule, .asks]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "where": self = .`where`
+      case "step": self = .step
+      case "rule": self = .rule
+      case "asks": self = .asks
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .`where`: "where"
+      case .step: "step"
+      case .rule: "rule"
+      case .asks: "asks"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// what: what this version changed, in a few words made by code.
+public struct TaskEarlier: Codable, Sendable, Equatable {
+  public var version: String
+  public var at: Millis
+  public var by: By
+  public var what: String
+
+  public init(version: String, at: Millis, by: By, what: String) {
+    self.version = version
+    self.at = at
+    self.by = by
+    self.what = what
+  }
+
+  public enum By: OpenEnum {
+    case owner
+    case bot
+    case unknown(String)
+
+    public static let known: [Self] = [.owner, .bot]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "owner": self = .owner
+      case "bot": self = .bot
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .owner: "owner"
+      case .bot: "bot"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct TaskNote: Codable, Sendable, Equatable {
+  public var bot: Slug
+  public var name: Slug
+  public var title: String
+  public var when: String
+  public var version: String
+  public var madeBy: MadeBy
+  public var learntAt: Millis
+  public var used: Int
+  public var lastUsedAt: Millis?
+  public var lines: [TaskLine]
+  public var earlier: [TaskEarlier]
+
+  public init(bot: Slug, name: Slug, title: String, when: String, version: String, madeBy: MadeBy, learntAt: Millis, used: Int, lastUsedAt: Millis? = nil, lines: [TaskLine], earlier: [TaskEarlier]) {
+    self.bot = bot
+    self.name = name
+    self.title = title
+    self.when = when
+    self.version = version
+    self.madeBy = madeBy
+    self.learntAt = learntAt
+    self.used = used
+    self.lastUsedAt = lastUsedAt
+    self.lines = lines
+    self.earlier = earlier
+  }
+
+  public enum MadeBy: OpenEnum {
+    case owner
+    case bot
+    case unknown(String)
+
+    public static let known: [Self] = [.owner, .bot]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "owner": self = .owner
+      case "bot": self = .bot
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .owner: "owner"
+      case .bot: "bot"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// version: the change to take back. Without it, the last one.
+public struct TaskUndoRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var version: String?
+
+  public init(clientOpId: ClientOpId, version: String? = nil) {
+    self.clientOpId = clientOpId
+    self.version = version
+  }
+}
+
+public struct TaskBringBackRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var version: String
+
+  public init(clientOpId: ClientOpId, version: String) {
+    self.clientOpId = clientOpId
+    self.version = version
+  }
+}
+
+/// version: the change of a rule for one bot or for all of them that is taken back.
+public struct RulesUndoRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var version: String
+
+  public init(clientOpId: ClientOpId, version: String) {
+    self.clientOpId = clientOpId
+    self.version = version
+  }
+}
+
+/// version: the change that brought a rule for all bots. messageId: the owner's message that said it, from the receipt kept_own.
+public struct RulesApplyRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var version: String
+  public var messageId: MessageId
+
+  public init(clientOpId: ClientOpId, version: String, messageId: MessageId) {
+    self.clientOpId = clientOpId
+    self.version = version
+    self.messageId = messageId
+  }
+}
+
+/// version is the new change. gone: the task is there no more.
+public struct TaskChangeAnswer: Codable, Sendable, Equatable {
+  public var version: String
+  public var gone: Bool
+
+  public init(version: String, gone: Bool) {
+    self.version = version
+    self.gone = gone
   }
 }
 
@@ -3548,8 +3800,36 @@ public struct PushRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// Where the value stood. The answer never holds it: the message comes back with its event.
+/// Where the value stood. The answer never holds it: the message comes back with its event. valueOnly: only the newer value goes, the one before it holds again, and the message stays as it is.
 public struct VaultPutBackRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var messageId: MessageId?
+  public var cardId: CardId?
+  public var valueOnly: Bool?
+
+  public init(clientOpId: ClientOpId, messageId: MessageId? = nil, cardId: CardId? = nil, valueOnly: Bool? = nil) {
+    self.clientOpId = clientOpId
+    self.messageId = messageId
+    self.cardId = cardId
+    self.valueOnly = valueOnly
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case clientOpId, messageId, cardId, valueOnly
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
+    self.messageId = try values.decodeIfPresent(MessageId.self, forKey: .messageId)
+    self.cardId = try values.decodeIfPresent(CardId.self, forKey: .cardId)
+    self.valueOnly = try values.decodeIfPresent(Bool.self, forKey: .valueOnly)
+    try decoder.require([self.messageId != nil, self.cardId != nil].count { $0 } == 1, "not exactly one of messageId, cardId")
+  }
+}
+
+/// "Use this one": the value that other people's words in this message or card gave for the item takes the place of the owner's own.
+public struct VaultUseRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var messageId: MessageId?
   public var cardId: CardId?
@@ -3986,7 +4266,7 @@ public struct WhoseDevice: Codable, Sendable, Equatable {
   }
 }
 
-/// tTap is the time of the tap by the clock of the phone.
+/// tTap is the time of the tap and until the latest time at which it may be done, both by the clock of the daemon as the app knows it from the pings of the stream. After until it is refused with house_too_late.
 public struct HouseActRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var ability: HouseAbility
@@ -3994,18 +4274,20 @@ public struct HouseActRequest: Codable, Sendable, Equatable {
   public var part: PartId?
   public var group: HouseGroupId?
   public var tTap: Millis?
+  public var until: Millis?
 
-  public init(clientOpId: ClientOpId, ability: HouseAbility, value: JSONValue, part: PartId? = nil, group: HouseGroupId? = nil, tTap: Millis? = nil) {
+  public init(clientOpId: ClientOpId, ability: HouseAbility, value: JSONValue, part: PartId? = nil, group: HouseGroupId? = nil, tTap: Millis? = nil, until: Millis? = nil) {
     self.clientOpId = clientOpId
     self.ability = ability
     self.value = value
     self.part = part
     self.group = group
     self.tTap = tTap
+    self.until = until
   }
 
   private enum CodingKeys: String, CodingKey {
-    case clientOpId, ability, value, part, group, tTap
+    case clientOpId, ability, value, part, group, tTap, until
   }
 
   public init(from decoder: any Decoder) throws {
@@ -4016,6 +4298,7 @@ public struct HouseActRequest: Codable, Sendable, Equatable {
     self.part = try values.decodeIfPresent(PartId.self, forKey: .part)
     self.group = try values.decodeIfPresent(HouseGroupId.self, forKey: .group)
     self.tTap = try values.decodeIfPresent(Millis.self, forKey: .tTap)
+    self.until = try values.decodeIfPresent(Millis.self, forKey: .until)
     try decoder.require([self.part != nil, self.group != nil].count { $0 } == 1, "not exactly one of part, group")
   }
 }
@@ -4097,11 +4380,14 @@ public struct HouseReadRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// asOf: the time of the house at which part is so, in the same order as that of GET /house and house.now.
 public struct HouseReadAnswer: Codable, Sendable, Equatable {
   public var part: HousePart
+  public var asOf: Millis
 
-  public init(part: HousePart) {
+  public init(part: HousePart, asOf: Millis) {
     self.part = part
+    self.asOf = asOf
   }
 }
 
@@ -4365,6 +4651,14 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/memory/forget", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/memory/audience", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/memory/facts", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/tasks/{bot}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/tasks/{bot}/{name}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "DELETE", path: "/tasks/{bot}/{name}", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/tasks/{bot}/{name}/undo", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/tasks/{bot}/{name}/bring-back", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "DELETE", path: "/tasks/{bot}/{name}/lines/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/rules/{bot}/undo", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/rules/{bot}/apply", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/memory/purge", auth: .device, approvalKey: ["purge"], mutation: true, transient: false),
     Route(method: "GET", path: "/entities", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/entities/{id}/merge", auth: .device, approvalKey: nil, mutation: true, transient: false),
@@ -4415,6 +4709,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/push/register", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "WS", path: "/computer/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/vault/items/{id}/put-back", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/vault/items/{id}/use", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/vault/items/{id}/forget", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/vault/save", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/secrets/{name}", auth: .device, approvalKey: nil, mutation: true, transient: false),

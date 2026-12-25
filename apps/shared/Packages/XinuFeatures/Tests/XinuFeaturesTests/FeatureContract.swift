@@ -23,7 +23,7 @@ import XinuCards
   @Test func theListIsRight() {
     let catalog = Catalog(registrations)
     #expect(catalog.problems.isEmpty)
-    #expect(catalog.kinds.count == 15)
+    #expect(catalog.kinds.count == 16)
     #expect(!catalog.kinds.contains("digest"))
   }
 

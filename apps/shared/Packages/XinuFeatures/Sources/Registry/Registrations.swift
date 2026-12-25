@@ -16,6 +16,7 @@ public let registrations: [Registration] = [
   .card(ProposalModule.self),
   .card(GrantRenewalModule.self),
   .card(NoticeModule.self),
+  .card(HouseModule.self),
   .card(MandateModule.self),
   .card(ReminderModule.self),
   .surface(MandatesSurface.self),
@@ -23,4 +24,5 @@ public let registrations: [Registration] = [
   .part(SignInPart.self),
   .part(ConnectorPart.self),
   .surface(ConnectionsSurface.self),
+  .surface(CanDoSurface.self),
 ]

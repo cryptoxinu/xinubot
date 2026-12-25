@@ -27,6 +27,11 @@ const OF: Readonly<Record<string, readonly [Ref | 'threadId', string]>> = {
     `SELECT t.id FROM automations a JOIN threads t ON t.id IN (a.origin_thread, a.thread_id)
      WHERE 'aut:' || a.bot || '/' || a.slug = ? ORDER BY t.private_to IS NULL LIMIT 1`,
   ],
+  'tgt:': [
+    'messageId',
+    "SELECT message_id AS id FROM taught WHERE 'tgt:' || message_id || ':' || from_at = ?",
+  ],
+  trn_: ['runId', 'SELECT run_id AS id FROM task_runs WHERE id = ?'],
   'kpt:': ['runId', "SELECT run_id AS id FROM kept_files WHERE 'kpt:' || id = ?"],
   vw_: ['threadId', 'SELECT thread_id AS id FROM views WHERE id = ?'],
   'vwr:': [

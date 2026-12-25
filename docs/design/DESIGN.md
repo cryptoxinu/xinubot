@@ -255,6 +255,10 @@ eight circles of radius 3.5 on a ring of radius 8.1, turned 22.5°) in `seal`, w
 It stands beside "Xinu Bot" on a signed sheet and beside "Needs you" on the card that points to one. A bot has no
 symbols at all, so it has nothing to imitate it with.
 
+**The app's icon** is a bot and not the mark: the egg in `tomato`, 11.6 times its box, turned 20° and cut by the lower
+left corner of a white tile, its eyes at 1.5. In dark mode the system's own dark ground stands behind it, and the tinted
+one is white on black. No violet and no rosette, so that the mark keeps its one meaning. The drawings are in `app-icon`.
+
 ## 9. Parts, iPhone
 
 Every part that can be tapped has a target of at least 44 by 44, also where it is drawn smaller (a 36 pill, a 34

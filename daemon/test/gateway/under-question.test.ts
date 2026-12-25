@@ -35,6 +35,7 @@ test('under_question.table: each route that changes something has its way while 
     'POST /home/file',
     'POST /memory/facts',
     'POST /reminders/{bot}/{slug}/state',
+    'POST /rules/{bot}/apply',
   ]);
   for (const id of [
     'POST /limits/raise',

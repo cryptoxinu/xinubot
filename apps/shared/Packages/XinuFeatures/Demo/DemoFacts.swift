@@ -46,6 +46,7 @@
         ("sheets", decisions.count { $0.selection != nil }),
         ("answers", seen.count { $0.path.hasSuffix("/answer") || $0.path.hasSuffix("/resolve") }),
         ("cancels", seen.count { $0.path.hasSuffix("/cancel") }),
+        ("house", seen.count { $0.path.hasPrefix("/house/") }),
         ("cuts", await demo.daemon.cuts), ("missing", missing), ("doubled", doubled),
         ("requests", seen.count), ("repeated", nonces.count - Set(nonces).count),
         ("strayed", await demo.daemon.strayed),
