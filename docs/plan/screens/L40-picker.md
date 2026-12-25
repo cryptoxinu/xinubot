@@ -71,9 +71,13 @@ those in use.
 - *A key:* one secret field and one button, "Hand it to my Mac". The key goes from the app to the Mac and is not kept by
   the app. Then "The key works" with the models that it opens, whether the company trains on what it is sent, and for which
   spaces it is; one signature allows them all. Nobody is asked which model does what: that is Automatic.
-- *A plan:* `PlanDoor.state` says the step, and the page shows one thing for each: being installed, a button "Sign in" that
-  opens the vendor's page, a code to type there with "Copy", waiting, signed in, or lost with the reason. A plan that can
-  only be used in talks that the owner begins says so in one line.
+- *A plan:* one page for every vendor, drawn from its `PlanDoor`. First the program ("Getting ready", or why it could not be
+  put in place), then the sign-in: a button "Sign in"; while it waits the address as a button and the one-time code in large
+  letters with "Copy", and "Give up"; then "Signed in", the plan and the masked address; or lost since when, with "Sign in
+  again". After it the one question about training, in the words of the door and with the exact place of the setting, and
+  one signature. Until that is given only public things go there, and the row says so.
+- *What a plan is for:* one line, "Answers when you write. Timers and routines use another way." What is left of it are the
+  numbers of its own program: "62 % left, full again at 18:00". The line of an OpenAI plan adds "shared with ChatGPT".
 - *State:* working, at its limit until, needs a new sign-in, paused, the address does not answer.
 - *Take away:* at the end of a sign-in, in the words "Take this sign-in away". It asks once, says which bots chose one of
   its models, and holds at once.

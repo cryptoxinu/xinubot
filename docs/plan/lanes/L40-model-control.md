@@ -109,14 +109,22 @@ decide(f: Facts, all: readonly Candidate[], first: string | null): { chain: Mode
 the store. The registry `registerPlanDoor(door: PlanDoor)` is filled by L39 and L32:
 
 ```ts
+type PlanSignIn =
+  | { step: 'signed_out' } | { step: 'signed_in'; plan?: string; email?: string }        // the address masked
+  | { step: 'waiting'; verificationUrl?: string; userCode?: string; command?: string }   // opened on any device
+  | { step: 'lost'; since: number } | { step: 'failed'; reason: string };
 interface PlanDoor {
   runtime: PlanRuntime;
-  state(r: Reader, profile: string | null): { step: 'absent' | 'installing' | 'signed_out' | 'signing_in' | 'ready' | 'lost';
-    says?: string; url?: string; code?: string; until?: number };
-  begin(profile: string): Promise<void>;     // installs if need be, then starts the sign-in; `state` tells the rest
-  stop(profile: string): Promise<void>;      // gives up a sign-in that is under way
+  /** The program of the vendor, whoever is signed in. */
+  program(): { step: 'not_installed' | 'installing' | 'ready' | 'failed'; reason?: string };
+  signIn(profile: string): PlanSignIn;
+  start(profile: string): Promise<void>;     // installs if need be; the state is read again afterwards
+  cancel(profile: string): Promise<void>;    // gives up one that waits
   signOut(profile: string): Promise<void>;
-  models(profile: string): Promise<ConfiguredModel[]>;   // what the plan offers now, by its own program
+  models(profile: string): { id: string; name?: string; description?: string; isDefault?: boolean; efforts: Effort[];
+    takesImages: boolean; contextTokens?: number; maxOutputTokens?: number }[];
+  room(profile: string): { usedPct: number; fullAgainAt?: number } | null;   // null: the program has not said
+  training: { ask: string; where: string };  // what the owner confirms before private content goes there, and where it is set
 }
 ```
 

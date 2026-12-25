@@ -7089,8 +7089,11 @@ signed entry of a space, the spending limits, the hops between sign-ins.
 the key alone; Ambient's address is known (`daemon/data/vendor-models.json`) and can be changed; any other compatible
 endpoint needs its address. A key goes by `POST /secrets/{name}`, never through a model or a talk. A plan is opened by its
 vendor's own program: each program registers one `PlanDoor` (state, begin, stop, sign out, models), and the page draws
-what it says, so the Claude plan (L39) and the OpenAI plan (L32) need no page of their own. Taking a sign-in away stops
-its use at once and deletes its key; what it cost stays counted.
+what it says, so the Claude plan (L39) and the OpenAI plan (L32) need no page of their own. A plan answers only a message
+that the owner has just written: for a timer, a routine, a watcher or a part handed on Automatic takes another way that is
+allowed, and the line says so. Before anything private goes to a plan the owner confirms once, with the signature on the
+entry of the space, that training on content is switched off there. Taking a sign-in away stops its
+use at once and deletes its key; what it cost stays counted.
 
 **A new model.** The picker shows every model that a sign-in offers. One that a space has not allowed yet is shown with
 that reason and one button, which puts down the change of the space's entry for the owner's signature: one Face ID. A
