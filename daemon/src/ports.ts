@@ -106,7 +106,10 @@ export interface PlaceItem {
   ref: string;
   kind: string;
   at: number;
+  /** What it says, in the words of whoever wrote it. Empty when it holds none. */
   preview: string;
+  /** What it is, in words for the owner: "Draft to Kim". Without it the purge card names its kind. */
+  title?: string;
 }
 /** One place that holds content. The part that adds one registers it, in `wire`, through `Host.extend('purger', …)`. */
 export interface PurgePlace {

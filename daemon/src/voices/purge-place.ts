@@ -1,18 +1,13 @@
-import { finderOf } from '../memory/purge/texts.ts';
-import { UNSPACED } from '../memory/tombstones.ts';
+import { finderOf, isOwnPart, isOwnText, isShown } from '../memory/purge/texts.ts';
+import { draftTo } from '../memory/purge/names.ts';
 import type { PlaceItem, PurgePlace } from '../ports.ts';
 import type { Row, Store } from '../store/index.ts';
 import type { StoredDrafts } from './drafts.ts';
-import { wordsOf } from './normalise.ts';
 import { sentencesOf } from './sentences.ts';
 import type { DraftContext } from './types.ts';
 
 const SHOWN = 120;
-/** From here on a text is nobody else's. Below that, "Two keys" and "See you on Monday" stand in many notes. */
-const OWN_TEXT = { words: 5, letters: 24, unspaced: 10 };
-const OWN_SENTENCE = { words: 8, letters: 40, unspaced: 16 };
-/** Shorter ones would only name half of the notes to the owner. */
-const LEAST_WORDS = 3;
+const DRAFT_TO = draftTo('c.body');
 /** Words of ours beside those that somebody wrote: "customer", "confirmed". */
 const OURS: ReadonlySet<string> = new Set([
   'audience',
@@ -37,7 +32,7 @@ export function contextPlace(o: { store: () => Store; drafts: StoredDrafts }): P
     o.store().readTx((r) =>
       r
         .prepare(
-          `SELECT d.id, d.created_at, d.context, c.body ->> 'text' AS text,
+          `SELECT d.id, d.created_at, d.context, c.body ->> 'text' AS text, ${DRAFT_TO} AS title,
              (SELECT json_group_array(e.diff ->> 'said') FROM style_events e
                WHERE e.draft_id = d.id AND e.diff ->> 'said' IS NOT NULL) AS remarks
            FROM drafts d LEFT JOIN cards c ON c.id = d.card_id
@@ -46,7 +41,7 @@ export function contextPlace(o: { store: () => Store; drafts: StoredDrafts }): P
         .all([refs === null ? null : JSON.stringify(refs)]),
     );
   const itemOf = (row: Row, preview: string): PlaceItem => ({
-    ...{ ref: String(row['id']), kind: 'draft', at: Number(row['created_at']) },
+    ...{ ref: String(row['id']), kind: 'draft', at: Number(row['created_at']), title: String(row['title']) },
     preview: preview.replace(/\s+/g, ' ').trim().slice(0, SHOWN),
   });
   return {
@@ -80,27 +75,23 @@ function read(row: Row, itemOf: (row: Row, preview: string) => PlaceItem): Read[
   const { brief, points, verbatim, subject } = c.ask;
   const item = itemOf(row, now);
   const found = new Map<string, boolean>();
-  const add = (text: string, least: typeof OWN_TEXT): void => {
+  const add = (text: string, isOwn: (text: string) => boolean): void => {
     // On one line: a purge looks for each line of what it is given, and one of them can be "Thanks".
     const flat = text.replace(/\s+/g, ' ').trim();
-    if (isAtLeast(flat, least)) found.set(flat, false);
-    else if (wordsOf(flat).length >= LEAST_WORDS && !found.has(flat)) found.set(flat, true);
+    if (isOwn(flat)) found.set(flat, false);
+    else if (isShown(flat) && !found.has(flat)) found.set(flat, true);
   };
   for (const text of [now, c.modelText, ...(c.wroteBefore ?? []), ...remarks, ...verbatim]) {
-    add(text, OWN_TEXT);
-    for (const s of sentencesOf(text)) add(s.text, OWN_SENTENCE);
+    add(text, isOwnText);
+    for (const s of sentencesOf(text)) add(s.text, isOwnPart);
   }
   // What was asked for is in the words of a bot, or in those of the owner's message.
-  for (const text of [brief, ...points]) for (const s of sentencesOf(text)) add(s.text, OWN_SENTENCE);
-  for (const text of [c.subject, subject]) if (text !== undefined) add(text, OWN_SENTENCE);
+  for (const text of [brief, ...points]) for (const s of sentencesOf(text)) add(s.text, isOwnPart);
+  for (const text of [c.subject, subject]) if (text !== undefined) add(text, isOwnPart);
   return found.size === 0
     ? [{ item, text: '', isShort: true }]
     : [...found].map(([text, isShort]) => ({ item, text, isShort }));
 }
-const isAtLeast = (text: string, least: typeof OWN_TEXT): boolean =>
-  UNSPACED.test(text)
-    ? text.length >= least.unspaced
-    : text.length >= least.letters && wordsOf(text).length >= least.words;
 
 const textsOf = (v: unknown): string[] =>
   typeof v === 'string'

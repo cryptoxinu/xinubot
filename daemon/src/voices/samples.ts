@@ -5,6 +5,7 @@ import type { ProposalQueue, Proposals } from '../bots/proposals.ts';
 import { isSpace } from '../bots/names.ts';
 import { XinuError } from '../errors.ts';
 import { Files } from '../gateway/files.ts';
+import { hasBlock } from '../memory/purge/files.ts';
 import { digests } from '../memory/tombstones.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
@@ -200,19 +201,22 @@ function openFor(t: Tx, voice: string): { id: string; items: Offered[] } | null 
 }
 /** Whether a text is one that the owner has had forgotten. */
 function goneFrom(t: Tx): (text: string) => boolean {
-  const all = new Set(
-    t
-      .prepare(
-        // A purge names the lines that it took out of a file of `home/`, and an example is such a file.
-        `SELECT v.value FROM tombstones t, json_each(t.match, '$.valueDigests') v
-         UNION SELECT l.value FROM tombstones t, json_each(t.match, '$.lines') l`,
-      )
-      .all()
-      .map((r) => String(r['value'])),
-  );
+  const named = (...names: string[]): Set<string> =>
+    new Set(
+      t
+        .prepare(
+          `SELECT DISTINCT d.value FROM tombstones t, json_each(?) n, json_each(t.match, '$.' || n.value) d`,
+        )
+        .all([JSON.stringify(names)])
+        .map((r) => String(r['value'])),
+    );
+  // A purge names the lines that it took out of a file of `home/`, and an example is such a file.
+  const [all, blocks] = [named('valueDigests', 'lines'), named('blocks')];
   const digest = digests(t);
   return (text) =>
-    all.size > 0 && [text, ...text.split('\n')].some((part) => part.trim() !== '' && all.has(digest(part)));
+    (all.size > 0 &&
+      [text, ...text.split('\n')].some((part) => part.trim() !== '' && all.has(digest(part)))) ||
+    hasBlock(text, digest, blocks);
 }
 interface SampleInput {
   space: string;

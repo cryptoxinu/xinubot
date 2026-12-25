@@ -234,7 +234,11 @@ test('samples.import: neither a first text that was written again nor a long one
 test('samples.import: examples that were purged are not offered again, and leave no file without a text', async (t) => {
   const x = await voicesStart(t);
   const at = { space: 'work', channel: 'mail', audience: 'customer' };
-  const items = samples(3).map((s) => ({ ...s, text: s.text.replace("I can't take the", 'Quokkatown has') }));
+  // The last one is known by all of its lines together.
+  const items = samples(3).map((s, i) => ({
+    ...s,
+    text: i === 2 ? `Hi Eva,\n\n${s.text}\n\nThanks` : s.text,
+  }));
   const { proposalId = '', offered } = x.port('voices').importSamples({ ...at, items });
   assert.equal(offered.length, 3);
   await answer(x, proposalId, { accept: true });
@@ -242,12 +246,15 @@ test('samples.import: examples that were purged are not offered again, and leave
     x.store.readTx((r) => x.port('homeRepo').view(r)?.list('owner/voices/work-partner/exemplars') ?? []);
   assert.equal(files().length, 3);
   const p = x.port('purger');
-  await x.tell(x.chat(), 'Quokkatown.');
-  const message = x.store.readTx((r) =>
-    String(r.prepare("SELECT id FROM messages WHERE role = 'owner' ORDER BY n DESC").get()?.['id']),
+  for (const { text } of items) await x.tell(x.chat(), text);
+  const messages = x.store.readTx((r) =>
+    r
+      .prepare("SELECT id FROM messages WHERE role = 'owner'")
+      .all()
+      .map((m) => String(m['id'])),
   );
-  const { places } = await p.card([message]);
-  const g = await p.gather([message, ...places.map((i) => i.ref)]);
+  const { places } = await p.card(messages);
+  const g = await p.gather([...messages, ...places.map((i) => i.ref)]);
   await p.written(x.tx((tx) => p.begin(tx, g, false)));
   await p.idle();
   assert.deepEqual(files(), []);

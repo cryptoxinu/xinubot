@@ -70,9 +70,8 @@ test('purge.draft_notes: words that a draft shares with a note are no reason to 
     assert.throws(() => x.port('drafts').get(d.id));
     const left = x.file(NOTE);
     for (const line of innocent) assert.ok(left.includes(`${line}\n`), line);
-    // The message was these two words, and the draft only held them.
-    assert.equal(left.includes('hangs by the door'), byDraft);
-    if (!byDraft) assert.deepEqual(columnsWith(x), [], 'nor does the index hold it');
+    // Not even where the message was these two words.
+    assert.ok(left.includes('hangs by the door'));
   }
 });
 
@@ -116,6 +115,118 @@ test('purge.draft_notes: twenty drafts take none of two hundred lines, and one t
     mayHold.some((i) => /is ready/.test(i.preview)),
     JSON.stringify(mayHold),
   );
+});
+
+const AROUND = [
+  'Thanks to Eva for the bread.',
+  'The shop is open from nine to five.',
+  'Mira likes tea.',
+  'The floor plan is in the blue box.',
+];
+const allOf = async (x: VoicesTest): Promise<string[]> => {
+  const found: string[] = [];
+  for await (const v of x.port('homeRepo').versions()) if (v.path === NOTE) found.push(v.text);
+  return found;
+};
+
+test('purge.draft_lines: a note that has the draft over several lines loses these and no other', async (t) => {
+  const x = await start(t);
+  const text = ['Hi Mira,', 'The quokkatown key is ready.', 'Thanks'];
+  x.put({ [NOTE]: `${HEAD}${AROUND.join('\n')}\n` });
+  x.put({ [NOTE]: `${HEAD}${[...AROUND.slice(0, 2), ...text, ...AROUND.slice(2)].join('\n')}\n` });
+  x.writes(text.join('\n'));
+  const d = await x.draft(mail('it is ready'));
+  const card = await x.port('purger').card([d.id]);
+  assert.deepEqual(
+    card.places.map((i) => i.place),
+    ['home/'],
+  );
+  await purge(x, [d.id]);
+  assert.equal(x.file(NOTE), `${HEAD}${AROUND.join('\n')}\n`);
+  for (const one of await allOf(x)) {
+    assert.doesNotMatch(one, /quokkatown/);
+    for (const line of AROUND) assert.ok(one.includes(`${line}\n`), line);
+  }
+});
+
+test('purge.draft_lines: a message of several lines that goes along takes the one line that is the draft', async (t) => {
+  const x = await start(t);
+  const words = 'The quokkatown key is ready for you at the bakery.';
+  x.put({ [NOTE]: `${HEAD}${words}\n${AROUND.join('\n')}\n` });
+  x.writes(words);
+  const d = await x.draft(mail('it is ready'), { said: `Write to Mira:\n${words}\nThanks` });
+  const { went } = await purge(x, [d.id]);
+  assert.ok(went.includes('msg'));
+  assert.equal(x.file(NOTE), `${HEAD}${AROUND.join('\n')}\n`);
+});
+
+test('purge.draft_lines: what the card says stays is there afterwards, whatever the note has', async (t) => {
+  const x = await start(t);
+  const parts = ['Hi Mira,', 'The quokkatown key is ready.', 'Come by on Friday morning.', 'Thanks'];
+  const long = 'The quokkatown oven comes on the ninth of March, so keep the back door free.';
+  const pieces = [
+    ...[...parts, long, ...AROUND, `He said: ${parts[1]}`, `${parts[1]} ${parts[2]}`, 'Come by on Friday.'],
+    ...['Thanks!', '- the quokkatown key is ready', 'Ready.'],
+  ];
+  // The same notes in every run: a small generator with a fixed start.
+  let seed = 7;
+  const next = (n: number): number => (seed = (seed * 48271) % 2147483647) % n;
+  const notes = Array.from({ length: 40 }, (_, i) => {
+    const lines = Array.from({ length: 2 + next(9) }, () => pieces[next(pieces.length)] ?? '');
+    const at = next(lines.length);
+    return {
+      path: `bots/primary/notes/n${i}.md`,
+      lines: i % 3 === 0 ? [...lines.slice(0, at), ...parts, ...lines.slice(at)] : lines,
+    };
+  });
+  x.put(Object.fromEntries(notes.map((n) => [n.path, `${HEAD}${n.lines.join('\n')}\n`])));
+  x.writes([...parts.slice(0, 3), long, parts[3]].join('\n'));
+  const d = await x.draft(mail('it is ready'), { said: `Write to Mira:\n${parts.join('\n')}\n${long}` });
+  const card = await x.port('purger').card([d.id]);
+  const stays = card.mayHold.filter((i) => i.place === 'home/');
+  assert.ok(stays.length > 20 && card.places.length > 10, `${stays.length} ${card.places.length}`);
+  const { notice } = await purge(x, [d.id]);
+  for (const n of notes) {
+    const left = x.file(n.path).slice(HEAD.length).split('\n');
+    // Nothing that has none of the words, and nothing that the card called one that stays.
+    for (const line of n.lines)
+      if (AROUND.includes(line) || ['Ready.', 'Come by on Friday.'].includes(line))
+        assert.ok(left.includes(line), `${n.path}: ${line}`);
+    for (const i of stays.filter((s) => s.title === `A line in ${n.path.split('/').at(-1)}`))
+      assert.ok(left.includes(i.preview), `${n.path}: ${i.preview}`);
+    assert.ok(!left.includes(long), n.path);
+  }
+  assert.match(notice, new RegExp(`still stand in ${stays.length} other places`));
+});
+
+test('purge.draft_told: at the end the owner hears that some of the words are still there', async (t) => {
+  const x = await start(t);
+  const words = 'The quokkatown key is ready.';
+  x.put({ [NOTE]: `${HEAD}Tell her: ${words}\n${words}\n` });
+  x.writes(`Hi Mira,\n\n${words}\n\nThanks`);
+  const d = await x.draft(mail('ready'));
+  const { places, mayHold, notice } = await purge(x, [d.id]);
+  assert.deepEqual([places, mayHold.length], [[], 2]);
+  assert.doesNotMatch(notice, /^Purged from this Mac\./);
+  assert.match(notice, /Some of its words still stand in 2 other places\. That may be something else/);
+});
+
+test('purge.draft_names: the card names a draft by who it is for, and shows its words', async (t) => {
+  const x = await start(t);
+  x.writes('The oven comes on Friday.');
+  const d = await x.draft(mail('the oven comes on Friday'));
+  const two = await x.draft(
+    mail('the oven', { recipients: [MIRA, { handle: 'kim@holt.example', kind: 'cc' }] }),
+  );
+  const card = await x.port('purger').card([d.id, two.id]);
+  const of = (ref: string) => card.items.find((i) => i.ref === ref);
+  assert.deepEqual(
+    [of(d.id)?.title, of(two.id)?.title],
+    ['Draft to Mira Holt', 'Draft to Mira Holt and 1 more'],
+  );
+  assert.equal(of(d.cardId)?.title, 'Draft to Mira Holt');
+  for (const ref of [d.id, d.cardId]) assert.match(of(ref)?.preview ?? '', /The oven comes on Friday/);
+  assert.doesNotMatch(JSON.stringify(card.items.map((i) => [i.title, i.preview])), /draftId|drf_|"was"/);
 });
 
 test('purge.draft_ways: by its id, its card or the message, the same goes, and the same is said', async (t) => {

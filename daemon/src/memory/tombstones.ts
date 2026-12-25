@@ -24,16 +24,22 @@ export const plain = (text: string): string =>
 
 /** Whether the words of `part` stand in `text` one after another, and not inside other words. */
 export function holds(text: string, part: string): boolean {
-  const words = part.replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
-  if (words === '') return false;
-  const all = ` ${text.replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ')} `;
-  if (!UNSPACED.test(words)) return all.includes(` ${words} `);
+  return placesOf(` ${wordsOnly(text)} `, wordsOnly(part)).length > 0;
+}
+/** The words of a text with one space between two of them. */
+export const wordsOnly = (text: string): string => text.replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
+/** Where these words begin in a text of words alone, with a space at each end of it. */
+export function placesOf(all: string, words: string): number[] {
+  const found: number[] = [];
+  if (words === '') return found;
+  const isUnspaced = UNSPACED.test(words);
   // Such a script has no borders of words, so there the place alone counts.
-  const ends = (a: string, b: string): boolean => a === ' ' || UNSPACED.test(a) || UNSPACED.test(b);
+  const ends = (a: string, b: string): boolean =>
+    a === ' ' || (isUnspaced && (UNSPACED.test(a) || UNSPACED.test(b)));
   for (let at = all.indexOf(words); at >= 0; at = all.indexOf(words, at + 1))
     if (ends(all[at - 1] ?? ' ', words[0] ?? '') && ends(all[at + words.length] ?? ' ', words.at(-1) ?? ''))
-      return true;
-  return false;
+      found.push(at);
+  return found;
 }
 /** Scripts that are written without spaces between words. */
 export const UNSPACED =
