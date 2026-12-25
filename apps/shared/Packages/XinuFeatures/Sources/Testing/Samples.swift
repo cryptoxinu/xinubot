@@ -142,6 +142,7 @@
     /// Code took the reader for a customer, and the address may be that of somebody known.
     public static var askingDraft: CardRecord.Body {
       guard case .draft(var body) = draft(flags: [.samePerson]) else { return draft() }
+      body.voiceReason = "as you write to customers"
       body.audience = DraftAudience(
         handle: "mara@pension-alder.example", entity: "ent_1", name: "Mara Lind",
         taken: "customer",

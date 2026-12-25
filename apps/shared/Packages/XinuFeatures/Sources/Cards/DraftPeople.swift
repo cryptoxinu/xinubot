@@ -23,7 +23,7 @@ struct DraftPeople: View {
   }
 }
 
-/// "Written as to: Customer", and a tap that says it better. The kinds stay away until the owner wants them.
+/// "How you speak with Mara: Customer", and a tap that says it better. The kinds stay away until the owner wants them.
 struct ReaderQuestion: View {
   typealias Reader = DraftModule.Model.Reader
 
@@ -63,7 +63,7 @@ struct ReaderQuestion: View {
         VStack(alignment: .leading, spacing: 0) {
           Text(exactly: reader.line).font(Letters.second).foregroundStyle(Tint.text2)
             .fixedSize(horizontal: false, vertical: true)
-          QuietAction(to: Text("Change how you speak"), id: "draft.audience") { isChoosing = true }
+          QuietAction(to: Text("Change this"), id: "draft.audience") { isChoosing = true }
             .frame(minHeight: Size.target)
         }
       }
@@ -77,7 +77,7 @@ extension DraftModule.Model.Reader {
     guard let taken = kinds.first(where: \.isTaken) else {
       return "I do not know how you speak with \(who)."
     }
-    return "Written the way you write to \(who) as: \(taken.title)."
+    return "How you speak with \(who): \(taken.title)."
   }
 }
 

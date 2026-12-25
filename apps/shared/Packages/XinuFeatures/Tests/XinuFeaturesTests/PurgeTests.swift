@@ -12,7 +12,7 @@ import XinuProtocol
 @MainActor @Suite struct PurgeTests {
   nonisolated private static let sizes: [DynamicTypeSize] =
     Size.target == Size.touch ? [.large, .accessibility5] : [.large]
-  private static let now = Date(timeIntervalSince1970: 1_798_800_000)
+  private static let now = Date(timeIntervalSince1970: 1_798_000_000)
 
   @Test func onlyWhatIsTickedGoesAlong() async throws {
     let host = HarnessHost()

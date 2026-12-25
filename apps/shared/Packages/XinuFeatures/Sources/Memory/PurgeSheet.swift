@@ -100,7 +100,8 @@ struct PurgePage: View {
         id: "purge.places", row: tick)
       PurgeGroup(
         "Might belong to it, not taken",
-        note: "These have only a few of the words. Each stays unless you tick it.",
+        note:
+          "Only a short part matches, so they may be about something else. Each stays unless you tick it.",
         items: list.mayHold, id: "purge.may_hold", row: tick)
       if !list.limits.isEmpty {
         PurgeTitle("Not reached from here")
