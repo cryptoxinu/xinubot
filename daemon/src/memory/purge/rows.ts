@@ -266,6 +266,20 @@ export const rowPlaces = (o: Others): RowPlace[] => [
       for (const k of keys) o.rule(t, k);
     },
   },
+  // How a rule stood before a change goes with the rule and with the row that it was.
+  {
+    ...{ name: 'rule_changes.before rule_changes.after', table: 'rule_changes', kind: 'setting' },
+    ...{ ids: 'rul:', key: 'x.n', at: 'x.created_at' },
+    goes: `SELECT 'rul:' || n AS ref FROM rule_changes c WHERE 'pol:' || (before ->> 'id') IN ${REFS}
+             OR (kind = 'denial' AND 'den:' || key IN ${REFS})
+             OR EXISTS (SELECT 1 FROM policy_items p WHERE p.kind = c.kind AND p.key = c.key AND 'pol:' || p.id IN ${REFS})`,
+    remove: 'DELETE FROM rule_changes WHERE n = :key',
+  },
+  // Random bytes by which a restored daemon proves to a device that it is the same one. No word is ever found in them.
+  {
+    ...{ name: 'devices.continuity', table: 'devices', kind: 'device', ids: 'cty:', key: 'x.id' },
+    ...{ at: 'x.created_at', remove: 'UPDATE devices SET continuity = NULL WHERE id = :key' },
+  },
   {
     // What a change of a model would give back holds the part of a bot's file as it stood.
     ...{ name: 'model_changes.steps', table: 'model_changes', kind: 'setting', ids: 'mdl:', key: 'x.id' },

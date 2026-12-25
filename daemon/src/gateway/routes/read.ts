@@ -106,7 +106,7 @@ export function mountReads(p: Parts): void {
       const { counts, badge } = h().store.inbox(c.deviceId);
       return ok({
         ...{ counts, badge, items: [] },
-        cards: cards.map(cardRecord).filter((x) => cardWaits(x) && seen.thread(x.threadId)),
+        cards: cards.map(cardRecord).filter((x) => cardWaits(x) && seen.card(x)),
       });
     },
   });

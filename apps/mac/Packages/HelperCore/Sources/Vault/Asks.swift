@@ -5,11 +5,12 @@ import XinuSigning
 
 extension HelperState {
   /// Who asks to be let into the vault, once this Mac has checked the question with the key it knows from the pairing.
-  /// Nil for one that is not signed by a device that approves now.
+  /// Nil for one that is not signed by a device that approves now, or that the owner is still asked about.
   func asker(_ word: VaultWord) -> VaultAsker? {
     guard let ask = try? parseCanonical(word.body, as: VaultAsk.self, whole: true),
       ask.v == 1, ask.kind == "vault_ask", ask.epoch == epoch,
-      let device = devices[ask.deviceId], !device.revoked, activeKey(of: ask.deviceId) != nil,
+      let device = devices[ask.deviceId], !device.revoked, device.asked != true,
+      activeKey(of: ask.deviceId) != nil,
       verifySignature(word.body, word.signature, device.signPub),
       VaultSealer.point(ask.vaultPub) != nil
     else { return nil }

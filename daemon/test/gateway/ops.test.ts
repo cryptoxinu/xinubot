@@ -56,7 +56,10 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
   const x = await vaultLab(t, {
     wire(h) {
       h.provide('notify', { cardAgain: (id) => Promise.resolve([{ deviceId: id, at: 1 }]) });
-      h.provide('secretCarrier', { put: (name) => (secrets.push(name), Promise.resolve()) });
+      h.provide('secretCarrier', {
+        put: (name) => (secrets.push(name), Promise.resolve()),
+        aside: () => Promise.reject(new Error('every device here is the owner’s')),
+      });
     },
   });
   const { g, phone, add } = x;
@@ -88,6 +91,7 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
     },
     'POST /pause': () => Promise.resolve(['/pause', {}]),
     'POST /resume': () => Promise.resolve(['/resume', own(phone, { kind: 'resume' })]),
+    'POST /devices/continuity': () => Promise.resolve(['/devices/continuity', { secret: 'A'.repeat(43) }]),
     'POST /push/register': () =>
       Promise.resolve([
         '/push/register',
@@ -251,6 +255,7 @@ test('secrets.pass_through: the value reaches the carrier and nothing else', asy
           got.push([name, value]);
           return broken ? Promise.reject(new Error(`cannot store ${value}`)) : Promise.resolve();
         },
+        aside: () => Promise.reject(new Error('the phone is the owner’s')),
       }),
   });
   const body = { clientOpId: randomUUID(), value: canary };

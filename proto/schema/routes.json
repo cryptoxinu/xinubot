@@ -72,6 +72,29 @@
         "signature": { "type": "string" }
       }
     },
+    "SuccessorRequest": {
+      "description": "Of a device that does not say who it is, to a daemon with another key than the one it was paired with.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["nonce"],
+      "properties": { "nonce": { "type": "string", "maxLength": 64 } }
+    },
+    "SuccessorAnswer": {
+      "description": "One proof for each device that a restore cut off. A device pairs again only when its own is there.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["proofs"],
+      "properties": { "proofs": { "type": "array", "items": { "$ref": "common.json#/$defs/Base64Url32" } } }
+    },
+    "ContinuityRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "secret"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "secret": { "$ref": "common.json#/$defs/Base64Url32" }
+      }
+    },
     "MissedEntry": {
       "description": "A ClientEntry with its ledger line n; seqs as in purge.applied.",
       "type": "object",
@@ -1840,6 +1863,25 @@
         "hostInstalled": { "type": "boolean" }
       }
     },
+    "RevokeRequest": {
+      "description": "`about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "about": { "type": "array", "items": { "$ref": "#/$defs/WhoseDevice" }, "maxItems": 64 }
+      }
+    },
+    "WhoseDevice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId", "is"],
+      "properties": {
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "is": { "type": "string", "enum": ["mine", "not_me", "later"] }
+      }
+    },
     "HouseActRequest": {
       "description": "tTap is the time of the tap by the clock of the phone.",
       "type": "object",
@@ -2032,6 +2074,12 @@
       "mutation": false,
       "request": { "$ref": "#/$defs/HelloRequest" },
       "response": { "$ref": "#/$defs/HelloAnswer" }
+    },
+    "POST /pair/successor": {
+      "auth": "none",
+      "mutation": false,
+      "request": { "$ref": "#/$defs/SuccessorRequest" },
+      "response": { "$ref": "#/$defs/SuccessorAnswer" }
     },
     "POST /hooks/{hook}": {
       "auth": "none",
@@ -2561,6 +2609,12 @@
       "response": { "$ref": "#/$defs/BlobAnswer" }
     },
     "GET /blobs/{sha}": { "auth": "device", "mutation": false, "response": { "x-bytes": true } },
+    "POST /devices/continuity": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ContinuityRequest" },
+      "response": { "x-json": true }
+    },
     "POST /push/register": {
       "auth": "device",
       "mutation": true,
@@ -2683,7 +2737,7 @@
     "POST /devices/{id}/revoke": {
       "auth": "device",
       "mutation": true,
-      "request": { "$ref": "#/$defs/Operation" },
+      "request": { "$ref": "#/$defs/RevokeRequest" },
       "response": { "x-json": true }
     },
     "POST /devices/{id}/drop-approval": {

@@ -25,6 +25,11 @@
         "time_zone": { "type": "text", "optional": true, "mark": "metadata" },
         "build_expires_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "last_owner_act_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "let_in_by": { "type": "text", "optional": true, "mark": "metadata" },
+        "continuity": { "type": "text", "optional": true, "mark": "content" },
+        "disowned_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "vouched_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "is_owners": { "type": "integer", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
@@ -510,6 +515,34 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
+    },
+    "rule_changes": {
+      "columns": {
+        "n": { "type": "integer", "mark": "metadata" },
+        "kind": {
+          "type": "text",
+          "values": ["thing_setting", "text_rule", "limit", "provider_entry", "bot_permission", "denial"],
+          "mark": "metadata"
+        },
+        "key": { "type": "text", "mark": "metadata" },
+        "before": { "type": "json", "optional": true, "mark": "content" },
+        "after": { "type": "json", "optional": true, "mark": "content" },
+        "device_id": { "type": "text", "mark": "metadata" },
+        "loosens": { "type": "flag", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["n"]
+    },
+    "device_deeds": {
+      "columns": {
+        "n": { "type": "integer", "mark": "metadata" },
+        "device_id": { "type": "text", "mark": "metadata" },
+        "route": { "type": "text", "mark": "metadata" },
+        "what": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["n"],
+      "unique": [["device_id", "route", "what"]]
     },
     "policy_items": {
       "columns": {
@@ -1526,7 +1559,8 @@
         "thread_id": { "type": "text", "optional": true, "mark": "metadata" },
         "card_id": { "type": "text", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },
-        "updated_at": { "type": "integer", "mark": "metadata" }
+        "updated_at": { "type": "integer", "mark": "metadata" },
+        "device_id": { "type": "text", "optional": true, "mark": "metadata" }
       }
     },
     "house": {

@@ -117,6 +117,10 @@ private func pub(_ key: P256.KeyAgreement.PrivateKey) -> String {
     ]
     #expect(
       try await b.said(bad + [good]).devices == [.init(deviceId: b.phone.id, vaultPub: key)])
+    // The owner is still asked whether it is theirs (R-541).
+    try b.state.change { $0.devices[b.phone.id]?.asked = true }
+    #expect(try await b.said([good]).devices.isEmpty)
+    try b.state.change { $0.devices[b.phone.id]?.asked = nil }
     try b.state.change { $0.devices[b.phone.id]?.revoked = true }
     #expect(try await b.said([good]).devices.isEmpty)
   }

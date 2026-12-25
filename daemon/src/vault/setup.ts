@@ -28,13 +28,15 @@ export const PAPER = 'recovery';
 
 /**
  * What this device opens the vault with, and the id of its key that this was made for, or null. A device whose face is no
- * longer the one that was enrolled does not approve and opens nothing either, whatever wrap lies here (VK-3).
+ * longer the one that was enrolled does not approve and opens nothing either, whatever wrap lies here (VK-3), nor does one
+ * that the owner is still asked about (R-541).
  */
 export function lockOf(r: Reader, recipient: string): { wrap: string; key: string } | null {
   const row = r
     .prepare(
       `SELECT wrap, key_id FROM vault_keys v WHERE recipient = ?1 AND state = 'in_force' AND (recipient = '${PAPER}' OR
-         EXISTS (SELECT 1 FROM approval_keys k WHERE k.device_id = v.recipient AND k.state = 'active'))
+         EXISTS (SELECT 1 FROM approval_keys k JOIN devices d ON d.id = k.device_id
+           WHERE k.device_id = v.recipient AND k.state = 'active' AND d.is_owners = 1))
        ORDER BY generation DESC LIMIT 1`,
     )
     .get([recipient]);
@@ -66,7 +68,7 @@ export const openers = (r: Reader, key: 'in_force' | 'waiting' = 'in_force'): st
     .prepare(
       `SELECT v.recipient FROM vault_keys v JOIN devices d ON d.id = v.recipient
        JOIN approval_keys k ON k.device_id = d.id
-       WHERE v.state = ? AND d.state = 'enrolled' AND k.state = 'active' ORDER BY v.recipient`,
+       WHERE v.state = ? AND d.state = 'enrolled' AND d.is_owners = 1 AND k.state = 'active' ORDER BY v.recipient`,
     )
     .all([key])
     .map((x) => String(x['recipient']));
@@ -84,7 +86,7 @@ export const canApprove = (r: Reader, deviceId: string): boolean =>
   r
     .prepare(
       `SELECT 1 FROM approval_keys k JOIN devices d ON d.id = k.device_id
-       WHERE d.id = ? AND d.state = 'enrolled' AND k.state = 'active'`,
+       WHERE d.id = ? AND d.state = 'enrolled' AND d.is_owners = 1 AND k.state = 'active'`,
     )
     .get([deviceId]) !== undefined;
 

@@ -11,6 +11,7 @@ import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { noticeThread } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
+import { requireTheirs } from '../gateway/held.ts';
 import { proposalRecord } from '../gateway/records.ts';
 import type { idMaker } from '../ids.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
@@ -232,6 +233,7 @@ export class ProposalQueue implements Proposals {
       this.#settle(t, id, 'rejected', c.deviceId);
       return { proposal: this.#record(t, id) };
     }
+    requireTheirs(t, { id: c.deviceId, kind: c.kind });
     const applier = appliers.get(p.kind);
     if (applier === undefined) throw new XinuError('unsupported', 'no part of this version takes this yet');
     const { decision, authority, ...rest } = q;
