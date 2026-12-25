@@ -73,7 +73,7 @@ test('accept.limits: a sign-in code after an order number is kept nowhere, and t
   const rows = s.store.readTx((r) => JSON.stringify(r.prepare('SELECT blocks FROM messages').all()));
   for (const kept of [rows, JSON.stringify(s.store.readEvents({ after: 0, limit: 10 }))]) {
     assert.ok(kept.includes('for order 738291 is [removed: one_time_code]'), kept);
-    assert.ok(!kept.includes('4821'), kept);
+    assert.doesNotMatch(kept, /(?<![\w-])4821(?![\w-])/, 'an id may hold the digits, the code stands alone');
   }
 });
 

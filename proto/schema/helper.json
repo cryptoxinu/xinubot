@@ -1083,6 +1083,11 @@
           "type": "array",
           "maxItems": 200,
           "items": { "$ref": "#/$defs/LinkGone" }
+        },
+        "off": {
+          "description": "Why nobody gets in over the link now, in words for the owner: the daemon could not open its socket. Xinu Host ends the link then.",
+          "type": "string",
+          "maxLength": 300
         }
       }
     },

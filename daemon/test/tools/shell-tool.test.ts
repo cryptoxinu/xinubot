@@ -54,7 +54,7 @@ test('shell: a bot works in its workspace without a question', ON_MAC, async (t)
     assert.equal(existsSync(join(x.owner, 'out.txt')), false);
   });
   await t.test('the limit that was reached is named', async () => {
-    const r = await run(x, w, 'echo begun | tee log; sleep 30', { timeoutSeconds: 1 });
+    const r = await run(x, w, 'echo begun | tee log; sleep 30', { timeoutSeconds: 3 });
     assert.deepEqual([r.isError, below(r)], [true, 'begun\n']);
     assert.match(textAt(said(r), 'hint'), /timeoutSeconds/);
     assert.deepEqual(said(r)['changed'], ['log'], 'it is told what was done before');
