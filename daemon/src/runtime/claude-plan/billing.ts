@@ -2,8 +2,10 @@
  * Whether a plan sign-in's billing is proven safe to run on (R-147, audit LN-4). Like {@link signedTrains}, the owner's
  * answer is a signed fact, not a guess: it lives in the same `provider_entry` items the space policy reads. The owner
  * signs, for the sign-in's provider, that the login "bills my plan; paid extra use is switched off" — a `billing`
- * object `{ plan: true, overage: false }` on the signed entry. Without such a signed statement the lane cannot be
- * certain the turn would not spend real dollars, so admission refuses and the bot falls to its next model.
+ * object `{ plan: true, overage: false }` on the signed entry. BOTH words are required: a statement that says only
+ * `{ plan: true }` and stays silent on overage does not prove paid use is off, so it is not plan-safe. Without such a
+ * full signed statement the lane cannot be certain the turn would not spend real dollars, so admission refuses and the
+ * bot falls to its next model.
  *
  * It is read live on every turn, because the owner can turn overage on or swap the login between turns; and a frame
  * that reports paid use lapses it through the breaker (see `module.ts` `reportBillingLapsed`), which admission sees as
@@ -25,8 +27,9 @@ const UNPROVEN: BillingStatus = { planOnly: false, overageEnabled: false };
 
 /**
  * Reads the owner's signed billing statement for the provider behind a profile (account) id. Returns `planOnly` true
- * only when a signed entry says the login bills the plan; `overageEnabled` true when any signed entry says paid
- * overage is on (conservative: any "on" wins), so a signed plan-only login with overage off is the only one admitted.
+ * only when a signed entry states BOTH that the login bills the plan AND that paid overage is off (`plan === true` and
+ * `overage === false`); a statement silent on overage does not count, so an unproven login falls to the next model.
+ * `overageEnabled` true when any signed entry says paid overage is on (conservative: any "on" wins).
  */
 export function signedBilling(store: () => Store): (profile: string) => BillingStatus {
   return (profile) =>
@@ -41,7 +44,10 @@ export function signedBilling(store: () => Store): (profile: string) => BillingS
       const billings = signed
         .map((e) => (e.value as { billing?: SignedBilling } | null)?.billing)
         .filter((b): b is SignedBilling => b !== undefined && b !== null);
-      if (billings.length === 0 || !billings.some((b) => b.plan === true)) return UNPROVEN;
-      return { planOnly: true, overageEnabled: billings.some((b) => b.overage === true) };
+      const overageEnabled = billings.some((b) => b.overage === true);
+      // Plan-safe only on a full statement: plan on AND overage explicitly off, and no entry turning overage on.
+      const planOnly = billings.some((b) => b.plan === true && b.overage === false) && !overageEnabled;
+      if (!planOnly) return { planOnly: false, overageEnabled };
+      return { planOnly: true, overageEnabled };
     });
 }

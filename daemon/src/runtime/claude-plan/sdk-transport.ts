@@ -47,9 +47,9 @@ type ZodRawShape = Record<string, ZodType>;
 type SdkToolDef = { readonly __sdkTool: unique symbol };
 type SdkServerHandle = { readonly __sdkServer: unique symbol };
 
-/** The account block of the SDK's initialization result; we read only the id to catch a swap to another login. */
+/** The account block of the SDK's initialization result; we read the owner's email and organization to catch a login swap. */
 interface SdkInitRaw {
-  account?: { uuid?: string; email?: string } | null;
+  account?: { email?: string; organization?: string } | null;
 }
 /** The async iterator the SDK's `query()` returns, plus the controls streaming-input mode adds. */
 interface SdkQuery extends AsyncIterable<SdkMessage> {
@@ -200,8 +200,10 @@ export async function createSdkTransport(entry: string): Promise<SubscriptionTra
               account === null
                 ? null
                 : {
-                    ...(typeof account.uuid === 'string' ? { uuid: account.uuid } : {}),
                     ...(typeof account.email === 'string' ? { email: account.email } : {}),
+                    ...(typeof account.organization === 'string'
+                      ? { organization: account.organization }
+                      : {}),
                   },
           };
         },

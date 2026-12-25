@@ -86,10 +86,13 @@ export interface SdkInitMessage {
   claude_code_version?: string;
 }
 
-/** The identity of the signed-in account, from the account block. Used to catch a swap to another login (LN-4). */
+/**
+ * The identity of the signed-in account, from the account block. Used to catch a swap to another login (LN-4). The
+ * published `AccountInfo` carries no stable `uuid`, so identity is the owner's `email` and `organization` together.
+ */
 export interface SdkAccount {
-  uuid?: string;
   email?: string;
+  organization?: string;
 }
 
 /**

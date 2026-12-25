@@ -79,10 +79,15 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           models: () => h.optional('botModels'),
           // A plan sign-in whose program is installed and ready runs on the subscription lane; otherwise the
           // native loop (R-147, audit N1). `runtimeOf` reads the model's profile; `claudePlan.ready` the install.
+          // The lane is also chosen only when the owner has signed that this login bills the plan with paid overage
+          // off (LN-4): without that proof the run falls to the native lane with its next model rather than being
+          // started on the plan and failing admission. The same signed statement admission reads, read here up front.
           lane: (model) => {
             const runtime = h.optional('modelControl')?.runtimeOf(model) ?? null;
             if (runtime === null) return null;
-            return h.optional('claudePlan')?.ready() === true ? 'runtime' : null;
+            const plan = h.optional('claudePlan');
+            if (plan?.ready() !== true) return null;
+            return plan.billingSafe(model.profile ?? model.provider) ? 'runtime' : null;
           },
           // The lane follows the first model the owner's choice resolves to for this talk — the one that would answer
           // now, after the breakers — and only for an attended root turn (LN-5). A talk set to another model, an

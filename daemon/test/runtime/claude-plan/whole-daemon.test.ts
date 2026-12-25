@@ -38,13 +38,8 @@ test('harness: a plain turn runs on the forced lane and is answered', async (t) 
   assert.equal(d.probe.sessions.length, 1, 'one child session opened for the one turn');
 });
 
-// audit N1: the planner selects the subscription lane for a bot whose model is a plan sign-in.
-test('audit N1: a plan sign-in bot runs on the runtime lane, not native', async (t) => {
-  const d = await planDaemon(t, [answers('From the plan.')], {
-    force: false,
-    native: [{ events: [{ text: 'From an endpoint.' }, { stop: 'end' }] }],
-  });
-  // Make the one account a plan sign-in at the `claude` program; nothing selects the lane from it yet (the bug).
+/** Turn the one account into a plan sign-in at the `claude` program, so the planner can select the subscription lane. */
+function makePlanSignIn(d: Awaited<ReturnType<typeof planDaemon>>): string {
   const account = String(d.rows('SELECT id FROM accounts')[0]?.['id']);
   d.store.tx((tx) =>
     tx.prepare('UPDATE accounts SET config = ? WHERE id = ?').run([
@@ -59,12 +54,44 @@ test('audit N1: a plan sign-in bot runs on the runtime lane, not native', async 
       account,
     ]),
   );
+  return account;
+}
+
+// audit N1: the planner selects the subscription lane for a bot whose model is a plan sign-in proven plan-safe to bill
+// (plan on, overage off). Here the lane is NOT forced; the real planner gate chooses it, reading the lane's own billing
+// (the default plan-safe reader). What "plan-safe" means for a signed statement is proven in `billing.test.ts`.
+test('audit N1: a plan sign-in proven plan-safe runs on the runtime lane, not native', async (t) => {
+  const d = await planDaemon(t, [answers('From the plan.')], {
+    force: false,
+    native: [{ events: [{ text: 'From an endpoint.' }, { stop: 'end' }] }],
+  });
+  makePlanSignIn(d);
   const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
   await d.settled(runId);
   assert.equal(
     d.rows('SELECT lane FROM runs WHERE id = ?', runId)[0]?.['lane'],
     'runtime',
-    'a plan sign-in must be answered on the subscription lane',
+    'a plan sign-in proven plan-only is answered on the subscription lane',
+  );
+});
+
+// LN-4: when the login is not proven plan-safe (the lane's billing reader says so — unsigned, or silent on overage, or
+// overage on), the lane-choose gate reads the SAME reader admission uses and keeps the run off the plan lane, so it
+// falls to the native lane with its next model rather than being started on the plan and failing admission. Which
+// statements count as plan-safe is exercised against the real signed-entry reader in `billing.test.ts`.
+test('LN-4: a plan sign-in that is not proven plan-safe runs on the native lane, not the plan lane', async (t) => {
+  const d = await planDaemon(t, [answers('From the plan.')], {
+    force: false,
+    billing: () => ({ planOnly: false, overageEnabled: false }),
+    native: [{ events: [{ text: 'From an endpoint.' }, { stop: 'end' }] }],
+  });
+  makePlanSignIn(d);
+  const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
+  await d.settled(runId);
+  assert.equal(
+    d.rows('SELECT lane FROM runs WHERE id = ?', runId)[0]?.['lane'],
+    'native',
+    'an unproven plan login is kept off the subscription lane',
   );
 });
 

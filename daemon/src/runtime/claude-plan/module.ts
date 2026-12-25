@@ -66,6 +66,13 @@ export interface ClaudePlanStatus {
   installing(): string | null;
   /** The last install failure's message, cleared when a new install starts, or null (LN-15). */
   lastError(): string | null;
+  /**
+   * Whether the sign-in behind this profile (account) id is proven plan-safe to run on right now (LN-4): the owner has
+   * signed that it bills the plan with paid overage off. Read through the SAME billing reader admission uses, so the
+   * lane-choose gate and admission never disagree. The planner calls this to pick the plan lane only for a proven
+   * plan-only login; an unproven one takes the native lane and the bot's next model instead.
+   */
+  billingSafe(profile: string): boolean;
 }
 
 declare module '../../host.ts' {
@@ -391,6 +398,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         },
         installing: () => installing,
         lastError: () => lastError,
+        billingSafe: (profile) => admit.billing(profile).planOnly,
         startInstall: () => {
           if (installing !== null) return; // one is already running (installs are serialized anyway)
           installing = 'starting';

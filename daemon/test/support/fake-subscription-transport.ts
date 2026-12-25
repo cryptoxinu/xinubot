@@ -38,6 +38,8 @@ export interface FakeTransportOptions {
   onTurn: TurnScript;
   /** The account `initializationResult()` reports; a change between sessions lapses billing (LN-4). Default a stable one. */
   account?: SdkAccount | null;
+  /** The account per session open, consumed one per `open()` (the last repeats): a login swap between turns (LN-4). */
+  accounts?: (SdkAccount | null)[];
   /** Make `initializationResult()` reject, as a child that cannot even initialise (LN-2). */
   initFails?: boolean;
   /** Make `initializationResult()` never settle, as a login that neither answers nor errors (LN-24). */
@@ -46,7 +48,7 @@ export interface FakeTransportOptions {
   persistToDisk?: boolean;
 }
 
-const DEFAULT_ACCOUNT: SdkAccount = { uuid: 'acct-1', email: 'owner@example.test' };
+const DEFAULT_ACCOUNT: SdkAccount = { email: 'owner@example.test', organization: 'Acme' };
 
 export class FakeSession implements SubscriptionSession {
   readonly pushed: SdkUserMessage[] = [];
@@ -171,6 +173,7 @@ export class FakeTransport implements SubscriptionTransport {
   readonly #preInit: SdkMessage[];
   readonly #onTurn: TurnScript;
   readonly #account: SdkAccount | null;
+  readonly #accounts: (SdkAccount | null)[] | null;
   readonly #initFails: boolean;
   readonly #initHangs: boolean;
   readonly #persistToDisk: boolean;
@@ -180,6 +183,7 @@ export class FakeTransport implements SubscriptionTransport {
     this.#init = o.init === undefined ? defaultInit([]) : o.init;
     this.#preInit = o.preInit ?? [];
     this.#account = o.account === undefined ? DEFAULT_ACCOUNT : o.account;
+    this.#accounts = o.accounts ?? null;
     this.#initFails = o.initFails ?? false;
     this.#initHangs = o.initHangs ?? false;
     this.#persistToDisk = o.persistToDisk ?? false;
@@ -187,9 +191,14 @@ export class FakeTransport implements SubscriptionTransport {
 
   open(o: TransportOptions): SubscriptionSession {
     this.lastOptions = o;
+    // When a per-open account list is given, consume one per open (the last repeats): a login swap between turns (LN-4).
+    const account =
+      this.#accounts === null
+        ? this.#account
+        : (this.#accounts[this.sessions.length] ?? this.#accounts.at(-1) ?? null);
     const session = new FakeSession(this.#init, this.#onTurn, {
       preInit: this.#preInit,
-      account: this.#account,
+      account,
       initFails: this.#initFails,
       initHangs: this.#initHangs,
       options: o,

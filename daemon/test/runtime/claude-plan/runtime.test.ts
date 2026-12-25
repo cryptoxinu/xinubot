@@ -19,6 +19,7 @@ import { type SessionState, sameSession } from '../../../src/runtime/claude-plan
 import { mcpName } from '../../../src/runtime/claude-plan/tool-server.ts';
 import type { Resumed } from '../../../src/tools/types.ts';
 import type {
+  SdkAccount,
   SdkInitMessage,
   SdkMessage,
   SdkResultMessage,
@@ -94,11 +95,13 @@ function makeRuntime(o: {
   startupMs?: number;
   programVersion?: string;
   initHangs?: boolean;
+  accounts?: (SdkAccount | null)[];
 }): Made {
   const transport = new FakeTransport({
     init: o.init === undefined ? defaultInit(EXPECTED) : o.init,
     ...(o.preInit === undefined ? {} : { preInit: o.preInit }),
     ...(o.initHangs === undefined ? {} : { initHangs: o.initHangs }),
+    ...(o.accounts === undefined ? {} : { accounts: o.accounts }),
     onTurn: o.onTurn,
   });
   const executor = o.executor ?? new FakeExecutor();
@@ -428,6 +431,46 @@ for (const field of ['isUsingOverage', 'overageInUse'] as const) {
     assert.deepEqual(lapses, [{ provider: 'anthropic', profile: 'anthropic' }], 'the plan-only billing is lapsed once');
   });
 }
+
+// LN-4: identity is the owner's email and organization, not a uuid the published account lacks. A fresh session that
+// reports a different email is a swapped login, so the signed plan billing is lapsed and the next turn re-checks it.
+test('LN-4: a login swap between turns lapses the plan billing', async () => {
+  const lapses: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    onTurn: () => [say('ok'), resultOk()],
+    reportBillingLapsed: (p) => lapses.push(p),
+    accounts: [
+      { email: 'owner@example.test', organization: 'Acme' },
+      { email: 'intruder@example.test', organization: 'Acme' },
+    ],
+  });
+  await turn(m, { chain: [{ provider: 'anthropic', model: 'claude-sonnet-5-6' }] });
+  assert.deepEqual(lapses, [], 'the first sign-in is not itself a change');
+  // A model change forces a fresh session, which reports a different email — a swapped login.
+  await turn(m, { chain: [{ provider: 'anthropic', model: 'claude-opus-5-6' }] });
+  assert.equal(m.transport.sessions.length, 2, 'the model change opened a fresh session');
+  assert.deepEqual(
+    lapses,
+    [{ provider: 'anthropic', profile: 'anthropic' }],
+    'the swap lapsed the plan billing once',
+  );
+});
+
+test('LN-4: the same login across turns does not lapse billing', async () => {
+  const lapses: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    onTurn: () => [say('ok'), resultOk()],
+    reportBillingLapsed: (p) => lapses.push(p),
+    accounts: [
+      { email: 'owner@example.test', organization: 'Acme' },
+      { email: 'owner@example.test', organization: 'Acme' },
+    ],
+  });
+  await turn(m, { chain: [{ provider: 'anthropic', model: 'claude-sonnet-5-6' }] });
+  await turn(m, { chain: [{ provider: 'anthropic', model: 'claude-opus-5-6' }] });
+  assert.equal(m.transport.sessions.length, 2, 'a fresh session opened, same owner');
+  assert.deepEqual(lapses, [], 'the same email and organization is not a swap');
+});
 
 // LN-21: a call the owner approved that has now run must be MARKED told in the same transaction that keeps the step,
 // so a later turn does not find it still pending and dispatch it again. Drop the `told` mark in #begin and the

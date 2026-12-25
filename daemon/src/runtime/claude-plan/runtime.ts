@@ -147,6 +147,17 @@ function normalizeReset(resetsAt: number | undefined): number | undefined {
   return resetsAt < RESET_MS_FLOOR ? Math.round(resetsAt * 1000) : resetsAt;
 }
 
+/**
+ * Two account blocks name different logins when a field present on BOTH differs (LN-4). Identity is the owner's email
+ * and organization together, since the published account carries no stable id. A field blank on either side is not read
+ * as a change, so the vendor omitting one does not look like a swap.
+ */
+function accountDiffers(a: SdkAccount, b: SdkAccount): boolean {
+  const differs = (x: string | undefined, y: string | undefined): boolean =>
+    x !== undefined && y !== undefined && x !== y;
+  return differs(a.email, b.email) || differs(a.organization, b.organization);
+}
+
 /** What one turn carries while it runs. */
 interface Turn {
   ctx: RunContext;
@@ -593,12 +604,11 @@ export class ClaudePlanRuntime implements AgentRuntime {
       cancelDeadline();
       if (onAbort !== null) signal.removeEventListener('abort', onAbort);
     }
+    // A swap to another login lapses the signed billing, so the next turn re-checks it (LN-4). The published account
+    // block carries no stable id, so identity is the owner's email and organization together; a change in either, once
+    // both sessions reported them, is a different login. A blank field on one side is not read as a change.
     const account = result.account;
-    if (
-      account?.uuid !== undefined &&
-      this.#account?.uuid !== undefined &&
-      account.uuid !== this.#account.uuid
-    )
+    if (account !== null && this.#account !== null && accountDiffers(this.#account, account))
       this.#lapseBilling(plan.profile, 'the signed-in account changed');
     if (account !== null) this.#account = account;
   }

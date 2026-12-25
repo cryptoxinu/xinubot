@@ -129,7 +129,7 @@ export class ProbeSession implements SubscriptionSession {
   // The probe signs in as one stable account across the run; a test of the login-swap lapse (LN-4) uses the fake
   // transport, which can vary the account, not this whole-daemon probe.
   initializationResult(): Promise<SdkInitResult> {
-    return Promise.resolve({ account: { uuid: 'probe-acct', email: 'owner@example.test' } });
+    return Promise.resolve({ account: { email: 'owner@example.test', organization: 'Acme' } });
   }
   close(): Promise<void> {
     this.closed = true;
@@ -199,7 +199,17 @@ export interface PlanDaemon extends WholeDaemon {
 export async function planDaemon(
   t: TestContext,
   steps: Step[],
-  o: { tools?: Tool[]; force?: boolean; native?: Turn[] } = {},
+  o: {
+    tools?: Tool[];
+    force?: boolean;
+    native?: Turn[];
+    /**
+     * The live billing reader the lane serves, the one admission and the lane-choose gate both read (LN-4). Default: a
+     * set-up plan login (plan on, overage off). A test of the gate routing an unproven login to native passes a reader
+     * that is not plan-safe; the signed-statement reading itself is covered in `billing.test.ts`.
+     */
+    billing?: () => { planOnly: boolean; overageEnabled: boolean };
+  } = {},
 ): Promise<PlanDaemon> {
   const probe = new PlanProbe(steps);
   const force = o.force ?? true;
@@ -214,8 +224,9 @@ export async function planDaemon(
         return claudePlanModule({
           transport: probe,
           subscriptionProvider: 'fake',
-          // A properly set-up plan login: billable on the plan, overage off. (The default refuses; audit N1.)
-          billing: () => ({ planOnly: true, overageEnabled: false }),
+          // A properly set-up plan login: billable on the plan, overage off. (The module default refuses; audit N1.)
+          // A test of the lane gate routing an unproven login to native overrides this with a not-plan-safe reader.
+          billing: o.billing ?? (() => ({ planOnly: true, overageEnabled: false })),
           loginDir: (p) => join(base, 'login', p),
           workDir: (thread) => join(base, 'work', thread),
         });
