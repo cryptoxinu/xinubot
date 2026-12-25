@@ -28,7 +28,7 @@ interface Ended {
 async function runChild(parent: string, more: Record<string, string> = {}): Promise<Ended> {
   const env: NodeJS.ProcessEnv = { ...process.env, ...more };
   delete env['NODE_TEST_CONTEXT'];
-  env['NODE_COMPILE_CACHE'] = join(dirname(parent), 'compiled');
+  env['NODE_COMPILE_CACHE'] ??= join(dirname(parent), 'compiled');
   const p = spawn(process.execPath, [CHILD, parent], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let [said, errors] = ['', ''];
   p.stdout.on('data', (d) => (said += String(d)));

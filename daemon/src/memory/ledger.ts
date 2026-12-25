@@ -81,6 +81,16 @@ export class Ledger {
     const row = r.prepare(`SELECT * FROM facts WHERE id = (${CURRENT})`).get([id]);
     return row === undefined ? null : factOf(row);
   }
+  /** What stood in the place of this row, the last of them first. */
+  before(r: Reader, id: string): Fact[] {
+    return r
+      .prepare(
+        `WITH RECURSIVE line(id) AS (VALUES (?) UNION SELECT f.id FROM facts f JOIN line ON f.superseded_by = line.id)
+         SELECT f.* FROM line JOIN facts f ON f.id = line.id WHERE f.id <> ? ORDER BY f.n DESC`,
+      )
+      .all([id, id])
+      .map(factOf);
+  }
   today(r: Reader): Day {
     return dayIn(this.#p.clock.now(), this.#p.zone(r));
   }
@@ -278,7 +288,7 @@ export class Ledger {
    */
   restore(t: Tx, was: string, now: string): { back: string; beside: string | null } {
     const [old, there] = [this.read(t, was), this.read(t, now)];
-    if (old === null || there === null || there.validTo !== null || old.supersededBy !== there.id)
+    if (old === null || there === null || there.validTo !== null || this.current(t, old.id)?.id !== there.id)
       throw new XinuError('conflict', 'it has changed since');
     if (this.isHidden(t, old.id)) throw new XinuError('not_found', 'the owner had this forgotten');
     // What the owner has had forgotten in between does not come back beside it.
@@ -381,9 +391,15 @@ export class Ledger {
    * The only writer of `known_to`, with the audit row that the database asks for. What the owner has said of a row, no
    * rule changes; `undo` takes that audit row back.
    */
-  audience(t: Tx, refs: readonly string[], a: Audience, cause: AudienceCause): { auditId: string } {
+  audience(
+    t: Tx,
+    refs: readonly string[],
+    a: Audience,
+    cause: AudienceCause,
+    messageId?: string,
+  ): { auditId: string } {
     const knownTo = a.to === 'all' ? null : [a.bot];
-    return this.#audience(t, refs, () => knownTo, cause);
+    return this.#audience(t, refs, () => knownTo, cause, { messageId });
   }
   /** Of a fact that holds in every space the owner says that one bot alone shall know it: from now on it is of that space. */
   narrow(t: Tx, f: Fact, to: { bot: string; space: string }, m: { id: string; at: number }): void {
@@ -404,7 +420,7 @@ export class Ledger {
   ): { auditId: string } {
     const next = (f: Fact): string[] | null =>
       f.knownTo === null ? null : [...new Set([...f.knownTo, ...bots])];
-    return this.#audience(t, refs, next, cause, runId);
+    return this.#audience(t, refs, next, cause, { runId });
   }
   /** Of a bot that goes: what only it knew and is not sensitive, every bot of the space knows from now on (R-122). */
   without(t: Tx, refs: readonly string[], bot: string): { auditId: string } {
@@ -418,7 +434,7 @@ export class Ledger {
     refs: readonly string[],
     next: (f: Fact) => string[] | null,
     cause: AudienceCause,
-    runId?: string,
+    by: Said = {},
   ): { auditId: string } {
     const facts = refs.map((id) => {
       const f = this.read(t, id);
@@ -439,7 +455,7 @@ export class Ledger {
       facts,
       after.map(({ f, knownTo, by }) => ({ id: f.id, knownTo, by })),
       cause,
-      runId,
+      by,
     );
   }
 
@@ -448,13 +464,13 @@ export class Ledger {
     facts: readonly Fact[],
     after: readonly { id: string; knownTo: string[] | null; by: Fact['knownBy'] }[],
     cause: string,
-    runId?: string,
+    { runId, messageId }: Said = {},
   ): { auditId: string } {
     const before = facts.map((f) => ({ id: f.id, knownTo: f.knownTo, by: f.knownBy }));
     const shown = (l: readonly { id: string; knownTo: string[] | null; by: string }[]): string =>
       JSON.stringify(Object.fromEntries(l.map(({ id, knownTo, by }) => [id, { knownTo, by }])));
     const auditId = this.audit(t, {
-      ...{ op: 'audience', target: JSON.stringify({ refs: facts.map((f) => f.id), cause }) },
+      ...{ op: 'audience', target: JSON.stringify({ refs: facts.map((f) => f.id), cause, messageId }) },
       ...{ before: shown(before.filter((b) => after.some((a) => a.id === b.id))), after: shown(after) },
       ...{ origin: 'owner', runId },
     });
@@ -496,6 +512,12 @@ export class Ledger {
   }
 }
 
+/** Where a change was asked for. */
+interface Said {
+  runId?: string | undefined;
+  /** In whose words the owner asked for it. */
+  messageId?: string | undefined;
+}
 interface Noted {
   op: string;
   target: string;
