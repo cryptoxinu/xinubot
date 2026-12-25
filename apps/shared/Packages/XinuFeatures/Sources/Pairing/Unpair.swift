@@ -60,7 +60,10 @@ private struct WhosePage: View {
         .app, state: .needs,
         title: Text(devices.count == 1 ? "Is this one yours?" : "Are these yours?"),
         line: Text(
-          "It came in lately. Once this \(Compat.deviceWord) is gone, nothing else can ask you."))
+          devices.count == 1
+            ? "It came in lately. Once this \(Compat.deviceWord) is gone, nothing else can ask you."
+            : "They came in lately. Once this \(Compat.deviceWord) is gone, nothing else can ask you."
+        ))
       ForEach(devices) { device in card(device) }
     } buttons: {
       Pill("Unpair this \(Compat.deviceWord)", .danger, size: .large, id: "whose.unpair") {
