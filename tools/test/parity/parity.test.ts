@@ -54,6 +54,15 @@ test('parity.seams: no shared package waits for a connection, Compat neither', (
   }
 });
 
+test('parity.seams: only the way back of a sign-in listens, and only on this device', (t) => {
+  const way = 'apps/shared/Packages/XinuFeatures/Sources/Connections/Loopback.swift';
+  const own = 'ways.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: place)\n';
+  const door = 'let door = try NWListener(using: ways)\n';
+  assert.equal(runTool('check-seams.ts', [tree(t, { [way]: own + door })]).status, 0);
+  assert.equal(runTool('check-seams.ts', [tree(t, { [way]: door })]).status, 1, 'open to every device');
+  assert.equal(runTool('check-seams.ts', [tree(t, { [VIEW]: own + door })]).status, 1, 'another file');
+});
+
 test('parity.exceptions: the list is the table of the brief, row by row', (t) => {
   const brief = readFileSync(join(ROOT, BRIEF), 'utf8');
   const list = readFileSync(join(ROOT, EXCEPTIONS), 'utf8');

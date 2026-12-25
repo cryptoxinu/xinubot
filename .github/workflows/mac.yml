@@ -139,7 +139,7 @@ jobs:
 
   mac_client:
     needs: changes
-    if: needs.changes.outputs.changed == 'true'
+    if: needs.changes.outputs.changed == 'true' && github.event.pull_request.draft != true
     runs-on: xcode-27
     timeout-minutes: 40
     steps:
