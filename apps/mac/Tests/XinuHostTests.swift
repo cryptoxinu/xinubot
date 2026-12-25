@@ -234,6 +234,13 @@ import Testing
     #expect(found == [text])
   }
 
+  @Test func withoutACodeTheWindowSaysWhatWasInTheWay() {
+    let failure = HelperFailure(.conflict, "This Mac looks for a relay.")
+    #expect(PairingWindow.words(failure) == "This Mac looks for a relay.")
+    #expect(PairingWindow.words(HelperFailure(.hostLocked, "x")) == "The Mac was locked.")
+    #expect(PairingWindow.words(CancellationError()) == "Xinu Bot could not make a code.")
+  }
+
   @Test func onlyANewDeviceShowsDigits() {
     let phone = { (canApprove: Bool) in
       NewDevice(.pair(name: "Phone", kind: "phone", digits: "012345", canApprove: canApprove))

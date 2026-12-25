@@ -46,6 +46,20 @@ import XinuVerify
     }
   }
 
+  /// A Mac from before the link refuses a claim with a field that it does not know.
+  @Test func aMacWithANameHearsNothingOfTheLink() async throws {
+    defer { clean() }
+    let phone = phone()
+    await phone.client.start()
+    _ = try await phone.pair(.first, mac)
+    let claims = await mac.seen.filter { $0.path == "/pair/complete" }
+    #expect(claims.count == 2)
+    for claim in claims {
+      #expect(!String(decoding: claim.body, as: UTF8.self).contains("linkPub"))
+    }
+    #expect(phone.vault.state.withLock { $0.link.isEmpty })
+  }
+
   @Test func newKeysAreOnlyForTheSameMac() async throws {
     defer { clean() }
     let phone = try await pairedWithWork()

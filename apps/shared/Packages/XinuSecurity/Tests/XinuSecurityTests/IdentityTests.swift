@@ -1,0 +1,60 @@
+import Foundation
+import Testing
+import XinuPlatform
+import XinuVerify
+
+@testable import XinuSecurity
+
+/// What a device keeps of its pairing outlives an update of the app.
+@Suite struct Identities {
+  /// As the app before the link wrote it into the Keychain.
+  private static let old = """
+    {"auditHash":"h5","auditN":5,"daemonPub":"pub","deviceId":"dev_1","epoch":3,\
+    "host":"mac.example.net:8443","keys":{"id":"K1","pairing":"aa.P1"}}
+    """
+
+  private func read(_ text: String) throws -> PairingRecord {
+    try JSONDecoder().decode(PairingRecord.self, from: Data(text.utf8))
+  }
+
+  private func isTheOldOne(_ identity: Identity?) throws {
+    let identity = try #require(identity)
+    #expect(identity.place == .name("mac.example.net:8443"))
+    #expect(identity.daemonPub == "pub" && identity.deviceId == "dev_1" && identity.epoch == 3)
+    #expect(identity.keys.pairing == "aa.P1" && identity.keys.id == "K1")
+    #expect(identity.auditN == 5 && identity.auditHash == "h5")
+  }
+
+  @Test func aPairingFromBeforeTheLinkIsRead() throws {
+    let paired = try read(#"{"paired":{"_0":\#(Self.old)}}"#)
+    try isTheOldOne(paired.identity)
+    let refreshing = try read(
+      #"{"refreshing":{"_0":\#(Self.old),"to":{"id":"K2","pairing":"aa.P1"}}}"#)
+    try isTheOldOne(refreshing.identity)
+    guard case .refreshing(_, let next) = refreshing else {
+      Issue.record("another step")
+      return
+    }
+    #expect(next.id == "K2")
+    // Written again it has the new form, and reads back the same.
+    let written = String(decoding: try JSONEncoder().encode(paired), as: UTF8.self)
+    #expect(written.contains(#""place""#) && !written.contains(#""host""#))
+    #expect(try read(written) == paired)
+  }
+
+  @Test func aPairingOverTheLinkReadsBack() throws {
+    let place = LinkPlace(
+      id: String(repeating: "0a", count: 32),
+      relays: [LinkRelay(kind: .free, url: "https://relay.example.net")])
+    var identity = try #require(try read(#"{"paired":{"_0":\#(Self.old)}}"#).identity)
+    identity.place = .link(place)
+    let written = String(
+      decoding: try JSONEncoder().encode(PairingRecord.paired(identity)), as: UTF8.self)
+    #expect(try read(written) == .paired(identity))
+  }
+
+  @Test func aPairingThatNamesNoHostIsNone() {
+    let text = Self.old.replacing(#""host":"mac.example.net:8443","#, with: "")
+    #expect(throws: DecodingError.self) { try read(#"{"paired":{"_0":\#(text)}}"#) }
+  }
+}

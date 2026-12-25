@@ -62,6 +62,11 @@ public final class Pairing {
   @ObservationIgnored private var keys: KeyRef?
   /// The owner left. Whatever is still on its way ends without effect.
   @ObservationIgnored private var isOver = false
+  /// Ways that hear of another network. Nobody else listens before there is a workspace.
+  @ObservationIgnored private var listening: [Task<Void, Never>] = []
+  @ObservationIgnored private var ways: [any Transport] = []
+  /// Ends the question that is on its way, so that it is asked again over the new network.
+  @ObservationIgnored private var askAgain: (() -> Void)?
 
   private struct Claim {
     /// Over the link this goes with the key of the code, which no longer counts once both sides have said yes.
@@ -112,11 +117,54 @@ public final class Pairing {
       return
     }
     step = .claiming
+    listen(to: transport)
     do {
       try await claim(code, at: place, transport, name: deviceName, kind: kind)
     } catch {
-      transport.close()
+      closeWays()
       fail(error)
+    }
+  }
+
+  private func listen(to way: any Transport) {
+    ways.append(way)
+    let changes = way.pathChanges
+    listening.append(
+      Task { [weak self] in for await _ in changes { self?.askAgain?() } })
+  }
+
+  private func closeWays() {
+    for task in listening { task.cancel() }
+    for way in ways { way.close() }
+    (listening, ways) = ([], [])
+  }
+
+  /// The app is in front again. The connection from before may be dead without a word.
+  func woke() {
+    for way in ways { way.woke() }
+    askAgain?()
+  }
+
+  /// For what may be asked twice. A change of the network ends the wait for an answer that may never come.
+  private func ask<T: Sendable>(
+    twice: Bool = false, _ question: @escaping @Sendable () async throws -> T
+  ) async throws -> T {
+    let asked = Task { try await question() }
+    var isCut = false
+    askAgain = {
+      isCut = true
+      asked.cancel()
+    }
+    defer { askAgain = nil }
+    do {
+      return try await withTaskCancellationHandler {
+        try await asked.value
+      } onCancel: {
+        asked.cancel()
+      }
+    } catch  where isCut {
+      guard twice, !isOver else { throw TransportError.hostSilent }
+      return try await question()
     }
   }
 
@@ -125,7 +173,7 @@ public final class Pairing {
     kind: DeviceKind
   ) async throws {
     // The code is spent only at the host that owns the key in it.
-    let hello = try await Daemon.hello(transport)
+    let hello = try await ask(twice: true) { try await Daemon.hello(transport) }
     let daemonPub = hello.daemonPub
     guard code.names(daemonPub) else { throw PairingFailure.wrongKey }
     if let side = hello.tooOld { throw DaemonError.tooOld(side) }
@@ -135,7 +183,9 @@ public final class Pairing {
     self.keys = keys
     let signer = try vault.makeDeviceKey(keys)
     let approval = try vault.makeApprovalKey(keys)
-    let linkPub = try vault.makeLinkKey(keys)
+    // A host with a name has no use for a link key, and one from before the link refuses what it does not know.
+    var linkPub: String?
+    if case .link = place { linkPub = try vault.makeLinkKey(keys) }
     guard let kind = PairingBody.DeviceKind(rawValue: kind.rawValue) else {
       throw PairingFailure.refused
     }
@@ -164,6 +214,7 @@ public final class Pairing {
       guard let own = self.transport(place, try vault.linkSecret(keys)) else {
         throw PairingFailure.refused
       }
+      listen(to: own)
       paired = speaks(own)
     }
     claim = Claim(
@@ -186,23 +237,21 @@ public final class Pairing {
       try await tell(claim, signed(reply, by: claim.daemon.signer))
       guard match else { throw PairingFailure.declined }
       try await finish(claim, waitForTheMac(claim))
-      close(claim)
+      closeWays()
     } catch {
-      close(claim)
+      closeWays()
       fail(error)
     }
-  }
-
-  private func close(_ claim: Claim) {
-    claim.daemon.transport.close()
-    claim.paired.transport.close()
   }
 
   /// The Mac takes one answer. When the word that it did gets lost, the next try is refused, and that is as good.
   private func tell(_ claim: Claim, _ answer: SignedPairing) async throws {
     for isLast in [false, false, false, true] {
       do {
-        let _: PairCompleteAnswer = try await claim.daemon.call("POST", "/pair/complete", answer)
+        let daemon = claim.daemon
+        let _: PairCompleteAnswer = try await ask {
+          try await daemon.call("POST", "/pair/complete", answer)
+        }
         return
       } catch TransportError.notListed {
         // The Mac has said yes or no already, and with that the code ended.
@@ -220,7 +269,8 @@ public final class Pairing {
     while now() < end {
       try checkOwnerIsHere()
       do {
-        let status: PairStatus = try await daemon.get("/pair/status")
+        let asked = daemon
+        let status: PairStatus = try await ask { try await asked.get("/pair/status") }
         guard status.daemonPub == claim.daemon.daemonPub else { throw PairingFailure.wrongKey }
         return status
       } catch DaemonError.refused(let body) where body.code == .pairingPending {
@@ -280,5 +330,8 @@ public final class Pairing {
   }
 
   /// Ends it here without a word to anybody.
-  func abandon() { isOver = true }
+  func abandon() {
+    isOver = true
+    closeWays()
+  }
 }

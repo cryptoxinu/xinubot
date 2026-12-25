@@ -91,12 +91,17 @@ struct PairingWindow: View {
       } while true
     } catch is CancellationError {
       await pairing.close()
-    } catch let failure as HelperFailure where failure.code == .conflict {
-      fault = model.inputs.link.map(\.sentence) ?? "Xinu Bot could not make a code."
-    } catch let failure as HelperFailure where failure.code == .hostLocked {
-      fault = "The Mac was locked."
     } catch {
-      fault = "Xinu Bot could not make a code."
+      fault = Self.words(error)
+    }
+  }
+
+  /// A conflict says itself what is in the way. The state in Health may be a moment older or newer than that.
+  static func words(_ error: any Error) -> String {
+    switch error as? HelperFailure {
+    case let failure? where failure.code == .conflict: failure.message
+    case let failure? where failure.code == .hostLocked: "The Mac was locked."
+    default: "Xinu Bot could not make a code."
     }
   }
 

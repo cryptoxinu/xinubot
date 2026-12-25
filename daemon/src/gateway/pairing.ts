@@ -75,7 +75,7 @@ export class Pairing implements PairingService {
   /** The link key of the newest code. */
   #linkKey: string | null = null;
   /** The open code. Who claims it goes on under its id. */
-  #window: { pairingId: string; code: Buffer; timer: { cancel(): void } } | null = null;
+  #window: { pairingId: string; code: Buffer; byLink: boolean; timer: { cancel(): void } } | null = null;
   readonly #waiting = new Map<string, Waiting>();
   readonly #ended = new Map<string, number>();
   #wrong: number[] = [];
@@ -117,7 +117,8 @@ export class Pairing implements PairingService {
     const code = randomBytes(16);
     const { clock } = this.#h();
     const pairingId = randomUUID();
-    this.#window = { pairingId, code, timer: clock.setTimer(CODE_MS, () => this.#closeWindow()) };
+    const timer = clock.setTimer(CODE_MS, () => this.#closeWindow());
+    this.#window = { pairingId, code, byLink: link !== undefined, timer };
     const text = code.toString('base64url');
     const hash = daemonKeyHash(this.#h().port('identity'));
     const place = link === undefined ? { host } : { link };
@@ -180,7 +181,7 @@ export class Pairing implements PairingService {
   #claim(signed: SignedPairing, b: PairingBody): PairCompleteAnswer {
     if (this.#window === null) throw new XinuError('not_found', 'no pairing is in progress');
     const given = Buffer.from(b.code, 'base64url');
-    const { code, pairingId } = this.#window;
+    const { code, pairingId, byLink } = this.#window;
     if (given.length !== code.length || !timingSafeEqual(given, code)) this.#wrongCode();
     const identity = this.#h().port('identity');
     if (b.daemonKeyHash !== daemonKeyHash(identity)) {
@@ -189,6 +190,10 @@ export class Pairing implements PairingService {
     if (!isPublicKey(b.signPub) || !verifySignature(signed.body, signed.signature, b.signPub)) {
       throw new XinuError('bad_signature', 'the body is not signed by its own key');
     }
+    // The key of the code ends with the pairing, so without one of its own the phone could never call again. A command
+    // line that reads the same code is on this Mac and needs none.
+    if (byLink && b.deviceKind === 'phone' && b.linkPub === undefined)
+      throw new XinuError('invalid_argument', 'a phone that comes by the link brings a link key of its own');
     const w = this.#h().store.readTx((r) => this.#checkClaim(r, signed, b, pairingId));
     this.#ended.delete(w.signKeyId);
     this.#waiting.set(w.deviceId, w);

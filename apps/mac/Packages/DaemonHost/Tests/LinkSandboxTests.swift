@@ -59,6 +59,17 @@ import Testing
     #expect(await tries("/usr/bin/nc", nc) == (false, true))
     // A port that a test names is, so the refusal is not of the network.
     #expect(await tries("/usr/bin/nc", nc, loopback: listener.port) == (true, true))
+    // The known gap: this form of "any address" passes, over TCP and UDP. It closes with the real library.
+    let gap = await tries(
+      "/usr/bin/nc", ["-z", "-w", "5", "::ffff:0.0.0.0", String(listener.port)])
+    #expect(gap.outside, "the control")
+    withKnownIssue("::ffff:0.0.0.0 leads to a program that listens only on this Mac") {
+      #expect(!gap.inside)
+    }
+    for address in ["0.0.0.0", "::ffff:127.0.0.1"] {
+      let other = ["-z", "-w", "5", address, String(listener.port)]
+      #expect(await tries("/usr/bin/nc", other) == (false, true), "\(address)")
+    }
     withExtendedLifetime(listener) {}
     // An address of nobody, and nothing is sent to it. On a Mac without a network both say no.
     let far = await tries("/usr/bin/nc", ["-u", "-w", "1", "192.0.2.1", "9"])

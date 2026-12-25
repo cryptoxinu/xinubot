@@ -103,7 +103,8 @@ public actor LinkKeeper {
     let (isBuilt, health, id) = seen.withLock { ($0.isBuilt, $0.health, $0.id) }
     guard isBuilt else { return nil }
     guard health == .on, let id, let relay = parts.state.now.freeRelay else {
-      throw HelperFailure(.conflict, health.sentence)
+      // On, and yet without its key or its relay: that lasts for a moment.
+      throw HelperFailure(.conflict, (health == .on ? .starting : health).sentence)
     }
     return LinkPlace(id: id, relays: [LinkRelay(kind: .free, url: relay)])
   }

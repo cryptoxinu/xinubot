@@ -146,6 +146,7 @@ public final class Client {
   private func comeBack() async {
     if let leftAt, now().timeIntervalSince(leftAt) >= Self.awayLimit { await closeWorkspace() }
     leftAt = nil
+    pairing?.woke()
     switch phase {
     case .open(let workspace):
       await workspace.resumeSync()

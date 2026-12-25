@@ -15,6 +15,7 @@ import XinuVerify
   private let vault = SoftwareVault()
   private let identities = MemoryIdentityStore()
   private let door = Door()
+  private let line = DeadLine()
   private let place = LinkPlace(
     id: LinkKeys.publicKey(of: LinkKeys.newSecret()) ?? "",
     relays: [LinkRelay(kind: .free, url: "https://relay.example.net")])
@@ -27,7 +28,7 @@ import XinuVerify
   }
 
   private func client() -> Client {
-    let (daemon, door, place) = (daemon, door, place)
+    let (daemon, door, place, line) = (daemon, door, place, line)
     return Client(
       platform: Platform(
         keys: vault, mirror: MemoryVault(), notifier: TestNotifier(), links: TestLinks(),
@@ -37,7 +38,7 @@ import XinuVerify
         guard asked == .link(place), let key = secret.flatMap(LinkKeys.publicKey(of:)) else {
           return nil
         }
-        return Listed(inner: daemon.transport, key: key, door: door)
+        return Listed(inner: daemon.transport, key: key, door: door, line: line)
       }, clock: QuickClock())
   }
 
@@ -107,6 +108,42 @@ import XinuVerify
     withExtendedLifetime(client) {}
   }
 
+  /// The first words over the old network are lost without a sound. Nothing here waits for the patience of a line.
+  @Test(
+    "another network in the middle of a pairing is not noticed",
+    arguments: ["/hello", "/pair/status"])
+  func anotherNetwork(lost: String) async throws {
+    let code = try await code()
+    door.list([code.key])
+    await daemon.turn { $0.macSaysYes = nil }
+    line.lose(lost)
+    let client = client()
+    let pairing = try await pairing(client)
+    let scan = Task { await pairing.scanned(code.text, deviceName: "Test phone") }
+    if lost == "/hello" {
+      try await eventually("it hangs") { line.hangs }
+      daemon.way.change()
+    }
+    await scan.value
+    guard case .match = pairing.step else {
+      Issue.record("no digits: \(pairing.step)")
+      return
+    }
+    let answer = Task { await pairing.answer(match: true) }
+    if lost == "/pair/status" {
+      try await eventually("it hangs") { line.hangs }
+      daemon.way.change()
+    }
+    try await eventually("it asks again") {
+      await daemon.seen.contains { $0.path == "/pair/status" }
+    }
+    door.list([try #require(door.told)])
+    await daemon.turn { $0.macSaysYes = true }
+    await answer.value
+    #expect(pairing.step == .done)
+    if case .open(let workspace) = client.phase { await workspace.close() }
+  }
+
   @Test("a code whose time ran out opens nothing")
   func ended() async throws {
     let client = client()
@@ -143,14 +180,32 @@ private final class Door: Sendable {
   }
 }
 
+/// Loses one request without a word, as a line does whose network is gone. Only a cancelled caller comes back.
+private final class DeadLine: Sendable {
+  private let state = Mutex<(lost: String?, hangs: Bool)>((nil, false))
+  var hangs: Bool { state.withLock { $0.hangs } }
+  func lose(_ path: String) { state.withLock { $0.lost = path } }
+
+  func pass(_ request: WireRequest) async throws {
+    let isLost = state.withLock { state in
+      guard let lost = state.lost, request.path.hasSuffix(lost) else { return false }
+      state = (nil, true)
+      return true
+    }
+    if isLost { try await Task.sleep(for: .seconds(3600)) }
+  }
+}
+
 private struct Listed: Transport {
   let inner: any Transport
   let key: String
   let door: Door
+  let line: DeadLine
   var path: PathState { inner.path }
   var pathChanges: AsyncStream<PathState> { inner.pathChanges }
   func send(_ request: WireRequest) async throws -> WireAnswer {
     try door.enter(key, request)
+    try await line.pass(request)
     return try await inner.send(request)
   }
   func open(_ request: WireRequest) async throws -> any Socket {

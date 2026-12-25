@@ -215,3 +215,21 @@ proved it with a carrier in memory and one on a port of the same Mac. From 2026-
 | A network with a sign-in page: that the system reports it (`NWPath.requiresConnection` is an assumption) | the same |
 | The question about the local network, on the phone and for `xinu-link` on the host | the same |
 | Two real networks, and the figures that E22 left "to be measured on the host" | the same |
+| **Pace:** memory at 50 MB with the windows of the library, whether a slow reader slows the writer, and a small request beside a large upload on a slow line | loopback with a limit, then the phone |
+| **The reason of a close** under loss: a revoked phone that does not hear it says "quiet" and keeps what it holds | the real carrier with loss |
+| **The end of the handshake:** the phone may believe it is in before the host has judged it | the real carrier |
+| **`claimed` before the handshake:** a direct caller names no key, so a listed phone could wait behind silent strangers (64 at once, 5 s each) | the real handshake |
+| **`isOnRelay` and `places()`** after sleep, a change of network, and a relay that is silent without hanging up | this Mac and the host |
+| **How long a dead connection stays on the host:** after 16 of one key the next is refused | the host |
+| **Closing an endpoint during a dial**, 200 times: threads, sockets and memory | this Mac |
+| **The sandbox** with real names, routes, certificates and a change of network, and `::ffff:0.0.0.0` again | this Mac |
+
+**Owed beyond the library**, so that nobody takes it for done:
+
+- **`::ffff:0.0.0.0`** passes the sandbox of `xinu-link` and leads to what listens on 127.0.0.1 (CHANGES 478, a known issue in
+  `LinkSandboxTests`). To be decided with the real library: without IPv6 the direct way is lost.
+- **A further Mac** (rule 23, R-519): the host dials it, and `link.offered_mac`. Nothing of it exists yet.
+- **A dead line in front within 5 s** (rule 15, L88b). Until then a line on which nothing is asked can be dead for up to 50 s
+  while the app says "live". Nothing that was written is lost.
+- **Another relay** when the one that was chosen closes: L88b moves it. Until then this Mac cannot be reached from outside.
+- **`link.host` in the sealed backup** (L34, CHANGES 478).

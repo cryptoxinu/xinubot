@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { createInterface } from 'node:readline';
 import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -43,6 +43,18 @@ export interface StartOptions {
   /** Options of the runtime, such as those of `interruptAt`. */
   flags?: readonly string[];
   plant?: PlantName;
+}
+
+/** `/private/var/folders/<2>/<30>/T/` of an account on a Mac, and the folder that the runner of the tests makes there. */
+const LONGEST_TMP = 67;
+/** The longest name of a socket in the data folder, and all that a Mac takes. */
+const [SOCKET, MAX_PATH] = ['run/pairing.sock', 103];
+
+/** Says on every machine what would only fail on a Mac whose temporary folder is far down. */
+function roomForSockets(dataRoot: string): void {
+  const path = relative(realpathSync(tmpdir()), join(dataRoot, SOCKET));
+  if (LONGEST_TMP + Buffer.byteLength(path) > MAX_PATH)
+    throw new Error(`a daemon cannot listen here on a Mac, the names are too long: ${path}`);
 }
 
 /** Everything that one person's daemon has of its own, and what the test sees of it from outside. */
@@ -90,6 +102,7 @@ export class Installation {
     this.disk = join(parent, `disk-${id}`);
     mkdirSync(this.disk);
     this.dir = dataDir(join(this.folder, 'data'));
+    roomForSockets(this.dir.root);
     for (const name of ['', 'home', 'tmp', 'cache']) mkdirSync(join(this.folder, name), { mode: 0o755 });
   }
 
@@ -335,7 +348,7 @@ export async function twoInstallations(
   t: TestContext,
   o: { plant?: PlantName; wrongModel?: true; idle?: true } = {},
 ): Promise<Pair> {
-  const parent = realpathSync(mkdtempSync(join(tmpdir(), 'xinu-two-')));
+  const parent = realpathSync(mkdtempSync(join(tmpdir(), 'x2-')));
   mkdirSync(join(parent, 'shared'));
   const a = new Installation(t, parent, 'A');
   const b = new Installation(t, parent, 'B');

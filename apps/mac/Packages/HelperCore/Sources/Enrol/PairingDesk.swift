@@ -84,7 +84,7 @@ public actor PairingDesk {
     guard current?.id == new.id, !isLocked() else {
       if current?.id == new.id { current?.stage = .ended(Self.wasLocked) }
       await Self.cancel(begun.pairingId, daemon)
-      throw isLocked() ? Self.locked : HelperFailure(.conflict, "the window was closed")
+      throw isLocked() ? Self.locked : HelperFailure(.conflict, "The window was closed.")
     }
     current?.pairingId = begun.pairingId
     current?.stage = .code(begun)

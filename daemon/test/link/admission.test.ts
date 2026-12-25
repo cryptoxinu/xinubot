@@ -95,7 +95,14 @@ test('link.code_key: the key goes when the time is over, at a no, at a cancel an
 
   p.g.mac.owner = 'silent';
   const other = p.clients.device('phone');
-  const claimed = await other.raw('POST', '/pair/complete', other.claim(second.qr), { unsigned: true });
+  const claimed = await other.raw(
+    'POST',
+    '/pair/complete',
+    other.claim(second.qr, { linkPub: newLinkKey() }),
+    {
+      unsigned: true,
+    },
+  );
   other.daemonPub = claimed.body['daemonPub'] as string;
   assert.equal(listed(), keyOfCode(second.code));
   const no = other.answerPairing(claimed.body['deviceId'] as string, false);
@@ -148,6 +155,16 @@ test('link.keys: a link key belongs to one device, is in its one form, and does 
   await assert.rejects(greedy, refusedAs('invalid_argument'));
   p.g.host.port('devices').revoke(phone.id, 'host');
   await assert.rejects(linked(p, key), refusedAs('device_revoked'));
+});
+
+test('link.keys: a phone that comes by the link without a key of its own is refused, and the code stays', async (t) => {
+  const p = await start(t);
+  const { code, qr } = p.g.host.port('pairing').begin(HOST_LINK);
+  await assert.rejects(p.clients.device('phone').pair(qr), refusedAs('invalid_argument'));
+  assert.equal(admission(p.g).codeKey(), keyOfCode(code));
+  // A command line reads the same code on the Mac itself, and comes by the socket there.
+  await p.clients.device('cli').pair(qr);
+  assert.deepEqual(admission(p.g).keys(), []);
 });
 
 test('link.keys: a Mac brings its link key in the offer that the owner signs', async (t) => {

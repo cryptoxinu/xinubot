@@ -25,6 +25,28 @@ public struct Identity: Codable, Sendable, Equatable {
     self.keys = keys
   }
 
+  private enum CodingKeys: String, CodingKey {
+    case place, daemonPub, deviceId, epoch, keys, auditN, auditHash
+  }
+  private enum OldKeys: String, CodingKey { case host }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    if let place = try values.decodeIfPresent(HostPlace.self, forKey: .place) {
+      self.place = place
+    } else {
+      // A device that was paired before the link has the name of its host here. It is written anew at the next change.
+      let old = try decoder.container(keyedBy: OldKeys.self)
+      place = .name(try old.decode(String.self, forKey: .host))
+    }
+    daemonPub = try values.decode(String.self, forKey: .daemonPub)
+    deviceId = try values.decode(DeviceId.self, forKey: .deviceId)
+    epoch = try values.decode(Int.self, forKey: .epoch)
+    keys = try values.decode(KeyRef.self, forKey: .keys)
+    auditN = try values.decodeIfPresent(Int.self, forKey: .auditN)
+    auditHash = try values.decodeIfPresent(String.self, forKey: .auditHash)
+  }
+
   public var pairing: PairingId { keys.pairing }
 
   /// Whether keys and data were made for the daemon that is pinned here.
