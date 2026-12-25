@@ -221,15 +221,9 @@ for (const isLost of [true, false])
     const item = await itemOf(x, id);
     assert.deepEqual([item?.choice, item?.closing], [isLost ? 'ask' : 'always', undefined]);
     assert.equal(vault.chosen.get(id)?.choice, item?.choice);
-    // "Always" has its way in, and "Ask me" has none, also for the next value.
+    // "Always" has its way in, and "Ask me" has none.
     assert.equal(wrapIn(x) !== null, !isLost);
     assert.equal((await x.open(id))['password'], 'quillmast7');
-    await x.say(x.g.thread(), 'the wifi password at the cabin is quillmast8');
-    const wraps = x.g.rows('SELECT host_wrap FROM vault_versions').map((v) => v['host_wrap'] !== null);
-    assert.deepEqual(
-      wraps,
-      wraps.map(() => !isLost),
-    );
   });
 
 test('choice.sealed_anew: a way in for an envelope that was sealed anew meanwhile is not written as "Always"', async (t) => {

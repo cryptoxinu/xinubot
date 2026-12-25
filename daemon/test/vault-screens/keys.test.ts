@@ -159,7 +159,9 @@ test('keys.in_question: a device that the owner is still asked about sets no vau
       .flatMap((x) => (x.opensVault === true ? [x.id] : []));
   assert.deepEqual(open().sort(), [d.phone.id, mac.id].sort());
   const settled = (at: number | null): void =>
-    d.store.tx((tx) => tx.prepare('UPDATE devices SET vouched_at = ? WHERE id = ?').run([at, mac.id]));
+    d.store.tx((tx) => {
+      tx.prepare('UPDATE devices SET vouched_at = ? WHERE id = ?').run([at, mac.id]);
+    });
   settled(null);
   assert.deepEqual(open(), [d.phone.id], 'without the phone nobody would open it');
   const named = async (): Promise<string[]> => (await own.keys()).holders.map((h) => h.recipient).sort();

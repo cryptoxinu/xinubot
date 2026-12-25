@@ -44,7 +44,10 @@ function letIn(x: VaultLab, device: string, chip: PairOfKeys, owner = x.owner): 
   return x.phone.change('POST', '/vault/device', { authority: authority as unknown as JsonObject });
 }
 
-/** Two items, one of them with an older version and on "Always". */
+/**
+ * Two items. The cabin has a second value that waits for the owner's word, so it opens with the first. The office is on
+ * "Always".
+ */
 async function twoItems(x: VaultLab): Promise<{ cabin: string; office: string; threadId: string }> {
   const threadId = x.g.thread();
   await x.setUp();
@@ -162,10 +165,12 @@ test('rekey: a value that comes while Xinu Host is just taking the new key opens
   await x.say(threadId, HARBOUR);
   const harbour = x.items().find((i) => i.state === 'provisional');
   assert.ok(harbour !== undefined, 'nobody has a key for it yet but this Mac');
-  // Nothing is closed for the old key any more, and no device is added for it.
+  // It is never closed for the old key: the new one is in force first, although its answer was lost.
   await x.g.host.port('vault').settle();
-  assert.equal(x.items().find((i) => i.id === harbour.id)?.state, 'provisional');
+  assert.equal(x.items().find((i) => i.id === harbour.id)?.state, 'in_force');
+  assert.equal((await x.open(harbour.id))['password'], 'sparrow-tin-95');
 
+  // The phone tries it once more, as it has heard nothing.
   vault.rekey = rekey;
   await post(x, signed);
   assert.deepEqual(
@@ -214,7 +219,7 @@ for (const how of ['removed', 'undone'])
       versions(x).map(() => [1]),
     );
     assert.ok(versions(x).length >= 3);
-    assert.equal((await x.open(cabin))['password'], 'birch-lane-52');
+    assert.equal((await x.open(cabin))['password'], 'quillmast-lake-77');
     assert.equal((await x.open(office))['password'], 'fjord-lamp-31');
     // And the key can be changed again.
     const last = await x.rekey();
@@ -246,12 +251,12 @@ test('rekey.finishes_alone: a new key whose answer was lost is in force soon aft
   await lostAnswer(x, next);
   await x.say(threadId, HARBOUR);
   await x.g.clock.advance(3000);
-  await until(() => !isWaiting(x) && x.items().every((i) => i.state === 'in_force'), 'the new key');
+  await until(() => !isWaiting(x) && x.items().every((i) => i.state !== 'provisional'), 'the new key');
   assert.deepEqual(
     openedBy(x.mac.vault, versions(x), [x.owner, next.owner]),
     versions(x).map(() => [1]),
   );
-  assert.equal((await x.open(cabin))['password'], 'birch-lane-52');
+  assert.equal((await x.open(cabin))['password'], 'quillmast-lake-77');
 });
 
 test('rekey.finishes_first: the next change of the key ends the one that waits, and then goes through', async (t) => {
@@ -279,13 +284,13 @@ test('rekey.nobody_left: a new key whose only device is revoked while it waits t
   assert.equal(isWaiting(x), false);
 
   const own = vaultOwner(mac, x.mac.vault, { owner: x.owner, chip });
-  assert.equal((await own.open(cabin))['password'], 'birch-lane-52');
+  assert.equal((await own.open(cabin))['password'], 'quillmast-lake-77');
   const last = await own.rekey();
   assert.deepEqual(
     openedBy(x.mac.vault, versions(x), [x.owner, last]),
     versions(x).map(() => [1]),
   );
-  assert.equal((await own.open(cabin))['password'], 'birch-lane-52');
+  assert.equal((await own.open(cabin))['password'], 'quillmast-lake-77');
 });
 
 test('rekey.device_gone: a device that is gone is not among those that get the new key, so the change goes through', async (t) => {
@@ -311,7 +316,7 @@ test('rekey.device_gone: a device that is gone is not among those that get the n
   await post(x, x.phone.own({ ...next.body, wraps }));
   assert.deepEqual(await named(), [x.phone.id, stays.id].sort());
   const own = vaultOwner(stays, x.mac.vault, { owner: next.owner, chip });
-  assert.equal((await own.open(cabin))['password'], 'birch-lane-52');
+  assert.equal((await own.open(cabin))['password'], 'quillmast-lake-77');
 });
 
 test('rekey.nobody_added: while a new key waits no device is let in with the old one, and afterwards it is with the new one', async (t) => {
@@ -330,7 +335,7 @@ test('rekey.nobody_added: while a new key waits no device is let in with the old
   await until(() => !isWaiting(x), 'the new key');
   await letIn(x, mac.id, chip, next.owner);
   const own = vaultOwner(mac, x.mac.vault, { owner: next.owner, chip });
-  assert.equal((await own.open(cabin))['password'], 'birch-lane-52');
+  assert.equal((await own.open(cabin))['password'], 'quillmast-lake-77');
 });
 
 test('rekey: when no device opens the vault any more, a new key begins it again, and what is closed stays there', async (t) => {

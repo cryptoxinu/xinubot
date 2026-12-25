@@ -65,7 +65,6 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
   });
   const { g, phone, add } = x;
   const mac = await add('mac');
-  await isTheirs(x, mac);
   const thread = g.thread();
   const text = (s: string): JsonObject => ({ blocks: [{ type: 'text', text: s, inputKind: 'typed' }] });
   const run = async (): Promise<string> => (await phone.send(g.thread(), 'go'))['runId'] as string;
@@ -131,10 +130,13 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
       const setup = phone.own({ kind: 'vault_setup', ownerPub: x.owner.pub, wraps });
       return Promise.resolve(['/vault/setup', signedBy(setup)]);
     },
-    'POST /vault/device': () => {
+    'POST /vault/device': async () => {
+      // The owner has not said yet that it is theirs, and its new key from above waits for its first word.
+      await mac.call('GET', '/inbox');
+      await isTheirs(x, mac);
       const { deviceId: forDevice, ...of } = x.owner.letIn(mac.id, x.chip.pub);
       const its = { ownerPub: x.owner.pub, forDevice, ...of };
-      return Promise.resolve(['/vault/device', signedBy(phone.own({ kind: 'vault_device', ...its }))]);
+      return ['/vault/device', signedBy(phone.own({ kind: 'vault_device', ...its }))];
     },
     'POST /secrets/vault': () => {
       const item = { kind: 'key', space: 'personal', fields: [{ name: 'key', value: 'under the blue pot' }] };
