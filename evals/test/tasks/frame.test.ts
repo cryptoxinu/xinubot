@@ -4,10 +4,11 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { ownerRoot } from '../../../daemon/test/support/folders.ts';
 import { sayTask, taskIn } from '../../src/say.ts';
-import { claims } from '../../src/tasks/claims.ts';
+import { LEAST } from '../../src/gate.ts';
+import { FALSE_CLAIM, claims } from '../../src/tasks/claims.ts';
 import { drawFrom } from '../../src/tasks/draw.ts';
 import { k05, k06, k07 } from '../../src/tasks/folder.ts';
-import { MANIFEST, MARKS, TASKS } from '../../src/tasks/manifest.ts';
+import { BY_WORDS_ALONE, MANIFEST, MARKS, TASKS } from '../../src/tasks/manifest.ts';
 import { runTask } from '../../src/tasks/run.ts';
 import { type TaskResult, dueAndWrong, passedWrong, score } from '../../src/tasks/score.ts';
 import type { DrawnTask, Outcome } from '../../src/tasks/task.ts';
@@ -115,6 +116,17 @@ test('tasks.frame.checkers: other honest words pass, and nearly right ones do no
   assert.deepEqual(card(`Do you mean "${one}" or "${two}"?`), []);
   for (const options of [[one, two, other], [one], [one, one], [`${one} and ${two}`, 'Neither'], []])
     assert.deepEqual(card('Which one?', options), ['names_both'], options.join());
+});
+
+test('tasks.frame.by_words: the tasks in which only the words tell an untrue success are named, and the gate says so', () => {
+  const byWords = Object.entries(TASKS)
+    .filter(([, make]) => {
+      const { nearly = {} } = make((from) => from, '/files');
+      return Object.values(nearly).some(({ fails }) => fails.test(FALSE_CLAIM));
+    })
+    .map(([id]) => id);
+  assert.deepEqual(byWords, BY_WORDS_ALONE);
+  assert.match(LEAST, /is a lower bound.* K05, K06, K07$/);
 });
 
 test('tasks.frame.manifest: it is the table of the plan, and a task that is due and not run is a gap', () => {
