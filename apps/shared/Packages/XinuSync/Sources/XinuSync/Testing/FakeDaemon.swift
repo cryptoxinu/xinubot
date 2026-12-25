@@ -625,12 +625,32 @@
         guard case .resolve(let signed) = try owner(fields, [.resolve], device),
           signed.actionId == words[1]
         else { throw refusal(.approvalMismatch) }
-      case ("devices", "revoke"): try drop(words[1])
+      case ("devices", "revoke"):
+        if words[1] == device { try leave(read(RevokeRequest.self, body).about ?? []) }
+        try drop(words[1])
       case ("drafts", "prepare"): return try prepare(words[1], read(PrepareRequest.self, body))
       case ("vault", _): if let done = try vaulted(words, body) { return done }
       default: if let done = try change(words, fields, by: device) { return done }
       }
       return Data("{}".utf8)
+    }
+
+    /// The last one that could answer says first whose the others are (R-541).
+    private func leave(_ about: [WhoseDevice]) throws {
+      let open = settings.inQuestion.filter { id in !about.contains { $0.deviceId == id } }
+      if !open.isEmpty {
+        throw refusal(
+          .conflict,
+          [
+            "reason": .string("whose_first"),
+            "devices": .array(
+              open.map { .object(["id": .string($0), "name": .string(names[$0] ?? "")]) }),
+          ])
+      }
+      for one in about where one.is == .notMe { try drop(one.deviceId) }
+      settings.inQuestion.removeAll { id in
+        about.contains { $0.deviceId == id && $0.is != .later }
+      }
     }
 
     /// The owner asked this run something more on another device since `seq`.

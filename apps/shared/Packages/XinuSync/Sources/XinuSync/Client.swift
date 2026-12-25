@@ -40,6 +40,8 @@ public final class Client {
   @ObservationIgnored private let now: @Sendable () -> Date
   @ObservationIgnored private var leftAt: Date?
   @ObservationIgnored private var asking = false
+  /// The owner ends the pairing here. The word of the Mac that it is over comes back on the way, and is no news then.
+  @ObservationIgnored private var isLeaving = false
   /// Behind another app, or the screen is dark: the connection is closed, and what is sent opens it for a moment.
   @ObservationIgnored private var isAway = false
   /// So many answers of notices are on their way over it.
@@ -345,7 +347,7 @@ public final class Client {
     // A restore ended the old device id by itself, and another Mac never had it.
     let former = pairing.reason == .afterRestore ? nil : present?.identity?.deviceId
     try identities.save(.paired(identity))
-    wasRevoked = false
+    (wasRevoked, isLeaving) = (false, false)
     // An old key that stays belongs to a device that is about to be revoked. The next start tries again.
     try? platform.keys.destroy(allBut: identity.keys)
     if case .open(let workspace) = phase { await workspace.close() }
@@ -386,6 +388,25 @@ public final class Client {
   }
 
   // MARK: Wipe
+
+  /// "Unpair". The Mac hears it first, so that it forgets this device and where its notices went. Where it cannot be
+  /// reached, or does not take it, this device goes all the same: the owner may be about to give it away.
+  ///
+  /// Gives the devices that only this one could still be asked about (R-541). Then nothing has happened yet, and the
+  /// next call says of them what the owner said.
+  public func leave(about: [WhoseDevice] = []) async -> [OpenDevice] {
+    if case .open(let workspace) = phase, workspace.link.isLive {
+      isLeaving = true
+      do { try await workspace.leave(about: about) } catch DaemonError.refused(let body) {
+        isLeaving = false
+        if !body.whoseFirst.isEmpty { return body.whoseFirst }
+        // Another device was faster with an answer. What is open now is asked anew.
+        if !about.isEmpty { return await leave() }
+      } catch {}
+    }
+    await wipe()
+    return []
+  }
 
   /// Ends the pairing and removes keys, store, files and notifications. It needs no network. First the record says that
   /// the pairing is over, so a wipe that is cut off goes on at the next start.
@@ -429,7 +450,7 @@ public final class Client {
       phase = .notRemoved
       return
     }
-    wasRevoked = revoked
+    wasRevoked = revoked && !isLeaving
     phase = .unpaired
   }
 

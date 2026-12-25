@@ -22,8 +22,8 @@ public struct AppView: View {
       .cover(item: pairing) { item in
         PairingScreen(pairing: item.pairing, scanner: scanner) {
           Task { await client.endPairing() }
-        } remove: {
-          Task { await client.wipe() }
+        } leave: {
+          await client.leave(about: $0)
         }
         .tint(Tint.ink)
       }
@@ -57,7 +57,7 @@ public struct AppView: View {
             "Close the app and open it again. If this stays, pair this \(Compat.deviceWord) again.")
         )
       } buttons: {
-        Unpair(id: "broken.wipe") { Task { await client.wipe() } }
+        Unpair(id: "broken.wipe") { await client.leave(about: $0) }
       }
     case .notRemoved:
       Steps {

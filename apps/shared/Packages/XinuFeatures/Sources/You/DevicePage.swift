@@ -35,7 +35,7 @@ struct DevicePage: View {
           client?.beginPairing(.newKeys)
         }
       }
-      if let client { Unpair(id: "device.unpair") { Task { await client.wipe() } } }
+      if let client { Unpair(id: "device.unpair") { await client.leave(about: $0) } }
     }
   }
 }

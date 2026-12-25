@@ -123,6 +123,44 @@ final class SetupUITests: DemoCase {
     seeText("Your bots will ask here when something does.")
   }
 
+  /// Nobody could answer for the new device once this one is gone, so that is asked before anything goes.
+  func testUnpairingAsksWhoseTheOthersAre() {
+    whose("whose")
+    XCTAssertFalse(element("whose.unpair").isEnabled)
+    tap("whose.cancel")
+    isGone("whose")
+    XCTAssertEqual(fact("keys"), 1)
+    unpair()
+    tap("whose.not_me")
+    tap("whose.unpair")
+    see("welcome.pair")
+    wait(for: "keys", 0)
+  }
+
+  func testTheLargestLettersWhenUnpairing() {
+    app.launchArguments = Self.largestText
+    whose("largest-whose")
+    tap("whose.mine")
+    tap("whose.unpair")
+    see("welcome.pair")
+  }
+
+  private func whose(_ name: String) {
+    start("talks", trouble: "whose")
+    tap("roster.you")
+    tap("you.device")
+    unpair()
+    picture(name)
+  }
+
+  private func unpair() {
+    tap("device.unpair")
+    let remove = app.buttons["Remove everything"].firstMatch
+    XCTAssertTrue(comes(remove))
+    remove.tap()
+    see("whose")
+  }
+
   func testWhatIsSpent() {
     start("talks")
     touch("roster.you")

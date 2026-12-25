@@ -46,6 +46,8 @@
     public var silentVendor = false
     /// The owner is still asked whether this device is theirs, so its keys wait aside.
     public var keysWait = false
+    /// Devices that the owner has still to answer for, and that no other than this one could ask about.
+    public var inQuestion: [DeviceId] = []
     public var unpriced: [String] = []
     public var prices: [JSONObject] = []
     /// Parts that do not work, beside the ones that do.

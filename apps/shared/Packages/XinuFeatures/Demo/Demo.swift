@@ -75,6 +75,8 @@
       public static let newDevice = Trouble(rawValue: 2048)
       /// The phone belongs to a Mac before this one, with words that were not sent, and this one cannot prove anything.
       public static let anotherMac = Trouble(rawValue: 4096)
+      /// The owner has not said yet whose the new device is, and no other could ask.
+      public static let whose = Trouble(rawValue: 8192)
 
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
@@ -82,7 +84,7 @@
         "other-face": .otherFace,
         "old-code": .oldCode, "stuck-data": .stuckData, "goes-away": .goesAway,
         "slow-list": .slowList, "new-device": .newDevice,
-        "another-mac": .anotherMac,
+        "another-mac": .anotherMac, "whose": .whose,
       ]
 
       public init(_ text: String) {
@@ -171,6 +173,10 @@
             daemon.unreachable = .hostSilent
             daemon.cut()
           }
+        }
+        if trouble.contains(.whose) {
+          daemon.enrol(other: "dev_kitchen", name: "Kitchen iPhone")
+          daemon.set { $0.inQuestion = ["dev_kitchen"] }
         }
         if trouble.contains(.newDevice) {
           Task {

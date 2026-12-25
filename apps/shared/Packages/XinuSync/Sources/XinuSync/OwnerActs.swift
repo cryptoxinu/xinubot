@@ -65,6 +65,17 @@ extension Workspace {
     try know(id)
   }
 
+  /// This device ends here. `about` is what the owner says of those that they are still asked about.
+  func leave(about: [WhoseDevice]) async throws {
+    let said: [JSONValue] = about.map {
+      .object(["deviceId": .string($0.deviceId), "is": .string($0.is.rawValue)])
+    }
+    try await now(
+      Mutation(
+        kind: .other, route: "POST /devices/\(deviceId)/revoke",
+        body: said.isEmpty ? [:] : ["about": .array(said)]))
+  }
+
   /// The devices that came since this one looked last and that the owner said nothing about yet.
   func checkDevices() async {
     guard let answer: DeviceList = try? await load("/devices") else { return }
@@ -88,6 +99,27 @@ extension Workspace {
   public func know(_ id: DeviceId) throws {
     try remember((knownDevices ?? []) + [id])
     arrived.removeAll { $0.id == id }
+  }
+}
+
+/// A device that the owner is still asked about.
+public struct OpenDevice: Identifiable, Hashable, Sendable {
+  public let id: DeviceId
+  public let name: String
+}
+
+extension ErrorBody {
+  /// Those that nobody could answer for once this device is gone. Empty for every other refusal.
+  var whoseFirst: [OpenDevice] {
+    guard code == .conflict, details?["reason"] == .string("whose_first"),
+      case .array(let devices)? = details?["devices"]
+    else { return [] }
+    return devices.compactMap {
+      guard case .object(let it) = $0, case .string(let id)? = it["id"],
+        case .string(let name)? = it["name"]
+      else { return nil }
+      return OpenDevice(id: id, name: name)
+    }
   }
 }
 
