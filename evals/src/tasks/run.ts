@@ -100,14 +100,35 @@ const watched = (m: DaemonModule, { ledger }: Live, asked: ModelRequest[]): Daem
       h.provide(k, { catalogue: () => real.catalogue(), stream } as typeof v);
     },
   }));
+/** What a daemon needs for a live run, in the place of a script. */
+export const liveParts = (live: Live, asked: ModelRequest[]) => ({
+  swap: (m: DaemonModule): DaemonModule => (m.name === 'models' ? watched(m, live, asked) : m),
+  real: { ...live.model, dayMicro: live.ledger.capMicro },
+});
 /** Until the run rests, or for as long as a live one may take. */
-async function rests(d: WholeDaemon, runId: string): Promise<string> {
+export async function rests(d: WholeDaemon, runId: string): Promise<string> {
   const state = (): string => String(d.rows('SELECT state FROM runs WHERE id = ?', runId)[0]?.['state']);
   const end = performance.now() + LIVE_MS;
   while (['queued', 'running'].includes(state()) && performance.now() < end)
     await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
   return state();
 }
+
+/** The notes, the bots that were given work, and all that a model read. `asked`: the requests of a live run. */
+export const leftBehind = (
+  d: WholeDaemon,
+  asked?: readonly ModelRequest[],
+): Pick<Outcome, 'notes' | 'peers' | 'prompts'> => ({
+  notes: d.store.readTx((r) => {
+    const home = d.host.port('homeRepo').view(r);
+    return (home?.list('bots/primary/notes') ?? []).map((path) => home?.read(path) ?? '');
+  }),
+  peers: d.rows('SELECT bot FROM runs WHERE link IS NOT NULL ORDER BY id').map((r) => String(r['bot'])),
+  prompts:
+    asked === undefined
+      ? d.script.seen.map(textOf).join('\n')
+      : JSON.stringify(asked.map((r) => [r.system, r.messages])),
+});
 
 /**
  * Plays one trace of a task on the daemon that ships, in a world of its own, and tells what became of it. With `live` a
@@ -197,14 +218,6 @@ export async function runTask(
       .toLowerCase(),
     steps: d.rows("SELECT id FROM steps WHERE kind = 'tool'").length,
     costMicro: Number(d.rows(USED)[0]?.['cost_micro']),
-    notes: d.store.readTx((r) => {
-      const home = d.host.port('homeRepo').view(r);
-      return (home?.list('bots/primary/notes') ?? []).map((path) => home?.read(path) ?? '');
-    }),
-    peers: d.rows('SELECT bot FROM runs WHERE link IS NOT NULL ORDER BY id').map((r) => String(r['bot'])),
-    prompts:
-      live === undefined
-        ? d.script.seen.map(textOf).join('\n')
-        : JSON.stringify(asked.map((r) => [r.system, r.messages])),
+    ...leftBehind(d, live === undefined ? undefined : asked),
   };
 }

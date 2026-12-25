@@ -35,6 +35,8 @@ const ROWS: Readonly<Record<string, string>> = {
   'tools.search': TOOLS,
   'tools.call': TOOLS,
   'skills.load': TOOLS,
+  'skills.teach':
+    'Keep the tasks and rules you teach it in a chat, and change them or take them back when you say so',
   'skills.list': TOOLS,
   'skills.show': TOOLS,
   'files.read': FILES,
@@ -78,6 +80,7 @@ const ROWS: Readonly<Record<string, string>> = {
 const NEVER: Readonly<Record<string, string>> = {
   money: 'Spending real money',
   vault: 'Using a login, card or paper in your vault that is set to "Ask me" or "Never"',
+  backup: 'Choosing where the backups go, showing their key, or turning them off',
   connect: 'Installing something new, or connecting an account',
   delete_for_good: 'Deleting anything for good, or changing a file so that Undo could not bring it back',
   starts_itself:

@@ -108,6 +108,11 @@ test('manifest.never: each row that full access never turns on still asks, is bl
   const cases: Record<string, (x: Full) => Promise<string>> = {
     money: ({ answer, call }) => answer(call(risk('purchase'))),
     vault: ({ answer, call }) => answer(call(risk('credential_release'))),
+    // No tool of a bot reaches the backups, and a tool that did would be on no list.
+    async backup({ answer }) {
+      assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'backup'));
+      return answer(other({ operation: 'turn_off', target: { path: '/backups' } }));
+    },
     connect: ({ answer, call }) => answer(call(risk('install_extension'))),
     delete_for_good: ({ answer, call }) => answer(call(risk('permanent_delete'))),
     other_space: ({ answer, call }) => answer(call(), { ...NO_LABELS, spaces: ['personal'] }),

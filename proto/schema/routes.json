@@ -258,6 +258,8 @@
         "filesLost": { "type": "integer", "minimum": 1, "description": "Damaged on the Mac, in no backup, and not let go by the owner." },
         "filesToPutBack": { "type": "integer", "minimum": 1, "description": "Damaged on the Mac, good in the backup, and two attempts to put them back did not work, or there is no key for one." },
         "destination": { "type": "string" },
+        "reason": { "type": "string", "maxLength": 400, "description": "Why the last backup did not work and what to do, for the owner." },
+        "testReason": { "type": "string", "maxLength": 400, "description": "Why the last test of a backup did not pass, for the owner." },
         "ledger": { "type": "string" }
       }
     },
@@ -455,11 +457,15 @@
       }
     },
     "CardAnswerRequest": {
-      "description": "The lane that owns the card kind fixes the form of answer.",
+      "description": "The lane that owns the card kind fixes the form of answer. until: the latest time at which it may be taken, by the clock of the daemon. After it the answer is refused with house_too_late.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "answer"],
-      "properties": { "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" }, "answer": { "x-json": true, "x-maxSize": 200000 } }
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "answer": { "x-json": true, "x-maxSize": 200000 },
+        "until": { "$ref": "common.json#/$defs/Millis" }
+      }
     },
     "DeviceTime": {
       "type": "object",
@@ -929,6 +935,121 @@
         "status": { "type": "string", "enum": ["applied", "queued", "duplicate"] },
         "id": { "type": "string" }
       }
+    },
+    "TaskRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "name: the id of the task, which an app passes on and never shows. line: what it does, in one sentence made by code. used: how many runs have followed it.",
+      "required": ["name", "title", "when", "line", "madeBy", "space", "used"],
+      "properties": {
+        "name": { "$ref": "common.json#/$defs/Slug" },
+        "title": { "type": "string" },
+        "when": { "type": "string" },
+        "line": { "type": "string" },
+        "used": { "type": "integer", "minimum": 0 },
+        "madeBy": { "type": "string", "enum": ["owner", "bot"] },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "lastUsedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "TaskList": {
+      "description": "What a bot can do, in the words of the owner turned to the bot's voice by code.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "tasks"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "tasks": { "type": "array", "items": { "$ref": "#/$defs/TaskRow" } }
+      }
+    },
+    "TaskLine": {
+      "description": "addedAt: when it came in, for a line that was not there at first.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "part", "text"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "part": { "type": "string", "enum": ["where", "step", "rule", "asks"] },
+        "text": { "type": "string" },
+        "addedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "TaskEarlier": {
+      "description": "what: what this version changed, in a few words made by code.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "at", "by", "what"],
+      "properties": {
+        "version": { "type": "string", "maxLength": 64 },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "by": { "type": "string", "enum": ["owner", "bot"] },
+        "what": { "type": "string" }
+      }
+    },
+    "TaskNote": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "name", "title", "when", "version", "lines", "earlier", "madeBy", "learntAt", "used"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "name": { "$ref": "common.json#/$defs/Slug" },
+        "title": { "type": "string" },
+        "when": { "type": "string" },
+        "version": { "type": "string", "maxLength": 64 },
+        "madeBy": { "type": "string", "enum": ["owner", "bot"] },
+        "learntAt": { "$ref": "common.json#/$defs/Millis" },
+        "used": { "type": "integer", "minimum": 0 },
+        "lastUsedAt": { "$ref": "common.json#/$defs/Millis" },
+        "lines": { "type": "array", "items": { "$ref": "#/$defs/TaskLine" } },
+        "earlier": { "type": "array", "items": { "$ref": "#/$defs/TaskEarlier" } }
+      }
+    },
+    "TaskUndoRequest": {
+      "description": "version: the change to take back. Without it, the last one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "version": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "TaskBringBackRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "version"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "version": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "RulesUndoRequest": {
+      "description": "version: the change of a rule for one bot or for all of them that is taken back.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "version"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "version": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "RulesApplyRequest": {
+      "description": "version: the change that brought a rule for all bots. messageId: the owner's message that said it, from the receipt kept_own.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "version", "messageId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "version": { "type": "string", "maxLength": 64 },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" }
+      }
+    },
+    "TaskChangeAnswer": {
+      "description": "version is the new change. gone: the task is there no more.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "gone"],
+      "properties": { "version": { "type": "string", "maxLength": 64 }, "gone": { "type": "boolean" } }
     },
     "PurgeRequest": {
       "type": "object",
@@ -1629,7 +1750,20 @@
       }
     },
     "VaultPutBackRequest": {
-      "description": "Where the value stood. The answer never holds it: the message comes back with its event.",
+      "description": "Where the value stood. The answer never holds it: the message comes back with its event. valueOnly: only the newer value goes, the one before it holds again, and the message stays as it is.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "x-exactlyOne": ["messageId", "cardId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "valueOnly": { "type": "boolean" }
+      }
+    },
+    "VaultUseRequest": {
+      "description": "\"Use this one\": the value that other people's words in this message or card gave for the item takes the place of the owner's own.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId"],
@@ -1746,7 +1880,7 @@
       }
     },
     "HouseActRequest": {
-      "description": "tTap is the time of the tap by the clock of the phone.",
+      "description": "tTap is the time of the tap and until the latest time at which it may be done, both by the clock of the daemon as the app knows it from the pings of the stream. After until it is refused with house_too_late.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "ability", "value"],
@@ -1756,7 +1890,8 @@
         "value": { "x-json": true, "x-maxSize": 500 },
         "part": { "$ref": "common.json#/$defs/PartId" },
         "group": { "$ref": "common.json#/$defs/HouseGroupId" },
-        "tTap": { "$ref": "common.json#/$defs/Millis" }
+        "tTap": { "$ref": "common.json#/$defs/Millis" },
+        "until": { "$ref": "common.json#/$defs/Millis" }
       },
       "x-exactlyOne": ["part", "group"]
     },
@@ -1795,8 +1930,12 @@
     "HouseReadAnswer": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["part"],
-      "properties": { "part": { "$ref": "entities.json#/$defs/HousePart" } }
+      "description": "asOf: the time of the house at which part is so, in the same order as that of GET /house and house.now.",
+      "required": ["part", "asOf"],
+      "properties": {
+        "part": { "$ref": "entities.json#/$defs/HousePart" },
+        "asOf": { "$ref": "common.json#/$defs/Millis" }
+      }
     },
     "HouseFindAnswer": {
       "type": "object",
@@ -2254,6 +2393,52 @@
       "request": { "$ref": "#/$defs/AddFactRequest" },
       "response": { "$ref": "#/$defs/AddFactAnswer" }
     },
+    "GET /tasks/{bot}": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/TaskList" }
+    },
+    "GET /tasks/{bot}/{name}": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/TaskNote" }
+    },
+    "DELETE /tasks/{bot}/{name}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/TaskChangeAnswer" }
+    },
+    "POST /tasks/{bot}/{name}/undo": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/TaskUndoRequest" },
+      "response": { "$ref": "#/$defs/TaskChangeAnswer" }
+    },
+    "POST /tasks/{bot}/{name}/bring-back": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/TaskBringBackRequest" },
+      "response": { "$ref": "#/$defs/TaskChangeAnswer" }
+    },
+    "DELETE /tasks/{bot}/{name}/lines/{id}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/TaskChangeAnswer" }
+    },
+    "POST /rules/{bot}/undo": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/RulesUndoRequest" },
+      "response": { "$ref": "#/$defs/TaskChangeAnswer" }
+    },
+    "POST /rules/{bot}/apply": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/RulesApplyRequest" },
+      "response": { "$ref": "#/$defs/TaskChangeAnswer" }
+    },
     "POST /memory/purge": {
       "auth": "device",
       "mutation": true,
@@ -2489,6 +2674,12 @@
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/VaultPutBackRequest" },
+      "response": { "$ref": "#/$defs/VaultPutBackAnswer" }
+    },
+    "POST /vault/items/{id}/use": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/VaultUseRequest" },
       "response": { "$ref": "#/$defs/VaultPutBackAnswer" }
     },
     "POST /vault/items/{id}/forget": {

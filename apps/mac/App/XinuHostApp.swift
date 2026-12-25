@@ -1,4 +1,5 @@
 import AppKit
+import Backup
 import DaemonHost
 import ServiceManagement
 import SwiftUI
@@ -25,6 +26,7 @@ struct XinuHostApp: App {
     window(.pairing, "Pair a Device") { PairingWindow(model: $0) }
       .windowResizability(.contentSize)
     window(.health, "Health") { HealthWindow(model: $0) }
+    window(.backup, "Backup") { BackupWindow(model: $0.backup) }
     Window("Permissions", id: HostWindow.permissions.rawValue) {
       if let assembly = delegate.assembly {
         PermissionsWindow(

@@ -95,7 +95,13 @@ private struct GuideRow: View {
     case .none:
       VStack(alignment: .trailing, spacing: Space.xs) {
         Label("Allowed", systemImage: "checkmark").font(Letters.second).foregroundStyle(Tint.text2)
-        if line.isOn == true { WordButton("Turn off", id: "\(id).off") { guide.turnOff(line.id) } }
+        if line.isOn == true {
+          // A question comes first where the next loss would be for good.
+          WordButton(line.id == PermissionRow.backup.id ? "Turn off…" : "Turn off", id: "\(id).off")
+          {
+            Task { await guide.turnOff(line.id) }
+          }
+        }
       }
     case .wait: Text("Waiting").font(Letters.second).foregroundStyle(Tint.text2)
     case .ask: pill(line.id == PermissionRow.login.id ? "Turn on" : "Allow", id)

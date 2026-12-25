@@ -38,6 +38,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   'kept_back',
   'told_facts',
   ...['recall_log', 'tasks', 'automations', 'occurrences', 'deliveries', 'system_jobs'],
+  // Which sentences have taught something: without it a restore would teach or ask them again.
+  ...['taught', 'task_runs'],
   ...['collections', 'records', 'record_history', 'accounts', 'telegram_messages', 'folders', 'cursors'],
   // Without it what a bot saved out of the web would pass for the owner's own after a restore.
   'outside_files',
@@ -78,7 +80,7 @@ export const PATHS: Readonly<Record<string, PathUse>> = {
   'run/': { out: 'belongs to a running process' },
   'previous/': { out: 'the release before this one' },
   'backup/': { out: 'plain copies while a run is under way' },
-  'restore/': { out: 'plain copies while a restore is under way' },
+  'restore/': { out: 'plain copies while a restore is under way, and what one has put aside' },
   'backup-index.json': { out: 'made again from the manifests' },
   'desktop/act-journal.jsonl': { out: 'about this Mac alone' },
   // Its key is in the Keychain of this Mac. After a restore each device answers again once it has been added again.

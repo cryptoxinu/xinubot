@@ -58,7 +58,12 @@ final class FakeMac: Sendable {
           return now.switchAnswers
         }
       },
-      turnOff: { name in self.now.withLock { _ = $0.on.remove(name) } }, clock: clock,
+      turnOff: { name in
+        self.now.withLock { now in
+          if now.switchAnswers { now.on.remove(name) }
+          return now.switchAnswers
+        }
+      }, clock: clock,
       comesBack: { self.now.withLock { $0.comesBack } },
       restart: {
         self.now.withLock { $0.restarts += 1 }
@@ -198,13 +203,31 @@ extension GuideModel {
     mac.now.withLock { $0.on = ["apple.contacts"] }
     let guide = mac.guide(["apple.contacts"])
     await guide.open()
-    guide.turnOff("contacts")
+    await guide.turnOff("contacts")
     #expect(mac.now.withLock { $0.on.isEmpty } && guide.act("contacts") == .turnOn)
     // Looking does not switch it on again.
     await guide.look()
     #expect(mac.now.withLock { $0.on.isEmpty })
     await guide.press("contacts")
     #expect(mac.now.withLock { $0.on } == ["apple.contacts"] && mac.asked.isEmpty)
+  }
+
+  /// Without backups the next loss is for good, so their switch asks first (R-546). "No" leaves it on.
+  @Test func aSwitchThatStaysOnIsShownAsOn() async {
+    let mac = FakeMac()
+    mac.set("backup", .granted)
+    mac.now.withLock { now in
+      now.on = ["backup"]
+      now.switchAnswers = false
+    }
+    let guide = mac.guide(["backup"])
+    await guide.open()
+    await guide.turnOff("backup")
+    #expect(guide.lines.last?.isOn == true && guide.act("backup") == GuideLine.Act.none)
+    #expect(guide.fault == nil)
+    mac.now.withLock { $0.switchAnswers = true }
+    await guide.turnOff("backup")
+    #expect(mac.now.withLock { $0.on.isEmpty } && guide.act("backup") == .turnOn)
   }
 
   @Test func twoRowsOfOneSwitchGoOnTogether() async {

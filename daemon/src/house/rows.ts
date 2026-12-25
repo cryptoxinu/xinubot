@@ -1,5 +1,6 @@
 import type {
   HouseAbility,
+  HouseDevice,
   HouseGroup,
   HouseKind,
   HouseLimits,
@@ -13,7 +14,7 @@ import type {
 } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { classOfPart } from './classes.ts';
-import { iconOf } from './model.ts';
+import { iconOf, isOfNow, isWordless, leadOf } from './model.ts';
 
 type Row = Record<string, unknown>;
 const parsed = <T>(v: unknown): T => JSON.parse(String(v)) as T;
@@ -25,20 +26,25 @@ const all = (r: Reader, sql: string, args: (string | number | null)[] = []): Row
 export interface PartRow extends HousePart {
   driver: string;
   tells: boolean;
+  /** Of these its last word is that it does not know them. */
+  unknown: readonly HouseAbility[];
 }
 
 const PARTS = `SELECT p.*, d.driver, d.link_id, d.room_id, d.reach, d.reach_since
   FROM house_parts p JOIN house_devices d ON d.id = p.device_id`;
 
-function partOf(row: Row, state: HouseState[]): PartRow {
+function partOf(row: Row, states: readonly HouseState[]): PartRow {
   const kind = text(row['kind']) as HouseKind;
+  const abilities = parsed<HouseAbility[]>(row['abilities']);
+  const state = states.filter((s) => s.value !== null);
+  const unknown = states.filter((s) => s.value === null);
   const limits = parsed<HouseLimits>(row['limits']);
   const runs = row['runs'] === null ? undefined : text(row['runs']);
   return {
     ...{ id: text(row['id']), device: text(row['device_id']) },
     ...{ name: text(row['name']), nameBy: row['name_by'] as HousePart['nameBy'], kind },
-    ...{ icon: iconOf(kind, runs), abilities: parsed<HouseAbility[]>(row['abilities']), state },
-    ...{ reach: row['reach'] as HouseReach, since: Number(row['reach_since']) },
+    ...{ icon: iconOf(kind, runs), abilities, state, unknown: unknown.map((s) => s.ability) },
+    ...certaintyOf(row, { kind, abilities, state }, unknown),
     ...{ class: row['class_floor'] === 'guarded' ? 'guarded' : classOfPart(kind, limits) },
     ...{ choice: row['choice'] as HousePart['choice'], limits, leaveAlone: row['leave_alone'] === 1 },
     ...{ order: Number(row['ord']), driver: text(row['driver']), tells: row['tells'] === 1 },
@@ -46,6 +52,22 @@ function partOf(row: Row, state: HouseState[]): PartRow {
     ...(row['link_id'] === null ? {} : { link: text(row['link_id']) }),
     ...(runs === undefined ? {} : { runs }),
   };
+}
+/**
+ * A thing that answers and has no word on how it is, or not one any more, is as little known as one that is silent. One
+ * without a lead is not known only when it says so: a button has nothing to tell before it is pressed.
+ */
+function certaintyOf(
+  row: Row,
+  p: Pick<HousePart, 'kind' | 'abilities' | 'state'>,
+  unknown: readonly HouseState[],
+): Pick<HousePart, 'reach' | 'since'> {
+  const [reach, since] = [row['reach'] as HouseReach, Number(row['reach_since'])];
+  const lead = leadOf(p);
+  const isBlank = isWordless(p) && (lead !== undefined || unknown.length > 0);
+  if (!isBlank || !isOfNow(reach)) return { reach, since };
+  const said = lead === undefined ? unknown[0] : unknown.find((s) => s.ability === lead);
+  return { reach: 'unconfirmed', since: said?.at ?? since };
 }
 const stateOfRow = (row: Row): HouseState => ({
   ...{ ability: row['ability'] as HouseAbility, value: parsed<Json>(row['value']) },
@@ -71,6 +93,7 @@ export function shownPart(row: PartRow): HousePart {
   const part: HousePart & Partial<PartRow> = { ...row };
   delete part.driver;
   delete part.tells;
+  delete part.unknown;
   return part;
 }
 
@@ -105,6 +128,24 @@ export const readNames = (r: Reader): HouseName[] =>
   }));
 export const hasDevices = (r: Reader): boolean =>
   r.prepare('SELECT 1 AS n FROM house_devices LIMIT 1').get([]) !== undefined;
+
+/**
+ * Devices that were added and have not said yet what they are. Without a part they stand on no page, so this is the way
+ * to see and to remove them. What hangs on a bridge goes with the bridge.
+ */
+export const readBare = (r: Reader): HouseDevice[] =>
+  all(
+    r,
+    `SELECT d.* FROM house_devices d LEFT JOIN house_links l ON l.id = d.link_id
+     WHERE COALESCE(l.kind, '') <> 'bridge'
+       AND NOT EXISTS (SELECT 1 FROM house_parts p WHERE p.device_id = d.id)
+     ORDER BY d.added_at, d.id`,
+  ).map((row) => ({
+    ...{ id: text(row['id']), kind: row['kind'] as HouseKind },
+    name: text(row['model'] ?? row['maker'] ?? 'Device'),
+    ...{ reach: row['reach'] as HouseReach, since: Number(row['reach_since']) },
+    ...(row['room_id'] === null ? {} : { room: text(row['room_id']) }),
+  }));
 
 export interface HouseRow {
   marks: string[];

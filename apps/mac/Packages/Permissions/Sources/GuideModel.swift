@@ -37,7 +37,8 @@ public struct GuideParts: Sendable {
   /// The switches of L08. `turnOn` may ask for a finger or the password, and is false when it stayed off.
   public var isOn: @Sendable (String) -> Bool
   public var turnOn: @Sendable (String) async throws -> Bool
-  public var turnOff: @Sendable (String) throws -> Void
+  /// May ask first, and is false when it stayed on.
+  public var turnOff: @Sendable (String) async throws -> Bool
   public var clock: any HostClock
   /// Whether launchd brings the app back. If not, the owner opens it again himself.
   public var comesBack: @Sendable () -> Bool
@@ -48,7 +49,7 @@ public struct GuideParts: Sendable {
     load: @escaping @Sendable () -> GuideMemory, save: @escaping @Sendable (GuideMemory) -> Void,
     isOn: @escaping @Sendable (String) -> Bool,
     turnOn: @escaping @Sendable (String) async throws -> Bool,
-    turnOff: @escaping @Sendable (String) throws -> Void, clock: any HostClock,
+    turnOff: @escaping @Sendable (String) async throws -> Bool, clock: any HostClock,
     comesBack: @escaping @Sendable () -> Bool,
     restart: @escaping @MainActor @Sendable () async -> Void
   ) {
@@ -212,11 +213,13 @@ public final class GuideModel {
     waiting = nil
   }
 
-  /// Our own switch, at once and without a question. macOS keeps what it was given.
-  public func turnOff(_ id: String) {
+  /// Our own switch, at once and without a question, but for the backups (R-546). macOS keeps what it was given.
+  public func turnOff(_ id: String) async {
     guard let namespace = entries.first(where: { $0.row.id == id })?.row.namespace else { return }
     change { $0.wanted.remove(namespace) }
-    do { try parts.turnOff(namespace) } catch { fault = "This could not be switched off." }
+    do { _ = try await parts.turnOff(namespace) } catch {
+      fault = "This could not be switched off."
+    }
     show()
   }
 

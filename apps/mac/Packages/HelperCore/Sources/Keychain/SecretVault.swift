@@ -25,7 +25,7 @@ public protocol SecretVault: Sendable {
 /// The rules of the names, above a vault. It logs nothing; who calls it may log the name only.
 public final class Secrets: Sendable {
   public static let largest = 65_536
-  private let vault: any SecretVault
+  let vault: any SecretVault
   /// An entry is read, changed and written in one step.
   private let turn = Mutex(())
 
@@ -123,7 +123,8 @@ public final class Secrets: Sendable {
     try turn.withLock { _ in try vault.delete(Self.aside(deviceId)) }
   }
   /// No name of a secret, so it is neither read, listed nor deleted by one.
-  private static func aside(_ deviceId: String) -> String { "aside.\(deviceId)" }
+  private static func aside(_ deviceId: String) -> String { waiting + deviceId }
+  static let waiting = "aside."
 
   /// What the daemon obtained or renewed. It cannot read through this.
   public func store(_ name: String, _ text: String) throws {

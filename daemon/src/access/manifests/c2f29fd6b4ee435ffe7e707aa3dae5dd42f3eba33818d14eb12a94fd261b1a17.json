@@ -227,6 +227,15 @@
       "lane": "L12"
     },
     {
+      "rowId": "skills.teach",
+      "kind": "operation",
+      "tool": "skill",
+      "operation": "teach",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L89a"
+    },
+    {
       "rowId": "skills.list",
       "kind": "operation",
       "tool": "skill_admin",
@@ -478,6 +487,10 @@
     {
       "what": "vault",
       "rule": "R-195"
+    },
+    {
+      "what": "backup",
+      "rule": "R-546"
     },
     {
       "what": "connect",

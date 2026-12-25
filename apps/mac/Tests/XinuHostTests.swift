@@ -8,6 +8,14 @@ import Testing
 
 @testable import XinuHost
 
+/// The build writes these names only when it found the pictures.
+@Test func theBuiltAppHoldsItsIcon() throws {
+  #expect(Bundle.main.infoDictionary?["CFBundleIconName"] as? String == "AppIcon")
+  let file = try #require(Bundle.main.url(forResource: "AppIcon", withExtension: "icns"))
+  let icon = try #require(NSImage(contentsOf: file))
+  #expect(icon.representations.contains { $0.pixelsWide >= 256 })
+}
+
 @Suite("start-gate") struct StartGateTests {
   let ours = FakeCode(signed: [HostConfig.hostPath: testConfig.host])
 
@@ -61,7 +69,7 @@ import Testing
   }
 
   @Test func aLinkIsKnownAsOne() throws {
-    let link = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let link = URL.forTests.appending(path: UUID().uuidString)
     try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "/usr")
     defer { try? FileManager.default.removeItem(at: link) }
     #expect(fileFacts(link.path)?.isLink == true)
@@ -123,12 +131,24 @@ import Testing
 }
 
 @Suite("app") @MainActor struct AppTests {
+  @Test func eachQuestionToTheOwnerFinishesItsSentence() {
+    let day = Date(timeIntervalSince1970: 0)
+    for question in [
+      OwnerQuestion.restore(day), .restoreWithout(files: 1, day), .acceptRestore, .keepBackup(day),
+      .deleteBackup(day),
+    ] {
+      // macOS puts "Xinu Host is trying to" before it, and the full stop after it.
+      #expect(question.reason.first?.isLowercase == true && question.reason.last != ".")
+    }
+  }
+
   /// The whole app from its real parts; only the Keychain, the commands and the data folder are the test's.
   @Test func theAppHoldsBackADaemonThatIsNotOurs() async throws {
-    let data = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let data = URL.forTests.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: data) }
     var outside = Assembly.Outside(vault: MemoryVault(), storage: MemoryStorage())
     (outside.data, outside.commands, outside.launchd) = (data, NoCommands(), NoLaunchd())
+    outside.place = NoPlace()
     let assembly = try Assembly(config: testConfig, outside: outside)
     let model = assembly.model
     // Nothing was looked at yet, so nothing is good and no step is counted.
@@ -158,11 +178,13 @@ import Testing
     #expect(told.last == "Xinu Bot is not running.")
     // Nothing was read before the window opens.
     #expect(assembly.guide.lines.isEmpty)
-    // The vault is built and has no switch. No namespace with a switch is built yet, so there are only the rows that the
-    // app itself needs. Opening reads their states and asks nothing.
+    // The vault is built and has no switch. Of those with a switch only the backup is built yet, so there are its row and
+    // those that the app itself needs. Opening reads their states and asks nothing.
     await assembly.guide.open()
-    #expect(assembly.guide.lines.map(\.id) == ["notifications", "login"])
+    #expect(assembly.guide.lines.map(\.id) == ["notifications", "login", "backup"])
+    #expect(assembly.guide.lines.last?.isOn == false)
     assembly.guide.close()
+    #expect(!model.backup.isAsking)
     await model.core.end()
   }
 }

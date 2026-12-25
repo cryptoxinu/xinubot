@@ -42,6 +42,7 @@ const ON: OnRow[] = [
   op('web.x_search', 'web_search.x_search', 'read', 'L16'),
   op('web.fetch', 'web_fetch.fetch', 'read', 'L16'),
   op('skills.load', 'skill.load', 'read', 'L12'),
+  op('skills.teach', 'skill.teach', 'internal_write', 'L89a'),
   op('skills.list', 'skill_admin.list', 'read', 'L12'),
   op('skills.show', 'skill_admin.show', 'read', 'L12'),
   op('bots.read', 'bot_admin.read', 'read', 'L11'),
@@ -75,6 +76,8 @@ const NEVER: NeverRow[] = [
   { what: 'money', rule: 'R-154' },
   // Each login, card and paper in the vault has its own choice, and full access leaves it as it is.
   { what: 'vault', rule: 'R-195' },
+  // Where they go, the key and the switch are asked for at the Mac, and no tool has a way there.
+  { what: 'backup', rule: 'R-546' },
   { what: 'connect', rule: 'R-154' },
   { what: 'delete_for_good', rule: 'R-154' },
   { what: 'starts_itself', rule: 'R-535' },

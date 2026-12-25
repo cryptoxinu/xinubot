@@ -56,7 +56,7 @@ private final class QuietMac: Sendable {
         turnOn: { name in
           self.now.withLock { $0.switched.append(name) }
           return true
-        }, turnOff: { _ in }, clock: clock, comesBack: { true }, restart: restart))
+        }, turnOff: { _ in true }, clock: clock, comesBack: { true }, restart: restart))
   }
 }
 

@@ -167,6 +167,123 @@
       await workspace.close()
     }
 
+    /// A lamp is added by its code, switched, and told as on when it has said so itself: from this client through the
+    /// real server and its program for the house to a simulated lamp, and back.
+    @Test(.timeLimit(.minutes(5))) func aTapReachesTheLampAndItsOwnWordComesBack() async throws {
+      let server = try Server()
+      defer { server.stop() }
+      let cuts = Cuts()
+      let workspace = try await App(cuts).pair(.first, try await server.code())
+      let other = try await App(Cuts()).pair(.first, try await server.code())
+      let lampCode = try await server.house()
+      var added: HousePairAnswer?
+      try await soon("the lamp is added") {
+        added = try await workspace.pair(candidate: nil, code: lampCode)
+        return added?.state == .added
+      }
+      let lamp = try #require(try await workspace.readHouse().parts.first)
+      #expect(lamp.name == "Desk lamp")
+
+      // The other phone asks for nothing: it hears the lamp's own word over its stream.
+      let heard = Mutex<[HouseState]>([])
+      let news = other.house.news
+      let listening = Task {
+        for await case .now(let now, _) in news {
+          heard.withLock { $0 += now.parts.flatMap(\.state).filter { $0.ability == .power } }
+        }
+      }
+      defer { listening.cancel() }
+      let answer = try await workspace.act(
+        lamp.id, HouseSetting(ability: .power, value: .string("on")))
+      #expect(answer.outcomes.map(\.result) == [.confirmed])
+      try await soon("the other phone hears the lamp") {
+        // "Assumed" is what was asked for. Any other source is the lamp's own word.
+        heard.withLock { $0.last?.value == .string("on") && $0.last?.source != .assumed }
+      }
+
+      // Coming back after a cut, it knows how the house is without asking any device.
+      cuts.closeAll()
+      try await soon("it is back") { workspace.link.isLive }
+      let back = ContinuousClock.now
+      #expect(try await workspace.readHouse().parts.first?.name == "Desk lamp")
+      #expect(ContinuousClock.now - back < .seconds(2))
+      await workspace.close()
+      await other.close()
+    }
+
+    /// A lock through the real server: it locks, it jams, it says yes and stays open, and an answer comes late. What the
+    /// phone is told each time is enough to say how the door is, and never says "locked" when it is not.
+    @Test(.timeLimit(.minutes(5))) func aLockSaysWhatItDidAndWhatItDidNot() async throws {
+      let server = try Server()
+      defer { server.stop() }
+      let cuts = Cuts()
+      let workspace = try await App(cuts).pair(.first, try await server.code())
+      _ = try await server.house()
+      let code = try await server.door()
+      try await soon("the lock is added", within: .seconds(60)) {
+        try await workspace.pair(candidate: nil, code: code).state == .added
+      }
+      let door = try #require(
+        try await workspace.readHouse().parts.first { $0.kind == .lock }?.id)
+      let heard = Mutex<[(part: HousePartNow, at: Millis)]>([])
+      let news = workspace.house.news
+      let listening = Task {
+        for await case .now(let now, let at) in news {
+          let parts = now.parts.filter { $0.id == door }.map { ($0, at ?? 0) }
+          heard.withLock { $0 += parts }
+        }
+      }
+      defer { listening.cancel() }
+      func says(_ word: String) -> Bool {
+        heard.withLock { heard in
+          guard let last = heard.last?.part else { return false }
+          return last.reach == .ok && last.asked == nil && last.state.last?.value == .string(word)
+        }
+      }
+      let lock = HouseSetting(ability: .lock, value: .string("locked"))
+
+      #expect(try await workspace.act(door, lock).outcomes.map(\.result) == [.confirmed])
+      try await soon("locked") { says("locked") }
+
+      // Somebody opens it, and only then the answer to "lock" arrives. Its time says which of the two is the later.
+      try await server.door("opens")
+      try await soon("open") { says("unlocked") }
+      cuts.holdAnswers(true)
+      let late = Task { try await workspace.act(door, lock) }
+      try await soon("locked again") { says("locked") }
+      try await server.door("opens")
+      try await soon("open again") { says("unlocked") }
+      cuts.holdAnswers(false)
+      let answer = try #require(try await late.value.outcomes.first)
+      #expect(answer.result == .confirmed)
+      #expect(answer.at < heard.withLock { $0.last?.at ?? 0 })
+
+      try await server.door("sticks")
+      let jammed = try #require(try await workspace.act(door, lock).outcomes.first)
+      #expect(jammed.result == .failed && jammed.words?.contains("jammed") == true)
+      try await soon("jammed") { says("jammed") }
+
+      // It says yes and does nothing. The link breaks meanwhile, and the house tells the rest to who comes back.
+      try await server.door("opens")
+      try await soon("open once more") { says("unlocked") }
+      try await server.door("stays")
+      #expect(
+        try await workspace.act(door, lock).outcomes.map(\.result.rawValue) == ["sent"])
+      cuts.closeAll()
+      try await soon("it is back") { workspace.link.isLive }
+      let under = try await workspace.readHouse().parts.first { $0.id == door }
+      #expect(under?.asked == lock && under?.state.last?.value == .string("unlocked"))
+      try await soon("nobody knows", within: .seconds(60)) {
+        heard.withLock { $0.last?.part.reach == .unconfirmed }
+      }
+      #expect(
+        try await workspace.readHouse().parts.first { $0.id == door }?.reach == .unconfirmed)
+      let checked = try await workspace.check(door)
+      #expect(checked.part.reach == .ok && checked.part.state.last?.value == .string("unlocked"))
+      try await soon("the stream says the same") { says("unlocked") }
+      await workspace.close()
+    }
+
     /// The other devices learn of a new one, and each of them can end it.
     @Test func aNewDeviceIsToldToTheOthersAndCanBeEnded() async throws {
       let server = try Server()
@@ -275,9 +392,9 @@
   @MainActor
   private func soon(
     _ what: Comment, _ location: SourceLocation = #_sourceLocation,
-    _ holds: () async throws -> Bool
+    within time: Duration = .seconds(15), _ holds: () async throws -> Bool
   ) async throws {
-    let end = ContinuousClock.now + .seconds(15)
+    let end = ContinuousClock.now + time
     while ContinuousClock.now < end {
       if (try? await holds()) == true { return }
       try await Task.sleep(for: .milliseconds(50))
@@ -335,8 +452,19 @@
       try process.run()
     }
 
-    func code() async throws -> String {
-      try input.fileHandleForWriting.write(contentsOf: Data("pair\n".utf8))
+    func code() async throws -> String { try await ask("pair") }
+
+    /// Starts a simulated house beside the server and gives the code of its desk lamp.
+    func house() async throws -> String { try await ask("house") }
+
+    /// The code of its front door, or what happens at that door from now on.
+    func door() async throws -> String { try await ask("door") }
+    func door(_ word: String) async throws {
+      #expect(try await ask("door \(word)") == "door\t\(word)")
+    }
+
+    private func ask(_ word: String) async throws -> String {
+      try input.fileHandleForWriting.write(contentsOf: Data("\(word)\n".utf8))
       return try #require(await lines.next())
     }
 
@@ -351,6 +479,11 @@
   private final class Cuts: Sendable {
     private let state = Mutex<(losses: Int, sockets: [any Socket], range: ProtocolRange?)>(
       (0, [], nil))
+    private let held = Mutex(false)
+
+    /// The answers to what is asked arrive when this is off again.
+    var holdsAnswers: Bool { held.withLock { $0 } }
+    func holdAnswers(_ holds: Bool) { held.withLock { $0 = holds } }
 
     var range: ProtocolRange? { state.withLock { $0.range } }
     func greet(as range: ProtocolRange?) { state.withLock { $0.range = range } }
@@ -387,6 +520,9 @@
           body: try JSONEncoder().encode(HelloRequest(nonce: hello.nonce, protocol: range)))
       }
       let answer = try await inner.send(request)
+      while request.method == "POST", cuts.holdsAnswers {
+        try await Task.sleep(for: .milliseconds(10))
+      }
       if request.method == "POST", !request.path.hasSuffix("/hello"), cuts.isLost() {
         throw TransportError.hostSilent
       }
