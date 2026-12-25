@@ -6823,3 +6823,29 @@ connected a site as well. Settled:
    site that he only named. A bot on a list that he signed keeps it.
 
 Tests: `signin.by_site`, `signin.only_own_runs`, `signin.forbidden_words` (L17).
+
+**R-540. The owner's own message is the yes for looking things up.** "Compare flights on these three sites" asked again at
+each field and each press once something private stood in the context. Told is told (R-547): an act that only looks
+something up on a site goes without a card when the owner's yes for the task is there. Settled:
+
+1. **What a lookup is.** It searches, sorts, filters, turns a page, makes a choice in a search, applies a code to a
+   price, or takes one of what was found to look at it. Code decides that from the form, the fields it sends and reviewed
+   lists of words in English, German, French and Spanish, never from what a page says of itself. A form that asks who
+   somebody is, a card field, words that bind or cost something, a part of the page that cannot be read: then it is no
+   lookup, and it is judged as before.
+2. **Whose yes.** One of three: the owner named the site, by its address or by its name as a place to look, in a message
+   of this task, and that is their last word on it; they are signed in there and began the task themselves; or they gave
+   a grant. A doubt, a tap on a view, an automation without a grant and a talk in which a command line had a word are no
+   yes (R-531, points 4 and 5).
+3. **A site that nobody named asks once** for the task, not for each act: "Let Primary search on <site>?", with "For the
+   rest of this task", "Always on this site", "Never" and "No". It covers lookups on that site and nothing else. After a
+   "No" the bot goes on with another source and says that this one is left out.
+4. **What may be typed.** Words the owner used in this task beside everyday words, days, numbers and codes of places;
+   what is remembered, not sensitive, open to this bot and says nothing of who the owner is or how they are reached; and what
+   stood in a public result of this task. At most 512 characters for one site in one task. Any other text is judged as
+   before, so a page that asks for an address gets none without a card.
+5. **What stays a question or the owner's own:** booking, buying, paying, sending, signing in, contact and payment fields,
+   settings, and every site that controls Xinu Bot or this Mac.
+6. **A search without an answer** is no unclear effect: nothing hangs on it, so the bot looks at the page and goes on.
+
+Tests: `errand.*`, `lookup.*`, `site.session` (L17).

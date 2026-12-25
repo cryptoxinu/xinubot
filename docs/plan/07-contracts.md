@@ -825,6 +825,9 @@ interface ConnectionView { id: string; service: string; space: string; label: st
 // run holds itself do not make it wait. ensureSite looks the proof up itself: an address of the site in the owner's own
 // words in this thread, or a kept login; both only in a run that his own message began, and never against his "no" to
 // the site (R-531). Null when there is neither. A Snapshot has `note` when a part of the page is closed to every reader.
+// A Snapshot has `refusal` ({ status: number | null }) when the site sent the browser away; its host is then over for the
+// run. The class `lookup` of a control is an act that only looks something up (R-540): only then has `browser.act` a
+// subject `site`, so a grant for a site covers lookups there and nothing else.
 interface BrowserService {
   lease(runId: string, as: 'public' | { account: string },
     o?: { wait?: boolean; signal?: AbortSignal; space?: string }): Promise<TabLease>;

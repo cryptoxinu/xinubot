@@ -280,7 +280,7 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     await w.end();
   });
 
-  test('site.session: searching, reading five results, paging and filtering as the owner asks nothing', async () => {
+  test('site.session: typing, searching, reading five results, paging and filtering as the owner asked, asks nothing', async () => {
     who = 'Alex@example.com';
     const nav = `<nav><button aria-haspopup=true aria-expanded=false>Account</button><a href="/orders">My orders</a></nav>`;
     const list = (
@@ -316,13 +316,23 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
       const r = await x.b(w, 'snapshot', { tab: at.facts.tab });
       return { ...at, facts: factsOf(r), outline: outlineOf(r) };
     };
-    // Typing beside what is private asks until the owner's order counts for it (R-540).
+    // The words are the owner's own, so typing them beside what is private needs no second yes (R-540).
+    const type = async (text: string) => {
+      const ref = refIn(at.outline, 'textbox', 'Company code');
+      const r = await x.act(w, at.facts, { kind: 'type', ref, text });
+      if (r.wait !== undefined) asked.push(text);
+      assert.notEqual(r.isError, true, `${text}: ${words(r)}`);
+      visited.push(text);
+      at = await look();
+    };
+    await type('light tent');
     await act('checkbox', 'Only new');
     await act('button', 'Search');
     for (const i of [1, 2, 3, 4, 5]) {
       await act('link', `Tent 1${i}`);
       assert.match(at.outline, /2 kg/);
       at = await x.open(w, `https://${HOST}/`, { account, tab: at.facts.tab });
+      await type(`tent ${i}`);
       await act('button', 'Search');
     }
     for (const [role, name] of [
@@ -334,7 +344,7 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     ] as const)
       await act(role, name);
     assert.deepEqual(asked, []);
-    assert.ok(visited.length >= 17, String(visited.length));
+    assert.ok(visited.length >= 23, String(visited.length));
     await w.end();
   });
 
