@@ -13,7 +13,7 @@ import type {
 import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { XinuError } from '../errors.ts';
 import { idMaker } from '../ids.ts';
-import type { AuditSink, Clock } from '../ports.ts';
+import type { AuditSink, Clock, PurgeEntry } from '../ports.ts';
 import { type KeptWords, sentenceOf } from '../redact/kept.ts';
 import type { CardContent, Row, SqlDriver, Tx } from '../store/index.ts';
 import { type TextRange, chip, forgotten, without } from './chip.ts';
@@ -414,6 +414,37 @@ export function mustShow(r: Reader, item: string, shows: (threadId: string) => b
   if (row(r, item) === undefined || (threads.length > 0 && !threads.some(shows))) throw noItem();
 }
 
+const noteForgotten = (t: Tx, tombstoneId: string, item: string, at: number): void =>
+  void t
+    .prepare(
+      `INSERT OR IGNORE INTO tombstones (id, kind, match, reason, mode, created_at)
+       VALUES (?, 'vault_item', ?, 'owner', 'purge', ?)`,
+    )
+    .run([tombstoneId, JSON.stringify({ item }), at]);
+
+/** The purges of items that this database knows, for a ledger that lacks their lines. */
+export const forgottenIn = (r: Reader): PurgeEntry[] =>
+  r
+    .prepare("SELECT id, match, created_at FROM tombstones WHERE kind = 'vault_item' AND mode = 'purge'")
+    .all()
+    .map((x) => ({
+      ...{ v: 1, kind: 'purge', tombstoneId: String(x['id']), at: Number(x['created_at']) },
+      refs: [parsed<{ item: string }>(x['match']).item],
+      ...{ digests: [], gitObjects: [], keepOldSets: false },
+    }));
+
+/** Does what a line of the ledger says, in a database that may still have the item. A repeat changes nothing. */
+export function forgetAgain(
+  t: Tx,
+  e: PurgeEntry,
+  o: { audit: AuditSink; clock: Clock; line: { n: number; proof?: Proof } },
+): void {
+  for (const item of e.refs) {
+    if (row(t, item) === undefined) noteForgotten(t, e.tombstoneId, item, e.at);
+    else forget(t, item, { ...o, tombstoneId: e.tombstoneId, line: () => o.line });
+  }
+}
+
 /**
  * "Don't keep that": a purge of the item (rule 15). Its stand-ins stay as markers, and nothing is put back. `line` writes
  * the line of the ledger and gives its number.
@@ -425,15 +456,15 @@ export function forget(
     audit: AuditSink;
     clock: Clock;
     line: (tombstoneId: string, refs: string[]) => { n: number; proof?: Proof };
+    /** Of a purge that is done again (L34). */
+    tombstoneId?: string;
   },
 ): string {
   const its = row(t, item);
   if (its === undefined) throw noItem();
   const at = o.clock.now();
-  const tombstoneId = idMaker(o.clock)('tmb');
-  t.prepare(
-    `INSERT INTO tombstones (id, kind, match, reason, mode, created_at) VALUES (?, 'vault_item', ?, 'owner', 'purge', ?)`,
-  ).run([tombstoneId, JSON.stringify({ item }), at]);
+  const tombstoneId = o.tombstoneId ?? idMaker(o.clock)('tmb');
+  noteForgotten(t, tombstoneId, item, at);
   drop(t, item);
   t.prepare('UPDATE vault_items SET updated_at = ? WHERE id = ?').run([at, item]);
   // The events first, so that those which follow are no part of the purge.

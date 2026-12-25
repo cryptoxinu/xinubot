@@ -5,8 +5,8 @@ import { HealthReports } from '../engine/health.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
-import { keptInFiles } from './files.ts';
-import { type Rename, keptWords, leftOpen, rename, writeSettled } from './items.ts';
+import { keptInFiles, leaveFiles, withoutItem } from './files.ts';
+import { type Rename, forgetAgain, forgottenIn, keptWords, leftOpen, rename, writeSettled } from './items.ts';
 import { dropDevice, dropSetup, inUse, noteSetup } from './setup.ts';
 
 FAULT: defineFaultPoints('vault_setup', ['vault.setup_noted', 'vault.setup_held']);
@@ -131,6 +131,18 @@ export function vaultModule(): DaemonModule {
         ...{ settle, setUp },
         rename: (t, o) => rename(t, { ...o, clock: h.clock, audit: h.port('audit') }),
       });
+      h.extend('revocationLedger', (ledger) =>
+        ledger.onPurged('itm_', {
+          entries: forgottenIn,
+          again(t, e, line) {
+            for (const { path, standIn } of e.refs.flatMap((item) => leaveFiles(t, item)))
+              h.optional('homeWords')?.reword(t, path, 'ledger', (text) =>
+                text.includes(standIn) ? withoutItem(text, standIn) : null,
+              );
+            forgetAgain(t, e, { line, clock: h.clock, audit: h.port('audit') });
+          },
+        }),
+      );
     },
     /** What the owner has said is no secret stays none (rule 14). */
     reconcile(h) {
