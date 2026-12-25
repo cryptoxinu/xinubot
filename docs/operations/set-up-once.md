@@ -12,6 +12,10 @@ up once. After that it asks you nothing about it.
 
 ## The steps
 
+One command does steps 2 and 3 and makes the locked volume: `scripts/home-setup.sh <image of Xinu Host>`, from your
+administrator account. With `--dry-run` it shows each step and changes nothing. If the Mac has other work to do as well,
+read `shared-mac.md` first.
+
 1. **Check the Mac.** In System Settings: FileVault is on, automatic login is off, the screen locks by itself, and the
    firewall is on.
 2. **Create a user for Xinu Bot.** A **standard** user, not an administrator. Give it a long password and keep that in
@@ -38,9 +42,13 @@ up once. After that it asks you nothing about it.
 
 ## After a restart
 
-Nothing runs until you have signed in twice: once to unlock the disk, once as Xinu Bot's user. Then lock the screen
-again. Your phone tells you when the Mac has been quiet and is waiting for this. You can do both sign-ins from another
-Mac through screen sharing.
+**Somebody has to sign in at that Mac.** Until then nothing of Xinu Bot runs, and no app can start it from afar. The disk
+is locked until a password is typed at the first screen, and Xinu Bot runs only while its own user is signed in. So sign
+in there as Xinu Bot's user, then lock the screen again. Your phone tells you when the Mac has been quiet and is waiting
+for this.
+
+If you pick Xinu Bot's user at the first screen already, one sign-in should be enough for both. Nobody has tried that on
+a real Mac yet, so plan for two.
 
 ## If the locked volume cannot be set up
 

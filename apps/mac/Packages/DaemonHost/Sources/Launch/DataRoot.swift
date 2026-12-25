@@ -8,6 +8,12 @@ public enum DataRoot {
     path.reduce(URL.homeDirectory) { $0.appending(path: $1, directoryHint: .isDirectory) }
   }
 
+  /// Where the data has a volume of its own, an empty folder of root holds its place until the volume is open (R-561).
+  public static func isClosed(_ data: URL = folder) -> Bool {
+    var facts = stat()
+    return lstat(data.path(percentEncoded: false), &facts) == 0 && facts.st_uid != getuid()
+  }
+
   /// What the daemon and every program it starts take for home, for temporary files and for caches. All of it lies
   /// under the data folder, so nothing lands in a folder that belongs to the Mac or to another account.
   static let home = ["runtimes", "home"]

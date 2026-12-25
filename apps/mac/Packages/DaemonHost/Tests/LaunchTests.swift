@@ -105,6 +105,15 @@ import Testing
     #expect(tool.contains("RunFolder(data: DataRoot.folder)"))
   }
 
+  @Test func aFolderOfRootMeansThatTheVolumeIsNotOpen() throws {
+    let mine = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    #expect(!DataRoot.isClosed(mine))
+    try FileManager.default.createDirectory(at: mine, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: mine) }
+    #expect(!DataRoot.isClosed(mine))
+    #expect(DataRoot.isClosed(URL(filePath: "/usr")))
+  }
+
   @Test func aSignalEndsTheWholeGroup() async throws {
     let daemon = try shell("/bin/sleep 600 & echo ready >&3; wait").launch()
     for await _ in daemon.channel.lines { break }

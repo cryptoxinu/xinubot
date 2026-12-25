@@ -85,17 +85,20 @@ final class HostDelegate: NSObject, NSApplicationDelegate {
     await model.run()
   }
 
-  /// Before the first unlock of the Mac the Keychain cannot be read, so it is tried again. Nothing starts without the
+  /// Before the first unlock of the Mac the Keychain cannot be read, and the data volume opens a little later than the
+  /// session may begin, so it is tried again. Nothing starts without the
   /// state, and never with an empty one in its place.
   private func assemble(_ config: HostConfig) async -> Assembly? {
     while !Task.isCancelled {
       do {
+        if DataRoot.isClosed() { throw StartHold.VolumeIsClosed() }
         let assembly = try Assembly(config: config, outside: .init(config))
         held = nil
         return assembly
       } catch {
         let hold = StartHold(error)
-        if held != hold && hold != .locked { show(hold.sentence) }
+        // Both end by themselves, and a window that wants an answer would hold up the start.
+        if held != hold && hold != .locked && hold != .closed { show(hold.sentence) }
         held = hold
         guard hold != .damaged else { return nil }
         try? await Task.sleep(for: .seconds(5))

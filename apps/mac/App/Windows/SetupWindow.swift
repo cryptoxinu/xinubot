@@ -20,7 +20,8 @@ struct SetupWindow: View {
       } footer: {
         Text(
           "Use this account for Xinu Bot only, and leave it logged in behind the lock. It does not have to be the one "
-            + "at the screen. An update needs an administrator, so Xinu Bot can never replace itself."
+            + "at the screen. After a restart of this Mac somebody has to log it in here again. An update "
+            + "needs an administrator, so Xinu Bot can never replace itself."
         )
       }
     }
