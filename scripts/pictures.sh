@@ -28,7 +28,7 @@ phone="$(xcrun simctl create pictures 'iPhone 17' "com.apple.CoreSimulator.SimRu
 xcrun simctl boot "$phone"
 xcrun simctl bootstatus "$phone" -b
 xcrun simctl status_bar "$phone" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3
-xcrun simctl install "$phone" "$build/Build/Products/Debug-iphonesimulator/XinuPhone.app"
+xcrun simctl install "$phone" "$build/Build/Products/Debug-iphonesimulator/Xinu Bot.app"
 
 # <name of the picture> <where the app opens>
 pages='bots -
