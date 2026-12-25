@@ -17,3 +17,9 @@ Building Xinu Host, for a job of GitHub. Neither publishes anything.
 - `trial-sign.sh <app>` signs it with a certificate that lives as long as the script, so that
   `node evals/memory/built-app.ts <app>` can ask the daemon in it the questions of memory. It runs on GitHub's machines
   only, because it changes what a machine trusts.
+
+Once, by the person whose accounts at Apple and GitHub are used, on their own Mac:
+
+- `node tools/src/owner-setup/main.ts` registers the names of the apps, asks for the certificates, makes the profiles and
+  the test group, locks the three environments of GitHub and puts the secrets into them. It builds nothing and needs no
+  package. It creates and never changes or removes anything at Apple, and says what Apple lets only a person do.

@@ -1,19 +1,12 @@
 // Asks real models for the skills of the held-out sentences, in the workflow `live.yml` alone. It costs money.
 import { liveLab } from '../models/lab.ts';
 import { Ledger } from '../models/ledger.ts';
-import { PROVIDERS } from '../models/providers.ts';
+import { withKeys } from '../models/keys.ts';
 import { type FindReport, askAll, passed, table } from './find.ts';
 
 const cap = Number(process.env['XINU_LIVE_CAP_DOLLARS']);
 if (!(cap > 0 && cap <= 5)) throw new Error('XINU_LIVE_CAP_DOLLARS must be more than 0 and at most 5');
-const providers = PROVIDERS.map((spec) => {
-  const name = `XINU_LIVE_${spec.slug.toUpperCase()}_KEY`;
-  const key = process.env[name] ?? '';
-  // Read once; nothing that starts later finds it.
-  delete process.env[name];
-  if (key === '') throw new Error(`the environment "live" has no secret ${name}`);
-  return { spec, key };
-});
+const providers = withKeys(process.env, (line) => console.log(line));
 const warn = (line: string): void => console.error(line);
 const reports: FindReport[] = [];
 // One after the other: a process holds one daemon at a time.
