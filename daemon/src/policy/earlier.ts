@@ -24,11 +24,23 @@ export function digestIn(signature: unknown): string | null {
     return null;
   }
 }
+/** The proposal whose signature a row keeps, or null. */
+export function proposalIn(signature: unknown): string | null {
+  try {
+    const body = parseSignedBody((JSON.parse(String(signature)) as { body: string }).body, ['proposal']);
+    return body.proposalId;
+  } catch {
+    return null;
+  }
+}
 /** Whether Xinu Host has said of this very signature that it is the newest of its rule. */
 export function isTold(r: Reader, kind: string, key: string, signature: unknown): boolean {
   const rule = hostRule(r, kind, key);
   return rule?.told === true && rule.closed === null && rule.digest === digestIn(signature);
 }
+
+/** The key under which everything that was signed for a bot is closed at once. */
+export const allOf = (bot: string): string => `${bot}.*`;
 
 /** So many bodies are named at once. */
 const MOST = 64;
@@ -52,6 +64,8 @@ export function earlierIn(kept: Json | undefined): SignedEarlier | null {
 export function earlierOf(r: Reader, kind: string, rows: readonly Row[]): SignedEarlier {
   const epoch = epochOf(r);
   const bodies = new Set<string>();
+  /** What names a version is held by the number too, so of these the names go first when there are too many. */
+  const versioned = new Set<string>();
   const version = kind === 'limit' ? 0 : policyVersion(r);
   let revision = Number.isSafeInteger(version) ? version : 0;
   const add = (e: SignedEarlier | null): void => {
@@ -68,12 +82,12 @@ export function earlierOf(r: Reader, kind: string, rows: readonly Row[]): Signed
       const kept = JSON.parse(signature) as { body: string; earlier?: Json };
       add(earlierIn(kept.earlier));
       const body = parseSignedBody(kept.body, SIGNS_RULES);
-      bodies.add(sha256Hex(kept.body));
+      (body.kind === 'policy' || body.kind === 'limit' ? versioned : bodies).add(sha256Hex(kept.body));
       add({ epoch: body.epoch, revision: revisionOf(body), bodies: [] });
     } catch {
       // Nobody signed this one so.
     }
-  return { epoch, revision, bodies: [...bodies].slice(-MOST) };
+  return { epoch, revision, bodies: [...new Set([...versioned, ...bodies])].slice(-MOST) };
 }
 
 /** What the next signature of this rule keeps of those before it. Undefined when Xinu Host has heard of them all. */
@@ -81,10 +95,14 @@ export function untoldBefore(r: Reader, kind: string, key: string): SignedEarlie
   if (kind === 'limit' || heardFrom(r) === 'nobody') return undefined;
   const rows = r
     .prepare(
-      'SELECT value, signature FROM policy_items WHERE kind = ? AND key = ? ORDER BY created_at, rowid',
+      `SELECT value, signature, state FROM policy_items
+       WHERE kind = ? AND (key = ? OR kind = 'bot_permission' AND key = ?) ORDER BY rowid`,
     )
-    .all([kind, key]);
-  return rows.some(({ signature }) => signature !== null && !isTold(r, kind, key, signature))
+    .all([kind, key, allOf(key.split('.', 1)[0] ?? '')]);
+  // Of a closing that still waits too, which may be told after this: by its number this one lies behind it.
+  return rows.some(({ signature, state }) =>
+    signature === null ? state === 'pending' : !isTold(r, kind, key, signature),
+  )
     ? earlierOf(r, kind, rows)
     : undefined;
 }

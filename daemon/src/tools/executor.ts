@@ -43,7 +43,7 @@ import { type At, StepRecords } from './record.ts';
 import { type Tools, TOOL_MS } from './registry.ts';
 import { argsFault, argsText } from './schema.ts';
 import { TOOL_SEARCH } from './search.ts';
-import { type StoredCall, readBlob, readJson } from './stored.ts';
+import { type StoredCall, heldBy, readBlob, readJson } from './stored.ts';
 import type {
   BotCards,
   Called,
@@ -113,6 +113,11 @@ export class Executor implements ToolExecutor {
     this.#p = p;
     this.#steps = new StepRecords(p);
     this.#view = view;
+  }
+
+  /** In the transaction in which a run ends: its calls that waited keep nothing that their tools forget. */
+  endOf(t: Tx, runId: string): void {
+    this.#steps.endOf(t, runId);
   }
 
   /** The same executor for one turn. */
@@ -558,8 +563,13 @@ export class Executor implements ToolExecutor {
       told: (t) => {
         if (!late || result.wait !== undefined) return;
         const { code, isError = false, content, origin, labels = NONE } = result;
-        const kept = { content, isError, origin, labels, ...(code === undefined ? {} : { code }) };
-        this.#steps.replace(t, at, { ...this.#steps.of(at), result: kept }, labels);
+        const holds = at.holds ?? (stored.result === undefined ? [] : heldBy(stored));
+        const kept = {
+          ...{ content, isError, origin, labels },
+          ...(code === undefined ? {} : { code }),
+          ...(holds.length === 0 ? {} : { holds }),
+        };
+        this.#steps.replace(t, at, { ...this.#steps.over(at), result: kept }, labels);
       },
     };
   }

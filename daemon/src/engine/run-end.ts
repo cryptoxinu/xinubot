@@ -4,7 +4,7 @@ import { becomesOwners } from '../store/messages.ts';
 import type { Engine } from './engine.ts';
 import { putNotice } from './health.ts';
 import { ANSWER_NOW, hearsOwner, isNews, isSilent } from './links.ts';
-import { byOwner, linkHooks, sentByEngine } from './registry.ts';
+import { byOwner, endHooks, linkHooks, sentByEngine } from './registry.ts';
 import { actionsWhere, findRun, isActive, readRun, runsWhere } from './rows.ts';
 import { type EndState, type StoredInput, moveRun, pushInput, storedInputs } from './run-states.ts';
 import { dropWordWaits } from './word-waits.ts';
@@ -36,6 +36,13 @@ export function endWork(e: Engine, t: Tx, run: Run, how: 'ends' | 'winds_down' |
     t.prepare(
       "UPDATE steps SET status = 'interrupted', ended_at = ? WHERE run_id = ? AND status = 'started'",
     ).run([...[e.clock.now(), run.id]]);
+  if (how !== 'ends') return;
+  for (const hook of endHooks())
+    try {
+      hook(t, run.id);
+    } catch (error) {
+      e.log.error('engine.run_end', error, { run: run.id });
+    }
 }
 
 /**
