@@ -11,7 +11,8 @@ enum OwnerWords {
       proposal.confirmReplace ? "Replace what is believed now" : "Keep this suggestion"
     case .automation(let automation):
       automation.purpose == .enable ? "Switch on automations" : "Bring automations back"
-    case .purge: "Delete for good"
+    case .purge(let purge):
+      isAllOfAccounts(purge) ? "Forget what a connection read" : "Delete for good"
     case .resume: "Let Xinu Bot work again"
     case .houseRemove: "Remove the house, with its devices, rooms and scenes"
     case .houseNoHeat(let thing): "Let \(thing.name) go on without your signature"
@@ -42,6 +43,8 @@ enum OwnerWords {
     case .resolve(let resolve): resolve.outcome == .confirmed ? "It happened" : "It did not happen"
     case .device: "Add device"
     case .release: "Release"
+    case .houseRemove: "Remove"
+    case .houseNoHeat: "Confirm"
     }
   }
 
@@ -53,7 +56,12 @@ enum OwnerWords {
       case .limit(let limit): [("Limit", limit.limit), ("Only for the run", limit.runId)]
       case .proposal: []
       case .automation: []
-      case .purge(let purge): [("Items", purge.refs.joined(separator: "\n"))]
+      case .purge(let purge):
+        isAllOfAccounts(purge)
+          ? [
+            ("What goes", "Everything that was read through it, and what your bots made of that"),
+            ("Stays", "What you wrote yourself"), ("Undo", "Not possible"),
+          ] : [("Items", purge.refs.joined(separator: "\n"))]
       case .resume: []
       case .houseRemove: []
       case .houseNoHeat(let thing):
@@ -88,6 +96,13 @@ enum OwnerWords {
     return pairs.compactMap { name, value in
       value.map { ActionWords.Field(id: name, name: name, value: $0) }
     }
+  }
+
+  /// All that came from one account, as an item of a purge.
+  static func readFrom(_ account: AccountId) -> String { all + account }
+  private static let all = "from:"
+  private static func isAllOfAccounts(_ purge: OwnerPurge) -> Bool {
+    !purge.refs.isEmpty && purge.refs.allSatisfy { $0.hasPrefix(all) }
   }
 
   private static func words(_ kind: OwnerDevice.DeviceKind) -> String {

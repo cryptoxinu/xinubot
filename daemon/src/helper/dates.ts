@@ -11,7 +11,7 @@ const META_KEY = 'dates_noticed';
 const LABELS: Labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
 
 export class DateList implements Dates {
-  readonly #sources = new Map<string, () => DateRow[]>();
+  readonly #sources = new Map<string, { read: () => DateRow[]; announce: boolean }>();
   readonly #log: Logger;
   #open = true;
 
@@ -19,21 +19,22 @@ export class DateList implements Dates {
     this.#log = log;
   }
 
-  register(source: string, read: () => DateRow[]): void {
+  register(source: string, read: () => DateRow[], { announce } = { announce: true }): void {
     if (!this.#open) throw new XinuError('conflict', `the dates of ${source} came after the list had closed`);
     if (this.#sources.has(source))
       throw new XinuError('conflict', `the dates of ${source} are there already`);
-    this.#sources.set(source, read);
+    this.#sources.set(source, { read, announce });
   }
 
   close(): void {
     this.#open = false;
   }
 
-  read(): { rows: DateRow[]; notKnown: string[] } {
+  read(which: 'all' | 'announced' = 'all'): { rows: DateRow[]; notKnown: string[] } {
     const rows: DateRow[] = [];
     const notKnown: string[] = [];
-    for (const [source, read] of this.#sources) {
+    for (const [source, { read, announce }] of this.#sources) {
+      if (which === 'announced' && !announce) continue;
       try {
         rows.push(...read());
       } catch (e) {
@@ -52,7 +53,7 @@ const QUIET: ReadonlySet<string> = new Set(['relay_bill']);
 
 /** Raises one notice for each date that is near. One that moved is a new date and is announced again. */
 export function raiseNotices(o: { store: Store; dates: Dates; now: number }): number {
-  const { rows } = o.dates.read();
+  const { rows } = o.dates.read('announced');
   return o.store.tx((t) => {
     const stored = t.prepare('SELECT value FROM meta WHERE key = ?').get([META_KEY])?.['value'];
     const before = (typeof stored === 'string' ? JSON.parse(stored) : {}) as Record<string, number>;

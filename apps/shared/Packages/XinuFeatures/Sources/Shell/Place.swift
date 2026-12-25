@@ -15,6 +15,8 @@ public enum Place: Hashable, Sendable {
   case connection
   case ownRelay
   case device
+  /// A page of another lane, by its line in `Registrations.swift`.
+  case surface(SurfaceRoute)
 }
 
 /// The phone: one page at a time. The bars of the system are hidden; every page brings its own header.
@@ -89,6 +91,7 @@ struct PhoneShell: View {
       case "connection": return .connection
       case "relay": return .ownRelay
       case "device": return .device
+      case _ where stage.catalog.hasSurface(name): return .surface(SurfaceRoute(surface: name))
       case _ where name.hasPrefix("bot."): return .bot(String(name.dropFirst(4)))
       default: return roster.entry(name)?.toOpen.map { .thread($0.id) }
       }
@@ -98,8 +101,8 @@ struct PhoneShell: View {
 
 #if DEBUG
   extension EnvironmentValues {
-    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "you", "mac",
-    /// "connection", "relay", "device",
+    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "you", "mac", "connection",
+    /// "relay", "device", the name of a surface,
     /// or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
   }
@@ -132,6 +135,7 @@ struct PlaceView: View {
     case .connection: ConnectionPage(workspace: workspace, stage: stage, go: go)
     case .ownRelay: OwnRelayPage(workspace: workspace, stage: stage)
     case .device: DevicePage(workspace: workspace)
+    case .surface(let route): stage.catalog.screen(route, stage)
     }
   }
 }

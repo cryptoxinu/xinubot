@@ -1,0 +1,47 @@
+import type { Json, Operation, TaskAnswer, TaskRecord, TasksPage, TasksQuery } from '@xinu/proto';
+import { type RouteInput, mount } from '../../routes.ts';
+import type { Tx } from '../../store/index.ts';
+import { Visibility, hidden } from '../private.ts';
+
+export interface TaskRoutes {
+  /** Older than `after`, the newest first. */
+  older(t: Tx, q: TasksQuery): Iterable<TaskRecord>;
+  find(t: Tx, id: string): TaskRecord | null;
+  /** In the transaction of the request; `ended` follows it. */
+  cancel(t: Tx, id: string, by: string): void;
+  ended(id: string, by: string): void;
+}
+const PAGE = 50;
+
+/** What the bots have given each other to do. The owner reads it and can end one; to change one they tell the bot. */
+export function mountTasks(o: TaskRoutes): void {
+  mount<RouteInput<unknown, TasksQuery>, TasksPage>('GET /tasks', {
+    handle(t, { query }, c) {
+      const seen = new Visibility(t, c.deviceId);
+      const tasks: TaskRecord[] = [];
+      for (const task of o.older(t, query)) {
+        if (!seen.object({ task: task as unknown as Json })) continue;
+        if (tasks.length === PAGE) return { status: 200, response: { tasks, next: tasks.at(-1)?.id ?? '' } };
+        tasks.push(task);
+      }
+      return { status: 200, response: { tasks } };
+    },
+  });
+  // Only the id is kept with the operation, so that a purge has one place to take the words from.
+  mount<RouteInput<Operation>, { id: string }>('POST /tasks/{id}/cancel', {
+    handle(t, { params }, c) {
+      const task = o.find(t, params['id'] ?? '');
+      if (task === null || !new Visibility(t, c.deviceId).object({ task: task as unknown as Json }))
+        return hidden('task');
+      o.cancel(t, task.id, c.deviceId);
+      return { status: 200, response: { id: task.id } };
+    },
+    after({ id }, c) {
+      o.ended(id, c.deviceId);
+    },
+    present(t, { id }) {
+      const task = o.find(t, id) ?? hidden('task');
+      return { task } satisfies TaskAnswer as unknown as Json;
+    },
+  });
+}

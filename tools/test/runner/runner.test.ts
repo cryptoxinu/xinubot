@@ -52,6 +52,36 @@ test('runner: a package or an area without a test file, and a file left behind, 
   assert.equal(runTests(root, selectTests(root, { area: 'area' }), { stdio: 'ignore' }), 1);
 });
 
+test('runner: the files share one compile cache, which begins empty and is gone afterwards', (t) => {
+  const root = scratchDir(t);
+  mkdirSync(join(root, 'proto/test/area'), { recursive: true });
+  const seen = join(root, 'seen.txt');
+  const says = `import { appendFileSync } from 'node:fs'; import { getCompileCacheDir } from 'node:module';
+    import { test } from 'node:test';
+    test('a', () => appendFileSync(${JSON.stringify(seen)}, process.env.NODE_COMPILE_CACHE + ' ' +
+      String(getCompileCacheDir()?.startsWith(process.env.NODE_COMPILE_CACHE)) + '\\n'));`;
+  for (const name of ['a', 'b']) writeFileSync(join(root, `proto/test/area/${name}.test.ts`), says);
+  const files = selectTests(root, { area: 'area', package: 'proto' });
+  const was = process.env['NODE_DISABLE_COMPILE_CACHE'];
+  process.env['NODE_DISABLE_COMPILE_CACHE'] = '1';
+  t.after(() => {
+    if (was === undefined) delete process.env['NODE_DISABLE_COMPILE_CACHE'];
+    else process.env['NODE_DISABLE_COMPILE_CACHE'] = was;
+  });
+  const folders = [1, 2].map(() => {
+    writeFileSync(seen, '');
+    assert.equal(runTests(root, files, { stdio: 'ignore' }), 0);
+    const lines = readFileSync(seen, 'utf8').trim().split('\n');
+    assert.equal(lines.length, 2);
+    assert.equal(new Set(lines).size, 1, 'both files have the same one');
+    const [folder = '', inUse] = lines[0]?.split(' ') ?? [];
+    assert.equal(inUse, 'true');
+    assert.equal(existsSync(folder), false);
+    return folder;
+  });
+  assert.notEqual(folders[0], folders[1]);
+});
+
 test('runner: an area that ends in -long runs when it is named, and never among all the others', (t) => {
   const root = scratchDir(t);
   const put = (file: string): string => {

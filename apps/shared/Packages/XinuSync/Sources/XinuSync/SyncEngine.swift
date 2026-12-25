@@ -55,6 +55,7 @@ public actor SyncEngine {
   private var gotThrough = false
   private var onLive: [@Sendable () async -> Void] = []
   private var onLink: @Sendable (LinkView) async -> Void = { _ in }
+  private var onConnections: [UUID: AsyncStream<Void>.Continuation] = [:]
 
   init(
     store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts,
@@ -99,6 +100,18 @@ public actor SyncEngine {
 
   func whenLive(_ work: @escaping @Sendable () async -> Void) { onLive.append(work) }
   func whenLinkChanges(_ work: @escaping @Sendable (LinkView) async -> Void) { onLink = work }
+
+  /// Says that a connection changed. Which one it was is read again with all others.
+  func connectionChanges() -> AsyncStream<Void> {
+    let (stream, continuation) = AsyncStream.makeStream(
+      of: Void.self, bufferingPolicy: .bufferingNewest(1))
+    let id = UUID()
+    onConnections[id] = continuation
+    continuation.onTermination = { [weak self] _ in Task { await self?.forgetConnections(id) } }
+    return stream
+  }
+
+  private func forgetConnections(_ id: UUID) { onConnections[id] = nil }
 
   // MARK: Life
 
@@ -518,6 +531,7 @@ public actor SyncEngine {
       case .systemResumed: setPaused(false)
       case .botChanged: await readBots()
       case .linkChanged(let change): await onLink(change.link)
+      case .connectionChanged: for page in onConnections.values { page.yield() }
       case .inboxChanged(let change): await notifier.setBadge(change.badge)
       default: break
       }

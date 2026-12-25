@@ -1,0 +1,78 @@
+import { XinuError } from '../errors.ts';
+import type { Logger } from '../log.ts';
+import type { Credentials } from './types.ts';
+
+interface Call {
+  end: AbortController;
+  over: Promise<unknown>;
+}
+
+/**
+ * What runs for an account now. A pause and a removal end all of it and wait for that end, so that nothing goes out
+ * after the owner has read "Paused" (rule 25).
+ */
+export class Calls {
+  readonly #running = new Map<string, Set<Call>>();
+  readonly #stops = new Map<string, Promise<void>>();
+  readonly #log: () => Logger;
+
+  constructor(log: () => Logger) {
+    this.#log = log;
+  }
+
+  /** `ids`: the account and its suite. */
+  run<T>(ids: readonly string[], fn: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal): Promise<T> {
+    const end = new AbortController();
+    const all = signal === undefined ? end.signal : AbortSignal.any([end.signal, signal]);
+    const work = Promise.try(() => fn(all));
+    const call: Call = { end, over: work.catch(() => undefined) };
+    for (const id of ids) this.#running.set(id, (this.#running.get(id) ?? new Set()).add(call));
+    const done = (): void => {
+      for (const id of ids) {
+        const of = this.#running.get(id);
+        of?.delete(call);
+        if (of?.size === 0) this.#running.delete(id);
+      }
+    };
+    void call.over.then(done);
+    return work;
+  }
+
+  /** Ends everything of this account, then does `more`. Whoever asks meanwhile waits for the same end. */
+  stop(id: string, more: () => Promise<void>): Promise<void> {
+    const known = this.#stops.get(id);
+    if (known !== undefined) return known;
+    const calls = [...(this.#running.get(id) ?? [])];
+    for (const c of calls) c.end.abort();
+    const run = (async () => {
+      await more().catch((e: unknown) => this.#log().error('connections.stop', e, { account: id }));
+      await Promise.all(calls.map((c) => c.over));
+    })().finally(() => this.#stops.delete(id));
+    this.#stops.set(id, run);
+    return run;
+  }
+  /** Undefined: nothing of it runs any more, as after a restart. */
+  stopping(id: string): Promise<void> | undefined {
+    return this.#stops.get(id);
+  }
+}
+
+/** Credentials for one call. Once its signal has ended they give nothing any more. */
+export const during = (signal: AbortSignal, c: Credentials): Credentials => ({
+  ...{ ...c, signal, token: () => unlessEnded(signal, c.token()) },
+  entry(name) {
+    if (signal.aborted) throw ended();
+    return c.entry(name);
+  },
+});
+const ended = (): XinuError => new XinuError('paused', 'what used this account was ended');
+
+/** A renewal goes on after a pause and keeps what it got, but nobody who was ended waits for it. */
+function unlessEnded<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const end = (): void => reject(ended());
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', end));
+    if (signal.aborted) end();
+    else signal.addEventListener('abort', end);
+  });
+}
