@@ -13,7 +13,7 @@ import type { Tool, ToolContext, ToolResult } from '../tools/types.ts';
 import { CODES, type McpClient, NotSent, type Published, RpcError, STOPPED } from './client.ts';
 import type { Lists } from './lists.ts';
 import { type Reach, connectionReason } from './reach.ts';
-import { Challenge } from './remote.ts';
+import { Challenge, Forgotten } from './remote.ts';
 import { contentOf, fitted, oneLine } from './results.ts';
 import {
   type OpenTool,
@@ -157,7 +157,14 @@ export class McpCalls {
           this.#sameTool(s, offered.name, offered.digest);
           const timeoutMs = s.definition.toolTimeoutSec * 1000;
           isSent = true;
-          return client.call(offered.name, args, headerValues(offered, args), { signal, timeoutMs });
+          try {
+            return await client.call(offered.name, args, headerValues(offered, args), { signal, timeoutMs });
+          } catch (e) {
+            if (reads || !(e instanceof Forgotten)) throw e;
+            // The next call begins anew. This one may have been done, so it is not made again.
+            this.#p.reach.forget(s.server);
+            throw new XinuError('tool_failed', e.message, { reason: 'forgotten' });
+          }
         });
       if (reads) return this.#answer(s, await this.#read(s, ctx, once), ctx, signed.readsPrivate);
       let result: JsonObject;

@@ -30,6 +30,8 @@ export interface FakeServer {
   era: 'modern' | 'legacy' | 'odd';
   /** The token that it takes; null: anybody may ask. */
   token: string | null;
+  /** Of a server of before: the name of its conversation. It knows no message of another one. */
+  session: string | null;
   /** Answers as a stream of events, with notices before the answer. */
   streams: boolean;
   /** How many tools stand on one page. */
@@ -55,7 +57,7 @@ export function fakeServer(
   const s: FakeServer = {
     ...{ host, url: web.url(host, path), tools: o.tools ?? [{ name: 'list_tasks' }], resources: [] },
     ...{ instructions: '', era: o.era ?? 'modern', token: o.token ?? null, streams: o.streams ?? false },
-    ...{ pageSize: 100, ttlMs: null, instead: null, messages: [] },
+    ...{ pageSize: 100, ttlMs: null, instead: null, messages: [], session: null },
     get calls() {
       return s.messages
         .filter((m) => m.method === 'tools/call')
@@ -78,12 +80,15 @@ function answer(s: FakeServer, a: Asked): Answer {
     const metadata = `https://${s.host}/.well-known/oauth-protected-resource`;
     return { status: 401, headers: { 'www-authenticate': `Bearer resource_metadata="${metadata}"` } };
   }
+  const isOpening = m['method'] === 'server/discover' || m['method'] === 'initialize';
+  if (s.session !== null && !isOpening && a.headers['mcp-session-id'] !== s.session) return { status: 404 };
   if (m['id'] === undefined) return { status: 202 };
   const said = handle(s, text(m['method']), params, a);
   if (isAnswer(said)) return said;
   const body = JSON.stringify({ jsonrpc: '2.0', id: m['id'], ...said });
   const status = 'error' in said ? 400 : 200;
-  if (!s.streams || status !== 200) return { status, type: 'application/json', body };
+  const headers = s.session === null ? {} : { 'mcp-session-id': s.session };
+  if (!s.streams || status !== 200) return { status, type: 'application/json', body, headers };
   const notice = JSON.stringify({ jsonrpc: '2.0', method: 'notifications/progress', params: {} });
   const events = [': hello', '', `data: ${notice}`, '', 'event: message', `data: ${body}`, '', ''];
   return { type: 'text/event-stream', body: events.join('\r\n') };

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { LeaseLost } from '../../src/engine/types.ts';
-import type { Answer } from '../support/fixture-web.ts';
+import { type Answer, redirect } from '../support/fixture-web.ts';
 import { type FakeServer, fakeServer, said } from '../fakes/mcp-server.ts';
 import { type McpTest, mcpStart, withTool, words } from '../support/mcp-start.ts';
 import { until } from '../support/model-lab.ts';
@@ -73,6 +73,14 @@ const ends: [string, () => JsonObject | Answer, string, boolean][] = [
     true,
   ],
   ['a server that breaks', () => ({ status: 500 }), 'unconfirmed', true],
+  ['a look at the new thing elsewhere', () => redirect('/items/7', 303), 'unconfirmed', true],
+  ['a way to another host', () => redirect('https://b.example.com/mcp', 302), 'unconfirmed', true],
+  [
+    'a way to another host for the same',
+    () => redirect('https://b.example.com/mcp', 307),
+    'unconfirmed',
+    true,
+  ],
   ['arguments that the server refuses', () => ({ error: { code: -32602, message: 'bad' } }), 'failed', false],
   ['a tool that is gone', () => ({ error: { code: -32601, message: 'none' } }), 'failed', false],
 ];
@@ -89,6 +97,30 @@ for (const [what, run, state, isOpen] of ends)
     await x.clock.advance(60 * 60_000);
     assert.equal(s.calls.length, 1);
   });
+
+test('effects.once: a conversation that the server forgot is begun again for a reading, and never for an act', async (t) => {
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web, { era: 'legacy', tools: [{ name: 'find_tasks' }, { name: 'make_task' }] });
+  s.session = 'one';
+  await x.ready(s, { change: withTool('find_tasks', { effect: 'read' }) });
+  const read = async (): Promise<void> => {
+    const v = await x.atWork({ thread: x.thread() });
+    assert.match(words(await x.call(v, 'mcp:tasks:find_tasks')), /is done/);
+    await v.end();
+  };
+  const acts = () => s.messages.filter((m) => m.method === 'tools/call' && m.params['name'] === 'make_task');
+  const w = await x.atWork();
+  const asked = await x.call(w, make);
+  await read();
+  s.session = 'two';
+  await read();
+  s.session = 'three';
+  await assert.rejects(x.answer(w, asked), LeaseLost);
+  assert.equal(x.action(x.actionOf(asked).id).state, 'unconfirmed');
+  assert.equal(acts().length, 1);
+  await read();
+  assert.equal(acts().length, 1);
+});
 
 test('effects.once: a server that cannot be reached got nothing, so the action has failed', async (t) => {
   const { x, s, w } = await lab(t);

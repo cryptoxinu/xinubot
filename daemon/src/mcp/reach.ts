@@ -52,7 +52,7 @@ export class Reach {
     try {
       return await this.#over(s, d, c, o, fn);
     } catch (e) {
-      // It took nothing, so the same can be asked in a new conversation.
+      // Whoever asks for something that must not be done twice lets no such error through.
       if (!(e instanceof Forgotten)) throw e;
       this.forget(s.server);
       return this.#over(s, d, c, o, fn);

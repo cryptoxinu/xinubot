@@ -40,8 +40,22 @@ export class Challenge extends XinuError {
   }
 }
 
-/** The conversation is over, so the server took nothing of what was asked. A new one can begin. */
-export class Forgotten extends NotSent {}
+/**
+ * The server knows this conversation no more. By custom it took nothing of what was asked, but nobody can prove it, so
+ * only what changes nothing is asked again in a new one.
+ */
+export class Forgotten extends XinuError {}
+/** The answer leads to another address, where nobody follows. What the server did before that it does not say. */
+export class Elsewhere extends XinuError {
+  /** Whose address it is. Null: no address that can be read. */
+  readonly host: string | null;
+  constructor(to: URL | null) {
+    super('policy_blocked', 'the server sends its visitors elsewhere, and nobody follows there', {
+      reason: 'redirect',
+    });
+    this.host = to === null ? null : to.host;
+  }
+}
 
 export interface RemoteParts {
   http: Http;
@@ -174,9 +188,7 @@ export class RemoteLine implements Line {
   #sameOrigin(location: string | undefined, from: URL, status: number, n: number): URL {
     const to = URL.parse(location ?? '', from);
     if (to === null || to.origin !== this.#origin || (status !== 307 && status !== 308) || n >= MAX_REDIRECTS)
-      throw new NotSent('policy_blocked', 'the server sends its visitors elsewhere, so it is not asked', {
-        reason: 'redirect',
-      });
+      throw new Elsewhere(to);
     to.hash = '';
     return to;
   }
