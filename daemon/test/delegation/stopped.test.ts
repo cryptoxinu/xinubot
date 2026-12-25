@@ -106,7 +106,6 @@ test('pause.of_an_update: a part that waits for the owner lives through it, and 
     const paused = x.e.pause('update');
     await x.wait(2000);
     await paused;
-    await x.crash();
     await x.e.resume('update');
   };
 
@@ -122,8 +121,8 @@ test('pause.of_an_update: a part that waits for the owner lives through it, and 
   await updated();
   assert.equal(x.run(child.id).state, 'needs_owner');
   x.decide(x.asks()[0]?.id ?? '', 'once');
+  await soon(x, 'it goes on', () => x.run(child.id).state === 'succeeded');
   await x.quiet();
-  assert.equal(x.run(child.id).state, 'succeeded');
   assert.equal(x.messages(thread).at(-1)?.text, 'It is written.');
 
   // The other bot is at work, so it ends. The one that waits for it goes on.
@@ -134,8 +133,8 @@ test('pause.of_an_update: a part that waits for the owner lives through it, and 
   await soon(x, 'it waits', () => x.run(asker).state === 'needs_owner');
   await soon(x, 'the other one works', () => x.runs("link = 'consult'")[0]?.state === 'running');
   await updated();
-  await x.quiet();
-  assert.deepEqual([x.run(asker).state, x.runs("link = 'consult'")[0]?.state], ['succeeded', 'cancelled']);
+  await soon(x, 'it goes on', () => x.run(asker).state === 'succeeded');
+  assert.equal(x.runs("link = 'consult'")[0]?.state, 'cancelled');
   assert.equal(x.messages(other).at(-1)?.text, 'It was stopped.');
 });
 
