@@ -17,30 +17,33 @@ export interface Left {
 }
 
 const LANE = 'L\\d{2}[a-k]?';
-const RULE = '(?:(?:R|SEC|ST|SH)-\\d{1,4}|OJ\\d{1,2})';
+/** Rulings and requirements; findings of audits, which begin with two letters; entries of the list of changes. */
+const RULE =
+  '(?:(?:R|SEC|ST|SH|BR|EV|GW|HS|MC|OA|TK)-\\d{1,4}|OJ\\d{1,2}|L\\d{2}[a-k]?-A\\d{1,2}|(?:CHANGES|entry|entries) \\d{3}(?:(?:,| and| to|, and) \\d{3})*)';
 /** In a comment only: elsewhere `D12` and `E5` are cells of a table, or part of a message in a test. */
-const LOOSE = '(?:[DE]\\d{1,3}|[AMQ]\\d{1,2})';
+const LOOSE = '(?:[DE]\\d{1,3}|[AFMQSV]\\d{1,2})';
 const NUMBERS = '\\d+[a-z]?(?:(?:,| and| to| or|, and)? \\d+[a-z]?)*';
-const PLACE = `(?:points?|rules?|rulings?|parts?|steps?|rows?|sections?|gates?|questions?|risks?) ${NUMBERS}`;
+const PLACE = `(?:points?|rules?|rulings?|parts?|steps?|rows?|sections?|gates?|questions?|risks?) ${NUMBERS}(?: of the (?:lane|brief|plan))?`;
 /** The end of a line inside a comment, with the mark that begins the next one. */
 const GAP = '(?:[ \\t]*\\n[ \\t]*(?:\\*(?!/)|///?|#|--)?[ \\t]*|[ \\t]+)';
 
 const between = (code: string): string =>
   `(?:the audit of |see |by |after |of |from |as |lane |lanes |spike |accepted |in )*(?:${code}|${PLACE})(?:'s)?`;
-const aside = (code: string): RegExp =>
+const aside = (code: string, before = `(?:${GAP})?`): RegExp =>
   new RegExp(
-    `(?:${GAP})?\\(${between(code)}(?:(?:,${GAP}and${GAP}|,${GAP}|;${GAP}|${GAP}(?:and|to|or|of)${GAP}|${GAP}|/)${between(code)})*\\)`,
+    `${before}\\(${between(code)}(?:(?:,${GAP}and${GAP}|,${GAP}|;${GAP}|${GAP}(?:and|to|or|of)${GAP}|${GAP}|/)${between(code)})*\\)`,
     'g',
   );
 const STRICT_ASIDE = aside(`${LANE}|${RULE}`);
-const LOOSE_ASIDE = aside(`${LANE}|${RULE}|${LOOSE}`);
+/** With a gap before it, as `SUM(A1)` is a formula. */
+const LOOSE_ASIDE = aside(`${LANE}|${RULE}|${LOOSE}`, GAP);
 /** `(before the page opens, R-101, step 2)` keeps its words. */
 const TAIL = new RegExp(`(?:[,;:]${GAP}${between(`${LANE}|${RULE}`)})+(?=\\))`, 'g');
 /** `(R-101: before the page opens)` too. */
 const HEAD = new RegExp(`(?<=\\()${between(`${LANE}|${RULE}`)}(?:,? ${PLACE})?[:;,] (?=[A-Za-z\`"])`, 'g');
 
 const LABEL = new RegExp(
-  `((?:^|\\n)[ \\t]*(?://+|/\\*\\*?|\\*|#|--)[ \\t]*(?:-- )?|@Test\\("|test\\((?:\\n\\s*)?['"\`])(?:lane )?(?:${LANE}|${RULE})(?:(?:, | and | to |/)(?:${LANE}|${RULE}|${PLACE}))*[:.;] (\\w)`,
+  `((?:^|\\n)[ \\t]*(?://+|/\\*\\*?|\\*|#|--)[ \\t]*(?:-- )?|@Test\\("|test\\((?:\\n\\s*)?['"\`])(?:lane )?(?:${LANE}|${RULE})(?:(?:, | and | to |/)(?:${LANE}|${RULE}|${PLACE}))*[:.;] (["“]?\\w)`,
   'g',
 );
 /** A comment that ends in codes, or holds nothing else. */
@@ -56,7 +59,7 @@ const PLAN_FILE = new RegExp(
 /** A lane is a piece of the plan; for a reader it is a part. The two lanes that a run can take keep their name. */
 const LANE_WORD = /(?<![\w.`'"-]|[Nn]ative |[Rr]untime |other )lane(s?)(?![\w`?:'"(-])/g;
 
-const COMMENT = /^\s*(?:\/\/|\/?\*|#|--)|\s(?:\/\/|\/\*\*?|#|--)\s/;
+const COMMENT = /^\s*(?:\/\/|\/?\*|#|--)|\s(?:\/\/|\/\*\*?|#|--)\s|^\s*test\(['"`]/;
 const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Whether a sentence begins at this place of a text. */
@@ -77,6 +80,16 @@ function inComments(text: string, from: RegExp, to: string | ((...parts: string[
 /** A slice without words of its own has those of its lane. */
 const laneOf = (p: Phrases, lane: string): readonly [string, string] | undefined =>
   p.lanes[lane] ?? p.lanes[lane.replace(/[a-k]$/, '')];
+
+/** The same for the comments and the names of tests alone, each line by itself. */
+export function withoutCodesInComments(text: string, phrases: Phrases): { text: string; left: Left[] } {
+  const lines = text.split('\n').map((line, i) => {
+    if (!COMMENT.test(line)) return { text: line, left: [] };
+    const clean = withoutCodes(line, phrases);
+    return { text: clean.text, left: clean.left.map((l) => ({ ...l, line: i + 1 })) };
+  });
+  return { text: lines.map((l) => l.text).join('\n'), left: lines.flatMap((l) => l.left) };
+}
 
 export function withoutCodes(text: string, phrases: Phrases, prose = false): { text: string; left: Left[] } {
   let out = text.replace(PLAN_FILE, '').replace(STRICT_ASIDE, '');
@@ -105,7 +118,7 @@ export function withoutCodes(text: string, phrases: Phrases, prose = false): { t
   out = prose ? out.replace(LANE_WORD, part) : inComments(out, LANE_WORD, part);
 
   const rest = new RegExp(
-    `(?<![\\w/.#$-])(?:${LANE}|(?:R|SEC|ST)-\\d{1,4})(?![\\w-])|\\brules? \\d{1,2}\\b|\\bspike E\\d+`,
+    `(?<![\\w/.#$-])(?:${LANE}|${RULE})(?![\\w-])|\\brules? \\d{1,2}\\b|\\bspike E\\d+`,
   );
   const left = out
     .split('\n')

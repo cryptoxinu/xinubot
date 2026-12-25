@@ -56,9 +56,11 @@ export const PATHS: readonly (readonly [string, string])[] = [
   ['docs/plan/optimisation-log.md', 'evals/optimisation-log.md'],
 ];
 
-/** Where comments call the owner "he". */
-export const PEOPLE = /^(?:daemon\/(?:src|test)\/house\/|proto\/house\/|fakes\/|docs\/|evals\/TASKS\.md$)/;
+/** Where a text may call the owner "he". The texts that a model reads are not among them. */
+export const PEOPLE = /^(?:proto\/house\/|docs\/|evals\/TASKS\.md$)|\.(?:ts|swift|sql)$/;
 
 /** Text that is data: a code in it means something else, or a digest covers it. */
-export const VERBATIM =
-  /^(?:pnpm-lock\.yaml|LICENSE|security\/corpus\/.*\.(?:json|txt)|daemon\/test\/vault\/)/;
+export const VERBATIM = /^(?:pnpm-lock\.yaml|LICENSE|security\/corpus\/.*\.(?:json|txt))/;
+
+/** Sentences that a test reads hold what looks like a code. There only comments and names of tests are cleaned. */
+export const SENTENCES = /^daemon\/test\/vault\//;

@@ -19,9 +19,9 @@ import { parseArgs } from 'node:util';
 import { type Allow } from './leaks.ts';
 import { type Finding, ROOT, isMain, report } from './lib.ts';
 import { privateWords, wordFinder } from './private-words.ts';
-import { type Phrases, withoutCodes } from './publish/codes.ts';
+import { type Phrases, withoutCodes, withoutCodesInComments } from './publish/codes.ts';
 import { theyFor, theyInComments } from './publish/people.ts';
-import { LEFT_OUT, MOVED, PAGES, PATHS, PEOPLE, VERBATIM } from './publish/plan.ts';
+import { LEFT_OUT, MOVED, PAGES, PATHS, PEOPLE, SENTENCES, VERBATIM } from './publish/plan.ts';
 
 interface Edit {
   path: string;
@@ -114,7 +114,9 @@ export function cleanEdition(
     if (s.path === 'tools/leak-allow.json') text = allowFor(text, paths);
     for (const [from, to] of PATHS) text = text.replaceAll(from, to);
     if (VERBATIM.test(s.path)) return { ...s, content: Buffer.from(text) };
-    const plain = withoutCodes(text, phrases, isProse(s.path));
+    const plain = SENTENCES.test(s.path)
+      ? withoutCodesInComments(text, phrases)
+      : withoutCodes(text, phrases, isProse(s.path));
     toRead.push(...plain.left.map((l) => ({ file: s.path, ...l })));
     text = plain.text;
     if (PEOPLE.test(s.path)) text = isProse(s.path) ? theyFor(text) : theyInComments(text);

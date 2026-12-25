@@ -598,5 +598,100 @@
     "path": "daemon/src/store/migrations/0014_memory_rows_and_vectors.sql",
     "from": " Rules: docs/plan/lanes/L12-memory.md.",
     "to": ""
+  },
+  {
+    "path": "apps/mac/Packages/Backup/Tests/BackupModelTests.swift",
+    "from": "  // -- R-546 (BR-4)\n",
+    "to": "  // -- The word of the owner for a folder, a key and the switch\n"
+  },
+  {
+    "path": "apps/mac/Packages/Backup/Tests/BackupModelTests.swift",
+    "from": "  /// R-546 (BR-23): Xinu Bot was",
+    "to": "  /// Xinu Bot was"
+  },
+  {
+    "path": "apps/mac/Packages/Backup/Tests/BackupModelTests.swift",
+    "from": "what to do (BR-9, 13, 14)",
+    "to": "what to do"
+  },
+  {
+    "path": "apps/mac/Packages/Backup/Tests/ClearingTests.swift",
+    "from": "/// BR-1, joined: the real listing",
+    "to": "/// The real listing"
+  },
+  {
+    "path": "daemon/test/memory/indexer.test.ts",
+    "from": "indexer.caps: entry 501, one that",
+    "to": "indexer.caps: one that"
+  },
+  {
+    "path": "daemon/test/support/said-after-frames.ts",
+    "from": "Written after the repair of TK-26 and TK-27 and measured",
+    "to": "Written after the last repair and measured"
+  },
+  {
+    "path": "daemon/src/tasks/module.ts",
+    "from": "// The order of R-498: a kept item of that name",
+    "to": "// The order: a kept item of that name"
+  },
+  {
+    "path": "daemon/src/store/migrations/0021_tasks.sql",
+    "from": "\n-- Rules: docs/plan/lanes/L89-taught-tasks.md.",
+    "to": ""
+  },
+  {
+    "path": "evals/live/tasks/route.ts",
+    "from": "/** R-374 with the model in the loop, and R-529: 190 of 200",
+    "to": "/** With the model in the loop: 190 of 200"
+  },
+  {
+    "path": "evals/live/tasks/route.ts",
+    "from": "The auditor's hidden set comes as a file.",
+    "to": "A hidden set comes as a file."
+  },
+  {
+    "path": "evals/tasks-routing/README.md",
+    "from": "The gate of R-374 uses another set of 200, which the auditor wrote and the builder has not seen.",
+    "to": "The real test uses another set of 200, which somebody else wrote and the builder has not seen."
+  },
+  {
+    "path": "evals/tasks-routing/sentences.yaml",
+    "from": "The hidden set of R-374 is another one, by the auditor.",
+    "to": "The hidden set is another one, by somebody else."
+  },
+  {
+    "path": "evals/tasks-teaching/README.md",
+    "from": "holds the first answer to R-371: the right parts",
+    "to": "holds the first answer to this: the right parts"
+  },
+  {
+    "path": "docs/operations/restore-drill.md",
+    "from": "Write the day and the result in the notes of the build (`PROGRESS.md`). Then",
+    "to": "Write the day and the result down. Then"
+  },
+  {
+    "path": "daemon/src/runtime/claude-plan/lockdown.ts",
+    "from": "The measurements (spike-results/L39.md) show the",
+    "to": "Measurements show the"
+  },
+  {
+    "path": "daemon/src/tasks/route/dictated.ts",
+    "from": "/** He is about to teach, or asks to be",
+    "to": "/** They are about to teach, or ask to be"
+  },
+  {
+    "path": "daemon/src/tasks/route/taking-back.ts",
+    "from": "/** He is sorry for what he said, and does not say",
+    "to": "/** They are sorry for what they said, and do not say"
+  },
+  {
+    "path": "daemon/src/tasks/teach/undoing.ts",
+    "from": "// He is sorry for it, and names what",
+    "to": "// They are sorry for it, and name what"
+  },
+  {
+    "path": "daemon/test/house/routes.test.ts",
+    "from": "and his \"Do it\" switches it",
+    "to": "and their \"Do it\" switches it"
   }
 ]

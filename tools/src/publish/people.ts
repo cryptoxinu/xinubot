@@ -1,6 +1,6 @@
 /**
- * The owner of an installation is anybody, so a comment calls them "they". Applied to the comments and documents of a
- * few folders only: elsewhere "he" is a word in a sentence of a test, and stays.
+ * The owner of an installation is anybody, so a comment calls them "they". Applied to documents and to the comments of
+ * programs. What stands in quotation marks is somebody's sentence, and stays.
  */
 const S_VERBS: Readonly<Record<string, string>> = {
   is: 'are',
@@ -43,14 +43,20 @@ export function theyFor(text: string): string {
     .replace(/\b([Hh])is\b/g, (_, h: string) => like(h, 'theirs'));
 }
 
+const unquoted = (text: string): string =>
+  text
+    .split(/("[^"]*")/)
+    .map((piece, i) => (i % 2 === 0 ? theyFor(piece) : piece))
+    .join('');
+
 /** Only what stands in the comments of a program, and in the names of its tests. */
 export function theyInComments(text: string): string {
   return text
     .split('\n')
     .map((line) => {
-      if (/^\s*(?:\/\/|\/?\*|#|--)/.test(line) || /^\s*test\(['"`]/.test(line)) return theyFor(line);
+      if (/^\s*(?:\/\/|\/?\*|#|--)/.test(line) || /^\s*test\(['"`]/.test(line)) return unquoted(line);
       const at = line.search(/\s(?:\/\/|\/\*\*?) /);
-      return at < 0 ? line : line.slice(0, at) + theyFor(line.slice(at));
+      return at < 0 ? line : line.slice(0, at) + unquoted(line.slice(at));
     })
     .join('\n');
 }

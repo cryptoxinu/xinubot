@@ -42,6 +42,7 @@ protocol as OpenAI's, or a model on your own Mac.
 | Part | State |
 |---|---|
 | Talks with bots, their memory, their files, work that one bot hands to another | Works |
+| Teaching a bot a task in your own words | It keeps the task and your rules for it. Working through a task by a plan, with a check of each rule, is not built |
 | Models by API key, and a model on your own Mac | Works |
 | Claude on your own Claude plan, through Anthropic's own agent program | In the code, still being reviewed |
 | Approvals, rules for each bot, limits on spending | Works |
@@ -50,8 +51,8 @@ protocol as OpenAI's, or a model on your own Mac.
 | Servers of the Model Context Protocol (MCP) | Works |
 | The vault for logins, cards and papers | Takes them in and seals them. Using one is not built |
 | Signing in to a Google or Microsoft account | The sign-in is built. The tools for mail and calendar are not |
-| Backup | In the code, still being reviewed |
-| Lights and other things at home | Against a simulated house only |
+| Backup and restore | In the code, still being reviewed |
+| Lights and other things at home, with rooms in the app | Against a simulated house only |
 | The iPhone app | Runs in the simulator with invented data. It reaches a real Mac only over a private network that you set up yourself |
 | The app for the Mac you sit at | Not built |
 | Mail, calendar, Slack, texting | Not built |
