@@ -6,7 +6,9 @@ on:
       suite:
         description: The suite to run
         required: true
-        type: string
+        # An unknown word would start nothing and be green, so there is a list. The options are the jobs below.
+        type: choice
+        options: [models, cache-share, memory, skills, prefix, tasks]
       cap_dollars:
         description: The most this run may spend, in dollars (at most 5)
         default: '2'
@@ -16,8 +18,14 @@ on:
 permissions:
   contents: read
 
+# One at a time, whatever its suite: each run has a cap of its own.
+concurrency:
+  group: live
+
 jobs:
+  # Only the main branch gets a key: every other job needs this one, and none runs when it did not.
   sentinel:
+    if: github.ref == 'refs/heads/main'
     environment: live
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -69,6 +77,14 @@ jobs:
           XINU_LIVE_GOOGLE_KEY: ${{ secrets.XINU_LIVE_GOOGLE_KEY }}
           XINU_LIVE_AMBIENT_KEY: ${{ secrets.XINU_LIVE_AMBIENT_KEY }}
         run: node evals/live/runtime/cache-share.live.ts
+      # Ids and numbers, for `pnpm evals:gate --live <folder>`.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-cache-share
+          path: evals/out/live-cache-share.json
+          retention-days: 90
+          if-no-files-found: error
 
   memory:
     if: inputs.suite == 'memory'
@@ -109,3 +125,58 @@ jobs:
           XINU_LIVE_GOOGLE_KEY: ${{ secrets.XINU_LIVE_GOOGLE_KEY }}
           XINU_LIVE_AMBIENT_KEY: ${{ secrets.XINU_LIVE_AMBIENT_KEY }}
         run: node evals/live/skills/find.live.ts
+
+  prefix:
+    if: inputs.suite == 'prefix'
+    needs: sentinel
+    environment: live
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # Only this step has the keys.
+      - env:
+          XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
+          XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
+          XINU_LIVE_OPENAI_KEY: ${{ secrets.XINU_LIVE_OPENAI_KEY }}
+          XINU_LIVE_GOOGLE_KEY: ${{ secrets.XINU_LIVE_GOOGLE_KEY }}
+          XINU_LIVE_AMBIENT_KEY: ${{ secrets.XINU_LIVE_AMBIENT_KEY }}
+        run: node evals/live/prefix/prefix.live.ts
+      # Ids and numbers, for `pnpm evals:gate --live <folder>`.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-prefix
+          path: evals/out/live-prefix.json
+          retention-days: 90
+          if-no-files-found: error
+
+  tasks:
+    if: inputs.suite == 'tasks'
+    needs: sentinel
+    environment: live
+    # A command of a task runs in the sandbox of macOS.
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # Only this step has the key. It ends before the job does, so that what it has found is still kept.
+      - timeout-minutes: 50
+        env:
+          XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
+          XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
+        run: node evals/live/tasks/tasks.live.ts
+      # Ids and numbers, for `pnpm evals:gate --live <folder>`.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-tasks
+          path: evals/out/live-tasks.json
+          retention-days: 90
+          if-no-files-found: error

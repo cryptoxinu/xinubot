@@ -19,6 +19,7 @@ import type {
   Purger,
   RevocationLedger,
 } from '../../ports.ts';
+import { visible } from '../../policy/odd-characters.ts';
 import type { BlobStore, EventRow, Store, Tx } from '../../store/index.ts';
 import { STATE, clearState, sharedState } from '../../store/purge.ts';
 import { sentence } from '../../host.ts';
@@ -86,6 +87,8 @@ export interface Gathered {
   elsewhere: (PlaceItem & { place: string })[];
   match: PurgeMatch;
   gitObjects: string[];
+  /** Folders and files that nobody can look into, by their path below the data folder. */
+  notOpened: string[];
 }
 /** Beside what every tombstone has: the lines of `home/`, what other places gave, and where the words still stand. */
 interface PurgeMatch extends Match {
@@ -93,6 +96,12 @@ interface PurgeMatch extends Match {
   others: string[];
   left: string[];
   keepOldSets?: true;
+  /** What could not be opened or changed, by its path, or by its place alone when its own name may hold the words. */
+  closed?: string[];
+  /** Files that were found and have more than one name, by a path without the words. */
+  links?: string[];
+  /** Files that went from here and still have a name outside of our folders. Written as `closed` is. */
+  outside?: string[];
 }
 /** What the tombstone of an item of the vault has beside its id. */
 const NOTHING: PurgeMatch = { refs: [], keyDigests: [], valueDigests: [], lines: [], others: [], left: [] };
@@ -101,7 +110,10 @@ export interface PurgeCard {
   items: (PlaceItem & { goesWith?: true })[];
   places: (PlaceItem & { place: string })[];
   clearOnly: string[];
+  /** Kinds of things that no search looks at. */
   notSearched: string[];
+  /** Folders and files that could not be opened. */
+  notOpened: string[];
 }
 
 /**
@@ -211,7 +223,18 @@ export class DataPurger implements Purger {
       'blobs/',
       files.flatMap((f) => (f.session ? [] : [f.item])),
     );
-    for (const f of FOLDERS) add(f.name, await searchFolder(root, f, find, digest));
+    const [notOpened, closed, links]: [string[], string[], string[]] = [[], [], []];
+    for (const f of FOLDERS) {
+      const items = await searchFolder(root, f, find, digest, {
+        closed: (path, e) => {
+          this.#cannot(f.name, e);
+          notOpened.push(path);
+          closed.push(find(path) === null ? path : f.name);
+        },
+        linked: (path) => void (find(path) === null && links.push(path)),
+      });
+      add(f.name, items);
+    }
     for (const s of sharedState(store())) {
       const hit = find(s.value);
       if (hit !== null) add('unsent', [{ ref: s.ref, kind: 'unsent', at: s.at, preview: hit }]);
@@ -260,7 +283,9 @@ export class DataPurger implements Purger {
       match: {
         ...{ refs, keyDigests: base.keyDigests, valueDigests: base.valueDigests },
         ...{ lines: linesOf(goes), others: [...others], left: left.map((i) => i.ref) },
+        ...{ closed: [...new Set(closed)], links },
       },
+      notOpened,
       gitObjects: [...new Set(goes.flatMap((h) => h.versions))],
     };
   }
@@ -299,7 +324,11 @@ export class DataPurger implements Purger {
       items: [...g.named, ...g.going.map((i) => ({ ...i, goesWith: true as const }))],
       places: g.elsewhere,
       clearOnly: [...WHOLE, ...this.#given.filter((p) => p.clearOnly === true).map((p) => p.name)],
-      notSearched: ['binary_files', 'short_values', 'sent_copies', 'sent_folder', 'provider_logs'],
+      notSearched: [
+        ...['binary_files', 'linked_files', 'short_values'],
+        ...['sent_copies', 'sent_folder', 'provider_logs'],
+      ],
+      notOpened: g.notOpened,
     };
   }
 
@@ -320,7 +349,7 @@ export class DataPurger implements Purger {
       valueDigests: both(g.match.valueDigests, old?.valueDigests),
       lines: both(g.match.lines, old?.lines),
       others: both(g.match.others, old?.others),
-      left: g.match.left,
+      ...{ left: g.match.left, closed: g.match.closed ?? [], links: g.match.links ?? [] },
       ...(o.keepOldSets === true || o.as?.from.keepOldSets === true ? { keepOldSets: true } : {}),
     };
     putTombstone(t, {
@@ -455,7 +484,17 @@ export class DataPurger implements Purger {
         engine()?.cancel(String(run['id']), 'purge');
     for (const p of this.#given) await p.remove(match.refs, id, [...match.others, ...asDigests(match)]);
     const digest = store().readTx(digests);
-    for (const f of FOLDERS) removeFiles(root, f, match.refs, digest);
+    const closed = new Set(match.closed);
+    const known = new Set([...closed, ...(match.links ?? [])]);
+    for (const f of FOLDERS)
+      await removeFiles(root, f, match.refs, digest, {
+        closed: (path, e) => {
+          this.#cannot(f.name, e);
+          closed.add(known.has(path) ? path : f.name);
+        },
+        // At once: when a stop comes in between, its name here is gone and nobody finds it again.
+        linked: (path) => this.#noteOutside(id, known.has(path) ? path : f.name),
+      });
     FAULT: await faultAt('purge_after_places');
     store().tx((t) => {
       // What has come to it since the tombstone was written.
@@ -464,7 +503,7 @@ export class DataPurger implements Purger {
         size = refs.length;
         refs = [...new Set([...refs, ...this.#with(t, refs)])];
       }
-      t.prepare('UPDATE tombstones SET match = ? WHERE id = ?').run([JSON.stringify({ ...match, refs }), id]);
+      this.#setMatch(t, id, { refs, closed: [...closed].sort() });
       const files = new Set([
         ...refs.filter((x) => x.startsWith('blob:')),
         ...this.#files(t, refs, digest).map((sha) => blobRef(digest, sha)),
@@ -495,6 +534,22 @@ export class DataPurger implements Purger {
       this.#note(t, 'purge_rows', id);
       FAULT: fault('purge_before_rows_commit');
     });
+  }
+
+  /** The path is not logged: its name can hold the words. */
+  #cannot(place: string, e: unknown): void {
+    this.#p.log().info('purge.closed', { place, code: String((e as NodeJS.ErrnoException).code) });
+  }
+  #noteOutside(id: string, path: string): void {
+    const { outside = [] } = this.#read(id).match;
+    if (outside.includes(path)) return;
+    this.#p.store().tx((t) => this.#setMatch(t, id, { outside: [...outside, path].sort() }));
+  }
+  #setMatch(t: Tx, id: string, more: Partial<PurgeMatch>): void {
+    t.prepare('UPDATE tombstones SET match = json_patch(match, ?) WHERE id = ?').run([
+      JSON.stringify(more),
+      id,
+    ]);
   }
 
   /** Cards of other actions say where one went that goes (S4). */
@@ -650,7 +705,10 @@ export class DataPurger implements Purger {
     const { match } = this.#read(id);
     return {
       tombstoneId: id,
-      remaining: match.left.filter((ref) => /^(?:home|path|file|blob):/.test(ref)),
+      remaining: [
+        ...match.left.filter((ref) => /^(?:home|path|file|blob):/.test(ref)),
+        ...[...(match.closed ?? []), ...(match.outside ?? [])],
+      ],
       unresolved: this.#unresolved(match.refs),
     };
   }
@@ -688,13 +746,29 @@ function partsOf(e: PurgeEntry): Pick<PurgeMatch, 'keyDigests' | 'valueDigests' 
 
 /** The card at the end. It says what a purge cannot reach, and never that all is gone (S2). */
 function said(match: PurgeMatch, left: readonly string[], unresolved: readonly string[]): string {
-  const more =
-    left.length === 0 ? '' : ' The same words still stand in the places that you left as they are.';
+  const { closed = [], outside = [] } = match;
+  const rest = [
+    ...(left.length === 0 ? [] : ['The same words still stand in the places that you left as they are.']),
+    ...(closed.length === 0
+      ? []
+      : [`These could not be opened or changed, and may still hold it: ${some(closed)}.`]),
+    ...(outside.length === 0
+      ? []
+      : [`These files have another name outside of Xinu Bot's folders and stay there: ${some(outside)}.`]),
+    ...(match.keepOldSets === true ? ['You kept the older backups, and they still hold it.'] : []),
+  ];
+  const first =
+    rest.length === 0 ? 'Purged from this Mac.' : 'Purged, but not all of it is gone from this Mac.';
   const open =
     unresolved.length === 0
-      ? ''
-      : ` Nobody knows whether ${count(unresolved.length, 'message')} went out: ${unresolved.slice(0, SHOWN).join(', ')}. With the text gone, only you can say.`;
-  const sets = match.keepOldSets === true ? ' You kept the older backups, and they still hold it.' : '';
-  return `Purged from this Mac.${more}${open} Copies that were sent, and what providers keep, stay where they are.${sets}`;
+      ? []
+      : [
+          `Nobody knows whether ${count(unresolved.length, 'message')} went out: ${unresolved.slice(0, SHOWN).join(', ')}. With the text gone, only you can say.`,
+        ];
+  const copies = 'Copies that were sent, and what providers keep, stay where they are.';
+  return [first, ...rest, ...open, copies].join(' ');
 }
+const some = (paths: readonly string[]): string =>
+  paths.slice(0, SHOWN).map(visible).join(', ') +
+  (paths.length > SHOWN ? ` and ${paths.length - SHOWN} more` : '');
 const count = (n: number, what: string): string => `${n} ${what}${n === 1 ? '' : 's'}`;
