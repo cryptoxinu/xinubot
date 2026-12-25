@@ -9,6 +9,7 @@ import type { Engine } from './engine.ts';
 import { failPart, faultAt } from './fault.ts';
 import { freeze, insert, payloadOf } from './freeze.ts';
 import { putNotice } from './health.ts';
+import { GRACE_MS } from './lease.ts';
 import { askAgain, duplicateDecision } from './reask.ts';
 import { byOwner, sentByEngine, specOf } from './registry.ts';
 import { tryLater } from './retry.ts';
@@ -64,6 +65,8 @@ export class StoredEffects implements Effects {
   readonly #engines = new Map<string, Promise<unknown>>();
   /** From the commit of a dispatch to that of its receipt. */
   readonly #out = new Set<Promise<Action>>();
+  /** What cuts off each call that is on its way. */
+  readonly #calls = new Set<AbortController>();
 
   constructor(e: Engine) {
     this.#e = e;
@@ -133,8 +136,11 @@ export class StoredEffects implements Effects {
   waitForEngines(): Promise<unknown> {
     return Promise.allSettled(this.#engines.values());
   }
-  /** At a stop: until no call is out and every receipt is written. */
+  /** At a stop: until no call is out and every receipt is written. What is on its way has as long as in a pause. */
   async waitForAll(): Promise<void> {
+    this.#e.wakes.set('cut', this.#e.clock.now() + GRACE_MS, () => {
+      for (const abort of this.#calls) abort.abort();
+    });
     while (this.#out.size > 0) await Promise.allSettled(this.#out);
   }
 
@@ -341,7 +347,9 @@ export class StoredEffects implements Effects {
     const e = this.#e;
     const abort = new AbortController();
     const stopped = 'run' in holder ? e.workers.signal(a.runId) : undefined;
-    const pass = (): void => abort.abort();
+    const cut = `cut:${a.id}`;
+    // What is on its way may still end: a request cut off at once would leave nobody knowing what it did (rules 17, 18).
+    const pass = (): void => e.wakes.set(cut, e.clock.now() + GRACE_MS, () => abort.abort());
     FAULT: await faultAt('before_effect_call');
     // From here to the call without a pause. A stop that came after the commit still keeps the call from happening.
     if (e.barrier || (stopped === undefined ? 'run' in holder : stopped.aborted))
@@ -349,6 +357,7 @@ export class StoredEffects implements Effects {
     const dispatched = this.#stillOut(a.id);
     if (dispatched === null) return { notApplied: 'stopped_before_call' };
     stopped?.addEventListener('abort', pass, { once: true });
+    this.#calls.add(abort);
     let result: Result;
     try {
       const work = (async () => fn(a.id, abort.signal, dispatched, payload))();
@@ -362,6 +371,8 @@ export class StoredEffects implements Effects {
       }
     } finally {
       stopped?.removeEventListener('abort', pass);
+      this.#calls.delete(abort);
+      e.wakes.clear(cut);
     }
     FAULT: await faultAt('after_effect_call');
     return result;

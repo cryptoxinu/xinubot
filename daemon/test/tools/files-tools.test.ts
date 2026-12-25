@@ -14,7 +14,8 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
-import type { Called } from '../../src/tools/types.ts';
+import { EffectNotApplied } from '../../src/engine/types.ts';
+import type { Called, ToolContext } from '../../src/tools/types.ts';
 import { type CoreTools, below, coreTools, refusedWith, said, words } from '../support/core-tools.ts';
 import { rest } from '../support/engine-start.ts';
 
@@ -363,6 +364,68 @@ test('trash: many files are a signature each time, and what the Trash refuses is
   x.p.decide(x.actionOf(many).id, 'deny');
   await rest();
   assert.deepEqual(readdirSync(join(folder, 'old')).length, 25);
+});
+
+test('trash: after a stop the files whose turn has not come stay, and the one on its way gets there', async (t) => {
+  const x = await coreTools(t);
+  const folder = join(x.owner, 'papers');
+  const paths = ['a.txt', 'b.txt', 'c.txt'].map((name) => x.put(`papers/${name}`, name));
+  await x.addFolder(folder, 'write');
+  const w = await x.p.atWork();
+  const c = await x.call(w, 'files_write', { op: 'trash', paths });
+  const gone: string[] = [];
+  x.beforeTrash = (real) => {
+    gone.push(real);
+    x.p.port('engine').cancel(w.run.id, 'owner');
+    return Promise.resolve();
+  };
+  x.p.decide(x.actionOf(c).id, 'once');
+  await x.executor.resume(w.ctx).catch(() => undefined);
+  await rest();
+  assert.deepEqual(gone, paths.slice(0, 1));
+  assert.deepEqual(readdirSync(folder).sort(), ['b.txt', 'c.txt']);
+  assert.equal(x.actionOf(c).state, 'confirmed', 'the receipt says what was done');
+});
+
+test('files: a change of the owner’s files that a stop meets before its one step is not made', async (t) => {
+  const x = await coreTools(t);
+  const folder = join(x.owner, 'papers');
+  const path = x.put('papers/a.txt', 'one');
+  await x.addFolder(folder, 'write');
+  const tool =
+    x.p
+      .port('toolRegistry')
+      .all()
+      .find((y) => y.name === 'files_write') ?? assert.fail();
+  const w = await x.p.atWork();
+  for (const args of [
+    { op: 'write', path: join(folder, 'new.txt'), content: 'new' },
+    {
+      op: 'edit',
+      path,
+      edits: [{ find: 'one', replace: 'two' }],
+      expectedSha256: sha256(Buffer.from('one')),
+    },
+    { op: 'move', from: path, to: join(folder, 'deep', 'b.txt') },
+    { op: 'trash', paths: [path] },
+  ]) {
+    const { op, ...rest } = args;
+    const ctx: ToolContext = {
+      ...{ runId: w.run.id, stepId: 'stp_none', threadId: w.run.threadId, bot: w.run.bot },
+      ...{ space: w.run.space, attended: true, clock: x.p.clock, blobs: x.p.port('blobs'), key: 'act_none' },
+      ...{ signal: new AbortController().signal, stopping: AbortSignal.abort() },
+      ...{ progress: () => undefined, cards: {} as ToolContext['cards'] },
+    };
+    const { target, payload } = (await tool.facts?.(op, rest, ctx)) ?? assert.fail();
+    const did = await tool
+      .run(op, rest, { ...ctx, approved: { target, payload } })
+      .catch((e: unknown) =>
+        e instanceof EffectNotApplied ? { applied: false } : Promise.reject(e as Error),
+      );
+    assert.equal(did.applied, false, op);
+    assert.deepEqual(readdirSync(folder), ['a.txt'], op);
+    assert.equal(readFileSync(path, 'utf8'), 'one', op);
+  }
 });
 
 test('files: what cannot be read says so, and which way is left', async (t) => {
