@@ -167,6 +167,8 @@ export interface ConnectionDescriptor {
   signInLasts?: SignInLasts;
   keyPage?: string;
   entries?: Entry[];
+  /** Of a service with a page to sign in at: entries that it needs beside the sign-in. They came with the row. */
+  keeps?: string[];
   oauth?(a: Account, use: Use): OAuthRequest;
   /** `use`: what was asked for. With `read_write` the answer is `yes` only when the part may write too. */
   granted?(a: Account, c: Credentials, scopes: string[] | null, use: Use): Promise<Allowed>;

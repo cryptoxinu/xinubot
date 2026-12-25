@@ -382,6 +382,19 @@ export class Connections {
     });
   }
 
+  /** Values that came with the configuration of a new row. They wait like those that the owner types. */
+  async keep(id: string, values: Readonly<Record<string, string>>): Promise<void> {
+    const isThere = (): boolean =>
+      this.#p.store().readTx((r) => {
+        const a = findRow(r, id);
+        return a !== null && a.state !== 'removing';
+      });
+    for (const [name, value] of Object.entries(values))
+      if (isThere()) await this.#o.bundles.enter(id, name, value);
+    // It may have been taken away meanwhile, and nothing of it stays.
+    if (!isThere()) await this.#o.bundles.delete(id);
+  }
+
   // At a start, and every hour.
 
   /**

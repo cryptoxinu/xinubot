@@ -241,12 +241,21 @@ export class Flow {
         !madeFor(claims, client.issuer, client.id, asked.issuerInToken)
       )
         throw new ConnectionError('issuer_changed');
-      const slot: Slot = { tokens };
+      const slot: Slot = { tokens, ...(await this.#keptOf(root)) };
       return await this.#settle(attempt, slot, registration);
     } catch (e) {
       this.attempts.drop(attempt);
       throw this.#failed(root.id, attempt, e);
     }
+  }
+
+  /** What goes along with a sign-in: values that were kept when the row was made, or that the sign-in before had. */
+  async #keptOf(root: Account): Promise<Pick<Slot, 'entries'>> {
+    const { keeps = [] } = (await descriptorOf(root)) ?? {};
+    if (keeps.length === 0) return {};
+    const { entered = {}, slots } = await this.#p.bundles.read(root.id);
+    const known = { ...slots[stateOf(root).inForce]?.entries, ...entered };
+    return { entries: Object.fromEntries(Object.entries(known).filter(([name]) => keeps.includes(name))) };
   }
 
   /** Before the code is used (rule 7). */
@@ -400,6 +409,8 @@ const shownProof = (p: Proof, i: Identity | null): Proof => ({
 const ONE_KEY: Entry = { name: 'key', label: 'Key', secret: true };
 const SAYS_NOTHING_OF_THE_KEY: ReadonlySet<ConnectionReason> = new Set([
   ...(['server_unreachable', 'no_server', 'moved', 'bad_answer', 'folder_closed'] as const),
+  // It wants a sign-in as well, and the values go along with that.
+  'setup_incomplete',
 ]);
 const works = (a: Account): boolean => a.state === 'ok' && stateOf(a).inForce > 0;
 /** More access is for the one row that needs it, and stays where it was given before (rule 44). */
