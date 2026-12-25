@@ -13,7 +13,8 @@ struct CalendarView: View {
     WithClock { clock in
       let days = CalendarWords(block, rows: rows(clock), clock)
       KitGroup(
-        title: block.title, aside: block.aside?.amount(clock), action: model.action(block.action)
+        title: block.title, aside: block.aside?.amount(clock, in: model.view),
+        action: model.action(block.action)
       ) {
         VStack(alignment: .leading, spacing: 0) {
           switch block.kind {

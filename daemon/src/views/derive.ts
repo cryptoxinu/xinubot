@@ -225,15 +225,15 @@ function time(rule: 'booked' | 'free_from' | 'nights' | 'days', rows: Row[]): Ou
   if (seen.some((m) => m.offset === null) && seen.some((m) => m.offset !== null))
     return { fault: 'mixed_zones' };
   if (rule === 'nights' || rule === 'days') {
-    const days = new Set<number>();
+    const stays: Span[] = [];
     let missing = 0;
     for (const { start, end } of moments) {
       if (start === null || start.day === null) missing++;
-      else for (let d = start.day; d < (end?.day ?? start.day) + (rule === 'days' ? 1 : 0); d++) days.add(d);
+      else stays.push({ from: start.day, to: (end?.day ?? start.day) + (rule === 'days' ? 1 : 0) });
     }
-    return { result: days.size, ...lacking(missing) };
+    return { result: covered(stays), ...lacking(missing) };
   }
-  const spans: { from: number; to: number; text: string }[] = [];
+  const spans: (Span & { text: string })[] = [];
   let missing = 0;
   for (const { row, start, end } of moments) {
     if (start === null || start.minute === null) {
@@ -253,13 +253,21 @@ function time(rule: 'booked' | 'free_from' | 'nights' | 'days', rows: Row[]): Ou
     for (const s of spans) if (latest === undefined || s.to > latest.to) latest = s;
     return latest === undefined ? lacking(missing) : { result: latest.text, ...lacking(missing) };
   }
-  let booked = 0;
-  let until = -Infinity;
-  for (const s of spans.sort((a, b) => a.from - b.from)) {
-    booked += Math.max(0, s.to - Math.max(s.from, until));
+  return { result: covered(spans), unit: 'min', ...lacking(missing) };
+}
+
+interface Span {
+  from: number;
+  to: number;
+}
+/** How much the spans cover, where they overlap only once. The work is that of the spans, however long each of them is. */
+function covered(spans: readonly Span[]): number {
+  let [all, until] = [0, -Infinity];
+  for (const s of spans.toSorted((a, b) => a.from - b.from)) {
+    all += Math.max(0, s.to - Math.max(s.from, until));
     until = Math.max(until, s.to);
   }
-  return { result: booked, unit: 'min', ...lacking(missing) };
+  return all;
 }
 
 const half = (n: number): number => Math.floor(n + 0.5);
@@ -500,6 +508,20 @@ function sayUntil(days: number, unit: string): string {
   return days < 0 ? `${plain} ago` : unit === '' || n === 1 ? plain : `${sayNumber(n)} ${unit}`;
 }
 
-/** "1 not known": how many rows a number does not hold. */
-export const sayMissing = (v: Value | undefined): string =>
-  isWorked(v) && v.missing !== undefined && v.missing > 0 ? `${sayNumber(v.missing)} not known` : '';
+/** "1 cost not known": how many rows a number does not hold, and what these do not say where its column has a name. */
+export function sayMissing(v: Value | undefined, view: View): string {
+  if (!isWorked(v) || v.missing === undefined || v.missing <= 0) return '';
+  const [n, name] = [sayNumber(v.missing), missedIn(v, view)];
+  if (name === '') return `${n} not known`;
+  return v.missing === 1 ? `1 ${name} not known` : `${name} not known for ${n}`;
+}
+/** "cost" for a rule over the column "Cost, EUR". A sign such as "VAT" stays as it is. */
+function missedIn(w: Worked, view: View): string {
+  const block = view.blocks.find((b) => b.id === w.of?.block);
+  const title = block?.type === 'table' ? block.columns.find((c) => c.key === w.of?.field)?.title : undefined;
+  return (title?.split(/[,(]/)[0] ?? '')
+    .split(' ')
+    .filter((word) => word !== '')
+    .map((word) => (word.length > 1 && word === word.toUpperCase() ? word : word.toLowerCase()))
+    .join(' ');
+}

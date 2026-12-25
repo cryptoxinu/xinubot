@@ -243,6 +243,12 @@ const LABELS: string[][] = [
     '3/11/2027|11/3/2027',
     '11 3 2027|11 2 2027',
     'KW 53 2026|KW 1 2027',
+    // A year has no week 0 and none after 53, and a number may be longer than one that a computer counts with.
+    'KW 0 2026|KW 1 2026',
+    'KW 54 2026|KW 1 2027',
+    'KW 9223372036854775807 2026|KW 3 2026',
+    'KW 99999999999999999999999 2026|KW 3 2026',
+    '9223372036854775807/3/2026|1/3/2026',
     '2010/11|2011/12',
     '2024/06|2024/05',
   ].map((l) => l.split('|')),
@@ -581,6 +587,63 @@ const DERIVED: { name: string; view: View; state?: State; today?: string }[] = [
     ]),
   },
   {
+    name: 'spans that overlap, touch, lie apart, end before they begin and last for ages',
+    view: viewOf([
+      ...['a', 'b', 'c', 'd', 'e'].flatMap((id) => [
+        { ...stat('nights', { of: { block: id } }), id: `nights-${id}` },
+        { ...stat('days', { of: { block: id } }), id: `days-${id}` },
+      ]),
+      ...[
+        [
+          { at: '2027-03-14', until: '2027-03-18' },
+          { at: '2027-03-12', until: '2027-03-15' },
+          { at: '2027-03-13', until: '2027-03-14' },
+        ],
+        [
+          { at: '2027-03-12', until: '2027-03-15' },
+          { at: '2027-03-15', until: '2027-03-17' },
+          { at: '2027-03-18', until: '2027-03-20' },
+        ],
+        [
+          { at: '2027-03-12', until: '2027-03-11' },
+          { at: '2027-03-20', until: '2027-03-01' },
+        ],
+        [{ at: '2027-03-12' }, { at: '2027-03-12T18:30' }, { at: '2027-03-13', until: '2027-03-13' }, {}],
+        [
+          { at: '1000-01-01', until: '9999-12-31' },
+          { at: '2027-03-12', until: '2027-03-15' },
+        ],
+      ].map((list, i) => ({ ...rows(...list), id: 'abcde'[i] })),
+    ]),
+  },
+  {
+    name: 'what is missing has the name of its column',
+    view: viewOf([
+      ...['cost', 'vat', 'nights', 'fit'].map((field) => ({
+        ...stat('sum', { of: { block: 'table', field } }),
+        id: field,
+      })),
+      stat('sum', {}, 'end'),
+      {
+        type: 'table',
+        id: 'table',
+        columns: [
+          { key: 'shop', title: 'Shop' },
+          { key: 'cost', title: 'Cost, EUR', kind: 'money', unit: 'EUR' },
+          { key: 'vat', title: 'VAT (19%)', kind: 'money', unit: 'EUR' },
+          { key: 'nights', title: 'Nights Away', kind: 'number' },
+          { key: 'fit', title: 'Fit', kind: 'number' },
+        ],
+        rows: [
+          { cells: { shop: 'A', cost: 3, vat: 1, nights: 2, fit: 3 } },
+          { cells: { shop: 'B', vat: 1, fit: 3 } },
+          { cells: { shop: 'C', cost: 5, fit: 1 } },
+        ],
+      },
+      rows({ end: 900 }, {}, { end: 40 }),
+    ]),
+  },
+  {
     name: 'filters',
     view: viewOf([
       stat('count', { where: { field: 'n', atLeast: 5 } }),
@@ -714,6 +777,21 @@ const BILL = viewOf([
     ],
   },
 ]);
+/** Fewer rows than a card has room for, and more totals. */
+const NET = viewOf([
+  {
+    ...{ type: 'list', id: 'bill', unit: 'EUR' },
+    rows: [
+      { id: 'a', title: 'Work', end: 900 },
+      ...['Net', 'VAT', 'Tip', 'Total'].map((title, i) => ({
+        id: `t${i}`,
+        title,
+        end: 900 + i,
+        isTotal: true,
+      })),
+    ],
+  },
+]);
 const STANDING: State[] = [
   {},
   { 'bill:sort': '-end' },
@@ -767,7 +845,10 @@ export function buildVectors(): JsonObject {
       const out = derive(view, state, today);
       const stats = out.view.blocks.filter((b) => b.type === 'stat');
       const said = stats.map((b) => [b.id, sayValue(b.value, b.unit)]);
-      const missing = stats.flatMap((b) => (sayMissing(b.value) === '' ? [] : [[b.id, sayMissing(b.value)]]));
+      const missing = stats.flatMap((b) => {
+        const said = sayMissing(b.value, out.view);
+        return said === '' ? [] : [[b.id, said]];
+      });
       return {
         name,
         view: json(view),
@@ -833,15 +914,15 @@ export function buildVectors(): JsonObject {
       seed,
       is: tapped(fixture(view).view, state, op, seed),
     })),
-    totals: {
-      view: json(BILL),
+    totals: [BILL, NET].map((view) => ({
+      view: json(view),
       cases: STANDING.map((state) => {
-        const [block] = BILL.blocks;
+        const [block] = view.blocks;
         if (block === undefined) throw new Error('no block');
-        const rowIndexes = standing(BILL, block, state).map((r) => r.index);
-        return { state, rows: rowIndexes, groups: json(cutRows(BILL, block, { state })) };
+        const rowIndexes = standing(view, block, state).map((r) => r.index);
+        return { state, rows: rowIndexes, groups: json(cutRows(view, block, { state })) };
       }),
-    },
+    })),
     cards: CARDS.map(({ view: start, state = {}, now }) => {
       const view = derive(fixture(start).view, state).view;
       const blocks = cardBlocks(view, state);

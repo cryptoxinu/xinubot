@@ -14,7 +14,8 @@ struct TimelineRail: View {
       let events = EventWords.all(
         part?.rows.map { block.events[$0.index] } ?? [], current: block.current, clock)
       KitGroup(
-        title: block.title, aside: block.aside?.amount(clock), action: model.action(block.action)
+        title: block.title, aside: block.aside?.amount(clock, in: model.view),
+        action: model.action(block.action)
       ) {
         VStack(alignment: .leading, spacing: 0) {
           if events.isEmpty { NothingLine(hasRows: false) }

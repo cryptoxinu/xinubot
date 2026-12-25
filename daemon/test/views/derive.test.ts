@@ -115,6 +115,32 @@ test('view.derive: nights and days are counted from dates, each once', () => {
   assert.equal(result('days', stay), 8);
   assert.equal(result('nights', [...stay, { at: '2027-03-13', until: '2027-03-14' }]), 7);
   assert.equal(result('days', [{ at: '2027-03-28', until: '2027-03-29' }]), 2);
+  const turned = [{ at: '2027-03-20', until: '2027-03-01' }];
+  assert.deepEqual([result('nights', turned), result('days', turned)], [0, 0]);
+});
+
+test('view.derive: twelve rows from the year 1000 to 9999 under ten rules take no longer than any others', () => {
+  const ages = Array.from({ length: 12 }, () => ({ title: 'x', at: '1000-01-01', until: '9999-12-31' }));
+  const view = viewOf([
+    ...Array.from({ length: 10 }, (_, i) => ({
+      type: 'stat',
+      id: `s${i}`,
+      value: { rule: i % 2 === 0 ? 'nights' : 'days', of: { block: 'list' } },
+    })),
+    { type: 'list', rows: ages },
+  ]);
+  // The time of the processor, so that a busy machine changes nothing; the least of three, after the first.
+  const times = [0, 1, 2, 3].map(() => {
+    const began = process.cpuUsage();
+    const [first, second] = derive(view).view.blocks;
+    const used = process.cpuUsage(began);
+    assert.ok(first?.type === 'stat' && typeof first.value === 'object' && second?.type === 'stat');
+    assert.equal(first.value.result, 3_287_181);
+    assert.ok(typeof second.value === 'object');
+    assert.equal(second.value.result, 3_287_182);
+    return (used.user + used.system) / 1000;
+  });
+  assert.ok(Math.min(...times) < 50, `${Math.min(...times)} ms`);
 });
 
 test('view.derive: the last and the change go by the date of the rows, however they stand', () => {
@@ -359,10 +385,11 @@ test('view.derive: a number that a block names by its unit alone carries it', ()
         ...more,
       },
     ]);
-  const [stat, foot] = derive(table([375, null, 200])).view.blocks;
+  const { view } = derive(table([375, null, 200]));
+  const [stat, foot] = view.blocks;
   assert.ok(stat?.type === 'stat' && foot?.type === 'table');
   assert.equal(sayValue(stat.value), '575 EUR');
-  assert.equal(sayMissing(stat.value), '1 not known');
+  assert.equal(sayMissing(stat.value, view), '1 cost not known');
   assert.deepEqual(foot.foot, [
     { rule: 'sum', of: { block: 'table', field: 'cost' }, result: 575, missing: 1, unit: 'EUR' },
   ]);
@@ -373,6 +400,42 @@ test('view.derive: a number that a block names by its unit alone carries it', ()
   // A bare number beside dollars is of the unit of the column.
   assert.equal(derive(table(['480 USD', 210])).faults.length, 2);
   assert.equal(worked('sum', [{ cells: { n: '' } }, { cells: { n: '' } }], 'n').result, undefined);
+});
+
+test('view.derive: what is missing has the name of its column, where it has one', () => {
+  const missing = (title: string, more: (number | null)[]): string => {
+    const { view } = derive(
+      viewOf([
+        { type: 'stat', value: { rule: 'mean', of: { block: 'table', field: 'n' } } },
+        {
+          type: 'table',
+          columns: [
+            { key: 'shop', title: 'Shop' },
+            { key: 'n', title, kind: 'number' },
+          ],
+          rows: [3, ...more].map((n, i) => ({ cells: { shop: `S${i}`, ...(n === null ? {} : { n }) } })),
+        },
+      ]),
+    );
+    const [stat] = view.blocks;
+    assert.ok(stat?.type === 'stat');
+    return sayMissing(stat.value, view);
+  };
+  assert.equal(missing('Cost', [2]), '');
+  assert.equal(missing('Cost', [null]), '1 cost not known');
+  assert.equal(missing('Cost, EUR', [null, null]), 'cost not known for 2');
+  assert.equal(missing('VAT (19%)', [null]), '1 VAT not known');
+  assert.equal(missing('Price a Night', [null]), '1 price a night not known');
+  assert.equal(missing('', [null]), '1 not known');
+  const list = derive(
+    viewOf([
+      { type: 'stat', value: { rule: 'sum', of: { block: 'list', field: 'end' } } },
+      { type: 'list', rows: [{ title: 'Rent', end: 900 }, { title: 'Power' }] },
+    ]),
+  ).view;
+  const [stat] = list.blocks;
+  assert.ok(stat?.type === 'stat');
+  assert.equal(sayMissing(stat.value, list), '1 not known');
 });
 
 test('view.derive: left, per and until are worked out of two values', () => {

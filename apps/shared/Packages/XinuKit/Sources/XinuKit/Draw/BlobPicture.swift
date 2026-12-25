@@ -25,15 +25,20 @@ extension EnvironmentValues {
 struct BlobPicture: View {
   let blob: Sha256
   @Environment(\.kitPictures) private var pictures
-  @State private var image: CGImage?
+  /// What was found, and for which picture: another one may take its place in the same view.
+  @State private var found: (blob: Sha256, image: CGImage)?
 
   var body: some View {
     Tint.fillSoft.overlay {
-      if let shown = image ?? pictures.ready(blob) {
+      if let shown = pictures.ready(blob) ?? found.flatMap({ $0.blob == blob ? $0.image : nil }) {
         Image(decorative: shown, scale: 1).resizable().scaledToFill()
       }
     }
     .clipped()
-    .task(id: blob) { if pictures.ready(blob) == nil { image = await pictures.find(blob) } }
+    .task(id: blob) {
+      guard pictures.ready(blob) == nil, let image = await pictures.find(blob), !Task.isCancelled
+      else { return }
+      found = (blob, image)
+    }
   }
 }

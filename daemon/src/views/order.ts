@@ -130,7 +130,7 @@ const readings = (form: string): Reading[] => {
     case 'YQ':
       return [{ turn: 0, at: (n) => of(n, 0) * 4 + of(n, 1) }];
     case 'WNY':
-      return [{ turn: 0, at: (n) => of(n, 2) * 53 + of(n, 1) }];
+      return [{ turn: 0, at: (n) => (of(n, 1) >= 1 && of(n, 1) <= 53 ? of(n, 2) * 53 + of(n, 1) : null) }];
     default:
       return [];
   }

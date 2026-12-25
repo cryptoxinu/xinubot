@@ -1,5 +1,6 @@
 import Foundation
 import Look
+import SwiftUI
 import Testing
 import XinuProtocol
 
@@ -96,3 +97,62 @@ import XinuProtocol
     }
   }
 }
+
+#if os(macOS)
+  /// A revision of a view may put another picture where one stands already.
+  @MainActor @Suite struct ChangedPictureTests {
+    private struct Host: View {
+      let blob: Sha256
+      let pictures: KitPictures
+      var body: some View {
+        BlobPicture(blob: blob).frame(width: 100, height: 100)
+          .environment(\.kitPictures, pictures)
+      }
+    }
+
+    private func picture(_ red: CGFloat, _ blue: CGFloat) throws -> CGImage {
+      let context = try #require(
+        CGContext(
+          data: nil, width: 10, height: 10, bitsPerComponent: 8, bytesPerRow: 0,
+          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+      context.setFillColor(CGColor(srgbRed: red, green: 0, blue: blue, alpha: 1))
+      context.fill(CGRect(x: 0, y: 0, width: 10, height: 10))
+      return try #require(context.makeImage())
+    }
+
+    @Test func theOldPictureNeverStandsForTheNew() throws {
+      let (red, blue) = (try picture(1, 0), try picture(0, 1))
+      // The third is not to be had.
+      let pictures = KitPictures { $0 == "a" ? red : $0 == "b" ? blue : nil }
+      let host = NSHostingView(rootView: Host(blob: "a", pictures: pictures))
+      let window = NSWindow(
+        contentRect: NSRect(x: -9000, y: -9000, width: 100, height: 100),
+        styleMask: [.borderless], backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      window.contentView = host
+      window.orderFrontRegardless()
+      defer { window.close() }
+      func middle(_ holds: (NSColor) -> Bool) throws -> Bool {
+        for _ in 0..<300 {
+          RunLoop.main.run(until: .now.addingTimeInterval(0.01))
+          host.layoutSubtreeIfNeeded()
+          let drawn = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+          host.cacheDisplay(in: host.bounds, to: drawn)
+          let place = (drawn.pixelsWide / 2, drawn.pixelsHigh / 2)
+          if let colour = drawn.colorAt(x: place.0, y: place.1)?.usingColorSpace(.sRGB),
+            holds(colour)
+          {
+            return true
+          }
+        }
+        return false
+      }
+      #expect(try middle { $0.redComponent > 0.8 && $0.blueComponent < 0.3 })
+      host.rootView = Host(blob: "b", pictures: pictures)
+      #expect(try middle { $0.blueComponent > 0.8 && $0.redComponent < 0.3 })
+      host.rootView = Host(blob: "c", pictures: pictures)
+      #expect(try middle { abs($0.blueComponent - $0.redComponent) < 0.1 })
+    }
+  }
+#endif

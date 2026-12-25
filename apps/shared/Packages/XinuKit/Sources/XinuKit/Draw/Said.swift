@@ -34,8 +34,15 @@ extension Value {
     }
   }
 
-  /// The value with its unit, as it stands at the end of a row.
-  func amount(unit: String? = nil, _ clock: Clock) -> String? {
+  /// The value with its unit, and what it does not hold: "940 EUR · 1 cost not known". A part never passes for whole,
+  /// so `bare` is only for a place that says the rest itself.
+  func amount(unit: String? = nil, _ clock: Clock, in view: KitView? = nil) -> String? {
+    [bare(unit: unit, clock), notKnown(in: view)].compactMap(\.self).nonEmpty?
+      .joined(separator: " · ")
+  }
+
+  /// The value with its unit alone, as it stands at the end of a row.
+  func bare(unit: String? = nil, _ clock: Clock) -> String? {
     // "26% of it", "2 of 5 done"
     if case .worked(let worked) = self, [.share, .progress].contains(worked.rule) {
       guard case .number(let number) = worked.result else { return nil }
@@ -53,11 +60,11 @@ extension Value {
     return words(unit: unit, clock)
   }
 
-  /// "1 not known": how many rows the number does not hold.
-  var notKnown: String? {
+  /// "1 cost not known": how many rows the number does not hold. The view knows the names of its columns.
+  func notKnown(in view: KitView?) -> String? {
     guard case .worked(let worked) = self, let missing = worked.missing, missing > 0
     else { return nil }
-    return KitWords.notKnown(missing)
+    return KitWords.notKnown(missing, Rules.missed(in: worked, view))
   }
 
   var number: Double? {

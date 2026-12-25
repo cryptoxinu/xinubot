@@ -16,10 +16,10 @@ struct StatView: View {
       VStack(alignment: .leading, spacing: Space.s) {
         if let countdown = Countdown(block.until, clock) {
           Ticking(countdown: countdown, clock: clock) { now in
-            stat(StatWords(block, now)).accessibilityAddTraits(.updatesFrequently)
+            stat(StatWords(block, now, in: model.view)).accessibilityAddTraits(.updatesFrequently)
           }
         } else {
-          let said = StatWords(block, clock)
+          let said = StatWords(block, clock, in: model.view)
           if said.isProgress { progress(said) } else { stat(said) }
         }
         if let action = model.action(block.action) {
@@ -125,7 +125,7 @@ struct StatWords {
   let noteGap: CGFloat
   let lift: CGFloat
 
-  init(_ block: StatBlock, _ clock: Clock) {
+  init(_ block: StatBlock, _ clock: Clock, in view: KitView? = nil) {
     label = block.label
     let days: (number: String, unit: String?)? =
       if case .worked(let worked) = block.value { worked.days(clock) } else { nil }
@@ -144,19 +144,25 @@ struct StatWords {
       isTime
       ? left ?? ""
       : days?.number
-        ?? (isWhole ? block.value.amount(unit: own, clock) : block.value.words(unit: own, clock))
+        ?? (isWhole ? block.value.bare(unit: own, clock) : block.value.words(unit: own, clock))
         ?? "\u{2013}"
-    let below = block.note.flatMap { Self.sentence($0) ?? $0.amount(clock) }
+    let below = block.note.flatMap { Self.sentence($0) ?? $0.amount(clock, in: view) }
+    // What the number, its goal or its change lack, once where they lack the same.
+    var gaps: [String] = []
+    for value in [block.value, block.goal, block.change] {
+      if let gap = value?.notKnown(in: view), !gaps.contains(gap) { gaps.append(gap) }
+    }
     let soon = isTime ? nil : ends?.note(clock)
-    (bare, isCounting) = (below, isTime)
-    note = [soon, block.value.notKnown, below].compactMap(\.self).nonEmpty?.joined(separator: " · ")
+    let known = (gaps + [below].compactMap(\.self)).nonEmpty?.joined(separator: " · ")
+    (bare, isCounting) = (known, isTime)
+    note = [soon, known].compactMap(\.self).nonEmpty?.joined(separator: " · ")
     isProgress =
       if case .worked(let worked) = block.value { worked.rule == .progress } else { false }
-    let goal = block.goal?.amount(unit: block.unit, clock)
+    let goal = block.goal?.bare(unit: block.unit, clock)
     unit = goal.map { KitWords.of($0) } ?? (isWhole || isTime ? nil : own)
     share = zip(number, block.goal?.number).flatMap { $1 > 0 ? min(max($0 / $1, 0), 1) : nil }
     change = block.change.flatMap { change in
-      change.amount(clock).map { words in
+      change.bare(clock).map { words in
         let isDown = change.goesDown
         let bare = words.drop { "+-\u{2212}".contains($0) }
         return (String(bare), isDown)
@@ -187,7 +193,8 @@ struct StatWords {
 
   /// "Three came after a night under 6 hours.": a small count that begins a sentence is a word.
   private static func sentence(_ note: Value) -> String? {
-    guard case .worked(let worked) = note, worked.rule == .count, let number = note.number,
+    guard case .worked(let worked) = note, worked.rule == .count, worked.missing ?? 0 == 0,
+      let number = note.number,
       let rest = worked.unit, rest.split(separator: " ").count > 2, (0...10).contains(number)
     else { return nil }
     let count = NumberFormatter()

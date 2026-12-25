@@ -115,6 +115,15 @@ extension Rules {
       ? "\(m.count) more, \(range)" : "\(m.count) more, \(v.count) of them \(range)"
   }
 
+  /// "2 more: Paint, Lamps; also Net, VAT": a total that stands over the last one is no row that is counted, and is named.
+  private static func line(_ more: More?, _ totals: [Seen], _ hand: Hand) -> String? {
+    if totals.isEmpty { return more.map { say($0, hand) } }
+    let rest = totals.count - 2
+    let names = totals.prefix(2).map(\.name).joined(separator: ", ")
+    let also = names + (rest <= 0 ? "" : " and \(rest) \(rest == 1 ? "other" : "others")")
+    return more.map { "\(say($0, hand)); also \(also)" } ?? "Also \(also)"
+  }
+
   /// The rows of a block in the order they stand: sorted, filtered and shuffled as the state says. A total row stands
   /// below what is sorted or shuffled, and goes when a finger has taken out rows that it is a total of.
   public static func standing(_ view: KitView, _ block: Block, state given: KitState = [:]) -> [(
@@ -205,7 +214,7 @@ extension Rules {
       let more = more(hidden, hand)
       return CutGroup(
         group: group, rows: own.map(\.index).filter(stand.contains), more: more,
-        line: more.map { say($0, hand) })
+        line: line(more, own.filter { $0.total && !stand.contains($0.index) }, hand))
     }
   }
 

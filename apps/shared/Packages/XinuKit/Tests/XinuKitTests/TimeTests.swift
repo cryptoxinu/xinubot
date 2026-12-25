@@ -20,7 +20,7 @@ import XinuProtocol
     for spot in spots {
       let model = view.model()
       let least = (0..<3).map { _ in
-        time { _ = size(of: view.drawn(spot, model), width: spot.widths.last ?? 353) }
+        Self.time { _ = size(of: view.drawn(spot, model), width: spot.widths.last ?? 353) }
       }.min()!
       print("\(view.name) | \(spot) | \(Int(least.rounded())) ms")
       #expect(least < 100, "\(view.name), \(spot): \(least) ms")
@@ -48,7 +48,7 @@ import XinuProtocol
       let seen = Seen(page, width: 920, isRead: false)
       RunLoop.main.run(until: .now.addingTimeInterval(1))
       return (1...9).map { count in
-        time {
+        Self.time {
           model.set("f", to: .string(String(repeating: "a", count: count)))
           seen.host.layoutSubtreeIfNeeded()
           seen.window.displayIfNeeded()
@@ -66,12 +66,47 @@ import XinuProtocol
       _ = Seen(page(3), width: 640, isRead: false)
       let least =
         (0..<3).map { _ in
-          time { _ = Seen(page(kind == .timeline ? 60 : 200), width: 640, isRead: false) }
+          Self.time { _ = Seen(page(kind == .timeline ? 60 : 200), width: 640, isRead: false) }
         }.min() ?? 0
       print("\(kind) | \(least.rounded()) ms")
       #expect(least < 100, "\(kind.rawValue): \(least) ms")
     }
   #endif
+
+  /// Twelve rows from the year 1000 to 9999 under ten rules: how long a stay is says nothing about the work. A build
+  /// for tests is many times slower than the app, so there it is only held to what twelve short stays take.
+  @Test func agesAreCountedAtOnce() {
+    let (ages, days) = Self.stay("1000-01-01", "9999-12-31")
+    #expect(days == [3_287_181, 3_287_182])
+    let (week, few) = Self.stay("2027-03-12", "2027-03-15")
+    #expect(few == [3, 4])
+    print("ages | \(ages) ms, a week \(week) ms")
+    #expect(ages < (Self.isMeasured ? 50 : week * 3), "\(ages) ms, and \(week) ms for a few days")
+  }
+
+  /// The least time of four, and the nights and the days.
+  private static func stay(_ at: String, _ until: String) -> (least: Double, results: [Double?]) {
+    let row = ListRow(title: "x", at: at, until: until)
+    let stats = (0..<10).map { index in
+      Block.stat(
+        StatBlock(
+          id: "s\(index)", label: "Days",
+          value: .worked(
+            Worked(rule: index.isMultiple(of: 2) ? .nights : .days, of: RowsRef(block: "rows")))))
+    }
+    let view = KitView(
+      id: "vw_01JZ0000000000000000000097", rev: 1, title: "Ages",
+      blocks: stats + [.list(ListBlock(id: "rows", rows: Array(repeating: row, count: 12)))])
+    var results: [Double?] = []
+    let least = (0..<4).map { _ in
+      Self.time {
+        results = Rules.derive(view, state: [:]).view.blocks.map { block in
+          if case .stat(let stat) = block { stat.value.number } else { nil }
+        }
+      }
+    }.min()!
+    return (least, Array(results.prefix(2)))
+  }
 
   enum Rows: String, CaseIterable, Sendable { case list, table, timeline }
 
@@ -84,8 +119,8 @@ import XinuProtocol
     var (least, most, rounds) = (Double.infinity, Double.infinity, 0)
     // The least time of several is the one that nothing disturbed. A noisy machine gets more rounds, not more time.
     repeat {
-      least = min(least, time { _ = size(of: few, width: 640) })
-      most = min(most, time { _ = size(of: many, width: 640) })
+      least = min(least, Self.time { _ = size(of: few, width: 640) })
+      most = min(most, Self.time { _ = size(of: many, width: 640) })
       rounds += 1
     } while rounds < 3 || (rounds < 12 && most > least * 2.5)
     #expect(most <= least * 2.5, "\(kind.rawValue): \(least) ms, then \(most) ms")
@@ -133,7 +168,7 @@ import XinuProtocol
       .drawnStill(at: .now)
   }
 
-  private func time(_ work: () -> Void) -> Double {
+  private static func time(_ work: () -> Void) -> Double {
     let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
     work()
     return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1_000_000

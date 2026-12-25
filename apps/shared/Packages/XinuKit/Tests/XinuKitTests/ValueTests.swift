@@ -59,12 +59,66 @@ import XinuProtocol
     #expect(stat.spoken.contains("1 not known"))
   }
 
+  /// Rent and water are known and the power is not: no place gives the sum of two as that of three.
+  @Test func noPlaceTakesAPartForTheWhole() throws {
+    let costs = #"{"block":"bills","field":"cost"}"#
+    let sum = "{\"rule\":\"sum\",\"of\":\(costs)}"
+    let mean = "{\"rule\":\"mean\",\"of\":\(costs)}"
+    let view = try TrustTests.view(
+      """
+      {"type":"table","id":"bills","title":"Bills","aside":\(sum),
+       "columns":[{"key":"what","title":"What"},{"key":"cost","title":"Cost","kind":"money","unit":"EUR"}],
+       "rows":[{"cells":{"what":"Rent","cost":900}},{"cells":{"what":"Power"}},
+        {"cells":{"what":"Water","cost":40}}]},
+      {"type":"list","id":"l","title":"All","aside":\(sum),"rows":[
+       {"title":"All bills","end":\(sum)},{"title":"Each","end":3,"endNote":\(mean)},
+       {"title":"Trips","end":{"rule":"sum","of":{"block":"bills","field":"cost"},"where":{"field":"what","is":"Power"}}}]},
+      {"type":"stat","id":"left","label":"Left","value":{"rule":"left","a":"2040 EUR","b":\(sum)}},
+      {"type":"stat","id":"mean","label":"Each","value":\(mean)},
+      {"type":"stat","id":"note","label":"Paid","value":600,"unit":"EUR","note":\(sum)},
+      {"type":"stat","id":"goal","label":"Paid","value":600,"unit":"EUR","goal":\(sum)},
+      {"type":"stat","id":"both","label":"Paid","value":\(sum),"goal":\(sum)}
+      """, #","actions":[],"aside":\#(sum)"#)
+    let (model, now) = (KitModel(view), clock("2027-03-11"))
+    let gap = "1 cost not known"
+    #expect(model.view.aside?.amount(now, in: model.view) == "940 EUR · \(gap)")
+    guard case .list(let list)? = model.view.block("l"),
+      case .table(let bills)? = model.view.block("bills")
+    else { throw CocoaError(.fileReadCorruptFile) }
+    #expect(bills.aside?.amount(now, in: model.view) == "940 EUR · \(gap)")
+    let parts = model.parts(of: .list(list), in: .page, now)
+    #expect(list.asideWords(nil, parts, now, in: model.view) == "940 EUR · \(gap)")
+    let rows = list.rows.map { ListRowWords($0, in: list, number: 1, now, view: model.view) }
+    #expect(rows.map(\.end) == ["940 EUR", "3", "\u{2013}"])
+    #expect(rows.map(\.endNote) == [gap, "470 EUR · \(gap)", gap])
+    #expect(rows[2].spoken(now).contains("not known. \(gap)"))
+    let stats = ["left", "mean", "note", "goal", "both"].map { id -> StatWords? in
+      guard case .stat(let stat)? = model.view.block(id) else { return nil }
+      return StatWords(stat, now, in: model.view)
+    }
+    #expect(
+      stats.map(\.?.sum) == [
+        "1,100 EUR", "470 EUR", "600 EUR", "600 of 940 EUR", "940 of 940 EUR",
+      ])
+    #expect(stats.map(\.?.note) == ["1 not known", gap, "940 EUR · \(gap)", gap, gap])
+    let copied = KitCopy.words(of: model, block: nil)
+    #expect(copied.contains("All bills\t940 EUR · \(gap)"))
+  }
+
+  /// With a time under the number as well, whoever hears the view hears what is missing.
+  @Test func aCountdownDoesNotSilenceWhatIsMissing() {
+    let sum = Worked(rule: .sum, result: .number(575), missing: 1, unit: "EUR")
+    let stat = StatWords(
+      StatBlock(id: "s", value: .worked(sum), until: "2027-03-12"), clock("2027-03-11"))
+    #expect(stat.spoken.contains("1 not known"))
+  }
+
   /// The head says how old the oldest part is. A row that was read at another time says so itself.
   @Test func aRowSaysWhenItWasReadWhereTheHeadDoesNot() {
     guard case .list(let list)? = kitchen.view.block("next") else { return #expect(Bool(false)) }
     let now = clock("2027-03-11")
     let rows = list.rows.map {
-      ListRowWords($0, in: list, number: 1, now, readAt: kitchen.view.asOf).detail
+      ListRowWords($0, in: list, number: 1, now, view: kitchen.view).detail
     }
     #expect(rows == ["Tue 6 Apr · read 7:40", "Fri 9 Apr"])
     let table = TableBlock(

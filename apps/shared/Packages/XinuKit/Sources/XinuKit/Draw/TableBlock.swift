@@ -18,7 +18,7 @@ struct TableView: View {
       let spans = isTable ? words.spans() : []
       let shared = isTable ? nil : words.rows(isNarrow: form == .card, once: true).word
       KitGroup(
-        title: block.title, aside: block.aside?.amount(clock) ?? shared,
+        title: block.title, aside: block.aside?.amount(clock, in: model.view) ?? shared,
         action: model.action(block.action)
       ) {
         VStack(alignment: .leading, spacing: isTable ? KitSpace.macPage : 0) {

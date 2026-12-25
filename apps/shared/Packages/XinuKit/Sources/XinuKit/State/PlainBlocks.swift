@@ -1,7 +1,7 @@
 import XinuProtocol
 
-/// A part that this app has no drawing for says what it holds as a list. One that has no words is left out, and no
-/// screen ever says that something cannot be shown yet.
+/// A part that this app has no drawing for says what it holds as a list. One that has no words is left out, and a
+/// screen says that something cannot be shown yet only where it would be empty without it.
 extension KitView {
   var inPlainWords: KitView {
     var gone: Set<BlockId> = []
@@ -18,10 +18,27 @@ extension KitView {
         if case .tabs = block { return false }
         return !block.inside.isEmpty && block.inside.allSatisfy(gone.contains)
       }
-      if empty.isEmpty { return view }
+      if empty.isEmpty { return view.blocks.isEmpty ? notYet : view }
       gone.formUnion(empty.map(\.id))
       view.blocks.removeAll { gone.contains($0.id) }
     }
+  }
+}
+
+extension KitView {
+  /// Nothing of the view is left: one line says so, in the words of the host where it has said it already.
+  private var notYet: KitView {
+    var view = self
+    let said = blocks.lazy.compactMap { block -> LeftOutBlock? in
+      if case .leftOut(let block) = block { block } else { nil }
+    }.first
+    view.blocks = [
+      .leftOut(
+        said
+          ?? LeftOutBlock(
+            id: blocks.first?.id ?? "", was: "", why: .notYet, text: KitWords.notYet))
+    ]
+    return view
   }
 }
 
@@ -43,7 +60,19 @@ extension Block {
       return nil
     default: return self
     }
-    return list.rows.isEmpty && list.title == nil ? nil : .list(list)
+    // Under its title alone it would say that nothing is there yet.
+    return list.rows.isEmpty && (list.title == nil || holdsSomething) ? nil : .list(list)
+  }
+
+  /// Whether there is anything in a part that has no words for it.
+  private var holdsSomething: Bool {
+    switch self {
+    case .map(let map): !map.stops.isEmpty
+    case .board(let board): board.lanes.contains { !$0.tokens.isEmpty }
+    case .tree(let tree): !tree.nodes.isEmpty
+    case .drawing(let drawing): !drawing.shapes.isEmpty
+    default: true
+    }
   }
 
   /// What a kind of a newer version says: its title, and the things in it that have one.

@@ -26,7 +26,8 @@ struct ListView: View {
         KitGroup(
           title: title,
           aside: drawn == nil
-            ? block.asideWords(word, parts, clock) : block.aside?.amount(clock),
+            ? block.asideWords(word, parts, clock, in: model.view)
+            : block.aside?.amount(clock, in: model.view),
           action: model.action(block.action)
         ) {
           RowStack(count: rows.map(\.count).reduce(0, +)) {
@@ -68,7 +69,7 @@ struct ListView: View {
   }
 
   private func words(_ row: ListRow, _ number: Int, _ clock: Clock) -> ListRowWords {
-    var words = ListRowWords(row, in: block, number: number, clock, readAt: model.view.asOf)
+    var words = ListRowWords(row, in: block, number: number, clock, view: model.view)
     words.isWaiting = row.id.map(model.waiting.contains) ?? false
     return words
   }
@@ -87,8 +88,10 @@ struct ListView: View {
 
 extension ListBlock {
   /// What the bot counted and the word that all rows share, else how many stand after a filter.
-  func asideWords(_ word: String?, _ parts: [KitPart], _ clock: Clock) -> String? {
-    let own = aside?.amount(clock)
+  func asideWords(_ word: String?, _ parts: [KitPart], _ clock: Clock, in view: KitView? = nil)
+    -> String?
+  {
+    let own = aside?.amount(clock, in: view)
     if let word, title?.localizedCaseInsensitiveContains(word) != true {
       return [word, own].compactMap(\.self).joined(separator: " · ")
     }
@@ -178,14 +181,17 @@ struct ListRowWords {
   var isWaiting = false
   var action: ViewActionId?
 
+  /// Where a number would stand and nobody knows it.
+  static let nothing = "\u{2013}"
+
   init(title: String, lead: Lead = .none) {
     self.title = title
     self.lead = lead
   }
 
-  /// `readAt` is the moment that the head of the view says for all of it.
+  /// The head of the `view` says for all of it when it was read, and its columns have the names of what is missing.
   init(
-    _ row: ListRow, in block: ListBlock, number: Int, _ clock: Clock, readAt: Millis? = nil
+    _ row: ListRow, in block: ListBlock, number: Int, _ clock: Clock, view: KitView? = nil
   ) {
     id = row.id
     title = row.title
@@ -195,12 +201,14 @@ struct ListRowWords {
     isTotal = row.isTotal == true
     isDone = row.done == true && !isTotal
     isWarning = row.keep == true || row.state == .problem || row.state == .notChecked
-    end = row.end?.amount(unit: block.unit, clock)
-    endNote = row.endNote?.amount(clock)
+    let gap = row.end?.notKnown(in: view)
+    end = row.end?.bare(unit: block.unit, clock) ?? (gap == nil ? nil : Self.nothing)
+    endNote = row.endNote?.amount(clock, in: view)
     // "6 games": a word of the bot stands under the number, the short sign of a unit beside it.
     if endNote == nil, let unit = block.unit, let number = row.end?.number, Self.isWord(unit) {
       (end, endNote) = (clock.number(number), unit)
     }
+    endNote = [endNote, gap].compactMap(\.self).nonEmpty?.joined(separator: " · ")
     let at = row.at.map(clock.stamp)
     lead =
       switch isTotal ? nil : block.lead {
@@ -227,7 +235,7 @@ struct ListRowWords {
     if row.state == .need { isUrgent = true }
     // Where nothing else says when it is, its date is not lost.
     if detail == nil, let at, block.lead != .time { detail = clock.near(at) }
-    detail = [detail, clock.readApart(row.readAt, from: readAt)].compactMap(\.self).nonEmpty?
+    detail = [detail, clock.readApart(row.readAt, from: view?.asOf)].compactMap(\.self).nonEmpty?
       .joined(separator: " \u{b7} ")
   }
 
@@ -267,6 +275,7 @@ struct ListRowWords {
     case .time(let time): parts.append(time)
     default: break
     }
+    let end = end == Self.nothing ? KitWords.nothingKnown : end
     parts += [title, tag, detail, end, endNote ?? sharedNote].compactMap(\.self).filter {
       !$0.isEmpty
     }

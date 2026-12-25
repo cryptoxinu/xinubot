@@ -27,7 +27,7 @@ struct KitHead: View {
       let quiz = Rules.quiz(block, state: model.ruling)
       return KitWords.place(quiz.place, of: quiz.of)
     }
-    return model.view.aside?.amount(clock) ?? read
+    return model.view.aside?.amount(clock, in: model.view) ?? read
   }
 }
 
@@ -65,6 +65,8 @@ public struct KitCard: View {
           KitFoot(actions: card.foot)
         }
       }
+      // A slider draws the next part close to its line. With nothing below, its knob keeps clear of the edge.
+      .padding(.bottom, card.endsInKnob ? -KitSpace.slider : 0)
       .padding(.horizontal, isFramed ? 0 : KitSpace.edgeSide)
       .padding(.top, isFramed ? 0 : KitSpace.edgeTop)
       .padding(.bottom, isFramed ? 0 : KitSpace.edgeBottom)

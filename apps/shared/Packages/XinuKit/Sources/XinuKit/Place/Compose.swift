@@ -97,6 +97,8 @@ struct Compose {
     var picture: Block?
     var blocks: [Block] = []
     var foot: [Action] = []
+    /// The knob of a slider is the last thing on it.
+    var endsInKnob = false
   }
 
   var card: Card {
@@ -113,7 +115,16 @@ struct Compose {
       card.blocks.insert(card.blocks.remove(at: week), at: 0)
     }
     card.foot = Self.few(foot)
+    card.endsInKnob =
+      card.foot.isEmpty && (view.fixed ?? []).isEmpty && model.changed == nil && model.said == nil
+      && card.blocks.last.map(endsInKnob) == true
     return card
+  }
+
+  private func endsInKnob(_ block: Block) -> Bool {
+    if case .slider = block { return true }
+    guard case .columns(let columns) = block else { return false }
+    return model.blocks(columns.blocks).contains { if case .slider = $0 { true } else { false } }
   }
 
   /// A card has room for one quiet act and one pill. The black one goes before the others.

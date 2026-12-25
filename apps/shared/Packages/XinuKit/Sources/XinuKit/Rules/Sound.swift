@@ -96,6 +96,7 @@ extension KitView {
   var sound: KitView {
     var view = self
     view.rev = min(max(rev, 0), Int(Int32.max))
+    view.asOf = asOf.map { min(max($0, 0), Millis(Rules.most)) }
     view.blocks = blocks.map(Rules.sound)
     view.aside = aside.map(Rules.sound)
     return view

@@ -175,11 +175,13 @@ struct TableWords {
   /// "read Wed", where the row is not as old as the head of the view says for all of it.
   func read(_ row: TableRow) -> String? { clock.readApart(row.readAt, from: readAt) }
 
-  /// The head of a column. The one that decides says the money its numbers are in.
+  /// The head of a column. The one that decides says the money its numbers are in, and each one does where they differ.
   func head(_ column: Column) -> String {
+    let units = Set(numbers.compactMap(\.unit).filter(Said.isMoney).map(Amount.canonical))
     let first = numbers.first { Said.isMoney($0.unit) }
     let says = numbers.last { Said.isMoney($0.unit) && $0 == total } ?? first
-    guard column == says, let unit = column.unit, Said.isMoney(unit), !column.title.contains(unit)
+    guard column == says || units.count > 1, let unit = column.unit, Said.isMoney(unit),
+      !column.title.contains(unit)
     else { return column.title }
     return "\(column.title), \(unit)"
   }
@@ -228,14 +230,16 @@ struct TableWords {
   /// The added-up foot of a column, where the bot asked for one.
   func sum(_ column: Column, withUnit: Bool = false) -> String? {
     guard let sum = foot[column.key] else { return nil }
-    guard case .number(let number) = sum.result else { return "\u{2013}" }
+    guard case .number(let number) = sum.result else { return ListRowWords.nothing }
     return said(number, column, unit: sum.unit, withUnit: withUnit || column.unit == nil)
   }
 
-  /// "1 not known": a sum never passes for whole where a row does not say.
+  /// "1 cost not known": a sum never passes for whole where a row does not say, and each says what it lacks.
   var notKnown: String? {
-    let most = foot.values.compactMap(\.missing).max() ?? 0
-    return most > 0 ? KitWords.notKnown(most) : nil
+    block.columns.compactMap { column in
+      guard let missing = foot[column.key]?.missing, missing > 0 else { return nil }
+      return KitWords.notKnown(missing, Rules.thing(column.title))
+    }.nonEmpty?.joined(separator: " · ")
   }
 
   /// The foot as a row, for every place that draws no columns. It ends in the sum of the column that the rows end in.
@@ -291,6 +295,8 @@ struct TableWords {
           words.endNote = end.title.lowercased(with: clock.locale)
         }
       }
+      // As in the table: what a row does not say is no empty place.
+      if words.end == nil, words.score == nil, !words.isTotal { words.end = ListRowWords.nothing }
       if isNarrow, let total { used.insert(total.key) }
     }
     let first = isNarrow ? [deciding].compactMap(\.self) : []

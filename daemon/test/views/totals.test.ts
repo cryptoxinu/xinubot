@@ -653,8 +653,25 @@ describe('view.fallback: what is not known is said in words', () => {
       { ...COSTS, rows, total: ['cost'] },
     );
     assert.ok(view);
-    assert.match(fallbackOf({ ...view, lead: 'sum' }), /Spent: 785 EUR \(1 not known\)/);
-    assert.match(fallbackOf({ ...view, lead: 'costs' }), /Cost in all: 785 EUR \(1 not known\)/);
+    assert.match(fallbackOf({ ...view, lead: 'sum' }), /Spent: 785 EUR \(1 cost not known\)/);
+    assert.match(fallbackOf({ ...view, lead: 'costs' }), /Cost in all: 785 EUR \(1 cost not known\)/);
+  });
+
+  it('beside the goal, the change and the note of a stat, and once where they lack the same', () => {
+    const sum = { rule: 'sum', of: 'costs.cost' };
+    const { view } = check(
+      { type: 'stat', id: 'goal', label: 'Paid', value: 600, unit: 'EUR', goal: sum },
+      { type: 'stat', id: 'both', label: 'Spent', value: sum, goal: sum },
+      { type: 'stat', id: 'note', label: 'Paid', value: 600, unit: 'EUR', note: sum },
+      { ...COSTS, rows },
+    );
+    assert.ok(view);
+    const said = ['goal', 'both', 'note'].map((lead) => fallbackOf({ ...view, lead }).split('\n')[1]);
+    assert.deepEqual(said, [
+      'Paid: 600 EUR of 785 EUR (1 cost not known)',
+      'Spent: 785 EUR (1 cost not known) of 785 EUR',
+      'Paid: 600 EUR 785 EUR (1 cost not known)',
+    ]);
   });
 
   it('and a count of days is told by its date, which stays true', () => {

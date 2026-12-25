@@ -92,7 +92,7 @@ struct ChartWords {
 
   /// "14 nights" beside the heading makes "Other nights" of the rest.
   var others: String {
-    let words = (block.aside?.amount(clock) ?? "").split(separator: " ", maxSplits: 1)
+    let words = (block.aside?.bare(clock) ?? "").split(separator: " ", maxSplits: 1)
     guard words.count == 2, words[0].allSatisfy(\.isNumber) else { return KitWords.others }
     return KitWords.others(String(words[1]))
   }

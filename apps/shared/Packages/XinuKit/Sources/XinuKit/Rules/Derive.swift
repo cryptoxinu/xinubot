@@ -256,16 +256,15 @@ extension Rules {
     }
     var missing = 0
     if rule == .nights || rule == .days {
-      var days: Set<Int> = []
+      var stays: [(from: Int, to: Int)] = []
       for m in moments {
         guard let first = m.start?.day else {
           missing += 1
           continue
         }
-        let end = (m.end?.day ?? first) + (rule == .days ? 1 : 0)
-        if end > first { days.formUnion(first..<end) }
+        stays.append((first, (m.end?.day ?? first) + (rule == .days ? 1 : 0)))
       }
-      return Outcome(result: .number(Double(days.count)), missing: missing)
+      return Outcome(result: .number(Double(covered(stays))), missing: missing)
     }
     var spans: [(from: Int, to: Int, text: String)] = []
     for m in moments {
@@ -289,14 +288,18 @@ extension Rules {
       for s in spans where s.to > latest?.to ?? .min { latest = s }
       return Outcome(result: latest.map { .text($0.text) }, missing: missing)
     }
-    var (booked, until) = (0, Int.min)
-    for s in spans.enumerated().sorted(by: {
-      ($0.element.from, $0.offset) < ($1.element.from, $1.offset)
-    }).map(\.element) {
-      booked += max(0, s.to - max(s.from, until))
-      until = max(until, s.to)
-    }
+    let booked = covered(spans.map { ($0.from, $0.to) })
     return Outcome(result: .number(Double(booked)), missing: missing, unit: "min")
+  }
+
+  /// How much the spans cover, where they overlap only once. The work is that of the spans, however long each of them is.
+  private static func covered(_ spans: [(from: Int, to: Int)]) -> Int {
+    var (all, until) = (0, Int.min)
+    for span in spans.sorted(by: { $0.from < $1.from }) {
+      all += max(0, span.to - max(span.from, until))
+      until = max(until, span.to)
+    }
+    return all
   }
 
   /// The columns that code fills: a share of a column, a sum of columns, a score by weights.
@@ -535,9 +538,25 @@ extension Rules {
     return unit.isEmpty || n == 1 ? plain : "\(sayNumber(n)) \(unit)"
   }
 
-  /// "1 not known": how many rows a number does not hold. Empty where it holds them all.
-  public static func sayMissing(_ value: Value?) -> String {
+  /// "1 cost not known": how many rows a number does not hold, and what these do not say where its column has a name.
+  /// Empty where it holds them all.
+  public static func sayMissing(_ value: Value?, in view: KitView) -> String {
     guard case .worked(let w) = value, let missing = w.missing, missing > 0 else { return "" }
-    return "\(sayNumber(Double(missing))) not known"
+    let count = sayNumber(Double(missing))
+    guard let name = missed(in: w, view) else { return "\(count) not known" }
+    return missing == 1 ? "1 \(name) not known" : "\(name) not known for \(count)"
+  }
+
+  /// "cost" for a rule over the column "Cost, EUR".
+  static func missed(in worked: Worked, _ view: KitView?) -> String? {
+    guard case .table(let table)? = view?.block(worked.of?.block) else { return nil }
+    return table.columns.first { $0.key == worked.of?.field }.flatMap { thing($0.title) }
+  }
+
+  /// The title of a column as a word in a sentence. A sign such as "VAT" stays as it is.
+  static func thing(_ title: String) -> String? {
+    let words = title.prefix { $0 != "," && $0 != "(" }.split(separator: " ")
+      .map { $0.count > 1 && $0 == $0.uppercased() ? String($0) : $0.lowercased() }
+    return words.nonEmpty?.joined(separator: " ")
   }
 }

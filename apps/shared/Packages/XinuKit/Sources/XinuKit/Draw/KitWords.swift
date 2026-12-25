@@ -45,7 +45,13 @@ enum KitWords {
   static var pick: String { String(localized: "Pick") }
   static func and(_ rest: String) -> String { String(localized: "and \(rest)") }
   static var total: String { String(localized: "Total") }
-  static func notKnown(_ count: Int) -> String { String(localized: "\(count) not known") }
+  /// "1 cost not known", and "1 not known" where what is missing has no name.
+  static func notKnown(_ count: Int, _ thing: String?) -> String {
+    guard let thing else { return String(localized: "\(count) not known") }
+    return count == 1
+      ? String(localized: "1 \(thing) not known")
+      : String(localized: "\(thing) not known for \(count)")
+  }
   static var next: String { String(localized: "Next") }
   static var again: String { String(localized: "Again") }
   static var right: String { String(localized: "Right") }
@@ -110,6 +116,7 @@ enum KitWords {
   static func won(_ name: String) -> String { String(localized: "\(name) won") }
   static func isChecking(_ bot: String) -> String { String(localized: "\(bot) is checking it.") }
 
+  static var notYet: String { String(localized: "This can\u{2019}t be shown here yet.") }
   static var nothingFits: String { String(localized: "Nothing fits this choice.") }
   static var nothingThatDay: String { String(localized: "Nothing on this day.") }
   static var nothingYet: String { String(localized: "Nothing here yet") }

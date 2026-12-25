@@ -125,7 +125,7 @@ enum Order {
     case "Q": [Reading(turn: 4) { $0[0] }]
     case "QY": [Reading(turn: 0) { $0[1] * 4 + $0[0] }]
     case "YQ": [Reading(turn: 0) { $0[0] * 4 + $0[1] }]
-    case "WNY": [Reading(turn: 0) { $0[2] * 53 + $0[1] }]
+    case "WNY": [Reading(turn: 0) { (1...53).contains($0[1]) ? $0[2] * 53 + $0[1] : nil }]
     default: []
     }
   }

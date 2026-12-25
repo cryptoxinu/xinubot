@@ -11,7 +11,7 @@ struct MediaView: View {
 
   var body: some View {
     WithClock { clock in
-      KitGroup(title: block.title, aside: block.aside?.amount(clock)) { pictures }
+      KitGroup(title: block.title, aside: block.aside?.amount(clock, in: model.view)) { pictures }
     }
   }
 

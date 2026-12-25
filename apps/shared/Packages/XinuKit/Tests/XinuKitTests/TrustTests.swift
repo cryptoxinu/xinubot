@@ -211,6 +211,14 @@ import XinuProtocol
     }
   }
 
+  /// The age is what lies between two moments, and one of them comes from outside.
+  @Test(arguments: [Int.min, .max]) func noMomentEndsTheApp(asOf: Int) throws {
+    let model = KitModel(
+      try view(#"{"type":"text","id":"t","text":"Words"}"#, #","asOf":\#(asOf)"#))
+    model.freshness = .old(.cannotReach)
+    #expect(page(model).height > 0)
+  }
+
   /// The age, the way back and what became of a tap stand at the foot, wherever the view stands.
   @Test func theLinesAtTheFootAreThere() throws {
     let model = KitModel(try view(#"{"type":"text","id":"t","text":"Words"}"#, #","asOf":1"#))
@@ -361,7 +369,45 @@ import XinuProtocol
     let words = TableWords(
       table, clock, model.parts(of: .table(table), in: .page, clock))
     #expect(words.sum(table.columns[1], withUnit: true) == "912.50 EUR")
-    #expect(words.foot(isNarrow: true)?.detail == "1 not known")
+    #expect(words.foot(isNarrow: true)?.detail == "1 cost not known")
+  }
+
+  /// Two gaps of two kinds, each by the name of its column.
+  @Test func theFootNamesWhatIsMissing() throws {
+    let model = KitModel(
+      try view(
+        """
+        {"type":"table","id":"t","total":["time","cost"],"columns":[{"key":"what","title":"What"},
+         {"key":"time","title":"Crossing","kind":"duration"},
+         {"key":"cost","title":"Cost","kind":"money","unit":"EUR"}],
+         "rows":[{"cells":{"what":"Day boat","time":335}},{"cells":{"what":"Night boat","time":240}},
+          {"cells":{"what":"Old boat","cost":120}}]}
+        """))
+    guard case .table(let table)? = model.view.block("t") else { return #expect(Bool(false)) }
+    let words = TableWords(table, clock, model.parts(of: .table(table), in: .page, clock))
+    #expect(words.notKnown == "1 crossing not known · cost not known for 2")
+    // Where the table has a dash the rows of a phone and a card have one too.
+    for (isNarrow, place) in [(false, 1), (true, 2)] {
+      let row = words.row(table.rows[place], number: nil, isNarrow: isNarrow)
+      #expect(row.end == "\u{2013}" && row.spoken(clock).contains("not known"))
+    }
+  }
+
+  /// "Cost" beside "Refund, USD" reads as dollars.
+  @Test func eachMoneySaysItsOwnWhereTheyDiffer() {
+    func heads(_ units: String?...) -> [String] {
+      let columns =
+        units.enumerated().map { Column(key: "\($0)", title: "C\($0)", kind: .money, unit: $1) }
+      let table = TableBlock(
+        id: "t", columns: [Column(key: "n", title: "Name")] + columns, rows: [])
+      let words = TableWords(table, clock)
+      return columns.map(words.head)
+    }
+    #expect(heads("EUR", "USD") == ["C0, EUR", "C1, USD"])
+    #expect(heads("EUR", "USD", "EUR") == ["C0, EUR", "C1, USD", "C2, EUR"])
+    // One money is said once, whichever way it is written.
+    #expect(heads("EUR", "EUR") == ["C0", "C1, EUR"])
+    #expect(heads("€", "EUR") == ["C0", "C1, EUR"])
   }
 
   // MARK: Time

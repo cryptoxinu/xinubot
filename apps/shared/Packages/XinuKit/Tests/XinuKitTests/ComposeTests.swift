@@ -134,4 +134,45 @@ import XinuProtocol
     #expect(left("map", .notYet) == nil)
     #expect(left("map", .fault) != nil && left("list", .notYet) != nil)
   }
+
+  /// But for a view that would be empty without it: a title over nothing says less than the apology.
+  @Test(arguments: [
+    #"{"type":"drawing","id":"d","shapes":[{"kind":"rect","x":0,"y":0}]}"#,
+    #"{"type":"drawing","id":"d","title":"Plan","shapes":[{"kind":"rect","x":0,"y":0}]}"#,
+    #"{"type":"hologram","id":"h"}"#,
+    #"{"type":"section","id":"s","title":"All","blocks":["d"]},{"type":"drawing","id":"d","shapes":[{"kind":"line","x":0,"y":0}]}"#,
+    #"{"type":"left_out","id":"d","was":"drawing","why":"not_yet","text":"The plan can’t be shown here yet."}"#,
+  ]) func aViewOfWhatIsNotDrawnIsNotEmpty(_ blocks: String) throws {
+    let model = KitModel(try TrustTests.view(blocks))
+    guard case .leftOut(let said)? = model.view.blocks.first else {
+      return #expect(Bool(false), "\(model.view.blocks)")
+    }
+    let host = blocks.contains("left_out")
+    #expect(said.text == (host ? "The plan can’t be shown here yet." : KitWords.notYet))
+    #expect(Compose(model).card.blocks == model.view.blocks && Compose(model).start == nil)
+    // A line, a card that is higher than its head, and a page that has a height at all.
+    let bare = KitModel(KitView(id: model.view.id, rev: 1, title: model.view.title, blocks: []))
+    func height(_ view: some View) -> CGFloat {
+      size(of: view.drawnStill(at: .now), width: 353).height
+    }
+    #expect(height(KitPage(model, bot: .app) { _ in }) >= 20)
+    #expect(
+      height(KitCard(model, bot: .app) { _ in }) >= height(KitCard(bare, bot: .app) { _ in }) + 20)
+  }
+
+  /// A slider draws what follows close to its line, and nothing follows here but the edge.
+  @Test func aKnobKeepsClearOfTheEdge() throws {
+    let slider =
+      #"{"type":"slider","id":"s","label":"Price","min":0,"max":10,"value":5}"#
+    let words = #"{"type":"text","id":"t","text":"One line."}"#
+    let height = { (blocks: String) in
+      let model = KitModel(try TrustTests.view(blocks, #","actions":[]"#))
+      return size(
+        of: KitCard(model, bot: .app) { _ in }.drawnStill(at: .now), width: 353
+      ).height
+    }
+    let (last, first) = (try height("\(words),\(slider)"), try height("\(slider),\(words)"))
+    #expect(
+      abs(last - first + KitSpace.slider) < 1, "\(last) pt, and \(first) with the words below")
+  }
 }

@@ -59,7 +59,9 @@ import XinuProtocol
     let page = model.parts(of: .list(list), in: .page, clock)[0]
     #expect(page.rows.map(\.index) == Array(0..<8) && page.count == 5 && page.more == nil)
     let card = model.parts(of: .list(list), in: .card, clock)[0]
-    #expect(card.rows.map(\.index) == [0, 1, 2, 7] && card.more != nil && card.rowsBelowMore == 1)
+    #expect(
+      card.rows.map(\.index) == [0, 1, 2, 7] && card.more == "2 more: Sink, Lamp; also Net, VAT")
+    #expect(card.rowsBelowMore == 1)
   }
 
   /// "Kitchen · 2" does not say two of what.
@@ -95,7 +97,7 @@ import XinuProtocol
         """
         {"type":"list","id":"l","title":"Bill","lead":"tick","rows":[
          {"title":"Tiles","end":30,"cells":{"kind":"a"}},{"title":"Oven","end":60,"cells":{"kind":"b"}},
-         {"title":"Total","end":90,"isTotal":true}]}
+         {"title":"Total","end":90,"isTotal":true,"cells":{"kind":"a"}}]}
         """))
     guard case .list(let list)? = model.view.block("l") else { return #expect(Bool(false)) }
     let parts = { model.parts(of: .list(list), in: .page, self.clock) }

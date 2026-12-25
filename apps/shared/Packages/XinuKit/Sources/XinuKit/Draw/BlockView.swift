@@ -37,10 +37,11 @@ struct BlockView: View {
 /// A chart under its heading.
 private struct ChartGroup: View {
   let block: ChartBlock
+  @Environment(KitModel.self) private var model
 
   var body: some View {
     WithClock { clock in
-      KitGroup(title: block.title, aside: block.aside?.amount(clock)) {
+      KitGroup(title: block.title, aside: block.aside?.amount(clock, in: model.view)) {
         if (block.x ?? []).isEmpty { NothingLine(hasRows: false) } else { ChartView(block: block) }
       }
     }
@@ -55,7 +56,8 @@ struct SectionView: View {
   var body: some View {
     WithClock { clock in
       KitGroup(
-        title: block.title, aside: block.aside?.amount(clock), action: model.action(block.action)
+        title: block.title, aside: block.aside?.amount(clock, in: model.view),
+        action: model.action(block.action)
       ) {
         if let entry = model.entry(block, clock), !model.openForms.contains(block.id) {
           EntryLine(words: entry) { model.edit(block.id) }

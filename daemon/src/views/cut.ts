@@ -101,6 +101,15 @@ export function sayMore(m: More): string {
   return v.count === m.count ? `${m.count} more, ${range}` : `${m.count} more, ${v.count} of them ${range}`;
 }
 
+/** "2 more: Paint, Lamps; also Net, VAT": a total that stands over the last one is no row that is counted, and is named. */
+function lineOf(more: More | null, totals: readonly Seen[]): string | null {
+  if (totals.length === 0) return more === null ? null : sayMore(more);
+  const rest = totals.length - 2;
+  const names = totals.slice(0, 2).map((s) => s.name);
+  const also = `${names.join(', ')}${rest <= 0 ? '' : ` and ${rest} ${rest === 1 ? 'other' : 'others'}`}`;
+  return more === null ? `Also ${also}` : `${sayMore(more)}; also ${also}`;
+}
+
 export interface CutGroup {
   group: string;
   /** The rows that stand, as places in the block. */
@@ -205,7 +214,10 @@ export function cutRows(
       group,
       rows: own.filter((r) => stand.has(r.index)).map((r) => r.index),
       more,
-      line: more === null ? null : sayMore(more),
+      line: lineOf(
+        more,
+        own.filter((r) => r.total && hidden(r)),
+      ),
     };
   });
 }
