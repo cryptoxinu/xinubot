@@ -429,7 +429,8 @@ tools/fixtures/travel-sites/ (the kit of R-389 on L16's fixture web)
 | `dictations-kept` | journey | 30 dictated teachings on the scripted provider, whose writer has the answers: at least 27 are kept whole in the first answer, 0 with a thing he did not say. It proves the code around the writer; how well a real model writes is not measured here |
 | `pick-around` | journey | each request holds the line of every task, the task that is picked runs, and code starts none by itself. The model is scripted |
 | suite `task-picks` of `live.yml` | live, costs money | with a real model at least 48 of 50 fitting requests start the right task, at most 1 of 50 others starts any (R-375) |
-| suite `task-routes` of `live.yml` | live, costs money | 200 sentences with a real model in the loop: at least 190 in their home, 0 where code was sure and wrong (R-374, R-529). `route.live.ts <file>` takes another set |
+| suite `task-routes` of `live.yml` | live, costs money | 200 sentences with a real model in the loop: at least 190 in their home, 0 where code was sure and wrong (R-374, R-529). `route.live.ts <file>` takes another set. It runs for each provider and in parts, each under the cap of 5 dollars, and `route.sum.ts` adds them up to one verdict |
+| `evals/test/live/parts.test.ts` | hermetic | each sentence is in one part, each planned run ends under its cap, the cost is said before the first request and over the cap there is none, and a missing or repeated part cannot make a pass |
 | `sure-is-earned` | unit | over all sets and some thousands of made sentences with fillers and typing errors: 0 where code is sure and wrong; how often it hands over is only reported |
 | `beside` | unit | 5,000 messages of two and three sentences: 0 where code is sure and wrong; dictated text is never a teaching |
 | `dictated` | integration, the whole daemon | 40 plain teachings after each kind of frame: each is heard, none is blanked |

@@ -21,6 +21,14 @@ With a model in the loop the sets run as the suite `task-routes` of `live.yml`: 
 their home, and none where code was sure and wrong. `node evals/live/tasks/route.live.ts <file>` takes another set in the
 same form; its list `known` names the tasks that are there. No real model has been measured yet, as there is no key.
 
+**One run cannot ask everything.** All 200 sentences to all four providers cost about 13 dollars, and a run may spend 5.
+`pnpm evals:live --suite task-routes --cap 5` sends nothing and lists the runs that are needed, each with its cost: six
+now, one for each provider and two where one half is enough for a run. Each of them says its cost again before the first
+request, and refuses to begin when it could not end. A run leaves a file with counts and no sentence;
+`gh run download <run> --dir <folder>/<run>` fetches it, and `node evals/live/tasks/route.sum.ts <folder>` adds all of
+them up to one table and one verdict over the 200. A part that is missing, broke off, or is of another commit or set is
+no pass. A part that was started again counts with its worst try, so nobody can repeat it until it is good.
+
 - `acts.yaml`: what takes away, renames or takes back.
 - `traps.yaml`: what looks like teaching and is not, or belongs somewhere else than its first words say.
 

@@ -14,6 +14,14 @@ on:
         default: '2'
         type: choice
         options: ['1', '2', '3', '4', '5']
+      only:
+        description: One provider alone (skills, task-picks and task-routes)
+        default: all
+        type: choice
+        options: [all, anthropic, openai, google, ambient]
+      part:
+        description: Which part of the sentences, such as 1/2 (task-routes)
+        default: '1/1'
 
 permissions:
   contents: read
@@ -120,6 +128,7 @@ jobs:
       # Only this step has the keys.
       - env:
           XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
+          XINU_LIVE_ONLY: ${{ inputs.only }}
           XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
           XINU_LIVE_OPENAI_KEY: ${{ secrets.XINU_LIVE_OPENAI_KEY }}
           XINU_LIVE_GOOGLE_KEY: ${{ secrets.XINU_LIVE_GOOGLE_KEY }}
@@ -195,6 +204,7 @@ jobs:
       # Only this step has the keys.
       - env:
           XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
+          XINU_LIVE_ONLY: ${{ inputs.only }}
           XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
           XINU_LIVE_OPENAI_KEY: ${{ secrets.XINU_LIVE_OPENAI_KEY }}
           XINU_LIVE_GOOGLE_KEY: ${{ secrets.XINU_LIVE_GOOGLE_KEY }}
@@ -215,8 +225,18 @@ jobs:
       # Only this step has the keys.
       - env:
           XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
+          XINU_LIVE_ONLY: ${{ inputs.only }}
+          XINU_LIVE_PART: ${{ inputs.part }}
           XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
           XINU_LIVE_OPENAI_KEY: ${{ secrets.XINU_LIVE_OPENAI_KEY }}
           XINU_LIVE_GOOGLE_KEY: ${{ secrets.XINU_LIVE_GOOGLE_KEY }}
           XINU_LIVE_AMBIENT_KEY: ${{ secrets.XINU_LIVE_AMBIENT_KEY }}
         run: node evals/live/tasks/route.live.ts
+      # Counts without a sentence, for `route.sum.ts`, which adds the parts up.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: routes-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evals/out/routes.json
+          retention-days: 90
+          if-no-files-found: warn
