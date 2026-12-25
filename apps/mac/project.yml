@@ -29,7 +29,8 @@ targets:
   XinuHost:
     type: application
     platform: macOS
-    sources: [App]
+    # One icon for both Mac apps; the drawings are in docs/design/app-icon.
+    sources: [App, ../shared/Icon/Mac.xcassets]
     dependencies:
       - package: HelperCore
       - package: DaemonHost
@@ -50,6 +51,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(XINU_HOST_ID)
         PRODUCT_NAME: Xinu Host
         PRODUCT_MODULE_NAME: XinuHost
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: Config/Info.plist
         ENABLE_HARDENED_RUNTIME: YES
     postBuildScripts:

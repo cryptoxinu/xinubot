@@ -1,0 +1,109 @@
+# The fourth set of the same builder, written and measured as the second and third.
+task:
+  - Whenever I ask for a doctor's appointment, find three slots after four o'clock.
+  - When I ask you to compare phones, use price, battery and camera, and nothing else.
+  - Every time I want to eat out, check who has a table for two at eight.
+  - If I ask you for my numbers, get them from the sales sheet and put them into one paragraph.
+  - When I say "weekly review", collect what got done, what slipped and what's next.
+  - This is how I want my mail sorted, clients first, then family, then everything else.
+  - Do it like that next time I ask for a car.
+  - Save what you just did as car search.
+  - Whenever I ask you to write to a landlord, be polite, mention my job and attach nothing.
+  - When I ask for fares, look at Farefinch and at Larkwing and give me the total with bags.
+  - Every time I ask for a podcast, pick one I haven't heard that's shorter than my commute.
+  - Whenever I ask for ideas for the weekend, think of the kids and of the weather.
+  - The way I do expenses is I take a photo, you read the sum, and it goes in the sheet.
+  - When I ask you to look something up, use at least two sources and say when they disagree.
+  - Whenever I want to know if a house is worth it, check the price per metre and the flood map.
+  - If I ask about a company, tell me who owns it, how big it is and what they were in the news for.
+  - Every time I want a train ticket, look at the saver fares first.
+  - When I ask for a translation into German, use the formal you.
+  - Learn this procedure for closing the month.
+  - Whenever I ask for shoes, size 42 and never leather.
+task_rule:
+  - { say: "Never take the first flight of the day.", after: true }
+  - { say: "Always include the taxes.", after: true }
+  - { say: "Also look at Innfinder.", after: true }
+  - { say: "Not Wayline any more, they're slow.", after: true }
+  - { say: "From now on only four star hotels or better.", after: true }
+  - { say: "Show the points price too.", after: true }
+  - { say: "Trip search should also look at trains.", after: false }
+  - { say: "Always use my gold status when you do the trip search.", after: false }
+  - { say: "The result should never have more than five rows.", after: true }
+  - { say: "Take Rondo out.", after: true }
+bot_rule:
+  - Never answer with a question.
+  - Always tell me the truth, even if it's unpleasant.
+  - Don't use abbreviations with me any more.
+  - From now on, no small talk.
+  - Always confirm the date with me before you book something.
+  - Never read my private mails out loud.
+  - Stop asking me how I am.
+  - You should always explain why.
+  - Always keep my drafts.
+  - Never post anything online without asking.
+  - Going forward use my work address for invoices.
+  - Every time you change a file, tell me which one.
+  - By default, write in British English.
+  - Never talk about politics with me.
+  - Always answer within two sentences.
+all_bots_rule:
+  - All of you must ask before you spend anything.
+  - Every bot should answer in English.
+  - None of you may delete mails.
+  - All my bots, never use emojis.
+  - From now on all of you keep it short.
+  - Nobody sends anything to my clients without asking me, that's for all bots.
+  - Everyone should always give sources.
+  - You all have to stop working at midnight.
+  - I want all of you to call me Sam.
+  - No bot should ever share my location.
+memory:
+  - I hate flying.
+  - My son is six.
+  - I like my steak rare.
+  - I always sit at the front of the train.
+  - We moved here in 2019.
+  - I'm left-handed.
+  - My wife's birthday is 3 May.
+  - I prefer the window.
+  - I work at a law firm.
+  - I don't drink alcohol.
+  - Paul is my brother-in-law.
+  - I usually go to bed at eleven.
+  - I like quiet hotels.
+  - My knee hurts when I run.
+  - We have a house in the Alps.
+vault:
+  - My Hertz company code is 1884402.
+  - The code for the front door is 5519.
+  - My password for Milesworld is Otter-Cloud-7.
+  - The pin for my card is 4410.
+  - My loyalty number at Innfinder is IF-2200871.
+  - Here is my login, dana@example.com, password RedFox!22
+  - Our corporate code for Avis is B221908.
+  - My social security number is 078-05-1120.
+  - The wifi code is moonriver88.
+  - My frequent flyer number with Larkwing is 7781203345.
+routine:
+  - Every Monday tell me what's in my calendar.
+  - Tell me when the price falls under 300.
+  - Remind me tomorrow to call mum.
+  - Every day at six, check the traffic.
+  - Let me know when Tom replies.
+  - Each month, send me a list of what I spent.
+  - Every Sunday, plan the meals for the week.
+  - Check every morning if there are new flats.
+  - Tell me when my passport is about to expire.
+  - Send me a summary of the news every evening.
+none:
+  - Find me a hotel in Rome.
+  - What did I say about the car?
+  - Thank you!
+  - Send me the file.
+  - How long is the flight?
+  - Compare Rondo and Kestrel for next weekend.
+  - Tell me more.
+  - Make a table out of it.
+  - Did Anna reply?
+  - I don't understand.

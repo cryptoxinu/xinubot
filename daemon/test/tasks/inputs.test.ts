@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { labelsOfInputs, resolveInputs } from '../../src/tasks/inputs/resolve.ts';
+import { valueIn } from '../../src/tasks/inputs/values.ts';
+import type { TaskInput } from '../../src/tasks/schema/types.ts';
+import { type LedgerLab, ledgerLab } from '../support/memory-lab.ts';
+
+const w = { bot: 'primary', space: 'personal', threadId: 'thr_1', runId: 'run_1' };
+const input = (name: string, type: TaskInput['type'], more: Partial<TaskInput> = {}): TaskInput => ({
+  ...{ name, type, required: true },
+  ...more,
+});
+
+test('one-question: a value from memory is one that the owner said and that this bot may know', (t) => {
+  const task = { title: 'Trip search', inputs: [input('home airport', 'airport')] };
+  const base = { subject: 'owner', predicate: 'home airport', scope: 'space:personal', space: 'personal' };
+  const found = (f?: Parameters<LedgerLab['keep']>[0]) => {
+    const s = ledgerLab(t);
+    if (f !== undefined) s.keep({ ...base, value: 'LIS', origin: 'owner', ...f });
+    return s.store.readTx((r) => resolveInputs(r, task, w));
+  };
+  // Nothing there; known to another bot alone; sensitive; of another space; doubted; or said by somebody else.
+  for (const f of [
+    undefined,
+    { knownTo: ['ada'] },
+    { sensitive: true, knownTo: ['primary'] },
+    { scope: 'space:work', space: 'work' },
+    { unsure: true },
+    { origin: 'agent' as const },
+  ])
+    assert.deepEqual(found(f), { inputs: [], missing: ['home airport'] }, JSON.stringify(f));
+
+  const known = found({ knownTo: ['ada', 'primary'] });
+  assert.deepEqual(known, {
+    inputs: [{ name: 'home airport', value: 'LIS', from: 'memory' }],
+    missing: [],
+  });
+  assert.deepEqual(labelsOfInputs(known.inputs, 'personal'), {
+    ...{ spaces: [], private: true, untrusted: false, privateSources: ['memory:personal'] },
+  });
+  assert.equal(
+    labelsOfInputs([{ name: 'place', value: 'Lisbon', from: 'message' }], 'personal').private,
+    false,
+  );
+});
+
+test('one-question: code reads what is said plainly, and gives nothing where it would have to guess', () => {
+  const today = '2026-12-24' as Parameters<typeof valueIn>[2];
+  const read = (i: TaskInput, words: string): string | null => valueIn(i, words, today);
+  for (const [words, value] of [
+    ['Lisbon, 12 to 19 March.', 'Lisbon'],
+    ['a trip to lisbon', 'lisbon'],
+    ['in New York on Friday', 'New York'],
+    ['Dinner tonight', null],
+    ['Please', null],
+    ['', null],
+  ] as const)
+    assert.equal(read(input('place', 'place'), words), value, words);
+  for (const [words, value] of [
+    ['12 to 19 March', '2027-03-12 to 2027-03-19'],
+    ['from 30 December to 2 January', '2026-12-30 to 2027-01-02'],
+    ['some time in spring', null],
+  ] as const)
+    assert.equal(read(input('dates', 'days'), words), value, words);
+});

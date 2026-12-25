@@ -49,6 +49,8 @@ const CAME: Readonly<Record<string, string>> = {
   // What a service says of itself stands on the sheets that ask for its tools, and no run made those.
   proposals: `(x.source ->> 'runId' IN ${READ} OR x.source ->> 'account' IN (SELECT value FROM json_each(?1)))`,
   events: `x.type = 'step.progress' AND x.payload ->> 'runId' IN ${READ}`,
+  // What a task of the owner was given to work with there. What they taught in such a run is theirs, and stays.
+  task_runs: `x.run_id IN ${READ}`,
   audit_log: `x.kind = 'search' AND x.body ->> 'runId' IN ${READ}`,
 };
 /** Tables that name an account, or have labels, and keep nothing of it in words. */

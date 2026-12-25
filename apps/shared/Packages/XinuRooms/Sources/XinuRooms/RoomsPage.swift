@@ -1,0 +1,221 @@
+import Look
+import SwiftUI
+import XinuCompat
+import XinuProtocol
+import XinuSync
+
+/// All of the house on one page: one sentence that says how it is, and every room with its things.
+public struct RoomsPage: View {
+  private let model: RoomsModel
+  private let bot: String?
+  private let talk: () -> Void
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.dynamicTypeSize) private var textSize
+  @State private var fieldHeight: CGFloat = 0
+
+  /// `bot` keeps the house. `talk` leads to the talk with it.
+  public init(model: RoomsModel, bot: String?, talk: @escaping () -> Void) {
+    self.model = model
+    self.bot = bot
+    self.talk = talk
+  }
+
+  public var body: some View {
+    ScrollView { RoomsList(model: model).padding(.bottom, foot) }
+      .accessibilityIdentifier("rooms")
+      .overlay(alignment: .bottom) { if bot != nil { field } }
+      .opensUnderTile(model)
+      .onAppear {
+        model.opensOnPage = !Compat.isPhone
+        model.opens()
+      }
+      .onDisappear { if model.opensOnPage { (model.opensOnPage, model.opened) = (false, nil) } }
+      .safeAreaBar(edge: .top, spacing: 0) { header.padding(.bottom, Space.tight) }
+      .background(Tint.canvas)
+  }
+
+  private var header: some View {
+    HeaderBar {
+      if Compat.isPhone {
+        RoundButton("Back", "chevron.left", id: "header.back") { dismiss() }
+      }
+      TitlePill("Rooms")
+    } trailing: {
+      RoundButton("Add a device", "plus", id: "rooms.add") { model.isAdding = true }
+      if !model.connected.isEmpty {
+        Menu {
+          Button("What is connected", systemImage: "wifi.router") { model.showsConnected = true }
+        } label: {
+          RoundLabel("More", "ellipsis")
+        }
+        .buttonStyle(.plain).accessibilityIdentifier("rooms.more")
+      }
+    }
+  }
+
+  private var field: some View {
+    FieldButton(words, id: "rooms.talk", action: talk)
+      .padding(.horizontal, Space.composer).padding(.bottom, Space.composer)
+      .frame(maxWidth: Size.column)
+      .frame(maxWidth: .infinity)
+      .onGeometryChange(for: CGFloat.self) {
+        $0.size.height
+      } action: {
+        fieldHeight = $0
+      }
+      .background(alignment: .bottom) { FlowFade() }
+      .ignoresSafeArea(.container, edges: .bottom)
+  }
+
+  /// The largest letters leave the page more room than the whole sentence would.
+  private var words: String {
+    textSize.isAccessibilitySize ? "Tell \(bot ?? "")" : "Tell \(bot ?? "") what to do at home"
+  }
+
+  /// The last line stands clear of the field, however high its words make it.
+  private var foot: CGFloat { max(Size.keyboard + Space.composer, fieldHeight + Space.l) }
+}
+
+/// The sentence and the rooms, without the bars around them.
+struct RoomsList: View {
+  let model: RoomsModel
+  @Environment(\.dynamicTypeSize) private var textSize
+
+  var body: some View {
+    if Compat.isPhone {
+      LazyVStack(alignment: .leading, spacing: 0) { content }
+    } else {
+      // In the window one grid holds all rooms, so there is nothing to draw later, and a guess at its height is wrong.
+      VStack(alignment: .leading, spacing: 0) { content }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+
+  @ViewBuilder private var content: some View {
+    Text(verbatim: model.sentence).font(Compat.isPhone ? Letters.heading : Letters.title)
+      .foregroundStyle(Tint.ink)
+      // At the largest letters the whole sentence would fill the page before the first room.
+      .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(.horizontal, Self.words).padding(.top, Space.l)
+      .accessibilityAddTraits(.isHeader).accessibilityIdentifier("rooms.sentence")
+    if let part = model.unconfirmed {
+      CheckAgain(model: model, part: part)
+        .padding(.horizontal, Self.words).padding(.top, Space.m)
+    }
+    if let left = model.left {
+      Pill(left.short, .pale, id: "rooms.adding") { model.isAdding = true }
+        .padding(.horizontal, Self.words).padding(.top, Space.m)
+    }
+    if model.hasDevices {
+      if Compat.isPhone { ForEach(model.rooms) { room($0) } } else { wide }
+      Text(verbatim: model.countLine).font(Letters.small).foregroundStyle(Tint.text2)
+        .frame(maxWidth: .infinity).padding(.top, Space.xl)
+        .accessibilityIdentifier("rooms.count")
+    } else if model.isKnown {
+      Pill("Add a device", symbol: "plus", size: .regular, id: "rooms.first") {
+        model.isAdding = true
+      }
+      .padding(.horizontal, Self.words).padding(.top, Space.page)
+    }
+  }
+
+  /// Words begin a little inside the tiles on the phone, and at their edge in the window.
+  private static let words = Compat.isPhone ? Space.page : Size.House.side
+
+  @ViewBuilder private func room(_ room: RoomsModel.Room) -> some View {
+    head(room).padding(.horizontal, Size.House.side)
+    TileGrid(
+      across: textSize.isAccessibilitySize ? 1 : Size.House.across, spacing: Size.House.gap
+    ) {
+      tiles(room)
+    }
+    .padding(.horizontal, Size.House.side)
+  }
+
+  private var wide: some View {
+    RoomGrid(
+      across: Size.House.across, least: Size.House.leastTile, spacing: Size.House.gap
+    ) {
+      ForEach(model.rooms) { room in
+        head(room).headOfRoom()
+        tiles(room)
+      }
+    }
+    .padding(.horizontal, Size.House.side)
+  }
+
+  private func head(_ room: RoomsModel.Room) -> some View {
+    HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+      Text(verbatim: room.name).font(Letters.second.semibold).foregroundStyle(Tint.ink)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityAddTraits(.isHeader)
+      if let count = model.count(of: room) {
+        Text(verbatim: count).font(Letters.small).foregroundStyle(Tint.text2)
+          .accessibilityIdentifier("count.\(room.name)")
+      }
+    }
+    .padding(.horizontal, Space.xs).padding(.top, Corner.menu).padding(.bottom, Space.s)
+  }
+
+  private func tiles(_ room: RoomsModel.Room) -> some View {
+    ForEach(room.parts, id: \.id) { part in
+      RoomsTile(model.look(of: part)) {
+        model.tap(part.id)
+      } open: {
+        model.opened = part.id
+      }
+      .anchorPreference(key: OpenedTile.self, value: .bounds) {
+        model.opened == part.id ? $0 : nil
+      }
+    }
+  }
+}
+
+/// Where the tile of the opened thing stands.
+private struct OpenedTile: PreferenceKey {
+  static let defaultValue: Anchor<CGRect>? = nil
+  static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+    value = value ?? nextValue()
+  }
+}
+
+extension View {
+  /// In the window of the Mac a held thing opens under its tile. On the phone it has a sheet.
+  @ViewBuilder func opensUnderTile(_ model: RoomsModel) -> some View {
+    if Compat.isPhone {
+      self
+    } else {
+      overlayPreferenceValue(OpenedTile.self) { tile in
+        if let tile, let part = model.opened.flatMap(model.part) {
+          GeometryReader { page in
+            UnderTile(page[tile]) {
+              model.opened = nil
+            } content: {
+              PartView(model: model, part: part)
+            }
+          }
+          .accessibilityIdentifier("part")
+        }
+      }
+    }
+  }
+}
+
+/// Asks the device once how it is.
+struct CheckAgain: View {
+  let model: RoomsModel
+  let part: HousePart
+  @State private var asks = false
+
+  var body: some View {
+    Pill("Check again", .pale, id: "rooms.check") {
+      asks = true
+      Task {
+        await model.check(part.id)
+        asks = false
+      }
+    }
+    .disabled(asks)
+  }
+}
