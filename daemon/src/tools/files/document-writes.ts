@@ -129,11 +129,24 @@ const cellText = (v: NewCell): string => {
   return Object.values(v).join('');
 };
 
+type Content = ToolResult['content'];
+const PNG = 'image/png';
 export const writeOnce = (editor: DocumentEditor, ask: EditAsk, ctx: ToolContext): Promise<ToolResult> =>
   provably(ctx, async () => {
-    const { answer, path, tag, labels, origin, isSeen } = await editor.run(ask, ctx);
+    const { answer, path, tag, labels, origin, isSeen, pictures } = await editor.run(ask, ctx);
+    const shown: Content = [];
+    for (const png of pictures) {
+      // eslint-disable-next-line @typescript-eslint/require-await -- the store takes a stream
+      const stream = (async function* () {
+        yield png;
+      })();
+      // What a page shows is out of the file, whatever the change was made of.
+      const kept = { maxBytes: png.length, mediaType: PNG, origin: 'untrusted', labels } as const;
+      const { sha256: blob } = await ctx.blobs.put(stream, kept);
+      shown.push({ type: 'image', blob, mediaType: PNG });
+    }
     return {
-      ...{ origin, labels, content: facts(answer) },
+      ...{ origin, labels, content: [...facts(answer), ...shown] },
       receipt: {
         ...{ level: isSeen ? 'read_back' : 'submitted', at: ctx.clock.now() },
         ref: { path, sha256: tag },

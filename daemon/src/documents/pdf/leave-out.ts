@@ -4,6 +4,10 @@ import type { Signatures } from './signatures.ts';
 
 /** Keys of the catalog that speak of a signature or of the older form (XFA) beside the fields. */
 const OF_CATALOG = ['Perms', 'DSS', 'NeedsRendering'];
+const OF_PROGRAMS = [
+  ...(['/Page', '/Catalog', '/Form'] as const).map((of) => [of, 'PieceInfo'] as const),
+  ['/Page', 'Thumb'],
+] as const;
 /** Scripts that Adobe's designer adds to such a form. They warn whoever opens it that the older form cannot be shown. */
 const OF_ADOBE = '!ADBE::';
 
@@ -19,6 +23,16 @@ export function leavable(l: Library, pdf: PDFDocument, signatures: Signatures): 
   if (form !== undefined) all.set(form, ['XFA', 'SigFlags']);
   const field = signatures.certified?.field;
   if (field != null) all.set(field, ['V']);
+  // A small preview of a page, and what a program keeps for itself, may show it as it was.
+  for (const [, o] of pdf.context.enumerateIndirectObjects()) {
+    const d = o instanceof l.PDFStream ? o.dict : o;
+    if (!(d instanceof l.PDFDict)) continue;
+    const kind = [String(d.get(l.PDFName.of('Type'))), String(d.get(l.PDFName.of('Subtype')))];
+    const keys = OF_PROGRAMS.flatMap(([of, key]) =>
+      kind.includes(of) && d.has(l.PDFName.of(key)) ? [key] : [],
+    );
+    if (keys.length > 0) all.set(d, [...(all.get(d) ?? []), ...keys]);
+  }
   const names = lookup(l, pdf.catalog, 'Names');
   const scripts = lookup(l, names, 'JavaScript')?.lookup(l.PDFName.of('Names'));
   if (names !== undefined && scripts instanceof l.PDFArray) {

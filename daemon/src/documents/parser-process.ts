@@ -27,7 +27,7 @@ import type { Stated, Work } from './work.ts';
 
 /** The bundler puts them beside the daemon. */
 const BUNDLED = join(import.meta.dirname, 'parser.mjs');
-const OF_PDF = ['cmaps', 'wasm'];
+const OF_PDF = ['cmaps', 'wasm', 'standard_fonts'];
 /** A run of a workspace has a folder `jobs`, and the start of the daemon ends and clears what lies in one. */
 const PLACE = join('workspaces', '.documents', 'jobs');
 /** The heap ends in good order a little before the process is ended from outside. */

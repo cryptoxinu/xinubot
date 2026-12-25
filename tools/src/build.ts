@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, rmSync } from 'node:fs';
+import { cpSync, readdirSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join } from 'node:path';
 import { build } from 'esbuild';
@@ -47,6 +47,14 @@ const OF_SCANS = ['jbig2.wasm', 'openjpeg.wasm', 'LICENSE_JBIG2', 'LICENSE_OPENJ
   name.startsWith('LICENSE') ? [name, name.replace('_', '_PDFJS_')] : [name],
 );
 
+/**
+ * The letters of the fonts that every viewer brings, for a picture of a place on a page, with their licence (BSD). The others
+ * beside them are under the GPL and in no release: the letters of the Mac stand for them.
+ */
+const FOXIT = readdirSync(join(PDFJS, 'standard_fonts')).filter((name) =>
+  /^Foxit.*\.pfb$|^LICENSE_FOXIT$/.test(name),
+);
+
 /** A package written as CommonJS asks for Node's own modules with `require`, which a module file does not have. */
 const REQUIRE = `import { createRequire as xinuRequire } from 'node:module';
 const require = xinuRequire(import.meta.url);`;
@@ -92,6 +100,10 @@ export async function buildBundles(o: {
     ...FILES.map(([from, name]) => ({ from: join(ROOT, from, name), name })),
     ...WASM.map((from) => ({ from, name: basename(from) })),
     { from: join(PDFJS, 'cmaps'), name: 'cmaps' },
+    ...FOXIT.map((name) => ({
+      from: join(PDFJS, 'standard_fonts', name),
+      name: join('standard_fonts', name),
+    })),
     ...OF_SCANS.map((name) => ({ from: join(PDFJS, 'wasm', name), name: join('wasm', name) })),
   ];
   for (const { from, name } of files) {

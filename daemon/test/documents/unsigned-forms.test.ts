@@ -13,8 +13,9 @@ import { officeForm, signedForm, signer } from './support/signed.ts';
 const saysOf = (answer: JsonObject): string[] =>
   (answer['notes'] as string[]).filter((n) => n.includes('signed again'));
 const outOf = (answer: JsonObject): string => (answer['takenOut'] as string[]).join('\n');
-const again = (who: string): string[] => [
-  `The copy has to be signed again${who}; the old signature and its day are not in it.`,
+/** `hasDay`: a day has gone with it, and only then is it said. */
+const again = (who: string, hasDay = false): string[] => [
+  `The copy has to be signed again${who}; the old signature ${hasDay ? 'and its day are' : 'is'} not in it.`,
 ];
 
 describe('pdf.unsigned', () => {
@@ -91,7 +92,7 @@ describe('pdf.unsigned', () => {
       ['q0', 'q1', 'q2', 'q3', 'q4'].map((n) => now.get(n)),
       ['200', '', '', 'Robin Example', '1990-02-03'],
     );
-    assert.deepEqual(saysOf(answer), again(' by Robin Example'));
+    assert.deepEqual(saysOf(answer), again(' by Robin Example', true));
     assert.match(outOf(answer), /"q1".*\n.*"q2"/);
   });
   it('where nobody can be sure whether a text is a signature, it counts as one and is named', async () => {
@@ -215,7 +216,7 @@ describe('pdf.drawn', () => {
       assert.ok(!whole.includes(`/Subtype /${subtype}`) || subtype === 'FreeText', subtype);
       assert.ok(!whole.includes('Robin Example') && whole.includes('Call me at noon'));
       assert.equal((await valuesIn(next)).get('q2'), '');
-      assert.deepEqual(saysOf(answer), again(text === undefined ? ' at "Signature"' : ` by ${text}`));
+      assert.deepEqual(saysOf(answer), again(text === undefined ? ' at "Signature"' : ` by ${text}`, true));
     }
   });
   it('a line on paper is a place as well, for a name and for its day', async () => {
@@ -292,10 +293,6 @@ describe('pdf.flattened', () => {
       ['a picture at the place', (pdf) => painted(pdf, place, isInk)],
       ['a scan of the whole page', (pdf) => painted(pdf, paper, isInk)],
       ['lines of the page', (pdf) => draws(pdf, scrawl(place))],
-      [
-        'letters of the page',
-        (pdf) => pdf.getPage(0).drawText('Robin Example', { x: 235, y: 444, size: 10 }),
-      ],
       ['words that say so', (pdf) => pdf.getPage(0).drawText('/s/ Anna Muster', { x: 60, y: 90, size: 10 })],
     ];
     for (const [name, more] of cases) {

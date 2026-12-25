@@ -31,8 +31,12 @@ export async function checkFilled(
   const was = signaturesIn(l, a, old);
   const isAdded = next.subarray(0, old.length).equals(old);
   const around = await ownersPart(old);
-  const standing = standingIn(l, a, was, around, isAdded);
-  if (around.fixed.length > 0) throw failed('a signature is part of a page and stands above the change');
+  const found = standingIn(l, a, was, around, { keepsPublished: isAdded, word });
+  if (word === 'blank' && found.some((s) => s.as === 'digital')) throw failed('it is not blank');
+  // By the word of the owner that nobody has signed, all that code has taken for a signature stays as it is.
+  const standing = word === 'blank' ? [] : found;
+  if (word !== 'blank' && around.fixed.length > 0)
+    throw failed('a signature is part of a page and stands above the change');
   if (standing.length > 0 && word === undefined)
     throw failed('it was signed, and it was changed without an order');
   if (standing.length > 0 && isAdded) throw failed('the old signature is still in the file');
@@ -55,8 +59,8 @@ export async function checkFilled(
     const now = signaturesIn(l, b, next);
     if (isSigned(now)) throw failed('a part of a signature is left in it');
     const { fixed, ...rest } = await ownersPart(next);
-    if (fixed.length > 0 || standingIn(l, b, now, { ...rest, fixed }).length > 0)
-      throw failed('a signature is left in it');
+    const left = standingIn(l, b, now, { ...rest, fixed }, { word });
+    if (word !== 'blank' && (fixed.length > 0 || left.length > 0)) throw failed('a signature is left in it');
     for (const [d, keys] of leavable(l, b, { ...was, certified: null }))
       for (const key of keys)
         if (key !== 'SigFlags' && d.has(l.PDFName.of(key))) throw failed(`${key} is left in it`);
@@ -137,7 +141,7 @@ function same(
       if (from.length !== y.size()) throw differs(path);
       for (const [i, o] of from.entries()) open.push([o, y.get(i), `${path}[${i}]`]);
     } else if (x instanceof l.PDFStream && y instanceof l.PDFStream) {
-      dicts(x.dict, y.dict, path, ['Length']);
+      dicts(x.dict, y.dict, path, ['Length', ...(free.get(x.dict) ?? [])]);
       if (!Buffer.from(x.getContents()).equals(y.getContents())) throw differs(path);
     } else if (x === undefined || y === undefined || x.toString() !== y.toString()) throw differs(path);
   }

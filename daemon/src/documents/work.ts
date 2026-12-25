@@ -15,7 +15,7 @@ import { patchText } from './patch/text.ts';
 import { type FieldValues, fillPdf } from './pdf/change.ts';
 import { pagesIn, pagesOf } from './pdf/pages.ts';
 import { checkFilled, checkOnlyPages } from './pdf/compare.ts';
-import { ownersPart, valuesIn } from './pdf/read.ts';
+import { cutOuts, ownersPart, valuesIn } from './pdf/read.ts';
 import type { Given, InputName, Request } from './request.ts';
 import type { OwnersWord } from './signed.ts';
 import type { Doc } from './text.ts';
@@ -121,14 +121,17 @@ async function write(change: Change, read: Read): Promise<Done> {
       const around = await ownersPart(old.bytes);
       const { isToSign, beside } = around;
       const made = await fillPdf(old.bytes, change.fields, around, change.onSigned);
-      const { bytes, manifest, fields, notes, named = [], apart = [], takenOut = [] } = made;
-      if (isToSign && takenOut.length === 0) notes.push(TO_SIGN);
+      const { bytes, manifest, fields, notes, named = [], apart = [], takenOut = [], doubts = [] } = made;
+      // Only where every place for a signature is surely empty.
+      const isEmpty = takenOut.length === 0 && doubts.length === 0 && change.onSigned !== 'blank';
+      if (isToSign && isEmpty) notes.push(TO_SIGN);
       const said = fields.map((f) => ({
         ...f,
         ...(beside.has(f.name) ? { beside: beside.get(f.name) } : {}),
       }));
       const counts = { fields: fields.length };
-      const answer = json({ fields: said, counts, notes, takenOut });
+      const pictures = (await cutOuts(old.bytes, doubts)).map((png) => png.toString('base64'));
+      const answer = json({ fields: said, counts, notes, takenOut, pictures });
       return { kind, answer, made: bytes, stated: { manifest, named, apart } };
     }
     case 'pages': {

@@ -1,7 +1,9 @@
 import type { PDFDict, PDFDocument, PDFField, PDFObject } from '@cantoo/pdf-lib';
 import { needsApp } from '../limits.ts';
 import { type Signed, type OwnersWord, placeName, quoted, requireWord } from '../signed.ts';
-import { isBeside, isInvitation, whoIn } from './owners-fields.ts';
+import { isBeside, isInvitation, isOffice, whoIn } from './owners-fields.ts';
+import { hasOwnWords } from './over.ts';
+import type { PartOfPage } from './by-hand.ts';
 import type { Library } from './library.ts';
 import type { FormAround } from './read.ts';
 import { textIn } from './scripts.ts';
@@ -12,6 +14,8 @@ export interface Standing extends Signed {
   /** The dictionaries that hold it, with the keys that go. None of them stays where `isWhole`. */
   holders: PDFDict[];
   isWhole: boolean;
+  /** Nobody can tell what it is, so it goes only by the word of the owner. */
+  isFree: boolean;
   place: { page: number; rect: readonly number[] } | undefined;
 }
 
@@ -20,30 +24,70 @@ const OF_SIGNATURE = ['V', 'RV', 'AP', 'AS', 'I', 'RI', 'IX'];
 
 /**
  * Every signature of the form, by whichever way it was made. `keepsPublished`: a certification may stay in it, and does
- * so when there is no other one.
+ * so when there is no other one. `word`: with `take_out` also what may be a signature and stands at no place for one.
  */
 export function standingIn(
   l: Library,
   pdf: PDFDocument,
   signatures: Signatures,
   around: FormAround,
-  keepsPublished = false,
+  { keepsPublished = false, word }: { keepsPublished?: boolean; word?: OwnersWord | undefined } = {},
 ): Standing[] {
   const fields = pdf.getForm().getFields();
   const typed = fields.flatMap((f) => typedIn(l, f, around));
-  const drawn = drawnIn(l, pdf, around);
+  const drawn = drawnIn(l, pdf, around).filter((s) => !s.isFree || word === 'take_out');
   const { certified } = signatures;
   const digital = digitalIn(l, signatures, around, null);
   // A day may be another one while nobody has signed in its line.
   const signed = [...digital, ...typed, ...drawn].flatMap((s) => (s.part === 'signature' ? [s.place] : []));
-  const isDay = ({ part, isUnsure, place }: Standing): boolean =>
-    part === 'signature' ||
-    !isUnsure ||
-    signed.some((p) => p?.page === place?.page && isBeside(place?.rect ?? [], p?.rect ?? []));
-  const others = [...typed, ...drawn].filter(isDay);
+  const all = [...typed, ...drawn];
+  const isBare = (s: Standing): boolean => s.part === 'date' && s.isUnsure;
+  const days = signed.flatMap((p): Standing[] => {
+    if (p === undefined) return [];
+    const near = all.filter(
+      ({ place, ...s }) =>
+        isBare({ place, ...s }) && place?.page === p.page && around.isDayOf(p.page, place.rect, p.rect),
+    );
+    // Where one stands in the line of the signature, those above and below it are others.
+    const inLine = near.filter((s) => isBeside(s.place?.rect ?? [], p.rect));
+    return inLine.length > 0
+      ? inLine
+      : near.sort((a, b) => farFrom(a, p.rect) - farFrom(b, p.rect)).slice(0, 1);
+  });
+  const others = all.filter((s) => !isBare(s) || days.includes(s));
   const isAlone = others.length + digital.length === 0;
   const isTaken = certified !== null && isOfPerson(certified) && !(keepsPublished && isAlone);
   return [...(isTaken ? digitalIn(l, signatures, around, certified) : digital), ...others];
+}
+
+const farFrom = ({ place }: Standing, rect: readonly number[]): number =>
+  Math.abs((place?.rect[1] ?? 0) - (rect[1] ?? 0));
+/** Drawings and stamps at no place for a signature, which stay unless the owner says otherwise. */
+export const freeIn = (l: Library, pdf: PDFDocument, around: FormAround): Standing[] =>
+  drawnIn(l, pdf, around).filter((s) => s.isFree);
+/** The days that stand beside a signature, or above or below it, and do not go with it. */
+export function daysLeft(
+  l: Library,
+  pdf: PDFDocument,
+  around: FormAround,
+  standing: readonly Standing[],
+): string[] {
+  const signed = standing.flatMap((s) => (s.part === 'signature' && s.place !== undefined ? [s.place] : []));
+  const isNear = (page: number, rect: readonly number[]): boolean =>
+    signed.some((p) => p.page === page && around.isDayOf(page, rect, p.rect));
+  const typed = [...around.days].flatMap(([name, { page, rect }]) => {
+    const field = pdf.getForm().getFieldMaybe(name);
+    const text = field instanceof l.PDFTextField ? (textIn(l, field) ?? '').trim() : '';
+    const isGone = standing.some((s) => s.name === name);
+    return text === '' || isGone || !isNear(page, rect) ? [] : [`${quoted(text)} in ${quoted(name)}`];
+  });
+  const printed = around.printedDays.flatMap(({ page, rect, text }) =>
+    isNear(page, rect) ? [`${quoted(text)}, printed on page ${page}`] : [],
+  );
+  const all = [...new Set([...typed, ...printed])];
+  return all.length === 0
+    ? []
+    : [`Near the old signature a day still stands in the copy: ${all.join('; ')}.`];
 }
 
 const at = (l: Library, d: PDFDict | undefined, key: string): PDFObject | undefined =>
@@ -61,6 +105,7 @@ function digitalIn(
       part: String(at(l, signature, 'Type')) === '/DocTimeStamp' ? 'date' : 'signature',
       ...{ as: 'digital', name, at: around.owners.get(name)?.at ?? '', text: '' },
       ...{ who: signature === undefined ? null : signerOf(l, signature), isUnsure: false, isWhole: false },
+      isFree: false,
       on: signature === undefined ? null : signedOn(l, signature),
       place: around.owners.get(name),
       holders: [field, ...kidsOf(l, field)],
@@ -68,7 +113,7 @@ function digitalIn(
   });
   const ofAll: Omit<Standing, 'who'> = {
     ...{ as: 'digital', part: 'signature', at: '', text: '', holders: [], isWhole: false },
-    ...{ isUnsure: false, place: undefined },
+    ...{ isUnsure: false, isFree: false, place: undefined },
   };
   if (certified !== null) {
     const { field, signature } = certified;
@@ -112,40 +157,54 @@ function looksOf(l: Library, widget: PDFDict): PDFDict[] {
   return looks instanceof l.PDFDict ? [looks] : [];
 }
 /** What is typed into a field for a signature or its day, or stands in its picture, or reads as a signature anywhere. */
-function typedIn(l: Library, field: PDFField, { owners, pictures }: FormAround): Standing[] {
+function typedIn(l: Library, field: PDFField, around: FormAround): Standing[] {
   if (field instanceof l.PDFSignature && field.acroField.dict.has(l.PDFName.of('V'))) return [];
+  const { owners, days, marked, pictures, looks } = around;
   const name = field.getName();
-  const place = owners.get(name);
+  const place = owners.get(name) ?? marked.get(name) ?? days.get(name);
   const widgets = field.acroField.getWidgets().map((w) => w.dict);
   const held = field instanceof l.PDFTextField ? textIn(l, field) : '';
-  const typed = (held ?? '').trim() || (pictures.get(name) ?? []).join(' ').trim();
-  const isDrawn = widgets.some((w) => drawsByHand(l, w));
-  // A value that is no plain text is somebody's as well.
-  const isThere = isDrawn || held === null || !isInvitation(typed);
-  if (place === undefined || !isThere) return [];
+  const look = looks.get(name);
+  const own = (held ?? '').trim();
+  const typed = own || (pictures.get(name) ?? []).join(' ').trim() || (look?.text ?? '');
+  // The look of a hidden field is drawn by nobody, so it is read as it is written.
+  const isDrawn = look?.isDrawn ?? widgets.some((w) => drawsByHand(l, w));
+  // The words of an office in an empty field are a caption. A value that is no plain text is somebody's as well.
+  const isAsked = isInvitation(typed) || (own === '' && isOffice(typed));
+  if (place === undefined || !(isDrawn || held === null || !isAsked)) return [];
+  if (days.has(name) && !/\d/.test(typed)) return [];
   return [
     {
       ...{ as: isDrawn && typed === '' ? 'drawn' : 'typed', part: place.part, name, place },
-      ...{ at: place.at, text: typed, who: whoIn(typed), isWhole: false },
+      ...{ at: place.at, text: typed, who: whoIn(typed), isWhole: false, isFree: false },
       isUnsure: place.isUnsure || (place.part === 'signature' && typed !== '' && whoIn(typed) === null),
       holders: [field.acroField.dict, ...widgets, ...widgets.flatMap((w) => looksOf(l, w))],
     },
   ];
 }
 
+/** What the owner is told that something over a page is. */
+const KINDS: Readonly<Record<string, string | undefined>> = {
+  ...{ Ink: 'drawn by hand', Stamp: 'a stamp', FreeText: 'typed over the page' },
+};
 /** The remarks on a page that somebody has drawn or typed there, found again by their kind and their place. */
 function drawnIn(l: Library, pdf: PDFDocument, { drawn }: FormAround): Standing[] {
-  return drawn.map(({ page, subtype, rect, part, at: words, text, isUnsure }) => {
+  return drawn.flatMap(({ page, subtype, rect, part, at: words, text, isUnsure, isFree }) => {
     const all = pdf.getPage(page - 1).node.Annots();
     const holders = (all?.asArray() ?? []).flatMap((_, i) => {
       const d = all?.lookup(i);
       if (!(d instanceof l.PDFDict) || String(at(l, d, 'Subtype')) !== `/${subtype}`) return [];
       return isAt(l, d, rect) ? [d] : [];
     });
-    return {
-      ...{ as: 'drawn', part, page, at: words, text, who: whoIn(text), isUnsure },
-      ...{ holders, isWhole: true, place: { page, rect } },
-    };
+    // Many programs write only into its name what a stamp says.
+    const stamped = holders.map((d) => String(at(l, d, 'Name') ?? '').slice(1));
+    if (isFree && text === '' && stamped.some(hasOwnWords)) return [];
+    return [
+      {
+        ...{ as: subtype === 'FreeText' ? 'typed' : 'drawn', part, page, at: words, text, who: whoIn(text) },
+        ...{ holders, isUnsure, isFree, isWhole: true, kind: KINDS[subtype], place: { page, rect } },
+      } satisfies Standing,
+    ];
   });
 }
 function isAt(l: Library, d: PDFDict, rect: readonly number[]): boolean {
@@ -230,6 +289,11 @@ export function closedBy(l: Library, signatures: Signatures, name: string): bool
   });
 }
 
+export function partOf({ at: words, text, page }: PartOfPage): string {
+  const place = placeName(words);
+  const said = `${place === '' ? '' : ` at ${quoted(place)}`}${text === '' ? '' : ` (${quoted(text)})`}`;
+  return `a signature${said} is part of page ${page} itself and cannot be taken out`;
+}
 /** Ends the change where a signature cannot be taken out, and where nobody said that this very form is to be changed. */
 export function requireOrder(
   { fixed, beside }: FormAround,
@@ -237,11 +301,9 @@ export function requireOrder(
   word?: OwnersWord,
 ): void {
   const [one] = fixed;
-  if (one !== undefined) {
-    const place = placeName(one.at);
+  if (one !== undefined && word !== 'blank')
     throw needsApp(
-      `a signature${place === '' ? '' : ` at ${quoted(place)}`} is part of page ${one.page} itself and cannot be taken out, so a change would stand above it. Tell the owner so in one sentence and ask for a blank form`,
+      `${partOf(one)}, so a change would stand above it. Tell the owner so in one sentence and ask for a blank form. Only when they have said that nobody has signed this one, call again with signed: "blank"`,
     );
-  }
   requireWord(standing, word, beside);
 }

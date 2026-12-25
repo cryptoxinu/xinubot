@@ -72,6 +72,8 @@ export interface Plan {
   lines: DiffLine[];
   /** For the model, beside the lines: counts, what was not found, notes. */
   told: JsonObject;
+  /** Places of the old file that the owner has to look at, each as a PNG. */
+  pictures: Buffer[];
   ownFlag: boolean;
   /** Whether the version before, or nothing, can be put back later, and whether nobody has to be asked for that reason. */
   keeps: boolean;
@@ -84,6 +86,7 @@ export interface Edited {
   tag: string;
   labels: Labels;
   origin: Origin;
+  pictures: Buffer[];
   /** Whether the new bytes were read at their place afterwards. */
   isSeen: boolean;
 }
@@ -128,7 +131,10 @@ const UNSEEN =
 
 type Written = Omit<Worked, 'made'> & { made: Buffer; tag: string };
 /** What becomes of a file once it is known, without the place that it goes to. */
-type Draft = Pick<Plan, 'next' | 'tag' | 'beforeTag' | 'labels' | 'origin' | 'lines' | 'told' | 'ownFlag'>;
+type Draft = Pick<
+  Plan,
+  'next' | 'tag' | 'beforeTag' | 'labels' | 'origin' | 'lines' | 'told' | 'pictures' | 'ownFlag'
+>;
 
 /** Changes documents and makes new ones, in the workspace or in a folder that the owner opened for writing (L45b). */
 export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
@@ -254,7 +260,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       const open = done.answer['open'];
       return this.#placed(ask, ctx, {
         ...{ kind: 'new', at, beforeTag: null, labels: context, origin: 'agent', lines: [], ownFlag: false },
-        ...{ next: done.made, tag: done.tag },
+        ...{ next: done.made, tag: done.tag, pictures: [] },
         told: open === 0 || open === undefined ? {} : { formulasToCalculate: open },
       });
     }
@@ -276,14 +282,27 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       )
     )
       throw new XinuError('conflict', 'read the file first in this conversation. Nothing was changed');
-    const { diff, counts, stale, notUpdated, sends, asText, notFound, left, fields, notes, takenOut } =
-      done.answer;
+    const {
+      diff,
+      counts,
+      stale,
+      notUpdated,
+      sends,
+      asText,
+      notFound,
+      left,
+      fields,
+      notes,
+      takenOut,
+      pictures,
+    } = done.answer;
     const lines = linesOf(diff ?? fields);
     const draft: Draft = {
       ...{ next: done.made, tag: done.tag, beforeTag, lines },
       labels: joined([context, ...known.map((k) => k.labels)]),
       origin: known.some((k) => k.origin === 'untrusted') ? 'untrusted' : 'agent',
       told: filled({ counts, notUpdated, stale, sends, asText, notFound, left, notes, takenOut }),
+      pictures: ((pictures ?? []) as string[]).map((p) => Buffer.from(p, 'base64')),
       ownFlag:
         (done.stated?.manifest.some((s) => s.kind === 'calc_flag') ?? false) ||
         this.#p.journal.isOurFlag(beforeTag),
@@ -352,7 +371,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
         ...(column === undefined ? {} : { column }),
         ...(name === undefined ? {} : { row: name }),
       })),
-      ...{ told: {}, ownFlag: journal.isOurFlag(sha256(next)) },
+      ...{ told: {}, pictures: [], ownFlag: journal.isOurFlag(sha256(next)) },
     };
     const ask: EditAsk = { op: 'undo', editId };
     const why =
@@ -589,7 +608,8 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       ...(plan.lines.length === 0 ? {} : { diff: shown(plan.lines) }),
       ...plan.told,
     };
-    return { answer, path: at.real, tag: plan.tag, labels: plan.labels, origin: plan.origin, isSeen };
+    const { tag, labels, origin, pictures } = plan;
+    return { answer, path: at.real, tag, labels, origin, pictures, isSeen };
   }
 
   /** Writes the new bytes. In a folder of the owner through the keeper alone. */
@@ -628,7 +648,11 @@ const sourceOf = (name: string, bytes: Uint8Array): Source => ({
     return { tag: sha256(bytes), size: bytes.length };
   },
 });
-const built = ({ made, tag, answer }: Written): Built => ({ bytes: made, sha256: tag, told: answer });
+/** The pictures of places in it are for the owner, and whoever builds a file has none to show them to. */
+const built = ({ made, tag, answer }: Written): Built => ({
+  ...{ bytes: made, sha256: tag },
+  told: Object.fromEntries(Object.entries(answer).filter(([key]) => key !== 'pictures')),
+});
 
 const notKept = (): XinuError =>
   new XinuError('not_found', 'the version before this edit is not kept any more');

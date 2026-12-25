@@ -15,7 +15,8 @@ import { DocFault, needsApp, wrong } from '../limits.ts';
 import { fontFile, signsFile } from '../make/fonts.ts';
 import { hasFromRight } from '../make/letters.ts';
 import { readsFonts } from '../make/pdf.ts';
-import { type OwnersWord, outOf, toSignAgain, unsureOf } from '../signed.ts';
+import { type OwnersWord, type Signed, leftAs, outOf, toSignAgain, unclearOf, unsureOf } from '../signed.ts';
+import type { Doubt } from './by-hand.ts';
 import type { StatedSpan } from '../verify.ts';
 import { type Calculated, workOut } from './calculate.ts';
 import { givenTo, seenFor, shownAs } from './held.ts';
@@ -25,7 +26,7 @@ import { type OwnersPart, isSignedAs, whoIn } from './owners-fields.ts';
 import type { FormAround } from './read.ts';
 import { lookOf, scriptOf, setsInXfa, textIn } from './scripts.ts';
 import { type Signatures, holds, signaturesIn } from './signatures.ts';
-import { closedBy, isOfPerson, requireOrder, standingIn, takeOut } from './take-out.ts';
+import { closedBy, daysLeft, freeIn, isOfPerson, requireOrder, standingIn, takeOut } from './take-out.ts';
 
 /** In the words of the owner's answer. */
 const LEFT_OUT = 'Filled in a copy. The publisher\u2019s own signature is not in the copy.';
@@ -49,6 +50,8 @@ export interface ChangedPdf {
   apart?: string[];
   /** Signatures that are not in the copy, one line each, with what stood there. */
   takenOut?: string[];
+  /** What nobody can judge from here, for a picture of its place. */
+  doubts?: Doubt[];
 }
 
 const MOST_NAMES = 40;
@@ -86,8 +89,14 @@ export async function fillPdf(
       'the PDF has no form to fill. It only looks like one; the owner has to write on it in a viewer',
     );
   const isWhole = staysWhole(l, pdf, bytes, signatures);
-  const standing = standingIn(l, pdf, signatures, around, isWhole);
-  requireOrder(around, standing, word);
+  const found = standingIn(l, pdf, signatures, around, { keepsPublished: isWhole, word });
+  requireOrder(around, found, word);
+  // By the word of the owner that nobody has signed, all that was taken for a signature stays.
+  const standing = word === 'blank' ? [] : found;
+  const stays: Signed[] = word === 'blank' ? [...found, ...around.fixed.map(asSigned)] : [];
+  const free = word === undefined ? freeIn(l, pdf, around) : [];
+  const doubts: Doubt[] = word === 'blank' ? [] : [...around.doubts, ...free.flatMap(asDoubt)];
+  const near = daysLeft(l, pdf, around, standing);
   // Behind the old bytes the old signature would still be in the file.
   const isAdded = isWhole && standing.length === 0;
   const hasOlder = !isAdded && setsInXfa(l, pdf);
@@ -99,7 +108,7 @@ export async function fillPdf(
         'the form is one of the old kind (XFA), which only Adobe’s own programs fill',
       );
     const now = signaturesIn(l, pdf, bytes);
-    takeOut(l, pdf, standingIn(l, pdf, now, around));
+    if (word !== 'blank') takeOut(l, pdf, standingIn(l, pdf, now, around, { word }));
     leaveOut(l, pdf, now);
   }
   const form = pdf.getForm();
@@ -139,7 +148,9 @@ export async function fillPdf(
   const { isOpened, certified } = signatures;
   const isPublished = isOpened || (certified !== null && (isAdded || !isOfPerson(certified)));
   const notes = isPublished ? [isAdded ? KEPT : LEFT_OUT] : [];
-  if (standing.length > 0) notes.unshift(toSignAgain(standing), ...unsureOf(standing, around.beside));
+  if (standing.length > 0)
+    notes.unshift(toSignAgain(standing), ...unsureOf(standing, around.beside), ...near);
+  notes.push(...leftAs(stays, around.beside), ...unclearOf(doubts));
   // Drawing a field writes a font of the library into it that the form does not know, and its flags anew, so what stood
   // there comes back.
   const kept = {
@@ -216,7 +227,7 @@ export async function fillPdf(
   notes.push(...saysOf(calculated, hasOlder));
   const told = {
     ...{ fields, notes, named: [...calculated.not.keys()], apart: calculated.apart },
-    takenOut: outOf(standing, around.beside),
+    ...{ takenOut: outOf(standing, around.beside), doubts },
   };
   for (const { name } of fields) {
     const field = form.getField(name);
@@ -244,6 +255,15 @@ export async function fillPdf(
     ...told,
   };
 }
+const asSigned = ({ page, at, text }: FormAround['fixed'][number]): Signed => ({
+  ...{ as: 'drawn', part: 'signature', page, at, text, who: null, isUnsure: true },
+});
+const asDoubt = ({ place, at, text }: ReturnType<typeof freeIn>[number]): Doubt[] => {
+  const [left = 0, bottom = 0, right = 0, top = 0] = place?.rect ?? [];
+  return place === undefined
+    ? []
+    : [{ page: place.page, at, text, rect: [left, bottom, right, top], why: 'over' }];
+};
 const HOW = { SUM: 'the sum', PRD: 'the product', AVG: 'the average', MIN: 'the least', MAX: 'the greatest' };
 const named = (names: readonly string[]): string =>
   `${names

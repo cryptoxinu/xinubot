@@ -6,7 +6,7 @@ export type OwnersPart = 'signature' | 'date';
 
 /** `signature` in the languages of the forms that people get, also as the end of a German compound. */
 const SIGNATURE =
-  /(signatures?|signatur|unterschrift|underskrift|handtekening|assinatura|allekirjoitus)(?!\p{L})|(?<!\p{L})(podpis|firmado|firma d(el|ella|i))(?!\p{L})/iu;
+  /(signatures?|signatur|unterschrift|underskrift|handtekening|assinatura|allekirjoitus|namnteckning|al[a\u00e1][i\u00ed]r[a\u00e1]s)(?!\p{L})|(?<!\p{L})(podpis|potpis|firmado|firma d(el|ella|i))(?!\p{L})/iu;
 /** The other ways in which forms ask for a name in somebody's own hand, in English, German, Spanish and French. */
 const BY_HAND = new RegExp(
   [
@@ -67,13 +67,22 @@ export function isInvitation(text: string): boolean {
 }
 /** Words that programs for signing, and people, put before their name: a signature wherever it stands. */
 const SIGNED_AS =
-  /^\s*(\/s\/|gez\.|gezeichnet:?|((digitally|electronically) )?signed by:?|e-?signed by:?|(electronic|digital) signature:?|(digital |elektronisch )?(unterschrieben|unterzeichnet|signiert) von:?|firmado (digitalmente |electr[o\u00f3]nicamente )?por:?|sign[e\u00e9] ([\p{L}]+ment )?par:?)\s+\S/iu;
+  /^\s*(\/s\/|gez\.|gezeichnet:?|((digitally|electronically) )?signed ((digitally|electronically) )?by:?|e-?signed by:?|(electronic|digital) signature:?|(digital |elektronisch )?(unterschrieben|unterzeichnet|signiert) von:?|firmado (digitalmente |electr[o\u00f3]nicamente )?por:?|sign[e\u00e9] ([\p{L}]+ment )?par:?)\s+\S/iu;
 export const isSignedAs = (text: string): boolean =>
   text.length <= LONGEST_NAME && SIGNED_AS.test(text) && !isInvitation(text);
 const LONGEST_NAME = 200;
 
 /** A day, in figures or with the name of its month. */
 const DAY = /\d{1,2}\.?\s+\p{L}{3,9}\.?,?\s+\d{4}|\p{L}{3,9}\.?\s+\d{1,2},?\s+\d{4}|\d[\d./: -]*/gu;
+/** The days that a text names, each with its year. */
+export const daysIn = (text: string): string[] =>
+  [...text.matchAll(DAY)].flatMap(([day]) =>
+    WHOLE_DAY.test(day) ? [day.trim().replace(/[\s.:/-]+$/, '')] : [],
+  );
+const WHOLE_DAY = /\p{L}|^\d{1,4}\s?([./-])\s?\d{1,2}\s?\1\s?\d{2,4}(?!\d)/u;
+/** Whether it is a day and nothing else. */
+export const isOnlyDay = (text: string): boolean =>
+  daysIn(text).length === 1 && !/[\p{L}\d]/u.test(text.replaceAll(DAY, ''));
 /** Large letters alone are initials and name nobody. */
 const LETTERS = /^[\p{Lu}.]{1,5}$/u;
 /** One to five words that begin with a large letter, as a name does. */
@@ -92,13 +101,14 @@ export function whoIn(text: string): string | null {
 }
 
 const DATE = /(?<!\p{L})(date[ds]?|signed on|datum|fecha|data|dato|dagtekening)(?!\p{L})/iu;
-const SIGNED = /(?<!\p{L})(sign(ed|ing)?|unterzeichn\p{L}*|firmad[ao]|signé|ondertekend)(?!\p{L})/iu;
+const SIGNED =
+  /(?<!\p{L})(sign(ed|ing)?(?![\s-]?(?:up|in|out)(?!\p{L}))|unterzeichn\p{L}*|firmad[ao]|signé|ondertekend)(?!\p{L})/iu;
 /** Words that make it another field: the name in letters below a signature, or the office of who signed. */
 const BESIDE =
   /(?<!\p{L})(names?|nom|nombre|naam|nome|title|titel|phone|numbers?|address|print(ed)?|e-?mail|position|capacity)(?!\p{L})/iu;
 /** The name or the office of somebody who signs, and no signature. */
 const OF_SIGNER =
-  /(?<!\p{L})(names?|title|titel|position|capacity|office|e-?mail|phone|address)\s+(of|des|der|del|de|du)\s/iu;
+  /(?<!\p{L})(names?|title|titel|position|capacity|office|e-?mail|phone|address|place|city|town|ort|lieu|lugar|ciudad|luogo)\s+(of|des|der|del|della|de|du)\s/iu;
 /** A caption that begins with it asks for it, whatever follows: `Signature (print name below)`. */
 const FIRST = new RegExp(String.raw`^\W*(?:${SIGNATURE.source})`, 'iu');
 /** One field for both. */
@@ -106,10 +116,10 @@ const BOTH = /[,/&+;]|\s(and|und|y|e|et|en|og)\s/iu;
 
 /** A day that has nothing to do with who signs when. */
 const OTHER_DAY =
-  /(?<!\p{L})(births?|born|geburt\p{L}*|geb(oren)?|nacimiento|naissance|nascita|hired?|start(ing)?|begin(ning)?|beginn|end(ing)?|issued?|expir\p{L}*|due|valid|from|until|since|entry|delivery|invoice|ablauf\p{L}*|g[u\u00fc]ltig\p{L}*|f[a\u00e4]llig\p{L}*|ausstell\p{L}*|liefer\p{L}*|rechnung\p{L}*|eintritt\p{L}*)(?!\p{L})/iu;
+  /(?<!\p{L})(births?|born|sign(?:ed)?[\s-]?(?:up|in|out)|geburt\p{L}*|geb(oren)?|nacimiento|naissance|nascita|hired?|start(ing)?|begin(ning)?|beginn|end(ing)?|issued?|expir\p{L}*|due|valid|from|until|since|entry|delivery|invoice|ablauf\p{L}*|g[u\u00fc]ltig\p{L}*|f[a\u00e4]llig\p{L}*|ausstell\p{L}*|liefer\p{L}*|rechnung\p{L}*|eintritt\p{L}*)(?!\p{L})/iu;
 /** Captions of names. A letter that is asked for in their line is that of a middle name. */
 const OF_NAMES =
-  /(?<!\p{L})(first|last|given|family|middle|sur|full)\s?names?(?!\p{L})|^\W*(names?|surname|vorname|nachname|nombre|apellidos?|nom|pr[e\u00e9]nom)\W*$/iu;
+  /(?<!\p{L})(first|last|given|family|middle|sur|full)\s?names?(?!\p{L})|^\W*(first|last|given|middle|family)\W*$|^\W*(names?|surname|vorname|nachname|nombre|apellidos?|nom|pr[e\u00e9]nom)\W*$/iu;
 const LETTER = /^\W*(initials?|m\.? ?i\.?)\W*$/iu;
 /** As far as fields of one line stand from each other in height, in points. */
 const LEVEL = 8;
@@ -212,7 +222,7 @@ export function ownersPlaces(
   const isSpanish = texts.some((t) => SPANISH.test(t.text));
   const isToSign = (s: string): boolean => asks(s) || (isSpanish && FIRMA.test(s));
   const lines = texts
-    .filter((t) => isToSign(ends(t.text)))
+    .filter((t) => isToSign(ends(t.text)) && !OF_SIGNER.test(ends(t.text)))
     .map((t) => ({ low: t.y - NEAR, high: t.y + NEAR }));
   const fields = annotations.flatMap((a) =>
     a.subtype === 'Widget' && a.fieldName != null && !isUnseen(a) ? [{ ...a, name: a.fieldName }] : [],
@@ -280,10 +290,31 @@ export function dayAskedIn(text: string): 'of signing' | 'any' | null {
   if (SIGNATURE.test(text) || SIGNED.test(text) || asks(text)) return 'of signing';
   return OTHER_DAY.test(text) ? null : 'any';
 }
+/** Fields that ask for a day and do not say which, by name. Each may be that of a signature above or below it. */
+export function bareDays(
+  items: readonly Any[],
+  annotations: readonly Annotation[],
+): Map<string, Omit<OwnersPlace, 'part'>> {
+  const texts = printed(items);
+  const fields = annotations.filter((a) => a.subtype === 'Widget' && a.fieldName != null && !isUnseen(a));
+  return new Map(
+    fields.flatMap((a) => {
+      if (a.fieldType !== 'Tx') return [];
+      const said = [a.alternativeText ?? '', words(a.fieldName ?? ''), ...nearest(a, texts, fields)].map(
+        ends,
+      );
+      const at = said.find((s) => dayAskedIn(s) === 'any');
+      const isOther = said.some((s) => OTHER_DAY.test(s));
+      return at === undefined || isOther
+        ? []
+        : [[a.fieldName ?? '', { at, rect: a.rect, isUnsure: true }] as const];
+    }),
+  );
+}
 export const isInSpanish = (text: string): boolean => SPANISH.test(text);
 /** Whoever signs, by what they are and not by name. */
 const ROLES =
-  /(?<!\p{L})(suppliers?|contractors?|consultants?|less(or|ee)|licens(or|ee)|compan(y|ies)|directors?|managers?|part(y|ies)|chair(man|person)?|secretary|treasurer|auftrag(nehmer|geber)(in)?|gesch[a\u00e4]ftsf[u\u00fc]hrer(in)?|vertragspartner|proveedor|gerente|directeur|fournisseur)(?!\p{L})/iu;
+  /(?<!\p{L})(\p{L}*vertreter(in)?|prokurist(in)?|vorstand|inhaber(in)?|bevollm[a\u00e4]chtigter?|representatives?|repr[e\u00e9]sentante?|officers?|officials?|members?|presidents?|partners?|executives?|agents?|trustees?|executors?|attorneys?|notary|designee|preparer|notar(in)?|holders?|suppliers?|contractors?|consultants?|less(or|ee)|licens(or|ee)|compan(y|ies)|directors?|managers?|part(y|ies)|chair(man|person)?|secretary|treasurer|auftrag(nehmer|geber)(in)?|gesch[a\u00e4]ftsf[u\u00fc]hrer(in)?|vertragspartner|proveedor|gerente|directeur|fournisseur)(?!\p{L})/iu;
 /** Whether it says what belongs beside or below it, as `Date`, `Title` and `Name of the witness` do. */
 export const isLabel = (text: string): boolean =>
   /:\s*$/.test(text) || [BESIDE, DATE, ROLES].some((x) => x.test(text)) || asks(text);
@@ -298,6 +329,29 @@ export function signsWith(value: string, isWord = false): 'name' | 'mark' | null
   const isName = whoIn(text) !== null && text.split(/\s+/).every((w) => /^\P{Ll}/u.test(w) || SMALL.test(w));
   if (!isName) return isWord && LETTERS.test(text) ? 'mark' : null;
   return /\s/.test(text) ? 'name' : isWord ? 'mark' : null;
+}
+
+/** Whether it says what somebody is and not who, as `Authorized Representative` does. Such words are printed in blank forms. */
+export function isOffice(text: string): boolean {
+  if (isLabel(text)) return true;
+  const own = text.replaceAll(AROUND, ' ').replaceAll(/[\s\p{P}_]+/gu, '');
+  return own === '';
+}
+/** Whom a text names that somebody or a program has put there, as `/s/ Anna Muster`. */
+export function namedBy(text: string): string | null {
+  const who = isSignedAs(text) ? whoIn(text) : null;
+  return who === null || isOffice(who) ? null : who;
+}
+/** `Signed by` also stands in what somebody writes about a signature; the others are put before one and nowhere else. */
+export const isPlainlySigned = (text: string): boolean =>
+  !/^\s*(signed|unterschrieben|unterzeichnet|firmado|sign\u00e9e?) (by|von|por|par)(?!:)/i.test(text);
+/** Words that ask for a signature: a caption of a place for it, or a sentence, which may only speak of one. */
+export function signPlace(text: string, isSpanish: boolean): 'caption' | 'sentence' | null {
+  const said = ends(text);
+  if (!(asks(said) || (isSpanish && FIRMA.test(said))) || OF_SIGNER.test(said)) return null;
+  if (DATE.test(said) && !BOTH.test(said)) return null;
+  if (text.length > LONGEST) return ENDING.test(text) && /:\s*$/.test(text) ? 'caption' : 'sentence';
+  return !BESIDE.test(text) || BOTH.test(text) || FIRST.test(text) ? 'caption' : null;
 }
 
 /** Where the page asks for a signature on paper, and whether it does so at all, be it in a field or not. */

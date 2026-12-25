@@ -14,6 +14,8 @@ export interface Signed {
   who: string | null;
   /** The day that a digital signature names. It is the signer's own word. */
   on?: string | null;
+  /** In what way it was drawn or typed, for the owner. */
+  kind?: string | undefined;
   /** It may be something else than a signature or its day, so the answer says what stood there. */
   isUnsure: boolean;
 }
@@ -30,7 +32,7 @@ export const quoted = (text: string, most = 60): string => `"${short(text, most)
 export const placeName = (words: string): string => words.replaceAll(/[\s_.:]+$|_{3,}.*$/g, '').trim();
 /** One line for each thing that is taken out, with what stood there. */
 export function outOf(standing: readonly Signed[], beside: Beside = new Map()): string[] {
-  return standing.map(({ as, name, page, at: words, text, who, on }) => {
+  return standing.map(({ as, name, page, at: words, text, who, on, kind }) => {
     const place = placeName(words);
     const said = [short(text === '' ? (who ?? '') : text, 80), on ?? ''].filter((x) => x !== '').join(', ');
     const by = name === undefined ? '' : (beside.get(name) ?? '');
@@ -40,7 +42,10 @@ export function outOf(standing: readonly Signed[], beside: Beside = new Map()): 
         : name === undefined
           ? 'the file'
           : quoted(name, 80);
-    const how = [...(by === '' ? [] : [by]), ...(as === 'typed' ? [] : [as])].join(', ');
+    const how = [
+      ...(by === '' ? [] : [by]),
+      ...(kind !== undefined ? [kind] : as === 'typed' ? [] : [as]),
+    ].join(', ');
     return `${where}${how === '' ? '' : ` (${how})`}${said === '' ? '' : `: ${said}`}`;
   });
 }
@@ -59,7 +64,14 @@ export function toSignAgain(standing: readonly Signed[]): string {
   const again = [...(by === '' ? [] : [` by ${by}`]), ...(where === '' ? [] : [` at ${where}`])].join(
     ', and',
   );
-  return `The copy has to be signed again${again}; the old signature and its day are not in it.`;
+  const hasDay = standing.some((s) => s.part === 'date' || (s.on ?? null) !== null);
+  const gone =
+    signs.length === 0
+      ? 'the old day of a signature is'
+      : hasDay
+        ? 'the old signature and its day are'
+        : 'the old signature is';
+  return `The copy has to be signed again${again}; ${gone} not in it.`;
 }
 
 /** What may have been something else, with what stood in it, so that nothing is lost without a word. */
@@ -95,6 +107,31 @@ export const leftAs = (standing: readonly Signed[], beside?: Beside): string[] =
   standing.length === 0
     ? []
     : [`Left as it is, since the owner says that nobody has signed: ${listedOut(standing, beside)}.`];
+/** Something near a place for a signature that code cannot judge (R-548). `isPage`: the whole page is a picture. */
+export interface Unclear {
+  page: number;
+  at: string;
+  text: string;
+  why: 'letters' | 'drawn' | 'page' | 'over' | 'field';
+}
+/** What the owner is told of it. The change was made, and never is it said then that nothing was signed. */
+export function unclearOf(all: readonly Unclear[]): string[] {
+  const pages = [...new Set(all.flatMap((u) => (u.why === 'page' ? [u.page] : [])))];
+  const places = all.flatMap(({ why, page, at, text }) => {
+    if (why === 'page') return [];
+    const place = placeName(at);
+    const where = `page ${page}${place === '' ? '' : why === 'field' ? `, in ${quoted(place)}` : `, at ${quoted(place)}`}`;
+    return [`${where}: ${text === '' ? 'something drawn' : quoted(text, 80)}`];
+  });
+  return [
+    ...(places.length === 0
+      ? []
+      : [
+          `Nobody can tell from here whether somebody has signed: ${places.slice(0, MOST_NAMED).join('; ')}${places.length > MOST_NAMED ? ` and ${places.length - MOST_NAMED} more` : ''}. It stands in the copy as it was. Show the owner the picture and ask whether it is a signature.`,
+        ]),
+    ...pages.map((n) => `Page ${n} is only a picture; look whether somebody has signed there.`),
+  ];
+}
 /** What whoever reads the file is told of it, so that it is known before anybody tries a change. */
 export const readsSigned = (standing: readonly Signed[], beside?: Beside): string[] =>
   standing.length === 0

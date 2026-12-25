@@ -2,6 +2,8 @@ import { seenBy } from './held.ts';
 
 /** What is written over a page: a field of a form, or a text that somebody typed onto it. */
 export interface Annotation {
+  /** The name of its object, as `13R`, by which the steps of the drawing name it too. */
+  id?: string;
   subtype: string;
   rect: number[];
   /** `Tx` a text, `Btn` a box or a button, `Ch` a choice, `Sig` a signature. */
