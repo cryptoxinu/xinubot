@@ -62,7 +62,10 @@ public func setupSteps(_ i: HealthInputs, startsAtLogin: Bool) -> [SetupStep] {
   return checked + [
     login, permissions,
     SetupStep(
-      id: "address", title: "Your private network leads to this Mac", state: way,
+      id: "address",
+      title: i.link == nil
+        ? "Your private network leads to this Mac" : "Your devices can reach this Mac",
+      state: way,
       sentence: way == .done ? "" : address.sentence),
     SetupStep(
       id: "running", title: "Xinu Bot runs", state: isServing ? .done : .open,

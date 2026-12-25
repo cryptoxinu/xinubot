@@ -167,6 +167,8 @@ test('owners.swift: no test of the apps names a folder of the owner', () => {
   assert.ok(files.length > 20, `${files.length} files`);
   const names =
     /trashItem|\.trashDirectory|\.Trash|\.(documents?|desktop|downloads)Directory|homeDirectory|NSHomeDirectory|usr\/bin\/trash/;
-  const found = files.filter((f) => names.test(readFileSync(join(ROOT, f), 'utf8')));
+  // The names in the home itself, which `xinu-link` must not get (link.sandbox). Nothing in there is opened.
+  const allowed = 'tries("/bin/ls", [NSHomeDirectory()])';
+  const found = files.filter((f) => names.test(readFileSync(join(ROOT, f), 'utf8').replaceAll(allowed, '')));
   assert.deepEqual(found, []);
 });
