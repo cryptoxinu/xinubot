@@ -37,11 +37,34 @@ public protocol ProcessTable: Sendable {
   func look(_ pid: Int32) -> Seen<ProcessFacts>
   /// The processes of a group. Nil when they could not be read.
   func members(of group: Int32) -> [Int32: ProcessFacts]?
-  /// The programs at this path or below it, of every account and without this one. Nil when one could not be read.
-  func programs(under path: String) -> [RunningProgram]?
+  /// The programs with such a path, of every account and without this one. Nil when one could not be read.
+  func programs(where isWanted: (String) -> Bool) -> [RunningProgram]?
   /// This start of the Mac. A process of another one is gone, whatever has its number now.
   func boot() -> String?
   func signal(_ pid: Int32, _ signal: Int32)
+}
+
+extension ProcessTable {
+  /// Those of the Xinu Host at `app`, and of every other one, wherever it was started from.
+  func programs(ofHostAt app: String) -> [RunningProgram]? {
+    programs { $0.hasPrefix(app + "/") || HostCopy.folder(of: $0) != nil }
+  }
+}
+
+/// A Xinu Host in any folder. That a program lies in one says what it is called, and never that it is ours.
+enum HostCopy {
+  static let name = "Xinu Host.app"
+
+  static func folder(of program: String) -> String? {
+    program.range(of: "/\(name)/").map { String(program[..<$0.upperBound].dropLast()) }
+  }
+  /// The job of launchd that starts it at login.
+  @Sendable static func label(_ folder: String) -> String? {
+    let file = URL(filePath: folder).appending(path: "Contents/Info.plist")
+    let info = NSDictionary(contentsOf: file)
+    guard let label = info?["XinuAgentLabel"] as? String, !label.isEmpty else { return nil }
+    return label
+  }
 }
 
 public struct SystemProcesses: ProcessTable {
@@ -72,7 +95,7 @@ public struct SystemProcesses: ProcessTable {
     if pid > 1 { kill(pid, signal) }
   }
 
-  public func programs(under path: String) -> [RunningProgram]? {
+  public func programs(where isWanted: (String) -> Bool) -> [RunningProgram]? {
     guard let all = list(KERN_PROC_ALL, 0) else { return nil }
     var found: [RunningProgram] = []
     for info in all where info.kp_proc.p_pid > 0 && info.kp_proc.p_pid != getpid() {
@@ -83,7 +106,7 @@ public struct SystemProcesses: ProcessTable {
         // Mostly a program whose file was removed while it runs. The kernel still has its short name.
         if Self.names.contains(Self.shortName(info)) { return nil }
       case .there(let program):
-        if program == path || program.hasPrefix(path + "/") {
+        if isWanted(program) {
           found.append(.init(pid: pid, account: Self.facts(info).account, path: program))
         }
       }
