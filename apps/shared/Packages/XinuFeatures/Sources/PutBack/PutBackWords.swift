@@ -1,0 +1,108 @@
+import Foundation
+import XinuCards
+import XinuCompat
+import XinuProtocol
+
+/// What the app says after the Mac came back from a backup. The page has no word of its own that is not here.
+enum PutBackWords {
+  struct Row: Equatable, Identifiable {
+    let id: String
+    let title: String
+    var line: String?
+  }
+
+  static let goOn = "Go on"
+  static let signIn = "Sign in again"
+  static let grants = "Permissions that wait for you"
+  static let automations = "Automations that wait for you"
+  static let settings = "Settings that wait for you"
+
+  static func title(_ kind: RestoreView.Kind) -> String {
+    kind == .rollback ? "Xinu Bot is back at the version before" : "Your Mac is back from a backup"
+  }
+
+  static func asItWas(_ setAt: Millis, now: Date) -> String {
+    "Everything is as it was \(Words.at(Date(millis: setAt), now: now))."
+  }
+
+  /// `lost`: how many entries of the log this device had seen that are not there any more. Nil when it cannot tell.
+  static func gap(_ lost: Int?) -> String {
+    switch lost {
+    case nil: "What came after that is gone. This \(Compat.deviceWord) cannot tell how much it was."
+    case 0: "This \(Compat.deviceWord) had seen nothing that came after that."
+    case 1: "1 entry of the log came after that and is gone."
+    case let lost?: "\(lost) entries of the log came after that and are gone."
+    }
+  }
+
+  static let waits = "Your bots do nothing until you go on. Nothing was sent."
+
+  /// What the card on "You" says.
+  static func card(_ restore: RestoreView) -> String {
+    if restore.paused { return "Your bots wait for you" }
+    return restore.left == 1 ? "1 thing waits" : "\(restore.left) things wait"
+  }
+
+  // MARK: What waits
+
+  static func accountRows(_ all: [WaitingSignIn]) -> [Row] {
+    all.map { Row(id: $0.id, title: $0.name, line: $0.line) }
+  }
+
+  static func grantRows(_ all: [GrantBody]) -> [Row] {
+    all.map {
+      let place = GrantWords.subject($0.subject)
+      return Row(
+        id: $0.grantId, title: GrantWords.what($0),
+        line: "\(Words.space($0.bot)), \(place)")
+    }
+  }
+
+  static func automationRows(_ all: [WaitingAutomation]) -> [Row] {
+    all.map {
+      let bot = "Of \(Words.space($0.bot))"
+      return Row(
+        id: "\($0.bot)/\($0.slug)", title: Words.space($0.slug),
+        line: $0.alsoStopped ? "\(bot). It was stopped before, too" : bot)
+    }
+  }
+
+  /// Limits each with its sum. The rest by what it is about, once, as the sheet that signs it again says the details.
+  static func settingRows(_ all: [WaitingSetting]) -> [Row] {
+    var rows: [Row] = []
+    for setting in all {
+      let row = Row(id: setting.id, title: about(setting), line: sum(setting))
+      if !rows.contains(where: { $0.title == row.title && $0.line == row.line }) {
+        rows.append(row)
+      }
+    }
+    return rows
+  }
+
+  private static func about(_ setting: WaitingSetting) -> String {
+    let key = setting.key
+    let first = { (mark: Character) in String(key.prefix(while: { $0 != mark })) }
+    switch setting.kind {
+    case "limit":
+      return key == "day" ? "Limit for a day" : key == "month" ? "Limit for a month" : "A limit"
+    case "provider_entry":
+      return "Models of \(Words.space(String(key.split(separator: "/").last ?? "")))"
+    case "bot_permission": return "What \(Words.space(first("."))) may do"
+    case "thing_setting" where key.hasPrefix("mcp:"):
+      return "The add-on “\(key.split(separator: ":").dropFirst().first ?? "")”"
+    default: return "Rules of yours"
+    }
+  }
+
+  private static func sum(_ setting: WaitingSetting) -> String? {
+    guard setting.kind == "limit", case .object(let value) = setting.value,
+      case .integer(let micro)? = value["ceilingMicro"]
+    else { return nil }
+    return (Double(micro) / 1_000_000).formatted(.currency(code: "USD"))
+  }
+}
+
+extension RestoreView {
+  /// How many things the owner has not given back yet.
+  var left: Int { signIn.count + grants.count + automations.count + settings.count }
+}

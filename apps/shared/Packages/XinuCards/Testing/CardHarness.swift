@@ -195,6 +195,14 @@
       return note
     }
 
+    public var restored: RestoreView?
+    public var lost: Int?
+    public func restore() async throws -> RestoreView? {
+      if let failure { throw failure }
+      return restored
+    }
+    public func entriesLost(by restore: RestoreView) -> Int? { lost }
+
     public func queue(_ mutation: Mutation) async throws {
       if let failure { throw failure }
       queued.append(mutation)

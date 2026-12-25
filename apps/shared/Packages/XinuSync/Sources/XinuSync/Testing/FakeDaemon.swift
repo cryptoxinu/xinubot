@@ -85,6 +85,8 @@
     public var script: Script?
     /// The devices at home. Nil: the module of the house is off.
     public var house: FakeHouse?
+    /// It came back from a backup. While nobody has read this, no resume is taken.
+    public private(set) var restored: RestoreView?
     /// Answers the routes of a lane that brings its own stand-in. Nil leaves them to this one.
     public var beside:
       (@Sendable (_ method: String, _ path: String, _ body: JSONObject) throws -> Data?)?
@@ -173,6 +175,9 @@
       needsLedger.insert(device)
       cut()
     }
+
+    /// What a restore left for the owner. No device that pairs later is told in any other way that all is paused.
+    public func cameBack(_ view: RestoreView) { restored = view }
 
     public func revoke(signed: Bool = true) {
       let body = ErrorBody(code: .deviceRevoked, message: "revoked", retryable: false)
@@ -477,6 +482,7 @@
             stateSeq: isLast ? stateSeq : page.last?.stateSeq ?? 0, entries: page, more: !isLast))
       case ("PUT", "state", _): return try putState(words[1], read(StatePut.self, body), device)
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
+      case ("GET", "restore", 1): return try json(RestoreAnswer(restore: restored))
       case ("GET", "tasks", 2):
         let line = { (note: TaskNote) in
           note.lines.filter { $0.part == .where }.map(\.text).joined(separator: ", ") + "."
@@ -616,7 +622,18 @@
         _ = try owner(fields, [.limit], device)
         if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
       case ("automations", "enable"): _ = try owner(fields, [.automation], device)
-      case ("resume", _): _ = try owner(fields, [.resume], device)
+      case ("restore", "seen"):
+        let request = try read(RestoreSeenRequest.self, body)
+        guard let restored else { throw refusal(.notFound) }
+        guard restored.id == request.restore else { throw refusal(.conflict) }
+        self.restored?.seen = true
+      case ("resume", _):
+        _ = try owner(fields, [.resume], device)
+        if restored?.seen == false {
+          throw refusal(.conflict, ["reason": .string("restore_unread")])
+        }
+        restored?.paused = false
+        append(.systemResumed(PausedOrResumed(by: device)), in: nil)
       case ("memory", "purge"):
         guard case .purge(let signed) = try owner(fields, [.purge], device),
           fields["refs"] == .array(signed.refs.map(JSONValue.string))

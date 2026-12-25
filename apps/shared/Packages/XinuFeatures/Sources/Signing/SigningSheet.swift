@@ -22,7 +22,10 @@ struct SigningSheet: View {
     _ item: SigningItem, stage: Stage, workspace: Workspace, bots: [BotFace],
     close: @escaping () -> Void
   ) {
-    _model = State(initialValue: SigningModel(item, workspace: workspace, close: close))
+    _model = State(
+      initialValue: SigningModel(
+        item, workspace: workspace, close: close,
+        readRestore: { PutBackSurface.open(stage) }))
     self.stage = stage
     self.workspace = workspace
     self.bots = bots

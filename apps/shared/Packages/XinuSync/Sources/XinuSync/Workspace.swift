@@ -53,6 +53,8 @@ public final class Workspace {
   @ObservationIgnored private let vault: any KeyVault
   @ObservationIgnored private let keys: KeyRef
   @ObservationIgnored private let links: any LinkOpener
+  /// The last entry of the log that this device had seen when it was paired or started.
+  @ObservationIgnored let auditSeen: Int?
   @ObservationIgnored let clock: any Clock<Duration>
   /// When the last thing at home was asked for.
   @ObservationIgnored var lastTap = ContinuousClock.now
@@ -71,6 +73,7 @@ public final class Workspace {
     vault = platform.keys
     keys = identity.keys
     links = platform.links
+    auditSeen = identity.auditN
     notices = platform.notifier
     self.clock = clock
     deviceId = identity.deviceId
@@ -271,7 +274,7 @@ public final class Workspace {
     try await read("/tasks/\(bot)/\(name)")
   }
 
-  private func read<T: Decodable>(_ path: String) async throws -> T {
+  func read<T: Decodable>(_ path: String) async throws -> T {
     let data = try await engine.read(path)
     guard let answer: T = Lenient.decode(try JSONDecoder().decode(JSONValue.self, from: data))
     else { throw DaemonError.unreadable }

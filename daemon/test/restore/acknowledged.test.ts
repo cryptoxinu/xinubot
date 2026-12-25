@@ -77,7 +77,7 @@ test('restore.unread: until the owner has read what a restore changed, no way to
   const { report } = await statusOf(d);
   const view = await shown(phone);
   assert.ok(view !== undefined);
-  assert.deepEqual([view.id, view.kind, view.seen], [report.epoch, 'restore', false]);
+  assert.deepEqual([view.id, view.kind, view.seen, view.paused], [report.epoch, 'restore', false, true]);
   assert.equal(view.setAt, report.setAt);
   assert.ok(view.restoredAt >= view.setAt);
   // The last row that came back, from which a phone counts what it had seen beyond.
@@ -106,6 +106,7 @@ test('restore.unread: until the owner has read what a restore changed, no way to
   assert.equal((await shown(same(third, phone)))?.seen, true);
   assert.deepEqual(await resumeUnread(third.phone), { paused: false });
   assert.equal((await statusOf(third)).state, 'none');
+  assert.equal((await shown(third.phone))?.paused, false);
   // A pause of the owner's own asks for nothing to be read again.
   await third.phone.change('POST', '/pause', {});
   assert.deepEqual(await resumeUnread(third.phone), { paused: false });

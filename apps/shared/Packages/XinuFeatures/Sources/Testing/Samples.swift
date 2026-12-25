@@ -197,6 +197,42 @@
         nonce: String(repeating: "A", count: 22))
     }
 
+    /// What a restore of last night's backup left for the owner.
+    public func restored(_ id: Int = 2, seen: Bool = false, paused: Bool = true) -> RestoreView {
+      let subject = Subject.contact(
+        ContactSubject(account: "sam@example.org", handle: "mara@example.org"))
+      let limit = { (key: String, micro: Int64) in
+        WaitingSetting(
+          id: "itm_\(key)", kind: "limit", key: key,
+          value: .object(["ceilingMicro": .integer(micro)]))
+      }
+      return RestoreView(
+        id: id, kind: .restore, setAt: at(minutes: -60 * 9), restoredAt: at(minutes: -4),
+        auditN: Self.auditBefore - 7, seen: seen, paused: paused,
+        signIn: [
+          WaitingSignIn(
+            id: "acc_01JZ0000000000000000000001", kind: "mail", name: "Post at example.org",
+            line: "It needs a new sign-in"),
+          WaitingSignIn(
+            id: "acc_01JZ0000000000000000000002", kind: "calendar", name: "Family calendar",
+            line: "It needs a new sign-in"),
+        ],
+        grants: [grant(action(), subject)],
+        automations: [
+          WaitingAutomation(bot: "ledger", slug: "monthly-report", alsoStopped: true),
+          WaitingAutomation(bot: "poppy", slug: "morning-news", alsoStopped: false),
+        ],
+        settings: [
+          limit("day", 5_000_000), limit("month", 60_000_000),
+          WaitingSetting(
+            id: "itm_tools", kind: "bot_permission", key: "poppy.tools.allow", value: .array([])),
+          WaitingSetting(
+            id: "itm_mode", kind: "bot_permission", key: "poppy.mode", value: .string("full")),
+        ])
+    }
+    /// The last entry of the log that the device of the demo had seen before that restore.
+    public static let auditBefore = 221
+
     /// An action that may be allowed for longer.
     public func approval(
       _ id: ActionId = "act_01JZ0000000000000000000001", covers: [GrantSwitch] = [.tainted],

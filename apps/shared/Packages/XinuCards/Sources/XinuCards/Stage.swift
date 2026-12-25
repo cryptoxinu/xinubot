@@ -24,6 +24,9 @@ public protocol StageHost: AnyObject {
   /// What a bot can do, and one thing of it as a note.
   func tasks(of bot: Slug) async throws -> TaskList
   func task(_ name: Slug, of bot: Slug) async throws -> TaskNote
+  /// The newest restore of the Mac, and how much of what this device had seen did not come back with it.
+  func restore() async throws -> RestoreView?
+  func entriesLost(by restore: RestoreView) -> Int?
 }
 
 extension Workspace: StageHost {

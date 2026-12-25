@@ -1,0 +1,140 @@
+import Foundation
+import Testing
+import XinuCards
+import XinuCardsTesting
+import XinuDemo
+import XinuProtocol
+import XinuSync
+
+@testable import XinuFeatures
+
+/// What the owner reads after their Mac came back from a backup, and the way on from there (R-564).
+@MainActor @Suite struct PutBackTests {
+  private static let now = Date(timeIntervalSince1970: 1_800_000_000)
+  private let restored = Samples(now: Self.now).restored()
+
+  private func opened() async throws -> (demo: Demo, workspace: Workspace, stage: Stage) {
+    let (demo, workspace) = try await open(.scene("back"))
+    return (demo, workspace, Stage(host: workspace, catalog: Catalog(registrations)))
+  }
+
+  // MARK: Words
+
+  @Test func theTimeOfTheBackupAndWhatIsGone() {
+    #expect(
+      PutBackWords.asItWas(restored.setAt, now: Self.now)
+        == "Everything is as it was \(Words.at(Date(millis: restored.setAt), now: Self.now)).")
+    #expect(PutBackWords.gap(7) == "7 entries of the log came after that and are gone.")
+    #expect(PutBackWords.gap(1) == "1 entry of the log came after that and is gone.")
+    // Nobody is told that nothing is gone when this device cannot know it.
+    #expect(PutBackWords.gap(nil).contains("cannot tell"))
+    #expect(PutBackWords.gap(0) != PutBackWords.gap(nil))
+  }
+
+  @Test func whatWaitsIsSaidInPlainWords() {
+    #expect(
+      PutBackWords.accountRows(restored.signIn).map(\.title) == [
+        "Post at example.org", "Family calendar",
+      ])
+    #expect(
+      PutBackWords.grantRows(restored.grants).map(\.line) == [
+        "Poppy, to mara@example.org, from sam@example.org"
+      ])
+    let automations = PutBackWords.automationRows(restored.automations)
+    #expect(automations.map(\.title) == ["Monthly Report", "Morning News"])
+    #expect(automations.map(\.line) == ["Of Ledger. It was stopped before, too", "Of Poppy"])
+    let settings = PutBackWords.settingRows(restored.settings)
+    #expect(
+      settings.map(\.title) == ["Limit for a day", "Limit for a month", "What Poppy may do"],
+      "two settings of one bot are one thing to look at")
+    #expect(settings[0].line?.contains("5.00") == true)
+    let all = (automations + settings).flatMap { [$0.title, $0.line ?? ""] }
+    let forbidden = /\b(grants?|runs?|tokens?|tools?\.allow|epoch|provider_entry)\b/.ignoresCase()
+    for words in all { #expect(words.firstMatch(of: forbidden) == nil, "“\(words)”") }
+  }
+
+  @Test func theCardSaysWhatIsLeft() {
+    #expect(PutBackWords.card(restored) == "Your bots wait for you")
+    var later = restored
+    later.paused = false
+    #expect(PutBackWords.card(later) == "9 things wait")
+  }
+
+  // MARK: The way on
+
+  @Test func goOnSaysThatItWasReadAndThenAsksForTheSignature() async throws {
+    let (demo, workspace, stage) = try await opened()
+    PutBackSurface.open(stage)
+    let model = PutBackModel(stage: stage)
+    await model.read()
+    #expect(model.restore?.seen == false && model.lost == 7)
+    await model.goOn()
+    #expect(model.problem == nil && stage.surface == nil)
+    #expect(await demo.daemon.restored?.seen == true)
+    #expect(await demo.daemon.restored?.paused == true, "it is not signed yet")
+    let item = try #require(stage.signing)
+    var wasSent = false
+    let sheet = SigningModel(
+      item, workspace: workspace, close: stage.endSigning, readRestore: { wasSent = true })
+    await sheet.load()
+    sheet.end(of: sheet.reading, isVisible: true)
+    await sheet.sign()
+    #expect(sheet.problem == nil && !wasSent)
+    #expect(await demo.daemon.restored?.paused == false)
+  }
+
+  @Test func aResumeFromElsewhereLeadsToThePage() async throws {
+    let (demo, workspace, stage) = try await opened()
+    await stage.perform(
+      .sign(.owner(.resume(OwnerResume(expiresAt: 0, epoch: 0, deviceId: "", nonce: "")))),
+      card: nil)
+    let sheet = SigningModel(
+      try #require(stage.signing), workspace: workspace, close: stage.endSigning,
+      readRestore: { PutBackSurface.open(stage) })
+    await sheet.load()
+    sheet.end(of: sheet.reading, isVisible: true)
+    await sheet.sign()
+    #expect(stage.signing == nil && stage.surface?.surface == PutBackSurface.id)
+    #expect(await demo.daemon.restored?.paused == true)
+  }
+
+  /// The Mac was restored once more while the page was open. That one is read first.
+  @Test func anotherRestoreMeanwhileIsReadFirst() async throws {
+    let (demo, _, stage) = try await opened()
+    let model = PutBackModel(stage: stage)
+    await model.read()
+    await demo.daemon.cameBack(Samples().restored(3))
+    await model.goOn()
+    #expect(model.problem != nil && stage.signing == nil)
+    #expect(model.restore?.id == 3)
+    #expect(await demo.daemon.restored?.seen == false)
+    await model.goOn()
+    #expect(model.problem == nil && stage.signing != nil)
+  }
+
+  // MARK: It opens by itself
+
+  @Test func itOpensByItselfUntilItWasRead() async {
+    let host = HarnessHost()
+    let stage = Stage(host: host, catalog: Catalog(registrations))
+    await PutBackSurface.openIfUnread(stage)
+    #expect(stage.surface == nil, "this Mac never was restored")
+    host.restored = restored
+    await PutBackSurface.openIfUnread(stage)
+    #expect(stage.surface?.surface == PutBackSurface.id)
+    stage.surface = nil
+    host.restored?.seen = true
+    await PutBackSurface.openIfUnread(stage)
+    #expect(stage.surface == nil)
+  }
+
+  @Test func itTakesThePlaceOfNothing() async {
+    let host = HarnessHost()
+    host.restored = restored
+    let stage = Stage(host: host, catalog: Catalog(registrations))
+    let other = SurfaceRoute(surface: ConnectionsSurface.id)
+    stage.surface = other
+    await PutBackSurface.openIfUnread(stage)
+    #expect(stage.surface == other)
+  }
+}

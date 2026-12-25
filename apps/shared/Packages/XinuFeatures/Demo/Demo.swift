@@ -112,12 +112,11 @@
         let signer = vault.makeDeviceKey(keys)
         let approval = try vault.makeApprovalKey(keys)
         await daemon.enrol(Self.device, signPub: signer.publicKey, approvePub: approval.publicKey)
-        identities.save(
-          .paired(
-            Identity(
-              place: .name("mac.example.net"), daemonPub: daemon.publicKey, deviceId: Self.device,
-              epoch: 1,
-              keys: keys)))
+        var identity = Identity(
+          place: .name("mac.example.net"), daemonPub: daemon.publicKey, deviceId: Self.device,
+          epoch: 1, keys: keys)
+        if scenario == .scene("back") { identity.auditN = Samples.auditBefore }
+        identities.save(.paired(identity))
       }
       client = Client(
         platform: Platform(

@@ -53086,7 +53086,7 @@ return errors === 0;
 }
 
 const checkRestoreView = validate1402;
-const schema419 = {"type":"object","additionalProperties":false,"required":["id","kind","setAt","restoredAt","auditN","seen","signIn","grants","automations","settings"],"properties":{"id":{"type":"integer","minimum":1,"maximum":9007199254740991},"kind":{"type":"string","enum":["restore","rollback"]},"setAt":{"$ref":"#/$defs/Millis"},"restoredAt":{"$ref":"#/$defs/Millis"},"auditN":{"type":"integer","minimum":0,"maximum":9007199254740991},"seen":{"type":"boolean"},"signIn":{"type":"array","items":{"$ref":"#/$defs/WaitingSignIn"}},"grants":{"type":"array","items":{"$ref":"#/$defs/GrantBody"}},"automations":{"type":"array","items":{"$ref":"#/$defs/WaitingAutomation"}},"settings":{"type":"array","items":{"$ref":"#/$defs/WaitingSetting"}}}};
+const schema419 = {"type":"object","additionalProperties":false,"required":["id","kind","setAt","restoredAt","auditN","seen","paused","signIn","grants","automations","settings"],"properties":{"id":{"type":"integer","minimum":1,"maximum":9007199254740991},"kind":{"type":"string","enum":["restore","rollback"]},"setAt":{"$ref":"#/$defs/Millis"},"restoredAt":{"$ref":"#/$defs/Millis"},"auditN":{"type":"integer","minimum":0,"maximum":9007199254740991},"seen":{"type":"boolean"},"paused":{"type":"boolean"},"signIn":{"type":"array","items":{"$ref":"#/$defs/WaitingSignIn"}},"grants":{"type":"array","items":{"$ref":"#/$defs/GrantBody"}},"automations":{"type":"array","items":{"$ref":"#/$defs/WaitingAutomation"}},"settings":{"type":"array","items":{"$ref":"#/$defs/WaitingSetting"}}}};
 
 function validate1402(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -53094,7 +53094,7 @@ let errors = 0;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if(((((((((((data.id === undefined) && (missing0 = "id")) || ((data.kind === undefined) && (missing0 = "kind"))) || ((data.setAt === undefined) && (missing0 = "setAt"))) || ((data.restoredAt === undefined) && (missing0 = "restoredAt"))) || ((data.auditN === undefined) && (missing0 = "auditN"))) || ((data.seen === undefined) && (missing0 = "seen"))) || ((data.signIn === undefined) && (missing0 = "signIn"))) || ((data.grants === undefined) && (missing0 = "grants"))) || ((data.automations === undefined) && (missing0 = "automations"))) || ((data.settings === undefined) && (missing0 = "settings"))){
+if((((((((((((data.id === undefined) && (missing0 = "id")) || ((data.kind === undefined) && (missing0 = "kind"))) || ((data.setAt === undefined) && (missing0 = "setAt"))) || ((data.restoredAt === undefined) && (missing0 = "restoredAt"))) || ((data.auditN === undefined) && (missing0 = "auditN"))) || ((data.seen === undefined) && (missing0 = "seen"))) || ((data.paused === undefined) && (missing0 = "paused"))) || ((data.signIn === undefined) && (missing0 = "signIn"))) || ((data.grants === undefined) && (missing0 = "grants"))) || ((data.automations === undefined) && (missing0 = "automations"))) || ((data.settings === undefined) && (missing0 = "settings"))){
 validate1402.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
@@ -53215,20 +53215,32 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.signIn !== undefined){
-let data6 = data.signIn;
+if(data.paused !== undefined){
 const _errs12 = errors;
-if(errors === _errs12){
-if(Array.isArray(data6)){
-var valid1 = true;
-const len0 = data6.length;
-for(let i0=0; i0<len0; i0++){
+if(typeof data.paused !== "boolean"){
+validate1402.errors = [{instancePath:instancePath+"/paused",schemaPath:"#/properties/paused/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs12 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.signIn !== undefined){
+let data7 = data.signIn;
 const _errs14 = errors;
-if(!(validate1396(data6[i0], {instancePath:instancePath+"/signIn/" + i0,parentData:data6,parentDataProperty:i0,rootData}))){
+if(errors === _errs14){
+if(Array.isArray(data7)){
+var valid1 = true;
+const len0 = data7.length;
+for(let i0=0; i0<len0; i0++){
+const _errs16 = errors;
+if(!(validate1396(data7[i0], {instancePath:instancePath+"/signIn/" + i0,parentData:data7,parentDataProperty:i0,rootData}))){
 vErrors = vErrors === null ? validate1396.errors : vErrors.concat(validate1396.errors);
 errors = vErrors.length;
 }
-var valid1 = _errs14 === errors;
+var valid1 = _errs16 === errors;
 if(!valid1){
 break;
 }
@@ -53239,26 +53251,26 @@ validate1402.errors = [{instancePath:instancePath+"/signIn",schemaPath:"#/proper
 return false;
 }
 }
-var valid0 = _errs12 === errors;
+var valid0 = _errs14 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.grants !== undefined){
-let data8 = data.grants;
-const _errs15 = errors;
-if(errors === _errs15){
-if(Array.isArray(data8)){
-var valid2 = true;
-const len1 = data8.length;
-for(let i1=0; i1<len1; i1++){
+let data9 = data.grants;
 const _errs17 = errors;
-if(!(validate108(data8[i1], {instancePath:instancePath+"/grants/" + i1,parentData:data8,parentDataProperty:i1,rootData}))){
+if(errors === _errs17){
+if(Array.isArray(data9)){
+var valid2 = true;
+const len1 = data9.length;
+for(let i1=0; i1<len1; i1++){
+const _errs19 = errors;
+if(!(validate108(data9[i1], {instancePath:instancePath+"/grants/" + i1,parentData:data9,parentDataProperty:i1,rootData}))){
 vErrors = vErrors === null ? validate108.errors : vErrors.concat(validate108.errors);
 errors = vErrors.length;
 }
-var valid2 = _errs17 === errors;
+var valid2 = _errs19 === errors;
 if(!valid2){
 break;
 }
@@ -53269,26 +53281,26 @@ validate1402.errors = [{instancePath:instancePath+"/grants",schemaPath:"#/proper
 return false;
 }
 }
-var valid0 = _errs15 === errors;
+var valid0 = _errs17 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.automations !== undefined){
-let data10 = data.automations;
-const _errs18 = errors;
-if(errors === _errs18){
-if(Array.isArray(data10)){
-var valid3 = true;
-const len2 = data10.length;
-for(let i2=0; i2<len2; i2++){
+let data11 = data.automations;
 const _errs20 = errors;
-if(!(validate1398(data10[i2], {instancePath:instancePath+"/automations/" + i2,parentData:data10,parentDataProperty:i2,rootData}))){
+if(errors === _errs20){
+if(Array.isArray(data11)){
+var valid3 = true;
+const len2 = data11.length;
+for(let i2=0; i2<len2; i2++){
+const _errs22 = errors;
+if(!(validate1398(data11[i2], {instancePath:instancePath+"/automations/" + i2,parentData:data11,parentDataProperty:i2,rootData}))){
 vErrors = vErrors === null ? validate1398.errors : vErrors.concat(validate1398.errors);
 errors = vErrors.length;
 }
-var valid3 = _errs20 === errors;
+var valid3 = _errs22 === errors;
 if(!valid3){
 break;
 }
@@ -53299,26 +53311,26 @@ validate1402.errors = [{instancePath:instancePath+"/automations",schemaPath:"#/p
 return false;
 }
 }
-var valid0 = _errs18 === errors;
+var valid0 = _errs20 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.settings !== undefined){
-let data12 = data.settings;
-const _errs21 = errors;
-if(errors === _errs21){
-if(Array.isArray(data12)){
-var valid4 = true;
-const len3 = data12.length;
-for(let i3=0; i3<len3; i3++){
+let data13 = data.settings;
 const _errs23 = errors;
-if(!(validate1401(data12[i3], {instancePath:instancePath+"/settings/" + i3,parentData:data12,parentDataProperty:i3,rootData}))){
+if(errors === _errs23){
+if(Array.isArray(data13)){
+var valid4 = true;
+const len3 = data13.length;
+for(let i3=0; i3<len3; i3++){
+const _errs25 = errors;
+if(!(validate1401(data13[i3], {instancePath:instancePath+"/settings/" + i3,parentData:data13,parentDataProperty:i3,rootData}))){
 vErrors = vErrors === null ? validate1401.errors : vErrors.concat(validate1401.errors);
 errors = vErrors.length;
 }
-var valid4 = _errs23 === errors;
+var valid4 = _errs25 === errors;
 if(!valid4){
 break;
 }
@@ -53329,10 +53341,11 @@ validate1402.errors = [{instancePath:instancePath+"/settings",schemaPath:"#/prop
 return false;
 }
 }
-var valid0 = _errs21 === errors;
+var valid0 = _errs23 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }

@@ -2562,7 +2562,7 @@ export interface WaitingSetting {
   value: Json;
 }
 
-/** The newest restore. id: its epoch. auditN: the last audit entry that came back; what a device saw above it is gone. The lists are drawn from the tables each time. */
+/** The newest restore. id: its epoch. auditN: the last audit entry that came back; what a device saw above it is gone. paused: nothing goes on yet; a device that paired since then hears it only here. The lists are drawn from the tables each time. */
 export interface RestoreView {
   id: number;
   kind: "restore" | "rollback";
@@ -2570,6 +2570,7 @@ export interface RestoreView {
   restoredAt: Millis;
   auditN: number;
   seen: boolean;
+  paused: boolean;
   signIn: WaitingSignIn[];
   grants: GrantBody[];
   automations: WaitingAutomation[];

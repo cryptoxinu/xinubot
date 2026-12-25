@@ -132,6 +132,7 @@ struct WorkspaceView: View {
     .task { await roster.follow() }
     .task { await rooms.follow() }
     .task { await stage.listen(to: workspace.notices) }
+    .task(id: workspace.link.isLive) { await PutBackSurface.openIfUnread(stage) }
     .modifier(HouseLayer(rooms: rooms, scanner: scanner))
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))
     .environment(rooms)

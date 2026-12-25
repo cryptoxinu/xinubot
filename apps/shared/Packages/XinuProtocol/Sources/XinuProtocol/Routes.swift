@@ -881,7 +881,7 @@ public struct WaitingSetting: Codable, Sendable, Equatable {
   }
 }
 
-/// The newest restore. id: its epoch. auditN: the last audit entry that came back; what a device saw above it is gone. The lists are drawn from the tables each time.
+/// The newest restore. id: its epoch. auditN: the last audit entry that came back; what a device saw above it is gone. paused: nothing goes on yet; a device that paired since then hears it only here. The lists are drawn from the tables each time.
 public struct RestoreView: Codable, Sendable, Equatable {
   public var id: Int
   public var kind: Kind
@@ -889,18 +889,20 @@ public struct RestoreView: Codable, Sendable, Equatable {
   public var restoredAt: Millis
   public var auditN: Int
   public var seen: Bool
+  public var paused: Bool
   public var signIn: [WaitingSignIn]
   public var grants: [GrantBody]
   public var automations: [WaitingAutomation]
   public var settings: [WaitingSetting]
 
-  public init(id: Int, kind: Kind, setAt: Millis, restoredAt: Millis, auditN: Int, seen: Bool, signIn: [WaitingSignIn], grants: [GrantBody], automations: [WaitingAutomation], settings: [WaitingSetting]) {
+  public init(id: Int, kind: Kind, setAt: Millis, restoredAt: Millis, auditN: Int, seen: Bool, paused: Bool, signIn: [WaitingSignIn], grants: [GrantBody], automations: [WaitingAutomation], settings: [WaitingSetting]) {
     self.id = id
     self.kind = kind
     self.setAt = setAt
     self.restoredAt = restoredAt
     self.auditN = auditN
     self.seen = seen
+    self.paused = paused
     self.signIn = signIn
     self.grants = grants
     self.automations = automations

@@ -613,7 +613,7 @@
       }
     },
     "RestoreView": {
-      "description": "The newest restore. id: its epoch. auditN: the last audit entry that came back; what a device saw above it is gone. The lists are drawn from the tables each time.",
+      "description": "The newest restore. id: its epoch. auditN: the last audit entry that came back; what a device saw above it is gone. paused: nothing goes on yet; a device that paired since then hears it only here. The lists are drawn from the tables each time.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -623,6 +623,7 @@
         "restoredAt",
         "auditN",
         "seen",
+        "paused",
         "signIn",
         "grants",
         "automations",
@@ -635,6 +636,7 @@
         "restoredAt": { "$ref": "common.json#/$defs/Millis" },
         "auditN": { "type": "integer", "minimum": 0 },
         "seen": { "type": "boolean" },
+        "paused": { "type": "boolean" },
         "signIn": { "type": "array", "items": { "$ref": "#/$defs/WaitingSignIn" } },
         "grants": { "type": "array", "items": { "$ref": "signing.json#/$defs/GrantBody" } },
         "automations": { "type": "array", "items": { "$ref": "#/$defs/WaitingAutomation" } },

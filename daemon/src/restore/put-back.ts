@@ -11,6 +11,7 @@ import { descriptorNamed, descriptorNow } from '../connections/registry.ts';
 import { lineOf, nameOf } from '../connections/words.ts';
 import { registerResumeGuard } from '../engine/registry.ts';
 import type { Reader } from '../engine/rows.ts';
+import { isPaused } from '../gateway/meta.ts';
 import type { Host } from '../host.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
 import { type RouteInput, mount } from '../routes.ts';
@@ -26,7 +27,7 @@ function viewOf(r: Reader): RestoreView | null {
   if (last === undefined) return null;
   return {
     ...{ id: last.epoch, kind: last.kind, setAt: last.setAt, restoredAt: last.at, auditN: last.auditN },
-    seen: last.seen !== undefined,
+    ...{ seen: last.seen !== undefined, paused: isPaused(r) },
     signIn: allRows(r)
       .filter((a) => isRoot(a) && a.state === 'needs_sign_in' && !isUnfinished(a))
       .map((a) => ({
