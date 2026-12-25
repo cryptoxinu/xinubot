@@ -5984,7 +5984,8 @@ nothing pretends.
 | A rule that could not be sure of his arrival | "[Rule] did not unlock: I could not be sure it was you." |
 | "Never" on a part | "You set [name] to Never. Only your own tap opens it." |
 | Outside the limits | "[Name] is set to stay between 16° and 25°. Set 28° once?" |
-| A pairing code that is wrong or old | "That code did not work. Open pairing mode again; a code lasts 15 minutes." |
+| A pairing code that every device asked refuses | "That code did not work. Open pairing mode again; a code lasts 15 minutes." |
+| No device answers in time, also because the code is old | "The device did not answer in time. Open pairing mode again; a code lasts 15 minutes." |
 | No free place on the device | "This device has no room for one more controller. Remove one in its own settings." |
 | A device on Thread with no border router | "[Name] speaks Thread, and nothing in your home passes Thread on. An Apple TV, a HomePod or a hub of its maker would." |
 | A Bluetooth-only device before L92f | "Add [name] to Apple Home or its maker's app first. I take it from there." |
