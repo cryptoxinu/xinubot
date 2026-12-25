@@ -10,6 +10,8 @@ import { signedOffice } from './unsign/office.ts';
 
 /** Up to here a file is looked through for signatures by hand each time that it is read. Digital ones are always told. */
 const [MOST_PAGES, MOST_BYTES, MOST_MS] = [50, 5_000_000, 5_000];
+/** A larger PDF is not opened a second time for this, as reading it must not end for want of memory. */
+const MOST_OF_PDF = 20_000_000;
 const cpuMs = (): number => {
   const { user, system } = process.cpuUsage();
   return (user + system) / 1000;
@@ -25,6 +27,7 @@ export function officeSigned(bytes: Buffer): string[] {
 export async function pdfSigned(bytes: Buffer, pages: number): Promise<string[]> {
   // What a signature covers is written into the file as it is, whatever else is packed.
   const isDigital = bytes.includes('/ByteRange');
+  if (bytes.length > MOST_OF_PDF) return isDigital ? [DIGITAL_ONLY] : [];
   if (!isDigital && pages > MOST_PAGES) return [];
   const until = cpuMs() + MOST_MS;
   let looked = 0;

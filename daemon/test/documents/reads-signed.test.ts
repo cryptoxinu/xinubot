@@ -59,3 +59,17 @@ test('read.signed: a Word file and a workbook say it too, with the day', async (
   assert.match(await mapOf(signedBy(book, cert)), signed);
   assert.equal(await mapOf(book), '');
 });
+test('read.signed: a very large PDF is not opened again for it, and only a digital signature is told', async (t) => {
+  const fat = async (more: Buffer): Promise<string> => {
+    // What stands before the end of the file and belongs to no object is passed over.
+    const at = more.lastIndexOf('startxref');
+    const filler = Buffer.alloc(20_000_000, '% nothing\n');
+    return notes(Buffer.concat([more.subarray(0, at), filler, more.subarray(at)]));
+  };
+  const drawn = await asks(captions, {}, (pdf) => void over(pdf, 'Ink', placeOf(2)));
+  assert.doesNotMatch(await fat(drawn), /signature|signed/);
+  assert.match(
+    await fat(await signedForm(signer(t), { as: 'person' })),
+    /holds a digital signature, and who has signed could not be read/,
+  );
+});
