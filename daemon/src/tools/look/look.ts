@@ -11,7 +11,7 @@ import { XinuError } from '../../errors.ts';
 import type { ModelClient, ModelRef } from '../../models/types.ts';
 import type { PictureDesk } from '../../pictures/desk.ts';
 import type { PictureIndex } from '../../pictures/index.ts';
-import { HINT_CHARS, VAULT, faultOf, isBare, isEnough, secretsOf } from '../../pictures/note.ts';
+import { VAULT, faultOf, isBare, isEnough, secretsOf } from '../../pictures/note.ts';
 import { lookedAt, parted } from '../../pictures/reader.ts';
 import { type PictureRows, asData } from '../../pictures/rows.ts';
 import { PAGE_QUESTION, type Scan, pagesOf, readScan } from '../../pictures/scan.ts';
@@ -97,19 +97,16 @@ export function lookTool(p: LookParts): Tool {
     const page = args.page ?? 0;
     const note = await p.desk.within(WAIT_MS, blob, page, 'words');
     if (note === null || (!note.careful && note.hides.length === 0))
-      return answer(
-        {
-          error: 'timeout: this Mac is busy, so it is not read yet. Try again later',
-          ...(note === null || note.text === '' ? {} : { unsure: headOf(note.text, HINT_CHARS) }),
-        },
-        true,
-      );
+      return answer({ error: 'timeout: this Mac is busy, so it is not read yet. Try again later' }, true);
     if (note.fault !== undefined) return answer({ error: `${note.fault}: ${faultOf(note)}` }, true);
     if (note.pages !== undefined && page > note.pages)
       throw new XinuError('not_found', `the file has ${note.pages} pages`);
     const words: Looked = { text: headOf(note.text, TEXT_CHARS), readBy: 'code on this Mac', note: true };
     if (note.hides.length > 0)
-      return answer({ ...words, withheld: `It shows ${secretsOf(note)}, so no model may see it. ${VAULT}` });
+      return answer({
+        ...(note.careful ? words : {}),
+        withheld: `It shows ${secretsOf(note)}, so no model may see it. ${VAULT}`,
+      });
     if (args.question === undefined && isEnough(note)) return answer({ ...words });
     const got = await byModel(at, [{ page, note }], args.question ?? QUESTION);
     if ('none' in got) return answer({ ...words, notLookedAt: got.none });

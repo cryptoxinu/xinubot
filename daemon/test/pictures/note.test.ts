@@ -32,8 +32,10 @@ test('note.text: a name cannot end the frame, long words are cut, and unsure one
   assert.match(said, /more characters: `look` gives them/);
   assert.ok(said.length < 7_000);
   assert.match(noteText(BLOB, null, ref), /not read yet.*do not guess/);
-  const hint = noteText(BLOB, note({ careful: false, text: 'HARB0UR ' }), ref);
-  assert.match(hint, /not read yet.*do not guess.*unsure and others are missing.*HARB0UR/s);
+  const quick = { careful: false, text: '4111  EXP12128\n1111  CVV123' };
+  assert.match(noteText(BLOB, note(quick), ref), /not read yet.*do not guess/);
+  for (const hides of [[], ['password' as const]])
+    assert.doesNotMatch(noteText(BLOB, note({ ...quick, hides }), ref), /4111|1111|12128/);
   assert.match(
     noteText(BLOB, note({ hides: ['password', 'card_number'] }), ref),
     /a password and the number of a card/,

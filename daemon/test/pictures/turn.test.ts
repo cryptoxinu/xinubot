@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { uses } from '../documents/support/talk.ts';
+import { calls, then, uses } from '../documents/support/talk.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { REAL, copied, page } from './support/eyes.ts';
 import { SEER, answers, leftOver, pictureDaemon, saidIn } from './support/whole.ts';
@@ -121,17 +121,23 @@ test('pictures.secret: a card, a password and a key as the reader of the system 
 });
 
 test('pictures.careful: a picture that only the quick reader has read is said to be unread, and none of it leaves until the other has', async (t) => {
-  const d = await pictureDaemon(t, [answers('Not read yet.'), answers('That is a card.')]);
-  const shown = { text: 'ACME', coverage: 4, careful: false };
+  const look = then((all) =>
+    calls('look', { op: 'at', file: /file ([0-9a-f]{64})/.exec(all)?.[1] ?? '', question: 'Which number?' }),
+  );
+  const d = await pictureDaemon(t, [look, answers('Not read yet.'), answers('That is a card.')]);
+  // As the quick reader gives the card `card_beside`: no secret in it, but most of the number.
+  const shown = { text: 'ACME BANK\n4111  EXP12128\n1111  CVV123\n1111\n1112', coverage: 4, careful: false };
   const { bytes, blob } = d.eyes.picture(shown);
   await d.shows(await d.thread(), 'What is it?', { bytes, name: 'card.png' });
-  assert.match(saidIn(d.script.seen[0]), /card\.png.*not read yet.*unsure.*ACME/s);
+  assert.match(saidIn(d.script.seen[0]), /card\.png.*not read yet/s);
+  assert.match(saidIn(d.script.seen[1]), /timeout: this Mac is busy, so it is not read yet/);
+  for (const s of d.script.seen) assert.doesNotMatch(saidIn(s), /ACME|EXP12128|CVV123/);
   assert.ok(!d.eyes.calls.some((c) => c.startsWith('convert')));
   await assert.rejects(d.host.port('pictures').open(blob), { code: 'policy_blocked' });
   Object.assign(shown, { text: 'ACME BANK\n4111  1111  1111  1111', careful: true });
   await d.shows(await d.thread(), 'And now?', { bytes, name: 'card.png' });
-  assert.match(saidIn(d.script.seen[1]), /it shows the number of a card, so no model gets to see it/);
-  assert.deepEqual(d.pixels(), [[], []]);
+  assert.match(saidIn(d.script.seen[2]), /it shows the number of a card, so no model gets to see it/);
+  assert.deepEqual(d.pixels(), [[], [], []]);
 });
 
 test('pictures.many: what is more than one request holds is looked at before it, each picture once', async (t) => {

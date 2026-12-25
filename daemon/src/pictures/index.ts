@@ -1,4 +1,5 @@
 import type { EntryIndex, FilesPlace, PlaceItem } from '../documents/index.ts';
+import { finderOf } from '../memory/purge/texts.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { asData, type PictureRef, type PictureRows } from './rows.ts';
@@ -89,12 +90,12 @@ export class PictureIndex {
         name: 'picture_refs.name picture_refs.description blob_notes.text blob_notes.taken_at',
         ids: ['pic_'],
       },
-      find: (text) =>
-        Promise.resolve(
-          refs(idsOf(all('SELECT id FROM picture_refs')))
-            .filter((ref) => wordsOf(ref).toLowerCase().includes(text.toLowerCase()))
-            .map(itemOf),
-        ),
+      // Whole words, and none that is too short to mean something, as the memory looks through its own places.
+      find: (text) => {
+        const at = finderOf([text]);
+        const known = refs(idsOf(all('SELECT id FROM picture_refs')));
+        return Promise.resolve(known.filter((ref) => at(wordsOf(ref)) !== null).map(itemOf));
+      },
       read: (ids) => Promise.resolve(refs(ids).map((ref) => ({ item: itemOf(ref), text: wordsOf(ref) }))),
       remove: (ids) => {
         store().tx((t) => rows.remove(t, ids, (id) => this.drop(t, id)));

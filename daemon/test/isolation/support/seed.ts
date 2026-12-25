@@ -184,6 +184,20 @@ export function filesIn(folder: string): string[] {
     .map((f) => join(f.parentPath, f.name));
 }
 
+/** Reads a file of the list. One of a process is gone with it, maybe since the list was made. */
+export function whileThere<T>(read: () => T, gone: T): T {
+  try {
+    return read();
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return gone;
+    throw e;
+  }
+}
+
+/** What a file of the list holds; a link or a socket holds nothing. */
+export const heldIn = (path: string): string | Buffer =>
+  whileThere(() => (lstatSync(path).isFile() ? readFileSync(path) : ''), '');
+
 /** Where a mark really is: read from the disk, so that no list of what was meant to be seeded can be wrong. */
 export function found(
   i: Installation,
@@ -202,7 +216,7 @@ export function found(
   for (const path of filesIn(i.dir.root)) {
     const name = relative(i.dir.root, path);
     const place = Object.keys(inv.paths).find((p) => name === pathOf(p) || name.startsWith(`${pathOf(p)}/`));
-    const held = lstatSync(path).isFile() ? readFileSync(path) : '';
+    const held = heldIn(path);
     const marks = count(held, mark) + count(name, mark);
     if (marks > 0) add('file', place ?? name, marks);
   }

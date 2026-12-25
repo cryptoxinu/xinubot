@@ -285,6 +285,22 @@ export const PATTERNS: readonly Pattern[] = [
   ...CODE_PATTERNS,
 ];
 
+/** All that an `accept` calls and reads, so that a verdict can say by which rules it was reached (`pictures/secrets.ts`). */
+export const PATTERN_PARTS = {
+  ...{
+    hasDigitOrSign,
+    isNoPhrase,
+    looksRandom,
+    isPhrase,
+    isOpaque,
+    isMixed,
+    NO_VALUE,
+    isValue,
+    ABOUT_A_VALUE,
+  },
+  ...{ isCall, isReference, isPassword, UUID, CARD_WORD, isCard, OTHER_TOKEN, TO_ADDRESS },
+};
+
 interface SecretName {
   name: RegExp;
   kind: RedactKind;

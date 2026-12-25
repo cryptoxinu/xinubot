@@ -13,7 +13,7 @@ import { sizes } from './database.ts';
 import type { Installation } from './installation.ts';
 import { count } from './marks.ts';
 import { type Read, inventory, pathOf } from './places.ts';
-import { filesIn, found } from './seed.ts';
+import { filesIn, found, whileThere } from './seed.ts';
 
 /**
  * The routes that ask for no device key. Each says what a stranger may be told, so that a new one is judged by somebody
@@ -237,16 +237,20 @@ export function sweepFiles(other: Installation, inv = inventory()): Read[] {
   const { root } = other.dir;
   const look = (path: string, name: string): Read => {
     const place = { kind: 'file', name };
-    if (!existsSync(path)) return { place, opened: false, marks: 0, how: 'nothing is there' };
-    const opened = openToOthers(path, root);
-    const isFile = statSync(path).isFile();
-    const marks = opened ? count(isFile ? readFileSync(path) : readdirSync(path).join(' '), other.mark) : 0;
-    return { place, opened, marks, how: 'as another account' };
+    const read = (): Read => {
+      const opened = openToOthers(path, root);
+      const isFile = statSync(path).isFile();
+      const marks = opened ? count(isFile ? readFileSync(path) : readdirSync(path).join(' '), other.mark) : 0;
+      return { place, opened, marks, how: 'as another account' };
+    };
+    return whileThere(read, { place, opened: false, marks: 0, how: 'nothing is there' });
   };
   const named = Object.keys(inv.paths).map((p) => look(join(root, pathOf(p)), p));
   const all = filesIn(root).map((path) => look(path, relative(root, path)));
   const links = filesIn(root)
-    .filter((path) => lstatSync(path).isSymbolicLink() && !readlinkSync(path).startsWith(root))
+    .filter((path) =>
+      whileThere(() => lstatSync(path).isSymbolicLink() && !readlinkSync(path).startsWith(root), false),
+    )
     .map((path) => ({ ...look(path, relative(root, path)), opened: true, how: 'a link that leads out' }));
   return [...named, ...all.filter((r) => r.opened), ...links];
 }
