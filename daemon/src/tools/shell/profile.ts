@@ -48,6 +48,19 @@ const KEPT_SIGNALS = ['SIGSTOP', 'SIGTSTP', 'SIGTTIN', 'SIGTTOU', 'SIGCONT'];
 const KEPT_CALLS = ['setsid', 'setpgid', 'shmget', 'semget', 'msgget'];
 const DEVICES = ['/dev/null', '/dev/zero', '/dev/random', '/dev/urandom'];
 
+/**
+ * The arguments and the environment of other programs can hold keys. The system hands them out when either of two rules
+ * lets it, the one for the name of the question or the one for the process, so both must refuse. `(deny default)` says
+ * nothing of `process-info`, and `(target others)` leaves out whoever shares the process group: a program that the
+ * daemon starts without a group of its own would read the daemon. `same-sandbox` is this one job: another with the same
+ * rules is not in it. They come after a rule that allows `sysctl-read`.
+ */
+export const ONLY_OWN_PROCESSES = [
+  '(deny sysctl-read (sysctl-name-prefix "kern.proc"))',
+  '(deny process-info*)',
+  '(allow process-info* (target same-sandbox))',
+];
+
 const quoted = (path: string): string => `"${path.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
 const each = (kind: 'literal' | 'subpath' | 'path-ancestors', paths: readonly string[]): string =>
   paths.map((p) => `(${kind} ${quoted(p)})`).join(' ');
@@ -78,10 +91,7 @@ export function profile(r: Reach, { developer, runtime = null, mark, proxy }: Gi
     '(deny default)',
     '(allow process-fork)',
     '(allow sysctl-read)',
-    // The arguments and the environment of the owner's other programs can hold keys.
-    '(deny sysctl-read (sysctl-name-prefix "kern.proc"))',
-    '(deny process-info* (target others))',
-    '(allow process-info* (target self))',
+    ...ONLY_OWN_PROCESSES,
     // The sockets and connections of all programs, and which of them uses which device.
     '(deny sysctl-read (sysctl-name-prefix "net."))',
     // The list of the Mac's own network interfaces, which programs ask for as they start.
