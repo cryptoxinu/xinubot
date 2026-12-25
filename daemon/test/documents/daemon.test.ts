@@ -362,7 +362,9 @@ test(
     writeFileSync(join(jobs, 'left', 'input'), ORDERS);
 
     const port = await freePort();
-    const p = program(t, root, port, { main: join(built, 'xinud.mjs') });
+    // A model server on a port of this Mac gets public data only, and the file of an owner is none.
+    const flags = ['--import', new URL('../support/vendor-here.ts', import.meta.url).href];
+    const p = program(t, root, port, { main: join(built, 'xinud.mjs'), flags });
     p.helper.secrets.set(KEY, 'a-key-of-the-test');
     p.helper.memory.trust(owner);
     await p.says('"step":"work"');
@@ -386,7 +388,8 @@ test(
       for (;;) {
         const now = (await all()).filter((x) => x !== '');
         if (now.length >= n) return now.join('|');
-        if (performance.now() > end) assert.fail(p.lines.slice(-10).join('\n'));
+        if (performance.now() > end)
+          assert.fail(p.lines.filter((l) => !l.includes('gateway.request')).join('\n'));
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
     };
