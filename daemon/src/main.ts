@@ -26,8 +26,12 @@ function dataFolder(given: string | undefined): string {
 /** Another program holds something, so nothing is wrong with this one and a later start can succeed. */
 const BUSY = ['port_taken', 'writer_taken'];
 
-/** Set by Xinu Host from its own settings: the port, and the name of this Mac on the private network. */
-function addressOf(o: { port?: string | undefined; name?: string | undefined }): Address {
+/**
+ * Set by Xinu Host from its own settings. A release that is given no port opens none: the sockets in its data folder
+ * are the way in then (R-351).
+ */
+function addressOf(o: { port?: string | undefined; name?: string | undefined }): Address | null {
+  if (BUILD_KIND === 'release' && o.port === undefined && o.name === undefined) return null;
   const port = o.port === undefined ? PORT : Number(o.port);
   if (!Number.isInteger(port) || port < 1 || port > 65_535)
     throw new XinuError('invalid_argument', '--port takes a number from 1 to 65535');

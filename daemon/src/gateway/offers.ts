@@ -6,6 +6,7 @@ import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
 import type { Device, Devices } from './devices.ts';
+import { isLinkKey } from './link.ts';
 import { readMeta, writeMeta } from './meta.ts';
 
 const OFFER_MS = 120_000;
@@ -51,6 +52,7 @@ export class Offers {
     return {
       ...{ v: 1, offerId: b.offerId, name: b.name, kind: b.deviceKind, signPub: b.signPub },
       ...(b.approvePub === undefined ? {} : { approvePub: b.approvePub }),
+      ...(b.linkPub === undefined ? {} : { linkPub: b.linkPub }),
       ...{ hostInstalled: b.hostInstalled, issuedAt: b.offerIssuedAt, expiresAt: b.offerExpiresAt, proof },
     };
   }
@@ -83,6 +85,10 @@ export class Offers {
     }
     const existed = there !== null && !there.revoked;
     const deviceId = existed ? there.id : this.#newId();
+    if (o.linkPub !== undefined) {
+      if (!isLinkKey(o.linkPub)) throw new XinuError('invalid_argument', 'that is no link key');
+      this.#devices.refuseLinkKey(r, o.linkPub, deviceId);
+    }
     if (o.approvePub === undefined) return { offer: o, deviceId, signKeyId, existed };
     const approveKeyId = keyIdOf(o.approvePub);
     if (!isPublicKey(o.approvePub) || o.approvePub === o.signPub) {

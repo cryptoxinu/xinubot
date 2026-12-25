@@ -20,6 +20,8 @@ public actor SyncEngine {
   private static let snapshotTries = 3
   /// How long a tap waits for a connection that is just coming back.
   private static let tapPatience: Duration = .seconds(15)
+  /// The page of a network can be done with at any moment (R-359).
+  private static let signInPause: Duration = .seconds(3)
 
   let store: Store
   private(set) var daemon: Daemon
@@ -152,9 +154,11 @@ public actor SyncEngine {
   private func reason(_ error: any Error) -> any Error {
     // The system also calls a request cancelled when only its connection was closed.
     guard error is TransportError || error is CancellationError else { return error }
+    if case TransportError.notListed = error { return error }
     return switch daemon.transport.path {
     case .noInternet: TransportError.noInternet
-    case .unreachable: TransportError.hostSilent
+    case .signInPage: TransportError.signInPage
+    case .unreachable: TransportError.unreachable
     case .open: error as? TransportError ?? .hostSilent
     }
   }
@@ -164,6 +168,7 @@ public actor SyncEngine {
     var clocks = 0
     var began = ContinuousClock.now
     var pauses = Pauses.connecting
+    daemon.transport.woke()
     while !Task.isCancelled {
       if failures == 0 { began = .now }
       var liveSince: ContinuousClock.Instant?
@@ -182,7 +187,8 @@ public actor SyncEngine {
         failures += 1
         let error = reason(error)
         let isEarly = failures < Self.quietTries && began.duration(to: .now) < Self.quietTime
-        if Self.mayPass(error), isEarly, error as? TransportError != .noInternet || failures == 1 {
+        let isOffline = [.noInternet, .signInPage].contains(error as? TransportError)
+        if Self.mayPass(error), isEarly, !isOffline || failures == 1 {
           // What was said last stays until there is something new to say.
           if current.isLive { set(.connecting) }
         } else if await report(error) {
@@ -198,13 +204,16 @@ public actor SyncEngine {
       let isFirst = pauses.isFirst
       let pause = pauses.next()
       // What is missing is read at once, but only the first time.
-      if !(readsAgain && isFirst) { await rest(pause) }
+      if !(readsAgain && isFirst) {
+        await rest(current == .signInPage ? min(pause, Self.signInPause) : pause)
+      }
     }
   }
 
   /// Whether the next try can go well without anybody doing something.
   private static func mayPass(_ error: any Error) -> Bool {
     switch error {
+    case TransportError.notListed: false
     case is TransportError, DaemonError.down: true
     case DaemonError.unsigned(let body): body.tooOld == nil
     default: false
@@ -236,6 +245,16 @@ public actor SyncEngine {
   private func report(_ error: any Error) async -> Bool {
     switch error {
     case TransportError.noInternet: set(.noInternet)
+    case TransportError.signInPage: set(.signInPage)
+    case TransportError.unreachable: set(.unreachable)
+    case TransportError.notListed(let word):
+      guard let word, daemon.isGone(word) else {
+        set(.notListed)
+        return false
+      }
+      set(.revoked)
+      await onRevoked()
+      return true
     case TransportError.hostSilent, TransportError.closed:
       let last = try? await store.link().lastContact
       set(.hostSilent(last.map(Date.init(millis:)) ?? .distantPast))
@@ -605,8 +624,11 @@ public actor SyncEngine {
   /// Without the bytes here the daemon has them already: the text came from another device.
   func upload(_ blobs: [Sha256]) async throws {
     for blob in blobs {
-      guard let data = store.file(blob) else { continue }
-      _ = try await daemon.send("POST", "/blobs", data, type: "application/octet-stream")
+      if let file = store.place(of: blob) {
+        try await daemon.upload(file.url, size: file.size, digest: blob)
+      } else if let data = store.file(blob) {
+        _ = try await daemon.send("POST", "/blobs", data, type: "application/octet-stream")
+      }
     }
   }
 
@@ -619,10 +641,16 @@ public actor SyncEngine {
   }
 
   /// What a screen asks for. It goes over the same live, verified link as everything else, or not at all.
-  func read(_ path: String, isUnasked: Bool = false) async throws -> Data {
+  func read(_ path: String) async throws -> Data {
     guard isProven, takes("GET \(path)") else { throw TransportError.hostSilent }
+    return try await daemon.send("GET", path)
+  }
+
+  /// The same for a file, which goes to the disk as it comes. Gives the digest of its bytes.
+  func fetch(_ path: String, to file: BodyFile, isUnasked: Bool) async throws -> Sha256 {
+    guard isLive else { throw TransportError.hostSilent }
     let limit = daemon.transport.isCostly ? Self.largestUnaskedCostly : Self.largestUnasked
-    return try await daemon.send("GET", path, atMost: isUnasked ? limit : nil)
+    return try await daemon.fetch(path, to: file, atMost: isUnasked ? limit : nil)
   }
 
   /// What is loaded without a tap of the owner, in bytes: over Wi-Fi, and where each byte costs something.

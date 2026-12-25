@@ -27,6 +27,9 @@ public final class HelperService: Sendable {
     /// Nil in a build that cannot be updated from elsewhere.
     public var updates: UpdateDesk?
     public var files: OwnerFiles
+    /// The link of this Mac: who may call, and what a code says of the way here.
+    public var admit: @Sendable (LinkAdmitParams) async -> Void
+    public var place: @Sendable () throws -> LinkPlace?
 
     public init(
       state: StateBox, secrets: Secrets, mac: any MacFacts, sleep: any SleepBlocking,
@@ -34,7 +37,9 @@ public final class HelperService: Sendable {
       clock: any HostClock, appVersion: String, posture: @escaping @Sendable () -> [PostureCheck],
       dates: @escaping @Sendable () -> [DateRow], wantsEnclave: Bool,
       handlers: [String: any NamespaceHandling] = [:], files: OwnerFiles = OwnerFiles(),
-      updates: UpdateDesk? = nil
+      updates: UpdateDesk? = nil,
+      admit: @escaping @Sendable (LinkAdmitParams) async -> Void = { _ in },
+      place: @escaping @Sendable () throws -> LinkPlace? = { nil }
     ) {
       self.state = state
       self.secrets = secrets
@@ -51,6 +56,8 @@ public final class HelperService: Sendable {
       self.handlers = handlers
       self.updates = updates
       self.files = files
+      self.admit = admit
+      self.place = place
     }
   }
 
@@ -79,7 +86,7 @@ public final class HelperService: Sendable {
     policy = PolicyRules(state: parts.state)
     pairing = PairingDesk(
       state: parts.state, secrets: parts.secrets, prompts: parts.prompts, clock: parts.clock,
-      wantsEnclave: parts.wantsEnclave, isLocked: isLocked)
+      wantsEnclave: parts.wantsEnclave, place: parts.place, isLocked: isLocked)
     offers = OfferDesk(
       state: parts.state, secrets: parts.secrets, prompts: parts.prompts, clock: parts.clock,
       isLocked: isLocked)
@@ -271,6 +278,9 @@ final class HelperSession: Sendable {
       let p = try fromJSON(DeviceRevokedParams.self, params)
       try service.enrolment.deviceRevoked(p.deviceId, keyIds: p.keyIds)
       return .object(["removed": .bool(true)])
+    case .systemLinkAdmit:
+      await parts.admit(try fromJSON(LinkAdmitParams.self, params))
+      return .object(["ok": .bool(true)])
     case .systemKeyRetired:
       let p = try fromJSON(KeyRetiredParams.self, params)
       try service.enrolment.keyRetired(p.keyId, activates: p.activates)

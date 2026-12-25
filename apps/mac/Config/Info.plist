@@ -28,6 +28,8 @@
 	<string>Xinu Bot reads your calendar and adds the events you ask for.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>Xinu Bot looks up the people you name.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Your devices reach this Mac directly when they are in the same network. Without this they go through a relay.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>Xinu Bot reads your reminders and adds the ones you ask for.</string>
 	<key>XinuAgentLabel</key>

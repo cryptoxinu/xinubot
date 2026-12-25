@@ -8,13 +8,16 @@ let package = Package(
   dependencies: [
     .package(path: "../HelperCore"), .package(path: "../Placer"),
     .package(path: "../../../shared/Packages/XinuProtocol"),
+    .package(path: "../../../shared/Packages/XinuLink"),
   ],
   targets: [
     .target(
       name: "DaemonHost",
       dependencies: [
         .product(name: "HelperCore", package: "HelperCore"),
+        .product(name: "LinkCore", package: "XinuLink"),
         .product(name: "XinuProtocol", package: "XinuProtocol"),
+        .product(name: "XinuSigning", package: "XinuProtocol"),
       ],
       path: "Sources"),
     .testTarget(
@@ -22,6 +25,8 @@ let package = Package(
       dependencies: [
         "DaemonHost", .product(name: "HelperTestSupport", package: "HelperCore"),
         .product(name: "Placer", package: "Placer"),
+        .product(name: "LinkCore", package: "XinuLink"),
+        .product(name: "XinuSigning", package: "XinuProtocol"),
       ],
       path: "Tests"),
   ]

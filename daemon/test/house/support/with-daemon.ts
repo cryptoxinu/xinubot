@@ -26,8 +26,11 @@ export async function withHouse(
   let end = (): Promise<void> => Promise.resolve();
   // Before the data folder goes, into which the program writes last what it knows.
   t.after(async () => {
-    await end();
-    await home.close();
+    try {
+      await end();
+    } finally {
+      await home.close();
+    }
   });
   const d = await wholeDaemon(t, turns);
   end = () => d.host.port('house').end();

@@ -11,8 +11,12 @@ import {
   StorageService,
 } from '@matter/general';
 import { Endpoint, type EndpointType, ServerNode } from '@matter/node';
+import { ManualPairingCodeCodec } from '@matter/types';
 import type { Hub } from './hub.ts';
 import { DeviceNetwork, type Manners } from './net.ts';
+
+/** So many values has the part of a device's number that is in its eleven digits. */
+const SHORT_NUMBERS = 16;
 
 export type Memory = Map<string, MemoryStorageDriver>;
 
@@ -25,9 +29,18 @@ export class MatterDevice {
   /** What it has in its own memory: who controls it, and what it is set to. */
   readonly memory: Memory;
   readonly #children = new Map<string, Endpoint>();
+  readonly #nth: number;
 
-  private constructor(o: { name: string; manners: Manners; node: ServerNode; host: string; memory: Memory }) {
+  private constructor(o: {
+    name: string;
+    nth: number;
+    manners: Manners;
+    node: ServerNode;
+    host: string;
+    memory: Memory;
+  }) {
     this.name = o.name;
+    this.#nth = o.nth;
     this.manners = o.manners;
     this.node = o.node;
     this.host = o.host;
@@ -81,7 +94,7 @@ export class MatterDevice {
       },
     });
     return new MatterDevice({
-      name: o.name,
+      ...{ name: o.name, nth },
       manners,
       node,
       ...{ host: `${mac.replaceAll(':', '').toUpperCase()}0000`, memory: spaces },
@@ -106,9 +119,18 @@ export class MatterDevice {
   is(cluster: string, id = 'main'): Readonly<Record<string, unknown>> {
     return this.endpoint(id).stateOf(cluster);
   }
-  /** The eleven digits on its label. */
+  /** The eleven digits on its label. They tell sixteen devices apart, so a later one of the house has only its square. */
   get code(): string {
+    if (this.#nth > SHORT_NUMBERS) throw new Error('eleven digits would name two devices: use its square');
     return this.node.state.commissioning.pairingCodes.manualPairingCode;
+  }
+  /** Eleven digits that name this device and carry the secret of another: what it refuses itself. */
+  codeWith(other: MatterDevice): string {
+    const { discriminator } = this.node.state.commissioning;
+    return ManualPairingCodeCodec.encode({
+      discriminator,
+      passcode: other.node.state.commissioning.passcode,
+    });
   }
   get square(): string {
     return this.node.state.commissioning.pairingCodes.qrPairingCode;

@@ -32,7 +32,8 @@ export interface Outside {
 
 export interface ProgramOptions {
   dir: DataDir;
-  address: Address;
+  /** Null: no port at all, only the sockets in the data folder (R-351). */
+  address: Address | null;
   /** It has fallen five times, and only says so (R-542). */
   rescue?: boolean;
   /** Only the program of the evals gives these two: a clock that it can move, and parts beside those that ship. */
@@ -112,7 +113,7 @@ export async function runProgram(o: ProgramOptions): Promise<void> {
       steps: {
         guard: async () => {
           if (BUILD_KIND === 'release') checkRuntime(process);
-          await checkPort(address.port);
+          if (address !== null) await checkPort(address.port);
           useOwnTemp(rescueDir(own.root));
         },
         ...{ helper, serve },
@@ -134,7 +135,7 @@ export async function runProgram(o: ProgramOptions): Promise<void> {
     steps: {
       guard: async () => {
         if (BUILD_KIND === 'release') checkRuntime(process);
-        await checkPort(address.port);
+        if (address !== null) await checkPort(address.port);
         openDataDir(own.root);
         useOwnTemp(own);
       },

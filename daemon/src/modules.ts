@@ -1,9 +1,11 @@
+import { join } from 'node:path';
 import { backupModule } from './backup/module.ts';
 import { botsModule } from './bots/module.ts';
 import { BUILD_KIND } from './build-info.ts';
 import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
-import { type Address, loopback } from './gateway/loopback.ts';
+import { waysIn } from './gateway/link.ts';
+import type { Address } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import type { ModuleEntry } from './host.ts';
@@ -41,7 +43,8 @@ import type { Health } from './works.ts';
 export const modules = (o: {
   dir: DataDir;
   redactor: Redactor;
-  address: Address;
+  /** The port of this Mac, or null: then only the sockets lead here. */
+  address: Address | null;
   link: () => HelperLink;
   shutdown: () => void;
   parts: () => Health[];
@@ -111,7 +114,9 @@ export const modules = (o: {
     },
     {
       module: gatewayModule({
-        ...{ listener: loopback(o.address), release: BUILD_KIND === 'release' },
+        // The link looks for its socket in the data folder itself, also while the rest works on a copy of it.
+        listener: waysIn({ run: join(o.waits?.root ?? o.dir.root, 'run'), address: o.address }),
+        release: BUILD_KIND === 'release',
         ...(o.waits === undefined ? {} : { only: { routes: OPEN_WHILE_WAITING, why: waitsForWord } }),
       }),
     },
@@ -133,7 +138,7 @@ export const rescueModules = (o: {
   root: string;
   dir: DataDir;
   redactor: Redactor;
-  address: Address;
+  address: Address | null;
   link: () => HelperLink;
   shutdown: () => void;
   parts: () => Health[];
@@ -143,7 +148,10 @@ export const rescueModules = (o: {
   { module: rescueModule({ root: o.root, version: () => o.link().health.appVersion }), whenPaused: true },
   {
     module: gatewayModule({
-      ...{ listener: loopback(o.address), release: BUILD_KIND === 'release' },
+      ...{
+        listener: waysIn({ run: join(o.root, 'run'), address: o.address }),
+        release: BUILD_KIND === 'release',
+      },
       only: { routes: OPEN_IN_RESCUE, why: inRescue },
     }),
     whenPaused: true,

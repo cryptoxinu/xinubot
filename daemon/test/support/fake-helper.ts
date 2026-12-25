@@ -88,6 +88,10 @@ export class Gone extends Error {
 export class FakeHelper {
   /** Every call that arrived, refused ones included. Of one for the vault only its name, as its values stay nowhere. */
   readonly calls: { method: string; params: Json }[] = [];
+  /** Who may call over the link, as the daemon said it last. */
+  admitted: HelperParams['system.link_admit'] | null = null;
+  /** Runs with each new list. */
+  onAdmitted: () => void = () => undefined;
   readonly secrets: Map<string, string>;
   readonly vault: FakeVault;
   readonly transport: HelperTransport;
@@ -298,6 +302,10 @@ export class FakeHelper {
         return { deleted: true };
       case 'system.local_auth':
         return this.#agrees((p['purpose'] ?? {}) as JsonObject).then((ok) => ({ ok }));
+      case 'system.link_admit':
+        this.admitted = p as unknown as HelperParams['system.link_admit'];
+        this.onAdmitted();
+        return { ok: true };
       case 'system.pairing_cancel':
         return { ok: true };
       case 'system.device_revoked':

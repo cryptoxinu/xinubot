@@ -84,6 +84,11 @@ public struct HelperState: Codable, Sendable, Equatable {
   /// Until when a higher epoch of the daemon counts, as the owner has signed a way back to earlier data.
   public var returnsUntil: Int?
 
+  /// The owner cut this Mac off from the outside, until they take it back here (SEC-129).
+  public var isolated: Bool?
+  /// The free relay on which this Mac is. Paired phones know it.
+  public var freeRelay: String?
+
   public init() {}
 
   func activeKey(of deviceId: String) -> String? {

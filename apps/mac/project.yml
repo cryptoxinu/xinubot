@@ -23,6 +23,8 @@ packages:
     path: Packages/DaemonHost
   Placer:
     path: Packages/Placer
+  LinkProgram:
+    path: Tools/xinu-link
 targets:
   XinuHost:
     type: application
@@ -39,6 +41,11 @@ targets:
         copy:
           destination: executables
       - target: XinuStop
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
+      - target: LinkTool
         embed: true
         codeSign: true
         copy:
@@ -88,6 +95,19 @@ targets:
         INFOPLIST_FILE: Config/Place.plist
         CREATE_INFOPLIST_SECTION_IN_BINARY: YES
         ENABLE_HARDENED_RUNTIME: YES
+  # The way in for the owner's devices. Xinu Host starts it in a sandbox of its own.
+  LinkTool:
+    type: tool
+    platform: macOS
+    sources: [Tools/xinu-link/Sources/xinu-link]
+    dependencies:
+      - package: LinkProgram
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PREFIX).link
+        PRODUCT_NAME: xinu-link
+        PRODUCT_MODULE_NAME: XinuLinkTool
+        ENABLE_HARDENED_RUNTIME: YES
   XinuHostTests:
     type: bundle.unit-test
     platform: macOS
@@ -113,4 +133,5 @@ schemes:
         - package: HelperCore/HelperCoreTests
         - package: DaemonHost/DaemonHostTests
         - package: Placer/PlacerTests
+        - package: LinkProgram/LinkProgramTests
         - package: XinuProtocol/XinuProtocolTests

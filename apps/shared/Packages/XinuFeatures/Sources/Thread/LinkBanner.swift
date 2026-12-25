@@ -73,11 +73,13 @@ struct LinkBanner: View {
 
   private var short: String {
     switch workspace.link {
-    case .hostSilent, .daemonDown:
+    case .hostSilent, .unreachable, .daemonDown:
       guard let date = workspace.lastContact else { return "Not connected" }
       return "Not connected · last seen \(Words.moment(date, now: workspace.now()))"
     case .notVerified: return "This is not your Mac"
     case .noInternet: return "No internet"
+    case .signInPage: return "This network wants you to sign in"
+    case .notListed: return "Pair this \(Compat.deviceWord) again"
     case .connecting: return "Connecting"
     case .paused: return "Paused on your Mac"
     case .tooOld(.app, _): return "This app needs an update"
