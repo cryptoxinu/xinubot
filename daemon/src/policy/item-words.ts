@@ -82,9 +82,8 @@ function connector(key: string, value: Json): string {
     return `Your bots may ${value === null || rule.enabled === false ? 'no longer ' : ''}use the connector ${server}`;
   const act = `use ${tool} of ${server}`;
   if (value === null || rule.setting === 'block') return `Your bots may never ${act}`;
-  return rule.setting === 'always_ask'
-    ? `Your bots need your OK each time to ${act}`
-    : `Your bots may ${act}`;
+  if (rule.setting === 'always_ask') return `Your bots need your OK each time to ${act}`;
+  return `Your bots may ${act}${rule.setting === 'allow' ? ' without asking' : ', as your rules say'}`;
 }
 
 function setting(key: string, value: Json): string {

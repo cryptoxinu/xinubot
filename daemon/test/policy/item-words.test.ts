@@ -39,7 +39,12 @@ test('policy.words: every kind of rule has a sentence, and an odd one still says
     ['thing_setting', 'mac_approval_on_host', 'allow', 'This Mac may approve too'],
     ['thing_setting', 'mcp:tasks', { enabled: true }, 'Your bots may use the connector tasks'],
     ['thing_setting', 'mcp:tasks', null, 'Your bots may no longer use the connector tasks'],
-    ['thing_setting', 'mcp:tasks:add_task', { toolDigest: 'x' }, 'Your bots may use add_task of tasks'],
+    [
+      'thing_setting',
+      'mcp:tasks:add_task',
+      { toolDigest: 'x' },
+      'Your bots may use add_task of tasks, as your rules say',
+    ],
     [
       ...(['thing_setting', 'mcp:tasks:add_task', { setting: 'always_ask' }] as const),
       'Your bots need your OK each time to use add_task of tasks',
@@ -51,6 +56,12 @@ test('policy.words: every kind of rule has a sentence, and an odd one still says
       'Your bots may never use add_task of tasks',
     ],
     ['thing_setting', 'connection.acc_1.paused', false, 'A connection goes on'],
+    [
+      'thing_setting',
+      'mcp:tasks:list',
+      { setting: 'allow' },
+      'Your bots may use list of tasks without asking',
+    ],
     ['bot_permission', 'ada.mode', 'read_only', 'Ada only looks things up'],
     ['bot_permission', 'ada.spaces', ['work', 'personal'], 'Ada works in work, personal'],
     ['bot_permission', 'ada.tools.allow', [], 'Ada may use no tool'],
