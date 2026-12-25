@@ -46,8 +46,8 @@ let placer = Placer(
       app: URL(filePath: app, directoryHint: .isDirectory), work: work, commands: commands),
     journal: JournalFile(folder: work), check: check,
     starter: LaunchdStarter(
-      account: account, label: agent, commands: SystemCommands(patience: 10, grace: 1)),
-    clock: SystemClock()))
+      account: account, label: agent, app: app, commands: SystemCommands(patience: 10, grace: 1)),
+    clock: SystemClock(), version: text("CFBundleShortVersionString")))
 // What cannot be finished now is told to whoever asks, and the next start tries it again.
 let begun = Task {
   do { try await placer.begin() } catch {

@@ -10,7 +10,9 @@ import XinuProtocol
     let site = try Site()
     let placer = site.placer()
     try await site.stage(placer)
-    #expect(try await placer.placement() == .init(.staged, from: "1.0.0", to: "1.1.0"))
+    #expect(
+      try await placer.placement()
+        == .init(.staged, from: "1.0.0", to: "1.1.0", updater: "7"))
     #expect(program(site.app) == "1.0.0")
     try await placer.place(site.release.sha256)
     #expect(program(site.app) == "1.1.0")
@@ -20,14 +22,15 @@ import XinuProtocol
     try await placer.good("1.1.0")
     try await placer.good("1.1.0")
     let now = try await placer.placement()
-    #expect(now == .init(.good, from: "1.0.0", to: "1.1.0", previous: "1.0.0"))
-    #expect(try site.beside() == [".Xinu Host.other"])
-    // Nothing goes back after that by itself.
+    #expect(
+      now == .init(.good, from: "1.0.0", to: "1.1.0", previous: "1.0.0", updater: "7"))
+    #expect(try site.kept() == ["other.app"])
+    // Without a word from Xinu Host nothing goes back after that.
     site.clock.advance(10 * 60)
     #expect(program(site.app) == "1.1.0")
     site.clock.advance(8 * 24 * 60 * 60)
-    #expect(try await placer.placement() == .init(.none))
-    #expect(try site.beside().isEmpty)
+    #expect(try await placer.placement() == .init(.none, updater: "7"))
+    #expect(try site.kept().isEmpty)
   }
 
   @Test func aBuildThatNobodyCallsGoodIsLeftAfterTwoMinutesOfALogin() async throws {
@@ -44,13 +47,18 @@ import XinuProtocol
     #expect(program(site.app) == "1.1.0")
     site.starter.isLoggedIn.withLock { $0 = true }
     let began = site.clock.now()
-    try await site.pass { try await placer.placement().state == .back }
+    try await site.pass { try await placer.placement().state == .returned }
     #expect(site.clock.now().timeIntervalSince(began) <= 5 * 60)
-    #expect(
-      try await placer.placement() == .init(.back, from: "1.0.0", to: "1.1.0", reason: .notGood))
     #expect(program(site.app) == "1.0.0")
-    #expect(try site.beside().isEmpty)
+    #expect(try await placer.placement().awaits == "1.0.0")
+    // The one that was left stays until the one before is known to run.
+    #expect(try site.kept() == ["other.app"])
     try await site.pass { site.starter.count == 2 }
+    try await placer.good("1.0.0")
+    #expect(
+      try await placer.placement()
+        == .init(.back, from: "1.0.0", to: "1.1.0", reason: .notGood, updater: "7"))
+    #expect(try site.kept().isEmpty)
     // The same build may be signed for again.
     try await site.update(placer)
     #expect(program(site.app) == "1.1.0")
@@ -63,21 +71,26 @@ import XinuProtocol
     #expect(await fault { try await placer.failed("1.0.0", .notGood) } == .running)
     try await placer.failed("1.1.0", .notGood)
     #expect(program(site.app) == "1.0.0")
+    #expect(await fault { try await site.stage(placer) } == .running)
+    try await placer.good("1.0.0")
     try await site.update(placer)
     try await placer.good("1.1.0")
     #expect(await fault { try await placer.back(to: "0.9.0") } == .noPrevious)
     try await placer.back(to: "1.0.0")
     #expect(program(site.app) == "1.0.0")
-    #expect(try await placer.placement() == .init(.none, from: "1.0.0", to: "1.1.0"))
+    #expect(try await placer.placement().awaits == "1.0.0")
+    try await placer.good("1.0.0")
+    #expect(
+      try await placer.placement() == .init(.none, from: "1.0.0", to: "1.1.0", updater: "7"))
     #expect(await fault { try await placer.back(to: "1.0.0") } == .noPrevious)
-    #expect(try site.beside().isEmpty)
+    #expect(try site.kept().isEmpty)
   }
 
   @Test func whatIsNotRightChangesNothing() async throws {
     let site = try Site()
     let placer = site.placer()
     let same = { (why: PlaceFault?) async throws -> Bool in
-      let beside = try site.beside()
+      let beside = try site.kept()
       let work = try FileManager.default.contentsOfDirectory(atPath: path(site.work))
       return why != nil && program(site.app) == "1.0.0" && beside.isEmpty
         && !work.contains("image.dmg")
@@ -124,8 +137,8 @@ import XinuProtocol
     site.commands.fails.withLock { $0 = ["/usr/bin/ditto"] }
     #expect(await fault { try await site.stage(placer) } == .notPlaced)
     #expect(program(site.app) == "1.0.0")
-    #expect(try site.beside().isEmpty)
-    #expect(try await placer.placement() == .init(.none))
+    #expect(try site.kept().isEmpty)
+    #expect(try await placer.placement() == .init(.none, updater: "7"))
   }
 
   @Test func oneUpdateAtATime() async throws {
@@ -150,7 +163,7 @@ import XinuProtocol
     #expect(
       steps == [
         "copied", "unpacked", "before_placing", "placing", "swapped", "cleared", "moved",
-        "watching", "before_returning", "returning", "swapped_back", "left",
+        "watching", "before_returning", "returning", "swapped_back",
       ])
     for step in steps {
       let folder = site.shot(step)
@@ -164,12 +177,16 @@ import XinuProtocol
       #expect(program(app) == (isNew ? "1.1.0" : "1.0.0"), "\(step)")
       if isNew {
         #expect(now.state == .watching, "\(step)")
-        try await site.pass { try await next.placement().state == .back }
+        try await site.pass { try await next.placement().state == .returned }
         #expect(program(app) == "1.0.0", "\(step)")
+        try await next.good("1.0.0")
       } else if step == "placing" {
-        #expect(now == .init(.none, from: "1.0.0", to: "1.1.0", reason: .power))
+        #expect(now == .init(.none, from: "1.0.0", to: "1.1.0", reason: .power, updater: "7"))
+      } else if ["returning", "swapped_back"].contains(step) {
+        #expect(now.state == .returned, "\(step)")
+        try await next.good("1.0.0")
       } else {
-        #expect([.none, .staged, .back].contains(now.state), "\(step)")
+        #expect([.none, .staged].contains(now.state), "\(step)")
       }
       // A second start changes nothing more, and the next update goes through.
       try await site.placer(at: folder).begin()
@@ -177,7 +194,7 @@ import XinuProtocol
       try await site.update(last)
       try await last.good("1.1.0")
       #expect(program(app) == "1.1.0", "\(step)")
-      #expect(try site.beside(folder) == [".Xinu Host.other"], "\(step)")
+      #expect(try site.kept(folder) == ["other.app"], "\(step)")
     }
   }
 
@@ -207,7 +224,7 @@ import XinuProtocol
     #expect(program(owner.app) == "1.1.0")
     #expect(program(friend.app) == "1.0.0")
     #expect(try await a.placement().state == .good)
-    #expect(try await b.placement().state == .back)
+    #expect(try await b.placement().state == .returned)
   }
 
   @Test func aJournalThatCannotBeReadStopsEverything() async throws {
@@ -231,7 +248,9 @@ import XinuProtocol
     let files = BuildFiles(app: site.app, work: site.work, owner: getuid(), commands: commands)
     try await files.unpack()
     #expect(program(files.url(.staged)) == "1.1.0")
-    #expect(try FileManager.default.contentsOfDirectory(atPath: path(site.work)) == ["image.dmg"])
+    #expect(
+      try FileManager.default.contentsOfDirectory(atPath: path(site.work)).sorted()
+        == ["image.dmg", "staged.app"])
     // It is not signed, and neither is the image.
     let check = try #require(
       SystemBuildCheck(team: "EXAMPLE123", bundleId: "org.example.host", commands: commands))
@@ -247,11 +266,13 @@ import XinuProtocol
     let caller = PlaceService.Caller(requirement: "", account: getuid(), app: "")
     let service = PlaceService(service: nil, caller: caller, placer: placer) { _ in true }
     let client = PlacerClient(endpoint: service.endpoint, clock: SystemClock())
-    #expect(try await client.placement() == .init(.none))
+    #expect(try await client.placement() == .init(.none, updater: "7"))
     #expect(await fault { try await client.place(site.release.sha256) } == .notSigned)
     try await client.stage(site.release, image: FileHandle(forReadingFrom: site.image))
     try await client.place(site.release.sha256)
     #expect(try await client.placement().state == .watching)
+    try await client.alive("1.1.0")
+    #expect(await fault { try await client.alive("1.0.0") } == .running)
     try await client.failed("1.1.0", .notGood)
     #expect(try await client.placement().reason == .notGood)
 

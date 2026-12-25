@@ -75,7 +75,7 @@ final class StubStarter: Starting {
   let isLoggedIn = Mutex(true)
   /// For each start whether the one that ran was ended.
   let starts = Mutex<[Bool]>([])
-  func canStart() async -> Bool { isLoggedIn.withLock { $0 } }
+  func readiness() async -> Readiness { isLoggedIn.withLock { $0 } ? .ready : .nobody }
   func start(ends: Bool) async -> Bool {
     starts.withLock { $0.append(ends) }
     return true
@@ -96,6 +96,11 @@ final class Site: Sendable {
   let image: URL
   /// Set: the folder is copied at every step, as it would lie there after a Mac that went off.
   let shots = Mutex<[String]>([])
+  /// The step at which something goes wrong, and how often still.
+  let breaks = Mutex<[String: Int]>([:])
+  /// The disk has no room for the journal while the spare bytes lie there, or whatever is given up.
+  let isFullUntilSpared = Mutex(false)
+  let isFull = Mutex(false)
   let free = Mutex<Int>(100_000_000_000)
 
   var app: URL { root.appending(path: "Applications/Xinu Host.app") }
@@ -126,16 +131,43 @@ final class Site: Sendable {
       app: at.appending(path: "Applications/Xinu Host.app"), work: at.appending(path: "work"),
       owner: getuid(), commands: commands)
     files.free = { [self] in free.withLock { $0 } }
-    var parts = Placer.Parts(
-      files: files, journal: JournalFile(folder: at.appending(path: "work")), check: check,
-      starter: starter, clock: clock)
-    if takesShots {
-      parts.reached = { [self] step in
-        try FileManager.default.copyItem(at: root, to: shot(step))
-        shots.withLock { $0.append(step) }
+    var journal = JournalFile(folder: at.appending(path: "work"))
+    let spare = journal.spare
+    journal.onWrite = { [self] in
+      if isFull.withLock({ $0 }) || isFullUntilSpared.withLock({ $0 }) && exists(spare) {
+        throw POSIXError(.ENOSPC)
       }
     }
+    var parts = Placer.Parts(
+      files: files, journal: journal, check: check, starter: starter, clock: clock, version: "7")
+    parts.reached = { [self] step in
+      if takesShots { try takeShot(step) }
+      let isBroken = breaks.withLock { breaks in
+        guard let left = breaks[step], left > 0 else { return false }
+        breaks[step] = left - 1
+        return true
+      }
+      if isBroken { throw POSIXError(.EIO) }
+    }
     return Placer(parts)
+  }
+  /// A copy has other marks than what it was copied from, so the journal in it gets those of the copy.
+  private func takeShot(_ step: String) throws {
+    let to = shot(step)
+    try FileManager.default.copyItem(at: root, to: to)
+    let file = JournalFile(folder: to.appending(path: "work"))
+    var marks: [UInt64: UInt64] = [:]
+    for place in ["Applications/Xinu Host.app", "work/staged.app", "work/other.app"] {
+      if let was = mark(of: root.appending(path: place)) {
+        marks[was] = mark(of: to.appending(path: place))
+      }
+    }
+    var j = try file.read()
+    if j.step != .none {
+      (j.fromMark, j.toMark) = (j.fromMark.flatMap { marks[$0] }, j.toMark.flatMap { marks[$0] })
+      try file.write(j)
+    }
+    shots.withLock { $0.append(step) }
   }
   func shot(_ step: String) -> URL { scratch.url.appending(path: "shot-\(step)") }
 
@@ -148,11 +180,26 @@ final class Site: Sendable {
     try await stage(placer)
     try await placer.place(release.sha256)
   }
-  /// Everything beside the app, by name.
-  func beside(_ folder: URL? = nil) throws -> [String] {
-    try FileManager.default.contentsOfDirectory(
-      atPath: path((folder ?? root).appending(path: "Applications"))
-    ).filter { $0 != "Xinu Host.app" }.sorted()
+  /// The builds that are kept, by name. Nothing ever lies beside the app, where others may write.
+  func kept(_ folder: URL? = nil) throws -> [String] {
+    let names = { [root] (part: String) in
+      try FileManager.default.contentsOfDirectory(
+        atPath: path((folder ?? root).appending(path: part)))
+    }
+    #expect(try names("Applications") == ["Xinu Host.app"])
+    return try names("work").filter { $0.hasSuffix(".app") }.sorted()
+  }
+  /// What an administrator does who installs a build.
+  func byHand(_ version: String) throws {
+    let new = scratch.url.appending(path: "by-hand-\(UUID().uuidString)/Xinu Host.app")
+    try makeApp(new, version, build: 9)
+    try FileManager.default.moveItem(at: app, to: new.appendingPathExtension("old"))
+    try FileManager.default.moveItem(at: new, to: app)
+  }
+  /// From now on the image holds this build.
+  func next(_ version: String, build: Int) throws {
+    try FileManager.default.removeItem(at: commands.inside)
+    try makeApp(commands.inside, version, build: build)
   }
 
   /// Lets time pass until something holds.

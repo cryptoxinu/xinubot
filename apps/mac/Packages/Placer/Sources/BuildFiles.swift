@@ -4,12 +4,13 @@ import Foundation
 import HelperCore
 import XinuProtocol
 
-/// The places of the builds: the app itself, and two beside it on the same volume, whose names begin with a dot.
+/// The places of the builds: the app itself, and two in the folder of root on the same volume. What gets ready or is kept
+/// never lies in the Applications folder, where every program of an administrator may write.
 public struct BuildFiles: Sendable {
   public enum Place: Sendable { case app, staged, other }
 
   let app: URL
-  /// A folder of root alone, for the copy of the image.
+  /// A folder of root alone, for the copy of the image and the builds that are not in place.
   let work: URL
   /// Who a build belongs to. Another than root is for tests.
   let owner: uid_t
@@ -24,21 +25,24 @@ public struct BuildFiles: Sendable {
     self.commands = commands
   }
 
-  private var name: String { app.deletingPathExtension().lastPathComponent }
   var image: URL { work.appending(path: "image.dmg") }
   private var mount: URL { work.appending(path: "mount") }
 
   func url(_ place: Place) -> URL {
-    let folder = app.deletingLastPathComponent()
-    return switch place {
+    switch place {
     case .app: app
-    case .staged: folder.appending(path: ".\(name).staged")
-    case .other: folder.appending(path: ".\(name).other")
+    case .staged: work.appending(path: "staged.app")
+    case .other: work.appending(path: "other.app")
     }
   }
 
   func version(_ place: Place) -> String? {
     text("CFBundleShortVersionString", of: url(place))
+  }
+  func its(_ place: Place) -> UInt64? { mark(of: url(place)) }
+  /// A build changes its place in one step only within one volume.
+  var isOneVolume: Bool {
+    volume(app.deletingLastPathComponent()).map { $0 == volume(work) } ?? false
   }
 
   func freeBytes() -> Int? {
@@ -57,13 +61,17 @@ public struct BuildFiles: Sendable {
 
   func move(_ from: Place, to: Place) throws {
     guard rename(path(url(from)), path(url(to))) == 0 else { throw here() }
-    try flush(app.deletingLastPathComponent())
+    try settled()
   }
 
   /// Both change places in one step, so there is no moment without an app.
   func swap(_ a: Place, _ b: Place) throws {
     guard renamex_np(path(url(a)), path(url(b)), UInt32(RENAME_SWAP)) == 0 else { throw here() }
+    try settled()
+  }
+  private func settled() throws {
     try flush(app.deletingLastPathComponent())
+    try flush(work)
   }
 
   /// A copy that nobody else can change any more, with the size and the digest that were signed for.
@@ -85,7 +93,7 @@ public struct BuildFiles: Sendable {
   }
   func removeImage() { try? FileManager.default.removeItem(at: image) }
 
-  /// Lays the app of the image beside the one that runs. Only its owner may change it, as after an install by hand.
+  /// Lays the app of the image ready. Only its owner may change it, as after an install by hand.
   func unpack() async throws {
     await detach()
     try? FileManager.default.removeItem(at: mount)
@@ -143,10 +151,14 @@ func path(_ url: URL) -> String {
   let path = url.path(percentEncoded: false)
   return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
 }
-private func kind(_ url: URL) -> mode_t? {
+private func facts(_ url: URL) -> stat? {
   var facts = stat()
-  return lstat(path(url), &facts) == 0 ? facts.st_mode & S_IFMT : nil
+  return lstat(path(url), &facts) == 0 ? facts : nil
 }
+private func kind(_ url: URL) -> mode_t? { facts(url).map { $0.st_mode & S_IFMT } }
+private func volume(_ url: URL) -> dev_t? { facts(url)?.st_dev }
+/// The number of a folder. It keeps it where it is moved to, and no other one on the volume ever gets it.
+func mark(of url: URL) -> UInt64? { facts(url)?.st_ino }
 func exists(_ url: URL) -> Bool { kind(url) != nil }
 func isFolder(_ url: URL) -> Bool { kind(url) == S_IFDIR }
 

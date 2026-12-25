@@ -63,27 +63,48 @@ public struct SystemBuildCheck: BuildChecking {
   }
 }
 
+/// Whether a start of Xinu Host can come through.
+public enum Readiness: Sendable, Equatable {
+  /// Nobody is logged in at the screen in that account. Nothing of it can run before that.
+  case nobody
+  /// Somebody is, and macOS does not know the job of Xinu Host there.
+  case noJob
+  case ready
+}
+
 /// Starts Xinu Host in the account of this installation.
 public protocol Starting: Sendable {
-  /// Whether that account is logged in at the screen. Nothing of it can run before that.
-  func canStart() async -> Bool
+  func readiness() async -> Readiness
+  /// `ends`: the one that runs now is ended first.
   func start(ends: Bool) async -> Bool
 }
 
 public struct LaunchdStarter: Starting {
   let account: uid_t
   let label: String
+  let app: String
   let commands: any CommandRunner
-  public init(account: uid_t, label: String, commands: any CommandRunner) {
+  public init(account: uid_t, label: String, app: String, commands: any CommandRunner) {
     self.account = account
     self.label = label
+    self.app = app
     self.commands = commands
   }
-  public func canStart() async -> Bool {
-    await commands.run("/bin/launchctl", ["print", "gui/\(account)/\(label)"])?.status == 0
+  private func launchctl(_ words: String...) async -> Bool {
+    await commands.run("/bin/launchctl", words)?.status == 0
+  }
+  public func readiness() async -> Readiness {
+    if await launchctl("print", "gui/\(account)/\(label)") { return .ready }
+    return await launchctl("print", "gui/\(account)") ? .noJob : .nobody
   }
   public func start(ends: Bool) async -> Bool {
-    let words = ["kickstart"] + (ends ? ["-k"] : []) + ["gui/\(account)/\(label)"]
-    return await commands.run("/bin/launchctl", words)?.status == 0
+    let job = "gui/\(account)/\(label)"
+    if await launchctl("print", job) {
+      return ends
+        ? await launchctl("kickstart", "-k", job) : await launchctl("kickstart", job)
+    }
+    // Where macOS has dropped the job, the app is opened as its user would. It then asks for its job again.
+    return await launchctl(
+      "asuser", String(account), "/usr/bin/sudo", "-u", "#\(account)", "/usr/bin/open", "-g", app)
   }
 }
