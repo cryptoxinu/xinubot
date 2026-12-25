@@ -4,6 +4,7 @@ import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { searchFolder } from '../../src/memory/purge/files.ts';
+import { finderOf } from '../../src/memory/purge/texts.ts';
 import { tempRoot } from '../support/temp-store.ts';
 
 test('purge.files: a file that its program deletes during the search does not end the purge', async (t) => {
@@ -12,7 +13,7 @@ test('purge.files: a file that its program deletes during the search does not en
   mkdirSync(folder, { recursive: true });
   const [stays, going] = [join(folder, 'stays'), join(folder, 'going')];
   writeFileSync(stays, 'the word marzipan');
-  const find = (text: string | null): string | null => (text?.includes('marzipan') === true ? text : null);
+  const find = finderOf(['the word marzipan']);
   const search = () => searchFolder(root, { name: 'workspaces/' }, find, (x) => x);
   // Most rounds take it away between the look at its size and the reading.
   for (let round = 0; round < 200; round += 1) {
