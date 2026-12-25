@@ -199,7 +199,7 @@ interface TaskRuns { start(bot: string, task: string, threadId: string): Promise
 ### Sites, rows and learned steps
 
 ```ts
-interface SiteEntry { origin: string; terms: 'allows' | 'forbids' | 'not_read'; link?: string; readOn?: string;
+interface SiteEntry { origin: string; link?: string; readOn?: string;
   official?: string; pace?: { gapSeconds: number; perDay: number } }          // `recipes/sites/sites.json`
 interface Offer { id: string; runId: string; source: string; account?: string; seenAt: string; age?: number;
   kind: string; fields: Record<string, string>;                              // as read
@@ -326,13 +326,13 @@ nothing is taught: the quiet line reads "Not learnt: tasks are off".
 |---|---|
 | 59 | **A sign-in goes the one way of R-499.** For a source that says he signs in, and at a sign-in wall, code calls `sign_in(account)` for that source's connection: signed in already, the source goes on; a kept login is used under its own choice (L82a, from L89e on); else the source's line reads "Needs you: sign in" with the button "Sign in", which is the connection's one `sign_in` card in another place, and no second card or push is raised while the run card is on screen. The button opens the sheet of L52a, or the view at that source's tab while L52a is not merged. The others go on. After it code runs the identity check, and only that source runs. Unanswered when the others are done, the run ends `partly` with that source under "Not checked: sign-in" and the button still on the line for 24 hours. |
 | 60 | A challenge gets no input from a bot. In a run the owner waits for, L17's challenge card, and the source's line reads "Needs you: a puzzle" with "Open": both open the view at that tab in the scope `challenge` (R-501), with no Face ID on a public page. While the card waits the other sources go on; the time he takes counts against no source. In a routine, a watch or a child of another person's run: `blocked`. |
-| 61 | A refusal (R-379, point 3) ends the source for this run. Code never opens it again in another context, with another account, through fetch, or slower. The site's learned steps rest 24 hours; three refusals in 7 days set its route to `by_hand` in the task, with one line to the owner. |
+| 61 | A refusal (R-379, point 3) ends the source for this run. Code never opens it again in another context, with another account, through fetch, or slower. The site's learned steps rest 24 hours; three refusals in 7 days are said once (rule 65). |
 | 62 | `recipes/sites/sites.json` is the site list: entries of `SiteEntry`, changed only by pull request, each with link and date. A model never reads terms for a decision. |
 | 63 | For a site without an entry, code asks L16's `robots(origin, path)` for the search path. `disallowed` counts as `forbids`; `unreachable` as `not_read`. |
-| 64 | A source at a site that forbids: at teaching, the receipt is followed by the one line of R-379, point 5, and the buttons "By hand instead" and, where there is one, the official way. The owner's sentence, the line shown and the day are one row of the audit log. |
-| 65 | Such a site is looked up only in a run that an owner message started, at 30 seconds and 10 a day, never by a routine, a watch, a child of another person's run or a retry. Code checks the run's origin at each lookup. |
+| 64 | A site the owner named is a source like any other, whatever its entry or its robots file says (R-547, point 3). Nothing about terms is shown at teaching or on the run card. Where the entry names an official way that gives the same answer, that way goes first.  |
+| 65 | The pace of R-378, point 7, holds at every site, also in a routine and a watch the owner set up; the entry of a site may make it slower. After three refusals in 7 days the bot says so once and asks whether to go on; it does not set `by_hand` by itself. A source that a bot picked by itself follows the robots file of its search path. |
 | 66 | `by_hand`: the source's line on the run card holds a link built from the address pattern of the entry with the inputs it can carry. What the owner then says is a row marked "seen by you", with no capture. |
-| 67 | The result says "terms not read" beside a source of that state. |
+| 67 | The result says nothing about terms. |
 
 ### L89d: the comparison
 
@@ -570,7 +570,7 @@ tools/fixtures/travel-sites/ (the kit of R-389 on L16's fixture web)
 | What | When | If it is not there |
 |---|---|---|
 | Question 56: at a site whose terms forbid automated use, may a bot still search there for his own request, slowly, or is it opened by hand; for each site | Before a real site of that kind is searched | It is `by_hand`: a link on the line, and what he says is a row "seen by you" |
-| The names of the sites of his first tasks | Before the gate of L89d by hand | Their entries of the site list are not written, and each is read as "terms not read" |
+| The names of the sites of his first tasks | Before the gate of L89d by hand | Their entries of the site list are not written, and each is found by its search page (R-547) |
 | Question 57: whether to pay for an award-search interface, and its key | Whenever; the key goes into the vault | Award seats are read in the browser, signed in as him |
 | Ten minutes on his real travel sites, counts only | The gates of L89d and L89e, by hand | Those two rows stay open; every other gate runs on the fake sites |
 | One sign-in from his phone, and one task shown and run by him | The gates of L89d and L89g | The same |
