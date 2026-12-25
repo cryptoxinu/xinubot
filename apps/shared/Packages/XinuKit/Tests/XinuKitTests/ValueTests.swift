@@ -100,7 +100,7 @@ import XinuProtocol
       stats.map(\.?.sum) == [
         "1,100 EUR", "470 EUR", "600 EUR", "600 of 940 EUR", "940 of 940 EUR",
       ])
-    #expect(stats.map(\.?.note) == ["1 not known", gap, "940 EUR · \(gap)", gap, gap])
+    #expect(stats.map(\.?.note) == [gap, gap, "940 EUR · \(gap)", gap, gap])
     let copied = KitCopy.words(of: model, block: nil)
     #expect(copied.contains("All bills\t940 EUR · \(gap)"))
   }
