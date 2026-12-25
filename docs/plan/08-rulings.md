@@ -6784,3 +6784,20 @@ the environment of another program with the rules of the shell (LK-10). Measured
    (`csops`), for which there is no rule.
 
 Tests: `other_processes.*` (L07), again on each release of macOS (ST-34).
+
+**R-544. After a restore the Mac proves itself first, and one that cannot is told nothing.** SEC-282 stands. The code on
+the screen and the six digits show that the owner stands before a Mac, not that it is the one this phone knew.
+
+1. After its pairing the app makes 32 random bytes, keeps them with its keys and gives them to the daemon once
+   (`POST /devices/continuity`). A phone that was paired before does it at its next opening. The backup holds them.
+2. "Pair again" after a restore asks the daemon of the scanned code for its proofs (`POST /pair/successor`) before the
+   phone says a word about itself. Only when its own is among them does it send `rePair`, and keep its device key, its
+   ledger, the head of the log and what waits. The six digits are compared as well.
+3. Without a proof nothing is handed over: no former device id, no old key, no ledger, no waiting message. So it is when
+   the phone was paired after the backup, when the owner had ended it, and when the code is that of another bot. The app
+   says so, and pairs only when the owner asks for it, as a new device with new keys.
+4. What the owner wrote and had not sent, the half-written text and its files included, stays on the phone to be read and
+   copied. Nothing sends it, and it goes when the owner deletes it.
+
+Tests: `successor.*` (`daemon/test/gateway`, and with a real backup `daemon/test/restore/phone-proof.test.ts`),
+`OnePairingTests`, `testAMacWithoutTheProofIsToldNothing`.
