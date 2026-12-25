@@ -40,15 +40,17 @@ import XinuStore
     await daemon.turn { $0.line.isHeld = true }
     let blocks = try await files(12, workspace)
     try await workspace.send(blocks, in: thread)
-    try await eventually("some are on their way") { await daemon.line.begun == Transfers.mostUp }
+    try await eventually("some are on their way") {
+      await daemon.line.begun == Transfers.Room.link.up
+    }
     #expect(await daemon.messages.isEmpty)
     try await eventually("each says how far it is") {
-      workspace.shares.bySha.count == Transfers.mostUp
+      workspace.shares.bySha.count == Transfers.Room.link.up
     }
     await daemon.letFilesGo()
     try await eventually("one message") { await daemon.messages.count == 1 }
     #expect(await daemon.messages.first?.blocks == blocks)
-    #expect(await daemon.line.most == Transfers.mostUp)
+    #expect(await daemon.line.most == Transfers.Room.link.up)
     #expect(await daemon.taken.count == 12)
     await workspace.close()
   }

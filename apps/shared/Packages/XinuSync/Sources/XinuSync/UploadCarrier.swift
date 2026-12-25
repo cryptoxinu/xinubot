@@ -48,6 +48,7 @@ public final class UploadCarrier: NoRedirects, URLSessionDataDelegate, @unchecke
   /// The session of the system, and the one of the app itself.
   private var background: URLSession?
   private var plain: URLSession!
+  var carriesOn: Bool { background != nil }
 
   /// `copies` is a folder for what is on its way in the system's session. The store itself cannot be read while the
   /// phone is locked. A copy here can be read on by whoever has it open already, and by nobody else.
@@ -69,7 +70,7 @@ public final class UploadCarrier: NoRedirects, URLSessionDataDelegate, @unchecke
     configuration.httpCookieStorage = nil
     configuration.urlCredentialStorage = nil
     // One that waits for a free connection would run out of time.
-    configuration.httpMaximumConnectionsPerHost = Transfers.most
+    configuration.httpMaximumConnectionsPerHost = Transfers.Room.system.up
     // The host may take a while to store the last part of a large file.
     configuration.timeoutIntervalForRequest = 60
     return URLSession(configuration: configuration, delegate: self, delegateQueue: nil)

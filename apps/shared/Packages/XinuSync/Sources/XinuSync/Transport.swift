@@ -113,6 +113,8 @@ public protocol Transport: Sendable {
   var pathChanges: AsyncStream<PathState> { get }
   /// Whether each byte costs the owner something, as over mobile data.
   var isCostly: Bool { get }
+  /// Whether the system goes on with uploads while the app is away.
+  var carriesOn: Bool { get }
   func send(_ request: WireRequest) async throws -> WireAnswer
   /// As `send`, but the body of a good answer goes to the file piece by piece, and the answer comes without it.
   func fetch(_ request: WireRequest, to file: BodyFile) async throws -> WireAnswer
@@ -133,6 +135,7 @@ public protocol Transport: Sendable {
 
 extension Transport {
   public var isCostly: Bool { false }
+  public var carriesOn: Bool { false }
   public func woke() {}
   public func close() {}
   public func endUpload(_ name: String) async {}
@@ -185,6 +188,7 @@ public struct URLSessionTransport: Transport {
   public var path: PathState { watch.path }
   public var pathChanges: AsyncStream<PathState> { watch.changes }
   public var isCostly: Bool { watch.isCostly }
+  public var carriesOn: Bool { carrier.carriesOn }
 
   /// `carrier` goes on with uploads while the app is not in front. Without one they end with the app.
   public init?(host: String, carrier: UploadCarrier = UploadCarrier()) {
@@ -202,6 +206,8 @@ public struct URLSessionTransport: Transport {
     configuration.urlCredentialStorage = nil
     configuration.timeoutIntervalForRequest = 20
     configuration.waitsForConnectivity = false
+    // All that may be loaded at once has one, and what the owner does needs some beside it.
+    configuration.httpMaximumConnectionsPerHost = Transfers.Room.system.all + 4
     session = URLSession(
       configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
   }

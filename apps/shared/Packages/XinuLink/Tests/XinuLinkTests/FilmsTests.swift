@@ -102,7 +102,7 @@ struct FilmsTests {
       defer { before = parts() }
       return before > 0 && parts() == before
     }
-    #expect(parts() <= 8)
+    #expect(parts() == 6)
 
     try await workspace.cancel(run: "run_1", in: talk)
     try await workspace.deny("act_1", expiresAt: nil, thread: talk, card: nil)

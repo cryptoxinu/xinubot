@@ -2,15 +2,25 @@ import Foundation
 import Synchronization
 
 /// Lets a few files of the whole app go at once, in either direction, so that a Stop or an answer to a card never waits
-/// behind them: the link carries 64 requests of a device at a time. The files that go up leave some places free, so
-/// what the owner opens does not wait behind their films.
+/// behind them: the link carries 64 requests of a device at a time. The files that go up leave some places free, and one
+/// is for nothing but what the owner opens, so that never waits behind their films or behind what a screen loads by
+/// itself.
 ///
 /// Nobody may prepare a transfer before its turn: a signature counts for a minute.
 final class Transfers: Sendable {
-  static let most = 8
-  static let mostUp = 6
+  /// So many places there are, and so many of them for files that go up.
+  struct Room: Sendable {
+    let all: Int
+    let up: Int
 
-  enum Way: Hashable, Sendable { case up, down }
+    static let link = Room(all: 8, up: 6)
+    /// Where the system goes on with uploads while the app is away. Only those that have begun go on, so all ten parts
+    /// of the largest film begin at once.
+    static let system = Room(all: 12, up: 10)
+  }
+
+  /// `opened` is what the owner tapped, `unasked` what a screen loads by itself.
+  enum Way: Hashable, Sendable { case up, opened, unasked }
 
   private struct Waiting {
     let id: UUID
@@ -19,14 +29,17 @@ final class Transfers: Sendable {
     let turn: CheckedContinuation<Void, any Error>
   }
   private struct State {
+    let room: Room
     var now: [Way: Int] = [:]
     /// How many places each file has, as a large one goes in parts.
     var byFile: [String: Int] = [:]
     var waiting: [Waiting] = []
 
     func hasPlace(_ way: Way) -> Bool {
-      now.values.reduce(0, +) < Transfers.most
-        && (way == .down || now[.up, default: 0] < Transfers.mostUp)
+      guard now.values.reduce(0, +) < room.all else { return false }
+      if way == .opened { return true }
+      let up = now[.up, default: 0]
+      return up + now[.unasked, default: 0] < room.all - 1 && (way == .unasked || up < room.up)
     }
 
     mutating func enter(_ way: Way, _ file: String) {
@@ -40,19 +53,25 @@ final class Transfers: Sendable {
       if byFile[file] == 0 { byFile[file] = nil }
     }
 
-    /// The file with the fewest places comes first, then who came first. So a photo does not wait for all of a film.
+    /// What the owner opened comes first, then the file with the fewest places, then who came first. So a photo does not
+    /// wait for all of a film.
     mutating func next() -> Waiting? {
       let ready = waiting.indices.filter { hasPlace(waiting[$0].way) }
-      let fewest = ready.min {
-        byFile[waiting[$0].file, default: 0] < byFile[waiting[$1].file, default: 0]
-      }
-      guard let fewest else { return nil }
-      let one = waiting.remove(at: fewest)
+      let first =
+        ready.first { waiting[$0].way == .opened }
+        ?? ready.min {
+          byFile[waiting[$0].file, default: 0] < byFile[waiting[$1].file, default: 0]
+        }
+      guard let first else { return nil }
+      let one = waiting.remove(at: first)
       enter(one.way, one.file)
       return one
     }
   }
-  private let state = Mutex(State())
+  private let state: Mutex<State>
+
+  init(_ room: Room) { state = Mutex(State(room: room)) }
+
   /// So many wait for their turn.
   var waiting: Int { state.withLock { $0.waiting.count } }
 

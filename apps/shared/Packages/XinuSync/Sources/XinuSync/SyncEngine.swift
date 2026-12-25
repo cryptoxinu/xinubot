@@ -58,7 +58,7 @@ public actor SyncEngine {
   private var gotThrough = false
   private var onLive: [@Sendable () async -> Void] = []
 
-  let transfers = Transfers()
+  let transfers: Transfers
 
   init(
     store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts,
@@ -71,6 +71,7 @@ public actor SyncEngine {
     self.notifier = notifier
     self.live = live
     self.uploads = uploads
+    transfers = Transfers(daemon.transport.carriesOn ? .system : .link)
     self.clock = clock
     self.onEpoch = onEpoch
     self.onRevoked = onRevoked
@@ -659,7 +660,7 @@ public actor SyncEngine {
   func fetch(_ path: String, to file: BodyFile, isUnasked: Bool) async throws -> Sha256 {
     let limit = daemon.transport.isCostly ? Self.largestUnaskedCostly : Self.largestUnasked
     guard isLive else { throw TransportError.hostSilent }
-    return try await transfers.inTurn(.down, path) {
+    return try await transfers.inTurn(isUnasked ? .unasked : .opened, path) {
       try await proven().fetch(path, to: file, atMost: isUnasked ? limit : nil)
     }
   }

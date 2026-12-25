@@ -1002,11 +1002,19 @@
   public final class FakeWay: NetworkReport {
     public init() {}
     private let state = Mutex(
-      (path: PathState.open, isCostly: false, watchers: [AsyncStream<PathState>.Continuation]()))
+      (
+        path: PathState.open, isCostly: false, carriesOn: false,
+        watchers: [AsyncStream<PathState>.Continuation]()
+      ))
     /// As over mobile data.
     public var isCostly: Bool {
       get { state.withLock { $0.isCostly } }
       set { state.withLock { $0.isCostly = newValue } }
+    }
+    /// As to a host with a name, where the system goes on with uploads. Asked when a workspace opens.
+    public var carriesOn: Bool {
+      get { state.withLock { $0.carriesOn } }
+      set { state.withLock { $0.carriesOn = newValue } }
     }
     public var path: PathState { state.withLock { $0.path } }
     public var changes: AsyncStream<PathState> {
@@ -1042,6 +1050,7 @@
     var path: PathState { daemon.way.path }
     var pathChanges: AsyncStream<PathState> { daemon.way.changes }
     var isCostly: Bool { daemon.way.isCostly }
+    var carriesOn: Bool { daemon.way.carriesOn }
     func send(_ request: WireRequest) async throws -> WireAnswer {
       let answer = try await daemon.take(request)
       if let limit = request.largestAnswer, answer.body.count > limit {

@@ -107,6 +107,33 @@ import XinuStore
     await later.close()
   }
 
+  /// The phone locks itself behind the owner, and from then on nothing new can be signed. So all of a film has begun by
+  /// then, and the system goes on with it (FP-20).
+  @Test func allOfAFilmIsUnderWayWhereTheSystemCarriesItOn() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    await daemon.turn { $0.line.isHeld = true }
+    daemon.way.carriesOn = true
+    let workspace = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
+      .open()
+    let file = try await workspace.attach(film(0), name: "0.mov", mediaType: "video/quicktime")
+    try await workspace.send([.attachment(file)], in: thread)
+    try await eventually("all ten parts are on their way") { await daemon.line.begun == 10 }
+    await daemon.letFilesGo()
+    try await eventually("it arrives") { await daemon.messages.count == 1 }
+    #expect(await daemon.line.most == 10)
+    await workspace.close()
+  }
+
+  @Test func onlyASessionOfTheSystemCarriesOn() throws {
+    let copies = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let system = UploadCarrier(system: .ephemeral, copies: copies)
+    #expect(try #require(URLSessionTransport(host: "mac.example.net", carrier: system)).carriesOn)
+    #expect(try !#require(URLSessionTransport(host: "mac.example.net")).carriesOn)
+  }
+
   /// Seventy parts wait, and each is signed when it leaves: a signature counts for a minute (FP-14).
   @Test func sevenFilmsLeaveAFewPartsAtATimeAndStandInNobodysWay() async throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -129,7 +156,7 @@ import XinuStore
     }
     try await workspace.send(films, in: thread)
     try await eventually("they are on their way") {
-      await daemon.line.begun == Transfers.mostUp
+      await daemon.line.begun == Transfers.Room.link.up
     }
     #expect(try await workspace.blob(sha256Hex(shown)) == shown)
 
@@ -139,10 +166,10 @@ import XinuStore
       daemon.line.isHeld = true
     }
     try await eventually("the next ones begin") {
-      await daemon.line.begun == 2 * Transfers.mostUp
+      await daemon.line.begun == 2 * Transfers.Room.link.up
     }
-    #expect(await daemon.line.most == Transfers.mostUp)
-    #expect(await daemon.line.signedAt.dropFirst(Transfers.mostUp).allSatisfy { $0 >= freed })
+    #expect(await daemon.line.most == Transfers.Room.link.up)
+    #expect(await daemon.line.signedAt.dropFirst(Transfers.Room.link.up).allSatisfy { $0 >= freed })
     await daemon.turn { daemon in
       daemon.unreachable = .hostSilent
       daemon.letFilesGo()

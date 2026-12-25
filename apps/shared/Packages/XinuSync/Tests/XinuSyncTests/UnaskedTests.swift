@@ -34,6 +34,36 @@ import XinuSigning
     await workspace.close()
   }
 
+  /// A slow line is full of what the talk loads by itself, and a tap waits for none of it (FP-21).
+  @Test func aTappedPictureDoesNotWaitBehindPreviews() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let daemon = FakeDaemon()
+    let previews = (0..<10).map { Data("preview \($0)".utf8) }
+    let tapped = Data("tapped".utf8)
+    for data in previews + [tapped] { await daemon.keep(data) }
+    let workspace = try await Device(
+      daemon, id: "dev_1", mirror: FolderVault(folder: folder)
+    ).open()
+    await daemon.turn { $0.holds = "/blobs/" }
+    func asked() async -> [String] {
+      await daemon.seen.map(\.path).filter { $0.hasPrefix("/blobs/") }
+    }
+    let loads = previews.map { data in
+      Task { try await workspace.unaskedBlob(sha256Hex(data)) }
+    }
+    try await eventually("no more previews go") { workspace.engine.transfers.waiting == 3 }
+    try await eventually("seven are asked for") { await asked().count == 7 }
+    let tap = Task { try await workspace.blob(sha256Hex(tapped)) }
+    try await eventually("the tapped one is asked for") {
+      await asked().last == "/blobs/\(sha256Hex(tapped))"
+    }
+    await daemon.letGo()
+    #expect(try await tap.value == tapped)
+    for (load, data) in zip(loads, previews) { #expect(try await load.value == data) }
+    await workspace.close()
+  }
+
   #if os(macOS)
     /// Over real HTTP. The first answer names a size and sends one byte, so only its head
     /// can have ended the wait.
