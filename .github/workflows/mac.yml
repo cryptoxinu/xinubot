@@ -85,7 +85,14 @@ jobs:
     needs: changes
     if: needs.changes.outputs.changed == 'true'
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 60
+    # Each package on the Mac and in a simulator: one after the other they took more than forty minutes.
+    strategy:
+      fail-fast: false
+      matrix:
+        place: [mac, phone]
+    env:
+      PLACE: ${{ matrix.place }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -95,22 +102,24 @@ jobs:
       - run: |
           # All of them, also behind one that fails.
           failed=""
+          destination="platform=macOS"
+          [[ $PLACE == mac ]] || destination="platform=iOS Simulator,OS=$SIM_OS,name=$SIM_DEVICE"
           for folder in apps/shared/Packages/*/; do
-            for destination in "platform=macOS" "platform=iOS Simulator,OS=$SIM_OS,name=$SIM_DEVICE"; do
-              (cd "$folder" && xcodebuild test -scheme "$(basename "$folder")" -destination "$destination" \
-                -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO) ||
-                failed="$failed $(basename "$folder")(${destination%%,*})"
-            done
+            (cd "$folder" && xcodebuild test -scheme "$(basename "$folder")" -destination "$destination" \
+              -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO) || failed="$failed $(basename "$folder")"
           done
           [[ -z $failed ]] || { echo "::error::failed:$failed"; exit 1; }
       # The client over real HTTP and WebSockets, against the daemon beside a Mac that says yes.
-      - env:
+      - if: matrix.place == 'mac'
+        env:
           XINU_SERVER: node ${{ github.workspace }}/daemon/test/support/mac-server.ts
         run: >-
           swift test --package-path apps/shared/Packages/XinuSync --scratch-path "$RUNNER_TEMP/server"
           --filter AgainstAServer
-      - run: pnpm check:seams
-      - run: pnpm check:parity
+      - if: matrix.place == 'mac'
+        run: pnpm check:seams
+      - if: matrix.place == 'mac'
+        run: pnpm check:parity
 
   mac_client:
     needs: changes
