@@ -1,5 +1,5 @@
 import { putNotice } from '../../engine/health.ts';
-import { ACTIVE_STATES, RESTORE, wasStopped } from '../../engine/links.ts';
+import { ACTIVE_STATES, BROKEN, RESTORE, isSilent, wasStopped } from '../../engine/links.ts';
 import type { LinkHooks } from '../../engine/registry.ts';
 import { type Reader, isActive, readRun, runsWhere } from '../../engine/rows.ts';
 import type { Run } from '../../engine/types.ts';
@@ -16,6 +16,7 @@ import { ANSWER_TOKENS, cutAtSentence } from './peer-block.ts';
 import {
   type Task,
   MOST_ATTEMPTS,
+  findTask,
   isGivenUp,
   markedWith,
   runsFor,
@@ -67,6 +68,7 @@ export class Board implements LinkHooks {
     const stopped = wasStopped({ state, reason: stateReason });
     const broke = state === 'failed' || (state === 'cancelled' && !stopped);
     if (broke && task.state !== 'done') return this.#lapsed(t, task, run);
+    if (stateReason === BROKEN && task.state !== 'done') return this.#stuck(t, task, run);
     // Also one that the bot itself has marked as done before it ended.
     const well = state === 'succeeded' || state === 'nothing_to_do';
     const { text } = cutAtSentence(lastWords(t, run), ANSWER_TOKENS);
@@ -178,25 +180,29 @@ export class Board implements LinkHooks {
 
   /** A run took it and did not come to an end. Once more it is tried by itself, and then the owner hears of it. */
   #lapsed(t: Tx, task: Task, run: Run | null): void {
-    if (run?.stateReason === RESTORE) return this.#takenBack(t, task, run);
-    const attempts = task.body.attempts + 1;
-    const open: Task = {
-      ...without(task, 'leaseUntil', 'claimedBy'),
-      ...{ state: 'open', body: { ...task.body, attempts } },
-    };
-    const marked = run === null ? open : markedWith(open, labelsOfRun(t, run));
-    writeTask(t, marked);
-    if (attempts < MOST_ATTEMPTS) return this.wake(t, marked);
-    const sender = this.#sender(t, marked);
-    const who = marked.toBot === undefined ? 'A bot' : nameOfBot(this.#p, t, marked.toBot);
+    if (run?.stateReason === BROKEN) return this.#stuck(t, task, run);
+    const open = tried(t, task, run, task.body.attempts + 1);
+    writeTask(t, open);
+    if (isGivenUp(open)) return this.#givenUp(t, open);
+    this.wake(t, open);
+  }
+  /** How far that run came is not known, so nobody does it a second time unless the owner says so. */
+  #stuck(t: Tx, task: Task, run: Run): void {
+    const open = tried(t, task, run, Math.max(task.body.attempts + 1, MOST_ATTEMPTS));
+    writeTask(t, open);
+    this.#givenUp(t, open, true);
+  }
+  #givenUp(t: Tx, task: Task, isUnclear = false): void {
+    const sender = this.#sender(t, task);
+    const who = task.toBot === undefined ? 'A bot' : nameOfBot(this.#p, t, task.toBot);
+    const why = isUnclear
+      ? `${who} was at work on "${task.title}" and broke off, so part of it, or all of it, may be done. It is not tried again by itself. Look at what is there, then tell ${who} to go on, or end the task.`
+      : `${who} could not finish "${task.title}" and has tried twice. It is not tried again by itself. Tell ${who} to try again, or end the task.`;
     putNotice(t, {
-      ...{ code: 'task_stuck', labels: marked.labels },
-      text: `${who} could not finish "${marked.title}" and has tried twice. It is not tried again by itself. Tell ${who} to try again, or end the task.`,
-      ...(sender === null || sender.space !== marked.space
-        ? threadOf(marked)
-        : { threadId: sender.threadId }),
+      ...{ code: 'task_stuck', labels: task.labels, text: why },
+      ...(sender === null || sender.space !== task.space ? threadOf(task) : { threadId: sender.threadId }),
     });
-    this.tellState(t, marked, sender);
+    this.tellState(t, task, sender, isUnclear ? 'broke off. It is still open' : howItIs(task));
   }
 
   /**
@@ -204,7 +210,9 @@ export class Board implements LinkHooks {
    * answers the owner, nothing begins: the end of that one wakes it (`#afterWords`).
    */
   wake(t: Tx, task: Task): void {
-    const [first] = runsFor(t, task);
+    const [first, last = first] = [runsFor(t, task)[0], runsFor(t, task).at(-1)];
+    // Its end is not written here yet: what was stopped, taken back or broken off is over, whoever asks.
+    if (last !== undefined && !isActive(last.state) && isOver(last)) return this.ended(t, last);
     if (first?.parentId === undefined || task.toBot === undefined || task.threadId === undefined) return;
     const others = `thread_id = ? AND state IN (${ACTIVE_STATES})`;
     if (runsWhere(t, others, [task.threadId]).length > 0) return;
@@ -231,12 +239,12 @@ export class Board implements LinkHooks {
     this.tellState(t, task, sender);
   }
   /** One line of code in the thread of the bot that handed it on. */
-  tellState(t: Tx, task: Task, sender = this.#sender(t, task)): void {
+  tellState(t: Tx, task: Task, sender = this.#sender(t, task), how = howItIs(task)): void {
     if (sender === null) return;
     this.#line(
       t,
       sender.threadId,
-      `${JSON.stringify(task.title)}, given to ${this.#receiver(t, task)}, ${howItIs(task)}.`,
+      `${JSON.stringify(task.title)}, given to ${this.#receiver(t, task)}, ${how}.`,
     );
   }
 
@@ -250,9 +258,11 @@ export class Board implements LinkHooks {
         const isDone = this.#alone(t, task, () => {
           const run = task.claimedBy === undefined ? null : readRun(t, task.claimedBy);
           if (run !== null && isActive(run.state)) renew(t, task, now + LEASE_MS);
-          else this.#lapsed(t, task, run);
+          else if (run === null) this.#lapsed(t, task, null);
+          else this.ended(t, run);
         });
-        if (!isDone) renew(t, task, now + LEASE_MS);
+        // Whatever is still due would be looked at again at once, and again.
+        if (!isDone || isDue(findTask(t, task.id), now)) renew(t, task, now + LEASE_MS);
       }
     });
     this.#arm();
@@ -271,9 +281,7 @@ export class Board implements LinkHooks {
       for (const task of tasksWhere(t, `state = 'open' AND ${HANDED_ON}`)) {
         if (isGivenUp(task) || task.body.text === '') continue;
         this.#alone(t, task, () => {
-          const last = runsFor(t, task).at(-1);
-          if (last?.stateReason === RESTORE) this.#takenBack(t, task, last);
-          else this.wake(t, task);
+          this.wake(t, task);
         });
       }
     });
@@ -310,6 +318,17 @@ function howItIs({ state, body }: Task): string {
 /** Nobody is told: nothing has changed for anybody but the clock. */
 function renew(t: Tx, task: Task, until: number): void {
   t.prepare('UPDATE tasks SET lease_until = ? WHERE id = ?').run([until, task.id]);
+}
+const isDue = (k: Task | null, now: number): boolean =>
+  k?.state === 'claimed' && k.leaseUntil !== undefined && k.leaseUntil <= now;
+const isOver = (run: Run): boolean => run.stateReason === BROKEN || isSilent(run);
+/** Open again after a run that did not come to an end. */
+function tried(t: Tx, task: Task, run: Run | null, attempts: number): Task {
+  const open: Task = {
+    ...without(task, 'leaseUntil', 'claimedBy'),
+    ...{ state: 'open', body: { ...task.body, attempts } },
+  };
+  return run === null ? open : markedWith(open, labelsOfRun(t, run));
 }
 const threadOf = (task: Task): { threadId?: string } =>
   task.threadId === undefined ? {} : { threadId: task.threadId };

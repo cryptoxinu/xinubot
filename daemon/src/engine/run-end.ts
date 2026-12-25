@@ -3,7 +3,7 @@ import type { Tx } from '../store/index.ts';
 import { becomesOwners } from '../store/messages.ts';
 import type { Engine } from './engine.ts';
 import { putNotice } from './health.ts';
-import { ANSWER_NOW, hearsOwner, isNews, isSilent } from './links.ts';
+import { ANSWER_NOW, BROKEN, RESTORE, hearsOwner, isNews, isSilent } from './links.ts';
 import { byOwner, endHooks, linkHooks, sentByEngine } from './registry.ts';
 import { actionsWhere, findRun, isActive, readRun, runsWhere } from './rows.ts';
 import { type EndState, type StoredInput, moveRun, pushInput, storedInputs } from './run-states.ts';
@@ -50,27 +50,30 @@ export function endWork(e: Engine, t: Tx, run: Run, how: 'ends' | 'winds_down' |
  * aside: else it would never end, and every start of the daemon would stop at it.
  */
 export const endRun = (e: Engine, t: Tx, run: Run, end: End): Run =>
-  orAside(e, t, run, () => endWhole(e, t, run, end));
+  orAside(e, t, run, () => endWhole(e, t, run, end), end);
 
 /** The disk, or a worker that is not the run's any more: that says nothing about the run, and is tried again. */
 const isElsewhere = (error: unknown): boolean =>
   error instanceof LeaseLost ||
   (error instanceof XinuError && ['disk_low', 'tool_failed'].includes(error.code));
 
-/** Does something with a run and, if that throws, undoes it and sets the run aside. */
-export function orAside<T>(e: Engine, t: Tx, run: Run, fn: () => T): T | Run {
+/** Does something with a run and, if that throws, undoes it and sets the run aside. `end`: how it was to end. */
+export function orAside<T>(e: Engine, t: Tx, run: Run, fn: () => T, end?: End): T | Run {
   try {
     return t.savepoint(fn);
   } catch (error) {
     if (isElsewhere(error)) throw error;
     e.log.error('engine.set_aside', error, { run: run.id });
-    return setAside(e, t, run);
+    return setAside(e, t, run, end);
   }
 }
 
-export const BROKEN = 'broken';
-/** The least with which a run is over. Whatever else belongs to its end is tried, each part by itself. */
-function setAside(e: Engine, t: Tx, was: Run): Run {
+/**
+ * The least with which a run is over. Whatever else belongs to its end is tried, each part by itself. That it was stopped
+ * or taken back is kept, and so is an effect in doubt: else what the owner ended would look as if it had only failed. Any
+ * other end is not known to be whole, so whoever hears of it begins nothing again by itself.
+ */
+function setAside(e: Engine, t: Tx, was: Run, end?: End): Run {
   const run = readRun(t, was.id);
   if (!isActive(run.state)) return run;
   const tried = (fn: () => void): void => {
@@ -81,6 +84,8 @@ function setAside(e: Engine, t: Tx, was: Run): Run {
       e.log.error('engine.set_aside', error, { run: run.id });
     }
   };
+  const inDoubt = isInDoubt(t, run) || end?.state === 'outcome_unknown';
+  const news = storedInputs(t, run.id).filter((i) => isNewsOf(t, i));
   tried(() => {
     endWork(e, t, run, 'ends');
   });
@@ -90,33 +95,61 @@ function setAside(e: Engine, t: Tx, was: Run): Run {
   tried(() => {
     e.leases.endOf(t, run.id);
   });
-  const ended = moveRun(t, run, 'failed', { reason: BROKEN, set: { ...OVER, ended_at: e.clock.now() } });
+  const wasMeant = end !== undefined && (end.state === 'cancelled' || end.reason === RESTORE);
+  const ended = moveRun(t, run, inDoubt ? 'outcome_unknown' : wasMeant ? end.state : 'failed', {
+    ...(wasMeant ? (end.reason === undefined ? {} : { reason: end.reason }) : { reason: BROKEN }),
+    set: { ...OVER, ended_at: e.clock.now() },
+  });
   tried(() => {
-    if (readUpTo(t, run, run.state === 'queued' ? ALL_READ : run.inputSeq)) queueNext(e, t, run.threadId);
+    if (readUpTo(t, run, end?.readTo ?? (run.state === 'queued' ? ALL_READ : run.inputSeq)))
+      queueNext(e, t, run.threadId);
   });
   tried(() => {
     dropWordWaits(t, run.id);
-    putNotice(t, { code: 'run_broken', text: SET_ASIDE, threadId: run.threadId, runId: run.id });
   });
+  tried(() => {
+    tellAbove(e, t, ended);
+  });
+  tried(() => {
+    linkHooks()?.ended(t, ended);
+  });
+  for (const i of leftOver(ended, news))
+    tried(() => {
+      tellThread(e, t, ended, i);
+    });
+  if (!wasMeant)
+    tried(() => {
+      putNotice(t, { code: 'run_broken', text: SET_ASIDE, threadId: run.threadId, runId: run.id });
+    });
   return ended;
 }
 const SET_ASIDE =
-  'This work could not be ended as it should, so it was set aside as failed. What it had done by then stands. Write here to go on.';
+  'This work could not be ended as it should, so it was set aside. What it had done by then stands. Write here to go on.';
 const OVER = {
   ...{ lease_owner: null, lease_until: null, wait_ref: null, wait_until: null, waiting_since: null },
   inputs: '[]',
 };
+const isInDoubt = (t: Tx, run: Run): boolean =>
+  actionsWhere(t, "run_id = ? AND state = 'unconfirmed'", [run.id]).length > 0;
+/**
+ * What ended a moment before this run and nobody has read still has to reach the owner. A run that began only to tell of
+ * it and could not does not begin again for ever.
+ */
+function leftOver(ended: Run, news: StoredInput[]): StoredInput[] {
+  const goesOn = !isNews(ended) || isWell(ended) || ended.stateReason === ANSWER_NOW;
+  return !isSilent(ended) && goesOn ? news : [];
+}
 
 function endWhole(e: Engine, t: Tx, run: Run, end: End): Run {
   const now = e.clock.now();
-  const unknown = actionsWhere(t, "run_id = ? AND state = 'unconfirmed'", [run.id]).length > 0;
+  const inDoubt = isInDoubt(t, run);
   // First, so that no hook and no parent sees an ended run with a live action.
   endWork(e, t, run, 'ends');
   e.budget.settleLeft(t, run.id);
   e.leases.endOf(t, run.id);
   const unread = readUpTo(t, run, end.readTo ?? (run.state === 'queued' ? ALL_READ : run.inputSeq));
   const news = storedInputs(t, run.id).filter((i) => isNewsOf(t, i));
-  const ended = moveRun(t, run, unknown ? 'outcome_unknown' : end.state, {
+  const ended = moveRun(t, run, inDoubt ? 'outcome_unknown' : end.state, {
     ...(end.reason === undefined ? {} : { reason: end.reason }),
     set: {
       ...{ ...OVER, ended_at: now },
@@ -127,10 +160,7 @@ function endWhole(e: Engine, t: Tx, run: Run, end: End): Run {
   dropWordWaits(t, ended.id);
   tellAbove(e, t, ended);
   linkHooks()?.ended(t, ended);
-  // Read by nobody: what ended a moment before this run still has to reach the owner. A run that began only to tell of it
-  // and could not does not begin again for ever.
-  const goesOn = !isNews(ended) || isWell(ended) || ended.stateReason === ANSWER_NOW;
-  if (!isSilent(ended) && goesOn) for (const i of news) tellThread(e, t, ended, i);
+  for (const i of leftOver(ended, news)) tellThread(e, t, ended, i);
   return ended;
 }
 

@@ -37,7 +37,8 @@ export function recover(e: Engine, t: Tx): Recovered {
   // First whatever was stopped, each with all below it: one that is over must not go on because it was read before.
   for (const run of stillActive(e, t)) {
     const by = cancelledBy(run) ?? stoppedBy(t, run);
-    if (by !== null) orAside(e, t, run, () => void cancelTree(e, t, run, by));
+    if (by !== null)
+      orAside(e, t, run, () => void cancelTree(e, t, run, by), { state: 'cancelled', reason: by });
   }
   if (isPaused(t)) {
     cancelAll(e, t, 'pause');

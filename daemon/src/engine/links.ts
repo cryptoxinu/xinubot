@@ -28,6 +28,11 @@ const STOPS =
 export const wasStopped = (r: { state: unknown; reason: unknown }): boolean =>
   (r.state === 'cancelled' && r.reason !== DEADLINE && r.reason !== ANSWER_NOW) ||
   (r.state === 'outcome_unknown' && STOPS.test(String(r.reason)));
+/**
+ * Why a run is over that could not be ended as it should. How far it came is not known, so nothing of it begins again by
+ * itself: it might be done twice.
+ */
+export const BROKEN = 'broken';
 /** What a restore has taken back: it is over, and nothing of it begins again by itself. */
 export const RESTORE = 'restore';
 /** Stopped, or taken back by a restore: there is nothing to go on with, so nobody is woken for it. */
