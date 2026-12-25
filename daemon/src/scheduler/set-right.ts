@@ -16,8 +16,8 @@ export function setTimesRight(p: Parts, t: Tx): boolean {
   const now = p.clock.now();
   const rows = t
     .prepare(
-      `SELECT o.id, o.bot, o.automation, o.due_at FROM automations a
-       JOIN occurrences o ON o.bot = a.bot AND o.automation = a.slug AND o.created_at > ?`,
+      // Those of one that is gone, too: the notice about the clock stands for as long as there is any.
+      'SELECT id, bot, automation, due_at FROM occurrences WHERE created_at > ?',
     )
     .all([now + WRONG_MS]);
   for (const row of rows) {

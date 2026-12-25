@@ -40,6 +40,8 @@ CREATE TABLE automations_next (
   told_digest TEXT,
   -- An offer to turn it into code that was put away: none before this.
   offer_after INTEGER,
+  -- Its bot switched it off, so its bot may switch it on again.
+  off_by_bot INTEGER NOT NULL DEFAULT 0 CHECK (off_by_bot IN (0, 1)),
   created_at INTEGER NOT NULL,
   PRIMARY KEY (bot, slug)
 ) STRICT;
@@ -61,6 +63,8 @@ ALTER TABLE occurrences ADD COLUMN ended_at INTEGER;
 -- Those of what fired it.
 ALTER TABLE occurrences ADD COLUMN labels TEXT CHECK (labels IS NULL OR json_valid(labels));
 CREATE INDEX occurrences_of ON occurrences (bot, automation, created_at);
+-- The latest time that was written down, for a clock that ran ahead.
+CREATE INDEX occurrences_by_time ON occurrences (created_at);
 CREATE INDEX occurrences_ended ON occurrences (ended_at) WHERE ended_at IS NOT NULL;
 CREATE INDEX occurrences_folded ON occurrences (folded_into) WHERE folded_into IS NOT NULL;
 CREATE INDEX occurrences_by_run ON occurrences (run_id) WHERE run_id IS NOT NULL;

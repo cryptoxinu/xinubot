@@ -4,6 +4,7 @@ import type { DaemonModule, Host } from '../host.ts';
 import { registerSystemJob, setAutomationGate } from '../engine/module.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { AutomationWork, Run } from '../engine/types.ts';
+import { registerWritten } from '../engine/wrong-clock.ts';
 import { onCardAnswer } from '../gateway/mount.ts';
 import { onClockRight, onOwnerBack } from '../gateway/owner-act.ts';
 import { ownerGate } from '../attention/gate.ts';
@@ -22,14 +23,14 @@ import { takeBackAutomations } from './disowned.ts';
 import { nextExpected } from './expected.ts';
 import type { TaskForm } from './forms.ts';
 import { type Holds, StoredHolds, accountHolds, inForce } from './holds.ts';
-import { type Fired, type Firing, fire, foldedIn, labelsOfAll } from './occurrences.ts';
+import { type Fired, type Firing, fire, foldedIn, labelsOfAll, latestOccurrence } from './occurrences.ts';
 import { Outcomes } from './outcomes.ts';
 import { registerReminderJob } from './reminder-job.ts';
 import { Reminders } from './reminders.ts';
 import { isImmediate } from './registries.ts';
 import { judge } from './right.ts';
 import { mountScheduler, waitingItems } from './routes.ts';
-import { automationsWhere, findAutomation, readOccurrence } from './rows.ts';
+import { automationsWhere, findAutomation, patchStored, readOccurrence } from './rows.ts';
 import { RunLog } from './run-log.ts';
 import { Scheduler, type SchedulerParts } from './scheduler.ts';
 import { SandboxedScripts, type Scripts } from './scripts.ts';
@@ -123,6 +124,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         },
       });
       onOwnerBack((t, from) => ownerBack(p, t, from));
+      registerWritten('occurrences', latestOccurrence);
       onClockRight((t) => {
         if (setTimesRight(p, t)) queueMicrotask(pulse);
       });
@@ -171,7 +173,11 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
           return all.map((s) => inForce(p, t, s)?.name ?? s.slug);
         });
         m.onSigned((t, id) => {
-          for (const s of automationsWhere(t, 'mandate_id = ?', [id])) holds.end(t, s, 'mandate');
+          for (const s of automationsWhere(t, 'mandate_id = ?', [id])) {
+            // When it ends once more, that is told once more.
+            patchStored(t, s, { toldDigest: null });
+            holds.end(t, s, 'mandate');
+          }
         });
       });
       setAutomationGate((t, run) => whyNot(p, t, run), {

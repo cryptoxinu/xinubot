@@ -1,9 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { WHY, automation, every } from '../support/automations.ts';
+import { cardRecord } from '../../src/store/index.ts';
+import { noticeActs } from '../../src/gateway/ports.ts';
 import { registerTrigger } from '../../src/scheduler/registries.ts';
 import { rest } from '../support/engine-start.ts';
-import { DAY, HOUR, MINUTE, id, schedulerLab, tells } from '../support/scheduler-lab.ts';
+import {
+  DAY,
+  HOUR,
+  MINUTE,
+  NINE,
+  type SchedulerLab,
+  id,
+  schedulerLab,
+  tells,
+} from '../support/scheduler-lab.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 
 const report = (text: string) => ({ result: 'report', text });
@@ -260,26 +271,126 @@ test('jobs.busy_host: while the Mac is short of memory it waits, too', async (t)
   assert.equal(lab.scripts.seen.length, 1);
 });
 
-test('jobs.busy_host: five that were missed in an hour are made up for once each, one at a time', async (t) => {
-  const lab = await schedulerLab(t);
-  for (const n of [0, 1, 2, 3, 4])
-    await lab.make(automation({ slug: `job-${n}`, trigger: every(`${n * 5} * * * *`) }));
-  const ends: (() => void)[] = [];
-  lab.scripts.answer = () =>
-    new Promise((resolve) => {
-      ends.push(() => resolve({ result: 'nothing' }));
-    });
-  await lab.b.crash(() => {
-    lab.b.clock.set(HOUR + MINUTE);
+for (const [why, away] of [
+  ['a start', (lab: SchedulerLab) => lab.b.crash(() => lab.b.clock.set(HOUR + MINUTE))],
+  ['a sleep', (lab: SchedulerLab) => Promise.resolve(lab.b.clock.set(HOUR + MINUTE))],
+] as const)
+  test(`jobs.busy_host: five that were missed are made up for once each, one at a time, after ${why}`, async (t) => {
+    const lab = await schedulerLab(t);
+    for (const n of [0, 1, 2, 3, 4])
+      await lab.make(automation({ slug: `job-${n}`, trigger: every(`${n * 5} * * * *`) }));
+    const ends: (() => void)[] = [];
+    lab.scripts.answer = () =>
+      new Promise((resolve) => {
+        ends.push(() => resolve({ result: 'nothing' }));
+      });
+    await away(lab);
+    await lab.pass(MINUTE);
+    assert.equal(lab.scripts.seen.length, 0, 'it settles first');
+    await lab.pass(2 * MINUTE, MINUTE);
+    for (const n of [1, 2, 3, 4, 5]) {
+      assert.equal(lab.scripts.seen.length, n, 'the next one waits for the end of this one');
+      ends[n - 1]?.();
+      await rest();
+    }
+    assert.deepEqual([lab.scripts.seen.length, lab.scripts.most], [5, 1]);
+    for (const n of [0, 1, 2, 3, 4]) assert.deepEqual(lab.states(`job-${n}`), ['nothing_to_do']);
   });
-  await lab.pass(MINUTE);
-  assert.equal(lab.scripts.seen.length, 0, 'the daemon has only just started');
-  await lab.pass(MINUTE);
-  for (const n of [1, 2, 3, 4, 5]) {
-    assert.equal(lab.scripts.seen.length, n, 'the next one waits for the end of this one');
-    ends[n - 1]?.();
-    await rest();
-  }
-  assert.deepEqual([lab.scripts.seen.length, lab.scripts.most], [5, 1]);
-  for (const n of [0, 1, 2, 3, 4]) assert.deepEqual(lab.states(`job-${n}`), ['nothing_to_do']);
+
+/** The owner presses a button of this notice, and it is answered with that. */
+const press = (lab: SchedulerLab, code: string, action: 'run_now'): void =>
+  lab.b.tx((x) => {
+    const row = x
+      .prepare("SELECT * FROM cards WHERE state = 'open' AND json_extract(body, '$.code') = ?")
+      .get([code]);
+    const card = cardRecord(row ?? assert.fail(`no notice ${code}`));
+    noticeActs.get(code)?.act(x, card, action, { deviceId: lab.b.phone.deviceId } as never);
+    x.updateCard(card.id, { state: 'resolved', resolvedBy: lab.b.phone.deviceId });
+  });
+
+test('missed.told: work for one time that came too late says so once, and one tap runs it', async (t) => {
+  const lab = await schedulerLab(t);
+  await lab.make(automation({ trigger: { kind: 'once', at: NINE + HOUR } }));
+  await lab.b.crash(() => lab.b.clock.set(3 * DAY));
+  await lab.pass(5 * MINUTE, MINUTE);
+  assert.deepEqual([lab.states(), lab.stored().enabled], [['skipped'], false]);
+  const [said, ...more] = lab.notices('automation_missed');
+  assert.match(said ?? '', /“Look at the shop” was due on Monday, 18 January 2027 at 10:00.* Run it now\?/);
+  assert.deepEqual(more, []);
+  press(lab, 'automation_missed', 'run_now');
+  await rest();
+  assert.deepEqual([lab.scripts.seen.length, lab.states()], [1, ['skipped', 'nothing_to_do']]);
+  assert.equal(lab.stored().enabled, false, 'it was for one time');
+  await lab.pass(DAY, HOUR);
+  assert.equal(lab.notices('automation_missed').length, 1);
+});
+
+test('missed.told: the same when it had begun to wait for money and waited too long', async (t) => {
+  const lab = await schedulerLab(t);
+  lab.limits(0, 0);
+  await lab.make(
+    automation({ prompt: 'Write the report.', why: WHY, trigger: { kind: 'once', at: NINE + HOUR } }),
+  );
+  await lab.pass(2 * HOUR, HOUR);
+  assert.deepEqual([lab.states(), lab.notices('automation_missed')], [['due'], []]);
+  await lab.pass(DAY, HOUR);
+  assert.deepEqual([lab.states(), lab.stored().enabled], [['skipped'], false]);
+  assert.equal(lab.notices('automation_missed').length, 1);
+});
+
+test('missed.told: one that failed at its one time is offered again', async (t) => {
+  const lab = await schedulerLab(t);
+  lab.scripts.answer = () => Promise.reject(new Error('no'));
+  await lab.make(automation({ trigger: { kind: 'once', at: NINE + HOUR } }));
+  await lab.pass(HOUR);
+  assert.deepEqual([lab.states(), lab.stored().enabled], [['failed'], false]);
+  lab.scripts.answer = () => report('Here it is.');
+  press(lab, 'automation_missed', 'run_now');
+  await rest();
+  assert.deepEqual(lab.told('text'), ['Here it is.']);
+});
+
+test('broken.alone: one that cannot be judged fails by itself, and the reminders go on', async (t) => {
+  let isThere = true;
+  const lab = await schedulerLab(t, {
+    wire(h) {
+      h.provide('taskForm', () => (isThere ? { form: 'code', reason: 'Code alone.' } : null));
+    },
+  });
+  const task = { name: 'dishes', inputs: {} };
+  await lab.make(automation({ slug: 'taught', task, trigger: every('0 * * * *') }));
+  isThere = false;
+  lab.b.tx((x) =>
+    lab.b
+      .port('reminders')
+      .make(
+        x,
+        { text: 'Stretch', when: { at: '2027-01-18T10:01' }, space: 'personal', slug: 'r-stretch' },
+        { bot: 'primary', by: 'owner', labels: NO_LABELS, given: [] },
+      ),
+  );
+  await lab.pass(HOUR + 2 * MINUTE, MINUTE);
+  assert.deepEqual([lab.states('taught'), lab.told('reminder')], [['failed'], ['Stretch']]);
+  await lab.pass(2 * HOUR, HOUR);
+  assert.deepEqual([lab.stored('taught').failures, lab.notices('automation_failed').length], [3, 1]);
+});
+
+test('broken.alone: a signed edit of a file that cannot run here is not approved, and says why', async (t) => {
+  const lab = await schedulerLab(t);
+  await lab.make(automation({ prompt: 'Write about the day.', why: WHY }));
+  const before = lab.stored();
+  const path = 'bots/primary/automations/shop/automation.json';
+  const text = JSON.stringify(automation({ task: { name: 'dishes', inputs: {} } }));
+  const signed = { body: '{}', keyId: 'key_1', signature: '', diff: '' };
+  lab.b.tx((x) =>
+    lab.b.port('homeRepo').commitIn(x, {
+      ...{ verb: 'edit', files: [{ path, text }], origin: 'owner' },
+      ...{ actor: { kind: 'owner', deviceId: lab.b.phone.deviceId }, signed },
+    }),
+  );
+  assert.equal(lab.stored().approvedVersion, before.approvedVersion);
+  assert.match(lab.notices('automation_changed')[0] ?? '', /cannot run as you changed it/);
+  await lab.pass(DAY);
+  assert.deepEqual(lab.states(), ['skipped']);
+  assert.equal(lab.notices('automation_changed').length, 1);
 });

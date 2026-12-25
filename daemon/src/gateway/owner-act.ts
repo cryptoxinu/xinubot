@@ -1,4 +1,5 @@
 import { setClockRight } from '../engine/periods.ts';
+import { isPossible, noteWrongClock } from '../engine/wrong-clock.ts';
 import { Registry } from '../registry.ts';
 import type { Tx } from '../store/index.ts';
 
@@ -8,7 +9,7 @@ const backs = new Registry<string, Back>('listener for the return of the owner')
 export const onOwnerBack = (fn: Back): void => backs.add('back', fn);
 type Right = (t: Tx) => void;
 const rights = new Registry<string, Right>('listener for a clock that is right');
-/** Runs in the transaction of each decision of the owner, which says that the clock is right as it is. */
+/** In `wire`. Runs in the transaction in which the owner says that the clock is right as it is. */
 export const onClockRight = (fn: Right): void => rights.add('right', fn);
 /** So long without a sign is a while. */
 const AWAY_MS = 24 * 60 * 60_000;
@@ -26,18 +27,18 @@ export function ownerActed(t: Tx, deviceId: string, now: number): void {
     backs.get('back')?.(t, last);
 }
 
-/** The same for something that they decided there: it also says that the clock is right as it is (R-156, point 4). */
-export function ownerDecided(t: Tx, deviceId: string, now: number): void {
+/**
+ * The owner said OK to the notice about the clock. Nothing else moves the time back: a clock that is behind for a while
+ * would otherwise open a day anew and bring what has come already (R-156, point 4). Where that OK is worth nothing, the
+ * notice comes again.
+ */
+export function clockConfirmed(t: Tx, deviceId: string, now: number): void {
   if (isInHand(t, deviceId) && isPossible(t, now)) {
     setClockRight(t, now);
     rights.get('right')?.(t);
   }
-  ownerActed(t, deviceId, now);
+  noteWrongClock(t, now);
 }
-
-/** A Mac without power for long starts in a year before this was installed. No decision makes that the right time. */
-const isPossible = (t: Tx, now: number): boolean =>
-  Number(t.prepare('SELECT min(created_at) AS at FROM devices').get()?.['at'] ?? 0) <= now;
 
 const isInHand = (t: Tx, deviceId: string): boolean =>
   t.prepare(`SELECT 1 AS n FROM devices WHERE id = ? AND ${IN_HAND}`).get([deviceId]) !== undefined;

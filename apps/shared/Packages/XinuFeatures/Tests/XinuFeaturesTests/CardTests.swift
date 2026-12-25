@@ -118,6 +118,13 @@ import XinuSync
     #expect(ids(waits, CardStatus(state: .resolved)) == [])
   }
 
+  @Test func workThatWasMissedCanBeRunNow() {
+    let missed = Samples.notice("It did not run.", code: "automation_missed", [.runNow, .ack])
+    let actions = catalog.actions(samples.card(missed), CardStatus())
+    #expect(actions.map(\.id) == ["run_now", "ack"])
+    #expect(actions.map(\.style) == [.main, .plain])
+  }
+
   @Test func aLostFileSaysSoAndNothingMore() {
     let blob = String(repeating: "a", count: 64)
     let there = AttachmentBlock(blob: blob, name: "plan.pdf", mediaType: "application/pdf", size: 9)

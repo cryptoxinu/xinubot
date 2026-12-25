@@ -8,6 +8,7 @@ import { XinuError } from '../errors.ts';
 import { modeOf, names, primaryOf, spacesOf, toolsOf } from '../policy/settings.ts';
 import type { AutomationDigests } from '../policy/types.ts';
 import type { Tx } from '../store/index.ts';
+import { NONE } from '../tools/labels.ts';
 import {
   type Automation,
   type AutomationId,
@@ -93,6 +94,9 @@ interface Waiting {
 }
 const waitingOf = (p: Pick<Proposal, 'change'>): Waiting | null =>
   (p.change as { automation?: Waiting } | null)?.automation ?? null;
+/** What a new version would take away: something that the owner made or signed, which no bot does without a word (rule 50). */
+const isOwners = (s: Stored): boolean =>
+  s.provenance !== 'bot' || (s.approvedVersion !== null && s.authority?.by !== 'free');
 /** The holds that a signature on "enable" ends (rule 29), with those that this lane set and nobody else ends. */
 const ENDED_BY_ENABLE = [
   ...['owner', 'budget', 'failures', 'restore', 'mandate', 'check_failed', 'model', 'device'],
@@ -175,6 +179,7 @@ export class Versions implements Automations, AutomationDigests {
   free(r: Reader, a: Automation, from: Asked): boolean {
     const s = findAutomation(r, { bot: from.bot, slug: a.slug });
     if (!isFree(a, from.bot, from.given) || (s?.mandateId ?? null) !== null) return false;
+    if (from.by === 'bot' && s !== null && isOwners(s)) return false;
     return !this.#counts(s, from) || freeMade(r, from.bot, this.#p.clock.now()) < FREE_A_DAY;
   }
   /** A new one that a bot thought of itself (rule 61). */
@@ -248,6 +253,7 @@ export class Versions implements Automations, AutomationDigests {
       ...{ authority: null, addresses: [], labels: from.labels, threadId: null },
       ...{ originThread: from.threadId ?? null, space: a.delivery.space, results: 0, toldDigest: null },
       ...{ perRunMicro: a.budget.perRunMicro, perDayMicro: a.budget.perDayMicro, offerAfter: null },
+      offByBot: false,
       createdAt: this.#p.clock.now(),
     };
     insertStored(t, s);
@@ -291,7 +297,7 @@ export class Versions implements Automations, AutomationDigests {
       ...{ perRunMicro: a.budget.perRunMicro, perDayMicro: a.budget.perDayMicro },
       ...(why.by === 'mandate' ? { mandateId: why.mandateId } : {}),
       ...(why.by === 'signed' ? { mandateId: null } : {}),
-      ...(isNew || why.by !== 'free' ? { enabled: true } : {}),
+      ...(isNew || why.by !== 'free' ? { enabled: true, offByBot: false } : {}),
     });
     lapseOffers(t, id, this.#proposals());
     this.#arm(t, id, before, a, isNew || !s.enabled);
@@ -477,11 +483,14 @@ export class Versions implements Automations, AutomationDigests {
 
   // -- What needs no signature
 
-  disable(t: Tx, id: AutomationId, reason = 'disabled'): void {
+  disable(t: Tx, id: AutomationId, reason = 'disabled', offByBot = false): void {
     const s = readStored(t, id);
-    if (!s.enabled) return;
+    if (!s.enabled) {
+      if (!offByBot) patchStored(t, id, { offByBot });
+      return;
+    }
     skipWaiting(this.#p, t, id, reason);
-    patchStored(t, id, { enabled: false });
+    patchStored(t, id, { enabled: false, offByBot });
     announce(t, id);
   }
   /** Undoes a disabling: only for the version that was in force, and no hold ends by it (rule 5). */
@@ -491,8 +500,19 @@ export class Versions implements Automations, AutomationDigests {
     if (s.enabled) return;
     const a = inForce(this.#p, t, id);
     if (a !== null) this.#arm(t, id, null, a, true);
-    patchStored(t, id, { enabled: true });
+    patchStored(t, id, { enabled: true, offByBot: false });
     announce(t, id);
+  }
+  /** Undoes a new version that needed nobody's yes: only while it is still in force. */
+  putBack(t: Tx, id: AutomationId, o: { digest: string; before: string; deviceId: string }): void {
+    if (readStored(t, id).approvedDigest !== o.digest)
+      throw new XinuError('conflict', 'it has changed since');
+    const a = parseAutomation(o.before);
+    const from: Asked = {
+      ...{ bot: id.bot, by: 'owner', deviceId: o.deviceId, labels: NONE, provenance: a.provenance },
+      given: addressesOf(a).map((url) => ({ url, from: 'owner' })),
+    };
+    this.put(t, a, from, { by: 'free' });
   }
   /** Takes it away with its file. What it did stays. */
   remove(t: Tx, id: AutomationId, from: Pick<Asked, 'bot' | 'by' | 'deviceId' | 'runId' | 'labels'>): void {
@@ -540,7 +560,7 @@ export class Versions implements Automations, AutomationDigests {
         const labels = { spaces: [], private: false, untrusted: c.origin === 'imported', privateSources: [] };
         this.#newRow(t, a, { bot, by: 'owner', labels, given: [] });
         patchStored(t, id, { version: 1, fileSha: info.commit });
-      } else if (c.signed !== undefined && s.approvedVersion !== null) {
+      } else if (c.signed !== undefined && s.approvedVersion !== null && this.#mayRun(t, s, a, info)) {
         const version = s.version + 1;
         const why: Authority = { by: 'signed', keyId: c.signed.keyId };
         patchStored(t, id, {
@@ -553,6 +573,24 @@ export class Versions implements Automations, AutomationDigests {
         this.#arm(t, id, null, a, true);
       } else patchStored(t, id, { fileSha: info.commit });
       announce(t, id);
+    }
+  }
+
+  /** What cannot run here is not approved by a signature on its file: it would fail at each of its times. */
+  #mayRun(t: Tx, s: Stored, a: Automation, info: CommitInfo): boolean {
+    const from: Asked = {
+      ...{ bot: s.bot, by: 'owner', labels: s.labels },
+      given: addressesOf(a).map((url) => ({ url, from: 'owner' })),
+    };
+    try {
+      this.check(t, a, from);
+      return true;
+    } catch (e) {
+      if (!(e instanceof XinuError)) throw e;
+      const by = s.authority?.by ?? 'signed';
+      patchStored(t, s, { fileSha: info.commit, toldDigest: digestFor(t, s.bot, a, by) });
+      this.#holds.tell(t, s, 'automation_changed', `“${a.name}” cannot run as you changed it: ${e.message}.`);
+      return false;
     }
   }
 

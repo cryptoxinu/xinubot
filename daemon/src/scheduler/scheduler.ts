@@ -3,10 +3,11 @@ import { waitsFor } from '../engine/budget.ts';
 import { isPaused } from '../engine/rows.ts';
 import type { HostProbe } from '../engine/types.ts';
 import { Wakes } from '../engine/wakes.ts';
+import { noteWrongClock } from '../engine/wrong-clock.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import type { EventRow, OwnerStateRow, Tx } from '../store/index.ts';
-import { type AutomationId, isTimed, nameOf } from './automation.ts';
+import { type Automation, type AutomationId, isTimed, nameOf } from './automation.ts';
 import { WAIT_MS, askSections, isGathering } from './brief.ts';
 import { opened, openedIn } from './delivery.ts';
 import { formOf } from './forms.ts';
@@ -44,6 +45,8 @@ const MAX_LOAD = 1.5;
 const SCRIPTS_AT_ONCE = 2;
 /** What fires at once and was not taken in this time is over: a light is not switched on an hour later. */
 const IMMEDIATE_MS = MINUTE;
+/** A pass that comes so much later than its timer was set for: the Mac slept, or its clock was put forward. */
+const SLEPT_MS = 5 * MINUTE;
 /** What an event of another part of the daemon may change here. Any other leaves the scheduler asleep. */
 const WAKES_IT = new Set([
   ...['run.state', 'automation.changed', 'bot.changed', 'mandate.changed', 'device.changed'],
@@ -76,6 +79,8 @@ export class Scheduler {
   readonly #work = new Map<string, AtWork>();
   /** When this process began. What was due before that is made up for. */
   #since = 0;
+  /** When the next pass was to come. */
+  #wakeAt: number | null = null;
   #open = false;
   #passing = false;
   #again = false;
@@ -157,17 +162,38 @@ export class Scheduler {
 
   async #pass(): Promise<void> {
     const store = this.#p.store();
+    const now = this.#p.clock.now();
+    // What was missed in a sleep is made up for as it is after a start, one thing at a time (rule 59).
+    if (this.#wakeAt !== null && now - this.#wakeAt > SLEPT_MS) this.#since = now;
+    // A clock that was put back would otherwise keep everything as missed until it shows that time again.
+    if (this.#since > now) this.#since = now;
+    this.#wakeAt = null;
     if (store.readTx(isPaused)) return this.#wakes.set('next', null, () => {});
+    store.tx((t) => noteWrongClock(t, now));
     for (const e of store.readTx(endedRuns)) {
-      const more = await this.#askedFor(e);
+      // Without what others know of it the run is over all the same.
+      const more = await this.#askedFor(e).catch((error: unknown): Asked => {
+        this.#p.log().error('scheduler.asked', error, { occurrence: e.id });
+        return {};
+      });
       FAULT: fault('before_occ_settle');
-      store.tx((t) => this.#outcomes.settled(t, e, more));
+      try {
+        store.tx((t) => this.#outcomes.settled(t, e, more));
+      } catch (error) {
+        this.#broken(e.id, error);
+      }
       FAULT: fault('after_occ_settle');
     }
     this.#fireDue();
     const again = await this.#startDue();
     this.#sleep(again);
     await this.#p.runLog.more().catch((e: unknown) => this.#p.log().error('scheduler.run_log', e));
+  }
+
+  /** One automation that cannot be judged fails by itself: the others and the reminders go on. */
+  #broken(occurrence: string, e: unknown): void {
+    this.#p.log().error('scheduler.broken', e, { occurrence });
+    this.#p.store().tx((t) => this.#outcomes.broken(t, occurrence, reasonOf(e)));
   }
 
   /**
@@ -211,7 +237,12 @@ export class Scheduler {
       return [zone, rows];
     });
     for (const { bot, slug } of late) {
-      store.tx((t) => this.#fireOne(t, { bot, slug }, owner));
+      try {
+        store.tx((t) => this.#fireOne(t, { bot, slug }, owner));
+      } catch (e) {
+        this.#p.log().error('scheduler.broken', e, { automation: nameOf({ bot, slug }) });
+        store.tx((t) => this.#outcomes.unplanned(t, { bot, slug }));
+      }
       FAULT: fault('after_occ_fire');
     }
   }
@@ -234,7 +265,8 @@ export class Scheduler {
     // Under a hold nothing is written. When the last one ends, the time that was missed is judged (rule 14).
     if (s.holds.length > 0 || !isBotThere(this.#p, t, s)) return;
     if (a.expiresAt !== undefined && a.expiresAt <= now) return this.#versions.disable(t, id, 'expired');
-    advance(this.#p, t, s, a, owner);
+    const { nextDueAt: dueAt } = s;
+    if (advance(this.#p, t, s, a, owner) && isOneTime(a)) this.#outcomes.tooLate(t, s, a, dueAt);
   }
 
   // -- What may start
@@ -263,7 +295,13 @@ export class Scheduler {
     for (const o of this.#waiting()) {
       const now = this.#p.clock.now();
       const store = this.#p.store();
-      const v = store.tx((t) => this.#look(t, o.id));
+      let v: Verdict;
+      try {
+        v = store.tx((t) => this.#look(t, o.id));
+      } catch (e) {
+        this.#broken(o.id, e);
+        continue;
+      }
       if (!v.go) {
         if (v.again !== undefined) later(v.again);
         continue;
@@ -326,7 +364,11 @@ export class Scheduler {
         if (this.#isCatchingUp(t)) return { go: false };
       }
     }
-    if (!isManual && tooLate(a, dueAt, ownerZone(t), now)) return skip('missed');
+    if (!isManual && tooLate(a, dueAt, ownerZone(t), now)) {
+      const gone = skip('missed');
+      if (isOneTime(a)) this.#outcomes.tooLate(t, s, a, dueAt);
+      return gone;
+    }
     if (a.brief === true && now < dueAt + WAIT_MS && isGathering(this.#p, t, dueAt))
       return { go: false, again: dueAt + WAIT_MS };
     const form = formOf(a, s.bot, this.#p.taskForm());
@@ -462,9 +504,13 @@ export class Scheduler {
       return Math.min(...times, typeof due === 'number' ? due : Infinity, again ?? Infinity);
     });
     const at = next === Infinity ? null : Math.min(next, clock.now() + LOOK_AGAIN_MS);
+    this.#wakeAt = at;
     this.#wakes.set('next', at, () => this.pulse());
   }
 }
+
+/** Work for one time. A reminder of one time comes late, and says so itself (rule 51). */
+const isOneTime = (a: Automation): boolean => a.trigger.kind === 'once' && !isOnTime(a);
 
 function reasonOf(e: unknown): string {
   if (!(e instanceof XinuError)) return 'error';

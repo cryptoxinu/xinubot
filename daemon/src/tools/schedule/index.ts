@@ -33,7 +33,7 @@ import { ownerZone } from '../../engine/zone.ts';
 import { facts as said, wordsOnly } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
 import type { ActionFacts, LabelStore, Operation, Tool, ToolContext, ToolResult } from '../types.ts';
-import { tellMade, tellStopped } from './notices.ts';
+import { tellMade, tellReplaced, tellStarted, tellStopped } from './notices.ts';
 import { recordedPages, sourceOf } from './recorded.ts';
 
 export const SCHEDULE = 'schedule';
@@ -82,6 +82,8 @@ interface TestArgs {
 const refuse = (what: string, field: string): never => {
   throw new XinuError('invalid_argument', what, { field });
 };
+const asksNow = (): XinuError =>
+  new XinuError('conflict', 'this asks the owner now: make the same call again');
 const OWN = { readsPrivate: false, returnsUntrusted: false };
 const CHANGES: readonly string[] = ['create', 'update', 'enable', 'remind'];
 
@@ -114,6 +116,8 @@ export function scheduleTool(p: ScheduleParts): Tool {
       refuse(`from here it can only work in the space ${ctx.space}`, 'delivery.space');
     if (op === 'update' && (args as { slug: string }).slug !== w.slug)
       refuse('an automation keeps its short name', 'automation.slug');
+    if (w.slug.startsWith('r-'))
+      refuse('names that begin with r- are for reminders: make one with `remind`', 'automation.slug');
     if (w.job?.runner === 'reminder') refuse('make a reminder with `remind`', 'automation.job');
     return {
       ...{ delivery: { space: ctx.space, notify: 'push' }, tools: [], model: 'background' },
@@ -145,6 +149,14 @@ export function scheduleTool(p: ScheduleParts): Tool {
     return { s, sheet, isWaiting: waiting !== null };
   }
 
+  /** Only what its bot stopped is started again without a question: what holds it, or put it off, had a reason. */
+  const startsFree = ({ s, sheet, isWaiting }: ReturnType<typeof again>): boolean =>
+    !isWaiting &&
+    s.holds.length === 0 &&
+    s.authority?.by === 'free' &&
+    (s.enabled || s.offByBot) &&
+    sheet.ref.version === s.approvedVersion;
+
   /** Before anything asynchronous: whether it asks. Each address is looked at when it runs, and a strange one refused. */
   function effectOf(op: string, args: unknown, ctx: ToolContext): 'internal_write' | 'external_effect' {
     const isFree = read((r) => {
@@ -152,12 +164,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
         const { a, asked } = remindPlan(r, args as RemindArgs, ctx);
         return p.versions.free(r, a, asked);
       }
-      if (op === 'enable') {
-        const { s, sheet, isWaiting } = again(r, args as { slug: string; version?: number }, ctx);
-        // What holds it was set for a reason, and only the owner ends that.
-        if (isWaiting || s.holds.length > 0 || s.authority?.by !== 'free') return false;
-        return sheet.ref.version === s.approvedVersion;
-      }
+      if (op === 'enable') return startsFree(again(r, args as { slug: string; version?: number }, ctx));
       const w = wanted(op, args, ctx);
       // It asks a model, so it is never free. Its budget is offered once there is a price.
       if (w.prompt !== undefined) return false;
@@ -279,7 +286,12 @@ export function scheduleTool(p: ScheduleParts): Tool {
   async function change(op: string, args: unknown, ctx: ToolContext): Promise<JsonObject> {
     if (op === 'enable') {
       return p.store().tx((t) => {
-        const { s, sheet } = again(t, args as { slug: string; version?: number }, ctx);
+        const found = again(t, args as { slug: string; version?: number }, ctx);
+        const { s, sheet } = found;
+        if (!startsFree(found)) throw asksNow();
+        const { labels } = p.labels().read(ctx.threadId);
+        const name = inForce(p, t, s)?.name ?? s.slug;
+        if (!s.enabled && labels.untrusted) tellStarted(t, p.clock, { s, name, ctx, labels });
         p.versions.enableAgain(t, s, s.approvedDigest ?? '');
         return { status: 'on', ...shownOf(t, sheet.ref) };
       });
@@ -294,9 +306,13 @@ export function scheduleTool(p: ScheduleParts): Tool {
         return { status: 'on', ...shownOf(t, id) };
       requirePlace(t, op, a, ctx);
       p.versions.check(t, a, asked);
-      if (!p.versions.free(t, a, asked))
-        throw new XinuError('conflict', 'this asks the owner now: make the same call again');
-      p.versions.put(t, a, asked, { by: 'free' });
+      if (!p.versions.free(t, a, asked)) throw asksNow();
+      const { ref } = p.versions.put(t, a, asked, { by: 'free' });
+      const { labels } = asked;
+      if (now !== null && labels.untrusted) {
+        const about = { s: id, name: now.name, ctx, labels };
+        tellReplaced(t, p.clock, { ...about, digest: ref.digest, before: automationText(now) });
+      }
       return { status: 'on', ...shownOf(t, id) };
     });
   }
@@ -306,8 +322,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
       const id = { bot: ctx.bot, slug: a.slug };
       // The same call again, after a crash.
       if (findAutomation(t, id) !== null) return lineOf(p.reminders.answer(t, id));
-      if (!p.versions.free(t, a, asked))
-        throw new XinuError('conflict', 'this asks the owner now: make the same call again');
+      if (!p.versions.free(t, a, asked)) throw asksNow();
       return lineOf(setNow(t, a, asked, { by: 'free' }, from, ctx));
     });
   }
@@ -389,9 +404,8 @@ export function scheduleTool(p: ScheduleParts): Tool {
       if (!s.enabled) return { status: 'off', slug };
       const name = inForce(p, t, s)?.name ?? slug;
       if (slug.startsWith('r-')) p.reminders.remove(t, s, null);
-      else p.versions.disable(t, s, 'disabled');
+      else p.versions.disable(t, s, 'disabled', true);
       const { labels } = p.labels().read(ctx.threadId);
-      // What it read may have told it to. The owner sees it, and one tap takes it back (rule 5).
       if (labels.untrusted) tellStopped(t, p.clock, { s, name, ctx, labels });
       return { status: 'off', slug };
     });

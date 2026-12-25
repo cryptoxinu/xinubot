@@ -335,7 +335,7 @@ export class Reminders {
     if (!s.enabled) return this.answer(t, id);
     const waiting = this.#waiting(t, s).map((o) => o.id);
     this.#settleAll(t, s, deviceId);
-    this.#versions.disable(t, id, 'removed');
+    this.#versions.disable(t, id, 'removed', deviceId === null);
     this.#keep(t, id, { did: 'removed', waiting });
     return this.answer(t, id);
   }

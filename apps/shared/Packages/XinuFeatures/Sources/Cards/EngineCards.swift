@@ -190,7 +190,8 @@ public enum NoticeModule: CardModule {
   }
 
   public static func actions(_ model: NoticeCard, _ status: CardStatus) -> [CardAction] {
-    model.actions.compactMap { action in
+    let main = [NoticeAction.runNow, .answerNow, .ack].first(where: model.actions.contains)
+    return model.actions.compactMap { action in
       // One tap, for it may be urgent. The daemon knows which device the card is about and revokes it.
       if action.rawValue == notMe {
         return CardAction(
@@ -211,13 +212,13 @@ public enum NoticeModule: CardModule {
         case .raise: "Raise"
         case .open: "Open"
         case .answerNow: "Answer now"
+        case .runNow: "Run it now"
         case .notMe, .unknown: nil
         }
       return title.map {
         CardAction(
           id: action.rawValue, title: $0,
-          style: [.ack, .answerNow].contains(action) && !ofConnections.contains(model.code)
-            ? .main : .plain,
+          style: action == main && !ofConnections.contains(model.code) ? .main : .plain,
           effect: .answer(CardAnswerBody(action: action.rawValue)),
           afterAnswer: model.code == filesChanged && [.undo, .undoAll].contains(action))
       }

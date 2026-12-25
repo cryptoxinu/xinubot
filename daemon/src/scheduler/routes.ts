@@ -15,7 +15,7 @@ import type {
 } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import { ownerActed, ownerDecided } from '../gateway/owner-act.ts';
+import { ownerActed } from '../gateway/owner-act.ts';
 import type { InboxItems } from '../gateway/ports.ts';
 import { Visibility, hidden } from '../gateway/private.ts';
 import type { OwnerAuthority } from '../policy/index.ts';
@@ -135,7 +135,7 @@ export function mountScheduler(o: RouteParts): void {
         throw new XinuError('invalid_argument', 'nothing was named', { field: 'items' });
       const { keyId } = body.authority;
       versions.enable(t, items, purpose, { deviceId: c.deviceId, keyId });
-      ownerDecided(t, c.deviceId, p.clock.now());
+      ownerActed(t, c.deviceId, p.clock.now());
       return ok({ enabled: items.map(({ bot, slug, version }) => ({ bot, slug, version })) });
     },
     after,

@@ -3,9 +3,21 @@ import type { NoticeAct } from '../../gateway/ports.ts';
 import type { Host } from '../../host.ts';
 import { registerFacts } from '../../policy/index.ts';
 import { XinuError } from '../../errors.ts';
+import { fire } from '../../scheduler/occurrences.ts';
+import { readStored } from '../../scheduler/rows.ts';
+import { whyNotNow } from '../../scheduler/view.ts';
 import { NONE } from '../labels.ts';
 import { SCHEDULE, type ScheduleParts, scheduleTool } from './index.ts';
-import { AUTOMATION_STOPPED, REMINDER_MADE, REMINDER_UNASKED, behind } from './notices.ts';
+import {
+  AUTOMATION_MISSED,
+  AUTOMATION_REPLACED,
+  AUTOMATION_STARTED,
+  AUTOMATION_STOPPED,
+  REMINDER_MADE,
+  REMINDER_UNASKED,
+  type Replaced,
+  behind,
+} from './notices.ts';
 
 /** In `wire` of the scheduler: the tool, and what the buttons of its notices do. */
 export function wireSchedule(h: Host, p: ScheduleParts): void {
@@ -17,16 +29,37 @@ export function wireSchedule(h: Host, p: ScheduleParts): void {
     const id = behind(t, card.id);
     if (id === null) throw new XinuError('conflict', 'this is too old to be taken back');
     const code = card.kind === 'notice' ? card.body.code : '';
-    if (code !== AUTOMATION_STOPPED) p.reminders.remove(t, id, c.deviceId);
+    if (code === AUTOMATION_STARTED) p.versions.disable(t, id);
+    else if (code === AUTOMATION_REPLACED) {
+      p.versions.putBack(t, id, { ...(JSON.parse(id.kept) as Replaced), deviceId: c.deviceId });
+      p.pulse();
+    } else if (code !== AUTOMATION_STOPPED) p.reminders.remove(t, id, c.deviceId);
     else if (id.slug.startsWith('r-'))
       p.reminders.undo(t, id, {
         ...{ bot: id.bot, by: 'owner', labels: NONE, given: [], deviceId: c.deviceId },
       });
     else {
-      p.versions.enableAgain(t, id, id.digest);
+      p.versions.enableAgain(t, id, id.kept);
       p.pulse();
     }
   };
-  for (const code of [REMINDER_MADE, REMINDER_UNASKED, AUTOMATION_STOPPED])
+  for (const code of [
+    ...[REMINDER_MADE, REMINDER_UNASKED],
+    ...[AUTOMATION_STOPPED, AUTOMATION_REPLACED, AUTOMATION_STARTED],
+  ])
     onNoticeAction(code, undo, { alsoSettled: true });
+
+  // The version that the owner allowed, at another time than they said: this tap is their word for that.
+  onNoticeAction(AUTOMATION_MISSED, (t, card, action) => {
+    if (action !== 'run_now') throw new XinuError('unsupported', 'this notice has no such button');
+    const id = behind(t, card.id);
+    if (id === null) throw new XinuError('conflict', 'it is not there any more');
+    p.versions.enableAgain(t, id, id.kept);
+    const s = readStored(t, id);
+    const why = whyNotNow(p, t, s);
+    if (why !== null) throw new XinuError('conflict', `It cannot run now. ${why}`, { reason: 'not_now' });
+    fire(p, t, id, { key: `n:${card.id}`, labels: s.labels });
+    p.pulse();
+    return 'final';
+  });
 }

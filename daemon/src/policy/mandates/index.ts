@@ -262,7 +262,8 @@ export class StoredMandates implements Mandates, OfMandates {
    */
   upkeep(t: Tx): void {
     const now = this.#p.clock.now();
-    if (isSetBack(t, now)) return noteWrongClock(t, now);
+    noteWrongClock(t, now);
+    if (isSetBack(t, now)) return;
     const at = countingTime(t, now);
     for (const id of openIds(t, "state = 'in_force' AND not_after <= ?", [at])) this.#rest(t, id);
     // One whose last term the owner took away has nothing that could be signed again.

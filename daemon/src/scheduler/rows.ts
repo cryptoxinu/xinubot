@@ -61,6 +61,8 @@ export interface Stored extends AutomationId {
   results: number;
   toldDigest: string | null;
   offerAfter: number | null;
+  /** Its bot switched it off, so its bot may switch it on again. Whatever else did waits for the owner. */
+  offByBot: boolean;
   createdAt: number;
 }
 
@@ -72,9 +74,15 @@ const COLUMNS = {
   ...{ zone: 'zone', mandateId: 'mandate_id', authority: 'authority', addresses: 'addresses' },
   ...{ labels: 'labels', threadId: 'thread_id', originThread: 'origin_thread', space: 'space' },
   ...{ perRunMicro: 'per_run_micro', perDayMicro: 'per_day_micro', results: 'results' },
-  ...{ toldDigest: 'told_digest', offerAfter: 'offer_after', createdAt: 'created_at' },
+  ...{
+    toldDigest: 'told_digest',
+    offerAfter: 'offer_after',
+    offByBot: 'off_by_bot',
+    createdAt: 'created_at',
+  },
 } as const satisfies Record<Exclude<keyof Stored, keyof AutomationId>, string>;
 type Field = keyof typeof COLUMNS;
+const FLAGS: ReadonlySet<string> = new Set(['enabled', 'offByBot']);
 const JSONS: ReadonlySet<string> = new Set(['holds', 'authority', 'addresses', 'labels']);
 
 const cell = (field: string, v: unknown): string | number | null =>
@@ -90,7 +98,7 @@ export function storedOf(row: Row): Stored {
   const fields = Object.entries(COLUMNS).map(([field, column]): [string, unknown] => {
     const v = row[column];
     const isJson = JSONS.has(field) && typeof v === 'string';
-    return [field, field === 'enabled' ? v === 1 : isJson ? (JSON.parse(v) as unknown) : v];
+    return [field, FLAGS.has(field) ? v === 1 : isJson ? (JSON.parse(v) as unknown) : v];
   });
   const cells: Record<string, unknown> = Object.fromEntries(fields);
   return { bot: row['bot'], slug: row['slug'], ...cells } as unknown as Stored;

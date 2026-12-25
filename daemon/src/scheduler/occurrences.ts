@@ -106,10 +106,10 @@ export function fire(p: Parts, t: Tx, id: AutomationId, f: Firing, { alone = fal
 
 /**
  * A time trigger whose time has come: every firing up to now gets its row, at most one of them runs, and the next time is
- * written, all in one transaction (rules 9 and 13).
+ * written, all in one transaction (rules 9 and 13). True when it came too late for any of them.
  */
-export function advance(p: Parts, t: Tx, s: Stored, a: Automation, owner: string): void {
-  if (!isTimed(a.trigger) || s.nextDueAt === null) return;
+export function advance(p: Parts, t: Tx, s: Stored, a: Automation, owner: string): boolean {
+  if (!isTimed(a.trigger) || s.nextDueAt === null) return false;
   const now = p.clock.now();
   FAULT: fault('before_occ_fire');
   const first: DueTime = { at: s.nextDueAt, key: s.nextKey ?? `t:${s.nextDueAt}`, zone: s.zone ?? owner };
@@ -136,6 +136,7 @@ export function advance(p: Parts, t: Tx, s: Stored, a: Automation, owner: string
     );
   for (const f of m.skipped) leave(f, { state: 'skipped', reason: 'missed' });
   setNext(t, s, a, m.next);
+  return m.run === undefined;
 }
 
 /** Writes when the clock starts it next. One that goes with its owner keeps the zone in which that was worked out. */
@@ -190,6 +191,11 @@ export const settleAhead = (
   f: Pick<DueTime, 'at' | 'key'>,
   reason: string,
 ): string => insert(p, t, id, { key: f.key, dueAt: f.at, state: 'skipped', reason });
+/** The latest time at which one was written down. */
+export const latestOccurrence = (r: Reader): number => {
+  const newest = r.prepare('SELECT max(created_at) AS at FROM occurrences').get()?.['at'];
+  return typeof newest === 'number' ? newest : 0;
+};
 /** Those that waited and will not run any more. */
 export function skipWaiting(p: Parts, t: Tx, id: AutomationId, reason: string): void {
   for (const o of occurrencesWhere(t, "bot = ? AND automation = ? AND state = 'due' AND started_at IS NULL", [

@@ -118,7 +118,9 @@ function isOffered({ offer, want, source }: Draft, who: Forgotten): boolean {
 /** Whether one of the names stands there as a word of its own, whatever its case is. */
 const isIn = (texts: readonly string[], who: Forgotten): boolean =>
   namesOf(who).some((n) => {
-    const word = new RegExp(`(?<![\\p{L}\\p{N}])${RegExp.escape(n)}(?![\\p{L}\\p{N}])`, 'iu');
+    // `/work/a-b` is another folder than `/work/a`.
+    const other = n === who.folder?.path ? '[-_.]*[\\p{L}\\p{N}]' : '[\\p{L}\\p{N}]';
+    const word = new RegExp(`(?<![\\p{L}\\p{N}])${RegExp.escape(n)}(?!${other})`, 'iu');
     return texts.some((x) => word.test(x));
   });
 const namesOf = (who: Forgotten): string[] =>
@@ -127,7 +129,12 @@ const namesOf = (who: Forgotten): string[] =>
   );
 const isReached = (reach: MandateReach, { folder }: Forgotten): boolean =>
   folder !== undefined &&
-  [...reach.reads, ...reach.writes].some((x) => x === folder.id || x.startsWith(folder.path));
+  [...reach.reads, ...reach.writes].some((x) => x === folder.id || isWithin(x, folder.path));
+/** `/work/abc` is a neighbour of `/work/a` and not in it. */
+const isWithin = (path: string, folder: string): boolean => {
+  const own = folder.replace(/\/+$/, '');
+  return own !== '' && (path === own || path.startsWith(`${own}/`));
+};
 
 function isNamed(s: Subject, who: Forgotten): boolean {
   const handles = new Set((who.handles ?? []).map(handleOf));

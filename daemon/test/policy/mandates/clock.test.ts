@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { ownerDecided } from '../../../src/gateway/owner-act.ts';
+import { clockConfirmed, ownerActed } from '../../../src/gateway/owner-act.ts';
 import { silenceModule } from '../../../src/scheduler/silence-module.ts';
 import { rest } from '../../support/engine-start.ts';
 import { DAY, type MandateLab, hold, mandateLab, reserve, spend } from '../../support/mandate-lab.ts';
@@ -61,7 +61,7 @@ test('clock.wrong: work that nobody attends waits, and one notice says why', asy
   assert.equal(notices(lab, 'budget_reached').length, 0, 'no limit was reached');
 });
 
-test('clock.wrong: a decision on a paired device sets it right, and nothing is spent twice', async (t) => {
+test('clock.wrong: the OK to its notice on a paired device sets it right, and nothing is spent twice', async (t) => {
   const lab = await withSilence(t);
   const { p } = lab;
   const id = await lab.made({ add: [lab.thread('th-1', { perDay: 2 })] });
@@ -71,11 +71,20 @@ test('clock.wrong: a decision on a paired device sets it right, and nothing is s
   p.clock.set(FAR);
   spend(talk.ctx, 60 * DOLLAR);
   p.clock.set(-FAR);
-  const decide = (deviceId: string): void => p.tx((x) => ownerDecided(x, deviceId, p.clock.now()));
+  const decide = (deviceId: string): void => p.tx((x) => clockConfirmed(x, deviceId, p.clock.now()));
   const script = p.device('a script');
   p.tx((x) => x.prepare("UPDATE devices SET kind = 'cli' WHERE id = ?").run([script.deviceId]));
   decide(script.deviceId);
   assert.equal(reserve(w.ctx, 1).ok, false, 'a command line is no device in the hand of the owner');
+  p.tx((x) => {
+    ownerActed(x, p.phone.deviceId, p.clock.now());
+  });
+  assert.equal(reserve(w.ctx, 1).ok, false, 'whatever else the owner does is a sign of them and no more');
+  assert.equal(
+    p.cards('notice').filter((c) => c.state === 'open').length,
+    1,
+    'the notice is there to be answered',
+  );
   decide(p.phone.deviceId);
   // What was spent under the wrong date is spent today.
   assert.equal(reserve(talk.ctx, 50 * DOLLAR).ok, false);

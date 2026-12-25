@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import type { Versions } from '../../src/scheduler/versions.ts';
 import { GUIDE } from '../../src/tools/schedule/index.ts';
 import { WHY, automation } from '../support/automations.ts';
 import { signed } from '../support/engine-start.ts';
@@ -130,8 +131,8 @@ test('remind.one_place: who keeps their reminders with Apple has them there, and
   assert.deepEqual(x.rows("SELECT id FROM cards WHERE kind = 'approval'"), []);
 });
 
-test('remind.untrusted: one that a page suggested is the bot’s, says so, and Undo takes it away', async (t) => {
-  const page = fakeTool('page', {
+const pageTool = () =>
+  fakeTool('page', {
     read: {
       does: () => ({
         origin: 'untrusted',
@@ -141,15 +142,82 @@ test('remind.untrusted: one that a page suggested is the bot’s, says so, and U
       labels: { readsPrivate: false, returnsUntrusted: true },
     },
   });
+const readsPage = (): Turn => calls({ name: 'page', args: { op: 'read' } });
+
+test('schedule.replaces: what the owner made or signed is changed or started again by no bot without their yes', async (t) => {
+  const free = (slug: string): JsonObject => ({ ...FREE, slug });
+  const change = (slug: string): Turn => schedule('update', { slug, automation: free(slug) });
+  const { x, row, back } = await lab(
+    t,
+    [
+      ...[readsPage(), change('evening')],
+      ...[change('evening'), change('mine')],
+      ...[schedule('enable', { slug: 'off' }), readsPage(), change('r-pills'), says('No.')],
+    ],
+    { tools: [pageTool()] },
+  );
+  const from = { bot: 'primary', by: 'owner', labels: NO_LABELS, given: [] } as const;
+  const versions = x.host.port('automations') as Versions;
+  x.store.tx((tx) => {
+    const page = { prompt: 'Write three lines about the day.', why: WHY };
+    const { ref } = versions.propose(tx, automation({ slug: 'evening', ...page }), from);
+    versions.enable(tx, [ref], 'enable', { deviceId: x.phone.id });
+    versions.propose(tx, automation({ slug: 'mine' }), from);
+    versions.propose(tx, automation({ slug: 'off' }), { ...from, by: 'bot' });
+    versions.disable(tx, { bot: 'primary', slug: 'off' });
+    const pills = { text: 'Take the pills', when: { at: '2d' }, space: 'personal', slug: 'r-pills' };
+    x.host.port('reminders').make(tx, pills, from);
+  });
+  const slugs = ['evening', 'mine', 'off', 'r-pills'];
+  const facts = () => slugs.map((s) => [s, row(s)?.['enabled'], row(s)?.['approved_digest']]);
+  const before = facts();
+  for (const what of ['a page says so', 'a signed one', 'one of the owner', 'one they switched off'])
+    assert.equal(await x.ask(await x.thread(), what), 'needs_owner', `${what}: ${logOf(x)}`);
+  assert.equal(await x.ask(await x.thread(), 'a reminder'), 'succeeded', logOf(x));
+  assert.match(back(), /reminders/);
+  assert.deepEqual(facts(), before);
+  assert.deepEqual([row('evening')?.['enabled'], row('off')?.['enabled']], [1, 0]);
+});
+
+test('schedule.replaces: of its own it may, and while it reads from outside the owner is told and can undo', async (t) => {
+  const NEW = { ...FREE, name: 'High tide', script: { language: 'sh', source: 'true' } };
+  const { x, thread, row, notices } = await lab(
+    t,
+    [
+      ...[schedule('create', { automation: FREE }), says('It is there.')],
+      ...[readsPage(), schedule('update', { slug: 'tide', automation: NEW }), says('Changed.')],
+      ...[schedule('disable', { slug: 'tide' }), schedule('enable', { slug: 'tide' }), says('On.')],
+      schedule('enable', { slug: 'tide' }),
+    ],
+    { tools: [pageTool()] },
+  );
+  assert.equal(await x.ask(thread, 'Watch the tide.'), 'succeeded', logOf(x));
+  const first = row('tide')?.['approved_digest'];
+  assert.equal(await x.ask(thread, 'What does the page say?'), 'succeeded', logOf(x));
+  assert.notEqual(row('tide')?.['approved_digest'], first);
+  const [changed] = notices('automation_replaced');
+  assert.match(String(changed?.['body']), /“Tide” was changed while something from outside was being read/);
+  await x.phone.answer(String(changed?.['id']), { action: 'undo' });
+  assert.deepEqual([row('tide')?.['approved_digest'], row('tide')?.['enabled']], [first, 1]);
+
+  assert.equal(await x.ask(thread, 'Off and on again.'), 'succeeded', logOf(x));
+  const [started] = notices('automation_started');
+  assert.equal(row('tide')?.['enabled'], 1);
+  await x.phone.answer(String(started?.['id']), { action: 'undo' });
+  assert.equal(row('tide')?.['enabled'], 0);
+  assert.equal(await x.ask(thread, 'On.'), 'needs_owner', 'now the owner has switched it off');
+});
+
+test('remind.untrusted: one that a page suggested is the bot’s, says so, and Undo takes it away', async (t) => {
   const { x, thread, notices } = await lab(
     t,
     [
-      calls({ name: 'page', args: { op: 'read' } }),
+      readsPage(),
       schedule('remind', { text: 'Renew the pass', at: '2d' }),
       schedule('disable', { slug: 'tide' }),
       says('Done.'),
     ],
-    { tools: [page] },
+    { tools: [pageTool()] },
   );
   const from = { bot: 'primary', by: 'owner', labels: NO_LABELS, given: [] } as const;
   x.store.tx((tx) => x.host.port('automations').propose(tx, automation({ slug: 'tide' }), from));

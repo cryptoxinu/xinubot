@@ -119,6 +119,14 @@ test('mandate.purge: an account and a folder', async (t) => {
     lab.m.purge(tx, { folder: { id: 'fld_1', path: '/srv/papers' } }, TOMB);
   });
   assert.equal(lab.view(mail).state, 'in_force', 'it reads no folder');
+  for (const path of ['/srv/papersold', '/srv/papers-old', '/srv/papers.old/a']) {
+    p.tx((tx) => {
+      const other = JSON.stringify({ ...reads, reads: [path] });
+      tx.prepare('UPDATE mandates SET reach = ? WHERE id = ?').run([other, mail]);
+      lab.m.purge(tx, { folder: { id: 'fld_1', path: '/srv/papers' } }, TOMB);
+    });
+    assert.equal(lab.view(mail).state, 'in_force', `${path} is a neighbour`);
+  }
   p.tx((tx) => {
     tx.prepare('UPDATE mandates SET reach = ? WHERE id = ?').run([JSON.stringify(reads), mail]);
     lab.m.purge(tx, { folder: { id: 'fld_1', path: '/srv/papers' } }, TOMB);

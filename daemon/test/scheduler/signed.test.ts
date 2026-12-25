@@ -272,6 +272,15 @@ test('schedule.why_it_runs: one that waits past the end of its mandate does not 
   await lab.pass(12 * MINUTE, MINUTE);
   await rest();
   assert.deepEqual([lab.states(), lab.scripts.seen.length], [['skipped'], 0]);
+
+  // It has been told that its mandate is over. Once that is signed again, the next time is news again.
+  const { b } = lab;
+  assert.equal(lab.stored().toldDigest, 'mandate');
+  b.tx((x) => (b.port('mandates') as unknown as { upkeep(t: unknown): void }).upkeep(x));
+  const { waiting } = await b.route<{ waiting: MandateOffer[] }>('GET /mandates');
+  const selections = waiting.map((x) => signSheet(b.phone, x, { now: b.clock.now() }));
+  await b.route('POST /mandates/confirm', { body: { clientOpId: 'op-0009', selections } });
+  assert.equal(lab.stored().toldDigest, null);
 });
 
 test('schedule.why_it_runs: at the end of its mandate one notice names it, and a new signature lets it go on', async (t) => {

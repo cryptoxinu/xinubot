@@ -14,7 +14,7 @@ export type Doubt = 'restore' | 'clock';
 const DOUBTS: readonly (Doubt | null)[] = [null, 'restore', 'clock'];
 
 /** The latest time that was ever written down. Behind it, the clock was set back. */
-const trustedTime = (r: Reader): number => Number(meta(r, TRUSTED) ?? 0);
+export const trustedTime = (r: Reader): number => Number(meta(r, TRUSTED) ?? 0);
 /** The time by which money and uses are counted. A clock that was set back stands still until it has caught up. */
 export const countingTime = (r: Reader, now: number): number => Math.max(now, trustedTime(r));
 
@@ -108,8 +108,8 @@ export function trustMonth(t: Tx): void {
 }
 
 /**
- * The owner has decided something on a device in their hand, so the clock is right as it is now. Days that never came are
- * taken back, and what was written under their dates counts from this moment. What this day has seen stays in doubt.
+ * The owner has said on a device in their hand that the clock is right as it is now. Days that never came are taken back,
+ * and what was written under their dates counts from this moment. What this day has seen stays in doubt.
  */
 export function setClockRight(t: Tx, now: number): void {
   if (!isSetBack(t, now)) return;

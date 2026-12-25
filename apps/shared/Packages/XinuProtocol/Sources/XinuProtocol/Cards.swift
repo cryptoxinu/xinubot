@@ -841,9 +841,10 @@ public enum NoticeAction: OpenEnum {
   case open
   case answerNow
   case notMe
+  case runNow
   case unknown(String)
 
-  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open, .answerNow, .notMe]
+  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open, .answerNow, .notMe, .runNow]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -855,6 +856,7 @@ public enum NoticeAction: OpenEnum {
     case "open": self = .open
     case "answer_now": self = .answerNow
     case "not_me": self = .notMe
+    case "run_now": self = .runNow
     default: self = .unknown(rawValue)
     }
   }
@@ -869,6 +871,7 @@ public enum NoticeAction: OpenEnum {
     case .open: "open"
     case .answerNow: "answer_now"
     case .notMe: "not_me"
+    case .runNow: "run_now"
     case .unknown(let value): value
     }
   }

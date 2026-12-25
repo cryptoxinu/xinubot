@@ -16,7 +16,7 @@ import { type Reader, epochOf, findRun, readAction } from '../engine/rows.ts';
 import type { ActionStates, EngineSignals } from '../engine/types.ts';
 import { withDeadline } from '../clock.ts';
 import { XinuError } from '../errors.ts';
-import { ownerDecided } from '../gateway/owner-act.ts';
+import { ownerActed } from '../gateway/owner-act.ts';
 import { Visibility } from '../gateway/private.ts';
 import type { Logger } from '../log.ts';
 import type { AuditSink, CallContext, Clock } from '../ports.ts';
@@ -97,7 +97,7 @@ export function mountPolicy(o: RouteParts): void {
       if (grants.length > 0)
         throw new XinuError('unsupported', 'what a bot may do without asking is signed as a mandate now');
       if (authority === undefined) throw new XinuError('needs_approval', 'this needs a signature');
-      ownerDecided(t, c.deviceId, o.clock.now());
+      ownerActed(t, c.deviceId, o.clock.now());
       const rules = confirmChange(t, o, authority, c);
       return ok({ policyVersion: policyVersion(t), rules });
     },
@@ -120,7 +120,7 @@ export function mountPolicy(o: RouteParts): void {
       const { limit, runId, ceilingMicro } = o.authority.require(c, 'limit', {});
       const key = keyOfLimit(t, limit, runId);
       const now = o.clock.now();
-      ownerDecided(t, c.deviceId, now);
+      ownerActed(t, c.deviceId, now);
       const newest = hostRule(t, 'limit', key);
       const { epoch, expiresAt } = parseSignedBody(body.authority.body, ['limit']);
       if (expiresAt > now + LIMIT_AHEAD_MS)

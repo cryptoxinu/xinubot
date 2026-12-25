@@ -1,3 +1,4 @@
+import type { NoticeAction } from '@xinu/proto';
 import type { AccountHolds } from '../connections/parts.ts';
 import { noticeThread, putNotice } from '../engine/health.ts';
 import { type Reader, meta } from '../engine/rows.ts';
@@ -160,6 +161,16 @@ export class StoredHolds implements Holds {
   nameOf(r: Reader, id: AutomationId): string | null {
     const s = findAutomation(r, id);
     return s === null ? null : (inForce(this.#p, r, s)?.name ?? s.slug);
+  }
+
+  tell(
+    t: Tx,
+    s: Stored,
+    code: string,
+    text: string,
+    actions: NoticeAction[] = ['open', 'ack'],
+  ): string | null {
+    return putNotice(t, { code, text, actions, threadId: tellIn(this.#p, t, s), labels: s.labels });
   }
 
   /** Leaves out what was due up to now, and waits for the next time. */

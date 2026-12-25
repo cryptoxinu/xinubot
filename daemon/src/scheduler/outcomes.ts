@@ -1,15 +1,16 @@
 import type { Json, RunState } from '@xinu/proto';
-import { putNotice } from '../engine/health.ts';
+import { ownerZone } from '../engine/zone.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
-import type { Automation } from './automation.ts';
+import { AUTOMATION_MISSED, remember } from '../tools/schedule/notices.ts';
+import type { Automation, AutomationId } from './automation.ts';
 import { dollars } from './cost-line.ts';
 import { waitsFor } from '../engine/budget.ts';
 import { awayTold } from './away.ts';
 import { MORNING, type Sections, asCard, composeBrief, takeOver } from './brief.ts';
 import { count, deliver, deliveredBy } from './delivery.ts';
-import { type StoredHolds, inForce, tellIn } from './holds.ts';
+import { type StoredHolds, inForce } from './holds.ts';
 import { lostModels } from './models.ts';
 import { foldedIn, move, putOff, saveState, stateAccount } from './occurrences.ts';
 import type { Parts } from './parts.ts';
@@ -24,11 +25,13 @@ import {
 } from './rows.ts';
 import { type Ended, type Wanted, queueRun, takePending } from './runs.ts';
 import type { Versions } from './versions.ts';
+import { timeWords } from './words.ts';
 import type { Found } from './works.ts';
 
 const TOLD_AT = 3;
 const HELD_AT = 10;
 const BUDGET_HITS = 2;
+const BROKEN_AGAIN_MS = 5 * 60_000;
 const REPAIR_EVERY_MS = 24 * 60 * 60_000;
 const REPAIR = 'repair';
 const NO_SECTIONS: Sections = { found: [], missing: [] };
@@ -158,11 +161,25 @@ export class Outcomes {
     });
   }
 
-  #badly(t: Tx, { s, a, all }: Fired, reason: string): void {
+  /** `mayAgain`: whether once more is safe to offer. What may have been done already is not. */
+  #badly(t: Tx, { s, a, all }: Fired, reason: string, { mayAgain = true } = {}): void {
     const [o] = all;
     if (o === undefined) return;
     move(this.#p, t, o.id, 'failed', { reason });
     if (isOnTime(a)) return;
+    if (a.trigger.kind === 'once' && findAutomation(t, s)?.nextDueAt === null) {
+      if (mayAgain) return this.#offerNow(t, s, `“${a.name}” failed, and it was to run once.`);
+      this.#versions.disable(t, s, 'over');
+      return this.tell(
+        t,
+        s,
+        'automation_failed',
+        `“${a.name}” ended, and nobody knows whether all of it was done.`,
+      );
+    }
+    this.#countFailure(t, s, a.name);
+  }
+  #countFailure(t: Tx, s: Stored, name: string): void {
     const failures = s.failures + 1;
     patchStored(t, s, { failures });
     if (failures === TOLD_AT)
@@ -170,9 +187,35 @@ export class Outcomes {
         t,
         s,
         'automation_failed',
-        `“${a.name}” failed ${TOLD_AT} times in a row. It is tried again at its next time.`,
+        `“${name}” failed ${TOLD_AT} times in a row. It is tried again at its next time.`,
       );
     if (failures === HELD_AT) this.#holds.add(t, s, 'failures');
+  }
+
+  /** Something in it cannot be read or judged. This firing is over with it, so that no other waits behind it. */
+  broken(t: Tx, occurrence: string, reason: string): void {
+    const o = readOccurrence(t, occurrence);
+    if (o.state !== 'due' && o.state !== 'running') return;
+    move(this.#p, t, o.id, 'failed', { reason });
+    const s = findAutomation(t, o);
+    if (s !== null) this.#countFailure(t, s, inForce(this.#p, t, s)?.name ?? s.slug);
+  }
+  /** The same before there was a firing: this one is looked at again a little later, and keeps its key. */
+  unplanned(t: Tx, id: AutomationId): void {
+    const s = findAutomation(t, id);
+    if (s === null || s.nextDueAt === null) return;
+    patchStored(t, s, { nextDueAt: this.#p.clock.now() + BROKEN_AGAIN_MS });
+    this.#countFailure(t, s, s.slug);
+  }
+
+  /** Work for one time came too late for it (rule 13). It is over, and the owner may still have it (rule 58). */
+  tooLate(t: Tx, s: Stored, a: Automation, dueAt: number): void {
+    this.#offerNow(t, s, `“${a.name}” was due on ${timeWords(dueAt, ownerZone(t))} and did not run.`);
+  }
+  #offerNow(t: Tx, s: Stored, what: string): void {
+    this.#versions.disable(t, s, 'over');
+    const card = this.#holds.tell(t, s, AUTOMATION_MISSED, `${what} Run it now?`, ['run_now', 'ack']);
+    remember(t, this.#p.clock, s, card, s.approvedDigest ?? '');
   }
 
   /** The morning card comes every day: without money or a model of its own it is what code puts together. */
@@ -220,8 +263,9 @@ export class Outcomes {
       case 'out_of_budget':
         return this.#outOfBudget(t, f, e.reason, offered);
       case 'failed':
-      case 'outcome_unknown':
         return this.#badly(t, f, e.reason === '' ? e.state : e.reason);
+      case 'outcome_unknown':
+        return this.#badly(t, f, e.reason === '' ? e.state : e.reason, { mayAgain: false });
       case 'queued':
       case 'running':
       case 'needs_owner':
@@ -257,8 +301,7 @@ export class Outcomes {
   }
 
   tell(t: Tx, s: Stored, code: string, text: string): void {
-    const threadId = tellIn(this.#p, t, s);
-    putNotice(t, { code, text, actions: ['open', 'ack'], threadId, labels: s.labels });
+    this.#holds.tell(t, s, code, text);
   }
 }
 
