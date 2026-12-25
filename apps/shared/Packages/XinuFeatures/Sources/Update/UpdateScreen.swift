@@ -98,6 +98,10 @@ struct UpdateScreen: View {
           .ground(.notice)
           .accessibilityIdentifier("update.notes")
         }
+        if let foot = look.foot {
+          Text(foot).font(Letters.label).foregroundStyle(Tint.quiet)
+            .accessibilityIdentifier("update.foot")
+        }
       } buttons: {
         if let step = look.step {
           MainButton(Self.words(step), id: "update.step") { Task { await model.take(step) } }

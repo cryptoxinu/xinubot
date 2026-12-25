@@ -23,11 +23,16 @@ struct UpdateLook: Equatable {
   var step: Step?
   /// The way back while nothing is wrong. It stands apart from the main step.
   var other: UpdatePrevious?
+  /// When it was looked for a release, and what else is there that is old.
+  var foot: String?
+
+  /// Longer than this without a look nobody can say that nothing newer is there.
+  static let looksOld: TimeInterval = 14 * 24 * 60 * 60
 
   /// `status` is what was read last, and may be older than the link says.
-  static func now(_ status: UpdateStatus?, _ link: LinkState, releases: URL?, isPhone: Bool)
-    -> UpdateLook
-  {
+  static func now(
+    _ status: UpdateStatus?, _ link: LinkState, releases: URL?, isPhone: Bool, at time: Date = .now
+  ) -> UpdateLook {
     if case .tooOld(let side, _) = link {
       return tooOld(side, releases: releases, isPhone: isPhone)
     }
@@ -37,8 +42,10 @@ struct UpdateLook: Equatable {
     }
     if let state = status.state, isMoving(state) { return moving(state, link) }
     guard link.takesUpdate else { return silent }
+    if status.state?.state == .rescue { return rescue(status) }
     if link == .updateWaits || status.state?.state == .waitsForOwner { return waiting(status) }
-    return resting(status)
+    if let state = status.state, state.state == .trial { return trial(state, status) }
+    return resting(status, at: time)
   }
 
   static func isMoving(_ state: UpdateState) -> Bool {
@@ -74,7 +81,9 @@ struct UpdateLook: Equatable {
     let version = state.version.map { "version \($0)" } ?? "the new version"
     let text =
       link.takesUpdate
-      ? "Your bots are paused and come back by themselves. You can close this page."
+      ? state.state == .installing
+        ? "Your bots are paused and come back by themselves. You can close this page."
+        : "Your bots go on meanwhile and pause only for the change itself. You can close this page."
       : "Your Mac restarts Xinu Bot now, so it does not answer for a few minutes. If the new version does not come up, the one before returns."
     let title =
       switch state.state {
@@ -83,6 +92,27 @@ struct UpdateLook: Equatable {
       default: "Installing \(version)"
       }
     return UpdateLook(title: title, text: text, symbol: "arrow.down.circle", isBusy: true)
+  }
+
+  /// The bots work on it. It stays when they have done so for ten minutes.
+  private static func trial(_ state: UpdateState, _ status: UpdateStatus) -> UpdateLook {
+    UpdateLook(
+      title: "\(state.version.map { "Version \($0)" } ?? "The new version") is being tried",
+      text:
+        "Your bots are at work on it. After ten minutes without a fault it stays. If it falls before that, the version before returns by itself.",
+      symbol: "hourglass", other: status.previous)
+  }
+
+  /// Nothing but this page answers.
+  private static func rescue(_ status: UpdateStatus) -> UpdateLook {
+    let why = status.state?.reason.map(reason) ?? ""
+    return UpdateLook(
+      title: "Xinu Bot does not come up",
+      text: [
+        why,
+        "Your bots are stopped and nothing of yours was changed. Your Mac tries again by itself, with longer and longer pauses.",
+      ].filter { !$0.isEmpty }.joined(separator: " "),
+      tone: .warn, symbol: "exclamationmark.triangle")
   }
 
   private static func waiting(_ status: UpdateStatus) -> UpdateLook {
@@ -94,18 +124,27 @@ struct UpdateLook: Equatable {
       tone: .warn, symbol: "exclamationmark.triangle", step: status.previous.map(Step.back))
   }
 
-  private static func resting(_ status: UpdateStatus) -> UpdateLook {
+  private static func resting(_ status: UpdateStatus, at time: Date) -> UpdateLook {
     var look = UpdateLook(title: "Version \(status.current.version)", other: status.previous)
+    let last = status.checkedAt.map { Date(millis: $0) }
     if let offer = status.available {
       look.title = "Version \(offer.version) is available"
       look.symbol = "arrow.down.circle"
       look.notes = offer.notes.isEmpty ? nil : offer.notes
       look.text = "Your Mac runs \(status.current.version). Nothing is downloaded before you sign."
       if status.ways == .ready { look.step = .install(offer) }
-    } else if status.checkedAt != nil {
+    } else if let last, time.timeIntervalSince(last) < looksOld {
       look.text = "This is the newest version."
       look.tone = .good
+    } else {
+      look.text =
+        last == nil
+        ? "Your Mac has not looked for a newer version yet."
+        : "Your Mac could not look for a newer version for more than two weeks, so nobody knows whether there is one."
+      look.tone = last == nil ? .quiet : .warn
+      look.symbol = "questionmark.circle"
     }
+    look.foot = foot(status, last, time)
     switch status.ways {
     case .noUpdater:
       look.other = nil
@@ -118,11 +157,21 @@ struct UpdateLook: Equatable {
       look.tone = .warn
     default: break
     }
-    if let last = status.state, let said = ended(last) {
+    if let state = status.state, let said = ended(state) {
       look.text = [said, look.text].compactMap(\.self).joined(separator: " ")
-      if last.reason != nil { look.tone = .warn }
+      if state.reason != nil { look.tone = .warn }
     }
     return look
+  }
+
+  private static func foot(_ status: UpdateStatus, _ last: Date?, _ time: Date) -> String? {
+    var lines = last.map { ["Last looked: \(Words.moment($0, now: time))."] } ?? []
+    if let updater = status.updater, updater != status.current.version {
+      lines.append(
+        "The part that puts versions in place is still \(updater). Only the installer at your Mac changes it."
+      )
+    }
+    return lines.isEmpty ? nil : lines.joined(separator: " ")
   }
 
   /// How the last update ended, when it did not stay.
@@ -143,7 +192,8 @@ struct UpdateLook: Equatable {
     case "not_reached": "The place where releases lie could not be reached."
     case "no_release": "What lies there is no release of Xinu Bot."
     case "wrong_digest": "The download was not the build that you signed for."
-    case "no_provenance": "Nothing proved who had built the download."
+    case "no_provenance":
+      "Nothing proved who had built the download. If every new version is refused like this, an administrator has to install the next one at your Mac."
     case "bad_signature": "The download was not signed as Xinu Bot, or it was changed."
     case "not_newer": "It was not newer than what runs."
     case "macos_old": "It needs a newer macOS than the one on your Mac."
@@ -154,7 +204,16 @@ struct UpdateLook: Equatable {
     case "snapshot_failed": "The copy of your data could not be made."
     case "not_placed": "It could not be put in its place."
     case "interrupted": "It was interrupted before anything was replaced."
-    case "not_good": "It did not come up."
+    case "not_good": "It did not come up, or it fell while your bots worked on it."
+    case "signature_late": "Your signature came too late to be used. Sign once more."
+    case "no_login_item":
+      "macOS does not start Xinu Host at login, so nothing would start it afterwards. Allow it at your Mac first: System Settings, General, Login Items."
+    case "by_hand": "Somebody installed another build at your Mac, and that one stays."
+    case "no_previous": "The version before is not on your Mac any more."
+    case "no_copy":
+      "The copy of your data from before the update is not whole, and the version before cannot read what is there now."
+    case "not_restored": "Your data from before the update could not be put back yet."
+    case "falls": "It falls each time it starts."
     case "power": "Your Mac went off in the middle of it."
     default: ""
     }

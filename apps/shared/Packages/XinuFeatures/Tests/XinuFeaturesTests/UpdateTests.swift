@@ -82,7 +82,11 @@ import XinuSync
       stage.signing.flatMap { item in
         if case .owner(let body) = item.request { body } else { nil }
       })
-    #expect(OwnerWords.warning(body, now: Date())?.contains("is lost") == true)
+    let warning = OwnerWords.warning(body, now: Date())
+    // What cannot be brought over is said before the owner signs.
+    for part in ["is lost", "“Never”", "until you sign it again", "to forget"] {
+      #expect(warning?.contains(part) == true, "\(part)")
+    }
     try await sign(stage, workspace)
     guard case .rollback(let signed)? = await demo.daemon.updates.first else {
       Issue.record("no way back")
@@ -105,12 +109,30 @@ import XinuSync
   }
 
   @Test func whatIsShownFollowsTheMac() {
+    let day: TimeInterval = 24 * 60 * 60
+    var time = Date(timeIntervalSince1970: 1_700_000_000)
     var status = UpdateStatus(
-      current: UpdateCurrent(version: "1.0.0", commit: ""), checkedAt: 1, ways: .ready)
+      current: UpdateCurrent(version: "1.0.0", commit: ""), checkedAt: time.millis, ways: .ready)
     func look(_ link: LinkState = .live) -> UpdateLook {
-      .now(status, link, releases: nil, isPhone: true)
+      .now(status, link, releases: nil, isPhone: true, at: time)
     }
     #expect(look().tone == .good && look().step == nil)
+    #expect(look().text == "This is the newest version.")
+    #expect(look().foot?.hasPrefix("Last looked: ") == true)
+    // Nobody says that all is well when it has not been looked for weeks, or never.
+    time += 13 * day
+    #expect(look().tone == .good)
+    time += 2 * day
+    #expect(look().tone == .warn && look().text?.contains("nobody knows") == true)
+    status.checkedAt = nil
+    #expect(look().tone == .quiet && look().foot == nil)
+    #expect(look().text == "Your Mac has not looked for a newer version yet.")
+    status.checkedAt = time.millis
+    // The program of root is as old as the last visit of an administrator.
+    status.updater = "1.0.0"
+    #expect(look().foot?.contains("still") == false)
+    status.updater = "0.9.0"
+    #expect(look().foot?.contains("still 0.9.0") == true)
     #expect(look(.noInternet).title == "Cannot reach your Mac")
     #expect(UpdateLook.now(nil, .live, releases: nil, isPhone: true).isBusy)
     // Nobody is asked to sign for what this Mac cannot do.
@@ -126,8 +148,22 @@ import XinuSync
       #expect(look(.hostSilent(.distantPast)).isBusy && look(.paused).isBusy)
       #expect(look().step == nil)
     }
+    // The bots work on the new one: nothing is busy, nothing is offered, and the way back is there.
+    status.state = UpdateState(state: .trial, at: 1, version: "1.1.0")
+    status.previous = UpdatePrevious(version: "1.0.0", until: 2)
+    #expect(!look().isBusy && look().step == nil && look().other?.version == "1.0.0")
+    #expect(look().title == "Version 1.1.0 is being tried")
+    status.previous = nil
+    // Neither of the two runs: the page says why, and asks for nothing.
+    status.state = UpdateState(state: .rescue, at: 1, version: "1.1.0", reason: "disk_low")
+    for link in [LinkState.live, .updateWaits] {
+      #expect(look(link).title == "Xinu Bot does not come up" && look(link).step == nil)
+      #expect(look(link).text?.hasPrefix("There was no room") == true)
+      #expect(look(link).tone == .warn)
+    }
     status.state = UpdateState(state: .wentBack, at: 1, version: "1.1.0", reason: "not_good")
-    #expect(look().text?.contains("the one before runs again. It did not come up.") == true)
+    #expect(
+      look().text?.contains("the one before runs again. It did not come up, or it fell") == true)
     #expect(look().step == .install(Self.offer))
     status.previous = UpdatePrevious(version: "0.9.0", until: 2)
     #expect(look().other?.version == "0.9.0")
