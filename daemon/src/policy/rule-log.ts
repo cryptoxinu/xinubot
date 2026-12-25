@@ -73,11 +73,13 @@ export function changesBy(r: Reader, devices: readonly string[]): RuleChange[][]
   return [...Map.groupBy(rows, (c) => `${c.kind} ${c.key}`).values()];
 }
 
-/** Puts this row in the place of the one that stands, or takes the rule away. */
+/** Puts this row in the place of the one that stands and of what waits to be told, or takes the rule away. */
 export function putRuleRow(t: Tx, kind: string, key: string, row: RuleRow | null): void {
   if (kind === 'denial') t.prepare('DELETE FROM denials WHERE id = ?').run([key]);
   else
-    t.prepare("DELETE FROM policy_items WHERE kind = ? AND key = ? AND state = 'in_force'").run([kind, key]);
+    t.prepare(
+      `DELETE FROM policy_items WHERE kind = ? AND key = ? AND (state = 'in_force' OR signature IS NOT NULL)`,
+    ).run([kind, key]);
   if (row === null) return;
   const table = tableOf(kind);
   const columns = TABLES[table];
