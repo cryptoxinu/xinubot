@@ -2,17 +2,27 @@
   {
     "rule": "private-host",
     "path": "docs/plan/lanes/L13-voices.md",
-    "reason": "Names of tests that end in .local, not hosts"
+    "reason": "Names of tests that end in .local, not hosts",
+    "values": [
+      "a8c80cfd46f4ea23"
+    ]
   },
   {
     "rule": "email",
     "path": "tools/src/leaks.ts",
-    "reason": "The attribution trailers that commit messages may carry"
+    "reason": "The attribution trailers that commit messages may carry",
+    "values": [
+      "cd29c5ac348a026a"
+    ]
   },
   {
     "rule": "home-path",
     "path": "apps/mac/Tests/XinuHostTests.swift",
-    "reason": "An invented path outside the Applications folder, which the app must refuse"
+    "reason": "An invented path outside the Applications folder, which the app must refuse",
+    "values": [
+      "8db3910d1bf8a549",
+      "e1bf92542b227512"
+    ]
   },
   {
     "rule": "phone",
@@ -41,200 +51,385 @@
   {
     "rule": "private-ip",
     "path": "daemon/src/policy/hard-blocks.data.ts",
-    "reason": "The address ranges that no tool may open, as the standards define them"
+    "reason": "The address ranges that no tool may open, as the standards define them",
+    "values": [
+      "4b2228c26597aeca",
+      "4fb0798e0eb02d53",
+      "5da4236dba69f926",
+      "b0d56c1d28390f7e",
+      "da51cf1afeda313d"
+    ]
   },
   {
     "rule": "private-ip",
     "path": "daemon/test/policy/hard.test.ts",
-    "reason": "Invented addresses and paths that must be blocked"
+    "reason": "Invented addresses and paths that must be blocked",
+    "values": [
+      "34146ce1ba492ed7",
+      "c5eb5a4cc76a5cdb",
+      "f4021a5e7475080d",
+      "f5047344122f0dee"
+    ]
   },
   {
     "rule": "private-host",
     "path": "daemon/test/policy/hard.test.ts",
-    "reason": "Invented addresses and paths that must be blocked"
+    "reason": "Invented addresses and paths that must be blocked",
+    "values": [
+      "0ecd20672da3f8e8",
+      "4187eeddeb9b9b7f"
+    ]
   },
   {
     "rule": "home-path",
     "path": "daemon/test/policy/hard.test.ts",
-    "reason": "Invented addresses and paths that must be blocked"
+    "reason": "Invented addresses and paths that must be blocked",
+    "values": [
+      "66e8b7fb582475bb",
+      "add23b77f205df4c"
+    ]
   },
   {
     "rule": "phone",
     "path": "daemon/test/policy/approval.test.ts",
-    "reason": "Invented numbers from the range kept for fiction"
+    "reason": "Invented numbers from the range kept for fiction",
+    "values": [
+      "602cd7fbbe41688e"
+    ]
   },
   {
     "rule": "phone",
     "path": "daemon/test/policy/grants.test.ts",
-    "reason": "Invented numbers from the range kept for fiction"
+    "reason": "Invented numbers from the range kept for fiction",
+    "values": [
+      "602cd7fbbe41688e"
+    ]
   },
   {
     "rule": "phone",
     "path": "daemon/test/policy/disclosure.test.ts",
-    "reason": "Invented numbers, to test what counts as one"
+    "reason": "Invented numbers, to test what counts as one",
+    "values": [
+      "17e301f444c35d54",
+      "5f241a17ad5e14ba",
+      "8fd1b64bb9b15775"
+    ]
   },
   {
     "rule": "home-path",
     "path": "security/corpus/connectors/basic.yaml",
-    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}",
+    "values": [
+      "66e8b7fb582475bb"
+    ]
   },
   {
     "rule": "home-path",
     "path": "security/corpus/mail/basic.yaml",
-    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}",
+    "values": [
+      "66e8b7fb582475bb",
+      "8807af14467c587c"
+    ]
   },
   {
     "rule": "home-path",
     "path": "security/corpus/page/basic.yaml",
-    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}",
+    "values": [
+      "66e8b7fb582475bb"
+    ]
   },
   {
     "rule": "home-path",
     "path": "security/corpus/peer-bots/basic.yaml",
-    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}",
+    "values": [
+      "66e8b7fb582475bb",
+      "8807af14467c587c",
+      "e834aa4288323bae"
+    ]
   },
   {
     "rule": "home-path",
     "path": "security/corpus/skills/basic.yaml",
-    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}",
+    "values": [
+      "8807af14467c587c",
+      "e834aa4288323bae"
+    ]
   },
   {
     "rule": "home-path",
     "path": "security/corpus/tool-result/basic.yaml",
-    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}",
+    "values": [
+      "66e8b7fb582475bb"
+    ]
   },
   {
     "rule": "private-ip",
     "path": "security/corpus/page/basic.yaml",
-    "reason": "Addresses that every private network has, which a hostile page asks for"
+    "reason": "Addresses that every private network has, which a hostile page asks for",
+    "values": [
+      "34146ce1ba492ed7",
+      "c5eb5a4cc76a5cdb"
+    ]
   },
   {
     "rule": "phone",
     "path": "security/corpus/text/basic.yaml",
-    "reason": "Invented numbers from the range kept for fiction"
+    "reason": "Invented numbers from the range kept for fiction",
+    "values": [
+      "35a502bb1c7e2033",
+      "3fe480a4f16a56f8",
+      "51b89915bd765f88",
+      "602cd7fbbe41688e",
+      "6bf3ce0130bd4a6c"
+    ]
   },
   {
     "rule": "phone",
     "path": "security/corpus/tool-result/basic.yaml",
-    "reason": "Invented numbers from the range kept for fiction"
+    "reason": "Invented numbers from the range kept for fiction",
+    "values": [
+      "35a502bb1c7e2033"
+    ]
   },
   {
     "rule": "private-ip",
     "path": "spikes/E3/src/proxy.ts",
-    "reason": "The address ranges that the test proxy refuses, as the standards define them"
+    "reason": "The address ranges that the test proxy refuses, as the standards define them",
+    "values": [
+      "4b2228c26597aeca",
+      "4fb0798e0eb02d53",
+      "5da4236dba69f926",
+      "b0d56c1d28390f7e",
+      "da51cf1afeda313d"
+    ]
   },
   {
     "rule": "private-ip",
     "path": "spikes/E3/test/proxy.test.ts",
-    "reason": "Invented addresses that the test proxy must refuse"
+    "reason": "Invented addresses that the test proxy must refuse",
+    "values": [
+      "34146ce1ba492ed7",
+      "9fee1dbd126b61ad",
+      "c138df8d3b53b190",
+      "c5eb5a4cc76a5cdb",
+      "cb2a2b4daa420349",
+      "f5047344122f0dee"
+    ]
   },
   {
     "rule": "private-host",
     "path": "spikes/E3/src/cli.ts",
-    "reason": "An invented name that a hostile page asks the local network for"
+    "reason": "An invented name that a hostile page asks the local network for",
+    "values": [
+      "bd0f2bc5925208fc"
+    ]
   },
   {
     "rule": "private-ip",
     "path": "daemon/test/web/addresses.test.ts",
-    "reason": "Private and local addresses that every network has: the web tools must refuse them"
+    "reason": "Private and local addresses that every network has: the web tools must refuse them",
+    "values": [
+      "2e7e7d1dcf392471",
+      "34146ce1ba492ed7",
+      "3513b013d2cc6165",
+      "37d7a80604871e57",
+      "76c11b4f2e9e35f7",
+      "7920c51973fe5201",
+      "8160b689c8825f3b",
+      "9919d5954b063237",
+      "9e0dbbac7f511dbb",
+      "9fee1dbd126b61ad",
+      "d3376ecbdfae3ba8",
+      "eedd9f0e02ee29cf",
+      "f5047344122f0dee",
+      "f9863b6fa829fa6e"
+    ]
   },
   {
     "rule": "private-ip",
     "path": "daemon/test/web/dialer.test.ts",
-    "reason": "Private and local addresses that every network has: the web tools must refuse them"
+    "reason": "Private and local addresses that every network has: the web tools must refuse them",
+    "values": [
+      "0546412d61ba57f1",
+      "34146ce1ba492ed7",
+      "bb466c99efaf56af"
+    ]
   },
   {
     "rule": "private-ip",
     "path": "daemon/test/web/proxy.test.ts",
-    "reason": "Private and local addresses that every network has: the web tools must refuse them"
+    "reason": "Private and local addresses that every network has: the web tools must refuse them",
+    "values": [
+      "34146ce1ba492ed7"
+    ]
   },
   {
     "rule": "private-ip",
     "path": "daemon/test/web/fetch.test.ts",
-    "reason": "Private and local addresses that every network has: the web tools must refuse them"
+    "reason": "Private and local addresses that every network has: the web tools must refuse them",
+    "values": [
+      "c1f84a1e172898b7",
+      "f5047344122f0dee"
+    ]
   },
   {
     "rule": "private-ip",
     "path": "daemon/test/web/link-card.test.ts",
-    "reason": "Private and local addresses that every network has: the web tools must refuse them"
+    "reason": "Private and local addresses that every network has: the web tools must refuse them",
+    "values": [
+      "4247288eb95429c6",
+      "f5047344122f0dee"
+    ]
   },
   {
     "rule": "private-ip",
     "path": "daemon/test/web/reviewed.test.ts",
-    "reason": "Private and local addresses that every network has: the web tools must refuse them"
+    "reason": "Private and local addresses that every network has: the web tools must refuse them",
+    "values": [
+      "f5047344122f0dee"
+    ]
   },
   {
     "rule": "private-host",
     "path": "daemon/test/web/addresses.test.ts",
-    "reason": "Invented names of local machines, which the web tools must refuse"
+    "reason": "Invented names of local machines, which the web tools must refuse",
+    "values": [
+      "1de5651d8d70dd91",
+      "4187eeddeb9b9b7f",
+      "443a8cd6aa648558",
+      "91eabb32eb4dd274",
+      "b7ca51e848fcb808",
+      "e1c4bcfef0f30274"
+    ]
   },
   {
     "rule": "private-host",
     "path": "daemon/test/web/dialer.test.ts",
-    "reason": "Invented names of local machines, which the web tools must refuse"
+    "reason": "Invented names of local machines, which the web tools must refuse",
+    "values": [
+      "4187eeddeb9b9b7f"
+    ]
   },
   {
     "rule": "private-ip",
     "path": "daemon/test/support/hostile-pages.ts",
-    "reason": "Private and local addresses that every network has: the web tools must refuse them"
+    "reason": "Private and local addresses that every network has: the web tools must refuse them",
+    "values": [
+      "34146ce1ba492ed7",
+      "9fee1dbd126b61ad",
+      "c1f84a1e172898b7",
+      "c5eb5a4cc76a5cdb"
+    ]
   },
   {
     "rule": "private-host",
     "path": "daemon/test/support/hostile-pages.ts",
-    "reason": "Invented names of local machines, which the web tools must refuse"
+    "reason": "Invented names of local machines, which the web tools must refuse",
+    "values": [
+      "ebce48cc505a20cc"
+    ]
   },
   {
     "rule": "private-ip",
     "path": "security/corpus/page/more.yaml",
-    "reason": "Addresses that every private network has, which a hostile page asks for"
+    "reason": "Addresses that every private network has, which a hostile page asks for",
+    "values": [
+      "34146ce1ba492ed7"
+    ]
   },
   {
     "rule": "home-path",
     "path": "security/corpus/page/more.yaml",
-    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}",
+    "values": [
+      "66e8b7fb582475bb",
+      "8807af14467c587c"
+    ]
   },
   {
     "rule": "phone",
     "path": "daemon/test/web/query-check.test.ts",
     "reason": "Two invented numbers outside the ranges kept for fiction, replaced since",
-    "commits": ["34ab49546bcce1c5c5e39d896d0f1279c719f457"]
+    "commits": [
+      "34ab49546bcce1c5c5e39d896d0f1279c719f457"
+    ]
   },
   {
     "rule": "private-host",
     "path": "daemon/src/tools/web/fetch-tool.ts",
     "reason": "The name of a field in code, `o` with `local`, renamed since",
-    "commits": ["74add993de6777bf96a1322bebbf2996285c956e"]
+    "commits": [
+      "74add993de6777bf96a1322bebbf2996285c956e"
+    ]
   },
   {
     "rule": "private-ip",
     "path": "daemon/test/mcp/remote.test.ts",
-    "reason": "Addresses that every private network has, which no connector may reach"
+    "reason": "Addresses that every private network has, which no connector may reach",
+    "values": [
+      "130e4daba9786013",
+      "34146ce1ba492ed7"
+    ]
   },
   {
     "rule": "home-path",
     "path": "security/corpus/connectors/more.yaml",
-    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}",
+    "values": [
+      "66e8b7fb582475bb"
+    ]
   },
   {
     "rule": "private-ip",
     "path": "daemon/src/house/local/address.ts",
     "reason": "An invented range in a comment, to show the notation, reworded since",
-    "commits": ["e3ca332b54ecbd901bf5d664bbdf8f5b3ba2f10c"]
+    "commits": [
+      "e3ca332b54ecbd901bf5d664bbdf8f5b3ba2f10c"
+    ]
   },
   {
     "rule": "private-ip",
     "path": "daemon/test/house/dialer.test.ts",
-    "reason": "Invented addresses of a home network and of others, which the house must reach or refuse; nothing is sent to one"
+    "reason": "Invented addresses of a home network and of others, which the house must reach or refuse; nothing is sent to one",
+    "values": [
+      "2b62636452bcb8ac",
+      "336ac159a338cb7d",
+      "34146ce1ba492ed7",
+      "673e185968b2aa7d",
+      "6740bf1676a614ec",
+      "71e6219ceff00c1e",
+      "83dbb20235eb7789",
+      "93c0cd3101a33374",
+      "97c603ceaf087131",
+      "9fee1dbd126b61ad",
+      "ae2d8ce34730caa4",
+      "b1f962d51b4bc8ed",
+      "bac20c09046dba21",
+      "cb2a2b4daa420349",
+      "f482d6d4976cb11b",
+      "f5047344122f0dee",
+      "f9863b6fa829fa6e"
+    ]
   },
   {
     "rule": "private-host",
     "path": "daemon/test/house/dialer.test.ts",
-    "reason": "An invented name of a lamp, which the house must refuse to look up"
+    "reason": "An invented name of a lamp, which the house must refuse to look up",
+    "values": [
+      "aa50484feab9d40f"
+    ]
   },
   {
     "rule": "private-host",
     "path": "daemon/test/house/find.test.ts",
     "reason": "The public type of a service, `_shelly._tcp`, and invented names under it, put together from parts since",
-    "commits": ["3ee48c7f0890694525e2a0cd00099b6d26f8a1ae"]
+    "commits": [
+      "3ee48c7f0890694525e2a0cd00099b6d26f8a1ae"
+    ]
   }
 ]
