@@ -370,23 +370,23 @@
       }
       let nonce = request.headers["X-Xinu-Nonce"] ?? ""
       let device = request.headers["X-Xinu-Device"] ?? ""
+      // Who took a request answers it, also when another has the port by then.
+      let isGenuine = !impostor
       if path == "/pair/successor" {
         seen.append(
           Seen(
             method: request.method, path: path, nonce: nonce, body: try request.body.whole(),
             device: device))
-        do { return try signed(200, prove(request.body.whole()), nonce) } catch let error
+        do { return try signed(200, prove(request.body.whole()), nonce, isGenuine) } catch let error
           as Refusal
         {
-          return try signed(409, JSONEncoder().encode(error.body), nonce)
+          return try signed(409, JSONEncoder().encode(error.body), nonce, isGenuine)
         }
       }
       seen.append(
         Seen(
           method: request.method, path: path, nonce: nonce, body: try request.body.whole(),
           device: device))
-      // Who took a request answers it, also when another has the port by then.
-      let isGenuine = !impostor
       if impostor, isKnownAsImpostor { strayed += 1 }
       if let holds, path.hasPrefix(holds) { await withCheckedContinuation { held.append($0) } }
       do {
