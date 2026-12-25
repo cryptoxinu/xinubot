@@ -1765,6 +1765,11 @@
         "efforts": {
           "type": "array",
           "items": { "type": "string", "enum": ["minimal", "low", "medium", "high", "xhigh", "max"] }
+        },
+        "assumed": {
+          "description": "Which of these numbers nobody has told: they are the daemon's own cautious ones",
+          "type": "array",
+          "items": { "type": "string", "enum": ["contextTokens", "maxOutputTokens"] }
         }
       }
     },

@@ -6,13 +6,15 @@ export const TOP_FROM_MICRO = 30_000_000;
 const STRONG_FROM_MICRO = 15_000_000;
 
 /** An id without its case, its marks and its digits that stand for letters, so that no spelling hides a word. */
-const LOOKS_LIKE: Readonly<Record<string, string>> = { '0': 'o', '1': 'l', '3': 'e', '4': 'a', '5': 's' };
+const LOOKS_LIKE: Readonly<Record<string, string>> = {
+  ...{ '0': 'o', '1': 'l', i: 'l', '3': 'e', '4': 'a', '5': 's' },
+};
 export const bare = (id: string): string =>
   id
     .normalize('NFKC')
     .toLowerCase()
     .replaceAll(/[^a-z0-9]/g, '');
-const asLetters = (text: string): string => text.replaceAll(/[01345]/g, (d) => LOOKS_LIKE[d] ?? d);
+const asLetters = (text: string): string => text.replaceAll(/[01345i]/g, (d) => LOOKS_LIKE[d] ?? d);
 
 const rank = (s: Strength): number => STRENGTHS.indexOf(s);
 

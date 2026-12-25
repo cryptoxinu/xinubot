@@ -64757,7 +64757,7 @@ return errors === 0;
 }
 
 const checkModelInfo = validate1651;
-const schema538 = {"type":"object","additionalProperties":false,"required":["provider","model","contextTokens","maxOutputTokens","capabilities","priced"],"properties":{"provider":{"type":"string"},"model":{"type":"string"},"contextTokens":{"type":"integer","minimum":0,"maximum":9007199254740991},"maxOutputTokens":{"type":"integer","minimum":0,"maximum":9007199254740991},"capabilities":{"type":"array","items":{"type":"string"}},"priced":{"type":"boolean"},"efforts":{"type":"array","items":{"type":"string","enum":["minimal","low","medium","high","xhigh","max"]}}}};
+const schema538 = {"type":"object","additionalProperties":false,"required":["provider","model","contextTokens","maxOutputTokens","capabilities","priced"],"properties":{"provider":{"type":"string"},"model":{"type":"string"},"contextTokens":{"type":"integer","minimum":0,"maximum":9007199254740991},"maxOutputTokens":{"type":"integer","minimum":0,"maximum":9007199254740991},"capabilities":{"type":"array","items":{"type":"string"}},"priced":{"type":"boolean"},"efforts":{"type":"array","items":{"type":"string","enum":["minimal","low","medium","high","xhigh","max"]}},"assumed":{"type":"array","items":{"type":"string","enum":["contextTokens","maxOutputTokens"]}}}};
 
 function validate1651(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -64772,7 +64772,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((((((key0 === "provider") || (key0 === "model")) || (key0 === "contextTokens")) || (key0 === "maxOutputTokens")) || (key0 === "capabilities")) || (key0 === "priced")) || (key0 === "efforts"))){
+if(!((((((((key0 === "provider") || (key0 === "model")) || (key0 === "contextTokens")) || (key0 === "maxOutputTokens")) || (key0 === "capabilities")) || (key0 === "priced")) || (key0 === "efforts")) || (key0 === "assumed"))){
 validate1651.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -64932,6 +64932,42 @@ var valid0 = _errs16 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.assumed !== undefined){
+let data9 = data.assumed;
+const _errs20 = errors;
+if(errors === _errs20){
+if(Array.isArray(data9)){
+var valid3 = true;
+const len2 = data9.length;
+for(let i2=0; i2<len2; i2++){
+let data10 = data9[i2];
+const _errs22 = errors;
+if(typeof data10 !== "string"){
+validate1651.errors = [{instancePath:instancePath+"/assumed/" + i2,schemaPath:"#/properties/assumed/items/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+if(!((data10 === "contextTokens") || (data10 === "maxOutputTokens"))){
+validate1651.errors = [{instancePath:instancePath+"/assumed/" + i2,schemaPath:"#/properties/assumed/items/enum",keyword:"enum",params:{allowedValues: schema538.properties.assumed.items.enum},message:"must be equal to one of the allowed values"}];
+return false;
+}
+var valid3 = _errs22 === errors;
+if(!valid3){
+break;
+}
+}
+}
+else {
+validate1651.errors = [{instancePath:instancePath+"/assumed",schemaPath:"#/properties/assumed/type",keyword:"type",params:{type: "array"},message:"must be array"}];
+return false;
+}
+}
+var valid0 = _errs20 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

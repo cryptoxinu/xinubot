@@ -2917,6 +2917,7 @@ export interface ModelInfo {
   capabilities: string[];
   priced: boolean;
   efforts?: ("minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "unknown")[];
+  assumed?: ("contextTokens" | "maxOutputTokens" | "unknown")[];
 }
 
 export interface SuggestedEntry {

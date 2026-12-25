@@ -65,6 +65,8 @@ export interface ModelInfo {
   priced: boolean;
   /** The levels of effort that the model really has, in rising order. Empty without `reasoning`. */
   efforts: Effort[];
+  /** Which of these numbers nobody has told: they are our own cautious ones. */
+  assumed?: ('contextTokens' | 'maxOutputTokens')[];
 }
 export interface ModelEntry extends ModelInfo {
   verified: boolean;

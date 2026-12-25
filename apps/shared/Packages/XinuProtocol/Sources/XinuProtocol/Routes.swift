@@ -3625,8 +3625,9 @@ public struct ModelInfo: Codable, Sendable, Equatable {
   public var capabilities: [String]
   public var priced: Bool
   public var efforts: [Efforts]?
+  public var assumed: [Assumed]?
 
-  public init(provider: String, model: String, contextTokens: Int, maxOutputTokens: Int, capabilities: [String], priced: Bool, efforts: [Efforts]? = nil) {
+  public init(provider: String, model: String, contextTokens: Int, maxOutputTokens: Int, capabilities: [String], priced: Bool, efforts: [Efforts]? = nil, assumed: [Assumed]? = nil) {
     self.provider = provider
     self.model = model
     self.contextTokens = contextTokens
@@ -3634,6 +3635,7 @@ public struct ModelInfo: Codable, Sendable, Equatable {
     self.capabilities = capabilities
     self.priced = priced
     self.efforts = efforts
+    self.assumed = assumed
   }
 
   public enum Efforts: OpenEnum {
@@ -3667,6 +3669,30 @@ public struct ModelInfo: Codable, Sendable, Equatable {
       case .high: "high"
       case .xhigh: "xhigh"
       case .max: "max"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Assumed: OpenEnum {
+    case contextTokens
+    case maxOutputTokens
+    case unknown(String)
+
+    public static let known: [Self] = [.contextTokens, .maxOutputTokens]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "contextTokens": self = .contextTokens
+      case "maxOutputTokens": self = .maxOutputTokens
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .contextTokens: "contextTokens"
+      case .maxOutputTokens: "maxOutputTokens"
       case .unknown(let value): value
       }
     }

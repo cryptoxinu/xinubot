@@ -5,6 +5,7 @@ import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import { type Breakers, profileKey } from './breakers.ts';
+import { familyOf } from './families.ts';
 import type { Health } from './health.ts';
 import { type FoundModel, type StatedPrice, fetchCatalogue } from './listing.ts';
 import { NO_PRICE, OLD_MS, type PriceBook, type PriceSet } from './prices.ts';
@@ -12,7 +13,14 @@ import { planDoors } from './plan-door.ts';
 import type { PolicyFilter } from './policy-filter.ts';
 import type { EndpointProfile, Profile, Profiles } from './profiles.ts';
 import type { ConfiguredModel, ModelEntry, ModelInfo } from './types.ts';
-import { type VendorList, ageOfLimits, knownModels, publishedPrices } from './vendor-list.ts';
+import {
+  type Strength,
+  type VendorList,
+  ageOfLimits,
+  knownModels,
+  publishedPrices,
+  vendorAt,
+} from './vendor-list.ts';
 
 const FETCH_MS = 10_000;
 /** After a failure; the last wait repeats. */
@@ -31,18 +39,32 @@ export interface Denial {
   at: number;
 }
 
-/** What a model of a plan is taken to hold when neither its program nor our list says it. */
-const UNSAID = { contextTokens: 128_000, maxOutputTokens: 16_000 };
+/** What a model of a plan is taken to hold when neither its program nor our list says it. Its entry says so. */
+const ASSUMED_CONTEXT = 128_000;
+/** The same for the longest answer, by the class of the model: low, as an answer that is cut costs more than a short one. */
+const ASSUMED_OUTPUT: Readonly<Record<Strength, number>> = {
+  ...{ small: 8_000, middle: 16_000, strong: 16_000, top: 16_000 },
+};
+type Offered = ConfiguredModel & Pick<ModelInfo, 'assumed'>;
 /** What the owner's settings name; for a plan what its program says, once it has said something. */
-function configured(p: Profile): ConfiguredModel[] {
+function configured(p: Profile, list: VendorList): Offered[] {
   const said = p.kind === 'plan_login' ? (planDoors.get(p.runtime)?.models(p.profile) ?? []) : [];
   if (said.length === 0) return p.models;
   return said.map(({ id, efforts, takesImages, contextTokens, maxOutputTokens }) => {
     const known = p.models.find((m) => m.id === id);
+    const [context, output] = [
+      contextTokens ?? known?.contextTokens,
+      maxOutputTokens ?? known?.maxOutputTokens,
+    ];
+    const assumed = [
+      ...(context === undefined ? (['contextTokens'] as const) : []),
+      ...(output === undefined ? (['maxOutputTokens'] as const) : []),
+    ];
     return {
       ...{ id, efforts },
-      contextTokens: contextTokens ?? known?.contextTokens ?? UNSAID.contextTokens,
-      maxOutputTokens: maxOutputTokens ?? known?.maxOutputTokens ?? UNSAID.maxOutputTokens,
+      contextTokens: context ?? ASSUMED_CONTEXT,
+      maxOutputTokens: output ?? ASSUMED_OUTPUT[familyOf(vendorAt(list, p), id)?.strength ?? 'middle'],
+      ...(assumed.length === 0 ? {} : { assumed }),
       capabilities: [
         ...(takesImages ? (['images'] as const) : []),
         ...(efforts.length > 0 ? (['reasoning'] as const) : []),
@@ -336,7 +358,7 @@ export class Catalogue {
 
   /** From the owner's settings first, then the provider's catalogue, then the published list. */
   #entry(p: Profile, id: string, verified: boolean): ModelEntry | null {
-    const set = configured(p).find((m) => m.id === id);
+    const set = configured(p, this.#o.list).find((m) => m.id === id);
     const models = this.#listed.get(profileKey(p))?.models;
     const found = models?.get(id) ?? (models === undefined ? undefined : this.#dated(models, id));
     const plan = p.kind === 'plan_login';
@@ -357,6 +379,7 @@ export class Catalogue {
     const explicit = !plan && p.wire === 'anthropic';
     return {
       ...{ provider: p.provider, model: id, contextTokens, maxOutputTokens, capabilities, efforts, verified },
+      ...(set?.assumed === undefined ? {} : { assumed: set.assumed }),
       // A plan is paid already: its turns are counted and cost nothing more.
       priced: plan || this.#o.prices.priced({ provider: p.provider, model: id }),
       structured: found?.structured ?? (!plan && p.wire !== 'openai_compatible'),
@@ -383,12 +406,14 @@ export class Catalogue {
     // Until its own list could be read, the one that ships says what the vendor offers.
     const { clock, list } = this.#o;
     const shipped = p.kind === 'plan_login' ? [] : knownModels(list, p, clock.now()).map((m) => m.id);
-    const ids = new Set([...configured(p).map((m) => m.id), ...(listed?.keys() ?? shipped)]);
+    const ids = new Set([...configured(p, list).map((m) => m.id), ...(listed?.keys() ?? shipped)]);
     return [...ids].flatMap((id): ModelInfo[] => {
       const found = this.lookup(p, id);
       if (found.state !== 'ok') return [];
-      const { provider, model, contextTokens, maxOutputTokens, capabilities, priced, efforts } = found.entry;
-      return [{ provider, model, contextTokens, maxOutputTokens, capabilities, priced, efforts }];
+      const { provider, model, contextTokens, maxOutputTokens, capabilities, priced, efforts, assumed } =
+        found.entry;
+      const info = { provider, model, contextTokens, maxOutputTokens, capabilities, priced, efforts };
+      return [{ ...info, ...(assumed === undefined ? {} : { assumed }) }];
     });
   }
 }

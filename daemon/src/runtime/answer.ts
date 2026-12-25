@@ -16,7 +16,7 @@ import { systemTokens, toolTokens } from '../prompt/estimate.ts';
 import type { Tx } from '../store/index.ts';
 import type { LabelStore } from '../tools/types.ts';
 import type { Contexts, EndReason, StoredStep } from './context.ts';
-import { type Entry, bare, callsOf, forModel, labelsOf, part, tokensOf } from './history.ts';
+import { type Entry, bare, callsOf, forModel, has, labelsOf, part, tokensOf } from './history.ts';
 import { BudgetGate } from './budget-gate.ts';
 import { checked, contextPolicy } from './provider-check.ts';
 import type { RuntimeEvent } from './types.ts';
@@ -82,6 +82,8 @@ function gateOf(ctx: RunContext, stepId: string): BudgetGate {
 }
 
 const REFUSED = 'The model declined to answer this.';
+/** It was asked to go on once already, so nothing follows, and what stands there must not read as finished. */
+const CUT = '\n\n(Cut off here: the answer reached the longest that this model gives.)';
 
 /** Puts an answer together from its pieces, in the order in which its blocks began. */
 class Pieces {
@@ -245,6 +247,13 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
     const index = pieces.next();
     pieces.text(index, REFUSED, true);
     yield { type: 'text', index, text: REFUSED, done: true };
+  }
+  const asked = entries.findLast((e) => e.role === 'user');
+  const isLast = step.aside === undefined && asked !== undefined && has(asked, 'go_on');
+  if (end.reason === 'length' && isLast && pieces.content(['text']) !== null) {
+    const index = pieces.next();
+    pieces.text(index, CUT, true);
+    yield { type: 'text', index, text: CUT, done: true };
   }
   // A call in an answer that reached its limit may be cut short, so none of that answer is made.
   const kinds =

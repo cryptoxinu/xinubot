@@ -200,9 +200,11 @@ export async function wholeDaemon(
   const log = createLogger({ write: (l) => lines.push(l), clock, redactor });
   const main = { model: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 };
   const more = o.signIns ?? [];
-  const known = more.map((s) => ({
-    ...{ ...main, provider: s.slug, model: s.model, capabilities: s.capabilities ?? ['cache' as const] },
-  }));
+  const known = more.flatMap((s) =>
+    [s.model, ...(s.others ?? [])].map((model) => ({
+      ...{ ...main, provider: s.slug, model, capabilities: s.capabilities ?? ['cache' as const] },
+    })),
+  );
   const own = (o.background === true ? ['main', BACKGROUND] : ['main']).map((model) => ({
     ...{ ...main, provider: 'fake', model, capabilities: ['cache' as const] },
   }));

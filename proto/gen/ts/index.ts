@@ -3280,6 +3280,7 @@ export interface ModelInfo {
   capabilities: string[];
   priced: boolean;
   efforts?: ("minimal" | "low" | "medium" | "high" | "xhigh" | "max")[];
+  assumed?: ("contextTokens" | "maxOutputTokens")[];
 }
 
 export interface SuggestedEntry {

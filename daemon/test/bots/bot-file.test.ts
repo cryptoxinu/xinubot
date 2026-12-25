@@ -222,3 +222,17 @@ test('bot-file.models: a role is written, changed and taken away, and every othe
     assert.deepEqual(readBot(writeBot({ name: 'A', model }, RIGHTS)).file.model, model);
   }
 });
+
+test('bot-file.models: a bot may leave its model to Automatic, and has one of its own again', () => {
+  const left = { refs: [], balanced: null, automatic: true } as const;
+  const text =
+    "name: A\n# The owner's own words stay.\nmodel:\n  primary: cloud/big\n  fallback: [other/one]\n";
+  const written = withModels(text, 'primary', left);
+  assert.ok(written.includes('primary: automatic'), written);
+  assert.ok(written.includes("# The owner's own words stay."), written);
+  const { model } = readBot(written).file;
+  assert.deepEqual(ownModels(model, 'primary'), left);
+  assert.deepEqual([model.primary, model.fallback], [undefined, []]);
+  const own = { refs: [{ provider: 'cloud', model: 'big' }], balanced: null };
+  assert.deepEqual(ownModels(readBot(withModels(written, 'primary', own)).file.model, 'primary'), own);
+});

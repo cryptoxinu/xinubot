@@ -189,3 +189,21 @@ test('child.models: what is private goes to no provider that may learn from it, 
     'another one did it',
   );
 });
+
+test('child.strong: a wish for a strong model is kept with the part, and not one of whoever has read a stranger', async (t) => {
+  const x = await delegationLab(t);
+  const strong = spawn('A', ['memory'], { tier: 'strong' });
+  const read = calls({ name: 'page', args: { op: 'read' } });
+  x.plays('primary', strong, says('Started.'));
+  const kept = (): (string | null | undefined)[][] =>
+    x.runs("link = 'spawn'").map((r) => [r.tier, r.strength]);
+  const thread = x.chat();
+  await x.talk(thread, 'Split it.');
+  assert.deepEqual(kept(), [['primary', 'strong']]);
+  await x.quiet();
+  x.forget();
+  x.plays('primary', read, strong, says('Started.'));
+  await x.talk(x.chat(), 'Read it and split it.');
+  assert.deepEqual(kept().at(-1), ['primary', undefined]);
+  await x.quiet();
+});
