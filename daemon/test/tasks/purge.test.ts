@@ -57,7 +57,7 @@ test('tasks.purge: after a full purge with the places of the home no table, even
     inHome.map((p) => p.preview).sort(),
     [
       ...['Always say first whether numbatlane is open.'],
-      'Quokkatown clinic: Whenever I ask for the quokkatown clinic',
+      'The whole task Quokkatown clinic: Whenever I ask for the quokkatown clinic',
     ].map((x) => inHome.find((p) => p.preview.includes(x))?.preview),
   );
   for (let more = (await card()).places; more.length > 0; more = (await card()).places)
@@ -72,4 +72,45 @@ test('tasks.purge: after a full purge with the places of the home no table, even
     WORDS.flatMap((w) => finds(w, left)),
     [],
   );
+});
+
+test('tasks.purge: a title of a word or two is looked for in receipts, and not in what else the owner said', async (t) => {
+  const d = await teachDay(t, {
+    writes: () =>
+      proposal({
+        ...{ title: 'Travel', when: 'Whenever I ask for travel' },
+        sources: [{ label: 'Kestrel', name: null, site: null }],
+        steps: [{ words: 'compare them', source: null }],
+      }),
+  });
+  const own = (): string =>
+    String(d.rows("SELECT max(id) AS id FROM messages WHERE role = 'owner'")[0]?.['id']);
+  const other = await d.thread();
+  await d.ask(other, 'My sister loves to travel in May. I have the two offers here and compare them.');
+  const unrelated = own();
+  const thread = await d.thread();
+  await d.ask(thread, 'Whenever I ask for travel, check Kestrel, then compare them.');
+  const taught = own();
+  await d.ask(thread, 'Rename the Travel task to Voyages.');
+  const renamed = own();
+  assert.equal(d.task('travel')?.title, 'Voyages');
+  const receipts = d
+    .rows("SELECT id FROM messages WHERE role = 'bot' AND blocks LIKE '%\"receipt\"%' ORDER BY n")
+    .map((x) => String(x['id']));
+  assert.equal(receipts.length, 2);
+
+  type Place = { ref: string; place: string; preview: string };
+  const placesOf = async (ref: string): Promise<Place[]> =>
+    ((await d.phone.call('GET', `/memory/search?places=1&refs=${ref}`)) as unknown as { places: Place[] })
+      .places;
+  for (const ref of [taught, renamed]) {
+    const places = await placesOf(ref);
+    assert.ok(!places.some((p) => p.ref === unrelated), 'a talk about something else is not offered');
+    assert.ok(places.some((p) => receipts.includes(p.ref)));
+    // The message that only gave it a new name takes all of it along, and the card says so.
+    assert.match(
+      places.find((p) => p.place === 'home/')?.preview ?? '',
+      /^The whole task (?:Travel|Voyages): /,
+    );
+  }
 });

@@ -22,7 +22,7 @@ import type {
 import type { BlobStore, EventRow, Store, Tx } from '../../store/index.ts';
 import { STATE, clearState, sharedState } from '../../store/purge.ts';
 import { sentence } from '../../host.ts';
-import { taughtBy } from '../../tasks/purge.ts';
+import { isFewWords, speaksOfTask, taughtBy } from '../../tasks/purge.ts';
 import { linesGone } from '../forget.ts';
 import { note, noted } from '../ledger.ts';
 import { type Match, digests, matchOf, putTombstone } from '../tombstones.ts';
@@ -52,6 +52,7 @@ import {
   removeRows,
   rowPlaces,
   rowsOf,
+  type Narrow,
   searchRows,
 } from './rows.ts';
 import { finderOf } from './texts.ts';
@@ -208,15 +209,22 @@ export class DataPurger implements Purger {
       digest,
       taught,
     );
-    // What was made of a message stands elsewhere without the rest of it.
-    const find = finderOf([...texts, ...taught.words, ...inHome.tasks]);
+    // What was made of a message stands elsewhere without the rest of it. A word or two of it, such as the title "Travel",
+    // is looked for only where code has written of that task: the messages of the owner that hold it are of other things.
+    const made = [...taught.words, ...inHome.tasks];
+    const find = finderOf([...texts, ...made.filter((x) => !isFewWords(x))]);
+    const names = finderOf(made.filter(isFewWords));
+    const narrow: Narrow = {
+      find: names,
+      isOf: read((r) => speaksOfTask(r, [...taught.tasks, ...inHome.ids], inHome.folders)),
+    };
     const found: (PlaceItem & { place: string })[] = [];
     const add = (place: string, items: readonly PlaceItem[]): void =>
       void found.push(...items.map((i) => ({ ...i, place })));
-    for (const p of this.#mine()) add(p.table, await searchRows(read, p, find, digest, breath));
+    for (const p of this.#mine()) add(p.table, await searchRows(read, p, find, digest, breath, narrow));
     for (const p of this.#given)
       for (const text of new Set(texts)) add(p.name, p.clearOnly === true ? [] : await p.find(text));
-    const files = await searchBlobs(read, blobs(), find, digest);
+    const files = await searchBlobs(read, blobs(), find, digest, names);
     add(
       'blobs/',
       files.flatMap((f) => (f.session ? [] : [f.item])),

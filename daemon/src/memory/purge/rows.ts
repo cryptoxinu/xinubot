@@ -381,6 +381,14 @@ const columnsOf = (p: RowPlace): string[] =>
     .map((c) => c.slice(c.indexOf('.') + 1))
     .filter((c) => p.blobs?.includes(c) !== true);
 
+/**
+ * What is looked for in few rows and nowhere else: a title like "Travel" stands in every second talk, and only a receipt or
+ * a question of that task speaks of it there.
+ */
+export interface Narrow {
+  find: Finder;
+  isOf: (table: string, row: Row) => boolean;
+}
 /** Every row whose words hold what is looked for, a few hundred at a time. */
 export async function searchRows(
   read: <T>(fn: (r: Reader) => T) => T,
@@ -388,6 +396,7 @@ export async function searchRows(
   find: Finder,
   digest: Digest,
   breath: () => Promise<unknown>,
+  narrow?: Narrow,
 ): Promise<PlaceItem[]> {
   const columns = columnsOf(p);
   const found: PlaceItem[] = [];
@@ -398,7 +407,8 @@ export async function searchRows(
         .all([after]),
     );
     for (const row of rows) {
-      const hit = columns.map((c) => find(row[c] ?? null)).find((x) => x !== null);
+      const finders = narrow?.isOf(p.table, row) === true ? [find, narrow.find] : [find];
+      const hit = finders.flatMap((f) => columns.map((c) => f(row[c] ?? null))).find((x) => x !== null);
       if (hit != null) found.push(itemOf(p, row, hit, digest));
     }
     const last = rows.at(-1);

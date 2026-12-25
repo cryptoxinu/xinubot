@@ -31,13 +31,14 @@ export const blobRef = (digest: Digest, sha256: string): string => `blob:${diges
 
 /**
  * Which stored files hold the words. `session`: nobody asks for it, or a session
- * is made of it and is written again without them.
+ * is made of it and is written again without them. `inSessions`: looked for in those alone.
  */
 export async function searchBlobs(
   read: <T>(fn: (r: Reader) => T) => T,
   blobs: Pick<BlobStore, 'open'>,
   find: Finder,
   digest: Digest,
+  inSessions: Finder = () => null,
 ): Promise<{ item: PlaceItem; session: boolean }[]> {
   const rows = read((r) =>
     r
@@ -54,7 +55,8 @@ export async function searchBlobs(
   for (const row of rows) {
     const sha256 = String(row['sha256']);
     const bytes = await readBlob(blobs, sha256).catch(() => null);
-    const hit = bytes === null ? null : find(textOf(bytes));
+    const text = bytes === null ? null : textOf(bytes);
+    const hit = find(text) ?? (row['session'] === 1 ? inSessions(text) : null);
     if (hit !== null)
       found.push({
         item: {
@@ -226,18 +228,18 @@ export interface HomeHit {
 }
 export const homeRef = (digest: Digest, path: string): string => `home:${digest(path)}`;
 
-/** `tasks`: the owner's words in the tasks that are among the hits, which stand in other places too. */
+/** `tasks`: the owner's words in the tasks that are among the hits, which stand in other places too. `ids`, `folders`: those tasks. */
 export async function searchHome(
   home: Pick<HomeRepo, 'versions'>,
   texts: readonly string[],
   find: Finder,
   digest: Digest,
   taught: TaughtBy = { tasks: new Set(), words: [] },
-): Promise<{ hits: HomeHit[]; tasks: string[] }> {
+): Promise<{ hits: HomeHit[]; tasks: string[]; ids: string[]; folders: string[] }> {
   const old = [...texts, ...taught.words].map(plain).filter((x) => x.length >= LEAST);
   const hits = new Map<string, HomeHit>();
   const folders = new Map<string, { blobs: string[]; tasks: TaskJson[] }>();
-  if (old.length === 0 && taught.tasks.size === 0) return { hits: [], tasks: [] };
+  if (old.length === 0 && taught.tasks.size === 0) return { hits: [], tasks: [], ids: [], folders: [] };
   for await (const { path, blobId, text } of home.versions()) {
     const folder = skillOf(path);
     if (folder !== null) {
@@ -264,6 +266,8 @@ export async function searchHome(
     });
   }
   const words: string[] = [];
+  const ids: string[] = [];
+  const gone: string[] = [];
   for (const [folder, { blobs, tasks }] of folders) {
     const inside = [...hits.values()].filter((h) => h.path.startsWith(`${folder}/`));
     const [first] = tasks;
@@ -273,13 +277,16 @@ export async function searchHome(
     hits.set(ref, {
       ref,
       path: folder,
-      preview: preview(`${first.title}: ${first.when}`),
+      // A message that only gave it a new name takes all of it along, and the owner has to know that.
+      preview: preview(`The whole task ${first.title}: ${first.when}`),
       versions: blobs,
       lines: [],
     });
     words.push(...tasks.flatMap(wordsOf));
+    ids.push(...tasks.map((x) => x.id));
+    gone.push(folder);
   }
-  return { hits: [...hits.values()], tasks: [...new Set(words)] };
+  return { hits: [...hits.values()], tasks: [...new Set(words)], ids: [...new Set(ids)], folders: gone };
 }
 
 /** Writes the history anew without the lines. A version that held the item and has no such line goes whole. */

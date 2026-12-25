@@ -1,5 +1,6 @@
 import type { MessageBlock } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import type { Row } from '../store/index.ts';
 import { XinuError } from '../errors.ts';
 import { LIMITS, readTask } from './schema/check.ts';
 import type { TaskJson } from './schema/types.ts';
@@ -54,3 +55,38 @@ export const wordsOf = (t: TaskJson): string[] => [
   ...t.steps.map((s) => s.text),
   ...t.rules.map((x) => x.words),
 ];
+
+/** "Travel", "compare them": words that stand in talks which have nothing to do with the task. */
+export const isFewWords = (words: string): boolean => (words.match(/[^\s-]+/gu) ?? []).length <= 2;
+/**
+ * Whether a row was written about one of these tasks by code: a receipt, a question, what an app was answered, or the event
+ * of a change in its folder.
+ */
+export function speaksOfTask(
+  r: Reader,
+  ids: readonly string[],
+  folders: readonly string[],
+): (table: string, row: Row) => boolean {
+  const of = new Set(ids);
+  const cards = new Set(
+    r
+      .prepare(
+        'SELECT card_id FROM taught WHERE card_id IS NOT NULL AND task IN (SELECT value FROM json_each(?))',
+      )
+      .all([JSON.stringify(ids)])
+      .map((x) => String(x['card_id'])),
+  );
+  return (table, row) => {
+    if (of.size === 0) return false;
+    if (table === 'cards') return cards.has(String(row['id']));
+    if (table === 'client_ops') return ids.some((id) => String(row['response']).includes(id));
+    if (table === 'events') {
+      if (row['type'] !== 'home.changed') return false;
+      const { path = '' } = JSON.parse(String(row['payload'])) as { path?: string };
+      return folders.some((f) => path === f || path.startsWith(`${f}/`));
+    }
+    if (table !== 'messages' || row['role'] !== 'bot') return false;
+    const blocks = JSON.parse(String(row['blocks'])) as MessageBlock[];
+    return blocks.some((b) => b.type === 'receipt' && b.task !== undefined && of.has(b.task));
+  };
+}
