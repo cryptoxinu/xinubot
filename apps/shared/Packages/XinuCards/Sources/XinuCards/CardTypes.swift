@@ -92,7 +92,7 @@ public struct CardStatus: Sendable, Equatable {
   public var isWaiting: Bool {
     switch outbox {
     case .queued, .sending, .accepted, .held: true
-    case .refused, .expired, nil: false
+    case .refused, .expired, .kept, nil: false
     }
   }
 }

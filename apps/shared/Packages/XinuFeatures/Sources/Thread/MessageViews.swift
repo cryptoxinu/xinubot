@@ -210,7 +210,7 @@ struct WaitingMessage: View {
     switch item.state {
     case .queued, .sending: isLive ? nil : "Waiting to send"
     case .accepted: nil
-    case .expired: "Not sent"
+    case .expired, .kept: "Not sent"
     case .held: "From before you paired again"
     case .refused:
       item.maxBytes.map(Words.tooLong) ?? item.lastError.map(Words.refusal) ?? "Not taken"

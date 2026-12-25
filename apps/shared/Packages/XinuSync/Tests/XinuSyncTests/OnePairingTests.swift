@@ -332,6 +332,8 @@ import XinuStore
       phone.end.log.prefix(6) == [
         "unpaired", "device key", "approval key", "paired", "other keys go", "store",
       ])
+    // That is written down as well, and only once.
+    try await eventually("given") { phone.identity?.continuity?.isGiven == true }
     phone.end.forget()
     phone.vault.state.withLock { $0.changeFaces() }
     await mac.showCode()
