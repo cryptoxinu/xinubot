@@ -103,7 +103,11 @@ test('runtime.routes: status names the install command, install lays the runtime
   const step = login['step'] as string;
   assert.match(step, /logins\/acct-7/, 'the sign-in folder is keyed by the account, not the provider slug');
   assert.ok(!/logins\/anthropic/.test(step), 'it is not the provider-slug folder');
-  assert.match(step, new RegExp((program as string).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 'the step names the program path');
+  assert.match(
+    step,
+    new RegExp((program as string).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+    'the step names the program path',
+  );
 });
 
 test('runtime.login_before_install: the login route works before an install and says to install first', async (t) => {

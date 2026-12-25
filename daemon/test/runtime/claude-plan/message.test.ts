@@ -41,10 +41,15 @@ test('LN-22: an owner message ends with the fixed closing block, and the ownerâ€
   const m = await buildUserMessage(deps(), { handover: null, input, resumed: [], runId: 'r1' });
   const last = lastBlock(m.message.content);
   assert.equal(last.type, 'text');
-  assert.equal(last.text, MESSAGE_CLOSING, 'the last block is our fixed closing, so the vendor scans only it');
+  assert.equal(
+    last.text,
+    MESSAGE_CLOSING,
+    'the last block is our fixed closing, so the vendor scans only it',
+  );
   // The owner's words still reach the model â€” nothing is stripped or rewritten (only the redactor's provider mark).
   const body = m.message.content.map((b) => ('text' in b ? b.text : '')).join('\n');
-  for (const bait of BAITS) assert.ok(body.includes(bait), `the owner's "${bait}" reaches the model unchanged`);
+  for (const bait of BAITS)
+    assert.ok(body.includes(bait), `the owner's "${bait}" reaches the model unchanged`);
 });
 
 test('LN-22: a tool answer that carries a file path still ends with the closing block', async () => {

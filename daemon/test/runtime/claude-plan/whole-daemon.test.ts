@@ -192,7 +192,11 @@ test('LN-6: a plan limit before any output continues the same run on the native 
   const said = d.rows("SELECT blocks FROM messages WHERE role = 'bot' AND run_id = ?", runId);
   assert.equal(said.length, 1, `exactly one answer; got ${said.length}`);
   assert.match(String(said[0]?.['blocks']), /From your next model\./);
-  assert.equal(d.rows('SELECT lane FROM runs WHERE id = ?', runId)[0]?.['lane'], 'runtime', 'the run was planned on the plan lane');
+  assert.equal(
+    d.rows('SELECT lane FROM runs WHERE id = ?', runId)[0]?.['lane'],
+    'runtime',
+    'the run was planned on the plan lane',
+  );
   assert.ok(d.rows('SELECT 1 AS n FROM breakers').length > 0, 'the plan limit held the sign-in at a breaker');
 });
 

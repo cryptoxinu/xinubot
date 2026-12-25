@@ -405,12 +405,20 @@ test('install.ctime_guard: the fast check compares change time, which an mtime r
   manifest.files[rel] = { ...rec, size: now.size, mtimeMs: now.mtimeMs, ino: now.ino };
   writeFileSync(manifestPath, JSON.stringify(manifest));
   const caught = await checkInstalledFast({ dataDir, pins, platform: 'test-plat' });
-  assert.equal(caught.ready, false, 'with size, mtime and inode matched, the change time alone catches the edit');
+  assert.equal(
+    caught.ready,
+    false,
+    'with size, mtime and inode matched, the change time alone catches the edit',
+  );
   // Prove the change time was the sole discriminator: align it too, and the fast check stops flagging the edit.
   manifest.files[rel] = { ...manifest.files[rel], ctimeMs: now.ctimeMs };
   writeFileSync(manifestPath, JSON.stringify(manifest));
   const slipped = await checkInstalledFast({ dataDir, pins, platform: 'test-plat' });
-  assert.equal(slipped.ready, true, 'once the change time is aligned too, the fast stat check no longer flags it');
+  assert.equal(
+    slipped.ready,
+    true,
+    'once the change time is aligned too, the fast stat check no longer flags it',
+  );
 });
 
 // -- LN-15: installing is not rough at the edges

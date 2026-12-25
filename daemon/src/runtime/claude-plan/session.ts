@@ -71,7 +71,8 @@ export function checkInit(init: SdkInitMessage, want: InitExpectation): string |
   const xinu = init.mcp_servers.find((s) => s.name === 'xinu');
   if (xinu?.status !== 'connected') return 'the Xinu tool server did not connect';
   const stranger = init.mcp_servers.find((s) => s.name !== 'xinu');
-  if (stranger !== undefined) return `the runtime exposed a second tool server, ${stranger.name}, besides Xinu’s`;
+  if (stranger !== undefined)
+    return `the runtime exposed a second tool server, ${stranger.name}, besides Xinu’s`;
   if (init.model !== want.model) return `the runtime chose ${init.model}, not the requested ${want.model}`;
   if (
     want.programVersion !== undefined &&

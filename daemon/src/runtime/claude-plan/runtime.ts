@@ -587,7 +587,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // (LN-4). The authoritative apiKeySource/tools/model are checked on the init frame, after the first message.
     // `initializationResult()` can hang on a login that neither answers nor errors, so it is raced against the start-up
     // deadline and an owner stop: a hang ends the turn `unsupported`, a stop ends it at once (LN-24).
-    const { promise: deadline, cancel: cancelDeadline } = startupDeadline(this.#deps.clock, this.#deps.startupMs);
+    const { promise: deadline, cancel: cancelDeadline } = startupDeadline(
+      this.#deps.clock,
+      this.#deps.startupMs,
+    );
     let onAbort: (() => void) | null = null;
     const onStop = new Promise<never>((_, reject) => {
       onAbort = (): void => reject(new LeaseLost());

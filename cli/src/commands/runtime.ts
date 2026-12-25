@@ -71,7 +71,8 @@ export async function runtime(client: Client, out: Output, action: string, which
     throw failed(`the ${begun.runtime} runtime install did not finish in time; read \`xinu runtime status\``);
   }
   if (action === 'login') {
-    if (which === undefined || which === '') throw failed('say which account: `xinu runtime login <account>`');
+    if (which === undefined || which === '')
+      throw failed('say which account: `xinu runtime login <account>`');
     // The account names the sign-in; the daemon makes its settings folder and hands back the exact, unmodified step to
     // run the vendor's own `/login` there, plus the installed program's full path. No token is read, copied or printed.
     const r = await client.post<LoggedIn>(`/runtime/login/${encodeURIComponent(which)}`);

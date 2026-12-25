@@ -130,10 +130,7 @@ export interface ClaudePlanOptions {
    * token. Default: make the folder 0700 and hand the owner the exact command to run; a real spawn and a test stand-in
    * both go here. Real sign-in waits for the owner, so the default performs none.
    */
-  login?: (o: {
-    loginDir: string;
-    program: string | null;
-  }) => Promise<{ done: boolean; step: string }>;
+  login?: (o: { loginDir: string; program: string | null }) => Promise<{ done: boolean; step: string }>;
   /** Fetches one pinned tarball's bytes; default is the guarded egress. Injected by the install test. */
   fetchTarball?: FetchTarball;
   /** The platform the pins are chosen for; default this Mac. Injected by the install test. */
