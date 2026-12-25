@@ -58,6 +58,6 @@ declare module '../host.ts' {
     /** L08: what keeps the newest signed rule of each kind and key outside this process. */
     policyHost: PolicyHost;
     /** Asked before any other part reads what the owner has signed. */
-    hostRules: Pick<HostRules, 'ask' | 'tell'>;
+    hostRules: Pick<HostRules, 'ask' | 'tell' | 'heard'>;
   }
 }

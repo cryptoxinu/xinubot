@@ -512,7 +512,7 @@ export async function policyStart(
       }
       const { response } = answer;
       await h.after?.(response, c);
-      return response as T;
+      return (h.present === undefined ? response : tx((t) => h.present?.(t, response, c))) as T;
     },
     signedRoute(id, body, more = {}) {
       const { by = p.phone, params = {}, grants, beside } = more;

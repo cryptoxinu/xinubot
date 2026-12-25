@@ -2247,6 +2247,7 @@ export interface ProposalResolveAnswer {
   proposal: ProposalRecord;
   commit?: string;
   pendingId?: string;
+  countsLater?: boolean;
 }
 
 /** All items are of one kind and count as one change (R-143), at most 20 of them. Only those of one connector with the lists of the bots that get it may be more, and of two kinds (L28a). */

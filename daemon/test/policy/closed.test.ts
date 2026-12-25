@@ -6,6 +6,7 @@ import { isLocalOnly, toolsOf } from '../../src/policy/settings.ts';
 import { blankDenial } from '../../src/policy/untold.ts';
 import { countingValue, findItem } from '../../src/policy/signed-items.ts';
 import { reply, send } from '../fakes/fixture-tools.ts';
+import { fill } from '../helper/fill.ts';
 import { RECIPE, botsStart } from '../support/bots-start.ts';
 import { rest } from '../support/engine-start.ts';
 import { foldersStart } from '../support/folders.ts';
@@ -169,6 +170,27 @@ test('policy_closed.first_rights: what a new bot began with is older than what w
   );
 });
 
+test('policy_closed.proposal: a yes beside a silent Xinu Host says that its rights count only later', async (t) => {
+  const { wire, meets, mac } = hostBeside();
+  const b = await botsStart(t, wire);
+  const { ask } = await meets(b);
+  const bring = async (slug: string): Promise<string> =>
+    (await b.bring({ ...RECIPE, tools: ['fixture_send'] }, slug, ['work'], slug)).report.proposalId;
+  const [ada, ben, cleo] = [await bring('ada'), await bring('ben'), await bring('cleo')];
+  assert.equal('countsLater' in (await b.accept(ada)), false, 'it has answered');
+  assert.deepEqual(rightsOf(b, 'ada').spaces, ['work']);
+
+  mac.down = true;
+  const { countsLater, proposal } = await b.accept(ben);
+  assert.deepEqual([countsLater, (proposal as { state: string }).state], [true, 'accepted']);
+  assert.deepEqual(rightsOf(b, 'ben').spaces, []);
+  // A no brings nothing that could wait.
+  assert.equal('countsLater' in (await b.reject(cleo)), false);
+  mac.down = false;
+  await ask();
+  assert.deepEqual(rightsOf(b, 'ben').spaces, ['work']);
+});
+
 test('policy_closed.primary: the bot that was the primary one before does not become it again', async (t) => {
   const { wire, meets } = hostBeside();
   const b = await botsStart(t, wire);
@@ -209,6 +231,68 @@ test('policy_closed.twice: a second closing is told although Xinu Host was still
   assert.deepEqual(pendingRows(b), []);
   await restart(putBack(old));
   assert.equal(rightsOf(b, 'ada').primary, false);
+});
+
+test('policy_closed.no_room: a bot that comes back keeps what was signed for it, also when its removal is never taken', async (t) => {
+  const { wire, meets, memory } = hostBeside();
+  const b = await botsStart(t, wire);
+  const { ask, refused, restart } = await meets(b);
+  await b.made('ada');
+  await b.right('ada.mode', 'run_everything');
+  const old = rowsOf(b);
+  fill(memory, 1, { rules: 2000, names: 0 });
+  const { changeId } = await b.route<{ changeId: string }>('DELETE /bots/{slug}', {
+    ...{ params: { slug: 'ada' }, body: { keepKnowledge: false, clientOpId: 'op' } },
+  });
+  await rest();
+  assert.equal(pendingRows(b).length, 1, 'there is no room for the word of it');
+  const back = await b.route<{ pendingId: string }>('POST /home/revert', {
+    body: { commit: changeId, clientOpId: 'op' },
+  });
+  await b.reject(back.pendingId).catch(() => undefined);
+  await b.right('ada.spaces', ['work']);
+  await b.right('ada.mode', 'ask');
+  for (const again of [ask, ask, () => restart()]) {
+    await again();
+    const { mode, spaces } = rightsOf(b, 'ada');
+    assert.deepEqual([mode, spaces], ['ask', ['work']]);
+  }
+  assert.deepEqual(refused(), []);
+  await restart(putBack(old));
+  assert.notEqual(rightsOf(b, 'ada').mode, 'run_everything');
+});
+
+test('policy_closed.dated_ahead: what happened first is told first, whatever a wrong clock has written', async (t) => {
+  const { wire, meets, memory, mac } = hostBeside();
+  const { p } = await changesStart(t, wire);
+  const { ask, restart } = await meets(p);
+  await confirm(p, await stage(p, setting('allow')));
+  await restart((db) => {
+    db.exec(`UPDATE policy_items SET created_at = created_at + ${30 * 24 * 60 * 60_000}`);
+  });
+  const local = (): boolean => p.read((r) => isLocalOnly(r, 'work'));
+  const said: string[] = [];
+  const [closed, seen] = [memory.closed.bind(memory), memory.seen.bind(memory)];
+  memory.closed = (what) => (said.push(`closed ${what.key}`), closed(what));
+  memory.seen = (rule) => (said.push(`seen ${rule.key}`), seen(rule));
+  // On, and then off by signature, while an earlier answer is still on its way.
+  let arrives = (): void => undefined;
+  mac.late = new Promise((resolve) => (arrives = resolve));
+  const asked = ask();
+  await rest();
+  const item = { kind: 'thing_setting', key: 'local_only.work' };
+  const changes = [stage(p, { ...item, value: true })];
+  await rest();
+  const off = stage(p, { ...item, value: false }).then((it) => confirm(p, it));
+  await rest();
+  mac.late = null;
+  arrives();
+  await Promise.all([asked, ...changes, off]);
+  assert.deepEqual(said, ['closed local_only.work', 'seen local_only.work']);
+  assert.equal(local(), false);
+  await ask();
+  assert.equal(local(), false);
+  assert.deepEqual(pendingRows(p), []);
 });
 
 test('policy_closed.local_only: a space that was kept on this Mac stays there', async (t) => {
