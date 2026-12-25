@@ -4,7 +4,7 @@ import type { Home } from '../schema/types.ts';
 import { type Act, readAct, spelled } from './acts.ts';
 import * as cue from './cues.ts';
 import { STAND_IN, spokenPlainly } from './spoken.ts';
-import { bare, certain, goesOn, isDoubtful } from './sure.ts';
+import { bare, certain, goesOn, isDoubtful, isOwnMatter } from './sure.ts';
 import { read as aboutModels } from '../../model-control/words.ts';
 
 /** A task as far as a sentence can mean it. */
@@ -464,6 +464,7 @@ export function readMessage(
   const doubts: Doubt[] = [];
   const to = addressedTo(words, around.tasks ?? []);
   let recent = around.recent ?? null;
+  let isClouded = false;
   for (const [i, s] of sentencesIn(words).entries()) {
     const isOpening = to !== null && s.start < to.start && s.end <= to.start;
     if (isOpening) continue;
@@ -484,17 +485,20 @@ export function readMessage(
       last.sure &&= goesOn(text);
       continue;
     }
+    const isElsewhere = reading.home !== null && ['memory', 'vault', 'routine'].includes(reading.home);
+    // What stands beside a teaching and is nothing of its own can turn it: "Not today.", "This is what Tom wrote."
+    if ((reading.home === null || (isElsewhere && !reading.sure)) && !isOwnMatter(text)) isClouded = true;
     if (reading.home === null) {
       if (!reading.sure && maySayMore(text, around)) doubts.push({ n: i + 1, ...at });
       continue;
     }
     const statement = { ...reading, home: reading.home, ...at };
     statements.push(statement);
-    const isElsewhere = ['memory', 'vault', 'routine'].includes(reading.home);
     if (!isElsewhere || (!reading.sure && maySayMore(text, around)))
       doubts.push({ n: i + 1, ...at, ...(isElsewhere ? {} : { guess: statement }) });
     if (reading.task !== undefined) recent = reading.task;
   }
+  if (isClouded) for (const x of statements) x.sure = false;
   return {
     statements,
     doubts: doubts

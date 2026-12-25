@@ -76,6 +76,31 @@ test('sure-is-earned: a slip in the last words does not hide that it is for now,
     assert.equal(readSentence(say, around).sure, true, say);
 });
 
+test('sure-is-earned: what stands beside a teaching and takes it back leaves it to the model', () => {
+  const teaches = 'Whenever I ask for a wine, check Vinolog.';
+  const isSure = (words: string) => readWords(words).some((s) => s.home === 'task' && s.sure);
+  for (const more of [
+    ...['Not today.', 'No, Tablefinch.', 'Was a bad idea.', 'That is what the old bot did.', 'Never mind.'],
+    ...['Cancel that please.', 'Stop.', 'Or would that be too much?', 'Just for the party.'],
+  ])
+    assert.equal(isSure(`${teaches} ${more}`), false, more);
+  assert.equal(isSure(`This is what Tom wrote. ${teaches}`), false);
+  for (const words of [
+    `Good morning! ${teaches}`,
+    `${teaches} Thanks!`,
+    `${teaches} How late is the shop open?`,
+  ])
+    assert.equal(isSure(words), true, words);
+});
+
+test('sure-is-earned: a task gets a name that is written as one, and no description of a name', () => {
+  const around: Around = { tasks: KNOWN, recent: null };
+  const isSure = (to: string) => readSentence(`Rename the Cinema task to ${to}`, around).sure;
+  for (const to of ['something shorter', 'its old name', 'do', 'whatever fits', 'Something shorter'])
+    assert.equal(isSure(to), false, to);
+  for (const to of ['Movies', '"movies"', 'Friday money']) assert.equal(isSure(to), true, to);
+});
+
 test('sure-is-earned: a request after a teaching is not swallowed by it', () => {
   const teaches = 'Whenever I ask for a wine, check Vinolog.';
   const read = (more: string) => {

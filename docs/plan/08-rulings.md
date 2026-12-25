@@ -6768,7 +6768,9 @@ its best guess, and of the sentences that nobody had shown it one in eight went 
 
 1. **"Sure" is earned.** Code acts without a model only when one closed form takes the whole sentence: a lasting word or
    the word "task" or "rule", an object that is known, and nothing left over. A question, reported speech, a verb of
-   ordinary work, "this time", "today", "for now" and an object that is only guessed are not sure.
+   ordinary work, "this time", "today", "for now" and an object that is only guessed are not sure. Nor is a teaching
+   beside a sentence that is no matter of its own ("Not today.", "This is what Tom wrote."), nor a new name that he did
+   not write as one, with a capital or in quotes ("something shorter").
 2. **What is left goes to the model that answers, in the turn that it runs anyway.** The note beside the message lists
    those sentences with what code takes them for and the tasks that there are. The model answers with `skill.teach`: the
    message, the number of the sentence, `as` (what it is) and `task`. It can still pass no word (R-373, point 2, is

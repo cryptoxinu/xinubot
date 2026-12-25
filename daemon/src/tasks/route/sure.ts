@@ -215,15 +215,22 @@ const FOR_GOOD = '(?: (?:for good|completely|entirely|altogether|forever))?';
 /** A new name: a few words, and none that says when, where or what else. */
 const NAME = `["'“”]?([\\p{L}\\p{N}][\\p{L}\\p{N}&'-]{0,20}(?: [\\p{L}\\p{N}&'-]{1,20}){0,2})["'“”]?`;
 const NO_NAME =
-  /(?<![\p{L}])(?:to|and|or|then|when|if|about|because|so|at|on|by|please|before|after|until|while|as|in|for|is|time|once|just|back|off|it|this|that|me|you|for)(?![\p{L}])/u;
+  /(?<![\p{L}])(?:to|and|or|then|when|if|about|because|so|at|on|by|please|before|after|until|while|as|in|for|is|time|once|just|back|off|it|its|this|that|me|you|for|something|anything|whatever|name|title)(?![\p{L}])/u;
+/** He wrote it as a name, with a capital or in quotes. "Something shorter" and "do" are none, and the model asks or reads. */
+export const isWrittenAsName = (to: string, sentence: string): boolean => {
+  const at = sentence.toLowerCase().lastIndexOf(to);
+  return at > 0 && (/^[\p{Lu}\p{N}]/u.test(sentence.slice(at)) || /["'“”‘„]/u.test(sentence.charAt(at - 1)));
+};
 /** Words that make it more than one order, or an order about a thing that only he knows. */
 const LEFT_OVER =
   /[,;:?]|(?<![\p{L}])(?:it|this|that|these|those|here|there|and|because|so that|i|i'm|we|please)(?![\p{L}])/u;
 
 const IN_A_TASK = whole(`[\\p{L}-]+ ${OBJECT}`);
 
-function ofThing(said: string, around: Around): Reading | null {
+function ofThing(sentence: string, said: string, around: Around): Reading | null {
   const tasks = around.tasks ?? [];
+  // The name of another task is a name however he writes it, and he is told that it is taken.
+  const isTaken = (to: string): boolean => tasks.some((t) => [t.title.toLowerCase(), t.name].includes(to));
   const hits = tasks.flatMap((t): Reading[] => {
     const it = named(t);
     if (whole(`(?:forget|delete|remove|unlearn) ${it}${FOR_GOOD}`).test(said))
@@ -231,7 +238,7 @@ function ofThing(said: string, around: Around): Reading | null {
     const to =
       new RegExp(`^rename ${it} (?:to|as|into) ${NAME}$`, 'u').exec(said)?.[1] ??
       new RegExp(`^call ${it} ${NAME}(?: from now on| in future)?$`, 'u').exec(said)?.[1];
-    if (to !== undefined && !NO_NAME.test(to))
+    if (to !== undefined && !NO_NAME.test(to) && (isWrittenAsName(to, sentence) || isTaken(to)))
       return [{ home: 'task', sure: true, task: t.name, act: 'rename', to: to.trim() }];
     const rule = new RegExp(
       `^(?:(?:from now on|in future),? )?(?:in|for) ${it},? (?:always|never) (.{3,120})$`,
@@ -319,7 +326,7 @@ export function certain(sentence: string, around: Around): Reading | null {
   const all = [
     ofManner(said, around),
     ofTask(sentence, said, around),
-    ofThing(said, around),
+    ofThing(sentence, said, around),
     ofRule(said, around),
   ].filter((r) => r !== null);
   return all.length === 1 ? (all[0] ?? null) : null;
@@ -335,3 +342,26 @@ export const goesOn = (sentence: string): boolean => {
     !cue.SCHEDULE.test(said)
   );
 };
+
+/**
+ * "Book me a table for tonight." beside a sentence that teaches: a matter of its own, which says nothing of the other
+ * one. What is not, like "Not today.", "Was a bad idea." or "This is what Tom wrote.", can turn all of it.
+ */
+export const isOwnMatter = (sentence: string): boolean => {
+  const said = bare(sentence);
+  if (
+    /^(?:|(?:ok |yes )?(?:thanks|thank you|thx|please|ok|okay|alright)|good (?:morning|night|evening)|thanks a lot|perfect|great|cool|nice|yes|yep)$/u.test(
+      said,
+    )
+  )
+    return true;
+  if (POINTS_BACK.test(said)) return false;
+  const words = said.replace(/\?+$/u, '').split(' ').length;
+  if (sentence.trimEnd().endsWith('?'))
+    return words > 2 && !/^(?:or|should|would|right|really|ok)(?![\p{L}])/u.test(said);
+  return words > 2 && cue.STARTS_DO.test(said) && !TAKES_AWAY.test(said);
+};
+const POINTS_BACK =
+  /(?<![\p{L}])(?:it|its|it's|that|that's|this|these|those|them|so|either|one|both|above|before|not|only|instead|rule|task|said|kidding|joking)(?![\p{L}])/u;
+const TAKES_AWAY =
+  /^(?:forget|undo|ignore|cancel|stop|skip|drop|scratch|leave|delete|remove|take|revert|never)(?![\p{L}])/u;
