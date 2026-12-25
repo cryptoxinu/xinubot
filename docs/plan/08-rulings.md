@@ -6781,6 +6781,21 @@ beyond rules and beyond a small model on the host (R-312, `CHANGES.md` 640).
 
 Tests: `vault.live` (L80b).
 
+**R-550. 2.4 in 100 on messages of every day does not hold the merge of L80b.** The third hidden set was read once: 4 of 166
+values of every day were missed, where the bar of R-538 allows 3 (`CHANGES.md` 765).
+
+1. **It goes in,** because the app goes on saying "Don't save real passwords or cards yet".
+2. **That sentence goes away only when a new hidden set, which no builder has seen, stays at 2 missed in 100 or below** on
+   messages of every day. Before it goes, a value that is taken in part (LC-38) is repaired or marked, and what one password
+   costs in a long history (LC-39) is measured on 20,000 messages.
+
+**R-551. The number of a customer, an account or a subscription is no secret by itself.** Many people know it, and it opens
+nothing: "my customer number is 88213" stays as it was written. With a word beside it for what it opens, such as PIN,
+password, access or login, it is read as before. The number of a bank account counts as before wherever the words say bank,
+sort code, routing or IBAN, and in the languages whose word means one, such as "Kontonummer".
+
+Tests: `intake.classes`, `intake.question` (L80b).
+
 **R-545. What is taken goes out of the whole space.** An audit said a password twice and had the bot repeat it; the second
 time it was taken in time, and the first one, the answer and the fact that memory had made of it stayed.
 

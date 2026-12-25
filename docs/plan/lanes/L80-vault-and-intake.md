@@ -176,10 +176,14 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
 32. A model's text that repeats a value is caught by the redactor on its way into the store, as before.
 33. Step 4 and step 5 are counted apart in health, so the owner and the designer see how often each was needed.
 33a. **The number of a parcel or an order is no secret,** also behind "code" or "number", unless the sentence says what it
-    opens. A bare answer is taken only after a question of the bot that asked for a secret. When it did ask for one, the
-    whole short answer stays back with Undo, also when nobody reads.
-33b. A list of recovery words goes as a whole. No title is made of a word such as "says" or "wait".
-33c. **What is taken goes out of the whole space** (R-545), by the one withdrawal of `vault/withdraw.ts`.
+    opens. The same holds for the number of a customer, an account or a subscription (R-551). A bare answer is taken only
+    after a question of the bot that asked for a secret. When it did ask for one, the whole short answer stays back with
+    Undo, also when nobody reads.
+33b. A list of recovery words goes as a whole, also behind its short name alone ("seed:", "the seed is") when it has 12, 15,
+    18, 21 or 24 words. Four of them or more behind such a name, and twelve plain words in a row anywhere, go to the reader.
+    No title is made of a word such as "says" or "wait".
+33c. **What is taken goes out of the whole space** (R-545), by the one withdrawal of `vault/withdraw.ts`, however many
+    messages of the owner have it: the helper gets their words 199 messages at a time (`vault.seal`, then `vault.seal_more`).
 33d. While a message is held back, the next one that says a word of it is held as well, and settled after it (`vault/holding.ts`,
     in memory alone). Words that nobody could read are known for five more minutes.
 33e. A late find that is longer takes the place of the shorter one, in the item and in the chat.
@@ -190,6 +194,9 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
 33h. **The value may stand in the next sentence, or in the next message:** "I have a new password for the airline. It is …".
     The first one has to name a secret and say that it is new or was changed; the second one begins with "it is" or the like.
     One word that is made up, or that is no word of every day, is taken by code alone. Several words wait for the reader.
+33i. **Asked as yes or no** ("Do you have the PIN?") a question that names a secret counts like one that asks for it: a short
+    answer stays back and is read, and only a plain yes or no gives nothing. When something else about a secret is asked
+    ("Where is the code printed?"), the reader sees a bare answer and nothing is held.
 34. The reader is scored at the load that `suspect` gives it now: up to 25 in 100 everyday messages, and nearly every near
     miss. What it takes wrongly there counts against the 3 in 100 of the gate together with the code's own wrong takes.
 

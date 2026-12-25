@@ -124,7 +124,21 @@ median and 1.3 at the 95th percentile (of the hard kinds 0.5 and 1.4):
 The third round repaired two classes of its wrong takes, the number of a parcel and a bare answer to a question that asked
 for no secret, and made no more rules for plain words. What is left of the hard kinds is the work of step 5 (R-538).
 
-And all of them with the rules as they are now, in view, so this says only what a repair can reach:
+The third hidden set of the auditor, read once after the third round (333 ms at the median, 761 ms at the 95th percentile,
+none late or unread):
+
+| Hidden set, the third                                   | Missed             | False            |
+| ------------------------------------------------------- | ------------------ | ---------------- |
+| Messages of every day                                   | 2.4 (4 of 166)     | 2.0 (3 of 150)   |
+| The hard kinds alone                                    | 17.9 (45 of 251)   | 9.4 (17 of 180)  |
+| The same without corrections and values of one character | 16.0 (33 of 206)   | as above         |
+
+In 23 of the 49 misses code never gave the message to the reader. The bar for messages of every day is missed by one value;
+R-550 says what follows from it. Since then the short names of a list of recovery words, and an answer to a question that is
+asked as yes or no, are found or read. **Two messages of the sets changed sides with R-551:** "my account no. is …" in
+`check` and "meine Kundennummer …" in `round-kept` count as clean now. The tables of older rounds have them as secrets.
+
+And all of them with the rules as they were at the end of the third round, in view, so this says only what a repair can reach:
 
 | Set                                        | Missed          | False          |
 | ------------------------------------------ | --------------- | -------------- |
