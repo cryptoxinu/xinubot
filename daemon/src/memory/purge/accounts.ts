@@ -31,6 +31,7 @@ const CAME: Readonly<Record<string, string>> = {
   ...{ entities: NOT_THEIRS, tasks: NOT_THEIRS, records: NOT_THEIRS, wiki_pages: NAMES },
   ...{ telegram_messages: of('account_id'), cursors: of('account_id'), contacts_sent: of('account_id') },
   ...{ drafts: of('account_id'), client_ops: of('account_id') },
+  doc_files: NAMES,
   wiki_sources: `(${of('account_id')} OR ${NAMES})`,
   actions: `(${of('account')} OR ${NAMES})`,
   house_devices: of('account_id'),
