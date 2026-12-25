@@ -1,6 +1,5 @@
 import { readdirSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { ErrorCode, JsonObject, Labels, NoticeAction } from '@xinu/proto';
 import { defineFaultPoints, faultAt } from '../../engine/fault.ts';
 import { putNotice } from '../../engine/health.ts';
@@ -13,7 +12,9 @@ import type { Clock } from '../../ports.ts';
 import { type BlobStore, type Store, type Tx, openOf } from '../../store/index.ts';
 import type { Folders } from '../paths/folders.ts';
 import { type PathGuard, isIn } from '../paths/guard.ts';
-import { unlock } from '../../engine/workspace.ts';
+import { pathError } from '../paths/open.ts';
+import { folded } from '../paths/sensitive.ts';
+import { removeTree } from './copy-tree.ts';
 import { sha256 } from './hash.ts';
 import {
   KEPT_DAYS,
@@ -32,9 +33,11 @@ import {
   type MadeFolder,
   isThere,
   keepCopy,
+  makeFolders,
   placeState,
   putPlaceBack,
   removeMade,
+  touchesNow,
   touchesSame,
 } from './kept-places.ts';
 import { type Publish, present, replaceOwn, settle, temporaryFor } from './safe-write.ts';
@@ -91,6 +94,7 @@ const rowOf = (r: Record<string, unknown>): Row => ({
   ...{ cardId: r['card_id'] as string | null, state: r['state'] as State, why: r['why'] as Why | null },
   ...{ askedAt: r['asked_at'] as number | null, backCard: r['back_card'] as string | null },
   madeFolders: JSON.parse(String(r['made_folders'])) as MadeFolder[],
+  putAside: r['put_aside'] as string | null,
   createdAt: Number(r['created_at']),
 });
 /** What Undo can still take back. */
@@ -130,7 +134,19 @@ export class KeptFiles {
   /** Writes a file of the owner that a version is kept of. */
   async replace(c: Change): Promise<void> {
     FAULT: await faultAt('kept_before_row');
-    const row = this.#p.store().tx((t) => this.#keep(t, c));
+    let made: MadeFolder[] = [];
+    try {
+      made = makeFolders(dirname(c.path));
+    } catch (e) {
+      throw pathError(e, dirname(c.path));
+    }
+    let row: Row;
+    try {
+      row = this.#p.store().tx((t) => this.#keep(t, c, made));
+    } catch (e) {
+      await removeMade(made, this.#p.log);
+      throw e;
+    }
     this.#busy.add(row.id);
     let isOut = false;
     try {
@@ -149,6 +165,7 @@ export class KeptFiles {
         this.#p.store().tx((t) => {
           this.#drop(t, row);
         });
+      if (now !== row.newDigest) await removeMade(made, this.#p.log);
       throw e;
     } finally {
       this.#busy.delete(row.id);
@@ -273,7 +290,7 @@ export class KeptFiles {
       throw new XinuError('conflict', 'there is no room to keep the version before. Try again');
   }
 
-  #keep(t: Tx, c: Change): Row {
+  #keep(t: Tx, c: Change, madeFolders: readonly MadeFolder[]): Row {
     // By these labels nothing that comes back out of here is ever more trusted than the folder is (rule 7).
     const labels = labelsIn(c.folderId, runOf(t, c.runId).space);
     const now = this.#p.clock.now();
@@ -282,12 +299,13 @@ export class KeptFiles {
     if (old !== null) this.#p.blobs().addRef(t, old);
     const row = t
       .prepare(
-        `INSERT INTO kept_files (run_id, folder_id, path, temporary, old_blob, new_digest, not_after, state, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'kept', ?) RETURNING *`,
+        `INSERT INTO kept_files (run_id, folder_id, path, temporary, old_blob, new_digest, made_folders, not_after, state,
+           created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'kept', ?) RETURNING *`,
       )
       .get([
         ...[c.runId, c.folderId, c.path, temporaryFor(c.path), old, sha256(c.next)],
-        ...[now + KEPT_DAYS * DAY_MS, now],
+        ...[JSON.stringify(madeFolders), now + KEPT_DAYS * DAY_MS, now],
       ]);
     if (row === undefined) throw new XinuError('tool_failed', 'the version before could not be kept');
     return rowOf(row);
@@ -313,6 +331,7 @@ export class KeptFiles {
         if (now === row.oldBlob && now !== row.newDigest) this.#drop(t, row);
         else this.#tell(t, row, now === row.newDigest ? 'written' : 'crossed');
       });
+      if (now === null) await removeMade(row.madeFolders, this.#p.log);
     } catch (e) {
       this.#p.log.error('files.kept', e, { run: row.runId });
     }
@@ -345,7 +364,8 @@ export class KeptFiles {
     try {
       for (const path of [row.path, ...(row.movedTo === null ? [] : [row.movedTo])]) {
         const at = this.#p.guard.resolve(path, row.runId);
-        if (at.real !== path) return 'unlike';
+        // In other capitals it is still the same file, which a rename can have given them.
+        if (folded(at.real) !== folded(path)) return 'unlike';
         // The owner may have closed the folder and opened it again, which counts as well.
         if (at.zone !== 'folder_write') return 'closed';
       }
@@ -478,11 +498,13 @@ export class KeptFiles {
    * work of this one, and what the owner wrote in between is then only in the version that the later one kept.
    */
   #later(row: Row): Pick<Row, 'state' | 'why'> | undefined {
-    const later = this.#where("state <> 'undone'").find((r) => r.id > row.id && touchesSame(r, row));
-    if (later === undefined) return undefined;
+    const all = this.#where("state <> 'undone'").filter((r) => r.id > row.id && touchesSame(r, row));
     // One that is asked for, or not looked at yet, can still go back.
-    const waits = later.state === 'undo' || later.state === 'kept';
-    if (waits) return { state: 'undo', why: later.why };
+    const waits = all.find((r) => r.state === 'undo' || r.state === 'kept');
+    if (waits !== undefined) return { state: 'undo', why: waits.why };
+    // What has come to stand in the old place since is seen to when this one goes back there.
+    const later = all.find((r) => touchesNow(r, row));
+    if (later === undefined) return undefined;
     return { state: 'left', why: later.kind === 'change' ? 'edited' : 'moved' };
   }
 
@@ -532,7 +554,13 @@ export class KeptFiles {
         const why = this.#closed(row);
         at = 'writing';
         if (why !== null) return waits(why);
-        const became = await putPlaceBack(row, { kept: this.#p.folder, toTrash: this.#p.toTrash });
+        const became = await putPlaceBack(row, {
+          ...{ kept: this.#p.folder, toTrash: this.#p.toTrash },
+          aside: (path) =>
+            this.#p.store().tx((t) => {
+              t.prepare('UPDATE kept_files SET put_aside = ? WHERE id = ?').run([path, row.id]);
+            }),
+        });
         if (became.state === 'undone') await removeMade(row.madeFolders, this.#p.log);
         return became;
       }
@@ -540,11 +568,15 @@ export class KeptFiles {
       if (row.temporary !== null && old !== null) await this.#clear(row, { ours: old, old: row.newDigest });
       const now = await this.#digestAt(row);
       if (typeof now === 'object' && now !== null) return waits(now.why);
-      if (now === old) return { state: 'undone', why: null };
+      if (now === old) {
+        if (old === null) await removeMade(row.madeFolders, this.#p.log);
+        return { state: 'undone', why: null };
+      }
       if (now === null) return waits('gone');
       if (now !== row.newDigest) return { state: 'left', why: 'edited' };
       if (old === null) {
         await this.#p.toTrash(row.path, new AbortController().signal);
+        await removeMade(row.madeFolders, this.#p.log);
         return { state: 'undone', why: null };
       }
       const bytes = await this.#bytes(old);
@@ -616,8 +648,7 @@ export class KeptFiles {
     try {
       const folder = join(this.#p.folder, id);
       if (!isThere(folder)) return;
-      unlock(folder);
-      await rm(folder, { recursive: true, force: true });
+      await removeTree(folder);
     } catch (e) {
       // The next look at them takes it away.
       this.#p.log.error('files.kept_copy', e, {});

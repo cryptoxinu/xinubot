@@ -1,3 +1,4 @@
+import { isAbsolute, normalize } from 'node:path';
 import type { Json, JsonObject, Labels, Origin } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import type { Workspace } from '../../engine/workspace.ts';
@@ -58,6 +59,13 @@ export function nameOf({ real, inWorkspace }: Resolved): string {
   if (inWorkspace === 'files') return '.';
   return inWorkspace.startsWith('files/') ? inWorkspace.slice('files/'.length) : `../${inWorkspace}`;
 }
+
+/**
+ * The path as it was named, where that leads through a link: an editor finds a file by the name of its own folder,
+ * whatever stands behind that.
+ */
+export const asNamed = (input: string, real: string): string =>
+  isAbsolute(input) ? normalize(input).replace(/(.)\/+$/, '$1') : real;
 
 export type Known = { origin: Origin; labels: Labels };
 

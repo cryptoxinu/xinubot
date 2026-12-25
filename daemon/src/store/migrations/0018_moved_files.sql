@@ -16,6 +16,8 @@ CREATE TABLE kept_new (
   new_digest TEXT NOT NULL,
   -- Folders that were made for what was moved, as [{path, ino}], the innermost first. Undo takes away the empty ones.
   made_folders TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(made_folders)),
+  -- Where Undo has put a folder that stood in the place of this one.
+  put_aside TEXT,
   -- What the copy in `kept/` takes.
   bytes INTEGER NOT NULL DEFAULT 0,
   -- The notice with Undo, which names every change of its conversation since the owner closed the one before.
@@ -49,6 +51,8 @@ CREATE TABLE outside_files (
   -- Of the path.
   place TEXT NOT NULL,
   folder_id TEXT NOT NULL,
+  -- Of the paths of all the folders it lies in: a folder that was closed and opened again has another id.
+  within TEXT NOT NULL CHECK (json_valid(within)),
   -- Of the bytes, so that it is known again where the owner has moved it.
   sha256 TEXT NOT NULL,
   created_at INTEGER NOT NULL,

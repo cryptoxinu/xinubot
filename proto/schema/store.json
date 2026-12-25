@@ -963,6 +963,7 @@
         "old_blob": { "type": "text", "optional": true, "mark": "content" },
         "new_digest": { "type": "text", "mark": "metadata" },
         "made_folders": { "type": "json", "mark": "content" },
+        "put_aside": { "type": "text", "optional": true, "mark": "content" },
         "bytes": { "type": "integer", "mark": "metadata" },
         "card_id": { "type": "text", "optional": true, "mark": "metadata" },
         "not_after": { "type": "integer", "mark": "metadata" },
@@ -987,6 +988,7 @@
       "columns": {
         "place": { "type": "text", "mark": "metadata" },
         "folder_id": { "type": "text", "mark": "metadata" },
+        "within": { "type": "json", "mark": "metadata" },
         "sha256": { "type": "text", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },

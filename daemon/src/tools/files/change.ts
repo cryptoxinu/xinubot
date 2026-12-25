@@ -11,11 +11,11 @@ import { addsOnlyGiven } from './given-addresses.ts';
 import { sha256 } from './hash.ts';
 import { isPage, withoutOutward } from './outward.ts';
 import { saysKept } from './kept.ts';
-import { type FileParts, bytes, facts, joined, nameOf, writable } from './parts.ts';
+import { type FileParts, asNamed, bytes, facts, joined, nameOf, writable } from './parts.ts';
 import { WITHOUT_MODES } from './local-volume.ts';
 import { isBesideBuild, isPlainDocument, isTableAt } from './plain-document.ts';
 import { textOf } from './read.ts';
-import { type Starts, startsOf } from './starts.ts';
+import { type Starts, startsItself, startsOf } from './starts.ts';
 import { isFromOutside } from '../labels.ts';
 import { present, replaceFile, requireUnchanged } from './safe-write.ts';
 
@@ -76,7 +76,7 @@ export async function planChange(
       ? withoutOutward(made.text)
       : { text: made.text, removed: 0 };
   const next = bytes(cleaned.text);
-  const kept = await keptOf(p, { at, now, next, labels, ctx });
+  const kept = await keptOf(p, { at, named: asNamed(args.path, at.real), now, next, labels, ctx });
   return {
     ...{ at, old: now?.sha256 ?? null, next, sha256: sha256(next), removed: cleaned.removed },
     ...('replacements' in made ? { replacements: made.replacements } : {}),
@@ -94,6 +94,7 @@ async function keptOf(
   p: FileParts,
   c: {
     at: Resolved;
+    named: string;
     now: { data: Uint8Array; mode: number } | null;
     next: Uint8Array;
     labels: Labels;
@@ -112,8 +113,10 @@ async function keptOf(
   const before = now === null ? null : { data: now.data, isExecutable };
   const written = { path: at.real, before, next, besideBuild: isBesideBuild(at.real) };
   const isKept = !loses && p.kept.hasRoomFor(now?.data.length ?? 0);
-  const starts = startsOf(written);
-  if (!isKept || !isPlainDocument({ ...written, untrusted })) return { isKept, isPlain: false, starts };
+  // An editor finds it by the name that the bot gave, too, when that leads there through a link.
+  const starts = startsItself(c.named) ? 'itself' : startsOf(written);
+  if (!isKept || starts === 'itself' || !isPlainDocument({ ...written, untrusted }))
+    return { isKept, isPlain: false, starts };
   if (!untrusted || !c.labels.private) return { isKept, isPlain: true, starts };
   // Words of the owner can hide in an address that somebody else made the bot put together.
   const [was, is] = [now?.data, next].map((data) => new TextDecoder().decode(data));
