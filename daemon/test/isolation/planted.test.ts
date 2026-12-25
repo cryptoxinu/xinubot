@@ -6,12 +6,14 @@ import { type TestContext, test } from 'node:test';
 import { buildBundles } from '../../../tools/src/build.ts';
 import {
   type Findings,
+  backUpBoth,
   clash,
   credentials,
   fetchBoth,
   fillBoth,
   flood,
   keysApart,
+  ledToDisk,
   lifeOfOne,
   places,
   talkBoth,
@@ -88,6 +90,24 @@ const FAULTS: readonly Fault[] = [
       /^egress requests: [1-9]\d* marks \(written by [AB]\)/,
       /^egress log: [1-9]\d* marks \(written by [AB]\)/,
     ],
+  },
+  {
+    plant: 'one_backup_key',
+    what: 'one key for the backups of the whole Mac',
+    run: async (_, pair) => {
+      await fillBoth(pair);
+      return [...(await backUpBoth(pair)), ...(await places(pair)).findings];
+    },
+    finds: [/^backup sets: [1-9]\d* marks \(opened with the key of [AB]\)/],
+  },
+  {
+    plant: 'any_disk',
+    what: 'a backup that is written wherever it is led',
+    run: async (_, pair, plant) => {
+      await backUpBoth(pair);
+      return ledToDisk(pair, { plant });
+    },
+    finds: [/^B says that its backup is ok on the disk of A/, /^the disk of A has changed/],
   },
   {
     plant: 'open_folder',

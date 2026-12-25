@@ -42,7 +42,7 @@ declare module '../host.ts' {
     access: Access;
     grants: Grants;
     /** Changes of the policy that wait for the owner, for the lane whose files hold some of it (L11). */
-    policyChanges: Pick<PolicyChanges, 'stage' | 'stageFor' | 'decline' | 'offerAgain'>;
+    policyChanges: Pick<PolicyChanges, 'stage' | 'stageFor' | 'decline' | 'offerAgain' | 'endHostApproval'>;
     ownerAuthority: OwnerAuthority;
     trust: TrustFeed;
     /** L05. */

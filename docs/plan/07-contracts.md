@@ -127,7 +127,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `house_state` | `part_id`, `ability`, `value` (json), `at`, `source` (told, read, set, assumed); primary key (`part_id`, `ability`) |
 | `house_log` | `id`, `at`, `part_id`, `ability`, `value_from?` (json), `value_to` (json), `cause` (`you:<device>`, `bot:<run>`, `rule:<occurrence>`, `switch`, `maker`), `t_tap?`, `t_in?`, `t_out?`, `t_ack?`, `result` (told, sent, confirmed, no_answer, failed, refused, replaced), `card_id?` (the card that says what came of it), `left_out?` (so many turns before this one are counted and not kept: of one part six in a minute and the last one, except of a lock, a contact, an alarm, a garage door, a gate, a valve, smoke, gas and water, of which every one is kept). A number that a device tells is here every 15 minutes at most for a part. Kept 30 days |
 | `house_days` | `part_id`, `day`, `counts` (json), `meter_sum?`; primary key (`part_id`, `day`). Kept 13 months |
-| `memory_audit` | `id`, `op` (among them `capture`, `audience`), `target`, `before?`, `after?`, `origin`, `run_id?` |
+| `memory_audit` | `id`, `op` (among them `capture`, `audience`, `purge_done`), `target`, `before?`, `after?`, `origin`, `run_id?`. `purge_done`, with the id of the tombstone as `target`, is written by L12's purger alone, in the last transaction of a purge, when rows, files, history and free pages are done. A backup set names a purge among its `purges` only when its copy has that row (L34); of an item of the vault (`tombstones.kind` `vault_item`) the tombstone itself says it, as that purge is one transaction |
 | `style_events` | `id`, `draft_id`, `run_id`, `bot`, `space`, `channel`, `kind` (accepted, edited, rewritten, discarded), `voice`, `voice_version`, `exemplar_ids` (json), `model`, `model_revision`, `draft_blob`, `final_blob?`, `diff?`, `changed_share?` (part of the characters the owner changed), `recipient_audience`, `lint` (json), `origin`, `labels` (json) |
 | `recall_log` | `id`, `run_id`, `query`, `gated`, `items` (json), `tokens`, `origin`, `labels` (json) |
 | `tasks` | `id`, `space`, `title`, `body`, `state` (open, claimed, done, cancelled), `origin`, `labels` (json), `spaces` (json: every space that contributed), `mode` (the strictest mode of the senders), `root_run_id?`, `from_bot?`, `to_bot?`, `claimed_by?`, `lease_until?`, `thread_id?` |
@@ -220,7 +220,7 @@ revoked, since its signature no longer checks.
 | Wiki | `wiki_pages.title`, `.aliases`, `wiki_sources.ref`, `.title`, `.blob`, `.text`, `wiki_lines.text` |
 | Vault | `vault_items.title`, `.person`, `.places`, `.hint`, `.plain`, `vault_versions.envelope`, `.host_wrap`, `.blob`, `.hint`, `.plain`, `vault_takes.said`, `vault_files.stand_in`, `.kept` |
 | Model choices | `model_changes.steps` |
-| Work | `tasks.title`, `.body`, `records.data`, `record_history.before`, `.after`, `.evidence` |
+| Work | `occurrences.event_blob`, `tasks.title`, `.body`, `records.data`, `record_history.before`, `.after`, `.evidence` |
 | The house | `house.name`, `.place_label`, `.lat_tenths`, `.lon_tenths`, `.tz`, `house_rooms.name`, `house_links.name`, `house_devices.maker`, `.model`, `house_parts.name`, `.runs`, `.choice_body`, `house_groups.name`, `.members`, `house_names.alias`, `house_seen.key`, `house_state.value`, `house_log.value_from`, `.value_to`, `.cause`, `house_days.counts`, `.meter_sum` |
 | Views | `views.title`, `.body`, `.name`, `view_revs.body`, `.change`, `view_state.state` |
 
@@ -929,7 +929,12 @@ and `system.pairing_cancel(pairingId)` closes its window when the daemon ends th
 Then `daemon.oauth_start`, `daemon.oauth_finish`, `daemon.pause(expectedBackAt?)`, `daemon.resume` (after local
 authentication), `daemon.device_list`, `daemon.device_revoke`, `daemon.loss_list` (names of every account, key and
 session to end if the host is lost, never a value), `daemon.backup_configure`, `daemon.backup_status`,
-`daemon.backup_keep`, `daemon.restore_status` and `daemon.shutdown`. At pairing the helper receives the phone's whole
+`daemon.backup_keep`, `daemon.restore_drill(set?)` (tries a whole backup, after Xinu Host has compared the key typed from
+paper; how it went is in `daemon.backup_status`), `daemon.backup_put_back` (files that are damaged on this Mac and
+could not be put back by the daemon itself come back from the backup), `daemon.backup_let_go(files)` (the owner lets go
+of the damaged files that nobody has a good copy of; `files` is the count that was shown, and another count answers
+`conflict`; an attachment or a card `file` then has `lost: true`, which no caller can set), `daemon.restore_status` and
+`daemon.shutdown`. A call may take 10 seconds; `backup.stat`, `backup.list` and `backup.remove` 60 seconds, `backup.put` and `backup.get` 2 hours. At pairing the helper receives the phone's whole
 signed pairing body, shows the six-digit check, and stores the approval key itself after local authentication and the
 new device's own answer, so the daemon cannot add a key the owner did not confirm. A replacement key is active, and the
 old one retired, only when its sign-in is complete. The lane L08 brief lists the exact operations and the health
@@ -1161,7 +1166,7 @@ installation's account. A run's workspace is the only path in it that tools may 
 | `tmp/` | The temporary path of content jobs, so that nothing private lands in a system temporary folder; emptied at every start | content | no |
 
 A backup set is the database snapshot, `home/` at the commit recorded in it, the referenced blobs and a manifest of
-digests. Keys are never in it (R-044), nor are the rows of `cache` and blobs that only they use (R-113). The last
+digests. Keys are never in it (R-044), nor are the rows of `cache` and `kept_files` and blobs that only they use (R-113). The last
 verified set is never deleted without the owner's word. A set the owner keeps past a purge is marked; restoring it
 applies the ledger again by id and warns that copies deleted before the purge can return.
 
@@ -1444,7 +1449,11 @@ Defaults that come with them:
 | L80a | card body | `notice.chips?` | The things that a line is about, with the code `vault_moved`. Undo of one is `POST /vault/items/{id}/put-back` with the `cardId`; with the last chip gone the card is done |
 | L80a | card codes | `vault_waits`, `vault_in_git` | An edit by hand waits for the vault since 15 minutes; a commit or other work of the owner's in the git folder of `home/` still holds a value. Neither has a chip |
 | L80a | port `homeRepo` | `commitIn`, `check` | Refuse a text with a value in a line that is new (`invalid_argument`, reason `secret`, `line`). A rewrite of the history is refused with `conflict`, reason `owners_work`, where the owner has work of their own in git. A lane that writes a file there leaves the value out or asks `fileWords` first |
-| L80a | names in `home/.git` | `refs/xinu/kept/<id>`, `refs/xinu/done/<id>` | Commits made by hand: `kept` until the owner was asked about them, `done` for good after that; a staged text that stood in no commit lies in `done` as a commit "staged by hand". `<id>` is the id at which the commit was found. A rewrite of the history carries both along. The owner ends one with `git update-ref -d refs/xinu/done/<id>`. A commit that `--amend` replaced has no name, as `home/` keeps no reflog, so a rewrite does not carry it along |
+| L34 | port | `RevocationLedger.purged(t, tombstoneId, refs)`, `onPurged(prefix, by)` | For a part that purges what it keeps in a transaction of its own, as the vault does for `itm_`: the line stands on the disk at once and the proof comes back; `by.entries` names such purges for a ledger that lacks them, `by.again` does one again in an older database. A set holds all five tables of the vault, each envelope as it is |
+| L34 | port | `revocationLedger: Revocations` | L12's `RevocationLedger` (`append`, `purged`, `proof`) with `stopped`, `onStopped` and `onPurged`. The modules `purge` and `memory` come behind `ledger` |
+| L34 | file | `claim.age` `ledger?`, `restore/report.json` `lostBefore?` | The last line that the copy of the ledger had, so that an older copy is known as such; the files that a restored set itself names as lost, apart from `lost`, which did not open |
+| L34 | card code | `disk_failing` | Files had to be put back from the backup again and again: the disk of the Mac spoils them |
+| L80a | names in `home/.git` | `refs/xinu/kept/<id>`, `refs/xinu/done/<id>` | Commits made by hand: `kept` until the owner was asked about them, `done` for good after that; a staged text that stood in no commit lies in `done` as a commit "staged by hand". `<id>` is the id at which the commit was found. A rewrite of the history carries both along. The owner ends one with `git update-ref -d refs/xinu/done/<id>`. A commit that `--amend` replaced has no name, as `home/` keeps no reflog, so a rewrite does not carry it along. A set of L34 has all of them (`home.age` is a git bundle) |
 | L80a | port `homeRepo` | `EditVersion(path, blobId, text, byHand)` | `byHand`: the version stands in a commit of the owner's. There only what was sealed is taken out (`SealedFile.cleaned(text, own)`). The `conflict` of `owners_work` carries `commit` when that one cannot be copied |
 | L80a | range kind | `vault` on a text block | `{ start, end, kind: 'vault', item }` over the stand-in `[vault: <title and hint>]`; `kept_plain` marks a span the owner put back. A question that is answered in the owner's own words carries the same in `answerRanges` |
 | L80a | events | `vault.saved`, `vault.changed`, `vault.removed` | The chip's data: item, kind, title, hint, the message and range. Never a value |

@@ -71,6 +71,20 @@ function changes(rows: readonly Row[], p: WordParts): string {
 const lastRun = (rows: readonly Row[]): string | undefined => rows.at(-1)?.runId;
 export const ofLastRun = (rows: readonly Row[]): Row[] => rows.filter((r) => r.runId === lastRun(rows));
 
+/** How the sentence about Undo begins. What stands before it holds true without Undo too. */
+const UNDO = { one: 'Undo puts back', last: 'Undo takes back' } as const;
+const AGAIN = 'Xinu Bot tries again by itself.';
+
+/** What a notice says after a restore of Xinu Bot, which leaves the versions before behind. */
+export function withoutVersions(text: string, notice: 'changed' | 'back'): string {
+  const cut =
+    notice === 'back'
+      ? text.lastIndexOf(` ${AGAIN}`)
+      : Math.max(...Object.values(UNDO).map((begin) => text.lastIndexOf(` ${begin} `)));
+  if (cut < 0) return text;
+  return `${text.slice(0, cut)} Xinu Bot was put back from a backup since, and the versions before are not in it.`;
+}
+
 /** What the notice says while something can be taken back. `rows` in the order of the changes. */
 export function changedText(rows: readonly Row[], p: WordParts): string {
   const last = ofLastRun(rows);
@@ -78,10 +92,10 @@ export function changedText(rows: readonly Row[], p: WordParts): string {
   const since = timeOf(rows[0]?.createdAt ?? p.now, p);
   return [
     ...(last.length === rows.length
-      ? [changes(rows, p), 'Undo puts back what was there before.']
+      ? [changes(rows, p), `${UNDO.one} what was there before.`]
       : [
           `${files} ${files === 1 ? 'file' : 'files'} changed since ${since}. The last time: ${changes(last, p)}`,
-          `Undo takes back the last time, "Undo all" everything since ${since}.`,
+          `${UNDO.last} the last time, "Undo all" everything since ${since}.`,
         ]),
     `This works for ${KEPT_DAYS} days, or for at least ${LEAST_DAYS} when many versions are kept.`,
   ].join(' ');
@@ -113,6 +127,6 @@ export function backText(rows: readonly Row[], p: WordParts): string {
     ...(back.length === 0 ? [] : [`As before: ${names(back, p)}.`]),
     ...because('Left as it is', left),
     ...because('Not back yet', waits),
-    ...(waits.length === 0 ? [] : ['Xinu Bot tries again by itself.']),
+    ...(waits.length === 0 ? [] : [AGAIN]),
   ].join(' ');
 }
