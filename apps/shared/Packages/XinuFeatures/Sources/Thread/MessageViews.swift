@@ -53,7 +53,7 @@ struct AttachmentView: View {
     }
     // It comes only over a verified link, so it is asked for again when there is one.
     .task(id: "\(file.blob) \(stage.host.link.isLive) \(shown.isLost)") {
-      guard shown.isPicture, image == nil,
+      guard shown.isPicture, !shown.isLost, image == nil,
         let data = try? await stage.host.unaskedBlob(file.blob)
       else { return }
       image = await Compat.picture(data, longest: Int(Size.column) * 3)

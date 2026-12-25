@@ -23,9 +23,9 @@
         .appending(path: Size.target == Size.touch ? "phone" : "mac")
       return [ColorScheme.light, .dark].compactMap { scheme in
         let place = folder.appending(path: "\(name)-\(scheme == .dark ? "dark" : "light").png")
-        guard let image = draw(view, width, size, scheme) ?? draw(view, width, size, scheme),
-          let drawn = Pixels(image)
-        else { return "\(name): no picture" }
+        guard let image = draw(view, width, size, scheme), let drawn = Pixels(image) else {
+          return "\(name): no picture"
+        }
         if ProcessInfo.processInfo.environment["XINU_RECORD_LOOK"] == "1" {
           return save(image, to: place) ? nil : "\(name): could not be saved"
         }
@@ -48,7 +48,7 @@
           .environment(\.colorScheme, scheme).environment(\.locale, Locale(identifier: "en_GB"))
           .environment(\.timeZone, .gmt).dynamicTypeSize(size))
       renderer.scale = 1
-      return renderer.cgImage
+      return renderer.whole
     }
 
     private static func save(_ image: CGImage, to place: URL) -> Bool {

@@ -16,7 +16,6 @@ struct Composer: View {
   let kept: CGFloat
   let openThread: (ThreadId) -> Void
   let didSend: () -> Void
-  @State private var isFocused = false
   @State private var sent = 0
   @State private var picksPhotos = false
   @State private var picksFiles = false
@@ -102,7 +101,7 @@ struct Composer: View {
       if !model.attachments.isEmpty { files }
       HStack(alignment: .bottom, spacing: Space.xs) {
         EntryView(
-          text: $model.text, isFocused: $isFocused, label: String(localized: "Ask \(botName)"),
+          text: $model.text, label: String(localized: "Ask \(botName)"),
           maxLines: Size.fieldLines, onChange: model.edited, onSubmit: send
         )
         .overlay(alignment: .topLeading) {
