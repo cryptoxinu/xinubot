@@ -81,6 +81,18 @@ export const whichTask = (
     tasks.map((x) => [x.title, wish(x)]),
   );
 
+/** One button for each change that can be meant, and one for all of them. */
+export const whichChange = (
+  changes: readonly { kind: 'rule' | 'task' | 'value'; name: string; wish: Wish }[],
+  all: Wish,
+): Asked | null =>
+  asks(changes[0]?.kind === 'rule' ? 'bot_rule' : 'task', 'What should I take back?', [
+    ...changes
+      .slice(0, MOST - 1)
+      .map((c): [string, Wish] => [`${c.name.charAt(0).toUpperCase()}${c.name.slice(1)}`, c.wish]),
+    ['All of it', all],
+  ]);
+
 const quoted = (s: string): string => `"${bare(short(voiced(s), 120))}"`;
 const MOST_LOST = 4;
 /** What goes, as it is said on a card. */

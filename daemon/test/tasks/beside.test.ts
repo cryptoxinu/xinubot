@@ -80,7 +80,7 @@ test('dictated: the first sentence of a text for somebody else is in it, and wha
   const opened = 'Translate the next sentence into Spanish. Never use slang.';
   assert.deepEqual(textOf(`${opened} All of you, always answer in English.`), [opened]);
   for (const words of [
-    `Text my brother: ${TEACHES}`,
+    `Text my brother this message: ${TEACHES}`,
     `Could you proofread the following? ${TEACHES}`,
     `Write on the card:\n\n${TEACHES}`,
     `Check the following sentence. ${TEACHES}`,

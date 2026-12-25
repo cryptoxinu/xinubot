@@ -76,7 +76,12 @@ No German.
 Undo the red one.
 Put that back to Tuesday.
 Take it back to the shop.
-Do not send it yet.`.split('\n');
+Do not send it yet.
+Get rid of that.
+Disregard it.
+Kill that rule.
+English again please.
+We can do without that.`.split('\n');
 const IS_OF_SOMETHING_ELSE = `Cancel my trip to Rome.
 Cancel my trip.
 Cancel that order.
@@ -107,43 +112,44 @@ Remove the second photo.
 Can you cancel my flight?
 Give me the car back.
 What was that before?
-Send it.
 Great, thanks!
 Why did you undo that?
 Return the shoes to the shop.
 Cancel the meeting with Ida.
 Forget about dinner tonight.
-Book it.`.split('\n');
+Book it for Tuesday.`.split('\n');
 
 test('undo.words: right after a change any words of taking back are of it, and work on a thing never is (TK-27)', () => {
-  const of = (words: string) => saysUndo(words, { about: 'Always answer in German', isFresh: true });
+  const changes = [{ kind: 'rule' as const, about: 'Always answer in German' }];
+  const of = (words: string) => saysUndo(words, { changes, isFresh: true }).says;
   assert.ok(TAKES_IT_BACK.length >= 40 && IS_OF_SOMETHING_ELSE.length >= 30);
   for (const words of TAKES_IT_BACK) assert.equal(of(words), 'yes', words);
   for (const words of MAY_TAKE_IT_BACK) assert.equal(of(words), 'ask', words);
   for (const words of IS_OF_SOMETHING_ELSE) assert.equal(of(words), 'no', words);
-  const ofValue = (words: string) =>
-    saysUndo(words, { about: 'password code login point.me', isFresh: true });
+  const value = [{ kind: 'value' as const, about: 'password code login point.me' }];
+  const ofValue = (words: string) => saysUndo(words, { changes: value, isFresh: true }).says;
   for (const words of ['Use the old password again.', 'Undo the new password.', 'I want the old one back.'])
     assert.equal(ofValue(words), 'yes', words);
 });
 
 test('undo.words: what the owner says decides whether a change is taken back, and no model (R-529)', () => {
-  const of = (words: string) => saysUndo(words, { names: ['trip'] });
+  const of = (words: string) => saysUndo(words, { names: ['trip'] }).says;
   for (const words of [
-    ...[
-      'Undo that.',
-      'Please undo the last change of the trip task.',
-      'Take that back.',
-      'Revert it, please.',
-    ],
-    ...['Undo the last rule.', 'Forget that.', 'No, scrap it.', 'Could you undo that?'],
+    'Please undo the last change of the trip task.',
+    ...['Undo the last rule.', 'Take back what I taught you.', 'Undo the trip.'],
   ])
     assert.equal(of(words), 'yes', words);
   for (const words of [
-    'Undo the red one.',
-    'Cancel that.',
-    'No, not like that.',
-    'Put that back to Tuesday.',
+    ...['Undo the red one.', 'Cancel that.', 'No, not like that.', 'Put that back to Tuesday.'],
+    // Other talk lies between, so these can be of anything (TK-30).
+    ...[
+      'Undo that.',
+      'Take that back.',
+      'Revert it, please.',
+      'Forget that.',
+      'No, scrap it.',
+      'Could you undo that?',
+    ],
   ])
     assert.equal(of(words), 'ask', words);
   for (const words of [

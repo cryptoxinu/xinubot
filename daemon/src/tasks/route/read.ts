@@ -4,7 +4,7 @@ import type { Home } from '../schema/types.ts';
 import { type Act, readAct, spelled } from './acts.ts';
 import * as cue from './cues.ts';
 import { STAND_IN, spokenPlainly } from './spoken.ts';
-import { dictatedIn } from './dictated.ts';
+import { dictatedIn, holdsForGood } from './dictated.ts';
 import { mayTakeBack } from './taking-back.ts';
 import { bare, certain, goesOn, isDoubtful, isSmallTalk } from './sure.ts';
 import { read as aboutModels } from '../../model-control/words.ts';
@@ -488,7 +488,11 @@ export function readMessage(
     const text = words.slice(start, s.end);
     const inText = dictated.filter((d) => d.start < s.end && s.start < d.end);
     if (inText.length > 0) isClouded = true;
-    if (inText.some((d) => d.isSure)) continue;
+    if (inText.some((d) => d.isSure)) {
+      // It teaches nothing, and still nobody passes over a word that holds for good without having read it.
+      if (holdsForGood(text)) doubts.push({ n: i + 1, start, end: s.end, mayBeText: true });
+      continue;
+    }
     const mayBeText = inText.length > 0 || around.isAnnounced === true ? { mayBeText: true as const } : {};
     const at = { start, end: s.end, ...mayBeText };
     const reading = to === null ? readSentence(text, { ...around, recent }) : changeOf(text, around, to.task);
@@ -545,12 +549,16 @@ const LASTING =
   /(?<![\p{L}])(?:when|whenever|if i|every ?time|each time|any ?time|always|never|ever|forever|from now|future|forward|default|as a rule|next time|the way|how i|how you|this is how|here is how|here's how|teach|learn|rules?|tasks?|usual\p{L}*|habit|by .{2,40} i mean|i mean|i say|means?|call it|rename|called|forget|unlearn|undo|revert|back|any ?more|no longer|stop|no more|again|all of you|everyone|every bot|all bots|you all|both of you|should|must|have to|has to|need to|make sure|remember to|keep|save|immer|nie|wenn ich|künftig|siempre|nunca|cuando|toujours|jamais|quand)(?![\p{L}])/u;
 const CHANGING =
   /(?<![\p{L}])(?:add|also|too|as well|skip|leave out|drop|without|instead|only|not|don't|dont|include|exclude|swap|remove|replace|first|before|after|at most|at least|no)(?![\p{L}])/u;
+/** So few words, and no question: after a change they can be of it in ways that no list has. */
+const FEW_WORDS = 8;
+const isShort = (sentence: string, said: string): boolean =>
+  !sentence.includes('?') && !isSmallTalk(sentence) && said.split(' ').length <= FEW_WORDS;
 function maySayMore(sentence: string, around: Around): boolean {
   const said = bare(sentence);
   if (said === '') return false;
-  if (LASTING.test(said)) return true;
+  if (LASTING.test(said) || holdsForGood(sentence)) return true;
   // "I misspoke, no German.": it can only be of what was answered just now.
-  if (around.fresh === true && mayTakeBack(said)) return true;
+  if (around.fresh === true && (mayTakeBack(said) || isShort(sentence, said))) return true;
   const tasks = around.tasks ?? [];
   const isOfTask =
     around.recent != null || namedTask(said, tasks) !== null || tasksAt(said, tasks).length > 0;

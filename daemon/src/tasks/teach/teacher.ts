@@ -14,6 +14,7 @@ import {
   sentencesIn,
 } from '../route/read.ts';
 import { dictatedIn } from '../route/dictated.ts';
+import { mayTakeBack } from '../route/taking-back.ts';
 import { spokenPlainly } from '../route/spoken.ts';
 import { bare, isDoubtful } from '../route/sure.ts';
 import { leftOver, saysNothingElse } from './items.ts';
@@ -73,7 +74,7 @@ export class Teacher {
     r: Reader,
     w: Pick<Where, 'bot' | 'space' | 'threadId'>,
     messageIds: readonly string[],
-  ): { said: Said[]; statements: Placed[]; doubts: Doubted[] } {
+  ): { said: Said[]; statements: Placed[]; doubts: Doubted[]; changes: string[] } {
     const said = saidBy(r, w.threadId, messageIds);
     const { tasks, last, rules } = this.#p.keep.around(r, w);
     const around = {
@@ -135,7 +136,9 @@ export class Teacher {
         return [placed, { ...guess, messageId, gives: { items, tasks: to } }];
       });
     });
-    return { said, statements, doubts };
+    // What can be taken back is given to the model by number, and nothing else can be meant by one.
+    const mayUndo = last.isFresh || doubts.some((d) => mayTakeBack(d.words.toLowerCase()));
+    return { said, statements, doubts, changes: mayUndo ? this.#p.keep.changed(r, w, last) : [] };
   }
   /** `Teaching.route` of the lane. */
   route(r: Reader, m: Pick<Where, 'bot' | 'space' | 'threadId'> & { messageIds: string[] }): Statement[] {
@@ -522,7 +525,7 @@ function meantIn(
   s: Said,
   statements: readonly Placed[],
   known: readonly TaughtRow[],
-  { as, task, sentence }: TeachAsk,
+  { as, task, sentence, change }: TeachAsk,
   isFromOutside: boolean,
 ): Placed[] {
   const all = sentencesIn(s.words);
@@ -573,6 +576,7 @@ function meantIn(
         home,
         ...(act === undefined ? {} : { act }),
         ...(act === 'rename' && to !== undefined ? { to } : {}),
+        ...(act === 'undo' && change !== undefined ? { change } : {}),
       },
       ...(of === undefined ? {} : { task: of }),
     };

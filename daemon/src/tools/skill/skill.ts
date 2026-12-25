@@ -132,6 +132,10 @@ export function skillTool(o: SkillToolParts): Tool {
               ...{ type: 'integer', minimum: 1, maximum: 200 },
               description: 'Only this sentence of the message, counted from 1',
             },
+            change: {
+              ...{ type: 'integer', minimum: 1, maximum: 20 },
+              description: 'With "undo": which of the last changes, by its number in the note',
+            },
           },
           required: ['messageIds'],
           additionalProperties: false,

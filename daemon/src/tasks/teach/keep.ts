@@ -16,12 +16,13 @@ import {
   type Asked,
   type Wish,
   asks,
-  bare,
   confirmed as confirmedOn,
   short,
+  whichChange,
   whichRule,
   whichTask,
 } from './asks.ts';
+import { type Changed, changedBy, rulesBeside, sayRule } from './changed.ts';
 import { changeOf, renamed, renaming, ruled, rulesMeant, takesBack, withoutRules } from './change.ts';
 import { draftOf } from './draft.ts';
 import { wordsAt } from './evidence.ts';
@@ -53,7 +54,7 @@ import {
   titlesIn,
   withoutTitles,
 } from './keep-parts.ts';
-import { type Last, type LastChange, type Receipt, lastOf } from './last.ts';
+import { type Last, type Receipt, lastOf } from './last.ts';
 import { type Loss, NeedsTap, isNoLoss, lossOf } from './loss.ts';
 import { type Places, type Proposal, madeOf } from './proposal.ts';
 import { learntLine, listed } from './receipt.ts';
@@ -61,6 +62,7 @@ import {
   type RuleLine,
   STANDING,
   endedBy,
+  rulesBack,
   rulesOf,
   withRuleLine,
   withoutRuleLine,
@@ -68,8 +70,8 @@ import {
 } from './rules.ts';
 import type { KeptItem, Said } from './said.ts';
 import { sameTitle, titleTaken, takenTitle } from './titles.ts';
-import { pointsAtWork, saysUndo } from './undoing.ts';
-import { confirmed, confirmedForAll, forAll, itemIn, voiced } from './voice.ts';
+import { type Undone, pointsAtWork, saysUndo } from './undoing.ts';
+import { confirmed, confirmedForAll, itemIn, voiced } from './voice.ts';
 import { isSameTask, shared } from './words.ts';
 
 export type { Wish } from './asks.ts';
@@ -92,6 +94,8 @@ export interface Placed extends ReadStatement {
   gives?: { items: KeptItem[]; tasks: string[] };
   /** Whoever wants it, the owner taps for it first: they had said that these words are for somebody else. */
   asks?: true;
+  /** Of an undo: which of the last changes the model takes it for, by its number in the note. */
+  change?: number;
 }
 /** What the bot says, what stands under it, and what it asks. */
 export interface Reply {
@@ -137,6 +141,15 @@ export class Keep {
     const last = lastOf(r, w.threadId, w.bot);
     const recent = tasks.find((t) => t.id === last.task)?.name ?? null;
     return { view, tasks, last: { ...last, task: recent }, rules: rulesOf(view, w.bot, w.space) };
+  }
+
+  /** What the last answer changed, as it is called, in the order in which a number means one of them. */
+  changed(r: Reader, w: Pick<Where, 'bot' | 'space'>, last: Pick<Last, 'together'>): string[] {
+    return this.#changesOf(r, w, last).map((c) => c.name);
+  }
+  /** In the order in which the owner read them, so that "the first one" is the first. */
+  #changesOf(r: Reader, w: Pick<Where, 'bot' | 'space'>, last: Pick<Last, 'together'>): Changed[] {
+    return last.together.map((x) => changedBy(this.#p.home(), r, w, x)).reverse();
   }
 
   /** The task that teaching the same once more would change (rule 12 of the lane). */
@@ -494,26 +507,33 @@ export class Keep {
   #undo(
     r: Reader,
     w: Where,
-    s: Pick<Placed, 'sure'>,
+    s: Pick<Placed, 'sure' | 'change'>,
     words: string,
     task: TaskJson | null,
     last: Last,
   ): Doing | null {
     const isNamed = task !== null && namesIt([task], words, task.name);
-    const { isFresh, together } = last;
+    const { isFresh } = last;
     const names = task === null ? [] : titlesIn([task]);
-    const says = s.sure ? 'yes' : saysUndo(words, { names, about: this.#aboutLast(r, w, together), isFresh });
+    const changes = this.#changesOf(r, w, last);
+    const read = saysUndo(words, { names, changes, isFresh });
+    const { says, of }: Undone = s.sure ? { ...read, says: 'yes' } : read;
     if (says === 'no') return null;
-    const isOfAll = !isNamed && (s.sure || isFresh);
-    if (isOfAll && together.length > 0) {
-      const of = together.map(undoOf);
-      const [first] = of;
-      const wish: Wish = of.length === 1 && first !== undefined ? first : { do: 'undo_all', of };
-      return says === 'ask' ? { wish, asks: true } : { wish };
-    }
-    if (last.replaced !== null && !isNamed) {
-      const wish: Wish = { do: 'undo_value', ...last.replaced };
-      return says === 'ask' ? { wish, asks: true } : { wish };
+    if (changes.length > 0 && (!isNamed || of.length > 0)) {
+      // What they name, else what the model picked where they may mean it, else all that the last answer changed.
+      const picked = s.change === undefined ? undefined : changes[s.change - 1];
+      const isPicked = of.length === 0 && says === 'ask' && picked !== undefined;
+      const meantBy =
+        of.length > 0 ? changes.filter((_, i) => of.includes(i)) : isPicked ? [picked] : changes;
+      // The newest first, since it may stand on an older one.
+      const [first, ...more] = meantBy.map((c) => c.wish).reverse();
+      if (first === undefined) return null;
+      const all: Wish = more.length === 0 ? first : { do: 'undo_all', of: [first, ...more] };
+      if (says === 'ask' && more.length > 0) return reply(whichChange(meantBy, all));
+      const isOther = of.length > 0 && picked !== undefined && !meantBy.includes(picked);
+      const plain = spokenPlainly(words);
+      const isEnough = isFresh || !this.#endsTask(r, w, all) || OF_A_TASK.test(plain) || UNLEARNS.test(plain);
+      return says === 'ask' || isOther || !isEnough ? { wish: all, asks: true } : { wish: all };
     }
     const doing = this.#undoing(r, w, task, last.receipt);
     if (doing === null || !('wish' in doing) || s.sure) return doing;
@@ -523,25 +543,6 @@ export class Keep {
     const isEnough =
       isOfLast || !this.#endsTask(r, w, doing.wish) || OF_A_TASK.test(plain) || UNLEARNS.test(plain);
     return says === 'ask' || isOther || !isEnough ? { ...doing, asks: true } : doing;
-  }
-  /** What the last answer was about, in the owner's words: the lines of rules that came or went, a task, a value. */
-  #aboutLast(r: Reader, w: Pick<Where, 'bot' | 'space'>, together: readonly LastChange[]): string {
-    return together
-      .flatMap((x): string[] => {
-        if ('replaced' in x) {
-          const item = r.prepare('SELECT title FROM vault_items WHERE id = ?').get([x.replaced.item]);
-          return ['password code number login key', String(item?.['title'] ?? '')];
-        }
-        const { before, after } = this.#p.home().sides(r, x.receipt.version);
-        const [was, is] = [before, after].map((v) => rulesOf(v, w.bot, w.space).map((l) => l.words));
-        const lines = [...(was ?? []), ...(is ?? [])].filter((l) => was?.includes(l) !== is?.includes(l));
-        const tasks = [before, after].flatMap((v) => {
-          const task = x.receipt.task === undefined ? null : taskOf(v, w.bot, x.receipt.task);
-          return task === null ? [] : [task.title, ...task.sources.map((p) => p.label)];
-        });
-        return [...lines, ...tasks];
-      })
-      .join(' ');
   }
   /** Whether nothing is left of a task once this is taken back. */
   #endsTask(r: Reader, w: Pick<Where, 'bot'>, wish: Wish): boolean {
@@ -676,16 +677,36 @@ export class Keep {
       },
     };
   }
+  /** One change of the rules taken back. What was taught after it stays, also where it stands in the next line. */
   undoRule(t: Tx, w: Who, version: string): Reply {
-    const { change, files } = this.#p.home().inverse(t, version);
+    const home = this.#p.home();
+    const { change, files } = this.#backOf(t, version);
     if (change.paths.some((p) => p !== STANDING && p !== `bots/${w.bot}/corrections.md`))
       throw new XinuError('not_found', 'this change is of something else');
+    const space = w.space;
+    const { came, went } =
+      space === undefined ? { came: [], went: [] } : rulesBeside(home, t, { bot: w.bot, space }, version);
     const info = this.#commit(t, w, 'revert', files, change.changeId);
+    const lines = [
+      ...came.map((l) => `This holds no more: ${sayRule(l)}.`),
+      ...went.map((l) => `This holds again: ${sayRule(l)}.`),
+    ];
     return {
-      ...{ text: 'Done. Your rules are as they were before.' },
+      text: `Done. ${lines.length === 0 ? 'Your rules are as they were before.' : lines.join(' ')}`,
       home: change.paths.includes(STANDING) ? 'all_bots_rule' : 'bot_rule',
       receipt: { type: 'receipt', change: 'undone', version: info.changeId, lines: [] },
     };
+  }
+  #backOf(t: Tx, version: string): Pick<ReturnType<HomeRepo['inverse']>, 'change' | 'files'> {
+    const home = this.#p.home();
+    try {
+      return home.inverse(t, version);
+    } catch (e) {
+      if (!(e instanceof XinuError) || e.code !== 'conflict') throw e;
+      const files = rulesBack(home.view(t), home.sides(t, version));
+      if (files.length === 0) throw e;
+      return { change: home.sides(t, version).change, files };
+    }
   }
   /** The task as it was after an earlier change, with everything in its folder. */
   bringBack(t: Tx, w: Who, id: string, version: string): CommitInfo {
@@ -778,13 +799,6 @@ export class Keep {
 /** A task that is gone is looked for among so many changes when nobody says which one took it away. */
 const GONE_AMONG = 50;
 const WHICH_WORK = 'Which one do you mean? Say in a few words what I should do, and when.';
-const undoOf = (x: LastChange): Wish =>
-  'replaced' in x
-    ? { do: 'undo_value', ...x.replaced }
-    : {
-        ...{ do: 'undo', version: x.receipt.version },
-        ...(x.receipt.task === undefined ? {} : { task: x.receipt.task }),
-      };
 /** "Done. **Award fares** is as it was before. What you had in the vault before holds again." */
 function inOne(replies: readonly Reply[]): Reply | null {
   const [first, ...others] = replies;
@@ -801,8 +815,7 @@ function inOne(replies: readonly Reply[]): Reply | null {
     ...(more.length === 0 ? {} : { more }),
   };
 }
-const holdsNoMore = (l: RuleLine): string =>
-  `This holds no more: "${bare(voiced(l.home === 'all_bots_rule' ? forAll(l.words) : l.words))}".`;
+const holdsNoMore = (l: RuleLine): string => `This holds no more: ${sayRule(l)}.`;
 const placeOf = ({ messageId, start, end }: Span): Span => ({ messageId, start, end });
 /** No two tasks of one space have one title, however the second came to it: by a name, an undo or a version of before. */
 function checkTitles(view: HomeView | null, bot: string, files: readonly HomeFile[]): void {

@@ -161,10 +161,10 @@ export function tasksModule(): DaemonModule {
               )
               .all([runId, run.threadId])
               .map((x) => String(x['id']));
-            const doubts = doubtsIn(r, run, messageIds);
+            const read = doubtsIn(r, run, messageIds);
             const inputs = taskRunsOf(r, runId).flatMap((x) => x.inputs);
             return {
-              task: taskNote(r, home(), { ...run, runId }, { messageIds, doubts }),
+              task: taskNote(r, home(), { ...run, runId }, { messageIds, ...read }),
               labels: labelsOfInputs(inputs, run.space),
             };
           });
@@ -176,11 +176,14 @@ export function tasksModule(): DaemonModule {
         r: Reader,
         w: { bot: string; space: string; threadId: string },
         ids: string[],
-      ): Doubted[] => {
+      ): { doubts: Doubted[]; changes: string[] } => {
+        const none = { doubts: [], changes: [] };
         try {
-          return ids.length === 0 ? [] : teacher.read(r, w, ids).doubts;
+          if (ids.length === 0) return none;
+          const { doubts, changes } = teacher.read(r, w, ids);
+          return { doubts, changes };
         } catch (e) {
-          if (e instanceof XinuError && e.code === 'policy_blocked') return [];
+          if (e instanceof XinuError && e.code === 'policy_blocked') return none;
           throw e;
         }
       };

@@ -83,3 +83,27 @@ export function withoutRuleLines(view: HomeView | null, bot: string, gone: reado
       .join('\n'),
   }));
 }
+
+/**
+ * What takes one change of the rules back line by line, where later lines keep the whole file from going back: a line that
+ * came goes, and one that went comes back at the end.
+ */
+export function rulesBack(
+  now: HomeView | null,
+  {
+    change,
+    before,
+    after,
+  }: { change: { paths: readonly string[] }; before: HomeView | null; after: HomeView },
+): HomeFile[] {
+  return change.paths.flatMap((path): HomeFile[] => {
+    const [was, is, has] = [before, after, now].map((v) =>
+      (v?.read(path) ?? '').split('\n').filter((x) => x !== ''),
+    );
+    if (was === undefined || is === undefined || has === undefined) return [];
+    const came = is.filter((x) => !was.includes(x) && has.includes(x));
+    const went = was.filter((x) => !is.includes(x) && !has.includes(x));
+    if (came.length === 0 && went.length === 0) return [];
+    return [{ path, text: `${[...has.filter((x) => !came.includes(x)), ...went].join('\n')}\n` }];
+  });
+}

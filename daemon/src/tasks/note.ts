@@ -78,10 +78,17 @@ const MOST_TASKS = 12;
 export function doubtLines(
   doubts: readonly Doubted[],
   tasks: readonly Pick<TaskJson, 'name' | 'title'>[],
+  /** What the last answer changed: its number is its place in this list, from 1. */
+  changes: readonly string[] = [],
 ): string[] {
   const [first] = doubts;
   if (first === undefined) return [];
   const shown = doubts.filter((d) => d.messageId === first.messageId).slice(0, MOST_DOUBTS);
+  // Nobody has read these either, so each is named, however many there are.
+  const others = Map.groupBy(
+    doubts.filter((d) => !shown.includes(d)),
+    (d) => d.messageId,
+  );
   const asOf = (g: NonNullable<Doubted['guess']>): string =>
     g.act === undefined
       ? g.home
@@ -111,6 +118,16 @@ export function doubtLines(
           `Just before, they gave you a text for somebody else, or said that one comes. Sentence ${mayBeText.join(', ')} may still be of that text: then it teaches nothing, and you do with it what they asked. If it speaks to you, it counts.`,
         ]),
     `If it holds from now on and not only now, or takes back what they taught you, call skill.teach with messageIds ["${first.messageId}"], sentence, as, and task where one is meant. as: "task" = a job and how to do it whenever they ask for it; "task_rule" = how one task is done, also a place that comes to it or goes; "bot_rule" = how you always answer or work; "all_bots_rule" = the same said to all bots; "remove_task", "remove_rule", "rename_task", "undo" = only when they speak of the task or rule itself.`,
+    ...(changes.length === 0
+      ? []
+      : [
+          `Changed last: ${changes.map((c, i) => `${i + 1} = ${flat(c, 100)}`).join('; ')}. When they take back one of these, however they say it, use as "undo" with change = its number; for all of them leave change out.`,
+        ]),
+    ...(others.size === 0
+      ? []
+      : [
+          `Decide the same way about: ${[...others].map(([id, of]) => `sentence ${of.map((d) => d.n).join(', ')} of ${id}`).join('; ')}.`,
+        ]),
     `Your tasks: ${names.length === 0 ? 'none yet' : `${names.join(', ')}${more}`}.`,
     'If it is a request for now, a question, a wish of the moment, something that others said, or work on the thing itself ("cancel the rental car"), do not call it: just answer. When both can be meant, do the request and take nothing away.',
   ];
@@ -124,7 +141,7 @@ export function taskNote(
   r: Reader,
   home: HomeRepo,
   w: { runId: string; bot: string; space: string },
-  of: { messageIds: readonly string[]; doubts: readonly Doubted[] },
+  of: { messageIds: readonly string[]; doubts: readonly Doubted[]; changes?: readonly string[] },
 ): string {
   const view = home.view(r);
   const news = newsOfRules(r, home, w);
@@ -142,7 +159,7 @@ export function taskNote(
   );
   const settings = open.filter((d) => d.guess?.setting === true);
   const doubts = open.filter((d) => d.guess?.setting !== true);
-  if (doubts.length > 0) lines.push(...doubtLines(doubts, tasksOf(view, w.bot, w.space)));
+  if (doubts.length > 0) lines.push(...doubtLines(doubts, tasksOf(view, w.bot, w.space), of.changes));
   if (settings.length > 0)
     lines.push(
       'What the owner says here of your mode, or of what you may do without asking, is a setting and no rule to write down. Change it with the tool for it, or say where they change it.',

@@ -20,4 +20,6 @@ export interface TeachAsk {
   task?: string;
   as?: TeachAs;
   sentence?: number;
+  /** Of an undo: which of the last changes, by its number in the note. Without it, what the owner's words name. */
+  change?: number;
 }
