@@ -59,10 +59,10 @@ import XinuVerify
     let model = SigningModel(
       SigningItem(request: .decision(try verify(card), .once), card: card), workspace: workspace
     ) {}
-    model.end(isVisible: true)
+    model.end(of: model.reading, isVisible: true)
     await model.load()
     #expect(!model.wasReadToTheEnd && !model.canSign)
-    model.end(isVisible: true)
+    model.end(of: model.reading, isVisible: true)
     #expect(model.canSign)
   }
 
