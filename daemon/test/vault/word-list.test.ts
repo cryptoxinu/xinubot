@@ -42,3 +42,10 @@ test('intake.word_list: when the reader names some of the words, the others go w
   const { messageId } = await x.say(x.g.thread(), `keep the login words safe: ${WORDS.join(' ')}`);
   assert.doesNotMatch(x.text(messageId), new RegExp(WORDS.join('|')));
 });
+
+test('intake.word_list: the figures of a card that is said are no list, and the word behind them stays', async (t) => {
+  const x = await vaultLab(t, { reader: new FakeReader(() => 'card => oh nine twenty nine') });
+  const card = 'four one one one, one one one one, one one one one, one one one one';
+  const { messageId } = await x.say(x.g.thread(), `the card is ${card} expires oh nine twenty nine`);
+  assert.match(x.text(messageId), /^the card is \[vault: Visa ending 1111\] expires \[vault: /);
+});

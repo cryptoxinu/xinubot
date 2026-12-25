@@ -1,5 +1,5 @@
 import type { Found } from './kinds.ts';
-import { wordSet } from './text.ts';
+import { bare, isSpoken, tokens, wordSet } from './text.ts';
 
 /*
  * The words that restore a wallet: twelve to twenty-four plain words, one after another, with numbers or not, in lines
@@ -79,10 +79,15 @@ export function wordLists(text: string): Found[] {
   return own.map(({ start, end }) => ({ start, end, kind: 'recovery', field: 'codes', by: 'form' }));
 }
 
+/** "Four one one one, one one one one …": a number that is said, and no list of words. */
+const isFigures = (said: string): boolean => {
+  const words = tokens(said);
+  return 2 * words.filter((t) => isSpoken(bare(t.text))).length > words.length;
+};
 /** Three of the words name the list they stand in: with them all of it goes, whoever found the three. */
 export function withWholeLists(text: string, found: readonly Found[]): Found[] {
   const inOne = runs(text, 0)
-    .filter((r) => r.count >= FEWEST)
+    .filter((r) => r.count >= FEWEST && !isFigures(text.slice(r.start, r.end)))
     .filter((r) => {
       const pieces = found.filter((f) => r.start < f.end && f.start < r.end);
       return pieces.flatMap((f) => text.slice(f.start, f.end).match(/\p{L}{3,}/gu) ?? []).length >= 3;
