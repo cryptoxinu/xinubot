@@ -607,6 +607,7 @@ type GrantBody = { v: 1; kind: 'grant'; grantId: string; tool: string; operation
   binding: number; bot: string; space: string; coversTainted: boolean; coversDisclosure: boolean;
   scope: 'standing' | 'task'; runId?: string; maxUses?: number; issuedAt: number; notAfter: number; epoch: number;
   codeSource?: string;                                   // the account a sign-in may read its code from, R-064, R-106
+  toolDigest?: string;                                   // of a tool of a server: what it was, R-539
   deviceId: string;  nonce: string };                                        // daemon: grantId; device, on signing: these, issuedAt
 // On a card and in a waiting change these three are placeholders: deviceId '' and nonce '' and issuedAt 0. A body signed with them is refused.
 // What actions.digest covers: SHA-256 of the canonical JSON of an ActionContent. The action id, epoch, policy version
@@ -1892,10 +1893,13 @@ Each is added to the schema by its lane, not before.
 | `ConnectionSource.begin(definition, {service, space, label?})` | L36a | What was pasted, read before the row is made; null for a service of our own list. Gives `config`, `made(t, a)` and `undo()` |
 | `ConnectionDescriptor.waits(r, a)`, `settings(a)`, `revoke(a, c, registration)` | L36a | The change that waits; the key of the rules; the end of an access, with the registration of this program for a service that wants to see it |
 | `PolicyChanges.offer(t, about, items, account?)`, `offered(r, about)` | L06 | One change for each thing, renewed when what it says changes and taken away with an empty list. "Not now" holds for a day. Of those that are out of date the last alone is kept. `account`: whose words stand in it, so that they go with "Also forget what was read there" |
-| `ServerTools.sourceOf(r, name)`, `wordsOf(r, ref)`; `ServerWords` | L06, given by L28a | How the labels name what a server has told, `<account>/<server>/<binding>`; and what the owner is shown of it: label, host, who is signed in, `listed` |
-| `ConnectionReason`: `no_server`, `moved`, `bad_answer`, `folder_closed`, `files_changed`, `interrupted` | L36a | Why a server that was added does not work. `next` is left out when there is nothing to sign or type |
+| `ServerTools.sourceOf(r, name)`, `wordsOf(r, ref)`, `digestOf(r, tool)`; `ServerWords` | L06, given by L28a | `digestOf`: of a tool as it is signed and offered now, else null; a grant with another one counts for nothing. The others: how the labels name what a server has told, `<account>/<server>/<binding>`; and what the owner is shown of it: label, host, who is signed in, `listed` |
+| `PolicyChanges.endTool(t, tool)` | L06 | Lets the waiting grants for a tool lapse that is another one now |
+| `Connections.use(accountId, space, fn, signal?, binding?)`, `OTHER_ACCOUNT` | L36a | With `binding`: refuses with `superseded` and `{reason: 'other_account'}` when another account may be signed in, and sends nothing |
+| `Connections.keep(accountId, values)`, `ConnectionDescriptor.keeps?` | L36a | Values that came with the row and that nobody has to type, such as the key of an address. They are in the bundle, and go along with a sign-in |
+| `ConnectionReason`: `no_server`, `moved`, `bad_answer`, `folder_closed`, `files_changed`, `interrupted`, `turned_away` | L36a | Why a server that was added does not work. `next` is left out when there is nothing to sign or type |
 | `ChangeRule.words(r, item, all)` | L06 | Lines that stand indented below the item, in the text that is signed |
-| `ToolWait {needs: 'sign_in', accountId}` | L05 | A call that waits for the sign-in of one account and goes on with it |
+| `ToolWait {needs: 'sign_in', accountId, binding?}`, `WaitEnd.wait` | L05 | A call that waits for the sign-in of one account and goes on with it, with the wait that ended; under another `binding` nothing is sent |
 | `connector_changed.<server>`, `connector_stopped.<server>`, `connector_files_changed.<server>`, `connector_restless.<server>` | cards of kind `notice` | The app finds the connector by the code. One is open at a time, and at most one a day is made; each pause of a restless one is told |
 
 ## 14. Installations on one host
