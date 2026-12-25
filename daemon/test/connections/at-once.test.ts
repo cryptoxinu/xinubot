@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { rowOf, stateOf } from '../../src/connections/rows.ts';
 import { XinuError } from '../../src/errors.ts';
 import { type ConnectionsTest, connectionsStart } from '../support/connections-start.ts';
 import { sam, samAtWork } from '../support/fake-auth/profiles.ts';
@@ -228,6 +229,47 @@ test('late_no: two parts that were refused with the same old token are one renew
   c.reportFailure(calendar, 'expired');
   await until('the card', () => x.cards('sign_in').some((y) => y.state === 'open'));
   assert.equal((await x.view(v.id)).words, 'needs_you');
+});
+
+for (const reason of ['expired', 'revoked', 'key_rejected'] as const)
+  test(`late_no: "${reason}" to an old key says nothing of the new one, and to the one in force it is one card`, async (t) => {
+    const x = await connectionsStart(t);
+    x.thread();
+    const { id } = await x.add('lists');
+    const c = x.port('connections');
+    const row = () => x.read((r) => stateOf(rowOf(r, id)));
+    for (const key of ['one', 'two']) {
+      x.keys.keys.clear();
+      x.keys.keys.set(key, sam);
+      await x.enter(id, { key });
+      await x.check(id);
+    }
+    const now = row().inForce;
+    // With the key that it was met with, and without a word of that.
+    for (const old of [now - 1, undefined]) {
+      await x.clock.advance(1000);
+      c.reportFailure(id, reason, undefined, old);
+      await until('the service was asked how it is', () => row().lastCheck === x.clock.now());
+      await x.clock.advance(0);
+      assert.deepEqual([(await x.view(id)).words, x.cards('sign_in')], ['working', []]);
+    }
+    // What was met with this very key is so, whatever a check says: it may look at less than a call does.
+    c.reportFailure(id, reason, undefined, now);
+    await until('the card', () => x.cards('sign_in').some((y) => y.state === 'open'));
+    assert.equal((await x.view(id)).words, 'needs_you');
+  });
+
+test('late_no: a key that the service has ended is one card, also when nobody says which key it was', async (t) => {
+  const x = await connectionsStart(t);
+  x.thread();
+  const { id } = await x.add('lists');
+  x.keys.keys.set('one', sam);
+  await x.enter(id, { key: 'one' });
+  await x.check(id);
+  x.keys.keys.clear();
+  x.port('connections').reportFailure(id, 'expired');
+  await until('the card', () => x.cards('sign_in').some((y) => y.state === 'open'));
+  assert.equal((await x.view(id)).words, 'needs_you');
 });
 
 for (const [n, what] of [

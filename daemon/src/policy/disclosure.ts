@@ -1,5 +1,5 @@
 import type { Case } from './case.ts';
-import { neededFacts } from './registries.ts';
+import { neededFacts, serverToolsRule } from './registries.ts';
 import { mcpServer } from './settings.ts';
 import type { Sink } from './types.ts';
 
@@ -36,6 +36,14 @@ export function disclosureOf(c: Case): 'none' | 'logged' | 'ask' {
     }
     case 'other':
       if (!labels.private) return 'none';
-      return labels.untrusted ? 'ask' : 'logged';
+      return labels.untrusted && !isItsOwn(c) ? 'ask' : 'logged';
   }
+}
+
+/** Whether all that is private here came from this server and this account of it, so that it hears nothing new (R-539). */
+function isItsOwn(c: Case): boolean {
+  if (mcpServer(c.a.tool) === null) return false;
+  const { privateSources } = c.a.labels;
+  const own = serverToolsRule()?.sourceOf(c.t, c.a.tool) ?? null;
+  return own !== null && privateSources.length > 0 && privateSources.every((s) => s === own);
 }

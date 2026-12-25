@@ -117,6 +117,35 @@ import XinuVerify
     #expect(body.scope == .task && body.runId == Samples.run)
   }
 
+  /// "Always" was said already and does not reach a chat that has read something, so one answer counts for the task.
+  @Test func theTaskComesFirstWhereAlwaysIsNotEnough() async throws {
+    let (demo, model, _) = try await sheet {
+      guard case .approval(var body) = $0.approval(covers: [.tainted]) else { return $0.approval() }
+      body.choices = [.task, .once, .always, .never, .deny]
+      return .approval(body)
+    }
+    #expect(model.standingChoices == [.task, .once, .always] && model.startsWithTask)
+    #expect(model.choice == .once && model.covering.isEmpty, "the whole act is read first")
+    model.choice = .always
+    #expect(model.covering.isEmpty)
+    model.choice = .task
+    #expect(model.covering == [.tainted])
+    let shown = try #require(model.grant)
+    #expect(
+      GrantWords.fields(shown, bot: nil, now: Date(), saysCovers: true).contains {
+        $0.value == GrantWords.sentence(.tainted)
+      }, "the page says what it lets in")
+    model.end(of: model.reading, isVisible: true)
+    await model.sign()
+    try await eventually("one decision") { try await decisions(demo).count == 1 }
+    let grant = try #require(try await decisions(demo)[0].grant)
+    guard case .grant(let body) = try parseSignedBody(grant.body, expected: [.grant]) else {
+      Issue.record("no grant")
+      return
+    }
+    #expect(body.scope == .task && body.coversTainted && !body.coversDisclosure)
+  }
+
   // MARK: What happens to the card while the sheet is open
 
   private func follow(_ model: SigningModel, _ demo: Demo) async throws -> Task<Void, Never> {
@@ -335,12 +364,7 @@ import XinuVerify
             expiresAt: 0, epoch: 1, deviceId: "", nonce: "", proposalId: shown.proposalId,
             diffDigest: sha256Hex(shown.diff), confirmReplace: false)), card
       ),
-      (
-        .policy(
-          OwnerPolicy(
-            expiresAt: 0, epoch: 1, deviceId: "", nonce: "", pendingId: "prp_2",
-            diffDigest: sha256Hex(shown.diff), policyVersion: 3)), nil
-      ),
+      (Samples.rules, nil),
     ]
     await demo.daemon.turn { $0.countsLater = true }
     for (body, card) in requests {
@@ -370,6 +394,32 @@ import XinuVerify
     #expect(
       await demo.daemon.seen.last { $0.method == "POST" }?.path == "/policy/pending/prp_1/decline")
     #expect(demo.vault.state.withLock { $0.prompts.isEmpty })
+  }
+
+  /// At the start of the app the sheet is there before the way to the Mac is.
+  @Test func aChangeOfTheRulesWaitsForTheLink() async throws {
+    let (demo, workspace) = try await open(.empty)
+    await demo.daemon.turn {
+      $0.unreachable = .noInternet
+      $0.cut()
+    }
+    try await eventually("the link is gone") { !workspace.link.isLive }
+    let model = SigningModel(
+      SigningItem(request: .owner(Samples.rules), card: nil), workspace: workspace
+    ) {}
+    await model.load()
+    guard case .loading = model.content else {
+      Issue.record("it gave up without a link")
+      return
+    }
+    await demo.daemon.turn { $0.unreachable = nil }
+    try await eventually("the link is back") { workspace.link.isLive }
+    await model.linkChanged()
+    guard case .owner(_, let change?, _) = model.content else {
+      Issue.record("it does not show the change")
+      return
+    }
+    #expect(change == Samples.diff)
   }
 
   @Test func automationsAreNamedWithTheirDigests() {
