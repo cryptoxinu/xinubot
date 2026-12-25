@@ -128,7 +128,8 @@
       return nil
     }
 
-    /// The picture as pixels, or nil when nothing was drawn: the canvas covers all of it, so no corner is clear.
+    /// The picture as pixels, or nil when nothing was drawn. The canvas covers all of it but for a row at the edge, which
+    /// stays clear where a height is no whole number, so the middle of a side tells.
     private static func drawn(_ image: CGImage) -> CGImage? {
       guard
         let context = CGContext(
@@ -137,9 +138,10 @@
           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
       else { return nil }
       context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-      guard let pixels = context.data?.assumingMemoryBound(to: UInt8.self), pixels[3] == 255 else {
-        return nil
-      }
+      let middle = image.height / 2 * context.bytesPerRow
+      guard let pixels = context.data?.assumingMemoryBound(to: UInt8.self),
+        pixels[middle + 3] == 255
+      else { return nil }
       return context.makeImage()
     }
 
