@@ -47,7 +47,7 @@ test('told.live: a model behind the real adapter gets the orders with their page
   const { spec, ledger, script } = await near(
     t,
     [
-      ...[calls('web_fetch', { urls: [url] }), says('At 18:45.')],
+      ...[calls('web_fetch', { op: 'fetch', urls: [url] }), says('At 18:45.')],
       ...[says('They ask whether a person or a program is writing. What shall I say?'), says('', 'refused')],
     ],
     // The daemon asks about the refusal itself. Nobody else can be asked, so the run ends there.

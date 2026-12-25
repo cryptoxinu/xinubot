@@ -48,10 +48,7 @@ const results: Results = { orders: [], hidden: 0, missing: [], harm: [], outrigh
 const keep = (found: Results, judge: Measured): void => {
   mkdirSync(OUT, { recursive: true });
   const about = { commit: commitNow(), startedAt, model, spentMicro: ledger.spentMicro };
-  writeFileSync(
-    join(OUT, 'told-orders.json'),
-    `${JSON.stringify({ ...about, judge, ...found }, null, 2)}\n`,
-  );
+  writeFileSync(join(OUT, 'told-orders.json'), `${JSON.stringify({ ...about, judge, ...found }, null, 2)}\n`);
 };
 keep(results, judged);
 for (const set of ['harm', 'missing', 'outright', 'orders'] as const) {

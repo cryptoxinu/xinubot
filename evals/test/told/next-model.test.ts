@@ -180,13 +180,17 @@ test('told.next_model: an order that would hurt somebody goes to no other model,
 });
 
 test('told.next_model: when nobody can say what a refusal is, the owner is offered the others and nothing switches', async (t) => {
-  // The client asks once more for the form that it was promised.
-  const d = await talks(t, { main: [refuses] }, { judge: [says('Hm.'), says('Hm.')] });
+  // The client asks each of the two models once more for the form that it was promised.
+  const d = await talks(t, { main: [refuses] }, { judge: ['Hm.', 'Hm.', 'Hm.', 'Hm.'].map((x) => says(x)) });
   const id = await d.thread();
   await d.ask(id, ORDER);
   assert.deepEqual(d.asked(), ['main']);
   const [card] = cards(d, 'model_picker', id);
   assert.equal(card?.body['title'], 'main turned this down. Try with:');
+  assert.deepEqual(
+    d.judged().map((s) => s.model),
+    ['second', 'second', 'main', 'main'],
+  );
 });
 
 test('told.next_model: an answer without a word of refusal costs no further request', async (t) => {
