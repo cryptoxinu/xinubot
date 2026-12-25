@@ -40,6 +40,10 @@ public struct HostDevices: Sendable, Equatable {
   /// Revoked here, and the daemon has not said that it knows.
   public var pending: [Device]
 
+  public init(paired: [Device]? = nil, pending: [Device]) {
+    (self.paired, self.pending) = (paired, pending)
+  }
+
   static let closesVault =
     "It is also the last device that opens your vault. After this you can no longer see what is locked in there, and "
     + "pairing it anew does not bring that back."

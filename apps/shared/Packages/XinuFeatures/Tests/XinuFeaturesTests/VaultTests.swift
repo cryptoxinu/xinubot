@@ -448,9 +448,15 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
         VaultFieldBytes(
           name: "number", secret: true, value: SecretBytes(copying: "4000123456789010".utf8))
       ], until: Self.now + 41, seconds: 60)
+    // The words about pictures of the screen stand here once. Whether they did on this Mac must not change the picture.
+    let suite = "vault-shown-\(UUID().uuidString)"
+    let store = try #require(UserDefaults(suiteName: suite))
+    defer { store.removePersistentDomain(forName: suite) }
+    store.set(true, forKey: "vault.pictures.said")
     expectAlike(
       "shown", size,
-      ShownValues(shown: shown, item: item, now: Self.now).frame(height: Size.emptyLift * 3))
+      ShownValues(shown: shown, item: item, now: Self.now).frame(height: Size.emptyLift * 3)
+        .defaultAppStorage(store))
   }
 
   /// Five hundred items are found at once and drawn as they come into sight.
