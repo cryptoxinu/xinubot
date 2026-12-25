@@ -66,27 +66,82 @@ public enum Wire {
   }
 }
 
-/// What the QR code of Xinu Host holds.
+/// Where a daemon is found.
+public enum HostPlace: Codable, Hashable, Sendable {
+  /// A name in the network, as a development daemon has one.
+  case name(String)
+  /// The key of the host, and the relays that lead to it (R-350).
+  case link(LinkPlace)
+
+  public static func == (a: HostPlace, b: HostPlace) -> Bool {
+    switch (a, b) {
+    case (.name(let a), .name(let b)): a == b
+    case (.link(let a), .link(let b)): a == b
+    default: false
+    }
+  }
+
+  public func hash(into hasher: inout Hasher) {
+    switch self {
+    case .name(let name): hasher.combine(name)
+    case .link(let place): hasher.combine(place.id)
+    }
+  }
+
+  fileprivate var isSound: Bool {
+    switch self {
+    case .name(let name):
+      guard let parts = URLComponents(string: "https://\(name)") else { return false }
+      return parts.host?.isEmpty == false && parts.path.isEmpty && parts.query == nil
+        && parts.user == nil && parts.fragment == nil
+    case .link(let place):
+      return LinkKeys.isPublicKey(place.id) && (1...4).contains(place.relays.count)
+        && place.relays.allSatisfy { Self.isRelay($0.url) }
+    }
+  }
+
+  private static func isRelay(_ url: String) -> Bool {
+    #if DEBUG
+      // The loopback carrier of the tests.
+      if url.hasPrefix("loopback:") { return true }
+    #endif
+    guard let parts = URLComponents(string: url) else { return false }
+    return parts.scheme == "https" && parts.host?.isEmpty == false && parts.user == nil
+      && parts.query == nil && parts.fragment == nil
+  }
+}
+
+/// What the QR code of Xinu Host holds. It names the host in one of the two ways.
 public struct PairingCode: Codable, Sendable, Equatable {
   public let v: Int
-  public let host: String
+  public let host: String?
+  public let link: LinkPlace?
   public let daemonKeyHash: String
   public let code: String
 
-  public init(v: Int = 1, host: String, daemonKeyHash: String, code: String) {
+  public init(v: Int = 1, _ place: HostPlace, daemonKeyHash: String, code: String) {
     self.v = v
-    self.host = host
+    switch place {
+    case .name(let name): (host, link) = (name, nil)
+    case .link(let place): (host, link) = (nil, place)
+    }
     self.daemonKeyHash = daemonKeyHash
     self.code = code
+  }
+
+  public var place: HostPlace? {
+    switch (host, link) {
+    case (let name?, nil): .name(name)
+    case (nil, let place?): .link(place)
+    default: nil
+    }
   }
 
   /// Nil for anything that is not a pairing code, addresses and links included.
   public init?(scanned text: String) {
     guard text.utf8.count <= 1024,
       let code = try? JSONDecoder().decode(PairingCode.self, from: Data(text.utf8)),
-      code.v == 1, bytes(ofBase64url: code.code)?.count == 16,
-      let parts = URLComponents(string: "https://\(code.host)"), parts.host?.isEmpty == false,
-      parts.path.isEmpty, parts.query == nil, parts.user == nil, parts.fragment == nil
+      code.v == 1, bytes(ofBase64url: code.code)?.count == 16, code.place?.isSound == true
     else { return nil }
     self = code
   }
