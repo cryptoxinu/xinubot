@@ -4,18 +4,24 @@ import SwiftUI
 /// The card about the try-out on the page about updates.
 struct TryOutPart: View {
   let look: TryOutLook
-  /// Whether its bots may answer.
-  let make: (Bool) -> Void
+  /// Whether its bots may answer, and the version that is not installed yet, if it is that one.
+  let make: (Bool, String?) -> Void
   let open: () -> Void
   let delete: () -> Void
   /// It costs something, so it begins as no.
   @State private var answers = false
+  @State private var isNew = true
   @State private var isAsking = false
 
   var body: some View {
     UpdateCard(title: "Try-out", id: "update.tryout") {
       ForEach(Array(look.lines.enumerated()), id: \.offset) { index, line in
         Text(verbatim: line).foregroundStyle(index == 0 ? Tint.ink : Tint.text2)
+      }
+      if let offered = look.offered {
+        Toggle(isOn: $isNew) { Text("With the new version \(offered), before you install it") }
+          .frame(minHeight: Size.touch)
+          .accessibilityIdentifier("update.tryout.new")
       }
       if let limit = look.limit {
         Toggle(isOn: $answers) { Text("Its bots may answer, for up to \(limit)") }
@@ -26,7 +32,7 @@ struct TryOutPart: View {
         ButtonRow {
           if let step = look.step {
             Pill(Self.words(step), .pale, size: .small, id: "update.tryout.step") {
-              if step == .open { open() } else { make(answers) }
+              if step == .open { open() } else { make(answers, isNew ? look.offered : nil) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
           }

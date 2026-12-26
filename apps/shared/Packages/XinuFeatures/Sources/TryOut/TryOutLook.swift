@@ -12,12 +12,19 @@ struct TryOutLook: Equatable {
   var step: Step?
   /// Whether the owner is asked if its bots may answer, and for how much.
   var limit: String?
+  /// The version that is offered, which can be tried here before it is installed.
+  var offered: String?
   var canDelete = false
   /// It did not go as asked.
   var warns = false
 
-  static func now(_ status: TryStatus, end: TryOutEnd?) -> TryOutLook? {
+  /// `runs`: the version at the Mac. `offered`: the one that could be installed there.
+  static func now(
+    _ status: TryStatus, end: TryOutEnd?, runs: String? = nil, offered: String? = nil
+  ) -> TryOutLook? {
     let limit = Money.words(status.limitMicro)
+    /// It is another one than the bots have.
+    let newer = runs == nil || status.version == runs ? nil : status.version
     switch status.state {
     case .none:
       let why = status.fault.map(said) ?? (end == .gone ? "The try-out is over." : nil)
@@ -26,10 +33,14 @@ struct TryOutLook: Equatable {
           why,
           "A copy of your bots, made now, to try things with. It cannot send, buy or open anything, and nothing in it reaches your bots.",
         ].compactMap(\.self),
-        step: .make, limit: limit, warns: status.fault != nil)
+        step: .make, limit: limit, offered: offered, warns: status.fault != nil)
     case .making:
       return TryOutLook(
-        lines: ["Your Mac makes the copy. That can take a few minutes."], canDelete: true)
+        lines: [
+          newer.map {
+            "Your Mac fetches version \($0), checks it and makes the copy. That can take a while."
+          } ?? "Your Mac makes the copy. That can take a few minutes."
+        ], canDelete: true)
     case .on where end == .cameLater:
       return TryOutLook(
         lines: [
@@ -37,17 +48,28 @@ struct TryOutLook: Equatable {
         ], canDelete: true, warns: true)
     case .on:
       return TryOutLook(
-        lines: ["A copy of your bots is there. \(stays(status))", money(status)],
+        lines: [
+          newer.map {
+            "A copy of your bots runs with version \($0). Your bots still have \(runs ?? ""). \(stays(status))"
+          } ?? "A copy of your bots is there. \(stays(status))",
+          money(status),
+        ],
         step: .open, canDelete: true)
     case .stopped:
       return TryOutLook(
         lines: [
-          status.fault.map(said) ?? "The try-out stands still.",
+          newer.flatMap { status.fault == .notUp ? unfit($0) : nil }
+            ?? status.fault.map(said) ?? "The try-out stands still.",
           "What was said in it is still there. \(stays(status))",
         ], step: .startAgain, canDelete: true, warns: status.fault != nil)
     // An app of now does not know what a later Mac means by it.
     case .unknown: return nil
     }
+  }
+
+  /// It is what a try-out of a new version is for.
+  private static func unfit(_ version: String) -> String {
+    "Version \(version) did not start on the copy. Do not install it, and wait for the next one."
   }
 
   private static func stays(_ status: TryStatus) -> String {
@@ -71,6 +93,10 @@ struct TryOutLook: Equatable {
       "Something is being deleted for good right now. Try again when that is done."
     case .notUp: "The copy was made and did not start. Your bots are fine."
     case .fell: "The try-out stopped by itself. Your bots are fine."
+    case .notReached: "Your Mac could not fetch the new version. Try again later."
+    case .notOurs:
+      "What your Mac fetched is not a version of ours, so it was not started. Your bots are fine."
+    case .macosOld: "The new version needs a newer macOS on your Mac."
     case .failed, .unknown: "The copy could not be made. Your bots are fine."
     }
   }

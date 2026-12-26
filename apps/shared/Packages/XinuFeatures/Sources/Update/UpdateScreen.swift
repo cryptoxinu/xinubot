@@ -45,7 +45,9 @@ final class UpdateModel {
 
   /// `end`: why this device could not go on in the last one.
   func tryOut(_ end: TryOutEnd?) -> TryOutLook? {
-    isAtWork ? tryStatus.flatMap { .now($0, end: end) } : nil
+    guard isAtWork, let tryStatus else { return nil }
+    return .now(
+      tryStatus, end: end, runs: status?.current.version, offered: status?.available?.version)
   }
 
   /// Where the newest Mac app lies. A build that was not told has no button for it.
@@ -123,8 +125,11 @@ final class UpdateModel {
   }
 
   /// Makes one, or starts the one that is there with what was chosen for it.
-  func makeTryOut(answering: Bool) async {
-    await ask("POST /try", ["model": .bool(tryStatus?.model ?? answering)])
+  /// `version`: the one that is offered, to try it before it is installed.
+  func makeTryOut(answering: Bool, version: String? = nil) async {
+    var body: JSONObject = ["model": .bool(tryStatus?.model ?? answering)]
+    if let version { body["version"] = .string(version) }
+    await ask("POST /try", body)
   }
 
   func deleteTryOut() async { await ask("DELETE /try") }
@@ -185,8 +190,8 @@ struct UpdateScreen: View {
         }
         if !model.endings.isEmpty { EndingsPart(endings: model.endings) }
         if let tryOut = model.tryOut(client?.tryOutEnd) {
-          TryOutPart(look: tryOut) { answers in
-            Task { await model.makeTryOut(answering: answers) }
+          TryOutPart(look: tryOut) { answers, version in
+            Task { await model.makeTryOut(answering: answers, version: version) }
           } open: {
             Task { await model.open(client) }
           } delete: {

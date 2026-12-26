@@ -17,7 +17,12 @@ const PROGRAM: TryProgram = {
   runtime: ['--import', new URL('./vendor-here.ts', import.meta.url).href],
   ...(process.platform === 'darwin' ? {} : { bare: true }),
 };
-export const TRIES = { program: PROGRAM, free: (): Promise<number> => Promise.resolve(200 * GB) };
+/** `laid`: a build that Xinu Host has laid is this checkout too. */
+export const TRIES = {
+  program: PROGRAM,
+  laid: (): TryProgram => PROGRAM,
+  free: (): Promise<number> => Promise.resolve(200 * GB),
+};
 
 export const tryStatus = async (phone: ScriptedDevice): Promise<TryStatus> =>
   (await phone.call('GET', '/try')) as unknown as TryStatus;
@@ -41,8 +46,9 @@ export async function tryIsOn(d: WholeDaemon, phone = d.phone): Promise<TryStatu
   }
 }
 /** The owner makes a try-out in an app. */
-export async function tryOut(d: WholeDaemon, model = false): Promise<TryStatus> {
-  const said = (await d.phone.change('POST', '/try', { model })) as unknown as TryStatus;
+export async function tryOut(d: WholeDaemon, model = false, version?: string): Promise<TryStatus> {
+  const more = version === undefined ? {} : { version };
+  const said = (await d.phone.change('POST', '/try', { model, ...more })) as unknown as TryStatus;
   assert.equal(said.state, 'making');
   return tryIsOn(d);
 }

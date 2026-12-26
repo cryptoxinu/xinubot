@@ -55,11 +55,46 @@ import XinuVerify
   }
 
   @Test func eachFaultHasItsOwnWordsAndSaysThatTheBotsAreFine() throws {
-    let faults: [TryFault] = [.noRoom, .purgeRunning, .notUp, .fell, .failed]
+    let faults: [TryFault] = [
+      .noRoom, .purgeRunning, .notReached, .macosOld, .notOurs, .notUp, .fell, .failed,
+    ]
     let words = try faults.map { try look(.none, fault: $0) }
     #expect(words.allSatisfy { $0.warns && $0.step == .make })
     #expect(Set(words.compactMap(\.lines.first)).count == faults.count)
-    #expect(words.suffix(3).allSatisfy { $0.lines.first?.contains("Your bots are fine") == true })
+    #expect(words.suffix(4).allSatisfy { $0.lines.first?.contains("Your bots are fine") == true })
+  }
+
+  /// What the owner wants to know before an update is whether it runs with their bots (rule 48 of L95).
+  @Test func aNewVersionIsTriedBeforeItIsInstalled() async throws {
+    let version = { (state: TryStatus.State, fault: TryFault?) in
+      let status = TryStatus(
+        state: state, limitMicro: 1_000_000, version: state == .none ? nil : "1.1.0",
+        model: false, spentMicro: 0, fault: fault)
+      return try #require(TryOutLook.now(status, end: nil, runs: "1.0.0", offered: "1.1.0"))
+    }
+    #expect(try version(.none, nil).offered == "1.1.0")
+    #expect(try version(.making, nil).lines.first?.contains("fetches version 1.1.0") == true)
+    let on = try version(.on, nil)
+    #expect(on.offered == nil)
+    #expect(on.lines.first?.contains("Your bots still have 1.0.0.") == true)
+    #expect(try version(.stopped, .notUp).lines.first?.contains("Do not install it") == true)
+
+    let (demo, model) = try await page()
+    await demo.daemon.turn { $0.copyToTry = FakeDaemon() }
+    let hash = { (letter: String, count: Int) in String(repeating: letter, count: count) }
+    let status = UpdateStatus(
+      current: UpdateCurrent(version: "1.0.0", commit: hash("a", 40)),
+      available: UpdateOffer(
+        version: "1.1.0", commit: hash("b", 40), digest: hash("c", 64), notes: ""),
+      ways: .ready)
+    await demo.daemon.turn { $0.update = status }
+    await model.read()
+    let offered = try #require(model.tryOut(nil)?.offered)
+    await model.makeTryOut(answering: false, version: offered)
+    #expect(model.problem == nil && model.tryOut(nil)?.step == .open)
+    #expect(await demo.daemon.tryStatus.version == "1.1.0")
+    // What runs at the Mac is the same as before, and it is still offered.
+    #expect(model.status?.current.version == "1.0.0" && model.look.step != nil)
   }
 
   @Test func itIsMadeOpenedAndDeletedFromThePage() async throws {

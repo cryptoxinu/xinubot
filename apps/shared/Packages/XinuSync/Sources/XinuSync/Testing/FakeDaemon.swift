@@ -252,12 +252,13 @@
     public func turn(_ change: @Sendable (isolated FakeDaemon) -> Void) { change(self) }
 
     /// A try-out is on, of which each device knows that is paired now.
-    public func tries(on other: FakeDaemon, model: Bool = false) async {
+    public func tries(on other: FakeDaemon, model: Bool = false, version: String? = nil) async {
       await other.knows(devices)
       tryOut = other
       tryStatus = TryStatus(
         state: .on, limitMicro: 1_000_000, at: now().millis,
-        endsAt: now().addingTimeInterval(7 * 24 * 60 * 60).millis, version: update.current.version,
+        endsAt: now().addingTimeInterval(7 * 24 * 60 * 60).millis,
+        version: version ?? update.current.version,
         model: model, spentMicro: 0)
     }
     private func knows(_ devices: [String: String]) { self.devices = devices }
@@ -850,9 +851,11 @@
         await endTryOut()
         return try json(JSONObject())
       case ("POST", "try", 1):
-        let model = try read(TryStart.self, body).model
-        tryStatus = TryStatus(state: .making, limitMicro: 1_000_000, model: model)
-        if let copyToTry { await tries(on: copyToTry, model: model) }
+        let asked = try read(TryStart.self, body)
+        let (model, version) = (asked.model, asked.version)
+        tryStatus = TryStatus(
+          state: .making, limitMicro: 1_000_000, version: version, model: model)
+        if let copyToTry { await tries(on: copyToTry, model: model, version: version) }
         return try json(tryStatus)
       case ("GET", "features", 1): return try json(FeaturesAnswer(features: features))
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))

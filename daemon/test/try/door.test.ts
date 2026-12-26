@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -169,5 +171,81 @@ test('try.door: a door that is gone is an answer too, and no question hangs', as
   assert.deepEqual(
     events.map((e) => e.type),
     ['error'],
+  );
+});
+
+/**
+ * On a Mac the older build has the door and the newer one is tried behind it, so both forms stay as the first version that
+ * has a try-out wrote them. A newer one may leave a field out, and never needs one that an older door does not know.
+ */
+test('try.door: a newer build asks in a form that every older door reads, and reads what that answers', async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'xd-'));
+  const path = join(folder, 'model.sock');
+  let asked: unknown;
+  const older = createServer((req, res) => {
+    void (async () => {
+      asked = JSON.parse(Buffer.concat(await req.toArray()).toString());
+      res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+      for (const line of [
+        '{"type":"text","index":0,"text":"Far.","done":true}',
+        '{"type":"usage","ref":{"provider":"fake","model":"main"},"usage":{"input":1,"cachedRead":0,"cacheWrite":0,"output":1,"units":{}},"costMicro":2,"estimated":false}',
+        '{"type":"stop","ref":{"provider":"fake","model":"main"},"reason":"end"}',
+      ])
+        res.write(`${line}\n`);
+      res.end();
+    })();
+  });
+  older.listen(path);
+  await once(older, 'listening');
+  t.after(() => {
+    older.close();
+    rmSync(folder, { recursive: true, force: true });
+  });
+  const asker = new Asker({ path, models: () => Promise.resolve([]) });
+  const call = { type: 'tool_call', id: 'c1', name: 'recall', args: { about: 'Lisbon' } } as const;
+  const answer = [{ type: 'text', text: 'Nothing.' }] as const;
+  const events: ModelEvent[] = [];
+  for await (const e of asker.stream(
+    asks({
+      system: [{ text: 'You help.', cacheMark: true }],
+      tools: [{ name: 'recall', description: 'Remembers', parameters: { type: 'object' } }],
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: 'How far is Lisbon?' }] },
+        { role: 'assistant', content: [call] },
+        {
+          role: 'user',
+          content: [{ type: 'tool_result', callId: 'c1', content: [...answer], isError: false }],
+        },
+      ],
+      effort: 'low',
+    }),
+    new AbortController().signal,
+  ))
+    events.push(e);
+  assert.deepEqual(asked, {
+    ...{ threadId: 'thr_1', chain: [{ provider: 'fake', model: 'main' }], cacheTtl: 'short' },
+    ...{ maxOutputTokens: 100, effort: 'low', system: [{ text: 'You help.', cacheMark: true }] },
+    policy: { spaces: ['personal'], dataClass: 'personal', private: false },
+    tools: [{ name: 'recall', description: 'Remembers', parameters: { type: 'object' } }],
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: 'How far is Lisbon?' }] },
+      {
+        role: 'assistant',
+        content: [{ type: 'tool_call', id: 'c1', name: 'recall', args: { about: 'Lisbon' } }],
+      },
+      {
+        role: 'user',
+        content: [
+          {
+            ...{ type: 'tool_result', callId: 'c1', isError: false },
+            content: [{ type: 'text', text: 'Nothing.' }],
+          },
+        ],
+      },
+    ],
+  });
+  assert.deepEqual(
+    events.map((e) => e.type),
+    ['text', 'usage', 'stop'],
   );
 });
