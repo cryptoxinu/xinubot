@@ -10,7 +10,7 @@ import store from '@xinu/proto/store.json' with { type: 'json' };
 const GOES: Record<string, Record<string, string>> = {
   'the rows of memory (L12)': {
     ...{ facts: 'subject predicate value reason search_terms', chunks: 'path heading text' },
-    ...{ entities: 'name handles', contacts_sent: 'handle', recall_log: 'query items' },
+    ...{ entities: 'name handles card_names', contacts_sent: 'handle', recall_log: 'query items' },
     ...{ memory_audit: 'target before after', tombstones: 'reason', imports: 'source_blob report' },
     ...{ wiki_pages: 'title aliases', wiki_sources: 'ref title blob text', wiki_lines: 'text' },
     // The automations (L19a) are the first to write it.
