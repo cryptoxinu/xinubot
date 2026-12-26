@@ -78,7 +78,7 @@ both('calendar.unclear_answer, what cannot be read is done all the same, and has
     x.calendars.after = () => Promise.resolve();
     assert.equal(x.actionOf(c).state, 'confirmed', textOf(c));
     assert.doesNotMatch(textOf(c), /Nothing was changed/);
-    assert.match(String(factsOf(c)['undo']), /no button for it this time/);
+    assert.match(factsOf(c)['undo'] as string, /no button for it this time/);
     assert.equal(live(x, title).length, 1);
   }
   assert.deepEqual([x.changes().length, book.mails.length], [0, 0]);
@@ -99,7 +99,7 @@ both('calendar.late_change, one that comes after the look is known then, and is 
   await pass(x, LATE_MS, 40);
   const { state, receipt } = x.action(id);
   assert.deepEqual([state, live(x).length, open(x)], ['confirmed', 1, 0]);
-  assert.match(String(receipt?.ref['event']), /./);
+  assert.match(receipt?.ref['event'] as string, /./);
   assert.equal(x.changes().length, 0, 'nobody knows what became of it since');
   await w.end();
 });
@@ -255,7 +255,7 @@ for (const saysMark of [true, false])
     dav.saysMark = saysMark;
     const w = await x.atWork();
     const make = (title: string) => x.tool(w, 'create', { ...gym, title });
-    assert.match(String(factsOf(await make('Swim'))['undo']), /the owner has a button/);
+    assert.match(factsOf(await make('Swim'))['undo'] as string, /the owner has a button/);
     dav.after = (one) => {
       const file = home.files.get(one.path.slice(one.path.lastIndexOf('/') + 1));
       if (one.method === 'PUT' && file !== undefined)
@@ -265,7 +265,7 @@ for (const saysMark of [true, false])
     const c = await make('Gym');
     dav.after = () => Promise.resolve();
     assert.equal(factsOf(c)['done'], 'create', textOf(c));
-    assert.match(String(factsOf(c)['undo']), /no button for it this time/);
+    assert.match(factsOf(c)['undo'] as string, /no button for it this time/);
     assert.equal(x.changes().length, 1);
     await w.end();
   });
@@ -295,6 +295,6 @@ for (const saysMark of [true, false])
     await x.undo();
     assert.equal(body(), theirs, 'it is another series now');
     const last = x.cards('notice').at(-1);
-    assert.match(String(last?.body['text']), /was changed since, so nothing was put back/);
+    assert.match(last?.body['text'] as string, /was changed since, so nothing was put back/);
     await w.end();
   });

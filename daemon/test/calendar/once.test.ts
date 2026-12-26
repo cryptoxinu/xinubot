@@ -30,7 +30,7 @@ for (const p of ['google', 'microsoft'] as const) {
     assert.equal(x.actionOf(c).state, 'confirmed', textOf(c));
     // What is there now was perhaps changed by somebody else since, and nobody here could tell.
     assert.equal(x.changes().length, 0, 'there is no button that could take that away');
-    assert.match(String(x.actionOf(c).receipt?.ref['event']), /./);
+    assert.match(x.actionOf(c).receipt?.ref['event'] as string, /./);
     await w.end();
   });
 

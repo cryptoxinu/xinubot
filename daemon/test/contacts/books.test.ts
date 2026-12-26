@@ -17,7 +17,7 @@ const peopleIn = (c: Called): JsonObject[] => factsOf(c)['people'] as JsonObject
 /** Their addresses, and of each whether it is said to be one of before. */
 const addresses = (p: JsonObject | undefined): Record<string, boolean> =>
   Object.fromEntries(
-    ((p?.['handles'] ?? []) as JsonObject[]).map((h) => [String(h['value']), h['note'] !== undefined]),
+    ((p?.['handles'] ?? []) as JsonObject[]).map((h) => [h['value'] as string, h['note'] !== undefined]),
   );
 const incomplete = (c: Called): string => JSON.stringify(factsOf(c)['incomplete'] ?? null);
 const both = (name: string, fn: (x: CalendarTest, p: CalendarProvider) => Promise<void>): void => {
@@ -144,7 +144,7 @@ test('contacts.more: a search for one says that there is another of that name, a
   );
   const one = factsOf(await search(x, 'robin', { limit: 1 }));
   assert.deepEqual([(one['people'] as unknown[]).length, one['more']], [1, 1]);
-  assert.match(String(one['moreNote']), /More match/);
+  assert.match(one['moreNote'] as string, /More match/);
   const event = { account: calendar, title: 'Plans', start: { at: '2027-01-18T11:00' } };
   const c = await x.alone('create', { ...event, attendees: ['Robin Reed'] });
   assert.deepEqual([c.isError, c.wait], [true, undefined], textOf(c));
