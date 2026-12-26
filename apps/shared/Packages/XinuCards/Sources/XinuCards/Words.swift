@@ -259,6 +259,11 @@ public enum Words {
     if effect.needsApprovalKey, !status.canApprove {
       return "This \(Compat.deviceWord) cannot approve"
     }
+    if case .answer(let body) = effect, body.action == NoticeAction.ack.rawValue,
+      let why = status.noOK
+    {
+      return MarkedText.hasMarks(why) ? "Say this on another device" : why
+    }
     return nil
   }
 }

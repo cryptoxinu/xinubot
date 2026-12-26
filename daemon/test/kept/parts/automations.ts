@@ -19,8 +19,14 @@ const reminded = ({ d }: World): ReminderCard[] =>
     .rows("SELECT body FROM cards WHERE kind = 'reminder'")
     .map((c) => JSON.parse(String(c['body'])) as ReminderCard);
 
+/** What the owner has said they want no notification for, in the words of the page. */
+const isHushed = async ({ d }: World): Promise<boolean> => {
+  const { lines } = await d.phone.call('GET', '/memory/search?space=personal');
+  return JSON.stringify(lines ?? []).includes('never come with a notification');
+};
+
 /**
- * Work that begins by itself: one that the owner signed and that has run, one that they paused, and a reminder that their
+ * Work that begins by itself: one that the owner signed and that has run and rings no more, one that they paused, and a reminder that their
  * phone holds, whose time passes while the Mac of a kept installation is off.
  */
 export const automations: Part = {
@@ -35,6 +41,9 @@ export const automations: Part = {
     await app.enable(ref);
     await app.run(SIGNED);
     await until('it has run', () => d.rows("SELECT 1 FROM occurrences WHERE state = 'done'").length === 1);
+    const [boat] = d.rows("SELECT id FROM cards WHERE kind = 'text' AND body LIKE '%new boat%'");
+    await d.phone.change('POST', '/attention/less', { itemId: String(boat?.['id']), word: 'never' });
+    assert.ok(await isHushed(w), 'it is not kept that the owner wants no notification for it');
     await app.put(automation({ slug: PAUSED }));
     await app.state(PAUSED, 'pause');
 
@@ -60,6 +69,7 @@ export const automations: Part = {
     );
     assert.deepEqual(partOf(await app.one(SIGNED)), signed, 'what the owner signed is another one');
     assert.deepEqual(partOf(await app.one(PAUSED)), paused, 'what the owner paused is another one');
+    assert.ok(await isHushed(w), 'work that the owner has silenced rings again');
     assert.deepEqual(
       d.rows('SELECT DISTINCT automation FROM runs WHERE automation IS NOT NULL').map((r) => r['automation']),
       [SIGNED],

@@ -13,6 +13,30 @@ const BELOW = { google: '/gmail/v1/users/me', microsoft: '/v1.0/me' } as const;
 /** How many questions about one mailbox may be open at the same time. */
 const AT_ONCE = { google: 10, microsoft: 4 } as const;
 
+/** The lines that each service puts above a mail that it has found to be of this domain, the uppermost first. */
+export const proofLines = (provider: MailProvider, domain: string): [name: string, value: string][] =>
+  provider === 'google'
+    ? [
+        [
+          'Authentication-Results',
+          `mx.google.com; dkim=pass header.i=@${domain}; dmarc=pass header.from=${domain}`,
+        ],
+      ]
+    : [
+        [
+          'Received',
+          'from AB1.eop-EUR03.prod.protection.outlook.com (2001:db8::1) by AB2.outlook.office365.com (2001:db8::2) with Microsoft SMTP Server',
+        ],
+        [
+          'Authentication-Results',
+          `spf=pass (sender IP is 192.0.2.7) smtp.mailfrom=${domain}; dkim=pass (signature was verified) header.d=${domain};dmarc=pass action=none header.from=${domain};compauth=pass reason=100`,
+        ],
+        [
+          'Received',
+          `from mail.${domain} (192.0.2.7) by AB1.mail.protection.outlook.com (192.0.2.8) with Microsoft SMTP Server`,
+        ],
+      ];
+
 /** One question that came, and what was said to it. */
 export interface MailAsked {
   provider: MailProvider;

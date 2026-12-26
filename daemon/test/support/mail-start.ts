@@ -133,7 +133,7 @@ export async function mailStart(
 }
 
 /** Until the addresses of the owner stand in the account, and its place in the mailbox. */
-async function caughtUp(x: MailTest, id: string): Promise<void> {
+export async function caughtUp(x: MailTest, id: string): Promise<void> {
   for (let n = 0; n < 200; n += 1) {
     const there = x.read((r) =>
       r.prepare("SELECT 1 AS n FROM cursors WHERE account_id = ? AND stream = 'mail.inbox'").get([id]),
