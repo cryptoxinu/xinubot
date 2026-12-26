@@ -259,6 +259,8 @@ l. **What the site told back.** Everything that was released stays in memory unt
    counts as a word of its own. In doubt the page is empty.
 m. **The recorded steps** are a digest of each step's path and names, for a path can carry a secret as well.
 n. **While the owner signs in by hand** the bot may ask whether they are done, and nothing moves on the page for it.
+o. **Chrome's own files.** Chrome writes the text of a field and the body of a form into the file of its session, but not
+   for a form with a password in it. So the field for a code is made one of that kind right before it is sent.
 
 What can be overwritten in memory and what cannot: the bytes of a value in the helper (`SecretBytes`) and in the fill
 module are overwritten. The text of the request that brought it, the string that goes to Chrome, the message on the way

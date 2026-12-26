@@ -50,7 +50,7 @@ async function shop(t: TestContext, web: FixtureWeb, turns: Turn[], again?: Whol
         : m,
     ...(again === undefined
       ? {}
-      : { again: { root: again.root, secrets: Object.fromEntries(again.mac.secrets) } }),
+      : { again: { root: again.root, secrets: Object.fromEntries(again.mac.secrets), mac: again.mac } }),
   });
   assert.equal(await d.host.need('credentials'), 'ready');
   return d;

@@ -147,29 +147,29 @@ describe('signing in by hand', { skip: noChrome }, () => {
   test('byhand.last_window: one that opens while the bot gets the tab back goes too', async () => {
     const { call, o } = await begun();
     isIn = true;
-    // A page that opens a window a moment after a click of the owner, when the bot gets the tab back already.
-    const opens = `setTimeout(() => open('https://${DOOR}/door', 'w'), 500)`;
-    x.web.set(`${HOST}/`, {
-      body: `<title>Club</title><h1>Your orders</h1><button id=late onclick="${opens}">Later</button>`,
-    });
     await pageOf(o).goto(`https://${HOST}/`);
     assert.equal(await x.browser.challenges.look(o.id, { asked: 'owner' }), true);
+    const { tabs } = x.browser;
     const context = pageOf(o).context();
     const before = context.pages().length;
     let opened = 0;
     context.on('page', () => (opened += 1));
-    x.web.set(`${HOST}/`, async () => {
-      await new Promise((r) => setTimeout(r, 1500));
-      return { body: '<title>Club</title><h1>Your orders</h1>' };
-    });
-    await pageOf(o).click('#late');
+    // Right after the windows that were there have been closed, and before the last page is loaded.
+    const clear = tabs.clearAbove.bind(tabs);
+    let n = 0;
+    tabs.clearAbove = async (t) => {
+      await clear(t);
+      if (n++ > 0) return;
+      await pageOf(o).evaluate(`void open('https://${DOOR}/door', 'w')`);
+      await until('the window came', () => opened === 1);
+    };
     try {
       await x.goOn(w, call, 'answer');
-      assert.equal(opened, 1);
+      assert.equal(n, 2, 'looked at once more');
       await until('the window is gone', () => context.pages().length === before);
-      assert.deepEqual([o.above.length, x.browser.tabs.all.length, o.hold], [0, 1, null]);
+      assert.deepEqual([o.above.length, tabs.all.length, o.hold], [0, 1, null]);
     } finally {
-      x.web.set(`${HOST}/`, home);
+      tabs.clearAbove = clear;
     }
   });
 

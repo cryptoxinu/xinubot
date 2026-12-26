@@ -182,7 +182,9 @@ export async function loginStep(ask: LoginAsk): Promise<LoginRead> {
   const look = (): Found => {
     const none = (why: LoginWhy | null): Found => ({ step: null, fields: [], form: null, button: null, why });
     const inputs = all('input');
-    const secrets = inputs.filter((e) => e.type === 'password' && !isCode(e));
+    // One sign of a code, whether the site hides it or not.
+    const isBox = (e: El): boolean => e.maxLength === 1 && (isText(e) || e.type === 'password');
+    const secrets = inputs.filter((e) => e.type === 'password' && !isCode(e) && !isBox(e));
     const shown = secrets.slice(0, 20).filter(isSafe);
     if (shown.length > 1) return none('unsafe_page');
     const [password] = shown;
@@ -202,7 +204,7 @@ export async function loginStep(ask: LoginAsk): Promise<LoginRead> {
         { is: 'password', el: password },
       ];
     } else {
-      const usable = inputs.filter((e) => (isText(e) || isCode(e)) && !e.readOnly);
+      const usable = inputs.filter((e) => (isText(e) || isCode(e) || isBox(e)) && !e.readOnly);
       const single = usable.filter((e) => e.maxLength === 1 && isSafe(e));
       const codes = usable.filter((e) => isCode(e) && e.maxLength !== 1 && isSafe(e));
       if (single.length >= 4 && single.length <= 8) {
@@ -306,6 +308,15 @@ export async function loginStep(ask: LoginAsk): Promise<LoginRead> {
   } catch {
     return stop('unsafe_page');
   }
+  /**
+   * Chrome writes what stands in a field, and what a form has sent, into the file of its session, but not of a form with a
+   * field for a password. So a code goes as one.
+   */
+  const keepOutOfFiles = (): void => {
+    if (found.step !== 'code') return;
+    const type = Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'type');
+    for (const { el } of typed) type?.set?.call(el, 'password');
+  };
   // The page has heard of it and may have changed. Nothing is sent before all of it was looked at once more.
   for (let n = 0; ; n++) {
     let now: Found;
@@ -325,10 +336,12 @@ export async function loginStep(ask: LoginAsk): Promise<LoginRead> {
       typed.every(({ el, value }) => el.type !== 'password' || el.value === value);
     if (!isSame) return stop('unsafe_page');
     if (now.button === null) {
+      keepOutOfFiles();
       own(w.HTMLFormElement.prototype, 'requestSubmit', now.form);
       return { ...said, sent: true };
     }
     if (!now.button.disabled && now.button.getAttribute('aria-disabled') !== 'true') {
+      keepOutOfFiles();
       now.button.click();
       return { ...said, sent: true };
     }
