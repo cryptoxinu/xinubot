@@ -96,8 +96,9 @@ public final class Stage {
   @ObservationIgnored public let host: any StageHost
   public private(set) var signing: SigningItem?
   public var surface: SurfaceRoute?
-  /// A card opened as a sheet.
-  public var opened: CardId?
+  /// A card opened as a sheet, and the talk that a link named for it.
+  public private(set) var opened: CardId?
+  public private(set) var openedThread: ThreadId?
   /// A card opened as a page. The shell of the app takes it from here and gives it a place.
   public var page: CardId?
   public var link: LinkPrompt?
@@ -129,7 +130,7 @@ public final class Stage {
 
   /// The whole card, on a screen of its own.
   public func open(_ card: CardRecord) {
-    if catalog.load(card)?.opensAsPage == true { page = card.id } else { opened = card.id }
+    if catalog.load(card)?.opensAsPage == true { page = card.id } else { open(card.id) }
   }
 
   public func perform(_ effect: ActionEffect, card: CardRecord?) async {
@@ -165,7 +166,7 @@ public final class Stage {
       if let card, card.id == parameters["id"] ?? card.id {
         open(card)
       } else {
-        opened = parameters["id"]
+        open(parameters["id"])
       }
     case .open(let surface, let parameters):
       guard catalog.hasSurface(surface) else { return }
@@ -183,6 +184,11 @@ public final class Stage {
   }
 
   public func endSigning() { signing = nil }
+
+  /// A card as a sheet, or none.
+  public func open(_ card: CardId?, in thread: ThreadId? = nil) {
+    (opened, openedThread) = (card, thread)
+  }
 
   /// A link in text. It opens after the owner saw its whole address.
   public func follow(_ url: URL) {

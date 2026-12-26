@@ -10,6 +10,8 @@ import XinuSync
 struct OwnerBubble: View {
   let blocks: [MessageBlock]
   let stage: Stage
+  /// The Mac has it. Only then does it show what went to the vault.
+  var message: MessageRecord?
   var isWaiting = false
   /// Nothing stands below it then. The eye sees it in the pale bubble, and a listener hears it.
   var isSending = false
@@ -20,7 +22,7 @@ struct OwnerBubble: View {
         ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
           Group {
             switch block {
-            case .text(let text): Bubble(text.text, from: .owner)
+            case .text(let text): OwnerText(block: text, message: message, stage: stage)
             case .attachment(let file): AttachmentView(file: file, stage: stage)
             default: EmptyView()
             }
@@ -103,6 +105,14 @@ struct MessageView: View {
       if message.role == .bot {
         Button("Quote", systemImage: "text.quote") { quote(words) }
       }
+      if message.role == .owner, tap == nil, !words.isEmpty, !holdsSaved {
+        Button {
+          Task { await stage.perform(VaultAct.save(message.id), card: nil) }
+        } label: {
+          Label("Save this", systemImage: "lock")
+          Text("Moves this message to the vault.")
+        }
+      }
     }
     .accessibilityIdentifier("message.\(message.role.rawValue)")
   }
@@ -117,10 +127,20 @@ struct MessageView: View {
 
   @ViewBuilder private func words(of role: MessageRecord.Role) -> some View {
     switch role {
-    case .owner: OwnerBubble(blocks: message.blocks, stage: stage)
+    case .owner: OwnerBubble(blocks: message.blocks, stage: stage, message: message)
     case .bot: botBlocks
     case .peer: PeerNote(text: words)
     default: EventLine(Text(MarkedText.attributed(words)))
+    }
+  }
+
+  private var holdsSaved: Bool {
+    message.blocks.contains {
+      if case .text(let text) = $0 {
+        text.ranges?.contains { $0.kind == .vault } == true
+      } else {
+        false
+      }
     }
   }
 
@@ -212,7 +232,7 @@ struct WaitingMessage: View {
     switch item.state {
     case .queued, .sending: isLive ? nil : "Waiting to send"
     case .accepted: nil
-    case .expired: "Not sent"
+    case .expired, .kept: "Not sent"
     case .held: "From before you paired again"
     case .refused:
       item.maxBytes.map(Words.tooLong) ?? item.lastError.map(Words.refusal) ?? "Not taken"

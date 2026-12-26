@@ -14,6 +14,7 @@ struct InboxScreen: View {
   @State private var outbox: [CardId: OutboxItem] = [:]
   /// Said "Not now" to a moment ago. It goes out when the time to take it back is over.
   @State private var passed: [CardId: Task<Void, Never>] = [:]
+  @State private var isPausing = false
   @Environment(\.dismiss) private var dismiss
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var textSize
@@ -23,7 +24,18 @@ struct InboxScreen: View {
     TimelineView(.periodic(from: .now, by: 20)) { _ in
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 0) {
-          if cards.isEmpty, textSize.isAccessibilitySize {
+          if model.workspace.link == .paused { paused }
+          ForEach(newDevices, id: \.id) { device in
+            newDevice(device)
+            if device.id != newDevices.last?.id || !kept.isEmpty || !cards.isEmpty {
+              Hairline().padding(.horizontal, Space.page)
+            }
+          }
+          if !kept.isEmpty {
+            neverSent
+            if !cards.isEmpty { Hairline().padding(.horizontal, Space.page) }
+          }
+          if isQuiet, textSize.isAccessibilitySize {
             nothing.padding(.top, Space.l)
             if !model.earlier.isEmpty { earlier }
           }
@@ -31,14 +43,14 @@ struct InboxScreen: View {
             block(card)
             if card.id != cards.last?.id { Hairline().padding(.horizontal, Space.page) }
           }
-          if !cards.isEmpty, !model.earlier.isEmpty { earlier.padding(.top, Space.xl) }
+          if !isQuiet, !model.earlier.isEmpty { earlier.padding(.top, Space.xl) }
         }
         .padding(.top, -Space.s).padding(.bottom, Space.xxl)
       }
       .swipeActionsContainer()
     }
     .overlay {
-      if cards.isEmpty, !textSize.isAccessibilitySize {
+      if isQuiet, !textSize.isAccessibilitySize {
         VStack(spacing: 0) {
           nothing.padding(.bottom, model.earlier.isEmpty ? Size.emptyLift : Size.emptyLiftOverMore)
             .frame(maxHeight: .infinity)
@@ -52,11 +64,18 @@ struct InboxScreen: View {
           RoundButton("Back", "chevron.left", id: "header.back") { dismiss() }
         }
         TitlePill("Needs you")
+      } trailing: {
+        if model.workspace.link == .live {
+          RoundButton(isPausing ? "One moment" : "Pause everything", "pause", id: "inbox.pause") {
+            pause()
+          }
+          .disabled(isPausing)
+        }
       }
       .padding(.bottom, Space.tight)
     }
     .background(Tint.canvas)
-    .accessibilityIdentifier("inbox")
+    .accessibilityElement(children: .contain).accessibilityIdentifier("inbox")
     .task {
       for await items in model.workspace.store.observeOutbox() {
         outbox = Dictionary(
@@ -68,6 +87,32 @@ struct InboxScreen: View {
   }
 
   private var cards: [CardRecord] { model.needs }
+  private var newDevices: [DeviceRecord] { model.workspace.newDevices }
+  private var kept: [OutboxItem] { model.workspace.kept }
+  private var isQuiet: Bool { cards.isEmpty && newDevices.isEmpty && kept.isEmpty }
+
+  /// The page says "Paused" when the Mac says so, and not before. Without a connection there is no button: a tap that
+  /// waits would be a promise.
+  private func pause() {
+    isPausing = true
+    Task {
+      do { try await model.workspace.pause() } catch { stage.problem = Words.problem(error) }
+      isPausing = false
+    }
+  }
+
+  private var paused: some View {
+    VStack(alignment: .leading, spacing: Space.m) {
+      CardHead(
+        Text("Paused"), line: Text("Your bots do nothing until you let them work again."))
+      Pill("Let them work again", id: "inbox.resume") {
+        Task { await stage.perform(.sign(.owner(OwnerAsk.resume)), card: nil) }
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(Space.l).ground(.card).padding(.horizontal, Space.l).padding(.vertical, Space.m)
+    .accessibilityElement(children: .contain).accessibilityIdentifier("inbox.paused")
+  }
 
   /// It stands in the middle of the page, and at large letters in the list, where it can be scrolled.
   private var nothing: some View {
@@ -86,6 +131,41 @@ struct InboxScreen: View {
   }
 
   // MARK: One thing
+
+  /// No bot asks about it, so it is no card. The answer stands on the page of the devices.
+  private func newDevice(_ device: DeviceRecord) -> some View {
+    Button {
+      go(.device)
+    } label: {
+      ListRow(
+        Text(MarkedText.attributed(device.name)), line: Text("New device. Was this you?")
+      ) {
+        Tile(device.kind == .phone ? "iphone" : "display")
+      } end: {
+        if let time = model.workspace.arrival(of: device.id) {
+          Text(verbatim: Words.when(time, now: model.workspace.now()))
+        }
+      }
+    }
+    .buttonStyle(RowStyle())
+    .accessibilityElement(children: .combine).accessibilityIdentifier("inbox.newdevice")
+  }
+
+  private var neverSent: some View {
+    Button {
+      go(.kept)
+    } label: {
+      ListRow(
+        Text(kept.count == 1 ? "1 message was not sent" : "\(kept.count) messages were not sent"),
+        line: Text("You wrote it for the Mac before this one.")
+      ) {
+        Tile("tray")
+      } end: {
+      }
+    }
+    .buttonStyle(RowStyle())
+    .accessibilityElement(children: .combine).accessibilityIdentifier("inbox.kept")
+  }
 
   @ViewBuilder private func block(_ card: CardRecord) -> some View {
     let bot = model.face(of: card.threadId)
@@ -205,13 +285,17 @@ struct NeedText: View {
 
   var body: some View {
     // Where an act would go is never cut, however long the address is.
-    let isWhole = card.kind == CardKind.approval.rawValue
+    let isWhole = [CardKind.approval, .proposal].map(\.rawValue).contains(card.kind)
     VStack(alignment: .leading, spacing: 0) {
       Text(MarkedText.attributed(NeedWords.question(card))).exactly().font(Letters.lead)
         .foregroundStyle(Tint.ink).lineLimit(isWhole ? nil : 4)
       if let line = NeedWords.line(card) {
         Text(MarkedText.attributed(line)).exactly().font(Letters.second)
           .foregroundStyle(Tint.text2).lineLimit(isWhole ? nil : 2)
+      }
+      // Nobody says yes to a change that they did not see.
+      if case .proposal(let proposal) = card.body {
+        DiffView(diff: proposal.diff).padding(.top, Space.m)
       }
     }
     .multilineTextAlignment(.leading)

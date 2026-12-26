@@ -95,7 +95,7 @@ public struct CardStatus: Sendable, Equatable {
   public var isWaiting: Bool {
     switch outbox {
     case .queued, .sending, .accepted, .held: true
-    case .refused, .expired, nil: false
+    case .refused, .expired, .kept, nil: false
     }
   }
 }
@@ -172,6 +172,8 @@ public enum SigningRequest: Sendable {
   case decision(VerifiedApproval, ApprovalDecision)
   case renewal(CardRecord)
   case owner(OwnerBody)
+  /// Several amounts of money, each a request of its own, with one look at the face for all.
+  case limits([OwnerLimit])
   /// Prepare, verify, sign and decide.
   case draft(draftId: DraftId, rev: Int, target: SendTarget, text: String)
 }

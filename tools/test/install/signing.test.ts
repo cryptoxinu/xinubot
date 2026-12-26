@@ -46,14 +46,17 @@ test('release-signing: the names of the builder are secrets of the one job that 
   const source = readFileSync(join(ROOT, '.github/workflows/release-mac.yml'), 'utf8');
   // A variable stands in the public log as it is.
   assert.doesNotMatch(source, /\bvars\./);
-  const { jobs } = parse(source) as { jobs: Record<string, { needs?: string | string[] }> };
+  const { jobs } = parse(source) as Flow & { jobs: Record<string, { needs?: string | string[] }> };
   const naming = Object.entries(jobs).filter(([, job]) => /XINU_(TEAM|PREFIX)/.test(JSON.stringify(job)));
   assert.deepEqual(
     naming.map(([id]) => id),
     ['host_app'],
   );
-  // And nothing is signed before the app was asked the questions of memory.
+  // And nothing is signed before the app has come up in a trial and in a rescue, and was asked the questions of memory.
   assert.deepEqual(jobs['host_app']?.needs, ['host_app_build', 'host_app_questions']);
+  const asked = (jobs['host_app_questions']?.steps ?? []).map((s) => s.run ?? '').join('\n');
+  for (const what of ['update', 'memory'])
+    assert.ok(asked.includes(`node evals/${what}/built-app.ts "`), what);
 });
 
 test('release-signing: what an installed Xinu Host fetches is what the job lays at the tag', () => {
