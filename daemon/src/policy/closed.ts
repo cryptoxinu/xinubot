@@ -1,6 +1,7 @@
 import type { SignedEarlier } from '@xinu/proto';
 import { epochOf } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
+import { ASK_FIRST, ownKey } from './access-items.ts';
 import { allOf, earlierOf, isTold } from './earlier.ts';
 import { FIRST_BOT, heardFrom } from './host-view.ts';
 
@@ -18,8 +19,29 @@ function markClosed(t: Tx, kind: string, key: string): void {
   ).run([kind, key, epochOf(t)]);
 }
 
+/**
+ * Full access that a bot has by a choice of its own does not go to the next one of its name: in its place stands "Ask
+ * first", which needs no signature, so that nobody misses a rule there (R-536).
+ */
+function endOwnAccess(t: Tx, bot: string): void {
+  const [key, value] = [ownKey(bot), JSON.stringify(ASK_FIRST)];
+  const isWide =
+    t
+      .prepare(
+        "SELECT 1 AS n FROM policy_items WHERE kind = 'thing_setting' AND key = ? AND state = 'in_force' AND value <> ?",
+      )
+      .get([key, value]) !== undefined;
+  if (!isWide) return;
+  closeRule(t, 'thing_setting', key);
+  t.prepare(
+    `INSERT INTO policy_items (id, kind, key, value, state, created_at) VALUES ('ended:' || hex(randomblob(16)),
+       'thing_setting', ?, ?, 'in_force', (SELECT ifnull(max(created_at), 0) FROM policy_items))`,
+  ).run([key, value]);
+}
+
 /** The same for everything that the owner signed for a bot that goes, or that had the name of a new one. */
 export function closeBot(t: Tx, bot: string): void {
+  endOwnAccess(t, bot);
   const isOf = 'substr(key, 1, ?) = ?';
   const of = [bot.length + 1, `${bot}.`];
   const known = (table: string, more: string): boolean =>

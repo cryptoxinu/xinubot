@@ -142,6 +142,10 @@ public struct WaitingChanges: Decodable, Sendable, Equatable {
     public let label: String?
     public let access: String
     public let space: Slug
+    /// Who else may have it, as the Mac found it: `own`, `copied`, `shared` or `unknown`.
+    public let place: String?
+    /// The service that copies it. It is signed with the folder.
+    public let copiedBy: String?
   }
   public struct Change: Decodable, Sendable, Equatable, Identifiable {
     public let pendingId: String

@@ -1,8 +1,9 @@
-import type { HealthComponent, HealthResult, Json } from '@xinu/proto';
+import type { DeviceEnrolParams, HealthComponent, HealthResult, Json } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
 import type { HostProbe } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type {
+  EnrolAsked,
   HealthParts,
   HostStatus,
   IdentityKey,
@@ -69,6 +70,11 @@ function refused(host: Host, e: unknown, event: string, deviceId: string): false
   return false;
 }
 
+/** Without an approval key the id names the signing key; the helper stores no key then. */
+const enrolParams = ({ deviceId, keyId, owner, offer }: EnrolAsked): DeviceEnrolParams => ({
+  ...{ deviceId, keyId: keyId ?? keyIdOf(offer.signPub), owner, offer },
+});
+
 const pairingHost = (client: HostClient, host: Host): PairingHost => ({
   async confirm({ pairingId, request, deviceId, daemonPub }) {
     // The helper works the digits out itself, so ours are not sent.
@@ -82,14 +88,12 @@ const pairingHost = (client: HostClient, host: Host): PairingHost => ({
   async cancel(pairingId) {
     await client.call('system.pairing_cancel', { pairingId });
   },
-  async enrol({ deviceId, keyId, owner, offer }) {
-    // Without an approval key the id names the signing key; the helper stores no key then.
-    const id = keyId ?? keyIdOf(offer.signPub);
+  async enrol(asked) {
     try {
       // The gateway writes the proof with the row of the key, and the trust feed passes it on from there.
-      return (await client.call('system.device_enrol', { deviceId, keyId: id, owner, offer })).stored;
+      return (await client.call('system.device_enrol', enrolParams(asked))).stored;
     } catch (e) {
-      return refused(host, e, 'enrol.refused', deviceId);
+      return refused(host, e, 'enrol.refused', asked.deviceId);
     }
   },
   async forget(deviceId, keyIds) {
@@ -103,6 +107,7 @@ const linkHost = (client: HostClient): LinkHost => ({
   async admit(list) {
     await client.call('system.link_admit', list);
   },
+  dial: (asked) => client.call('system.link_dial', enrolParams(asked)),
 });
 
 /** The old key ends in any case, also where Xinu Host does not know the one that takes its place. */

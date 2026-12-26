@@ -118,6 +118,8 @@ public struct TableGrid: View {
   private let rows: [[String]]
   /// The last row adds up the others.
   private let hasSum: Bool
+  /// The columns that stand to the right: numbers under each other are easier to compare from there.
+  let numeric: Set<Int>
   @ScaledMetric(relativeTo: .callout) private var widest = Size.tableColumn
   @Environment(\.dynamicTypeSize) private var textSize
 
@@ -125,6 +127,7 @@ public struct TableGrid: View {
     let shown = limit.map { min(rows.count, $0 + 1) } ?? rows.count
     self.rows = Array(rows.prefix(shown))
     hasSum = shown == rows.count && Self.isSum(Array(rows.dropFirst()))
+    numeric = Self.numeric(self.rows)
   }
 
   /// The last row adds up the ones above it, in every column that holds numbers.
@@ -167,13 +170,13 @@ public struct TableGrid: View {
       ForEach(Array(rows.enumerated()).dropFirst(), id: \.offset) { index, row in
         if index > 1 { Hairline() }
         VStack(alignment: .leading, spacing: Space.xs) {
-          ForEach(Array(zip(rows[0], row).enumerated()), id: \.offset) { column, pair in
+          ForEach(Array(titled(row).enumerated()), id: \.offset) { column, pair in
             if column == 0 {
-              Text(Markdown.inline(pair.1)).font(Letters.detail.semibold)
-            } else if !pair.1.isEmpty {
+              Text(Markdown.inline(pair.value)).font(Letters.detail.semibold)
+            } else if !pair.value.isEmpty {
               VStack(alignment: .leading, spacing: 0) {
-                Text(Markdown.inline(pair.0)).font(Letters.small).foregroundStyle(Tint.text2)
-                Text(Markdown.inline(pair.1)).font(Letters.detail).monospacedDigit().exactly()
+                Text(Markdown.inline(pair.title)).font(Letters.small).foregroundStyle(Tint.text2)
+                Text(Markdown.inline(pair.value)).font(Letters.detail).monospacedDigit().exactly()
               }
             }
           }
@@ -196,7 +199,7 @@ public struct TableGrid: View {
           GridRow {
             ForEach(0..<width, id: \.self) { column in
               cell(column < row.count ? row[column] : "", index)
-                .gridColumnAlignment(isNumeric(column) ? .trailing : .leading)
+                .gridColumnAlignment(numeric.contains(column) ? .trailing : .leading)
                 // The first column takes what the others leave.
                 .frame(maxWidth: column == 0 ? .infinity : nil, alignment: .topLeading)
             }
@@ -210,13 +213,26 @@ public struct TableGrid: View {
 
   private static var edge: CGFloat { Space.s + 1 }
 
-  /// Numbers under each other are easier to compare from the right.
-  private func isNumeric(_ column: Int) -> Bool {
-    let cells = rows.dropFirst().compactMap { column < $0.count ? $0[column] : nil }
-    return !cells.isEmpty
-      && cells.allSatisfy { cell in
-        cell.contains(where: \.isNumber) && !cell.contains(where: \.isLetter)
+  /// Worked out once for a table, for it reads every cell.
+  private static func numeric(_ rows: [[String]]) -> Set<Int> {
+    var (all, words): (Set<Int>, Set<Int>) = ([], [])
+    for row in rows.dropFirst() {
+      for (column, cell) in row.enumerated() {
+        all.insert(column)
+        if !cell.contains(where: \.isNumber) || cell.contains(where: \.isLetter) {
+          words.insert(column)
+        }
       }
+    }
+    return all.subtracting(words)
+  }
+
+  /// Every value of a row with its title. A value beyond the titles is called by its column, so that none is lost.
+  func titled(_ row: [String]) -> [(title: String, value: String)] {
+    row.enumerated().map { column, value in
+      let title = rows.first.flatMap { column < $0.count ? $0[column] : nil } ?? ""
+      return (title.isEmpty ? "Column \(column + 1)" : title, value)
+    }
   }
 
   private func cell(_ text: String, _ row: Int) -> some View {
@@ -230,9 +246,9 @@ public struct TableGrid: View {
   }
 
   /// "Name: Oat milk, Price: 2.10", so that a listener needs no second look at the titles.
-  private func label(_ row: [String], _ index: Int) -> String {
-    guard index > 0, let titles = rows.first else { return row.joined(separator: ", ") }
-    return zip(titles, row).map { "\($0): \($1)" }.joined(separator: ", ")
+  func label(_ row: [String], _ index: Int) -> String {
+    guard index > 0 else { return row.joined(separator: ", ") }
+    return titled(row).map { "\($0.title): \($0.value)" }.joined(separator: ", ")
   }
 }
 

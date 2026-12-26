@@ -48,6 +48,8 @@ export interface FakeTransportOptions {
   endsAfterTurn?: boolean;
   /** Throw from the message stream (the stream breaks) right after the first turn's frames (LN-33). */
   throwsAfterTurn?: boolean;
+  /** Throw from the message stream before the `init` frame (the child dies at start-up): a raw read failure (BR8-5). */
+  throwsBeforeInit?: boolean;
   /** When set, write a transcript into the settings folder (unless persistSession:false) and a scratch file into the work folder (LN-10). */
   persistToDisk?: boolean;
 }
@@ -69,6 +71,7 @@ export class FakeSession implements SubscriptionSession {
   readonly #initHangs: boolean;
   readonly #endsAfterTurn: boolean;
   readonly #throwsAfterTurn: boolean;
+  readonly #throwsBeforeInit: boolean;
   #waiting: ((m: SdkUserMessage | null) => void) | null = null;
   readonly #inbox: (SdkUserMessage | null)[] = [];
 
@@ -82,6 +85,7 @@ export class FakeSession implements SubscriptionSession {
       initHangs?: boolean;
       endsAfterTurn?: boolean;
       throwsAfterTurn?: boolean;
+      throwsBeforeInit?: boolean;
       options?: TransportOptions;
       persistToDisk?: boolean;
     } = {},
@@ -94,6 +98,7 @@ export class FakeSession implements SubscriptionSession {
     this.#initHangs = o.initHangs ?? false;
     this.#endsAfterTurn = o.endsAfterTurn ?? false;
     this.#throwsAfterTurn = o.throwsAfterTurn ?? false;
+    this.#throwsBeforeInit = o.throwsBeforeInit ?? false;
     if (o.persistToDisk === true && o.options !== undefined) this.#persist(o.options);
   }
 
@@ -126,6 +131,8 @@ export class FakeSession implements SubscriptionSession {
     // The real program sends nothing until the first user message, and only then emits the init frame (LN-2).
     const first = await this.#nextPush();
     if (first === null) return;
+    // The child dies at start-up: the read throws before any `init` frame is seen (BR8-5).
+    if (this.#throwsBeforeInit) throw new Error('the subscription stream broke before init');
     for (const m of this.#preInit) yield m;
     if (this.#init !== null) yield this.#init;
     for (const m of await this.#onTurn(first)) yield m;
@@ -192,6 +199,7 @@ export class FakeTransport implements SubscriptionTransport {
   readonly #initHangs: boolean;
   readonly #endsAfterTurn: boolean;
   readonly #throwsAfterTurn: boolean;
+  readonly #throwsBeforeInit: boolean;
   readonly #persistToDisk: boolean;
 
   constructor(o: FakeTransportOptions) {
@@ -204,6 +212,7 @@ export class FakeTransport implements SubscriptionTransport {
     this.#initHangs = o.initHangs ?? false;
     this.#endsAfterTurn = o.endsAfterTurn ?? false;
     this.#throwsAfterTurn = o.throwsAfterTurn ?? false;
+    this.#throwsBeforeInit = o.throwsBeforeInit ?? false;
     this.#persistToDisk = o.persistToDisk ?? false;
   }
 
@@ -221,6 +230,7 @@ export class FakeTransport implements SubscriptionTransport {
       initHangs: this.#initHangs,
       endsAfterTurn: this.#endsAfterTurn,
       throwsAfterTurn: this.#throwsAfterTurn,
+      throwsBeforeInit: this.#throwsBeforeInit,
       options: o,
       persistToDisk: this.#persistToDisk,
     });

@@ -106,25 +106,47 @@ const takes = (t: TestContext, port: number): Promise<number | null> =>
 
 test('house.ends: a number that another program has is no failure: the next one is taken', async (t) => {
   // matter.js takes a free number for the one kind of address and wants the same for the other. On a busy computer it is
-  // gone now and then.
-  const [asked, taken]: [number[], number[]] = [[], []];
+  // gone now and then. Two are taken here for sure, and by chance some program has the next one as well.
+  const asked: { port: number; isFree: boolean }[] = [];
+  const taken: number[] = [];
   const r = await runningHouse(t, {
     dialer: (d) => ({
       ...d,
       async udp(to, o) {
-        if (to === 'home' && o?.family === 4) asked.push(o.port ?? 0);
-        const s = await d.udp(to, o);
-        if (to === 'home' && o?.family === 6 && taken.length < 2)
-          taken.push((await takes(t, s.port)) ?? s.port);
-        return s;
+        const told = (isFree: boolean): void => {
+          if (to === 'home' && o?.family === 4) asked.push({ port: o.port ?? 0, isFree });
+        };
+        for (;;) {
+          const s = await d.udp(to, o).catch((e: unknown) => {
+            told(false);
+            throw e;
+          });
+          told(true);
+          if (to !== 'home' || o?.family !== 6 || taken.length === 2) return s;
+          const port = await takes(t, s.port);
+          if (port !== null) {
+            taken.push(port);
+            return s;
+          }
+          // Another program has it, and may let it go before matter.js asks.
+          await s.close();
+        }
       },
     }),
   });
   const lamp = await r.house.lamp('Lamp');
   assert.equal((await r.ask('pair', { proof: { code: lamp.code } })).devices.length, 1);
   assert.equal(taken.length, 2);
-  assert.deepEqual(asked.slice(0, 2), taken);
-  assert.equal(asked.length, 3, 'the third number was free');
+  assert.deepEqual(
+    asked.slice(0, 2),
+    taken.map((port) => ({ port, isFree: false })),
+  );
+  // It goes on while a number is taken, and stays with the first one that is free.
+  assert.equal(
+    asked.findIndex((a) => a.isFree),
+    asked.length - 1,
+    JSON.stringify(asked),
+  );
 });
 
 test('house.ends: a device of the simulated house says of a taken number what matter.js can act on', async (t) => {

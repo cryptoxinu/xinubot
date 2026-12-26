@@ -6,7 +6,7 @@ import { FakeClock } from '../support/fake-clock.ts';
 import { lines } from './support/program.ts';
 import type { Ability, Value } from '../../src/house/model.ts';
 import { codeIs } from '../support/temp-store.ts';
-import { FABRIC, FakeDriver, HUB, NO_DIALER, fakeHouse, prt } from './support/fake-house.ts';
+import { FABRIC, FakeDriver, HUB, NO_DIALER, dev, fakeHouse, prt } from './support/fake-house.ts';
 
 const lamp = (d: FakeDriver): unknown =>
   d.has(1, { name: 'Big lamp', kind: 'light', told: { power: 'off', level: 40 } });
@@ -321,4 +321,29 @@ test('house.model: what comes and goes behind a bridge comes and goes here, and 
   assert.deepEqual([h.part(1)?.nameBy, h.part(1)?.leaveAlone], ['owner', true]);
   assert.equal(h.view().rooms.find((r) => r.id === h.part(1)?.room)?.name, 'Hall');
   assert.deepEqual(h.view().groups[0]?.members, [{ part: prt(1) }]);
+});
+
+test('house.state: an act whose row has the number of one that is gone waits for its own word', async (t) => {
+  const h = await fakeHouse(t, {
+    has: (d) => {
+      lamp(d);
+      d.has(2, { name: 'Desk lamp', kind: 'light', told: { power: 'off' } });
+    },
+  });
+  await h.house.ended(h.act(2, 'power', 'on'));
+  const gone = h.act(1, 'power', 'on');
+  assert.equal((await h.house.ended(gone))[0]?.result, 'confirmed');
+  h.store.tx((x) => h.house.forget(x, dev(1)));
+  h.driver.answers.set(prt(2), () => new Promise(() => undefined));
+  const next = h.act(2, 'power', 'off');
+  const [row] = next.rows;
+  assert.ok(row !== undefined);
+  assert.equal(row.id, gone.rows[0]?.id, 'the database gives the number out again');
+  await h.clock.advance(1_000);
+  assert.equal(h.house.acts.outcomeOf(row.id), null, 'it is still under way');
+  await h.clock.advance(2_000);
+  assert.deepEqual(
+    (await h.house.ended(next)).map((o) => [o.part, o.result]),
+    [[prt(2), 'no_answer']],
+  );
 });

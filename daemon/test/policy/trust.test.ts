@@ -102,10 +102,10 @@ test('trust.feed', async (t) => {
       for (const x of [helper, n, late]) {
         const heard = all(x.heard);
         assert.ok(heard.includes(`vouched ${p.phone.deviceId}`), x.machine);
-        assert.ok(
-          heard.lastIndexOf(`vouched ${laptop.deviceId}`) > heard.lastIndexOf(`enrol ${next.keyId}`),
-          `${x.machine}: ${heard.join('; ')}`,
-        );
+        const enrolled = heard.lastIndexOf(`enrol ${next.keyId}`);
+        const told = `${x.machine}: ${heard.join('; ')}`;
+        assert.ok(enrolled >= 0, told);
+        assert.ok(heard.lastIndexOf(`vouched ${laptop.deviceId}`) > enrolled, told);
       }
     },
   );

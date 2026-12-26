@@ -82,7 +82,11 @@ import XinuVerify
   @Test func aMacWithoutTheProofGetsANewDevice() async throws {
     defer { clean() }
     let phone = try await pairedWithWork()
-    let old = try #require(phone.identity)
+    var old = try #require(phone.identity)
+    // How far the log of the first Mac was read, and that something in it was not right.
+    (old.auditN, old.auditHash, old.auditEpoch) = (900, "of the first Mac", 1)
+    (old.auditNote, old.knownDevices) = (.changed, [old.deviceId])
+    phone.identities.save(.paired(old))
     let oldKey = try phone.vault.signers(old.keys).device.keyId
     // Another one was restored there, and it knows other devices.
     let stranger = FakeDaemon(host: "c.example.net")
@@ -95,6 +99,7 @@ import XinuVerify
     #expect(await other.seen.map(\.path) == ["/pair/successor"])
     #expect(await other.seen.allSatisfy { $0.device.isEmpty })
     #expect(phone.identity == old)
+    #expect(pairing.waiting == 2 && pairing.unsent == 1, "what unpairing would take along")
 
     await pairing.goOnAsNewDevice()
     await pairing.answer(match: true)
@@ -107,9 +112,12 @@ import XinuVerify
     #expect(await other.rePairs.isEmpty)
     let new = try #require(phone.identity)
     #expect(try phone.vault.signers(new.keys).device.keyId != oldKey)
-    #expect(new.auditN == nil && new.knownDevices?.contains(old.deviceId) != true)
+    // It may have looked into the log of the new one already.
+    #expect(new.auditN != 900 && new.auditHash != old.auditHash && new.auditNote == nil)
+    #expect(new.knownDevices?.contains(old.deviceId) != true)
     #expect(await other.ledgers.allSatisfy(\.isEmpty))
     try await eventually("the words are kept") { workspace.kept.count == 3 }
+    #expect(await workspace.former.unsent() == 3, "unpairing would take them along")
     let words = workspace.kept.flatMap(\.blocks).compactMap {
       if case .text(let text) = $0 { text.text } else { nil }
     }
@@ -351,7 +359,7 @@ import XinuVerify
   @Test func unpairingLeavesNothing() async throws {
     defer { clean() }
     let phone = try await pairedWithWork()
-    guard case .open(let workspace) = phone.client.phase else { return }
+    let workspace = try opened(phone.client)
     phone.notifier.show(Notice(id: "canary", title: "Plans", body: "canary"))
     phone.notifier.setBadge(3)
     let copy = try workspace.store.viewerCopy(Data("canary".utf8), named: "c.txt")
@@ -366,7 +374,7 @@ import XinuVerify
   @Test func lateWordsOfTheOldMacChangeNothing() async throws {
     defer { clean() }
     let phone = try await pairedWithWork()
-    guard case .open(let old) = phone.client.phase else { return }
+    let old = try opened(phone.client)
     await phone.client.wipe()
     let second = try await phone.pair(.first, other)
     await old.engine.onRevoked()
@@ -548,13 +556,13 @@ import XinuVerify
   @Test func aRestoredMacGetsNothing() async throws {
     defer { clean() }
     let phone = try await pairedWithWork()
-    guard case .open(let workspace) = phone.client.phase else { return }
+    let workspace = try opened(phone.client)
     // The same address, another key.
     phone.hosts.withLock { $0["a.example.net"] = other }
     let again = phone.relaunched()
     await workspace.close()
     await again.client.start()
-    guard case .open(let locked) = again.client.phase else { return }
+    let locked = try opened(again.client)
     try await eventually("the person is told") { locked.link == .notVerified }
     #expect(await other.seen.isEmpty)
     #expect(try await locked.store.outbox().count == 2)

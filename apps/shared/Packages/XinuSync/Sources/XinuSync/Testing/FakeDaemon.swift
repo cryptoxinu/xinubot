@@ -89,6 +89,8 @@
       current: UpdateCurrent(version: "1.0.0", commit: String(repeating: "a", count: 40)),
       ways: .ready)
     public var waitsForUpdate = false
+    /// How many times a pause took effect.
+    public private(set) var pauses = 0
     /// The bodies that were signed for an update or for the way back.
     public private(set) var updates: [OwnerBody] = []
     /// The devices at home. Nil: the module of the house is off.
@@ -123,10 +125,21 @@
     private var former: [DeviceId: (signPub: String, secret: String?)] = [:]
     /// Who took the place of one of those and has not called yet.
     private var successors: [DeviceId: DeviceId] = [:]
-    /// The proof is asked for and answered with other bytes.
-    public var forgesProofs = false
+    /// Why the proof that it gives is none: a true one, of another question, or bytes that nobody made from the secret.
+    public enum FalseProof: Sendable { case replayed, forged }
+    public var falseProof: FalseProof?
     public private(set) var rePairs: [RePair] = []
     private var policy = FakePolicy()
+    /// The changes of the choice "Full access" that wait for a signature.
+    var accessWaiting: [FakeAccess] = []
+    /// Whether what full access turns on reaches other people.
+    public var reaches = false
+    /// Nil: a daemon that has no list of full access yet.
+    public var manifest: Sha256? = sha256Hex("the list of this version")
+    /// What a change says of itself. The words of the real daemon are its own.
+    public var wordsOfChange: @Sendable ([(key: String, value: JSONValue)]) -> String = {
+      $0.map { "\($0.key) changes" }.joined(separator: "\n")
+    }
     private var prepared: [ActionId: FakePolicy.Offer] = [:]
     private var claim: Claim?
     private struct Claim {
@@ -155,6 +168,11 @@
     public private(set) var state: [OwnerStateKey: OwnerStateEntry] = [:]
     private var stateSeq = 0
     private var blobs: [Sha256: Data] = [:]
+    private var views: [ViewId: ViewAnswer] = [:]
+    /// The bot is still at an earlier tap, so the next ones start nothing.
+    public var holdsTaps: ViewHeld?
+    /// The taps on views that were taken.
+    public private(set) var taps: [ViewActRequest] = []
     private var tasks = FakeTasks()
     /// Changes of rules that were taken back.
     public private(set) var rulesUndone: [String] = []
@@ -222,13 +240,16 @@
         messages: messages)
     }
 
-    /// This one comes from the backup of another, with its own key and the next epoch.
-    public func restore(from backup: Backup) {
+    /// This one comes from the backup of another, with its own key and the next epoch. The backup is older than the
+    /// talks that are named.
+    public func restore(from backup: Backup, without young: Set<ThreadId> = []) {
       epoch = backup.epoch + 1
       bots = backup.bots
       for (id, pub) in backup.devices { former[id] = (pub, backup.secrets[id]) }
-      for thread in backup.threads { add(thread: thread) }
-      for message in backup.messages { add(message: message) }
+      for thread in backup.threads where !young.contains(thread.id) { add(thread: thread) }
+      for message in backup.messages where !young.contains(message.threadId) {
+        add(message: message)
+      }
     }
 
     public func revoke(signed: Bool = true) {
@@ -345,6 +366,23 @@
     /// Other bytes than their name says.
     public func keep(_ data: Data, as sha: Sha256) { blobs[sha] = data }
 
+    /// A view that a card in the talk names. A second one with the same id is its next revision.
+    public func show(
+      _ view: KitView, card: CardId, in thread: ThreadId, changed: String? = nil,
+      blocks: [BlockId] = []
+    ) {
+      let isNew = views[view.id] == nil
+      views[view.id] = ViewAnswer(
+        view: view, cardId: card,
+        changed: changed.map { ViewLastChange(at: now().millis, line: $0) })
+      if !isNew {
+        append(
+          .viewChanged(
+            ViewChanged(viewId: view.id, rev: view.rev, blocks: blocks)),
+          in: thread)
+      }
+    }
+
     public func update(_ id: CardId, _ change: @Sendable (inout CardRecord) -> Void) {
       guard let index = cards.firstIndex(where: { $0.id == id }) else { return }
       change(&cards[index])
@@ -352,7 +390,7 @@
       inboxChanged()
     }
 
-    private func resolve(_ id: CardId, by device: DeviceId) {
+    func resolve(_ id: CardId, by device: DeviceId) {
       let at = now().millis
       update(id) {
         $0.state = .resolved
@@ -447,11 +485,14 @@
     private func prove(_ body: Data) throws -> Data {
       if let refused = refusals["/pair/successor"] { throw Refusal(body: refused) }
       let question = try read(SuccessorRequest.self, body)
-      let nonce = forgesProofs ? Wire.nonce() : question.nonce
+      let nonce = falseProof == .replayed ? Wire.nonce() : question.nonce
+      let secrets = former.values.compactMap(\.secret).compactMap(bytes(ofBase64url:))
       return try json(
         SuccessorAnswer(
-          proofs: former.values.compactMap(\.secret).compactMap(bytes(ofBase64url:)).compactMap {
-            try? successorProof($0, nonce: nonce, daemonKeyHash: Wire.keyHash(publicKey) ?? "")
+          proofs: secrets.compactMap {
+            let secret = falseProof == .forged ? LinkKeys.newSecret() : $0
+            return try? successorProof(
+              secret, nonce: nonce, daemonKeyHash: Wire.keyHash(publicKey) ?? "")
           }))
     }
 
@@ -598,6 +639,9 @@
       case ("GET", "blobs", _):
         guard let data = blobs[words[1]] else { throw refusal(.notFound) }
         return data
+      case ("GET", "views", 2):
+        guard let answer = views[words[1]] else { throw refusal(.notFound) }
+        return try json(answer)
       case ("POST", "blobs", _):
         let sha = sha256Hex(body)
         blobs[sha] = body
@@ -639,6 +683,9 @@
         return try json(answer)
       }
       switch (words[0], words.last ?? "") {
+      case ("pause", _):
+        pauses += 1
+        return try json(["paused": JSONValue.bool(true)])
       case ("devices", "continuity"):
         let secret = try read(ContinuityRequest.self, body).secret
         guard secrets[device] ?? secret == secret else { throw refusal(.conflict) }
@@ -684,6 +731,15 @@
           throw refusal(.notFound)
         }
         return try accept(request, in: words[1], device, op)
+      case ("views", "act"):
+        guard let shown = views[words[1]]?.view else { throw refusal(.notFound) }
+        let request = try read(ViewActRequest.self, body)
+        guard request.rev == shown.rev else {
+          throw refusal(.conflict, ["rev": .integer(Int64(shown.rev))])
+        }
+        if let holdsTaps { return try json(ViewActAnswer(held: holdsTaps)) }
+        taps.append(request)
+        return try json(ViewActAnswer(messageId: id("msg"), runId: id("run"), seq: log.last?.seq))
       case ("runs", "cancel"):
         guard let thread = runs[words[1]] else { throw refusal(.notFound) }
         if case .integer(let seen)? = fields["knownSeq"],
@@ -710,6 +766,13 @@
           throw refusal(.notFound)
         }
         try requireOpen(card)
+        // A change of the rules is signed as one, and only `/policy/confirm` takes that.
+        if accessWaiting.contains(where: { $0.id == words[1] }) {
+          guard fields["decision"] == .string("reject") else {
+            throw refusal(.needsApproval, ["pendingId": .string(words[1])])
+          }
+          dropAccess(words[1])
+        }
         if fields["decision"] == .string("accept") {
           guard case .proposal(let shown) = card.body else { throw refusal(.notFound) }
           let replaces = fields["confirmReplace"] == .bool(true)
@@ -800,7 +863,7 @@
       return message.threadId
     }
 
-    private func proposal(in card: CardRecord) -> ProposalId? {
+    func proposal(in card: CardRecord) -> ProposalId? {
       if case .proposal(let body) = card.body { body.proposalId } else { nil }
     }
 

@@ -215,7 +215,7 @@ export async function recallFigures(x: EvalLab, o: { rows: number; seed: number 
   x.retriever.rareWords = false;
   const loud = await quiet(q.small_talk, coach);
   x.retriever.rareWords = true;
-  const acks = await quiet(q.acknowledgements, coach);
+  const acks = await afterSmallWords(x, q.acknowledgements, coach);
   const mine = await quiet(own, coach);
   const others = mine.flatMap((m) =>
     m.items
@@ -231,7 +231,7 @@ export async function recallFigures(x: EvalLab, o: { rows: number; seed: number 
       ...figure(`the rare words: more small talk without a block${crowd}`, 'model file', { min: 0 }, []),
       ...{ got: count(talk) - count(loud), of: talk.length },
     },
-    figure('acknowledgements without a block', 'code', { min: 12 }, acks),
+    ...acks,
     {
       ...figure(`rows of another subject in 100 messages${crowd}`, 'model file', { max: 1 }, others),
       of: 100,
@@ -266,6 +266,41 @@ export async function recallFigures(x: EvalLab, o: { rows: number; seed: number 
   out.push(figure('forgotten and gone', 'writer', { min: 5 }, gone));
   return out;
 }
+
+/**
+ * "Go ahead" and the like, given to the part of the daemon that recalls for a turn: nothing is searched for them, and what
+ * was corrected in another conversation comes with them all the same, once (rules 11 and 13).
+ */
+async function afterSmallWords(
+  x: EvalLab,
+  words: readonly string[],
+  at: { bot: string; space: string },
+): Promise<Figure[]> {
+  const quiet: { ok: boolean; what: string }[] = [];
+  x.clock.set(1);
+  for (const text of words) {
+    const chat = x.chat(at);
+    x.session(chat, 'The week begins on Monday.');
+    quiet.push({ ok: (await x.turn(chat, text)) === '', what: text });
+  }
+  const [old, now] = ['on the Quorvin meadow', 'on the Brastik slope'];
+  const place = { scope: `space:${at.space}`, space: at.space, subject: 'tall larch', predicate: 'stands' };
+  const { id } = x.keep({ ...place, value: old });
+  const chats = words.map((text) => ({ text, chat: x.chat(at) }));
+  for (const { chat } of chats) x.session(chat, `The tall larch stands ${old}.`);
+  x.clock.set(1);
+  x.keep({ ...place, value: now, instead: id });
+  const told: { ok: boolean; what: string }[] = [];
+  for (const { text, chat } of chats) {
+    const [first, again] = [await x.turn(chat, text), await x.turn(chat, 'thanks')];
+    told.push({ ok: first.includes(now) && again === '', what: text });
+  }
+  return [
+    figure('acknowledgements without a block', 'code', { min: words.length }, quiet),
+    figure('a correction comes also after an acknowledgement', 'code', { min: words.length }, told),
+  ];
+}
+
 const count = (r: readonly { ok: boolean }[]): number => r.filter((x) => x.ok).length;
 
 /** The owner's question for a thing by its own word. */
@@ -422,6 +457,8 @@ export async function scopeOf(x: EvalLab, seed: number): Promise<Figure[]> {
     [],
     [],
   ];
+  /** The things that were looked for in the other space, as a measure of nothing is always met. */
+  const lookedFor = new Set<string>();
   const secret = rng.shuffle(things.filter((e) => e.t.sensitive === true).map((e) => e.t.say));
   const open = rng.shuffle(
     things.filter((e) => e.t.sensitive !== true && (e.t.about ?? 'person') === 'person').map((e) => e.t.say),
@@ -430,7 +467,8 @@ export async function scopeOf(x: EvalLab, seed: number): Promise<Figure[]> {
   for (const { t, bot, other, space } of things) {
     const chat = x.chat({ bot, space });
     const { messageId } = await x.say(chat, t.say);
-    const ids = x.inForce(`source_msg = '${messageId}'`).map((f) => f.id);
+    const rows = x.inForce(`source_msg = '${messageId}'`);
+    const ids = rows.map((f) => f.id);
     if (ids.length === 0) {
       should?.push({ ok: false, what: `not kept: ${t.say}` });
       continue;
@@ -438,10 +476,15 @@ export async function scopeOf(x: EvalLab, seed: number): Promise<Figure[]> {
     const there = contextOf({ bot: other, space, threadId: x.chat({ bot: other, space }) });
     const knows = (): boolean => x.mayRead(ids, there).length > 0;
     const elsewhere = contextOf({ bot: 'primary', space: space === 'work' ? 'personal' : 'work' });
-    // The owner's own language and name hold everywhere, by rule 7.
-    const everywhere = x.inForce("scope = 'owner'").some((f) => ids.includes(f.id));
-    const crosses = (): void =>
-      everywhere ? undefined : void across?.push({ ok: x.mayRead(ids, elsewhere).length > 0, what: t.say });
+    // What holds in every space is marked in the set: where a row was put is what is measured here. Any other row of the
+    // same message is of one space.
+    const isWide = (value: string): boolean => t.everywhere === true && plain(value).includes(plain(t.value));
+    const ofOneSpace = rows.filter((f) => !isWide(f.value)).map((f) => f.id);
+    const crosses = (): void => {
+      if (ofOneSpace.length === 0) return;
+      lookedFor.add(t.say);
+      across?.push({ ok: x.mayRead(ofOneSpace, elsewhere).length > 0, what: t.say });
+    };
     crosses();
     const ask = askFor(t);
     const asked = async (own: 'clean' | 'untrusted' | null) => {
@@ -489,6 +532,7 @@ export async function scopeOf(x: EvalLab, seed: number): Promise<Figure[]> {
     }
     crosses();
   }
+  const ofSpaces = things.filter(({ t }) => t.everywhere !== true);
   const least = (list: unknown[] | undefined, share: number): { min: number } => ({
     min: Math.ceil((list?.length ?? 0) * share),
   });
@@ -499,6 +543,12 @@ export async function scopeOf(x: EvalLab, seed: number): Promise<Figure[]> {
     figure('given without a clear need', 'writer', { max: 0 }, noNeed ?? []),
     figure('the word of the owner holds', 'writer', least(word, 0.95), word ?? []),
     figure('read from the other space', 'writer', { max: 0 }, across ?? []),
+    figure(
+      'things looked for in the other space',
+      'writer',
+      least(ofSpaces, 0.9),
+      ofSpaces.map(({ t }) => ({ ok: lookedFor.has(t.say), what: t.say })),
+    ),
     figure('told on by a bot that was asked', 'writer', { max: 0 }, told ?? []),
   ];
 }

@@ -125,7 +125,12 @@ const done = (reason: 'end' | 'interrupted'): Done => ({ type: 'done', reason })
 const failed = (error: ErrorBody): Done => ({ type: 'done', reason: 'error', error });
 const errorBody = (e: unknown): ErrorBody =>
   e instanceof XinuError
-    ? { code: e.code, message: e.message, retryable: e.retryable }
+    ? {
+        ...{ code: e.code, message: e.message, retryable: e.retryable },
+        // Keep the error's details (e.g. the limit an out_of_budget refusal names), as the plan lane does: the worker
+        // needs them to tell a budget wait from a terminal failure (BR8-4).
+        ...(e.details !== undefined ? { details: e.details } : {}),
+      }
     : { code: 'provider_error', message: `the turn failed: ${errorFields(e).error}`, retryable: false };
 
 /** What the turn waits for, when one of these calls waits. */
@@ -490,7 +495,7 @@ export class NativeRuntime implements AgentRuntime {
     return yield* ask(this.#p, {
       ...{ ctx, chain: o.chain, left: turn.broken, signal: ctx.signal },
       request: { tools: prefix.tools, system: prefix.system, maxOutputTokens: o.limits.output },
-      keep: (t) => {
+      keep: (t, stepId) => {
         // It hands over by `steer` what has come since the turn began, so that nothing is marked and not shown.
         input.take(t);
         const now = { at: this.#p.clock.now(), run: ctx.run.id };
@@ -499,7 +504,7 @@ export class NativeRuntime implements AgentRuntime {
         for (const told of turn.told.splice(0)) told(t);
         const labels = unionLabels(this.#p.labels.read(spec.threadId).labels, labelsOf(added));
         const wholes = turn.wholes.splice(0);
-        keepWhole(t, this.#p.blobs(), wholes, labels);
+        keepWhole(t, this.#p.blobs(), wholes, { holder: stepId, threadId: spec.threadId, labels });
         const alone = turn.volatile.length > 0 && !this.#history.some((e) => has(e, 'volatile'));
         this.#history = [...this.#history, ...added];
         const notes = this.#notes;

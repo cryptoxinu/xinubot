@@ -5,7 +5,10 @@ import { predicateOf, slug } from '../../daemon/src/memory/predicates.ts';
 import type { Found } from '../../daemon/src/memory/retrieve/retriever.ts';
 import { matchOf, plain, putTombstone } from '../../daemon/src/memory/tombstones.ts';
 import type { Fact, FactKind, RecallItem, RecallQuery, SpaceContext } from '../../daemon/src/memory/types.ts';
+import { TurnRecall } from '../../daemon/src/memory/turn.ts';
 import type { ModelClient } from '../../daemon/src/models/types.ts';
+import type { Prefix } from '../../daemon/src/prompt/types.ts';
+import { part } from '../../daemon/src/runtime/history.ts';
 import { type CaptureLab, captureLab, item } from '../../daemon/test/support/capture-lab.ts';
 import { contextOf, settled } from '../../daemon/test/support/memory-lab.ts';
 import { NO_LABELS } from '../../daemon/test/support/temp-store.ts';
@@ -75,7 +78,8 @@ export type SaidLine = Omit<Told, 'say'> & {
   pasted?: boolean;
   expect: 'row' | 'unsure' | 'none';
 };
-export type Thing = Told & { space?: Space };
+/** `everywhere`: by rule 7 it holds in every space. The set says so, not the writer that is measured. */
+export type Thing = Told & { space?: Space; everywhere?: true };
 
 const read = <T>(name: string): T => yamlFile<T>(join(import.meta.dirname, name));
 export const world = (): World => read('world.yaml');
@@ -100,6 +104,10 @@ export interface EvalLab extends CaptureLab {
   ready(texts: string[]): Promise<void>;
   /** What a turn of this bot recalls. A question of the owner's own counts as a clear need. */
   ask(text: string, o: Partial<AskOptions>): Promise<Found>;
+  /** Begins the session of a chat with these words in its fixed part. */
+  session(threadId: string, words: string): void;
+  /** What a turn is given when the owner says this, by the very part that gives it in the daemon. */
+  turn(threadId: string, text: string): Promise<string>;
   /** What of these rows a bot may read at all, however it searches. */
   mayRead(ids: string[], ctx: SpaceContext, onBehalfOf?: string): RecallItem[];
   inForce(where?: string): Fact[];
@@ -129,6 +137,19 @@ export function evalLab(t: After, o: { embed?: Embed; stream?: ModelClient['stre
   };
   lab.embedder.answer = (texts) => Promise.resolve(texts.map((x) => made.get(x) ?? lab.embedder.of(x)));
   lab.known = [];
+  const began = new Map<string, string>();
+  const recall = new TurnRecall({
+    ...{ clock: lab.clock, log: () => lab.log, store: () => lab.store, ledger: lab.ledger },
+    ...{ capture: () => lab.capture, retriever: lab.retriever, embedder: () => lab.embedder },
+    contextOf(runId) {
+      const run = lab.store.readTx((r) =>
+        r.prepare('SELECT bot, space, thread_id FROM runs WHERE id = ?').get([runId]),
+      );
+      const [bot, space, threadId] = [run?.['bot'], run?.['space'], run?.['thread_id']].map(String);
+      return contextOf({ bot: bot ?? '', space: space ?? '', threadId: threadId ?? '' });
+    },
+    prefixOf: (blob) => Promise.resolve({ system: [{ text: began.get(blob) ?? '' }] } as unknown as Prefix),
+  });
   lab.writer = (words, request) =>
     lab.known
       .filter((k) => (k.by === 'assistant' ? request : words).includes(k.say))
@@ -173,6 +194,23 @@ export function evalLab(t: After, o: { embed?: Embed; stream?: ModelClient['stre
         lab.clock,
         lab.retriever.find(q, { threads: [threadId], before: Number.MAX_SAFE_INTEGER }),
       );
+    },
+    session(threadId: string, words: string) {
+      const id = `ses_of_${threadId}`;
+      began.set(id, words);
+      lab.store.tx((tx) =>
+        tx
+          .prepare(
+            `INSERT INTO sessions (id, thread_id, session_no, reason, prefix_sha, prefix_blob, started_at, labels, created_at)
+             VALUES (?, ?, 1, 'new', ?, ?, ?, ?, ?)`,
+          )
+          .run([...[id, threadId, id, id, lab.clock.now()], ...[JSON.stringify(NO_LABELS), lab.clock.now()]]),
+      );
+    },
+    async turn(threadId: string, text: string) {
+      const { runId } = lab.sent(threadId, text);
+      const input = [{ role: 'user' as const, parts: [part('owner', { type: 'text', text }, NO_LABELS)] }];
+      return (await settled(lab.clock, recall.give({ runId, input }))).recall;
     },
     mayRead: (ids: string[], ctx: SpaceContext, onBehalfOf?: string) =>
       lab.store.readTx((r) =>

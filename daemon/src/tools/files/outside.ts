@@ -1,59 +1,127 @@
-import { statSync } from 'node:fs';
-import type { Effect } from '@xinu/proto';
-import { XinuError } from '../../errors.ts';
-import type { Resolved } from '../paths/guard.ts';
-import { pathError } from '../paths/open.ts';
-import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
-import { placeAttachments } from './attachments.ts';
-import { type FileParts, bytes, isFree, readable, textAt } from './parts.ts';
-import { isDigest } from './read.ts';
+import { execFile } from 'node:child_process';
+import { dirname } from 'node:path';
+import type { Clock } from '../../ports.ts';
+import type { Store } from '../../store/index.ts';
+import { folded } from '../paths/sensitive.ts';
+import { sha256 } from './hash.ts';
 
-/** A read is free in the workspace and in the folders of the owner; anywhere else the owner is asked about it once. */
-export function readEffect(p: FileParts, path: string, runId: string): Effect {
-  if (isDigest(path)) return 'read';
-  try {
-    return isFree(p.guard.resolve(path, runId)) ? 'read' : 'external_effect';
-  } catch {
-    return 'external_effect'; // the facts say what is wrong with it, and nobody is asked
-  }
-}
+/** Whether macOS marked any of these as brought from outside: them alone, or all that lies in them with `whole`. */
+export type Quarantined = (paths: readonly string[], whole: boolean) => Promise<boolean>;
 
-/** What a call may look at. For a path in no folder it must be the one that the owner was asked about. */
-export async function lookAt(p: FileParts, path: string, ctx: ToolContext): Promise<Resolved> {
-  await placeAttachments(p, ctx);
-  const at = readable(p, path, ctx.runId);
-  if (!isFree(at) && ctx.approved?.target['path'] !== at.real)
-    throw new XinuError('policy_blocked', `${path} is in no folder that the owner has opened`);
-  return at;
-}
+const FIND = '/usr/bin/find';
+const MOST_MS = 3_000;
+/** So many paths go to one call: a command line has a greatest length. */
+const BATCH = 200;
 
-/** What the owner is asked about. `says`: the words before the path. */
-export async function readFacts(
-  p: FileParts,
-  { path, says }: { path: string; says: string },
-  ctx: ToolContext,
-): Promise<ActionFacts> {
-  const none = { subject: null, risks: [], account: null, machine: 'host' };
-  if (isDigest(path)) return { ...none, target: { file: path }, payload: bytes('') };
-  await placeAttachments(p, ctx);
-  const at = readable(p, path, ctx.runId);
-  try {
-    statSync(at.real);
-  } catch (e) {
-    throw pathError(e, path);
-  }
-  // Without a subject: a grant can name a folder that the owner chose and nothing else on the Mac.
-  return { ...none, target: { path: at.real }, payload: bytes(`${says}: ${at.real}`) };
-}
-
-/** A read that failed has changed nothing, also one that the owner had to allow. */
-export async function readOnce(ctx: ToolContext, read: () => Promise<ToolResult>): Promise<ToolResult> {
-  if (ctx.key === undefined) return read();
-  const done = await read().catch((e: unknown): ToolResult => {
-    const text = e instanceof XinuError ? `${e.code}: ${e.message}` : 'tool_failed: it could not be read';
-    return { content: [{ type: 'text', text }], origin: 'system', isError: true, applied: false };
+/** What browsers, mail and messengers leave on a file that they saved. When nobody can say it, it came from outside. */
+export const macQuarantine: Quarantined = async (paths, whole) => {
+  for (let at = 0; at < paths.length; at += BATCH)
+    if (await isMarked(paths.slice(at, at + BATCH), whole)) return true;
+  return false;
+};
+const isMarked = (paths: readonly string[], whole: boolean): Promise<boolean> =>
+  new Promise((resolve) => {
+    const depth = whole ? [] : ['-maxdepth', '0'];
+    // The paths are absolute, so none can be an option.
+    const args = [...paths, ...depth, '-xattrname', 'com.apple.quarantine', '-print', '-quit'];
+    execFile(FIND, args, { env: {}, timeout: MOST_MS }, (e, out) => resolve(e !== null || out !== ''));
   });
-  if (done.isError === true || done.notYet !== undefined) return { ...done, applied: false };
-  const ref = { path: textAt(ctx.approved?.target ?? {}, 'path') };
-  return { ...done, receipt: { level: 'read_back', ref, at: ctx.clock.now() } };
+
+const DOWNLOADS = /^\/users\/[^/]+\/downloads(?:\/|$)/;
+/** Whether it lies in somebody's folder for downloads. */
+export const isDownload = (path: string): boolean => DOWNLOADS.test(`${folded(path)}/`);
+/** Whether somebody's folder for downloads can lie in it. */
+const holdsDownloads = (path: string): boolean =>
+  isDownload(path) || /^\/(?:users(?:\/[^/]+)?)?$/.test(folded(path));
+
+const placeOf = (path: string): string => sha256(Buffer.from(folded(path)));
+/** The digests of all the folders that a file lies in. */
+function foldersOf(path: string): string[] {
+  const up = dirname(path);
+  return up === path ? [] : [placeOf(up), ...foldersOf(up)];
+}
+/** A file that came from outside, at its place in a folder of the owner. */
+export interface Brought {
+  path: string;
+  folderId: string;
+  sha256: string;
+}
+
+/**
+ * Which files in the folders of the owner hold text from outside (R-535): what macOS marked, what lies in Downloads, and
+ * what a bot saved there out of the web, a mail or an attachment. It is known by its place or by its bytes.
+ */
+export class OutsideFiles {
+  readonly #store: () => Store;
+  readonly #clock: Clock;
+  readonly #quarantined: Quarantined;
+
+  constructor(o: { store: () => Store; clock: Clock; quarantined: Quarantined }) {
+    this.#store = o.store;
+    this.#clock = o.clock;
+    this.#quarantined = o.quarantined;
+  }
+
+  /** Whether any of these files came from outside. `digests`: of what was read of them. */
+  async anyOf(paths: readonly string[], digests: readonly string[] = []): Promise<boolean> {
+    if (paths.length === 0) return false;
+    if (paths.some(isDownload)) return true;
+    const row = this.#store().readTx((r) =>
+      r
+        .prepare(
+          `SELECT 1 AS n FROM outside_files WHERE place IN (SELECT value FROM json_each(?1))
+             OR sha256 IN (SELECT value FROM json_each(?2)) LIMIT 1`,
+        )
+        .get([JSON.stringify(paths.map(placeOf)), JSON.stringify(digests)]),
+    );
+    return row !== undefined || (await this.#quarantined(paths, false));
+  }
+
+  /**
+   * The same for all that lies in one opened folder, for a command that can read any of it. By its path as well: a folder
+   * that was closed and opened again has another id.
+   */
+  async anyIn(folder: { path: string; ids: readonly string[] }): Promise<boolean> {
+    if (holdsDownloads(folder.path)) return true;
+    const row = this.#store().readTx((r) =>
+      r
+        .prepare(
+          `SELECT 1 AS n FROM outside_files WHERE folder_id IN (SELECT value FROM json_each(?1))
+             OR EXISTS (SELECT 1 FROM json_each(within) WHERE value = ?2) LIMIT 1`,
+        )
+        .get([JSON.stringify(folder.ids), placeOf(folder.path)]),
+    );
+    return row !== undefined || (await this.#quarantined([folder.path], true));
+  }
+
+  /** Before the bytes stand there, so that a kill in between leaves nothing that passes for the owner's own. */
+  note(files: readonly Brought[]): void {
+    if (files.length === 0) return;
+    const now = this.#clock.now();
+    this.#store().tx((t) => {
+      const add = t.prepare(
+        'INSERT OR IGNORE INTO outside_files (place, folder_id, within, sha256, created_at) VALUES (?, ?, ?, ?, ?)',
+      );
+      for (const { path, folderId, sha256 } of files)
+        add.run([placeOf(path), folderId, JSON.stringify(foldersOf(path)), sha256, now]);
+    });
+  }
+
+  /**
+   * What a bot moves within the folders stays what it is at its new place, also when only its place said so. What macOS
+   * marked, or what is known by its bytes, takes that along by itself.
+   */
+  async moved(
+    files: readonly { from: string; to: string; folderId: string }[],
+    digest: (path: string) => Promise<string>,
+  ): Promise<void> {
+    const known = this.#store().readTx((r) => {
+      const at = r.prepare('SELECT 1 AS n FROM outside_files WHERE place = ?');
+      return files.filter(({ from }) => isDownload(from) || at.get([placeOf(from)]) !== undefined);
+    });
+    const found: Brought[] = [];
+    for (const { from, to, folderId } of known)
+      found.push({ path: to, folderId, sha256: await digest(from) });
+    this.note(found);
+  }
 }

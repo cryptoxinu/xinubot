@@ -197,7 +197,9 @@ public struct BackupWindow: View {
   private func stale(_ set: BackupSet) -> some View {
     let day = BackupModel.day(set.at)
     return HStack(spacing: 20) {
-      Text("The backup of \(day) still holds something you deleted.")
+      Text(
+        "The backup of \(day) still holds something you deleted\(set.kept ? " after you kept it" : "")."
+      )
       Spacer(minLength: 0)
       Button("Keep…") { Task { await model.decide(set, keep: true) } }.buttonStyle(WordStyle())
         .accessibilityLabel("Keep the backup of \(day)")

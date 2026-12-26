@@ -1,4 +1,3 @@
-import type { Tx } from '../store/index.ts';
 import { ACTIVE, type Reader, findRun, runsWhere } from './rows.ts';
 import type { Run } from './types.ts';
 
@@ -84,6 +83,6 @@ export function leftAtWork(r: Reader, threadId: string): Run[] {
 }
 
 /** The run that this step began, if it did. */
-export function begunBy(r: Pick<Tx, 'prepare'> | Reader, stepId: string): Run | null {
+export function begunBy(r: Reader, stepId: string): Run | null {
   return runsWhere(r, 'link_step = ?', [stepId])[0] ?? null;
 }

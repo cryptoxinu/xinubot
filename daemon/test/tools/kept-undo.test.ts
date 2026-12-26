@@ -297,12 +297,18 @@ test('kept.bound', async (t) => {
         .map((r) => String(r['path']).slice(root.length + 1));
     const first = run();
     await change(first, 'a', 'aaaaaaaaaa');
+    // The same bytes are there once, and each of the two files has its row.
+    await change(first, 'a2', 'aaaaaaaaaa');
+    assert.deepEqual(names(), ['a', 'a2']);
+    assert.deepEqual([keeper.hasRoomFor(20), keeper.hasRoomFor(21)], [true, false]);
     await change(first, 'b', 'bbbbbbbbbb');
     await s.clock.jump(DAY);
     await change(run(), 'c', 'cccccccccc');
     assert.deepEqual([keeper.hasRoomFor(0), keeper.hasRoomFor(1)], [true, false]);
-    // The same bytes are there once.
-    await change(run(), 'c2', 'cccccccccc').catch(() => undefined);
+    // Without room for a whole version nothing is written, not even over bytes that are there already.
+    await assert.rejects(change(run(), 'c2', 'cccccccccc'), codeIs('conflict'));
+    assert.equal(textOf(join(root, 'c2')), 'cccccccccc');
+    assert.deepEqual(names(), ['a', 'a2', 'b', 'c']);
     await s.clock.jump(6 * DAY + 1);
     assert.deepEqual(
       [keeper.hasRoomFor(0), keeper.hasRoomFor(1)],
@@ -312,11 +318,7 @@ test('kept.bound', async (t) => {
     noteNight({ store: () => s.store }, s.clock.now(), s.clock.now());
     assert.deepEqual([keeper.hasRoomFor(20), keeper.hasRoomFor(21)], [true, false]);
     await change(run(), 'd', 'dddddddddd');
-    assert.deepEqual(names().slice(0, 2).includes('a'), false);
-    assert.deepEqual(
-      [names().includes('b'), names().includes('c'), names().includes('d')],
-      [false, true, true],
-    );
+    assert.deepEqual(names(), ['c', 'd']);
     const gone = s.store.readTx((r) =>
       r.prepare("SELECT state, json_extract(body, '$.text') AS text FROM cards ORDER BY id").all(),
     )[0];

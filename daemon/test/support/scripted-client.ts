@@ -6,6 +6,8 @@ import type {
   EventFrame,
   Json,
   JsonObject,
+  LinkPlace,
+  OfferedLink,
   OwnerBody,
   OwnerSigned,
   OwnerStateEntry,
@@ -82,6 +84,8 @@ export class ScriptedDevice {
   epoch = 0;
   daemonPub = '';
   hostTag: string | undefined;
+  /** Where the host is, for one that was dialled. */
+  link: LinkPlace | undefined;
   cursor = 0;
   stateSeq = 0;
   /** Every event that was applied, in the order it came. */
@@ -246,6 +250,7 @@ export class ScriptedDevice {
         this.id = s.body['deviceId'] as string;
         this.epoch = Number(s.body['epoch']);
         this.hostTag = s.body['hostTag'] as string | undefined;
+        this.link = s.body['link'] as unknown as LinkPlace | undefined;
         return;
       }
       if (s.body['code'] !== 'pairing_pending') throw new Refused(s);
@@ -258,7 +263,7 @@ export class ScriptedDevice {
     o: {
       approve?: boolean;
       hostInstalled?: boolean;
-      linkPub?: string;
+      link?: OfferedLink;
       issuedAt?: number;
       life?: number;
       offerId?: string;
@@ -276,7 +281,7 @@ export class ScriptedDevice {
         signPub: this.sign.publicKey,
       },
       ...(o.approve === true && this.approve !== null ? { approvePub: this.approve.publicKey } : {}),
-      ...(o.linkPub === undefined ? {} : { linkPub: o.linkPub }),
+      ...(o.link === undefined ? {} : { link: o.link }),
       ...{
         hostInstalled: o.hostInstalled ?? false,
         issuedAt,
@@ -303,7 +308,7 @@ export class ScriptedDevice {
       ...{ kind: 'device', offerId: o.offerId, offerIssuedAt: o.issuedAt, offerExpiresAt: o.expiresAt },
       ...{ name: o.name, deviceKind: o.kind, signPub: o.signPub, hostInstalled: o.hostInstalled },
       ...(o.approvePub === undefined ? {} : { approvePub: o.approvePub }),
-      ...(o.linkPub === undefined ? {} : { linkPub: o.linkPub }),
+      ...(o.link === undefined ? {} : { link: o.link as unknown as JsonObject }),
       ...change,
     });
   }
@@ -499,8 +504,9 @@ export class ScriptedDevice {
     });
   }
 
-  presence(presence: 'active' | 'idle', timeZone = 'Europe/Lisbon'): void {
-    this.ws?.send(JSON.stringify({ presence, timeZone }));
+  /** `kit`: of an app that says with which kit it draws. */
+  presence(presence: 'active' | 'idle', timeZone = 'Europe/Lisbon', kit?: number): void {
+    this.ws?.send(JSON.stringify({ presence, timeZone, kit }));
   }
 
   /** Ends the connection without a word, as a lost network does. */

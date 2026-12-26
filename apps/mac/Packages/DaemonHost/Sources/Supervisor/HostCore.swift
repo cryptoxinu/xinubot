@@ -197,6 +197,22 @@ public final class HostCore: Sendable {
     parts.run.remove(pid: getpid())
   }
 
+  /// False from the moment a Stop is asked for.
+  public var mayStartAnew: Bool { !isStopped && !line.isStopping.withLock { $0 } }
+
+  /// The orderly end of the daemon before the app itself starts anew, as macOS wants after some permissions. What runs
+  /// waits in the store. False when a Stop is there or came meanwhile, when the daemon did not end, or while the build of
+  /// this app changes: then the app must not end in the way that launchd answers with a start. Its record stays, so that Stop finds the app to the last.
+  public func endForNewStart() async -> Bool {
+    guard mayStartAnew, await !supervisor.isHeld else { return false }
+    // It comes back with the daemon, which says who may call.
+    await parts.link?.stop()
+    await supervisor.stop()
+    let isOver = await supervisor.condition == .stopped
+    let isHeld = await supervisor.isHeld
+    return isOver && !isHeld && mayStartAnew
+  }
+
   public var stopMark: StopMark {
     line.stopFailed.withLock { $0 } ? .incomplete : parts.run.mark
   }

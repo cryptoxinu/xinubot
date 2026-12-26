@@ -34,7 +34,8 @@ enum OwnerAsk {
     return .folder(
       OwnerFolder(
         expiresAt: 0, epoch: 0, deviceId: "", nonce: "", folderId: folder.folderId,
-        path: folder.path, access: folder.access == "write" ? .write : .read, space: folder.space))
+        path: folder.path, access: folder.access == "write" ? .write : .read, space: folder.space,
+        copiedBy: folder.copiedBy))
   }
 
   private static func policy(
