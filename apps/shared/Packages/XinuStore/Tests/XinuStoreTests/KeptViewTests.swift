@@ -11,7 +11,8 @@ import XinuProtocol
 
   init() async throws {
     store = try Store(.memory, of: "one")
-    try await store.replace(with: snapshot(threads: [threadRecord(), threadRecord(otherThread)]))
+    try await store.replace(
+      with: snapshot(seq: 4, threads: [threadRecord(), threadRecord(otherThread)]))
   }
 
   private func set(_ views: KeptView...) async throws {
@@ -51,7 +52,7 @@ import XinuProtocol
   @Test func newerRowsMoveNothingInTheList() async throws {
     try await set(keptView(1, "One", changedAt: 1), keptView(2, "Two", changedAt: 2))
     let rows = ViewChanged(viewId: id, rev: 4, blocks: ["last"], data: true)
-    try await store.apply([event(7, .viewChanged(rows))])
+    try await store.apply([event(5, .viewChanged(rows))])
     #expect(try await names == ["Two", "One"])
     let last = try #require(try await store.keptViews()?.last)
     #expect(last.rev == 4 && last.changedAt == 1)
