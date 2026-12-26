@@ -33,7 +33,7 @@ test('outbound.once: what is on the card goes out, once, with its signature bloc
   const whole = `${words}\n\n${String(x.channel.block)}`;
   assert.equal(p.content.payloadSha256, sha256Hex(whole), 'the owner signs the text with its block');
   assert.deepEqual(p.content.target, body.target);
-  assert.deepEqual([p.floor, p.choices.includes('once')], [true, true]);
+  assert.ok(p.choices.includes('once'));
   assert.equal(p.expiresAt, x.clock.now() + 60 * 60_000);
   assert.deepEqual(x.service.texts(), []);
 

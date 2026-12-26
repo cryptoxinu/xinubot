@@ -4,18 +4,12 @@
  */
 export const CONDITIONS = [
   ...(['automation', 'package', 'first_contact', 'several_people', 'group', 'invitation', 'text'] as const),
-  ...([
-    'other_people',
-    'same_text',
-    'desktop_commit',
-    'bulk_trash',
-    'bulk_move',
-    'errand',
-    'new_bot',
-  ] as const),
+  ...(['same_text', 'desktop_commit', 'bulk_trash', 'bulk_move', 'errand', 'new_bot'] as const),
 ] as const;
 export const SIGNATURE_REASONS = [
   ...(['always_ask', 'crossing', 'earlier_copy', 'lint_failed_twice', 'permanent_delete'] as const),
+  /** A reply that does not go to exactly the people of its conversation (L13b). */
+  ...(['other_people'] as const),
   /** `unknown`: a rule that failed, or a name nobody knows. */
   ...(['credential_release', 'install', 'more_authority', 'money', 'sensitive', 'unknown'] as const),
 ] as const;

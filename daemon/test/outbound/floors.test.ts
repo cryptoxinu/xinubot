@@ -15,7 +15,7 @@ const text = (...participants: string[]): JsonObject => ({
 const reply = { replyTo: { threadId: 't', messageId: 'm' } };
 const [a, b, c] = ['a@holt.example', 'b@holt.example', 'c@holt.example'] as const;
 
-test('floors.registered: which messages need a signature on exactly that one', () => {
+test('floors.registered: which messages ask in every mode, and which only a signature on that one answers', () => {
   const known = new Set<string>([a, b, c]);
   const rule = floorsOfSend((_, handle) => !known.has(handle));
   const asks = (target: JsonObject, more: { attended?: boolean; threadPeople?: string[] } = {}): string[] => {
@@ -33,6 +33,8 @@ test('floors.registered: which messages need a signature on exactly that one', (
   assert.deepEqual(asks(mail([a], reply), { threadPeople: [a, b] }), ['other_people']);
   assert.deepEqual(asks(mail([a, c], reply), { threadPeople: [a, b] }), ['other_people']);
   assert.deepEqual(asks(mail([a], reply)), ['other_people'], 'nobody could say who is in it');
+  const others = rule({ target: mail([a], reply), run: { attended: true } } as unknown as ProposedAction);
+  assert.deepEqual(others, [{ list: 'signature', reason: 'other_people' }], 'no term answers it');
   // With nobody there, an address that the owner never wrote to.
   assert.deepEqual(asks(mail(['new@holt.example'])), []);
   assert.deepEqual(asks(mail(['new@holt.example']), { attended: false }), ['first_contact']);
@@ -43,11 +45,11 @@ test('floors.on_the_card: a text to two people asks as one to a group, by the en
   const x = await outboundStart(t);
   const d = await x.text({ recipients: [{ handle: NORA }, { handle: '+12125550102' }] });
   const p = await x.prepare(d);
-  assert.equal(p.floor, true);
   const rules = p.rules as { ruleId: string }[];
   assert.ok(
     rules.some((r) => r.ruleId === 'floor.group'),
     JSON.stringify(rules),
   );
-  assert.deepEqual([...p.choices].sort(), ['deny', 'once']);
+  // Only a term that names the group, or this one yes: never a word for the task.
+  assert.deepEqual(p.choices.filter((c) => c !== 'always').sort(), ['deny', 'once']);
 });
