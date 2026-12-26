@@ -1634,8 +1634,6 @@
             "mcp",
             "provider",
             "apple_messages",
-            "apple_contacts",
-            "apple_calendar",
             "apple_reminders",
             "apple_notes"
           ],

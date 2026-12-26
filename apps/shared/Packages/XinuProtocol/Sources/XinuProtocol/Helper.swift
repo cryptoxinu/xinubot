@@ -1279,130 +1279,6 @@ public indirect enum EventTime: Codable, Sendable, Equatable {
   }
 }
 
-public struct CalendarListParams: Codable, Sendable, Equatable {
-  public var start: Millis
-  public var end: Millis
-  public var calendarIds: [String]?
-
-  public init(start: Millis, end: Millis, calendarIds: [String]? = nil) {
-    self.start = start
-    self.end = end
-    self.calendarIds = calendarIds
-  }
-}
-
-public struct CalendarGetParams: Codable, Sendable, Equatable {
-  public var id: String
-  public var occurrenceStart: Millis?
-
-  public init(id: String, occurrenceStart: Millis? = nil) {
-    self.id = id
-    self.occurrenceStart = occurrenceStart
-  }
-}
-
-public struct CalendarCreateParams: Codable, Sendable, Equatable {
-  public var calendarId: String
-  public var title: String
-  public var start: EventTime
-  public var end: EventTime
-  public var location: String?
-  public var notes: String?
-  public var recurrence: String?
-
-  public init(calendarId: String, title: String, start: EventTime, end: EventTime, location: String? = nil, notes: String? = nil, recurrence: String? = nil) {
-    self.calendarId = calendarId
-    self.title = title
-    self.start = start
-    self.end = end
-    self.location = location
-    self.notes = notes
-    self.recurrence = recurrence
-  }
-}
-
-public struct CalendarUpdateParams: Codable, Sendable, Equatable {
-  public var id: String
-  public var version: String
-  public var scope: Scope
-  public var changes: JSONObject
-
-  public init(id: String, version: String, scope: Scope, changes: JSONObject) {
-    self.id = id
-    self.version = version
-    self.scope = scope
-    self.changes = changes
-  }
-
-  public enum Scope: OpenEnum {
-    case this
-    case all
-    case unknown(String)
-
-    public static let known: [Self] = [.this, .all]
-
-    public init(rawValue: String) {
-      switch rawValue {
-      case "this": self = .this
-      case "all": self = .all
-      default: self = .unknown(rawValue)
-      }
-    }
-
-    public var rawValue: String {
-      switch self {
-      case .this: "this"
-      case .all: "all"
-      case .unknown(let value): value
-      }
-    }
-  }
-}
-
-public struct CalendarDeleteParams: Codable, Sendable, Equatable {
-  public var id: String
-  public var version: String
-  public var scope: Scope
-
-  public init(id: String, version: String, scope: Scope) {
-    self.id = id
-    self.version = version
-    self.scope = scope
-  }
-
-  public enum Scope: OpenEnum {
-    case this
-    case all
-    case unknown(String)
-
-    public static let known: [Self] = [.this, .all]
-
-    public init(rawValue: String) {
-      switch rawValue {
-      case "this": self = .this
-      case "all": self = .all
-      default: self = .unknown(rawValue)
-      }
-    }
-
-    public var rawValue: String {
-      switch self {
-      case .this: "this"
-      case .all: "all"
-      case .unknown(let value): value
-      }
-    }
-  }
-}
-
-public struct EventsResult: Codable, Sendable, Equatable {
-  public var events: [JSONValue]
-
-  public init(events: [JSONValue]) {
-    self.events = events
-  }
-}
-
 public struct ChangesResult: Codable, Sendable, Equatable {
   public var changed: [JSONValue]
   public var removedIds: [String]
@@ -1468,40 +1344,6 @@ public struct RemindersResult: Codable, Sendable, Equatable {
 
   public init(reminders: [JSONValue]) {
     self.reminders = reminders
-  }
-}
-
-public struct ContactSearchParams: Codable, Sendable, Equatable {
-  public var query: String
-  public var limit: Int
-
-  public init(query: String, limit: Int) {
-    self.query = query
-    self.limit = limit
-  }
-}
-
-public struct ContactCard: Codable, Sendable, Equatable {
-  public var id: String
-  public var name: String
-  public var organisation: String?
-  public var emails: [String]
-  public var phones: [String]
-
-  public init(id: String, name: String, organisation: String? = nil, emails: [String], phones: [String]) {
-    self.id = id
-    self.name = name
-    self.organisation = organisation
-    self.emails = emails
-    self.phones = phones
-  }
-}
-
-public struct ContactsResult: Codable, Sendable, Equatable {
-  public var contacts: [ContactCard]
-
-  public init(contacts: [ContactCard]) {
-    self.contacts = contacts
   }
 }
 
@@ -3148,19 +2990,11 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case appleMessagesHistory = "apple.messages.history"
   case appleMessagesNewSince = "apple.messages.new_since"
   case appleMessagesSend = "apple.messages.send"
-  case appleCalendarList = "apple.calendar.list"
-  case appleCalendarGet = "apple.calendar.get"
-  case appleCalendarCreate = "apple.calendar.create"
-  case appleCalendarUpdate = "apple.calendar.update"
-  case appleCalendarDelete = "apple.calendar.delete"
-  case appleCalendarChangesSince = "apple.calendar.changes_since"
   case appleRemindersList = "apple.reminders.list"
   case appleRemindersGet = "apple.reminders.get"
   case appleRemindersCreate = "apple.reminders.create"
   case appleRemindersUpdate = "apple.reminders.update"
   case appleRemindersChangesSince = "apple.reminders.changes_since"
-  case appleContactsSearch = "apple.contacts.search"
-  case appleContactsGet = "apple.contacts.get"
   case appleNotesList = "apple.notes.list"
   case appleNotesGet = "apple.notes.get"
   case appleNotesCreate = "apple.notes.create"

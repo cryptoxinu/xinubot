@@ -4442,44 +4442,6 @@ export interface AllDayEvent {
 
 export type EventTime = TimedEvent | AllDayEvent | UnknownMember;
 
-export interface CalendarListParams {
-  start: Millis;
-  end: Millis;
-  calendarIds?: string[];
-}
-
-export interface CalendarGetParams {
-  id: string;
-  occurrenceStart?: Millis;
-}
-
-export interface CalendarCreateParams {
-  calendarId: string;
-  title: string;
-  start: EventTime;
-  end: EventTime;
-  location?: string;
-  notes?: string;
-  recurrence?: string;
-}
-
-export interface CalendarUpdateParams {
-  id: string;
-  version: string;
-  scope: "this" | "all" | "unknown";
-  changes: JsonObject;
-}
-
-export interface CalendarDeleteParams {
-  id: string;
-  version: string;
-  scope: "this" | "all" | "unknown";
-}
-
-export interface EventsResult {
-  events: Json[];
-}
-
 export interface ChangesResult {
   changed: Json[];
   removedIds: string[];
@@ -4512,23 +4474,6 @@ export interface ReminderUpdateParams {
 
 export interface RemindersResult {
   reminders: Json[];
-}
-
-export interface ContactSearchParams {
-  query: string;
-  limit: number;
-}
-
-export interface ContactCard {
-  id: string;
-  name: string;
-  organisation?: string;
-  emails: string[];
-  phones: string[];
-}
-
-export interface ContactsResult {
-  contacts: ContactCard[];
 }
 
 export interface NoteListParams {
@@ -5967,21 +5912,12 @@ export interface ReceivedTypes {
   "TimedEvent": TimedEvent;
   "AllDayEvent": AllDayEvent;
   "EventTime": EventTime;
-  "CalendarListParams": CalendarListParams;
-  "CalendarGetParams": CalendarGetParams;
-  "CalendarCreateParams": CalendarCreateParams;
-  "CalendarUpdateParams": CalendarUpdateParams;
-  "CalendarDeleteParams": CalendarDeleteParams;
-  "EventsResult": EventsResult;
   "ChangesResult": ChangesResult;
   "IdParams": IdParams;
   "ReminderListParams": ReminderListParams;
   "ReminderCreateParams": ReminderCreateParams;
   "ReminderUpdateParams": ReminderUpdateParams;
   "RemindersResult": RemindersResult;
-  "ContactSearchParams": ContactSearchParams;
-  "ContactCard": ContactCard;
-  "ContactsResult": ContactsResult;
   "NoteListParams": NoteListParams;
   "NoteCreateParams": NoteCreateParams;
   "NoteAppendParams": NoteAppendParams;

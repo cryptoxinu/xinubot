@@ -670,66 +670,6 @@
       "properties": { "kind": { "const": "all_day" }, "date": { "type": "string", "maxLength": 10 } }
     },
     "EventTime": { "oneOf": [{ "$ref": "#/$defs/TimedEvent" }, { "$ref": "#/$defs/AllDayEvent" }] },
-    "CalendarListParams": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["start", "end"],
-      "properties": {
-        "start": { "$ref": "common.json#/$defs/Millis" },
-        "end": { "$ref": "common.json#/$defs/Millis" },
-        "calendarIds": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 100 }
-      }
-    },
-    "CalendarGetParams": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["id"],
-      "properties": {
-        "id": { "type": "string", "maxLength": 512 },
-        "occurrenceStart": { "$ref": "common.json#/$defs/Millis" }
-      }
-    },
-    "CalendarCreateParams": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["calendarId", "title", "start", "end"],
-      "properties": {
-        "calendarId": { "type": "string", "maxLength": 512 },
-        "title": { "type": "string", "maxLength": 1000 },
-        "start": { "$ref": "#/$defs/EventTime" },
-        "end": { "$ref": "#/$defs/EventTime" },
-        "location": { "type": "string", "maxLength": 1000 },
-        "notes": { "type": "string", "maxLength": 20000 },
-        "recurrence": { "type": "string", "maxLength": 1000 }
-      }
-    },
-    "CalendarUpdateParams": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["id", "version", "scope", "changes"],
-      "properties": {
-        "id": { "type": "string", "maxLength": 512 },
-        "version": { "type": "string", "maxLength": 128 },
-        "scope": { "type": "string", "enum": ["this", "all"] },
-        "changes": { "$ref": "common.json#/$defs/JsonObject", "x-maxSize": 100000 }
-      }
-    },
-    "CalendarDeleteParams": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["id", "version", "scope"],
-      "properties": {
-        "id": { "type": "string", "maxLength": 512 },
-        "version": { "type": "string", "maxLength": 128 },
-        "scope": { "type": "string", "enum": ["this", "all"] }
-      }
-    },
-    "EventsResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["events"],
-      "properties": { "events": { "type": "array", "items": { "x-json": true } } }
-    },
     "ChangesResult": {
       "type": "object",
       "additionalProperties": false,
@@ -782,33 +722,6 @@
       "additionalProperties": false,
       "required": ["reminders"],
       "properties": { "reminders": { "type": "array", "items": { "x-json": true } } }
-    },
-    "ContactSearchParams": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["query", "limit"],
-      "properties": {
-        "query": { "type": "string", "maxLength": 300 },
-        "limit": { "type": "integer", "minimum": 1, "maximum": 20 }
-      }
-    },
-    "ContactCard": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["id", "name", "emails", "phones"],
-      "properties": {
-        "id": { "type": "string" },
-        "name": { "type": "string" },
-        "organisation": { "type": "string" },
-        "emails": { "type": "array", "items": { "type": "string" } },
-        "phones": { "type": "array", "items": { "type": "string" } }
-      }
-    },
-    "ContactsResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["contacts"],
-      "properties": { "contacts": { "type": "array", "items": { "$ref": "#/$defs/ContactCard" } } }
     },
     "NoteListParams": {
       "type": "object",
@@ -2034,42 +1947,6 @@
       "params": { "$ref": "#/$defs/SignedParams" },
       "result": { "$ref": "entities.json#/$defs/Receipt" }
     },
-    "apple.calendar.list": {
-      "from": "daemon",
-      "changes": false,
-      "params": { "$ref": "#/$defs/CalendarListParams" },
-      "result": { "$ref": "#/$defs/EventsResult" }
-    },
-    "apple.calendar.get": {
-      "from": "daemon",
-      "changes": false,
-      "params": { "$ref": "#/$defs/CalendarGetParams" },
-      "result": { "x-json": true }
-    },
-    "apple.calendar.create": {
-      "from": "daemon",
-      "changes": true,
-      "params": { "$ref": "#/$defs/CalendarCreateParams" },
-      "result": { "x-json": true }
-    },
-    "apple.calendar.update": {
-      "from": "daemon",
-      "changes": true,
-      "params": { "$ref": "#/$defs/CalendarUpdateParams" },
-      "result": { "x-json": true }
-    },
-    "apple.calendar.delete": {
-      "from": "daemon",
-      "changes": true,
-      "params": { "$ref": "#/$defs/CalendarDeleteParams" },
-      "result": { "$ref": "#/$defs/Done" }
-    },
-    "apple.calendar.changes_since": {
-      "from": "daemon",
-      "changes": false,
-      "params": { "$ref": "#/$defs/CursorParams" },
-      "result": { "$ref": "#/$defs/ChangesResult" }
-    },
     "apple.reminders.list": {
       "from": "daemon",
       "changes": false,
@@ -2099,18 +1976,6 @@
       "changes": false,
       "params": { "$ref": "#/$defs/CursorParams" },
       "result": { "$ref": "#/$defs/ChangesResult" }
-    },
-    "apple.contacts.search": {
-      "from": "daemon",
-      "changes": false,
-      "params": { "$ref": "#/$defs/ContactSearchParams" },
-      "result": { "$ref": "#/$defs/ContactsResult" }
-    },
-    "apple.contacts.get": {
-      "from": "daemon",
-      "changes": false,
-      "params": { "$ref": "#/$defs/IdParams" },
-      "result": { "$ref": "#/$defs/ContactCard" }
     },
     "apple.notes.list": {
       "from": "daemon",

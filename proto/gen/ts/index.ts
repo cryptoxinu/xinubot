@@ -5007,44 +5007,6 @@ export interface AllDayEvent {
 
 export type EventTime = TimedEvent | AllDayEvent;
 
-export interface CalendarListParams {
-  start: Millis;
-  end: Millis;
-  calendarIds?: string[];
-}
-
-export interface CalendarGetParams {
-  id: string;
-  occurrenceStart?: Millis;
-}
-
-export interface CalendarCreateParams {
-  calendarId: string;
-  title: string;
-  start: EventTime;
-  end: EventTime;
-  location?: string;
-  notes?: string;
-  recurrence?: string;
-}
-
-export interface CalendarUpdateParams {
-  id: string;
-  version: string;
-  scope: "this" | "all";
-  changes: JsonObject;
-}
-
-export interface CalendarDeleteParams {
-  id: string;
-  version: string;
-  scope: "this" | "all";
-}
-
-export interface EventsResult {
-  events: Json[];
-}
-
 export interface ChangesResult {
   changed: Json[];
   removedIds: string[];
@@ -5077,23 +5039,6 @@ export interface ReminderUpdateParams {
 
 export interface RemindersResult {
   reminders: Json[];
-}
-
-export interface ContactSearchParams {
-  query: string;
-  limit: number;
-}
-
-export interface ContactCard {
-  id: string;
-  name: string;
-  organisation?: string;
-  emails: string[];
-  phones: string[];
-}
-
-export interface ContactsResult {
-  contacts: ContactCard[];
 }
 
 export interface NoteListParams {
@@ -6120,19 +6065,11 @@ export interface HelperParams {
   "apple.messages.history": TextHistoryParams;
   "apple.messages.new_since": TextNewParams;
   "apple.messages.send": SignedParams;
-  "apple.calendar.list": CalendarListParams;
-  "apple.calendar.get": CalendarGetParams;
-  "apple.calendar.create": CalendarCreateParams;
-  "apple.calendar.update": CalendarUpdateParams;
-  "apple.calendar.delete": CalendarDeleteParams;
-  "apple.calendar.changes_since": CursorParams;
   "apple.reminders.list": ReminderListParams;
   "apple.reminders.get": IdParams;
   "apple.reminders.create": ReminderCreateParams;
   "apple.reminders.update": ReminderUpdateParams;
   "apple.reminders.changes_since": CursorParams;
-  "apple.contacts.search": ContactSearchParams;
-  "apple.contacts.get": IdParams;
   "apple.notes.list": NoteListParams;
   "apple.notes.get": IdParams;
   "apple.notes.create": NoteCreateParams;
@@ -6238,19 +6175,11 @@ export interface HelperResults {
   "apple.messages.history": TextMessages;
   "apple.messages.new_since": TextNewResult;
   "apple.messages.send": Receipt;
-  "apple.calendar.list": EventsResult;
-  "apple.calendar.get": Json;
-  "apple.calendar.create": Json;
-  "apple.calendar.update": Json;
-  "apple.calendar.delete": Done;
-  "apple.calendar.changes_since": ChangesResult;
   "apple.reminders.list": RemindersResult;
   "apple.reminders.get": Json;
   "apple.reminders.create": Json;
   "apple.reminders.update": Json;
   "apple.reminders.changes_since": ChangesResult;
-  "apple.contacts.search": ContactsResult;
-  "apple.contacts.get": ContactCard;
   "apple.notes.list": NotesResult;
   "apple.notes.get": Json;
   "apple.notes.create": Json;

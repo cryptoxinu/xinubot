@@ -47,13 +47,7 @@ const ACCOUNT_STEP: Readonly<Record<string, number>> = {
   site: STEP.vault,
   provider: STEP.key,
 };
-const THIS_MAC = new Set([
-  'apple_messages',
-  'apple_contacts',
-  'apple_calendar',
-  'apple_reminders',
-  'apple_notes',
-]);
+const THIS_MAC = new Set(['apple_messages', 'apple_reminders', 'apple_notes']);
 
 /** What the daemon itself knows: accounts, a suite once without its parts, and the devices that are paired. */
 export function ownLosses(store: Store): LossItem[] {
