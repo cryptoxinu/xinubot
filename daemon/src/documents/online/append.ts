@@ -1,0 +1,249 @@
+import { type RowsPlan, checkBeside, planRows, rowAfter, staleTotals } from '../append.ts';
+import { short } from '../answer.ts';
+import type { AppendRows, DiffLine } from '../edits.ts';
+import { DocFault, needsApp, wrong } from '../limits.ts';
+import { Follow, filled } from '../patch/follow.ts';
+import type { Names } from '../patch/references.ts';
+import { letterOf, overlap, refOf } from '../refs.ts';
+import { tablesOf } from '../tables.ts';
+import type { TableRef } from '../types.ts';
+import { MOST_LINES } from '../verify.ts';
+import type { Book } from '../xlsx/workbook.ts';
+import { changedMeanwhile } from './cells.ts';
+import { handsOut, sendsOf } from './outward.ts';
+import { type Holds, type Page, holdsOf, nameOf, pagesOf, spotAt } from './spots.ts';
+import { type OnlinePlan, type Step, type Watched, checkOpen, formatIn, lookFor, seenAs } from './steps.ts';
+
+/**
+ * Adds rows behind the last one of a table. New rows are put in and nothing is written into rows that are there, so
+ * whatever others add at the same time stays (R-611). The formulas of the last row go on, and those that read all of the
+ * data read the new rows too.
+ */
+export async function planAppend(now: Book, base: Book, change: AppendRows): Promise<OnlinePlan> {
+  const first = await planRows(base, change);
+  const [was, pages] = [await pagesOf(base), await pagesOf(now)];
+  const old = [...was.values()].find((p) => p.name === first.sheet);
+  const page = old === undefined ? undefined : pages.get(old.online.id);
+  if (old === undefined || page === undefined) throw changedMeanwhile([`the sheet "${first.sheet}" is gone`]);
+  const found =
+    now === base
+      ? first
+      : await planRows(now, { ...change, table: await sameTable(now, page, old, first, change.table) });
+  const plan = withRoom(found, page);
+  const { last, count, left, right, isMoved, table } = plan;
+  const top = last + 1;
+  const { id } = page.online;
+  checkPlace(page, plan);
+
+  const known: Names = {
+    ...{ sheets: now.entries.map((e) => e.name.toLowerCase()), names: new Map(), tables: new Map() },
+  };
+  const index = known.sheets.indexOf(page.name.toLowerCase());
+  const follow = new Follow(plan, index, known);
+  const [steps, diff, asText]: [Step[], DiffLine[], string[]] = [[], [], []];
+  if (isMoved) steps.push({ step: 'insert', sheetId: id, row: top, count, isLikeAbove: true });
+
+  const rows = Array.from({ length: count }, () => [] as { column: number; holds: Holds }[]);
+  const line = (row: number, column: number, after: string): void => {
+    const name = table.names[column - left];
+    diff.push({
+      ...{ sheet: page.name, ref: refOf(row, column), before: '', after: short(after, 200) },
+      ...(name === undefined ? {} : { column: short(name, 80) }),
+      row: `new row ${row - last}`,
+    });
+  };
+  for (const { row, column, value } of plan.cells) {
+    const at = nameOf(page, row, column);
+    if (page.at(last, column).startsWith('w:'))
+      throw wrong(`the column of ${at} is filled by the formula of another cell. Leave it out`);
+    const holds = holdsOf(value, at);
+    const format = formatIn(table, column);
+    const above = page.grid.find(last, column);
+    const look = lookFor(value, isMoved && above >= 0 ? page.grid.format(above) : null, format);
+    const put = { step: 'put', sheetId: id, row, column, holds } as const;
+    steps.push(look === undefined ? put : { ...put, look });
+    rows[row - top]?.push({ column, holds });
+    if (typeof value === 'string' && value.startsWith('=')) asText.push(at);
+    line(row, column, seenAs(value, format));
+  }
+  const carried = plan.carried.map((column) => {
+    const what = nameOf(page, last, column);
+    try {
+      const own = follow.cell(page.at(last, column).slice(3), { sheet: index, row: last, column }, what);
+      return { column, own };
+    } catch (e) {
+      if (!(e instanceof DocFault)) throw e;
+      throw needsApp(`nobody can say here how the formula in ${what} goes on in new rows`);
+    }
+  });
+  for (let row = top; row < top + count; row++)
+    for (const { column, own } of carried) {
+      const holds = `f:=${filled(own, index, known, row - last, 0)}`;
+      steps.push({ step: 'put', sheetId: id, row, column, holds });
+      rows[row - top]?.push({ column, holds });
+      line(row, column, holds.slice(2));
+    }
+
+  const longer = longerIn(pages, known, plan, follow);
+  for (const x of longer) {
+    steps.push({
+      step: 'put',
+      sheetId: x.page.online.id,
+      row: x.row,
+      column: x.column,
+      holds: `f:=${x.next}`,
+    });
+    diff.push({
+      ...{ sheet: x.page.name, ref: refOf(x.row, x.column) },
+      ...{ before: short(`=${x.own}`, 200), after: short(`=${x.next}`, 200) },
+    });
+  }
+  const distinct = new Map<string, { row: (typeof rows)[number]; n: number }>();
+  for (const row of rows) {
+    row.sort((a, b) => a.column - b.column);
+    const typed = row.filter((c) => !c.holds.startsWith('f:'));
+    const key = JSON.stringify(typed);
+    const same = distinct.get(key);
+    if (same === undefined) distinct.set(key, { row: typed, n: 1 });
+    else same.n += 1;
+  }
+  const kinds = [...distinct.values()];
+  const watched: Watched[] = [
+    {
+      ...{ is: 'rows', name: `${page.name}!${top}:${top + count - 1}`, sheetId: id, top },
+      ...{ rows: kinds.map((k) => k.row), wanted: kinds.map((k) => k.n) },
+      had: kinds.map((k) => countRows(page, k.row)),
+    },
+    ...longer.map(({ page: at, from, row, column, own, next }): Watched => ({
+      ...{ is: 'cell', name: nameOf(at, row, column), before: `f:=${own}`, after: `f:=${next}` },
+      spot: { ...spotAt(at, { row: from, column }, undefined, { row: NONE, near: NONE, names: NONE }), row },
+      follows: true,
+    })),
+  ];
+  const sends = new Set(sendsOf(pages));
+  for (const { column, own } of carried)
+    for (const by of handsOut(own)) sends.add(`${nameOf(page, top, column)} (${by})`);
+  return {
+    ...{ steps, watched, asText, diff: diff.slice(0, MOST_LINES), counts: { cells: diff.length } },
+    guard: ['append', id, table.names, rows.map((r) => r.map((c) => [c.column, plainHolds(c.holds)]))],
+    ...{ stale: staleTotals(plan), sends: [...sends], canUndo: true },
+    notes: notesOf(now, page, plan, right),
+  };
+}
+const NONE: ReadonlySet<number> = new Set();
+/** The text of a formula has the number of its row, which is another one when somebody has added rows before. */
+const plainHolds = (h: Holds): Holds => (h.startsWith('f:') ? 'f:' : h);
+
+/** So many rows of the sheet hold all of this. */
+export function countRows(page: Page, row: readonly { column: number; holds: Holds }[]): number {
+  const [first, ...rest] = row;
+  if (first === undefined) return 0;
+  return page
+    .rowsWith(first.column, first.holds)
+    .filter((r) => rest.every((c) => page.at(r, c.column) === c.holds)).length;
+}
+
+/** The table that was read, as it stands now: with the same names in the same columns. */
+async function sameTable(
+  now: Book,
+  page: Page,
+  old: Page,
+  { table, last }: RowsPlan,
+  ref: TableRef,
+): Promise<TableRef> {
+  if (typeof ref === 'string') {
+    const sheet = await now.sheet(page.name);
+    const all = sheet === null ? [] : tablesOf(now, sheet).tables;
+    const same = all.filter(
+      (t) =>
+        t.range.left === table.range.left &&
+        t.names.length === table.names.length &&
+        t.names.every((n, i) => n === table.names[i]),
+    );
+    const [only] = same;
+    if (only !== undefined && same.length === 1) return only.id;
+    throw changedMeanwhile([`the table ${table.id} has other columns or another place`]);
+  }
+  // A range that somebody has stated is that one only while its end is where it was.
+  const row = page.follows(old, last);
+  const [a, b] = [old.print(last + 1), row === null ? null : page.print(row + 1)];
+  if (row === null || a !== b) throw changedMeanwhile([`the end of ${ref.range} is not what it was`]);
+  const by = row - last;
+  const { top, bottom, left, right } = table.range;
+  return { ...ref, sheet: page.name, range: `${letterOf(left)}${top + by}:${letterOf(right)}${bottom + by}` };
+}
+
+/** New rows are put in, unless that tears apart what stands beside the table and there is room under it. */
+function withRoom(plan: RowsPlan, page: Page): RowsPlan {
+  if (plan.isMoved) return plan;
+  try {
+    checkBeside(plan);
+  } catch (e) {
+    if (!(e instanceof DocFault)) throw e;
+    if (plan.last + plan.count > page.online.rows) throw e;
+    return plan;
+  }
+  return { ...plan, isMoved: true };
+}
+function checkPlace(page: Page, { last, count, left, right, isMoved }: RowsPlan): void {
+  for (let column = left; column <= right; column++)
+    for (const row of isMoved ? [last] : [last, last + 1, last + count]) checkOpen(page, row, column);
+  const end = { top: last, bottom: isMoved ? last : last + count, left, right };
+  if (page.grid.merges.some((m) => overlap(m, end) !== null))
+    throw needsApp('merged cells stand where the new rows go');
+}
+
+interface Longer {
+  page: Page;
+  /** Its row now, and once the new rows are in. */
+  from: number;
+  row: number;
+  column: number;
+  own: string;
+  next: string;
+}
+/** Formulas that read all of the data and have to read the new rows. What only goes down, the service does by itself. */
+function longerIn(pages: ReadonlyMap<number, Page>, known: Names, plan: RowsPlan, follow: Follow): Longer[] {
+  const index = known.sheets.indexOf(plan.sheet.toLowerCase());
+  // With a table that begins above the sheet no reference takes anything in.
+  const down = new Follow({ ...plan, first: -1 }, index, known);
+  const out: Longer[] = [];
+  for (const page of pages.values()) {
+    const sheet = known.sheets.indexOf(page.name.toLowerCase());
+    for (const [cell, own] of page.grid.formulas) {
+      const [column, from] = [page.grid.columnOf(cell), Number(/\d+$/.exec(page.grid.refOf(cell))?.[0])];
+      const [at, what] = [{ sheet, row: from, column }, nameOf(page, from, column)];
+      let next: string;
+      try {
+        next = follow.cell(own, at, what);
+        if (next === down.cell(own, at, what)) continue;
+      } catch (e) {
+        // Google itself moves what it reads. Whether it should read more is said in the notes.
+        if (e instanceof DocFault) continue;
+        throw e;
+      }
+      checkOpen(page, from, column);
+      out.push({ page, from, row: sheet === index ? rowAfter(plan, from) : from, column, own, next });
+    }
+  }
+  return out;
+}
+
+function notesOf(now: Book, page: Page, { last, table, isMoved }: RowsPlan, right: number): string[] {
+  const out: string[] = [];
+  if (!isMoved) out.push('Something stands beside the table, so the rows go into the empty ones under it');
+  if (table.kind === 'named')
+    out.push(`Look whether the table "${table.id}" at the service goes on to the new rows`);
+  const names = [...(now.ranges ?? [])].filter(
+    (r) => r.sheetId === page.online.id && r.at.bottom === last && r.at.top < last && r.at.left <= right,
+  );
+  if (names.length > 0)
+    out.push(
+      `These names end above the new rows: ${names
+        .slice(0, 10)
+        .map((n) => n.name)
+        .join(', ')}`,
+    );
+  if (now.keeps.has('charts')) out.push('A chart may not show the new rows until its range is set again');
+  return out;
+}

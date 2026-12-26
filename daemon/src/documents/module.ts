@@ -19,6 +19,7 @@ import { EditJournal } from './journal.ts';
 import { registerLinks } from '../web/address-record.ts';
 import { DocFiles, type EntryIndex } from './index.ts';
 import { documentLinks } from './links.ts';
+import { OnlineEditor } from './online/editor.ts';
 import { Snapshots } from './online/source.ts';
 import { ParserProcess } from './parser-process.ts';
 import { type DocText, DocumentReader, type Workbooks } from './reader.ts';
@@ -142,6 +143,10 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
         ...{ files: parts, store: () => h.store, parser, journal, clock: h.clock },
         workbooksChecked: o.workbooksChecked ?? WORKBOOKS_CHECKED,
       });
+      const online = new OnlineEditor({
+        ...{ cloud: () => h.optional('cloudFiles'), files: parts, clock: h.clock },
+        ...{ parser, journal, seen, stopping: stopping.signal },
+      });
       reader = made;
       h.provide('workbooks', made);
       h.provide('docText', made);
@@ -151,13 +156,15 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
         patch: (file, change, signal) => editor.patch(file, change, signal),
       });
       h.extend('toolRegistry', (r) => {
-        r.register(sheetTool({ files: parts, workbooks: made, editor }));
+        r.register(sheetTool({ files: parts, workbooks: made, editor, online }));
         r.register(docTool({ files: parts, text: made, editor }));
       });
       for (const tool of ['sheet', 'doc']) {
         registerFacts(tool, '*', []);
         registerSubjectRule(tool, '*', null, folderSubjects);
-        registerStoreAccess(tool, (target) => accessIn(parts())(target));
+        registerStoreAccess(tool, (target) =>
+          target['online'] === true ? online.access(target) : accessIn(parts())(target),
+        );
         // An address in a document of the owner may stand in another one. It opens no page.
         registerLinks(tool, documentLinks, { opens: false });
       }

@@ -3688,14 +3688,40 @@ public struct ConnectionPart: Codable, Sendable, Equatable {
   public var words: String
   public var paused: Bool
   public var reason: String?
+  public var edits: Edits?
 
-  public init(id: String, service: String, name: String, words: String, paused: Bool, reason: String? = nil) {
+  public init(id: String, service: String, name: String, words: String, paused: Bool, reason: String? = nil, edits: Edits? = nil) {
     self.id = id
     self.service = service
     self.name = name
     self.words = words
     self.paused = paused
     self.reason = reason
+    self.edits = edits
+  }
+
+  public enum Edits: OpenEnum {
+    case on
+    case off
+    case unknown(String)
+
+    public static let known: [Self] = [.on, .off]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "on": self = .on
+      case "off": self = .off
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .on: "on"
+      case .off: "off"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 

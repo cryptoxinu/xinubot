@@ -1,10 +1,12 @@
 import type { Effect, JsonObject } from '@xinu/proto';
-import type { DocumentEditor } from '../../documents/editor.ts';
+import type { DocumentEditor, EditAsk } from '../../documents/editor.ts';
+import type { OnlineEditAsk, OnlineEditor } from '../../documents/online/editor.ts';
 import type { Answer, DocSource } from '../../documents/reader.ts';
 import { type Given, sourceOf } from '../../documents/source-of.ts';
 import type { JSONSchema } from '../../models/types.ts';
 import type { Operation, Tool, ToolContext, ToolResult } from '../types.ts';
 import { type WriteOperation, effectOf, writeFacts, writeOnce } from './document-writes.ts';
+import { onlineFacts, onlineOnce } from './online-writes.ts';
 import { type FileParts, bytes, facts } from './parts.ts';
 import { readEffect, readFacts, readOnce } from './reading.ts';
 
@@ -42,9 +44,20 @@ export function documentTool(o: {
   read(op: string, from: DocSource, args: JsonObject, ctx: ToolContext): Promise<Answer>;
   writes: Record<string, WriteOperation>;
   editor: DocumentEditor;
+  /** For what this tool changes at a service. */
+  online?: OnlineEditor;
 }): Tool {
   const writeOf = (op: string): WriteOperation | undefined =>
     Object.hasOwn(o.writes, op) ? o.writes[op] : undefined;
+  /** Whether a change is one of a file here or of one at a service. An edit that is taken back knows it itself. */
+  const asked = (w: WriteOperation, args: unknown, ctx: ToolContext): Asked | null => {
+    const ask = w.ask(args as JsonObject);
+    const { online } = o;
+    if (ask === null) return null;
+    if (ask.op === 'online') return online === undefined ? null : { online, ask };
+    if (ask.op === 'undo' && online?.has(ask.editId, ctx.threadId) === true) return { online, ask };
+    return { ask };
+  };
   const effect = (given: unknown, ctx: ToolContext): Effect => {
     const { path } = (given as OfFile).source;
     return path === undefined ? 'read' : readEffect(o.files(), path, ctx.runId);
@@ -76,37 +89,44 @@ export function documentTool(o: {
         op,
         { schema, effect, reach: 'own', labels: 'per_result', idempotent: true, timeoutMs: CALL_MS },
       ]),
-      ...Object.entries(o.writes).map(([op, { schema, ask }]): [string, Operation] => [
+      ...Object.entries(o.writes).map(([op, write]): [string, Operation] => [
         op,
         {
-          ...{ schema, reach: 'own', labels: 'per_result', timeoutMs: WRITE_MS },
-          effect: (args, ctx) => effectOf(o.editor, ask(args as JsonObject), ctx),
+          ...{ schema: write.schema, reach: 'own', labels: 'per_result', timeoutMs: WRITE_MS },
+          effect: (args, ctx) => {
+            const a = asked(write, args, ctx);
+            if (a === null) return 'read';
+            return 'online' in a ? 'external_effect' : effectOf(o.editor, a.ask, ctx);
+          },
         },
       ]),
     ]),
     notYet: {
       online: {
         kind: 'not_built',
-        what: 'Xinu Bot reads files of Google Drive and OneDrive and cannot change them yet. A copy that the owner attaches or puts into an opened folder can be changed.',
+        what: 'Xinu Bot reads documents of Google Drive and OneDrive and cannot change them yet. A copy that the owner attaches or puts into an opened folder can be changed.',
         lane: 'L45c',
       },
     },
     run(op, given, ctx) {
       const write = writeOf(op);
       if (write === undefined) return readOnce(ctx, () => run(op, given as OfFile & JsonObject, ctx));
-      const ask = write.ask(given as JsonObject);
-      return ask === null
-        ? Promise.resolve({ content: [], origin: 'system', labels: NOTHING, isError: true, notYet: 'online' })
-        : writeOnce(o.editor, ask, ctx);
+      const a = asked(write, given, ctx);
+      if (a === null)
+        return Promise.resolve({
+          ...{ content: [], origin: 'system', labels: NOTHING, isError: true, notYet: 'online' },
+        });
+      return 'online' in a ? onlineOnce(a.online, a.ask, ctx) : writeOnce(o.editor, a.ask, ctx);
     },
-    lookup: (_, action) => o.editor.outcome(action.id),
+    lookup: async (_, action) => (await o.online?.outcome(action.id)) ?? o.editor.outcome(action.id),
     facts(op, given, ctx) {
       const write = writeOf(op);
       if (write !== undefined) {
-        const ask = write.ask(given as JsonObject);
-        return ask === null
-          ? Promise.resolve({ ...NO_RISK, target: {}, payload: bytes('') })
-          : writeFacts({ files: o.files(), editor: o.editor }, ask, ctx);
+        const a = asked(write, given, ctx);
+        if (a === null) return Promise.resolve({ ...NO_RISK, target: {}, payload: bytes('') });
+        return 'online' in a
+          ? onlineFacts(a.online, a.ask, ctx)
+          : writeFacts({ files: o.files(), editor: o.editor }, a.ask, ctx);
       }
       const { source } = given as OfFile;
       const from = sourceOf(source);
@@ -117,6 +137,7 @@ export function documentTool(o: {
     summary: (op) => (writeOf(op) === undefined ? o.summary : (WRITING[op] ?? 'Writing a document')),
   };
 }
+type Asked = { ask: EditAsk } | { online: OnlineEditor; ask: OnlineEditAsk };
 const WRITING: Readonly<Record<string, string>> = {
   ...{ edit: 'Changing a document', undo: 'Putting back a document' },
 };

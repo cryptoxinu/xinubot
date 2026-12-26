@@ -10,7 +10,7 @@ import { reasonOf } from '../oauth.ts';
 import { sourceRef } from '../registry.ts';
 import { findRow, rootOf, stateOf } from '../rows.ts';
 import type { Connections } from '../service.ts';
-import type { Account, ConnectionDescriptor, ConnectionReason, Credentials } from '../types.ts';
+import type { Account, ConnectionDescriptor, ConnectionReason, Credentials, Use } from '../types.ts';
 import { isOnlyThere } from './google.ts';
 import { Line, Met, noSuchFile } from './line.ts';
 import {
@@ -25,6 +25,7 @@ import {
   asked,
   isFileId,
 } from './types.ts';
+import type { Step } from './steps.ts';
 import { type FilesAccount, type NamedFile, filesAccounts, meant, namedIn, several } from './which.ts';
 
 /** The largest file that is taken, whatever is asked for (rule 55). */
@@ -44,6 +45,11 @@ export interface DrivesParts {
 const tooLarge = (maxBytes: number): XinuError =>
   new XinuError('unsupported', 'this file is larger than what is downloaded', { maxBytes });
 
+export const notSwitched = (): XinuError =>
+  new XinuError(
+    'policy_blocked',
+    'the owner lets bots read the files of this account and not change them. They can allow it under Connections, in the menu beside “Files”: “Let bots edit”',
+  );
 const onlyThere = (): XinuError =>
   new XinuError('unsupported', 'this exists at the service only, and is no file to download');
 
@@ -184,6 +190,37 @@ export class Drives implements CloudFiles {
     );
   }
 
+  mayWrite(a: CloudAccount): boolean {
+    return this.#p.store().readTx((r) => {
+      const row = findRow(r, a.id);
+      return row !== null && row.space === a.space && stateOf(row).use === 'read_write';
+    });
+  }
+
+  change(
+    a: CloudAccount,
+    file: CloudFile,
+    o: { steps: readonly Step[]; mayGo: () => void; runId?: string; signal?: AbortSignal },
+  ): Promise<void> {
+    const { steps, runId, signal } = o;
+    const { fileId } = file;
+    return this.#work(
+      a,
+      { fileId, signal, ...(runId === undefined ? {} : { runId }) },
+      async (drive, line) => {
+        if (!file.nativeSheet || drive.change === undefined)
+          throw new XinuError('unsupported', 'this file is not changed in its place');
+        const mayGo = (): void => {
+          line.goOn();
+          // The owner may have switched it off while somebody waited.
+          if (!this.mayWrite(a)) throw notSwitched();
+          o.mayGo();
+        };
+        await drive.change(line, file, { steps, mayGo });
+      },
+    );
+  }
+
   async #take(path: string, fn: (into: (part: Buffer) => void) => Promise<void>): Promise<void> {
     const fd = openSync(path, 'wx', 0o600);
     try {
@@ -253,12 +290,15 @@ export class Drives implements CloudFiles {
     return {
       ...{ id: drive.id, name: 'Files', suite: drive.suite, group: 'files', accountKind: 'files' },
       ...{ route: 'built_in', signIn: 'oauth', redirect: 'loopback' },
-      can: { reads: [drive.reads], asks: [] },
-      oauth: () => ({ scopes: [drive.scope] }),
-      // It never writes, so nobody can have allowed it to.
+      ...{ isWrittenOnlyIfAllowed: true, can: { reads: [drive.reads], asks: [drive.writes.asks] } },
+      oauth: (_a, use) => ({ scopes: scopesFor(drive, use) }),
       granted: (_a, _c, scopes, use) =>
         Promise.resolve(
-          scopes === null ? 'unknown' : use === 'read' && has(scopes, drive.scope) ? 'yes' : 'no',
+          scopes === null
+            ? 'unknown'
+            : scopesFor(drive, use).every((s) => has(scopes, s) || isWithin(drive, s, scopes))
+              ? 'yes'
+              : 'no',
         ),
       async proof(a, c) {
         const { email, preferred_username: name } = c.claims() ?? {};
@@ -291,6 +331,11 @@ export class Drives implements CloudFiles {
   }
 }
 
+const scopesFor = ({ scope, writes }: Drive, use: Use): string[] =>
+  use === 'read' ? [scope] : [scope, ...writes.scopes];
+/** Microsoft leaves out the right to read where that to write holds it. */
+const isWithin = ({ id, scope, writes }: Drive, wanted: string, scopes: readonly string[]): boolean =>
+  id === 'microsoft_files' && wanted === scope && writes.scopes.some((s) => has(scopes, s));
 /** Microsoft may write the name of its service in front, and either may change the case. */
 const has = (scopes: readonly string[], wanted: string): boolean =>
   scopes.some((s) => s.toLowerCase().replace('https://graph.microsoft.com/', '') === wanted.toLowerCase());

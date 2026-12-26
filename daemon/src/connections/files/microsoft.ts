@@ -78,6 +78,7 @@ export const microsoftDrive: Drive = {
   suite: 'microsoft',
   reads: 'the files in your OneDrive',
   scope: 'Files.Read',
+  writes: { scopes: ['Files.ReadWrite'], asks: 'changes a file that others can open' },
 
   // It says "accessDenied" for a file and for a missing permission alike.
   meaning: () => null,

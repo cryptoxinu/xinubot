@@ -227,13 +227,13 @@
       "lane": "L45b"
     },
     {
-      "rowId": "sheets.edit",
+      "rowId": "sheets.edit_online",
       "kind": "operation",
       "tool": "sheet",
       "operation": "edit",
       "reach": "own",
       "effect": "by_call",
-      "lane": "L45b"
+      "lane": "L45c"
     },
     {
       "rowId": "sheets.create",
@@ -245,13 +245,13 @@
       "lane": "L45b"
     },
     {
-      "rowId": "sheets.undo",
+      "rowId": "sheets.undo_online",
       "kind": "operation",
       "tool": "sheet",
       "operation": "undo",
       "reach": "own",
       "effect": "by_call",
-      "lane": "L45b"
+      "lane": "L45c"
     },
     {
       "rowId": "files.write",

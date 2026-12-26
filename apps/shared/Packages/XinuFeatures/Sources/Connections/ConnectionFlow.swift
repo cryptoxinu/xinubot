@@ -203,6 +203,18 @@ final class ConnectionFlow {
     await run { try await self.signIn(part, use: works || part == self.id ? .readWrite : nil) }
   }
 
+  /// Bots may change files here from now on, for which the service asks once more, or read them alone.
+  func letEdit(_ part: AccountId, _ isOn: Bool) async {
+    wanted = part
+    await run {
+      if isOn { return try await self.signIn(part, use: .readWrite) }
+      _ = try await self.host.now(
+        .connection(part, "reauth", ["mode": "check", "use": "read"]))
+      await self.model.load()
+      self.page = .detail
+    }
+  }
+
   func add(part service: String) async {
     guard let row else { return }
     await run {

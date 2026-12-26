@@ -47,17 +47,31 @@ export interface OnlineLab extends CoreTools {
   sheet(w: AtWork, args: JsonObject): Promise<Called>;
   /** The facts of an answer that is none of an error. */
   read(w: AtWork, args: JsonObject): Promise<JsonObject>;
+  /** Reads a sheet as a bot does before it changes it, and gives its digest. */
+  tag(w: AtWork, source: JsonObject): Promise<string>;
+  /** Reads a sheet and changes it. */
+  edit(w: AtWork, source: JsonObject, ...changes: JsonObject[]): Promise<Called>;
+  undo(w: AtWork, done: JsonObject): Promise<Called>;
+  /** The rows of `doc_edits`. */
+  edits(): Record<string, unknown>[];
+  /** Set while an answer is waited for: such a wait passes at once, and what is done in it is done first. */
+  waits: ((ms: number) => void) | null;
 }
+/** The waits between two looks after a lost answer, and the one that a busy service asks for. */
+const WAITS = new Set([2, 4, 9, 20, 30, 55, 65].map((s) => s * 1_000));
 
 /** The tools for documents with files at Google and Microsoft. The sign-in is ours, and the services are the fakes. */
 export async function onlineTools(t: TestContext, o: { wire?: (h: Host) => void } = {}): Promise<OnlineLab> {
   const web = await startFixtureWeb(t);
   const runner = new PlainRunner();
-  const scopes: Record<Suite, string[]> = { google: [READS.google], microsoft: [READS.microsoft] };
+  const scopes: Record<Suite, string[]> = {
+    google: [READS.google, 'https://www.googleapis.com/auth/spreadsheets'],
+    microsoft: [READS.microsoft],
+  };
   const auth = (suite: Suite): FakeAuth =>
     ({ grantOf: () => ({ person: sam, scopes: scopes[suite] }) }) as unknown as FakeAuth;
   const cloud = (root: string): DaemonModule => ({
-    ...{ name: 'cloud-files', core: false },
+    ...{ name: 'cloud-files', core: false, requires: [] },
     wire(h) {
       const { clock } = h;
       const turns = new Turns(clock);
@@ -92,8 +106,19 @@ export async function onlineTools(t: TestContext, o: { wire?: (h: Host) => void 
   const drive = new FakeGoogleDrive(web, auth('google'), sam);
   const looked: Record<Suite, number> = { google: 0, microsoft: 0 };
   let n = 0;
-  return Object.assign(x, {
-    ...{ web, runner, drive, scopes },
+  const { clock } = x.p;
+  const setTimer = clock.setTimer.bind(clock);
+  t.mock.method(clock, 'setTimer', (ms: number, fn: () => void) => {
+    const timer = setTimer(ms, fn);
+    if (lab.waits !== null && WAITS.has(ms))
+      setImmediate(() => {
+        lab.waits?.(ms);
+        void clock.advance(ms);
+      });
+    return timer;
+  });
+  const lab: OnlineLab = Object.assign(x, {
+    ...{ web, runner, drive, scopes, waits: null },
     sheets: new FakeGoogleSheets(web, auth('google'), sam, drive),
     one: new FakeOneDrive(web, auth('microsoft'), sam),
     get cloud() {
@@ -121,5 +146,17 @@ export async function onlineTools(t: TestContext, o: { wire?: (h: Host) => void 
       assert.equal(c.isError, false, words(c));
       return said(c);
     },
+    async tag(w: AtWork, source: JsonObject) {
+      const { file } = await lab.read(w, { op: 'describe', source });
+      const { tag } = file as JsonObject;
+      return typeof tag === 'string' ? tag : assert.fail('no tag');
+    },
+    async edit(w: AtWork, source: JsonObject, ...changes: JsonObject[]) {
+      const baseTag = await lab.tag(w, source);
+      return x.call(w, 'sheet', { op: 'edit', source, baseTag, changes });
+    },
+    undo: (w: AtWork, { editId = '' }: JsonObject) => x.call(w, 'sheet', { op: 'undo', editId }),
+    edits: () => x.p.read((r) => r.prepare('SELECT * FROM doc_edits ORDER BY created_at, id').all()),
   });
+  return lab;
 }

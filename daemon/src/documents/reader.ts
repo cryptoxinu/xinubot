@@ -89,7 +89,8 @@ export class DocumentReader implements Workbooks, DocText {
   }
 
   async #answer(from: DocSource | PlainText, ask: Ask, ctx: ToolContext): Promise<Answer> {
-    const file = typeof from === 'object' && 'text' in from ? textFile(from) : await this.#file(from, ctx);
+    const file: DocFile & { place?: OnlinePlace } =
+      typeof from === 'object' && 'text' in from ? textFile(from) : await this.#file(from, ctx);
     const second = await this.#second(ask, ctx);
     const { signal } = ctx;
     // The whole workbook is worked out for a map anyway. The text of a document is read after the answer.

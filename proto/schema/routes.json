@@ -2184,7 +2184,12 @@
         "name": { "type": "string" },
         "words": { "type": "string" },
         "paused": { "type": "boolean" },
-        "reason": { "type": "string" }
+        "reason": { "type": "string" },
+        "edits": {
+          "description": "Only of a part whose files bots can change too, and whether the owner lets them.",
+          "type": "string",
+          "enum": ["on", "off"]
+        }
       }
     },
     "ConnectionView": {

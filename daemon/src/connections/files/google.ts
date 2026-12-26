@@ -1,5 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
-import { readSheet } from './google-sheets.ts';
+import { changeSheet, readSheet } from './google-sheets.ts';
 import { noSuchFile, unreadable } from './line.ts';
 import {
   type Asked,
@@ -92,6 +92,11 @@ export const googleDrive: Drive = {
   suite: 'google',
   reads: 'the files in your Google Drive',
   scope: 'https://www.googleapis.com/auth/drive.readonly',
+  // The second one opens nothing that is there: with it a file that Xinu Bot makes itself can be put into the drive.
+  writes: {
+    scopes: ['https://www.googleapis.com/auth/spreadsheets', 'https://www.googleapis.com/auth/drive.file'],
+    asks: 'changes a sheet that others can open',
+  },
 
   meaning(body) {
     const error = objectOf(objectOf(body)['error']);
@@ -144,6 +149,8 @@ export const googleDrive: Drive = {
     await line.bytes(address(`/${fileId}/export`, { mimeType: made.type }), o);
     return { suffix: made.suffix };
   },
+
+  change: (line, { fileId }, o) => changeSheet(line, fileId, o),
 
   async newest(line) {
     const url = address('', {

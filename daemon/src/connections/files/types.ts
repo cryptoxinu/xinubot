@@ -4,6 +4,7 @@ import { XinuError } from '../../errors.ts';
 import { plain } from '../identity.ts';
 import type { Account, ConnectionReason } from '../types.ts';
 import type { Line } from './line.ts';
+import type { Step } from './steps.ts';
 import type { NamedFile } from './which.ts';
 
 /** What a search and a look tell of a file. Every text in it is one from outside. */
@@ -37,7 +38,7 @@ export type WhoCanOpen = 'only_owner' | 'shared' | 'unknown';
 /** `space`: that of the bot. An account of another one is not there for it. */
 export type CloudAccount = Pick<Account, 'id' | 'space'>;
 
-/** The files of an account in the cloud, which are read and never changed. The port `cloudFiles`. */
+/** The files of an account in the cloud. They are read, and a sheet is changed where the owner has switched that on. The port `cloudFiles`. */
 export interface CloudFiles {
   /** The service's own search: one request, and facts alone. */
   search(
@@ -57,6 +58,17 @@ export interface CloudFiles {
   ): Promise<{ account: CloudAccount & { label: string }; file: CloudFile }>;
   /** What is in it at one moment, for a reader of ours. `file`: as `locate` or `meta` has just told it. */
   read(a: CloudAccount, file: CloudFile, o: { runId?: string; signal?: AbortSignal }): Promise<Content>;
+  /** Whether the owner has allowed this account to change files, beside reading them. */
+  mayWrite(a: CloudAccount): boolean;
+  /**
+   * Changes a sheet that exists at the service alone, all of it or nothing, and sends it once. `mayGo` is asked right
+   * before it goes out. Throws `outcome_unknown` when the answer was lost; after any other error nothing was changed.
+   */
+  change(
+    a: CloudAccount,
+    file: CloudFile,
+    o: { steps: readonly Step[]; mayGo: () => void; runId?: string; signal?: AbortSignal },
+  ): Promise<void>;
   /** Into the workspace of this run. */
   download(
     a: CloudAccount,
@@ -80,6 +92,8 @@ export interface Drive {
   /** A piece of the sentence "Xinu Bot reads …". */
   reads: string;
   scope: string;
+  /** What the sign-in asks for beside it once the owner lets bots change files here, and how that is said to them. */
+  writes: { scopes: string[]; asks: string };
   /** What this service means by a 403. */
   meaning(body: Json): Meaning;
   search(line: Line, q: Asked): Promise<{ hits: CloudFile[]; truncated: boolean }>;
@@ -88,6 +102,8 @@ export interface Drive {
   bytes(line: Line, fileId: string, o: Taking): Promise<void>;
   /** What exists at this service alone, as far as it can be read. Null: it cannot. */
   own?(line: Line, file: CloudFile, o: Taking): Promise<Omit<Content, 'bytes'> | null>;
+  /** Changes a sheet that exists at this service alone, in one request. */
+  change?(line: Line, file: CloudFile, o: { steps: readonly Step[]; mayGo: () => void }): Promise<void>;
   /** The id in the drive of this account of what a link leads to. */
   linked?(line: Line, link: URL): Promise<string>;
   /** The name of the file that was changed last, for the proof that the sign-in works. */

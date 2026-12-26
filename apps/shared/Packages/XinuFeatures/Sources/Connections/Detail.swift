@@ -107,6 +107,13 @@ private struct PartRow: View {
             Button("Resume") { Task { await flow.resume(part.id) } }
           } else {
             Button("Pause") { Task { await flow.pause(part.id) } }
+            if part.words == "working", let edits = part.edits {
+              if edits == .on {
+                Button("Only read") { Task { await flow.letEdit(part.id, false) } }
+              } else {
+                Button("Let bots edit") { Task { await flow.letEdit(part.id, true) } }
+              }
+            }
           }
           if !isAlone {
             Button("Remove", role: .destructive) { flow.show(.confirmRemoval(part: part.id)) }
@@ -134,7 +141,7 @@ private struct PartRow: View {
   private var state: LocalizedStringKey {
     if part.paused { return "Paused" }
     return switch part.words {
-    case "working": "On"
+    case "working": part.edits == .on ? "Reads and edits" : "On"
     case "paused": "Paused with the rest"
     case "removing": "Removing"
     default: "Off"

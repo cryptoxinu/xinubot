@@ -1206,7 +1206,8 @@
         "earlier": { "type": "text", "optional": true, "mark": "content" },
         "undone_by": { "type": "text", "optional": true, "mark": "metadata" },
         "not_after": { "type": "integer", "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "online": { "type": "json", "optional": true, "mark": "content" }
       },
       "primaryKey": ["id"]
     },

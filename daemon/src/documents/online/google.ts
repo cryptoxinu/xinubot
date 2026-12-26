@@ -197,10 +197,15 @@ export function openGoogleSheet(bytes: Buffer, today: string): Book {
     online.set(name, { id: idOf(about['sheetId']), ...whole, kept, filled });
   }
   if (read.size !== entries.length) throw broken('two sheets have one name');
-  if (list(said['namedRanges']).length > 0) keeps.add('names');
+  const ranges = list(said['namedRanges']).flatMap((n) => {
+    const at = object(n['range']);
+    const of = [...online.values()].find((o) => o.id === idOf(at['sheetId']));
+    return of === undefined ? [] : [{ name: text(n['name']), sheetId: of.id, at: rangeIn(at, of) }];
+  });
+  if (ranges.length > 0) keeps.add('names');
   return {
     ...{ kind: 'gsheet', dates: '1900', calc: 'auto', signed: false, today },
-    ...{ entries, tables, keeps, online, doubts: [], notes: [] },
+    ...{ entries, tables, keeps, online, ranges, doubts: [], notes: [] },
     sheet: (name) => Promise.resolve(read.get(name.toLowerCase()) ?? null),
   };
 }

@@ -4,9 +4,25 @@ import { sureTime } from '../engine/nights.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
+import type { Watched } from './online/steps.ts';
 
 export type EditKind = 'in_place' | 'copy' | 'new';
 export type EditState = 'staged' | 'settled' | 'conflict' | 'overwritten' | 'undone';
+/** Of an edit at a service: where, when it went out, and by what a later look says whether it is there. */
+export interface OnlineEdit {
+  account: string;
+  space: string;
+  fileId: string;
+  name: string;
+  /** Null: it never went out. */
+  sentAt: number | null;
+  watched: Watched[];
+  canUndo: boolean;
+  /** What did not hold what was written, when it was read again. */
+  notWritten?: string[];
+  /** The edit that it takes back. */
+  undoes?: string;
+}
 export interface Edit {
   threadId: string;
   runId: string;
@@ -23,6 +39,7 @@ export interface Edit {
   ownFlag: boolean;
   /** What it holds was changed or written by a bot, so no signature of before stands for it (R-548). */
   isAltered: boolean;
+  online?: OnlineEdit | null;
 }
 export interface EditRow extends Edit {
   id: string;
@@ -41,6 +58,7 @@ const rowOf = (r: Record<string, unknown>): EditRow => ({
   ...{ diff: JSON.parse(String(r['diff'])) as Json[], labels: JSON.parse(String(r['labels'])) as Labels },
   ...{ ownFlag: r['own_flag'] === 1, isAltered: r['is_altered'] === 1, state: r['state'] as EditState },
   earlier: r['earlier'] as string | null,
+  online: r['online'] === null ? null : (JSON.parse(String(r['online'])) as OnlineEdit),
 });
 
 export interface JournalParts {
@@ -75,8 +93,8 @@ export class EditJournal {
       const now = clock.now();
       t.prepare(
         `INSERT INTO doc_edits (id, thread_id, run_id, action_id, kind, path, before_tag, after_tag, diff, labels,
-           own_flag, is_altered, state, earlier, not_after, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'staged', ?, ?, ?)`,
+           own_flag, is_altered, state, earlier, not_after, created_at, online)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'staged', ?, ?, ?, ?)`,
       ).run([
         ...[id, e.threadId, e.runId, e.actionId, e.kind, e.path, e.beforeTag, e.afterTag],
         ...[
@@ -86,7 +104,7 @@ export class EditJournal {
           e.isAltered ? 1 : 0,
           earlier,
         ],
-        ...[now + KEPT_DAYS * DAY_MS, now],
+        ...[now + KEPT_DAYS * DAY_MS, now, e.online == null ? null : JSON.stringify(e.online)],
       ]);
     });
     this.#busy.add(id);
@@ -103,6 +121,32 @@ export class EditJournal {
 
   end(id: string, state: Exclude<EditState, 'staged'>): void {
     this.#p.store().tx((t) => t.prepare('UPDATE doc_edits SET state = ? WHERE id = ?').run([state, id]));
+    this.#busy.delete(id);
+  }
+
+  /** Right before it goes out: from here on only a look at the service says what came of it. */
+  sent(id: string): void {
+    this.#online(id, '$.sentAt', this.#p.clock.now());
+  }
+  /** It was seen at the service, all of it but these. */
+  seen(id: string, notWritten: readonly string[]): void {
+    if (notWritten.length > 0) this.#online(id, '$.notWritten', notWritten);
+    this.end(id, 'settled');
+  }
+  #online(id: string, at: string, value: Json | readonly string[]): void {
+    this.#p
+      .store()
+      .tx((t) =>
+        t
+          .prepare(
+            'UPDATE doc_edits SET online = json_set(online, ?, json(?)) WHERE id = ? AND online IS NOT NULL',
+          )
+          .run([at, JSON.stringify(value), id]),
+      );
+  }
+  /** Nothing of it was done, so there is nothing to tell of it. */
+  drop(id: string): void {
+    this.#p.store().tx((t) => this.#remove(t, [id]));
     this.#busy.delete(id);
   }
 
@@ -190,14 +234,21 @@ export class EditJournal {
   async tidy(digestAt: (row: EditRow) => Promise<string | null | undefined>): Promise<void> {
     const { clock, store } = this.#p;
     const open = store().readTx((r) => r.prepare("SELECT * FROM doc_edits WHERE state = 'staged'").all());
-    for (const { id } of open.map(rowOf)) if (!this.#busy.has(id)) await this.settle(id, digestAt);
+    for (const { id, online } of open.map(rowOf)) {
+      if (this.#busy.has(id)) continue;
+      if (online == null) await this.settle(id, digestAt);
+      // What was sent to a service is looked up there by whoever asks for it. What never went out has changed nothing.
+      else if (online.sentAt === null) this.drop(id);
+    }
     store().tx((t) => {
       const old = t
         .prepare("SELECT id FROM doc_edits WHERE not_after <= ? AND path <> ''")
         .all([sureTime(t, clock.now())]);
       for (const { id } of old as { id: string }[]) {
         this.#letGo(t, id);
-        t.prepare("UPDATE doc_edits SET diff = '[]', path = '', labels = '{}' WHERE id = ?").run([id]);
+        t.prepare(
+          "UPDATE doc_edits SET diff = '[]', path = '', labels = '{}', online = NULL WHERE id = ?",
+        ).run([id]);
       }
       const gone = t
         .prepare('SELECT id FROM doc_edits WHERE thread_id NOT IN (SELECT id FROM threads)')

@@ -397,8 +397,12 @@ export class Connections {
     return this.#p.store().readTx((r) => rootOf(r, rowOf(r, id))).id;
   }
 
-  /** "Check now", a step of a guide, or values that were just typed: whichever this row waits for. */
-  async check(id: string, by: By): Promise<SignInAnswer | GuideAnswer> {
+  /**
+   * "Check now", a step of a guide, or values that were just typed: whichever this row waits for. `use`: only to read
+   * from now on, which holds at once, whatever the service says after it.
+   */
+  async check(id: string, by: By, use?: Use): Promise<SignInAnswer | GuideAnswer> {
+    if (use === 'read') this.#onlyRead(id);
     const [a, root] = this.#p.store().readTx((r) => {
       const row = rowOf(r, id);
       return [row, rootOf(r, row)] as const;
@@ -424,6 +428,14 @@ export class Connections {
         throw new XinuError('paused', 'the owner has paused this account');
       throw e;
     }
+  }
+  /** Our own rule, and no less access at the service: that ends when the owner signs in again or removes it. */
+  #onlyRead(id: string): void {
+    const { clock } = this.#p;
+    this.#p.store().tx((t) => {
+      if (stateOf(rowOf(t, id)).use !== undefined)
+        changeRow(t, clock, id, { connection: { use: undefined } });
+    });
   }
   async #proof(a: Account): Promise<{ proof?: Proof }> {
     const rows = this.#p.store().readTx((r) => (isRoot(a) ? [a, ...partRows(r, a.id)] : [a]));

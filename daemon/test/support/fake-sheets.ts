@@ -203,10 +203,12 @@ export class FakeSheet {
     const o = object(given);
     const range = object(o['range'] ?? o['start']);
     const page = this.pages.find((p) => p.id === (range['sheetId'] ?? 0));
-    if (page === undefined) return `no grid with id: ${String(range['sheetId'])}`;
+    if (page === undefined) return `no grid with id: ${JSON.stringify(range['sheetId'])}`;
     switch (kind) {
       case 'updateCells': {
-        const fields = String(o['fields']).split(',');
+        const fields = JSON.stringify(o['fields'] ?? '')
+          .replaceAll('"', '')
+          .split(',');
         const [top, left] = [
           Number(range['rowIndex'] ?? range['startRowIndex'] ?? 0),
           Number(range['columnIndex'] ?? range['startColumnIndex'] ?? 0),
@@ -278,6 +280,7 @@ export function masked(value: Json | undefined, mask: Mask): Json | undefined {
     }),
   );
 }
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- a type alias cannot name itself so
 export interface Mask extends Map<string, Mask> {}
 export function maskOf(text: string): Mask {
   let at = 0;

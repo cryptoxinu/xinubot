@@ -1,21 +1,21 @@
 import type { Effect, JsonObject } from '@xinu/proto';
 import { type DocumentEditor, type EditAsk, type Plan, reachesOut, textsIn } from '../../documents/editor.ts';
 import type { NewCell, NewFile } from '../../documents/make/spec.ts';
-import { MOST_LINES } from '../../documents/verify.ts';
+import type { OnlineEditAsk } from '../../documents/online/editor.ts';
 import type { JSONSchema } from '../../models/types.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
 import { folderSubjects } from './files-write.ts';
+import { addressesIn, cut, inLines, listed, onCard } from './card-words.ts';
 import { type FileParts, bytes, facts, provably } from './parts.ts';
 
 /** One operation of a tool that changes a document or makes one. */
 export interface WriteOperation {
   schema: JSONSchema;
-  /** Null for a file online, which nobody can change yet. The schema has been checked. */
-  ask: (args: JsonObject) => EditAsk | null;
+  /** Null for a file online that this tool cannot change yet. The schema has been checked. */
+  ask: (args: JsonObject) => EditAsk | Extract<OnlineEditAsk, { op: 'online' }> | null;
 }
 
-export function effectOf(editor: DocumentEditor, ask: EditAsk | null, ctx: ToolContext): Effect {
-  if (ask === null) return 'read';
+export function effectOf(editor: DocumentEditor, ask: EditAsk, ctx: ToolContext): Effect {
   try {
     return editor.isOutside(ask, ctx) ? 'external_effect' : 'internal_write';
   } catch {
@@ -50,12 +50,7 @@ export async function writeFacts(
 
 /** What the owner reads before a change that needs a yes: what goes where, line by line, and what stays old (rule 27). */
 function wordsOf({ kind, at, why, lines, told, undoes }: Plan, ask: EditAsk, keeps: boolean): string {
-  const list = (key: string, says: string): string[] => {
-    const all = told[key];
-    return Array.isArray(all) && all.length > 0
-      ? ['', says, ...all.map((x) => `- ${typeof x === 'string' ? x : JSON.stringify(x)}`)]
-      : [];
-  };
+  const list = (key: string, says: string): string[] => listed(told[key], says);
   const { counts } = told as { counts?: Record<string, number> };
   const count = counts === undefined ? lines.length : Object.values(counts).reduce((a, b) => a + b, 0);
   const head =
@@ -64,25 +59,15 @@ function wordsOf({ kind, at, why, lines, told, undoes }: Plan, ask: EditAsk, kee
       : kind === 'copy'
         ? 'Write the change as a new file'
         : 'Change this file';
-  const addresses = [...new Set(textsIn(ask).flatMap((x) => x.match(ADDRESS) ?? []))];
   const words = [
     `${undoes === undefined ? head : 'Put back the version before the edit'}: ${at.real}`,
     ...(why === undefined ? [] : [`It is not changed in its place: ${why}.`]),
     ...(keeps ? [] : ['There is no room to keep a version for Undo.']),
     ...(lines.length === 0 ? [] : ['']),
-    ...lines.slice(0, MOST_LINES).map((l) => {
-      const named = [l.row, l.column].filter((x) => x !== undefined).join(', ');
-      const after = l.derived === undefined ? shownAs(l.after) : 'worked out anew when the file is opened';
-      return `${l.sheet} ${l.ref}${named === '' ? '' : ` (${named})`}: ${shownAs(l.before)} → ${after}`;
-    }),
-    ...(count > Math.min(lines.length, MOST_LINES)
-      ? [`and ${count - Math.min(lines.length, MOST_LINES)} more`]
-      : []),
+    ...inLines(lines, count),
     ...(ask.op === 'make' ? ['', ...contentOf(ask.file)] : []),
     ...(ask.op === 'pages' ? pagesOf(ask) : []),
-    ...(addresses.length === 0
-      ? []
-      : ['', 'Addresses in it:', ...addresses.slice(0, 50).map((x) => `- ${shownAs(x)}`)]),
+    ...addressesIn(textsIn(ask)),
     ...list('notUpdated', 'These show old numbers until the app refreshes them:'),
     ...list('sends', 'When the file is opened, these formulas hand the new values to the outside:'),
     ...list('leadsOut', 'When the file is opened, this in it leads outside by itself:'),
@@ -92,18 +77,8 @@ function wordsOf({ kind, at, why, lines, told, undoes }: Plan, ask: EditAsk, kee
       ? ['', 'A program that has the file open may save its own older content over the change later.']
       : []),
   ];
-  // A card holds 64 KB. What is cut off is said.
-  let size = 0;
-  const fits = words.filter((line) => (size += Buffer.byteLength(line) + 1) <= MOST_WORDS);
-  return [...fits, ...(fits.length < words.length ? ['… and more, which does not fit here'] : [])].join('\n');
+  return onCard(words);
 }
-const MOST_WORDS = 48_000;
-const MOST_OF_A_VALUE = 300;
-const ADDRESS = /\b(?:https?:\/\/|www\.)[^\s"'<>)\]]+/gi;
-const cut = (text: string): string =>
-  text.length <= MOST_OF_A_VALUE ? text : `${text.slice(0, MOST_OF_A_VALUE)}…`;
-const shownAs = (text: string): string => (text === '' ? '(empty)' : cut(text));
-
 const pagesOf = ({ path, keep, add }: Extract<EditAsk, { op: 'pages' }>): string[] => [
   `Pages ${keep ?? 'all'} of ${path}`,
   ...(add === undefined ? [] : [`Pages ${add.pages} of ${add.path}`]),

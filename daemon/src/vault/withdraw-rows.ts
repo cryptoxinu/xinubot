@@ -238,17 +238,20 @@ export class Rows {
   /** The lines of each change of a document, which Undo says once more. The files themselves are the owner's. */
   #edits(): void {
     for (const e of this.#rows(
-      `SELECT id, thread_id, path, diff, state, created_at FROM doc_edits WHERE thread_id ${inThreads}`,
+      `SELECT id, thread_id, path, diff, online, state, created_at FROM doc_edits WHERE thread_id ${inThreads}`,
     )) {
       const swaps = this.#reach.at(String(e['thread_id']), Number(e['created_at']));
       const [path, lines] = [String(e['path']), parsed(e['diff'])];
       const diff = swapped(lines, swaps, { whole: 'all' });
       // Until it is known whether the file was written, only its path can tell.
       const at = e['state'] === 'staged' ? path : swapped(path, swaps);
-      if (at !== path || !isSame(diff, lines))
+      // What a cell of a sheet online held. Undo then leaves that cell, as it holds something else.
+      const cells = e['online'] === null ? null : parsed(e['online']);
+      const online = cells === null ? null : swapped(cells, swaps, { whole: 'all' });
+      if (at !== path || !isSame(diff, lines) || !isSame(online, cells))
         this.#t
-          .prepare('UPDATE doc_edits SET path = ?, diff = ? WHERE id = ?')
-          .run([at, JSON.stringify(diff), String(e['id'])]);
+          .prepare('UPDATE doc_edits SET path = ?, diff = ?, online = ? WHERE id = ?')
+          .run([at, JSON.stringify(diff), online === null ? null : JSON.stringify(online), String(e['id'])]);
     }
   }
 

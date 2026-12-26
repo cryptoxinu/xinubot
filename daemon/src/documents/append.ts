@@ -83,7 +83,7 @@ function isFull({ table: { grid }, last, left, right, count }: Place): boolean {
   return isAny;
 }
 /** A row that goes down takes all of the sheet with it, so nothing beside the table may be torn apart. */
-function checkBeside({ table: { grid }, last, left, right }: Place): void {
+export function checkBeside({ table: { grid }, last, left, right }: Place): void {
   const all: Range = { top: last, bottom: last + 1, left: 1, right: LIMITS.columns };
   const above = new Set<number>();
   grid.each(all, (_, row, column) => {

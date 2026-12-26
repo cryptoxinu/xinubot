@@ -69,7 +69,11 @@ export const documentRows: RowPlace[] = [
   },
   {
     // The lines of an edit say what stood in a file of the owner, before it and after it.
-    ...{ name: 'doc_edits.path doc_edits.diff doc_edits.earlier', table: 'doc_edits', kind: 'document' },
+    ...{
+      name: 'doc_edits.path doc_edits.diff doc_edits.earlier doc_edits.online',
+      table: 'doc_edits',
+      kind: 'document',
+    },
     ...{ ids: 'dce_', key: 'x.id', at: 'x.created_at', blobs: ['earlier'], goes: EDITS_THAT_GO },
     remove: 'DELETE FROM doc_edits WHERE id = :key',
   },

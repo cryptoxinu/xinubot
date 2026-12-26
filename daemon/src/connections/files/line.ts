@@ -11,6 +11,8 @@ import type { Meaning, Taking } from './types.ts';
 
 const ANSWER_MS = 30_000;
 const FILE_MS = 10 * 60_000;
+/** A batch of two thousand cells takes its time. */
+const SEND_MS = 60_000;
 const ANSWER_BYTES = 1024 * 1024;
 const ERROR_BYTES = 64 * 1024;
 /** After a "later" that says no time. */
@@ -20,6 +22,24 @@ const LATER_MS = 2_000;
 export class Met extends ConnectionError {}
 export const noSuchFile = (): XinuError =>
   new XinuError('not_found', 'the service has no such file for this account');
+/** It went out, or part of it, and nobody has heard what became of it. It is never sent again: whoever asked looks. */
+export class Lost extends XinuError {
+  constructor() {
+    super('outcome_unknown', 'it was sent, and the answer of the service was lost');
+    this.name = 'Lost';
+  }
+}
+/** A no to one batch: the whole of it is wrong for the service, and nothing of it was done. */
+const notTaken = (): XinuError =>
+  new XinuError(
+    'unsupported',
+    'the service did not take this change, and nothing was changed. Something in the sheet stands against it, such as a protected cell, a filter or a merged cell',
+  );
+const notAllowed = (): XinuError =>
+  new XinuError(
+    'policy_blocked',
+    'the service does not let this account change this file, or a part of it that the change is about. Nothing was changed',
+  );
 export const unreadable = (): XinuError =>
   new XinuError('tool_failed', 'the service answered in a way that nobody can read');
 
@@ -33,6 +53,8 @@ interface Way {
   /** An address that the service made for this one download. It gets no token: the address is the permission. */
   bare?: true;
   taking?: Taking;
+  /** What is written, as JSON. `mayGo` is asked right before it goes out and throws when it must not. */
+  sends?: { body: string; mayGo: () => void };
 }
 interface Said {
   status: number;
@@ -53,7 +75,7 @@ export interface LineParts {
   quiet: (ms: number) => void;
 }
 
-/** The requests of one piece of work at one service. They only read. */
+/** The requests of one piece of work at one service. All but `send` only read. */
 export class Line {
   readonly #p: LineParts;
 
@@ -75,6 +97,16 @@ export class Line {
     if (said.status !== 200 || typeof body !== 'object' || body === null || Array.isArray(body))
       throw unreadable();
     return body;
+  }
+
+  /**
+   * Writes, once. A "later" of the service says that nothing was done, so after one of those it goes out a second time,
+   * and that is the last. Throws `Lost` when it may have been carried out; any other error says that it was not.
+   */
+  async send(url: URL, body: JsonObject, o: { about: About; mayGo: () => void }): Promise<void> {
+    const { about, mayGo } = o;
+    const { status } = await this.#ask(url, { about, sends: { body: JSON.stringify(body), mayGo } });
+    if (status !== 200) throw new Lost();
   }
 
   /** Where the service sends whoever asks here. */
@@ -101,7 +133,7 @@ export class Line {
     }
   }
 
-  async #once(url: URL, { bare, taking }: Way): Promise<Said> {
+  async #once(url: URL, { bare, taking, sends }: Way): Promise<Said> {
     const { http, credentials, signal, asker, turn } = this.#p;
     await turn();
     const token = bare === true ? null : await credentials.token();
@@ -117,10 +149,16 @@ export class Line {
       }
       return true;
     };
+    const line: { stood: boolean } = { stood: false };
+    sends?.mayGo();
     try {
       const got = await http.ask({
-        ...{ url, signal, asker, totalMs: taking === undefined ? ANSWER_MS : FILE_MS },
+        ...{ url, signal, asker },
+        totalMs: sends !== undefined ? SEND_MS : taking === undefined ? ANSWER_MS : FILE_MS,
+        ...(sends === undefined ? {} : { method: 'POST', body: sends.body }),
+        onLine: () => (line.stood = true),
         headers: {
+          ...(sends === undefined ? {} : { 'content-type': 'application/json; charset=utf-8' }),
           ...(token === null ? {} : { authorization: `Bearer ${token}` }),
           ...(taking === undefined ? { accept: 'application/json' } : { 'accept-encoding': 'identity' }),
         },
@@ -133,6 +171,8 @@ export class Line {
       });
       return taking === undefined ? got : { ...got, body: Buffer.concat(wrong) };
     } catch (e) {
+      // From here on the service may have it, whatever has ended the wait for its answer.
+      if (sends !== undefined && line.stood) throw new Lost();
       // What was stopped here says nothing of the service.
       if (signal.aborted || reasonOf(e) === null) throw e;
       if (e instanceof XinuError && e.code === 'paused') throw e;
@@ -141,20 +181,21 @@ export class Line {
   }
 
   /** An error, or for how long the service wants to be left alone. */
-  #whatIs({ status, headers, body }: Said, { about, bare }: Way): Error | number {
+  #whatIs({ status, headers, body }: Said, { about, bare, sends }: Way): Error | number {
     const later = (): number => retryAfter(headers, this.#p.clock.now()) ?? LATER_MS;
     if (status === 429) return later();
-    if (status >= 500) return new Met('server_unreachable');
+    if (status >= 500) return sends === undefined ? new Met('server_unreachable') : new Lost();
     if (bare === true) return noSuchFile();
     if (status === 401) return new Met('expired');
     // There may be an account and no place for files in it.
     if (status === 404 || status === 410)
       return about === 'account' ? new ConnectionError('not_supported') : noSuchFile();
-    if (status !== 403) return unreadable();
+    if (status !== 403) return sends === undefined ? unreadable() : notTaken();
     const means = this.#p.meaning(jsonOf(body));
     if (means === 'busy') return later();
     if (means === 'setup_incomplete' && about === 'sheet') return notSwitchedOn();
     if (means !== null) return new Met(means);
+    if (sends !== undefined) return notAllowed();
     return about === 'account' ? new Met('more_access_needed') : noSuchFile();
   }
 }

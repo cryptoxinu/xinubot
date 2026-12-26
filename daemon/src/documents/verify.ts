@@ -285,7 +285,7 @@ export async function verifyBook(o: {
   return { diff, counts: { cells: cells.length, derived: derived.length }, stale: staleBeside(placed) };
 }
 
-function lineOf(
+export function lineOf(
   grid: Grid,
   row: number,
   column: number,

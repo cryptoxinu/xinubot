@@ -48,6 +48,8 @@ export interface Book {
   fields?: { mark: string; skip: number };
   /** Of a sheet online: what its service says of each of its sheets, by name. */
   online?: ReadonlyMap<string, OnlineSheet>;
+  /** Of a sheet online: the ranges that have a name. */
+  ranges?: readonly { name: string; sheetId: number; at: Range }[];
   /** What was guessed about the file itself, and what is known of it. */
   doubts: readonly string[];
   notes: readonly string[];

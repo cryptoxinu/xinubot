@@ -1,0 +1,98 @@
+import type { Holds, Step } from '../../connections/files/steps.ts';
+import { type CellChange, rowsIn, valuesOf } from '../edits.ts';
+import { failed } from '../limits.ts';
+import { holdsOf } from './holds.ts';
+import { handsOut } from './outward.ts';
+import type { OnlinePlan, Watched } from './steps.ts';
+import type { OnlineAsk } from './work.ts';
+
+/** More than any sheet has at a service. */
+const MOST = 20_000_000;
+const isPlace = (n: unknown): boolean => Number.isSafeInteger(n) && Number(n) >= 1 && Number(n) <= MOST;
+const isSheet = (n: unknown): boolean => Number.isSafeInteger(n) && Number(n) >= 0;
+const other = (): Error => failed('the steps are others than those that were asked for');
+
+/** What the steps of an edit may bring, each as often as it was asked for. */
+interface Allowed {
+  holds: Map<Holds, number>;
+  /** Rows of its own that a formula of the sheet goes on in. */
+  hasFormulas: boolean;
+  /** Steps beside those that write a value. */
+  others: ((s: Exclude<Step, { step: 'put' }>) => boolean)[];
+  /** All of `others` have to come. */
+  isWhole: boolean;
+  mayEmpty: boolean;
+}
+const counted = (all: readonly Holds[]): Map<Holds, number> => {
+  const out = new Map<Holds, number>();
+  for (const h of all) out.set(h, (out.get(h) ?? 0) + 1);
+  return out;
+};
+
+function ofChanges(changes: readonly CellChange[]): Allowed {
+  const [structure] = changes.filter((c) => c.op === 'structure');
+  const none = { holds: counted([]), hasFormulas: false, mayEmpty: false };
+  if (structure !== undefined) {
+    const { kind, at } = structure;
+    const count = kind === 'sort' ? 0 : rowsIn(at).count;
+    const wanted = { insert_rows: 'insert', delete_rows: 'delete', sort: 'sort' }[kind];
+    return {
+      ...{ ...none, isWhole: true },
+      others: [(s) => s.step === wanted && (s.step === 'sort' || s.count === count)],
+    };
+  }
+  const local = changes.filter((c) => c.op !== 'structure');
+  const holds = counted(local.flatMap(valuesOf).map((v) => holdsOf(v, 'a cell')));
+  const rows = local.find((c) => c.op === 'append')?.rows.length;
+  return {
+    ...{ holds, mayEmpty: false, isWhole: false, hasFormulas: rows !== undefined },
+    others: rows === undefined ? [] : [(s) => s.step === 'insert' && s.count === rows],
+  };
+}
+function ofBack(watched: readonly Watched[]): Allowed {
+  const holds: Holds[] = [];
+  const others: Allowed['others'] = [];
+  for (const w of watched)
+    if (w.is === 'cell') holds.push(w.before);
+    else if (w.is === 'sorted') holds.push(...(w.cells ?? []).map((c) => c.holds));
+    else if (w.is === 'rows') {
+      const count = w.wanted.reduce((a, b) => a + b, 0);
+      others.push((s) => s.step === 'delete' && s.count === count);
+    } else {
+      const { put, count } = w.back;
+      holds.push(...(w.gone ?? []).map((c) => c.holds));
+      others.push((s) => s.step === (put === 'in' ? 'insert' : 'delete') && s.count === count);
+    }
+  return { ...{ holds: counted(holds), others, mayEmpty: true }, ...{ hasFormulas: false, isWhole: false } };
+}
+
+/**
+ * The planner has read a file of somebody else, so nothing is believed of what it says: only values that were asked for go
+ * out, and only as many rows are put in or taken out. Gives what of its formulas hands values to the outside.
+ */
+export function checkSteps(
+  { steps }: Pick<OnlinePlan, 'steps'>,
+  ask: Exclude<OnlineAsk, { do: 'look' }>,
+): string[] {
+  if (!Array.isArray(steps) || steps.length === 0) throw other();
+  const may = ask.do === 'plan' ? ofChanges(ask.changes) : ofBack(ask.watched);
+  const sends = new Set<string>();
+  for (const s of steps) {
+    if (!isSheet(s.sheetId)) throw other();
+    if (s.step !== 'put') {
+      const places = s.step === 'sort' ? [s.top, s.bottom, s.left, s.right, s.column] : [s.row, s.count];
+      const at = may.others.findIndex((is) => is(s));
+      if (at < 0 || !places.every(isPlace)) throw other();
+      may.others.splice(at, 1);
+      continue;
+    }
+    if (!isPlace(s.row) || !isPlace(s.column) || typeof s.holds !== 'string') throw other();
+    if (s.holds.startsWith('f:')) for (const by of handsOut(s.holds.slice(3))) sends.add(by);
+    if (s.holds === '' && may.mayEmpty) continue;
+    const left = may.holds.get(s.holds) ?? 0;
+    if (left > 0) may.holds.set(s.holds, left - 1);
+    else if (!(may.hasFormulas && s.holds.startsWith('f:='))) throw other();
+  }
+  if (may.isWhole && may.others.length > 0) throw other();
+  return [...sends];
+}
