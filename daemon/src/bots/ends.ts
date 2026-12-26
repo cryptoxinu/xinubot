@@ -52,6 +52,7 @@ export interface EndParts {
   newId: ReturnType<typeof idMaker>;
 }
 type Owner = Extract<Actor, { kind: 'owner' }>;
+type System = Extract<Actor, { kind: 'system' }>;
 const fileOf = (slug: string): string => `bots/${slug}/BOT.yaml`;
 
 /** How a bot is put away, removed and brought back, and how a change of files is taken back (rules 10, 22, 31, 32). */
@@ -71,13 +72,13 @@ export class Ends {
     return bot;
   }
 
-  archive(t: Tx, slug: string, archived: boolean, actor: Owner, reverts?: string): CommitInfo {
+  archive(t: Tx, slug: string, archived: boolean, actor: Owner | System, reverts?: string): CommitInfo {
     const { rights, file } = archived ? this.mayLeave(t, slug) : this.#there(t, slug);
     const text = this.#o.home().view(t)?.read(fileOf(slug)) ?? '';
     if (file === null)
       throw new XinuError('conflict', 'the file of this bot cannot be read', { reason: 'invalid' });
     return this.#o.home().commitIn(t, {
-      ...{ verb: reverts === undefined ? 'edit' : 'revert', actor, origin: 'owner' },
+      ...{ verb: reverts === undefined ? 'edit' : 'revert', actor, origin: actor.kind },
       files: [{ path: fileOf(slug), text: withRights(text, { rights, archived }) }],
       ...(reverts === undefined ? {} : { reverts }),
     });
