@@ -1,5 +1,6 @@
 import Foundation
 import XinuProtocol
+import XinuStore
 
 /// The keys with which other programs start work (R-351). The Mac makes each one and tells it once, so nothing here
 /// keeps it: it is in no store, no log and no error on this device.

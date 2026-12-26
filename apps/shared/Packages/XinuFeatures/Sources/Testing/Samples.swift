@@ -26,8 +26,10 @@
       let kind = CardRecord(
         id: id, threadId: thread, state: state, createdBy: .bot, body: body
       ).kind
-      let fromBot = ["text", "question", "file", "progress", "table", "trip", "view", "digest"]
-        .contains(kind)
+      let fromBot = [
+        "text", "question", "file", "progress", "table", "trip", "view", "digest", "files",
+      ]
+      .contains(kind)
       return CardRecord(
         id: id, threadId: thread, runId: kind == "approval" ? Self.run : nil, state: state,
         createdBy: creator ?? (fromBot ? .bot : .engine), fallback: fallback, body: body)
@@ -87,6 +89,36 @@
         prompt: "Which train should I look at for Friday?",
         options: ["The one at 8:12, direct", "The one at 9:40, one change", "Neither"],
         allowFreeText: true))
+
+    /// Two leases and a place that could not be reached. `name` is one that a stranger may have given.
+    public static func files(
+      name: String = "Lease Harbour Street.pdf", place: String = "Your mail, from Ana Reyes",
+      waits: Bool = true, chosen: String? = nil, problem: String? = nil, isEmpty: Bool = false
+    ) -> CardRecord.Body {
+      let lease = FileCandidate(
+        id: "1-1", name: name, kind: .pdf, changedAt: 1_778_000_000_000, size: 482_113,
+        place: place, why: [.name, .date],
+        versions: [
+          FileVersion(
+            id: "1-1-1", name: "Lease Harbour Street (2).pdf", changedAt: 1_777_000_000_000,
+            size: 480_002, place: "Your chats, The flat")
+        ])
+      let plan = FileCandidate(
+        id: "1-2", name: "Harbour flat plan.png", kind: .picture, changedAt: 0, size: 0,
+        place: "Your cloud files, Flat", why: [.content], sharedBy: "Ana Reyes",
+        notDownloaded: true, versions: [])
+      return .files(
+        FilesCard(
+          findId: "fpk_01JZ0000000000000000000000", request: "the lease from last spring",
+          for: waits ? .work : .chat, candidates: isEmpty ? [] : [lease, plan],
+          more: isEmpty ? 0 : 2,
+          looked: [
+            LookedPlace(label: "Your chats", state: .searched, found: 1),
+            LookedPlace(label: "Your mail", state: .searched, found: isEmpty ? 0 : 1),
+            LookedPlace(label: "Your cloud files", state: .timedOut, found: 0),
+            LookedPlace(label: "Your space Work", state: .otherSpace, found: 0),
+          ], waits: waits && !isEmpty ? true : nil, chosen: chosen, problem: problem))
+    }
 
     public static let table = CardRecord.Body.table(
       TableCard(
@@ -784,6 +816,17 @@
         opens: NoticePlace(place: .connectionSheet, values: values))
     }
 
+    /// Long work that waits for the owner: for more money, or for a word.
+    public static func longWork(raises: Bool) -> CardRecord.Body {
+      .notice(
+        NoticeCard(
+          code: "long_work_waits", text: "“Sort all my photos” waits for you.",
+          actions: [raises ? .raise : .goOn, .stopHere],
+          raise: raises
+            ? NoticeRaise(
+              limit: .run, runId: "run_01JZ0000000000000000000009", ceilingMicro: 8_000_000) : nil))
+    }
+
     public static func reminder(
       _ text: String, late: Bool? = nil, every: String? = nil, source: String? = nil
     ) -> CardRecord.Body {
@@ -939,6 +982,13 @@
           .file(FileCard(blob: sha256Hex("b"), name: "", preview: nil)),
           .file(FileCard(blob: sha256Hex("c"), name: "invoice\u{202E}fdp.app", preview: trick)),
         ]
+      case .files:
+        return [
+          Self.files(), Self.files(waits: false, isEmpty: true),
+          Self.files(chosen: "1-1-1"), Self.files(name: long, place: long, problem: long),
+          Self.files(name: "", place: ""), Self.files(name: trick, place: trick, problem: trick),
+          Self.files(name: "invoice\u{202E}fdp.app", place: word),
+        ]
       case .progress:
         return [
           Self.progress, Self.waitingProgress,
@@ -1022,6 +1072,7 @@
           Self.notice(
             "The phone “Kitchen” can talk to your bots now. It was added on the Mac “Desk”.",
             code: "device_enrolled", [.ack, .notMe]),
+          Self.longWork(raises: true), Self.longWork(raises: false),
         ]
       case .modelPicker:
         return [

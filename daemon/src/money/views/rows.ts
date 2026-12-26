@@ -9,7 +9,7 @@ import { findCollection, liveRows } from '../../trackers/rows.ts';
 import { askedBy, wordsOf } from '../../trackers/said.ts';
 import { refuse } from '../../trackers/schema.ts';
 import { type Collection, type Values, isEmpty, textOf } from '../../trackers/types.ts';
-import { folded, same, sameKey } from '../../trackers/values.ts';
+import { folded, same, sameKey, shown } from '../../trackers/values.ts';
 import { columnNames, readExport } from './file-import.ts';
 import { SaidWords } from './said.ts';
 import { MAYBE, OF_CODE } from './same.ts';
@@ -45,6 +45,12 @@ const dayNumber = (day: string): number => Date.parse(`${day}T00:00:00Z`) / DAY_
 const BY_CODE: Readonly<Record<string, readonly string[]>> = {
   [ACCOUNTS]: ['dates'],
   [TRANSACTIONS]: OF_CODE,
+};
+
+/** `cost` is for one piece, and a quantity counts another thing in each row. */
+const ADDS: Readonly<Record<string, readonly string[]>> = {
+  [ACCOUNTS]: ['balance'],
+  [TRANSACTIONS]: ['amount'],
 };
 
 /** Says what may stand in the rows of the trackers of money, and completes what the owner need not say (R-592). */
@@ -102,6 +108,15 @@ export class MoneyRows implements Keeper {
       : `may be the same payment as the one with ref ${others.replaceAll('\n', ' or ')}. The owner is asked. Until then leave this row out of a sum, and say so`;
   }
 
+  adds(slug: string): readonly string[] {
+    return ADDS[slug] ?? [];
+  }
+  counted(data: Values): Values {
+    if (this.doubt(data) === null) return data;
+    const others = textOf(data[MAYBE]).replaceAll('\n', ' or ');
+    return { ...data, amount: null, [MAYBE]: `${shown(data['amount'])}, maybe the same as ${others}` };
+  }
+
   names(slug: string): string[] {
     return columnNames(slug);
   }
@@ -156,7 +171,7 @@ export class MoneyRows implements Keeper {
         'from_a_file',
         `lots come with a file of the broker. What the owner says goes into ${HOLDINGS}`,
       );
-    const own = Object.keys({ ...w.key, ...w.values }).find((f) => BY_CODE[c.slug]?.includes(f) === true);
+    const own = Object.keys({ ...w.key, ...w.values }).find((f) => isOfCode(c, f));
     if (own !== undefined) throw refused('by_code', `${own} is written by code. Leave it out`, own);
     const message = messageOf(r, w);
     if (message === null || message.words.trim() === '')
@@ -261,12 +276,16 @@ const isOfPair = (field: string): boolean => field === 'account' || OF_CODE.incl
 const without = (values: Values, fields: readonly string[]): Values =>
   Object.fromEntries(Object.entries(values).filter(([f]) => !fields.includes(f)));
 
-/** Whether a quantity or an amount is another one than before. */
+/** Whether a quantity or an amount is another one than before. What code found out about a row is no figure of it. */
 const hasFigure = (c: Collection, given: Values, now: Values | null): boolean =>
   c.schema.fields.some(
     ({ name, type }) =>
-      (type === 'number' || type === 'money') && !isEmpty(given[name]) && !same(given[name], now?.[name]),
+      (type === 'number' || type === 'money') &&
+      !isOfCode(c, name) &&
+      !isEmpty(given[name]) &&
+      !same(given[name], now?.[name]),
   );
+const isOfCode = (c: Collection, field: string): boolean => BY_CODE[c.slug]?.includes(field) === true;
 
 /** Whether the owner names one of these quantities or amounts, be it another one than before or not. */
 const saysFigure = (c: Collection, given: Values, words: SaidWords): boolean =>

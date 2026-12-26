@@ -150,10 +150,13 @@ test('migrate.forward: a table that is made anew keeps its indexes and triggers,
   assert.ok(before.beside.has('cards_by_file') && before.beside.has('views_of_card'));
   tempStore(t, { dir: old.dir }).raw((db) => {
     const after = beside(db);
+    // Long work makes this one anew, so that the words of a checkpoint take no round of the conversation along (0036).
+    const changed = [...before.beside].filter(([name, made]) => after.get(name) !== made);
     assert.deepEqual(
-      [...before.beside].filter(([name, made]) => after.get(name) !== made),
-      [],
+      changed.map(([name]) => name),
+      ['messages_reworded'],
     );
+    assert.match(String(after.get('messages_reworded')), /NEW\.role <> 'system'/);
     assert.deepEqual(
       rows(db, 'SELECT * FROM usage_months'),
       before.months.map((m) => ({ ...m, mandate: '', attended: 'unknown' })),

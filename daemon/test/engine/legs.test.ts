@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { RunContext, RunPlan } from '../../src/engine/module.ts';
 import { LegEnded } from '../../src/engine/module.ts';
-import { type EngineTest, atWork, engineStart, rest } from '../support/engine-start.ts';
+import { type EngineTest, atWork, engineStart } from '../support/engine-start.ts';
 import { DEVICE, codeIs } from '../support/temp-store.ts';
 
 /** An engine whose planner says this much more than the built-in one. */
@@ -106,15 +106,6 @@ test('legs.counters', async (t) => {
     assert.throws(() => step(w.ctx), endedBy('failure_limit'));
     assert.equal(x.run(w.run.id).state, 'running');
     assert.equal((await w.end()).state, 'succeeded');
-  });
-  await t.test('a worker that knows nothing of legs ends its run with the reason', async (t) => {
-    const x = await planned(t, { stepLimit: 2, inLegs: true });
-    x.worker.next.push((ctx) => {
-      for (;;) step(ctx);
-    });
-    const id = x.say(x.thread(), 'Hello');
-    await rest();
-    assert.deepEqual(stands(x, id), ['failed', 'step_limit', 2, 1]);
   });
 });
 

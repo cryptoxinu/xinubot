@@ -177,7 +177,8 @@ struct TestHost {
     admit: @escaping @Sendable (LinkAdmitParams) async -> Void = { _ in },
     place: @escaping @Sendable () throws -> LinkPlace? = { nil },
     dial: @escaping @Sendable (OfferedLink) async throws -> LinkPlace? = { _ in nil },
-    signer: (any HostSigning)? = nil
+    signer: (any HostSigning)? = nil,
+    search: FileSearch = FileSearch(ask: { _, _, _, _ in .init(rows: []) })
   ) throws {
     state = try StateBox(storage: storage)
     service = HelperService(
@@ -185,7 +186,7 @@ struct TestHost {
         state: state, secrets: Secrets(vault: vault), mac: mac, sleep: sleep, notices: notices,
         prompts: prompts, permissions: permissions, clock: clock, appVersion: "1.0",
         posture: { posture }, dates: { [] }, wantsEnclave: wantsEnclave, handlers: handlers,
-        files: OwnerFiles(accounts: { [] }), admit: admit, place: place,
+        files: OwnerFiles(accounts: { [] }), search: search, admit: admit, place: place,
         dial: dial, signer: signer))
   }
 

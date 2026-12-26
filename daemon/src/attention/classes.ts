@@ -14,7 +14,8 @@ const OF_CARD = `SELECT h.space, o.bot, o.automation FROM cards c JOIN threads h
     LEFT JOIN deliveries d ON d.card_id = c.id
     LEFT JOIN runs r ON r.id = c.run_id LEFT JOIN runs a ON a.id = r.root_id
     JOIN occurrences o ON o.id = ifnull(d.occurrence_id, a.occurrence_id)
-  WHERE c.id = ? AND c.kind NOT IN ('reminder', 'approval', 'question', 'draft', 'challenge', 'sign_in', 'notice')`;
+  WHERE c.id = ? AND c.kind NOT IN ('reminder', 'approval', 'question', 'draft', 'challenge', 'sign_in', 'notice')
+    AND NOT (c.kind = 'files' AND json_extract(c.body, '$.waits') IS 1)`;
 const OF_RUN = `SELECT h.space, a.bot, a.automation FROM runs r JOIN runs a ON a.id = r.root_id
     JOIN threads h ON h.id = r.thread_id
   WHERE r.id = ? AND a.automation IS NOT NULL`;

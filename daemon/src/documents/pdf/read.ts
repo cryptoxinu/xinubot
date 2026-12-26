@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { DocFault, LIMITS, broken } from '../limits.ts';
+import { DocFault, LIMITS, broken, locked } from '../limits.ts';
 import { short } from '../answer.ts';
 import { type Face, fontFile } from '../make/fonts.ts';
 import { listed, plural } from '../telling.ts';
@@ -209,11 +209,7 @@ async function opened(
     OLDER.set(got, () => (older ??= askOlder()));
     return { got, isDamaged, end: () => loading.destroy() };
   } catch (e) {
-    if (named(e) === 'PasswordException')
-      throw new DocFault(
-        'unsupported',
-        'the file is protected with a password. Ask for a copy saved without one',
-      );
+    if (named(e) === 'PasswordException') throw locked();
     throw broken('it is no sound PDF');
   }
 }

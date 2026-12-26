@@ -30,7 +30,7 @@ export async function readFileTool(p: FileParts, args: ReadArgs, ctx: ToolContex
   if (mediaType !== null) return picture({ name, data, known, mediaType }, ctx);
   const unread = unreadKind(name);
   const by = readerOf(extname(name));
-  if (by !== undefined) throw new XinuError('unsupported', `${name} is read with the tool ${by}`);
+  if (by !== undefined) throw new XinuError('invalid_argument', `${name} is read with the tool ${by}`);
   if (unread !== null) return { ...known, content: [], isError: true, notYet: unread };
   return { ...known, content: page({ name, data, modifiedAt }, args) };
 }

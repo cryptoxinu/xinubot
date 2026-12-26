@@ -16,6 +16,7 @@
  */
 import { mkdir, rm } from 'node:fs/promises';
 import type { ErrorBody, Json, Labels } from '@xinu/proto';
+import { takesUp } from '../../engine/again.ts';
 import { LeaseLost, LegEnded, type NewUsage, type RunContext } from '../../engine/types.ts';
 import { localWhen } from '../../engine/zone.ts';
 import { XinuError, errorFields } from '../../errors.ts';
@@ -304,6 +305,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
   /** The grace timer that force-closes a child that did not stop on its own after an owner interrupt (N8). */
   #grace: { cancel(): void } | null = null;
   #pendingWait: NonNullable<ToolReport['wait']> | null = null;
+  /** The leg of the run was over before a call could begin. */
+  #legOver: LegEnded | null = null;
   #privateWithheld = false;
   /** Why a result was withheld this turn: a training provider (`train`) or a space that forbids this provider (`space`). */
   #withheld: 'train' | 'space' | null = null;
@@ -736,6 +739,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     this.#textIndex = 0;
     this.#toolParts = [];
     this.#pendingWait = null;
+    this.#legOver = null;
     this.#privateWithheld = false;
     this.#bypass = null;
     this.#toollistBroken = false;
@@ -829,6 +833,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         now: this.#deps.clock.now(),
         maxChars: this.#deps.handoverMaxChars ?? HANDOVER_MAX_CHARS,
         noteOf: this.#noteOf,
+        goesOn: takesUp(ctx.run) || spec.history.some((e) => e.run === ctx.run.id),
       }),
       fresh: true,
     };
@@ -920,7 +925,11 @@ export class ClaudePlanRuntime implements AgentRuntime {
       onStarted: (callId: string, name: string, summary: string) =>
         this.#onToolStarted(callId, name, summary),
       onFinished: (report: ToolReport) => this.#onToolFinished(report),
-      fatal: () => this.#abortTurn(),
+      fatal: (e: unknown) => {
+        // The next leg needs what this turn came to, so its step is closed as answered and the end is passed on (L87).
+        if (e instanceof LegEnded) this.#legOver ??= e;
+        this.#abortTurn();
+      },
     };
     const { server, expected } = buildToolServer(spec.prefix.tools, host);
     this.#expected = new Set(expected);
@@ -1551,6 +1560,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
     const queue = this.#queue;
     let toolRan = false;
     for await (const e of queue.drain()) {
+      // A call that waits for the owner came first, and the leg ends when the run goes on.
+      if (e.type === 'done' && this.#legOver !== null) break;
       if (e.type === 'text') {
         turn.said += e.text;
         turn.last += e.text;
@@ -1624,6 +1635,12 @@ export class ClaudePlanRuntime implements AgentRuntime {
       if (turn.said.trim() !== '') yield { type: 'answer', ref: turn.ref };
       yield this.#terminal(null);
       return;
+    }
+    if (this.#legOver !== null) {
+      yield* turn.curtain.lift();
+      this.#close(turn, 'done', 'tool_calls');
+      if (turn.said.trim() !== '') yield { type: 'answer', ref: turn.ref };
+      throw this.#legOver;
     }
     yield* this.#withoutBeginning(turn);
     // A stop is an interruption; anything else is a broken turn, never a success — no result frame means the answer

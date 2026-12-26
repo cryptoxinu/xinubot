@@ -67,6 +67,9 @@ struct YouPage: View {
               go(.surface(SurfaceRoute(surface: ConnectionsSurface.id)))
             }
           }
+          PageCard("lightbulb", "Wishes", line: "What no bot can do yet", id: "you.wishes") {
+            go(.surface(SurfaceRoute(surface: WishesSurface.id)))
+          }
           PageCard(
             "hand.raised", "Without asking", line: "What your bots may do alone", id: "you.mandates"
           ) { go(.mandates) }

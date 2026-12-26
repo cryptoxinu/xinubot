@@ -1,6 +1,7 @@
 import type { Effect, JsonObject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import type { DocumentEditor } from '../../documents/editor.ts';
+import { LOCKED } from '../../documents/limits.ts';
 import type { Answer } from '../../documents/reader.ts';
 import type { JSONSchema } from '../../models/types.ts';
 import type { Operation, Tool, ToolContext, ToolResult } from '../types.ts';
@@ -66,6 +67,10 @@ export function documentTool(o: {
     const { known, ...got } = await o.read(op, path, args, ctx);
     if ('fault' in got) {
       const { code, message } = got.fault;
+      if (code === 'unsupported') {
+        // These words name kinds of files and nothing out of this one.
+        throw new XinuError(code, message, { notYet: message === LOCKED ? 'locked' : 'kind' });
+      }
       return { ...known, isError: true, content: [{ type: 'text', text: `${code}: ${message}` }] };
     }
     const { path: at, answer } = got;
@@ -94,8 +99,26 @@ export function documentTool(o: {
     notYet: {
       online: {
         kind: 'not_built',
-        what: 'Xinu Bot cannot open files of Google Drive or OneDrive yet. A copy that the owner attaches or puts into an opened folder can be read and changed.',
+        what: 'Xinu Bot cannot open files of Google Drive or OneDrive yet.',
+        nearest: 'A copy that the owner attaches or puts into an opened folder can be read and changed.',
         lane: 'L36c',
+      },
+      kind: {
+        kind: 'not_built',
+        what: 'Xinu Bot cannot read a file of this kind yet.',
+        nearest: 'A copy saved as .xlsx, .csv, .docx, .pptx or .pdf can be read.',
+        lane: 'L45',
+      },
+      change: {
+        kind: 'not_built',
+        what: 'Xinu Bot cannot make this change to a file yet.',
+        nearest: 'It can make a new file that holds what the changed one would say.',
+        lane: 'L45',
+      },
+      locked: {
+        kind: 'needs_you',
+        what: 'The file is protected with a password.',
+        nearest: 'A copy that the owner saves without the password can be read.',
       },
     },
     run(op, given, ctx) {

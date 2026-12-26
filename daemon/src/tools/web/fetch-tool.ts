@@ -106,6 +106,13 @@ export function fetchTool(p: FetchParts): Tool {
         },
       },
     },
+    notYet: {
+      page: {
+        kind: 'no_route',
+        what: 'Every way to read this page was tried, and none could.',
+        nearest: 'Paste the part that matters into the chat.',
+      },
+    },
     summary: (_op, args) =>
       (args as FetchArgs).urls.length === 1 ? 'Reading a page' : 'Reading several pages',
 
@@ -139,7 +146,10 @@ export function fetchTool(p: FetchParts): Tool {
           });
         }),
       );
-      return shown(p, ctx, { urls, items, offset, localOnly });
+      const result = await shown(p, ctx, { urls, items, offset, localOnly });
+      // In a space that stays on this Mac a rule closes the ways, and the answer names it.
+      const wayless = !localOnly && !p.hasBrowser() && items.every((x) => x.status === 'not_read');
+      return wayless ? { ...result, noRoute: 'page' } : result;
     },
   };
 }

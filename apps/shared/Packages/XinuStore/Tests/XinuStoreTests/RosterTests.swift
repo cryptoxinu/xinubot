@@ -26,6 +26,14 @@ import XinuProtocol
         ]))
   }
 
+  /// Files that were found. A run waits for the choice, or the owner alone wants one.
+  private func files(waits: Bool?) -> CardRecord.Body {
+    .files(
+      FilesCard(
+        findId: ulid("fpk", 1), request: "the lease", for: waits == nil ? .chat : .work,
+        candidates: [], more: 0, looked: [], waits: waits))
+  }
+
   /// What waits is counted once, over all bots: no plain text, nothing answered, nothing from an archived thread.
   @Test func onlyWhatNeedsTheOwnerWaits() async throws {
     let store = try Store(.memory, of: "one")
@@ -44,12 +52,13 @@ import XinuProtocol
           card(9, .proposal(ProposalCard(proposalId: "prp_1", diff: "+ tea"))),
           card(11, digest(asksOwner: true)), card(12, digest(asksOwner: true, done: true)),
           card(13, digest(asksOwner: false)), card(14, digest(asksOwner: true, done: false)),
+          card(15, files(waits: true)), card(16, files(waits: nil)),
         ]))
     var contents = store.observeRoster().makeAsyncIterator()
     let content = try #require(await contents.next())
-    #expect(content.waiting.map(\.id) == [1, 5, 7, 9, 11, 14].map { ulid("crd", $0) })
+    #expect(content.waiting.map(\.id) == [1, 5, 7, 9, 11, 14, 15].map { ulid("crd", $0) })
     #expect(content.earlier.map(\.id) == [ulid("crd", 4), ulid("crd", 3)])
-    #expect(content.threads.map(\.waiting) == [6])
+    #expect(content.threads.map(\.waiting) == [7])
   }
 
   /// An empty list means "no bots" only after the daemon has said so, never at the first start.
