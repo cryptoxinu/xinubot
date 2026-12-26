@@ -25,14 +25,16 @@ import { loadsIn } from './patch/loads.ts';
 import { patchText } from './patch/text.ts';
 import { waysLeft } from './pdf/by-itself.ts';
 import { type FieldValues, fillPdf } from './pdf/change.ts';
-import { pagesIn, pagesOf } from './pdf/pages.ts';
+import { library, loaded } from './pdf/library.ts';
+import { pagesFrom, pagesIn, pagesOf } from './pdf/pages.ts';
 import { checkFilled, checkOnlyPages } from './pdf/compare.ts';
 import { type PagesAsk, checkGone, checkShown, withoutSigned } from './pdf/signed-pages.ts';
 import { choiceIn } from './pdf/captions.ts';
 import { withoutShown } from './pdf/fields.ts';
-import { cutOuts, ownersPart, valuesIn } from './pdf/read.ts';
+import { cutOuts, ownersPart, requirePlain, valuesIn } from './pdf/read.ts';
+import { type WordsOnPage, areaOf, withWords } from './pdf/words.ts';
 import { type OnlineAsk, onlineWork } from './online/work.ts';
-import type { Given, InputName, Request } from './request.ts';
+import { type Given, type InputName, type Request, SOURCES } from './request.ts';
 import { isSameContent } from './same.ts';
 import type { OwnersWord } from './signed.ts';
 import type { Doc } from './text.ts';
@@ -62,11 +64,22 @@ export type Change =
   | { op: 'text'; change: TextChange; isUntracked: boolean; onSigned?: OwnersWord }
   | { op: 'fill'; fields: FieldValues; onSigned?: OwnersWord }
   | ({ op: 'pages' } & PagesArgs)
-  | { op: 'make'; file: NewFile; isUntrusted: boolean };
+  | { op: 'make'; file: NewFile; isUntrusted: boolean }
+  /** Pages of several files. `input`: which one, from 0. The rest as with `pages`. */
+  | ({ op: 'take'; take: Take[] } & PagesAsk)
+  /** Words that were recognised, behind the pictures of the pages that they stand on. Pages from 0. */
+  | { op: 'words'; pages: WordsOnPage[] };
+export interface Take {
+  input: number;
+  pages: string;
+  turn?: number;
+}
 /** Work is done by one process and checked by another one, which shares no memory with the first (rule 18). */
 export type Work =
   | { is: 'write'; change: Change }
   | { is: 'check'; change: Change }
+  /** The text of each page as this reader has it. Every job on a file begins with it, so it takes no encrypted file. */
+  | { is: 'texts' }
   /** Of a sheet that exists at a service alone. No file comes of it (L45c). */
   | { is: 'online'; ask: OnlineAsk }
   /** Whether two files hold the same. No file comes of it (L45c). */
@@ -103,6 +116,11 @@ export async function carryOut(
       throw new DocFault('too_large', `the file is larger than ${LIMITS.placeBytes / 1024 / 1024} MB`);
     return { bytes, given, today };
   };
+  if (work.is === 'texts') {
+    const input = read('input');
+    await requirePlain(input.bytes);
+    return { kind: 'pdf', answer: json(await textsOf(docOf(await opened(input)))) };
+  }
   if (work.is === 'online') {
     const now = await sheetIn(read('input'));
     const base = files.other === undefined ? now : await sheetIn(read('other'));
@@ -142,6 +160,15 @@ async function write(change: Change, read: Read): Promise<Done> {
     requireUnsigned(file, made.bytes);
     return { kind: file.kind, answer: json({ open: made.open }), made: made.bytes };
   }
+  if (change.op === 'take') {
+    const parts = change.take.map(({ input, pages, turn }) => {
+      const { bytes } = read(sourceAt(input));
+      const says = `Of file ${input + 1}: `;
+      return { bytes, pages, says, ...(turn === undefined ? {} : { turn }) };
+    });
+    const { bytes, manifest, notes, takenOut = [] } = await pagesFrom(parts, change);
+    return { kind: 'pdf', answer: { notes, takenOut }, made: bytes, stated: { manifest } };
+  }
   const old = read('input');
   const file = await opened(old, change.op === 'cells' ? change.separator : undefined);
   const kind = 'book' in file ? file.book.kind : file.doc.kind;
@@ -177,6 +204,9 @@ async function write(change: Change, read: Read): Promise<Done> {
       const answer = json({ fields: said, counts, notes, takenOut, pictures });
       return { kind, answer, made: bytes, stated: { manifest, named, apart } };
     }
+    case 'words':
+      of(['pdf'], 'Only the pages of a PDF get words');
+      return { kind, answer: {}, made: await withWords(old.bytes, change.pages), stated: { manifest: [] } };
     case 'pages': {
       of(['pdf'], 'Pages are taken from a PDF alone');
       const other = change.add === undefined ? undefined : read('other').bytes;
@@ -217,6 +247,11 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
     if (signedMade(change.file, next.bytes).length > 0)
       throw notMade('a name stands in it as a signature, and nobody but the owner signs');
     return { kind, answer: {} };
+  }
+  if (change.op === 'take') {
+    const { take, ...ask } = change;
+    const parts = take.map((t) => [read(sourceAt(t.input)), t.pages] as const);
+    return { kind, answer: { areas: await checkParts(next.bytes, docOf(nextFile), parts, ask) } };
   }
   const old = read('input');
   const oldFile = await opened(old, separator);
@@ -272,24 +307,85 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
         await checkFilled(old.bytes, next.bytes, change.fields, stated, change.onSigned),
       );
       return { kind, answer: json({ leadsOut: await waysLeft(next.bytes) }) };
+    case 'words':
+      await checkWords(old.bytes, next.bytes, docOf(oldFile), docOf(nextFile), change.pages);
+      // The file stays as it was, so what it starts by itself is still in it, and the owner is told.
+      return { kind, answer: json({ leadsOut: await waysLeft(next.bytes) }) };
     case 'pages': {
-      const from: [Doc, string | undefined][] = [];
-      let first = 0;
-      for (const [given, wanted] of [
+      const from: Part[] = [
         [old, change.keep],
-        ...(change.add === undefined ? [] : ([[read('other'), change.add]] as const)),
-      ] as const) {
-        const numbers = pagesIn(wanted ?? '1-', docOf(await opened(given)).count);
-        const { bytes, gone } = await withoutSigned(given.bytes, numbers, change);
-        await checkGone(next.bytes, first, numbers, gone);
-        await checkShown(bytes, numbers, next.bytes, first);
-        from.push([docOf(await opened({ ...given, bytes })), wanted]);
-        first += numbers.length;
-      }
-      await checkPages(docOf(nextFile), from);
-      await checkOnlyPages(next.bytes);
+        ...(change.add === undefined ? [] : [[read('other'), change.add] as const]),
+      ];
+      await checkParts(next.bytes, docOf(nextFile), from, change);
       return { kind, answer: {} };
     }
+  }
+}
+type Part = readonly [ReturnType<Read>, string | undefined];
+/** A place on a page of the new file, from 0, where a signature has gone: all else on it is as it was. */
+interface Gone extends JsonObject {
+  page: number;
+  area: number[];
+}
+/** The new file has these pages of these files and nothing else. */
+async function checkParts(
+  next: Buffer,
+  nextDoc: Doc,
+  parts: readonly Part[],
+  ask: PagesAsk,
+): Promise<Gone[]> {
+  const from: [Doc, string | undefined][] = [];
+  const places: { page: number; rect: readonly number[] }[] = [];
+  let first = 0;
+  for (const [given, wanted] of parts) {
+    const numbers = pagesIn(wanted ?? '1-', docOf(await opened(given)).count);
+    const { bytes, gone } = await withoutSigned(given.bytes, numbers, ask);
+    await checkGone(next, first, numbers, gone);
+    await checkShown(bytes, numbers, next, first);
+    for (const [i, n] of numbers.entries())
+      for (const { place } of gone)
+        if (place?.page === n + 1) places.push({ page: first + i, rect: place.rect });
+    from.push([docOf(await opened({ ...given, bytes })), wanted]);
+    first += numbers.length;
+  }
+  await checkPages(nextDoc, from);
+  await checkOnlyPages(next);
+  if (places.length === 0) return [];
+  const pdf = await loaded(await library(), next, false);
+  return places.map(({ page, rect }) => ({ page, area: areaOf(pdf.getPage(page), rect) }));
+}
+const sourceAt = (input: number): InputName => {
+  const name = SOURCES[input];
+  if (name === undefined) throw wrong(`there is no file ${input + 1}`);
+  return name;
+};
+async function textsOf(doc: Doc): Promise<{ pages: string[] }> {
+  const pages: string[] = [];
+  for (let i = 0; i < doc.count; i++) pages.push((await doc.unit(i)).text);
+  return { pages };
+}
+/** The old bytes stand, a page with text reads as before, and each page that got words has them. */
+async function checkWords(
+  old: Buffer,
+  next: Buffer,
+  was: Doc,
+  now: Doc,
+  pages: readonly WordsOnPage[],
+): Promise<void> {
+  if (!next.subarray(0, old.length).equals(old))
+    throw failed('what was in the file is not the same any more');
+  if (was.count !== now.count) throw failed('it has another number of pages');
+  const given = new Map(pages.map((p) => [p.page, p.lines]));
+  const dense = (text: string): string => text.normalize('NFC').replaceAll(/\s+/g, '');
+  for (let i = 0; i < now.count; i++) {
+    const [{ text: before }, { text: after, at }] = [await was.unit(i), await now.unit(i)];
+    const lines = given.get(i);
+    if (lines === undefined) {
+      if (before !== after) throw failed(`${at} reads otherwise than before`);
+      continue;
+    }
+    const all = dense(after);
+    if (lines.some((line) => !all.includes(dense(line.text)))) throw failed(`${at} has not all of its words`);
   }
 }
 const docOf = (o: Opened): Doc => {

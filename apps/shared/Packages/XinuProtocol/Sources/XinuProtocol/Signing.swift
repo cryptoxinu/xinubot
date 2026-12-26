@@ -543,9 +543,34 @@ public struct MailReplyTo: Codable, Sendable, Equatable {
   }
 }
 
+/// Whose mail it is, as the service of the account says it: what the readers see as the sender.
+public struct MailFrom: Codable, Sendable, Equatable {
+  public var address: String
+  public var name: String?
+
+  public init(address: String, name: String? = nil) {
+    self.address = address
+    self.name = name
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case address, name
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["address", "name"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.address = try values.decode(String.self, forKey: .address)
+    try decoder.require(self.address.utf16.count <= 512, "address")
+    self.name = try values.decodeIfPresent(String.self, forKey: .name)
+    try decoder.require(self.name == nil || (self.name!.utf16.count <= 512), "name")
+  }
+}
+
 public struct MailTarget: Codable, Sendable, Equatable {
   public let channel: String
   public var account: String
+  public var from: MailFrom?
   public var to: [String]
   public var cc: [String]
   public var bcc: [String]
@@ -553,9 +578,10 @@ public struct MailTarget: Codable, Sendable, Equatable {
   public var replyTo: MailReplyTo?
   public var attachments: [SignedAttachment]
 
-  public init(account: String, to: [String], cc: [String], bcc: [String], subject: String, replyTo: MailReplyTo? = nil, attachments: [SignedAttachment]) {
+  public init(account: String, from: MailFrom? = nil, to: [String], cc: [String], bcc: [String], subject: String, replyTo: MailReplyTo? = nil, attachments: [SignedAttachment]) {
     self.channel = "mail"
     self.account = account
+    self.from = from
     self.to = to
     self.cc = cc
     self.bcc = bcc
@@ -565,16 +591,17 @@ public struct MailTarget: Codable, Sendable, Equatable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case channel, account, to, cc, bcc, subject, replyTo, attachments
+    case channel, account, from, to, cc, bcc, subject, replyTo, attachments
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["channel", "account", "to", "cc", "bcc", "subject", "replyTo", "attachments"])
+    try decoder.allowOnly(["channel", "account", "from", "to", "cc", "bcc", "subject", "replyTo", "attachments"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.channel = try values.decode(String.self, forKey: .channel)
     try decoder.require(self.channel == "mail", "channel")
     self.account = try values.decode(String.self, forKey: .account)
     try decoder.require(self.account.utf16.count <= 128, "account")
+    self.from = try values.decodeIfPresent(MailFrom.self, forKey: .from)
     self.to = try values.decode([String].self, forKey: .to)
     try decoder.require(self.to.count <= 500 && self.to.allSatisfy { $0.utf16.count <= 512 }, "to")
     self.cc = try values.decode([String].self, forKey: .cc)

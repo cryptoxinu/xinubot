@@ -108,6 +108,10 @@ export function withPeople(
 ): DraftContext {
   const isNew = rememberedAs(target, c.recipients).some((h) => isFirstContact(r, account, h, c.wrote ?? []));
   const same = c.samePerson;
+  // Who it is, the owner may have said since.
+  const strange = (c.outside ?? []).filter((h) =>
+    c.recipients.some((p) => p.entity === undefined && sameHandle(p.handle, h)),
+  );
   const elsewhere = c.answersTo ?? [];
   const goes = elsewhere.some((h) => c.recipients.some((p) => sameHandle(p.handle, h)));
   return (
@@ -131,6 +135,11 @@ export function withPeople(
         `This message asks for answers to ${elsewhere.join(', ')}, which is not who wrote it. ${
           goes ? 'This draft goes there.' : 'This draft does not go there.'
         }`,
+      ],
+      [
+        'from_outside',
+        strange.length > 0,
+        `You have not named ${strange.join(' or ')}, and nobody you know has that address. It was taken from a text from outside.`,
       ],
     ] as const
   ).reduce((all, [flag, on, text]) => flagged(all, flag, on, text), c);

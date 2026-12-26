@@ -9,6 +9,8 @@ const DOCUMENTS =
 const PICTURES = 'Look at pictures and scanned pages you send or that lie in those folders';
 const PAPERS =
   'Change documents and tables in the folders you opened for writing, and make new ones there. Undo brings the earlier version back';
+const PAGES =
+  'Take pages out of PDFs, put them together, make scans searchable and compare two versions. Your own files stay as they are, and a result is checked before you get it';
 const ONLINE =
   'Change sheets online that only you can open, in the accounts where you let bots edit. Undo takes a change back';
 const CHANGE =
@@ -81,6 +83,10 @@ const ROWS: Readonly<Record<string, string>> = {
   'sheets.edit_online': ONLINE,
   'sheets.create': PAPERS,
   'sheets.undo_online': ONLINE,
+  'filejobs.start': PAGES,
+  'filejobs.status': PAGES,
+  'filejobs.cancel': PAGES,
+  'filejobs.save': PAPERS,
   'files.write': CHANGE,
   'files.edit': CHANGE,
   'files.move': MOVE,
@@ -154,6 +160,7 @@ const NEVER: Readonly<Record<string, string>> = {
   money: 'Spending real money',
   vault: 'Using a login, card or paper in your vault that is set to "Ask me" or "Never"',
   backup: 'Choosing where the backups go, showing their key, or turning them off',
+  docs: 'Working on a file with Acrobat, Word or another app on your Mac',
   media: 'Showing a model a picture in which a password, a card number, a key or a code stands',
   cred: 'Typing a password or code of yours into a website. You sign for each sign-in on your device',
   connect: 'Installing something new, or connecting an account',

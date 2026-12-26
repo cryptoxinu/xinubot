@@ -207,6 +207,16 @@
         "messageId": { "type": "string", "maxLength": 512 }
       }
     },
+    "MailFrom": {
+      "description": "Whose mail it is, as the service of the account says it: what the readers see as the sender.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["address"],
+      "properties": {
+        "address": { "type": "string", "maxLength": 512 },
+        "name": { "type": "string", "maxLength": 512 }
+      }
+    },
     "MailTarget": {
       "type": "object",
       "additionalProperties": false,
@@ -214,6 +224,7 @@
       "properties": {
         "channel": { "const": "mail" },
         "account": { "type": "string", "maxLength": 128 },
+        "from": { "$ref": "#/$defs/MailFrom" },
         "to": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 500 },
         "cc": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 500 },
         "bcc": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 500 },
