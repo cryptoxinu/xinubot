@@ -60,6 +60,8 @@ for (const p of ['google', 'microsoft'] as const)
     // Somebody who shows nothing is never taken for free.
     const hidden = factsOf(await x.alone('free_busy', { ...week, with: ['kim@firm.example'] }));
     assert.equal(hidden['freeIsCertain'], false);
+    assert.equal(hidden['free'], undefined);
+    assert.ok(whens(hidden['maybeFree']).length > 0);
     assert.match(JSON.stringify(hidden['incomplete']), /kim@firm\.example does not let the owner see/);
   });
 
@@ -76,6 +78,7 @@ test('calendar.free_busy, two accounts, and one that does not answer is named an
   x.calendars.refuse(no(403, 'forbidden'), { when: /calendarList$/ });
   const part = factsOf(await x.alone('free_busy', day));
   assert.equal(part['freeIsCertain'], false);
+  assert.deepEqual([part['free'], whens(part['maybeFree']).length > 0], [undefined, true]);
   assert.equal((part['incomplete'] as string[]).length, 1);
 });
 
@@ -93,4 +96,23 @@ test('calendar.free_busy, an evening that is asked about by its hours is looked 
   assert.deepEqual(await free('2027-01-21T17:00', '2027-01-22T10:00'), [
     ...['Thu 2027-01-21 17:00–18:00', 'Fri 2027-01-22 09:00–10:00'],
   ]);
+});
+
+test('calendar.free_busy, one of the other calendars of somebody says when they are busy and never when they are free', async (t) => {
+  const x = await calendarStart(t);
+  await x.link('google', sam);
+  const book = x.book(sam);
+  const side = book.calendar({ name: 'Choir of Kim', role: 'reader', owner: 'kim@firm.example' });
+  const day = '2027-01-18';
+  book.put({ start: at(day, '09:00'), end: at(day, '11:00'), calendar: side.id });
+  const args = { from: day, to: day, with: ['kim@firm.example'] };
+  const part = factsOf(await x.alone('free_busy', args));
+  assert.deepEqual([part['free'], part['freeIsCertain']], [undefined, false]);
+  assert.match(JSON.stringify(part['incomplete']), /whole time whether kim@firm\.example is busy/);
+  // The service says all of it: both count.
+  const z = (time: string): number => Date.parse(`${day}T${time}:00+01:00`);
+  book.others.set('kim@firm.example', [{ start: z('12:00'), end: z('13:00') }]);
+  const all = factsOf(await x.alone('free_busy', args));
+  assert.ok(whens(all['busy']).includes(`Mon ${day} 09:00–11:00`));
+  assert.deepEqual(whens(all['free']), [`Mon ${day} 11:00–12:00`, `Mon ${day} 13:00–18:00`]);
 });

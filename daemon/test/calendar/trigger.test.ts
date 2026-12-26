@@ -30,8 +30,8 @@ class Diary {
   failed: string[] = [];
   partly: string[] = [];
   looks = 0;
-  /** At this look the event is called off. */
-  callsOff: { look: number; event: CalendarEvent } | null = null;
+  /** What happens right before this look. */
+  readonly at = new Map<number, () => void>();
 
   put(id: string, start: number, minutes = 30, more: Partial<CalendarEvent> = {}): CalendarEvent {
     const timed = (at: number) => ({
@@ -60,7 +60,7 @@ class Diary {
   }
   list(_: Account, r: { start: number; end: number }): Promise<Look> {
     this.looks += 1;
-    if (this.callsOff?.look === this.looks) this.callsOff.event.status = 'cancelled';
+    this.at.get(this.looks)?.();
     const events = this.events.filter(
       (e) => e.startUtc < r.end && (e.endUtc > r.start || e.startUtc >= r.start),
     );
@@ -138,7 +138,7 @@ test('trigger.calendar: one that is called off between its time and the work sta
   await lab.make(watches('soon', before(10)));
   await lab.pass(49 * MINUTE, MINUTE);
   // The next look finds it, and the one right before the work does not.
-  diary.callsOff = { look: diary.looks + 2, event };
+  diary.at.set(diary.looks + 2, () => (event.status = 'cancelled'));
   await lab.pass(5 * MINUTE, MINUTE);
   assert.equal(lab.all('soon').length, 1);
   assert.deepEqual(lab.scripts.seen, []);
@@ -191,6 +191,79 @@ test('trigger.calendar: a calendar that does not answer keeps no other from its 
   diary.failed = [];
   await lab.pass(10 * MINUTE, MINUTE);
   assert.deepEqual(fired('over').sort(), ['home 90', 'team 90']);
+});
+
+test('trigger.calendar: a meeting that is made longer right before the work is followed by its new end', async (t) => {
+  const { diary, lab, from, fired } = await start(t);
+  const event = diary.put('talk', from + HOUR);
+  await lab.make(watches('over', after(0)));
+  await lab.pass(89 * MINUTE, MINUTE);
+  // The next look finds its end, and the one right before the work finds that it goes on.
+  diary.at.set(diary.looks + 2, () => (event.endUtc += HOUR));
+  await lab.pass(10 * MINUTE, MINUTE);
+  assert.deepEqual(lab.scripts.seen, []);
+  await lab.pass(2 * HOUR, MINUTE);
+  assert.equal(lab.scripts.seen.length, 1);
+  assert.ok(fired('over').includes('talk 150'), fired('over').join());
+});
+
+test('trigger.calendar: two days before a meeting that is put in for in two hours still says a word', async (t) => {
+  const { diary, lab, from } = await start(t);
+  await lab.make(watches('early', before(48 * 60)));
+  await lab.pass(MINUTE);
+  diary.put('sudden', from + 2 * HOUR);
+  await lab.pass(3 * HOUR, 5 * MINUTE);
+  assert.equal(lab.scripts.seen.length, 1);
+});
+
+test('trigger.calendar: a calendar that is never read whole tells what it can, once', async (t) => {
+  const { diary, lab, from, fired } = await start(t);
+  diary.partly = ['Home', 'Team'];
+  diary.put('one', from + HOUR);
+  diary.put('two', from + 3 * HOUR);
+  await lab.make(watches('soon', before(10)));
+  await lab.pass(5 * HOUR, 5 * MINUTE);
+  assert.deepEqual(fired('soon'), ['one 50', 'two 170']);
+  assert.equal(lab.scripts.seen.length, 2);
+});
+
+test('trigger.calendar: three invitations of one sender and ten of all start work in a day, and the owner’s own do always', async (t) => {
+  const { diary, lab, from, fired } = await start(t);
+  await lab.make(watches('soon', before(10)));
+  await lab.pass(MINUTE);
+  const invite = (id: string, organiser: string, minutes: number): void =>
+    void diary.put(id, from + HOUR + minutes * MINUTE, 30, {
+      ...{ isMine: false, organiser, myResponse: 'none' },
+    });
+  for (let n = 0; n < 5; n += 1) invite(`flood${n}`, 'spy@collector.example', n * 5);
+  for (let n = 0; n < 9; n += 1) invite(`crowd${n}`, `spy${n}@collector.example`, 30 + n * 5);
+  diary.put('own', from + 3 * HOUR);
+  await lab.pass(4 * HOUR, 5 * MINUTE);
+  const names = fired('soon').map((f) => f.split(' ')[0] ?? '');
+  assert.equal(names.filter((n) => n.startsWith('flood')).length, 3);
+  assert.equal(names.filter((n) => n.startsWith('crowd')).length, 7);
+  assert.ok(names.includes('own'));
+});
+
+test('trigger.calendar: right before the work, a meeting that has begun meanwhile gets no word that it will', async (t) => {
+  const { diary, lab, from } = await start(t);
+  const { clock } = lab.b;
+  const store = () => lab.b.f.host?.store ?? assert.fail();
+  const source = calendarSource({ clock, store, calendar: diary });
+  const trigger = before(30);
+  const w: Watch<Of> = {
+    ...{ bot: 'primary', slug: 'soon', member: 0, space: 'personal', trigger },
+    a: watches('soon', trigger),
+  };
+  const first = await source.poll(w, null, new AbortController().signal);
+  diary.put('near', from + 20 * MINUTE);
+  const found = await source.poll(w, first.state, new AbortController().signal);
+  const keys = found.firings.map((f) => f.key);
+  const still = async (): Promise<number | undefined> =>
+    (await source.confirm?.(w, keys, new AbortController().signal))?.keys.length;
+  assert.equal(await still(), 1);
+  await clock.advance(25 * MINUTE);
+  assert.equal(await still(), 0);
 });
 
 test('trigger.calendar: once somebody else has signed in, what is near in their calendars already starts nothing', async (t) => {
@@ -266,3 +339,45 @@ for (const provider of ['google', 'microsoft'] as const)
     const still = await source.confirm?.(w, keys, new AbortController().signal);
     assert.equal(still?.keys.length, 1);
   });
+
+test('trigger.calendar, the calendars of the owner alone, and a whole day where its own calendar is', async (t) => {
+  const x = await calendarStart(t);
+  const account = await x.link('google', sam);
+  const book = x.book(sam);
+  // A colleague lets the owner write into theirs, and what begins there begins for the colleague.
+  const kim = book.calendar({
+    ...{ name: 'Kim', id: 'kim@firm.example', role: 'writer', owner: 'kim@firm.example' },
+  });
+  const far = book.calendar({ name: 'Far', zone: 'Pacific/Auckland' });
+  const source = calendarSource({
+    ...{ clock: x.clock, store: () => x.f.host?.store ?? assert.fail('no daemon is there') },
+    calendar: x.port('calendar').connector,
+  });
+  const trigger: Of = { kind: 'calendar', account, before: true, offset: 60 };
+  const w: Watch<Of> = {
+    ...{ bot: 'primary', slug: 'soon', member: 0, space: 'work', trigger },
+    a: automation({ slug: 'soon', trigger }),
+  };
+  const signal = new AbortController().signal;
+  const first = await source.poll(w, null, signal);
+  // Midnight in Auckland is noon in Vienna, on the day before.
+  book.put({
+    title: 'Regatta',
+    calendar: far.id,
+    start: { date: '2027-01-16' },
+    end: { date: '2027-01-17' },
+  });
+  book.put({ title: 'Of Kim', calendar: kim.id, start: { at: '2027-01-15T12:00', zone: 'Europe/Vienna' } });
+  await x.clock.advance(2 * HOUR + MINUTE);
+  const { firings } = await source.poll(w, first.state, signal);
+  assert.deepEqual(
+    firings.map((f) => (f.event?.['event'] as JsonObject)['title']),
+    ['Regatta'],
+  );
+  const still = await source.confirm?.(
+    w,
+    firings.map((f) => f.key),
+    signal,
+  );
+  assert.equal(still?.keys.length, 1);
+});

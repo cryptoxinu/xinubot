@@ -47,5 +47,5 @@ test('brief.today: the events of the day with place, people and what clashes, an
   const many = await today('work', x.clock.now());
   assert.equal(many.length, 14);
   assert.match(many.at(-2)?.title ?? '', /^\d+ more$/);
-  assert.match(many.at(-1)?.summary ?? '', /^Not read: /);
+  assert.match(many.at(-1)?.summary ?? '', /^Not read whole: /);
 });

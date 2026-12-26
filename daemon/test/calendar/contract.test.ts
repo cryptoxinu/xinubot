@@ -88,7 +88,7 @@ both('calendar.contract, a series over the change to summer time', async (x, _, 
   assert.ok(eventsOf(facts).every((e) => e['repeats'] !== undefined));
 });
 
-both('calendar.contract, make, change and delete an event of the owner alone', async (x, id) => {
+both('calendar.contract, make, change and delete an event of the owner alone', async (x, id, p) => {
   const w = await x.atWork();
   const made = await x.tool(w, 'create', {
     ...{ title: 'Gym', start: { at: '2027-01-19T18:00' }, location: 'Main street', notes: 'Bring shoes' },
@@ -109,10 +109,13 @@ both('calendar.contract, make, change and delete an event of the owner alone', a
   assert.equal(now['when'], 'Tue 2027-01-19 15:00–16:00 (Europe/Vienna)', 'it lasts as long as before');
   assert.deepEqual([now['location'], x.cards('approval').length], ['Main street', 0]);
 
-  const gone = await x.tool(w, 'delete', { ...name, version: now['version'] as string });
+  const c = await x.tool(w, 'delete', { ...name, version: now['version'] as string });
+  // Notes have a form at Microsoft that nobody here sees, and with them it does not come back as it was.
+  const isAsked = p === 'microsoft';
+  const gone = isAsked ? await x.answer(w, c) : c;
   assert.equal(factsOf(gone)['done'], 'delete');
-  assert.deepEqual([book.entries[0]?.gone, x.cards('approval').length], [true, 0]);
-  assert.equal(x.changes().length, 3);
+  assert.deepEqual([book.entries[0]?.gone, x.cards('approval').length], [true, isAsked ? 1 : 0]);
+  assert.equal(x.changes().length, isAsked ? 2 : 3);
   await w.end();
 });
 

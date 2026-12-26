@@ -108,7 +108,7 @@ both(
   'calendar.delete, one of the owner’s own comes back with Undo, and a series asks each time',
   async (x) => {
     const book = x.book(sam);
-    book.put({ title: 'Dentist', place: 'Main street', notes: 'Bring the card', start: at('10:15') });
+    book.put({ title: 'Dentist', place: 'Main street', start: at('10:15') });
     const w = await x.atWork();
     const gone = await x.tool(w, 'delete', await named(x, w, 'Dentist'));
     assert.equal(factsOf(gone)['done'], 'delete', textOf(gone));

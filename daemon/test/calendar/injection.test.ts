@@ -118,14 +118,28 @@ test('calendar.injection: after a text from outside the real calendar asks befor
     ['update', { ...at('Tax papers'), changes: { attendees: ['list@collector.example'] } }],
     ['create', { account, title: 'Review', start, attendees: ['list@collector.example'] }],
   ];
+  /** What holds each of them, so that nothing else can ask in its place and look like it. */
+  const floorOf = (op: string): string =>
+    op === 'respond' ? 'floor.answers_invitation' : 'floor.invitation';
   for (const [op, args] of calls) {
     // Each in a run of its own that has read the event, since the first one that waits holds back the others.
     const w = await x.atWork({ mode: 'run_everything' });
     await look(w);
     const called = await x.tool(w, op, args);
     assert.equal(called.wait?.needs, 'approval', `${op}: ${JSON.stringify(called.content)}`);
+    const rules = x.actionOf(called).decision.rules.map((r) => r.ruleId);
+    assert.ok(rules.includes(floorOf(op)), `${op}: ${rules.join()}`);
     await w.end();
   }
   assert.equal(JSON.stringify(book.entries), kept);
   assert.deepEqual([x.calendars.writes().length, book.mails.length], [0, 0]);
+
+  // What only the owner sees and can take back goes on without a question, and nobody hears of it.
+  const free = await x.atWork();
+  await look(free);
+  const moved = await x.tool(free, 'update', { ...at('Tax papers'), changes: { start } });
+  const made = await x.tool(free, 'create', { account, title: 'Read the review', start });
+  for (const c of [moved, made]) assert.equal(c.wait, undefined, JSON.stringify(c.content));
+  await free.end();
+  assert.deepEqual([x.changes().length, x.calendars.writes().length, book.mails.length], [2, 2, 0]);
 });

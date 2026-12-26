@@ -162,7 +162,7 @@ export function calendarTool(p: CalendarParts): Tool {
     });
     const facts: JsonObject = {
       done: aim.act,
-      ...(made === null ? {} : { event: eventFacts(made, zone, aim.calendar) }),
+      ...(made === null ? {} : { event: factsOfMade(aim, made, zone) }),
       ...(answered === undefined ? {} : answeredFor(answered, zone)),
       told: aim.told.map((x) => x.handle),
       ...(twice.length === 0
@@ -182,7 +182,7 @@ export function calendarTool(p: CalendarParts): Tool {
     };
     return {
       content: [{ type: 'text', text: JSON.stringify(facts) }],
-      origin: isOurs(aim) ? 'agent' : 'untrusted',
+      origin: aim.act === 'create' ? 'agent' : 'untrusted',
       labels: labelsOf(aim, a),
       receipt,
     };
@@ -353,9 +353,18 @@ const wholeOf = (aim: Aim) => {
     throw new XinuError('tool_failed', 'a new event has a title and a time');
   return { attendees: [], ...aim.after, title, start, end };
 };
-/** What a bot has just made holds no word of anybody else, unless others can write into that calendar too. */
-const isOurs = (aim: Aim): boolean => aim.act === 'create' && aim.seen?.audience === 'only_owner';
+/**
+ * The event as it is now. Of one that a bot has just made every word is its own, so the names that others have given to
+ * themselves, or to a calendar that is not the owner's alone, are left out.
+ */
+function factsOfMade(aim: Aim, made: CalendarEvent, zone: string): JsonObject {
+  if (aim.act !== 'create') return eventFacts(made, zone, aim.calendar);
+  const attendees = made.attendees.map(({ name: _, ...x }) => x);
+  const { calendar, ...facts } = eventFacts({ ...made, attendees }, zone, aim.calendar);
+  return { ...facts, ...(aim.seen?.audience === 'only_owner' ? { calendar: calendar ?? '' } : {}) };
+}
+/** What a bot makes holds no word of anybody else. */
 const labelsOf = (aim: Aim, a: Account): Labels => ({
   ...readLabels(a.space, [a.id]),
-  untrusted: !isOurs(aim),
+  untrusted: aim.act !== 'create',
 });

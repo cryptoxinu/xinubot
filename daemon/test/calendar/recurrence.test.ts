@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  NotSaid,
   type Rule,
+  TooMuch,
   graphRule,
   instancesOf,
   keyOf,
   lasting,
   movedRule,
+  newBudget,
   parseRule,
   ruleOfGraph,
   ruleText,
@@ -203,6 +206,9 @@ test('time.recurrence: a rule that nobody can keep is refused and never read as 
     ['FREQ=WEEKLY;BYDAY=XX', 'invalid_argument'],
     ['FREQ=MONTHLY;BYMONTHDAY=32', 'invalid_argument'],
     ['every Monday', 'invalid_argument'],
+    ['FREQ=DAILY;UNTIL=20271399', 'invalid_argument'],
+    ['FREQ=DAILY;UNTIL=20270101T996000Z', 'invalid_argument'],
+    ['FREQ=MONTHLY;BYDAY=0MO', 'invalid_argument'],
   ] as const)
     assert.throws(() => parseRule(rule), { code }, rule);
 });
@@ -233,6 +239,33 @@ test('time.recurrence: the words of Microsoft say the same rule, and what they c
   assert.deepEqual(range, {
     ...{ startDate: '2027-04-01', type: 'endDate', endDate: '2027-04-04', recurrenceTimeZone: VIENNA },
   });
+});
+
+test('time.recurrence: whoever can ask the service does not guess at a time that the clocks skip', () => {
+  const start = timed('2027-03-27T02:30', VIENNA);
+  const series = { start, end: start, rule: parseRule('FREQ=DAILY'), except: new Set<string>(), also: [] };
+  const over = { start: Date.parse('2027-03-27T00:00Z'), end: Date.parse('2027-03-30T00:00Z') };
+  assert.throws(() => instancesOf(series, over, VIENNA, { isStrict: true }), NotSaid);
+  const later = { start: Date.parse('2027-04-01T00:00Z'), end: Date.parse('2027-04-03T00:00Z') };
+  assert.equal(instancesOf(series, later, VIENNA, { isStrict: true }).length, 2);
+  // What one look works out has an end.
+  const budget = newBudget(100);
+  assert.throws(() => instancesOf(series, { start: 0, end: 9e14 }, VIENNA, { budget }), TooMuch);
+});
+
+test('time.recurrence: Microsoft gets the last day by the clock of the series, however its end is written', () => {
+  const start = timed('2027-03-01T21:00', 'America/New_York');
+  const last = (until: string): unknown =>
+    (graphRule(parseRule(`FREQ=DAILY;UNTIL=${until}`), start)['range'] as { endDate: string }).endDate;
+  assert.equal(last('20270401T233000'), '2027-04-01');
+  assert.equal(last('20270402T013000Z'), '2027-04-01');
+  assert.equal(last('20270401'), '2027-04-01');
+  // And what Microsoft says is read only where it makes sense.
+  const range = { type: 'noEnd', startDate: '2027-03-01' };
+  assert.equal(
+    ruleOfGraph({ pattern: { type: 'absoluteMonthly', interval: 1, dayOfMonth: 99 }, range }),
+    null,
+  );
 });
 
 test('time.recurrence_moved: a series that moves keeps its days and its last event', () => {

@@ -49,6 +49,8 @@ for (const p of ['google', 'microsoft'] as const)
           ...{ account, eventId: e['id'] as string, response: 'accepted' },
         });
         assert.equal(said.wait?.needs, 'approval', textOf(said));
+        const rules = x.actionOf(said).decision.rules.map((r) => r.ruleId);
+        assert.ok(rules.includes('floor.answers_invitation'), rules.join());
         await w.end();
       }
     }

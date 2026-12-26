@@ -550,7 +550,7 @@ test('calendar.mandate, a bot names a calendar, and the sheet says who sees it',
   const team = x.book(sam).calendar({ name: 'Team', seenBy: [{ address: KIM, role: 'reader' }] });
   const w = await x.atWork();
   const tool = mandateTool({
-    store: () => ({ tx: x.tx, readTx: x.read }) as unknown as Store,
+    store: () => ({ tx: (fn: never) => x.tx(fn), readTx: (fn: never) => x.read(fn) }) as unknown as Store,
     mandates: () => x.port('mandates'),
     labels: () => ({ read: () => ({ labels: NO_LABELS, sources: [] }) }),
   });

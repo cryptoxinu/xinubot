@@ -39,6 +39,8 @@ export interface CalendarTest extends ConnectionsTest {
   alone(op: string, args: JsonObject, name?: string): Promise<Called>;
   /** What a call that waited gives. */
   goOn(w: At, c: Called, by?: 'answer' | 'expired' | 'decision'): Promise<Called>;
+  /** Only begins that, as `begin` does. */
+  beginOn(w: At, c: Called, by?: 'answer' | 'expired' | 'decision'): Promise<Called>;
   /** The owner answers the card of a call, and the call goes on. */
   answer(w: At, c: Called, decision?: ApprovalDecision): Promise<Called>;
   actionOf(c: Called): Action;
@@ -137,12 +139,14 @@ export async function calendarStart(
       await w.end();
       return called;
     },
-    async goOn(w: At, called: Called, by: 'answer' | 'expired' | 'decision' = 'answer') {
+    goOn: (w: At, called: Called, by: 'answer' | 'expired' | 'decision' = 'answer') =>
+      inTime(c, x.beginOn(w, called, by)),
+    async beginOn(w: At, called: Called, by: 'answer' | 'expired' | 'decision' = 'answer') {
       const { wait } = called;
       const ref = wait?.needs === 'sign_in' ? (wait.accountId ?? called.stepId) : called.stepId;
       // As in the engine: what the run does next, it does as the one that went on.
       w.ctx = { ...w.ctx, resumed: { ref, by } };
-      const all = await inTime(c, got.executor.resume(w.ctx));
+      const all = await got.executor.resume(w.ctx);
       return (
         all.find((r) => r.result.stepId === called.stepId)?.result ?? assert.fail('the call did not go on')
       );
