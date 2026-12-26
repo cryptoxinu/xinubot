@@ -87,7 +87,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   vault_versions: { item_id: ITEM, version: 1 },
   vault_takes: { source: ulid('msg', 9), item_id: ITEM, version: 1, how: 'new' },
   vault_files: { source: ulid('crd', 9), item_id: ITEM },
-  sheet_links: { state: 'on', next: 'step', collection: 'planted' },
+  sheet_links: { state: 'on', next: 'step', collection: 'planted', account_id: ulid('acc', 500) },
   sheet_base: { collection: 'planted' },
   doc_files: { kind: 'xlsx' },
   picture_refs: { state: 'described', blob: 'a-picture' },

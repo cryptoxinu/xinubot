@@ -1327,7 +1327,17 @@
         "route": { "type": "text", "values": ["library", "owner"], "mark": "metadata" },
         "state": {
           "type": "text",
-          "values": ["queued", "running", "review", "stopping", "done", "declined", "failed", "cancelled", "unknown"],
+          "values": [
+            "queued",
+            "running",
+            "review",
+            "stopping",
+            "done",
+            "declined",
+            "failed",
+            "cancelled",
+            "unknown"
+          ],
           "mark": "metadata"
         },
         "draft": { "type": "flag", "mark": "metadata" },
@@ -1864,18 +1874,21 @@
         "state": { "type": "text", "values": ["known", "on", "held", "ended"], "mark": "metadata" },
         "why": {
           "type": "text",
-          "values": ["gone", "unreadable", "outside", "shape", "undone"],
+          "values": ["gone", "unreadable", "outside", "shape", "undone", "shared", "review", "account"],
           "optional": true,
           "mark": "metadata"
         },
         "next": { "type": "text", "values": ["first", "fresh", "step"], "mark": "metadata" },
-        "folder_id": { "type": "text", "mark": "metadata" },
+        "folder_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "account_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "file_id": { "type": "text", "optional": true, "mark": "content" },
         "rel_path": { "type": "text", "mark": "content" },
         "place": { "type": "json", "mark": "content" },
         "columns": { "type": "json", "mark": "content" },
         "fills": { "type": "json", "mark": "metadata" },
         "seen": { "type": "text", "optional": true, "mark": "metadata" },
         "tag": { "type": "text", "mark": "metadata" },
+        "agreed": { "type": "text", "optional": true, "mark": "metadata" },
         "last": { "type": "json", "optional": true, "mark": "metadata" },
         "thread_id": { "type": "text", "optional": true, "mark": "metadata" },
         "card_id": { "type": "text", "optional": true, "mark": "metadata" },

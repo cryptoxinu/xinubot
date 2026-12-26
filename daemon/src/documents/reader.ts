@@ -1,8 +1,9 @@
 import type { JsonObject } from '@xinu/proto';
-import type { CloudFiles } from '../connections/files/types.ts';
+import type { CloudAccount, CloudFile, CloudFiles } from '../connections/files/types.ts';
 import type { NamedFile } from '../connections/files/which.ts';
 import type { Store } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
+import { XinuError } from '../errors.ts';
 import type { FileParts, Known } from '../tools/files/parts.ts';
 import { NONE } from '../tools/labels.ts';
 import type { ToolContext } from '../tools/types.ts';
@@ -20,7 +21,7 @@ import {
 import type { DocFiles, Read, Reading } from './index.ts';
 import type { DocFault } from './limits.ts';
 import type { Ask } from './parse.ts';
-import { type OnlinePlace, type Snapshots, onlineFile } from './online/source.ts';
+import { type OnlinePlace, type Snapshots, contentOf, onlineFile } from './online/source.ts';
 import { sourceOf } from './source-of.ts';
 import type { WholeArgs, WholeTable } from './query/whole.ts';
 import type { Separator } from './csv/read.ts';
@@ -44,15 +45,22 @@ export type DocSource = string | NamedFile;
 export interface Workbooks {
   ask(from: DocSource, ask: SheetAsk, ctx: ToolContext): Promise<Answer>;
   /** Every row of one table for code that writes them down. `tag`: the digest of what was read. */
-  rows(from: string | PlainText, o: WholeArgs & { separator?: Separator }, ctx: ToolContext): Promise<Whole>;
+  rows(
+    from: DocSource | PlainText,
+    o: WholeArgs & { separator?: Separator },
+    ctx: ToolContext,
+  ): Promise<Whole>;
   /** The facts of a file in a folder of the owner, for code that waits for it to change. Nothing of it is read. */
   look(space: string, at: FolderPlace): Looked;
   /** `rows` of such a file when no run has asked. Null: it cannot be read now. */
   rowsAt(at: FolderPlace, o: WholeArgs, w: { space: string; signal: AbortSignal }): Promise<Whole | null>;
+  /** The same of a file online, as the service has just told of it. */
+  rowsOnline(a: CloudAccount, file: CloudFile, o: WholeArgs, signal: AbortSignal): Promise<Whole>;
 }
-/** `place`: where it lies in a folder of the owner. */
+/** `place`: where it lies in a folder of the owner. `online`: which file of which account it is, and its name. */
 export type Whole = { known: Known } & (
-  { tag: string; table: WholeTable; place?: FolderPlace } | { fault: DocFault }
+  | { tag: string; table: WholeTable; place?: FolderPlace; online?: OnlinePlace & { name: string } }
+  | { fault: DocFault }
 );
 /** The text of Word files, decks and PDF files (L45). */
 export interface DocText {
@@ -104,7 +112,7 @@ export class DocumentReader implements Workbooks, DocText {
     return this.#answer(from, ask, ctx);
   }
   async rows(
-    from: string | PlainText,
+    from: DocSource | PlainText,
     o: WholeArgs & { separator?: Separator },
     ctx: ToolContext,
   ): Promise<Whole> {
@@ -114,6 +122,7 @@ export class DocumentReader implements Workbooks, DocText {
       : {
           ...{ known: got.known, tag: got.tag, table: got.answer as unknown as WholeTable },
           ...(got.place === undefined ? {} : { place: got.place }),
+          ...(got.online === undefined ? {} : { online: { ...got.online, name: got.path } }),
         };
   }
   look(space: string, at: FolderPlace): Looked {
@@ -126,12 +135,28 @@ export class DocumentReader implements Workbooks, DocText {
   ): Promise<Whole | null> {
     const file = folderFile(this.#p.files(), space, at);
     if (file === null) return null;
+    const got = await this.#whole(file, o, signal);
+    return 'fault' in got ? got : { ...got, place: at };
+  }
+  async rowsOnline(a: CloudAccount, file: CloudFile, o: WholeArgs, signal: AbortSignal): Promise<Whole> {
+    const cloud = this.#p.cloud();
+    if (cloud === null) throw new XinuError('paused', 'accounts are off');
+    const read = await contentOf(cloud, { ...a, label: '' }, file, { signal });
+    const got = await this.#whole(read, o, signal);
+    return 'fault' in got ? got : { ...got, online: { ...read.online, name: read.name } };
+  }
+  /** Every row, when no run has asked. */
+  async #whole(
+    file: DocFile,
+    o: WholeArgs,
+    signal: AbortSignal,
+  ): Promise<{ known: Known } & ({ tag: string; table: WholeTable } | { fault: DocFault })> {
     try {
       const got = await this.#p.parser.ask(file, {
         ...{ ask: { op: 'rows', ...o }, withEntries: false, isUrgent: false, signal },
       });
       return {
-        ...{ known: await file.knownOf(got.tag), tag: got.tag, place: at },
+        ...{ known: await file.knownOf(got.tag), tag: got.tag },
         table: got.answer as unknown as WholeTable,
       };
     } catch (e) {

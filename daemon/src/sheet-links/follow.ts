@@ -1,6 +1,6 @@
 import type { Labels, NoticeAction, NoticeCard } from '@xinu/proto';
 import type { FolderPlace, Looked } from '../documents/files.ts';
-import type { WholeTable } from '../documents/query/whole.ts';
+import type { WholeArgs, WholeTable } from '../documents/query/whole.ts';
 import type { Workbooks } from '../documents/reader.ts';
 import { parsePlace } from '../documents/refs.ts';
 import type { TableRef } from '../documents/types.ts';
@@ -18,16 +18,22 @@ import {
   type Counts,
   type LastStep,
   type Link,
+  type OnlineSheet,
+  type SheetPlace,
   type TableAt,
   type Why,
   dropLink,
   fileOf,
+  isOnline,
+  isSamePlace,
   linkOf,
   linksIn,
   nameOf,
   putLink,
 } from './link.ts';
 import { resolve, tell } from './notices.ts';
+import type { OnlineSheets } from './online.ts';
+import { digestOf, reviewOf, wouldOf } from './review.ts';
 import { type Starts, isFollowed } from './starts.ts';
 import { type Stepped, step } from './step.ts';
 
@@ -37,6 +43,8 @@ export const FOLLOWS = 'sheet_follows';
 export const STEPPED = 'sheet_step';
 /** The card of a sheet that is not followed for now, with what the owner can do. */
 export const HELD = 'sheet_held';
+/** The card of what others may have written in a sheet online while they could open it. Only a yes to it takes that in. */
+export const REVIEW = 'sheet_review';
 
 /** A file that was written so shortly ago may be in the middle of it. */
 const SETTLES_MS = 5_000;
@@ -48,7 +56,8 @@ const MOST_FILLS = 50;
 export interface FilledFrom {
   space: string;
   collection: string;
-  place: FolderPlace;
+  /** Null: it cannot be followed, as somebody else can open it. */
+  place: SheetPlace | null;
   /** The table as it was asked for, and as it was found. */
   asked: TableRef | undefined;
   found: string;
@@ -58,8 +67,10 @@ export interface FilledFrom {
   tag: string;
 }
 export interface SheetLinks {
-  /** After a list came in from a file in a folder of the owner. True: the tracker can be made to follow it. */
+  /** After a list came in from a file in a folder of the owner, or online. True: the tracker can be made to follow it. */
   remember(t: Tx, w: FilledFrom): boolean;
+  /** Whether the owner alone can open a sheet online. No is also said where nobody can say it. */
+  isShut(space: string, at: OnlineSheet, signal: AbortSignal): Promise<boolean>;
   /** The owner has asked for it. Throws `invalid_argument` when no list came in from such a file. */
   follow(t: Tx, w: { space: string; collection: string; threadId?: string; by: string }): { says: string };
   /** The same from the button under a `fill`. */
@@ -81,7 +92,7 @@ export interface News {
   until?: number;
 }
 
-type Books = Pick<Workbooks, 'look' | 'rowsAt'>;
+type Books = Pick<Workbooks, 'look' | 'rowsAt' | 'rowsOnline'>;
 export interface FollowerParts {
   store: () => Store;
   clock: Clock;
@@ -89,6 +100,14 @@ export interface FollowerParts {
   workbooks: () => Promise<Books | null>;
   writer: () => SheetWriter;
   starts: () => Pick<Starts, 'begin' | 'end' | 'why'>;
+  online: OnlineSheets;
+}
+/** What a version of a sheet is written from. */
+interface Version {
+  seen: string;
+  tag: string;
+  table: WholeTable;
+  labels: Labels;
 }
 
 const WHY: Readonly<Record<Why, string>> = {
@@ -97,7 +116,14 @@ const WHY: Readonly<Record<Why, string>> = {
   outside: 'the file is one from outside now, as from a mail or the web',
   shape: 'the sheet is another one now',
   undone: 'its last step was undone',
+  shared: 'somebody else can open the sheet, or nobody can say who can',
+  review: 'what came while somebody else could open the sheet waits for your yes',
+  account: 'its account has to be signed in again',
 };
+/** Of a sheet online that is held. */
+const NOT_READ = 'It is not read again until you press “Go on”.';
+const whyOf = ({ file }: Link, why: Why): string =>
+  why === 'gone' && isOnline(file) ? 'the sheet is not there any more, or its account is gone' : WHY[why];
 /** Held without a reason of the file: what it had is in the vault, and it waits for the version without that. */
 const STILL_HAS = 'something in the sheet is in the vault now, and it waits until that is out of the sheet';
 /** What the card of a list says from the end of its link until that goes on. */
@@ -105,11 +131,19 @@ const STOPPED =
   ' It does not follow its sheet any more: something in the sheet is in your vault now. Take it out of the sheet, then press "Keep in step".';
 const OVER = ' It does not follow its sheet any more.';
 /** Whether it is known where the sheet of a link that has ended is. */
-const canGoOn = (l: Link): boolean => l.file.relPath !== '';
+const canGoOn = (l: Link): boolean => fileOf(l) !== '';
 /** The owner wants it to go on, and the version that was dealt with last still has what went into the vault. */
 const isWaiting = (l: Link): boolean => l.state === 'held' && l.why === null;
 /** Nothing more is said of a file that is not there: the owner knows it, or is to save another version anyway. */
 const isMissed = (l: Link): boolean => isWaiting(l) || (l.state === 'held' && l.why === 'gone');
+/**
+ * A sheet online of which nothing is asked before the owner lets it go on (R-629). How its account stands is known here, so
+ * one that waits for a sign-in goes on by itself.
+ */
+const rests = (l: Link): boolean =>
+  isOnline(l.file) && l.state === 'held' && l.why !== null && l.why !== 'account';
+/** What others may have written stays that until the owner has seen it, whatever ends or begins meanwhile. */
+const unseen = ({ agreed }: Pick<Link, 'agreed'>): string | null => (agreed === null ? null : '');
 const sentence = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const some = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
@@ -132,6 +166,15 @@ function tableAt(asked: TableRef | undefined, found: string): TableAt {
   return place === null ? { ref: found } : { sheet: place.sheet };
 }
 
+const askOf = ({ table, columns }: Link): WholeArgs => ({
+  most: MOST_ROWS,
+  ...('ref' in table
+    ? { table: table.ref }
+    : { like: { sheet: table.sheet, columns: Object.keys(columns) } }),
+});
+/** Thrown to take back what was done only to see what it would do. */
+const ONLY_SEEN = new Error('it was only looked at');
+
 /** Keeps trackers in step with the sheets that the owner told them to follow (L94). No model is asked for any of it. */
 export class Follower implements SheetLinks {
   readonly #p: FollowerParts;
@@ -146,17 +189,24 @@ export class Follower implements SheetLinks {
     const there = linkOf(t, at.space, at.collection);
     // It follows a sheet already. What a list out of any file wrote is a change of the tracker like others.
     if (there !== null && (there.state === 'on' || there.state === 'held')) return false;
-    const isSame =
-      there !== null && there.file.folderId === w.place.folderId && there.file.relPath === w.place.relPath;
+    if (w.place === null) {
+      // "Keep it in step" would mean the list of now, and not an older one from somewhere else.
+      if (there?.state === 'known') dropLink(t, at);
+      return false;
+    }
+    const isSame = there !== null && isSamePlace(there.file, w.place);
     const fills = [...(isSame ? there.fills : []), ...(w.change === null ? [] : [w.change])];
     if (there?.state === 'ended') resolve(t, there.cardId);
     dropLink(t, at);
     this.#put(t, {
       ...{ ...at, state: 'known', why: null, next: 'first', file: w.place, columns: w.columns, tag: w.tag },
       ...{ table: tableAt(w.asked, w.found), fills: fills.slice(-MOST_FILLS), seen: null, last: null },
-      ...{ threadId: null, cardId: null, askedBy: null },
+      ...{ threadId: null, cardId: null, askedBy: null, agreed: isSame ? unseen(there) : null },
     });
     return true;
+  }
+  isShut(space: string, at: OnlineSheet, signal: AbortSignal): Promise<boolean> {
+    return this.#p.online.isShut(space, at, signal);
   }
 
   follow(t: Tx, w: { space: string; collection: string; threadId?: string; by: string }): { says: string } {
@@ -164,7 +214,7 @@ export class Follower implements SheetLinks {
     if (link === null || (link.state === 'ended' && !canGoOn(link)))
       throw new XinuError(
         'invalid_argument',
-        'no list came into this tracker from a file that can be followed. Fill it first from the sheet, which has to be a file of the owner in a folder that they opened. One from a mail, the web or Downloads, and one that was sent here, cannot be followed: ask them to put it into such a folder',
+        'no list came into this tracker from a file that can be followed. Fill it first from the sheet, which has to be a file of the owner in a folder that they opened. One from a mail, the web or Downloads, and one that was sent here, cannot be followed: ask them to put it into such a folder. A sheet online is followed only while nobody else can open it: no person, no group and nobody by a link',
         { field: 'source' },
       );
     const isEnded = link.state === 'ended';
@@ -175,6 +225,7 @@ export class Follower implements SheetLinks {
     if (isEnded) this.#listsSay(t, link, '', []);
     if (link.state !== 'known' && !isEnded) {
       // It may stand still, and the owner has just said that it is to go on.
+      if (rests(link)) this.#goOn(t, link);
       this.#p.starts().begin(t, link);
       return { says };
     }
@@ -188,8 +239,20 @@ export class Follower implements SheetLinks {
       ? { ...link, ...asked, state: 'held', why: null, next: 'step', seen: null }
       : { ...link, ...asked, state: 'on', next: 'first', seen: null };
     this.#put(t, on);
+    if (isOnline(link.file)) this.#p.online.wake(link.file);
     this.#p.starts().begin(t, on);
     return { says };
+  }
+
+  /** The owner lets a sheet go on that was held. It is looked at now, and held again if nothing is better. */
+  #goOn(t: Tx, link: Link): void {
+    resolve(t, link.cardId);
+    this.#put(t, {
+      ...{ ...link, state: 'on', why: null, cardId: null, seen: null, agreed: unseen(link) },
+      // What was wrong with this version is looked at once more.
+      ...(link.why === 'shape' ? { tag: '' } : {}),
+    });
+    if (isOnline(link.file)) this.#p.online.wake(link.file);
   }
 
   followFill(t: Tx, cardId: string, deviceId: string): void {
@@ -214,7 +277,7 @@ export class Follower implements SheetLinks {
     resolve(t, link.cardId);
     t.prepare('DELETE FROM sheet_base WHERE space = ? AND collection = ?').run([space, collection]);
     this.#p.starts().end(t, link);
-    const free: Link = { ...link, why: null, next: 'first', cardId: null, last: null };
+    const free: Link = { ...link, why: null, next: 'first', cardId: null, last: null, agreed: unseen(link) };
     // It is known where the list was from, so that saying it again is enough.
     this.#put(t, isWaiting(link) ? { ...free, state: 'ended' } : { ...free, state: 'known', tag: '' });
     return true;
@@ -227,7 +290,7 @@ export class Follower implements SheetLinks {
     if (stands !== null) return { file: fileOf(link), state: 'held', why: stands };
     return {
       ...{ file: fileOf(link), state: link.state },
-      ...(link.why !== null ? { why: WHY[link.why] } : isWaiting(link) ? { why: STILL_HAS } : {}),
+      ...(link.why !== null ? { why: whyOf(link, link.why) } : isWaiting(link) ? { why: STILL_HAS } : {}),
     };
   }
 
@@ -248,8 +311,15 @@ export class Follower implements SheetLinks {
     } else if (action === 'unfollow') {
       this.#put(t, free);
       this.stop(t, link);
-    } else if (action === 'use_now')
+    } else if (action === 'use_now' && link.why === 'review') {
+      // The yes is one to what the card says, and it is of the device that gave it.
+      const agreed = link.agreed?.replace(/^\?/, '') ?? null;
+      this.#put(t, { ...free, state: 'on', why: null, seen: null, agreed, askedBy: deviceId });
+      if (isOnline(link.file)) this.#p.online.wake(link.file);
+    } else if (action === 'use_now' && link.why === 'shape') {
       this.#put(t, { ...free, state: 'on', why: null, next: 'fresh', seen: null });
+      if (isOnline(link.file)) this.#p.online.wake(link.file);
+    } else if (action === 'go_on' && rests(link)) this.#goOn(t, free);
     else throw new XinuError('unsupported', 'this notice has no such button');
   }
   /** The Undo of a link that was made. */
@@ -271,7 +341,10 @@ export class Follower implements SheetLinks {
       } else if (link.last?.change === change) {
         putBack(t, link, change);
         resolve(t, link.cardId);
-        this.#put(t, { ...link, state: 'held', why: 'undone', last: null, cardId: null });
+        const held: Link = { ...link, state: 'held', why: 'undone', last: null, cardId: null };
+        // A file goes on with its next version. Of a sheet online nobody hears of one while it is held.
+        const cardId = isOnline(link.file) ? this.#tellHeld(t, link, `${sentence(WHY.undone)}.`) : null;
+        this.#put(t, { ...held, cardId });
       }
     }
   }
@@ -326,10 +399,14 @@ export class Follower implements SheetLinks {
   }
 
   /** What is new of the file of a link, as its facts alone say it. Null: it follows nothing now, or nobody can look. */
-  async news({ space, collection }: Pick<Link, 'space' | 'collection'>): Promise<News | null> {
+  async news(
+    { space, collection }: Pick<Link, 'space' | 'collection'>,
+    signal: AbortSignal,
+  ): Promise<News | null> {
     const link = this.#p.store().readTx((r) => linkOf(r, space, collection));
     const books = isFollowed(link) ? await this.#p.workbooks() : null;
     if (books === null || !isFollowed(link)) return null;
+    if (isOnline(link.file)) return this.#newsOnline(link, link.file, signal);
     const found = books.look(space, link.file);
     // Its disk is not in the Mac. It goes on when that is back.
     if (found === 'away') return {};
@@ -341,6 +418,18 @@ export class Follower implements SheetLinks {
     return isYoung(found, this.#p.clock.now()) ? { real, until: writtenAt + SETTLES_MS } : { real, facts };
   }
 
+  async #newsOnline(link: Link, at: OnlineSheet, signal: AbortSignal): Promise<News> {
+    if (rests(link)) return {};
+    const o = { isNew: link.seen === null, signal };
+    const { sight, until } = await this.#p.online.sight(link.space, at, o);
+    const later: News = until === undefined ? {} : { until };
+    if (sight.is === 'later') return later;
+    const isOut = link.why === 'account';
+    if (sight.is === 'gone') return isMissed(link) ? later : { facts: sight.is };
+    if (sight.is === 'signed_out') return isOut || isWaiting(link) ? later : { facts: sight.is };
+    return sight.seen === link.seen && !isOut ? later : { facts: sight.seen };
+  }
+
   /** Looks at the file of one link, and reads it only when it is another one than before. */
   async look({ space, collection }: Pick<Link, 'space' | 'collection'>, signal: AbortSignal): Promise<void> {
     const link = this.#p
@@ -348,10 +437,49 @@ export class Follower implements SheetLinks {
       .readTx((r) => (isPaused(r) || isClosedSpace(space) ? null : linkOf(r, space, collection)));
     if (!isFollowed(link)) return;
     const books = await this.#p.workbooks();
-    if (books !== null && !signal.aborted) await this.#one(books, link, signal);
+    if (books === null || signal.aborted) return;
+    if (isOnline(link.file)) await this.#oneOnline(books, link, link.file, signal);
+    else await this.#one(books, { ...link, file: link.file }, signal);
   }
 
-  async #one(books: Books, link: Link, signal: AbortSignal): Promise<void> {
+  async #oneOnline(books: Books, link: Link, at: OnlineSheet, signal: AbortSignal): Promise<void> {
+    if (rests(link)) return;
+    const { online } = this.#p;
+    const { space, collection, seen } = link;
+    const gone = `gone:${space}/${collection}`;
+    const sight = await online.ask(space, at, signal);
+    if (sight.is === 'later') return;
+    if (sight.is === 'gone') {
+      if (!isMissed(link) && this.#isOften(gone)) this.#hold(link, { why: 'gone', seen: null });
+      return;
+    }
+    this.#odd.delete(gone);
+    if (sight.is === 'signed_out')
+      return isWaiting(link) ? undefined : this.#hold(link, { why: 'account', seen });
+    if (sight.seen === seen) {
+      // The account is back, and the sheet is as it was.
+      if (link.why === 'account') this.#store(link, (t, now) => this.#put(t, this.#on(t, now)));
+      return;
+    }
+    const taken = await online.take(space, at, { file: sight.file, ask: askOf(link), books, signal });
+    if (taken.is === 'later') return;
+    if (taken.is === 'refused') return this.#hold(link, { why: 'unreadable', seen, says: taken.says });
+    if (taken.is === 'open_to_others') {
+      const says =
+        taken.access === 'shared'
+          ? 'Somebody else can open the sheet, and what they write in it is not yours'
+          : 'Nobody can say who else can open the sheet';
+      return this.#hold(link, { why: 'shared', seen, says, isWhole: true });
+    }
+    const { got } = taken;
+    if ('fault' in got) return;
+    const { tag, table, known } = got;
+    this.#store(link, (t, now) =>
+      this.#apply(t, now, { seen: sight.seen, tag, table, labels: known.labels }),
+    );
+  }
+
+  async #one(books: Books, link: Link & { file: FolderPlace }, signal: AbortSignal): Promise<void> {
     const { space, collection, file } = link;
     const name = `${space}/${collection}`;
     const found: Looked = books.look(space, file);
@@ -366,13 +494,7 @@ export class Follower implements SheetLinks {
     const seen = factsOf(found);
     if (seen === link.seen || isYoung(found, this.#p.clock.now())) return;
 
-    const ask = {
-      most: MOST_ROWS,
-      ...('ref' in link.table
-        ? { table: link.table.ref }
-        : { like: { sheet: link.table.sheet, columns: Object.keys(link.columns) } }),
-    };
-    const got = await books.rowsAt(file, ask, { space, signal });
+    const got = await books.rowsAt(file, askOf(link), { space, signal });
     if (got === null) return;
     if ('fault' in got) {
       if (got.fault.code !== 'conflict')
@@ -404,16 +526,18 @@ export class Follower implements SheetLinks {
     });
   }
 
-  #apply(t: Tx, link: Link, w: { seen: string; tag: string; table: WholeTable; labels: Labels }): void {
+  #apply(t: Tx, link: Link, w: Version): void {
     const c = findCollection(t, link.space, link.collection);
     // The tracker itself is gone, with its file.
     if (c === null) return this.#drop(t, link);
     if (link.next === 'step' && w.tag === link.tag) {
       // The bytes are those of before. What was wrong with them is wrong still; a file that was away is back.
-      const isBack = link.state === 'held' && (link.why === 'gone' || link.why === 'unreadable');
-      this.#put(t, isBack ? { ...this.#on(t, link), seen: w.seen } : { ...link, seen: w.seen });
+      const isBack = link.state === 'held' && ['gone', 'unreadable', 'account'].includes(link.why ?? 'none');
+      const now = isBack ? this.#on(t, link) : link;
+      this.#put(t, { ...now, seen: w.seen, agreed: null });
       return;
     }
+    if (link.agreed !== null && !this.#mayGo(t, c, link, w)) return;
     const writer = this.#p.writer();
     const change = writer.newChange();
     const done = t.savepoint(() =>
@@ -430,7 +554,37 @@ export class Follower implements SheetLinks {
     if (isWritten) this.#listIsOver(t, link);
     const { columns, ...counts } = done;
     const last: LastStep | null = isWritten ? { ...counts, at: this.#p.clock.now(), change: id } : null;
-    this.#put(t, { ...this.#on(t, link), columns, last, next: 'step', seen: w.seen, tag: w.tag });
+    const { seen, tag } = w;
+    this.#put(t, { ...this.#on(t, link), columns, last, next: 'step', seen, tag, agreed: null });
+  }
+  /**
+   * Whether a version may be taken that somebody else may have written in. What it would change is shown first, and nothing
+   * but the owner's yes to just that lets it in (R-629). Where it changes nothing there is nothing to ask.
+   */
+  #mayGo(t: Tx, c: Collection, link: Link, w: Version): boolean {
+    const writer = this.#p.writer();
+    const change = writer.newChange();
+    let would: ReturnType<typeof wouldOf> = [];
+    try {
+      t.savepoint(() => {
+        step(t, writer, { ...{ collection: c, link, change }, ...w, now: this.#p.clock.now() });
+        would = wouldOf(t, c, change);
+        throw ONLY_SEEN;
+      });
+    } catch (e) {
+      if (e !== ONLY_SEEN) throw e;
+    }
+    const digest = digestOf(w.tag, would);
+    if (would.length === 0 || link.agreed === digest) return true;
+    const [name, file] = [nameOf(c.slug), fileOf(link)];
+    resolve(t, link.cardId);
+    const cardId = tell(t, link, {
+      ...{ code: REVIEW, isFromOutside: true, actions: ['use_now', 'unfollow'] },
+      text: `Somebody else could open ${file} for a while, and now nobody else can. If ${name} goes on, this changes in it:\n${reviewOf(c, would)}\nSay yes only if all of it is right. Nothing was changed yet.`,
+    });
+    // The version stays unseen, so that a yes finds it again.
+    this.#put(t, { ...link, state: 'held', why: 'review', cardId, agreed: `?${digest}` });
+    return false;
   }
   /** The link as it goes on: a card that said why it did not is settled. */
   #on(t: Tx, link: Link): Link {
@@ -473,7 +627,7 @@ export class Follower implements SheetLinks {
     );
   }
 
-  #hold(link: Link, w: { why: Why; seen: string | null; says?: string }): void {
+  #hold(link: Link, w: { why: Why; seen: string | null; says?: string; isWhole?: boolean }): void {
     this.#store(link, (t, now) => this.#holdIn(t, now, w));
   }
   #holdIn(
@@ -484,18 +638,26 @@ export class Follower implements SheetLinks {
     const { why: reason, seen, tag = link.tag } = w;
     // A sheet that cannot be taken as it stands is asked about again, and its next version is an ordinary one.
     const next = reason === 'shape' && link.next === 'fresh' ? 'step' : link.next;
-    const held: Link = { ...link, state: 'held', why: reason, next, seen, tag };
+    const agreed = reason === 'shared' ? '' : link.agreed;
+    const held: Link = { ...link, state: 'held', why: reason, next, seen, tag, agreed };
     // It said so already, and the owner has yet to answer.
     if (link.state === 'held' && link.why === w.why) return this.#put(t, held);
     resolve(t, link.cardId);
-    const why =
-      w.says === undefined ? WHY[w.why] : w.isWhole ? w.says : `${WHY[w.why]}: ${w.says.replace(/\.$/, '')}`;
-    const cardId = tell(t, link, {
+    const known = whyOf(link, reason);
+    const why = w.says === undefined ? known : w.isWhole ? w.says : `${known}: ${w.says.replace(/\.$/, '')}`;
+    const text = `${sentence(why)}. Nothing was changed.`;
+    this.#put(t, { ...held, cardId: this.#tellHeld(t, held, text) });
+  }
+  #tellHeld(t: Tx, link: Link, says: string): string | null {
+    const waits = link.why !== 'account' && isOnline(link.file);
+    const first: NoticeAction[] = link.why === 'shape' ? ['use_now'] : [];
+    return tell(t, link, {
       code: HELD,
-      text: `${nameOf(link.collection)} does not follow ${fileOf(link)} for now. ${sentence(why)}. Nothing was changed.`,
-      actions: w.why === 'shape' ? ['use_now', 'unfollow'] : ['unfollow', 'ack'],
+      text: `${nameOf(link.collection)} does not follow ${fileOf(link)} for now. ${says}${waits ? ` ${NOT_READ}` : ''}`,
+      actions: waits
+        ? [...first, 'go_on', 'unfollow']
+        : [...first, 'unfollow', ...(first.length > 0 ? [] : (['ack'] as const))],
     });
-    this.#put(t, { ...held, cardId });
   }
 
   #drop(t: Tx, link: Link): void {

@@ -242,6 +242,35 @@ test('migrate.made_anew: a table that a later migration makes anew keeps every i
   }
 });
 
+test('migrate.sheets_online: a tracker that followed a file in a folder follows it still', (t) => {
+  const shipped = shippedMigrations();
+  const at = shipped.findIndex((m) => m.name.endsWith('_online_sheet_links.sql'));
+  const s = tempStore(t, { migrations: shipped.slice(0, at) });
+  const row = {
+    ...{ space: 'work', collection: 'pipeline', state: 'held', why: 'shape', next: 'step' },
+    ...{ folder_id: 'fld_1', rel_path: 'lists/pipeline.csv', place: '{"sheet":"Sheet1"}' },
+    ...{ columns: '{"Firm":"firm"}', fills: '["crd_1"]', seen: '10:20', tag: 'a tag', last: null },
+    ...{ thread_id: 'thr_1', card_id: 'crd_2', asked_by: 'run_1', created_at: 5 },
+  };
+  const names = Object.keys(row);
+  s.raw((db) =>
+    db
+      .prepare(`INSERT INTO sheet_links (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`)
+      .run(...Object.values(row)),
+  );
+  tempStore(t, { dir: s.dir, migrations: shipped }).raw((db) => {
+    const all = db.prepare('SELECT * FROM sheet_links').all();
+    assert.deepEqual(
+      all.map((r) => ({ ...r })),
+      [{ ...row, account_id: null, file_id: null, agreed: null }],
+    );
+    // It is in one place, and never in none or in two.
+    for (const wrong of ['folder_id = NULL', "account_id = 'acc_1', file_id = 'f'", "file_id = 'f'"])
+      assert.throws(() => db.exec(`UPDATE sheet_links SET ${wrong}`), /CHECK/, wrong);
+    db.exec("UPDATE sheet_links SET folder_id = NULL, account_id = 'acc_1', file_id = 'f'");
+  });
+});
+
 test('migrate.drafts_know_more: a filled database keeps its drafts, and what is new begins empty', (t) => {
   const shipped = shippedMigrations();
   const at = shipped.findIndex((m) => m.name.endsWith('_drafts_know_more.sql'));
