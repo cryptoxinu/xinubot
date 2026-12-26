@@ -228,8 +228,8 @@ proved it with a carrier in memory and one on a port of the same Mac. From 2026-
 **Owed beyond the library**, so that nobody takes it for done:
 
 - **`::ffff:0.0.0.0`** is another name for this Mac. The sandbox of `xinu-link` refuses connections to it by the address of
-  this side (`LinkSandboxTests`). Datagrams are decided with the real library: the same rule would take the direct way over
-  IPv6 with it.
+  this side (`LinkSandboxTests`). Datagrams stay open: the same rule would take the direct way over IPv6 with it. **This is
+  settled with the real library before `RealCarrier.isBuilt` becomes true**, and shown by a test.
 - **A further Mac** (rule 23, R-519, change 834): the daemon, Xinu Host and `xinu-link` are built, with a scripted Mac at the
   other end over the memory network; the app's side is L35a's. Only the real library shows: finding the Mac on the local
   network without a relay and without an address, with what the sandbox must open for it; a call through a free relay on
