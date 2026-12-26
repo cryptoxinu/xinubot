@@ -4076,14 +4076,16 @@ public struct DropApprovalRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// `about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself.
+/// `about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself. `stop`: what the device began stops in the same step.
 public struct RevokeRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var about: [WhoseDevice]?
+  public var stop: Bool?
 
-  public init(clientOpId: ClientOpId, about: [WhoseDevice]? = nil) {
+  public init(clientOpId: ClientOpId, about: [WhoseDevice]? = nil, stop: Bool? = nil) {
     self.clientOpId = clientOpId
     self.about = about
+    self.stop = stop
   }
 }
 
