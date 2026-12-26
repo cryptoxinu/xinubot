@@ -53,6 +53,12 @@ export const wider = (a: WhoCanOpen, b: WhoCanOpen): WhoCanOpen =>
 /** `space`: that of the bot. An account of another one is not there for it. */
 export type CloudAccount = Pick<Account, 'id' | 'space'>;
 
+/** A request to this service waits for its turn, until then by the clock on the wall. */
+export interface Waits {
+  service: string;
+  until: number;
+}
+
 /** The files of an account in the cloud. They are read, and a sheet is changed where the owner has switched that on. The port `cloudFiles`. */
 export interface CloudFiles {
   /** The service's own search: one request, and facts alone. */
@@ -75,6 +81,8 @@ export interface CloudFiles {
   ): Promise<{ account: CloudAccount & { label: string }; file: CloudFile }>;
   /** What is in it at one moment, for a reader of ours. `file`: as `locate` or `meta` has just told it. */
   read(a: CloudAccount, file: CloudFile, o: { runId?: string; signal?: AbortSignal }): Promise<Content>;
+  /** Does this work, and says of each request in it that waits for its turn until when, and with null that it goes on. */
+  telling<T>(tells: (w: Waits | null) => void, work: () => Promise<T>): Promise<T>;
   /** Whether the owner has allowed this account to change files, beside reading them. */
   mayWrite(a: CloudAccount): boolean;
   /**
@@ -134,6 +142,8 @@ export interface Content {
 export interface Drive {
   /** The id of its descriptor. */
   id: string;
+  /** Who runs it, as the owner knows them. */
+  by: string;
   suite: string;
   /** A piece of the sentence "Xinu Bot reads …". */
   reads: string;

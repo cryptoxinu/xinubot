@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { EditJournal } from '../../src/documents/journal.ts';
 import { COUNTED } from '../../src/engine/nights.ts';
+import { ownerZone } from '../../src/engine/zone.ts';
 import type { Store } from '../../src/store/index.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { refusedWith, words } from '../support/core-tools.ts';
@@ -46,6 +47,32 @@ test('online.moment: after a "later" the edit is planned anew, and never sent as
   const typed = await busy(30, (x) => x.s.type('C3', 77));
   refusedWith(typed.c, 'conflict', /C3 held "10" and holds "77"/);
   assert.deepEqual([typed.x.s.at('C3'), typed.x.sent(), typed.x.edits()], [77, 1, []]);
+});
+
+test('online.waits: an edit that waits for its turn says so, and until when', async (t) => {
+  const x = await lab(t);
+  const [lines, waits]: [string[], number[]] = [[], []];
+  x.waits = (ms) => waits.push(ms);
+  let calls = 0;
+  x.call = (w, name, args) =>
+    x.executor
+      .as({ progress: (line) => lines.push(line) })
+      .call({ id: `call_of_a_day_${++calls}`, name, args }, w.ctx);
+  // No minute passes but by a wait.
+  const minute = new Intl.DateTimeFormat('en-GB', {
+    ...{ hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: x.p.read(ownerZone) },
+  } as const);
+  const by = minute.format(Math.ceil((x.p.clock.now() + 60_000) / 60_000) * 60_000);
+  for (let n = 1; n <= 10 && waits.length === 0; n += 1) {
+    assert.deepEqual(lines, [], 'nobody hears of a wait that is none');
+    done(await x.edit(x.w, x.source, set(['C3', { n: String(20 + n) }])));
+    assert.equal(x.s.at('C3'), 20 + n);
+  }
+  assert.deepEqual(waits, [60_000]);
+  assert.deepEqual(lines, [
+    `Google takes no more requests of this account for now. It waits until ${by} and goes on by itself`,
+    'It goes on with the file',
+  ]);
 });
 
 test('online.moment: an edit whose reading has grown old while it waited is planned anew', async (t) => {

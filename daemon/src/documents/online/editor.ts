@@ -34,7 +34,7 @@ import { Beside, type Copied, type PlannedCopy } from './beside.ts';
 import { type OnlineFile, type Snapshots, contentOf } from './source.ts';
 import type { Looked, OnlinePlan, Watched } from './steps.ts';
 import { type Asked, checkSteps } from './trusted.ts';
-import { type Sight, untilSure, untilWritten } from './waiting.ts';
+import { type Sight, tellingWaits, untilSure, untilWritten } from './waiting.ts';
 import type { OnlineAnswer, OnlineAsk } from './work.ts';
 
 export type { OnlineEditAsk } from './asks.ts';
@@ -104,10 +104,16 @@ export class OnlineEditor {
   }
 
   async plan(ask: OnlineEditAsk, ctx: ToolContext): Promise<OnlinePlanned> {
-    return this.#make(ask, ctx).catch(told);
+    const { cloud, store } = this.#p;
+    return tellingWaits(cloud(), ctx, store, () => this.#make(ask, ctx)).catch(told);
   }
 
-  async run(ask: OnlineEditAsk, ctx: ToolContext): Promise<OnlineEdited> {
+  run(ask: OnlineEditAsk, ctx: ToolContext): Promise<OnlineEdited> {
+    const { cloud, store } = this.#p;
+    return tellingWaits(cloud(), ctx, store, () => this.#run(ask, ctx));
+  }
+
+  async #run(ask: OnlineEditAsk, ctx: ToolContext): Promise<OnlineEdited> {
     const allowed = ctx.approved?.target;
     if (allowed === undefined) throw new XinuError('policy_blocked', 'this change was not allowed');
     // What does not go out within seconds of the reading that it was planned on never does. It is planned anew, on the
