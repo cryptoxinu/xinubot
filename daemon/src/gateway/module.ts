@@ -34,7 +34,9 @@ import { mountVault } from './routes/vault.ts';
 import { GatewayServer } from './server.ts';
 import { fewApprovers } from './setup.ts';
 import { Streams } from './stream.ts';
+import { mountShelf, registerWaking } from './shelf.ts';
 import { Sync } from './sync.ts';
+import { mountTalkFile } from './talk-file.ts';
 
 /** The one way into the daemon from outside: devices, their requests and their streams. */
 export function gatewayModule(o: {
@@ -244,6 +246,9 @@ export function gatewayModule(o: {
       acknowledged.add(CLOCK_WRONG, (t, card) => clockConfirmed(t, card.resolvedBy ?? '', host.clock.now()));
       mountReads(parts);
       mountTalk(parts);
+      mountShelf(parts);
+      mountTalkFile(parts);
+      registerWaking(parts);
       mountCards(parts);
       mountVault(parts);
       mountDevices(parts);
