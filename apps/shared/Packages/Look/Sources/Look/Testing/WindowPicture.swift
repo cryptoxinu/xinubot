@@ -43,7 +43,8 @@
         let host = UIHostingController(rootView: page)
         host.safeAreaRegions = []
         let window = UIWindow()
-        let size = host.sizeThatFits(in: CGSize(width: 10_000, height: .greatestFiniteMagnitude))
+        let room = CGSize(width: 10_000, height: CGFloat.greatestFiniteMagnitude)
+        let size = host.sizeThatFits(in: room)
         window.frame = CGRect(x: 0, y: 0, width: size.width, height: size.height.rounded(.up))
         // The field and the menu are the system's own and ask the window, not the page, for their colours.
         window.overrideUserInterfaceStyle = scheme == .dark ? .dark : .light
