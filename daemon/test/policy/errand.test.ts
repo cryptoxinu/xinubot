@@ -221,12 +221,13 @@ test('errand.device_gone: what a removed device began rests on no word of the ta
 });
 
 test('errand.mandate: work of a mandate looks things up where its sheet says, and not by a word of the talk', async (t) => {
-  const { p, made, bound } = await mandateLab(t, { wire });
+  const lab = await mandateLab(t, { wire });
+  const { p } = lab;
   const term = { tool: 'browser', operation: 'act', subject: { kind: 'site' as const, origin: CARS } };
-  const id = await made({ add: [term] });
+  const id = await lab.made({ add: [term] });
   const thread = p.thread();
   p.say(thread, 'Find flights to Rome on flywell.com');
-  const w = await bound(id, { thread, attended: 1, source: 'owner' });
+  const w = await lab.bound(id, { thread, attended: 1, source: 'owner' });
   assert.match(said(await p.judge(w.ctx, press(FLY))), /^ask mandate\.sheet/);
   assert.match(said(await p.judge(w.ctx, press(CARS))), /^allow .*mandate\./);
   assert.match(said(await p.judge(w.ctx, press(CARS, { is: 'write' }))), /^ask mandate\.sheet/);
