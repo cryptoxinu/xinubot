@@ -229,10 +229,12 @@ export function browserTool(p: BrowserToolParts): Tool {
     } catch (e) {
       if (e instanceof NeverBegun) throw e;
       const known = e instanceof XinuError ? e : new XinuError('tool_failed', 'the browser failed');
-      const { labels, ...text } = plain(`${known.code}: ${known.message}`);
+      const said: ToolResult = {
+        ...plain(`${known.code}: ${known.message}`),
+        ...{ ...bearing(known), isError: true },
+      };
       // Of words whose labels nobody has given nothing is known, which is not the same as none.
-      const own = known instanceof Quoted ? {} : { labels };
-      const said = { ...text, ...own, ...bearing(known), isError: true };
+      if (known instanceof Quoted && known.labels === undefined) delete said.labels;
       if (!o.touched || known.details?.['applied'] === false) return { ...said, applied: false };
       if (!mayEndUnclear(op, ctx.approved) || ctx.signal.aborted)
         throw withMore(known, { applied: 'unknown' });

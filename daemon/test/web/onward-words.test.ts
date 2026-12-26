@@ -11,15 +11,19 @@ test('quoted.onward: where a site sends on to is told as text of that site (R-60
   const rules: WorkRules = {
     holds: () => true,
     of: (_, { target }) =>
-      String(target['url']).startsWith('https://obey-me.example.org')
+      typeof target['url'] === 'string' && target['url'].startsWith('https://obey-me.example.org')
         ? { answer: 'block', ruleIds: ['work.trn_1.r1'] }
         : null,
     came: () => undefined,
+    stands: () => null,
     wordsOf: () => ({ work: 'Trip', rule: 'Never open it' }),
   };
   const x = await webLab(t, { wire: () => setWorkRules(rules) });
   const orders: FetchOrder[] = [];
-  const real = PageFetcher.prototype.open;
+  const real = Reflect.get(PageFetcher.prototype, 'open') as (
+    this: PageFetcher,
+    o: FetchOrder,
+  ) => ReturnType<PageFetcher['open']>;
   t.mock.method(PageFetcher.prototype, 'open', function (this: PageFetcher, o: FetchOrder) {
     orders.push(o);
     return real.call(this, o);
