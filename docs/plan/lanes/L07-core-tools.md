@@ -138,8 +138,10 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
    again, as a grant is. The signed path is the real path. If it now resolves elsewhere the folder is off, with a
    `notice` card. One path has one row that counts in a space: a newer signature takes the place of the one before.
    `POST /folders/{id}/close` takes a folder back without a signature. Inside another open folder it stays closed
-   until it is signed again. After the commit Xinu Host is told, and each
-   command and each local server that has the folder is ended (`folders_close.*`).
+   until it is signed again, also when the owner gives it another name or place there: a folder is known by its path and
+   by the number that its disk gives it (`file_no`). So is one that is open for reading only, or belongs to
+   another space (`folders.renamed`). After the commit Xinu Host is told, and each command and each local server that has
+   the folder is ended (`folders_close.*`).
 5. macOS may refuse `xinud` a protected folder such as Documents. The tool answers `permission_missing`, names it and
    tries no other route.
 
@@ -224,8 +226,9 @@ Accepted, and said here so that nobody takes it for closed:
 - Whether a path outside its folders exists.
 - With `csops`, how another program is signed, given its process id; with `system_profiler`, the serial number of the
   Mac; and the addresses of the Mac's own network interfaces.
-- When the owner renames a closed folder, or one above it, while a job runs, that job can read it under the new name.
-  A job cannot do this itself.
+- When the owner renames a closed folder, or one above it, while a job runs, that job can read it under the new name
+  until the folders are looked at again, which is every ten minutes and whenever one is opened or closed: then it ends.
+  What begins after the rename finds the folder closed. A job cannot rename it itself.
 - A process that could not be ended can still write through a file that it had open.
 
 ### From the security reviews

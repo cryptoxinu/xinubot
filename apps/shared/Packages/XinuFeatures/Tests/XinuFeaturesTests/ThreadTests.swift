@@ -5,9 +5,9 @@ import XinuCompat
 import XinuDemo
 import XinuProtocol
 import XinuStore
-import XinuSync
 
 @testable import XinuFeatures
+@testable import XinuSync
 
 @MainActor
 func eventually(
@@ -238,11 +238,11 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     try await eventually("the first text is on its way") {
       await demo.daemon.seen.contains { $0.method == "PUT" && $0.path.hasPrefix("/state/unsent") }
     }
-    async let one: Void = model.send()
+    async let one = model.send()
     await Task.yield()
     try await eventually("the field is empty") { model.text.isEmpty }
     model.text = "two"
-    async let two: Void = model.send()
+    async let two = model.send()
     try await eventually("the field is empty again") { model.text.isEmpty }
     model.text = "three"
     // Neither tap waits for the draft that is still on its way.

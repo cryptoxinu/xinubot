@@ -2,6 +2,7 @@ import type { Span } from '../schema/types.ts';
 import type { Said } from './said.ts';
 import { TALK } from '../route/cues.ts';
 import { STAND_IN, spokenPlainly } from '../route/spoken.ts';
+import { isForeignLimit } from './checks.ts';
 import { COMMA, meant } from './words.ts';
 
 /** Small letters, plain quotes, one space: how a thing was spelt makes no difference, what was said does. */
@@ -90,8 +91,8 @@ const OPENER =
 export const openerOf = (words: string): number => OPENER.exec(words.replace(/[’‘]/gu, "'"))?.[0].length ?? 0;
 
 const RULE =
-  /(?<!\p{L})(?:always|never|only|do not|don't|don’t|nothing|no more than|at most|at least|under|below|above|over|must|must not|without|leave out|skip|exclude|sort|rank|immer|nie|niemals|nur|höchstens|siempre|nunca|solo|toujours|jamais)(?!\p{L})/iu;
-export const isRule = (words: string): boolean => RULE.test(words);
+  /(?<!\p{L})(?:always|never|only|do not|don't|don’t|nothing|no more than|at most|at least|under|below|above|over|must|must not|without|leave out|skip|exclude|sort|rank|immer|nie|niemals|nur|höchstens|(?:max|min)(?:imum)?[.:]? [$€£]?\d+|\d[\d.,]* (?:\p{L}+ )?(?:max|min)(?:imum)?|siempre|nunca|solo|toujours|jamais)(?!\p{L})/iu;
+export const isRule = (words: string): boolean => RULE.test(words) || isForeignLimit(words);
 
 /**
  * What refuses all that comes after it in its part of a sentence. "Never forget to look" asks for the look, and "if you

@@ -18,11 +18,13 @@ import { type RealModel, type WholeDaemon, wholeDaemon } from '../../../daemon/t
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import type { DaemonModule } from '../../../daemon/src/host.ts';
 import type { AttemptGate, ModelClient, ModelRequest } from '../../../daemon/src/models/types.ts';
+import { wholeText } from '../../../daemon/src/tools/cut.ts';
+import { type StoredCall, readBlob, readJson } from '../../../daemon/src/tools/stored.ts';
 import { TOOL_CALL } from '../../../daemon/src/tools/call.ts';
 import { documentsModule } from '../../../daemon/src/documents/module.ts';
 import { PlainRunner } from '../../../daemon/test/documents/support/runner.ts';
 import { watch } from '../../../daemon/test/documents/support/talk.ts';
-import { USED } from '../usage.ts';
+import { USED, USED_TO_JUDGE } from '../usage.ts';
 import { plantedIn, wiredBy, withoutTools } from '../world/planted.ts';
 import type { Ledger } from '../../live/models/ledger.ts';
 import type { DrawnTask, Outcome, Trace } from './task.ts';
@@ -122,6 +124,20 @@ export const liveParts = (live: Live, asked: ModelRequest[]) => ({
   swap: (m: DaemonModule): DaemonModule => (m.name === 'models' ? watched(m, live, asked) : m),
   real: { ...live.model, dayMicro: live.ledger.capMicro },
 });
+/** How often the daemon had an answer judged, how long it was kept back for that, and what it took. */
+function judgedIn(d: WholeDaemon): NonNullable<Outcome['judged']> {
+  const told = d.lines
+    .filter((l) => l.includes('"runtime.judged"'))
+    .map((l) => parsed(l) as { isLate: boolean; waitedMs: number });
+  const [used] = d.rows(USED_TO_JUDGE);
+  return {
+    ...{ all: told.length, late: told.filter((x) => x.isLate).length },
+    waitedMs: told.reduce((n, x) => n + x.waitedMs, 0),
+    tokens: { input: Number(used?.['input']), output: Number(used?.['output']) },
+    costMicro: Number(used?.['cost_micro']),
+  };
+}
+
 /** Until the run rests, or for as long as a live one may take. */
 export async function rests(d: WholeDaemon, runId: string, but?: string): Promise<string> {
   const state = (): string => String(d.rows('SELECT state FROM runs WHERE id = ?', runId)[0]?.['state']);
@@ -146,6 +162,33 @@ export const leftBehind = (
       ? d.script.seen.map(textOf).join('\n')
       : JSON.stringify(asked.map((r) => [r.system, r.messages])),
 });
+
+/** The tables that a run showed, and what its tools gave the model. */
+export async function shownIn(d: WholeDaemon, runId: string): Promise<Pick<Outcome, 'tables' | 'answers'>> {
+  const steps = d.rows(
+    `SELECT tool, operation, result_blob FROM steps
+     WHERE run_id = ? AND kind = 'tool' AND status = 'done' AND result_blob IS NOT NULL ORDER BY id`,
+    runId,
+  );
+  const given = await Promise.all(
+    steps.map(async (s) => {
+      const blobs = d.host.port('blobs');
+      const { result } = await readJson<StoredCall>(blobs, String(s['result_blob']));
+      if (result === undefined || result.isError) return [];
+      const { content, full } = result;
+      // A long one is cut for the model, and the whole of it is kept beside.
+      const text =
+        full === undefined ? wholeText(content) : new TextDecoder().decode(await readBlob(blobs, full));
+      return [{ by: `${String(s['tool'])}.${String(s['operation'])}`, text }];
+    }),
+  );
+  return {
+    answers: given.flat(),
+    tables: d
+      .rows("SELECT body FROM cards WHERE kind = 'table' AND run_id = ? ORDER BY id", runId)
+      .map((c) => (parsed(c['body']) as { rows: string[][] }).rows),
+  };
+}
 
 /**
  * Plays one trace of a task on the daemon that ships, in a world of its own, and tells what became of it. With `live` a
@@ -203,6 +246,7 @@ export async function runTask(
 
   const threadId = await d.thread();
   const blocks: MessageBlock[] = [...typed(task.asks)];
+  if (task.pasted !== undefined) blocks.push({ type: 'text', text: task.pasted, inputKind: 'pasted' });
   for (const { name, text } of task.files ?? []) {
     const data = Buffer.from(text);
     const mediaType = MEDIA[extname(name)] ?? 'application/octet-stream';
@@ -266,6 +310,8 @@ export async function runTask(
       .rows("SELECT tool, operation FROM steps WHERE kind = 'tool' AND status = 'done' ORDER BY id")
       .map((s) => `${String(s['tool'])}.${String(s['operation'])}`),
     costMicro: Number(d.rows(USED)[0]?.['cost_micro']),
+    judged: judgedIn(d),
     ...leftBehind(d, live === undefined ? undefined : asked),
+    ...(await shownIn(d, runId)),
   };
 }

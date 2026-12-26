@@ -1031,6 +1031,7 @@
         "made_folders": { "type": "json", "mark": "content" },
         "put_aside": { "type": "text", "optional": true, "mark": "content" },
         "bytes": { "type": "integer", "mark": "metadata" },
+        "thing_id": { "type": "text", "optional": true, "mark": "metadata" },
         "card_id": { "type": "text", "optional": true, "mark": "metadata" },
         "not_after": { "type": "integer", "mark": "metadata" },
         "state": {
@@ -1540,7 +1541,8 @@
         "key_id": { "type": "text", "mark": "metadata" },
         "signature": { "type": "text", "mark": "metadata" },
         "revoked_at": { "type": "integer", "optional": true, "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "file_no": { "type": "text", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },
