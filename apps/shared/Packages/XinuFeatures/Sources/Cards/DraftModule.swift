@@ -279,11 +279,14 @@ private struct DraftEditor: View {
   let model: DraftModule.Model
   let context: CardContext
   @State private var typing: DraftTyping
+  /// What is not saved outlives a lock and an end of the app.
+  @State private var half: HalfWritten
 
   init(model: DraftModule.Model, context: CardContext) {
     self.model = model
     self.context = context
     _typing = State(initialValue: DraftTyping(model.draft))
+    _half = State(initialValue: HalfWritten(context))
   }
 
   private var mail: MailTarget? {
@@ -326,6 +329,11 @@ private struct DraftEditor: View {
         Pill("Save changes", size: .large, id: "draft.save") { save() }.disabled(!isChanged)
       }
       .onChange(of: model.draft) { _, draft in typing.meet(draft) }
+      .onChange(of: typing.kept) { _, words in half.keep(words) }
+      .task {
+        if let before = await half.read() { typing.goOn(from: before) }
+        half.keep(typing.kept)
+      }
     } else {
       DraftView(model: model, context: context)
         .onChange(of: model.draft) { _, draft in typing.meet(draft) }
