@@ -14,6 +14,7 @@ import { amountOf, dayIn } from './numbers.ts';
 import { isOfTwo, standsOn } from './operands.ts';
 import type { Report } from './report.ts';
 import { isEmpty, isWorked, omit } from './rows.ts';
+import { namesSource } from './source-rows.ts';
 
 /** Where one part of a view names another: whether it is there, and whether it can be named so. */
 
@@ -95,8 +96,8 @@ class Joints {
     if (all.includes(id)) return;
     this.#report.fault(
       path,
-      'no_such_rows',
-      `there is no source ${JSON.stringify(id.slice(0, 40))} in \`sources\` of the view`,
+      'no_such_source',
+      `there is no source ${JSON.stringify(id.slice(0, 40))} in \`sources\` of the view: "sources":[{"id":"…","name":"tracker","query":{…}}]`,
     );
   }
 
@@ -220,6 +221,7 @@ export function checkReferences(view: View, bad: Bad, report: Report): View {
         'tabs',
         b.tabs.map((t) => ({ ...t, blocks: inLayout(t.blocks, `${path}.tabs`, b.id) })),
       );
+    if (namesSource(b)) j.source(b.source, `${path}.source`);
     if (b.type === 'list')
       put(
         'rows',

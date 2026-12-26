@@ -404,12 +404,14 @@ export async function verifyRows(o: {
   change: AppendRows;
   manifest: readonly StatedSpan[];
   derived: readonly { sheet: string; ref: string }[];
+  /** Parts that went with a signature. */
+  gone?: ReadonlySet<string>;
 }): Promise<Verified> {
   const { old, next, change, manifest, derived, packages } = o;
   const isText = old.fields !== undefined;
   const plan = await planRows(old, change);
   const expected = new Expected(plan);
-  const places = await checkOutside(o.sides.old, o.sides.next, manifest);
+  const places = await checkOutside(o.sides.old, o.sides.next, manifest, o.gone);
   if (isText) {
     if (places.length !== 1 || places[0]?.was !== '')
       throw failed('more than one place of the text was changed');

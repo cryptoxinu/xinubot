@@ -20,7 +20,7 @@ struct DevicePage: View {
         Hero(
           .app, state: workspace.canApprove ? .idle : .waiting,
           title: Text(workspace.approving.title), line: Text(workspace.approving.line))
-        if Compat.isPhone { NoticesCard(workspace: workspace, stage: stage) }
+        NoticesCard(workspace: workspace, stage: stage)
         OtherDevices(workspace: workspace, stage: stage, roster: roster)
         AddMac(workspace: workspace, stage: stage)
       }

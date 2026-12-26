@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { AppendRows } from '../../../src/documents/edits.ts';
 import { Package } from '../../../src/documents/package.ts';
+import type { OwnersWord } from '../../../src/documents/signed.ts';
 import type { CellValue } from '../../../src/documents/types.ts';
 import type { Verified } from '../../../src/documents/verify.ts';
 import { type Change, type Done, carryOut } from '../../../src/documents/work.ts';
@@ -9,7 +10,7 @@ import { TODAY, openBook, tagOf } from './books.ts';
 export const n = (digits: string | number): CellValue => ({ n: String(digits) });
 export interface Added {
   bytes: Buffer;
-  told: { notes: string[]; notUpdated: string[]; asText: string[]; sends: string[] };
+  told: { takenOut?: string[]; notes: string[]; notUpdated: string[]; asText: string[]; sends: string[] };
   seen: Verified;
   /** The formula of a cell, or how it shows: `=B5*C5`, `12`, or nothing. */
   at: (sheet: string, ref: string) => Promise<string>;
@@ -26,11 +27,17 @@ export async function added(
   old: Buffer,
   table: AppendRows['table'],
   rows: AppendRows['rows'],
-  o: { name?: string; isUntrusted?: boolean; spoil?: (bytes: Buffer, done: Done) => Promise<Buffer> } = {},
+  o: {
+    onSigned?: OwnersWord;
+    name?: string;
+    isUntrusted?: boolean;
+    spoil?: (bytes: Buffer, done: Done) => Promise<Buffer>;
+  } = {},
 ): Promise<Added> {
   const { name = 'book.xlsx' } = o;
   const change: Change = {
     ...{ op: 'cells', changes: [{ op: 'append', table, rows }], formulasAsText: o.isUntrusted === true },
+    ...(o.onSigned === undefined ? {} : { onSigned: o.onSigned }),
   };
   const given = { name, tag: tagOf(old) };
   const done = await carryOut(

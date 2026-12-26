@@ -301,7 +301,10 @@ struct StageLayer: ViewModifier {
 
   private var opened: Binding<OpenedItem?> {
     Binding(
-      get: { stage.signing == nil ? stage.opened.map(OpenedItem.init) : nil },
+      // The window of the Mac has it beside the talk.
+      get: {
+        Compat.isPhone && stage.signing == nil ? stage.opened.map(OpenedItem.init) : nil
+      },
       set: { stage.open($0?.id) })
   }
 
@@ -346,42 +349,38 @@ struct LinkQuestion: View {
 
 /// A card on its own, kept up to date while it is open.
 struct OpenedCard: View {
+  enum Place { case sheet, page, panel }
+
   let id: CardId
   /// Where a link says that it is. Its older events are read when the card is not here.
   var thread: ThreadId?
   let stage: Stage
   let workspace: Workspace
   let roster: RosterModel
-  var isPage = false
+  var place = Place.sheet
   let close: () -> Void
   @State private var model: ThreadModel?
   @State private var isGone = false
 
   var body: some View {
     Group {
-      if let model, let card = model.content.cards.first(where: { $0.id == id }) {
-        CardScreen(
-          CardFrame(
-            card: card, status: model.status(of: card, now: workspace.now()),
-            bot: roster.face(of: card.threadId), stage: stage,
-            labels: model.content.thread?.labels, thisDevice: workspace.deviceId,
-            fullScreen: true),
-          kind: Words.kind(card.kind), isPage: isPage, close: close)
-      } else if isGone || model?.isLoaded == true {
-        VStack {
-          Hero(
-            .app, state: .idle, title: Text("This item is no longer here"),
-            line: Text("It was answered, or it ran out."))
+      if place == .panel {
+        CardPanelFrame(
+          bot: roster.face(of: card?.threadId ?? thread ?? ""),
+          kind: card.map { Words.kind($0.kind) }
+        ) {
+          if let whole { whole } else { noCard }
         }
-        .frame(maxHeight: .infinity).accessibilityIdentifier("card.gone")
+      } else if let card, let whole {
+        CardScreen(whole, kind: Words.kind(card.kind), isPage: place == .page, close: close)
       } else {
-        ProgressView()
+        noCard
       }
     }
     .environment(
       \.openURL,
       OpenURLAction { url in
-        if !isPage { close() }
+        if place == .sheet { close() }
         stage.follow(url)
         return .handled
       }
@@ -394,6 +393,29 @@ struct OpenedCard: View {
       let model = ThreadModel(card.threadId, workspace: workspace, card: id)
       self.model = model
       await model.follow()
+    }
+  }
+
+  private var card: CardRecord? { model?.content.cards.first { $0.id == id } }
+
+  private var whole: CardFrame? {
+    guard let model, let card else { return nil }
+    return CardFrame(
+      card: card, status: model.status(of: card, now: workspace.now()),
+      bot: roster.face(of: card.threadId), stage: stage, labels: model.content.thread?.labels,
+      thisDevice: workspace.deviceId, fullScreen: true)
+  }
+
+  @ViewBuilder private var noCard: some View {
+    if isGone || model?.isLoaded == true {
+      VStack {
+        Hero(
+          .app, state: .idle, title: Text("This item is no longer here"),
+          line: Text("It was answered, or it ran out."))
+      }
+      .frame(maxHeight: .infinity).accessibilityIdentifier("card.gone")
+    } else {
+      ProgressView().frame(maxWidth: .infinity)
     }
   }
 }

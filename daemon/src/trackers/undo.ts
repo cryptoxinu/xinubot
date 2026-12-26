@@ -69,19 +69,20 @@ export class Undo {
     // The key of each row is looked for among all of them, so that is read once.
     const keys = new Map<string, Keys>();
     let undone = 0;
-    let first: RowOf | null = null;
+    const touched = new Map<string, RowOf>();
     for (const last of all) {
       const row = findRow(t, last.recordId);
       if (row === null) continue;
       const revisions = revisionsOf(t, row.id);
       if (row.rev !== last.rev || nextToUndo(revisions)?.id !== last.id || holdsGone(last)) continue;
       this.#back(t, { row, revisions, last, changeId: undo, deviceId, keys });
-      first ??= row;
+      touched.set(row.collection, row);
       undone++;
     }
-    if (first === null)
+    if (touched.size === 0)
       throw new XinuError('conflict', 'all of it was changed since', { reason: 'nothing_to_undo' });
-    this.#emptied(t, first, changeId, { deviceId });
+    // One file can have begun two trackers.
+    for (const row of touched.values()) this.#emptied(t, row, changeId, { deviceId });
     return { undone, left: all.length - undone };
   }
 

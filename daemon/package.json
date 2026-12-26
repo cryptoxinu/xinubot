@@ -37,6 +37,7 @@
     "linkedom": "0.18.15",
     "numfmt": "4.1.5",
     "pdfjs-dist": "6.5.438",
+    "playwright-core": "1.66.0",
     "sax": "1.8.1",
     "tree-sitter-bash": "0.25.1",
     "web-tree-sitter": "0.27.3",

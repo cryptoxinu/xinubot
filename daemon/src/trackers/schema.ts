@@ -174,9 +174,14 @@ export function readSchema(text: string): Schema {
 }
 export function readTemplate(slug: string, text: string): Template {
   const top = topOf(text);
-  only('text', top, [...KEYS, 'when']);
+  only('text', top, [...KEYS, 'when', 'about', 'kept_by']);
   if (!isSlug(slug)) refuse('text', 'has a name that is no slug');
-  return { ...schemaOf(top), slug, when: texts('when', top['when'], { most: MAX_WORDS }).map(folded) };
+  const { about, kept_by: keptBy } = top;
+  return {
+    ...{ ...schemaOf(top), slug, when: texts('when', top['when'], { most: MAX_WORDS }).map(folded) },
+    ...(about === undefined ? {} : { about: textOf(about) }),
+    ...(keptBy === undefined ? {} : { keptBy: textOf(keptBy) }),
+  };
 }
 /** What a bot has asked for, read by the same rules as a file. */
 export const madeSchema = (top: JsonObject): Schema => {

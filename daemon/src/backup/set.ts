@@ -55,6 +55,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['house_seen', 'house_state', 'house_log', 'house_days'],
   // The entries for the search among `chunks` carry the id of their file, so the two stay together.
   'doc_files',
+  // What was read of a picture, which code judges again for secrets after a restore, and how often a run has sent it.
+  ...['blob_notes', 'picture_refs', 'picture_reads'],
   // The envelopes go as they are: neither a set nor its test can open one.
   ...['vault_items', 'vault_versions', 'vault_takes', 'vault_kept', 'vault_files'],
 ]);

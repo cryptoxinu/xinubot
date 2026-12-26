@@ -35,6 +35,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /drafts/{id}/prepare': 'refused',
   'POST /views/{id}/act': 'named',
   'POST /blobs': 'back',
+  'POST /blobs/parts': 'back',
+  'POST /blobs/join': 'back',
   // Of an unsent text the last one goes; the order of the bots and the marks of what was read are named.
   'PUT /state/{key}': 'named',
   // What is allowed. A signature of the device is not the owner's word yet (`held.ts`), and its "no" is named.
@@ -110,6 +112,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   // One that is there it replaces not, and a new one waits aside at Xinu Host. What belongs to a connection is refused.
   'POST /secrets/{name}': 'named',
   'WS /stream': 'own',
+  'WS /notices': 'own',
   'WS /node': 'refused',
   'WS /computer/{id}': 'refused',
   // Connections: whose account it is, only the owner can say.

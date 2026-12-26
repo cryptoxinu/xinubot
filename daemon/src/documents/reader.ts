@@ -14,7 +14,7 @@ import { type OnlinePlace, type Snapshots, onlineFile } from './online/source.ts
 import { sourceOf } from './source-of.ts';
 import type { WholeArgs, WholeTable } from './query/whole.ts';
 import type { Separator } from './csv/read.ts';
-import { type Answered, type ParserProcess, Unread } from './parser-process.ts';
+import { type Answered, type ParserProcess, type ScansOfFile, Unread } from './parser-process.ts';
 import type { ReadArgs } from './text.ts';
 
 export type SheetAsk = Extract<Ask, { op: 'describe' | 'sample' | 'query' | 'find' }>;
@@ -39,7 +39,13 @@ export type Whole = { known: Known } & ({ tag: string; table: WholeTable } | { f
 /** The text of Word files, decks and PDF files (L45). */
 export interface DocText {
   read(from: DocSource, o: ReadArgs, ctx: ToolContext): Promise<Answer>;
+  /** The pages of a PDF that are pictures. Null for a file that says nothing of its pages, as one with a password. */
+  bare(path: string, ctx: ToolContext): Promise<{ pages: number[]; total: number } | null>;
+  /** The words of its scanned pages are there now, so its entries for the search are made again. */
+  again(tag: string, at: Pick<ToolContext, 'space' | 'threadId' | 'blobs'>): void;
 }
+/** Gives the words of scanned pages, where a part of the daemon reads such (L48b). */
+export type ScansOf = (tag: string, at: Pick<ToolContext, 'space' | 'threadId'>) => Record<number, string>;
 
 export interface ReaderParts {
   files: () => FileParts;
@@ -51,7 +57,12 @@ export interface ReaderParts {
   seen: Snapshots;
   /** Makes something after this, for which nobody waits. */
   later: (job: (signal: AbortSignal) => Promise<void>) => void;
+  scans?: ScansOf;
 }
+/** Where somebody asks. */
+type Place = Pick<ToolContext, 'space' | 'threadId'>;
+/** What entries are made for: a file that is known, or one that came with this message. */
+type Wanted = { id: string } | { message: string };
 
 const NOTHING: Known = {
   origin: 'untrusted',
@@ -87,6 +98,22 @@ export class DocumentReader implements Workbooks, DocText {
   read(from: DocSource, o: ReadArgs, ctx: ToolContext): Promise<Answer> {
     return this.#answer(from, { op: 'read', ...o }, ctx);
   }
+  async bare(path: string, ctx: ToolContext): Promise<{ pages: number[]; total: number } | null> {
+    const file = await docFile(this.#p.files(), path, ctx);
+    try {
+      const o = { ask: { op: 'bare' }, withEntries: false, isUrgent: true, signal: ctx.signal } as const;
+      return (await this.#p.parser.ask(file, o)).answer as unknown as { pages: number[]; total: number };
+    } catch (e) {
+      if (!(e instanceof Unread)) throw e;
+      return null;
+    }
+  }
+
+  /** Gives the words of scanned pages to a question about these bytes. */
+  #scans(at: Place): { scans?: ScansOfFile } {
+    const { scans } = this.#p;
+    return scans === undefined ? {} : { scans: (tag) => scans(tag, at) };
+  }
 
   async #answer(from: DocSource | PlainText, ask: Ask, ctx: ToolContext): Promise<Answer> {
     const file: DocFile & { place?: OnlinePlace } =
@@ -98,7 +125,7 @@ export class DocumentReader implements Workbooks, DocText {
     const reading = this.#p.references.begin();
     try {
       const got = await this.#p.parser.ask(file, {
-        ...{ ask, withEntries, isUrgent: true, signal },
+        ...{ ask, withEntries, isUrgent: true, signal, ...this.#scans(ctx) },
         ...(second === null ? {} : { other: second }),
       });
       const own = await file.knownOf(got.tag);
@@ -106,7 +133,7 @@ export class DocumentReader implements Workbooks, DocText {
       // What is kept of this file has the labels of it alone.
       const made = this.#note(file, { ...got, known: own }, ctx.space, reading);
       if (ask.op === 'read' && made?.wantsEntries === true)
-        this.#p.later((s) => this.#index(file, ctx.space, s, { id: made.id }));
+        this.#p.later((s) => this.#index(file, ctx, s, { id: made.id }));
       const { place } = file;
       return {
         ...{ known, path: file.name, answer: got.answer, tag: got.tag },
@@ -135,21 +162,16 @@ export class DocumentReader implements Workbooks, DocText {
     return this.#file(sourceOf(source), ctx);
   }
 
-  /** Reads a file once for the search alone. `of`: the reference or the message that it is for, gone by now perhaps. */
-  async #index(
-    file: DocFile,
-    space: string,
-    signal: AbortSignal,
-    of: { id: string } | { message: string },
-  ): Promise<void> {
+  /** Reads a file once for the search alone. What it is for can be gone by now. */
+  async #index(file: DocFile, at: Place, signal: AbortSignal, of: Wanted): Promise<void> {
     const { parser, references } = this.#p;
     if ('id' in of && !references.isKept(of.id)) return;
     const reading = references.begin('message' in of ? of.message : undefined);
     try {
       const got = await parser.ask(file, {
-        ...{ ask: { op: 'index' }, withEntries: true, isUrgent: false, signal },
+        ...{ ask: { op: 'index' }, withEntries: true, isUrgent: false, signal, ...this.#scans(at) },
       });
-      this.#note(file, { ...got, known: await file.knownOf(got.tag) }, space, reading);
+      this.#note(file, { ...got, known: await file.knownOf(got.tag) }, at.space, reading);
     } catch (e) {
       // A file that cannot be read has nothing to find. Whoever asks for it is told why.
       if (!(e instanceof Unread)) throw e;
@@ -179,17 +201,23 @@ export class DocumentReader implements Workbooks, DocText {
   }
 
   /** A file has come with a message of the owner: its entries are made without a word of a model (rule 13). */
-  arrived(
-    o: Pick<ToolContext, 'space' | 'threadId' | 'blobs'> & { digest: string; name: string; message: string },
-  ): void {
-    const { message } = o;
+  arrived(o: Place & Pick<ToolContext, 'blobs'> & { digest: string; name: string; message: string }): void {
+    this.#make(o, { message: o.message });
+  }
+  again(tag: string, at: Place & Pick<ToolContext, 'blobs'>): void {
+    // A file that lies elsewhere gets its new entries with the next reading.
+    const known = this.#p.references.outdate(tag, at);
+    if (known !== null) this.#make({ ...at, digest: tag, name: known.name }, { id: known.id });
+  }
+
+  /** Makes the entries of a kept file later, where they are missing. */
+  #make(o: Place & Pick<ToolContext, 'blobs'> & { digest: string; name: string }, of: Wanted): void {
+    const message = 'message' in of ? of.message : undefined;
     const file = keptFile(this.#p, o.digest, o, o.name);
     const reference = file.reference(o.digest);
     const isMissing = (): boolean =>
       reference !== null && this.#p.references.lacks(o.space, reference, o.digest, message);
     if (isMissing())
-      this.#p.later((signal) =>
-        isMissing() ? this.#index(file, o.space, signal, { message }) : Promise.resolve(),
-      );
+      this.#p.later((signal) => (isMissing() ? this.#index(file, o, signal, of) : Promise.resolve()));
   }
 }

@@ -1,5 +1,6 @@
 import type { DaemonModule } from '../../host.ts';
 import { XinuError } from '../../errors.ts';
+import { mountSocket } from '../mount.ts';
 import { setupRows, watchSetup } from '../setup.ts';
 import { Apns, readApnsKey } from './apns.ts';
 import { buildDates } from './expiry.ts';
@@ -28,6 +29,7 @@ export function pushModule(o: { apple?: PushOptions } = {}): DaemonModule {
       };
       const apns = new Apns({ clock: h.clock, key, ...(o.apple === undefined ? {} : { apple: o.apple }) });
       sender = new Sender({ host: () => h, gate, apns });
+      mountSocket('/notices', sender.macs);
       h.provide('push', sender);
       h.provide('notify', sender);
       h.provide('attention', gate);

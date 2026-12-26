@@ -10,7 +10,7 @@ import type { Citations } from '../../web/citations.ts';
 import { SEARCH_TOOL, type Searches } from '../../web/history.ts';
 import type { AddressRecord } from '../../web/address-record.ts';
 import { type Checked, MAX_QUERY, checkQuery, wordsOf } from '../../web/query-check.ts';
-import { webResult } from '../../web/results.ts';
+import { FROM_WEB, webResult } from '../../web/results.ts';
 import type { Answer, Freshness, Ladder, SearchOpts, SearchResult, Try, XPost } from '../../web/types.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult } from '../types.ts';
 
@@ -59,7 +59,7 @@ const MOST_CHARS = 50_000;
 export function searchTool(p: SearchParts): Tool {
   /** One text as it would leave, by the labels of this thread. */
   const checked = (text: string, ctx: ToolContext, most = MAX_QUERY): Checked & { secret: boolean } => {
-    const redacted = p.redactor().redact(text, 'provider');
+    const redacted = p.redactor().redact(text, 'provider', { thread: ctx.threadId });
     const { labels } = p.labels().read(ctx.threadId);
     return {
       ...checkQuery(redacted.text, { private: labels.private, most }),
@@ -189,7 +189,11 @@ export function searchTool(p: SearchParts): Tool {
         words,
         opts,
       });
-      return webResult({ ...(await shown(p.citations, ctx.runId, answer, isX)), ...notes });
+      const result = webResult({ ...(await shown(p.citations, ctx.runId, answer, isX)), ...notes });
+      const { account } = answer;
+      if (account === undefined) return result;
+      const labels = { ...FROM_WEB, private: true, privateSources: [`account:${account}`] };
+      return { ...result, labels };
     },
   };
 }
