@@ -665,6 +665,17 @@
       "required": ["sent"],
       "properties": { "sent": { "type": "array", "items": { "$ref": "#/$defs/DeviceTime" } } }
     },
+    "HandoffAnswer": {
+      "description": "What `POST /cards/{id}/answer` says to `handoff` on a draft: Messages is opened with exactly this. `id` is the hand-off that `reported_sent` and `not_sent` name.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "participants", "text"],
+      "properties": {
+        "id": { "type": "string" },
+        "participants": { "type": "array", "items": { "type": "string" } },
+        "text": { "type": "string" }
+      }
+    },
     "PrepareRequest": {
       "type": "object",
       "additionalProperties": false,

@@ -68,7 +68,9 @@ public struct CardFrame: View {
 
   /// On the full screen itself there is nothing left to open.
   private var actions: [CardAction] {
-    stage.catalog.actions(card, status).filter { action in
+    var status = status
+    status.fillsInMessages = stage.host.fillsInMessages
+    return stage.catalog.actions(card, status).filter { action in
       if fullScreen, case .open(Stage.cardSurface, _) = action.effect { false } else { true }
     }
   }

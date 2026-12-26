@@ -1008,6 +1008,19 @@ public struct CardNotifyAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// What `POST /cards/{id}/answer` says to `handoff` on a draft: Messages is opened with exactly this. `id` is the hand-off that `reported_sent` and `not_sent` name.
+public struct HandoffAnswer: Codable, Sendable, Equatable {
+  public var id: String
+  public var participants: [String]
+  public var text: String
+
+  public init(id: String, participants: [String], text: String) {
+    self.id = id
+    self.participants = participants
+    self.text = text
+  }
+}
+
 public struct PrepareRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var rev: Int
