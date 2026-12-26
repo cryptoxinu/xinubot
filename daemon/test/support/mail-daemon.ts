@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { TestContext } from 'node:test';
-import type { AccountsAnswer, ConnectionView, OAuthStart, SignInAnswer } from '@xinu/proto';
+import type { AccountsAnswer, ConnectionView, JsonObject, OAuthStart, SignInAnswer } from '@xinu/proto';
 import { systemClock } from '../../src/clock.ts';
 import { registerConnectGuard } from '../../src/connections/registry.ts';
 import { GOOGLE_CLIENT, MICROSOFT_CLIENT } from './connections-start.ts';
 import { PROFILES, startAuth } from './fake-auth/profiles.ts';
 import type { FakeAuth, Person } from './fake-auth/server.ts';
 import { FakeMail, type MailProvider } from './fake-mail/index.ts';
+import { PUBLIC } from './fake-network.ts';
 import { type FixtureWeb, startFixtureWeb } from './fixture-web.ts';
 import { until } from './model-lab.ts';
 import type { Seen, Turn } from './scripted-provider/script.ts';
@@ -14,6 +17,7 @@ import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
 
 const SECRET = 'the-secret-of-the-program';
 
+const REDIRECT = { kind: 'loopback', port: 49391 };
 const ENTRIES = {
   google: { client_id: GOOGLE_CLIENT, client_secret: SECRET },
   microsoft: { client_id: MICROSOFT_CLIENT },
@@ -71,16 +75,40 @@ export async function connectOn(
       await phone.change('POST', `/secrets/connector.${id}`, { entry, value });
     await phone.change('POST', `/accounts/${id}/reauth`, { mode: 'check' });
   }
-  const redirect = { kind: 'loopback', port: 49391 };
-  const start = await phone.change('POST', `/accounts/${id}/oauth/start`, { redirect });
-  const back = auth[provider].consent((start as unknown as OAuthStart).url, { as: person });
-  const done = await phone.change('POST', `/accounts/${id}/oauth/finish`, back);
-  assert.equal((done as unknown as SignInAnswer).status, 'connected', JSON.stringify(done));
+  await signIn(d, auth[provider], person, id);
   const mail = (await view(id)).parts?.find((p) => p.service === `${provider}_mail`)?.id;
   if (mail === undefined) return assert.fail('there is no mail in it');
   const address = "SELECT 1 FROM accounts WHERE id = ? AND json_extract(config, '$.address') IS NOT NULL";
   await until('it knows whose mail it is', () => d.rows(address, mail).length > 0);
   return { suite: id, mail };
+}
+
+async function signIn(
+  { phone }: Pick<WholeDaemon, 'phone'>,
+  auth: FakeAuth,
+  as: Person,
+  id: string,
+  more: JsonObject = {},
+): Promise<void> {
+  const start = await phone.change('POST', `/accounts/${id}/oauth/start`, { redirect: REDIRECT, ...more });
+  const back = auth.consent((start as unknown as OAuthStart).url, { as });
+  const done = await phone.change('POST', `/accounts/${id}/oauth/finish`, back);
+  assert.equal((done as unknown as SignInAnswer).status, 'connected', JSON.stringify(done));
+}
+/** The one tap that lets this mail account send and move, at the page of its provider. */
+export const allowMail = (x: MailDaemon, provider: MailProvider, person: Person, mail: string) =>
+  signIn(x.d, x.auth[provider], person, mail, { use: 'read_write' });
+
+const WAY = new URL('../isolation/support/way.ts', import.meta.url);
+/** For `asProcess`: a daemon that is a program of its own has the same internet as the one of this test. `folder`: for a file. */
+export function sameInternet(web: FixtureWeb, folder: string): NodeJS.ProcessEnv {
+  const ca = join(folder, 'authority.pem');
+  writeFileSync(ca, web.ca);
+  const way = new URL(WAY);
+  way.search = new URLSearchParams({
+    ...{ port: String(web.net.places.get(PUBLIC.a)), address: PUBLIC.a },
+  }).toString();
+  return { NODE_OPTIONS: `--import ${way.href}`, NODE_EXTRA_CA_CERTS: ca };
 }
 
 export interface MailDaemon extends MailWorld {

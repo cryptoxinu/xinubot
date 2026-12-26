@@ -4,6 +4,8 @@ import { bringSuites } from '../../connections/suites/bring.ts';
 import type { DaemonModule } from '../../host.ts';
 import { onActionState } from '../../engine/registry.ts';
 import { onNoticeAction } from '../../gateway/mount.ts';
+import { registerSendFacts } from '../../outbound/facts.ts';
+import { bytesOf, registerSender } from '../../outbound/senders.ts';
 import {
   registerFacts,
   registerRepliedTo,
@@ -147,12 +149,21 @@ export function mailModule(o: {
       registerDigestThread('mail', threadOfRef);
       registerDigestGaps(mailGaps({ clock, store }));
 
-      sender = new MailSender({
+      const out = new MailSender({
         ...{ clock, store, backends, connections: () => h.port('connections') },
         posters: { gmail: new GmailPoster(http), graph: new GraphPoster(http), imap: new SmtpPoster(line) },
         ...{ blobs: () => h.port('blobs'), file: (c, raw) => imap.fileSent(c, raw), log: () => h.log },
       });
+      sender = out;
+      registerSender('mail', {
+        // Whose yes it is was judged before, and a mail server asks for none.
+        send: (a, key, _, signal) => out.send(a, key, bytesOf(a), signal),
+        readBack: (a) => out.readBack(a),
+        canSend: (target) => out.canSend(target),
+      });
       const facts = { mail: connector, store };
+      const factsOf = mailFacts(facts);
+      registerSendFacts('mail', factsOf);
       registerSubjectRule('draft_message', 'send', 'mail', mailSubjects);
       registerRepliedTo('mail', mailRepliedTo(facts));
 
@@ -166,8 +177,8 @@ export function mailModule(o: {
       h.provide('mail', {
         ...{
           connector,
-          sender,
-          factsOf: mailFacts(facts),
+          sender: out,
+          factsOf,
           sendFacts,
           grantLimit,
           checkDigest,
