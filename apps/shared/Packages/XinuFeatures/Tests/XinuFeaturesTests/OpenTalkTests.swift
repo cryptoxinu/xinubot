@@ -50,10 +50,11 @@ import XinuSync
     try await eventually("it is asked for") {
       await demo.daemon.seen.contains { $0.method == "POST" && $0.path == "/threads" }
     }
-    #expect(await model.askInNewThread() == nil, "one tap is on its way")
+    let second = Task { await model.askInNewThread() }
     model.text = "Half a sent"
     await demo.daemon.letGo()
     let other = try #require(await tap.value)
+    #expect(await second.value == nil, "one tap was on its way")
     #expect(model.text == "Half a sent")
     #expect(try await workspace.store.outbox().isEmpty)
     #expect(await demo.daemon.threads.count == before + 1)
