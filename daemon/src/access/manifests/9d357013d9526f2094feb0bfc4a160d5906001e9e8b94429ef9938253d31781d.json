@@ -1010,6 +1010,10 @@
       "rule": "R-477"
     },
     {
+      "what": "house.describe",
+      "rule": "R-468"
+    },
+    {
       "what": "browser.act",
       "rule": "R-540"
     },

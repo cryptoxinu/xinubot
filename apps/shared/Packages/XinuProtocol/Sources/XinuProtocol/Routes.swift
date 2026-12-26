@@ -915,11 +915,13 @@ public struct MessageRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var blocks: [MessageBlock]
   public var composerRev: Int?
+  public var beside: Bool?
 
-  public init(clientOpId: ClientOpId, blocks: [MessageBlock], composerRev: Int? = nil) {
+  public init(clientOpId: ClientOpId, blocks: [MessageBlock], composerRev: Int? = nil, beside: Bool? = nil) {
     self.clientOpId = clientOpId
     self.blocks = blocks
     self.composerRev = composerRev
+    self.beside = beside
   }
 }
 
@@ -3514,7 +3516,7 @@ public struct ReminderPause: Codable, Sendable, Equatable {
   }
 }
 
-/// Exactly one of these; except goes with rule. An end of occurrence is the firing that firingId names.
+/// Exactly one of these; except goes with rule. An end of occurrence, and anyway for one that its condition kept away, are the firing that firingId names.
 public struct ReminderChange: Codable, Sendable, Equatable {
   public var when: ReminderWhen?
   public var shiftMinutes: Int?
@@ -3525,8 +3527,9 @@ public struct ReminderChange: Codable, Sendable, Equatable {
   public var resume: Bool?
   public var end: End?
   public var done: Bool?
+  public var anyway: Bool?
 
-  public init(when: ReminderWhen? = nil, shiftMinutes: Int? = nil, skip: ReminderSpan? = nil, rule: String? = nil, except: [String]? = nil, pause: ReminderPause? = nil, resume: Bool? = nil, end: End? = nil, done: Bool? = nil) {
+  public init(when: ReminderWhen? = nil, shiftMinutes: Int? = nil, skip: ReminderSpan? = nil, rule: String? = nil, except: [String]? = nil, pause: ReminderPause? = nil, resume: Bool? = nil, end: End? = nil, done: Bool? = nil, anyway: Bool? = nil) {
     self.when = when
     self.shiftMinutes = shiftMinutes
     self.skip = skip
@@ -3536,6 +3539,7 @@ public struct ReminderChange: Codable, Sendable, Equatable {
     self.resume = resume
     self.end = end
     self.done = done
+    self.anyway = anyway
   }
 
   public enum End: OpenEnum {
@@ -4556,8 +4560,9 @@ public struct ServiceView: Codable, Sendable, Equatable {
   public var entries: [ServiceEntry]?
   public var keyPage: String?
   public var guide: ServiceGuide?
+  public var canRemove: Bool?
 
-  public init(id: String, name: String, aliases: [String], group: String, route: String, setup: Setup, minutes: Int? = nil, place: String? = nil, signInLasts: Int? = nil, available: Bool, note: String? = nil, workNote: String? = nil, signIn: SignIn? = nil, redirect: Redirect? = nil, can: ConnectionCan? = nil, parts: [ServicePart]? = nil, entries: [ServiceEntry]? = nil, keyPage: String? = nil, guide: ServiceGuide? = nil) {
+  public init(id: String, name: String, aliases: [String], group: String, route: String, setup: Setup, minutes: Int? = nil, place: String? = nil, signInLasts: Int? = nil, available: Bool, note: String? = nil, workNote: String? = nil, signIn: SignIn? = nil, redirect: Redirect? = nil, can: ConnectionCan? = nil, parts: [ServicePart]? = nil, entries: [ServiceEntry]? = nil, keyPage: String? = nil, guide: ServiceGuide? = nil, canRemove: Bool? = nil) {
     self.id = id
     self.name = name
     self.aliases = aliases
@@ -4577,6 +4582,7 @@ public struct ServiceView: Codable, Sendable, Equatable {
     self.entries = entries
     self.keyPage = keyPage
     self.guide = guide
+    self.canRemove = canRemove
   }
 
   public enum Setup: OpenEnum {
@@ -6086,8 +6092,9 @@ public struct PushBody: Codable, Sendable, Equatable {
   public var badge: Int?
   public var ids: [String]?
   public var held: [HeldGone]?
+  public var once: Bool?
 
-  public init(kind: String, title: String, body: String, url: String, cardId: CardId? = nil, actionId: ActionId? = nil, badge: Int? = nil, ids: [String]? = nil, held: [HeldGone]? = nil) {
+  public init(kind: String, title: String, body: String, url: String, cardId: CardId? = nil, actionId: ActionId? = nil, badge: Int? = nil, ids: [String]? = nil, held: [HeldGone]? = nil, once: Bool? = nil) {
     self.kind = kind
     self.title = title
     self.body = body
@@ -6097,6 +6104,7 @@ public struct PushBody: Codable, Sendable, Equatable {
     self.badge = badge
     self.ids = ids
     self.held = held
+    self.once = once
   }
 }
 

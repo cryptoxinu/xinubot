@@ -1,4 +1,5 @@
 import type { Tx } from '../store/index.ts';
+import { NONE } from '../tools/labels.ts';
 import { REMOVED } from '../store/purge.ts';
 import type { Engine } from './engine.ts';
 import { findRun, type Reader } from './rows.ts';
@@ -10,6 +11,16 @@ import type { Run, TakenUp } from './types.ts';
  * when that was found out after the owner had the answer.
  */
 export const DECLINED = 'declined';
+/** The reason of a run whose connection to the model broke after the request had left; also the code of its notice. */
+export const BROKE = 'connection_broke';
+const MAY_BE_TAKEN_UP: ReadonlySet<string | undefined> = new Set([DECLINED, BROKE]);
+/** Why the order was not sent again. */
+export const NOT_SENT: Readonly<Record<Extract<TakenUp, { not: string }>['not'], string>> = {
+  gone_on: ' Your order was not sent again, because the talk has gone on since.',
+  unknown: ' Your order was not sent again, because it is not clear whether a step of it took effect.',
+  routine: ' The order was not sent again, because it came from a routine and not from you.',
+  not_owners: ' The order was not sent again, because it did not come from you.',
+};
 
 /**
  * A run that takes up the order of an earlier one. It has no run above it and stands under the root of that one, where
@@ -25,17 +36,45 @@ export const orderRun = (run: string): string =>
 export const runsOfOrder = (run: string): string =>
   `(SELECT id FROM runs WHERE id = ${run} OR (root_id = ${run} AND parent_id IS NULL))`;
 
-/** The owner wants an order done that was turned down. It is queued once more, without a second message. */
+/** The owner wants an order done that got no answer. It is queued once more, without a second message. */
 export function takeUp(e: Engine, t: Tx, runId: string): TakenUp {
   const run = findRun(t, runId);
-  if (run?.stateReason !== DECLINED) return { not: 'gone_on' };
+  if (run === null || !MAY_BE_TAKEN_UP.has(run.stateReason)) return { not: 'gone_on' };
   if (run.automation !== undefined) return { not: 'routine' };
-  if (run.source !== 'owner' || !run.attended || run.parentId !== undefined) return { not: 'not_owners' };
+  if (!isOwnersOrder(run)) return { not: 'not_owners' };
   // Something that it began outside has no clear end, so nobody can say what is left to do.
   if (run.state === 'outcome_unknown') return { not: 'unknown' };
   if (hasGoneOn(t, run)) return { not: 'gone_on' };
   const next = queueNext(e, t, run.threadId, run.rootId);
   return next === null ? { not: 'gone_on' } : { runId: next };
+}
+
+const isOwnersOrder = (run: Run): boolean =>
+  run.source === 'owner' && run.attended && run.parentId === undefined;
+
+export const BROKE_TEXT =
+  'The connection to the model broke before the answer was complete, so this is not finished.';
+/**
+ * What the owner reads when the connection to the model broke, with one button that sends the same order again. That is
+ * never done unasked, as a provider may bill the request that broke too. False: the order is not one of theirs.
+ */
+export function offerAgain(t: Tx, run: Run): boolean {
+  if (run.automation !== undefined || !isOwnersOrder(run)) return false;
+  // A crash between this notice and the end of the run comes here once more.
+  const isSaid = t
+    .prepare(
+      "SELECT 1 AS n FROM cards WHERE run_id = ? AND kind = 'notice' AND body ->> '$.code' = ? LIMIT 1",
+    )
+    .get([run.id, BROKE]);
+  if (isSaid !== undefined) return true;
+  t.putCard({
+    ...{ kind: 'notice', threadId: run.threadId, runId: run.id, createdBy: 'engine', labels: NONE },
+    body: {
+      ...{ code: BROKE, actions: ['go_on', 'ack'] },
+      text: `${BROKE_TEXT} Do you want to try again? The provider may bill the request that broke as well.`,
+    },
+  });
+  return true;
 }
 
 /** Another run has read the talk since, which held this order too; or nothing can be answered here any more. */

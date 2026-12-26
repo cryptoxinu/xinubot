@@ -156,6 +156,8 @@ test('cache marks: a service that looks back 20 blocks finds all it has, however
     tools: [fakeTool('notes', { read: { does: ({ n }) => words(`page ${JSON.stringify(n)}`) } })],
   });
   x.policy.allow('notes.read');
+  // It is asked again by itself only where that costs nothing.
+  x.price('fake', 'main', { input: 0, output: 0 });
   const thread = x.thread();
   for (const text of ['one', 'two']) await x.ask(thread, text);
   x.script.check();

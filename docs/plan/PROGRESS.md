@@ -128,7 +128,7 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L22 | Slack | todo | | | | | | | | Built against the fake and a test workspace; a real one is connected when it is there (R-146) |
 | L23 | Texting and Apple data | todo | | | | | | | | |
 | L24 | Trackers: rows | in_audit | | t3/trackers | | | | | | First in the phase, after L12 and L45a (R-508). Rows, history, undo, the tool with `fill`, routes, `Answers`, the list of changes in both apps. L91c, L43a, L41a, L46a, L51a, L90b and L25c need only this lane |
-| L93 | Trackers: the three that fill themselves | todo | | | | | | | | After L24, L13b, L19b, L20b and L21 |
+| L93 | Trackers: the three that fill themselves | todo | | | | | | | | After L24, L13b, L19b, L20b and L21. Templates `pipeline` and `company-metrics`, figures in drafts and `last_contact` from confirmed sends are built ahead (CHANGES 1195); the brief lists what is left |
 | L94 | A tracker in step with a sheet | in_audit | | t3/sheet-links | | | | | | The step and the link (parts 1 and 2 of its brief) are built. Each link has an automation of its own, which starts its steps and stands in the list (CHANGES 1188). Second gate, an online sheet, after L45c; both ways after L45b and E20 (R-517, R-594) |
 | L91b | What is noticed | todo | | | | | | | | After L93. Its gate is the simulated month on a set the auditor writes and the builder never sees (R-459) |
 | L91c | Tracking by talking | in_audit | | t3/track-by-talking | | | | | | After L24 and L91a. Capture answers at order 30 and its rows are the owner's (R-509, R-510); pictures at 31 with the reader of L48b (R-610) |
@@ -187,7 +187,7 @@ E16 must be `done` before L54, and E12 before L52a. L54 follows L17.
 | L82b | The vault: a service, a command, a person, a file | todo | | | | | | | | |
 | L83 | Paying with a card | todo | | | | | | | | Replaces L43c. One real purchase with the owner at its gate |
 | E11 | A Mac of its own on the host | open | | t3/own-mac-host-e11-l60a | | | | n/a | | Size, memory and the locked screen are measured on the host; the rate of the picture is open. Part of no gate; must be `done` before L60a |
-| E23 | Is the frame of a free page closed | todo | | | | | | n/a | | On a real iPhone and a real Mac, after L90a; decides whether L90c is built (R-426) |
+| E23 | Is the frame of a free page closed | todo | | | | | | n/a | | Measured on a rented Mac and in the simulator: yes for the form of R-625. Left: the owner's ten minutes with a real iPhone (`spikes/E23/OWNER-STEPS.md`) |
 | L92h | The house: a built connector | todo | | | | | | | | After L92d, L41a and L82a |
 | E26 | The phone as the one that pairs | open | | | | | Read on paper, not measured: `spike-results/E26.md` | n/a | | On paper no reason to drop L92f. The sitting of 45 minutes on a real iPhone, with two Matter test devices and a border router, after L92j, decides whether it is built: `spikes/E26/README.md` |
 
@@ -207,7 +207,7 @@ Ends with the milestone "Extended".
 | L84a | The vault: camera, pictures and files, share sheet, import | todo | | | | | | | | |
 | L84b | The vault: "Keep" for a received secret, a bot that may read, dates | todo | | | | | | | | |
 | L89g | Tasks: show me once | todo | | | | | | | | After L89f and L54 (R-385) |
-| L90c | Screens that bots compose: the free page | todo | | | | | | | | Needs a yes of E23; otherwise `dropped`. Waits for the owner's word on `CHANGES.md`, entry 298 |
+| L90c | Screens that bots compose: the free page | todo | | | | | | | | E23 said yes to the form of R-625; off on the iPhone until ST-270 passed on a real one. Waits for the owner's word on `CHANGES.md`, entry 298 |
 | L92e | The house: outside the app | todo | | | | | | | | After L92i and L25a: widget, Control Centre, Siri and Shortcuts |
 | L92f | The house: the phone pairs | todo | | | | | | | | Needs a yes of E26; otherwise `dropped` |
 | L95d | Keep growing: the try-out on the host | todo | | | | | | | | After L95a and L88a. Last of the lane, for the reasons of R-569, point 4 |

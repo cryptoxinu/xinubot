@@ -55,13 +55,17 @@ export function recover(e: Engine, t: Tx): Recovered {
   return { runs, unconfirmed: inFlight.length };
 }
 
-/** A word of the owner that stops a run stops what it has left at work as well. */
+/**
+ * A word of the owner that stops a run stops what it has left at work as well. What they asked beside it only a hard one
+ * stops.
+ */
 function stoppedBy(t: Tx, run: Run): string | null {
   if (stopMessage(t, run.id, run.threadId) !== null) return 'stop_word';
   const above = isBelow(run) && run.parentId !== undefined ? readRun(t, run.parentId) : null;
   if (above === null) return null;
   const isStopped =
-    stopMessage(t, above.id, above.threadId) !== null || stoppedAllSince(t, above.threadId, begunAt(t, run));
+    (run.rootId !== run.id && stopMessage(t, above.id, above.threadId) !== null) ||
+    stoppedAllSince(t, above.threadId, begunAt(t, run));
   return isStopped ? 'parent' : null;
 }
 

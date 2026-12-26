@@ -11,16 +11,19 @@ import type { Store } from '../store/index.ts';
 import { taintIn } from '../policy/card-words.ts';
 import { requireGoing } from '../tools/limits.ts';
 import type { ActionFacts, LabelStore, Tool, ToolContext, ToolResult } from '../tools/types.ts';
+import { serviceOf } from './accounts.ts';
 import type { Target } from './acts.ts';
 import { labelsOf } from './cards.ts';
 import { classOf, isSafer } from './classes.ts';
 import { languageOf } from './commands.ts';
+import { DESCRIPTION, type Describing } from './describing.ts';
 import type { Edited } from './edits.ts';
 import type { House } from './house.ts';
+import { calledOf } from './describe/own.ts';
 import { ABILITIES, type Ability, type Value, isAct, isOfNow } from './model.ts';
 import { asWords, wordsOf } from './grammar.ts';
 import { MAX_ALIAS, Names } from './names.ts';
-import { readGroups, readPart, readParts, readRooms } from './rows.ts';
+import { readGroups, readPart, readParts, readRoomRows, readRooms } from './rows.ts';
 import { type HouseTalk, MOST_AT_ONCE } from './talk.ts';
 import { refusal, saying, showsOnly, wouldDo } from './words.ts';
 
@@ -68,6 +71,7 @@ export interface HouseToolParts {
   store: () => Store;
   /** What marks a talk, and what in it came from outside. */
   labels: () => Pick<LabelStore, 'read'>;
+  describing: Describing;
 }
 
 export function houseTool(p: HouseToolParts): Tool {
@@ -209,7 +213,8 @@ export function houseTool(p: HouseToolParts): Tool {
     return read((r) => {
       const view = house.view(r);
       const members = view.groups.find((g) => g.id === group)?.members.map((m) => String(m.part));
-      const rows = readParts(r).filter(
+      const all = readParts(r);
+      const rows = all.filter(
         (x) =>
           (room === undefined || x.room === room) &&
           (part === undefined || x.id === part) &&
@@ -222,10 +227,8 @@ export function houseTool(p: HouseToolParts): Tool {
           groups: view.groups.map((g) => ({ id: g.id, name: g.name, kind: g.kind })),
           parts: house.shown(rows).map((x) => brief(x, view.asOf)),
         },
-        labelsOf(
-          rows,
-          view.links.some((l) => l.kind === 'bridge'),
-        ),
+        // Its line can name any thing of the house, and all of the rooms stand in it.
+        labelsOf(all, false, { rooms: readRoomRows(r) }),
       );
     });
   }
@@ -295,6 +298,21 @@ export function houseTool(p: HouseToolParts): Tool {
     });
   }
 
+  /** The owner has signed it. What is left is his: the key goes on the form, and the first act is a tap of his. */
+  function describe(ctx: ToolContext): ToolResult {
+    const d = p.describing.keep(ctx);
+    return {
+      ...answer(
+        {
+          ...{ ok: true, service: serviceOf(d), called: calledOf(d) },
+          next: 'Offer this service with connections.offer. The owner types the key on the form there, never in the chat.',
+        },
+        labelsOf([]),
+      ),
+      receipt: { level: 'read_back', at: ctx.clock.now(), ref: { slug: d.slug } },
+    };
+  }
+
   const inside = (schema: JsonObject) => ({
     schema,
     effect: 'internal_write' as const,
@@ -313,7 +331,7 @@ export function houseTool(p: HouseToolParts): Tool {
     name: NAME,
     load: 'deferred',
     description:
-      'The things of the home: lamps, plugs, locks, blinds, heating, sensors. Read it for the ids of parts, rooms and groups, set a part to a value, find devices that can be added, and see what changed and who did it. Keep what the owner says a plug runs, and save the lights as they are now as a scene. It cannot unlock, open or disarm.',
+      'The things of the home: lamps, plugs, locks, blinds, heating, sensors. Read it for the ids of parts, rooms and groups, set a part to a value, find devices that can be added, and see what changed and who did it. Keep what the owner says a plug runs, and save the lights as they are now as a scene. For a maker that nothing here knows, describe its documented interface for the owner to sign. It cannot unlock, open or disarm.',
     localSummary: 'Lamps, plugs, blinds, heating and sensors of the home: read, set, find, name',
     operations: {
       find: { ...look(form({})), timeoutMs: 30_000 },
@@ -326,6 +344,10 @@ export function houseTool(p: HouseToolParts): Tool {
       group: inside(form({ name: text(64), parts: PARTS }, ['name', 'parts'])),
       runs: inside(form({ part: id('prt'), runs: text(40) }, ['part', 'runs'])),
       save: inside(form({ name: text(64), parts: PARTS }, ['name'])),
+      describe: {
+        ...look(form({ description: DESCRIPTION }, ['description'])),
+        effect: 'external_effect',
+      },
       rule: {
         ...inside(form({ name: text(64), rule: { type: 'object' } }, ['name', 'rule'])),
         notYet: 'rule',
@@ -337,8 +359,9 @@ export function houseTool(p: HouseToolParts): Tool {
         ...{ nearest: 'It saves the lights as a scene, and sets that when you ask.', build: 'job' },
       },
     },
-    facts(op, args): Promise<ActionFacts> {
+    facts(op, args, ctx): Promise<ActionFacts> {
       return Promise.try(() => {
+        if (op === 'describe') return p.describing.facts(args as { description: JsonObject }, ctx);
         const target = ['act', 'scene'].includes(op) ? read((r) => aimOf(r, targetsOf(r, op, args))) : {};
         const payload = new TextEncoder().encode(
           canonicalJson(op === 'act' || op === 'scene' ? target : (args as JsonObject)),
@@ -348,12 +371,16 @@ export function houseTool(p: HouseToolParts): Tool {
     },
     run(op, args, ctx) {
       if (op === 'act' || op === 'scene') return act(op, args, ctx);
+      if (op === 'describe') return Promise.try(() => describe(ctx));
       if (op === 'find') return find(ctx);
       if (op === 'read') return show(args as { room?: string; part?: string; group?: string });
       return Promise.try(() =>
         op === 'explain' ? explain(args as { part: string; around?: number }) : write(op, args, ctx),
       );
     },
+    // What a thing was asked for is not looked up again: it says itself what it is.
+    looksUp: ['describe'],
+    lookup: (_, action) => Promise.try(() => p.describing.wasKept(action.target)),
     summary: (op) =>
       ({
         ...{
@@ -362,6 +389,7 @@ export function houseTool(p: HouseToolParts): Tool {
           explain: 'Reading what changed',
         },
         ...{ act: 'Setting something at home', scene: 'Setting a scene' },
+        describe: 'Describing a connector',
       })[op] ?? 'Changing the home',
   };
 }

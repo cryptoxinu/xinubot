@@ -245,7 +245,7 @@ sheet or a key.
 | `Place/KitWidget.swift` | Small and medium, from `widget(from:size:)`, for views the owner put on the Home Screen. The file in the app group holds the lead only while previews are on for the device; else the title and the look's names. Content is `privacySensitive()`, so a locked phone shows title and avatar only. A tick is an `AppIntent`. Drawn and tested here; the widget target ships it with the other widgets |
 | `State/ViewState.swift` | `waiting`, `fresh`, `old(since:why:)`, `empty`, `partWrong([BlockID])`, `waitingToSend`; one look each |
 | `Act/Tap.swift` | `enum Tap { local, record, step, ask }`. `local` changes `@State` of the view and nothing else; the other three go out through one protocol the app implements, so that the package itself has no network code |
-| `Free/FreePage.swift` | Lane L90c only: the frame, the line above it, the bar above the keys. The web view is created in one file, and a test over the sources refuses `WKWebView` anywhere else in the repository |
+| `Free/FreePage.swift` | Lane L90c only: the web view and the app's own page in it. It is created in this one file, and a test over the sources refuses `WKWebView` anywhere else in the repository. `FreeLeash.swift` ends the worker and holds the line with "Start again"; `FreeFields.swift` holds the line above the page, the app's fields, links and the bar above the keys |
 
 Rules for the builders: no literal of a size or a colour outside `Look`; no block reads a colour from the view; a
 block gets the bot's colour from the environment. A view that fails to decode is never a crash and never an empty

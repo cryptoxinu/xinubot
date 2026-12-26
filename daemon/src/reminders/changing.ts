@@ -55,6 +55,8 @@ export function actOf(
     return { do: 'pause', ...(until === undefined ? {} : { until }) };
   }
   if ('resume' in change) return { do: 'resume' };
+  // It is about a firing that did not come, which is no card and no next time.
+  if ('anyway' in change) return null;
   if ('shiftMinutes' in change) return shifted(change.shiftMinutes, m, isOnce, now);
   if ('when' in change) {
     if ('place' in change.when) return null;
