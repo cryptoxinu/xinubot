@@ -122,6 +122,10 @@ export class FakeStepStore implements StepStore {
   tail(): Promise<Tail | null> {
     return Promise.resolve(this.tailResult);
   }
+  /** The last input of a run whose newest step did not end. */
+  open(): Promise<number> {
+    return Promise.resolve(1);
+  }
   /** The newest step written (what the runtime last persisted). */
   last(): StoredStep | null {
     return this.written.at(-1)?.step ?? null;

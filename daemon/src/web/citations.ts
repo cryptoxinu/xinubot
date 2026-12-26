@@ -15,7 +15,7 @@ interface List {
   byUrl: Map<string, string>;
 }
 const KEPT_RUNS = 100;
-const WEB_TOOLS = ['web_search', 'web_fetch', 'weather', 'places'];
+const WEB_TOOLS = ['web_search', 'web_fetch', 'browser', 'weather', 'places'];
 
 /** The sources of each run, numbered in the order in which they were found (rule 28). */
 export class Citations {

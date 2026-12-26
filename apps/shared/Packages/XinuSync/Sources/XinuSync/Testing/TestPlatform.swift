@@ -108,6 +108,8 @@
     public let events: AsyncStream<SessionEvent>
     private let continuation: AsyncStream<SessionEvent>.Continuation
     private let answer: Mutex<Bool>
+    /// So often the app has asked for time after it left the screen, and has not given it back.
+    public let awake = Mutex(0)
     /// So many times the owner was asked.
     public let questions = Mutex(0)
     public init(opens: Bool = true) {
@@ -119,6 +121,12 @@
     public func authenticateOwner(reason: String) -> Bool {
       questions.withLock { $0 += 1 }
       return answer.withLock { $0 }
+    }
+    @MainActor public func stayAwake(
+      ended: @escaping @MainActor () -> Void
+    ) -> @MainActor () -> Void {
+      awake.withLock { $0 += 1 }
+      return { self.awake.withLock { $0 -= 1 } }
     }
   }
 

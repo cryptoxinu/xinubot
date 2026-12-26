@@ -233,6 +233,23 @@ import XinuSync
     #expect(!flow.doesNotTrain && !flow.hasNoExtraUse && !flow.canAllow)
   }
 
+  /// What was picked and never signed was picked for the account before.
+  @Test func whatWasPickedAndNotSignedGoesWithItsAccount() async throws {
+    let scene = try await PickerScene("models_out")
+    scene.demo.models.turn {
+      ($0.signIns[1].trainsNot, $0.signIns[1].noExtraUse, $0.signIns[1].spaces) = (nil, nil, [])
+      $0.looksUntilSignedIn = 0
+    }
+    let flow = await scene.signIn("acc_openai")
+    flow.show(.allow)
+    (flow.spaces, flow.doesNotTrain, flow.hasNoExtraUse) = (["work"], true, true)
+    flow.show(.start)
+    await flow.start()
+    await flow.again()
+    #expect(flow.signIn?.state == .works && flow.page == .allow)
+    #expect(flow.spaces == ["personal"] && !flow.doesNotTrain && !flow.hasNoExtraUse)
+  }
+
   @Test func aTypedCodeGoesWithItsPage() async throws {
     let scene = try await PickerScene("models_none")
     let flow = await scene.signIn(through: "claude-plan")
@@ -293,6 +310,8 @@ import XinuSync
       await scene.demo.daemon.seen.count { $0.path.hasSuffix("/models/doors") } > 1
     }
     follow.cancel()
+    // The one that was cancelled may not have come to its end, and this one has.
+    await flow.again()
     #expect(flow.spaces == ["work", "personal"] && !flow.doesNotTrain)
     await flow.allow()
     flow.closed()

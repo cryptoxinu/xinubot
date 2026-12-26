@@ -85,26 +85,31 @@ public final class Client {
   @ObservationIgnored private var isLeaving = false
   /// Behind another app, or the screen is dark: the connection is closed, and what is sent opens it for a moment.
   @ObservationIgnored private var isAway = false
-  /// So many answers of notices are on their way over it.
+  /// So many things are on their way over it all the same: the answers of notices, and what waited when the app left.
   @ObservationIgnored private var carrying = 0
   /// Closing the Face ID prompt makes the app active again. That must not bring the next prompt.
   @ObservationIgnored private var hasAsked = false
   @ObservationIgnored private var watching: Task<Void, Never>?
+  /// The app left the screen and still sends what waits.
+  @ObservationIgnored private var leaving: Task<Void, Never>?
+  @ObservationIgnored private let carrier: UploadCarrier
   /// The store is open at most once at a time.
   @ObservationIgnored private var storeTurn: Task<Void, Never>?
   /// Where the owner wants to go: a notice was tapped, or an address of the app. It waits here while the app is locked,
   /// and the open app takes it out.
   public var destination: AppLink?
 
+  /// `carrier` is the one that `transport` gives to its ways, so that nothing is left in it when the pairing ends.
   public init(
     platform: Platform, identities: any IdentityStore,
-    transport: @escaping Ways, offers: OfferWays = .none,
+    carrier: UploadCarrier = UploadCarrier(), transport: @escaping Ways, offers: OfferWays = .none,
     locks: LockRules = .phone, notices: NoticeWay = .push,
     clock: any Clock<Duration> = ContinuousClock(),
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.platform = platform
     self.identities = identities
+    self.carrier = carrier
     self.transport = transport
     self.offers = offers
     self.locks = locks
@@ -298,9 +303,20 @@ public final class Client {
     carrying += 1
     await workspace.resumeForAMoment()
     let isSent = await workspace.sent(id, within: Self.sendLimit)
-    carrying -= 1
-    if isAway, carrying == 0 { await workspace.pauseSync() }
+    await carried(over: workspace)
     return isSent
+  }
+
+  /// One of them has ended. The connection closes after the last, unless the owner is back.
+  private func carried(over workspace: Workspace) async {
+    carrying -= 1
+    guard isAway, carrying == 0 else { return }
+    await workspace.pauseSync()
+    // Somebody came while it was closing.
+    guard !isAway || carrying > 0, case .open(let present) = phase, present === workspace else {
+      return
+    }
+    await workspace.resumeSync()
   }
 
   /// Also returns whether the daemon ended this pairing meanwhile.
@@ -348,8 +364,7 @@ public final class Client {
     carrying += 1
     await workspace.resumeForAMoment()
     if await workspace.isLive(within: limit, while: isUnseen) { await work(workspace) }
-    carrying -= 1
-    if isAway, carrying == 0 { await workspace.pauseSync() }
+    await carried(over: workspace)
     return true
   }
 
@@ -395,6 +410,7 @@ public final class Client {
 
   private func closeWorkspace() async {
     guard case .open(let workspace) = phase else { return }
+    leaving?.cancel()
     phase = .locked
     hasAsked = false
     idling?.cancel()
@@ -499,11 +515,7 @@ public final class Client {
       leftAt = leftAt ?? now()
       hasAsked = false
       mayListen = false
-      if locks.onSleep {
-        await closeWorkspace()
-      } else if case .open(let workspace) = phase, carrying == 0 {
-        await workspace.pauseSync()
-      }
+      if locks.onSleep { await closeWorkspace() } else { leave() }
       stopListening()
     case .behind:
       if case .open(let workspace) = phase { await workspace.left() }
@@ -523,11 +535,40 @@ public final class Client {
     }
   }
 
+  /// So long a message still goes out after the app left the screen. Larger files the system carries on.
+  static let lastWords: Duration = .seconds(25)
+
+  /// Sends what waits, as far as the system gives time for it, and then stands still.
+  private func leave() {
+    guard case .open(let workspace) = phase, leaving == nil else { return }
+    carrying += 1
+    leaving = Task {
+      let release = platform.session.stayAwake { self.leaving?.cancel() }
+      await workspace.sendWhatWaits(within: Self.lastWords)
+      await carried(over: workspace)
+      release()
+      leaving = nil
+    }
+  }
+
+  /// The system carried files up while the app was away, and gives it a moment. Their messages go now. A locked app
+  /// stays locked, and sends them when it is opened.
+  public func filesArrived() async {
+    guard case .open(let workspace) = phase, isAway else { return }
+    await leaving?.value
+    guard isAway else { return }
+    await workspace.resumeSync()
+    leave()
+    await leaving?.value
+  }
+
   private var isSigning: Bool {
     if case .open(let workspace) = phase { workspace.isAskingOwner } else { false }
   }
 
   private func comeBack(asks: Bool) async {
+    leaving?.cancel()
+    await leaving?.value
     if let leftAt, now().timeIntervalSince(leftAt) >= Self.awayLimit { await closeWorkspace() }
     leftAt = nil
     if !mayListen {
@@ -839,6 +880,7 @@ public final class Client {
       { try self.platform.keys.destroy(allBut: []) }, { try self.platform.mirror.destroy() },
     ]
     let failed = steps.count { (try? $0()) == nil }
+    await carrier.drop()
     await removeNotices()
     guard failed == 0, (try? identities.clear()) != nil else {
       phase = .notRemoved
