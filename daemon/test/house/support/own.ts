@@ -93,8 +93,8 @@ export function hands(d: Journey['d']) {
   return { lamp, tap, byBot };
 }
 /** A connector that the owner has signed and typed his key for, and the maker behind it. */
-export async function connected(t: TestContext, turns: Turn[] = []) {
-  const j = await journey(t, [describe(HALDEN), says('It is described.'), ...turns]);
+export async function connected(t: TestContext, turns: Turn[] = [], description = HALDEN) {
+  const j = await journey(t, [describe(description), says('It is described.'), ...turns]);
   const { d, web } = j;
   const things: FakeThing[] = [{ id: 'l1', name: 'Hall lamp', room: 'Hall', on: false, online: true }];
   /** What the maker was asked, in order. */

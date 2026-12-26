@@ -73,6 +73,16 @@ test('house.truth: a long blind is on its way for as long as it moves', async (t
   assert.equal(h.last().body.line, 'Study blind: closed.');
 });
 
+test('house.truth: of a blind that says nothing nobody says that it did not close', async (t) => {
+  const h = await chatHouse(t, (d) =>
+    d.has(1, { name: 'Study blind', kind: 'blind', told: { cover: { position: 100, moving: false } } }),
+  );
+  h.driver.answers.set(prt(1), NEVER);
+  h.says('close the study blind');
+  await h.clock.advance(30_000);
+  assert.equal(h.last().body.line, 'Study blind did not say that it is closed.');
+});
+
 test('house.truth: "Undo" sets back all that could be seen, and nothing lights up on the way', async (t) => {
   const red = { hue: 0, saturation: 100 };
   const h = await chatHouse(t, (d) =>

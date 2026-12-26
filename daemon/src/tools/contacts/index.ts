@@ -349,7 +349,7 @@ function cardOf(r: Reader, runId: string, threadId: string): Asked | null {
     .prepare(
       `SELECT c.id, c.state, c.body ->> 'prompt' AS prompt, c.body ->> 'answer' AS answer, d.is_owners = 1 AND d.kind <> 'cli' AS is_tap
        FROM cards c LEFT JOIN devices d ON d.id = c.resolved_by AND d.state = 'enrolled'
-       WHERE c.run_id = ? AND c.thread_id = ? AND c.kind = 'question' ORDER BY c.id DESC LIMIT 1`,
+       WHERE c.run_id = ? AND c.thread_id = ? AND c.kind = 'question' ORDER BY c.rowid DESC LIMIT 1`,
     )
     .get([runId, threadId]);
   if (row === undefined) return null;

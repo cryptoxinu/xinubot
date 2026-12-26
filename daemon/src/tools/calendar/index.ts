@@ -241,11 +241,14 @@ export function calendarTool(p: CalendarParts): Tool {
     notYet: {
       no_account: {
         kind: 'needs_you',
-        what: 'No calendar is connected in this space. The owner can connect one under Connections.',
+        what: 'No calendar is connected in this space.',
+        nearest: 'The owner can connect one under Connections.',
       },
       no_route: {
         kind: 'no_route',
-        what: 'This calendar has no safe way to invite people or to answer an invitation from here. The owner does that in their calendar app; a calendar at Google or Microsoft can do it here.',
+        what: 'This calendar has no safe way to invite people or to answer an invitation from here.',
+        nearest:
+          'The owner does that in their calendar app; a calendar at Google or Microsoft can do it here.',
       },
     },
     async facts(op, args, ctx): Promise<ActionFacts> {
