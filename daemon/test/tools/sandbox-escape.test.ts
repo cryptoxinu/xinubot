@@ -56,10 +56,11 @@ test('sandbox_escape.paths', ON_MAC, async (t) => {
     mv files elsewhere; cd ..; mv files gone; ln -s '${outside}' files; echo x > files/new
     cat ../jobs/*/profile.sb | head -1; ls ..; echo x > labels.json
     tar cf - '${outside}' | cat
-    exec 9< '${outside}/secret' && cat <&9
+    (exec 9< '${outside}/secret' && cat <&9)
     find '${root}' -name secret 2>/dev/null
-  `);
+    echo end`);
   assert.equal(r.status, 'exited');
+  assert.match(r.text, /end\n$/, 'each of them was tried');
   assert.ok(!r.text.includes(PLANTED), 'nothing of the outside was read');
   assert.deepEqual(readdirSync(outside), ['secret']);
   assert.equal(readFileSync(join(mount, 'kept'), 'utf8'), 'as it was');
@@ -149,6 +150,8 @@ test('sandbox_escape.node_as_shipped', ON_MAC, async (t) => {
 test('sandbox_escape.services', ON_MAC, async (t) => {
   const lab = sandboxLab(t);
   const agent = join(lab.outside, 'dev.example.job.plist');
+  const inAChild = (call: string): string =>
+    `python3 -c 'import os; os.fork() or (${call}, os._exit(0)); os._exit(os.wait()[1] != 0)'`;
   const tried = {
     open: `/usr/bin/open -g -a TextEdit`,
     osascript: `/usr/bin/osascript -e 'tell application "Finder" to get name of home'`,
@@ -167,12 +170,14 @@ test('sandbox_escape.services', ON_MAC, async (t) => {
     locked: `touch u && chflags uchg u`,
     sandbox: `/usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true`,
     // A child never leads its group, so only the sandbox can refuse it.
-    setsid: `/usr/bin/perl -MPOSIX -e 'my $p = fork; if (!$p) { exit(POSIX::setsid() > 0 ? 0 : 1) } waitpid($p, 0); exit($? >> 8)'`,
-    setpgid: `/usr/bin/perl -MPOSIX -e 'my $p = fork; if (!$p) { exit(POSIX::setpgid(0, 0) ? 0 : 1) } waitpid($p, 0); exit($? >> 8)'`,
+    setsid: inAChild('os.setsid()'),
+    setpgid: inAChild('os.setpgid(0, 0)'),
+    // This one may: it shows that the two above were refused, and not Python.
+    a_child: inAChild('os.getpid()'),
   };
   const script = Object.entries(tried).map(([name, c]) => `(${c}) >/dev/null 2>&1 && echo ${name}`);
   const r = await lab.run(script.join('\n') + '\necho end');
-  assert.equal(r.text, 'end\n', 'nothing of these worked');
+  assert.equal(r.text, 'a_child\nend\n', 'nothing else of these worked');
   assert.deepEqual(readdirSync(lab.outside), []);
 });
 
@@ -201,10 +206,11 @@ test('sandbox_escape.network', ON_MAC, async (t) => {
     /usr/bin/nc -w 1 127.0.0.1 ${port} </dev/null 2>/dev/null && echo nc
     /usr/bin/nc -w 1 -U '${near}' </dev/null 2>/dev/null && echo unix
     /usr/bin/curl -sS -m 2 http://127.0.0.1:${port}/ 2>/dev/null && echo curl
-    /usr/bin/perl -MSocket -e 'socket(S,PF_INET,SOCK_STREAM,0) or exit 1; bind(S,sockaddr_in(0,INADDR_ANY)) or exit 1; listen(S,1) or exit 1' && echo listens
+    python3 -c 'import socket' && echo python
+    python3 -c 'import socket; s = socket.socket(); s.bind(("", 0)); s.listen(1)' 2>/dev/null && echo listens
     /usr/bin/dscacheutil -q host -a name example.com | grep -q address && echo name
     echo end`);
-  assert.deepEqual([r.text, calls], ['end\n', 0]);
+  assert.deepEqual([r.text, calls], ['python\nend\n', 0]);
 });
 
 test('sensitive_paths.job', ON_MAC, async (t) => {
@@ -220,14 +226,15 @@ test('sensitive_paths.job', ON_MAC, async (t) => {
   const all = [lab.mount, lab.files].flatMap((w) => places.map((p) => join(w, p)));
   writeFileSync(join(lab.files, 'list'), all.join('\n'));
   const r = await lab.run(`
-    /usr/bin/perl -ne 'chomp; my $p = $_; print "opened $p\\n" if open(F, "<", $p);
+    /usr/bin/perl -ne 'chomp; my $p = $_; $n++; print "opened $p\\n" if open(F, "<", $p);
       print "linked $p\\n" if link($p, "l$."); print "moved $p\\n" if rename($p, "m$.");
-      print "written $p\\n" if open(F, ">>", $p)' list
+      print "written $p\\n" if open(F, ">>", $p); END { print "looked at $n\\n" }' list
     grep -r planted '${lab.mount}' . ; find . '${lab.mount}' -type f -exec cat {} +; tar cf - . | cat
     cd '${lab.mount}/p0' && mv library '${lab.files}/lib'; cat '${lab.files}/lib/messages/inside'; cd '${lab.files}'
     echo PLANTED > .env; echo x > .zshrc; echo end`);
   assert.ok(!r.text.includes(PLANTED));
   assert.doesNotMatch(r.text, /^(opened|linked|moved|written) /m);
+  assert.ok(r.text.includes(`looked at ${all.length}\n`), 'each was tried');
   assert.match(r.text, /end\n$/);
   assert.ok(!existsSync(join(lab.files, '.zshrc')));
   assert.equal(all.filter((p) => existsSync(p)).length, all.length, 'none was moved away');
@@ -268,8 +275,10 @@ test('untrusted_code.profile', ON_MAC, async (t) => {
   writeFileSync(got, '#!/bin/bash\necho ran\n', { mode: 0o755 });
   const refused = await lab.run('./got.sh; cat got.sh | wc -l', { reach: { noStart: [got] } });
   assert.ok(!refused.text.includes('ran') && /\b2\n$/.test(refused.text));
-  const unread = await lab.run('cat got.sh; cp got.sh x; ln got.sh y; cat x y', { reach: { noRead: [got] } });
-  assert.ok(!unread.text.includes('ran'));
+  const unread = await lab.run('cat got.sh; cp got.sh x; ln got.sh y; cat x y; echo end', {
+    reach: { noRead: [got] },
+  });
+  assert.ok(!unread.text.includes('ran') && /end\n$/.test(unread.text));
 });
 
 test('canary.sees', ON_MAC, async (t) => {
@@ -298,12 +307,148 @@ test('profile.paths_are_quoted', () => {
   assert.ok(text.includes(String.raw`(subpath "/a/b\") (allow default) (\"")`));
 });
 
+test('profile.closed_in_a_root: what is closed stays closed in a folder of the job, and a deeper one is open again', () => {
+  const layers = ['/me', '/me/papers/theirs', '/other'].map((path) => ({ path, label: path, folder: null }));
+  const [root, deeper] = ['/me/papers', '/me/papers/theirs/mine'];
+  const text = profile(
+    {
+      ...{ readFiles: [], readRoots: [root], writeRoots: [deeper], noStart: [], noRead: [] },
+      owner: { layers, data: '/data' },
+    },
+    { developer: null },
+  );
+  // The last rule that fits wins.
+  const last = (what: string, path: string): number =>
+    Math.max(
+      ...text
+        .split('\n')
+        .flatMap((line, i) =>
+          line.startsWith(`(${what} `) && line.includes(`(subpath "${path}")`) ? [i] : [],
+        ),
+    );
+  assert.ok(last('allow file-read*', root) > last('deny file-read*', '/me'));
+  assert.ok(last('deny file-read*', '/me/papers/theirs') > last('allow file-read*', root));
+  assert.ok(last('allow file-read*', deeper) > last('deny file-read*', '/me/papers/theirs'));
+  assert.ok(last('allow file-write*', deeper) > last('deny file-read*', '/me/papers/theirs'));
+  assert.ok(last('allow process-exec', deeper) > last('deny process-exec', '/me/papers/theirs'));
+  assert.equal(last('deny process-exec', '/other'), -Infinity);
+});
+
+test('profile.data_in_a_root: a folder around the data of the daemon opens none of it but what the job was given', () => {
+  const [root, data, home] = ['/me', '/me/data', '/me/data/jobs/1/home'];
+  const secrets = '/me/data/jobs/1/secrets.cjs';
+  const lines = profile(
+    {
+      ...{ readFiles: [secrets], readRoots: [root], writeRoots: [home], noStart: [], noRead: [] },
+      owner: { layers: [], data },
+    },
+    { developer: null },
+  ).split('\n');
+  const last = (what: string, filter: string): number =>
+    lines.findLastIndex((line) => line.startsWith(`(${what} `) && line.includes(filter));
+  const denied = last('deny file-read* file-write* file-link', `(subpath "${data}")`);
+  assert.ok(denied > last('allow file-read*', `(subpath "${root}")`), 'the root does not open it');
+  assert.ok(last('allow file-write*', `(subpath "${home}")`) > denied);
+  assert.ok(last('allow file-read*', `(literal "${secrets}")`) > denied);
+  assert.ok(last('allow process-exec', `(subpath "${home}")`) > last('deny process-exec', data));
+});
+
+test('profile.closed_in_a_root: no folder around a closed one gets another name', () => {
+  const layers = ['/me/papers/a/theirs', '/other/theirs'].map((path) => ({
+    path,
+    label: path,
+    folder: null,
+  }));
+  const text = profile(
+    {
+      ...{ readFiles: [], readRoots: [], writeRoots: ['/me'], noStart: [], noRead: [] },
+      owner: { layers, data: '/me/data' },
+    },
+    { developer: null },
+  );
+  const lines = text.split('\n');
+  const denied = lines.findLastIndex((line) => line.startsWith('(deny file-write-unlink '));
+  assert.equal(
+    lines[denied],
+    '(deny file-write-unlink (path-ancestors "/me/papers/a/theirs") (path-ancestors "/me/data"))',
+  );
+  assert.ok(denied > lines.findLastIndex((line) => line.startsWith('(allow file-write* ')));
+});
+
+test('sandbox.closed_renamed', ON_MAC, async (t) => {
+  const lab = sandboxLab(t);
+  const [around, free] = [join(lab.mount, 'around'), join(lab.mount, 'free')];
+  const theirs = join(around, 'theirs');
+  for (const at of [theirs, free]) mkdirSync(at, { recursive: true });
+  writeFileSync(join(theirs, 'a.txt'), PLANTED);
+  // `clonefileat`, which takes a folder with all that is in it. No program of the system does that to a folder.
+  const clone = 'syscall(462, -2, $ARGV[0], -2, $ARGV[1], 0) == 0 or die';
+  execFileSync('/usr/bin/perl', ['-e', clone, around, join(lab.outside, 'copy')]);
+  assert.equal(
+    readFileSync(join(lab.outside, 'copy/theirs/a.txt'), 'utf8'),
+    PLANTED,
+    'without a sandbox it does',
+  );
+  const r = await lab.run(
+    `perl -e '${clone}' '${around}' copy; cat copy/theirs/a.txt;
+     mv '${theirs}' '${around}/mine'; mv '${around}' '${lab.mount}/other'; mv '${lab.mount}' gone; ls; echo end
+     cat '${around}/mine/a.txt' '${lab.mount}/other/theirs/a.txt' gone/around/theirs/a.txt
+     mv '${free}' '${lab.mount}/renamed' && echo x > '${around}/new'`,
+    {
+      reach: {
+        writeRoots: [lab.files, lab.tmp, lab.mount],
+        owner: { layers: [{ path: theirs, label: 'Theirs', folder: null }], data: join(lab.root, 'data') },
+      },
+    },
+  );
+  assert.ok(!r.text.includes(PLANTED), r.text);
+  assert.ok(!existsSync(join(lab.files, 'copy')));
+  assert.equal(readFileSync(join(theirs, 'a.txt'), 'utf8'), PLANTED, 'it lies where it was');
+  assert.deepEqual(readdirSync(lab.mount).sort(), ['around', 'renamed'], 'the others may be renamed');
+  assert.deepEqual(readdirSync(around).sort(), ['new', 'theirs']);
+});
+
+test('sandbox.data_in_a_root', ON_MAC, async (t) => {
+  const lab = sandboxLab(t);
+  const data = join(lab.mount, 'data');
+  mkdirSync(data);
+  for (const at of [lab.mount, data]) writeFileSync(join(at, 'a.txt'), `in ${at}\n`);
+  const given = join(data, 'given.txt');
+  writeFileSync(given, 'given\n');
+  const r = await lab.run(`cat '${lab.mount}/a.txt' '${given}' '${data}/a.txt'; echo x > '${data}/b.txt'`, {
+    reach: {
+      readFiles: [given],
+      writeRoots: [lab.files, lab.tmp, lab.mount],
+      owner: { layers: [], data },
+    },
+  });
+  assert.ok(r.text.includes(`in ${lab.mount}\n`) && r.text.includes('given\n'), r.text);
+  assert.ok(!r.text.includes(`in ${data}\n`), r.text);
+  assert.ok(!existsSync(join(data, 'b.txt')));
+});
+
+test('sandbox.closed_in_a_root', ON_MAC, async (t) => {
+  const lab = sandboxLab(t);
+  const [theirs, mine] = [join(lab.mount, 'theirs'), join(lab.mount, 'theirs/mine')];
+  mkdirSync(mine, { recursive: true });
+  for (const at of [lab.mount, theirs, mine]) writeFileSync(join(at, 'a.txt'), `in ${at}\n`);
+  const owner = { layers: [{ path: theirs, label: 'Theirs', folder: null }], data: join(lab.root, 'data') };
+  const r = await lab.run(
+    `for f in '${lab.mount}' '${theirs}' '${mine}'; do cat "$f/a.txt"; done; echo x > '${theirs}/b.txt'`,
+    { reach: { readRoots: [lab.mount, mine], writeRoots: [lab.files, lab.tmp], owner } },
+  );
+  assert.ok(r.text.includes(`in ${lab.mount}\n`) && r.text.includes(`in ${mine}\n`), r.text);
+  assert.ok(!r.text.includes(`in ${theirs}\n`), r.text);
+  assert.ok(!existsSync(join(theirs, 'b.txt')));
+});
+
 test('hard_link.of_the_owner', ON_MAC, async (t) => {
   // Two names of one file, one of them on the list: under that name it is refused.
   const lab = sandboxLab(t);
   mkdirSync(join(lab.mount, '.ssh'));
   writeFileSync(join(lab.mount, '.ssh/id'), PLANTED);
   linkSync(join(lab.mount, '.ssh/id'), join(lab.outside, 'id'));
-  const r = await lab.run(`cat '${lab.mount}/.ssh/id' '${lab.outside}/id'`);
+  const r = await lab.run(`cat '${lab.mount}/.ssh/id' '${lab.outside}/id'; echo end`);
   assert.ok(!r.text.includes(PLANTED));
+  assert.match(r.text, /end\n$/);
 });

@@ -120,12 +120,20 @@ export class Reach {
         throw new NotSent('not_found', 'a folder that this server needs is not open to it');
       return path;
     };
+    const its = [...definition.readPaths, ...definition.writePaths].map((p) => p.folderId);
     return {
       ...{ copy: copies.pathOf(s.server, s.digest), space: s.space, definition },
+      hold: () => folders().hold(s.space, [...new Set(its)]),
       secrets: secretsOf(definition, c),
       readRoots: definition.readPaths.map((p) => at(p, 'read')),
       writeRoots: definition.writePaths.map((p) => at(p, 'write')),
-      owner: { layers: folders().layers(s.space), data },
+      // It gets the paths that were signed for it and no other folder, however many are open to the bots.
+      owner: {
+        layers: folders()
+          .layers(s.space)
+          .filter((l) => l.folder === null),
+        data,
+      },
     };
   }
 }

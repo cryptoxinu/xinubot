@@ -128,6 +128,42 @@ test('vault.of_others: "Use this one" puts it in force, and Undo brings the owne
   assert.equal(now(), 'marmaladejar7');
 });
 
+test("vault.of_others: when the owner's own one is put back, the offered one stays, and can be put back too (GA-3)", async (t) => {
+  const { x, say, typed, passwords } = await lab(t);
+  const own = 'My password for https://point.me is marmaladejar7.';
+  const { id: first } = await say(typed(own));
+  const [older, newer] = [
+    'The password for https://point.me is kettledrum55.',
+    'The password for https://point.me is plumcustard9.',
+  ];
+  const pasted = (text: string): JsonObject[] => [{ type: 'text', text, inputKind: 'pasted' }];
+  const { id: second } = await say(pasted(older));
+  const { id: third } = await say(pasted(newer));
+  const [item] = passwords();
+  const undo = (messageId: string) =>
+    x.phone.change('POST', `/vault/items/${item?.id}/put-back`, { messageId });
+  await undo(first);
+  assert.equal(x.text(first), own);
+  assert.deepEqual(
+    passwords().map((p) => [p.id, p.password]),
+    [[item?.id, 'plumcustard9']],
+  );
+  // Nothing asks about it any more, as it holds.
+  await assert.rejects(
+    x.phone.change('POST', `/vault/items/${item?.id}/use`, { messageId: third }),
+    /conflict/,
+  );
+  await undo(third);
+  assert.equal(x.text(third), newer);
+  assert.equal(passwords()[0]?.password, 'kettledrum55');
+  await undo(second);
+  assert.equal(x.text(second), older);
+  assert.deepEqual(
+    x.items().map((i) => i.state),
+    ['removed'],
+  );
+});
+
 test('vault.of_others: a login that only other people named is no second one for the site (TK-28)', async (t) => {
   const { say, typed, passwords, x } = await lab(t);
   await say(typed('My login for https://point.me is ann@example.com with the password marmaladejar7.'));

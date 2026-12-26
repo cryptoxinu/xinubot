@@ -310,6 +310,27 @@
     public static let change = PolicyNow.Change(
       pendingId: "prp_1", diff: ruleDiff, diffDigest: sha256Hex(ruleDiff), policyVersion: 3,
       words: ruleWords)
+    /// What the page of full access shows besides.
+    public static let folders = [
+      Rules.Folder(
+        folderId: "fld_1", space: "personal", label: "Taxes", path: "/Users/me/Documents/Taxes",
+        access: "read"),
+      Rules.Folder(
+        folderId: "fld_2", space: "work", label: "Plans", path: "/Users/me/Work/Plans",
+        access: "write"),
+    ]
+    public var grants: [Rules.Grant] {
+      let calendar = grant(
+        action(tool: "calendar", operation: "create"),
+        .account(AccountSubject(account: "me@example.com")))
+      var ended = grant(
+        action(tool: "files_write", operation: "write"), .folder(FolderSubject(folderId: "fld_2")))
+      ended.grantId = "grt_01JZ0000000000000000000002"
+      return [
+        Rules.Grant(id: calendar.grantId, counts: true, body: calendar),
+        Rules.Grant(id: ended.grantId, counts: false, body: ended),
+      ]
+    }
     public static let ruleDiff = "+ thing_setting poppy/personal/calendar.create = \"allow\""
     public static let ruleWords = [
       "Poppy may create events in your personal calendar without asking"
@@ -399,9 +420,17 @@
 
     public static func notice(
       _ text: String = "The backup of last night did not finish. Your Mac tries again tonight.",
-      code: String = "backup_failed", _ actions: [NoticeAction] = [.ack, .open]
+      code: String = "backup_failed", _ actions: [NoticeAction] = [.ack, .open],
+      opens: NoticePlace? = nil
     ) -> CardRecord.Body {
-      .notice(NoticeCard(code: code, text: text, actions: actions))
+      .notice(NoticeCard(code: code, text: text, actions: actions, opens: opens))
+    }
+
+    /// A bot offers to connect a service that the owner has named.
+    public static func connectOffer(_ values: JSONObject) -> CardRecord.Body {
+      notice(
+        "Google can be connected to Work.", code: "connect_offer", [.open],
+        opens: NoticePlace(place: .connectionSheet, values: values))
     }
 
     // MARK: Fixtures

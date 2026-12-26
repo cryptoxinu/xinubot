@@ -169,6 +169,8 @@ function replyEligible(a: ProposedAction): { ok: true } | { ok: false; point: Re
 As built, after the audit of L42b, where the rows above say otherwise: **what asks on files is R-535**, and rule 7 holds
 under full access for every kind of file, not only for the kinds it lists. **How "Ask first" holds is R-536.** When a bot is
 removed, the next one with its name asks first until the owner chooses, also when every bot has full access.
+**The page of full access** also lists the folders of the Mac and what each bot is always allowed. One signature changes
+a folder or a permission, and the newer one takes the place of the one before; one tap takes it back, unsigned.
 
 ### L42c: mandates
 
@@ -247,6 +249,7 @@ L42e: `daemon/src/runtime/{declined,harm,insists,refusal-signs,late,still-open,w
 | `kept.stays_untrusted`, `kept.killed` | integration | After an edit and its undo, reading the file still marks the thread `untrusted`. A kill before the row, after the row and after the rename: the old or new file is whole, and Undo is right |
 | `kept.undo` | integration | The owner edited since; the folder was closed since; the file was new; day 31 drops the blob |
 | `cond.lists` | unit | Every registered reason is on one list; an action with three reasons reports three; an unknown name, a rule that throws, and an old stored decision that still draws its card |
+| `access.shares` | app | One signature changes a folder, also one that a service copies, and one a permission, whose sheet shows it whole. One tap takes either back without a face |
 | `access.setup`, `access.settings` | integration | "Ask first" completes the row unsigned. "Full access" with four people for texts is one gesture and one commit. An unsigned `full_access` row gives nothing (ST-99) |
 | `kinds.table` | unit | The table "Full access at step 4" of `06-verification.md`, 4.3a: every row, with all six kinds at "show" and at "send", one recipient changed, two reasons at once |
 | `known.proofs` | integration | Sent mail of 11 and 13 months; 2,001 addresses; a copy of a bot's unshown send in Sent; a bot send after an owner send; a reconnect with a new binding; a daily re-import. Proof stays, bot copies prove nothing |

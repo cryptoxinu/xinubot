@@ -289,6 +289,13 @@
         "detail": { "type": "string" }
       }
     },
+    "LinkChanged": {
+      "description": "The choice, a relay or its state changed; the bytes alone do not make one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["link"],
+      "properties": { "link": { "$ref": "common.json#/$defs/LinkView" } }
+    },
     "DeviceChanged": {
       "type": "object",
       "additionalProperties": false,
@@ -443,7 +450,11 @@
       "properties": {
         "parts": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 2000 },
         "rooms": { "type": "array", "items": { "$ref": "common.json#/$defs/RoomId" }, "maxItems": 200 },
-        "groups": { "type": "array", "items": { "$ref": "common.json#/$defs/HouseGroupId" }, "maxItems": 500 },
+        "groups": {
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/HouseGroupId" },
+          "maxItems": 500
+        },
         "links": { "type": "array", "items": { "$ref": "common.json#/$defs/HouseLinkId" }, "maxItems": 200 },
         "candidates": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 500 }
       }
@@ -481,6 +492,7 @@
     "lease.changed": { "payload": { "$ref": "#/$defs/LeaseChanged" } },
     "health.changed": { "payload": { "$ref": "#/$defs/HealthChanged" } },
     "device.changed": { "payload": { "$ref": "#/$defs/DeviceChanged" } },
+    "link.changed": { "payload": { "$ref": "#/$defs/LinkChanged" } },
     "device.enrolled": { "payload": { "$ref": "#/$defs/DeviceEnrolled" } },
     "connection.changed": { "payload": { "$ref": "#/$defs/ConnectionChanged" } },
     "automation.changed": { "payload": { "$ref": "#/$defs/AutomationChanged" } },
