@@ -381,12 +381,12 @@ private func content(
   }
   content.outbox = try XinuStore.outbox(db, where: "thread_id = ?", [id])
   content.run = try run(id, db)
-  content.legs = try rows(
+  let legs: [EventFrame] = try rows(
     """
-    SELECT 'event ' || seq AS id, opened(json) AS json FROM (
-      SELECT seq, json FROM events WHERE thread_id = ? AND type = 'run.leg' AND json IS NOT NULL
-      ORDER BY seq DESC LIMIT \(mostLegs)) ORDER BY seq
+    SELECT 'event ' || seq AS id, opened(json) AS json FROM events
+    WHERE thread_id = ? AND type = 'run.leg' AND json IS NOT NULL ORDER BY seq DESC LIMIT \(mostLegs)
     """, [id])
+  content.legs = legs.reversed()
   if !notes.isEmpty {
     content.notes = try rows(
       """
