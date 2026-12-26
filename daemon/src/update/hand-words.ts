@@ -46,7 +46,7 @@ export function handWords(
         ? [`What you made with git in home/ lies aside too: ${listed(git)}.`]
         : []),
       ...(isFirst && unread
-        ? ['What you had changed by hand in home/ could not be read, and lies aside.']
+        ? ['Not everything in that home/ could be read, so you may have changed more by hand than this says.']
         : []),
     ];
     const all = [

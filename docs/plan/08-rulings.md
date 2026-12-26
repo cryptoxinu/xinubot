@@ -7407,11 +7407,16 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
     A file of `home/rules/` is in no history. The one with an edit comes along when the older data has the rules that it was
     made on; otherwise it stays aside and the one of before is laid there, as the file would bring newer rules along. A
     notice names the files, those that cannot be used, and what the owner made with git there, and says where it lies.
+    By then the databases have changed places, so nothing in the `home/` of the newer data may hold up the way back: a file
+    or a folder that cannot be opened is named with those that cannot be used, a history that cannot be read makes the
+    notice say that there may be more, and everything else is still asked about. Only a full disk stops it, as room comes
+    back. A name that differs from one of the older data in its letters alone is that file.
 13. **The page counts.** Before the owner signs a way back it says how much came since the copy, and afterwards how much lies
     aside. What the older build cannot count in a newer database is left out, never shown as none. **What was sent after the
     copy did go out, and the older data cannot know of it.** So the notice after the way back says how many mails and
     messages went, with the day and with those of which it is not certain, and to look in what was sent before anything is
-    sent again. It names nobody and nothing of what was in them. Where the newer data cannot be read, it says that alone.
+    sent again. It names nobody and nothing of what was in them. Where the newer data cannot be read, or has a state that
+    this build does not know, it says that alone.
     `daemon/src/update/went.ts` counts.
 
 14. **What the owner took away after the copy was made is taken away again.** `daemon/src/update/taken.ts` finds it by ids,
@@ -7419,8 +7424,13 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
     then goes for good (R-545). A part on trial that was switched off since is off again, for all bots or for the one, and
     when that cannot be read every part on trial is off, as one tap brings it back. An automation that was switched off,
     removed or paused since, or held as the work of a strange device, stays off or held, also after the signature that lets
-    the automations go on. The part that owns the kind does it, and is asked each hour until it is done, as a device
-    can be out of reach. What could not be read in the newer data is said in the notice.
+    the automations go on. A bot that was put away since is put away again. If it is the first bot of the older data it
+    works, as there has to be one, and a notice says so. **What works by itself comes first:** parts, bots and automations,
+    then the house and the vault. While something of the first three is not done, "Resume" is refused with the reason
+    `update_settles`, and it is tried each minute. The part that owns the kind does it. The house and the vault hold
+    nothing up and are asked each hour, as a device can be out of reach. The newer build writes the list once more when it
+    ends, so what the owner takes away between their signature and that moment is on it. What could not be read in the newer
+    data is said in the notice.
 15. **A way back that costs the owner data is the last step, never the first.** Where the build before cannot read the data of
     now, a build that was good stays, says what is wrong (point 3) and is started as usual again after 10 minutes. It gives way
     only when that has failed too. While the one before then waits for the owner's word, the page offers "Try [version] again"
