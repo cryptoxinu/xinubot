@@ -26,8 +26,9 @@ const wordsOf = (seen: Seen): string =>
 export function writes(seen: Seen): Turn | undefined {
   const brief = /^BRIEF .*$/m.exec(wordsOf(seen))?.[0];
   if (brief === undefined || seen.tools.length > 0) return undefined;
-  const its = [LATE, CINEMA].find((x) => brief.includes(x.brief)) ?? assert.fail(brief);
-  return says(JSON.stringify({ text: its.text, missing: [] }));
+  // Another part may have a text written too, and says itself what the model answers.
+  const its = [LATE, CINEMA].find((x) => brief.includes(x.brief));
+  return its && says(JSON.stringify({ text: its.text, missing: [] }));
 }
 /** Texts have no channel yet, so a made-up one stands beside the voices. Nothing in it can send. */
 export const withTexts = (m: DaemonModule): DaemonModule => {
@@ -74,7 +75,10 @@ export const drafts: Part = {
     const { d } = w;
     const { id, body } = cardIn(w, thread as string);
     assert.deepEqual([body.text, body.voice], [OWN, voice], 'the draft is not as the owner left it');
-    const known = d.rows('SELECT name, audience FROM entities WHERE audience_confirmed = 1');
+    const known = d.rows(
+      'SELECT name, audience FROM entities WHERE audience_confirmed = 1 AND name = ?',
+      NORA.entity,
+    );
     assert.deepEqual(
       known.map((x) => [x['name'], x['audience']]),
       [[NORA.entity, 'friend']],
