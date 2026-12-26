@@ -119,6 +119,7 @@ interface EngineSignals {
   sendNow(t: Tx, actionId: string): void;                // L13b, for `send_now`; a held one only, else it throws
   reviewEnded(t: Tx, e: ReviewEnd): void;                // L13b, in the transaction that ends the draft
   bindingChanged(t: Tx, account: string): void;          // L36a, when accounts.binding rises; L37a, on a new connection
+  accountPaused(t: Tx, account: string): void;           // L36a: its approved sends wait for `send_now`
   limitChanged(): void;                                  // L06, after its commit
   handedBack(t: Tx, runId: string): void;                // L54, L29: the owner gives the computer back
   nextLeg(t: Tx, runId: string): number }                // L87, in the transaction that decides to go on (rule 6)
