@@ -4,6 +4,7 @@ import Testing
 import XinuPlatform
 import XinuProtocol
 import XinuSecurity
+import XinuSigning
 import XinuStore
 import XinuVerify
 
@@ -68,13 +69,96 @@ import XinuVerify
     phone.client.beginPairing(.newKeys)
     let pairing = try #require(phone.client.pairing)
     await pairing.scanned(other.qr, deviceName: "Test phone")
-    #expect(pairing.step == .failed(.notTheSameMac))
+    #expect(pairing.step == .unproven)
     await isClean(other)
     guard case .open(let workspace) = phone.client.phase else {
       Issue.record("the old pairing is gone")
       return
     }
     #expect(try await workspace.store.outbox().count == 2)
+  }
+
+  /// R-544. Without the proof nothing is said to it, nothing is handed over, and what was not sent is here to be copied.
+  @Test func aMacWithoutTheProofGetsANewDevice() async throws {
+    defer { clean() }
+    let phone = try await pairedWithWork()
+    let old = try #require(phone.identity)
+    let oldKey = try phone.vault.signers(old.keys).device.keyId
+    // Another one was restored there, and it knows other devices.
+    let stranger = FakeDaemon(host: "c.example.net")
+    await stranger.enrol("dev_9", signPub: "", secret: base64url(LinkKeys.newSecret()))
+    await other.restore(from: stranger.backup)
+    phone.client.beginPairing(.newKeys)
+    let pairing = try #require(phone.client.pairing)
+    await pairing.scanned(other.qr, deviceName: "Test phone")
+    #expect(pairing.step == .unproven)
+    #expect(await other.seen.map(\.path) == ["/pair/successor"])
+    #expect(await other.seen.allSatisfy { $0.device.isEmpty })
+    #expect(phone.identity == old)
+
+    await pairing.goOnAsNewDevice()
+    await pairing.answer(match: true)
+    try #require(pairing.step == .done)
+    guard case .open(let workspace) = phone.client.phase else {
+      Issue.record("not open")
+      return
+    }
+    try await eventually("live") { workspace.link.isLive }
+    #expect(await other.rePairs.isEmpty)
+    let new = try #require(phone.identity)
+    #expect(try phone.vault.signers(new.keys).device.keyId != oldKey)
+    #expect(new.auditN == nil && new.knownDevices?.contains(old.deviceId) != true)
+    #expect(await other.ledgers.allSatisfy(\.isEmpty))
+    try await eventually("the words are kept") { workspace.kept.count == 3 }
+    let words = workspace.kept.flatMap(\.blocks).compactMap {
+      if case .text(let text) = $0 { text.text } else { nil }
+    }
+    #expect(words == ["canary words", "canary draft"])
+    let file = try #require(workspace.kept.flatMap(\.files).first)
+    #expect(workspace.store.file(file) == Data("canary file".utf8))
+    // Nothing sends them, not even a tap that means another message.
+    for item in workspace.kept { try await workspace.outbox.resend(item.id) }
+    await workspace.pauseSync()
+    await workspace.resumeSync()
+    try await eventually("live again") { workspace.link.isLive }
+    await isClean(other)
+
+    await workspace.close()
+    let again = phone.relaunched()
+    await again.client.start()
+    guard case .open(let third) = again.client.phase else {
+      Issue.record("it does not open again")
+      return
+    }
+    try await eventually("still there") { third.kept.count == 3 }
+    try await third.discardKept()
+    try await eventually("gone") { third.kept.isEmpty }
+    #expect(third.store.file(file) == nil)
+    await isClean(other)
+    await third.close()
+  }
+
+  /// A phone that was paired before the secret was there gives it at the next opening, once.
+  @Test func anOlderPairingGivesItsSecretToo() async throws {
+    defer { clean() }
+    let phone = phone()
+    await phone.client.start()
+    let workspace = try await phone.pair(.first, mac)
+    try await eventually("given") { phone.identity?.gaveSecret == true }
+    let first = await mac.secrets
+    var identity = try #require(phone.identity)
+    identity.gaveSecret = nil
+    phone.identities.save(.paired(identity))
+    await workspace.close()
+    let again = phone.relaunched()
+    await again.client.start()
+    guard case .open(let second) = again.client.phase else {
+      Issue.record("not open")
+      return
+    }
+    try await eventually("said") { again.identity?.gaveSecret == true }
+    #expect(await mac.secrets == first)
+    await second.close()
   }
 
   @Test func anotherMacBeginsWithNothing() async throws {
@@ -177,7 +261,7 @@ import XinuVerify
     async let one: Void = pairing.scanned(other.qr, deviceName: "Test phone")
     async let two: Void = pairing.scanned(other.qr, deviceName: "Test phone")
     _ = await (one, two)
-    #expect(pairing.step == .failed(.notTheSameMac))
+    #expect(pairing.step == .unproven)
     // While the app starts again, and while it waits for Face ID.
     let again = phone.relaunched()
     #expect(again.client.beginPairing(.first) == .alreadyPaired)
@@ -205,8 +289,9 @@ import XinuVerify
     try await eventually("the Mac has the secret") { phone.identity?.gaveSecret == true }
     await first.pauseSync()
     #expect(
-      phone.end.log == [
-        "unpaired", "device key", "approval key", "paired", "other keys go", "store", "paired",
+      // Once it is connected, the journal also keeps what the phone knows of the Mac.
+      phone.end.log.prefix(6) == [
+        "unpaired", "device key", "approval key", "paired", "other keys go", "store",
       ])
     phone.end.forget()
     phone.vault.state.withLock { $0.changeFaces() }
@@ -215,8 +300,8 @@ import XinuVerify
     try await eventually("it has the new one") { phone.identity?.gaveSecret == true }
     await second.pauseSync()
     #expect(
-      phone.end.log == [
-        "refreshing", "device key", "approval key", "paired", "other keys go", "store", "paired",
+      phone.end.log.prefix(6) == [
+        "refreshing", "device key", "approval key", "paired", "other keys go", "store",
       ])
     phone.end.forget()
     await phone.client.wipe()

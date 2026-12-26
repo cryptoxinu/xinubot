@@ -46,9 +46,17 @@ export interface FixtureWeb {
 }
 
 const HOSTS = ['example.com', 'example.org', 'example.net'];
+const SERVICES = [
+  'push.apple.com',
+  'tavily.com',
+  'exa.ai',
+  'grok.com',
+  'jina.ai',
+  'anthropic.com',
+  'openai.com',
+];
 /** Where releases lie, and where a download is sent on to. */
 export const RELEASE_HOSTS = ['github.com', 'objects.githubusercontent.com'];
-const SERVICES = ['tavily.com', 'exa.ai', 'grok.com', 'jina.ai', 'anthropic.com', 'openai.com'];
 /** Where the sign-ins of the big providers are (`fake-auth`). */
 const SIGN_INS = [
   ...['accounts.google.com', 'oauth2.googleapis.com', 'login.microsoftonline.com', 'slack.com'],
@@ -58,14 +66,15 @@ const SIGN_INS = [
 ];
 
 let made: { key: string; cert: string } | null = null;
-/** One certificate for all names of a test process. Its key is gone with the process. */
-function certificate(): { key: string; cert: string } {
+/** One certificate for all names of a test process, and for this Mac. Its key is gone with the process. */
+export function certificate(): { key: string; cert: string } {
   if (made !== null) return made;
   const folder = mkdtempSync(join(tmpdir(), 'xinu-cert-'));
   try {
     const names = [...HOSTS, ...SERVICES, ...RELEASE_HOSTS, ...SIGN_INS]
       .flatMap((h) => [`DNS:${h}`, `DNS:*.${h}`])
-      .join(',');
+      .join(',')
+      .concat(',IP:127.0.0.1');
     const file = (name: string): string => join(folder, name);
     writeFileSync(
       file('config'),

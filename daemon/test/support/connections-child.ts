@@ -1,3 +1,4 @@
+import { parseArgs } from 'node:util';
 import { registerConnectGuard } from '../../src/connections/registry.ts';
 import { systemClock } from '../../src/clock.ts';
 import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';
@@ -16,7 +17,8 @@ import { shipped } from './shipped.ts';
 // The daemon as `main.ts` starts it, in a process that a test can kill, with the made-up services of the test on an
 // internet that the test plays. `XINU_WEB` says where that one is.
 
-const [, , , data = '', , port = '0'] = process.argv;
+const { values } = parseArgs({ options: { data: { type: 'string' }, port: { type: 'string' } } });
+const { data = '', port = '0' } = values;
 const { names, places, ca } = JSON.parse(process.env['XINU_WEB'] ?? '{}') as {
   names: [string, string[]][];
   places: [string, number][];
