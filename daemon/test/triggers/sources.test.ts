@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json } from '@xinu/proto';
+import type { Trigger } from '../../src/scheduler/automation.ts';
 import type { Look, Watch } from '../../src/scheduler/triggers/port.ts';
 import { rest } from '../support/engine-start.ts';
 import { DAY, HOUR, MINUTE, id, tells } from '../support/scheduler-lab.ts';
@@ -8,10 +9,10 @@ import { NO_LABELS } from '../support/temp-store.ts';
 import { ACCOUNTS, Feed, byMail, bySlack, triggersLab, watches } from '../support/triggers-lab.ts';
 
 const calendar = { kind: 'calendar', account: ACCOUNTS.calendar, before: true, offset: 10 } as const;
-const places = {
+const places: Trigger = {
   ...{ kind: 'event_source', extract: { type: 'text' }, state: 'changed', cooldown: 0 },
   source: { type: 'registered', name: 'places', params: {} },
-} as const;
+};
 
 test('source.fixtures: without its source it is not switched on, and the lane that brings it is named', async (t) => {
   const lab = await triggersLab(t, { 'message:mail': new Feed() });
@@ -74,11 +75,9 @@ test('source.fixtures: what was there before starts nothing, each new thing once
 test('source.registered: polled at its pace and at the time that it knows, and what it says holds is what is worked on', async (t) => {
   const car = new Feed();
   car.every = 60;
-  let due: number | null = null;
-  car.nextAt = () => due;
   const lab = await triggersLab(t, { 'registered:places': car });
   await lab.make(watches('car', places));
-  due = lab.b.clock.now() + 90 * MINUTE;
+  car.at = lab.b.clock.now() + 90 * MINUTE;
   car.add('soon');
   await lab.pass(60 * MINUTE, MINUTE);
   assert.equal(car.looks.length, 1);
@@ -86,11 +85,11 @@ test('source.registered: polled at its pace and at the time that it knows, and w
   assert.equal(car.looks.length, 1);
   await lab.pass(MINUTE);
   assert.equal(car.looks.length, 2, 'at its own time, before the next hour');
-  due = null;
+  car.at = null;
 
   // It has changed before the work could begin.
   const before = lab.scripts.seen.length;
-  car.recheck = (_, __, keys, when) => ({ keys: when === 'start' ? [] : keys });
+  car.holds = (keys, when) => ({ keys: when === 'start' ? [] : keys });
   car.add('moved');
   await lab.tell('registered:places');
   assert.deepEqual([lab.all('car').at(-1)?.state, lab.all('car').at(-1)?.reason], ['gated_out', 'changed']);
@@ -98,12 +97,12 @@ test('source.registered: polled at its pace and at the time that it knows, and w
 
   // It has changed while the work went on: nothing is told.
   lab.scripts.answer = () => ({ result: 'report', text: 'Your car is due.' });
-  car.recheck = (_, __, keys, when) => ({ keys: when === 'delivery' ? [] : keys });
+  car.holds = (keys, when) => ({ keys: when === 'delivery' ? [] : keys });
   car.add('gone');
   await lab.tell('registered:places');
   assert.equal(lab.scripts.seen.length, before + 1);
   assert.deepEqual([lab.all('car').at(-1)?.state, lab.told('text')], ['gated_out', []]);
-  car.recheck = (_, __, keys) => ({ keys });
+  car.holds = (keys) => ({ keys });
   car.add('there');
   await lab.tell('registered:places');
   assert.deepEqual([lab.all('car').at(-1)?.state, lab.told('text')], ['done', ['Your car is due.']]);
@@ -114,7 +113,7 @@ test('source.registered: what a run wrote about something that has changed since
   const lab = await triggersLab(t, { 'registered:places': car });
   await lab.make(watches('car', places, { prompt: 'Say when to bring it back.' }));
   let holds = true;
-  car.recheck = (_, __, keys) => ({ keys: holds ? keys : [] });
+  car.holds = (keys) => ({ keys: holds ? keys : [] });
   lab.b.worker.usual = async (ctx) => {
     holds = false;
     return tells('Bring the car back by six.')(ctx);
@@ -138,7 +137,7 @@ test('source.registered: what a run wrote about something that has changed since
 test('tracker.current_rows: a row that changed three times during a run is handed over once, as it is now', async (t) => {
   const tracker = new Feed();
   const row = { id: 'rec_1', price: 0 };
-  tracker.recheck = () => ({ keys: [], events: [{ rows: [{ ...row }], count: 1 }] });
+  tracker.holds = () => ({ keys: [], events: [{ rows: [{ ...row }], count: 1 }] });
   const lab = await triggersLab(t, { tracker });
   const when = { op: 'updated' } as const;
   await lab.make(
@@ -239,7 +238,7 @@ test('source.fixtures: an account that needs a sign-in or is paused holds it, an
   const lab = await triggersLab(t, { 'message:mail': mail });
   await lab.make(watches('mail', byMail));
   const set = (change: string): void =>
-    lab.b.tx((x) => x.prepare(`UPDATE accounts SET ${change} WHERE id = ?`).run([ACCOUNTS.mail]));
+    void lab.b.tx((x) => x.prepare(`UPDATE accounts SET ${change} WHERE id = ?`).run([ACCOUNTS.mail]));
   for (const [change, back] of [
     ["state = 'needs_sign_in'", "state = 'ok'"],
     ['paused = 1', 'paused = 0'],
@@ -297,7 +296,7 @@ test('watch.place: a pause, a hold and a crash lose nothing, and an answer from 
   await lab.tell('message:mail');
   await lab.pass(HOUR);
   assert.deepEqual([mail.looks, keys()], [[], []]);
-  lab.b.port('engine').resume('dev_1');
+  await lab.b.port('engine').resume('dev_1');
   await rest();
   assert.deepEqual(keys(), ['paused']);
 

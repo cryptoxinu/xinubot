@@ -81,7 +81,7 @@ declare module '../../host.ts' {
 const sources = new Registry<SourceName, TriggerSource>('source of a trigger');
 /** In `wire`. */
 export const registerTriggerSource = <T extends Trigger>(name: SourceName, source: TriggerSource<T>): void =>
-  sources.add(name, source as unknown as TriggerSource);
+  sources.add(name, source);
 export const findSource = (name: SourceName): TriggerSource | null => sources.get(name) ?? null;
 
 /** Who brings what is not here yet. */

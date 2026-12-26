@@ -28,7 +28,7 @@ async function start(t: TestContext) {
   await app.enable(made.ref);
   const newId = idMaker(x.host.clock);
   const ends = (): string => x.store.tx((tx) => finished(newId, tx, { bot: 'ada' }));
-  return { x, app, ends };
+  return { x, app, ends, ref: made.ref };
 }
 
 test('daemon.triggers: signed in the app, the end of the work of another bot starts it, and it shows one card', async (t) => {
@@ -48,16 +48,21 @@ test('daemon.triggers: signed in the app, the end of the work of another bot sta
 test('daemon.triggers_killed: killed around the look, the daemon that comes next does it once', async (t) => {
   for (const point of ['before_watch_move', 'amid_watch_move', 'after_watch_move'])
     await t.test(point, async (t) => {
-      const { x, app, ends } = await start(t);
-      x.phone.drop();
-      // It ended while nobody looked: the first look of the process finds it, and dies.
-      const { bot, slug } = await app.one('after').catch(() => ({ bot: 'primary', slug: 'after' }));
-      assert.deepEqual([bot, slug], ['primary', 'after']);
-      const first = await x.asProcess({ XINU_FAULT: `${point}:1` });
+      const { x, app, ends, ref } = await start(t);
+      // It ends while the owner holds what waits for it, so nobody has looked before the process does.
+      await app.state('after', 'pause');
       ends();
+      x.phone.drop();
+      const first = await x.asProcess({ XINU_FAULT: `${point}:1` });
+      // The process may be gone before it has answered.
+      await app.enable(ref).catch(() => undefined);
       assert.deepEqual(await first.ended, { code: null, signal: 'SIGKILL' });
       const second = await x.asProcess();
-      await until('it is done', () => x.rows("SELECT id FROM occurrences WHERE state = 'done'").length === 1);
+      const end = performance.now() + 60_000;
+      while ((await app.one('after')).last?.state !== 'done') {
+        assert.ok(performance.now() < end, second.lines().slice(-6).join('\n'));
+        await x.phone.sync();
+      }
       await second.helper.call('daemon.shutdown', {});
       await second.ended;
       assert.equal(x.rows('SELECT id FROM occurrences').length, 1);

@@ -33,9 +33,9 @@ export class Feed implements TriggerSource {
   fails: (() => Error) | null = null;
   /** A look waits for it. */
   waits: Promise<unknown> | null = null;
-  nextAt?: TriggerSource['nextAt'];
-  check?: TriggerSource['check'];
-  recheck?: (r: unknown, w: Watch, keys: readonly string[], when: 'start' | 'delivery') => StillTrue;
+  /** A time that it knows. */
+  at: number | null = null;
+  holds: (keys: readonly string[], when: 'start' | 'delivery') => StillTrue = (keys) => ({ keys });
 
   add(key: string, event: JsonObject = {}, labels: Labels = NO_LABELS): void {
     this.items.push({ key, event: { key, ...event }, labels });
@@ -45,6 +45,12 @@ export class Feed implements TriggerSource {
   }
   begin(): Json {
     return { seen: this.items.length };
+  }
+  nextAt(): number | null {
+    return this.at;
+  }
+  recheck(_: unknown, __: Watch, keys: readonly string[], when: 'start' | 'delivery'): StillTrue {
+    return this.holds(keys, when);
   }
   async poll(w: Watch, state: Json | null): Promise<Look> {
     this.looks.push(w.slug);
@@ -92,9 +98,11 @@ export async function triggersLab(
   } = {},
 ): Promise<TriggersLab> {
   const lab = await schedulerLab(t, {
+    needs: ['triggers'],
     modules: (dir) => [...(o.modules?.(dir) ?? []), triggersModule({ ...o, dir })],
     wire(h) {
-      for (const [name, source] of Object.entries(sources)) registerTriggerSource(name as SourceName, source);
+      for (const [name, source] of Object.entries(sources) as [SourceName, TriggerSource][])
+        registerTriggerSource(name, source);
       o.wire?.(h);
     },
   });
@@ -163,7 +171,11 @@ export function dieAt(
   watchFaults((point) => {
     if (where !== null || !isNear(point) || --left > 0) return;
     where = point;
-    const { f } = lab.b;
+    const { e, f } = lab.b;
+    // Its timers end with it.
+    e.stopping = true;
+    e.queue.close();
+    e.wakes.close();
     const abandon = f.abandon.bind(f);
     f.abandon();
     // It is gone, so the crash that follows has nothing to put away.
