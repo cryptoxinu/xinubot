@@ -291,7 +291,7 @@ test('recall.current_sign: a text with the old currency, unit or sign is not the
   for (const [was, now] of [
     ['€500', '$500'],
     ['2.5 mg', '5 mg'],
-    ['-18 degrees', '18 degrees'],
+    ['−18 degrees', '18 degrees'],
   ] as const) {
     const s = recallLab(t);
     const { id } = s.keep({ predicate: 'roof_quote', value: was });

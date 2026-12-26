@@ -214,7 +214,7 @@ test('capture.provisional: what code kept as it stood is read when a model answe
     s.clock.set(STILL);
     s.writer = () => [MOSS];
     await s.capture.session(chat);
-    assert.deepEqual(inForce(s), ['dentist | Dr Moss', 'said | the spare oar is behind the boathouse']);
+    assert.deepEqual(inForce(s), ['doctor | Dr Moss', 'said | the spare oar is behind the boathouse']);
     assert.deepEqual(s.capture.unfinished(), []);
     forgets(s, s.facts("valid_to IS NULL AND value = 'Dr Moss'")[0]?.id ?? '');
     assert.deepEqual(findable(s), ['Dr Pell', 'the spare oar is behind the boathouse.']);
@@ -259,7 +259,7 @@ test('capture.provisional: what code kept as it stood is read when a model answe
     assert.deepEqual(s.capture.unfinished(), [chat], 'what a model has read is not kept so long');
     s.writer = () => [MOSS];
     await s.again().session(chat);
-    assert.deepEqual([inForce(s), s.capture.unfinished()], [['dentist | Dr Moss'], []]);
+    assert.deepEqual([inForce(s), s.capture.unfinished()], [['doctor | Dr Moss'], []]);
   });
   await t.test('a sentence in which nothing was found', async (t2) => {
     const { s, chat } = await unread(t2, 'My dentist is now Dr Moss.');

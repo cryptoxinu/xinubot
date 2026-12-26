@@ -1,11 +1,10 @@
-import { XinuError } from '../../errors.ts';
 import { type Day, absolute, withIsoDays } from '../dates.ts';
 import { type Ledger, NONE_VALUE } from '../ledger.ts';
 import { valueKey } from '../predicates.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Tx } from '../../store/index.ts';
 import type { Fact, Reader } from '../types.ts';
-import type { Placed } from './apply.ts';
+import { type Placed, keepParts } from './apply.ts';
 import { type Decision, SAID, STATES, type Turn } from './decide.ts';
 import { type Sentence, clausesOf, sentencesOf } from './own-words.ts';
 import { type Place, plainQuotes, saysLittle } from './phrases.ts';
@@ -67,8 +66,7 @@ export function giveWay(
   kept: readonly Kept[],
   placed: readonly Placed[],
 ): void {
-  for (const one of kept) {
-    const { row, sentence } = one;
+  for (const { row, day, sentence } of kept) {
     const phrases = turn.phrases.filter((p) => p.sentence.start === sentence.start).map((p) => p.said);
     const clauses = clausesOf(sentence.text)
       .filter((c) => {
@@ -93,7 +91,15 @@ export function giveWay(
     const isWhole = !left.every(
       (text) => row.kind === 'fact' && standsAlone(text) && !said.some((v) => holds(plain(text), plain(v))),
     );
-    const others = isWhole ? null : keepLeft(t, ledger, one, left);
+    const parts = left.map((text) => absolute(text, day));
+    const others = isWhole
+      ? null
+      : keepParts(
+          t,
+          ledger,
+          row,
+          parts.map((value) => ({ predicate: `${SAID}/${valueKey(value)}`, value })),
+        );
     ledger.giveWay(t, row.id, [...made, ...(others ?? [])], { stays: others === null });
   }
 }
@@ -111,24 +117,6 @@ function leftOf(sentence: string, clauses: readonly Place[]): string[] {
       .replace(/^[\s,;:.–—-]*(?:(?:and|but)\s+)?/iu, '')
       .replace(/[\s,;:–—-]+$/u, ''),
   );
-}
-/** Each as a row of its own, or null when the ledger takes one of them not. */
-function keepLeft(t: Tx, ledger: Ledger, { row, day }: Kept, left: readonly string[]): string[] | null {
-  const { kind, scope, space, subject, origin, labels, sensitive, knownTo, knownBy, unsure, validFrom } = row;
-  try {
-    return t.savepoint(() =>
-      left.map((text) => {
-        const value = absolute(text, day);
-        return ledger.write(t, {
-          ...{ kind, scope, space, subject, origin, labels, sensitive, knownTo, knownBy, unsure, validFrom },
-          ...{ predicate: `${SAID}/${valueKey(value)}`, value, source: row.source ?? '' },
-        }).id;
-      }),
-    );
-  } catch (e) {
-    if (!(e instanceof XinuError) || !['invalid_argument', 'conflict'].includes(e.code)) throw e;
-    return null;
-  }
 }
 /** It goes on from what was said before it, or speaks of a thing that only the words before it name. */
 const HANGS_ON =
