@@ -94,8 +94,9 @@ const isOf = (key: string, provider: string): boolean => key.endsWith(`/${provid
 
 /**
  * Whether a plan-only billing statement that names this account was signed strictly after `after`, in whichever space.
- * Only a statement naming this account counts, so re-signing one login does not quietly free another (LN-34). Read through `itemsInForce`, the one sanctioned reader of the policy
- * table, so the statement's signature is checked and no code outside `signed-items.ts` queries the policy table directly.
+ * Only a statement naming this account counts, so re-signing one login does not quietly free another (LN-34). Read
+ * through `itemsInForce`, the one sanctioned reader of the policy table, so the statement's signature is checked and no
+ * code outside `signed-items.ts` queries the policy table directly.
  */
 function reSignedAfter(r: Reader, provider: string, profile: string, after: number): boolean {
   return itemsInForce(r, 'provider_entry').some((e) => {
