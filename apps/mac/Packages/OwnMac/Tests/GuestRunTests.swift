@@ -390,8 +390,15 @@ private func login(_ name: String) -> String { Data("\(name):p".utf8).base64Enco
       try? await Task.sleep(for: .milliseconds(20))
     }
     #expect(lab.reports.count <= before + 1 + seconds, "the last word counts, and few in between")
+    // From here on the clock stands still, so that it is the number of its lines that ends it, and no silence.
+    await lab.eventually { lab.clock.waits(GuestRun.reportEvery) }
+    lab.clock.advance(GuestRun.reportEvery)
     for _ in 0..<2 * GuestRun.mostLines { lab.machine.says(raw: "x\n") }
-    await lab.inTime { lab.stage == .started }
+    let end = ContinuousClock.now + .seconds(20)
+    while lab.stage != .started, ContinuousClock.now < end {
+      try? await Task.sleep(for: .milliseconds(1))
+    }
+    #expect(lab.stage == .started, "whoever says too much is sent away")
   }
 
   /// The wake stood in the row already when the rest came. It must not leave a way behind.
