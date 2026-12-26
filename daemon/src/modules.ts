@@ -19,6 +19,7 @@ import { mcpModule } from './mcp/module.ts';
 import { memoryModule } from './memory/module.ts';
 import { purgeModule } from './memory/purge/module.ts';
 import { modelControlModule } from './model-control/module.ts';
+import { upModule } from './host/up.ts';
 import { houseModule } from './house/module.ts';
 import { type ModelsOptions, modelsModule } from './models/module.ts';
 import { policyModule } from './policy/module.ts';
@@ -76,6 +77,8 @@ export const modules = (o: {
 }): ModuleEntry[] => {
   const entries: ModuleEntry[] = [
     { module: storeModule(o) },
+    // The record of being up (L85b). One that waits for the owner's word does no work, so that time counts as away.
+    ...(o.waits === undefined ? [{ module: upModule({ dir: o.dir }), whenPaused: true as const }] : []),
     { module: restoreModule({ dir: o.dir, isCopy: o.waits !== undefined }), whenPaused: true },
     { module: helperModule(o), whenPaused: true },
     { module: modelsModule(o.models) },

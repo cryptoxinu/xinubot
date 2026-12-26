@@ -2655,7 +2655,7 @@ nobody else. A model server on a port that other accounts can reach, or that the
 counts as an open endpoint: `public` only.
 
 **R-274. Operational data expires.** Diagnostics are kept 7 days: ordinary logs, the egress log, health history and
-crash text. The detail of runs is kept 30 days: steps, tool arguments and results that are not part of a thread, usage
+crash text. The record of being up, which holds times alone, is kept 14 days (L85, rule 22). The detail of runs is kept 30 days: steps, tool arguments and results that are not part of a thread, usage
 rows and the bodies of audit rows about runs. After that only monthly totals remain, with the digests, times and
 counters that the audit chain, the duplicate check, quotas and a restore need. Ordinary logs hold the kind of a
 destination and an opaque id. The table in `04-security.md`, section 8, has one row for each kind of data.

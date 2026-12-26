@@ -1265,7 +1265,7 @@ installation's account. A volume made by `scripts/home-setup.sh` (R-561) opens a
 | `backup-index.json` | Names of the blobs already stored at the destination; outside `backup/`, so that emptying it loses nothing | metadata | no |
 | `desktop/act-journal.jsonl` | On each machine, in the helper's folder: action ids, digests and results of desktop acts | metadata | no |
 | `house/` | What `xinu-house` keeps between two starts: which device has which id, and what the devices said of themselves; no key, which the helper holds under `house.fabric` | content | no |
-| `logs/` | The log of the daemon, the egress log and readable automation run logs, kept 7 days (R-274): the job `retention` deletes a file 7 days after it was begun, and never one behind a link; `daemon.log` and `egress.jsonl` are cut by those who write them | content | no |
+| `logs/` | The log of the daemon, the egress log and readable automation run logs, kept 7 days (R-274): the job `retention` deletes a file 7 days after it was begun, and never one behind a link; `daemon.log` and `egress.jsonl` are cut by those who write them. `up.jsonl` is the record of being up, `{at, level}` every 30 seconds, kept 14 days and cut by its writer (L85b, rule 22) | content | no |
 | `tmp/` | The temporary path of content jobs, so that nothing private lands in a system temporary folder; emptied at every start, and once a day of what nobody has touched for a day | content | no |
 
 A backup set is the database snapshot, `home/` at the commit recorded in it, the referenced blobs and a manifest of
