@@ -179,7 +179,8 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `unconfirmed` | `confirmed` or `failed`, by look-up or by the owner through `/actions/{id}/resolve` |
 
 An action is `confirmed` when its receipt is `submitted` (the service took it) or `read_back`; `receipt_level` keeps
-which. Anything else is `unconfirmed` and is never sent again (R-018). A connector or library retries only an operation
+which. Anything else is `unconfirmed` and is never sent again (R-018). So is an approved read that ran
+out of time or was stopped while it ran, or whose tool says that what it carried may have arrived (CHANGES 647, 786). A connector or library retries only an operation
 marked `idempotent` in section 7, and a send never is.
 
 **One intent, one send** (R-102). At `evaluate`, and again inside the dispatch transaction, code looks for other sends
@@ -565,8 +566,8 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `shell` | A | by command class: `run` (`environment`: `workspace`, `container`) | untrusted; private when a granted folder is mounted | L07 |
 | `web_search` | A | read: `search`, `x_search`; the query is cut and, in a `private` context, sent without contact details and long numbers (R-023, R-268) | untrusted | L16 |
 | `web_fetch` | A | read: `fetch`. An address the model composed never asks (R-020, step 7 (b)): in a context that is `untrusted` only it runs inside the limits of section 11 (R-261) and is refused with `use_search` beyond them, and it is refused so when the context is `private` too (R-121), whether it is fetched directly or through a listed page reader; the address is never cut (R-023) | untrusted | L16 |
-| `browser` | A | read: `open`, `snapshot`, `screenshot`, `close`. read or external_effect by the classifier: `act`, `download` | untrusted | L17 |
-| `sign_in` | A | external_effect: `sign_in(account)`. Floor when a stored credential is released at Tier 1. At Tier 0 it is internal_write: it only raises the `sign_in` card, and the owner signs in | none | L17 (Tier 0), L18 |
+| `browser` | A | read: `open`, `snapshot`, `screenshot`, `close`. read or external_effect by the classifier: `act`, `download` | per_result: always untrusted, and private with the account in a tab of a signed-in site. A page is a source: its result has `source` (`s1`) | L17 |
+| `sign_in` | A | external_effect: `sign_in(account)` or `sign_in(site)`. Floor when a stored credential is released at Tier 1. At Tier 0 it is internal_write: it only raises the `sign_in` card, and the owner signs in | none | L17 (Tier 0), L18 |
 | `memory` | A | read: `search` (at most 10 items; a model's own search never widens who knows a row, R-292). internal_write: `save`, `forget_request` | per_result; private | L12 |
 | `session_search` | A | read: `search`, `around` | private; also the labels of the thread the text came from | L12 |
 | `wiki` | deferred | read: `index`, `page`, `source`. It has no operation that writes, in either slice (R-145) | per_result: a page carries the labels of every source worked into it, so `private` and `untrusted` | L38 |
@@ -998,9 +999,34 @@ interface ConnectionView { id: string; service: string; space: string; label: st
   stays?: string }         // the service is not asked to end this access at a removal: said before the yes, with the way there (entry 802)
 // browser/   one Chrome for each space, chosen from the run. 'public' is an empty context without the space's cookies;
 //            an account id opens the profile, after that account's permission and identity check (R-121)
+// L17: runId is null where the owner opened the tab. A reference counts only with the snapshot it came from. Tabs that a
+// run holds itself do not make it wait. ensureSite looks the proof up itself: an address of the site in the owner's own
+// words in this thread, or a kept login; both only in a run that his own message began, and never against his "no" to
+// the site (R-531). Null when there is neither. A Snapshot has `note` when a part of the page is closed to every reader.
+// A Snapshot has `refusal` ({ status: number | null }) when the site sent the browser away; its host is then over for the
+// run. The class `lookup` of a control is an act that only looks something up (R-540): only then has `browser.act` a
+// subject `site`, so a grant for a site covers lookups there and nothing else. `ActResult.sent` says what became of what
+// a press sent. Only a lookup, and a press whose form went to another site, may end with the receipt `submitted` and the
+// outcome `unverified`: any other approved press that the site did not take, or did not answer, is `unconfirmed`.
 interface BrowserService {
-  lease(runId: string, as: 'public' | { account: string }): Promise<TabLease>;  release(leaseId: string): Promise<void>;
-  snapshot(l: TabLease): Promise<Snapshot>;  act(l: TabLease, a: BrowserAct): Promise<ActResult>;
+  lease(runId: string, as: 'public' | { account: string },
+    o?: { wait?: boolean; signal?: AbortSignal; space?: string }): Promise<TabLease>;
+  release(leaseId: string): Promise<void>;  open(l: TabLease, url: string): Promise<Snapshot>;
+  snapshot(l: TabLease, o?: { scope?: string; offset?: number }): Promise<Snapshot>;
+  act(l: TabLease, snapshotId: string, a: BrowserAct): Promise<ActResult>;
+  screenshot(l: TabLease, at?: RefAt): Promise<BlobRef>;  download(l: TabLease, at: RefAt): Promise<QuarantinedFile>;
+  form(l: TabLease): Promise<FormFacts>;  capture(l: TabLease): Promise<BlobRef>;
+  locate(l: TabLease, by: { role: string; name: string; within?: string }): Promise<RefAt[]>;
+  text(l: TabLease, at: RefAt): Promise<{ text: string; labels: Labels }>;
+  pin(leaseId: string, until: number, why: PinReason): void;  unpin(leaseId: string): void;
+  hold(leaseId: string, why: HoldReason): Promise<{ release(): Promise<void> }>;
+  holdAccount(account: string, runId: string): Promise<{ release(): Promise<void> }>;
+  showChallenge(l: TabLease, o: { cardId?: string; until: number }): Promise<'solved' | 'lost' | 'expired'>;
+  line(runId: string): { place: number; since: number } | null;  state(space: string): 'active' | 'grace' | 'stopped';
+  registerSiteRules(fn: (runId: string, origin: string) => SiteRule | null): void;
+  registerPlanned(fn: (runId: string, origin: string, text: string) => boolean): void;
+  ensureSite(space: string, origin: string, by: { runId: string }): string | null;
+  clearProfile(space: string): Promise<void>;
 }
 // scheduler/   work that begins by itself (L19). There is one engine for it: a lane brings a job, a check or a trigger.
 //              All three are registered in `wire`. Whatever needs no model is a job.
@@ -1448,7 +1474,7 @@ L19a is merged: the card `reminder`, the routes `/reminders`, the operations of 
 | L41a | job | `system` | `automation.json` with `job: { runner: 'system', params: { slug, step, digest } }`, written by code |
 | L41a | manifest, result | `Step.tells`; `StepInput.event.files`; `StepResult.because`, `StepResult.actions`; `book.against` | The sentence of when a step reports, proved by two recorded inputs; the files of the message or file that started a step, as `untrusted` data; what met the sentence; splits and dividends for the paper book; the instrument a book is measured with (R-504, R-505) |
 | L41a | tracker | `sys-<slug>` | The rows a pull keeps, written by the system under full access so that any bot of the space can query them (R-505, point 7) |
-| L43a | tracker templates | `money-accounts`, `holdings`, `money-transactions` | Private. `source`: `owner`, `file`, `connection`. A model's `upsert` passes only when every number stands in the owner's own message of the run; a system never writes them (R-507) |
+| L43a | tracker templates | `money-accounts`, `holdings`, `money-transactions` | Private. `source`: `owner`, `file`, `connection`. A model's `upsert` passes only when every number stands in the owner's own message of the run; a system never writes them (R-507, R-592) |
 | L43a, L24 | evidence | `Evidence.kind` gains `file`, `connection` | The export file a row came from; the connection and its read operation |
 | L41b | routes | pages | `GET /systems/{bot}/{slug}/pages/{page}`; `POST /systems/{bot}/{slug}/pages/{page}/submit` `{form, step, digest, values}`. The page is a `View` (section 13.20) |
 
@@ -1554,8 +1580,8 @@ asked for by Xinu Host alone, from its own window; no operation of the helper ch
 | L54 | signed body | `takeover` | `computer`, `takeId`, `gen`, `resumeHash`, `force`, `scope` (`full`, `challenge`), `record`; used once. Whole from the first build; a body that lacks `scope` or `record` is refused (R-500, R-501) |
 | L54 | socket | `want` gains `at?` (a lease of that computer); `control` gains `also?` (`at`, `name`); `record_stop` | Which tab the picture shows; the run's other tabs in work, by the site's name; the end of a recording that leaves the take (R-500) |
 | L54, L89g | interface | `registerRecorder(TakeRecorder)`; `OwnerAct` (`takeId`, `n`, `origin`, `path`, `role`, `label`, `kind`, `text?`) | One recorder at most. The judge hands it each applied event of a take with `record`, never a frame, never the text of a secret field (R-385, R-500) |
-| L17 | `ComputerSource`, more | `allowed(id, scope, e, signed)`; `target(id, at, e)` | A signed scope `challenge` reaches a pinned challenge in a tab of a kept profile; what an owner's event hit: origin, path, role, label, `secret`, `otherTab` (R-500, R-501) |
-| L17 | function, tool | `ensureSite(space, origin, by)`; `sign_in` takes `account` or `site` | A `site` connection made by code, in the state `needs_sign_in`, only for an origin from the owner's own words or the place of a kept login (R-498) |
+| L17 | `ComputerSource`, more | `allowed(id, scope, { at?, point?, signed })`; `target(id, at, point?)`; `shown(id, at?)`; `also(id, at?)`; `watch(id)`, all in `daemon/src/browser/computer.ts`; the first two answer with a promise | A signed scope `challenge` reaches a pinned challenge in a tab of a kept profile; what an owner's event hit: origin, path, role, label, `secret`, `otherTab` (R-500, R-501) |
+| L17 | function, tool | `ensureSite(space, origin, by: { runId })`; `sign_in` takes `account` or `site` | A `site` connection made by code, in the state `needs_sign_in`, only for an origin from the owner's own words or the place of a kept login (R-498). `config.namedTo` holds the bots he named it to; it counts only while he has signed no list `browser.account.<id>`, and only in runs that his own message began, in a talk without a word of a command line (R-531). An automation of such a bot stages that list once, as a `proposal` card |
 | L54 | run wait | `owner_takeover` | No end time; ended only by the control gate |
 | L54 | lease kind | `live_view` goes | Control is the gate's state, not a lease |
 | L54 | errors | `owner_in_control`; `stale_control` | A bot's act or look while the owner or nobody holds the computer; one that names an old `gen` |
@@ -1875,8 +1901,8 @@ Today of section 13.21 are drawn through these names and keep what those section
 | L90a | block of a run | `view_action` | `{view, about, rev, action, label, ask, row?, rowTitle?, values, device}`, made by code from an `ask` and told to the model as the words of a program (R-414, SEC-388) |
 | L90a | files | `daemon/src/views/examples/*.json`, `daemon/src/views/guide.md` | The eight examples of R-407, each with its wish, and the short guide of at most 700 tokens. Shipped with the release, the same for every bot |
 | L90a | package | `XinuKit` in the shared packages | Every block, control and layout, the composition and the states, for iPhone, Mac and the widget extension. It depends on `Look` and links nothing of the signing sheet (SEC-385) |
-| L90b | interface | `registerViewSource(name, querySchema, read(query, ctx), changedOn[])` | A source is a typed query with no code of a bot in it. `read` answers rows under the view's labels and space and under the rights of the view's bot. `changedOn` names the events on which the host sends `view.changed`; there is no timer |
-| L19a, L21, L24, L91a, L89d, L41b, L90a | sources | `reminders`, `calendar`, `tracker`, `today`, `task`, `system`, `state` | R-411: L89d and L41b register their own; for L19a, L21, L24 and L91a, which are built first, L90b registers the source over that lane's own way of reading; a view that names a source that is not registered shows that part as "not yet" and the rest whole |
+| L90b | interface | `registerViewSource(name, {fields, required?, right, read(query, ctx), changedOn[]})` | A source is a typed query with no code of a bot in it: `fields` are those of its own query, and `where`, `since`, `on`, `by`, `sum`, `sort`, `limit`, `fields` and `as` stand in every query (R-599). `read` answers whole rows with their fields and labels, for the bot and the space of the call; `right` names the tool that reads the same, and a run without it is refused. A view that is refused rows gets the fault `no_such_source`. `changedOn` names the events on which the host sends `view.changed`; there is no timer |
+| L19a, L21, L24, L91a, L89d, L41b, L90a | sources | `reminders`, `calendar`, `tracker`, `today`, `task`, `system`, `state`, `file` | R-411, R-599 (`file`: one table of a file that the bot can open): L89d and L41b register their own; for L19a, L21, L24 and L91a, which are built first, L90b registers the source over that lane's own way of reading; a view that names a source that is not registered shows that part as "not yet" and the rest whole |
 | L90b | routes | `POST /views/{id}/record` (`block`, `row`, `rowRev`, `op`, `opId`); `POST /views/{id}/keep` (`name?`); `POST /views/{id}/places` (`pin`, `home`, `widget`, each on or off); `GET /views?bot=&kept=`; `GET /views/{id}/revs`; `POST /views/{id}/bring-back` (`rev`); `POST /views/{id}/simpler`; `POST /views/{id}/share` (`bots[]`); `DELETE /views/{id}` and `POST /views/{id}/restore` | The device key only: each is the owner's own act on his own things. `record` is handed to the route of the lane that owns the row and falls under its checks (R-413) |
 | L90b; the widget L25c | device | `KeptViews` in the shared packages; the App Shortcut `OpenView`; the widget kinds `view.small` and `view.medium` | The last answer of each kept view and its age, in the sealed store. The widget's file in the app group holds what R-420 allows: with previews off, the title and the name of the bot's look and nothing else |
 | L90b | interface | `ViewPicture.draw(view, rows): png` at Xinu Host | The picture for the model's look (R-408), drawn off screen from `XinuKit` in at most 2 seconds, at the phone's size, light; it holds only rows the run has read (SEC-391) |
@@ -2067,6 +2093,12 @@ before its slice is merged. **The rows of L92a are in force**: they stand in sec
 | Port `trackers` | L24 | `writeRecord(t, w)`, `undoChange(t, changeId, deviceId)` and `rows(r, {space, collection, bot, view?, where?, sort?, limit, after?})`, which gives the rows as they are now with their count and labels. For the trigger of L19b, the views of L90b and the rows of L41a |
 | Port `answers` | L24 | `Answers` of the L24 brief, for L46a. `value` reads the row again at each call |
 | Notice `tracker_filled` | L24 | What one `fill` did, with Undo for all of it |
+| `about`, `kept_by` | L43a | Keys of a template: what `list` tells a bot of how to write into it; the part of the daemon that answers for what may stand in its rows. While that part is switched off, only a hand writes there |
+| `trackers.keep(name, keeper)` | L43a | The port through which a part answers for its templates. `Keeper`: `row` (the write as it is made, or `policy_blocked`), `isOlder`, `age`, `names` (headers of an export), `list` (its rows, or the check it fails) |
+| `tracker.fill`, `every` | L43a | For a tracker that is kept: what the owner said of every line, as `account`, `as_of`, `currency`. A file that fails answers `invalid_argument` with `{reason: 'check', check}` (R-593) |
+| `older`; `old` | L43a | The answer of a write that is older than what stands; beside a row of `query`, what has to be said with it because of its age |
+| `WholeArgs.names`; `WholeTable.around` | L43a | The parser of tables looks for the header by names that are known, and hands on the facts above and below the table |
+| Module `money` | L43a | Not core; requires `trackers` |
 | `Evidence.kind` | L24 | Gains `picture` beside `file` and `connection` |
 | Orders of `registerTurnHandler` | L05, L89a, L91a, L91c | 5 tasks, 10 the model's switch, 20 reminders, 30 capture (R-509), 40 the house (R-527). Two at one number are refused at the start |
 | Classes `wiki_add`, `wiki_page` | L12, L38b | Phrases in `recipes/wiki/triggers.yaml`, handed to the wiki through `onOwnerWords`; a handler of R-509 passes on them |

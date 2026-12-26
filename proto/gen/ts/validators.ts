@@ -22905,7 +22905,7 @@ return errors === 0;
 }
 
 const checkSource = validate452;
-const schema190 = {"type":"object","additionalProperties":false,"required":["id","name"],"properties":{"id":{"type":"string","maxLength":40},"name":{"type":"string","enum":["reminders","calendar","tracker","today","task","system","state"]},"query":{"type":"object"}}};
+const schema190 = {"type":"object","additionalProperties":false,"required":["id","name"],"properties":{"id":{"type":"string","maxLength":40},"name":{"type":"string","enum":["reminders","calendar","tracker","today","task","system","state","file"]},"query":{"type":"object"}}};
 
 function validate452(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -22955,7 +22955,7 @@ if(typeof data1 !== "string"){
 validate452.errors = [{instancePath:instancePath+"/name",schemaPath:"#/properties/name/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!(((((((data1 === "reminders") || (data1 === "calendar")) || (data1 === "tracker")) || (data1 === "today")) || (data1 === "task")) || (data1 === "system")) || (data1 === "state"))){
+if(!((((((((data1 === "reminders") || (data1 === "calendar")) || (data1 === "tracker")) || (data1 === "today")) || (data1 === "task")) || (data1 === "system")) || (data1 === "state")) || (data1 === "file"))){
 validate452.errors = [{instancePath:instancePath+"/name",schemaPath:"#/properties/name/enum",keyword:"enum",params:{allowedValues: schema190.properties.name.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
@@ -26780,7 +26780,7 @@ return errors === 0;
 }
 
 const checkLeaseRecord = validate594;
-const schema228 = {"type":"object","additionalProperties":false,"required":["id","kind","resource","pinned","expiresAt"],"properties":{"id":{"$ref":"#/$defs/LeaseId"},"kind":{"type":"string","enum":["tab","desktop","runtime_session","container","vm","live_view","action"]},"runId":{"$ref":"#/$defs/RunId"},"resource":{"type":"string"},"pinned":{"type":"boolean"},"expiresAt":{"$ref":"#/$defs/Millis"}}};
+const schema228 = {"type":"object","additionalProperties":false,"required":["id","kind","resource","pinned","expiresAt"],"properties":{"id":{"$ref":"#/$defs/LeaseId"},"kind":{"type":"string","enum":["tab","desktop","runtime_session","container","vm","live_view","action"]},"runId":{"$ref":"#/$defs/RunId"},"resource":{"type":"string"},"pinned":{"type":"boolean"},"expiresAt":{"$ref":"#/$defs/Millis"},"place":{"type":"integer","minimum":1,"maximum":9007199254740991}}};
 
 function validate594(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -26795,7 +26795,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((((key0 === "id") || (key0 === "kind")) || (key0 === "runId")) || (key0 === "resource")) || (key0 === "pinned")) || (key0 === "expiresAt"))){
+if(!(((((((key0 === "id") || (key0 === "kind")) || (key0 === "runId")) || (key0 === "resource")) || (key0 === "pinned")) || (key0 === "expiresAt")) || (key0 === "place"))){
 validate594.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -26877,6 +26877,34 @@ var valid0 = _errs10 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.place !== undefined){
+let data6 = data.place;
+const _errs11 = errors;
+if(!(((typeof data6 == "number") && (!(data6 % 1) && !isNaN(data6))) && (isFinite(data6)))){
+validate594.errors = [{instancePath:instancePath+"/place",schemaPath:"#/properties/place/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+return false;
+}
+if(errors === _errs11){
+if((typeof data6 == "number") && (isFinite(data6))){
+if(data6 > 9007199254740991 || isNaN(data6)){
+validate594.errors = [{instancePath:instancePath+"/place",schemaPath:"#/properties/place/maximum",keyword:"maximum",params:{comparison: "<=", limit: 9007199254740991},message:"must be <= 9007199254740991"}];
+return false;
+}
+else {
+if(data6 < 1 || isNaN(data6)){
+validate594.errors = [{instancePath:instancePath+"/place",schemaPath:"#/properties/place/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
+return false;
+}
+}
+}
+}
+var valid0 = _errs11 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

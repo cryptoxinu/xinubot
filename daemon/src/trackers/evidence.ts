@@ -83,7 +83,7 @@ const sameNumber = (a: string, b: string): boolean => {
   return x !== null && y !== null && compare(x, y) === 0;
 };
 /** Every number in a text, in each way that it can be read. */
-const numbersIn = (text: string): string[] =>
+export const numbersIn = (text: string): string[] =>
   [...text.matchAll(/[-−]?\d[\d.,'’\u00a0\u202f ]*\d|\d/gu)].flatMap(([m]) => {
     const all = [m, ...m.split(/\s+/)];
     return all.flatMap((x) => {
