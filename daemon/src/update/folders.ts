@@ -99,15 +99,14 @@ export async function copyFolder(from: string, to: string, stays?: RegExp): Prom
   flushFolder(to);
 }
 
-/** The bytes of a folder; 0 for none. */
+/** The bytes of a folder; 0 for none. What cannot be read counts as nothing: no way back stops for a number. */
 export function sizeOf(folder: string): number {
   let sum = 0;
   let entries: Dirent[];
   try {
     entries = readdirSync(folder, { withFileTypes: true });
-  } catch (e) {
-    if (isAway(e)) return 0;
-    throw e;
+  } catch {
+    return 0;
   }
   for (const e of entries) {
     const path = join(folder, e.name);

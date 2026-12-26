@@ -2,10 +2,11 @@ import type { HomeRepo, HomeView } from '../bots/home-repo.ts';
 import { shownIn } from '../bots/skill-front.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Workspace } from '../engine/workspace.ts';
-import { XinuError } from '../errors.ts';
+import { Quoted, XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { ChangedItem } from '../policy/registries.ts';
 import type { Store, Tx } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
 import { headOf } from '../tools/cut.ts';
 import { sha256 } from '../tools/files/hash.ts';
 import { copySkill, rootOf } from './copy.ts';
@@ -270,8 +271,7 @@ export class Library implements SkillLibrary {
     const on = hits.find((h) => h.off === null);
     if (on !== undefined) return on.skill;
     const [first] = hits;
-    if (first === undefined)
-      throw new XinuError('not_found', `there is no skill ${shown(name)}${near(wanted, all)}`);
+    if (first === undefined) throw noSuch(name, wanted, all);
     if (first.off === 'changed') throw this.#changed(first.skill);
     throw new XinuError(
       'not_found',
@@ -345,8 +345,7 @@ export class Library implements SkillLibrary {
     const all = await this.#all(bot, space, settings);
     const hits = all.filter((s) => isNamed(s, wanted));
     const hit = hits.find((h) => h.off === null) ?? hits[0];
-    if (hit === undefined)
-      throw new XinuError('not_found', `there is no skill ${shown(name)}${near(wanted, all)}`);
+    if (hit === undefined) throw noSuch(name, wanted, all);
     const { skill } = hit;
     const state = (await this.states(bot, space)).find((s) => s.qualifiedName === skill.qualifiedName);
     if (state === undefined) throw new XinuError('conflict', 'the skill was changed just now; ask again');
@@ -510,15 +509,19 @@ export const isCalled = (said: string, name: string): boolean =>
 
 /** A name as the model gave it, without what could be a text of its own. */
 const shown = (name: string): string => `"${name.replace(/[^\w:/ -]/g, '').slice(0, 80)}"`;
-function near(wanted: string, all: readonly Seen[]): string {
-  const names = [...new Set(all.flatMap(({ skill, off }) => (off === null ? [skill.name] : [])))];
+/** With the names that come near, or those that there are. Who wrote a skill has also named it. */
+function noSuch(name: string, wanted: string, all: readonly Seen[]): XinuError {
+  const on = all.flatMap(({ skill, off }) => (off === null ? [skill] : []));
+  const names = [...new Set(on.map((s) => s.name))];
   const parts = wanted.replace(/^.*:/, '').split('-');
   const close = names.filter(
     (n) => isMisspelt(n, wanted) || n.split('-').some((p) => p.length > 3 && parts.includes(p)),
   );
   const list = (close.length > 0 ? close : names).slice(0, 10);
-  if (list.length === 0) return '';
-  return close.length > 0 ? `. Perhaps ${list.join(', ')}` : `. There are ${list.join(', ')}`;
+  const near = list.length === 0 ? '' : `. ${close.length > 0 ? 'Perhaps' : 'There are'} ${list.join(', ')}`;
+  const e = new XinuError('not_found', `there is no skill ${shown(name)}${near}`);
+  const theirs = on.filter((s) => !s.trusted && list.includes(s.name));
+  return theirs.length === 0 ? e : new Quoted(e, theirs.map((s) => s.labels).reduce(unionLabels));
 }
 
 function cutBody(body: string): string {

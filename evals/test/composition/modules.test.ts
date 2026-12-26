@@ -17,7 +17,6 @@ const OFF: Readonly<Record<string, RegExp>> = {};
 const WAITS: Readonly<Record<string, string>> = {};
 /** A journey whose tools are there and whose lane still works on it. Its row goes when the journey is whole. */
 const OWED: Readonly<Record<string, string>> = {
-  S1: 'L24, with the meeting of Tuesday from the calendar',
   S3: 'L24, with the rows from seeded mail and calendar',
   S4: 'L24, with the trip from a booking mail and its place in the calendar',
 };

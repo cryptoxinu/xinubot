@@ -61,7 +61,7 @@ export function floorOf(c: Case, access: AccessAnswer | null = null): Floor {
   if (c.sends && c.keys !== null) {
     const strangers = c.recipients.some((p) => isFirstContact(t, p.account, p.handle, a.repliedTo ?? []));
     if (strangers || c.recipients.length === 0) add('first_contact');
-    const id = { ...c.keys, intentId: a.intentId ?? '', actionId: a.actionId ?? null };
+    const id = { ...c.keys, intentId: a.intentId ?? '', actionId: a.actionId ?? null, send: c.send };
     if (reachesTooMany(t, id, c.recipients, now)) add('same_text');
     copies = earlierCopies(t, id, now);
     for (const copy of copies) reasons.add(copy.rule);

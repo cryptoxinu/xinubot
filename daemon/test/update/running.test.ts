@@ -1,128 +1,25 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { type TestContext, test } from 'node:test';
-import type { JsonObject, ReleaseEntry, UpdateSeen, UpdateStatus } from '@xinu/proto';
+import { test } from 'node:test';
+import type { JsonObject, UpdateStatus } from '@xinu/proto';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
 import { watchFaults } from '../../src/engine/fault.ts';
 import { diskError } from '../../src/errors.ts';
+import { isOn } from '../../src/features/switches.ts';
+import { UpdateFiles } from '../../src/update/journal.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { tempRoot } from '../support/temp-store.ts';
-import { REPOSITORY, Shelf } from '../support/update-lab.ts';
-import { provesWith } from '../support/update-proof.ts';
+import { type Updating, isGood, metaOf, takesPhone, updating } from '../support/updating.ts';
 import { postTool, rested, says } from '../support/used-daemon.ts';
-import { type WholeDaemon, inTwoHalves, wholeDaemon } from '../support/whole-daemon.ts';
+import { type WholeDaemon, inTwoHalves } from '../support/whole-daemon.ts';
 
 const POST: Turn = {
   events: [{ tool_call: { name: 'post', args: { op: 'send', text: 'one' } } }, { stop: 'tool_calls' }],
 };
-
-interface Updating {
-  d: WholeDaemon;
-  shelf: Shelf;
-  entry: ReleaseEntry;
-  /** What Xinu Host was asked, in the order of it, with what the store said at that moment. */
-  asked: string[];
-  seen: UpdateSeen;
-  /** Set: Xinu Host checks the build until this is called. */
-  check: { hold: Promise<void> | null };
-  disk: { free: number };
-  sign(on?: WholeDaemon): Promise<JsonObject>;
-  status(): Promise<UpdateStatus>;
-  state(): string | undefined;
-  /** Until the daemon has said "install": what comes then is the work of Xinu Host. */
-  asksToInstall(): Promise<void>;
-  /** Xinu Host has put the new build in its place, and starts it. */
-  asNew(state?: 'good' | 'watching'): Promise<WholeDaemon>;
-  /** The same build starts again, and what begins before its part for updates needs until `turn`. */
-  asBefore(turn: Promise<void>): Promise<WholeDaemon>;
-}
-
-/** A daemon with a model, and a release that it was offered. */
-async function updating(
-  t: TestContext,
-  turns: Turn[],
-  o: Parameters<typeof wholeDaemon>[2] = {},
-): Promise<Updating> {
-  const shelf = await Shelf.open(t);
-  const asked: string[] = [];
-  const seen: UpdateSeen = { state: 'none', updater: true, repository: REPOSITORY };
-  const check: Updating['check'] = { hold: null };
-  const disk = { free: 1000 ** 4 };
-  const paused = (): string => String(runs.rows("SELECT value FROM meta WHERE key = 'paused'")[0]?.['value']);
-  const update = {
-    ...{ version: '1.0.0', proves: provesWith(shelf.pub), free: () => Promise.resolve(disk.free) },
-    fixtures: {
-      'system.update.state': () => ({ ...seen }),
-      'system.update.order'() {
-        asked.push(`order, ${shelf.images()} fetched`);
-        return { ok: true };
-      },
-      async 'system.update.verify'() {
-        await check.hold;
-        asked.push('verify');
-        return { ok: true };
-      },
-      'system.update.install'() {
-        asked.push(`install, paused ${paused()}`);
-        return { ok: true };
-      },
-      'system.update.back'() {
-        asked.push('back');
-        return { ok: true };
-      },
-    },
-  } as const;
-  const web = { net: shelf.web.net, ca: shelf.web.ca };
-  const d = await wholeDaemon(t, turns, { ...o, web, update });
-  let runs = d;
-  const { entry } = shelf.put('1.1.0');
-  const status = async (): Promise<UpdateStatus> =>
-    (await d.phone.call('GET', '/update')) as unknown as UpdateStatus;
-  const state = (): string | undefined =>
-    d.rows("SELECT json_extract(value, '$.state') AS s FROM meta WHERE key = 'update_state'")[0]?.['s'] as
-      string | undefined;
-  const again = async (
-    version: string,
-    more: Parameters<typeof wholeDaemon>[2] = {},
-  ): Promise<WholeDaemon> => {
-    await d.stop();
-    runs = await wholeDaemon(t, turns, {
-      ...{ ...o, ...more, web, update: { ...update, version } },
-      again: { root: d.root, secrets: Object.fromEntries(d.mac.secrets) },
-    });
-    return runs;
-  };
-  await status();
-  await until('the offer', () => d.rows("SELECT 1 FROM meta WHERE key = 'update_offer'").length === 1);
-  return {
-    ...{ d, shelf, entry, asked, seen, check, disk, status, state },
-    sign(on = d) {
-      const { version, commit, sha256: digest } = entry;
-      const body = { kind: 'release', version, commit, digest } as const;
-      return on.phone.change('POST', '/update/start', {
-        authority: on.phone.own(body) as unknown as JsonObject,
-      });
-    },
-    asksToInstall: () => until('install', () => asked.some((a) => a.startsWith('install'))),
-    async asNew(state = 'good') {
-      await d.stop();
-      Object.assign(seen, { state, from: '1.0.0', to: '1.1.0', previous: '1.0.0' });
-      return again('1.1.0');
-    },
-    asBefore: (turn) =>
-      again('1.0.0', {
-        swap: (m) => (m.name !== 'ledger' ? m : { ...m, work: (h, w) => turn.then(() => m.work?.(h, w)) }),
-      }),
-  };
-}
-const metaOf = (d: WholeDaemon, key: string): unknown =>
-  d.rows('SELECT value FROM meta WHERE key = ?', key)[0]?.['value'];
-const isGood = (d: WholeDaemon): Promise<void> =>
-  until('good', () => String(metaOf(d, 'update_state')).includes('"good"'));
 
 test('an update lets the run that is at work say its last word, and then it pauses', async (t) => {
   const modelClock = new FakeClock();
@@ -176,14 +73,6 @@ test('a signature that comes before a paused start has seen to what was left is 
   assert.deepEqual(n.rows("SELECT body FROM cards WHERE body LIKE '%update_refused%'"), []);
   assert.deepEqual(u.asked, ['order, 0 fetched', 'verify', 'install, paused 1']);
 });
-
-/** The phone of the first daemon goes on with this one. */
-function takesPhone(n: WholeDaemon, d: WholeDaemon): void {
-  const { sign, approve, id, epoch, daemonPub } = d.phone;
-  Object.assign(n.phone, { sign, approve, id, epoch, daemonPub });
-  // The chance of the test begins anew with each daemon, and this one knows what the phone has signed with before.
-  for (let i = 0; i < 200; i += 1) n.phone.nonce();
-}
 
 test('R-542: what waits for the yes of the owner waits over the update, and goes on with it on the new build', async (t) => {
   const post = postTool();
@@ -402,3 +291,76 @@ for (const inTrial of [false, true])
     await goesBack();
     await until('it is taken', () => u.asked.includes('back'));
   });
+
+test('R-542: what the owner switches off after they signed the way back, until this build ends, is known too', async (t) => {
+  const u = await updating(t, []);
+  await u.sign();
+  await u.asksToInstall();
+  // Only a build with a new migration gives the data back, and this one is taken for one.
+  const path = join(u.d.root, 'update', 'journal.json');
+  const journal = JSON.parse(readFileSync(path, 'utf8')) as { migrations: number };
+  writeFileSync(path, JSON.stringify({ ...journal, migrations: journal.migrations - 1 }));
+  const n = await u.asNew();
+  takesPhone(n, u.d);
+  await isGood(n);
+  const { previous } = (await n.phone.call('GET', '/update')) as unknown as UpdateStatus;
+  const { dataFrom } = previous ?? {};
+  assert.ok(dataFrom !== undefined);
+  await n.phone.change('POST', '/update/back', {
+    authority: n.phone.own({ kind: 'rollback', version: '1.0.0', dataFrom }) as unknown as JsonObject,
+  });
+  await until('it is taken', () => u.asked.includes('back'));
+  const written = (): { taken?: { features?: string[] } } =>
+    JSON.parse(readFileSync(join(n.root, 'update', 'back.json'), 'utf8')) as ReturnType<typeof written>;
+  assert.equal(written().taken?.features, undefined);
+  await n.phone.change('POST', '/features/trackers', { on: false });
+  await n.stop();
+  assert.deepEqual(written().taken?.features, ['trackers']);
+});
+
+/** The build of before runs again after a way back, of which its part for updates reads only once `turn` is over. */
+async function cameBack(u: Updating, turn: Promise<void>): Promise<WholeDaemon> {
+  await u.d.stop();
+  new UpdateFiles(u.d.root).writeBack({
+    ...{ v: 1, step: 'agreed', startedAt: 1, from: '1.1.0', to: '1.0.0', swaps: true, minEpoch: 1 },
+    taken: { features: ['trackers'] },
+  });
+  const n = await u.asBefore(turn);
+  takesPhone(n, u.d);
+  return n;
+}
+const resumed = (n: WholeDaemon): Promise<JsonObject> =>
+  n.phone.change('POST', '/resume', {
+    authority: n.phone.own({ kind: 'resume' }) as unknown as JsonObject,
+  });
+
+test('R-542: nothing goes on before the build of before has read what the owner had switched off', async (t) => {
+  const u = await updating(t, []);
+  await u.d.phone.change('POST', '/pause', {});
+  const turn = Promise.withResolvers<void>();
+  const n = await cameBack(u, turn.promise);
+  const uses = (): boolean => n.store.readTx((r) => isOn(r, 'trackers', 'primary'));
+  try {
+    await assert.rejects(resumed(n), /The way back is not finished yet.*"reason":"update_settles"/);
+    assert.equal(uses(), true);
+  } finally {
+    turn.resolve();
+  }
+  await until('it is switched off again', () => !uses() && metaOf(n, 'update_again') === undefined);
+  await resumed(n);
+  assert.equal(metaOf(n, 'paused'), '0');
+});
+
+test('R-542: after a way back only the owner lets the bots go on, and no later update that comes to nothing', async (t) => {
+  const u = await updating(t, []);
+  const n = await cameBack(u, Promise.resolve());
+  await until('it is back', () => String(metaOf(n, 'update_state')).includes('"went_back"'));
+  await until('it is switched off again', () => metaOf(n, 'update_again') === undefined);
+  assert.equal(metaOf(n, 'paused'), '1');
+  u.disk.free = 1000 ** 3;
+  await u.sign(n);
+  await until('refused', () => String(metaOf(n, 'update_state')).includes('"refused"'));
+  assert.equal(metaOf(n, 'paused'), '1');
+  await resumed(n);
+  assert.equal(metaOf(n, 'paused'), '0');
+});

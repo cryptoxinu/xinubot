@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { MailTarget } from '@xinu/proto';
 import { decodedWords, peopleIn } from '../../src/connectors/mail/headers.ts';
 import { linesOf, unpacked } from '../../src/connectors/mail/imap/parts.ts';
 import {
   type Letter,
+  bytesOut,
   codedLine,
   messageIdOf,
   onTheLine,
@@ -52,6 +54,36 @@ test('mail.large_files: a file of many megabytes goes along, and one sign that m
   assert.equal(onTheLine(text).length, raw.length);
   for (const odd of ['\u010d', '\r', '\n', '\0', '\x7f', '\n\r'])
     assert.throws(() => onTheLine(`${text}${odd}a`), /not all of this is plain letters/, JSON.stringify(odd));
+});
+
+test('mail.size: how large a mail will be is known before a file is read, and never said to be less', () => {
+  const to = Array.from({ length: 40 }, (_, i) => `reader-${i}@firm.example`);
+  const texts = ['', TEXT, '契約書'.repeat(5000)];
+  const names = ['a.txt', `${'契約書'.repeat(83)}.pdf`, `${'plan '.repeat(50)}.pdf`];
+  const references = Array.from({ length: 90 }, (_, i) => `${'r'.repeat(60)}${i}@x.example`);
+  for (const text of texts)
+    for (const sizes of [[], [0], [1], [57], [58, 1000], [300_000, 7, 100_001]]) {
+      const files = sizes.map((size, i) => ({
+        ...{ name: names[i] ?? '', mediaType: 'application/pdf', data: Buffer.alloc(size, 'a') },
+      }));
+      const more = {
+        to,
+        bcc: ['ann@firm.example'],
+        subject: '契約書'.repeat(300),
+        text: Buffer.from(text),
+        files,
+      };
+      const from = { address: 'sam@firm.example', name: 'Sam Döe '.repeat(20).trim() };
+      const answers = { id: 'last@x.example', references };
+      const size = writtenOut(letter({ ...more, from, answers }), { isMarked: true }).length;
+      const target = {
+        ...{ channel: 'mail', account: 'acc_1', to, cc: [], bcc: more.bcc, subject: more.subject },
+        attachments: files.map((f) => ({ name: f.name, sha256: '', size: f.data.length })),
+      } as unknown as MailTarget;
+      const most = bytesOut(target, Buffer.from(text));
+      assert.ok(most >= size, `${most} is less than ${size}`);
+      assert.ok(most - size < 16 * 1024 * (1 + files.length), `${most} is far more than ${size}`);
+    }
 });
 
 test('mail.frozen_bytes: files go along unchanged, each under its own name', () => {

@@ -27,6 +27,7 @@ import { XinuError, diskError } from '../errors.ts';
 import { readCopy } from '../ledger/copy.ts';
 import { newestSchema, shippedMigrations } from '../store/migrate.ts';
 import { HELD, copyFolder } from '../update/folders.ts';
+import { isNewer as isNewerThan } from '../update/versions.ts';
 import type { Found, LostFile, RestoreFiles } from './journal.ts';
 
 /** The plain parts in `restore/staging/`. */
@@ -74,14 +75,17 @@ export async function fetchSet(o: {
   sample?: (blobs: BackupManifest['blobs']) => BackupManifest['blobs'];
   free?: () => Promise<number>;
   isTest?: true;
+  /** The version that restores. A test has none: it reads what this Mac has made itself. */
+  version?: string;
 }): Promise<void> {
-  const { place, worker, set, files } = o;
+  const { place, worker, set, files, version } = o;
   const parts = partsOf(files.staging);
   if (readSetName(set) === null) throw new XinuError('not_found', 'there is no such set');
   if (!(await place.to.stat()).present) throw trouble('destination_missing');
   if ((await place.checkFormat({ write: false })) === 'new')
     throw new XinuError('not_found', 'this folder holds no backup', { reason: 'no_backup' });
   const m = await manifestOf(place, set);
+  if (version !== undefined) files.madeBy(isNewerThan(m.appVersion, version) ? m.appVersion : null);
   // Before anything large is fetched for nothing.
   if (m.schemaVersion > newestSchema()) isNewer();
   const { claim } = await readHolder(place);

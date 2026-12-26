@@ -39,7 +39,8 @@ function check(r: Reader, { key, value }: ChangedItem, p: SwitchParts): void {
   const a = findRow(r, named.account);
   if (a?.kind !== 'mail') throw new XinuError('invalid_argument', 'there is no such mail account');
   // It is meant for one address. After another sign-in the one that is noted can be that of the person before.
-  if (notedFrom(a) !== null) return;
+  if (notedFrom(r, a) !== null) return;
+  if (a.state !== 'ok') throw new XinuError('conflict', 'sign in to this mail account first');
   // It is asked for after a sign-in. That can have failed, and an older version kept no word of when it was.
   p.read(a);
   throw new XinuError('conflict', 'the address of this mail account is not read yet. Try again in a moment');

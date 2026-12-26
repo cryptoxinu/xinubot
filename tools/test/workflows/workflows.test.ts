@@ -65,6 +65,7 @@ const cron = (...at: string[]): string =>
     .join('')}`;
 const NIGHTLY = '0 3 * * *';
 const WEEKLY = '30 4 * * 1';
+const MONTHLY = '20 5 3 * *';
 const env = (name: string, cond?: string): string =>
   `    environment: ${name}${cond === undefined ? '' : `\n    if: ${cond}`}`;
 const MAIN = "github.ref == 'refs/heads/main'";
@@ -74,6 +75,7 @@ const good: [string, string, Parts][] = [
   ['the base', 'ci.yml', {}],
   ['a local action', 'ci.yml', { steps: '\n      - uses: ./.github/actions/setup' }],
   ['a nightly schedule', 'evals.yml', { on: cron(NIGHTLY) }],
+  ['a monthly look at what ages', 'upkeep.yml', { on: cron(MONTHLY) }],
   ['a secret in live on main', 'live.yml', { on: MANUAL, job: env('live', MAIN), steps: SECRET }],
   [
     'a secret in testflight on main',
@@ -136,6 +138,9 @@ const bad: [string, string, Parts, string][] = [
       'schedule-not-allowed',
     ],
   ),
+  ['a nightly look at what ages', 'upkeep.yml', { on: cron(NIGHTLY) }, 'schedule-not-allowed'],
+  ['two looks a month', 'upkeep.yml', { on: cron(MONTHLY, '0 5 9 * *') }, 'schedule-not-allowed'],
+  ['a monthly schedule', 'evals.yml', { on: cron(MONTHLY) }, 'schedule-not-allowed'],
   ['two nightly schedules', 'evals.yml', { on: cron(NIGHTLY, '0 5 * * *') }, 'schedule-not-allowed'],
   ['an hourly schedule', 'evals.yml', { on: cron('0 * * * *') }, 'schedule-not-allowed'],
   ['a weekly schedule without its job', 'evals.yml', { on: cron(NIGHTLY, WEEKLY) }, 'schedule-not-allowed'],
@@ -604,12 +609,12 @@ test(
     };
     assert.deepEqual(jobs.static.outputs, { passed: '${{ steps.passed.outputs.passed }}' });
     assert.equal(said(last(jobs.static), {}).output, 'passed=yes\n');
-    const eight = Array.from({ length: 8 }, (_, i) => `part_${String(i + 1)}`);
+    const ten = Array.from({ length: 10 }, (_, i) => `part_${String(i + 1)}`);
     assert.deepEqual(
       jobs.test.outputs,
-      Object.fromEntries(eight.map((n) => [n, `\${{ steps.passed.outputs.${n} }}`])),
+      Object.fromEntries(ten.map((n) => [n, `\${{ steps.passed.outputs.${n} }}`])),
     );
-    assert.equal(said(last(jobs.test), { PART: '3/8' }).output, 'part_3=3/8\n');
+    assert.equal(said(last(jobs.test), { PART: '10/10' }).output, 'part_10=10/10\n');
 
     assert.deepEqual(jobs.linux.needs, ['changes', 'static', 'test']);
     assert.deepEqual(jobs.linux.outputs, { passed: '${{ steps.count.outputs.passed }}' });
@@ -617,15 +622,15 @@ test(
     assert.equal(count?.id, 'count');
     assert.deepEqual(count.env, {
       STATIC: '${{ needs.static.outputs.passed }}',
-      TESTS: eight.map((n) => `\${{ needs.test.outputs.${n} }}`).join(' '),
+      TESTS: ten.map((n) => `\${{ needs.test.outputs.${n} }}`).join(' '),
     });
     const passed = (STATIC: string, parts: readonly string[]): boolean => {
-      const TESTS = eight.map((_, i) => parts[i] ?? '').join(' ');
+      const TESTS = ten.map((_, i) => parts[i] ?? '').join(' ');
       const { status, output } = said(count.run ?? '', { STATIC, TESTS });
       assert.equal(output.includes('passed=yes'), status === 0, output);
       return status === 0;
     };
-    for (const many of [4, 8]) {
+    for (const many of [8, 10]) {
       const parts = Array.from({ length: many }, (_, i) => `${String(i + 1)}/${String(many)}`);
       assert.equal(passed('yes', parts), true, `all ${String(many)}`);
       assert.equal(passed('', parts), false, 'static is red');
@@ -855,7 +860,7 @@ test(
       }
     }
     assert.deepEqual(several, [
-      ...['ci.yml/static', 'ci.yml/supply'],
+      ...['ci.yml/static', 'ci.yml/supply', 'ci.yml/relay'],
       ...['lane.yml/static', 'lane.yml/host', 'lane.yml/shared', 'lane.yml/phone', 'lane.yml/mac_client'],
       ...['mac.yml/host', 'mac.yml/phone', 'mac.yml/shared', 'mac.yml/pictures'],
       ...['mac.yml/mac_client', 'mac.yml/daemon'],
@@ -944,7 +949,7 @@ test('workflows.checks: what only a Mac can answer has a step on one', () => {
 });
 
 test(
-  'workflows.parts: every test file is in one part, and only what the desk joins takes eight machines',
+  'workflows.parts: every test file is in one part, and what the desk joins takes the most machines',
   { skip: NO_LANE_FILE },
   () => {
     const partsOf = (file: string): unknown =>
@@ -960,7 +965,7 @@ test(
     const lists = [desk, others].map((list) => JSON.parse(list) as string[]);
     assert.deepEqual(
       lists.map((list) => list.length),
-      [8, 4],
+      [10, 8],
     );
     const files = selectTests(ROOT, {});
     for (const list of [...lists, partsOf('ci.yml') as string[]])

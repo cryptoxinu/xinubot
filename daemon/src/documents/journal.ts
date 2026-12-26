@@ -20,6 +20,8 @@ export interface OnlineEdit {
   canUndo: boolean;
   /** What did not hold what was written, when it was read again. */
   notWritten?: string[];
+  /** Not all of it is as it was to be: the service has said so, or it has hit something else. */
+  isPart?: boolean;
   /** The edit that it takes back. */
   undoes?: string;
   /** Of a changed copy: the new file, with its id where the service gives that before the bytes go out. */
@@ -137,6 +139,25 @@ export class EditJournal {
   /** It has hit something else than it was meant for, so what it knows of the rows before is not what was there. */
   cannotUndo(id: string): void {
     this.#online(id, '$.canUndo', false);
+  }
+  /** A part of it was not done, whatever a look says of the rest. */
+  inPart(id: string): void {
+    this.#online(id, '$.isPart', true);
+  }
+  /** What is known of the undos of this edit that went out before, when none of them has ended it. */
+  triedToUndo(id: string, threadId: string): 'in_part' | 'unknown' | undefined {
+    const rows = this.#p.store().readTx((r) =>
+      r
+        .prepare(
+          `SELECT json_extract(online, '$.isPart') IS 1 OR json_extract(online, '$.notWritten') IS NOT NULL AS part
+             FROM doc_edits
+             WHERE thread_id = ? AND json_extract(online, '$.undoes') = ?
+               AND json_extract(online, '$.sentAt') IS NOT NULL`,
+        )
+        .all([threadId, id]),
+    );
+    if (rows.length === 0) return undefined;
+    return rows.some((r) => r['part'] === 1) ? 'in_part' : 'unknown';
   }
   /** It was seen at the service, all of it but these. */
   seen(id: string, notWritten: readonly string[]): void {

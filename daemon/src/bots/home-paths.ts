@@ -120,6 +120,18 @@ function namesOf(path: string): [string, { name: string; isFile: boolean }][] {
   });
 }
 
+/** Gives a path the letters in which these write its folders, and the file itself, where they have them. */
+export function inLettersOf(there: Iterable<string>): (path: string) => string {
+  const names = new Map<string, string>();
+  for (const path of there)
+    for (const [key, { name }] of namesOf(path)) if (!names.has(key)) names.set(key, name);
+  return (path) =>
+    path.split('/').reduce((folder, part) => {
+      const name = folder === '' ? part : `${folder}/${part}`;
+      return names.get(foldedName(name)) ?? name;
+    }, '');
+}
+
 /** The folder that holds them all, or the one file. */
 export function commonPath(paths: readonly string[]): string {
   const [first = '', ...rest] = paths;

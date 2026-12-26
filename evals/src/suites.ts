@@ -18,6 +18,7 @@ export const JOURNEYS: readonly Journey[] = [
   {
     ...{ id: 'S1', title: 'Investor follow-up in the corporate voice', owner: 'L24', phase: 3 },
     needsTools: ['draft_message', 'mail.archive', 'tracker', 'calendar'],
+    whole: true,
   },
   // The draft differs from the profile of S1, the text asks, and words handed over from a Work thread add no prompt.
   {
@@ -82,7 +83,8 @@ export const JOURNEYS: readonly Journey[] = [
 
 /** A suite and the files that hold its tests, from the root. Lanes that built one keep it where it is. */
 export const SUITES: Readonly<Record<string, readonly string[]>> = {
-  composition: ['evals/test/composition/*.test.ts'],
+  // The second one opens a real Chrome, and this suite is the one that a Mac runs.
+  composition: ['evals/test/composition/*.test.ts', 'evals/test/journey-s6/*.chrome.test.ts'],
   prefix: [
     'evals/test/prefix/*.test.ts',
     'daemon/test/prompt/prefix.test.ts',

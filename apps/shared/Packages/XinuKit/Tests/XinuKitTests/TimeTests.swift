@@ -13,7 +13,10 @@ import XinuProtocol
 
   /// The limit of the design, for a Mac or a phone of the owner's. A borrowed machine says nothing about it, so it runs
   /// only when it is asked for: `XINU_MEASURE_KIT=1 swift test --filter isLaidOutInATenthOfASecond`.
-  @Test(.enabled(if: isMeasured), arguments: Drawn.all)
+  @Test(
+    .enabled(
+      if: isMeasured, "a borrowed Mac says nothing; runs by hand: XINU_MEASURE_KIT=1 swift test"),
+    arguments: Drawn.all)
   func isLaidOutInATenthOfASecond(view: Drawn) {
     _ = size(of: view.drawn(.page), width: 353)
     let spots = Size.target == Size.touch ? [Spot.card, .page] : Spot.allCases
@@ -29,7 +32,10 @@ import XinuProtocol
 
   #if os(macOS)
     /// One letter into a field beside a table of 200 rows by 10 columns, until the window stands again.
-    @Test(.enabled(if: isMeasured)) func aLetterIsDrawnWithinAFrame() throws {
+    @Test(
+      .enabled(
+        if: isMeasured, "a borrowed Mac says nothing; runs by hand: XINU_MEASURE_KIT=1 swift test"))
+    func aLetterIsDrawnWithinAFrame() throws {
       let letter = try letter(rows: 200)
       print("a letter | \((letter * 10).rounded() / 10) ms")
       #expect(letter < 16)
@@ -58,7 +64,10 @@ import XinuProtocol
     }
 
     /// Only what is near the screen of a long page is laid out.
-    @Test(.enabled(if: isMeasured), arguments: Rows.allCases)
+    @Test(
+      .enabled(
+        if: isMeasured, "a borrowed Mac says nothing; runs by hand: XINU_MEASURE_KIT=1 swift test"),
+      arguments: Rows.allCases)
     func twoHundredRowsOpenAtOnce(kind: Rows) {
       let page = { (rows: Int) in
         ScrollView { Self.page(kind, rows: rows, isPicture: false) }.frame(height: 900)

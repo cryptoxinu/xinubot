@@ -3,11 +3,13 @@ import { type TestContext, test } from 'node:test';
 import type { DraftCard } from '@xinu/proto';
 import { EffectNotApplied, epochChanged } from '../../src/engine/module.ts';
 import { LeaseLost } from '../../src/engine/types.ts';
-import { Quoted, XinuError, errorFields } from '../../src/errors.ts';
+import { Quoted, XinuError, errorFields, withMore } from '../../src/errors.ts';
+import { unread } from '../../src/runtime/input.ts';
+import { readOnce } from '../../src/tools/files/reading.ts';
 import { resultsFor } from '../../src/runtime/results.ts';
 import type { StoredStep } from '../../src/runtime/context.ts';
 import { provably } from '../../src/tools/files/parts.ts';
-import type { Tool, ToolResult } from '../../src/tools/types.ts';
+import type { Tool, ToolContext, ToolResult } from '../../src/tools/types.ts';
 import { atWork, draftSend, rest, until } from '../support/engine-start.ts';
 import { decision } from '../support/fake-gate.ts';
 import { fakeModule } from '../support/fake-start.ts';
@@ -83,6 +85,8 @@ test('executor.outcome: an error that quotes a file is told as text of that file
     ['read', fails('tool_failed')],
     // As the tools for files say it: with the word that nothing was done.
     ['internal_write', () => provably({ key: 'act_1' }, fails('not_found'))],
+    // And a read that the owner had to allow.
+    ['read', () => readOnce({ key: 'act_1' } as ToolContext, fails('not_found'))],
   ] as const) {
     const { result, w, state } = await approved(t, effect, does);
     assert.equal(state, 'failed');
@@ -94,6 +98,11 @@ test('executor.outcome: an error that quotes a file is told as text of that file
     await w.end();
   }
   assert.deepEqual(errorFields(quotes('not_found')), { error: 'not_found' });
+  // Whoever adds to such an error hands on whose words they are.
+  const more = withMore(quotes('not_found'), { applied: false });
+  assert.ok(more instanceof Quoted && more.labels?.private === true);
+  assert.deepEqual(more.details, { applied: false });
+  assert.ok(!(withMore(new XinuError('not_found', 'nothing there'), {}) instanceof Quoted));
 });
 
 test('executor.outcome: the reason why nobody knows stands in the row, for whoever reads that later', async (t) => {
@@ -583,6 +592,56 @@ test('executor.under_way: a run that goes on after a crash looks first, and is t
     assert.deepEqual(states(x), [state]);
     await w.end();
   }
+});
+
+test('executor.found: a look-up that lasts longer than the run waits for it is told to the run, and after that by a card', async (t) => {
+  const sleeper = { effect: 'external_effect', timeoutMs: 300_000 } as const;
+  for (const [mode, says, code, text] of [
+    [
+      'applied',
+      /of which its result was not known yet, is over: done: read_back/,
+      'outcome_done',
+      /done after all/,
+    ],
+    ['in_part', /is over: only a part of it is there/, 'outcome_not_done', /Only a part of this was done/],
+    ['not_applied', /is over: .*it was not done/, 'outcome_not_done', /This was not done/],
+  ] as const)
+    for (const when of ['at work', 'over', 'stopped before it read that'] as const) {
+      const found = Promise.withResolvers<typeof mode>();
+      const x = await toolStart(t, [fakeTool('desk', { go: sleeper }, { lookup: () => found.promise })]);
+      const w = await atWork(x);
+      await x.call(w.ctx, 'desk', { op: 'go' });
+      const id = x.store.readTx((r) => String(r.prepare('SELECT id FROM actions').get()?.['id']));
+      x.approve(id);
+      x.tx((tx) => tx.prepare("UPDATE actions SET state = 'unconfirmed', state_reason = 'crash'").run([]));
+      const going = x.executor.resume({ ...w.ctx, resumed: { ref: '', by: 'crash' } });
+      await rest();
+      await x.clock.advance(61_000);
+      const [mine] = await going;
+      assert.match(textIn(mine?.result ?? words('')), LOOKED_UP);
+      if (when === 'over') await w.end();
+      found.resolve(mode);
+      await until('it is known', () => states(x)[0] !== 'unconfirmed');
+      const label = `${mode}, ${when}`;
+      const codes = (): unknown[] => x.cards('notice').map((c) => c.body['code']);
+      if (when !== 'over') {
+        assert.deepEqual(codes(), [], label);
+        const news = x.store.readTx((r) => unread(r, x.run(w.run.id), undefined));
+        assert.match(JSON.stringify(news.at(-1)?.parts), says, label);
+      }
+      if (when === 'at work') {
+        w.ctx.commit((tx) => void w.ctx.takeInputs(tx));
+        await w.end();
+        assert.deepEqual(codes(), [], label);
+        continue;
+      }
+      if (when === 'stopped before it read that') {
+        x.e.cancel(w.run.id, DEVICE);
+        await w.end();
+      }
+      assert.deepEqual(codes(), [code], label);
+      assert.match(JSON.stringify(x.cards('notice')[0]?.body), text);
+    }
 });
 
 const TO = {

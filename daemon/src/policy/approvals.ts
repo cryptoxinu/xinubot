@@ -9,8 +9,8 @@ import type { idMaker } from '../ids.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { askedBy, placeOf, wordsFor } from './card-words.ts';
-import { findAccount, sameJson } from './case.ts';
-import { type Copy, type SendId, earlierCopies } from './duplicates.ts';
+import { findAccount, omit, sameJson, sendTargetOf } from './case.ts';
+import { type Copy, type SendId, earlierCopies, olderCopy } from './duplicates.ts';
 import { floodOf, holdBehind, noteLimit } from './flood.ts';
 import { DISCLOSE, accountOf, bindingOf, longestGrant, toldServer, toolDigestOf } from './grants.ts';
 import { MAX_SHOWN_BYTES, shownText } from './judge.ts';
@@ -28,6 +28,8 @@ interface KeptOffer {
   choices: ApprovalOffer['choices'];
   covers: ApprovalOffer['covers'];
   earlier: string[];
+  /** The one of them that stands for many (`EarlierCopy.count`). No row has it. */
+  many?: EarlierCopy;
   grantId?: string;
   /** The sheet that "From now on" or "Change the number" signs, or the full one that can only be edited. */
   pendingId?: string;
@@ -52,7 +54,10 @@ export interface ApprovalParts {
 export const sendIdOf = (a: Action): SendId | null =>
   a.targetKey === undefined || a.textDigest === undefined
     ? null
-    : { targetKey: a.targetKey, textDigest: a.textDigest, intentId: a.intentId ?? '', actionId: a.id };
+    : {
+        ...{ targetKey: a.targetKey, textDigest: a.textDigest, intentId: a.intentId ?? '', actionId: a.id },
+        send: sendTargetOf(a.target),
+      };
 
 /** The only maker of `approval` cards (rule 12), and of what any surface may offer for an action. */
 export class Approvals {
@@ -140,8 +145,10 @@ export class Approvals {
     // One for telling a server covers that by itself, and nothing else.
     const covers = granting && toldServer(a) === null ? decision.covers : [];
     const offered = { choices, covers, earlier };
+    const many = copies.find((c) => c.count !== undefined);
     const kept: KeptOffer = {
       ...offered,
+      ...(many === undefined ? {} : { many: omit(many, 'rule') }),
       ...(isTask ? this.#grantOf(t, a, last, offered, now) : {}),
       ...(sheet === null ? {} : { pendingId: sheet.offer.pendingId }),
       ...(asked === undefined ? {} : { asked }),
@@ -266,11 +273,11 @@ function keptOffer(t: Reader, actionId: string): KeptOffer | null {
 export function offerOf(t: Reader, a: Action): ApprovalOffer | null {
   const kept = keptOffer(t, a.id);
   if (kept === null) return null;
-  const { choices, covers, earlier, grantId, notAfter, pendingId } = kept;
+  const { choices, covers, earlier, many, grantId, notAfter, pendingId } = kept;
   const { subject } = a.facts;
   const sheet = pendingId === undefined ? null : openFor(t, a.id);
   return {
-    ...{ choices, covers, earlier: earlier.map((id) => copyOf(t, id)) },
+    ...{ choices, covers, earlier: earlier.map((id) => (id === many?.id ? many : copyOf(t, id))) },
     ...(grantId === undefined || notAfter === undefined || subject === null
       ? {}
       : { grant: grantFor(t, a, subject, { grantId, notAfter }) }),
@@ -296,6 +303,9 @@ function grantFor(
 
 /** An action, a hand-off or a draft, as a card names it: where it went, unless its content was deleted since. */
 function copyOf(t: Reader, id: string): EarlierCopy {
+  // One that older data have brought back, as it was then.
+  const older = olderCopy(t, id);
+  if (older !== null) return older;
   const row =
     t
       .prepare(
@@ -308,10 +318,6 @@ function copyOf(t: Reader, id: string): EarlierCopy {
         `SELECT h.state, d.target, NULL AS facts, ifnull(h.ended_at, h.at) AS at
          FROM handoffs h LEFT JOIN drafts d ON d.id = h.draft_id WHERE h.id = ?`,
       )
-      .get([id]) ??
-    // One that older data have brought back: it may have gone since.
-    t
-      .prepare("SELECT 'expired' AS state, target, NULL AS facts, edited_at AS at FROM drafts WHERE id = ?")
       .get([id]);
   const [target, facts] = [row?.['target'], row?.['facts']];
   const to = typeof target === 'string' ? placeOf(target, typeof facts === 'string' ? facts : null) : null;

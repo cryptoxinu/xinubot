@@ -33,7 +33,7 @@ import { ArchiveNotices, MAIL_ARCHIVED } from './change/notice.ts';
 import { GmailChanger, GraphChanger } from './change/web.ts';
 import { MailClient } from './client.ts';
 import { MailCodes } from './codes.ts';
-import { mailDescriptors, readAddress } from './descriptors.ts';
+import { mailDescriptors } from './descriptors.ts';
 import { GMAIL, Gmail } from './gmail.ts';
 import { GRAPH, Graph } from './graph.ts';
 import { Imap } from './imap/index.ts';
@@ -48,6 +48,7 @@ import { MailSource } from './source.ts';
 import { registerMailSwitches } from './switches.ts';
 import { mailSamples, mailTargets, mailThreads, peopleWrittenTo } from './voices.ts';
 import { WAITING_GATE, WaitingMail, threadOfRef } from './waiting.ts';
+import { readAddress } from './whose.ts';
 
 /** What this part gives to others. */
 export interface MailPort {

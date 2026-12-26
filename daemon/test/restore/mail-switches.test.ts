@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { SendTarget } from '@xinu/proto';
+import { rowOf, signInOf } from '../../src/connections/rows.ts';
 import { isOn } from '../../src/connectors/mail/switches.ts';
 import type { Automation, Trigger } from '../../src/scheduler/automation.ts';
 import { findSource } from '../../src/scheduler/triggers/port.ts';
@@ -20,9 +21,12 @@ test('restore.mail_switches: on the new Mac no mail goes out and none starts wor
   let was: boolean[] = [];
   const used = await usedDaemon(t, {
     async before(d) {
-      const address = { address: ADDRESS, ownAddresses: [ADDRESS], name: 'Sam', readUnder: 1 };
+      const address = { address: ADDRESS, ownAddresses: [ADDRESS], name: 'Sam' };
       const row = { backend: 'imap', use: 'read', pollSeconds: 60, ...address };
       insert(d.store, 'accounts', [accountRow(ACCOUNT.mail, 'mail', row)]);
+      const readUnder = d.store.readTx((r) => signInOf(r, rowOf(r, ACCOUNT.mail)));
+      const note = "UPDATE accounts SET config = json_set(config, '$.readUnder', ?) WHERE id = ?";
+      d.store.tx((tx) => tx.prepare(note).run([readUnder, ACCOUNT.mail]));
       for (const of of SWITCHES) await switchMail(d, ACCOUNT.mail, of);
       was = both(d);
     },

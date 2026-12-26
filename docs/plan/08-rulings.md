@@ -2181,7 +2181,8 @@ arrives as an attachment, code writes entries for memory search: the file first,
 and the thread of the reference it came from, and is found only where that reference may be read: equal bytes in two
 spaces or in a private thread are two references. Entries are never recalled by themselves, and nothing is read
 while idle. A run that may not open a file of its space, such as a guest who was not given it (1182), finds nothing of
-its entries either, and they are not counted for it (1203).
+its entries either, and they are not counted for it (1203). For a guest the default is no: it has the files of its own
+talks and those that it was given, and no other, whichever way that one came to somebody else (1223).
 
 **R-174. An errand starts with the owner and types only what the owner gave.** The instruction comes from the
 owner's device before any page is read. An address from a search hit, a mail or a page is a proposal, shown as one,
@@ -7403,6 +7404,7 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
 12. **A way back that returns the older data loses nothing of the newer.** The database, the files, `home/` and each held folder
     go whole to `previous/aside/<id>/`, and stay until the owner deletes them on the page. No time, no update and no purge
     does that. A purge marks them, and a notice says that they may still hold what was removed. They are not in a backup.
+    What this user of the Mac may not delete of one stays on the page and is named in a notice. All else in it goes.
     **What the owner changed by hand in `home/` and has not answered waits for their answer again,** also what nobody had looked
     at yet: `home/` is looked at before the copy is made, and the copy takes such changes along. After the way back they stand
     beside the history as a commit made by hand, so the next look asks. No file is written over. Where the older data has other
@@ -7410,11 +7412,18 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
     A file of `home/rules/` is in no history. The one with an edit comes along when the older data has the rules that it was
     made on; otherwise it stays aside and the one of before is laid there, as the file would bring newer rules along. A
     notice names the files, those that cannot be used, and what the owner made with git there, and says where it lies.
+    By then the databases have changed places, so nothing in the `home/` of the newer data may hold up the way back: a file
+    or a folder that cannot be opened is named with those that cannot be used, a history that cannot be read makes the
+    notice say that there may be more, and everything else is still asked about. Only a full disk stops it, as room comes
+    back. A name that differs from one of the older data in its letters alone is that file. Where the text that an edit was
+    made on is damaged, the whole edited text is asked for. A `home/` that is closed to its own user is opened before it goes
+    aside, as macOS moves no such folder. One that belongs to another user of the Mac still stops it until it is given back.
 13. **The page counts.** Before the owner signs a way back it says how much came since the copy, and afterwards how much lies
     aside. What the older build cannot count in a newer database is left out, never shown as none. **What was sent after the
     copy did go out, and the older data cannot know of it.** So the notice after the way back says how many mails and
     messages went, with the day and with those of which it is not certain, and to look in what was sent before anything is
-    sent again. It names nobody and nothing of what was in them. Where the newer data cannot be read, it says that alone.
+    sent again. It names nobody and nothing of what was in them. Where the newer data cannot be read, or has a state that
+    this build does not know, it says that alone.
     `daemon/src/update/went.ts` counts.
 
 14. **What the owner took away after the copy was made is taken away again.** `daemon/src/update/taken.ts` finds it by ids,
@@ -7422,8 +7431,19 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
     then goes for good (R-545). A part on trial that was switched off since is off again, for all bots or for the one, and
     when that cannot be read every part on trial is off, as one tap brings it back. An automation that was switched off,
     removed or paused since, or held as the work of a strange device, stays off or held, also after the signature that lets
-    the automations go on. The part that owns the kind does it, and is asked each hour until it is done, as a device
-    can be out of reach. What could not be read in the newer data is said in the notice.
+    the automations go on. A bot that was put away since is put away again. If it is the first bot of the older data it
+    works, as there has to be one, and a notice says so. **What works by itself comes first:** parts, bots and automations,
+    then the house and the vault. While something of the first three is not done, "Resume" is refused with the reason
+    `update_settles`, and it is tried each minute. The refusal says which of the three it is and what helps, such as room on
+    the disk, and after 10 minutes a notice says it once, which goes when it is done. It names no bot and no automation, as
+    these may belong to another space. It is refused in the same way while the older build runs and has not read yet that a
+    way back was taken, as nobody knows then what there is to put to rest. Putting a bot away again needs no free room, as
+    removing one does not: an update asks for less of it than an edit in `home/`. **The pause after a way back ends by the
+    owner's "Resume" alone.** It has a mark of its own, so a later update, good or not, leaves it as it is. The part that
+    owns the kind does it. The house and the vault hold nothing up, not
+    even the next try, and are asked each hour, as a device can be out of reach. The newer build writes the list once more
+    when it ends, so what the owner takes away between their signature and that moment is on it. What could not be read in
+    the newer data is said in the notice.
 15. **A way back that costs the owner data is the last step, never the first.** Where the build before cannot read the data of
     now, a build that was good stays, says what is wrong (point 3) and is started as usual again after 10 minutes. It gives way
     only when that has failed too. While the one before then waits for the owner's word, the page offers "Try [version] again"
@@ -8310,7 +8330,7 @@ provenance. It could not:
 3. What the permission would save is one Face ID for each repair, which can be given from anywhere.
 4. So the tap stays (SEC-131, SEC-291), and what was a burden about it goes: the owner signs when it suits, with "Tonight",
    and the Mac installs in a quiet hour within the 24 hours of R-542, point 7. A release that waits is one quiet line,
-   never repeated. A repair of a fault in safety may send one push, once.
+   never repeated. A repair of a fault in safety may send one push, once, and is looked for each day, not each week.
 
 **R-569. A try-out cannot send, because it has no way out.** Before a change reaches the real bots it can be tried beside
 them, on made-up data by whoever builds it (L95a), and later on a copy of the owner's data at the host (L95d).
@@ -8387,12 +8407,15 @@ installation's account is none of these, so Xinu Host cannot do it, wherever the
    of the account. What is doubled or unreadable stops it. The secret goes last, when the volume is seen to be gone. A volume that
    is not on this Mac any more is named with what its secret is worth, and the rest goes after the owner's yes. Timetables and mail
    of the account belong to its name and lie outside of its home folder; they go too, so the next account of that name gets none.
+   So does the folder below `/private/var/folders` that macOS made for its temporary files, found by the number of the account
+   once nobody has that number any more.
 6. The account is outside of the group `staff`. Before the app is installed the setup stops when the account could enter the home
    folder of another user or sign in by SSH. It changes neither by itself. The folder `Public` that macOS offers on the network
    for every new user is not offered for this one, and the group that macOS makes for it goes too.
    **The setup looks at all that can stop it before the first password**, and tells all of it at once. Then it says which passwords
-   come and in which order. macOS gives an account the right to unlock the disk only for the password of somebody who has it, so
-   the setup makes the account first and asks for that right in a step of its own.
+   come and in which order, and that list is true: sudo first forgets what was typed a moment ago. macOS gives an account the
+   right to unlock the disk only for the password of somebody who has it, so the setup makes the account first and asks for that
+   right in a step of its own.
 7. **Tried and not built:** the secret in the Keychain of Xinu Host, which hands it to a job of root at a socket that only the
    account can reach. The spike opened the volume that way. It needs the same job of root, and gains only that the volume stays
    closed until the account signs in; a lost Keychain item would leave the data in the backup alone. It stays described in
@@ -8659,8 +8682,8 @@ it is meant.
 2. **What a run may see decides.** Chats are searched only for the bot that had them (R-140), and a run that another bot
    asked for sees none. A document that another bot of the space has read is found through the memory, by its own rules
    (R-173). A folder of another space inside an open one is a closed place, and its files are not counted either. For a
-   file of a chat the search asks the same right as the tools that open it (`heldFile`), so a guest finds none that it
-   was not given (1203).
+   file of a chat the search asks the same right as the tools that open it (`heldFile`), so a guest finds none but its
+   own and those that it was given (1203, 1223).
 3. **A service is asked up to four small questions.** All words with the days and the person; when nothing came, the same
    without them; then its two longest words, each alone. A service knows no "some of these words", and one question that
    finds nothing would leave the owner with nothing.
@@ -9084,7 +9107,12 @@ under another one. Adds to R-105 and R-601.
    without a limit of time. That holds after a way back to the copy from before an update as well, and for a draft that had no
    yes in the older data: it names itself, or the new one with the same words to the same people, as an earlier copy
    (`earlier`, by the id of the draft, `dup.unresolved`), the owner's signature has to name it (`despite`), and no permission
-   covers it. What the card said of a try from before the restore goes, and a later one that fails says "This time it was not sent". A mail server that has the whole mail and says anything but "never" (5yz) leaves it open too.
+   covers it. What such a draft was (its two keys, the time and to whom) is written down for good in that moment
+   (`drafts.context.was`), once for each restore that found it as another message, and only a purge of the draft ends it. So the
+   first message still asks when the draft has other words, another signature block or another reader by now, or was sent as
+   something else. A yes counts for the very message that had it: one to Dana says nothing of the same words to Kim
+   (`dup.other_target`). A draft that had expired in the older data says all this on its card at once. What the card said of a
+   try from before the restore goes, and a later one that fails says "This time it was not sent". A mail server that has the whole mail and says anything but "never" (5yz) leaves it open too.
 6. **Answers at another address, in a new mail.** R-601 holds for every address in `Reply-To` and every reader of the draft,
    and also for a new mail: a bot does not write to an address that a mail it read in this talk asked its answers to, unless
    the owner named it, has it on the card, or knows somebody with it. The owner's word counts from a device that is theirs, and
@@ -9092,7 +9120,9 @@ under another one. Adds to R-105 and R-601.
    a long one is searched whole. When that cannot be looked up, nobody writes a new mail: not when a result or its whole text is
    lost or broken, and not when more was read than is looked through. Only what was purged on purpose counts as nothing. A sign
    at the beginning of an address, as in `~sam@`, is a part of it unless the same sign closes it behind. Two addresses are the same by one
-   rule everywhere (`voices/addresses.ts`).
+   rule everywhere (`connectors/shared/mail-address.ts`), also in the key by which an earlier copy is found; keys that are
+   stored in the older form go on to count. When the whole text of a long result was purged, the two ends that are still in the
+   talk are looked through, and an address in facts that were cut counts.
 7. **Mail leaves, and starts work, only once the owner has switched that on.** Both are off for each account until the owner signs
    the setting for it (`mail:<account id>:sends`, `mail:<account id>:starts_work`), whatever the service allows and whatever
    the app shows. Sending is asked for in prepare, right before the dispatch, in the very transaction that dispatches, and once
@@ -9100,19 +9130,30 @@ under another one. Adds to R-105 and R-601.
    does not go either. From that byte on the rules for a receipt and for "not known" hold, whatever is switched. Work by new mail is asked for when an automation is saved, at each look and right
    before the work begins; mail that comes while it is off never starts any. The place in the mailbox and all that was found
    belong to one switching on, so this holds as well when it goes off and on again between two looks, over a restart, and while
-   the service is still being asked. A restore ends both. What was dispatched can
+   the service is still being asked. Mail that came in while it was off is no news later either, when somebody moves it: what
+   counts is when it came in. A restore ends both. What was dispatched can
    still be looked up, and reading, drafting and the morning card ask for neither. An automation that is there already says
    in its own row that it waits, and nobody is told of it in another way.
 8. **Another person or another address ends both settings.** The owner signed them for one mailbox, and the text they sign names
    its address. When after a sign-in nobody can tell that it is the same person, or the same person has another address there,
    both end without a signature as in a restore, and a card says so (`mail_switched_off`). Neither can be switched on before the
    address was read under the present sign-in (`conflict`; asking for it has it read again), and no sheet names an address from
-   an earlier one. Switching off always works.
+   an earlier one. An address belongs to one sign-in, not to a person: what a service says to the sign-in before counts for
+   nothing, however late it comes, and after each sign-in new mail starts nothing before the address was read again. Whoever
+   finds the other address out ends both settings, also prepare and the send itself. A new name alone ends nothing. Switching off always works.
 9. **Only signs that a mail can carry become bytes.** A check on letters and a conversion that then changes them made a line of
    a mail out of the id of a stranger's mail. An id with anything but printable ASCII is left out, and a finished mail or a line
    for a mail server with anything else in it goes nowhere.
+10. **What cannot go is said before the yes.** Microsoft takes 4 MB of a mail that is coded twice, so a little over 2 MB of files,
+   and Google 35 MB. Prepare reckons the size from the target and the text, never too small, and answers `too_large`; the card
+   says so (`canSend`). Taking out a file, or any other edit, has it asked again.
+11. **More earlier copies than one yes can name.** `despite` holds 100 names at most. The 99 newest stand by themselves, and all
+   older ones behind one name made of all their ids, with how many they are (`EarlierCopy.count`). One more or one less is another
+   name, so a yes is for just those that were counted. The signed body is as it was.
+12. **The name of a file shows what the file is.** Four or more blanks in a row become one, whatever sign makes them, and a name that
+   is too long loses its middle and never its ending. Subjects and names that a service has read already are not read a second time.
 
-*Tests:* `mail.sending_off`, `mail.starts_off`, `mail.switch`, `mail.switches`, `trigger.mail_holds`, `mail.from_on_card`, `mail.from_changed`, `mail.other_account`, `mail.as_shown`, `mail.injection_send`, `prepare.same_account`,
+*Tests:* `outbound.was`, `duplicate.address_forms`, `duplicate.many`, `mail.whose_answer`, `mail.too_large`, `mail.size`, `headers.file_name`, `headers.given`, `mail.sending_off`, `mail.starts_off`, `mail.switch`, `mail.switches`, `trigger.mail_holds`, `mail.from_on_card`, `mail.from_changed`, `mail.other_account`, `mail.as_shown`, `mail.injection_send`, `prepare.same_account`,
 `outbound.restored`, `voice.answers_elsewhere`, `address_record.answers`, `mail.last_look`, `mail.switch_during_send`, `source.switched`, `mail.switches_unread`, `restore.mail_switches`, `mail.other_address`, `mail.answer_ids`, `prepare.exact_text`,
 `outbound.nameless_missed`, `source.positions`, `kept.older_mail`.
 

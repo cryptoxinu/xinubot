@@ -289,7 +289,7 @@ final class RestoreFlow {
         title: Stop.wayBack, line: "Its notes cannot be read. Xinu Bot tries again by itself.")
     case .underWay(let journal):
       // Without a reason of its own the daemon was given up, or never came so far.
-      guard let line = journal.error.map(RestoreTrouble.sentence) ?? stillness else { return nil }
+      guard let line = journal.trouble ?? stillness else { return nil }
       guard journal.isRestore else {
         return Stop(title: Stop.wayBack, line: line)
       }
