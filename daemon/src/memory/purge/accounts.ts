@@ -41,7 +41,7 @@ const CAME: Readonly<Record<string, string>> = {
     AND NOT EXISTS (SELECT 1 FROM json_each(h.labels, '$.privateSources') s, json_each(?1) a
       WHERE substr(s.value, 1, length(a.value)) = a.value)))`,
   ...{ telegram_messages: of('account_id'), cursors: of('account_id'), contacts_sent: of('account_id') },
-  ...{ drafts: of('account_id'), watches: of('account_id') },
+  ...{ drafts: of('account_id'), watches: of('account_id'), sheet_links: of('account_id') },
   // A sheet that waits, the addresses that an automation was given, and what set one off.
   ...{ mandate_drafts: NAMES, automations: NAMES, occurrences: NAMES },
   // The answer to the yes or no of the owner holds the whole suggestion.
@@ -67,6 +67,9 @@ const CAME: Readonly<Record<string, string>> = {
   events: `x.type = 'step.progress' AND x.payload ->> 'runId' IN ${READ}`,
   // What a task of the owner was given to work with there. What they taught in such a run is theirs, and stays.
   task_runs: `x.run_id IN ${READ}`,
+  // Who was joined to whom: the names and addresses of both stand in it, each with the card that it came from.
+  memory_audit: `x.op IN ('people_join', 'people_split') AND EXISTS (SELECT 1 FROM json_each(?1) a
+    WHERE instr(ifnull(x.before, '') || ifnull(x.after, ''), '"' || a.value || '/') > 0)`,
   audit_log: `x.kind = 'search' AND x.body ->> 'runId' IN ${READ}`,
 };
 /** Tables that name an account, or have labels, and keep nothing of it in words. */

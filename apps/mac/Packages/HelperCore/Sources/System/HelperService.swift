@@ -39,6 +39,8 @@ public final class HelperService: Sendable {
     /// Calls a new Mac there, and says where that one finds this Mac. Nil when nobody answers.
     public var dial: @Sendable (OfferedLink) async throws -> LinkPlace?
     public var signer: (any HostSigning)?
+    /// The network this Mac stands in, none, or that nobody can tell yet.
+    public var network: @Sendable () async -> NetworkSeen
 
     public init(
       state: StateBox, secrets: Secrets, mac: any MacFacts, sleep: any SleepBlocking,
@@ -51,7 +53,8 @@ public final class HelperService: Sendable {
       admit: @escaping @Sendable (LinkAdmitParams) async -> Void = { _ in },
       place: @escaping @Sendable () throws -> LinkPlace? = { nil },
       dial: @escaping @Sendable (OfferedLink) async throws -> LinkPlace? = { _ in nil },
-      signer: (any HostSigning)? = nil
+      signer: (any HostSigning)? = nil,
+      network: @escaping @Sendable () async -> NetworkSeen = { NetworkSeen() }
     ) {
       self.state = state
       self.secrets = secrets
@@ -73,6 +76,7 @@ public final class HelperService: Sendable {
       self.place = place
       self.dial = dial
       self.signer = signer
+      self.network = network
     }
   }
 
@@ -210,9 +214,10 @@ final class HelperSession: Sendable {
     }
     // The vault takes in what the owner gives from the first start, and so does the stage of a sign-in; the media tool reads
     // nothing but files that the daemon has already, and the work on files only what the daemon has put into the folder of
-    // a job, so there is no right that the owner could withhold.
+    // a job, so there is no right that the owner could withhold. The house has its own yes: which home it is.
     guard
-      ["cred", "docs", "media", "vault"].contains(namespace) || service.switches.isOn(namespace)
+      ["cred", "docs", "house", "media", "vault"].contains(namespace)
+        || service.switches.isOn(namespace)
     else {
       throw switchedOff(namespace)
     }
@@ -321,6 +326,7 @@ final class HelperSession: Sendable {
     case .systemLinkAdmit:
       await parts.admit(try fromJSON(LinkAdmitParams.self, params))
       return .object(["ok": .bool(true)])
+    case .systemNetworkMark: return try jsonValue(await parts.network())
     case .systemAlarmDevices:
       let list = try fromJSON(AlarmDevicesParams.self, params).devices
       try parts.state.change { $0.alarmDevices = list }

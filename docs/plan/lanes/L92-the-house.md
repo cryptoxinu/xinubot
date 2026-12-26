@@ -111,7 +111,7 @@ This part is for L92b to L92h. Their rules are right as they stand but for the t
 - **L92i.** The package `XinuRooms` (`RoomsModel`, `RoomsTile`, `RoomsPartSheet`, `RoomsAdd`); Rooms on the
   iPhone and the Mac with the strip on Home; the drawing of the card `house`; the screens for adding a device;
   every state of `smart-home.html`.
-- **L92j.** The helper's `system.network_mark`, `house.start`, `house.stop`, `house.state` and the child's row
+- **L92j.** The helper's `system.network_mark`, `house.start`, `house.stop` and the child's row
   and profile; Local Network; the mark and its sheet with the signed body `house_network`; listening on the real
   network; the refusal for a second installation; the first pairing in his house.
 - **L92b.** The runner `house` and the trigger `house` on L19; `checkRule`, `sentence`, `replay`, `overlaps`; the
@@ -193,9 +193,9 @@ function overlaps(r: HouseRule, others: Automation[]): Overlap[];
   `house_log` are registered with `Purger` by part and by the house.
 - **Events:** `house.changed`; ids only.
 - **Routes, card, tool, signed bodies, error codes:** as section 13.22 has them.
-- **Helper (L92j):** `system.network_mark`, `house.start`, `house.stop`, `house.state`. The helper starts the
-  child from the sealed manifest with its own responsibility kept, and hands each side one end of a socket pair.
-  In L92a the same four are the methods of `HelperPort`, on a fake.
+- **Helper (L92j):** `system.network_mark`, `house.start`, `house.stop`. The helper starts the child from the sealed
+  manifest with its own responsibility kept, on a connection that it makes to `run/house.sock` of `xinud`.
+  In L92a these are the methods of `HelperPort`, on a fake.
 - **Shared package, both apps (L92i):** `XinuRooms` with `RoomsModel`, `RoomsTile`, `RoomsPartSheet`, `RoomsAdd`.
   From L92b `RuleSentence` and `Presence`; from L92e the intents and the Swift reader of the command grammar.
 - **Modules** (R-101): `house` (L92a), not core; requires `policy`, `cards`, `purge`, `turnHandlers`; provides
@@ -489,7 +489,9 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
     `install_extension` and lists the requests in words made by code.
 70. **The interpreter** fills only typed slots, follows no redirect off the base, reads at most 256 KB, and for a
     device asks `LocalDialer` with that device's id.
-71. **The first act is his.** A paired described device shows "Try it" until one act of his was confirmed.
+71. **The first act is his.** A paired described device shows "Try it" until one act of his was confirmed. For an account
+    of a maker that act counts for all that the account has at that moment. What comes later is tried by itself. An act
+    that only the next look shows to be done counts too, when the thing was seen to be something else before (CHANGES 1222).
 72. **Unofficial.** A row marked `unofficial` is never taken by itself, and never for a lock, an alarm or a
     camera. The bot says one bubble in his language as R-467 has it ("Halden lets no other app in. I could sign
     in with your Halden account, but Halden may block that.") with "Leave it" as the main button and "Use my

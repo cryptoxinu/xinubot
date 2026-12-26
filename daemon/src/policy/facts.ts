@@ -5,6 +5,8 @@ export interface StoreAccess {
   access: 'only_owner' | 'shared' | 'unknown';
   /** Of the list of those who have access, not of the content. */
   version: string;
+  /** Who they are beside the owner, where the connector says it: of a calendar. */
+  readers?: string[];
 }
 
 /** What code states of an effect outside. It counts only for the operations in `free-list.ts`, never for a server's. */

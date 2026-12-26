@@ -16,6 +16,7 @@ import {
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { watchFaults } from '../../src/engine/fault.ts';
+import { Quoted } from '../../src/errors.ts';
 import { copyTree } from '../../src/tools/files/copy-tree.ts';
 import { keepCopy } from '../../src/tools/files/kept-places.ts';
 import { treeDigest } from '../../src/tools/files/tree.ts';
@@ -321,6 +322,9 @@ test('copy.pipe: a named pipe is refused before anything is copied', async (t) =
   execFileSync('mkfifo', [join(from, 'pipe')]);
   const began = performance.now();
   await assert.rejects(copyTree(from, to), /from\/pipe is a named pipe/);
+  // Who named it is not known. What was asked for by its own name tells nothing new.
+  await assert.rejects(copyTree(from, to), (e: Error) => e instanceof Quoted);
+  await assert.rejects(copyTree(join(from, 'pipe'), to), (e: Error) => !(e instanceof Quoted));
   assert.ok(performance.now() - began < 5_000);
   assert.equal(lstatSync(to, { throwIfNoEntry: false }), undefined);
 
@@ -335,6 +339,19 @@ test('copy.pipe: a named pipe is refused before anything is copied', async (t) =
     isFree(done);
     assert.match(words(done), /No copy is kept for Undo, because it holds a named pipe or a socket\./);
   });
+});
+
+test('quoted.trash: the name of a file that came into a folder meanwhile is told as text of others', async (t) => {
+  const x = await full(t);
+  x.put('papers/pack/a.txt', 'a');
+  t.after(() => watchFaults(null));
+  watchFaults((point) => {
+    if (point === 'kept_after_row') execFileSync('mkfifo', [x.path('pack/obey-me')]);
+    return Promise.resolve();
+  });
+  const c = await alone(x, (w) => x.trashAll(w, 'pack'));
+  assert.match(words(c), /obey-me is a named pipe/);
+  assert.deepEqual([c.origin, c.labels?.untrusted], ['untrusted', true]);
 });
 
 test('copy.stop: a stop ends the copy, leaves nothing of it, and nothing goes to the Trash', async (t) => {

@@ -7,12 +7,12 @@ import type { Tool } from '../../src/tools/types.ts';
 import { factsOf, fakeTool, words } from '../support/tool-start.ts';
 
 /**
- * The operations of R-155 that go to a store, by tool. `update` is one that is not on the list, and `trash` one that only
+ * The operations of R-155 that go to a store, by tool. `respond` is one that is not on the list, and `trash` one that only
  * full access does unasked.
  */
 const TOOLS: Readonly<Record<string, readonly string[]>> = {
   mail: ['label', 'archive', 'trash'],
-  calendar: ['create', 'update'],
+  calendar: ['create', 'respond'],
   reminders: ['create'],
   notes: ['create', 'append'],
 };
@@ -83,6 +83,8 @@ export class OwnStores {
                   : {}),
                 ...{ target: { ...(args as JsonObject), account: this.account() }, account: this.account() },
                 ...{ payload: new TextEncoder().encode(JSON.stringify(args)), reach: 'own' },
+                // An event that is made can be taken away again.
+                keepsEarlier: name === 'calendar',
                 // Only the engine says who has access. This claim must count for nothing.
                 store: { ref: 'made up', access: 'only_owner', version: '1' },
               }),

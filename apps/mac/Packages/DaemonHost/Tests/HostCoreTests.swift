@@ -124,7 +124,8 @@ struct HostBench {
     _ launcher: any DaemonLaunching, says yes: Bool = true,
     table: any ProcessTable = SystemProcesses(),
     restore: HostCore.Parts.Restoring = .init(), link: StubLauncher? = nil,
-    volume: DataVolume.State? = nil
+    volume: DataVolume.State? = nil,
+    house: ((RunFolder, URL, TestClock) -> HouseKeeper)? = nil, network: NetworkWatch? = nil
   ) throws {
     self.launcher = launcher
     scratch = try Scratch()
@@ -154,7 +155,8 @@ struct HostBench {
       .init(
         service: service, monitor: monitor, state: state, clock: clock, run: run,
         table: table, launchd: launchd, launcher: launcher, isOurs: { true },
-        notices: quiet, labels: ["our.job"], restore: restore, link: keeper))
+        notices: quiet, labels: ["our.job"], restore: restore, link: keeper,
+        house: house?(run, scratch.url, clock), network: network))
   }
 
   func running() async {
@@ -397,6 +399,53 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     #expect(await b.core.pause(expectedBackAt: Date(timeIntervalSince1970: 1000)) == .paused)
     await until { log.text.contains(#""expectedBackAt":1000000"#) }
     b.kill()
+  }
+
+  @Test(
+    "house.keeper: with the daemon the house ends too, and the next daemon hears of the network")
+  func theHouseLivesWithItsDaemon() async throws {
+    let (houses, log) = (StubLauncher(), Lines())
+    let mark = String(repeating: "m", count: 43)
+    let keeper = Mutex<HouseKeeper?>(nil)
+    let network = NetworkWatch(NoNetwork(), key: { Data() }, clock: TestClock())
+    let results = ["daemon.network_moved": #"{"ok":true}"#]
+    let b = try HostBench(
+      daemon(missing: "nothing", results, log),
+      house: { run, data, clock in
+        var parts = HouseKeeper.Parts(
+          plan: { LaunchPlan(house: ["/bin/x"], profile: "(version 1)", data: data) },
+          isOurs: { true }, secrets: Secrets(vault: HostMemory()), run: run, table: houses.table,
+          clock: clock, network: { NetworkNow(mark: mark) }, log: { _ in })
+        parts.launcher = houses
+        let made = HouseKeeper(parts)
+        keeper.withLock { $0 = made }
+        return made
+      }, network: network)
+    await b.core.begin()
+    await b.running()
+    await until { log.text.contains("daemon.network_moved") }
+    // The network was looked at and the daemon told, and still nothing runs that macOS would ask the owner about.
+    #expect(houses.count == 0)
+    let door = try Door(b.run)
+    let word = JSONValue.object([
+      "word": .string(String(repeating: "w", count: 43)), "mark": .string(mark),
+    ])
+    let house = try #require(keeper.withLock { $0 })
+    // The daemon is a program of its own here, and the socket belongs to this test.
+    await #expect(throws: HelperFailure.self) { try await house.handle(.houseStart, word) }
+    #expect(houses.count == 0)
+    await house.serves(getpid())
+    _ = try await house.handle(.houseStart, word)
+    #expect(houses.count == 1 && houses.last.signals.isEmpty)
+    b.kill()
+    await until { houses.last.signals == [SIGTERM] }
+    // The next start of the daemon waits a second.
+    await until { b.clock.waits(1) }
+    b.clock.advance(1)
+    await until { log.text.components(separatedBy: "daemon.network_moved").count == 3 }
+    #expect(houses.count == 1, "only a daemon that needs it asks for it")
+    b.kill()
+    withExtendedLifetime(door) {}
   }
 
   @Test("link.switch: at this Mac too a relay is tried first, and only then the daemon hears of it")

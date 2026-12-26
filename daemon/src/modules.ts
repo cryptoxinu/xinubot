@@ -24,6 +24,7 @@ import { connectionsModule } from './connections/module.ts';
 import { credentialsModule } from './credentials/module.ts';
 import type { ModuleEntry } from './host.ts';
 import { ledgerModule } from './ledger/module.ts';
+import { calendarModule } from './connectors/calendar/module.ts';
 import { mailModule } from './connectors/mail/module.ts';
 import { lookupsModule } from './lookups/module.ts';
 import { mcpModule } from './mcp/module.ts';
@@ -124,7 +125,7 @@ export const modules = (o: {
     // The record of being up (L85b). One that waits for the owner's word does no work, so that time counts as away.
     ...(o.waits === undefined ? [{ module: upModule({ dir: o.dir }), whenPaused: true as const }] : []),
     { module: restoreModule({ dir: o.dir, isCopy: o.waits !== undefined }), whenPaused: true },
-    { module: helperModule(o), whenPaused: true },
+    { module: helperModule({ ...o, run: join(o.dir.root, 'run') }), whenPaused: true },
     { module: modelsModule(o.models) },
     // Model control (L40): the owner's scoped model choices and the Fixed/Balanced switching orders, above L04. Nothing is
     // chosen while a daemon waits, and no sign-in of a plan is used then.
@@ -197,6 +198,8 @@ export const modules = (o: {
           // The owner's mail at Google, Microsoft 365 and iCloud or another server of IMAP (L20a). It reads and has no way to
           // send.
           { module: mailModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
+          // The owner's calendars at the same services (L21).
+          { module: calendarModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
           // The weather, places and their opening hours (W36): public services, each with its switch under Connections.
           { module: lookupsModule() },
         ]

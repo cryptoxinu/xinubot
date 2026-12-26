@@ -63,6 +63,9 @@ const nameOf = (key: string): string => {
   return bot === undefined ? key : `the bot ${bot}`;
 };
 
+/** How often the groups of contacts that permissions name are read when nothing is sent to them (R-630). */
+const GROUPS_MS = 60 * 60_000;
+
 /** Everything between a bot and an effect outside: the policy, the approvals, the grants and the audit log. */
 export function policyModule(o: { dir: DataDir }): DaemonModule {
   let parts: ReturnType<typeof build> | null = null;
@@ -129,7 +132,7 @@ function build(h: Host, dir: DataDir) {
     ...{ audit, now: () => clock.now(), waiting: () => changes, mandates: () => mandates },
   });
   const mandates: StoredMandates = new StoredMandates({
-    ...{ clock, audit, bots, newId, store, states, grants: () => grants },
+    ...{ clock, log, audit, bots, newId, store, states, grants: () => grants },
     owner: () => h.optional('ownerSigned'),
     ledger: () => h.optional('revocationLedger'),
     redrawAction: (t, actionId) => approvals.redrawOpen(t, actionId),
@@ -234,7 +237,13 @@ function build(h: Host, dir: DataDir) {
     },
     ['mandate'],
   );
-  mountMandates({ mandates, now: () => h.clock.now(), confirmed: () => files.sync() });
+  mountMandates({ mandates, now: () => h.clock.now(), confirmed });
+  let readAt = -Infinity;
+  /** Whatever is signed or taken back. The new terms about groups begin with whoever is in them by now. */
+  async function confirmed(): Promise<void> {
+    files.sync();
+    await mandates.readAllGroups();
+  }
   registerSystemJob('policy.renewal', 'daily@09:00', () =>
     Promise.try(() =>
       store().tx((t) => {
@@ -248,6 +257,9 @@ function build(h: Host, dir: DataDir) {
   registerSystemJob('policy.upkeep', 'every@10m', async () => {
     upkeep();
     offerAgain();
+    // Where a book did not answer, the next round asks again.
+    const at = clock.now();
+    if (at - readAt >= GROUPS_MS && (await mandates.readAllGroups())) readAt = at;
     await attachHost();
   });
 

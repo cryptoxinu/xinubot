@@ -1,5 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
-import type { Reader } from '../engine/rows.ts';
+import { type Reader, epochOf } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Row, Tx } from '../store/index.ts';
@@ -50,6 +50,14 @@ export const partRows = (r: Reader, suite: string): Account[] =>
 export function rootOf(r: Reader, a: Account): Account {
   const suite = a.connection?.suite;
   return suite === undefined ? a : rowOf(r, suite);
+}
+/**
+ * Names the one sign-in that is in force for this row. What was read under it says nothing of the next one, also when the same
+ * person signs in again, and nothing after a restore. `binding` alone names the person.
+ */
+export function signInOf(r: Reader, a: Account): string {
+  const root = rootOf(r, a);
+  return `${epochOf(r)}.${root.binding}.${stateOf(root).inForce}`;
 }
 export const isRoot = (a: Account): boolean => a.connection?.suite === undefined;
 export function holderOf(r: Reader, identity: string): Account | null {

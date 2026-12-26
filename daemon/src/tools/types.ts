@@ -150,7 +150,8 @@ export interface ToolContext {
 }
 
 export type ToolWait =
-  | { needs: Exclude<Needs, 'draft_review' | 'sign_in'>; expiresAt: number }
+  /** `shown`: a digest of what a question was about, for a tool that acts on the answer only while that still holds. */
+  | { needs: Exclude<Needs, 'draft_review' | 'sign_in'>; shown?: string; expiresAt: number }
   /**
    * With an account the run goes on when that works again, whichever card or device brought it back. `binding`: whose
    * account it was, for a tool that must not go on with that of somebody else.

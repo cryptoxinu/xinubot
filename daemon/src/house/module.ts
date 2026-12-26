@@ -42,7 +42,7 @@ const UNUSED_MS = 7 * 24 * 60 * 60_000;
 
 export interface HouseModuleOptions {
   dir: DataDir;
-  /** In a test. Else a development build has a simulated house, and a release has none until L92j. */
+  /** In a test. Else a development build has a simulated house, and a release asks Xinu Host. */
   host?: HostSide;
 }
 /** What starts the house program, where nothing can: no network is known, so none is ever home. */
@@ -53,6 +53,20 @@ const NO_HOST: HostSide = {
   stop: () => Promise.resolve(),
 };
 
+/** Xinu Host, which another module provides. The modules are still being wired here, so it is known a moment later. */
+export function xinuHost(h: Pick<Host, 'extend'>): HostSide {
+  let host = NO_HOST;
+  h.extend('houseHost', (p) => {
+    host = p;
+  });
+  return {
+    mark: () => host.mark(),
+    onMark: (fn) => host.onMark(fn),
+    start: (mark) => host.start(mark),
+    stop: () => host.stop(),
+  };
+}
+
 /** The things of the home: found, added, switched and shown (R-460 to R-476). */
 export function houseModule({ dir, host: given }: HouseModuleOptions): DaemonModule {
   let house: House | null = null;
@@ -62,7 +76,7 @@ export function houseModule({ dir, host: given }: HouseModuleOptions): DaemonMod
     core: false,
     requires: ['toolRegistry', 'labels', 'connections'],
     wire(h) {
-      let host = given ?? NO_HOST;
+      let host = given ?? xinuHost(h);
       let isSimulated = false;
       SIMULATED: if (given === undefined) {
         const made = simulatedHost({ dir: join(dir.root, 'house'), clock: h.clock, log: () => h.log });
@@ -87,12 +101,12 @@ function alwaysHome(host: HostSide, h: Host, house: () => House | null): HostSid
     ...host,
     async mark() {
       const m = await host.mark();
-      if (m !== null) confirm(m.mark);
+      if (m !== null && m !== 'unknown') confirm(m.mark);
       return m;
     },
     onMark: (fn) =>
       host.onMark((m) => {
-        if (m !== null) confirm(m.mark);
+        if (m !== null && m !== 'unknown') confirm(m.mark);
         fn(m);
       }),
   };

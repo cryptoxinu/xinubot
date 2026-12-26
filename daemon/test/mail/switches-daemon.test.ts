@@ -236,6 +236,16 @@ test('mail.switches_unread: nothing is switched on for an address that nobody ha
   await assert.rejects(ask(`mail:${account}:starts_work`, true), /is not read yet/);
   letGo();
   await switchMail(d, account, 'starts_work');
+
+  // Without a sign-in nobody can ask, and the owner hears what to do.
+  d.store.tx((tx) =>
+    tx
+      .prepare(
+        "UPDATE accounts SET state = 'needs_sign_in', config = json_remove(config, '$.readUnder') WHERE id = ?",
+      )
+      .run([account]),
+  );
+  await assert.rejects(ask(`mail:${account}:sends`, true), /sign in to this mail account first/);
 });
 
 test('mail.switches: what is signed says what it does, and names a mail account of the owner', async (t) => {
