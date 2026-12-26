@@ -2,6 +2,7 @@ import Look
 import SwiftUI
 import XinuCards
 import XinuCompat
+import XinuProtocol
 import XinuStore
 import XinuSync
 
@@ -97,7 +98,7 @@ struct LeftOverPage: View {
   /// Into the field of the newest talk with that bot. The owner sees it there before it is sent.
   private func put(_ item: LeftOver, with entry: RosterModel.Entry) {
     attempt {
-      let thread = try await roster.talk(with: entry)
+      let thread: ThreadId = try await roster.talk(with: entry)
       try await workspace.move(item, into: thread)
       go(.thread(thread))
     }

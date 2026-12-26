@@ -77,7 +77,10 @@ extension Store {
   }
 
   public func drop(_ item: LeftOver) async throws {
-    try await db.write { db in if try isHere(item, db) { try take(item, db) } }
+    try await db.write { db in
+      guard try isHere(item, db) else { return }
+      try take(item, db)
+    }
   }
 
   /// As the owner saw it. A text that another device brought since is not the same any more.
@@ -102,11 +105,12 @@ private func readLeftOvers(_ db: Database) throws -> [LeftOver] {
     db, where: "kind = 'message' AND state IN ('held', 'refused', 'expired') AND \(hasNoTalk)")
   let threads = try String.fetchAll(
     db, sql: "SELECT thread_id FROM composer WHERE \(hasNoTalk) ORDER BY rowid")
-  return messages.map {
+  var left = messages.map {
     LeftOver(source: .message($0.id), text: UnsentText($0.blocks), sentAt: $0.createdAt)
   }
-    + threads.compactMap { thread in
-      let text = try composer(thread, db).text
-      return text.isEmpty ? nil : LeftOver(source: .unsent(thread), text: text, sentAt: nil)
-    }
+  for thread in threads {
+    let text = try composer(thread, db).text
+    if !text.isEmpty { left.append(LeftOver(source: .unsent(thread), text: text, sentAt: nil)) }
+  }
+  return left
 }

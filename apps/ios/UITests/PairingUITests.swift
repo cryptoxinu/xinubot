@@ -228,6 +228,7 @@ final class PairingUITests: DemoCase {
     app.buttons["Poppy"].firstMatch.tap()
     let entry = see("composer.text")
     XCTAssertEqual(entry.value as? String, "canary draft")
+    XCTAssertEqual(fact("messages"), 0)
   }
 
   func testDataThatStaysBlocksPairing() {
