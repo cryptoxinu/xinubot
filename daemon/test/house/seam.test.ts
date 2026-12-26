@@ -16,11 +16,11 @@ const WAYS_OUT =
   /['"](?:node:)?(?:net|dgram|tls|http|https|http2|dns|dns\/promises|inspector|quic|cluster|worker_threads)['"]|['"]undici['"]|['"]ws['"]|\b(?:fetch|WebSocket|EventSource)\s*\(|\bprocess\.(?:binding|dlopen)|['"]@matter\/nodejs/;
 const STARTS = /['"](?:node:)?child_process['"]/;
 
-test('house.ports.only: one file opens the sockets of the house, and one starts its program (rules 5, 104)', () => {
+test('house.ports.only: one file opens the sockets of the house, one speaks HTTP to a device, and one starts the programs (rules 5, 104, R-631)', () => {
   assert.ok(files.length > 25);
   assert.deepEqual(
     files.filter((f) => WAYS_OUT.test(read(f))),
-    ['local/dialer.ts'],
+    ['local/dialer.ts', 'near/send.ts'],
   );
   assert.deepEqual(
     files.filter((f) => STARTS.test(read(f))),
@@ -30,14 +30,15 @@ test('house.ports.only: one file opens the sockets of the house, and one starts 
 
 test('house.ports.only: the module does not name the channel of the helper, an interface or the browser of the system', () => {
   const direct = /helper\/|networkInterfaces|dns-sd|NWBrowser|['"]os['"]|node:os/;
+  // The second program lists the addresses of this Mac to refuse them.
   assert.deepEqual(
     files.filter((f) => direct.test(read(f))),
-    [],
+    ['near/main.ts'],
   );
   // The core of the house takes nothing of the program but its forms.
-  const core = files.filter((f) => !f.startsWith('local/') && f !== 'simulated-host.ts');
+  const core = files.filter((f) => !/^(?:local|near)\//.test(f) && f !== 'simulated-host.ts');
   assert.deepEqual(
-    core.filter((f) => /from '\.\/local\//.test(read(f))),
+    core.filter((f) => /from '\.\/(?:local|near)\//.test(read(f))),
     [],
   );
 });
