@@ -31,8 +31,8 @@ export interface BrowserSystem {
   version(app: string): Promise<string>;
   /** Names this start of the Mac, for the record that Stop reads. */
   boot(): Promise<string>;
-  /** Ends those that are still the ones that were seen. */
-  end(ps: readonly Proc[], signal: 'SIGTERM' | 'SIGKILL'): Promise<void>;
+  /** Ends those that are still the ones that were seen. `may` is asked right before each signal, with no wait between. */
+  end(ps: readonly Proc[], signal: 'SIGTERM' | 'SIGKILL', may?: () => boolean): Promise<void>;
 }
 
 const TEAM = 'EQHXZ8M8AV';
@@ -173,9 +173,10 @@ export const macBrowserSystem: BrowserSystem = {
     return said.code === 0 ? said.text.trim() : '';
   },
   boot: async () => (await out('/usr/sbin/sysctl', ['-n', 'kern.bootsessionuuid'])).text.trim(),
-  async end(ps, signal) {
+  async end(ps, signal, may = () => true) {
     const now = new Map((await all()).map((p) => [p.pid, p.startedAt]));
     for (const p of ps.filter((x) => now.get(x.pid) === x.startedAt)) {
+      if (!may()) return;
       try {
         process.kill(p.pid, signal);
       } catch {

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { type Chrome, WHOLE_START_MS } from '../../src/browser/chrome/chrome.ts';
 import { DROPPED, OURS } from '../../src/browser/chrome/flags.ts';
-import { macBrowserSystem } from '../../src/browser/chrome/system.ts';
+import { macBrowserSystem, processesIn } from '../../src/browser/chrome/system.ts';
 import { MOST_WAIT_MS, Running, STUCK, STUCK_MS } from '../../src/browser/running.ts';
 import { systemClock } from '../../src/clock.ts';
 import { XinuError } from '../../src/errors.ts';
@@ -128,7 +129,6 @@ test('chrome.start_ends: a Mac that never says which processes there are holds n
   }
   assert.equal(starts.length, 1);
   // The Mac does not say either whether something of it is left, so the browser stays off, and that is said.
-  await clock.advance(STUCK_MS);
   assert.equal(running.why, STUCK);
   const closing = assert.rejects(running.close(), codeIs('conflict'));
   await clock.advance(30_000);
@@ -249,6 +249,99 @@ test(
     await (await x.start()).close();
   },
 );
+
+test('chrome.told_to_end: the two minutes run from the moment at which Chrome itself is told to end', async (t) => {
+  const { clock } = tempStore(t);
+  const x = await chromeLab(t, { clock, system: { processesOf: () => new Promise(() => undefined) } });
+  const { running } = runningOn(x, clock);
+  const asked = assert.rejects(running.need('work'), codeIs('tool_failed'));
+  await clock.advance(WHOLE_START_MS + STUCK_MS - 1);
+  await asked;
+  assert.equal(running.why, null);
+  await clock.advance(1);
+  assert.equal(running.why, STUCK);
+});
+
+test(
+  'chrome.recovers: the Chrome of a start that hangs is known as its own, is ended, and the next one works',
+  { skip },
+  async (t) => {
+    const long = new Set<{ ms: number; fn: () => void }>();
+    const clock: Clock = {
+      now: () => systemClock.now(),
+      elapsed: () => systemClock.elapsed(),
+      setTimer: (ms, fn) => {
+        if (ms < STUCK_MS) return systemClock.setTimer(ms, fn);
+        const one = { ms, fn };
+        long.add(one);
+        return { cancel: () => void long.delete(one) };
+      },
+    };
+    const pass = (ms: number): void => {
+      const one = [...long].find((o) => o.ms === ms) ?? assert.fail(`nobody waits ${ms} ms`);
+      long.delete(one);
+      one.fn();
+    };
+    const mute = Promise.withResolvers<void>();
+    let [asked, isMute] = [0, false];
+    const ended: number[] = [];
+    const x = await chromeLab(t, {
+      clock,
+      system: {
+        processesOf: async (profile) => {
+          // Once Chrome is there the Mac says nothing any more, neither to the start nor to what should end it.
+          isMute ||= ++asked === 2;
+          if (isMute) {
+            await mute.promise;
+            throw new Error('/bin/ps gave no answer');
+          }
+          return macBrowserSystem.processesOf(profile);
+        },
+        end: (ps, signal, may) => {
+          ended.push(...ps.map((p) => p.pid));
+          return macBrowserSystem.end(ps, signal, may);
+        },
+      },
+    });
+    const { running } = runningOn(x, clock);
+    const first = assert.rejects(running.need('work'), codeIs('tool_failed'));
+    await until('the first one hangs', () => isMute);
+    const folder = join(x.folder, 'work');
+    const was = (await macBrowserSystem.processesOf(folder)).map((p) => p.pid);
+    assert.ok(was.length > 1);
+    pass(WHOLE_START_MS);
+    isMute = false;
+    asked = 2;
+    pass(STUCK_MS);
+    await first;
+    assert.ok(ended.includes(was[0] ?? 0));
+    assert.deepEqual(await macBrowserSystem.processesOf(folder), []);
+    const c = await running.need('work');
+    const [{ length }, before] = [ended, asked];
+    mute.resolve();
+    await until('the first one has looked for what to end', () => asked > before);
+    await new Promise<void>((ok) => void systemClock.setTimer(500, ok));
+    assert.equal(await (await c.blank()).evaluate('1 + 1'), 2);
+    assert.equal(ended.length, length, 'the late end of the first one ends nothing');
+    await running.close();
+  },
+);
+
+test('chrome.end_asks: right before each signal it is asked whether it may still be given', async (t) => {
+  const child = spawn('/bin/sleep', ['60'], { stdio: 'ignore' });
+  t.after(() => child.kill('SIGKILL'));
+  const ps = processesIn(
+    execFileSync('/bin/ps', ['-o', 'pid=,ppid=,lstart=,command=', '-p', String(child.pid)], {
+      ...{ encoding: 'utf8', env: { LC_ALL: 'C' } },
+    }),
+  );
+  assert.equal(ps.length, 1);
+  await macBrowserSystem.end(ps, 'SIGKILL', () => false);
+  assert.equal(child.kill(0), true);
+  const gone = new Promise((resolve) => child.once('exit', (_code, signal) => resolve(signal)));
+  await macBrowserSystem.end(ps, 'SIGKILL');
+  assert.equal(await gone, 'SIGKILL');
+});
 
 test(
   'chrome.let_go: a start that was let go touches nothing of the Chrome that came after it',

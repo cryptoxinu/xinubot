@@ -43,6 +43,10 @@ export interface ChromeStart {
   signal?: AbortSignal;
   /** Nobody waits for this start any more, and its folder may have another Chrome: from here on it ends nothing there. */
   letGo?: AbortSignal;
+  /** It was told to end, by `signal` or because its own time is over. */
+  onStop?(): void;
+  /** It begins a process on its folder. `launch` settles when the library knows how that went. */
+  onLaunch?(launch: Promise<unknown>): void;
   /** Something that no browser of ours may have (rule 4). It is being closed when this is called. */
   onFault(what: string): void;
   onGone(): void;
@@ -82,6 +86,7 @@ export class Chrome {
       limit.abort(new XinuError('tool_failed', 'the browser did not start in time'));
     });
     const signal = AbortSignal.any([limit.signal, ...(o.signal === undefined ? [] : [o.signal])]);
+    signal.addEventListener('abort', () => o.onStop?.(), { once: true });
     try {
       return await Chrome.#started(p, { ...o, signal });
     } finally {
@@ -132,7 +137,7 @@ export class Chrome {
       const { chromium } = await library();
       // A wait before this could have been so long that another Chrome has the folder.
       o.signal?.throwIfAborted();
-      const context = await chromium.launchPersistentContext(o.profile, {
+      const launch = chromium.launchPersistentContext(o.profile, {
         executablePath: join(o.app, 'Contents', 'MacOS', 'Google Chrome'),
         ...{ headless: p.test?.headless ?? false, chromiumSandbox: true, viewport: null, permissions: [] },
         ...{ acceptDownloads: true, downloadsPath: o.downloads, timeout: START_MS },
@@ -142,6 +147,8 @@ export class Chrome {
         args: [...OURS, ...(p.test?.args ?? [])],
         proxy: { server: `http://${credential.host}:${credential.port}` },
       });
+      o.onLaunch?.(launch);
+      const context = await launch;
       const c = new Chrome(p, o, context);
       c.#credentials.set(context, credential);
       await context.addInitScript(NO_COPY);
@@ -363,7 +370,7 @@ async function endAll(p: ChromeParts, { profile, letGo }: Folder): Promise<void>
     try {
       const left = await p.system.processesOf(profile);
       if (left.length === 0 || letGo?.aborted === true) return;
-      await p.system.end(left, signals++ === 0 ? 'SIGTERM' : 'SIGKILL');
+      await p.system.end(left, signals++ === 0 ? 'SIGTERM' : 'SIGKILL', () => letGo?.aborted !== true);
       silent = 0;
     } catch (e) {
       // A Mac that is full of other work can be too slow to say which there are: it is asked again, or they would stay.
