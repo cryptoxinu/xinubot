@@ -58,7 +58,9 @@ The steps stand in the order in which the checks ask for them. `<x>` stands for 
 Tried by `guide.skill`.
 
 1. `recipes/skills/<name>/SKILL.md`: write it like its neighbours: when to use it, when not, and the steps. It names no
-   account and holds no command. Check: `builtin-text`.
+   account and holds no command. The `description` lines of all skills go to every bot with every request, so together
+   they may take 400 tokens, and they are nearly full: shorten the longest ones when the check says "tokens".
+   Check: `builtin-text`.
 2. `daemon/test/skills/spec-conformance.test.ts`: add its name to the list. Check: `builtin-text`.
 3. `daemon/test/skills/loading.test.ts`: raise the number of skills that a bot sees. Check: `operations`.
 

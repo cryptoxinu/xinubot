@@ -1,7 +1,9 @@
 import type { Recipe } from '../recipe.ts';
+import type { Tree } from '../tree.ts';
 
 // It stands behind all others, as the lists are in the order of the alphabet.
 const NAME = 'yearly-look';
+const TEXTS = 'daemon/test/skills/spec-conformance.test.ts';
 const SKILL = `---
 name: ${NAME}
 description: Looking back at a year with the owner, from what the bots have kept, one question at a time.
@@ -15,22 +17,28 @@ metadata:
 Ask one question at a time, and write down what the owner says.
 `;
 
+/** The lines of all skills share one limit, so a new one needs others to be shorter: here each ends at its first comma. */
+function makeRoom(tree: Tree): void {
+  for (const name of [...tree.read(TEXTS).matchAll(/'([a-z]+(?:-[a-z]+)+)'/g)].map(([, one = '']) => one)) {
+    const path = `recipes/skills/${name}/SKILL.md`;
+    if (tree.has(path)) tree.put(path, tree.read(path).replace(/^(description: [^,\n]*),.*$/m, '$1.'));
+  }
+}
+
 export const skill: Recipe = {
   name: 'skill',
   steps: [
     {
       says: 'recipes/skills/<name>/SKILL.md',
-      does: (tree) => tree.put(`recipes/skills/${NAME}/SKILL.md`, SKILL),
+      does(tree) {
+        makeRoom(tree);
+        tree.put(`recipes/skills/${NAME}/SKILL.md`, SKILL);
+      },
       ...{ check: 'builtin-text', red: /yearly-look/ },
     },
     {
-      says: 'daemon/test/skills/spec-conformance.test.ts',
-      does: (tree) =>
-        tree.behind(
-          'daemon/test/skills/spec-conformance.test.ts',
-          /deepEqual\(names, \[[^;]*(?=\n {2}\]\))/,
-          `\n    '${NAME}',`,
-        ),
+      says: TEXTS,
+      does: (tree) => tree.behind(TEXTS, /deepEqual\(names, \[[^;]*(?=\n {2}\]\))/, `\n    '${NAME}',`),
       ...{ check: 'builtin-text', red: /yearly-look/ },
     },
     {
