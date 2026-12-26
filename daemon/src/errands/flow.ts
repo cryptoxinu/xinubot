@@ -1,6 +1,6 @@
 import type { ErrandState, ErrandStep } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import type { TransitionHook } from '../engine/registry.ts';
+import { type TransitionHook, byOwner } from '../engine/registry.ts';
 import type { Action } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import { sameJson } from '../policy/case.ts';
@@ -11,6 +11,7 @@ import { type SourceParts, questionOf } from './sources.ts';
 import { changesOf, digestOfRecord, fieldsOf, linesFor, sheetOf } from './sheet.ts';
 import {
   change,
+  earlierOf,
   endRelease,
   errandsWhere,
   findErrand,
@@ -51,7 +52,13 @@ export function layOut(p: ErrandParts, t: Tx, was: Errand): Errand {
   const now = p.clock.now();
   endTerms(p, t, was.plan.signed, 'a new sheet');
   // Every page that is known stands on the sheet, also one that had asked for nothing new.
-  const plan = { ...was.plan, pages: [...was.plan.pages, ...was.plan.more], more: [] };
+  const [first] = earlierOf(t, { appKey: was.appKey, but: was.id, now });
+  const again =
+    was.plan.again ?? (first === undefined ? undefined : { errandId: first.errandId, ticked: false });
+  const plan = {
+    ...{ ...was.plan, pages: [...was.plan.pages, ...was.plan.more], more: [] },
+    ...(again === undefined ? {} : { again }),
+  };
   const rev = was.rev + 1;
   const parts = sourcesIn(p, t, was);
   const e = { ...was, plan: { ...plan, lines: linesFor(parts, plan) } };
@@ -75,23 +82,22 @@ export function layOut(p: ErrandParts, t: Tx, was: Errand): Errand {
   );
   // An unanswered question leaves nothing to sign, and a sheet of before is not signed for this one.
   const pendingId = made.isReady ? stageTerms(p, t, next, record) : undefined;
-  return set(
-    p,
-    t,
-    readErrand(t, was.id),
-    'waiting_owner',
-    was.plan.signed === undefined ? 'sheet' : 'more',
-    { pendingId } as Partial<Errand>,
-  );
+  return set(p, t, readErrand(t, was.id), 'waiting_owner', was.plan.signed === undefined ? 'sheet' : 'more', {
+    pendingId,
+  } as Partial<Errand>);
 }
 
 /** In the transaction that signs a mandate: the errands whose terms were on it go on by what was signed. */
-export function onSigned(p: ErrandParts, t: Tx, deviceId: string): void {
-  for (const e of errandsWhere(t, "state = 'waiting_owner' AND pending_id IS NOT NULL AND record IS NOT NULL")) {
-    const mandateId = isSigned(t, e.pendingId ?? '');
+export function onSigned(p: ErrandParts, t: Tx): void {
+  for (const e of errandsWhere(
+    t,
+    "state = 'waiting_owner' AND pending_id IS NOT NULL AND record IS NOT NULL",
+  )) {
+    const signed = isSigned(t, e.pendingId ?? '');
     const { record } = e;
-    if (mandateId === null || record === undefined || !hasTerm(t, record)) continue;
-    learn(p, t, e, deviceId);
+    if (signed === null || record === undefined || !hasTerm(t, record)) continue;
+    const { mandateId, deviceId } = signed;
+    if (deviceId !== null) learn(p, t, e, deviceId);
     const { pendingId: _done, ...rest } = e;
     set(p, t, rest, 'running', 'working', {
       ...{ mandateId, signedRev: e.rev, pendingId: undefined, plan: { ...e.plan, signed: record } },
@@ -127,6 +133,17 @@ function learn(p: ErrandParts, t: Tx, e: Errand, deviceId: string): void {
   }
 }
 
+/** Nobody keeps its tab any longer. After the transaction, as the browser has rows of its own. */
+function letGo(p: ErrandParts, { leaseId }: Errand): void {
+  if (leaseId === undefined) return;
+  queueMicrotask(() => {
+    try {
+      p.browser().unpin(leaseId);
+    } catch {
+      // It went with its page.
+    }
+  });
+}
 /** Ends it: nothing more goes out, and what was signed for it is gone (rule 19). */
 export function end(
   p: ErrandParts,
@@ -136,15 +153,8 @@ export function end(
 ): Errand {
   endTerms(p, t, e.plan.signed, 'the errand is over');
   const next = set(p, t, e, o.state, o.step, o.more ?? {});
-  const { leaseId } = e;
-  if (leaseId !== undefined && o.state !== 'handed_over')
-    queueMicrotask(() => {
-      try {
-        p.browser().unpin(leaseId);
-      } catch {
-        // Its tab is gone already.
-      }
-    });
+  // The owner goes on in this page, or the bot does once it has a new signature.
+  if (o.state !== 'handed_over' && o.state !== 'refused_by_site') letGo(p, e);
   return next;
 }
 
@@ -152,25 +162,44 @@ export function end(
  * Whether what is about to go out is what the owner has signed, worked out anew from the rows (rule 18). Throws with the
  * reason, and then nothing goes. Called before a release and once more in the transaction that writes it down.
  */
-export function requireSigned(p: ErrandParts, r: Reader, id: string, target: Record<string, unknown>): Errand {
+export function requireSigned(
+  p: ErrandParts,
+  r: Reader,
+  id: string,
+  target: Record<string, unknown>,
+  states: readonly ErrandState[] = ['running'],
+): Errand {
   const e = readErrand(r, id);
   const { record } = e;
   const no = (why: string): never => {
     throw new XinuError('approval_mismatch', why);
   };
-  if (record === undefined || e.signedRev !== e.rev || e.state !== 'running')
+  if (record === undefined || e.signedRev !== e.rev || !states.includes(e.state))
     return no('the owner has not signed this sheet, or it is not in force any more');
   if (record.limit.until <= p.clock.now()) no('the time that the owner has signed for is over');
   if (e.mandateId === undefined || !p.mandates().inForce(e.mandateId, r) || !hasTerm(r, record))
     no('what the owner has signed for this form was taken back');
   const digest = digestOfRecord(record);
-  const { changes, ...now } = { ...sheetOf(sourcesIn(p, r, e), e, e.rev).record, changes: record.changes };
+  const { changes, ...now } = {
+    ...sheetOf(sourcesIn(p, r, e), e, e.rev, { isLaidOut: true }).record,
+    changes: record.changes,
+  };
   if (!sameJson({ ...now, ...(changes === undefined ? {} : { changes }) }, record))
     no('something on the sheet is not what it was when the owner signed it: use `ask` again');
   if (target['digest'] !== digest || target['formKey'] !== e.formKey || target['origin'] !== e.origin)
     no('this is for another sheet');
   if (spentOf(r, e) >= record.limit.microUsd) no('the amount that the owner has signed for is used up');
   return e;
+}
+/** The same request went out before, and the owner has not said on this sheet that it shall go again (rules 2 and 25). */
+export function requireFirst(p: ErrandParts, r: Reader, e: Errand): void {
+  const { again } = e.record ?? {};
+  const before = earlierOf(r, { appKey: e.appKey, but: e.id, now: p.clock.now() }).filter(
+    (x) => x.state !== 'running' && x.state !== 'puzzle',
+  );
+  if (before.length === 0 || (again?.ticked === true && before.some((x) => x.errandId === again.errandId)))
+    return;
+  throw new XinuError('approval_mismatch', 'the same request went out before: use `ask` again');
 }
 /** What the work on it has cost since it began. */
 function spentOf(r: Reader, e: Errand): number {
@@ -180,7 +209,9 @@ function spentOf(r: Reader, e: Errand): number {
   return Number(row?.['n']);
 }
 
-const KINDS: Readonly<Record<string, Release['kind']>> = { fill: 'fill', step: 'step', submit: 'final' };
+const KINDS: Readonly<Record<string, Release['kind']>> = {
+  ...{ fill: 'fill', operate: 'fill', step: 'step', submit: 'final' },
+};
 const idOf = (a: Action): string => String(a.target['errandId']);
 
 /**
@@ -198,6 +229,13 @@ export const onRelease =
       const all = releasesOf(t, e.id);
       if (all.some((x) => x.state === 'unknown' || (x.kind === 'final' && x.rev === e.rev)))
         throw new XinuError('approval_mismatch', 'a press of this form is out already');
+      if (kind === 'final') {
+        requireFirst(p, t, e);
+        // No mode lets this pass: a tick that covers exactly this record, or the owner's yes to this very press.
+        const isTicked = e.record?.releases.submit === true && e.record.obligation === 'none';
+        if (!byOwner(a) && !(isTicked && a.authorisedBy?.startsWith('grant:') === true))
+          throw new XinuError('approval_mismatch', 'the owner has not said that this form is sent');
+      }
       if (kind === 'step' && stepsGone(all) >= (e.record?.releases.steps ?? 0))
         throw new XinuError('approval_mismatch', 'the owner has not signed for one more page');
       const fields = (a.target['fields'] ?? {}) as Record<string, string>;
@@ -205,7 +243,12 @@ export const onRelease =
         ...{ rev: e.rev, kind, page: Number(a.target['page'] ?? 1), fields, actionId: a.id, at: now },
       });
       if (kind === 'final')
-        change(t, e.id, now, { state: 'pressed', pressId: a.id, pressedAt: now, followUpDue: now + FOLLOW_UP_MS });
+        change(t, e.id, now, {
+          state: 'pressed',
+          pressId: a.id,
+          pressedAt: now,
+          followUpDue: now + FOLLOW_UP_MS,
+        });
       return;
     }
     const e = findErrand(t, idOf(a));
@@ -223,6 +266,10 @@ export const onRelease =
         set(p, t, e, 'running', 'working', { pressId: undefined, pressedAt: undefined } as Partial<Errand>);
     } else if (a.state === 'unconfirmed') {
       endRelease(t, e.id, mine.n, 'unknown');
+      // Of what only stood in the fields nothing was sent, unless a file was on its way (rule 19).
+      const isDoubt =
+        kind !== 'fill' || releasesOf(t, e.id).some((x) => x.kind === 'file' && x.state !== 'done');
+      if (!isDoubt) return void end(p, t, e, { state: 'interrupted', step: 'interrupted' });
       end(p, t, e, {
         ...{ state: 'unconfirmed', step: 'unconfirmed' },
         more: e.outcome === undefined ? { outcome: { said: 'nobody saw what came of it' } } : {},
@@ -241,7 +288,33 @@ function settle(p: ErrandParts, t: Tx, e: Errand, arrived: boolean): void {
 /** Its run is over, so nobody goes on with it (rule 19). What is out keeps its own end. */
 export function onRunEnd(p: ErrandParts, t: Tx, runId: string): void {
   for (const e of errandsWhere(t, 'run_id = ?', [runId])) {
+    if (e.state === 'refused_by_site') letGo(p, e);
     if (OVER.has(e.state) || e.state === 'interrupted' || e.state === 'pressed') continue;
     end(p, t, e, { state: 'interrupted', step: 'interrupted' });
+  }
+}
+
+/** A sheet of permissions was stopped or its time is over: the forms that stood on it send nothing more (rule 19). */
+export function onStop(p: ErrandParts, t: Tx, mandateId: string): void {
+  for (const e of errandsWhere(t, "mandate_id = ? AND state IN ('running', 'waiting_owner')", [mandateId]))
+    end(p, t, e, { state: 'interrupted', step: 'interrupted' });
+}
+/**
+ * Something else was signed since, so the offer on an open card is not the one that a signature would fit any more. One
+ * that has lapsed is made anew for the same record.
+ */
+export function redraw(p: ErrandParts, t: Tx): void {
+  for (const e of errandsWhere(
+    t,
+    "state = 'waiting_owner' AND pending_id IS NOT NULL AND record IS NOT NULL",
+  )) {
+    const { record, pendingId = '' } = e;
+    if (record === undefined || isSigned(t, pendingId) !== null) continue;
+    const isThere = p
+      .mandates()
+      .waiting(t)
+      .some((d) => d.id === pendingId);
+    if (isThere) drawCard(p, t, e);
+    else set(p, t, e, e.state, e.step, { pendingId: stageTerms(p, t, e, record) });
   }
 }

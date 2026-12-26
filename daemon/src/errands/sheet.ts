@@ -54,10 +54,7 @@ export function linesFor(p: SourceParts, plan: Pick<Plan, 'pages' | 'lines'>): P
 }
 
 const cut = (s: string, n: number): string => s.slice(0, n);
-function gapOf(
-  p: SourceParts,
-  o: { page: number; f: KeptField; line?: PlanLine; why?: string },
-): ErrandGap {
+function gapOf(p: SourceParts, o: { page: number; f: KeptField; line?: PlanLine; why?: string }): ErrandGap {
   const { f, line, why } = o;
   // What they typed there the last time, also before they said that it may be used again.
   const last = p.answers.find(p.r, p.space, questionOf(f))[0]?.text;
@@ -82,16 +79,17 @@ function stepsOf({ pages, isWhole }: Plan): number {
 
 /**
  * The sheet as it is now: each line with where it comes from, what is open, and the record that the owner signs. All of it
- * is made anew from the rows, so nothing that a page or a model says can stand in it as something else.
+ * is made anew from the rows, so nothing that a page or a model says can stand in it as something else. `isLaidOut`: the
+ * owner has it before them, so only what was put on it then counts, and no answer that came later.
  */
-export function sheetOf(p: SourceParts, e: Errand, rev: number): Sheet {
+export function sheetOf(p: SourceParts, e: Errand, rev: number, o: { isLaidOut?: true } = {}): Sheet {
   const { plan } = e;
   if (e.by === null) throw new Error('nobody has named this address yet');
   const lines: ErrandLine[] = [];
   const consents: ErrandConsent[] = [];
   const gaps: ErrandGap[] = [];
   const values = new Map<string, string>();
-  const planned = new Map(linesFor(p, plan).map((l) => [l.field, l]));
+  const planned = new Map((o.isLaidOut === true ? plan.lines : linesFor(p, plan)).map((l) => [l.field, l]));
   for (const { page, field: f } of fieldsOf(plan)) {
     const line = planned.get(f.id);
     if (f.kind === 'password' || f.kind === 'code') continue;
@@ -100,7 +98,12 @@ export function sheetOf(p: SourceParts, e: Errand, rev: number): Sheet {
       const isOpen = line !== undefined || f.required;
       if (isOpen)
         gaps.push(
-          gapOf(p, { page, f, ...(line === undefined ? {} : { line }), ...(v === null ? {} : { why: v.why }) }),
+          gapOf(p, {
+            page,
+            f,
+            ...(line === undefined ? {} : { line }),
+            ...(v === null ? {} : { why: v.why }),
+          }),
         );
       continue;
     }

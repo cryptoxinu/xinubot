@@ -1,0 +1,82 @@
+import type { JsonObject } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
+import { sourcesIn } from './flow.ts';
+import type { ErrandParts } from './parts.ts';
+import { fieldsOf, sheetOf } from './sheet.ts';
+import { questionOf } from './sources.ts';
+import { earlierOf, releasesOf, shownRelease } from './store.ts';
+import type { Errand, PageMap } from './types.ts';
+import type { FieldNow } from './verify.ts';
+
+/** The page for the model: what it asks for and what its controls do, and no value of the owner's. */
+export function shownMap(map: PageMap, now: readonly FieldNow[] = []): JsonObject {
+  const states = new Map(now.map((x) => [x.field, x.now]));
+  const { page, pagesKnown, snapshotId, receives, puzzle, obligation, wants, skippedHidden } = map;
+  return {
+    ...{ page, snapshotId, receives, puzzle, obligation, skippedHidden },
+    ...(pagesKnown === undefined ? {} : { pagesKnown }),
+    ...(wants === undefined ? {} : { wants }),
+    controls: map.controls.map(({ ref, label, class: is, why }) => ({ ref, label, class: is, why })),
+    errors: map.errors,
+    fields: map.fields.map((f) => ({
+      ...{ id: f.id, ref: f.ref, label: f.label, kind: f.kind, required: f.required },
+      ...(f.help === undefined ? {} : { help: f.help }),
+      ...(f.options === undefined ? {} : { options: f.options.slice(0, 60) }),
+      ...(f.maxChars === undefined ? {} : { maxChars: f.maxChars }),
+      ...(f.consent === undefined ? {} : { consent: f.consent }),
+      ...(states.has(f.id) ? { now: states.get(f.id) ?? '' } : {}),
+    })),
+  };
+}
+
+/** What is open on the sheet, and which approved answers may fit. Of those only their names, never what they say. */
+export function shownPlan(p: ErrandParts, r: Reader, e: Errand): JsonObject {
+  const parts = sourcesIn(p, r, e);
+  const answers = p.answers();
+  const { record, gaps, isReady } = sheetOf(parts, e, e.rev);
+  const fields = new Map(fieldsOf(e.plan).map((x) => [x.field.id, x.field]));
+  return {
+    ...{ rev: e.rev, state: e.state, isReady },
+    planned: record.lines.map((l) => ({ field: l.field, label: l.label, from: l.source.kind })),
+    held: record.lines.filter((l) => l.held).map((l) => l.field),
+    gaps: gaps.map((g) => {
+      const f = fields.get(g.field);
+      const hits = f === undefined ? [] : answers.find(r, e.space, questionOf(f)).slice(0, 4);
+      return {
+        ...{ field: g.field, page: g.page, label: g.label, kind: g.kind, required: g.required },
+        ...(g.why === undefined ? {} : { why: g.why }),
+        ...(g.draft === undefined ? {} : { hasDraft: true }),
+        answers: hits.map((h) => ({ record: h.ref.recordId, topic: h.topic, variant: h.variant })),
+      };
+    }),
+  };
+}
+
+export function shownErrand(p: ErrandParts, r: Reader, e: Errand): JsonObject {
+  return {
+    ...{ errandId: e.id, state: e.state, step: e.step, site: e.origin, purpose: e.purpose },
+    releases: releasesOf(r, e.id).map((x) => ({ ...shownRelease(x) })),
+    ...(e.outcome === undefined ? {} : { said: e.outcome.said }),
+    ...(e.reference === undefined ? {} : { reference: e.reference }),
+    ...(e.resolved === undefined ? {} : { ownerSays: e.resolved }),
+    earlier: earlierOf(r, { appKey: e.appKey, but: e.id, now: p.clock.now() }).map((x) => ({ ...x })),
+  };
+}
+
+const quoted = (s: string): string => `“${s.replace(/\r\n|[\n\v\f\r\u0085\u2028\u2029]/g, '\n    ')}”`;
+/** What the owner allows of one release: where it goes, and each line in it. */
+export function payloadOf(
+  e: Errand,
+  o: {
+    does: string;
+    lines: readonly { label: string; value: string; source: { kind: string; name?: string } }[];
+  },
+): Uint8Array {
+  const lines = o.lines.map((l) => {
+    const shown = l.source.kind === 'file' ? `the file ${quoted(l.source.name ?? '')}` : quoted(l.value);
+    return `${quoted(l.label)}: ${shown}`;
+  });
+  return new TextEncoder().encode(
+    [`${o.does} on ${e.origin}`, `For: ${quoted(e.purpose)}`, `Page: ${e.address}`, ...lines].join('\n'),
+  );
+}

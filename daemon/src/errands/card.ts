@@ -11,7 +11,7 @@ const MOST_SHOWN = 100;
 /** The steps at which the card has a sheet to sign. */
 const SHEETS: ReadonlySet<ErrandStep> = new Set(['sheet', 'more']);
 /** The errand is over at these, and nothing on its card is left to answer. */
-const ENDS: ReadonlySet<ErrandStep> = new Set(['accepted', 'refused', 'closed']);
+const ENDS: ReadonlySet<ErrandStep> = new Set(['accepted', 'closed']);
 
 const WORDS: Readonly<Record<ErrandStep, string>> = {
   ...{ proposed: 'Shall this form be opened?', sheet: 'Read this sheet and sign it' },

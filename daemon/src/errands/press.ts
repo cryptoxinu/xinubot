@@ -1,0 +1,167 @@
+import type { ActResult } from '../browser/types.ts';
+import { XinuError } from '../errors.ts';
+import { requireGoing } from '../tools/limits.ts';
+import type { ToolContext } from '../tools/types.ts';
+import { isProvedUndone } from './fill.ts';
+import { end, requireFirst } from './flow.ts';
+import { type Said, outcomeOf } from './outcome.ts';
+import { withPage } from './pages.ts';
+import type { ErrandParts } from './parts.ts';
+import { change, endRelease, readErrand, releasesOf } from './store.ts';
+import type { Tx } from '../store/index.ts';
+import { type ErrandTabs, type Look, click, knownOf, wordOf } from './tab.ts';
+import { signedLines } from './typed.ts';
+import type { Control, Errand } from './types.ts';
+import { isSamePage } from './pages.ts';
+import { keptOf } from './map.ts';
+import { requireAsSigned } from './verify.ts';
+
+export interface PressOrder {
+  e: Errand;
+  snapshotId: string;
+  ref: string;
+  is: 'step' | 'final';
+  ctx: ToolContext;
+}
+
+/** The control that the model means, when it does what the call says (rule 6). */
+export function controlFor(look: Look, ref: string, is: 'step' | 'final'): Control {
+  const c = look.map.controls.find((x) => x.ref === ref);
+  if (c === undefined) throw new XinuError('stale_reference', 'there is no such control on this page');
+  if (c.class === is) return c;
+  const say = {
+    order: 'this one is only for the owner to press',
+    unknown: 'nobody knows what this one does: use `ask` with `control`, and the owner says it',
+    step: 'this one goes on to the next page: use `step`',
+    final: 'this one sends the form: use `submit`',
+  }[c.class];
+  throw new XinuError(c.class === 'order' ? 'policy_blocked' : 'invalid_argument', `${say} (${c.why})`);
+}
+
+/**
+ * Presses once. All that was signed is checked against the page twice: before the page is touched, and when the pointer is
+ * there (rule 20). What differs ends it with the proof that nothing was sent.
+ */
+async function pressOnce(p: ErrandParts, tabs: ErrandTabs, o: PressOrder): Promise<ActResult> {
+  const { e, snapshotId, ref, is, ctx } = o;
+  const target = ctx.approved?.target ?? {};
+  return p.browser().press(tabs.lease(e), snapshotId, click(ref), {
+    async check(now) {
+      const known = p.store().readTx((r) => knownOf(r, e));
+      const map = await tabs.again(e, now, known);
+      const { lines } = p.store().readTx((r) => {
+        // The row says `pressed` since its dispatch, and that was allowed by what was signed.
+        const got = signedLines(p, r, e.id, target);
+        if (is === 'final') requireFirst(p, r, got.e);
+        return got;
+      });
+      if (e.record === undefined) throw new XinuError('approval_mismatch', 'there is no sheet');
+      requireAsSigned(e, { record: e.record, map, lines, ref, is });
+      requireGoing(ctx);
+    },
+    signal: ctx.signal,
+  });
+}
+/** A picture for the owner. The errand does not hang on it. */
+async function printOf(p: ErrandParts, tabs: ErrandTabs, e: Errand): Promise<string | undefined> {
+  try {
+    return (await p.browser().capture(tabs.lease(e))).sha256;
+  } catch (error) {
+    p.log().info('errands.proof', { errand: e.id, code: error instanceof XinuError ? error.code : 'failed' });
+    return undefined;
+  }
+}
+const lookAfter = async (tabs: ErrandTabs, e: Errand, page?: number): Promise<Look | null> => {
+  try {
+    return await tabs.look(e, page);
+  } catch {
+    return null;
+  }
+};
+
+export interface Stepped {
+  look: Look | null;
+  /** `stays`: the site did not take the page. `sent`: what was to lead on has sent the form. */
+  is: 'known' | 'covered' | 'new' | 'stays' | 'sent' | 'unclear';
+  said?: Said;
+}
+/** Sends the form on to its next page. */
+export async function step(p: ErrandParts, tabs: ErrandTabs, o: PressOrder): Promise<Stepped> {
+  const { e } = o;
+  const before = tabs.at(e, o.snapshotId);
+  const control = controlFor(before, o.ref, 'step');
+  await pressOnce(p, tabs, o);
+  let look = await lookAfter(tabs, e);
+  if (look === null) return { look, is: 'unclear' };
+  if (isSamePage(keptOf(look.map), keptOf(before.map))) return { look, is: 'stays' };
+  const said = outcomeOf(look, {
+    sent: before.map.fields.map((f) => f.id),
+    receives: e.record?.receives ?? [],
+  });
+  if (look.map.fields.length === 0 && said.state === 'accepted') return { look, is: 'sent', said };
+  // Without a word of the site for it, the page after this one is the next.
+  if (look.map.page === e.plan.at) look = (await lookAfter(tabs, e, e.plan.at + 1)) ?? look;
+  const { map } = look;
+  if (map.fields.length === 0 && map.controls.length === 0) return { look, is: 'unclear' };
+  const is = p.store().tx((t) => {
+    const now = readErrand(t, e.id);
+    const { plan, is: how } = withPage({ r: t, space: e.space, answers: p.answers() }, now, map);
+    const classed = { ...plan.classed, [wordOf(control.label)]: 'step' as const };
+    change(t, e.id, p.clock.now(), { plan: { ...plan, classed } });
+    return how;
+  });
+  return { look, is };
+}
+
+export interface Submitted {
+  said: Said;
+  look: Look | null;
+}
+/** The last press, and what the site made of it (rules 20 and 21). */
+export async function submit(p: ErrandParts, tabs: ErrandTabs, o: PressOrder): Promise<Submitted> {
+  const { e } = o;
+  const before = tabs.at(e, o.snapshotId);
+  controlFor(before, o.ref, 'final');
+  const shot = await printOf(p, tabs, e);
+  try {
+    await pressOnce(p, tabs, o);
+  } catch (error) {
+    if (isProvedUndone(error)) throw error;
+    // It may be out. What the page says now decides, and nothing is pressed again.
+    p.log().info('errands.press', { errand: e.id, code: error instanceof XinuError ? error.code : 'failed' });
+  }
+  const look = await lookAfter(tabs, e);
+  const said = outcomeOf(look, {
+    sent: before.map.fields.map((f) => f.id),
+    receives: e.record?.receives ?? [],
+  });
+  const after = look === null ? undefined : await printOf(p, tabs, e);
+  p.store().tx((t) => {
+    const now = readErrand(t, e.id);
+    const proof = {
+      ...now.proof,
+      ...(shot === undefined ? {} : { before: shot }),
+      ...(after === undefined ? {} : { after }),
+    };
+    keepOutcome(p, t, { ...now, proof }, said, o.ctx.key);
+  });
+  return { said, look };
+}
+
+/** Writes down what the site has said. What nobody knows is left to the engine, whose row says it. */
+export function keepOutcome(p: ErrandParts, t: Tx, e: Errand, said: Said, key?: string): void {
+  const { proof } = e;
+  const outcome = { said: said.said };
+  if (said.state === 'unconfirmed') return void change(t, e.id, p.clock.now(), { outcome, proof });
+  if (said.state === 'accepted') {
+    const reference = said.reference === undefined ? {} : { reference: said.reference };
+    return void end(p, t, e, { state: 'accepted', step: 'accepted', more: { outcome, proof, ...reference } });
+  }
+  // The request was made, whatever the site thought of it: the ledger counts it, and a new one needs a new signature.
+  const mine = releasesOf(t, e.id).find((x) => x.actionId === key && x.state === 'dispatched');
+  if (mine !== undefined) endRelease(t, e.id, mine.n, 'done');
+  end(p, t, e, {
+    ...{ state: 'refused_by_site', step: 'refused' },
+    more: { outcome, proof, pressedAt: undefined, followUpDue: undefined } as Partial<Errand>,
+  });
+}

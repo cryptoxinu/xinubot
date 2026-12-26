@@ -22,8 +22,10 @@ export function termsFor(record: ErrandRecord): TermDraft[] {
   });
   return [
     term('fill', 0),
+    term('operate', 0),
     ...(record.releases.steps > 0 ? [term('step', 0)] : []),
-    ...(record.releases.submit ? [term('submit', 1)] : []),
+    // Where nobody can say what the form binds them to, the owner sees its last press, whatever they ticked (rule 6).
+    ...(record.releases.submit && record.obligation === 'none' ? [term('submit', 1)] : []),
   ];
 }
 
@@ -58,9 +60,15 @@ export function stageTerms(p: ErrandParts, t: Tx, e: Errand, record: ErrandRecor
   };
   return p.mandates().stage(t, draft, { labels: e.labels }).pendingId;
 }
-export const isSigned = (r: Reader, pendingId: string): string | null => {
+/** Who has signed this offer, and on which sheet it stands now. Null: nobody has. */
+export function isSigned(
+  r: Reader,
+  pendingId: string,
+): { mandateId: string; deviceId: string | null } | null {
   const row = r
-    .prepare("SELECT mandate_id FROM mandate_drafts WHERE id = ? AND state = 'accepted'")
+    .prepare("SELECT mandate_id, decided_by FROM mandate_drafts WHERE id = ? AND state = 'accepted'")
     .get([pendingId]);
-  return row === undefined ? null : String(row['mandate_id']);
-};
+  if (row === undefined) return null;
+  const by = row['decided_by'];
+  return { mandateId: String(row['mandate_id']), deviceId: typeof by === 'string' ? by : null };
+}

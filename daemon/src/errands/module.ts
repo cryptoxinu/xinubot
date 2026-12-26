@@ -1,0 +1,80 @@
+import { onActionState, onRunEnd } from '../engine/registry.ts';
+import { onCardAnswer } from '../gateway/mount.ts';
+import type { DaemonModule } from '../host.ts';
+import { idMaker } from '../ids.ts';
+import { registerFacts, registerFloor, registerSubjectRule } from '../policy/index.ts';
+import { term } from '../policy/asks.ts';
+import { errandTool } from '../tools/errand/errand-tool.ts';
+import { answered } from './card-answers.ts';
+import { onRelease, onRunEnd as runEnded, onSigned, onStop, redraw } from './flow.ts';
+import { type ErrandParts, TOOL } from './parts.ts';
+import { mountErrands } from './routes.ts';
+import { Errands } from './service.ts';
+
+/** What the owner signs for one form names the digest of its record and nothing else (R-616). */
+const SHA = /^[0-9a-f]{64}$/;
+
+/** Web forms that a bot fills in and sends for the owner, by one sheet that they sign (L46a). */
+export function errandsModule(): DaemonModule {
+  let begin = (): void => undefined;
+  let end = (): void => undefined;
+  return {
+    name: 'errands',
+    core: false,
+    requires: [
+      ...['browser', 'trackers', 'answers', 'toolRegistry', 'mandates', 'grants', 'signals', 'blobs'],
+      'addressRecord',
+    ] as const,
+    wire(h) {
+      const { clock } = h;
+      const p: ErrandParts = {
+        ...{ clock, newId: idMaker(clock), log: () => h.log, store: () => h.store },
+        ...{ blobs: () => h.port('blobs'), browser: () => h.port('browser') },
+        ...{ mandates: () => h.port('mandates'), grants: () => h.port('grants') },
+        ...{ answers: () => h.port('answers'), trackers: () => h.port('trackers') },
+        signals: () => h.port('signals'),
+      };
+      const errands = new Errands(p);
+      h.extend('toolRegistry', (r) =>
+        r.register(errandTool({ parts: p, errands, addresses: () => h.port('addressRecord') })),
+      );
+      registerFacts(TOOL, 'open', ['address']);
+      registerFacts(TOOL, '*', []);
+      for (const op of ['fill', 'operate', 'step', 'submit'])
+        registerSubjectRule(TOOL, op, null, ({ digest }) =>
+          typeof digest === 'string' && SHA.test(digest) ? [{ kind: 'errand', digest }] : [],
+        );
+      // The last press is asked for in every mode, unless the box was ticked on the sheet for this very record (rule 13).
+      registerFloor(TOOL, 'submit', null, () => [term('errand')]);
+      for (const op of ['fill', 'operate', 'step', 'submit']) onActionState(TOOL, op, onRelease(p));
+      onRunEnd((t, runId) => runEnded(p, t, runId));
+      onCardAnswer('errand', (t, card, answer, c) => answered(p, t, card, answer, c));
+      h.extend('mandates', (m) => {
+        m.onSigned((t) => onSigned(p, t));
+        m.onStop((t, mandateId) => {
+          onStop(p, t, mandateId);
+          return undefined;
+        });
+      });
+      mountErrands();
+      begin = () => {
+        end = h.store.onCommit((events) => {
+          if (!events.some((e) => e.type === 'mandate.changed')) return;
+          try {
+            h.store.tx((t) => redraw(p, t));
+          } catch (e) {
+            h.log.error('errands.redraw', e);
+          }
+        });
+      };
+    },
+    work() {
+      begin();
+      return Promise.resolve();
+    },
+    stop() {
+      end();
+      return Promise.resolve();
+    },
+  };
+}

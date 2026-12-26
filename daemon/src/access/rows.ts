@@ -93,6 +93,11 @@ const ON: OnRow[] = [
   op('trackers.remove', 'tracker.remove', 'internal_write', 'L24'),
   op('trackers.define', 'tracker.define', 'internal_write', 'L24'),
   op('trackers.fill', 'tracker.fill', 'internal_write', 'L24'),
+  op('errands.open', 'errand.open', 'read', 'L46a'),
+  op('errands.plan', 'errand.plan', 'internal_write', 'L46a'),
+  op('errands.ask', 'errand.ask', 'internal_write', 'L46a'),
+  op('errands.status', 'errand.status', 'read', 'L46a'),
+  op('errands.close', 'errand.close', 'internal_write', 'L46a'),
   op('house.find', 'house.find', 'read', 'L92a'),
   op('house.read', 'house.read', 'read', 'L92a'),
   op('house.explain', 'house.explain', 'read', 'L92a'),
@@ -130,6 +135,11 @@ const NEVER: NeverRow[] = [
   // Looking something up goes on the owner's word for the task, and everything else as the mode of the bot says.
   { what: 'browser.act', rule: 'R-540' },
   { what: 'sign_in.sign_in', rule: 'R-154' },
+  // What is typed and sent goes by the sheet that the owner signs for that one form.
+  { what: 'errand.fill', rule: 'R-616' },
+  { what: 'errand.operate', rule: 'R-616' },
+  { what: 'errand.step', rule: 'R-616' },
+  { what: 'errand.submit', rule: 'R-616' },
   { what: 'outside_text', rule: 'R-163' },
   { what: 'earlier_copy', rule: 'R-154' },
   { what: 'failed_check', rule: 'R-154' },

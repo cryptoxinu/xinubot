@@ -1,0 +1,48 @@
+import type { RowPlace } from '../memory/purge/rows.ts';
+
+const KIND = 'errand';
+/**
+ * What a purge takes out of the forms. The digest of the request stays, so that the same one is known again and is not
+ * sent twice by mistake (L46, rule 2); it names nothing.
+ */
+export const errandRows: RowPlace[] = [
+  {
+    name:
+      'errands.address errands.purpose errands.for_id errands.origin errands.proposed_by errands.plan ' +
+      'errands.record errands.outcome errands.reference errands.proof',
+    ...{ table: 'errands', kind: KIND, ids: 'ern_', key: 'x.id', at: 'x.created_at' },
+    ...{ title: 'x.purpose', says: 'x.purpose' },
+    // With the run, the message or the card that it was asked for in.
+    goes: `SELECT e.id AS ref FROM errands e WHERE e.run_id IN (SELECT value FROM json_each(?1))
+             OR json_extract(e.by, '$.message') IN (SELECT value FROM json_each(?1))
+             OR e.card_id IN (SELECT value FROM json_each(?1))`,
+    within: (row) => {
+      const { before, after } = JSON.parse(String(row['proof'])) as { before?: string; after?: string };
+      return [before, after].flatMap((x) => (x === undefined ? [] : [x]));
+    },
+    remove(t, keys, _tombstoneId) {
+      const lines = t.prepare('DELETE FROM errand_lines WHERE errand_id = ?');
+      const row = t.prepare(
+        `UPDATE errands SET address = '', origin = '', purpose = '', for_id = NULL, by = iif(by IS NULL, NULL, '{}'),
+           proposed_by = NULL, plan = '{"pages":[],"more":[],"lines":[],"files":[],"classed":{}}', record = NULL,
+           outcome = NULL, reference = NULL, proof = '{}', follow_up_due = NULL,
+           state = iif(state IN ('proposed', 'planning', 'waiting_owner', 'running', 'puzzle'), 'closed', state)
+         WHERE id = ?`,
+      );
+      for (const id of keys) {
+        lines.run([id]);
+        row.run([id]);
+      }
+    },
+  },
+  {
+    ...{
+      name: 'errand_lines.label errand_lines.value errand_lines.source',
+      table: 'errand_lines',
+      kind: KIND,
+      ids: 'erl:',
+    },
+    ...{ key: "x.errand_id || ':' || x.rev || ':' || x.field", at: 'x.created_at', says: 'x.value' },
+    remove: "DELETE FROM errand_lines WHERE errand_id || ':' || rev || ':' || field = :key",
+  },
+];

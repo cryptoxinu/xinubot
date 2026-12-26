@@ -99,6 +99,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /entities/{id}/split': 'write',
   'POST /entities/{id}/voice': 'write',
   'GET /trackers': 'read',
+  'GET /errands': 'read',
   'GET /trackers/{space}/{slug}': 'read',
   'POST /trackers/{space}/{slug}/records': 'write',
   'GET /wiki/{space}': 'read',

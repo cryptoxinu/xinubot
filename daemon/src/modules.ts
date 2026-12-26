@@ -10,6 +10,7 @@ import { macModule } from './desk/module.ts';
 import { documentsModule } from './documents/module.ts';
 import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
+import { errandsModule } from './errands/module.ts';
 import { waysIn } from './gateway/link.ts';
 import type { Address } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
@@ -122,6 +123,8 @@ export const modules = (o: {
     // A real Chrome for what plain requests cannot do (L17). It starts at the first use and rests after two minutes. A daemon
     // that waits works on a copy, and leaves the sites where the owner is signed in alone.
     ...(o.waits === undefined ? [{ module: browserModule({ folder: o.dir.root, ...o.browser }) }] : []),
+    // Forms on the web that a bot fills in and sends by one signed sheet (L46a).
+    ...(o.waits === undefined ? [{ module: errandsModule() }] : []),
     // Drafts in the owner's voice (L13a). They need memory and the purge, and a daemon that waits has neither.
     ...(o.waits === undefined ? [{ module: voicesModule() }] : []),
     // The accounts of the owner. A pause and a removal of one count while Xinu Bot is paused as well. A daemon that waits
