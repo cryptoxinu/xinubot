@@ -142,7 +142,7 @@ test('held.others: a value from such a device changes no words from before, of t
   await x.say(thread, 'my netflix password is Heron#Lamp');
   assert.doesNotMatch(x.text(own), /Heron/);
 
-  const FLOWERS = 'the flowers at hulu are marigold';
+  const FLOWERS = 'the flowers at hulu (hulu.com) are marigold';
   let before: string[] = [];
   const l = await foundLate(t, async (lab, id) => {
     const { messageId } = await lab.say(id, FLOWERS);
