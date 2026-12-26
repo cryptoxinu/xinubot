@@ -220,7 +220,7 @@ test('online.excel: an undo that put the rows in and not what they held goes on 
   x.excel.refuses = () => null;
   // Nobody could say what came of it, so that run is over, and the owner asks again in the same conversation.
   await x.w.end();
-  x.w = await x.p.atWork({ mode: 'ask', thread: x.w.ctx.threadId });
+  x.w = await x.p.atWork({ mode: 'ask', thread: x.w.ctx.run.threadId });
   const again = done(await x.undo(x.w, gone));
   assert.equal(again['state'], 'done', JSON.stringify(again));
   assert.deepEqual(column(x, 'A', 5), ['Order', 'A-1', 'A-2', 'A-3', null]);
