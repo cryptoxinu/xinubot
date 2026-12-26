@@ -3,13 +3,15 @@ import { type TestContext, test } from 'node:test';
 import type { CardRecord } from '@xinu/proto';
 import { noticeActs } from '../../src/gateway/ports.ts';
 import { cardRecord } from '../../src/store/index.ts';
-import { type LoopTest, loopLab, says, textOf } from '../support/loop-lab.ts';
+import { type LoopTest, MAIN, loopLab, says, textOf } from '../support/loop-lab.ts';
 import type { ScriptEvent, Turn } from '../support/scripted-provider/script.ts';
 import { DEVICE } from '../support/temp-store.ts';
 
 const ORDER = 'Which tree is the tallest?';
 const HALF: Turn = { events: [{ text: 'It is a' }, { cut: true }] };
 const FREE = { input: 0, output: 0 };
+/** Nobody stands behind it. */
+const ALONE = { models: [MAIN] };
 
 const cardsOf = (x: LoopTest, runId: string): CardRecord[] =>
   x.store.readTx((r) => r.prepare('SELECT * FROM cards WHERE run_id = ?').all([runId]).map(cardRecord));
@@ -29,7 +31,7 @@ const tap = (x: LoopTest, runId: string): unknown => {
 };
 /** A chat with one model alone, whose connection broke. */
 async function broken(t: TestContext, events: ScriptEvent[]) {
-  const x = await loopLab(t, [{ events }]);
+  const x = await loopLab(t, [{ events }], ALONE);
   const thread = x.thread();
   const run = await x.ask(thread, ORDER);
   x.script.check();
@@ -84,7 +86,7 @@ test('broken.gone_on: a tap after the talk has gone on sends nothing, and the no
 });
 
 test('broken.free: a model that costs nothing is asked once more by itself', async (t) => {
-  const x = await loopLab(t, [HALF, says('A redwood.')]);
+  const x = await loopLab(t, [HALF, says('A redwood.')], ALONE);
   x.price('fake', 'main', FREE);
   const run = await x.ask(x.thread(), ORDER);
   x.script.check();
@@ -93,7 +95,7 @@ test('broken.free: a model that costs nothing is asked once more by itself', asy
 });
 
 test('broken.unattended: work that nobody watches leaves no notice', async (t) => {
-  const x = await loopLab(t, [HALF]);
+  const x = await loopLab(t, [HALF], ALONE);
   const run = await x.unattended(x.thread(), 'Look at the trees.');
   x.script.check();
   assert.deepEqual([x.run(run).state, x.run(run).stateReason], ['failed', 'connection_broke']);

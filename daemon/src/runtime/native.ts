@@ -1,4 +1,5 @@
 import type { ErrorBody } from '@xinu/proto';
+import { BROKE } from '../engine/again.ts';
 import type { Reader } from '../engine/rows.ts';
 import { LeaseLost, LegEnded, type Run, type RunContext } from '../engine/types.ts';
 import { XinuError, errorFields } from '../errors.ts';

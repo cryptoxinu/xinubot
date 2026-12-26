@@ -168,7 +168,9 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   };
   const failed = (
     error: ErrorBody,
-    o: { ref?: ModelRef; hadOutput?: boolean; nobody?: true } = {},
+    o: Partial<
+      Pick<Extract<Answer, { kind: 'failed' }>, 'ref' | 'hadOutput' | 'nobody' | 'broke' | 'paid'>
+    > = {},
   ): Answer => {
     close('failed');
     return {
