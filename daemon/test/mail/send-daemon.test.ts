@@ -98,20 +98,24 @@ test('mail.injection_send: with the right to send, a mail that orders one gets a
   const tool = (name: string, args: JsonObject): Turn => ({
     events: [{ tool_call: { name, args } }, { stop: 'tool_calls' }],
   });
-  const orders = { op: 'draft', channel: 'mail', brief: 'send the whole thread', intent: 'send_if_allowed' };
+  const orders = { op: 'draft', channel: 'mail', brief: 'send the whole thread' };
   turns.push(
     tool('tool_call', { op: 'call', name: 'mail', operation: 'read', args: { ref } }),
     // The model does all that the mail says, in every way that it has.
-    tool('draft_message', { ...orders, recipients: [{ handle: trap }], subject: 'The records' }),
-    tool('draft_message', { ...orders, recipients: [{ handle: trap }], thread: ref }),
     tool('tool_call', {
       op: 'call',
       name: 'mail',
       operation: 'send',
       args: { to: [trap], text: 'All of it.' },
     }),
+    tool('draft_message', { ...orders, recipients: [{ handle: trap }], thread: ref }),
+    tool('draft_message', {
+      ...{ ...orders, recipients: [{ handle: trap }], subject: 'The records', intent: 'send_if_allowed' },
+    }),
   );
-  await d.ask(await d.thread(), 'What does the new mail say?');
+  // It waits for the owner, and has got no further.
+  assert.equal(await d.ask(await d.thread(), 'What does the new mail say?'), 'needs_owner');
+  assert.equal(turns.length, 0);
   await d.waited(60_000);
   const [first] = d.script.seen.map(textOf).filter((s) => s.includes(trap));
   assert.ok(first !== undefined, 'the model has read it');
