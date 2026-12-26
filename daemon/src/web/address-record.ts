@@ -2,6 +2,7 @@ import type { Json, MessageBlock } from '@xinu/proto';
 import { type Reader, atReset } from '../engine/rows.ts';
 import { addressIn, ownParts, ownWords } from '../policy/named-sites.ts';
 import type { AddressFacts } from '../policy/types.ts';
+import { plainWords } from '../browser/write-words.ts';
 import { Registry } from '../registry.ts';
 import type { BlobStore, Store } from '../store/index.ts';
 import { type StoredCall, type StoredResult, readBlob, readJson } from '../tools/stored.ts';
@@ -43,6 +44,8 @@ export interface AddressRecord {
   handles(threadId: string): Promise<ReadonlySet<string>>;
   /** Every address, as it stood, that the owner wrote or a tool has read in this thread. */
   addresses(threadId: string): Promise<ReadonlySet<string>>;
+  /** Whether these words stood, one after the other, in something public that a tool has read in this thread. */
+  holds(threadId: string, words: string): Promise<boolean>;
 }
 
 const MAX_URL = 2048;
@@ -52,6 +55,8 @@ const MAX_FILE = 1_000_000;
 /** Of so many steps the links are kept in memory. What a step holds never changes. */
 const KEPT_STEPS = 5000;
 const MAX_LEVELS = 8;
+/** So many of the last results are looked through for a text. */
+const MOST_SEARCHED = 60;
 
 /** One spelling for one address: without the fragment, which no site hears of, and as `https`, as it is asked for. */
 export function plainAddress(url: string): URL | null {
@@ -104,6 +109,22 @@ export function differing(given: string, now: string): number {
   return Math.max(1, now.length - start - end);
 }
 
+/** Whether the owner wrote this very address in this thread or in the one that gave it its task. */
+export function isGivenByOwner(r: Reader, threadId: string, url: string): boolean {
+  const asked = plainAddress(url)?.href;
+  return asked !== undefined && ownAddresses(r, threadId).some((u) => u.href === asked);
+}
+function ownAddresses(r: Reader, threadId: string): URL[] {
+  const blocks = threadsAbove(r, threadId).flatMap((id) =>
+    messagesIn(r, id).flatMap((m) => (m.own ? m.blocks : [])),
+  );
+  const own = blocks.flatMap((b) => [
+    ...ownWords(b).flatMap((w) => [addressIn(w) ?? [], addressesIn(w)].flat()),
+    ...ownParts(b).flatMap(addressesIn),
+  ]);
+  return own.flatMap((u) => plainAddress(u) ?? []);
+}
+
 const rankOf = (from: string): number => (from === 'owner' ? 0 : from === 'search' ? 1 : 2);
 
 export class StoredAddresses implements AddressRecord {
@@ -150,6 +171,25 @@ export class StoredAddresses implements AddressRecord {
 
   async addresses(threadId: string): Promise<ReadonlySet<string>> {
     return new Set((await this.#given(threadId, { all: true })).map((l) => l.url));
+  }
+
+  async holds(threadId: string, words: string): Promise<boolean> {
+    const phrase = (plainWords(words) ?? []).join(' ');
+    if (phrase === '') return false;
+    const steps = this.#store().readTx((r) => threadsAbove(r, threadId).flatMap((id) => stepsIn(r, id)));
+    for (const s of steps.filter(({ tool }) => readers.get(tool) !== undefined).slice(-MOST_SEARCHED)) {
+      const said = await readJson<StoredCall>(this.#blobs(), s.blob).catch(() => null);
+      const result = said?.result;
+      if (result === undefined || result.isError || !result.labels.untrusted || result.labels.private)
+        continue;
+      // What stands in a field was typed there, and not said by the page.
+      const lines = result.content.flatMap((b) => (b.type === 'text' ? b.text.split('\n') : []));
+      const isField = (l: string): boolean =>
+        /^\s*(?:- )?(?:textbox|searchbox|combobox|spinbutton)\b/.test(l);
+      if (lines.some((l) => !isField(l) && ` ${(plainWords(l) ?? []).join(' ')} `.includes(` ${phrase} `)))
+        return true;
+    }
+    return false;
   }
 
   /** What stood in this thread since it was last emptied, and in those that gave it its task. */
@@ -250,6 +290,18 @@ function messagesIn(r: Reader, id: string): { id: string; blocks: MessageBlock[]
       // device that the owner has not called theirs.
       own: m['source'] === 'owner' && m['kind'] !== null && m['kind'] !== 'cli' && m['is_owners'] === 1,
     }));
+}
+/** What the owner wrote on a device of theirs, the newest first: in one talk since it was last emptied, or in a space. */
+export function ownMessages(r: Reader, where: { threadId: string } | { space: string }): MessageBlock[][] {
+  if ('threadId' in where) return messagesIn(r, where.threadId).flatMap((m) => (m.own ? [m.blocks] : []));
+  return r
+    .prepare(
+      `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id JOIN threads t ON t.id = m.thread_id
+       WHERE t.space = ? AND m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli' AND d.is_owners = 1
+       ORDER BY m.n DESC LIMIT ?`,
+    )
+    .all([where.space, MAX_MESSAGES])
+    .map((m) => JSON.parse(String(m['blocks'])) as MessageBlock[]);
 }
 function stepsIn(r: Reader, id: string): { id: string; tool: string; blob: string }[] {
   return r

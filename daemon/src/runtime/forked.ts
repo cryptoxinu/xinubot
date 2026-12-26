@@ -113,7 +113,7 @@ export function openingOfFork(
 ): Opening | null {
   const { said, zone } = p.store().readTx((r) => ({ said: entriesBefore(r, threadId), zone: ownerZone(r) }));
   if (said === null) return null;
-  const entries = said.map((e) => bare(asText(e, p.noteOf)));
+  const entries = said.map((e) => bare(asText(e, (blob) => p.noteOf(blob, threadId))));
   if (entries.length === 0)
     return { v: 2, notes: '', words: [], entries: [userEntry(noted('notes', NOTHING_LEFT, NONE))] };
   const cut = lastRuns(entries, WHOLE_TOKENS);

@@ -161,6 +161,9 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `outside_files` | `place` (the digest of the path), `folder_id`, `within` (json: the digests of the folders it lies in, for a folder that is opened again has another id), `sha256` (of the bytes), `created_at`. Files in folders of the owner that a bot saved out of the web, a mail or an attachment: they stay text from outside for whoever reads them later (R-535). Digests only (L42b) |
 | `cursors` | `account_id` (an account id, `aut:<bot>/<slug>` for a watcher's saved state, or `kept_back`), `stream`, `position` (where "new item" detection has reached) |
 | `doc_files` | `id`, `space`, `thread_id?` (the only conversation that finds it: for a file of its workspace, and for what a private one has read), `kind` (xlsx, xlsm, csv, tsv, docx, pptx, pdf, html, text), `place` (`blob:<digest>`, `folder:<id>/<path>` or a path in the workspace), `name`, `tag` (the digest of the bytes read last), `labels` (json), `indexed_tag?` (of the bytes whose entries the search holds), `created_at`: one reference to a document that a bot has read (L45a) |
+| `blob_notes` | `blob`, `page` (0: the picture itself), `copy_version`, `copy?` (the JPEG that a model may see; the row holds its reference), `width?`, `height?`, `taken_at?` (as the camera wrote it, without a zone), `pages?` (of the PDF), `text` (the words read on the host, without secrets), `hides` (json: the kinds of secrets that stood in it; with one no model sees the picture), `confidence`, `coverage` (both of 100), `careful` (0: only the quick reader has answered, so it counts as not read), `judged_by` (the version of the check behind `hides`; under another one the words are checked again), `fault?` (invalid_file, too_large), `created_at`. Key: `blob`, `page`, `copy_version`. It says no more than the bytes do and is kept once for the same bytes; it is read by reference to the blob (L48b) |
+| `picture_refs` | `id`, `space`, `thread_id?` (the only conversation that finds it: a private one), `blob`, `page`, `name`, `labels` (json), `state` (new, words, shown, described, no_model, not_allowed, day_limit), `description?` (what a model said of it), `read_by?`, `run_id?`, `created_at`: one picture as one space knows it (L48b) |
+| `picture_reads` | `id`, `space`, `run_id`, `step_id?`, `blob`, `page`, `kind` (turn, reader, look), `sent` (0 until its request goes out), `created_at`: each time that a picture goes to a model, a repeated request too; the bound of a day counts them (L48b) |
 | `doc_edits` | `id`, `thread_id`, `run_id`, `action_id?`, `kind` (`in_place`, `copy`, `new`), `path`, `before_tag?`, `after_tag` (digests of the bytes), `diff` (json: at most 200 lines), `labels` (json), `own_flag` (this edit or one before it asks for a full calculation), `is_altered` (a bot has changed or written what the file holds; false for pages that were only taken out of a file, so that an old signature is not set beside changed pages, R-548), `state` (`staged`, `settled`, `conflict`, `overwritten`, `undone`), `earlier?` (the bytes before, of a file in a workspace; those of a folder lie with `kept_files`), `undone_by?`, `not_after` (30 days), `created_at`: one change of a document by a bot, written down before the file is (L45b) |
 | `cache` | `key` (covers the space), `space`, `kind` (search, fetch), `blob`, `labels` (json), `fetched_at`, `ttl` |
 | `breakers` | `provider`, `state`, `until`, `reason`. For a model provider the key is `<slug>@<host>` for an outage of the vendor, and for one profile `<slug>/<account id>` for a limit, the same with `#quota` for an empty account and with `#sign_in` for a lost sign-in: each has its own end, and none shortens another. For a search provider it is the slug |
@@ -179,7 +182,8 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `unconfirmed` | `confirmed` or `failed`, by look-up or by the owner through `/actions/{id}/resolve` |
 
 An action is `confirmed` when its receipt is `submitted` (the service took it) or `read_back`; `receipt_level` keeps
-which. Anything else is `unconfirmed` and is never sent again (R-018). A connector or library retries only an operation
+which. Anything else is `unconfirmed` and is never sent again (R-018). So is an approved read that ran
+out of time or was stopped while it ran, or whose tool says that what it carried may have arrived (CHANGES 647, 786). A connector or library retries only an operation
 marked `idempotent` in section 7, and a send never is.
 
 **One intent, one send** (R-102). At `evaluate`, and again inside the dispatch transaction, code looks for other sends
@@ -246,6 +250,7 @@ content stays until it has.
 | Model choices | `model_changes.steps` |
 | Work | `automations.addresses`, `occurrences.event_blob`, `tasks.title`, `.body`, `collections.schema`, `.views`, `records.data`, `record_history.before`, `.after`, `.evidence` |
 | Documents | `doc_files.place`, `.name`, `doc_edits.path`, `.diff`, `.earlier` |
+| Pictures | `blob_notes.text`, `.taken_at`, `picture_refs.name`, `.description` |
 | The house | `house.name`, `.place_label`, `.lat_tenths`, `.lon_tenths`, `.tz`, `house_rooms.name`, `house_links.name`, `house_devices.maker`, `.model`, `house_parts.name`, `.runs`, `.choice_body`, `house_groups.name`, `.members`, `house_names.alias`, `house_seen.key`, `house_state.value`, `house_log.value_from`, `.value_to`, `.cause`, `house_days.counts`, `.meter_sum` |
 | Views | `views.title`, `.body`, `.name`, `view_revs.body`, `.change`, `view_state.state` |
 
@@ -281,7 +286,7 @@ Every persisted event is one row in `events` and one WebSocket frame. Clients ap
 | `task.saved` | `bot`, `task`, `version`, `messageId?`, `change` (`learnt`, `changed`, `picked_up`, `undone`, `removed`): a thing the owner taught was kept, changed or taken back, ids only (L89a) |
 | `purge.applied` | `n` (its ledger line), `tombstoneId`, `refs[]` (ids), `seqs[]`, `reworded[]?` (threads, cards and views that stay and lost some words: a device drops its copy of such a view and the notices of all of them), `proof?` (the daemon's signature over a `ProofBody`, section 7; absent only before lane L34); clients drop that content and keep ids and proof (R-042, R-043) |
 | `lease.changed` | lease (the phone shows open tabs and the live-view address) |
-| `health.changed` | component, state, detail. The component `setup` says that a row of `GET /setup` changed, and `push.key` that something is in the way of every notice, or no longer is |
+| `health.changed` | component, state, detail. The component `setup` says that a row of `GET /setup` changed, and `push.key` that something is in the way of every notice, or no longer is. Whatever is reported here and is not `ok` has a row in `GET /health` until its end is reported, without a line for it anywhere. `disk`, `pairing`, `push.key`, `connection:<id>` and `models/<...>` are read where they are known instead, as nobody reports their end or the event could be lost |
 | `device.changed` | device (paired, revoked, renamed, approval key replaced or dropped, `vouched`: the owner said that it is theirs, so what it signs counts from now on); `proof?` on a revocation or a retired key, and with it `entry?`, the whole line of the ledger as a `ClientEntry` (section 7). A client keeps that line, and hands it in after a restore (entry 344) |
 | `device.enrolled` | device; `signedBy?`, the id of the approval key that let it in, absent when that was done at Xinu Host. Sent after `device.changed` at every enrolment, a new key of a known device included. It goes to every device but the one it is about, which gets `withheld` (R-333). With it the devices that were there before get the card `device_enrolled`, once there is a thread that all of them see |
 | `connection.changed` | `accountId`, `rev`: sent at every change of a connection's row, step or deadline; clients read `GET /accounts` (R-110) |
@@ -423,7 +428,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /models/sign-ins/{id}`, `DELETE /models/sign-ins/{id}` | `act` (start, code, cancel, sign_out) at the program of a plan, which answers `signIn` as it then stands: `verificationUrl`, and `userCode` when the page asks for one or `takesCode` when the page shows one. `code` goes to the waiting program and is kept nowhere; what is kept with the operation is the id alone. A `setup` route (R-579). Delete takes the key out of the Mac, or signs the plan out, and then the row; it is for the apps (R-563). From a sign-out on nothing uses the sign-in. What is needed to end it at the company stays until its program has confirmed that; when it cannot, `sign_out` answers `provider_error`, the account is taken away, and Xinu Bot goes on trying for a day. Then everything goes, and a notice names the page at which the owner can end it |
 | `GET /runtime/status` | The programs of the plans: `programs[]` of `runtime`, `step` (not_installed, installing, ready, failed) and `reason`, one sentence (R-579) |
 | `POST /runtime/install/{runtime}` | Fetches the pinned program of a plan from the public registry through the one guarded way out, verifies every file by digest and lays it down under `runtimes/<runtime>/<version>/`. Answers at once with `runtime`, `step` and `reason`; the rest is followed through `GET /runtime/status`. A second time does nothing, and one that is stopped leaves the working one. Beginning a sign-in does the same when the program is missing. A `setup` route (L39, R-579) |
-| `GET /health` | Component and permission states, automatic macOS restarts among them, and `dates[]`, `{kind, name, at, action}`: every clock that can stop something (phone build, Mac profile, developer membership, the relay's bill, sign-ins, grants, restore drill) (R-122) |
+| `GET /health` | Component and permission states, automatic macOS restarts among them, and `dates[]`, `{kind, name, at, action}`: every clock that can stop something (phone build, Mac profile, developer membership, the relay's bill, sign-ins, grants, restore drill) (R-122). A disk without room is the first row, and Xinu Host gets that row with `daemon.status` |
 | `GET /link`, `PUT /link/choice`, `PUT /link/relay` **K**, `POST /link/more` | The page "Connection" (section 13.18): which relay may help, the address of the owner's own, 10 GB more for this month. A device that is asked about can only read (R-530) |
 | `POST /pause`, `POST /resume` **K** | Kill switch level one. **K** applies to `resume`, which answers `conflict` with the reason `restore_unread` until the owner has read what a restore changed (R-564), and `ledger_owed` while something that was removed is still being removed after it |
 | `GET /update` | `{ current, available?, previous?, again?, state?, checkedAt?, ways, updater?, aside? }`. `updater` is the version of the program that puts builds in place, which only the installer changes. `available` is the newest release that the weekly check found, with `version`, `commit`, `digest` and `notes`; `previous` the kept build before, with `version`, `until` and, when the data goes back too, `dataFrom` and `added`: how many `messages`, `files`, `vault` items, `house` devices and paired `devices` came since, and nothing for a kind that nobody can count; `again` the newer version that can be tried once more while the build before waits; `ways` is `ready`, `no_updater` or `no_source`; `aside` what a way back has put aside, each with `id`, `at`, `from?`, `dataFrom?`, `added`, `size` and `holdsPurged?` (R-542) |
@@ -432,6 +437,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /update/again` | While the build before waits: the newer one, which `GET /update` names as `again`, is tried once more. It costs no data, so it needs no signature (R-542). `not_found` with `details.reason` `no_previous` when there is none |
 | `DELETE /update/aside/{id}` | Deletes for good what a way back has put aside (R-542). `not_found` with `details.reason` `no_aside` |
 | `POST /blobs`, `GET /blobs/{sha}` | Attachments. A device reads a file that it uploaded in the last 24 hours, or that a message, unsent text, card, draft, step, action or session shows in a thread it sees. It names a file in a message or in unsent text when it uploaded it in that time or when this same thread shows it already. Anything else is `not_found`, whether the host holds the bytes or not, and an upload is always taken in full and answered alike, so nobody learns that somebody else has them. After `not_found` for a file it still holds, a client uploads it again |
+| `POST /blobs/parts`, `POST /blobs/join` | A large file goes up in parts, so that after a cut only the missing ones go again. A part is taken like an upload and is no file: it is neither read nor named, no list, bot or backup has it, every purge takes it, and what is not joined goes after a day. A device may have 500 MB of them; over that its oldest go. Join makes one file of parts that this device brought: `{sha256, size, parts[], mediaType}`, the parts in their order, one named twice where the same bytes come twice. Length and digest are checked before the file is there. It answers as `POST /blobs` does, also a repeat after a lost answer. A part that this device did not bring, or that is gone, is `not_found`; then the client brings the file whole. Parts that do not make the file are `invalid_argument`, and one that is too large is refused as at `POST /blobs` (L48) |
 | `POST /devices/continuity` | `{secret}`: what this device will know a restored daemon by, as section 14 says |
 | `POST /push/register` | `{kind: alert or live_activity, token, environment, topic, pushKey, runId?, buildExpiresAt?}`. The form of a push: 13.18, "Push" |
 | `WS /computer/{id}` | Live view of one leased tab; input only while the owner holds a control session |
@@ -565,8 +571,8 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `shell` | A | by command class: `run` (`environment`: `workspace`, `container`) | untrusted; private when a granted folder is mounted | L07 |
 | `web_search` | A | read: `search`, `x_search`; the query is cut and, in a `private` context, sent without contact details and long numbers (R-023, R-268) | untrusted | L16 |
 | `web_fetch` | A | read: `fetch`. An address the model composed never asks (R-020, step 7 (b)): in a context that is `untrusted` only it runs inside the limits of section 11 (R-261) and is refused with `use_search` beyond them, and it is refused so when the context is `private` too (R-121), whether it is fetched directly or through a listed page reader; the address is never cut (R-023) | untrusted | L16 |
-| `browser` | A | read: `open`, `snapshot`, `screenshot`, `close`. read or external_effect by the classifier: `act`, `download` | untrusted | L17 |
-| `sign_in` | A | external_effect: `sign_in(account)`. Floor when a stored credential is released at Tier 1. At Tier 0 it is internal_write: it only raises the `sign_in` card, and the owner signs in | none | L17 (Tier 0), L18 |
+| `browser` | A | read: `open`, `snapshot`, `screenshot`, `close`. read or external_effect by the classifier: `act`, `download` | per_result: always untrusted, and private with the account in a tab of a signed-in site. A page is a source: its result has `source` (`s1`) | L17 |
+| `sign_in` | A | external_effect: `sign_in(account)` or `sign_in(site)`. Floor when a stored credential is released at Tier 1. At Tier 0 it is internal_write: it only raises the `sign_in` card, and the owner signs in | none | L17 (Tier 0), L18 |
 | `memory` | A | read: `search` (at most 10 items; a model's own search never widens who knows a row, R-292). internal_write: `save`, `forget_request` | per_result; private | L12 |
 | `session_search` | A | read: `search`, `around` | private; also the labels of the thread the text came from | L12 |
 | `wiki` | deferred | read: `index`, `page`, `source`. It has no operation that writes, in either slice (R-145) | per_result: a page carries the labels of every source worked into it, so `private` and `untrusted` | L38 |
@@ -584,6 +590,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `mail` | deferred | read: `search`, `read`, `thread`. external_effect: `label`, `archive` | private, untrusted | L20 |
 | `sheet` | deferred | read: `describe`, `sample`, `query`, `find`. by zone: `edit`, `create`, `undo` | per_result: those of the file, as with `files` | L45a, L45b |
 | `doc` | deferred | read: `read`. by zone: `edit`, `create`, `pdf` (always a new file) | per_result: those of the file, as with `files` | L45a, L45b |
+| `look` | deferred | read: `at` | per_result: those of the file, always `untrusted` | L48b |
 | `calendar` | deferred | read: `list`, `free_busy`. external_effect: `create`, `update`, `delete`, `respond` | private, untrusted | L21 |
 | `connections` | deferred | read: `state`. internal_write: `offer`, which only puts a card before the owner and only for a service that the owner's own words name (R-575) | per_result: those of the run; `state` tells no address of an account | L36d |
 | `contacts` | deferred | read: `search`, `get`. internal_write: `set_audience_proposal` | per_result; private | L21 |
@@ -998,9 +1005,34 @@ interface ConnectionView { id: string; service: string; space: string; label: st
   stays?: string }         // the service is not asked to end this access at a removal: said before the yes, with the way there (entry 802)
 // browser/   one Chrome for each space, chosen from the run. 'public' is an empty context without the space's cookies;
 //            an account id opens the profile, after that account's permission and identity check (R-121)
+// L17: runId is null where the owner opened the tab. A reference counts only with the snapshot it came from. Tabs that a
+// run holds itself do not make it wait. ensureSite looks the proof up itself: an address of the site in the owner's own
+// words in this thread, or a kept login; both only in a run that his own message began, and never against his "no" to
+// the site (R-531). Null when there is neither. A Snapshot has `note` when a part of the page is closed to every reader.
+// A Snapshot has `refusal` ({ status: number | null }) when the site sent the browser away; its host is then over for the
+// run. The class `lookup` of a control is an act that only looks something up (R-540): only then has `browser.act` a
+// subject `site`, so a grant for a site covers lookups there and nothing else. `ActResult.sent` says what became of what
+// a press sent. Only a lookup, and a press whose form went to another site, may end with the receipt `submitted` and the
+// outcome `unverified`: any other approved press that the site did not take, or did not answer, is `unconfirmed`.
 interface BrowserService {
-  lease(runId: string, as: 'public' | { account: string }): Promise<TabLease>;  release(leaseId: string): Promise<void>;
-  snapshot(l: TabLease): Promise<Snapshot>;  act(l: TabLease, a: BrowserAct): Promise<ActResult>;
+  lease(runId: string, as: 'public' | { account: string },
+    o?: { wait?: boolean; signal?: AbortSignal; space?: string }): Promise<TabLease>;
+  release(leaseId: string): Promise<void>;  open(l: TabLease, url: string): Promise<Snapshot>;
+  snapshot(l: TabLease, o?: { scope?: string; offset?: number }): Promise<Snapshot>;
+  act(l: TabLease, snapshotId: string, a: BrowserAct): Promise<ActResult>;
+  screenshot(l: TabLease, at?: RefAt): Promise<BlobRef>;  download(l: TabLease, at: RefAt): Promise<QuarantinedFile>;
+  form(l: TabLease): Promise<FormFacts>;  capture(l: TabLease): Promise<BlobRef>;
+  locate(l: TabLease, by: { role: string; name: string; within?: string }): Promise<RefAt[]>;
+  text(l: TabLease, at: RefAt): Promise<{ text: string; labels: Labels }>;
+  pin(leaseId: string, until: number, why: PinReason): void;  unpin(leaseId: string): void;
+  hold(leaseId: string, why: HoldReason): Promise<{ release(): Promise<void> }>;
+  holdAccount(account: string, runId: string): Promise<{ release(): Promise<void> }>;
+  showChallenge(l: TabLease, o: { cardId?: string; until: number }): Promise<'solved' | 'lost' | 'expired'>;
+  line(runId: string): { place: number; since: number } | null;  state(space: string): 'active' | 'grace' | 'stopped';
+  registerSiteRules(fn: (runId: string, origin: string) => SiteRule | null): void;
+  registerPlanned(fn: (runId: string, origin: string, text: string) => boolean): void;
+  ensureSite(space: string, origin: string, by: { runId: string }): string | null;
+  clearProfile(space: string): Promise<void>;
 }
 // scheduler/   work that begins by itself (L19). There is one engine for it: a lane brings a job, a check or a trigger.
 //              All three are registered in `wire`. Whatever needs no model is a job.
@@ -1071,6 +1103,7 @@ Every operation has a typed request and result in `proto/`. No operation takes s
 | `apple.notes` | `list`, `get`, `create`, `append` (no other change to a note) |
 | `files` | `stat`, `list`, `read`, `write`, `move`, `trash`. Each place is `{folderId, relPath}`; the helper resolves it inside the folder the owner chose and refuses a path that leaves it. The model never supplies an absolute path here (R-066). The daemon holds no privacy grants, so protected folders such as Documents and Downloads are reached this way. Built in lane L23; until then the file tools answer `permission_missing` for such folders. |
 | `desktop` | `observe`, `act`, `apps`, `windows`, `cursor`, `takeover_state`, `stop` |
+| `media` | `convert(blob)` (a JPEG of the picture, long side at most 1,568 pixels, upright, without the place and the notes of the camera), `page(blob, page)` (the same of one page of a PDF), `text(blob, page?)` (the words that the system recognises, with how sure it is, how much of the picture they take, and whether the careful reader has read it). Blobs in and out, never paths; no network and no switch. What comes from outside is opened in a sandbox by the tool `xinu-media`, never by Xinu Host itself; the recogniser of the system works in no such sandbox and gets only the JPEG that was drawn there. A result lies in the store as `.up-media-<digest>` until the daemon takes it over. Built in lane L48b |
 | `backup` | `stat`, `list`, `put(name)`, `get(name)`, `remove(name)`: sealed files between `backup/outbox/` or an inbox and the one folder the owner chose in the host app; names are relative and checked. Built in lane L34 |
 | `vm` | `precheck(space)`, `start(space, attempt, size, proxy)`, `stop(attempt, force)`, `pause(attempt)`, `status`: the bot's own Mac. Section 13.15 |
 | `node` | `hello`, `capabilities` (the same namespaces, offered by a paired device of role `node` over `WS /node`) |
@@ -1488,7 +1521,7 @@ L19a is merged: the card `reminder`, the routes `/reminders`, the operations of 
 | L07, with L48a | tool, card | `ask_owner.ask` gains `missing?`; `question` carries it | At most 4 of `{kind, name}`; kinds `connection`, `permission`, `file`, `fact`, `decision`, `tool`, `machine`, `refused` |
 | L48a | defaults | attachments | 30 items a Send, 50 MB each, 10 uploads at a time; a picture copy of at most 2,048 pixels; an unsent message tries for 24 hours |
 | L48b | tool | `look` | deferred. read: `at`, one model request under the space's provider rules |
-| L48b | table | `blob_notes` | `text` and `description` are `content`; read by reference to the blob |
+| L48b | tables | `blob_notes`, `picture_refs`, `picture_reads` | id prefix `pic`. `text`, `taken_at`, `name` and `description` are `content`; read by reference to the blob |
 | L48b | interface, helper | `Pictures`; `media.convert`, `media.text`, `media.page` | `modelCopy`, `note`, `seeing`, `attachmentNote`. Blobs in and out, never paths; a model copy of at most 1,568 pixels |
 | L48b | defaults | pictures | 40 model reads a day for a space; a scan in batches of 10 pages, at most 100; 5 pictures a request |
 
@@ -1554,8 +1587,8 @@ asked for by Xinu Host alone, from its own window; no operation of the helper ch
 | L54 | signed body | `takeover` | `computer`, `takeId`, `gen`, `resumeHash`, `force`, `scope` (`full`, `challenge`), `record`; used once. Whole from the first build; a body that lacks `scope` or `record` is refused (R-500, R-501) |
 | L54 | socket | `want` gains `at?` (a lease of that computer); `control` gains `also?` (`at`, `name`); `record_stop` | Which tab the picture shows; the run's other tabs in work, by the site's name; the end of a recording that leaves the take (R-500) |
 | L54, L89g | interface | `registerRecorder(TakeRecorder)`; `OwnerAct` (`takeId`, `n`, `origin`, `path`, `role`, `label`, `kind`, `text?`) | One recorder at most. The judge hands it each applied event of a take with `record`, never a frame, never the text of a secret field (R-385, R-500) |
-| L17 | `ComputerSource`, more | `allowed(id, scope, e, signed)`; `target(id, at, e)` | A signed scope `challenge` reaches a pinned challenge in a tab of a kept profile; what an owner's event hit: origin, path, role, label, `secret`, `otherTab` (R-500, R-501) |
-| L17 | function, tool | `ensureSite(space, origin, by)`; `sign_in` takes `account` or `site` | A `site` connection made by code, in the state `needs_sign_in`, only for an origin from the owner's own words or the place of a kept login (R-498) |
+| L17 | `ComputerSource`, more | `allowed(id, scope, { at?, point?, signed })`; `target(id, at, point?)`; `shown(id, at?)`; `also(id, at?)`; `watch(id)`, all in `daemon/src/browser/computer.ts`; the first two answer with a promise | A signed scope `challenge` reaches a pinned challenge in a tab of a kept profile; what an owner's event hit: origin, path, role, label, `secret`, `otherTab` (R-500, R-501) |
+| L17 | function, tool | `ensureSite(space, origin, by: { runId })`; `sign_in` takes `account` or `site` | A `site` connection made by code, in the state `needs_sign_in`, only for an origin from the owner's own words or the place of a kept login (R-498). `config.namedTo` holds the bots he named it to; it counts only while he has signed no list `browser.account.<id>`, and only in runs that his own message began, in a talk without a word of a command line (R-531). An automation of such a bot stages that list once, as a `proposal` card |
 | L54 | run wait | `owner_takeover` | No end time; ended only by the control gate |
 | L54 | lease kind | `live_view` goes | Control is the gate's state, not a lease |
 | L54 | errors | `owner_in_control`; `stale_control` | A bot's act or look while the owner or nobody holds the computer; one that names an old `gen` |

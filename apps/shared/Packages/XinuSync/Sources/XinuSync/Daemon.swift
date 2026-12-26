@@ -3,7 +3,6 @@ import XinuPlatform
 import XinuProtocol
 import XinuSecurity
 import XinuSigning
-import XinuStore
 import XinuVerify
 
 public enum DaemonError: Error, Equatable {
@@ -145,16 +144,6 @@ struct Daemon: Sendable {
     return answer.body
   }
 
-  /// A file from the disk, named by the digest of its bytes.
-  func upload(_ file: StoredFile, digest: Sha256) async throws {
-    let body: WireBody = file.isSealed ? .sealed(file) : .file(file.url, size: file.size)
-    let (request, nonce) = try signed(
-      "POST", "/blobs", body, digest: digest, type: "application/octet-stream",
-      mutation: false)
-    let answer = try await transport.send(request)
-    try check(answer, digest: sha256Hex(answer.body), nonce)
-  }
-
   /// The bytes go to the file as they come. They count only when this returns, which gives their digest.
   func fetch(_ path: String, to file: BodyFile, atMost limit: Int?) async throws -> Sha256 {
     var (request, nonce) = try signed(
@@ -166,7 +155,8 @@ struct Daemon: Sendable {
     return digest
   }
 
-  private func check(_ answer: WireAnswer, digest: String, _ nonce: String) throws {
+  /// Throws unless it is a good answer that the pinned key signed.
+  func check(_ answer: WireAnswer, digest: String, _ nonce: String) throws {
     do { try Self.check(answer, digest: digest, nonce, daemonPub) } catch DaemonError.unsigned(
       let error)
     {
@@ -202,11 +192,12 @@ struct Daemon: Sendable {
     mutation: Bool
   ) throws -> (WireRequest, nonce: String) {
     try signed(
-      method, path, .data(body), digest: sha256Hex(body), type: type, mutation: mutation)
+      method, path, .data(body), digest: sha256Hex(body), type: body.isEmpty ? nil : type,
+      mutation: mutation)
   }
 
-  private func signed(
-    _ method: String, _ path: String, _ body: WireBody, digest: String, type: String,
+  func signed(
+    _ method: String, _ path: String, _ body: WireBody, digest: String, type: String?,
     mutation: Bool
   ) throws -> (WireRequest, nonce: String) {
     let nonce = Wire.nonce()
@@ -219,7 +210,7 @@ struct Daemon: Sendable {
       "X-Xinu-Device": deviceId, "X-Xinu-Time": String(time), "X-Xinu-Nonce": nonce,
       "X-Xinu-Body": digest, "X-Xinu-Sig": try signer.sign(Data(text.utf8)),
     ]
-    if !body.isEmpty { headers["Content-Type"] = type }
+    if let type { headers["Content-Type"] = type }
     if mutation, let epoch { headers["X-Xinu-Epoch"] = String(epoch) }
     return (WireRequest(method: method, path: path, headers: headers, body: body), nonce)
   }

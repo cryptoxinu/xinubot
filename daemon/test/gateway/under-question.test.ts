@@ -21,6 +21,8 @@ test('under_question.table: each route that changes something has its way while 
   const of = (way: Way): string[] => CHANGING.flatMap(({ id }) => (wayOf(id) === way ? [id] : []));
   assert.deepEqual(of('back').sort(), [
     'POST /blobs',
+    'POST /blobs/join',
+    'POST /blobs/parts',
     'POST /devices/enrol',
     'POST /memory/audience',
     'POST /models/choice',

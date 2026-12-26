@@ -19,10 +19,9 @@ public actor SyncEngine {
   private static let backfilledThreads = 20
   /// A Mac can take the stream and go away before its first word. Nobody would end that wait.
   static let openLimit: Duration = .seconds(20)
-  /// A busy Mac can refuse connections for some seconds. Until this many tries failed, or this long, the app only says
-  /// that it connects.
+  /// A busy Mac can refuse connections for some seconds. Until this many tries failed, or `quietTime` passed, the app only
+  /// says that it connects.
   private static let quietTries = 5
-  private static let quietTime: Duration = .seconds(10)
   /// So many answers in a row about the clocks, and only a changed clock or the owner begins again.
   private static let clockTries = 2
   /// So many snapshots while it catches up, and it says that the daemon is not well (contracts section 4).
@@ -35,6 +34,9 @@ public actor SyncEngine {
   let store: Store
   private(set) var daemon: Daemon
   private let notifier: any Notifier
+  private let uploads: Uploads
+  /// Messages whose files went a second time, because the daemon did not know them any more.
+  private var broughtAgain: Set<String> = []
   private let live: LiveTexts
   private let news: News
   private let house: HouseFeed
@@ -54,6 +56,7 @@ public actor SyncEngine {
   private var daemonClock = DaemonClock()
   private var current: LinkState = .connecting
   private var paused = false
+  private var quietTime: Duration = .seconds(10)
   private var watchers: [UUID: AsyncStream<LinkState>.Continuation] = [:]
   private var presence: StreamPresence.Presence = .active
   /// The host proved itself in this try, and nothing stands before Stop and Deny, whatever else goes wrong. Each
@@ -72,10 +75,11 @@ public actor SyncEngine {
   private var onLink: @Sendable (LinkView) async -> Void = { _ in }
   private var onConnections: [UUID: AsyncStream<Void>.Continuation] = [:]
 
+  let transfers: Transfers
+
   init(
     store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts, news: News,
-    house: HouseFeed,
-    clock: any Clock<Duration> = ContinuousClock(),
+    house: HouseFeed, uploads: Uploads, clock: any Clock<Duration> = ContinuousClock(),
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void
   ) {
@@ -85,6 +89,8 @@ public actor SyncEngine {
     self.live = live
     self.news = news
     self.house = house
+    self.uploads = uploads
+    transfers = Transfers(daemon.transport.carriesOn ? .system : .link)
     self.clock = clock
     self.onEpoch = onEpoch
     self.onRevoked = onRevoked
@@ -106,6 +112,9 @@ public actor SyncEngine {
   }
 
   private func forget(_ id: UUID) { watchers[id] = nil }
+
+  /// Tests do not wait as long as a person does.
+  func stayQuiet(for time: Duration) { quietTime = time }
 
   private func set(_ state: LinkState) {
     guard state != current else { return }
@@ -136,6 +145,7 @@ public actor SyncEngine {
   public func start() {
     guard loop == nil, current != .revoked else { return }
     loop = Task { await run() }
+    Task { await uploads.look() }
   }
 
   public func stop() async {
@@ -200,14 +210,15 @@ public actor SyncEngine {
   private func run() async {
     var failures = 0
     var clocks = 0
+    // Since when the link is gone.
     var began = ContinuousClock.now
     var pauses = Pauses.connecting
     daemon.transport.woke()
     while !Task.isCancelled {
-      if failures == 0 { began = .now }
       var liveSince: ContinuousClock.Instant?
       var readsAgain = false
       do {
+        defer { if liveSince != nil { began = .now } }
         try await connect { (failures, clocks, liveSince) = (0, 0, .now) }
       } catch  where Task.isCancelled {
         break
@@ -220,7 +231,7 @@ public actor SyncEngine {
       } catch {
         failures += 1
         let error = reason(error)
-        let isEarly = failures < Self.quietTries && began.duration(to: .now) < Self.quietTime
+        let isEarly = failures < Self.quietTries && began.duration(to: .now) < quietTime
         let isOffline = [.noInternet, .signInPage].contains(error as? TransportError)
         if Self.mayPass(error), isEarly, !isOffline || failures == 1 {
           // What was said last stays until there is something new to say.
@@ -289,6 +300,9 @@ public actor SyncEngine {
     guard isOpen(lane) else { throw TransportError.hostSilent }
     return daemon
   }
+
+  /// The same for a file that goes up, when its turn has come.
+  func provenForFiles() throws -> Daemon { try proven() }
 
   /// Returns true when there is nothing left to try.
   private func report(_ error: any Error) async -> Bool {
@@ -361,7 +375,10 @@ public actor SyncEngine {
     await house.say(.linked)
     try await tellPresence()
     for work in onLive { Task { await work() } }
-    Task { await flush() }
+    Task {
+      await uploads.hurry()
+      await flush()
+    }
     Task { await fillOtherNumbers() }
     // What was read elsewhere while nobody listened.
     Task { await withdrawRead(shownTalks()) }
@@ -609,6 +626,7 @@ public actor SyncEngine {
         }
       case .systemPaused: setPaused(true)
       case .systemResumed: setPaused(false)
+      case .purgeApplied: Task { await uploads.look() }
       case .linkChanged(let change): await onLink(change.link)
       case .connectionChanged: for page in onConnections.values { page.yield() }
       case .inboxChanged(let change): await notifier.setBadge(change.badge)
@@ -702,6 +720,8 @@ public actor SyncEngine {
 
   /// Sends what waits, oldest first, one at a time in each lane. Every try carries the same `clientOpId`.
   func flush() async {
+    // The files of a message go first and in their own way. The last of them comes back here.
+    Task { await uploads.look() }
     async let urgent: Void = flush(.urgent)
     async let rest: Void = flush(.rest)
     _ = await (urgent, rest)
@@ -720,7 +740,6 @@ public actor SyncEngine {
           let body = try daemon.spoken.fit(method, path, item.mutation.body)
           // Every try is the same bytes, also to a daemon that was updated in between.
           if body != item.mutation.body { try await store.shorten(item.id, to: body) }
-          try await upload(item.files, lane)
           let answer = try await proven(for: lane).send(
             method, path, Daemon.bytes(body), mutation: true)
           if let reason = Self.undone(item.mutation, answer) {
@@ -773,7 +792,7 @@ public actor SyncEngine {
       reconnect()
       return true
     }
-    if body.code == .staleEpoch || body.details?["reason"] == .string("ledger_pending") {
+    if body.needsSnapshot {
       try? await store.askForSnapshot()
       reconnect()
       return true
@@ -781,6 +800,13 @@ public actor SyncEngine {
     if body.retryable {
       later(lane)
       return true
+    }
+    if body.code == .notFound, broughtAgain.insert(item.id).inserted,
+      (try? await store.forgetUploads(of: item)) == true
+    {
+      try? await store.settle(item.id, .queued)
+      Task { await uploads.look() }
+      return false
     }
     // A permission that is not there any more is as ended as the owner wants it.
     let isDone = item.mutation.kind == .revoke && body.code == .notFound
@@ -808,20 +834,6 @@ public actor SyncEngine {
   /// Ends the stream. The loop begins a new one, and what waits goes with it.
   func reconnect() { socket?.close() }
 
-  /// Without the bytes here the daemon has them already: the text came from another device.
-  func upload(_ blobs: [Sha256]) async throws { try await upload(blobs, .rest) }
-
-  private func upload(_ blobs: [Sha256], _ lane: Lane) async throws {
-    for blob in blobs {
-      if let file = store.place(of: blob) {
-        try await proven(for: lane).upload(file, digest: blob)
-      } else if let data = store.file(blob) {
-        _ = try await proven(for: lane).send(
-          "POST", "/blobs", data, type: "application/octet-stream")
-      }
-    }
-  }
-
   /// What a daemon answers while an unfinished update waits for the owner.
   private static let whileWaiting: Set<String> = [
     "GET /update", "POST /update/back", "POST /update/again",
@@ -846,9 +858,11 @@ public actor SyncEngine {
 
   /// The same for a file, which goes to the disk as it comes. Gives the digest of its bytes.
   func fetch(_ path: String, to file: BodyFile, isUnasked: Bool) async throws -> Sha256 {
-    let daemon = try proven()
     let limit = daemon.transport.isCostly ? Self.largestUnaskedCostly : Self.largestUnasked
-    return try await daemon.fetch(path, to: file, atMost: isUnasked ? limit : nil)
+    guard isLive else { throw TransportError.hostSilent }
+    return try await transfers.inTurn(isUnasked ? .unasked : .opened, path) {
+      try await proven().fetch(path, to: file, atMost: isUnasked ? limit : nil)
+    }
   }
 
   /// What is loaded without a tap of the owner, in bytes: over Wi-Fi, and where each byte costs something.

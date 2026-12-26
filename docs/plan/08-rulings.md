@@ -8138,11 +8138,12 @@ signed entry of a space, the spending limits, the hops between sign-ins.
    family; `top` is off until the owner turns it on, all else is on. (3) **"Careful from":** once the spending of the
    day has reached this amount, Automatic takes only small models and plans. Preset: 60 percent of the limit of the day
    that the owner signed, so that a day of hard questions does not leave the bot without an answer in the evening. The
-   line under the answer then says that it is because of money, and under hard work it carries one button, "Use the
-   strong model today anyway": it lifts "careful from" until the day ends, and nothing else. The signed limits of the
-   day, the month and the run stay above it. (4) A request that would take more than a third of
-   what the run or the day has left goes one strength down. A strength that nobody in the bounds has becomes the next
-   lower one, and only when there is none the next higher one.
+   line under the answer then says that it is because of money, also when that led to another company, and under hard
+   work it carries one button, "Use the strong model today anyway": it lifts "careful from" until the day ends, and
+   nothing else. The signed limits of the day, the month and the run stay above it. (4) A request that would take more
+   than a third of what the run or the day has left goes one strength down. A strength that nobody in the bounds has
+   becomes the next lower one, and only when there is none the next higher one. What a part of the work may have at most
+   (point 6) holds for its whole chain, stand-ins too, as long as anything within it can answer.
 5. **Which vendor.** One that the owner puts first; else a plan that has room, as its use costs nothing more; else the
    provider whose entry was signed first. All strengths of a talk come from there as long as it has a model that
    answers. When a model of a talk has answered within 5 minutes and going down to a smaller one would cost more than
@@ -8188,7 +8189,9 @@ something else carries the old time along. A plan is used only when it is signed
 signed in. A sign-in goes the way of every account, through Connections (rules 24 and 45 of L36): nothing uses it from the
 tap on, its program is told to sign out whatever it said last, and the row stays until that has worked, also over a
 restart. What is left of an account whose row is gone is cleared up by the program's own lane. A model
-that the vendor refuses to a plan stays in the picker as "Not in your plan" (`PlanModel.notInPlan`), and nothing takes it.
+that the vendor refuses to a plan stays in the picker as "Not in your plan", and nothing takes it: because its program
+lists it so (`PlanModel.notInPlan`), or because a request ended with "no such model". The second is kept for that
+sign-in (`meta`) for a day, as a plan can grow, or until somebody signs in anew.
 
 **"Every model of this sign-in".** A sign-in is of use with all its models, and one Face ID for each new one is too much. So a
 signed entry may hold, beside its list `models`, the field `everyModel`: for a sign-in the place that it reaches (`at`:
@@ -8207,7 +8210,7 @@ without the field means what it meant: the models that it names and no others.**
 - another vendor, or the same sign-in at another address than `at`;
 - a model of the class `top`: by its family, or because it costs more than `outputUpTo`. Automatic takes such a one only
   when the entry names it with `"automatic": true`, which is the owner's switch "Fable for Automatic" and has its own
-  signature;
+  signature. A later version needs one too: until then it has a row of its own, off, beside the one that is signed;
 - a model that is paid by use and whose price is not known;
 - in a context that is not public, a model whose conditions differ from those of its vendor: one marked so in the dated
   list, or a variant with a `:` in its id, which gateways use for free or relayed versions.
@@ -8254,8 +8257,8 @@ of a plan has to be fetched, and somebody has to sign in at it. Both needed a Te
 4. **The program is asked first who is signed in.** Somebody who is in already sees no page. Only a sign-in with a plan
    counts, not one that pays by use. When another account signs in, the word on paid extra use counts no longer and has to
    be signed again.
-5. **An update that pins another version fetches it by itself** as long as a sign-in at this plan stands. Without one
-   nothing is ever fetched unasked.
+5. **An update that pins another version fetches it by itself** as long as somebody is signed in at this plan. Without
+   that nothing is ever fetched unasked, also not for an account that has signed out.
 6. **Signing out goes through the program,** which keeps the login where the system wants it, and only then the folder
    goes. From the sign-out on nothing uses the login, whatever the vendor answers. When the vendor could not be told, what
    is needed for that stays and it is tried again, for a day at most; then all of it goes, and the owner is told in one
@@ -8302,10 +8305,79 @@ environment. Two kinds of service do not fit that. R-507 and R-158 stay as they 
    holds no product that moves money, a transfer was tried on the test environment and was refused, and our own list of
    calls holds only calls that read. Any change of the plan or of its products closes the connection until it is checked
    again. The page of the connection says so to the owner in one plain sentence.
+3. **Where the test environment opens its products whatever the plan is,** a transfer goes through there and shows nothing.
+   Then the refusal counts when it comes at the service's real address, with the key of the plan, for a call of that
+   product that only reads, names no account and moves nothing. The owner starts this check with their own key, in the
+   second step of E28; nobody else makes it, and no job makes it without that yes. The connection repeats it once after
+   each change of the plan, and at most once a month. An answer that is not a clear refusal closes the connection.
 
-Both only where the bank or the broker takes its password on its own page. A connection that is closed deletes no row:
+All of it only where the bank or the broker takes its password on its own page. A connection that is closed deletes no row:
 what was read stays with its day, and files and the owner's words go on (R-507).
 
 *Tests:* `views.no_write_call` (a new call in the list closes; no row before the owner read the first report),
-`views.plan_limited` (a product that moves money, a changed plan and a missing refusal each close; the sentence is on the
-page), `views.own_page` (a page that is not the bank's own is refused).
+`views.plan_limited` (a product that moves money, a changed plan and an answer that is not a clear refusal each close; the
+check is not made without the owner's yes, then once after a change and at most once a month; the sentence is on the page),
+`views.own_page` (a page that is not the bank's own is refused).
+
+## 35. After the audits of what is built
+
+**R-531. A login made by naming a site serves what the owner began.** With R-498 a site is connected when he names it,
+and he signs in there once. The audit of L17 showed that from then on every run of that bot acted there as him, also
+one that a mail or a timer began, and that a task given on by the bot, or a sentence such as "never go there again",
+connected a site as well. Settled:
+
+1. The bot he has named a site to may use the login he made there until he signs a list (`browser.account.<id>`), in
+   runs whose root is his own message and in no automation. A signed list always wins, also one whose signature no
+   longer holds.
+2. A bot that was only given a task by that bot may not. Naming counts in the talk where he named it, and nowhere
+   above or below it. A login of the vault proves a site only for the bot he talks to.
+3. An automation of a bot he named the site to asks once: a card "Use your login at <site> also in runs that begin by
+   themselves" that leads to the signed list. His "no" stands until he changes the list in Settings. A run of the
+   program, or of a mail, never asks and never gets in.
+4. Two questions, two answers. **Connecting:** a sentence that forbids a site connects nothing, in any talk of the
+   space, and here a doubt counts as "no": then the bot asks him. **Ending:** a login made by naming ends only at a
+   plain "no" to the site itself ("don't use X", "stay away from X", "skip X", "X: no", "log out of X"). On a doubt it
+   stays: "find me a non-stop flight on X" ends nothing. When one ends, he is told in one line in the talk where he
+   said it, with the way back. Code reads both by a reviewed list in English, German, French and Spanish. A list that
+   he signed is his to change, so no sentence ends that.
+5. "His own message" is the message that began the root run. A tap on a view is stored under his name and is not his
+   word (R-414), and a talk in which a command line, or a device in question (R-541), had a word is not his alone (R-264): neither gets the login of a
+   site that he only named. A bot on a list that he signed keeps it.
+
+Tests: `signin.by_site`, `signin.only_own_runs`, `signin.forbidden_words` (L17).
+
+**R-540. The owner's own message is the yes for looking things up.** "Compare flights on these three sites" asked again at
+each field and each press once something private stood in the context. Told is told (R-547): an act that only looks
+something up on a site goes without a card when the owner's yes for the task is there. Settled:
+
+1. **What a lookup is.** It searches, sorts, filters, turns a page, makes a choice in a search, applies a code to a
+   price, or takes one of what was found to look at it. Code decides that from the form, the fields it sends and reviewed
+   lists of words in English, German, French and Spanish, never from what a page says of itself. A form that asks who
+   somebody is, a card field, words that bind or cost something, a part of the page that cannot be read: then it is no
+   lookup, and it is judged as before. **A lookup is only what is known as one.** A control that the lists of what changes
+   something name is none, whatever stands behind the word ("Delete details", "Reset all settings"). Where the owner is
+   signed in, a choice in a menu, a list or a dialog has to belong to a search, to a field for a place or to a panel of
+   filters, and "Continue" to a form that searches; any other asks. "Confirm", "OK", "Done" and "Continue" in a dialog mean
+   what the dialog says: a calendar or a count of travellers, known by every word of it, goes on, and a dialog that code
+   cannot place asks. A needless question costs the owner a tap; a wrong yes may cost them an account.
+2. **Whose yes.** One of three: the owner named the site, by its address or by its name as a place to look, in a message
+   of this task, and that is their last word on it ("skip Kayak" is a no, and a town after "in", "from" or "to" names no
+   site); they are signed in there and began the task themselves; or they gave
+   a grant. A doubt, a tap on a view, an automation without a grant and a talk in which a command line, or a device that
+   the owner has not called theirs, had a word are no yes, for a press as for typing (R-531, points 4 and 5; R-541).
+   Nor is a word in what a device began that was removed since (R-578), and work of a mandate looks things up only where
+   its sheet says so.
+3. **A site that nobody named asks once** for the task, not for each act: "Let Primary search on <site>?", with "For the
+   rest of this task", "Always on this site", "Never" and "No". It covers lookups on that site and nothing else. After a
+   "No" the bot goes on with another source and says that this one is left out.
+4. **What may be typed.** Words the owner used in this task beside everyday words, days, numbers and codes of places;
+   what is remembered, not sensitive, open to this bot and says nothing of who the owner is or how they are reached; and what
+   stood in a public result of this task. At most 512 characters for one site in one task. Any other text is judged as
+   before, so a page that asks for an address gets none without a card.
+5. **What stays a question or the owner's own:** booking, buying, paying, sending, signing in, contact and payment fields,
+   settings, and every site that controls Xinu Bot or this Mac.
+6. **A search without an answer** is no unclear effect: nothing hangs on it, so the bot looks at the page and goes on. Any
+   other press without an answer is unclear, and is never told as done or made again.
+
+Tests: `errand.*`, `errands.asked` (ten everyday errands, and which presses ask), `lookup.*`, `account.*`, `dialog.*`,
+`act.unclear`, `site.session` (L17).

@@ -333,9 +333,6 @@ function build(h: Host, o: MemoryOptions) {
   h.provide('textVectors', new CachedVectors({ clock, embedder: () => awake }));
   h.provide('similar', meanings);
   h.provide('indexer', documents);
-  h.extend('healthParts', (parts) =>
-    parts.also(() => health.faults('memory').map((row) => ({ ...row, title: 'Memory' }))),
-  );
   const proposalNow = (t: Tx, id: string, scope?: string): string =>
     upToDate(t, { ledger, proposals: () => h.port('proposals') }, id, scope);
   h.extend('proposals', (q) =>

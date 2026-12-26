@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Budget } from '../../src/engine/types.ts';
 import { readTurn } from '../../src/memory/pass/ask.ts';
+import { redactRequest } from '../../src/models/outbound.ts';
 import type { ModelClient, ModelRef, ModelRequest } from '../../src/models/types.ts';
+import { lookedAt } from '../../src/pictures/reader.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { askOnce } from '../../src/tasks/teach/one-call.ts';
 import { write } from '../../src/voices/writer.ts';
@@ -80,6 +82,28 @@ for (const [who, ask] of Object.entries(callers))
       assert.ok(JSON.stringify(req.messages).includes(`They know me as ${stands}.`), JSON.stringify(req));
     }
   });
+
+test('requests.of_a_talk: a question about a picture goes out as the vault left the conversation', async () => {
+  for (const [threadId, stands] of [
+    ['thr_a', '[vault: Know]'],
+    ['thr_b', WORD],
+  ] as const) {
+    const { parts, sent } = lab();
+    const o = { pictures: ['b1'], question: SAID, chain, policy, threadId, runId: 'run', stepId: 'step' };
+    // The double says something and never ends its answer.
+    await assert.rejects(
+      lookedAt(
+        { ...parts, pictures: { sent: () => undefined } },
+        { ...o, signal: new AbortController().signal },
+      ),
+      /the answer had no end/,
+    );
+    const [req] = sent;
+    assert.ok(req !== undefined);
+    const out = JSON.stringify(redactRequest(parts.redactor(), req).messages);
+    assert.ok(out.includes(`The question: They know me as ${stands}.`), out);
+  }
+});
 
 test('requests.of_a_talk: a request without its conversation is none, whoever makes it', () => {
   const rest = { chain, policy } as Omit<ModelRequest, 'threadId'>;
