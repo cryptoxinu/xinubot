@@ -40,6 +40,9 @@ them.
 **Run the assistant's measurements.** `pnpm evals` plays whole tasks with a model that reads from a script. It costs nothing
 and sends nothing.
 
+**Try the whole assistant with made-up data.** `pnpm try` starts the real daemon on an installation that a script has made, with
+its bots, tasks and conversations, and prints the line that connects the phone app in the simulator. A script plays the model.
+
 **Start the real daemon for development.** Two terminals, on a Mac, with a folder that you can throw away:
 
 ```sh

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { tempRoot } from '../support/temp-store.ts';
-import { makeInstallation } from './installation.ts';
+import { makeInstallation, tryOut } from './installation.ts';
 import { openKilled, startsAsRelease } from './killed.ts';
 import { openRestored } from './restored.ts';
 import { triesParts, triesTables } from './tries.ts';
@@ -29,6 +29,21 @@ test('kept: the backup, a kill in the middle and the way back', async (t) => {
   await t.test('kept.release: the program of a release starts on it', async (one) => {
     assert.deepEqual(await startsAsRelease(one, packed), []);
   });
+
+  await t.test(
+    'kept.try_out: another phone connects at the hour it is now, and finds the bots',
+    async (one) => {
+      const { w, code } = await tryOut(one, packed);
+      const { d } = w;
+      assert.ok(Math.abs(d.host.clock.now() - Date.now()) < 60_000, 'its clock is of another day');
+      const phone = await d.device('phone').pair(await code());
+      await phone.snapshot();
+      const { thread } = await phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });
+      const { runId } = await phone.send((thread as { id: string }).id, 'Good morning.');
+      assert.equal(await d.settled(String(runId)), 'succeeded', d.lines.slice(-8).join(''));
+      assert.notEqual(await code(), await code(), 'a code counts once');
+    },
+  );
 
   await t.test('kept.back: (h) the owner goes back, and the older build finds its data', async (one) => {
     const folder = join(dirname(tempRoot(one)), 'way');

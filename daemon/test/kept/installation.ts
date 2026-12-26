@@ -7,7 +7,15 @@ import { until } from '../support/model-lab.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { rested } from '../support/used-daemon.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
-import { type Opened, openFolder, phoneKeysOf, secretsOf, vaultOf, writeBeside } from './beside.ts';
+import {
+  type Opened,
+  openFolder,
+  phoneKeysOf,
+  readBeside,
+  secretsOf,
+  vaultOf,
+  writeBeside,
+} from './beside.ts';
 import { bytesOf } from './keys.ts';
 import type { World } from './part.ts';
 import { PARTS } from './parts/index.ts';
@@ -102,4 +110,18 @@ export async function openInstallation(t: TestContext, packed: Buffer, fault?: s
     db.close();
   }
   return openFolder(t, folder, { version: NOW });
+}
+
+/** The same at the hour it is now, for a phone that a person holds. `code`: the text of a new code to connect one. */
+export async function tryOut(
+  t: TestContext,
+  packed: Buffer,
+): Promise<Opened & { code: () => Promise<string> }> {
+  const { folder } = unpacked(t, packed);
+  const off = Date.now() - readBeside(folder).at;
+  const opened = await openFolder(t, folder, { version: NOW, off });
+  return {
+    ...opened,
+    code: async () => String((await opened.w.d.mac.call('daemon.pairing_begin', {})).qr),
+  };
 }

@@ -19,7 +19,7 @@ else
   run pnpm typecheck
   run pnpm codegen:check
   run pnpm build
-  for check in licences secrets leaks workflows seams parity descriptors vulns; do run pnpm "check:$check"; done
+  for check in licences secrets leaks workflows seams parity descriptors guide vulns; do run pnpm "check:$check"; done
   run pnpm evals:log-check
   run git diff --exit-code --stat
 fi

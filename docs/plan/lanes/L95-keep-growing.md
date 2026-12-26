@@ -135,10 +135,10 @@ since every word in them is ours or a switch:
 
 | # | Rule |
 |---|---|
-| 17 | `docs/MAINTAIN.md`, at most 250 lines, for a person and for an agent who knows nothing: what runs where; the map of the code; one recipe each for a skill, a tool, a starter bot, a route, a page, a migration, a model, a feature with a switch; how to try, release, repair, withdraw and take back; what never to do; what to do after a year away. |
-| 18 | **A recipe is tried.** Each names the files it touches and one test. `daemon/test/guide/` follows the recipe in a copy of the tree: with every step the checks are green, and with each step left out the check that the recipe names turns red. A page and what only a Mac can build are tried in one Swift test. `check:guide` refuses a recipe without its test, and a path, command or test in the guide that is not there. |
+| 17 | `docs/MAINTAIN.md`, at most 250 lines, for a person and for an agent who knows nothing: what runs where; the map of the code; one recipe each for a skill, a tool, a starter bot, a route, a page, a migration, a model, and with L95b a feature with a switch; how to try, release, repair, withdraw and take back; what never to do; what to do after a year away. |
+| 18 | **A recipe is tried.** Each step names one file or command and the check that misses it. `daemon/test/guide/recipes/` has the same steps with an example, in the same order, and `daemon/test/guide/` follows them in a copy of the tree: with every step each check is green, and with one left out the check that the step names turns red and says why. A recipe that adds code begins with a test of its own, which is red before the first step. A page that is not in the list, or that nothing opens, is found by `guide.pages`, since the compiler says nothing about it; one Swift test shows the example. `check:guide` refuses a recipe without its test, a step without a check, and a path, command or test in the guide that is not there. |
 | 19 | The guide holds nothing that code can say better: it names the list and does not copy it. |
-| 20 | `pnpm try [<version>]` opens a kept installation, brought up to the build of the working tree, in a folder of its own, with a scripted model and the stand-ins of `fakes/` in place of every service. It prints how to connect the phone in the simulator. It knows no other data folder, takes no key and goes with Ctrl-C. This is the place to try a change for whoever builds; L95d is the one for the owner. |
+| 20 | `pnpm try [<version>]` opens a kept installation, brought up to the build of the working tree, in a folder of its own, with a scripted model and the stand-ins of `fakes/` in place of every service. It prints the line that starts the phone app in the simulator and connects it: the simulator has no camera, so a debug build there takes the text of the code from `XINU_CODE`. Without a release it makes an installation first. It shows the hour it is now. It knows no other data folder, takes no key and goes with Ctrl-C. This is the place to try a change for whoever builds; L95d is the one for the owner. |
 | 21 | `prove` and the tests take no secret, no account and no paid call. |
 
 ### The bots get what is new (L95b)
@@ -195,7 +195,7 @@ since every word in them is ours or a switch:
 ```
 tools/src/release/{main,act,state,steps,facts,remote,tree,keep,notes,repair}.ts   tools/src/released/
 tools/src/guide.ts  tools/src/upkeep/  releases/  proto/breaks.json  .github/workflows/{prove,upkeep}.yml
-daemon/test/kept/{installation,beside,tries,said,more,killed,restored,way-back,main,empty,parts/}.ts  daemon/test/guide/  tools/test/{release,released,guide,upkeep}/
+daemon/test/kept/{installation,beside,tries,said,more,killed,restored,way-back,main,try,empty,parts/}.ts  daemon/test/guide/  tools/test/{release,released,guide,upkeep}/
 docs/MAINTAIN.md
 apps/shared/Packages/XinuProtocol (the made code)  apps/shared/Packages/XinuProtocol/Tests/ReadsWhatIsSaid
 daemon/src/shipped/{given,join,offers,module}.ts  daemon/src/features/{list,switches,module}.ts  daemon/src/ages/
@@ -214,7 +214,8 @@ daemon/src/try/  apps/shared/Packages/XinuFeatures/Sources/Update/
 | a | `kept.every_table` | integration | A new table without a part fails, by name |
 | a | `released.proto`, `released.since` | unit; Swift | Each break of rule 12. A new app sends an older daemon no field or route above its number, and the page says which side to update |
 | a | `released.migrations` | unit | A changed, a removed and a lower one are refused |
-| a | `guide.recipes`, `guide.paths` | integration | Rule 18 |
+| a | `guide.<recipe>`, `guide.pages`, `guide.paths` | integration; Swift | Rule 18 |
+| a | `kept.try_out` | integration | Rule 20: another phone connects and finds the bots, at the hour it is now |
 | b | `shipped.join` | unit | A table of changes by us, by the owner and by both, for each kind of file; a hidden set by another hand |
 | b | `shipped.no_rights` | integration | No update changes a right, a budget, a trigger or a signed digest; what gives more is a proposal with a key |
 | b | `shipped.undo`, `shipped.trial` | integration | Later edits stay, and nothing comes back. Nothing is given during a trial or by an older build |

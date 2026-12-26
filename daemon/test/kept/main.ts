@@ -1,6 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import type { TestContext } from 'node:test';
 import {
   INSTALLATION,
   MADE_FROM,
@@ -8,6 +7,7 @@ import {
   filesOfRelease,
   releasesIn,
 } from '../../../tools/src/released/folder.ts';
+import { asTest } from './as-test.ts';
 import { makeInstallation, openInstallation } from './installation.ts';
 import { openKilled, startsAsRelease } from './killed.ts';
 import { saidWhileMade } from './more.ts';
@@ -29,17 +29,6 @@ const USAGE =
   'usage: pnpm kept make <version> <commit> | versions | try [<version>] | prove [<version>] | say <version> <folder> | ' +
   'leave <version> <folder> | use <folder> | return <folder>';
 const ROOT = join(import.meta.dirname, '../../..');
-
-/** The world of the parts is one of the tests, and all it asks of a test is to be told of its end. */
-async function asTest(does: (t: TestContext) => Promise<void>): Promise<void> {
-  const ends: (() => unknown)[] = [];
-  const t = { after: (fn: () => unknown) => void ends.push(fn) } as unknown as TestContext;
-  try {
-    await does(t);
-  } finally {
-    for (const end of ends) await end();
-  }
-}
 
 const say = (text: string): boolean => process.stdout.write(`${text}\n`);
 const packedOf = (version: string): Buffer => readFileSync(join(ROOT, 'releases', version, INSTALLATION));

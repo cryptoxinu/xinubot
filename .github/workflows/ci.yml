@@ -36,6 +36,8 @@ jobs:
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm check:released
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm check:guide
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm build
 
   # The whole suite needs more than 20 minutes on one machine, so four take a part each. `ci` waits for all of them.

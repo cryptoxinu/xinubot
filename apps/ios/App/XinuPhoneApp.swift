@@ -26,7 +26,17 @@ struct XinuPhoneApp: App {
   }
 
   private var root: some View {
-    AppView(client: phone.client, scanner: CodeScanner { CodeCamera(found: $0) })
+    AppView(client: phone.client, scanner: scanner)
+  }
+
+  private var scanner: CodeScanner {
+    #if DEBUG && targetEnvironment(simulator)
+      // The simulator has no camera, so `pnpm try` hands over the text of its code.
+      if let code = ProcessInfo.processInfo.environment["XINU_CODE"] {
+        return CodeScanner { found in Color.clear.task { found(code) } }
+      }
+    #endif
+    return CodeScanner { CodeCamera(found: $0) }
   }
 }
 
