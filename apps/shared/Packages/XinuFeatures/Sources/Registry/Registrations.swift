@@ -21,6 +21,7 @@ public let registrations: [Registration] = [
   .surface(VaultOpeners.self),
   .surface(VaultTurnOn.self),
   .surface(VaultCopy.self),
+  .surface(UpdateSurface.self),
   .part(SignInPart.self),
   .part(ConnectorPart.self),
   .surface(ConnectionsSurface.self),

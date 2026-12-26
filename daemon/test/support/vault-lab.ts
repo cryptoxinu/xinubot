@@ -54,7 +54,10 @@ export interface VaultLab extends Paired, VaultOwner {
 }
 
 /** A gateway with the vault behind it, a paired phone, and Xinu Host as the test plays it. */
-export async function vaultLab(t: TestContext, o: GatewayOptions = {}): Promise<VaultLab> {
+export async function vaultLab(
+  t: TestContext,
+  { isCopy = false, ...o }: GatewayOptions & { isCopy?: boolean } = {},
+): Promise<VaultLab> {
   const mac = new FakeHelper({ fixtures: {} });
   const lines: string[] = [];
   const log = createLogger({
@@ -80,7 +83,7 @@ export async function vaultLab(t: TestContext, o: GatewayOptions = {}): Promise<
       h.provide('hostAnswers', answers);
     },
   });
-  const p = await paired(t, { ...o, modules: [...(o.modules ?? []), helper, vaultModule()] });
+  const p = await paired(t, { ...o, modules: [...(o.modules ?? []), helper, vaultModule({ isCopy })] });
   client.serve();
   const { g } = p;
   const its = vaultOwner(p.phone, mac.vault);

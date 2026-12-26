@@ -33,8 +33,11 @@ import type { House } from './house.ts';
 import { PAIRING, STILL_LISTED } from './words.ts';
 
 const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, response });
-/** A device takes a few seconds to be added. For a slower one the app asks again how it stands. */
-const WAIT_MS = 20_000;
+/**
+ * A device takes a few seconds to be added. For a slower one the app asks again how it stands. An app gives a request 20
+ * seconds and hears nothing that is said later, so this is said while it still listens, on a slow link too.
+ */
+const WAIT_MS = 15_000;
 /** After the time of an act is over its end is written. */
 const ENDS_MS = 200;
 const idOf = (q: RouteInput): string => q.params['id'] ?? '';

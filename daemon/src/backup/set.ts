@@ -54,6 +54,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
     'vault_keys',
     'vault_asks',
   ],
+  // The entries for the search among `chunks` carry the id of their file, so the two stay together.
+  'doc_files',
 ]);
 
 /** Their rows are deleted in the copy. `blob`: the column with a file that the row holds a reference to. */
@@ -83,6 +85,7 @@ export const PATHS: Readonly<Record<string, PathUse>> = {
   'vm/': { out: 'installed again' },
   'run/': { out: 'belongs to a running process' },
   'previous/': { out: 'the release before this one' },
+  'update/': { out: 'an update under way: its journal, the image and the copy that waits for the owner' },
   'backup/': { out: 'plain copies while a run is under way' },
   'restore/': { out: 'plain copies while a restore is under way, and what one has put aside' },
   'backup-index.json': { out: 'made again from the manifests' },

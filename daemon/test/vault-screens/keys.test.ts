@@ -320,3 +320,12 @@ describe('the started daemon', { concurrency: 2 }, () => {
       assert.deepEqual(rowsOf(x.data, 'SELECT state FROM vault_keys'), [{ state: 'in_force' }]);
     });
 });
+
+test('keys.copy: a daemon that waits for the word of the owner after an update tells Xinu Host nothing of the vault', async (t) => {
+  const asked = async (isCopy: boolean): Promise<string[]> => {
+    const x = await vaultLab(t, { isCopy });
+    return x.mac.calls.map((c) => c.method).filter((m) => m.startsWith('vault.'));
+  };
+  assert.ok((await asked(false)).includes('vault.keys'), 'any other looks which key Xinu Host has');
+  assert.deepEqual(await asked(true), []);
+});

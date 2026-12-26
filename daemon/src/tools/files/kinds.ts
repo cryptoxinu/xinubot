@@ -1,7 +1,7 @@
 import { extname } from 'node:path';
 
 const DOCUMENTS = new Set([
-  ...['.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.pages', '.numbers', '.key'],
+  ...['.pdf', '.doc', '.docx', '.xls', '.xlsx', '.xlsm', '.ppt', '.pptx', '.pages', '.numbers', '.key'],
   ...['.odt', '.ods', '.odp', '.rtf', '.epub'],
 ]);
 const SOUND = new Set([

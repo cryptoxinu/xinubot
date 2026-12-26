@@ -118,8 +118,12 @@ const saidOf = ({ values, names }: ReturnType<typeof throwAway>): string[] => {
   ];
 };
 
-/** The part of the daemon that keeps the vault between messages. What takes a value in is the gateway's `Intake`. */
-export function vaultModule(): DaemonModule {
+/**
+ * The part of the daemon that keeps the vault between messages. What takes a value in is the gateway's `Intake`.
+ * `isCopy`: of a daemon that waits for the owner's word (R-542). It works on older rows, and a choice or a change of the
+ * key that still waits in them may have ended since. So it tells Xinu Host nothing and answers it nothing.
+ */
+export function vaultModule({ isCopy = false }: { isCopy?: boolean } = {}): DaemonModule {
   let host: Host;
   let health = new HealthReports();
   let follows = false;
@@ -133,7 +137,7 @@ export function vaultModule(): DaemonModule {
   let tries = 0;
   /** What Xinu Host does not hold yet is brought to it as soon as it answers again. */
   function later(ms: number): void {
-    if (timer !== null || hasStopped) return;
+    if (timer !== null || hasStopped || isCopy) return;
     timer = host.clock.setTimer(ms, () => {
       timer = null;
       void settle().then(
@@ -416,6 +420,7 @@ export function vaultModule(): DaemonModule {
         if (withoutBot(t, slug, { clock: h.clock, audit: h.port('audit') })) later(0);
       });
       h.extend('hostAnswers', (x) => {
+        if (isCopy) return;
         x.handle('daemon.vault_paper', () => {
           const [now, lock] = h.store.readTx((r) => [ownerKeyOf(r), paperLock(r)] as const);
           return lock ?? (now === null ? {} : { ownerPub: now.pub });
@@ -425,6 +430,23 @@ export function vaultModule(): DaemonModule {
           return { ok: true };
         });
       });
+      // The vault of that time lacks the value, and the message of that time has it in clear: so the message goes (R-545).
+      h.extend('updates', (u) =>
+        u.onAgain('vault', async (sources, ours) => {
+          // It looks through `home/` too.
+          await h.need('bots');
+          const purger = h.port('purger');
+          const gathered = await purger.gather(sources);
+          if (gathered.named.length === 0) return;
+          await purger.written(
+            h.store.tx((t) => {
+              const id = purger.begin(t, gathered, true);
+              ours(id);
+              return id;
+            }),
+          );
+        }),
+      );
       h.extend('revocationLedger', (ledger) =>
         ledger.onPurged('itm_', {
           entries: forgottenIn,
@@ -445,6 +467,7 @@ export function vaultModule(): DaemonModule {
       return Promise.resolve();
     },
     async work(h) {
+      if (isCopy) return;
       if (!follows) h.store.onCommit((events) => health.saw(events));
       follows = true;
       await sameKey().catch((e: unknown) => h.log.error('vault.keys_failed', e));

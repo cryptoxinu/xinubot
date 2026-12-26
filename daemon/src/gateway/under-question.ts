@@ -126,6 +126,11 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   // A new set can push an older one out.
   'POST /backup/run': 'refused',
   'POST /backup/test': 'refused',
+  // Which build runs, and with which data. What a way back has put aside is there once.
+  'POST /update/start': 'refused',
+  'POST /update/back': 'refused',
+  'POST /update/again': 'refused',
+  'DELETE /update/aside/{id}': 'refused',
   // No part serves these yet. The lane that does decides, and takes back or names what it lets through.
   'POST /entities/{id}/merge': 'refused',
   'POST /entities/{id}/split': 'refused',

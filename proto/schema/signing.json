@@ -409,7 +409,7 @@
       }
     },
     "OwnerFolder": {
-      "description": "copiedBy: the service that copies the folder, as the daemon found it. editsCopied: bots may edit there without asking, although it does.",
+      "description": "copiedBy: the service that copies the folder, as the daemon found it. editsCopied: bots may edit there without asking, although it does. index: false when nothing in it may go into the search; without it, it may.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -436,7 +436,8 @@
         "access": { "type": "string", "enum": ["read", "write"] },
         "space": { "type": "string", "maxLength": 64 },
         "copiedBy": { "type": "string", "maxLength": 64 },
-        "editsCopied": { "type": "boolean" }
+        "editsCopied": { "type": "boolean" },
+        "index": { "type": "boolean" }
       }
     },
     "OwnerResolve": {
@@ -468,6 +469,22 @@
         "version": { "type": "string", "maxLength": 64 },
         "commit": { "type": "string", "maxLength": 64 },
         "digest": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "OwnerRollback": {
+      "description": "Back to the kept build before. dataFrom: what came after that time is lost with it, as the owner was shown.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "version"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "rollback" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "version": { "type": "string", "maxLength": 64 },
+        "dataFrom": { "type": "integer", "minimum": 0 }
       }
     },
     "OwnerDevice": {
@@ -712,6 +729,7 @@
         { "$ref": "#/$defs/OwnerFolder" },
         { "$ref": "#/$defs/OwnerResolve" },
         { "$ref": "#/$defs/OwnerRelease" },
+        { "$ref": "#/$defs/OwnerRollback" },
         { "$ref": "#/$defs/OwnerDevice" },
         { "$ref": "#/$defs/OwnerHouseRemove" },
         { "$ref": "#/$defs/OwnerHouseNoHeat" },
