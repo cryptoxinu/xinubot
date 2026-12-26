@@ -29,6 +29,10 @@ export interface TaskRun extends Resolved {
 interface Plan extends Resolved, Partial<Reached> {
   asked?: true;
   rules?: RuleRow[];
+  /** The card with the buttons at the end of the run. */
+  card?: string;
+  /** Of a part that another run was given: what the end of the whole has still to say of it. */
+  say?: string;
 }
 const read = (x: Record<string, unknown>): TaskRun & { asked: boolean } => {
   const plan = JSON.parse(String(x['plan'])) as Partial<Plan>;
@@ -152,15 +156,39 @@ export function writeEnd(
   if (over !== undefined)
     t.prepare('UPDATE task_runs SET end = ?, ended_at = ? WHERE id = ?').run([over.end, over.at, row.id]);
 }
+/** What one row notes for the end: a field without a value goes. */
+export function writeNote(
+  t: Tx,
+  row: Pick<TaskRun, 'id' | 'runId'>,
+  more: Pick<Change, 'card' | 'say'>,
+): void {
+  writePlan(t, row, more);
+}
+/**
+ * The owner wants the rest done. `isAll`: what was closed with a reason is tried once more, and they may be asked again.
+ * What was done, or may have been, stays as it is.
+ */
+export function reopen(t: Tx, row: TaskRun, isAll: boolean): void {
+  if (!isAll || row.reached === undefined) return;
+  const { steps, sources } = row.reached;
+  writePlan(t, row, {
+    asked: undefined,
+    steps: steps.filter((s) => s.state !== 'closed'),
+    sources: sources.filter((s) => s.why === undefined),
+  });
+}
 export const writeReached = (t: Tx, row: TaskRun, now: Reached): void => writePlan(t, row, { ...now });
-function writePlan(t: Tx, row: TaskRun, more: Partial<Plan>): void {
+type Change = { [K in keyof Plan]?: Plan[K] | undefined };
+function writePlan(t: Tx, row: Pick<TaskRun, 'id' | 'runId'>, more: Change): void {
   const old = JSON.parse(
     String(t.prepare('SELECT plan FROM task_runs WHERE id = ?').get([row.id])?.['plan'] ?? '{}'),
   ) as JsonObject;
   t.prepare('UPDATE task_runs SET plan = ? WHERE id = ?').run([
-    JSON.stringify(cleaned(t, { ...old, ...more }, threadOfRun(t, row.runId))),
+    JSON.stringify(cleaned(t, without({ ...old, ...more }), threadOfRun(t, row.runId))),
     row.id,
   ]);
 }
+const without = (plan: object): object =>
+  Object.fromEntries(Object.entries(plan).filter(([, x]) => x !== undefined));
 const cleaned = (t: Tx, plan: object, thread: string | null): Json =>
   t.cleanJson(plan as unknown as JsonObject, thread);

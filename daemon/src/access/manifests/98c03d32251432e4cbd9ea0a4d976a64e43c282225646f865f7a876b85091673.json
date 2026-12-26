@@ -524,6 +524,15 @@
       "lane": "L89a"
     },
     {
+      "rowId": "skills.close",
+      "kind": "operation",
+      "tool": "skill",
+      "operation": "close",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L89b"
+    },
+    {
       "rowId": "skills.list",
       "kind": "operation",
       "tool": "skill_admin",

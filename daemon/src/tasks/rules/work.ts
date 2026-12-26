@@ -8,12 +8,13 @@ import { FIRST, WORK } from '../../policy/asks.ts';
 import type { WorkCame, WorkRules, WorkSays } from '../../policy/registries.ts';
 import { wordsThatBegan } from '../pick/not-this.ts';
 import { type TaskRun, isNotFor, taskRunAt, taskRunsOf, writeReached } from '../pick/runs.ts';
+import type { SaidWhy } from '../plan-types.ts';
 import type { Tx } from '../../store/index.ts';
 import { taskOf } from '../teach/files.ts';
 import type { Proposed } from './acts.ts';
 import { type HeldTask, verdictOf } from './before.ts';
 import { isInOrder } from './order.ts';
-import { reachedAfter } from './progress.ts';
+import { type NotClosed, closedByWord, reachedAfter } from './progress.ts';
 
 /** So long after a task the messages of its chat may still be about what it found. */
 const LATER_MS = 24 * 60 * 60_000;
@@ -101,6 +102,20 @@ function cameOf({ state, receipt }: Action): WorkCame | undefined {
   }
 }
 
+const NOT_CLOSED: Readonly<Record<NotClosed, string>> = {
+  done: 'it is done already, by the record',
+  unknown: 'it may be done, and nobody knows whether it is. Say so in your answer',
+  too_early: 'the owner wants the steps in their order, and one before it is still open',
+  not_tried: 'nothing was tried at its place yet. Try it once first',
+};
+/** The bot's word that a step cannot be done. */
+export interface GivenUp {
+  step: number;
+  why: SaidWhy;
+  /** The name of the task, where a run works on more than one. */
+  task?: string;
+}
+
 /** Whether the owner has said yes in this run, or in one beside it, to an action for which this rule asked. */
 const saidYes = (r: Reader, rootId: string, ruleId: string): boolean =>
   r
@@ -119,6 +134,8 @@ const saidYes = (r: Reader, rootId: string, ruleId: string): boolean =>
 export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & {
   /** Told of every state of an action, in its transaction. `payload`: what it carries. */
   acted(t: Tx, a: Action, payload: () => Uint8Array, now: number): void;
+  /** Closes a step of the work of a run by the bot's word, or says why not. */
+  close(t: Tx, runId: string, said: GivenUp, now: number): void;
 } {
   const tasksAt = (r: Reader, runId: string, now: number): AtWork[] => {
     const rows = rowsAtWork(r, runId, now);
@@ -141,6 +158,25 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & 
     came,
     holds: (r, runId, now) =>
       tasksAt(r, runId, now).some(({ json }) => json.rules.length > 0 || isInOrder(json)),
+    close(t, runId, { step: n, why, task }, now) {
+      const of = tasksAt(t, runId, now).flatMap(({ row, json, reached, isLater }) => {
+        const step = json.steps.find((s) => s.n === n);
+        const isMeant = isLater !== true && (task === undefined || json.name === task);
+        return isMeant && step !== undefined && reached !== undefined ? [{ row, json, reached, step }] : [];
+      });
+      const [one, ...others] = of;
+      if (one === undefined) throw new XinuError('not_found', `the work of this run has no open step ${n}`);
+      if (others.length > 0)
+        throw new XinuError('invalid_argument', 'this run works on more than one task: say which', {
+          tasks: of.map((x) => x.json.name),
+        });
+      const next = closedByWord(one.json, one.reached, one.step, why);
+      if (typeof next === 'string')
+        throw new XinuError('policy_blocked', `step ${n} was not closed: ${NOT_CLOSED[next]}`, {
+          reason: next,
+        });
+      writeReached(t, one.row, next);
+    },
     acted(t, a, payload, now) {
       const how = cameOf(a);
       if (how === undefined) return;
