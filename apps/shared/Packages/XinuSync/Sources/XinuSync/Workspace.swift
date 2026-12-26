@@ -380,11 +380,12 @@ public final class Workspace {
   /// Something is on its way to the daemon at this moment, as a large file.
   var isSending: Bool { hasOneOnItsWay && link.isLive }
 
-  /// The daemon does not have all that the owner wrote and tapped here.
+  /// The daemon does not have all that the owner wrote and tapped here, or has begun to write on a card.
   var hasUnsent: Bool {
     get async {
       let waiting = (try? await store.outbox())?.contains { $0.state != .accepted } ?? false
       if waiting { return true }
+      if (try? await store.hasHalfWritten()) == true { return true }
       return (try? await store.threadsWithUnsentText())?.isEmpty == false
     }
   }

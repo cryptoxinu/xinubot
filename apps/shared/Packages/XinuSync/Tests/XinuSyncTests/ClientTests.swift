@@ -301,6 +301,41 @@ private func newClient(
     try await eventually("closed") { (try? await second.store.link()) == nil }
   }
 
+  /// Words that the owner has begun on a card are no less theirs, also where the store is in memory only.
+  @Test(arguments: [true, false]) func theLockKeepsWhatIsBegunOnACard(isOnDisk: Bool) async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    await daemon.add(
+      card: CardRecord(
+        id: "crd_1", threadId: thread, state: .open, createdBy: .bot,
+        body: .question(QuestionCard(prompt: "When?", allowFreeText: true))))
+    let mirror: any MirrorVault =
+      isOnDisk ? FolderVault(folder: folder, key: Data(repeating: 7, count: 32)) : MemoryVault()
+    let device = try await Device(
+      daemon, id: "dev_1", mirror: mirror,
+      locks: LockRules(idle: nil, onSleep: true, trustsDevice: true))
+    let first = try await device.open()
+    try await eventually("the card is there") { try await first.store.card("crd_1") != nil }
+    try await first.store.keep(halfWritten: ["text": .string("At ni")], on: "crd_1")
+    await device.client.take(.locked)
+    #expect(device.client.isLocked)
+    await device.client.take(.unlocked)
+    await device.client.take(.input)
+    let second = try opened(device.client)
+    #expect((second === first) == !isOnDisk)
+    #expect(try await second.store.halfWritten(on: "crd_1") == ["text": .string("At ni")])
+    try await eventually("live") { second.link.isLive }
+    try await second.now(
+      Mutation(
+        kind: .other, route: "POST /cards/crd_1/answer",
+        body: ["answer": .object(["text": .string("At nine")])]))
+    try await eventually("answered") { await !second.hasUnsent }
+    await device.client.take(.locked)
+    try await eventually("closed") { (try? await second.store.link()) == nil }
+  }
+
   /// A large file that is on its way when the time is over gets as much time again, and no more than that.
   @Test func theTimeWaitsOnceForWhatIsOnItsWay() async throws {
     let clock = HoldingClock()
