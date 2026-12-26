@@ -209,12 +209,12 @@ test('migrate.adopt: what was put away on an old card stays away, and a purge of
   const lab = await mandateLab(t);
   const { p } = lab;
   const away = oldGrant(lab, 'th-1', {}, 0);
-  const card = p.newId('crd');
+  const [card, threadId] = [p.newId('crd'), p.thread()];
   p.tx((tx) => {
     const row = tx.prepare('SELECT body FROM grants WHERE id = ?').get([away]);
     const grants = [{ replaces: away, body: JSON.parse(String(row?.['body'])) as GrantBody }];
     tx.putCard({
-      ...{ id: card, kind: 'grant_renewal', threadId: p.thread(), createdBy: 'engine', labels: NO_LABELS },
+      ...{ id: card, kind: 'grant_renewal', threadId, createdBy: 'engine', labels: NO_LABELS },
       body: { grants, dueAt: 1 },
     });
     // As `POST /cards/{id}/answer` leaves a card that the owner puts away.
