@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { tasksWhere, writeTask } from '../../src/bots/delegation/tasks.ts';
 import { systemClock } from '../../src/clock.ts';
+import { noteUpload } from '../../src/gateway/files.ts';
 import { idMaker } from '../../src/ids.ts';
 import { askedBy, markTaught, taughtOf } from '../../src/tasks/teach/taught.ts';
 import { finds } from '../support/spellings.ts';
@@ -279,6 +280,26 @@ test('what a taught task was run with and what its card offers lose it, and each
     d.store.readTx((r) => taughtOf(r, [messageId])).map(({ start, end }) => ({ start, end })),
     [{ start: 0, end: first.length }, place],
   );
+});
+
+test('a file that nothing names goes with the value in it, and one that the owner has sent up and not sent off stays', async (t) => {
+  const d = await wholeDaemon(t, [says(`Good, ${VALUE} it is.`), says('Kept.')]);
+  const threadId = await d.thread();
+  await d.ask(threadId, `at the club they know me as ${VALUE}`);
+  const put = (text: string): string =>
+    d.store.tx((tx) => {
+      const about = { mediaType: 'text/plain', origin: 'agent', labels: NO_LABELS } as const;
+      return d.host.port('blobs').putIn(tx, new TextEncoder().encode(text), about).sha256;
+    });
+  const [left, upload] = [put(`an answer that never came: ${VALUE}`), put(`the list of the club: ${VALUE}`)];
+  d.store.tx((tx) => {
+    const at = systemClock.now();
+    noteUpload(tx, { ...{ deviceId: d.phone.id, sha256: upload }, ...{ mediaType: 'text/plain', at } });
+  });
+  await d.ask(threadId, `my netflix password is ${VALUE}`);
+  const there = (sha256: string): boolean =>
+    d.rows('SELECT 1 FROM blobs WHERE sha256 = ?', sha256).length > 0;
+  assert.deepEqual([there(left), there(upload)], [false, true]);
 });
 
 test('a take that finds its value nowhere else writes no purge', async (t) => {
