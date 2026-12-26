@@ -8,7 +8,7 @@ import type { Logger } from '../../log.ts';
 import { isIn } from '../paths/guard.ts';
 import { copyTree, removeTree, requireNoStop } from './copy-tree.ts';
 import type { Row, State, Why } from './kept-words.ts';
-import { hasName, isSameEntry, moveTo } from './move.ts';
+import { finishMove, hasName, isSameEntry, moveTo } from './move.ts';
 import { nameBeside } from './safe-write.ts';
 import type { ToTrash } from './trash.ts';
 import { treeDigest } from './tree.ts';
@@ -92,6 +92,7 @@ export async function placeState(row: Row): Promise<Extract<State, 'written' | '
   if (row.kind === 'trash') return isThere(row.path) ? null : 'written';
   const at = row.kind === 'move' ? (row.movedTo ?? row.path) : row.path;
   if (row.kind === 'move' && isSameEntry(row.path, at)) return hasName(at) ? 'written' : null;
+  if (row.kind === 'move') finishMove(row.path, at);
   if (!isThere(at)) return row.kind === 'move' && !isThere(row.path) ? 'crossed' : null;
   if (row.kind === 'move' && isThere(row.path)) return 'crossed';
   return (await treeDigest(at)) === row.newDigest ? 'written' : 'crossed';
@@ -121,6 +122,8 @@ export async function putPlaceBack(row: Row, o: BackParts): Promise<Became> {
     if (!hasName(row.path)) await moveTo(from, row.path);
     return done;
   }
+  // The same kill can come on the way back.
+  if (row.kind === 'move' && finishMove(from, row.path)) return done;
   if (isThere(row.path)) {
     const isGone = !isThere(from);
     // A kill can have come right after it went back. Else the owner has put it away, and this is another one.

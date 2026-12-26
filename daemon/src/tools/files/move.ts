@@ -144,6 +144,22 @@ function putBack(aside: string, from: string): string {
 }
 
 /**
+ * Ends a move on one disk that a kill has cut off while the file had both names: the first one goes. False: this is no
+ * such thing, or the name could not go, and what is there stays as it is.
+ */
+export function finishMove(from: string, to: string): boolean {
+  const moved = lookAt(from);
+  // Two ways to write the path of one name lead to one file as well, and that has no second name.
+  if (moved?.isFile() !== true || moved.nlink < 2n || !isNameOf(to, moved)) return false;
+  try {
+    letGo(from, to, moved);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Moves a file or folder to a free name. At no moment is there none, and nothing that stands there is replaced. `stop`
  * ends the copy to another disk; what is done in one step is done.
  */

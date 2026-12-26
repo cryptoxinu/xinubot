@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -19,6 +20,7 @@ import { noteNight } from '../../src/retention/night.ts';
 import { dataDir } from '../../src/store/datadir.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
+import { present } from '../../src/tools/files/safe-write.ts';
 import { words } from '../support/core-tools.ts';
 import { ownerRoot } from '../support/folders.ts';
 import { keeperOf, keptIn } from '../support/kept-lab.ts';
@@ -506,5 +508,48 @@ test('kept.killed_place: a move and the Trash are whole or not done, and go back
         assert.deepEqual([now(), rows()[0]?.['state'], rows()[0]?.['why']], ['old', 'undone', null]);
       }),
     ]),
+  );
+});
+
+test('kept.killed_between_names: a file that a kill left with both names gets one, and it can be changed', async (t) => {
+  const between = async (t: TestContext) => {
+    const x = await killed(t, 'move_after_name', 'old', 'move');
+    const names = () => readdirSync(dirname(x.file)).sort();
+    assert.deepEqual(names(), ['a.txt', 'a.txt.moved']);
+    return { ...x, names, moved: `${x.file}.moved` };
+  };
+  const undo = async ({ s, kept, rows }: Awaited<ReturnType<typeof killed>>): Promise<void> => {
+    s.store.tx((tx) => kept.undo(tx, String(rows()[0]?.['card_id']), false));
+    await kept.resume();
+  };
+  await t.test('and goes back with Undo', async (t) => {
+    const x = await between(t);
+    await x.kept.resume();
+    assert.deepEqual([x.names(), x.rows()[0]?.['state']], [['a.txt.moved'], 'written']);
+    assert.equal(lstatSync(x.moved).nlink, 1);
+    const now = await present(x.moved);
+    assert.equal(now?.sha256, digest('old'), 'nobody refuses it for a second name');
+    await undo(x);
+    assert.deepEqual([x.names(), x.now(), x.rows()[0]?.['state']], [['a.txt'], 'old', 'undone']);
+  });
+  await t.test('also when the kill came on the way back', async (t) => {
+    const x = await killed(t, null, 'old', 'move');
+    await x.child('move_after_name', 'undo', String(x.rows()[0]?.['card_id']));
+    assert.equal(lstatSync(x.file).nlink, 2);
+    await x.kept.resume();
+    assert.deepEqual(readdirSync(dirname(x.file)), ['a.txt']);
+    assert.deepEqual([x.now(), x.rows()[0]?.['state'], x.rows()[0]?.['why']], ['old', 'undone', null]);
+  });
+  await t.test(
+    'but another file at the old name is not touched, though its bytes are the same',
+    async (t) => {
+      const x = await between(t);
+      rmSync(x.file);
+      writeFileSync(x.file, 'old');
+      await x.kept.resume();
+      assert.deepEqual([x.names(), x.rows()[0]?.['state']], [['a.txt', 'a.txt.moved'], 'crossed']);
+      await undo(x);
+      assert.deepEqual([x.names(), x.rows()[0]?.['why']], [['a.txt', 'a.txt.moved'], 'taken']);
+    },
   );
 });
