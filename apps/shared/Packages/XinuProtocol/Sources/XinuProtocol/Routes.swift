@@ -21,6 +21,32 @@ public struct SignedOperation: Codable, Sendable, Equatable {
   }
 }
 
+/// rev is the one that the owner saw.
+public struct LinkChoiceRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var choice: LinkChoice
+  public var rev: Int
+
+  public init(clientOpId: ClientOpId, choice: LinkChoice, rev: Int) {
+    self.clientOpId = clientOpId
+    self.choice = choice
+    self.rev = rev
+  }
+}
+
+/// 10 GB more over our relay, for this month alone (R-363).
+public struct LinkMoreRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var month: Month
+  public var rev: Int
+
+  public init(clientOpId: ClientOpId, month: Month, rev: Int) {
+    self.clientOpId = clientOpId
+    self.month = month
+    self.rev = rev
+  }
+}
+
 /// body is the canonical JSON of lane L02's PairingBody or PairingAnswer, signed by the claimed key.
 public struct SignedPairing: Codable, Sendable, Equatable {
   public var body: String
@@ -4370,6 +4396,10 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/runtime/login/{account}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/health", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/pause", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/link", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "PUT", path: "/link/choice", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "PUT", path: "/link/relay", auth: .device, approvalKey: ["link_relay"], mutation: true, transient: false),
+    Route(method: "POST", path: "/link/more", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/resume", auth: .device, approvalKey: ["resume"], mutation: true, transient: false),
     Route(method: "GET", path: "/update", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/update/start", auth: .device, approvalKey: ["release"], mutation: true, transient: false),

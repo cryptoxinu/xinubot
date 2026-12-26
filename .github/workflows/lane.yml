@@ -86,6 +86,8 @@ jobs:
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm check:licences
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: pnpm check:vulns
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm check:workflows
