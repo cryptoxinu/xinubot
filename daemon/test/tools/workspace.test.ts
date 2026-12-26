@@ -60,6 +60,32 @@ test('file_labels.placed', async (t) => {
   await assert.rejects(ws.place(RUN, { quarantine: '../xinu.db' }, 'a'), codeIs('invalid_argument'));
 });
 
+test('file_labels.placed_at_once: two files of one name that come at the same moment both stay', async (t) => {
+  const { s, root } = lab(t);
+  const texts = new Map<string, string>();
+  for (const text of ['one', 'two']) {
+    const labels = { ...NO_LABELS, privateSources: [text] };
+    const { sha256: blob } = await s.blobs.put(chunks(text), {
+      ...{ mediaType: 'text/plain', maxBytes: 100, origin: 'owner', labels },
+    });
+    texts.set(blob, text);
+  }
+  // Both are there after the same number of turns. With files of a disk it would be chance.
+  const atOnce = Object.create(s.blobs, {
+    open: { value: (blob: string) => chunks(texts.get(blob) ?? '') },
+  }) as typeof s.blobs;
+  const ws = new RunWorkspaces({ dataRoot: s.dir.root, blobs: () => atOnce, store: () => s.store });
+  const paths = await Promise.all([...texts.keys()].map((blob) => ws.place(RUN, { blob }, 'letter.txt')));
+  assert.deepEqual(paths.toSorted(), ['files/in/letter-2.txt', 'files/in/letter.txt']);
+  assert.deepEqual(
+    paths.map((path) => [
+      readFileSync(join(root, path), 'utf8'),
+      ws.labelsOf(RUN, path).labels.privateSources,
+    ]),
+    [...texts.values()].map((text) => [text, [text]]),
+  );
+});
+
 test('file_labels.unknown_and_job', async (t) => {
   const { ws, files } = lab(t);
   await ws.open(RUN);

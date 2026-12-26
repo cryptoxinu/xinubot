@@ -134,7 +134,8 @@ export class RunWorkspaces implements Workspace {
   async place(runId: string, from: PlacedFrom, name: string): Promise<string> {
     const { data, ...as } = await this.#take(from);
     const relPath = join(IN, freeName(await this.#in(runId), safeName(name)));
-    await this.write(runId, data, { relPath, ...as });
+    // Two of one name may come here at once. Between the free name and the file nothing else gets a turn.
+    this.#write(runId, data, { relPath, ...as });
     return relPath;
   }
 
