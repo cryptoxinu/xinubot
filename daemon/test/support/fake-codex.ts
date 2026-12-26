@@ -128,7 +128,9 @@ export class FakeCodex {
     const send = (m: JsonObject): void => {
       if (!mine.isOver) stdout.write(`${JSON.stringify(m)}\n`);
     };
-    const it = new Process(this, account, check?.url ?? null, { send, die: () => void kill() });
+    const it = new Process(this, account, check?.url ?? null, {
+      ...{ send, die: () => void kill(), isOver: () => mine.isOver },
+    });
     createInterface({ input: stdin }).on('line', (line) => {
       const m = JSON.parse(line) as JsonObject;
       if (typeof m['method'] === 'string')
@@ -158,6 +160,7 @@ class Process {
   readonly #check: string | null;
   readonly #send: (m: JsonObject) => void;
   readonly #die: () => void;
+  readonly #isOver: () => boolean;
   readonly #threads = new Map<string, Thread>();
   readonly #answers = new Map<number, (m: JsonObject) => void>();
   readonly #stops = new Map<string, () => void>();
@@ -168,10 +171,10 @@ class Process {
     all: FakeCodex,
     account: string,
     check: string | null,
-    o: { send: (m: JsonObject) => void; die: () => void },
+    o: { send: (m: JsonObject) => void; die: () => void; isOver: () => boolean },
   ) {
     [this.#all, this.#account, this.#check] = [all, account, check];
-    [this.#send, this.#die] = [o.send, o.die];
+    [this.#send, this.#die, this.#isOver] = [o.send, o.die, o.isOver];
     this.#who = all.o.account === undefined ? PLAN_ACCOUNT : all.o.account;
   }
 
@@ -229,6 +232,8 @@ class Process {
     });
     if (login === 'never') return;
     setImmediate(() => {
+      // One that was ended writes nothing any more, or it would make the folder of a test again that is over.
+      if (this.#isOver()) return;
       if (login === 'done') {
         this.#who ??= PLAN_ACCOUNT;
         if (logins !== undefined) {
