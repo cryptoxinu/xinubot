@@ -2,14 +2,19 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { setTimeout as wait } from 'node:timers/promises';
-import type { CardRecord, DraftCard, JsonObject, PrepareAnswer } from '@xinu/proto';
-import { canonicalJson } from '@xinu/proto/signing';
+import type { DraftCard, JsonObject, PrepareAnswer } from '@xinu/proto';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { lineIn } from '../support/fake-mail/arrived.ts';
 import { type MailProvider, proofLines } from '../support/fake-mail/index.ts';
 import { textOf } from '../support/loop-lab.ts';
-import { type MailDaemon, allowMail, mailDaemon, sameInternet } from '../support/mail-daemon.ts';
+import {
+  type MailDaemon,
+  allowMail,
+  draftOnPhone,
+  mailDaemon,
+  sameInternet,
+  tapSend,
+} from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 
@@ -65,14 +70,7 @@ async function desk(t: TestContext, p: MailProvider): Promise<Desk> {
       return cardOf('thread_id = ?', id);
     },
     now: (s) => cardOf('id = ?', s.cardId),
-    async send({ draftId, rev, target, text: shown }, text = shown) {
-      const answer = (await d.phone.change('POST', `/drafts/${draftId}/prepare`, {
-        ...{ rev, text, target: target as unknown as JsonObject },
-      })) as unknown as PrepareAnswer;
-      const digestInput = canonicalJson({ ...answer.content });
-      await d.approve({ ...answer, digestInput } as unknown as Parameters<MailDaemon['d']['approve']>[0]);
-      return answer;
-    },
+    send: (s, text) => tapSend(d, s, text),
     action: (id) =>
       d.rows('SELECT * FROM actions WHERE id = ?', id)[0] ?? assert.fail('there is no such send'),
   };
@@ -122,18 +120,6 @@ for (const p of ['google', 'microsoft'] as const)
     assert.equal(mails.asked.filter((a) => a.path === '/send').length, 2);
   });
 
-/** As the phone has it. A daemon in a process of its own holds the data, and nobody else can read them meanwhile. */
-async function onPhone({ d }: Desk, s: Shown, what: string, fits: (state: string) => boolean): Promise<void> {
-  for (const end = performance.now() + 90_000; performance.now() < end; await wait(50)) {
-    await d.phone.sync();
-    const [card] = (d.phone.applied() as unknown as { payload: { card?: CardRecord } }[])
-      .flatMap(({ payload: { card: c } }) => (c?.kind === 'draft' && c.id === s.cardId ? [c] : []))
-      .slice(-1);
-    if (card !== undefined && fits(card.body.state)) return;
-  }
-  assert.fail(`the phone never showed ${what}`);
-}
-
 // Where the daemon is killed, and whether the provider had the mail by then.
 const KILLED = [
   ['after_dispatch_commit', 0],
@@ -157,10 +143,10 @@ for (const [point, went] of KILLED)
     const before = mails.asked.length;
     await d.asProcess(env);
     // What the mailbox shows is over. Of what it does not show nobody knows, so the owner is asked.
-    if (went === 1) await onPhone(x, s, 'that it went', (state) => state === 'sent');
+    if (went === 1) await draftOnPhone(d, s.cardId, 'that it went', (state) => state === 'sent');
     else await until('the mailbox was asked', () => mails.asked.length > before, 60_000);
     assert.equal(mails.taken.length, went);
     assert.ok(mails.asked.slice(before).every((a) => a.method === 'GET'));
     if (went === 1) assert.equal(lineIn(mails.taken[0]?.lines ?? [], 'X-Action-Ref'), actionId);
-    else await onPhone(x, s, 'that nobody knows', (state) => state === 'sending');
+    else await draftOnPhone(d, s.cardId, 'that nobody knows', (state) => state === 'sending');
   });

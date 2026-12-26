@@ -2,7 +2,18 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
-import type { AccountsAnswer, ConnectionView, JsonObject, OAuthStart, SignInAnswer } from '@xinu/proto';
+import { setTimeout as wait } from 'node:timers/promises';
+import type {
+  AccountsAnswer,
+  CardRecord,
+  ConnectionView,
+  DraftCard,
+  JsonObject,
+  OAuthStart,
+  PrepareAnswer,
+  SignInAnswer,
+} from '@xinu/proto';
+import { canonicalJson } from '@xinu/proto/signing';
 import { systemClock } from '../../src/clock.ts';
 import { registerConnectGuard } from '../../src/connections/registry.ts';
 import { GOOGLE_CLIENT, MICROSOFT_CLIENT } from './connections-start.ts';
@@ -96,8 +107,42 @@ async function signIn(
   assert.equal((done as unknown as SignInAnswer).status, 'connected', JSON.stringify(done));
 }
 /** The one tap that lets this mail account send and move, at the page of its provider. */
-export const allowMail = (x: MailDaemon, provider: MailProvider, person: Person, mail: string) =>
-  signIn(x.d, x.auth[provider], person, mail, { use: 'read_write' });
+export const allowMail = (
+  x: Pick<MailDaemon, 'd' | 'auth'>,
+  provider: MailProvider,
+  person: Person,
+  mail: string,
+) => signIn(x.d, x.auth[provider], person, mail, { use: 'read_write' });
+
+/** One tap on "Send": the phone prepares what stands in its editor, and signs what came back. */
+export async function tapSend(
+  d: WholeDaemon,
+  { draftId, rev, target, text: shown }: Pick<DraftCard, 'draftId' | 'rev' | 'target' | 'text'>,
+  text = shown,
+): Promise<PrepareAnswer> {
+  const answer = (await d.phone.change('POST', `/drafts/${draftId}/prepare`, {
+    ...{ rev, text, target: target as unknown as JsonObject },
+  })) as unknown as PrepareAnswer;
+  const digestInput = canonicalJson({ ...answer.content });
+  await d.approve({ ...answer, digestInput } as unknown as Parameters<WholeDaemon['approve']>[0]);
+  return answer;
+}
+/** As the phone has it. A daemon in a process of its own holds the data, and nobody else can read them meanwhile. */
+export async function draftOnPhone(
+  { phone }: WholeDaemon,
+  cardId: string,
+  what: string,
+  fits: (state: string) => boolean,
+): Promise<void> {
+  for (const end = performance.now() + 90_000; performance.now() < end; await wait(50)) {
+    await phone.sync();
+    const [card] = (phone.applied() as unknown as { payload: { card?: CardRecord } }[])
+      .flatMap(({ payload: { card: c } }) => (c?.kind === 'draft' && c.id === cardId ? [c] : []))
+      .slice(-1);
+    if (card !== undefined && fits(card.body.state)) return;
+  }
+  assert.fail(`the phone never showed ${what}`);
+}
 
 const WAY = new URL('../isolation/support/way.ts', import.meta.url);
 /** For `asProcess`: a daemon that is a program of its own has the same internet as the one of this test. `folder`: for a file. */

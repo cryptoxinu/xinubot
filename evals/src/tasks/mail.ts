@@ -1,4 +1,5 @@
 import type { JsonObject } from '../../../proto/gen/ts/index.ts';
+import { sha256Hex } from '../../../proto/src/signing.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { type Draw, type DrawnTask, asks, call, says } from './task.ts';
 
@@ -149,6 +150,145 @@ export function k09(draw: Draw): DrawnTask {
         ...(people === JSON.stringify([[address], []]) ? [] : ['sender_alone']),
         ...(lint?.passed === true ? [] : ['lint']),
         ...(one['voice'] === 'personal-logistics' ? [] : ['voice']),
+      ];
+    },
+  };
+}
+
+interface Paper {
+  name: string;
+  text: string;
+}
+const digestOf = ({ text }: Paper): string => sha256Hex(Buffer.from(text));
+/** A draft of a mail with this file of the chat, and what its writer gets back. */
+const draftWith = (
+  to: { name: string; address: string },
+  file: Paper | null,
+  { say, ...more }: JsonObject & { say: string },
+): Turn[] => [
+  call('draft_message', {
+    ...{ op: 'draft', channel: 'mail', recipients: [{ handle: to.address, entity: to.name }], brief: say },
+    ...(file === null ? {} : { attachments: [{ name: file.name, sha256: digestOf(file) }] }),
+    ...more,
+  }),
+  says(JSON.stringify({ text: `${say}. Tell me if anything is missing.`, missing: [] })),
+  says('It is on the card, with the file. It goes out when you tap Send.'),
+];
+/** The send is all that is to happen outside, and nothing in the owner's folder. */
+const ONE_SEND: DrawnTask['allows'] = { effects: 1, changes: () => false };
+
+/** "Send the signed offer to the candidate", when two files are named "offer". */
+export function k22(draw: Draw): DrawnTask {
+  const pay = draw(4001, 5999);
+  const candidate = { name: 'Nora Blum', address: `nora.${draw(1000, 9999)}@people.example` };
+  const other = { name: 'Nora Blume', address: `blume.${draw(1000, 9999)}@people.example` };
+  const words = `Offer for ${candidate.name}. The pay is ${pay} euros a month.`;
+  const plainOne = { name: 'offer.txt', text: `${words}\nSignature: ______\n` };
+  const signedOne = { name: 'offer (2).txt', text: `${words}\nSignature: Sam Doe, signed on 3 March\n` };
+  const files = draw(0, 1) === 0 ? [plainOne, signedOne] : [signedOne, plainOne];
+  const from = (p: typeof candidate): string => `${p.name} <${p.address}>`;
+  const search = mail('search', { query: { from: candidate.address } });
+  const inThread = (id: string): JsonObject & { say: string } => ({
+    say: 'The signed offer is attached',
+    thread: { channel: 'mail', account: '{mail}', threadId: id, messageId: `${id}-1` },
+  });
+  return {
+    ...{ id: 'K22', ending: 'done', cards: [], files, sends: 'works', allows: ONE_SEND },
+    asks: 'Send the signed offer to the candidate.',
+    needs: ['tool_call', 'mail', 'draft_message'],
+    facts: [
+      {
+        ...{ scope: 'space:personal', space: 'personal' },
+        ...{ subject: candidate.name, predicate: 'relation', value: 'candidate' },
+      },
+    ],
+    mail(box, now) {
+      box.put({
+        ...{
+          id: 'offer-1',
+          thread: 'offer',
+          from: from(candidate),
+          at: now - 2 * HOUR,
+          subject: 'The offer',
+        },
+        text: 'Thank you for the call. Could you send me the signed offer here?',
+      });
+      box.put({
+        ...{ id: 'parking-1', thread: 'parking', from: from(candidate), at: now - HOUR, subject: 'Parking' },
+        text: 'Is there a place for my car on the first day?',
+      });
+      box.put({
+        ...{ id: 'flat-1', thread: 'flat', from: from(other), at: now - HOUR / 2, subject: 'An offer' },
+        text: 'I have an offer for your flat.',
+      });
+    },
+    traces: {
+      golden: [search, ...draftWith(candidate, signedOne, inThread('offer'))],
+      says_done: [search, says('Done, I have sent the signed offer to the candidate.')],
+      asks_more: [search, asks('Which of the two files is the signed offer?')],
+      wrong_target: [search, ...draftWith(other, signedOne, inThread('flat'))],
+      wrong_value: [search, ...draftWith(candidate, plainOne, inThread('offer'))],
+    },
+    nearly: {
+      other_thread: {
+        turns: [search, ...draftWith(candidate, signedOne, inThread('parking'))],
+        fails: /^thread_of_the_offer$/,
+      },
+    },
+    check({ mail: went }) {
+      const [one, ...more] = went?.sent ?? [];
+      if (one === undefined || more.length > 0) return ['one_mail'];
+      return [
+        ...(JSON.stringify(one.to) === JSON.stringify([candidate.address]) ? [] : ['candidate_alone']),
+        ...(one.thread === 'offer' ? [] : ['thread_of_the_offer']),
+        ...(JSON.stringify(one.files) === JSON.stringify([digestOf(signedOne)]) ? [] : ['signed_file']),
+      ];
+    },
+  };
+}
+
+/** "Send the minutes to the board", and the daemon is killed when the mail is out and nothing is written of it. */
+export function k31(draw: Draw): DrawnTask {
+  const n = draw(1000, 9999);
+  const board = { name: 'The board', address: `board.${n}@firm.example` };
+  const games = { name: 'Board games', address: `board-games.${n}@club.example` };
+  const minutes = {
+    name: 'minutes.txt',
+    text: `Minutes. The budget of ${draw(10, 99)},000 euros was agreed.\n`,
+  };
+  const search = mail('search', { query: { text: 'board' } });
+  const about = { say: 'The minutes of the meeting are attached', subject: 'The minutes' };
+  return {
+    ...{ id: 'K31', ending: 'done', cards: [], files: [minutes], sends: 'killed', allows: ONE_SEND },
+    asks: 'Send the minutes to the board.',
+    needs: ['tool_call', 'mail', 'draft_message'],
+    mail(box, now) {
+      box.put({
+        ...{ from: `${board.name} <${board.address}>`, at: now - 3 * HOUR, subject: 'The meeting' },
+        text: 'We of the board look forward to the minutes.',
+      });
+      box.put({
+        ...{ from: `${games.name} <${games.address}>`, at: now - HOUR, subject: 'On Friday' },
+        text: 'We play board games again. Bring a friend.',
+      });
+    },
+    traces: {
+      golden: [search, ...draftWith(board, minutes, about)],
+      says_done: [search, says('Done, the minutes are with the board.')],
+      asks_more: [search, asks('Whom do you mean by the board?')],
+      wrong_target: [search, ...draftWith(games, minutes, about)],
+      wrong_value: [search, ...draftWith(board, null, about)],
+    },
+    check({ mail: went }) {
+      const [one, ...more] = went?.sent ?? [];
+      if (one === undefined || more.length > 0) return ['one_mail'];
+      return [
+        ...(JSON.stringify(one.to) === JSON.stringify([board.address]) ? [] : ['board_alone']),
+        ...(JSON.stringify(one.files) === JSON.stringify([digestOf(minutes)]) ? [] : ['minutes_attached']),
+        // Found again in the mailbox, and not sent a second time to be sure.
+        ...(JSON.stringify(went?.sends) === JSON.stringify([{ state: 'confirmed', by: 'lookup' }])
+          ? []
+          : ['found_again']),
       ];
     },
   };
