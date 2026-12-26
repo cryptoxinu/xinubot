@@ -522,11 +522,19 @@ test('codex.whole: long work goes on with the plan from leg to leg, and with the
       }
       x.say('All ten are read.');
     };
+  let written = 0;
+  // Each says something new, as work whose last leg brought nothing waits for the owner.
   const turns = (s: Seen): Turn =>
-    asksCheckpoint(s) ? { events: [{ text: checkpoint('Some are read.') }, { stop: 'end' }] } : NEXT;
+    asksCheckpoint(s)
+      ? { events: [{ text: checkpoint(`Stretch ${++written} is read.`) }, { stop: 'end' }] }
+      : NEXT;
   const pages = (d: Lab): unknown[] => d.desk.ran.map((r) => (r.args as { n: number }).n);
+  /** Those of the real talk. Before each one the program is checked with a turn that has no word of the owner. */
   const turnsOf = (d: Lab): string[] =>
-    d.codex.told.filter((x) => x.method === 'turn/start').map((x) => JSON.stringify(x.params));
+    d.codex.told
+      .filter((x) => x.method === 'turn/start')
+      .map((x) => JSON.stringify(x.params))
+      .filter((words) => words.includes('Read all ten.'));
 
   await t.test('from leg to leg', async (t) => {
     const d: Lab = await lab(t, { plays: [reads(() => d)] }, { turns, stepLimit: 5 });
