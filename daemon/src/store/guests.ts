@@ -25,9 +25,9 @@ export const ASKED_BESIDE = `(m.role = 'owner' AND r.thread_id <> m.thread_id)`;
 /** SQL for a run `g`: a guest. */
 export const IS_GUEST = `g.link = 'consult' AND g.link_step GLOB '${GUEST}*'`;
 
-/** SQL for a run `g`: a guest that a message among these has called. */
-export const calledWith = (messages: string): string =>
-  `${IS_GUEST} AND substr(g.link_step, ${GUEST.length + 1}, instr(substr(g.link_step, ${GUEST.length + 1}), ':') - 1) IN ${messages}`;
+const AFTER_GUEST = `substr(g.link_step, ${GUEST.length + 1})`;
+/** SQL for a guest `g`: the id of the message that has called it. */
+export const CALLED_BY = `substr(${AFTER_GUEST}, 1, instr(${AFTER_GUEST}, ':') - 1)`;
 
 /** Whether a file is one of the talk that the bot of this conversation was called into, and of no talk of its own. */
 export const isLent = (db: Pick<SqlDriver, 'prepare'>, sha256: string, threadId: string): boolean =>

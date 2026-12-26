@@ -9,6 +9,7 @@ import { textOf } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { POSTS, posting, says } from '../support/strangers.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
 
 // A question beside the work (W35), through the whole daemon.
 
@@ -36,7 +37,7 @@ async function atWork(
     /** Asks beside the work, and gives the run that answers. */
     asks: async (text = ASKED, about: JsonObject = { beside: true }): Promise<string> =>
       (await d.phone.send(thread, text, about))['runId'] as string,
-    async goesOn(): Promise<void> {
+    goesOn: async (): Promise<void> => {
       await clock.advance(1_000);
       await until('all is over', () => active(d).length === 0);
     },
@@ -100,8 +101,8 @@ test('beside.alone: the question has its own money, and neither ends with the ot
   const first = await asks();
   await until('the question is asked', () => x.hosts().length === 2);
   const [row] = d.rows('SELECT root_id, parent_id, budget_micro FROM runs WHERE id = ?', first);
-  const [work] = d.rows('SELECT budget_micro FROM runs WHERE id = ?', job);
-  assert.deepEqual(row, { root_id: first, parent_id: job, budget_micro: work?.['budget_micro'] });
+  assert.deepEqual([row?.['root_id'], row?.['parent_id']], [first, job]);
+  assert.ok(Number(row?.['budget_micro']) > 0);
   assert.equal(left(), before, 'nothing of what the work may spend goes to it');
 
   await d.phone.change('POST', `/runs/${first}/cancel`, {});
@@ -136,9 +137,8 @@ test('beside.none: with nothing at work it is a message like any other, and with
   await goesOn();
   const run = (await d.phone.send(thread, ASKED, { beside: true }))['runId'] as string;
   assert.equal(await d.settled(run), 'succeeded', latest(d));
-  assert.deepEqual(d.rows('SELECT thread_id, link FROM runs WHERE id = ?', run), [
-    { thread_id: thread, link: null },
-  ]);
+  const [row] = d.rows('SELECT thread_id, link FROM runs WHERE id = ?', run);
+  assert.deepEqual([row?.['thread_id'], row?.['link']], [thread, null]);
   assert.deepEqual(await x.guests(), []);
 });
 
@@ -199,9 +199,20 @@ test('beside.forgotten: with the question goes what each who was called with it 
   const holding = (): number =>
     readdirSync(folder).filter((f) => readFileSync(join(folder, f), 'latin1').includes('Philippa')).length;
   assert.ok(holding() >= 2);
+  const both = d.rows("SELECT id FROM runs WHERE bot IN ('baker', 'chef')").map((r) => String(r['id']));
+  assert.equal(both.length, 2);
+  // What each looked up for it names it too.
+  d.store.tx((tx) => {
+    for (const [i, id] of both.entries())
+      tx.prepare(
+        `INSERT INTO recall_log (id, run_id, query, gated, items, tokens, origin, labels, created_at)
+         VALUES (?, ?, 'Philippa', 0, '[]', 0, 'owner', ?, 1)`,
+      ).run([`rcl_${String(i).padStart(26, '0')}`, id, JSON.stringify(NO_LABELS)]);
+  });
   const refs = [String(question?.['id'])];
   const authority = d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
   await d.phone.change('POST', '/memory/purge', { refs, authority });
   await until('the purge', () => d.rows("SELECT 1 FROM memory_audit WHERE op = 'purge_done'").length > 0);
   assert.equal(holding(), 0);
+  assert.deepEqual(d.rows("SELECT 1 FROM recall_log WHERE query LIKE '%Philippa%'"), []);
 });

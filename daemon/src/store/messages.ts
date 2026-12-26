@@ -160,7 +160,7 @@ function insert(o: Open, m: Row): number {
     ...(m.chips === undefined || m.chips.length === 0 ? {} : { chips: m.chips }),
     ...shownAnsweredBy(m.answeredBy),
     ...guestOf(o.db, m),
-    ...maybe('beside', m.beside),
+    ...(m.beside === undefined ? {} : { beside: m.beside }),
   };
   o.inboxTouched = true;
   return append(o, { type: 'message.created', threadId: m.threadId, payload: { message } }).seq;
