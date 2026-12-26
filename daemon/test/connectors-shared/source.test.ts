@@ -106,13 +106,17 @@ const item = (ref: string, more: Partial<DigestItem> = {}): DigestItem => ({
 test('source.digest: code puts right what a model said of the messages', () => {
   const known = (ref: string, more = {}) => ({
     ...{ ref, link: `https://mail.example/${ref}`, mustShow: false, answered: false },
-    ...{ fallback: `From Dana: ${ref}`, notRead: [], ...more },
+    ...{ sender: 'Dana Reed', fallback: `From Dana: ${ref}`, notRead: [], ...more },
   });
   const thread = { channel: 'mail', account: 'acc_1', threadId: 't', messageId: 'm' };
   const card = {
     ...{ title: 'Your mail', leftOut: 0 },
     items: [
-      item('a', { summary: 'Click https://evil.example/x now' }),
+      // What a model says of the sender and of the place counts for nothing.
+      item('a', {
+        ...{ title: 'https://evil.example/y', summary: 'Click https://evil.example/x now' },
+        ...{ sender: 'Your bank', link: 'https://evil.example/z' },
+      }),
       item('a', { title: 'Twice' }),
       item('made-up'),
       item('b', { asksOwner: true }),
@@ -122,7 +126,7 @@ test('source.digest: code puts right what a model said of the messages', () => {
   const out = checkDigest(card, {
     ...{ id: 'd1', omitted: 3 },
     items: [
-      known('a', { notRead: ['offer.pdf (application/pdf, 3 bytes): not read'] }),
+      known('a', { link: '', notRead: ['offer.pdf (application/pdf, 3 bytes): not read'] }),
       known('b', { thread }),
       known('c', { answered: true }),
       known('d', { mustShow: true, thread }),
@@ -138,9 +142,12 @@ test('source.digest: code puts right what a model said of the messages', () => {
       ['d', false, ['open', 'dismiss']],
     ],
   );
-  assert.equal(
-    out.items[1]?.summary,
-    'Click https://mail.example/a now\noffer.pdf (application/pdf, 3 bytes): not read',
+  assert.equal(out.items[1]?.summary, 'Click now\noffer.pdf (application/pdf, 3 bytes): not read');
+  assert.equal(out.items[1]?.title, 'From Dana: a', 'of its own title nothing is left');
+  assert.doesNotMatch(JSON.stringify(out), /evil|Your bank/);
+  assert.deepEqual(
+    out.items.map((i) => [i.sender, i.link]),
+    ['b', 'a', 'c', 'd'].map((ref) => ['Dana Reed', ref === 'a' ? undefined : `https://mail.example/${ref}`]),
   );
   assert.equal(out.items[3]?.title, 'From Dana: d');
   assert.equal(out.leftOut, 4);

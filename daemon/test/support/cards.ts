@@ -24,7 +24,7 @@ export const digest = (...ids: string[]): CardContent => ({
     ...{ title: 'This morning', range: { from: 0, to: 1, gaps: [] }, leftOut: 0 },
     items: ids.map((id) => ({
       ...sample<DigestItem>('DigestItem'),
-      ...{ id, title: id, asksOwner: true },
+      ...{ id, title: id, asksOwner: true, done: false },
     })),
   },
 });

@@ -11,10 +11,10 @@ import { pendingOf } from '../../scheduler/runs.ts';
 import type { Store } from '../../store/index.ts';
 import { isKnown, sourceRef } from '../shared/handles.ts';
 import { type DigestInput, checkDigest } from '../shared/message-source.ts';
-import { type MailConnector, ownOf } from './index.ts';
+import { type MailConnector, configOf, ownOf } from './index.ts';
 import { cutText } from './message.ts';
 import { mailBehind } from './source.ts';
-import type { Head, MailRef } from './types.ts';
+import type { Head, MailRef, Whole } from './types.ts';
 
 // What waits for the owner in their mail, found by code (rule 33). With nothing there no model is asked.
 
@@ -229,16 +229,13 @@ export class WaitingMail {
       const now = await this.#nowOf(a, l);
       if (now === null) continue;
       items.push({
-        ...{ ref: refText(l), thread: { channel: 'mail', ...refOnly(l) }, link: '', ...now },
+        ...{ ref: refText(l), thread: { channel: 'mail', ...refOnly(l) }, ...now },
       });
     }
     return { id, omitted, items };
   }
   /** Null for one that is gone since. */
-  async #nowOf(
-    a: Account,
-    l: Listed,
-  ): Promise<Pick<DigestInput['items'][number], 'mustShow' | 'answered' | 'fallback' | 'notRead'> | null> {
+  async #nowOf(a: Account, l: Listed): Promise<Omit<DigestInput['items'][number], 'ref' | 'thread'> | null> {
     try {
       const all = await this.#p.mail.wholeThread(a, refOnly(l), MOST_THREADS);
       const own = all.find((w) => w.id === l.messageId);
@@ -250,7 +247,7 @@ export class WaitingMail {
           .store()
           .readTx((r) => own.from !== null && isKnown(r, a.space, own.from.handle.value)),
         answered: all.some((w) => w.sent && w.date > own.date),
-        fallback: `${cutText(from, 80)}: ${cutText(subject, 120)}`,
+        ...{ sender: cutText(from, 120), link: linkOf(a, own), fallback: cutText(subject, 120) },
         notRead: files === 0 ? [] : [`${files} ${files === 1 ? 'attachment' : 'attachments'}, not read`],
       };
     } catch (e) {
@@ -260,6 +257,14 @@ export class WaitingMail {
   }
 }
 const refOnly = ({ account, threadId, messageId }: MailRef): MailRef => ({ account, threadId, messageId });
+/** Where the provider shows it in a browser. Empty for a mailbox that is known by its server alone. */
+export function linkOf(a: Pick<Account, 'config'>, w: Pick<Whole, 'threadId' | 'link'>): string {
+  const { backend, address } = configOf(a);
+  // The address, because a browser may be signed in to more than one of them.
+  if (backend === 'gmail' && address !== undefined)
+    return `https://mail.google.com/mail/?authuser=${encodeURIComponent(address)}#all/${encodeURIComponent(w.threadId)}`;
+  return w.link?.startsWith('https://') === true ? w.link : '';
+}
 /** As a card names a mail: `<account id>/<conversation>/<item id>`. */
 const refText = ({ account, threadId, messageId }: MailRef): string =>
   `${sourceRef(account, threadId)}/${messageId}`;

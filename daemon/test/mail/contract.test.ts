@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { linkOf } from '../../src/connectors/mail/waiting.ts';
 import type { MailProvider } from '../support/fake-mail/index.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { type MailTest, factsOf, mailStart, mailsOf, textOf } from '../support/mail-start.ts';
@@ -97,6 +98,23 @@ both('mail.contract, pages that are short, empty, or meet a mail that is gone', 
   };
   const rest = mailsOf(await x.tool(w, 'search', { query: { subject: 'news' }, limit: 50 }));
   assert.equal(rest.length, 22);
+});
+
+both('mail.contract, where the mailbox itself shows a mail', async (x, p, id) => {
+  const mail = x.box(sam).put({ id: 'm-1', thread: 't-1', subject: 'The offer' });
+  const a = x.account(id);
+  const w = await x.mailPort.connector.whole(a, { account: id, threadId: 't-1', messageId: mail.id });
+  const link = linkOf(a, w);
+  if (p === 'google')
+    assert.equal(
+      link,
+      `https://mail.google.com/mail/?authuser=${encodeURIComponent(sam.email)}#all/${w.threadId}`,
+    );
+  // Microsoft says it itself, and no address but a safe one is taken from there.
+  else assert.match(link, /^https:\/\/outlook\.example\/owa\/\?ItemID=m-1&/);
+  for (const strange of ['http://outlook.example/1', 'ftp://outlook.example/1', ''])
+    assert.equal(linkOf({ config: { backend: 'graph' } }, { threadId: 't', link: strange }), '');
+  assert.equal(linkOf({ config: { backend: 'imap', address: sam.email } }, { threadId: 't' }), '');
 });
 
 both('mail.contract, a mail and its thread', async (x, _, id) => {
