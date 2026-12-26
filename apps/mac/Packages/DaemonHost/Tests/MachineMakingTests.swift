@@ -108,6 +108,8 @@ extension MachineBench {
     "no second one, none without the disk of its helper, and none under a name with a path in it")
   func refusals() async throws {
     let b = try MachineBench()
+    // One that is started all the same ends at once, so nobody waits for it.
+    b.launcher.endsAtOnce.withLock { $0 = DaemonExit(code: 0) }
     #expect(await code { _ = try await b.making().value } == .conflict)
     for name in ["", "..", "a/b", ".x", String(repeating: "a", count: 65)] {
       #expect(
