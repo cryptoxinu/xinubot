@@ -599,10 +599,11 @@ export async function verifyInstalled(o: {
 }
 
 /**
- * The cheap check the lane runs before each child start (LN-14): the record's integrity and each file's size, change
- * time and inode, with no content hashing, so it is fast on the real ~340 MB tree. A changed vendor file changes its
- * size or change time and is caught; a planted file is caught by the both-ways name check. The full content digest
- * (`verifyInstalled`) still runs at daemon start and after any change, as the strong backstop.
+ * The cheap check the lane runs before each child start (LN-14): the record against the pins (OWN-8), and each file's
+ * size, change time and inode against the record, with no content hashing, so it is fast on the real ~340 MB tree. A
+ * changed vendor file changes its size or change time and is caught; a planted file is caught by the both-ways name
+ * check. The full content digest (`verifyInstalled`) still runs at daemon start and after any change, as the strong
+ * backstop.
  */
 export async function checkInstalledFast(o: {
   dataDir: string;
@@ -616,6 +617,10 @@ export async function checkInstalledFast(o: {
   if (!existsSync(dir)) return notInstalled(pins);
   const manifest = manifestOf(await readFile(join(dir, MANIFEST), 'utf8').catch(() => null));
   if (manifest === null) return incomplete(pins);
+  // The record has to be the one of the pinned tree, or it could vouch for files of anybody's.
+  const noted = Object.fromEntries(Object.entries(manifest.files).map(([rel, rec]) => [rel, rec.sha256]));
+  if (treeDigest(noted) !== manifest.digest) return changed(pins);
+  if (!isPinnedTree(pins, o.platform ?? thisPlatform(), manifest.digest)) return changed(pins);
   const manifestNames = new Set(Object.keys(manifest.files));
   const here = await listFiles(dir);
   let drifted = here.stranger !== null || here.files.some((rel) => !manifestNames.has(rel));
