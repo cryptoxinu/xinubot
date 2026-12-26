@@ -5,6 +5,7 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject, MailTarget } from '@xinu/proto';
 import { signInOf } from '../../src/connections/rows.ts';
 import { type Action, EffectNotApplied } from '../../src/engine/types.ts';
+import { errorFields } from '../../src/errors.ts';
 import { holdBytes } from '../../src/outbound/senders.ts';
 import { mailKey } from '../../src/policy/mail-items.ts';
 import { openOf } from '../../src/store/index.ts';
@@ -394,10 +395,16 @@ both('mail.too_large: what the service will not take is said before the owner sa
     'two that are too large together',
   );
   assert.deepEqual([await of([Math.floor(not)], 1), await of([3], 90 * MB)], ['too_large', 'ok']);
-  const gone = { name: 'a.pdf', sha256: 'a'.repeat(64), size: 1 };
-  await assert.rejects(async () => sender.canSend(target(id, { attachments: [gone] }), bytes(TEXT)), {
-    code: 'not_found',
-  });
+  const gone = { name: 'the diagnosis.pdf', sha256: 'a'.repeat(64), size: 1 };
+  await assert.rejects(
+    async () => sender.canSend(target(id, { attachments: [gone] }), bytes(TEXT)),
+    (e: Error) => {
+      // The owner reads which one it is, and the log keeps no name of a file that they have deleted.
+      assert.match(e.message, /“the diagnosis\.pdf” is not here any more/);
+      assert.deepEqual(errorFields(e), { error: 'not_found' });
+      return true;
+    },
+  );
   assert.deepEqual([x.mails.writes(), x.mails.taken], [[], []]);
 });
 

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { EarlierCopy, JsonObject, SendTarget } from '@xinu/proto';
 import { type Reader, meta } from '../engine/rows.ts';
-import { keysUnder, placesUnder } from '../engine/send-keys.ts';
+import { placesUnder } from '../engine/send-keys.ts';
 import type { Row } from '../store/index.ts';
 import { type SendKeys, handleOf, recipientsOf, sendTargetOf } from './case.ts';
 import type { StoredFacts } from './types.ts';
@@ -15,6 +15,11 @@ export interface Copy extends EarlierCopy {
   rule: DuplicateRule;
 }
 export interface SendId extends SendKeys {
+  /**
+   * The digest of the text without the block below it, of a draft. The block can be another one by now, or be switched off, and
+   * what the owner says above it is the same.
+   */
+  bare: string | null;
   intentId: string;
   /** The action that is judged, which is no copy of itself. */
   actionId: string | null;
@@ -40,15 +45,15 @@ export function earlierCopies(r: Reader, s: SendId, now: number): Copy[] {
   const places = [...new Set([s.targetKey, ...(s.send === null ? [] : placesUnder(key, s.send))])];
   const rows = r
     .prepare(
-      `SELECT id, state, target, target_key, text_digest, intent_id, state = 'confirmed' AS done,
+      `SELECT id, state, target, target_key, text_digest, facts ->> 'bare' AS bare, intent_id, state = 'confirmed' AS done,
          CASE state WHEN 'confirmed' THEN ifnull(confirmed_at, created_at) ELSE ifnull(dispatched_at, created_at) END AS at
        FROM actions
        WHERE target_key IS NOT NULL AND id <> :self
          AND (state IN ('dispatched', 'unconfirmed')
-           OR ((intent_id = :intent OR text_digest = :text)
+           OR ((intent_id = :intent OR text_digest IN (:text, :bare) OR facts ->> 'bare' IN (:text, :bare))
              AND (${MAY_HAVE_GONE} OR (state = 'confirmed' AND ifnull(confirmed_at, created_at) > :since))))
        UNION ALL
-       SELECT id, state, '{}', target_key, text_digest, intent_id, state IN ('reported', 'seen') AS done,
+       SELECT id, state, '{}', target_key, text_digest, NULL, intent_id, state IN ('reported', 'seen') AS done,
          CASE WHEN state IN ('reported', 'seen') THEN ifnull(ended_at, at) ELSE at END AS at
        FROM handoffs
        WHERE (target_key IN (SELECT value FROM json_each(:places)) OR intent_id = :intent)
@@ -56,7 +61,7 @@ export function earlierCopies(r: Reader, s: SendId, now: number): Copy[] {
        ORDER BY at, id`,
     )
     .all({
-      ...{ places: JSON.stringify(places), intent: s.intentId, text: s.textDigest },
+      ...{ places: JSON.stringify(places), intent: s.intentId, text: s.textDigest, bare: s.bare },
       ...{ self: s.actionId ?? '', since },
     });
   // An older version stored its key for each way in which an address is written, so the target itself is asked as well.
@@ -68,7 +73,10 @@ export function earlierCopies(r: Reader, s: SendId, now: number): Copy[] {
   const sent = rows.flatMap((row): Copy[] => {
     const [sameTarget, sameIntent] = [isThere(row), row['intent_id'] === s.intentId];
     if (!sameTarget && !sameIntent) return [];
-    const same = sameIntent || row['text_digest'] === s.textDigest;
+    const isSameText = [row['text_digest'], row['bare']].some(
+      (d) => d !== null && (d === s.textDigest || d === s.bare),
+    );
+    const same = sameIntent || isSameText;
     const rule = ruleOf(sameTarget, same, row['done'] === 1);
     return rule === null
       ? []
@@ -132,7 +140,7 @@ function fromOlderData(
       `${OF_DRAFTS} WHERE d.intent_id = ?1 OR w.value ->> 'text' = ?2
          OR w.value ->> 'bare' IN (SELECT value FROM json_each(?3)) ORDER BY at, d.id, n`,
     )
-    .all([s.intentId, s.textDigest, JSON.stringify(bareOf(r, s))])
+    .all([s.intentId, s.textDigest, JSON.stringify([s.textDigest, s.bare])])
     .flatMap((row): Copy[] => {
       const its = JSON.parse(String(row['places'])) as string[];
       const isThere = its.some((k) => places.includes(k));
@@ -143,21 +151,6 @@ function fromOlderData(
       const rule = isThere ? 'dup.unresolved' : 'dup.other_target';
       return [{ id: copyId(row), state: 'expired', at: Number(row['at']), rule }];
     });
-}
-/**
- * The same text without the block below it. The block can be another one by now, or be switched off, and what the owner says
- * above it is the same.
- */
-function bareOf(r: Reader, { send, intentId, textDigest }: SendId): string[] {
-  if (send === null) return [textDigest];
-  const key = meta(r, 'digest_key') ?? '';
-  const texts = r
-    .prepare(
-      `SELECT c.body ->> 'text' AS text FROM drafts d JOIN cards c ON c.id = d.card_id
-       WHERE d.intent_id = ? AND typeof(c.body ->> 'text') = 'text'`,
-    )
-    .all([intentId]);
-  return [textDigest, ...texts.map((x) => keysUnder(key, send, String(x['text'])).textDigest)];
 }
 /** One of these by its name, for the card: where it would have gone then, and when it was written. */
 export function olderCopy(r: Reader, id: string): EarlierCopy | null {
@@ -185,7 +178,7 @@ export const reachesTooMany = (...of: Parameters<typeof peopleReached>): boolean
 /** How many people this text would have reached within a day. Counted from what was sent, never from a counter. */
 export function peopleReached(
   r: Reader,
-  s: SendId,
+  s: Pick<SendId, 'textDigest' | 'actionId'>,
   mine: readonly { account: string; handle: string }[],
   now: number,
 ): number {

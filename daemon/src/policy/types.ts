@@ -114,6 +114,11 @@ export interface StoredFacts extends EffectFacts {
   audience?: Audience;
   /** Of a drafted message: its check passed the first time, and all else of SEC-177 holds. Missing: it goes out shown. */
   draftHolds?: boolean;
+  /**
+   * Of a drafted message: the digest of its text without the block below it, by which another copy of it is found where that
+   * block was another one. It only ever names more copies.
+   */
+  bare?: string;
   /** How many things it moves to the Trash, or out of their place in a folder of the owner, all that lies in them counted. */
   trashes?: number;
   /** What it does, for the second judgement at dispatch. An action that keeps none counts as an external effect. */
@@ -235,6 +240,7 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.starts === undefined ? {} : { starts: p.starts }),
     ...(p.trashes === undefined ? {} : { trashes: p.trashes }),
     ...(p.draftHolds === undefined ? {} : { draftHolds: p.draftHolds }),
+    ...(p.bare === undefined ? {} : { bare: p.bare }),
   };
 }
 

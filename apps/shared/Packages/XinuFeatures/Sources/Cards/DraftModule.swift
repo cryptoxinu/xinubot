@@ -328,6 +328,7 @@ private struct DraftEditor: View {
         if mail != nil {
           entry("To", $typing.now.to).plainAddress()
           entry("Copy", $typing.now.copies).plainAddress()
+          entry("Hidden copy", $typing.now.hidden).plainAddress()
           entry("Subject", $typing.now.subject)
         } else {
           DraftHead(draft: model.draft)
@@ -410,6 +411,7 @@ private struct DraftEditor: View {
       fields["target"] = value
       if mail != nil { fields["subject"] = .string(typing.now.subject) }
     }
+    typing.submitting(rev: model.draft.rev)
     context.perform(model.card.answer("edit", fields))
   }
 }

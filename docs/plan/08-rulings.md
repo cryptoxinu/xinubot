@@ -9292,7 +9292,8 @@ under another one. Adds to R-105 and R-601.
    and so does a service that has the whole mail and answers with another address to go to: that is looked up, and never followed.
    An action stands in for such a note only while it is named itself. What the same draft sent later says nothing of what went
    then, so the note is back once that send is named no more, a day after it. The note holds the text with the signature block and
-   without it, so another block hides nothing. A purge of the draft takes to whom it was out of every card, for each of its copies.
+   without it, and so does each action that is made from a draft (`facts.bare`), so another block hides nothing. Only the text that
+   is about to go is compared, and never that of another draft with the same purpose. A purge of the draft takes to whom it was out of every card, for each of its copies.
    The sheet says of each copy when it was and to whom, and that this one may go as well, since a yes is not yet a mail that went.
 6. **Answers at another address, in a new mail.** R-601 holds for every address in `Reply-To` and every reader of the draft,
    and also for a new mail: a bot does not write to an address that a mail it read in this talk asked its answers to, unless
@@ -9316,13 +9317,22 @@ under another one. Adds to R-105 and R-601.
    still be looked up, and reading, drafting and the morning card ask for neither. An automation that is there already says
    in its own row that it waits, and nobody is told of it in another way.
    **When the time cannot decide.** News is what comes after the later of two moments: the automation began to wait, and the owner
-   signed. Both are written down at once, so nothing is lost when the first look is late. That first look has nothing but the time
-   of a mail to go by, which another clock wrote, often in whole seconds: within 5 seconds of that moment nobody can say on which
-   side it lies. Later looks know that a mail came after the place in the mailbox that was noted, so one with a time up to 10
-   minutes before that moment is late or was moved here. In both cases it starts nothing, and the owner reads once that a mail came in about
-   then (`mail_in_doubt`). Neither is it lost in silence, nor does an old one start work. An automation that was changed
-   waits anew from then on. A mail that is moved while its work waits is the same mail: the work begins with where it lies now, and
-   one that was moved away and came back starts nothing twice.
+   signed. Both are written down at once, so nothing is lost when the first look is late. The time of a mail is written by
+   another clock, which may be 5 seconds off either way, and some cut it to the whole second. So at each look a mail is news
+   from 5 seconds after that moment on. In a list of what lies there it is old from 6 seconds before it on. What came since the
+   place that was noted can bear an earlier time, and is old only from 10 minutes and a second before it on. What lies between is in doubt, and
+   so is a mail from more than 5 seconds in the future until a day after that moment. An automation that was changed waits anew.
+   **Which mail it is.** Where the ids of a service do not last, as on a mail server, the `Message-ID`, the time and the size
+   together say that it is the same one: moved, copied, back again or with a new number, it starts nothing twice, in silence.
+   Without a usable `Message-ID` its head, time and size do, and then it can as well be another one that looks the same, so it is in doubt.
+   A mail that is moved while its work waits is still wanted, and the work begins with where it lies now. One that is marked as
+   deleted where it was may have been moved by a program that makes a copy first, so it is looked for too. All that are missing
+   are looked for in one walk through all folders. In the bin alone or nowhere means that it is gone. When a folder is not shown,
+   or 20 seconds are over, a mail that was not found is in doubt, and the others found with it begin.
+   **What is in doubt starts nothing and is told** (`mail_in_doubt`): once for each automation and mail, with the name of the
+   automation, as another one can have begun its work with it. All this is decided in one place, `connectors/mail/news.ts`.
+   Notices about a mailbox stand in a talk of its own space. Where there is none they wait for one (`mail_gap`,
+   `mail_in_doubt`), or say no more than that a mail account of another space is meant (`mail_switched_off`).
 8. **Another person or another address ends both settings.** The owner signed them for one mailbox, and the text they sign names
    its address. When after a sign-in nobody can tell that it is the same person, or the same person has another address there,
    both end without a signature as in a restore, and a card says so (`mail_switched_off`). Neither can be switched on before the
@@ -9346,6 +9356,8 @@ under another one. Adds to R-105 and R-601.
    is too long loses its middle and never its ending. Subjects and names that a service has read already are not read a second time.
    One rule makes the names of files that come in and of those that go out, and what it makes always fits the protocol, which
    counts 255 units and not letters. In the domain of an address `/ \ ? # % :` are refused, as they would name another place.
+   An address is brought into the form in which it goes out when an edit is saved, so "Send" finds nothing to change in it. A
+   domain in other letters is shown in both of its forms, the plain one first. No refusal that is logged holds the name of a file.
 13. **What needs older data than there are.** A purge of a mail whose key an older build wrote in the older form, and a draft that such
    a build restored, have no way to be recognised again. No build was ever installed, so there are no such data and
    nothing is done about it. A restore of our own backups does not make them: it writes the note of each draft in the step that
@@ -9353,7 +9365,8 @@ under another one. Adds to R-105 and R-601.
 
 *Tests:* `outbound.was`, `duplicate.address_forms`, `duplicate.many`, `mail.whose_answer`, `mail.too_large`, `mail.size`, `headers.file_name`, `headers.given`, `mail.sending_off`, `mail.starts_off`, `mail.switch`, `mail.switches`, `trigger.mail_holds`, `mail.from_on_card`, `mail.from_changed`, `mail.other_account`, `mail.as_shown`, `mail.injection_send`, `prepare.same_account`,
 `outbound.restored`, `voice.answers_elsewhere`, `address_record.answers`, `mail.last_look`, `mail.switch_during_send`, `source.switched`, `mail.switches_unread`, `restore.mail_switches`, `mail.other_address`, `mail.answer_ids`, `prepare.exact_text`,
-`outbound.nameless_missed`, `source.positions`, `kept.older_mail`.
+`outbound.nameless_missed`, `source.positions`, `kept.older_mail`, `news.time`, `news.identity`, `news.server`, `news.waiting`, `news.search`,
+`source.first_look`, `source.told`, `trigger.mail_restart`, `prepare.address_form`, `mail.address_form`.
 
 **R-629. A sheet online is followed only while nobody else can open it, and what others may have written waits for a yes.**
 Adds to R-517 and R-594, whose points hold for a sheet online too unless one of these says otherwise. No service tells us of a

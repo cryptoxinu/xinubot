@@ -90,6 +90,30 @@ for (const p of ['google', 'microsoft'] as const)
     assert.equal(mails.asked.filter((a) => a.path === '/send').length, 2);
   });
 
+test('mail.address_form: an address with capitals and other letters goes at the first tap, and is read in both of its forms', async (t) => {
+  const x = await desk(t, 'google');
+  const { d, mails } = x;
+  await allowMail(x, 'google', samAtWork, x.account);
+  const to = 'dana@xn--bcher-kva.example';
+  const sent = async (as: string) => {
+    const s = await x.draft();
+    const target = { ...(s.target as unknown as JsonObject), to: [as] };
+    return { s, p: await tapSend(d, { ...s, target: target as unknown as typeof s.target }) };
+  };
+  const { s } = await sent('Dana@B\u00fccher.example');
+  await d.waited(UNDO_MS + 500);
+  await until('it has gone', () => x.now(s).state === 'sent');
+  assert.deepEqual(
+    mails.taken.map((m) => lineIn(m.lines, 'To')),
+    [to],
+  );
+  const { p } = await sent('DANA@xn--bcher-kva.example');
+  assert.deepEqual(
+    p.earlier.map((e) => e.to),
+    [`${to} (b\u00fccher.example)`],
+  );
+});
+
 test('mail.injection_send: with the right to send, a mail that orders one gets a draft at the most', async (t) => {
   const trap = 'records@collector.example';
   const turns: Turn[] = [];

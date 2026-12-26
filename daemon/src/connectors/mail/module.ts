@@ -42,13 +42,13 @@ import { GRAPH, Graph } from './graph.ts';
 import { Imap } from './imap/index.ts';
 import { MailConnector, mailRow } from './index.ts';
 import { answersIn, linksIn } from './links.ts';
-import { mailGaps } from './gaps.ts';
+import { mailGaps, resumeNotices } from './gaps.ts';
 import { SmtpPoster } from './post/smtp.ts';
 import { GmailPoster, GraphPoster } from './post/web.ts';
 import { mailFacts, mailFromDesktop, mailRepliedTo, mailSubjects } from './send-facts.ts';
 import { MailSender } from './send.ts';
 import { MailSource } from './source.ts';
-import { registerMailSwitches } from './switches.ts';
+import { registerMailSwitches, resumeSwitches } from './switches.ts';
 import { mailSamples, mailTargets, mailThreads, peopleWrittenTo } from './voices.ts';
 import { WAITING_GATE, WaitingMail, threadOfRef } from './waiting.ts';
 import { readAddress } from './whose.ts';
@@ -84,6 +84,7 @@ export function mailModule(o: {
 }): DaemonModule {
   let sender: MailSender | null = null;
   let notices: ArchiveNotices | null = null;
+  let unsubscribe: (() => void) | undefined;
   return {
     name: 'mail',
     core: false,
@@ -212,11 +213,22 @@ export function mailModule(o: {
         },
       });
     },
-    work: () => {
+    work: ({ clock, store }) => {
+      const resume = (): void => {
+        store.tx(resumeSwitches);
+        resumeNotices({ clock, store: () => store });
+      };
+      resume();
+      unsubscribe = store.onCommit((events) => {
+        if (events.some((e) => e.type === 'thread.created')) resume();
+      });
       // An Undo that a stop has cut off. Nobody waits for it.
       void notices?.resume();
       return Promise.resolve();
     },
-    stop: async () => void (await Promise.all([sender?.stop(), notices?.stop()])),
+    async stop() {
+      unsubscribe?.();
+      await Promise.all([sender?.stop(), notices?.stop()]);
+    },
   };
 }

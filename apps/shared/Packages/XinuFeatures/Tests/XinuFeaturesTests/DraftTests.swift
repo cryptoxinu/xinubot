@@ -135,6 +135,43 @@ import XinuProtocol
     #expect(!typing.isBehind)
   }
 
+  @Test(arguments: [4, 5])
+  func savedReadersFollowTheCardUnlessEditedAgain(revision: Int) throws {
+    let original = draft(rev: 3)
+    var typing = DraftTyping(original)
+    typing.now.to = "Sam@Bücher.example"
+    typing.now.copies = "Ann@Firm.example"
+    typing.now.hidden = "Kim@Firm.example"
+    typing.submitting(rev: original.rev)
+    let kept = try #require(typing.kept)
+    var saved = draft(rev: revision)
+    if revision == 5 { saved.text = "Updated elsewhere." }
+    var mail = Samples.mail
+    mail.to = ["sam@xn--bcher-kva.example"]
+    mail.cc = ["ann@firm.example"]
+    mail.bcc = ["kim@firm.example"]
+    saved.target = .mail(mail)
+
+    var more = typing
+    more.now.to = "next@firm.example"
+    more.meet(saved)
+    #expect(more.now.to == "next@firm.example" && more.kept != nil && !more.isBehind)
+    var reopened = DraftTyping(saved)
+    reopened.goOn(from: kept)
+    #expect(reopened.kept == nil && !reopened.isBehind)
+    var concurrent = typing
+    mail.to = ["another@firm.example"]
+    var other = saved
+    other.target = .mail(mail)
+    concurrent.meet(other)
+    #expect(concurrent.isBehind && concurrent.now.to == typing.now.to)
+    typing.meet(saved)
+    #expect(typing.now == typing.card && typing.kept == nil && !typing.isBehind)
+    typing.now.to = "SAM@Bücher.example"
+    typing.submitting(rev: saved.rev)
+    #expect(typing.kept == nil, "a change of spelling alone needs no new revision")
+  }
+
   // MARK: Files
 
   private func file(_ name: String, _ letter: String = "a") -> SignedAttachment {
@@ -175,6 +212,47 @@ import XinuProtocol
     typing.takeOut(plan)
     typing.takeOut(plan)
     #expect(typing.filesLeft.isEmpty && typing.now.without.count == 2)
+  }
+
+  /// Saved, the card has one of them left, and that one stays: here, after the next change, and after an end of the app.
+  @Test func theOtherOfTwoSameFilesStaysOnceItIsSaved() throws {
+    let (plan, map) = (file("plan.pdf"), file("map.png", "b"))
+    var typing = DraftTyping(draft(with: [plan, plan]))
+    typing.takeOut(plan)
+    let kept = try #require(typing.kept)
+    let saved = draft(with: [plan], rev: 4)
+    typing.meet(saved)
+    #expect(typing.filesLeft == [plan] && typing.now.without.isEmpty && typing.kept == nil)
+    #expect(typing.target(of: saved) == saved.target, "saving again takes nothing more")
+
+    var next = DraftTyping(saved)
+    next.goOn(from: kept)
+    #expect(next.filesLeft == [plan] && next.kept == nil)
+    // It was not saved yet, and the bot has added another file.
+    var unsaved = DraftTyping(draft(with: [plan, map, plan], rev: 4))
+    unsaved.goOn(from: kept)
+    #expect(unsaved.filesLeft.count == 2 && unsaved.now.without == [plan])
+  }
+
+  /// Whoever gets a hidden copy stands in the editor as on the card, and can be taken off there.
+  @Test func aHiddenCopyIsSeenAndChanged() throws {
+    var body = draft()
+    var mail = Samples.mail
+    mail.bcc = ["kim@other.example"]
+    body.target = .mail(mail)
+    var typing = DraftTyping(body)
+    #expect(typing.now.hidden == "kim@other.example")
+    #expect(typing.target(of: body) == body.target)
+    typing.now.hidden = ""
+    #expect(typing.kept != nil)
+    #expect(Addressed(typing.target(of: body)).hidden.isEmpty)
+    // The bot adds one while the owner writes something else.
+    var other = DraftTyping(body)
+    other.now.text = "Friday is fine."
+    mail.bcc.append("ann@firm.example")
+    body.target = .mail(mail)
+    other.meet(body)
+    #expect(other.now.hidden == "kim@other.example, ann@firm.example")
   }
 
   /// A file that the bot adds meanwhile is there, and one that is saved as taken out needs no word any more.

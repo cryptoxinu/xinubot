@@ -172,7 +172,9 @@ they wait. The first is read again in the dispatch transaction (`Sender.mayLeave
 (`Submission.mayGo`). The place of a watch and the keys of its firings hold which switching on they are of, so off and on again
 begins anew, and mail with a time from before that starts nothing, also when it is moved. A watch notes when it was armed
 (`TriggerSource.begin`) and looks at once (`nextAt`), and its first look takes the time of that or of the owner's signature,
-whichever is later. What its time cannot decide starts nothing and is told (`noteInDoubt`). `recheck` answers `unknown` and
+whichever is later. `connectors/mail/news.ts` alone says which mail it is and whether it is news. What it cannot decide starts
+nothing and is told (`tellMissed` in `gaps.ts`, kept as owed until a card says it). `MailBackend.moved` looks for all missing mails in
+one walk and ends with its signal. `recheck` answers `unknown` and
 `confirm` waits while the address was not read under the sign-in in force, and `confirm` names the event anew (`as`) for a
 mail that was moved. After a sign-in the address is read again before anything starts. Reading, drafts, the morning card and `readBack` ask for neither. Neither goes on before the address was read under the present sign-in. Both end when the account may be another person's or
 has another address (point 8), and a `notice` says so, whoever finds it out: `connectors/mail/whose.ts` alone notes an address.

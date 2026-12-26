@@ -1,6 +1,6 @@
 import { findRow } from '../../connections/rows.ts';
 import type { Account } from '../../connections/types.ts';
-import { putNotice } from '../../engine/health.ts';
+import { noticeThread, putNotice } from '../../engine/health.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import { MAIL_KEYS, type MailSwitch, mailKey, mailSwitchIn } from '../../policy/mail-items.ts';
@@ -56,16 +56,53 @@ const ENDED: Readonly<Record<MailSwitch, string>> = {
  * The owner has switched it on for whoever was behind the account then. When that is another person or another address now,
  * both end as at a restore, and a card says so.
  */
-export function endSwitches(t: Tx, { id, label }: Account, other: 'person' | 'address'): void {
+export function endSwitches(t: Tx, { id, label, space }: Account, other: 'person' | 'address'): void {
   const were = (['sends', 'starts_work'] as const).filter((of) => isOn(t, id, of));
   dropSettings(t, settingKeysOf(t, `${MAIL_KEYS}${id}`));
   if (were.length === 0) return;
   const what = were.map((of) => ENDED[of]).join(', and ');
   const why = other === 'person' ? 'may belong to somebody else now' : 'has another address now';
-  putNotice(t, {
-    code: 'mail_switched_off',
-    text: `The mail account “${label}” ${why}, so ${what} until you switch that on again.`,
-  });
+  const text = (name: string): string => `${name} ${why}, so ${what} until you switch that on again.`;
+  const threadId = noticeThread(t, [space]);
+  // In a talk of another space it says no more than that there is one.
+  const card = putNotice(
+    t,
+    threadId === null
+      ? { code: 'mail_switched_off', text: text('A mail account of another space') }
+      : {
+          ...{ code: 'mail_switched_off', text: text(`The mail account “${label}”`), threadId },
+          labels: { spaces: [space], private: true, untrusted: false, privateSources: [id] },
+        },
+  );
+  if (card !== null) return;
+  // No conversation yet. By delivery the account may have moved spaces or been switched back on.
+  const actions = were.map((of) => (of === 'sends' ? 'mail sending' : 'automations triggered by new mail'));
+  const change = other === 'person' ? 'may have changed hands' : 'changed its address';
+  const past = `We switched off ${actions.join(' and ')} because a mail account ${change}.`;
+  t.prepare(
+    `INSERT INTO cursors (account_id, stream, position, created_at)
+     SELECT id, ?, json_array(?), created_at FROM accounts WHERE id = ?
+     ON CONFLICT (account_id, stream) DO UPDATE SET position = json_insert(position, '$[#]', ?)`,
+  ).run([OFF, past, id, past]);
+}
+const OFF = 'mail.switched_off';
+
+export function resumeSwitches(t: Tx): void {
+  const threadId = noticeThread(t);
+  if (threadId === null) return;
+  const rows = t.prepare('SELECT account_id, position FROM cursors WHERE stream = ?').all([OFF]);
+  for (const row of rows) {
+    const texts = JSON.parse(String(row['position'])) as string[];
+    for (const saved of texts) {
+      // Older versions queued the same present-tense wording as an immediate notice.
+      const text = saved.startsWith('A mail account ') ? `An earlier notice said “${saved}”` : saved;
+      putNotice(t, { code: 'mail_switched_off', text, threadId });
+    }
+    t.prepare('DELETE FROM cursors WHERE account_id = ? AND stream = ?').run([
+      String(row['account_id']),
+      OFF,
+    ]);
+  }
 }
 
 /** In `wire`. */

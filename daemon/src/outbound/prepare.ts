@@ -11,6 +11,7 @@ import { sha256Hex } from '@xinu/proto/signing';
 import { withDeadline } from '../clock.ts';
 import { actionContent } from '../engine/freeze.ts';
 import { type Reader, epochOf, isBlanked, readAction } from '../engine/rows.ts';
+import { keysFor } from '../engine/send-keys.ts';
 import type { Effects, Frozen } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import { visibleCard } from '../gateway/routes/cards.ts';
@@ -171,7 +172,8 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
     const facts = await read('the service', () => factsOf(d, account, target, payload));
     const labels = o.store().readTx((r) => o.drafts().labelsOf(r, d));
     const p: ProposedAction = {
-      ...{ ...facts, runId: d.runId, stepId: o.store().readTx((r) => stepOf(r, d)) },
+      ...{ ...facts, bare: keysFor(o.store(), target, text).textDigest },
+      ...{ runId: d.runId, stepId: o.store().readTx((r) => stepOf(r, d)) },
       ...{ intentId: d.intentId, payload, labels },
     };
     const decision = await o.policy().evaluate(p);

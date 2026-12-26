@@ -17,7 +17,11 @@ export interface WhoseParts {
 const MOST_TRIES = 5;
 
 /** Asks the service whose mailbox it is, and notes it for the sign-in that is in force. */
-export async function readAddress(p: WhoseParts & { mail: MailConnector }, { id }: Account): Promise<void> {
+export async function readAddress(
+  p: WhoseParts & { mail: MailConnector },
+  { id }: Account,
+  signal?: AbortSignal,
+): Promise<void> {
   const now = () =>
     p.store().readTx((r) => {
       const a = findRow(r, id);
@@ -27,11 +31,14 @@ export async function readAddress(p: WhoseParts & { mail: MailConnector }, { id 
     const begun = now();
     if (begun === null) return;
     try {
-      const profile = await p.mail.at(begun.a, (b, c) => b.profile(c), { signIn: begun.signIn });
+      const profile = await p.mail.at(begun.a, (b, c) => b.profile(c), {
+        signIn: begun.signIn,
+        ...(signal === undefined ? {} : { signal }),
+      });
       if (noteAddress(p, id, profile, begun.signIn)) return;
     } catch (e) {
       // What went wrong under a sign-in that is over by now says nothing of the next one.
-      if (n === MOST_TRIES || now()?.signIn === begun.signIn) throw e;
+      if (signal?.aborted === true || n === MOST_TRIES || now()?.signIn === begun.signIn) throw e;
     }
   }
 }

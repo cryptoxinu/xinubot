@@ -623,6 +623,44 @@ test('outbound.was: the same words ask also when another signature block stands 
   assert.deepEqual((await x.prepare(x.now(other), { text: 'Something else entirely.' })).earlier, []);
 });
 
+test('outbound.was: what had its yes before asks too when another signature block stands below it by now', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.mail();
+  const p = await x.prepare(d);
+  x.sign(p);
+  setBack(x);
+  x.channel.block = 'Sam Doe\nAcorn Works, Example Street 2';
+  const other = await x.mail({ brief: 'once more' });
+  const q = await x.prepare(other, { text: x.shown(d) });
+  assert.ok(q.text !== p.text && q.text.endsWith('Street 2'));
+  assert.deepEqual([q.earlier.map((e) => e.id), dupRules(q)], [[p.actionId], ['dup.unresolved']]);
+  // Once it went, it is one that went just now.
+  await x.send(x.now(other));
+  x.channel.block = null;
+  const last = await x.prepare(await x.mail({ brief: 'and once more' }), { text: x.shown(d) });
+  assert.ok(last.earlier.some((e) => e.id === q.actionId || e.state === 'confirmed'));
+});
+
+test('outbound.was: another answer to the same mail lends its words to nobody', async (t) => {
+  const x = await outboundStart(t);
+  const old = await x.mail();
+  const words = x.shown(old);
+  setBack(x);
+  const thread = x.channel.thread('mail', 'work', {
+    ...{ conversation: 't-1', subject: 'The plan', people: [MIRA] },
+    messages: [{ id: 'm-1', from: MIRA, at: x.clock.now(), text: 'When does the plan come?' }],
+  });
+  // Two answers that the owner can choose from. One of them says what was said before.
+  const [one, two] = [await x.mail({ thread }), await x.mail({ thread, brief: 'in other words' })];
+  assert.deepEqual([one.id === two.id, one.intentId], [false, two.intentId]);
+  await x.tap(one, { action: 'edit', rev: x.now(one).rev, text: words });
+  const p = await x.prepare(x.now(two), { text: 'Something else entirely.' });
+  assert.deepEqual([p.earlier, dupRules(p)], [[], []]);
+  // What is typed while it is prepared counts, and not what the card said until then.
+  const q = await x.prepare(x.now(two), { text: words });
+  assert.deepEqual([q.earlier.map((e) => e.id), dupRules(q)], [[old.id], ['dup.unresolved']]);
+});
+
 test('outbound.was: once a draft is deleted, no other card says any more to whom one of its copies went', async (t) => {
   const x = await outboundStart(t);
   const d = await x.mail();
