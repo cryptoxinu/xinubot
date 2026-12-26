@@ -142,14 +142,14 @@ interface TaskSource { id: string; label: string;      // label: his words for i
   fields?: Record<string, string> }                    // input name by field meaning
 type RuleCheck =
   | { kind: 'sources_all' } | { kind: 'codes_all' }
-  | { kind: 'never_act'; act: 'book' | 'buy' | 'send' | 'submit' | 'delete' }
+  | { kind: 'never_act'; act: ('book' | 'buy' | 'send' | 'submit' | 'delete')[] }
   | { kind: 'only_sites'; origins: string[] } | { kind: 'never_site'; origin: string }
   | { kind: 'account_at'; origin: string; account: string }
   | { kind: 'leave_out'; field: string; op: 'eq' | 'ne' | 'gt' | 'lt' | 'has'; value: string }
   | { kind: 'limit'; field: string; op: 'max' | 'min'; value: string }
   | { kind: 'order'; by: { field: string; dir: 'asc' | 'desc' }[] }
   | { kind: 'must_show'; field: string } | { kind: 'in_order' }
-  | { kind: 'ask_before'; act: 'book' | 'buy' | 'send' | 'submit' | 'delete' }
+  | { kind: 'ask_before'; act: ('book' | 'buy' | 'send' | 'submit' | 'delete')[] }
   | { kind: 'ask_site'; origin: string };              // a ban on a site that does not mean everything
 interface TaskRule { id: string; words: string;        // his words, byte for byte
   from: { messageId: string; start: number; end: number }; check?: RuleCheck }
@@ -193,7 +193,7 @@ interface PlanRow { runId: string; task: string; version: string; rev: number;
   step: number; rules: { id: string; state: 'kept' | 'broken' | 'not_checked'; by?: string }[]; end?: RunEnd }
 interface TaskRuns { start(bot: string, task: string, threadId: string): Promise<PlanRow>;
   block(runId: string): Promise<{ text: string; labels: Labels }>;     // the field `task` of L05's `volatile`
-  before(runId: string, act: ActionContent): Promise<{ ok: true } | { ok: false; rule: TaskRule }>;
+  // `before` is `WorkRules` of `policy/registries.ts` (R-606), which this module fills.
   close(runId: string): Promise<PlanRow> }
 ```
 
@@ -279,7 +279,7 @@ nothing is taught: the quiet line reads "Not learnt: tasks are off".
 | 25 | The plan row is written before any source is opened, and holds what R-376, point 1, lists. Only an owner message makes a new revision. |
 | 26 | `block` gives L05 the text for the field `task`: the title, each rule's words, and the steps by number and first six words. It says that the owner taught it, and leaves to their message whether it is asked for, only spoken of or not wanted now. At most 700 tokens: over that, steps are cut to numbers, never rules. Its labels are the owner's. It is built at the start of a run and of each leg and is the same on every step of it (L05, rule 5); after each step code adds where the run stands to that step's result. |
 | 27 | Every child of the run gets the same block with its own part of the plan. `spawn_task` from a task run without it is refused. |
-| 28 | `before` runs on every action of the run and its children, after the policy engine and never instead of it. A check that forbids answers `policy_blocked` with the rule's words; no mode, grant or approval overrides one of his rules. |
+| 28 | `before` runs on every action of the run and its children, inside the policy engine, when an action is judged and again when it is sent (R-606). It never allows what the engine would refuse or ask for. A check that forbids answers `policy_blocked` with the rule's words; no mode, grant or approval overrides one of his rules. |
 | 29 | `ask_before` raises one approval card that quotes the rule; the ordinary engine still decides after it. `ask_site` does the same before the first step at that site. A ban is `never_act` or `never_site` only where code reads that it means everything ("never book anything"). Every other ban, for a kind of thing, a time, a place or with an exception, is one of these two. |
 | 30 | With `exact`, or the check `in_order`, a step may start only when every earlier one is `done` or closed with a reason of the closed list. A step is `done` only with what it must show: a row, a file, a receipt of a tool. |
 | 31 | `close` runs every check against the rows and the run log, and at the end of every leg. What code can mend (`leave_out`, `order`, `must_show` by adding the field) it mends, and says "left out 3 rows by your rule". |

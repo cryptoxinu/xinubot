@@ -26,11 +26,12 @@ interface Wanted {
   /** The question for the place, when it is needed and nobody knows it: "Which town is it for?" */
   place?: string;
 }
+const NEAREST = 'A page that shows it can be read when you send its address.';
 /** What `Tool.notYet` of both tools says. */
 export const CANNOT: Readonly<Record<string, Unsupported>> = Object.fromEntries(
   (['weather', 'places'] as const).flatMap((id) => {
     const { name, asks } = SERVICES[id];
-    const row = (what: string): Unsupported => ({ kind: 'needs_you', what });
+    const row = (what: string): Unsupported => ({ kind: 'needs_you', what, nearest: NEAREST });
     return [
       [`${id}_off`, row(`${name} is switched off under Connections. Resume it there to ask ${asks} again.`)],
       [`${id}_no`, row(`You said not now to asking ${asks}. Ask me again when you want it.`)],

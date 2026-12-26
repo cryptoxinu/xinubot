@@ -204,6 +204,7 @@ export class LateWords {
       writeItems(t, { space, items: s.items, stamp: s.stamp, clock, audit });
       for (const item of s.gone) putBack(t, item, source, { audit, clock, by: 'reader' });
       writeSaid(t, source, s.blocks);
+      this.#reworded(t, source);
       noteTakes(t, { source, threadId, items: s.items, clock });
       tellReplaced(t, { source, threadId, items: s.items });
       if (s.isOpen) t.forgetBody(sourceId(source));
@@ -239,9 +240,14 @@ export class LateWords {
     const { clock } = this.#h();
     for (const { source, threadId, blocks, items } of others) {
       writeSaid(t, source, blocks);
+      this.#reworded(t, source);
       noteTakes(t, { source, threadId, items, clock });
       t.forgetBody(sourceId(source));
     }
+  }
+  /** The start of a message names long work. It can end within a value, of which no search finds the first half. */
+  #reworded(t: Tx, source: Source): void {
+    if ('messageId' in source) this.#h().optional('signals')?.reworded(t, source.messageId);
   }
   /** Writes down that a value went out of what is kept, for the apps, the ledger and the audit. */
   #tell(
