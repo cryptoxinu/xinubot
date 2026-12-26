@@ -72,7 +72,7 @@ function ofThing(r: Reader, key: string, value: Json): string[] | null {
     return [
       names.length === 0
         ? "You name no more places that the bot's own Mac never opens. Banks and mail services stay closed to it."
-        : `The bot's own Mac never opens ${names.map(quote).join(', ')}. They open in the everyday browser.`,
+        : `The bot's own Mac never opens ${names.map(quote).join(', ')}. The everyday browser opens them instead.`,
     ];
   }
   const readySpace = spaceOfReadyKey(key);
