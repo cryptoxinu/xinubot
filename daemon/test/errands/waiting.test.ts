@@ -165,8 +165,8 @@ test('errand.offer: nothing is there to sign once "Send again" is taken back, or
   };
   assert.deepEqual([await goesAgain(true), await goesAgain(false), await goesAgain(true)], [1, 0, 1]);
 
-  const [message] = d.rows("SELECT id FROM messages WHERE role = 'owner' AND thread_id = ?", second);
-  await purges(d.phone, String(message?.['id']));
+  // The form alone, while its talk and its run stay.
+  await purges(d.phone, id);
   await d.host.port('purger').idle();
   assert.equal(formState(d, id), 'closed');
   assert.deepEqual(await offers(d.phone), []);
