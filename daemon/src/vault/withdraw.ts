@@ -16,6 +16,7 @@ import { Reach } from './reach.ts';
 import { type Stands, leftIn, textOf, whereItStands } from './space-scan.ts';
 import { DRAFT_AT, DRAFT_FILES } from './withdraw-drafts.ts';
 import { Rows } from './withdraw-rows.ts';
+import { rewriteSpace } from './withdraw-space.ts';
 import { inThreads, isObject, isSame, parsed } from './withdraw-values.ts';
 
 /*
@@ -136,7 +137,8 @@ const isNowhere = (o: Words, { stands }: Held): boolean =>
   o.since === Infinity &&
   stands.threads.size === 0 &&
   stands.memory.length === 0 &&
-  stands.searches.length === 0;
+  stands.searches.length === 0 &&
+  stands.rows.length === 0;
 
 const TRIES = 5;
 const encode = (v: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(v));
@@ -479,7 +481,7 @@ export class Withdrawals {
   }
 
   #apply(t: Tx, w: Withdrawal, o: Words, { at, reach, stands, memory, tombstone }: Held): Withdrawn {
-    const { blobs, actions, purger } = this.#p;
+    const { blobs, actions, clock, purger } = this.#p;
     if (!isAsSeen(w, blobsIn(t, w.threads, w.from), actionsIn(t, w.threads, w.from), at)) throw again();
     for (const b of w.blobs) {
       for (const x of b.wholes) {
@@ -515,6 +517,7 @@ export class Withdrawals {
     t.prepare(
       "UPDATE recall_log SET query = '', items = '[]' WHERE id IN (SELECT value FROM json_each(?))",
     ).run([JSON.stringify(stands.searches)]);
+    rewriteSpace({ t, blobs: blobs(), clock: clock(), space: o.space }, stands.rows, reach);
     if (memory !== null && memory.named.length > 0) purger().begin(t, memory, false);
     return { seqs, reworded, threads: w.threads, from: w.from, tombstone, left: leftIn(t, o.space, reach) };
   }

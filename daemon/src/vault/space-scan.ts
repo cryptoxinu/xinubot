@@ -5,6 +5,7 @@ import type { BlobStore, Row, SqlDriver, Store } from '../store/index.ts';
 import { heldBy, readBlob } from '../tools/stored.ts';
 import type { Reach } from './reach.ts';
 import { DRAFT_AT, DRAFT_FILES, OF_DRAFT } from './withdraw-drafts.ts';
+import { type Found, OF_SPACE } from './withdraw-space.ts';
 
 /*
  * Where in a space the words of a value stand (R-545). It reads a few hundred rows at a time and lets everything else
@@ -111,6 +112,8 @@ export interface Stands {
   memory: string[];
   /** What memory was searched for. Such a line goes at once, as nothing else is made of it. */
   searches: string[];
+  /** What else the space knows beside its conversations. */
+  rows: Found[];
 }
 
 /** Every conversation of the space in which one of the words stands, and what memory has of them. */
@@ -119,7 +122,7 @@ export async function whereItStands(
   space: string,
   reach: Reach,
 ): Promise<Stands> {
-  const out: Stands = { threads: new Map(), memory: [], searches: [] };
+  const out: Stands = { threads: new Map(), memory: [], searches: [], rows: [] };
   const read = (sql: string, ...params: (string | number)[]): Row[] =>
     p.store.readTx((r) => r.prepare(sql).all(params));
   const note = (threadId: string, at: number): void =>
@@ -130,7 +133,7 @@ export async function whereItStands(
     found: (x: Row, threadId: string | null, at: number) => void,
   ): Promise<void> => {
     const columns = of.columns.map((c, i) => `${c} AS c${i}`).join(', ');
-    const sql = `SELECT x.rowid AS n, x.*, th.id AS of_thread, ${of.at} AS of_time, ${columns} FROM ${of.from}
+    const sql = `SELECT x.*, x.rowid AS n, th.id AS of_thread, ${of.at} AS of_time, ${columns} FROM ${of.from}
       WHERE ${of.space} = ? AND x.rowid > ? ORDER BY x.rowid LIMIT ${PAGE}`;
     for (let after = -1; ;) {
       const rows = read(sql, space, after);
@@ -165,6 +168,13 @@ export async function whereItStands(
       const target = String(x['target'] ?? '');
       if (table === 'memory_audit' && target.startsWith('crd_')) out.memory.push(target);
     });
+
+  for (const table of Object.keys(OF_SPACE) as Found['table'][]) {
+    const { columns, ...of } = OF_SPACE[table];
+    await search({ ...of, columns: columns.map((c) => `x.${c}`) }, (x) =>
+      out.rows.push({ table, n: Number(x['n']) }),
+    );
+  }
 
   const isText = (sha256: string): boolean =>
     read("SELECT 1 AS n FROM blobs WHERE sha256 = ? AND media_type GLOB 'text/*'", sha256).length > 0;
