@@ -33,6 +33,8 @@ export interface ErrandDay extends WholeDaemon {
   told(): Shown;
   /** The last result that had a map of the page. */
   page(): Shown;
+  /** What the last call has shown of the page itself. */
+  outline(): string;
   card(): ErrandCard;
   cardId(): string;
   answers(answer: JsonObject): Promise<JsonObject>;
@@ -155,6 +157,13 @@ export async function errandDay(
   d.page = () =>
     results().find((x) => (x as Partial<Shown>).map !== undefined) ??
     assert.fail(`no page was read\n${d.story()}`);
+  d.outline = () => {
+    const [step] = d.rows(
+      "SELECT result_blob FROM steps WHERE kind = 'tool' AND result_blob IS NOT NULL ORDER BY id DESC",
+    );
+    const { result } = JSON.parse(raw(step ?? {})) as { result: { content: { text: string }[] } };
+    return result.content[1]?.text ?? '';
+  };
   const row = (): Record<string, unknown> =>
     d.rows("SELECT id, body FROM cards WHERE kind = 'errand' ORDER BY created_at DESC, id DESC")[0] ??
     assert.fail(`no card of a form: ${JSON.stringify(results()[0])} ${d.lines.slice(-8).join('')}`);
