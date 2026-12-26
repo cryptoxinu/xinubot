@@ -21,6 +21,9 @@ const DRAFT = {
 const blobIn = (text: string): string =>
   [...text.replaceAll('\\"', '"').matchAll(/"blob":"([0-9a-f]{64})"/g)].at(-1)?.[1] ?? '';
 
+/** Killed here, the bot was not made yet. An effect is never tried again by itself (rule 15 of the engine): it is asked anew. */
+const ASKED_ANEW = ['after_dispatch_commit', 'before_effect_call', 'home_objects', 'home_recorded'];
+
 test('opening-run-once: a kill at any step from the signature on leaves one bot, one chat and one first message', async (t) => {
   for (const point of [
     ...[
@@ -55,12 +58,13 @@ test('opening-run-once: a kill at any step from the signature on leaves one bot,
       assert.equal(await d.host.need('bots'), 'ready', d.lines.slice(-8).join(''));
       assert.equal(await d.ask(await d.thread(), 'Make me a bot for trips.'), 'needs_owner');
       await d.phone.sync();
-      const shown = d.phone
-        .applied()
-        .flatMap((e) =>
-          e.type === 'card.created' && e.payload.card.kind === 'approval' ? [e.payload.card.body] : [],
-        );
-      const [sheet] = shown;
+      const sheets = () =>
+        d.phone
+          .applied()
+          .flatMap((e) =>
+            e.type === 'card.created' && e.payload.card.kind === 'approval' ? [e.payload.card.body] : [],
+          );
+      const [sheet] = sheets();
       assert.ok(sheet !== undefined);
       d.phone.drop();
       const first = await d.asProcess({ XINU_FAULT: `${point}:1` });
@@ -73,19 +77,31 @@ test('opening-run-once: a kill at any step from the signature on leaves one bot,
       const said = (): number =>
         d.phone.applied().filter((e) => e.type === 'card.created' && e.payload.card.kind === 'text').length;
       const end = performance.now() + 60_000;
-      while (said() === 0 && performance.now() < end) await d.phone.sync();
+      let anew = 0;
+      while (said() === 0 && performance.now() < end) {
+        await d.phone.sync();
+        const next = sheets().find((s) => s.actionId !== sheet.actionId);
+        if (next === undefined || anew > 0) continue;
+        anew++;
+        await d.approve(next);
+      }
       await second.helper.call('daemon.shutdown', {});
       await second.ended;
       const n = (sql: string): number => d.rows(sql).length;
       assert.deepEqual(
         {
+          anew,
           commits: n("SELECT n FROM home_paths WHERE path = 'bots/trips/BOT.yaml'"),
           chats: n("SELECT id FROM threads WHERE bot = 'trips'"),
           runs: n("SELECT id FROM runs WHERE bot = 'trips'"),
           messages: n("SELECT id FROM cards WHERE kind = 'text'"),
         },
-        { commits: 1, chats: 1, runs: 1, messages: 1 },
-        second.lines().slice(-6).join('\n'),
+        { anew: ASKED_ANEW.includes(point) ? 1 : 0, commits: 1, chats: 1, runs: 1, messages: 1 },
+        second
+          .lines()
+          .filter((line) => !line.includes('GET /sync'))
+          .slice(-12)
+          .join('\n'),
       );
     });
 });

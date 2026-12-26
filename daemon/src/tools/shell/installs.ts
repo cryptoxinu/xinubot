@@ -36,6 +36,8 @@ async function wantedBy(
     const file = await readWhole(at.real).catch(() => null);
     return file === null ? null : new TextDecoder().decode(file.data);
   };
+  const isNpm = plan.report.packages.some((p) => p.manager === 'npm');
+  if (isNpm) requireForm(parse, plan.command);
   for (const ref of plan.report.packages) {
     const { manager, name } = ref;
     if (!isFamily(manager))
@@ -55,8 +57,15 @@ async function wantedBy(
     if (text === null) throw cannot(`there is no ${list} in the folder of the command`, 'not_found');
     all.push(...(manager === 'npm' ? npmList(text) : pipRequirements(text)));
   }
-  if (!all.some((w) => w.manager === 'npm')) return all;
-  const { commands } = parse(plan.command);
+  if (!isNpm) return all;
+  // An install makes the whole of `node_modules` anew, with what was there before.
+  const [text, named] = [await read('package.json'), new Set(all.map((w) => `${w.manager} ${w.name}`))];
+  return [...all, ...(text === null ? [] : npmList(text)).filter((w) => !named.has(`npm ${w.name}`))];
+}
+
+/** Said before any list is looked for: that one is missing helps nobody whose command would not do anyway. */
+function requireForm(parse: ShellParser, command: string): void {
+  const { commands } = parse(command);
   const others = commands.filter(
     ({ words: [program, verb] }) =>
       /(?:^|\/)npm$/.test(program?.text ?? '') && !INSTALLS.test(verb?.text ?? ''),
@@ -69,9 +78,6 @@ async function wantedBy(
       'npm installs into the folder where the command starts: give it as `cwd`, without `cd`',
       'invalid_argument',
     );
-  // An install makes the whole of `node_modules` anew, with what was there before.
-  const [text, named] = [await read('package.json'), new Set(all.map((w) => `${w.manager} ${w.name}`))];
-  return [...all, ...(text === null ? [] : npmList(text)).filter((w) => !named.has(`npm ${w.name}`))];
 }
 function specOf({ manager, version, wants }: PackageRef): string {
   const said = version ?? wants ?? '';

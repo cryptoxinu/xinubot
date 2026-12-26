@@ -2,7 +2,7 @@
 name: contract-duties
 description: Finding dates, notice periods, sums and duties in a contract, each with its page.
 metadata:
-  xinu-when: 'go through this contract; what do I have to do under this lease; when can I cancel according to the agreement; which deadlines are in this policy; what am I committing to if I agree to these terms'
+  xinu-when: 'go through this contract; what do I have to do under this lease; when can I cancel according to the agreement; which deadlines are in this policy; what am I committing to with this agreement'
   xinu-not-for: 'where do I sign; sign a pdf; is it legal; write a contract for me; how do I dispute a bill; what a word in a contract means in general'
 ---
 
@@ -13,7 +13,7 @@ where it stands. You are not a lawyer: you say what the paper says, not whether 
 
 ## 1. Read all of it
 
-1. `doc.read` with the outline, then page after page. Appendices and "general terms" are where notice periods hide.
+1. `doc.read` with the outline, then page after page. Appendices and "general conditions" are where notice periods hide.
 2. A scan is read with `look` first. If a page stays unreadable, name it. Do not fill it in.
 3. Note who the parties are, which of them is the owner, and the day from which it counts.
 
