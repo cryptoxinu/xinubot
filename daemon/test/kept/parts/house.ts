@@ -71,13 +71,18 @@ export const house: Part = {
   },
   /** `tries` then finds the house as it was before. */
   async between({ d }) {
-    const [part] = (await view(d)).parts;
+    const { parts, groups } = await view(d);
+    const [part] = parts;
     const change = { name: LATER_NAME, newRoom: LATER_ROOM };
     await d.phone.change('PATCH', `/house/parts/${part?.id ?? ''}`, change);
-    await d.phone.change('POST', '/house/scenes', { name: LATER_SCENE });
+    // A new scene needs a lamp that answers, and this house is gone.
+    await d.phone.change('PATCH', `/house/groups/${groups[0]?.id ?? ''}`, { name: LATER_SCENE });
     const its = await view(d);
     assert.deepEqual(lampIn(its), { name: LATER_NAME, room: LATER_ROOM });
-    assert.deepEqual(its.groups.map((g) => g.name).sort(), [LATER_SCENE, SCENE]);
+    assert.deepEqual(
+      its.groups.map((g) => g.name),
+      [LATER_SCENE],
+    );
     return {};
   },
 };

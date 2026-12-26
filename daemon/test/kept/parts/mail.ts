@@ -256,6 +256,15 @@ export const mail: Part = {
     // The same password still opens the mailbox.
     await opens(w, account);
   },
+  /** What has the yes of the owner goes out in the later build, and the older data still has it as waiting. */
+  async between(w, found) {
+    const { account, waits } = found as Found;
+    await mailbox(w.t, w.web, w.d.host.clock.now());
+    await opens(w, account);
+    if (waits === undefined) return {};
+    await goesNow(w, waits);
+    return { went: waits };
+  },
   /** The password was in the Keychain of the Mac that is gone. The draft may have gone out since the data was kept. */
   async returns(w, found, way) {
     const { account, card, gone, waits } = found as Found;

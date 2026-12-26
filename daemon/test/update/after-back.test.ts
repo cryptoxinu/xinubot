@@ -145,7 +145,11 @@ test('R-542: what the owner changed by hand in home/ before and after an update 
   assert.match(two?.diff ?? '', /^\+A note that nobody has looked at\.$/m);
   assert.equal(readFileSync(path(soul), 'utf8'), before, 'nothing is in force without a yes');
   const told = await mac.told('update_hand_work');
-  assert.ok(told.includes(soul) && told.includes(note), told);
+  // Its bot works in both spaces and the new note says of neither that it is its own, so no chat has its name.
+  assert.match(
+    told,
+    /You had changed bots\/primary\/SOUL\.md and something whose name does not belong in this chat/,
+  );
   // They are asked for once, and a later look or a new start does not lose them.
   await mac.down();
   await mac.up();

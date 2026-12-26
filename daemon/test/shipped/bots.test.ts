@@ -61,7 +61,9 @@ async function later(t: TestContext): Promise<Later> {
     undefined,
     (dir) => [
       schedulerModule({ dir, scripts: new FakeScripts() }),
-      fakeModule('update', { wire: (h) => h.provide('updates', {} as Updates) }),
+      fakeModule('update', {
+        wire: (h) => h.provide('updates', { onAgain: () => undefined } as unknown as Updates),
+      }),
       shippedModule(),
     ],
     undefined,

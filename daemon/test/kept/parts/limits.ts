@@ -53,7 +53,7 @@ export const limits: Part = {
       assert.deepEqual(unsigned, [], 'a limit of before counts without a new signature');
     await limits.tries(w, found);
     const said = w.d.rows(
-      "SELECT body FROM cards WHERE kind = 'notice' AND body LIKE '%nobody knows what was spent%'",
+      "SELECT body FROM cards WHERE kind = 'notice' AND json_extract(body, '$.code') = 'spend_unsure'",
     );
     assert.equal(said.length, 1, 'the owner is not told that some of it is not known');
   },

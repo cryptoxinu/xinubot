@@ -105,7 +105,10 @@ export const fileJobs: Part = {
     assert.equal(cardsIn(w, done), 1);
     await isPage(w, blob);
   },
-  between: takesPage,
+  async between(w) {
+    const { thread, job } = await takesPage(w);
+    return { thread, job, starts: startsOf(job) };
+  },
   /** No copy has the rows of the jobs, and what came of one lies with its card. */
   async returns(w, found, way) {
     // The backup was made before them.
@@ -116,10 +119,11 @@ export const fileJobs: Part = {
     assert.equal(cardsIn(w, cut), 0);
     assert.deepEqual(w.d.rows('SELECT id FROM file_jobs'), [], 'a job was begun again');
     // One of the later build is gone with its talk, and is not done a second time.
-    const { thread, job } = (found['between'] ?? {}) as JsonObject;
+    const { thread, job, starts } = (found['between'] ?? {}) as JsonObject;
     if (thread !== undefined) {
       assert.deepEqual(w.d.rows('SELECT id FROM threads WHERE id = ?', thread as string), []);
-      assert.ok(startsOf(job as string) <= 1, 'its work was done again');
+      // Each step of a job begins by itself, and another process knows of none.
+      assert.ok(startsOf(job as string) <= Number(starts), 'its work was done again');
     }
     const folder = join(w.d.root, 'work', 'file-jobs');
     await until(
