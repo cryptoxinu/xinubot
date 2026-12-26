@@ -1,13 +1,13 @@
 import Foundation
 import Look
 import Testing
-import XinuCards
 import XinuCardsTesting
 import XinuKit
 import XinuProtocol
 import XinuStore
 import XinuSync
 
+@testable import XinuCards
 @testable import XinuFeatures
 
 /// The card `view`: what is on the device first, then the daemon, and the owner's taps on their way.
@@ -105,6 +105,25 @@ import XinuSync
     try await settle("queued") { !host.queued.isEmpty }
     #expect(host.queued.first?.cardId == Samples().card(Samples.view).id)
     #expect(host.sentNow.isEmpty)
+  }
+
+  /// Yesterday's wish starts nothing today, and the card says that nothing was done (R-416).
+  @Test func aTapThatWaitedADayIsNotSent() async throws {
+    host.link = .noInternet
+    let now = Date.now.millis
+    reader.take(ask())
+    try await settle("queued") { !host.queued.isEmpty }
+    let hour: Millis = 3_600_000
+    let store = try Store(.memory, of: "one")
+    try await store.enqueue(#require(host.queued.first), id: UUID(), at: now)
+    #expect(try await store.nextToSend(at: now + 23 * hour) != nil)
+    #expect(try await store.nextToSend(at: now + 25 * hour) == nil)
+    let state = try await store.outbox().first?.state
+    #expect(state == .expired)
+    #expect(
+      Words.status(
+        Samples().card(Samples.view), CardStatus(state: .open, outbox: state), thisDevice: nil)
+        == "Your answer was not sent in time. Nothing was done.")
   }
 
   @Test(arguments: [

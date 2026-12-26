@@ -30,6 +30,8 @@ final class ViewReader {
   @ObservationIgnored private var saving: Task<Void, Never>?
   @ObservationIgnored private var loading: Task<Void, Never>?
 
+  /// A tap that waits longer is not sent any more, and the card says so (R-416).
+  private static let tapTime: Millis = 24 * 60 * 60 * 1000
   /// How long the offer to undo a change stands (rule 20).
   @ObservationIgnored var undoTime: Duration = .seconds(30)
 
@@ -167,8 +169,8 @@ final class ViewReader {
     // Many rows may have one act. The bot is told which of them was tapped.
     body["row"] = act.row.map { .string($0) }
     let tap = Mutation(
-      kind: .other, route: "POST /views/\(id)/act", body: body, threadId: card.threadId,
-      cardId: card.id)
+      kind: .other, route: "POST /views/\(id)/act", body: body,
+      expiresAt: Date.now.millis + Self.tapTime, threadId: card.threadId, cardId: card.id)
     do {
       guard stage.host.link.isLive else {
         try await stage.host.queue(tap)

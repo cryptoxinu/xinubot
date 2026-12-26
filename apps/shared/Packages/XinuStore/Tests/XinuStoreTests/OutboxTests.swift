@@ -60,6 +60,18 @@ private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", bl
     #expect(try await store.outbox().last?.state == .expired)
   }
 
+  /// The owner taps on a held one: that is a wish of now. A refusal of an approval still ends with the approval.
+  @Test func whatIsSentAgainMayWaitAsLongOnceMore() async throws {
+    let tap = try await add(.other, expiresAt: 24 * hour)
+    let denial = try await add(.denial, expiresAt: 24 * hour)
+    for id in [tap, denial] { try await store.settle(id, .held) }
+    #expect(try await store.nextToSend(at: 30 * hour) == nil)
+    for id in [tap, denial] { try await store.resend(id, at: 30 * hour) }
+    #expect(try await store.nextToSend(at: 53 * hour)?.id == tap)
+    #expect(try await store.nextToSend(at: 54 * hour) == nil)
+    #expect(try await store.outbox().map(\.state) == [.expired, .expired])
+  }
+
   @Test func anEpochChangeHoldsMessagesAndEndsDecisions() async throws {
     let message = try await add()
     _ = try await add(.decision)
