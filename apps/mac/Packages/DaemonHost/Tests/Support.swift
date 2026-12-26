@@ -117,7 +117,7 @@ final class StubDaemon: RunningDaemon {
   }
 }
 
-final class StubLauncher: DaemonLaunching {
+final class StubLauncher: DaemonLaunching, HouseLaunching {
   let made = Mutex<[StubDaemon]>([])
   let obeys: Set<Int32>
   /// Where its daemons stand for as long as they live.
@@ -129,9 +129,18 @@ final class StubLauncher: DaemonLaunching {
   var last: StubDaemon { made.withLock { $0.last! } }
   /// Which of its daemons were started only to say what is wrong.
   let rescues = Mutex<[Bool]>([])
+  /// The plans of the house, and the connections to the daemon that its programs got.
+  let houses = Mutex<[(plan: LaunchPlan, daemon: LineChannel)]>([])
+  func launch(_ plan: LaunchPlan, daemon: Int32) throws -> any RunningDaemon {
+    houses.withLock { $0.append((plan, LineChannel(descriptor: dup(daemon)))) }
+    return make()
+  }
   func launch(rescues: Bool) throws -> any RunningDaemon {
     self.rescues.withLock { $0.append(rescues) }
-    return made.withLock { all in
+    return make()
+  }
+  private func make() -> any RunningDaemon {
+    made.withLock { all in
       let (pid, table) = (Int32(100_000 + all.count), table)
       table.rows.withLock { $0[pid] = .init(start: 1, group: pid, obeys: []) }
       let one = StubDaemon(pid: pid, obeys: obeys) { table.rows.withLock { $0[pid] = nil } }

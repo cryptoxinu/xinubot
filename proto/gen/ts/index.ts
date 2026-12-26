@@ -2244,7 +2244,7 @@ export interface RecipientName {
   name?: string;
 }
 
-/** An action or a hand-off that may have gone or was sent. */
+/** An action or a hand-off that may have gone or was sent, or a draft that older data brought back and that may have gone since. */
 export interface EarlierCopy {
   id: string;
   state: string;
@@ -3256,6 +3256,7 @@ export interface PrepareAnswer {
   covers: GrantSwitch[];
   earlier: EarlierCopy[];
   flags: DraftFlag[];
+  notes?: DraftNote[];
   mayHaveGone?: string;
   warnings?: string[];
   grant?: GrantBody;
@@ -4834,7 +4835,7 @@ export interface StageRequest {
   from: "sheet" | "view" | "code";
 }
 
-/** Where the login may go. The tab is dark until until. address: the page that the owner signs for. isNew: it is not the page where they signed in the last time. */
+/** Where the login may go. The tab is dark until until. address: the page that the owner signs for. isNew: it is not the page where they signed in the last time. fields: those that the page has, a password alone where it asks for that alone. */
 export interface StageAnswer {
   stageId: string;
   attempt: string;
@@ -4856,7 +4857,7 @@ export interface StageFieldAnswer {
   result?: FillAnswer;
 }
 
-/** What came of one sign-in. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one for five minutes. */
+/** What came of one sign-in; the same request sent again gets the same. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one until five minutes after the signature. With `to_confirm` the site shows no name, and `done` on the card of the sign-in says that it is the owner. */
 export interface FillAnswer {
   ok: boolean;
   why?: string;
@@ -5991,6 +5992,23 @@ export interface AlarmDevice {
   topic: string;
 }
 
+/** The network this Mac stands in, as a hash with a key of its own. It names no network. since: when the connection came up. */
+export interface NetworkMark {
+  mark: Base64Url32;
+  link: "wifi" | "ethernet";
+  since: number;
+}
+
+/** Without a mark this Mac is in no network, or Xinu Host cannot tell which. */
+export interface NetworkSeen {
+  mark?: NetworkMark;
+}
+
+/** Xinu Host says this word at the socket house.sock of the daemon and gives that connection to the program. */
+export interface HouseStartParams {
+  word: Base64Url32;
+}
+
 /** The whole list of the phones that Xinu Host itself tells when the daemon stays down. */
 export interface AlarmDevicesParams {
   devices: AlarmDevice[];
@@ -6763,7 +6781,7 @@ export const ROUTES = {
   "POST /vault/items/{id}/forget": {"method":"POST","path":"/vault/items/{id}/forget","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/save": {"method":"POST","path":"/vault/save","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /secrets/{name}": {"method":"POST","path":"/secrets/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
-  "POST /accounts/{id}/stage": {"method":"POST","path":"/accounts/{id}/stage","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /accounts/{id}/stage": {"method":"POST","path":"/accounts/{id}/stage","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "POST /secrets/stage/{stageId}/{field}": {"method":"POST","path":"/secrets/stage/{stageId}/{field}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "DELETE /secrets/stage/{stageId}": {"method":"DELETE","path":"/secrets/stage/{stageId}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /accounts/{id}/fill": {"method":"POST","path":"/accounts/{id}/fill","auth":"device","approvalKey":["site_fill"],"approvalKeyWhen":"always","mutation":true,"transient":false},
@@ -6878,6 +6896,9 @@ export interface HelperParams {
   "node.hello": NodeHelloParams;
   "node.capabilities": Nothing;
   "system.link_admit": LinkAdmitParams;
+  "system.network_mark": Nothing;
+  "house.start": HouseStartParams;
+  "house.stop": Nothing;
   "system.alarm_devices": AlarmDevicesParams;
   "system.link_dial": DeviceEnrolParams;
   "vm.precheck": VmSpaceParams;
@@ -6895,6 +6916,7 @@ export interface HelperParams {
   "daemon.oauth_finish": HostOAuthFinishParams;
   "daemon.pause": PauseParams;
   "daemon.resume": Nothing;
+  "daemon.network_moved": NetworkSeen;
   "daemon.link_seen": LinkSeen;
   "daemon.link_choose": LinkChooseParams;
   "daemon.device_list": Nothing;
@@ -7007,6 +7029,9 @@ export interface HelperResults {
   "node.hello": NodeHelloResult;
   "node.capabilities": NodeCapabilities;
   "system.link_admit": Done;
+  "system.network_mark": NetworkSeen;
+  "house.start": Done;
+  "house.stop": Done;
   "system.alarm_devices": Done;
   "system.link_dial": LinkDialed;
   "vm.precheck": VmHost;
@@ -7024,6 +7049,7 @@ export interface HelperResults {
   "daemon.oauth_finish": SignInAnswer;
   "daemon.pause": Done;
   "daemon.resume": Done;
+  "daemon.network_moved": Done;
   "daemon.link_seen": LinkView;
   "daemon.link_choose": LinkView;
   "daemon.device_list": DevicesAnswer;

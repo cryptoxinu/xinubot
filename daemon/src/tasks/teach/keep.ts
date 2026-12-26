@@ -1,18 +1,20 @@
-import type { CommitInfo, HomeFile, HomeRepo, HomeView } from '../../bots/home-repo.ts';
+import type { Actor, CommitInfo, HomeFile, HomeRepo, HomeView } from '../../bots/home-repo.ts';
 import { changesOf } from '../../bots/home-log.ts';
 import { requireRoom } from '../../bots/rules-text.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
 import type { idMaker } from '../../ids.ts';
+import { dayIn } from '../../memory/dates.ts';
 import type { Clock } from '../../ports.ts';
 import type { Reader } from '../../engine/rows.ts';
-import type { Tx } from '../../store/index.ts';
+import type { BlobStore, Tx } from '../../store/index.ts';
 import type { Source } from '../../vault/items.ts';
 import { type ReplacedLine, offer } from '../../vault/replaced.ts';
+import { revise } from '../pick/runs.ts';
 import { type ReadStatement, namedTask, tasksAt } from '../route/read.ts';
 import { spokenPlainly } from '../route/spoken.ts';
 import type { Home, Span, TaskJson } from '../schema/types.ts';
-import { notAgain } from './again.ts';
+import { mayPickUp, notAgain } from './again.ts';
 import {
   type Ask,
   type Asked,
@@ -42,6 +44,7 @@ import {
   tasksOf,
   textFile,
 } from './files.ts';
+import { type Did, didBefore, didIn, madeFromRun, requireOnlyDone } from './from-run.ts';
 import { filesBack, requireOwnFolder, takeBack } from './history.ts';
 import { giveItem, placesOf, saysMore, takersOf } from './items.ts';
 import { joined } from './join.ts';
@@ -138,6 +141,8 @@ export interface KeepParts {
   clock: Clock;
   newId: ReturnType<typeof idMaker>;
   home: () => HomeRepo;
+  /** The results of what a run did. */
+  blobs: () => Pick<BlobStore, 'readNow'>;
   places: (r: Reader, bot: string, space: string) => Places;
   /** A value of the vault that a newer one took the place of holds again. True: the newer one is offered again. */
   takeValueBack: (t: Tx, item: string, source: Source) => boolean;
@@ -181,6 +186,14 @@ export class Keep {
       .reverse();
   }
 
+  /** What was done last in a talk before a message of the owner. */
+  didBefore(r: Reader, w: Pick<Where, 'threadId'>, messageId: string): Did | null {
+    return didBefore(r, this.#p.blobs(), w.threadId, messageId);
+  }
+  didIn(r: Reader, w: Pick<Where, 'threadId'>, runId: string): Did | null {
+    return didIn(r, this.#p.blobs(), w.threadId, runId);
+  }
+
   /** The task that teaching the same once more would change (rule 12 of the lane). */
   sameAs(tasks: readonly TaskJson[], made: TaskJson): TaskJson | null {
     const of = (t: TaskJson) => ({ when: t.when, title: t.title, places: t.sources.map((s) => s.label) });
@@ -203,9 +216,13 @@ export class Keep {
     if (s.gives !== undefined) return this.#giving(r, w, said, at, s.gives);
     const { tasks } = this.around(r, w);
     const task = tasks.find((x) => x.name === s.task);
-    if ((home === 'task' || home === 'task_rule') && pointsAtWork(wordsAt(said, at)))
-      // What a run did cannot be made into a task yet (L89b), and of these words alone nothing could be learnt.
-      return { reply: { text: WHICH_WORK, home } };
+    if ((home === 'task' || home === 'task_rule') && pointsAtWork(wordsAt(said, at))) {
+      const did = this.didBefore(r, w, at.messageId);
+      const known = tasks.find((x) => x.id === did?.task);
+      if (known !== undefined) return { reply: iDoThat(known) };
+      // Of these words alone nothing could be learnt.
+      return did === null ? { reply: { text: WHICH_WORK, home } } : { wish: { do: 'learn', ...at } };
+    }
     if (home === 'task')
       return { wish: { do: 'learn', ...at, ...(task === undefined ? {} : { task: task.id }) } };
     if (home === 'task_rule' && s.task === undefined) {
@@ -361,19 +378,19 @@ export class Keep {
   // Teaching.
 
   #learn(t: Tx, w: Where, said: readonly Said[], at: Span, proposal: Proposal | null, known?: string): Reply {
+    if (pointsAtWork(wordsAt(said, at))) return this.#learnDone(t, w, at.messageId, proposal);
     const { view, tasks } = this.around(t, w);
     const own = said.filter((s) => s.messageId === at.messageId);
     const places = this.#p.places(t, w.bot, w.space);
     const now = this.#p.clock.now();
-    const id = this.#p.newId('tsk').toLowerCase().replace('_', '-');
+    const id = this.#newTask();
     const o = { id, places, at: now, taken: takenNames(view, w.bot), madeBy: 'owner' as const, whole: [at] };
     const { task, notSure } = madeOf(proposal ?? draftOf(own, [at]), own, o);
     const old =
       (known === undefined ? undefined : tasks.find((x) => x.id === known)) ?? this.sameAs(tasks, task);
     if (old != null) {
       const more = joined(old, task);
-      if (same(old, more))
-        return { text: `I do that already, as **${old.title}**.`, home: 'task', task: old.id };
+      if (same(old, more)) return iDoThat(old);
       const info = this.#write(t, w, more, 'edit');
       return {
         ...{ text: `Done. ${learntLine(more).replace(/^Learnt as /u, 'I changed ')}`, home: 'task' as const },
@@ -386,6 +403,46 @@ export class Keep {
       receipt: receiptOf('learnt', info, task, notSure, uncheckedIn(null, task)),
     };
   }
+
+  /** "Save what you just did": a task by the record of the last work and the words that asked for it (rule 39). */
+  #learnDone(t: Tx, w: Where, messageId: string, proposal: Proposal | null): Reply {
+    const did = this.didBefore(t, w, messageId);
+    if (did === null) return { text: WHICH_WORK, home: 'task' };
+    const { task, notSure, old } = this.#fromRun(t, w, did, proposal, 'owner');
+    if (old !== null) return iDoThat(old);
+    const info = this.#write(t, w, task, 'create');
+    return {
+      ...{ text: learntLine(task), home: 'task' as const, task: task.id },
+      receipt: receiptOf('learnt', info, task, notSure, uncheckedIn(null, task)),
+    };
+  }
+  /**
+   * Work that went well becomes a task by itself, with one quiet line (R-371, point 8). Null: there is one for it, the
+   * owner took the same back lately, or the bot has picked one up within the last day.
+   */
+  pickUp(t: Tx, w: Where, did: Did, proposal: Proposal | null): Reply | null {
+    const now = this.#p.clock.now();
+    if (hasPickedUp(t, w.bot, now - DAY_MS)) return null;
+    const { task, notSure, old } = this.#fromRun(t, w, did, proposal, 'bot');
+    if (old !== null || !mayPickUp(t, w.bot, task, now)) return null;
+    const by: Actor = { kind: 'bot', bot: w.bot, runId: did.runId };
+    const info = this.#commit(t, w, 'create', filesOf(w.bot, task, w.space), { by });
+    return {
+      ...{ text: '', home: 'task' as const, task: task.id },
+      receipt: receiptOf('picked_up', info, task, notSure),
+    };
+  }
+  #fromRun(t: Tx, w: Where, did: Did, proposal: Proposal | null, madeBy: TaskJson['madeBy']) {
+    const { view, tasks } = this.around(t, w);
+    const now = this.#p.clock.now();
+    const made = madeFromRun(proposal ?? draftOf(did.said, []), did, {
+      ...{ id: this.#newTask(), places: this.#p.places(t, w.bot, w.space), at: now, madeBy },
+      ...{ taken: takenNames(view, w.bot), today: dayIn(now, ownerZone(t)) },
+    });
+    requireOnlyDone(made.task, did);
+    return { ...made, old: this.sameAs(tasks, made.task) };
+  }
+  readonly #newTask = (): string => this.#p.newId('tsk').toLowerCase().replace('_', '-');
 
   #change(r: Reader, w: Where, said: readonly Said[], at: Span, task: TaskJson): Plan | null {
     const words = wordsAt(said, at);
@@ -735,7 +792,7 @@ export class Keep {
   undo(t: Tx, w: Who, id: string, version?: string): Reply {
     const name = this.#folderAt(t, w.bot, id, version);
     const back = takeBack(this.#p.home(), t, w.bot, { name, id }, version);
-    const info = this.#commit(t, w, 'revert', back.files, back.change.changeId);
+    const info = this.#commit(t, w, 'revert', back.files, { reverts: back.change.changeId });
     if (back.gone?.madeBy === 'bot')
       notAgain(t, w.bot, back.gone, { id: this.#p.newId('tmb'), at: this.#p.clock.now() });
     const task = back.task ?? back.gone;
@@ -784,7 +841,7 @@ export class Keep {
     if (change.paths.some((p) => p !== STANDING && !/^bots\/[^/]+\/corrections\.md$/u.test(p)))
       throw new XinuError('not_found', 'this change is of something else');
     const space = w.space;
-    const info = this.#commit(t, w, 'revert', files, change.changeId);
+    const info = this.#commit(t, w, 'revert', files, { reverts: change.changeId });
     // What is said is read from what was done: a rule that a newer one has ended does not come back.
     const others = othersIn(info.paths, w.bot, this.#p.bots(t));
     const { came, went } =
@@ -827,7 +884,7 @@ export class Keep {
     requireOwnFolder(home.view(t), w.bot, name, id);
     const files = filesBack(home.view(t), after, folderOf(w.bot, name));
     if (files.length === 0) throw new XinuError('conflict', 'it is so already');
-    return this.#commit(t, w, 'revert', files, change.changeId);
+    return this.#commit(t, w, 'revert', files, { reverts: change.changeId });
   }
   /** One line of the note goes: a place, a step, a rule or something that is asked for. */
   removeLine(t: Tx, w: Who, of: string, line: string): CommitInfo {
@@ -891,7 +948,7 @@ export class Keep {
     w: Who,
     verb: 'create' | 'edit' | 'remove' | 'revert',
     files: HomeFile[],
-    reverts?: string,
+    { reverts, by }: { reverts?: string; by?: Actor } = {},
   ): CommitInfo {
     const view = this.#p.home().view(t);
     // Every way to take something away comes by here, and none has a check of its own (R-529).
@@ -902,10 +959,16 @@ export class Keep {
     checkTitles(view, w.bot, files);
     for (const { path, text } of files)
       if (text !== null && path.endsWith('/corrections.md')) requireRoom(path, text, view?.read(path) ?? '');
-    return this.#p.home().commitIn(t, {
-      ...{ verb, files, actor: { kind: 'owner', deviceId: w.deviceId }, origin: 'owner' },
+    const info = this.#p.home().commitIn(t, {
+      ...{ verb, files, actor: by ?? { kind: 'owner', deviceId: w.deviceId } },
+      origin: by === undefined ? 'owner' : 'agent',
       ...(reverts === undefined ? {} : { reverts }),
     });
+    // Runs that work on it go on by it as it is now (rule 37).
+    for (const { path, text } of files)
+      if (text !== null && path.endsWith('/task.json'))
+        revise(t, { bot: w.bot, task: (JSON.parse(text) as TaskJson).id, version: info.changeId });
+    return info;
   }
 }
 
@@ -921,6 +984,18 @@ const goneRule = (of: string | undefined, task: TaskJson | undefined): Reply =>
           ...{ text: `This rule has changed since. Look at **${task.title}**.`, home: 'task_rule' },
           task: task.id,
         };
+const DAY_MS = 86_400_000;
+/** Whether the bot has made a task by itself since then, also one that was taken back. */
+const hasPickedUp = (r: Reader, bot: string, since: number): boolean =>
+  r
+    .prepare(
+      `SELECT 1 FROM home_changes c JOIN home_paths p ON p.n = c.n
+       WHERE c.actor = ? AND c.verb = 'create' AND c.created_at > ? AND p.path GLOB 'bots/*/skills/*/task.json' LIMIT 1`,
+    )
+    .get([`bot:${bot}`, since]) !== undefined;
+const iDoThat = (task: TaskJson): Reply => ({
+  ...{ text: `I do that already, as **${task.title}**.`, home: 'task', task: task.id },
+});
 const WHICH_WORK = 'Which one do you mean? Say in a few words what I should do, and when.';
 /** "Done. **Award fares** is as it was before. What you had in the vault before holds again." */
 function inOne(replies: readonly Reply[]): Reply | null {

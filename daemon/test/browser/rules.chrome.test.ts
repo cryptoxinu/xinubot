@@ -25,6 +25,7 @@ test(
         return host === ASKED ? { answer: 'ask', ruleIds: ['work.trn_1.r2'] } : null;
       },
       came: () => undefined,
+      stands: () => null,
       wordsOf: (_, id) => ({ work: 'Trip', rule: id.endsWith('r1') ? 'Never open it' : 'Ask me first' }),
     };
     const x = await browserLab(t, { wire: () => setWorkRules(rules) });
@@ -84,6 +85,7 @@ test(
         return ruled.has(runId) && host === BANNED ? { answer: 'block', ruleIds: ['work.trn_1.r1'] } : null;
       },
       came: () => undefined,
+      stands: () => null,
       wordsOf: () => ({ work: 'Trip', rule: 'Never open it' }),
     };
     // With a list of advertising two runs can have a tab each at the same time.

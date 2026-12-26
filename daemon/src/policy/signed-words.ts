@@ -101,12 +101,17 @@ function ofMail(
   value: Json,
 ): string[] | null {
   const row = r
-    .prepare("SELECT label, space, json_extract(config, '$.address') AS address FROM accounts WHERE id = ?")
+    .prepare(
+      `SELECT label, space,
+         CASE WHEN json_extract(config, '$.readUnder') = binding THEN json_extract(config, '$.address') END AS address
+       FROM accounts WHERE id = ?`,
+    )
     .get([account]);
   if (row === undefined)
     return value === null ? ['What was signed for a mail account that is gone counts no more.'] : null;
   const { address } = row;
-  // Two accounts of one service look alike, and what is signed is meant for this address.
+  // Two accounts of one service look alike, and what is signed is meant for this address. One that was read under an
+  // earlier sign-in may be that of somebody else, and is not named.
   const at = typeof address === 'string' && address !== '' && address !== row['label'] ? ` (${address})` : '';
   const name = `${quote(String(row['label']))}${at} in ${capital(String(row['space']))}`;
   if (of === 'sends')

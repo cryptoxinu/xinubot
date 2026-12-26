@@ -22,6 +22,7 @@ import type { DocFiles, Read, Reading } from './index.ts';
 import type { DocFault } from './limits.ts';
 import type { Ask } from './parse.ts';
 import { type OnlinePlace, type Snapshots, contentOf, onlineFile } from './online/source.ts';
+import { tellingWaits } from './online/waiting.ts';
 import { sourceOf } from './source-of.ts';
 import type { WholeArgs, WholeTable } from './query/whole.ts';
 import type { Separator } from './csv/read.ts';
@@ -220,7 +221,8 @@ export class DocumentReader implements Workbooks, DocText {
 
   async #file(from: DocSource, ctx: ToolContext): Promise<DocFile & { online?: OnlinePlace }> {
     if (typeof from === 'string') return docFile(this.#p.files(), from, ctx);
-    const file = await onlineFile(this.#p.cloud(), from, ctx);
+    const cloud = this.#p.cloud();
+    const file = await tellingWaits(cloud, ctx, this.#p.store, () => onlineFile(cloud, from, ctx));
     this.#p.seen.put(file);
     return file;
   }

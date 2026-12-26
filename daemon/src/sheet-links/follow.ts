@@ -180,6 +180,8 @@ export class Follower implements SheetLinks {
   readonly #p: FollowerParts;
   /** How often a file was missing, or being written, one look after the other. */
   readonly #odd = new Map<string, number>();
+  /** When the owner last said that a link is to go on. */
+  readonly #said = new Map<string, number>();
   constructor(p: FollowerParts) {
     this.#p = p;
   }
@@ -239,9 +241,15 @@ export class Follower implements SheetLinks {
       ? { ...link, ...asked, state: 'held', why: null, next: 'step', seen: null }
       : { ...link, ...asked, state: 'on', next: 'first', seen: null };
     this.#put(t, on);
-    if (isOnline(link.file)) this.#p.online.wake(link.file);
+    this.#lookNow(link);
     this.#p.starts().begin(t, on);
     return { says };
+  }
+
+  /** The owner has just spoken, so the next look is due now, also at a version that was looked at a moment ago. */
+  #lookNow({ space, collection, file }: Link): void {
+    this.#said.set(`${space}/${collection}`, this.#p.clock.now());
+    if (isOnline(file)) this.#p.online.wake(file);
   }
 
   /** The owner lets a sheet go on that was held. It is looked at now, and held again if nothing is better. */
@@ -252,7 +260,7 @@ export class Follower implements SheetLinks {
       // What was wrong with this version is looked at once more.
       ...(link.why === 'shape' ? { tag: '' } : {}),
     });
-    if (isOnline(link.file)) this.#p.online.wake(link.file);
+    this.#lookNow(link);
   }
 
   followFill(t: Tx, cardId: string, deviceId: string): void {
@@ -315,10 +323,10 @@ export class Follower implements SheetLinks {
       // The yes is one to what the card says, and it is of the device that gave it.
       const agreed = link.agreed?.replace(/^\?/, '') ?? null;
       this.#put(t, { ...free, state: 'on', why: null, seen: null, agreed, askedBy: deviceId });
-      if (isOnline(link.file)) this.#p.online.wake(link.file);
+      this.#lookNow(link);
     } else if (action === 'use_now' && link.why === 'shape') {
       this.#put(t, { ...free, state: 'on', why: null, next: 'fresh', seen: null });
-      if (isOnline(link.file)) this.#p.online.wake(link.file);
+      this.#lookNow(link);
     } else if (action === 'go_on' && rests(link)) this.#goOn(t, free);
     else throw new XinuError('unsupported', 'this notice has no such button');
   }
@@ -399,7 +407,15 @@ export class Follower implements SheetLinks {
   }
 
   /** What is new of the file of a link, as its facts alone say it. Null: it follows nothing now, or nobody can look. */
-  async news(
+  async news(at: Pick<Link, 'space' | 'collection'>, signal: AbortSignal): Promise<News | null> {
+    const news = await this.#news(at, signal);
+    const said = this.#said.get(`${at.space}/${at.collection}`);
+    // The same facts are other news after a word of the owner, which waits for nothing.
+    return news?.facts === undefined || said === undefined
+      ? news
+      : { ...news, facts: `${news.facts}@${said}` };
+  }
+  async #news(
     { space, collection }: Pick<Link, 'space' | 'collection'>,
     signal: AbortSignal,
   ): Promise<News | null> {

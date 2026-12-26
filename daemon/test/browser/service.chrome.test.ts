@@ -112,6 +112,33 @@ describe('the browser service', { skip: noChrome }, () => {
     await w.end();
   });
 
+  test('popup.after_hold: a window that the page opened while somebody held the tab is never one of the bot', async () => {
+    const o = await own('work');
+    await x.browser.visit(o, `${SHOP}/`);
+    const opener = o.page?.page;
+    assert.ok(opener !== undefined);
+    const { tabs } = x.browser;
+    /** Opens a window whose page comes only when `then` is over, and tells whether it became a tab. */
+    const opens = async (path: string, then: () => Promise<void>): Promise<boolean> => {
+      const gate = Promise.withResolvers<void>();
+      x.web.set(path, () => gate.promise.then(() => ({ body: page('Slow', 'It came late') })));
+      const windows: Page[] = [];
+      opener.context().once('page', (p) => void windows.push(p));
+      await opener.evaluate(`void window.open('${path}')`);
+      await until('the window asks for its page', () => x.web.hits(path) === 1);
+      await then();
+      gate.resolve();
+      const isTab = (): boolean => tabs.all.some((a) => a !== o && a.page?.page === windows[0]);
+      await until('the window has come', () => windows[0]?.isClosed() === true || isTab());
+      return isTab();
+    };
+    const held = await x.browser.hold(o.id, 'owner');
+    assert.equal(await opens('/held', () => held.release()), false);
+    assert.deepEqual([tabs.all.length, o.opened.length, o.closed], [1, 0, 0]);
+    assert.equal(await opens('/free', () => Promise.resolve()), true, 'afterwards it is as ever');
+    for (const a of tabs.all) await x.browser.drop(a);
+  });
+
   test('computer.room: three tabs, the fourth waits in the line, and advertising is refused', async () => {
     const [a, , c] = [await own('work'), await own('work'), await own('work')];
     await assert.rejects(own('work', false), codeIs('lease_limit'));

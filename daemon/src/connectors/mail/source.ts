@@ -13,7 +13,7 @@ import { confirmedAudience, isKnown, sourceRef } from '../shared/handles.ts';
 import { type MessageFacts, type NewItem, eventOf, filterOf, matches } from '../shared/message-source.ts';
 import { noteGap } from './gaps.ts';
 import { type MailConnector, ownOf, reasonIn } from './index.ts';
-import { isOn } from './switches.ts';
+import { activationOf } from './switches.ts';
 import type { Changes, MailBackend, Whole } from './types.ts';
 
 const MINUTE = 60_000;
@@ -41,6 +41,8 @@ interface State {
   began: number;
   /** Whose sign-in it was. The place in the mailbox of somebody else says nothing of this one. */
   binding: number;
+  /** Under which switching on by the owner. What came between two of them came while it was off, and is no news (R-627). */
+  activation: string;
   /** Short names of the mails that were looked at lately, and when. */
   seen: [name: string, at: number][];
 }
@@ -75,10 +77,11 @@ export function mailBehind(r: Reader, id: string): Account | null {
     .get([id]);
   return part === undefined ? null : findRow(r, String(part['id']));
 }
-/** Whether the owner has signed that new mail in this account may start work. */
-function startsWork(r: Reader, { trigger }: Watch<ByMessage>): boolean {
+/** Under which switching on by the owner new mail starts work here now, as a short name. Null: it starts none. */
+function activationIn(r: Reader, { trigger }: Watch<ByMessage>): string | null {
   const a = mailBehind(r, trigger.account);
-  return a !== null && isOn(r, a.id, 'starts_work');
+  const id = a === null ? null : activationOf(r, a.id, 'starts_work');
+  return id === null ? null : short(id);
 }
 const works = (a: Account): boolean => a.state === 'ok' && !a.paused;
 
@@ -103,7 +106,7 @@ export class MailSource implements TriggerSource<ByMessage> {
     filterOf(trigger.filter, 'trigger.filter');
   }
   mustBeAllowed(r: Reader, w: Watch<ByMessage>): void {
-    if (!startsWork(r, w))
+    if (activationIn(r, w) === null)
       throw new XinuError(
         ...(['policy_blocked', 'new mail starts no work until you switch that on for this account'] as const),
         { field: 'trigger.account' },
@@ -112,14 +115,16 @@ export class MailSource implements TriggerSource<ByMessage> {
 
   waits(r: Reader, w: Watch<ByMessage>): string | null {
     // Of an account that is gone the owner hears by its hold.
-    return mailBehind(r, w.trigger.account) === null || startsWork(r, w)
+    return mailBehind(r, w.trigger.account) === null || activationIn(r, w) !== null
       ? null
       : 'Waits: new mail may not start work in this account';
   }
 
   async poll(w: Watch<ByMessage>, given: Json | null): Promise<Look> {
     // While it is off nothing is asked, and the place is forgotten: what comes meanwhile is no news once it is on again.
-    if (!this.#p.store().readTx((r) => startsWork(r, w))) return { firings: [], state: null };
+    // The place belongs to one switching on, as it can go off and on again between two looks.
+    const activation = this.#p.store().readTx((r) => activationIn(r, w));
+    if (activation === null) return { firings: [], state: null };
     const { a, binding } = this.#p.store().readTx((r) => {
       const found = mailBehind(r, w.trigger.account);
       if (found === null) throw new XinuError('not_found', 'there is no such mail account');
@@ -131,9 +136,9 @@ export class MailSource implements TriggerSource<ByMessage> {
     const at = this.#p.clock.now();
     try {
       // The first look tells of nothing: what is there is no news (rule 10).
-      if (known?.binding !== binding) {
+      if (known?.binding !== binding || known.activation !== activation) {
         const position = await this.#p.mail.at(a, (b, c) => b.position(c), { binding });
-        return { firings: [], state: stateOf({ position, at, began: at, binding, seen: [] }) };
+        return { firings: [], state: stateOf({ position, at, began: at, binding, activation, seen: [] }) };
       }
       return await this.#look(w, a, known, at);
     } catch (e) {
@@ -141,7 +146,7 @@ export class MailSource implements TriggerSource<ByMessage> {
     }
   }
   async #look(w: Watch<ByMessage>, a: Account, known: State, at: number): Promise<Look> {
-    const { binding } = known;
+    const { binding, activation } = known;
     const news = await this.#newsOf(a, known, at);
     const seen = new Set(known.seen.map(([name]) => name));
     const fresh = [...new Set(news.ids)].filter((id) => !seen.has(short(id)));
@@ -152,18 +157,23 @@ export class MailSource implements TriggerSource<ByMessage> {
       if (whole !== null) wholes.push(whole);
     }
     const filter = filterOf(w.trigger.filter, 'trigger.filter');
-    const firings = this.#p.store().readTx((r) =>
-      wholes
-        // What the account sent itself is no news for its owner, nor is what lies in the bin by now.
-        .filter((m) => !m.sent && !m.draft && !m.away)
-        // Moved here by the owner, or put back by an Undo: a server may give it a new id, and it is no new mail. Its line,
-        // its time and its size have to be the same together, as a sender chooses the first of them (rule 10).
-        .filter((m) => m.sameAs === undefined || !seen.has(short(m.sameAs)))
-        .filter((m) => m.date >= Math.max(known.at - SEEN_MS, news.since ?? 0))
-        .map((m) => ({ item: this.#itemOf(r, a, m), isOwn: isFromSelf(a, m) }))
-        .filter(({ item, isOwn }) => matches(filter, item.facts, isOwn))
-        .map(({ item }) => firingOf(a, item)),
-    );
+    const firings = this.#p.store().readTx((r) => {
+      // It was switched off while the service was asked, and maybe on again.
+      if (activationIn(r, w) !== activation) return null;
+      return (
+        wholes
+          // What the account sent itself is no news for its owner, nor is what lies in the bin by now.
+          .filter((m) => !m.sent && !m.draft && !m.away)
+          // Moved here by the owner, or put back by an Undo: a server may give it a new id, and it is no new mail. Its line,
+          // its time and its size have to be the same together, as a sender chooses the first of them (rule 10).
+          .filter((m) => m.sameAs === undefined || !seen.has(short(m.sameAs)))
+          .filter((m) => m.date >= Math.max(known.at - SEEN_MS, news.since ?? 0))
+          .map((m) => ({ item: this.#itemOf(r, a, activation, m), isOwn: isFromSelf(a, m) }))
+          .filter(({ item, isOwn }) => matches(filter, item.facts, isOwn))
+          .map(({ item }) => firingOf(a, item))
+      );
+    });
+    if (firings === null) return { firings: [], state: null };
     const looked = [...ids, ...wholes.flatMap((m) => m.sameAs ?? [])].map((id): [string, number] => [
       short(id),
       at,
@@ -208,25 +218,30 @@ export class MailSource implements TriggerSource<ByMessage> {
     return made.work;
   }
 
-  /** What was found before the owner switched it off starts nothing either. What it has begun by then comes to its end. */
+  /**
+   * What was found before the owner switched it off starts nothing either, also when it is on again. What it has begun by
+   * then comes to its end.
+   */
   recheck(r: Reader, w: Watch<ByMessage>, keys: readonly string[], when: 'start' | 'delivery'): StillTrue {
-    return { keys: when === 'delivery' || startsWork(r, w) ? [...keys] : [] };
+    if (when === 'delivery') return { keys: [...keys] };
+    const [a, activation] = [mailBehind(r, w.trigger.account), activationIn(r, w)];
+    if (a === null || activation === null) return { keys: [] };
+    return { keys: keys.filter((k) => k.startsWith(keyOf(a.id, activation, ''))) };
   }
   /** Right before the work: whoever has deleted a mail, or put it in the bin, wants nothing done about it (rule 39). */
   async confirm(w: Watch<ByMessage>, keys: readonly string[]): Promise<StillTrue> {
     const a = this.#p.store().readTx((r) => mailBehind(r, w.trigger.account));
     if (a === null) return { keys: [] };
-    const prefix = keyOf(a.id, '');
     const still: string[] = [];
     for (const key of keys) {
-      const id = key.startsWith(prefix) ? key.slice(prefix.length) : null;
+      const id = idIn(a.id, key);
       const m = id === null ? null : await this.#p.mail.at(a, (b, c) => orGone(b.message(c, id)));
       if (m !== null && !m.away) still.push(key);
     }
     return { keys: still };
   }
 
-  #itemOf(r: Reader, a: Account, w: Whole): NewItem {
+  #itemOf(r: Reader, a: Account, activation: string, w: Whole): NewItem {
     const own = ownOf(a);
     const m = this.#p.mail.message(a, w);
     const from = w.from?.handle ?? null;
@@ -241,7 +256,7 @@ export class MailSource implements TriggerSource<ByMessage> {
       ...(audience === null ? {} : { audience }),
     };
     return {
-      ...{ accountId: a.id, itemId: w.id, dedupeKey: keyOf(a.id, w.id) },
+      ...{ accountId: a.id, itemId: w.id, dedupeKey: keyOf(a.id, activation, w.id) },
       ...{ at: w.date, conversation: w.threadId, facts },
     };
   }
@@ -266,8 +281,17 @@ async function orGone(work: Promise<Whole>): Promise<Whole | null> {
   }
 }
 
-/** Made of the id of the provider alone: a sender chooses the `Message-ID` (rule 10). */
-const keyOf = (account: string, id: string): string => `mail:${account}:${id}`;
+/**
+ * Made of the id of the provider, as a sender chooses the `Message-ID` (rule 10), and of the switching on under which it was
+ * found.
+ */
+const keyOf = (account: string, activation: string, id: string): string =>
+  `mail:${account}:${activation}:${id}`;
+/** The id of the provider in such a key. */
+const idIn = (account: string, key: string): string | null => {
+  const [kind, of, , ...id] = key.split(':');
+  return kind === 'mail' && of === account && id.length > 0 ? id.join(':') : null;
+};
 /** A short name for an id that can be long. It names nothing outside of one account. */
 const short = (id: string): string => createHash('sha256').update(id).digest('base64url').slice(0, 16);
 const stateOf = (s: State): Json => ({ ...s });

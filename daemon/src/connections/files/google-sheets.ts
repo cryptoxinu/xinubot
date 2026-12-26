@@ -1,7 +1,7 @@
 import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { type Area, addressOf, fewAreas } from './blocks.ts';
-import { type Line, Stale } from './line.ts';
+import { type Line, type Moment, Stale } from './line.ts';
 import { ANY_FORMULA, type Holds, type InBook, type Step } from './steps.ts';
 import { type Taking, listOf, objectOf, textOf } from './types.ts';
 
@@ -156,7 +156,12 @@ const CELLS = 'startRow,startColumn,rowData(values(userEnteredValue,effectiveVal
  * Reads the rows once more that a change is about, right before it goes out. The service finds places by their numbers
  * alone, so a row that somebody has put in above them would send every value into the row beside its own.
  */
-async function checkRows(line: Line, fileId: string, { sheets, rows }: InBook): Promise<void> {
+async function checkRows(
+  line: Line,
+  fileId: string,
+  { sheets, rows }: InBook,
+  moment: Moment,
+): Promise<void> {
   const areas = fewAreas(rows, MOST_RANGES);
   if (areas.length === 0) return;
   const names = new Map(sheets.map((s) => [s.id, s.name]));
@@ -174,7 +179,7 @@ async function checkRows(line: Line, fileId: string, { sheets, rows }: InBook): 
   const parts: Buffer[] = [];
   try {
     const taking = { maxBytes: MOST_BYTES, into: (part: Buffer): void => void parts.push(part) };
-    await line.bytes(url, taking, { about: 'sheet' });
+    await line.bytes(url, taking, { about: 'sheet', moment });
   } catch (e) {
     // A sheet has another name by now, or fewer rows.
     if (e instanceof XinuError && e.code === 'tool_failed') throw new Stale();
@@ -205,9 +210,9 @@ export async function changeSheet(
   fileId: string,
   { steps, book, mayGo }: { steps: readonly Step[]; book: InBook; mayGo: () => void },
 ): Promise<void> {
-  await checkRows(line, fileId, book);
-  const goes = line.fresh(mayGo);
+  const moment = line.moment(book.rows);
+  await checkRows(line, fileId, book, moment);
   const url = new URL(`${SHEETS}/${fileId}:batchUpdate`);
   url.searchParams.set('fields', 'spreadsheetId');
-  await line.send(url, { requests: requestsOf(steps) }, { about: 'sheet', mayGo: goes });
+  await line.send(url, { requests: requestsOf(steps) }, { about: 'sheet', mayGo: moment.within(mayGo) });
 }
