@@ -77,7 +77,7 @@ struct SetUpPage: View {
   private static func act(_ name: SetupRow.Name) -> LocalizedStringKey {
     switch name {
     case .limits: "Choose the amounts"
-    case .modelKey: "Add a sign-in"
+    case .modelKey: "Open the sign-ins"
     case .ask: "Ask something"
     case .access: "Choose"
     case .secondDevice: "Add a device"

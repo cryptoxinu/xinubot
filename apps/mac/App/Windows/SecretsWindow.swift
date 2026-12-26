@@ -17,7 +17,15 @@ final class SecretForm {
   }
   nonisolated static let life: Double = 120
 
-  var kind = Kind.provider
+  /// The companies whose key alone makes a sign-in, by the name under which the daemon looks for it.
+  nonisolated static let companies = [
+    Company(name: "anthropic", title: "Anthropic"), Company(name: "openai", title: "OpenAI"),
+    Company(name: "google", title: "Google"),
+  ]
+  struct Company: Sendable { let name, title: String }
+
+  /// A name of one kind means nothing to another.
+  var kind = Kind.provider { didSet { if kind != oldValue { name = "" } } }
   var name = ""
   var entry = ""
   /// The two names that Apple gives with a push key. Neither is secret.
@@ -51,10 +59,22 @@ final class SecretForm {
     text.wholeMatch(of: /[A-Z0-9]{10}/) != nil
   }
 
-  /// A key alone is no sign-in at a model: the owner makes one of it on the phone, where it is signed.
+  /// The daemon makes a sign-in of the key. What may use it is signed, and that is done on the phone.
   var nextStep: String? {
     guard let saved, saved.hasPrefix("provider.") else { return nil }
-    return "If this key is new, open the page “A key” on your iPhone. There you say what it is for."
+    guard Self.companies.contains(where: { "provider.\($0.name)" == saved }) else {
+      return "The sign-in that had this key uses the new one."
+    }
+    return "Next, on your iPhone: open “Sign-ins” under “Models”, and tap “Allow” at this key. "
+      + "Without that nothing uses it."
+  }
+
+  /// The keys of other sign-ins, which were made on the phone. Here they can only be replaced, as a key under a name that
+  /// no sign-in has would lie here and do nothing.
+  static func others(_ stored: [StoredSecret]) -> [String] {
+    let known = companies.map { "provider.\($0.name)" }
+    return stored.map(\.name).filter { $0.hasPrefix("provider.") && !known.contains($0) }
+      .map { String($0.dropFirst("provider.".count)) }.sorted()
   }
 
   func save(_ text: String? = nil, to secrets: Secrets) throws {
@@ -136,7 +156,17 @@ struct SecretsWindow: View {
         Picker("For", selection: $form.kind) {
           ForEach(SecretForm.Kind.allCases) { Text($0.rawValue).tag($0) }
         }
-        if form.kind != .push { TextField("Name", text: $form.name) }
+        if form.kind == .provider {
+          Picker("Company", selection: $form.name) {
+            Text("Choose…").tag("")
+            ForEach(SecretForm.companies, id: \.name) { Text($0.title).tag($0.name) }
+            ForEach(SecretForm.others(stored.secrets), id: \.self) { Text($0).tag($0) }
+          }
+          Text("The key of another company is added on your iPhone, under “Sign-ins”.")
+            .font(.callout).foregroundStyle(.secondary)
+        } else if form.kind != .push {
+          TextField("Name", text: $form.name)
+        }
         if form.kind == .connector { TextField("Entry", text: $form.entry) }
         if form.kind == .push {
           TextField("Key ID", text: $form.keyId)
@@ -184,7 +214,10 @@ struct SecretsWindow: View {
       form.clear()
     }
     .fileImporter(isPresented: $isChoosing, allowedContentTypes: [.data]) { file in
-      Task { await model.attempt { try load(file.get()) } }
+      Task {
+        await model.attempt { try load(file.get()) }
+        await tellDaemon()
+      }
     }
     .confirmationDialog(
       "Remove \(removing?.name ?? "")?", isPresented: .constant(removing != nil),
@@ -204,7 +237,16 @@ struct SecretsWindow: View {
     Task {
       await model.attempt { try form.save(to: secrets) }
       read()
+      await tellDaemon()
     }
+  }
+
+  /// Without an answer it finds the key at its next start.
+  private func tellDaemon() async {
+    guard let saved = form.saved, saved.hasPrefix("provider."), let daemon = try? model.core.daemon()
+    else { return }
+    let _: Done? = try? await daemon.call(
+      .daemonSecretTyped, XinuProtocol.SecretName(name: saved))
   }
 
   private func load(_ file: URL) throws {

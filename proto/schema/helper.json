@@ -2548,6 +2548,12 @@
       "params": { "$ref": "#/$defs/Nothing" },
       "result": { "$ref": "#/$defs/Done" }
     },
+    "daemon.secret_typed": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/SecretName" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
     "daemon.shutdown": {
       "from": "helper",
       "changes": true,
