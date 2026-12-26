@@ -18,6 +18,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ],
   ...['threads', 'events', 'messages', 'cards', 'drafts', 'handoffs', 'sessions', 'blobs'],
   ...['runs', 'steps', 'leases', 'actions', 'approvals', 'outward_text', 'usage', 'reservations', 'prices'],
+  // The totals of what expired, and which message has which file.
+  ...['usage_months', 'file_refs'],
   ...[
     'grants',
     'denials',
@@ -57,6 +59,7 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
   cache: { why: 'copies of what the web says, fetched again', blob: 'blob' },
   // The owner was promised them for 30 days, and a set lives longer. A restore ends the offer of Undo.
   kept_files: { why: 'earlier versions of files that are not ours, for a short time', blob: 'old_blob' },
+  pushes: { why: 'notices for devices that a restore cuts off' },
   vectors: { why: 'worked out again from the text (R-298)' },
 };
 
@@ -75,6 +78,10 @@ export const PATHS: Readonly<Record<string, PathUse>> = {
   'quarantine/': { out: 'downloads nobody trusts' },
   'extensions/<id>/<digest>/': { out: 'installed again' },
   'profiles/<space>/': { out: 'live sessions; the owner signs in again' },
+  // A plan sign-in's own folder (the vendor's login state). Never copied: a login is not ours to carry. A restore or a
+  // way-back signs the account out (its row's generation is bumped and it needs signing in again), and a purge takes it
+  // with the account. So after any of the three the owner signs in again, as with `profiles/` (LN-39, L86).
+  'claude/logins/<account>/': { out: 'plan sign-ins; the owner signs in again' },
   'runtimes/': { out: 'installed again' },
   'vm/': { out: 'installed again' },
   'run/': { out: 'belongs to a running process' },

@@ -3,7 +3,7 @@ import { XinuError } from '../errors.ts';
 import { type Tx, openOf } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { cancelledBy } from './fence.ts';
-import { answerHold, openNext } from './go-on.ts';
+import { answerHold, openNext, reworded } from './go-on.ts';
 import { actionsWhere, findRun, isPaused, readRun, runsWhere } from './rows.ts';
 import { pushInput } from './run-states.ts';
 import type { EngineSignals, ReviewEnd } from './types.ts';
@@ -63,5 +63,9 @@ export class Signals implements EngineSignals {
 
   answerHold(t: Tx, card: CardRecord, action: 'go_on' | 'stop_here', by: string): void {
     answerHold(this.#e, t, card, action, by);
+  }
+
+  reworded(t: Tx, messageId: string): void {
+    reworded(this.#e, t, messageId);
   }
 }

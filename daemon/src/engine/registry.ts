@@ -142,17 +142,6 @@ export function setMandateGate(g: MandateGate): void {
 }
 export const mandateGate = (): MandateGate | undefined => mandates.get('mandate');
 
-/** Long work of the owner has come to its end, or waits for them with this card (R-506, point 3). */
-export type LongWorkNews = { runId: string; threadId: string } & (
-  { kind: 'ended' } | { kind: 'waits'; cardId: string }
-);
-const heralds = new Registry<'long work', (t: Tx, news: LongWorkNews) => void>('news of long work');
-/** For the one place that decides when anything speaks (R-437). It is told in the transaction and sends after it. */
-export function setLongWorkNews(fn: (t: Tx, news: LongWorkNews) => void): void {
-  heralds.add('long work', fn);
-}
-export const longWorkNews = (): ((t: Tx, news: LongWorkNews) => void) | undefined => heralds.get('long work');
-
 /** What the task board has to say of runs (L14), in the transaction that starts or ends one. */
 export interface LinkHooks {
   /** Null, or why a run that was handed a task may not start. */

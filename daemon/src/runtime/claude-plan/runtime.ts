@@ -151,8 +151,8 @@ export interface RuntimeDeps {
 const INTERRUPT_GRACE_MS = 5_000;
 /** How long with no frame from the child before the turn is failed as stalled (N8, ruling 7). */
 const IDLE_MS = 90_000;
-/** After a "rejected" limit frame, how long to wait for the result frame before ending the turn as a limit (LN-33). */
-const REJECTED_WAIT_MS = 5_000;
+/** After any sign of a reached limit, how long to wait for the result frame before ending the turn as a limit (LN-33). */
+const LIMIT_WAIT_MS = 5_000;
 /** How long a start that never becomes ready (a hung child) holds the sign-in before the next model is tried (LN-33). */
 const START_HANG_HOLD_MS = 60_000;
 /** Below this, a reset time is read as seconds, not milliseconds — the SDK docs give no unit (LN-6). */
@@ -233,8 +233,13 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #limit: LimitInfo | null = null;
   /** True once an assistant frame or a 429 result reported a rate limit this turn: treated as a reached limit (LN-33). */
   #rateLimited = false;
-  /** After a "rejected" frame, the timer that ends the turn as a limit if the result frame never follows (LN-33). */
-  #rejectedTimer: { cancel(): void } | null = null;
+  /**
+   * After any sign of a reached limit — a "rejected" or `credits_required` frame, or a `rate_limit` error on an
+   * assistant frame — the short timer that ends the turn as a limit if no result frame follows, so the next model
+   * answers promptly rather than after the long idle deadline (LN-33). Cleared the moment a result arrives or the run
+   * stops.
+   */
+  #limitWaitTimer: { cancel(): void } | null = null;
   /** Number of tool calls in flight, so the idle deadline is paused while a long tool runs (LN-11). */
   #openTools = 0;
   /** A sign-in error seen on an assistant frame this turn; the terminal is `provider_auth` even with no HTTP status (LN-7). */
@@ -278,6 +283,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
     this.#grace?.cancel();
     this.#grace = null;
     this.#clearIdle();
+    // Clear any pending limit-wait timer, so a limit seen on a turn that then stopped is never reported late against a
+    // run that has already ended (LN-33).
+    this.#clearLimitWait();
     const session = this.#session;
     this.#session = null;
     this.#alive = false;
@@ -460,6 +468,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
     this.#idle = this.#deps.clock.setTimer(ms, () => {
       this.#idle = null;
       if (!this.#alive && this.#session === null) return;
+      // A limit is never reached through the idle path: every limit sign arms the short limit-wait (`#armLimitWait`),
+      // which ends the turn as a limit well before this 90-second deadline (LN-33).
       this.#deps.log.error('claude_plan.idle', new XinuError('provider_error', 'the runtime went idle'), {});
       void this.#session?.interrupt().catch(() => undefined);
       this.#queue.push({
@@ -497,7 +507,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     this.#cancelled = false;
     this.#limit = null;
     this.#rateLimited = false;
-    this.#clearRejected();
+    this.#clearLimitWait();
     this.#turnTotalCostUsd = null;
     this.#openTools = 0;
     this.#signInError = null;
@@ -505,22 +515,36 @@ export class ClaudePlanRuntime implements AgentRuntime {
     this.#withheld = null;
   }
 
-  /** After a "rejected" limit frame, wait briefly for the result frame; if it never comes, end the turn as a limit so
-   * the next model answers promptly rather than after the long idle deadline (LN-33). */
-  #armRejected(): void {
-    this.#clearRejected();
+  /**
+   * After any sign of a reached limit — a "rejected" or `credits_required` frame, or a `rate_limit` error on an
+   * assistant frame — wait briefly for the result frame; if it never comes, end the turn as a limit so the next model
+   * answers promptly rather than after the long idle deadline (LN-33). Re-arming while already armed keeps the first
+   * timer, so the wait is not extended by a second sign.
+   */
+  #armLimitWait(): void {
+    if (this.#limitWaitTimer !== null) return;
     const queue = this.#queue;
-    this.#rejectedTimer = this.#deps.clock.setTimer(REJECTED_WAIT_MS, () => {
-      this.#rejectedTimer = null;
+    this.#limitWaitTimer = this.#deps.clock.setTimer(LIMIT_WAIT_MS, () => {
+      this.#limitWaitTimer = null;
       if (this.#queue !== queue) return; // a new turn has started; this timer is stale
       queue.push(this.#terminal(null));
       queue.finish();
     });
   }
 
-  #clearRejected(): void {
-    this.#rejectedTimer?.cancel();
-    this.#rejectedTimer = null;
+  #clearLimitWait(): void {
+    this.#limitWaitTimer?.cancel();
+    this.#limitWaitTimer = null;
+  }
+
+  /**
+   * True once this turn has seen a sign of a reached limit on a frame: a "rejected" or `credits_required` frame, or a
+   * `rate_limit` error on an assistant frame. A 429 on the result frame is read from the result itself in
+   * {@link #terminal}. Asked at every way a turn can end (a result, the child exiting, the stream breaking, the idle
+   * deadline) so a limit is never lost and the sign-in is always held with the next model asked (LN-33).
+   */
+  #limitSeen(): boolean {
+    return this.#creditsRequired || this.#limit?.status === 'rejected' || this.#rateLimited;
   }
 
   // -- The session (ruling 1)
@@ -672,12 +696,24 @@ export class ClaudePlanRuntime implements AgentRuntime {
     } catch (e) {
       await this.#closeSession();
       if (e instanceof LeaseLost || signal.aborted) throw e;
-      // A hung start holds the sign-in briefly and hands on to the next model, rather than retrying the same silent
-      // child every start (LN-33); other `unsupported` reasons (wrong model, tool list) are kept.
-      const limit = this.#startLimitBody(e);
+      // A hung start, or a reached-limit frame before `init`, holds the sign-in briefly and hands on to the next model
+      // rather than retrying the same silent child every start (LN-33); a structured `unsupported` (wrong model, tool
+      // list) is kept as-is so the owner reads the real reason. A raw refusal of `initializationResult()` — the login
+      // will not even initialise — is treated like a hung start, for the same reason: dead-ending the owner's message
+      // on a bare start failure, with no next model, is worse than a brief hold and a fall to the next model (LN-33).
+      if (e instanceof XinuError) {
+        const limit = this.#startLimitBody(e);
+        if (limit !== null) throw new XinuError('provider_quota', limit.message, limit.details);
+        throw e;
+      }
+      const asStart = new XinuError(
+        'unsupported',
+        `the Claude runtime did not initialise (${errorFields(e).error})`,
+        { startTimeout: true },
+      );
+      const limit = this.#startLimitBody(asStart);
       if (limit !== null) throw new XinuError('provider_quota', limit.message, limit.details);
-      if (e instanceof XinuError) throw e;
-      throw new XinuError('unsupported', `the Claude runtime did not initialise (${errorFields(e).error})`);
+      throw asStart;
     } finally {
       cancelDeadline();
       if (onAbort !== null) signal.removeEventListener('abort', onAbort);
@@ -872,6 +908,13 @@ export class ClaudePlanRuntime implements AgentRuntime {
         const step = await iterator.next();
         if (step.done === true) {
           this.#alive = false;
+          // The child exited. If a limit was seen this turn, end as that limit — holding the sign-in and handing on to
+          // the next model — rather than finishing with an incomplete answer that leaves the message unanswered and the
+          // next message going the same way (LN-33).
+          if (this.#limitSeen()) {
+            this.#clearLimitWait();
+            this.#queue.push(this.#terminal(null));
+          }
           this.#queue.finish();
           return;
         }
@@ -888,11 +931,18 @@ export class ClaudePlanRuntime implements AgentRuntime {
     } catch (e) {
       this.#deps.log.error('claude_plan.reader', e);
       this.#alive = false;
-      this.#queue.push({
-        type: 'done',
-        reason: 'error',
-        error: bodyOf('provider_error', 'the stream failed'),
-      });
+      // A stream that breaks after a limit was seen ends as that limit, so the next model answers, rather than as a
+      // generic stream failure that leaves the message unanswered and repeats on the next one (LN-33).
+      if (this.#limitSeen()) {
+        this.#clearLimitWait();
+        this.#queue.push(this.#terminal(null));
+      } else {
+        this.#queue.push({
+          type: 'done',
+          reason: 'error',
+          error: bodyOf('provider_error', 'the stream failed'),
+        });
+      }
       this.#queue.finish();
     }
   }
@@ -931,11 +981,12 @@ export class ClaudePlanRuntime implements AgentRuntime {
           this.#creditsRequired = true;
           this.#limit = info;
           this.#lapseBilling(plan.profile, 'the plan needs bought credits to continue');
-        } else if (info.status === 'rejected') {
-          this.#limit = info;
           // The result frame usually follows at once; if it does not, end the turn as a limit after a short wait rather
           // than hang until the idle deadline (LN-33). The timer is cleared the moment a result arrives.
-          this.#armRejected();
+          this.#armLimitWait();
+        } else if (info.status === 'rejected') {
+          this.#limit = info;
+          this.#armLimitWait();
         } else if (info.status === 'allowed_warning' && info.overageEnabled === true) {
           // Paid overage was turned on mid-turn: the plan could now spend real dollars. End the turn and lapse the
           // signed plan-only billing so the next turn uses the owner's next model (LN-4, LN-12).
@@ -960,7 +1011,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         this.#onAssistant(msg);
         return;
       case 'result':
-        this.#clearRejected(); // the result arrived, so the "rejected" wait is moot (LN-33)
+        this.#clearLimitWait(); // the result arrived, so the limit-wait is moot (LN-33)
         this.#turnTotalCostUsd = msg.total_cost_usd ?? null;
         this.#queue.push({ type: 'usage', ref: this.#here2ref(), usage: mapUsage(msg), costMicro: 0 });
         this.#queue.push(this.#terminal(msg));
@@ -986,8 +1037,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
       this.#lapseBilling(plan.profile, 'the model reported a billing error');
     } else if (err === 'rate_limit') {
       // A rate-limit error carried on the frame is a reached limit, like a 429 or a "rejected" frame: the turn ends as a
-      // limit, the sign-in is held and the next model answers (LN-33).
+      // limit, the sign-in is held and the next model answers (LN-33). Arm the short wait so that if the stream then
+      // goes silent instead of sending a result, the turn still ends as a limit, not after the long idle deadline.
       this.#rateLimited = true;
+      this.#armLimitWait();
     }
     // A tool_use block for a name outside Xinu's set is a bypass attempt even though the gate denies it; close now
     // rather than let the session keep working and a later send go through (LN-12).
@@ -1043,7 +1096,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // `rate_limit` error on an assistant frame, or an HTTP 429 on the result. All hold the sign-in and hand on to the
     // next model; only a bought-credits requirement is worded as such, the rest as a reached plan limit.
     const limited429 = r?.is_error === true && r.api_error_status === 429;
-    if (this.#creditsRequired || this.#limit?.status === 'rejected' || this.#rateLimited || limited429) {
+    if (this.#limitSeen() || limited429) {
       const resets = normalizeReset(this.#limit?.resetsAt);
       // Hold the sign-in back at the L04 breaker until the reset, so the next message is not simply sent to a fresh
       // child of a vendor that has already said no (N9, standing ruling: never a second sign-in of the same vendor).

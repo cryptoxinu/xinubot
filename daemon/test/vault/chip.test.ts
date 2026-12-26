@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { QuestionCard } from '@xinu/proto';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
+import type { Tx } from '../../src/store/index.ts';
 import { keptWords } from '../../src/vault/items.ts';
 import { putCard, question } from '../support/cards.ts';
 import { isTheirs } from '../support/newcomers.ts';
@@ -203,6 +204,22 @@ test('chip.save: a message without a find is kept whole as a note, before and af
   );
   await putBack(x, kept['item'] as string, { messageId: sent.messageId });
   assert.equal(x.text(sent.messageId), 'the ladder is behind the shed');
+});
+
+test('chip.save: the engine hears of the words that went, in the same transaction', async (t) => {
+  const heard: string[] = [];
+  const x = await vaultLab(t, {
+    wire: (h) =>
+      h.provide('signals', {
+        reworded: (tx: Tx, id: string) =>
+          heard.push(String(tx.prepare('SELECT blocks FROM messages WHERE id = ?').get([id])?.['blocks'])),
+      } as never),
+  });
+  const sent = await x.say(x.g.thread(), 'the ladder is behind the shed');
+  assert.deepEqual(heard, []);
+  await x.phone.change('POST', '/vault/save', { messageId: sent.messageId });
+  assert.equal(heard.length, 1);
+  assert.match(heard[0] ?? '', /\[vault: Note\]/);
 });
 
 test('chip.forget: the item goes with every word of it, and a marker stays where it stood', async (t) => {

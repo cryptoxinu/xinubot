@@ -43,7 +43,6 @@ export {
   registerSystemJob,
   setAutomationGate,
   setLinkHooks,
-  setLongWorkNews,
   setMandateGate,
 } from './registry.ts';
 export * from './types.ts';

@@ -168,6 +168,33 @@ test('purge.derivatives: a row, a round and a tool answer that came from a messa
   assert.equal(x.count("SELECT count(*) FROM sessions WHERE reason = 'purge'"), 1);
 });
 
+test('purge.long_work: the lines and the card of long work are named by what was asked, and go with it', async (t) => {
+  const { x, thread, message } = await told(t);
+  const runId = String(
+    x.store.readTx((r) => r.prepare('SELECT run_id FROM messages WHERE id = ?').get([message]))?.['run_id'],
+  );
+  x.tx((tx) => {
+    tx.append({
+      ...{ type: 'run.leg', threadId: thread },
+      payload: {
+        ...{ runId, leg: 1, line: 'Nine letters are read.', task: SAID },
+        ...{ spentMicro: 0, limitMicro: 5_000_000, startedAt: 0 },
+      },
+    });
+    tx.putCard({
+      ...{ kind: 'notice', threadId: thread, runId, createdBy: 'engine', labels: NO_LABELS },
+      body: {
+        ...{ code: 'long_work_waits', actions: ['go_on', 'stop_here'] },
+        text: `“${SAID}” waits for you after 2 h.`,
+      },
+    });
+  });
+  await purge(x, [message]);
+  assert.equal(x.count('SELECT count(*) FROM events WHERE instr(payload, ?) > 0', 'Nine letters'), 0);
+  assert.equal(x.count('SELECT count(*) FROM events WHERE instr(payload, ?) > 0', 'waits for you'), 0);
+  assert.equal(x.count('SELECT count(*) FROM cards WHERE instr(body, ?) > 0', 'waits for you'), 0);
+});
+
 test('purge.held: what a tool answer keeps beside itself goes with it, and what another chat has too stays there', async (t) => {
   let pictures: string[] = [];
   let saw = '';

@@ -1,6 +1,7 @@
 import Testing
 import UIKit
 import XinuPlatform
+import XinuSecurity
 
 @testable import XinuPhone
 
@@ -21,7 +22,9 @@ import XinuPlatform
 /// The system would take it and stay silent.
 @Test func aNoticeForAPlaceNeedsThePlace() async {
   await #expect(throws: NoticeError.placeNotAllowed) {
-    try await PhoneNotifier().schedule(
+    try await PhoneNotifier(
+      reader: PushReader(identities: MemoryIdentityStore(), keys: SoftwareVault())
+    ).schedule(
       Notice(id: "one", title: "", body: ""),
       .region(latitude: 0, longitude: 0, radius: 100, entering: true))
   }

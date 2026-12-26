@@ -35,7 +35,8 @@ async function soundWork(t: TestContext): Promise<Judge> {
     for (const s of sql) assert.ok(Number(db.prepare(s).run().changes) > 0, s);
     const lost = db.prepare("DELETE FROM actions WHERE json_extract(target, '$.to') = ?");
     db.exec('PRAGMA foreign_keys = OFF');
-    for (const text of without) assert.equal(lost.run(text).changes, 1, text);
+    // One that the policy asked about a second time has an older row too.
+    for (const text of without) assert.ok(Number(lost.run(text).changes) > 0, text);
     db.close();
     // With two kills a limit of the engine may have ended a run.
     const seen: Seen = {

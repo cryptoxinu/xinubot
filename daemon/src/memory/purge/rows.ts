@@ -1,3 +1,4 @@
+import { LONG_WORK } from '../../engine/module.ts';
 import type { PlaceItem } from '../../ports.ts';
 import { letGoIn, purgeOwn } from '../../store/purge.ts';
 import type { OwnTable, Row, Tx } from '../../store/index.ts';
@@ -132,6 +133,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
              OR (kind = 'proposal' AND json_extract(body, '$.proposalId') IN ${REFS})
              OR id IN (SELECT target FROM memory_audit a WHERE op IN ('asked', 'settled') AND ${ABOUT})
              OR id IN (SELECT card_id FROM views WHERE id IN ${REFS})
+             OR (json_extract(body, '$.code') = '${LONG_WORK}'
+               AND run_id IN (SELECT run_id FROM messages WHERE id IN ${REFS}))
              OR id IN (SELECT j.value FROM kept_files k, json_each(json_array(k.card_id, k.back_card)) j
                WHERE 'kpt:' || k.id IN ${REFS})`,
     remove: own('cards'),

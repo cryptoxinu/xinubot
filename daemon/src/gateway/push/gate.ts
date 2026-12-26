@@ -1,0 +1,58 @@
+import type { Attention, AttentionChannel, AttentionItem, GateAnswer, PushGate, PushLevel } from './types.ts';
+import { XinuError } from '../../errors.ts';
+
+/** What cannot go on without the owner. A bot has no say in this, and no tool a parameter for it. */
+const NEEDS_OWNER = new Set(['approval', 'question', 'draft', 'challenge', 'sign_in']);
+/** What the owner has to know at once: something here is not as they left it. */
+const SAFETY = new Set([
+  'approval_flood',
+  'audit_broken',
+  'audit_changed',
+  'outcome_unchecked',
+  'outcome_unknown',
+]);
+/** Worth one quiet notice: bots stand still, or money runs out. Every other notice waits in the inbox. */
+const WORTH_KNOWING = new Set([
+  ...['approval_lapsed', 'budget_reached', 'credit_low', 'disk_low', 'overage_on', 'quota_full'],
+  // Work of hours waits for the owner, and for nothing that is in a hurry.
+  ...['long_work_waits', 'sandbox_off'],
+]);
+
+/** The level that a thing asks for by its kind; null: it stays a card, or a row. */
+export function levelOf(i: Pick<AttentionItem, 'kind' | 'class'>): PushLevel | null {
+  if (NEEDS_OWNER.has(i.kind) || i.kind === 'device') return 'time_sensitive';
+  if (i.kind === 'answer' || i.kind === 'result') return 'active';
+  if (i.kind !== 'notice') return null;
+  if (SAFETY.has(i.class ?? '')) return 'time_sensitive';
+  return WORTH_KNOWING.has(i.class ?? '') ? 'active' : null;
+}
+
+const SENDS: PushGate = (_item, level) => ({ as: 'send', level });
+
+/** The function of R-437 in its first form: by kind, then whatever the gate of the scheduler says. */
+export class Gate implements Attention {
+  #gate: PushGate | null = null;
+  readonly #now: () => number;
+
+  constructor(now: () => number) {
+    this.#now = now;
+  }
+
+  install(gate: PushGate): void {
+    if (this.#gate !== null) throw new XinuError('conflict', 'something decides already what is sent');
+    this.#gate = gate;
+  }
+
+  /** As the sender asks it. */
+  ask(item: AttentionItem): GateAnswer {
+    const wanted = levelOf(item);
+    return wanted === null ? { as: 'card' } : (this.#gate ?? SENDS)(item, wanted, this.#now());
+  }
+
+  offer(item: AttentionItem): { channel: AttentionChannel; at?: number } {
+    const a = this.ask(item);
+    if (a.as === 'card') return { channel: 'card' };
+    if (a.as === 'hold') return { channel: 'notify', ...(a.until === undefined ? {} : { at: a.until }) };
+    return { channel: a.level === 'time_sensitive' ? 'urgent' : a.level === 'active' ? 'notify' : 'row' };
+  }
+}

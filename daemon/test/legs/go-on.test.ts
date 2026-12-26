@@ -75,15 +75,14 @@ test('legs.boundary: at step 50 the leg is over, its checkpoint is written once,
       [2, 'The work is over.'],
     ],
   );
-  assert.deepEqual(x.news, [{ kind: 'ended', runId: run.id, threadId: run.threadId }]);
 });
 
-test('legs.end_push: a run of one leg has no line and no news', async (t) => {
+test('legs.lines: a run of one leg has no line', async (t) => {
   const x = await legsLab(t);
   const w = await atWork(x);
   x.step(w.ctx);
   await w.end();
-  assert.deepEqual([x.lines(w.run.id), x.news], [[], []]);
+  assert.deepEqual(x.lines(w.run.id), []);
 });
 
 /** The first leg of a run in which one condition is false, and what became of the run. */
@@ -119,10 +118,6 @@ test('legs.go_on: each reason not to go on is a wait with one card', async (t) =
       /^“Tell Sam that I am late” waits for you after 1 min\. So far: Three of the nine/,
     );
     assert.match(card.text, /It has spent \$3\.00 of \$5\.00\./);
-    assert.deepEqual(
-      x.news.map((n) => n.kind),
-      ['waits'],
-    );
   });
   await t.test('the day has none', async (t) => {
     const { x, id } = await refused(t, (x, { ctx }) => {
@@ -406,4 +401,30 @@ test('legs.no_way_round: a run cannot give itself more', async (t) => {
   const { budgetMicro, deadlineAt, untilAt } = x.run(w.run.id);
   assert.deepEqual([budgetMicro, deadlineAt, untilAt], [before.budgetMicro, before.deadlineAt, undefined]);
   await w.end();
+});
+
+test('legs.reworded: what the owner moves into the vault leaves the lines and the card of the work', async (t) => {
+  const { x, id } = await refused(t, (x, { ctx }) => x.leg(ctx, { micro: 3 * DOLLAR }));
+  const rows = (sql: string, ...of: string[]): Record<string, unknown>[] =>
+    x.store.readTx((r) => r.prepare(sql).all(of));
+  const [m] = rows("SELECT id FROM messages WHERE role = 'owner' AND run_id = ?", id);
+  const holding = (words: string): number =>
+    rows(
+      `SELECT 1 FROM events WHERE type IN ('run.leg', 'card.created', 'card.updated') AND instr(payload, ?) > 0
+       UNION ALL SELECT 1 FROM cards WHERE instr(body, ?) > 0`,
+      ...[words, words],
+    ).length;
+  assert.ok(holding('Tell Sam') >= 3, `${holding('Tell Sam')} places`);
+  x.tx((tx) => {
+    tx.rewriteMessage(String(m?.['id']), [{ type: 'text', text: 'Now a note', inputKind: 'typed' }]);
+    x.e.signals.reworded(tx, String(m?.['id']));
+  });
+  assert.equal(holding('Tell Sam'), 0);
+  assert.deepEqual(
+    x.lines(id).map((l) => l['task']),
+    ['Now a note'],
+  );
+  // The rest of the card is as it was, and it still waits.
+  assert.match(bodyOf(x, id).text, /^“Now a note” waits for you after 1 min\. So far: Three of the nine/);
+  assert.equal(x.holds(id)[0]?.state, 'open');
 });

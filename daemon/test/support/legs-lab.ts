@@ -2,12 +2,7 @@ import type { TestContext } from 'node:test';
 import type { CardRecord, JsonObject } from '@xinu/proto';
 import { LONG_WORK } from '../../src/engine/go-on.ts';
 import { type Leg, legsOf } from '../../src/engine/legs.ts';
-import {
-  type LongWorkNews,
-  type MandateGate,
-  setLongWorkNews,
-  setMandateGate,
-} from '../../src/engine/registry.ts';
+import { type MandateGate, setMandateGate } from '../../src/engine/registry.ts';
 import {
   type LegEnd,
   LegEnded,
@@ -42,8 +37,6 @@ export interface LegsTest extends EngineTest {
   holds(runId: string): CardRecord[];
   /** A button of the one that is open. */
   tap(runId: string, action: 'go_on' | 'stop_here'): void;
-  /** What the one place that speaks was told. */
-  news: LongWorkNews[];
   /** What the standing orders say of a run; null for one with none. */
   mandate: { deadlineAt?: number; stands: ReturnType<MandateGate['stands']> } | null;
 }
@@ -55,7 +48,6 @@ export function legsOfRun(ctx: RunContext): NonNullable<RunContext['legs']> {
 }
 
 export async function legsLab(t: TestContext, more: Partial<RunPlan> = {}): Promise<LegsTest> {
-  const news: LongWorkNews[] = [];
   let x: LegsTest | null = null;
   x = (await engineStart(t, {
     wire(h) {
@@ -65,7 +57,6 @@ export async function legsLab(t: TestContext, more: Partial<RunPlan> = {}): Prom
         words: (r, id) => planner.words(r, id),
       });
       setMandateGate({ of: () => x?.mandate ?? null, stands: () => x?.mandate?.stands ?? null });
-      setLongWorkNews((_, n) => void news.push(n));
     },
     prepare: (tx) => {
       enrol(tx, newSigner(DEVICE), { at: 0 });
@@ -78,7 +69,7 @@ export async function legsLab(t: TestContext, more: Partial<RunPlan> = {}): Prom
     ['month', 1000],
   ] as const)
     y.limit(key, dollars);
-  Object.assign(y, { news, mandate: null });
+  Object.assign(y, { mandate: null });
   y.step = (ctx, argsDigest = `d${++made}`, status = 'done') => {
     const s = ctx.beginStep({ kind: 'tool', tool: 'x', operation: 'y', argsDigest });
     ctx.endStep(s.id, { status });

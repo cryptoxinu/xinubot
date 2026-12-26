@@ -265,6 +265,8 @@ export interface EngineSignals {
   nextLeg(t: Tx, runId: string): number;
   /** In the transaction in which the owner answers the card with which long work waits. `by`: their device. */
   answerHold(t: Tx, card: CardRecord, action: 'go_on' | 'stop_here', by: string): void;
+  /** In the transaction that changes what a stored message says: long work is named by its first words. */
+  reworded(t: Tx, messageId: string): void;
 }
 
 /** A run that another one begins. Everything in it is written by code; no argument of a tool can name any of it. */

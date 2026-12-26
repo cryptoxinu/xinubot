@@ -1,4 +1,4 @@
-import type { CardRecord, Labels, NoticeAction, NoticeCard } from '@xinu/proto';
+import type { CardRecord, Json, Labels, NoticeAction, NoticeCard } from '@xinu/proto';
 import { ceilingOf } from '../policy/signed-items.ts';
 import { type Tx, openOf } from '../store/index.ts';
 import { LIMIT_WORDS, type Refused, dollars, runLimit } from './budget.ts';
@@ -8,7 +8,7 @@ import { putNotice } from './health.ts';
 import { closeLeg, legsOf, openLeg, presentLeg, worstLeg } from './legs.ts';
 import { legOf } from './limits.ts';
 import { wasStopped } from './links.ts';
-import { longWorkNews, mandateGate } from './registry.ts';
+import { mandateGate } from './registry.ts';
 import { findRun, isPaused, readRun } from './rows.ts';
 import type { End } from './run-end.ts';
 import { pushInput, storedInputs, writeInputs } from './run-states.ts';
@@ -29,6 +29,8 @@ export const LONGEST_MS = 24 * HOUR_MS;
 /** The code of the one card with which it waits. */
 export const LONG_WORK = 'long_work_waits';
 const TASK_CHARS = 60;
+/** What follows the name of the work on its card. */
+const WAITS = '” waits for you after ';
 const DOLLAR = 1_000_000;
 
 /** When its time is over. The time that it waits for the owner does not count, unless they named the hour. */
@@ -181,7 +183,6 @@ export function endLegs(e: Engine, t: Tx, was: Run, ended: Run): void {
   const isStopped = wasStopped({ state: ended.state, reason: ended.stateReason });
   const isDone = ended.state === 'succeeded' || ended.state === 'nothing_to_do';
   tellLeg(e, t, was, isDone ? 'The work is over.' : isStopped ? 'Stopped.' : 'It ended before it was done.');
-  if (!isStopped) longWorkNews()?.(t, { kind: 'ended', runId: was.id, threadId: was.threadId });
 }
 
 // -- Waiting for the owner
@@ -230,7 +231,7 @@ export function showHold(e: Engine, t: Tx, run: Run, why: HoldReason): string | 
   const line = lastLine(t, run);
   const raise = no === null ? undefined : raised(t, run, no);
   const text = [
-    `“${taskWords(e, t, run)}” waits for you after ${time(e.clock.now() - began)}.`,
+    `“${taskWords(e, t, run)}${WAITS}${time(e.clock.now() - began)}.`,
     ...(line === null ? [] : [`So far: ${line}`]),
     `It has spent ${dollars(settled(t, ofTree(run.id)))} of ${dollars(runLimit(t, run))}.`,
     why === 'budget'
@@ -242,13 +243,46 @@ export function showHold(e: Engine, t: Tx, run: Run, why: HoldReason): string | 
   const goes: NoticeAction[] =
     why === 'deadline' || why === 'no_progress' ? ['go_on'] : raise === undefined ? [] : ['raise'];
   const labels = t.prepare('SELECT labels FROM threads WHERE id = ?').get([run.threadId])?.['labels'];
-  const id = putNotice(t, {
+  return putNotice(t, {
     ...{ code: LONG_WORK, text, actions: [...goes, 'stop_here'], threadId: run.threadId, runId: run.id },
     labels: JSON.parse(String(labels)) as Labels,
     ...(raise === undefined ? {} : { raise }),
   });
-  if (id !== null) longWorkNews()?.(t, { kind: 'waits', runId: run.id, threadId: run.threadId, cardId: id });
-  return id;
+}
+
+/**
+ * A message of this run says something else now, as when the owner has put it into the vault. Its first words are the name
+ * of the work, so they change in every line and card that has them, and in the events that told of those.
+ */
+export function reworded(e: Engine, t: Tx, messageId: string): void {
+  const runId = t.prepare('SELECT run_id FROM messages WHERE id = ?').get([messageId])?.['run_id'];
+  const run = typeof runId === 'string' ? findRun(t, runId) : null;
+  if (run?.leg === undefined) return;
+  const task = taskWords(e, t, run);
+  const isObject = (v: Json | undefined): v is Record<string, Json> =>
+    typeof v === 'object' && v !== null && !Array.isArray(v);
+  t.rewriteEvents(run.id, (p) =>
+    isObject(p) && p['runId'] === run.id && 'leg' in p && 'task' in p ? { ...p, task } : p,
+  );
+  const named = (text: string): string => {
+    const at = text.lastIndexOf(WAITS);
+    return at === -1 ? `“${task}” waits for you.` : `“${task}${text.slice(at)}`;
+  };
+  const cards = t
+    .prepare("SELECT id, body FROM cards WHERE run_id = ? AND json_extract(body, '$.code') = ?")
+    .all([run.id, LONG_WORK]);
+  for (const c of cards) {
+    const id = String(c['id']);
+    t.rewriteEvents(id, (p) => {
+      const card = isObject(p) ? p['card'] : undefined;
+      if (!isObject(p) || !isObject(card) || card['id'] !== id) return p;
+      const { body } = card;
+      if (!isObject(body) || typeof body['text'] !== 'string') return p;
+      return { ...p, card: { ...card, body: { ...body, text: named(body['text']) } } };
+    });
+    const body = JSON.parse(String(c['body'])) as NoticeCard;
+    t.updateCard(id, { body: { ...body, text: named(body.text) } });
+  }
 }
 
 /** After the owner's word: as much time again as long work has, and no hour named before counts any more. */
