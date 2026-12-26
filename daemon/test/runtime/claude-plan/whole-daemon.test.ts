@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 import { copyFileSync, rmSync } from 'node:fs';
 import { test } from 'node:test';
 import type { ApprovalCard, Json } from '@xinu/proto';
-import { sha256Hex } from '@xinu/proto/signing';
 import { dataDir } from '../../../src/store/datadir.ts';
 import type { SdkMessage } from '../../../src/runtime/claude-plan/transport.ts';
 import type { Tool } from '../../../src/tools/types.ts';
