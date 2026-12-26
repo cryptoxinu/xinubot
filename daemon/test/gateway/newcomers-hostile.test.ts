@@ -81,8 +81,7 @@ test('newcomer.what_waits: an app hears which OK would be refused, and a new dev
   });
   await assert.rejects(phone.answer(cardOf(p, stranger), ACK), {
     ...BLOCKED,
-    message: why,
-    details: { reason: 'not_yours_yet' },
+    message: new RegExp(`"message":"${why}".*"reason":"not_yours_yet"`),
   });
   await stranger.sync();
   await own.answer(cardOf(p, stranger), ACK);
