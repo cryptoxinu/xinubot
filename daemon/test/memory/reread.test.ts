@@ -116,6 +116,22 @@ test('digest.whole: a second reading takes all that is due, the oldest first, an
   }
 });
 
+test('digest.elsewhere: a second reading keeps nothing of the words that another part has taken', async (t) => {
+  const s = captureLab(t);
+  const chat = s.chat();
+  const words = 'We will meet Tomas Reyl at the pier';
+  const taken = await s.say(chat, words);
+  await s.say(chat, 'My boat is called Pipit');
+  s.taken.set(taken.messageId, [{ start: 0, end: words.length }]);
+  s.clock.set(STILL);
+  s.writer = () => [
+    item({ subject: 'Tomas Reyl', predicate: 'meeting', value: 'at the pier', span: words }),
+    skiff,
+  ];
+  await s.capture.session(chat);
+  assert.deepEqual([inForce(s), s.capture.unfinished()], [['boat | Pipit'], []]);
+});
+
 test('capture.whole: all of a long message is read, and what was pasted in it takes the room of nothing', async (t) => {
   const boat = 'My boat is called Pipit.';
   const vet = 'My vet is Dr Moss.';
