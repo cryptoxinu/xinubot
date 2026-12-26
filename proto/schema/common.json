@@ -244,7 +244,11 @@
         "spaces": { "type": "array", "items": { "$ref": "#/$defs/Slug" }, "maxItems": 64 },
         "private": { "type": "boolean" },
         "untrusted": { "type": "boolean" },
-        "privateSources": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 1000 }
+        "privateSources": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 1000 },
+        "ownFiles": {
+          "description": "Everything `untrusted` in it was read in folders that the owner opened, or came out of commands of the bot without a network (R-535). Missing: something came from outside.",
+          "type": "boolean"
+        }
       }
     },
     "Attachment": {

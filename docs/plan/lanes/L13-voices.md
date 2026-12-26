@@ -362,6 +362,7 @@ Also kept: SEC-037 (rules 13, 26, 44), SEC-100 (rule 11), SEC-030 to SEC-034 and
 |---|---|
 | Formats of an exported file of samples | Plain text with one message per block, mbox, and JSON lines with `text`, `at`, `conversation`, `reply`; anything else answers `invalid_argument` |
 | Split between `edited` and `rewritten`; the share under which a sent draft is offered as an exemplar | 0.5 of the characters; 0.1 |
+| "Forget" for a person, and the Sent folder (L13b, from the audit of L42b) | The next import of the Sent folder must not make a person known again whom the owner had forgotten: what proves it is older than the "Forget" and no longer counts. Only a mail that the owner sends after it, or their word, does |
 | Language detection | A permissively licensed local library; under 20 letters, or unsure, the next source of rule 41 decides |
 | Length band, exemplar count and sizes, held-out share | Rule 6, LN-08 and rule 18; tuned only with the style suite green |
 | Thread excerpt; output cap | 1,500 tokens, newest kept; twice the length target and at most 800 tokens |

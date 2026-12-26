@@ -17,7 +17,10 @@ final class SetUpModel {
   /// Until a bot answered for the first time the page opens by itself.
   var isUnfinished: Bool { rows.contains { $0.name == .ask && $0.state != .done } }
   /// The steps up to the first answer. The last of them waits for the others, and is one of them all the same.
-  var left: Int { rows.count { $0.state == .next || ($0.name == .ask && $0.state != .done) } }
+  var left: Int {
+    let steps = rows.prefix { $0.name != .ask }.count { $0.state == .next }
+    return isUnfinished ? steps + 1 : steps
+  }
   /// The Mac itself is not ready, so nothing that is written would be answered.
   var isBlocked: Bool { rows.contains { $0.name == .host && $0.state != .done } }
   func isDone(_ name: SetupRow.Name) -> Bool {
@@ -39,6 +42,8 @@ struct SetUpWords {
       case .limits: ("What it may cost", "dollarsign.circle")
       case .modelKey: ("Who thinks for your bots", "brain")
       case .ask: ("Your first question", "bubble.left")
+      case .access: ("What bots may do", "hand.raised")
+      case .permissions: ("Permissions on your Mac", "lock.shield")
       case .backup: ("A backup", "externaldrive")
       case .accounts: ("Your accounts", "person.crop.circle")
       case .voices: ("How you write", "text.quote")

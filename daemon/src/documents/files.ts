@@ -4,9 +4,9 @@ import { type FileHandle, open, rm } from 'node:fs/promises';
 import { relative } from 'node:path';
 import { XinuError } from '../errors.ts';
 import type { Labels, Origin } from '@xinu/proto';
-import { lookAt } from '../tools/files/outside.ts';
-import { type FileParts, type Known, knownOf, nameOf } from '../tools/files/parts.ts';
+import { type FileParts, type Known, knownAt, nameOf } from '../tools/files/parts.ts';
 import { isDigest } from '../tools/files/read.ts';
+import { lookAt } from '../tools/files/reading.ts';
 import type { Resolved } from '../tools/paths/guard.ts';
 import { openReal } from '../tools/paths/open.ts';
 import type { ToolContext } from '../tools/types.ts';
@@ -23,7 +23,7 @@ export interface Reference {
   folder?: string;
 }
 export interface DocFile extends Source {
-  knownOf: (tag: string) => Known;
+  knownOf: (tag: string) => Promise<Known>;
   /** Null for a file that the owner has shown once: nothing of it is kept. */
   reference: (tag: string) => Reference | null;
 }
@@ -104,7 +104,7 @@ export async function docFile(p: FileParts, path: string, ctx: ToolContext): Pro
   return {
     name,
     copy: (to) => copyReal(at.real, name, to),
-    knownOf: (tag) => knownOf(p, at, tag, ctx.runId),
+    knownOf: (tag) => knownAt(p, at, tag, ctx.runId),
     reference: (tag) => referenceOf(p, at, tag, ctx),
   };
 }
@@ -126,7 +126,7 @@ export function keptFile(
   return {
     name,
     copy: (to) => copied(ctx.blobs.open(digest), to, LIMITS.sentBytes),
-    knownOf: () => known,
+    knownOf: () => Promise.resolve(known),
     reference: () => ({ place: `blob:${digest}`, ...privately(p, ctx.threadId) }),
   };
 }

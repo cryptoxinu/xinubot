@@ -488,6 +488,20 @@ import XinuVerify
     }
     await setUp.read(from: workspace)
     #expect(setUp.next?.name == .ask)
+    #expect(setUp.left == 1, "what comes after the first answer is not counted")
+
+    // After it, one thing at a time, and each has a name and a button of its own.
+    await demo.daemon.set { $0.hasAsked = true }
+    await setUp.read(from: workspace)
+    #expect(!setUp.isUnfinished && setUp.next?.name == .access)
+    #expect(SetUpWords(try #require(setUp.next)).title == "What bots may do")
+    await demo.daemon.set { $0.choices["full_access"] = .string("ask_first") }
+    await setUp.read(from: workspace)
+    #expect(setUp.next?.name == .permissions)
+    #expect(SetUpWords(try #require(setUp.next)).title == "Permissions on your Mac")
+    await demo.daemon.set { $0.hasPermissions = true }
+    await setUp.read(from: workspace)
+    #expect(setUp.next == nil)
   }
 
   /// The row "Your first question" is done with a finished answer, and the page stops opening by itself.

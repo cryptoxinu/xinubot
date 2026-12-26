@@ -165,11 +165,12 @@ export class StoredPolicy implements Policy {
   }
 }
 
-/** What the caller says of the run and of who has access is left out: the policy reads both itself. */
+/** What the caller says of the run, of who has access and of who gets it is left out: the policy reads each itself. */
 function copyOf(p: ProposedAction): ProposedAction {
   const { payload, ...rest } = p;
   if (!(payload instanceof Uint8Array)) throw new XinuError('invalid_argument', 'an action has a payload');
   delete rest.run;
   delete rest.store;
+  delete rest.audience;
   return { ...structuredClone(rest), payload: Uint8Array.from(payload) };
 }

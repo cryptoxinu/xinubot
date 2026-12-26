@@ -1,6 +1,7 @@
 import type { TestContext } from 'node:test';
 import type { Labels, Origin } from '@xinu/proto';
 import { type DocumentsOptions, documentsModule } from '../../../src/documents/module.ts';
+import type { Quarantined } from '../../../src/tools/files/outside.ts';
 import { type CoreTools, coreTools } from '../../support/core-tools.ts';
 import { NO_LABELS } from '../../support/temp-store.ts';
 import { PlainRunner } from './runner.ts';
@@ -14,11 +15,12 @@ export interface DocumentTools extends CoreTools {
 /** The file tools and those for documents as the daemon runs them, with a plain child in the place of the sandbox. */
 export async function documentTools(
   t: TestContext,
-  o: Pick<DocumentsOptions, 'search' | 'places'> = {},
+  { quarantined, ...o }: Pick<DocumentsOptions, 'search' | 'places'> & { quarantined?: Quarantined } = {},
 ): Promise<DocumentTools> {
   const runner = new PlainRunner();
   const x = await coreTools(t, {
     canary: () => Promise.resolve([]),
+    ...(quarantined === undefined ? {} : { quarantined }),
     more: (folder) => [documentsModule({ folder, sandbox: runner, ...o })],
   });
   const sent: DocumentTools['sent'] = async (bytes, { origin = 'owner', labels = NO_LABELS } = {}) => {

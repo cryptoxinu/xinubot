@@ -6927,6 +6927,60 @@ the environment of another program with the rules of the shell (LK-10). Measured
 
 Tests: `other_processes.*` (L07), again on each release of macOS (ST-34).
 
+**R-535. With full access an act on the owner's own files asks when it cannot be undone, or when it makes something run
+by itself.** Otherwise it does not ask, whatever the bot has looked at before. The audit of L42b found that a bot which had
+listed a folder asked for each change after it, and that an act which nobody could take back did not. This sharpens
+R-155, R-163 (8) and R-269 for files.
+
+1. **It can be undone** when the tool keeps what Undo needs before it changes anything: the bytes of every file, whatever
+   its kind; both places of a move; a copy of what goes to the Trash. One act keeps at most 1 GB of what goes to the
+   Trash, and all kept files together at most 2 GB. What does not fit asks (`full_access.asks.not_kept`); when the room
+   goes after that was judged, nothing is moved and the bot is told to try again. What comes back carries all that belonged
+   to it: tags, the mark of a download, times, rights, flags. An old folder comes back though a new one has its name: the
+   new one stays beside it as `name (new)`, and the notice says so. A file is not put in the place of a new file.
+2. **It runs by itself** when something starts the file and nobody has to: a git hook, an editor task, a `.command`, a
+   login item and their like. It always asks (`full_access.asks.starts`), with full access or without (R-580), and so does
+   with full access what cannot be undone: no permission
+   that was given before answers for it, and none can be given on its card. A script, a Makefile and a package.json, which
+   somebody has to start, do not ask, and the sheet says so under accepted risk 25. A pipeline that a service runs after a
+   push (`.github/workflows` and its like) counts as a script. **A link counts as a file does**, by its own name and by what
+   it leads to, and so does the name of a link that a bot writes through. **A move into such a place asks also when the
+   file comes out of another one**; free is a rename in the same folder that keeps the kind. A project takes its own `.git`
+   along. A folder named like `shop.app` is a package when it is built like one.
+3. **Moves and the Trash count together:** 20 things in one act, 100 in the owner's day, all that lies in a folder counted.
+   A file that a bot takes into its workspace is a copy, and the original stays. Before a workspace is cleaned, a file in it
+   that is the owner's only copy goes to the Trash, with a notice; if that fails, the workspace stays. That it is safe
+   elsewhere is known by its bytes, and not by the name that it had. **A folder that the owner opened by itself stays where
+   it is**, so what it lies in is neither moved nor put into the Trash.
+4. **What the bot read.** Text from the folders that the owner opened, and the output of its own command that had no
+   network and ran in its workspace, does not count as text from outside **for an act on files in those folders**
+   (`Labels.ownFiles`). It goes on counting as private and from outside for sending, the network, memory, settings,
+   other bots and money. A file that came from outside stays text from outside for everything: it bears
+   `com.apple.quarantine`, lies in Downloads, was an attachment, or a bot saved it out of the web or a mail. That goes with it when a bot moves it,
+   to another disk too, and holds when the owner closes the folder and opens it again.
+5. **After text from outside** a file that something or somebody runs asks, and so does a move that makes one of a file from
+   outside, whether or not the bot has read it. A plain document, a move and the Trash do not.
+
+Tests: `access.day_a`, `kept.*`, `tools/full-access`, `kinds.*`.
+
+**R-536. "Ask first" is a word that holds.** The same audit found a tap that did not reach every bot.
+
+1. A stored "Ask first", and a choice whose signature has ended, hold each bot at `ask` in every mode. No choice at all
+   leaves the mode as it is.
+2. **One tap means all.** "Ask first" for every bot writes "Ask first" for each bot with an own "on", in the same change.
+3. **Full access holds only when each run above has it as well.** A bot that asks first gets nothing by handing its work on.
+4. **It goes with the bot.** When a bot is removed, full access by its own choice becomes "Ask first" for its name, and an
+   own "Ask first" stays. The next bot of that name asks first until the owner chooses, whatever every bot has. Nobody can
+   choose for a bot that is not there.
+5. **One choice, one sheet.** `full_access` and `send.<kind>` stand in a change by themselves; the daemon refuses a change
+   that mixes them with other rules, and the app gives the title "Turn on full access" to a pure one alone.
+6. **Every setting that can be signed has a sentence of its own,** from code. One without is refused, and a test fails.
+7. "Ask first" and "show" need no signature, and Xinu Host hears of them as of every closing (CHANGES 575). An old signed
+   "on" that somebody puts back turns nothing on, and a word that is missing from the database still stands.
+8. Addresses are compared without regard to capitals.
+
+Tests: `access.held`, `.above`, `.one_tap`, `.one_choice`, `.words`, `.of_a_bot`, `policy_closed.access`, `last_word.table`.
+
 **R-537. A state is of now only with the word of the house for it.** The audit of L92i found three ways in which
 "Locked" stood on a screen while the door was open: an answer that came late, a link that broke for a moment, and a
 lock that said yes and did nothing. Each was right in the order in which it arrived. Settled:
@@ -7243,3 +7297,14 @@ L42e builds and measures it; every lane holds it.
    such words: it cannot stop a bot either.
 
 Tests: `told.*` (L42e), `sites.owner_named` (L89d), `watch.owner_named` (L19a), `support.as_owner` (L46b).
+
+**R-580. A file that something starts by itself asks every time, with full access or without.** The audit of L42b saw
+that a permission for a folder let a bot write a git hook or a `.command` there, and nobody was asked.
+
+1. What counts is the list of R-535, point 2: git hooks, editor tasks, `.command`, launch agents, the start files of a
+   shell and their like, and a script of somebody else that is put into a folder.
+2. No permission for the folder covers it, old or new, for the task or for good, and neither does the mode
+   `run_everything`. Only the owner's signed yes to that one change does. Its card offers "once", "never" and "deny".
+3. A script that somebody has to start stays as it is (accepted risk 25).
+
+Test: `access.each_time`.

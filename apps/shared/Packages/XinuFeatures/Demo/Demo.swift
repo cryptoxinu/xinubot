@@ -177,6 +177,12 @@
       case .card(let kind): await DemoTalks(daemon).show(kind, all: false)
       case .cards(let kind): await DemoTalks(daemon).show(kind, all: true)
       }
+      await daemon.turn {
+        $0.wordsOfChange = { settings in
+          let isFull = settings.contains { $0.key.hasSuffix("full_access") && $0.value != .null }
+          return isFull ? Samples.access : settings.map(\.key).joined(separator: "\n")
+        }
+      }
       let isNew = [.fresh, .new].contains(scenario)
       await daemon.set { $0 = isNew ? .fresh : Self.settings }
       if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
