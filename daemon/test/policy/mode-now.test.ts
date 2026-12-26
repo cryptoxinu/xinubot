@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { onPolicyConfirm } from '../../src/policy/registries.ts';
+import type { CardContent } from '../../src/store/index.ts';
+import { digest, question } from '../support/cards.ts';
 import { rest } from '../support/engine-start.ts';
 import { changesStart, confirm, itemOf, setting, stage, waiting } from '../support/policy-changes.ts';
 import { other, ruleIds, write } from '../support/policy-table.ts';
 import { reasonOf, settled } from '../support/race.ts';
+import { sample } from '../support/routes.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
 
 const MODE = 'primary.mode';
 const HOST = 'mac_approval_on_host';
@@ -73,21 +77,17 @@ test('policy.device_gone: an answer from a removed device counts as its word', a
   const { p, devices } = await changesStart(t);
   p.item('bot_permission', MODE, 'run_everything');
   const lost = p.device('The lost phone');
-  const answered = async (kind: string, n: number) => {
+  const answered = async (card: CardContent) => {
     const w = await p.atWork({ mode: 'run_everything' });
-    p.tx((x) =>
-      x
-        .prepare(
-          `INSERT INTO cards (id, thread_id, run_id, kind, state, body, created_by, labels, resolved_by, resolved_at, created_at)
-           VALUES (?, ?, ?, ?, 'resolved', '{}', 'bot', '{}', ?, 0, 0)`,
-        )
-        .run([`crd_${String(n).padStart(26, '0')}`, w.run.threadId, w.run.id, kind, lost.deviceId]),
-    );
-    assert.equal((await p.judge(w.ctx, other())).answer, 'allow', kind);
+    const of = { threadId: w.run.threadId, runId: w.run.id, createdBy: 'engine', labels: NO_LABELS } as const;
+    const id = p.tx((x) => x.putCard({ ...of, ...card }));
+    p.tx((x) => x.updateCard(id, { state: 'resolved', resolvedBy: lost.deviceId }));
+    assert.equal((await p.judge(w.ctx, other())).answer, 'allow', card.kind);
     return w;
   };
+  const draft: CardContent = { kind: 'draft', body: sample('DraftCard') };
   // What it did to a card that asks nothing steers nothing.
-  const all = [await answered('question', 1), await answered('draft', 2), await answered('digest', 3)];
+  const all = [await answered(question()), await answered(draft), await answered(digest())];
   devices.revoke(lost.deviceId);
   assert.deepEqual(await Promise.all(all.map(async (w) => (await p.judge(w.ctx, other())).answer)), [
     'ask',

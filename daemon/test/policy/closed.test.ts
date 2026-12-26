@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import type { Json } from '@xinu/proto';
+import { type TestContext, test } from 'node:test';
+import type { Json, Mode } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { digestOf } from '../../src/access/manifest.ts';
 import { choiceOf } from '../../src/policy/access.ts';
@@ -112,28 +112,41 @@ function lateKey(p: PolicyTest, memory: HostMemory) {
   };
 }
 
-test('policy_closed.late_key: what a bot had by a key that was not known yet goes with the bot', async (t) => {
-  const { memory, wire, meets } = hostBeside();
+// Xinu Host learns the key before it hears that the bot is gone, or after it. What was signed for the bot is gone either
+// way; only of a rule that it took once does it know that one is missing.
+const LATE_KEYS = [
+  { hears: 'after', mode: 'read_only' },
+  { hears: 'before', mode: 'ask' },
+] as const;
+for (const { hears, mode } of LATE_KEYS)
+  test(`policy_closed.late_key: what a bot had by a key that was not known yet goes with the bot, heard of ${hears} the key`, (t) =>
+    lateKeyOfBot(t, hears, mode));
+
+async function lateKeyOfBot(t: TestContext, hears: 'before' | 'after', mode: Mode): Promise<void> {
+  const { memory, wire, meets, mac } = hostBeside();
   const b = await botsStart(t, wire);
   const { restart } = await meets(b);
   await b.made('ada');
   const { learns, byIt } = lateKey(b, memory);
   await byIt('bot_permission', 'ada.mode', 'run_everything');
   const old = rowsOf(b);
+  mac.down = hears === 'after';
   const { changeId } = await b.route<{ changeId: string }>('DELETE /bots/{slug}', {
     ...{ params: { slug: 'ada' }, body: { keepKnowledge: false, clientOpId: 'op' } },
   });
+  await rest();
+  mac.down = false;
   learns();
   await restart();
   assert.deepEqual(pendingRows(b), [], 'what was refused has its answer now');
   await b.route('POST /home/revert', { body: { commit: changeId, clientOpId: 'op' } });
   await restart(putBack(old));
-  assert.deepEqual([rightsOf(b, 'ada').mode, rightsOf(b, 'ada').spaces], ['read_only', []]);
+  assert.deepEqual([rightsOf(b, 'ada').mode, rightsOf(b, 'ada').spaces], [mode, []]);
   // What the owner signs from now on counts, by either phone.
   await b.right('ada.spaces', ['work']);
   await b.right('ada.mode', 'run_everything');
   assert.deepEqual([rightsOf(b, 'ada').mode, rightsOf(b, 'ada').spaces], ['run_everything', ['work']]);
-});
+}
 
 test('policy_closed.late_key: a space stays on this Mac although it was opened by a key that was not known yet', async (t) => {
   const { wire, meets, memory } = hostBeside();
