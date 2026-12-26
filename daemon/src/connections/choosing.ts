@@ -53,7 +53,7 @@ export class Choosing {
     }
     if (claim.kind !== 'another') throw new XinuError('conflict', 'there is nothing to choose any more');
     if (choice === 'keep') {
-      await this.#attempts.giveBack(attempt.root, x);
+      await this.#attempts.cameToNothing(attempt, x);
       return { status: 'connected' };
     }
     const made = this.#p.store().tx((t) => {

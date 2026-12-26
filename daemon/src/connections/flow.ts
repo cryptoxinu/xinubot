@@ -214,8 +214,10 @@ export class Flow {
       try {
         return await this.#choosing.chosen(attempt, pending, q.choice, by);
       } catch (e) {
-        await this.attempts.giveBack(attempt.root, pending);
+        await this.attempts.cameToNothing(attempt, pending);
         throw this.#failed(root.id, attempt, e);
+      } finally {
+        this.attempts.over(attempt);
       }
     }
     const attempt = this.attempts.of(root.id);
@@ -253,6 +255,8 @@ export class Flow {
     } catch (e) {
       this.attempts.drop(attempt);
       throw this.#failed(root.id, attempt, e);
+    } finally {
+      this.attempts.over(attempt);
     }
   }
 
@@ -330,6 +334,8 @@ export class Flow {
           .catch((x: unknown) => this.#p.log().error('connections.entered', x, { account: root.id }));
       const refused = met === 'expired' || met === 'revoked' || met === 'client_not_accepted';
       throw this.#failed(root.id, attempt, refused ? new ConnectionError('key_rejected') : e);
+    } finally {
+      this.attempts.over(attempt);
     }
   }
 
@@ -394,7 +400,7 @@ export class Flow {
       if (claim.kind !== 'clear') return this.attempts.ask(attempt, passed, claim);
       return await this.taking.take(attempt, passed);
     } catch (e) {
-      await this.attempts.giveBack(attempt.root, {
+      await this.attempts.cameToNothing(attempt, {
         ...{ slot, key },
         ...(registration === undefined ? {} : { registration }),
       });
