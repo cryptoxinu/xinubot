@@ -130,6 +130,14 @@ test('disclosure.table', async (t) => {
     // Nobody counts what a server is told, so it has no number that would promise it.
     const number = { code: 'invalid_argument', message: /has no number/ };
     await assert.rejects(edit({ pendingId, add: [{ ...mine, perDay: 7 }] }), number);
+    // Nor may a device sign one with it, for the bot alone or for this run.
+    for (const grant of [{ maxUses: 1 }, { perDay: 1 }])
+      for (const choice of ['always', 'task'] as const)
+        assert.throws(
+          () => p.decide(action?.id ?? '', choice, { grant }),
+          { code: 'approval_mismatch', message: /what a server may be told/ },
+          `${choice} ${JSON.stringify(grant)}`,
+        );
     p.decide(action?.id ?? '', 'always');
     // Another tool of the same server that only reads is not asked for again. One that acts is.
     const again = await p.propose(w.ctx, reads('mcp:tickets:list'));

@@ -334,6 +334,16 @@ export class StoredGrants implements Grants {
 }
 
 const idOf = (row: Row): string => String(row['id']);
+/** The one that has taken the place of this grant by a new signature. A device that ends the old one may not know of it yet. */
+export function renewedSince(r: Reader, id: string): string {
+  const row = r
+    .prepare(
+      `SELECT g.id FROM grants old JOIN grants g ON g.line = ifnull(old.line, old.id) AND g.state <> 'revoked'
+       WHERE old.id = ? AND old.state = 'revoked' AND old.state_reason = 'renewed'`,
+    )
+    .get([id]);
+  return row === undefined ? id : idOf(row);
+}
 const stateOf = (r: Reader, id: string): string => {
   const row = r.prepare('SELECT state FROM grants WHERE id = ?').get([id]);
   if (row === undefined) throw new XinuError('not_found', 'no such grant');

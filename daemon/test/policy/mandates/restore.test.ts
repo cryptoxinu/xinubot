@@ -7,11 +7,13 @@ import { type TestContext, test } from 'node:test';
 import type { GrantBody } from '@xinu/proto';
 import { epochOf } from '../../../src/engine/rows.ts';
 import { mint, putGrant } from '../../../src/policy/minting.ts';
+import { purgeOwn } from '../../../src/store/purge.ts';
 import type { PortMap } from '../../../src/host.ts';
 import type { StoppedThing } from '../../../src/policy/mandates/restored.ts';
 import { NOBODY } from '../../support/fake-ledger.ts';
 import { DAY, type MandateLab, LEE, SAM, mandateLab, reserve, spend } from '../../support/mandate-lab.ts';
 import { newNonce } from '../../support/signer.ts';
+import { NO_LABELS } from '../../support/temp-store.ts';
 
 const DOLLAR = 1_000_000;
 const TABLES = ['mandates', 'grants', 'actions', 'usage', 'reservations', 'periods'];
@@ -201,4 +203,76 @@ test('migrate.adopt: put away, it is not offered again; of a bot that is gone it
   refresh(lab);
   assert.deepEqual([(await lab.all()).waiting.length, p.cards('mandate').length], [0, 1]);
   assert.equal((await lab.all()).mandates.length, 0);
+});
+
+test('migrate.adopt: what was put away on an old card stays away, and a purge of that card holds up nothing', async (t) => {
+  const lab = await mandateLab(t);
+  const { p } = lab;
+  const away = oldGrant(lab, 'th-1', {}, 0);
+  const card = p.newId('crd');
+  p.tx((tx) => {
+    const row = tx.prepare('SELECT body FROM grants WHERE id = ?').get([away]);
+    const grants = [{ replaces: away, body: JSON.parse(String(row?.['body'])) as GrantBody }];
+    tx.putCard({
+      ...{ id: card, kind: 'grant_renewal', threadId: p.thread(), createdBy: 'engine', labels: NO_LABELS },
+      body: { grants, dueAt: 1 },
+    });
+    // As `POST /cards/{id}/answer` leaves a card that the owner puts away.
+    tx.updateCard(card, { state: 'resolved', resolvedBy: p.phone.deviceId });
+  });
+  refresh(lab);
+  assert.equal((await lab.all()).waiting.length, 0, 'the owner has put it away');
+  p.tx((tx) => purgeOwn(tx, 'cards', [card], 'tmb_01JZ0000000000000000000001'));
+  oldGrant(lab, 'th-2', {}, 0);
+  p.tx((tx) => (lab.m as unknown as { upkeep(t: unknown): void }).upkeep(tx));
+  const [offer, ...others] = (await lab.all()).waiting;
+  assert.ok(offer !== undefined && others.length === 0);
+  assert.match(JSON.stringify(offer.terms), /"th-2"/);
+});
+
+test('mandate.renewal: what the owner takes away stays away, whichever of two devices comes first', async (t) => {
+  const lab = await mandateLab(t);
+  const { p } = lab;
+  let ops = 0;
+  const revoke = (id: string) =>
+    p.route('POST /grants/{id}/revoke', { params: { id }, body: { clientOpId: `revoke-${++ops}-000000` } });
+  const inForce = () =>
+    p.read((r) => r.prepare("SELECT count(*) AS n FROM grants WHERE state = 'in_force'").get())?.['n'];
+  /** Runs `fn` in a daemon that dies each time before it draws the sheets again. */
+  const undrawn = async (fn: () => Promise<unknown>): Promise<void> => {
+    const m = lab.m as unknown as { refresh?: () => void };
+    m.refresh = () => {
+      throw new Error('it died before this');
+    };
+    await fn();
+    delete m.refresh;
+  };
+
+  // One from before there were mandates: the sheet is signed, and then the other device ends what it would renew.
+  const old = oldGrant(lab, 'th-1', {}, 0);
+  refresh(lab);
+  const late = lab.sign((await lab.all()).waiting[0] ?? assert.fail());
+  await undrawn(() => revoke(old));
+  await assert.rejects(lab.confirm(late), { code: 'approval_mismatch' });
+  assert.deepEqual([inForce(), (await lab.all()).mandates.length], [0, 0]);
+
+  // A term of a mandate: its end has changed the revision, so the sheet is an old one.
+  const id = await lab.made();
+  p.clock.set(84 * DAY);
+  refresh(lab);
+  const again = (await lab.all()).waiting.find((x) => x.sheet.mandateId === id);
+  const stale = lab.sign(again ?? assert.fail());
+  const term = lab.view(id).terms[0]?.grant.grantId ?? assert.fail();
+  await undrawn(() => revoke(term));
+  await assert.rejects(lab.confirm(stale), { code: 'conflict' });
+  assert.equal(inForce(), 0);
+
+  // The other way round: the sheet comes first, and the other device still shows what it has replaced.
+  const next = oldGrant(lab, 'th-2', {}, 0);
+  refresh(lab);
+  const offers = (await lab.all()).waiting.filter((x) => x.terms.some((y) => y.replaces === next));
+  await lab.confirm(lab.sign(offers[0] ?? assert.fail()));
+  assert.equal(inForce(), 1);
+  await revoke(next);
+  assert.equal(inForce(), 0, 'what took its place ends too');
 });

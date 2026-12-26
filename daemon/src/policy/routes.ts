@@ -24,7 +24,7 @@ import { type RouteInput, mount } from '../routes.ts';
 import type { Row, Tx } from '../store/index.ts';
 import type { PolicyChanges } from './changes.ts';
 import { policyVersion } from './earlier.ts';
-import { checkGrant, readGrant } from './grants.ts';
+import { checkGrant, readGrant, renewedSince } from './grants.ts';
 import { folderPlace } from './registries.ts';
 import { hostRule, isWidening } from './host-view.ts';
 import { requireHost } from './keys.ts';
@@ -109,7 +109,7 @@ export function mountPolicy(o: RouteParts): void {
 
   mount<RouteInput<Operation>, Answer>('POST /grants/{id}/revoke', {
     handle(t, { params }) {
-      o.grants.revoke(t, params['id'] ?? '', 'owner');
+      o.grants.revoke(t, renewedSince(t, params['id'] ?? ''), 'owner');
       return ok({ grantId: params['id'] ?? '' });
     },
     after: () => o.confirmed(),

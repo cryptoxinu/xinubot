@@ -365,6 +365,16 @@ test('budget.cases', async (t) => {
     const run = x.run(w.run.id);
     assert.deepEqual([run.state, run.stateReason], ['out_of_budget', 'day.no_request']);
   });
+  await t.test('at a pace that would take ages the limit has no date', async (t) => {
+    const x = await limited(t, { month: 100_000_000 });
+    phone(x, 'UTC');
+    const w = await atWork(x);
+    spend(w.ctx, 1);
+    await w.end();
+    await x.clock.jump(DAY);
+    const month = x.e.budget.report().limits.find((l) => l.limit === 'month');
+    assert.deepEqual([month?.spentMicro, month?.leftMicro, month?.reachedOn], [1, 99_999_999, undefined]);
+  });
   await t.test('pace, credit and the sums', async (t) => {
     const x = await limited(t, { day: 1_000_000, month: 2000 });
     phone(x, 'UTC');

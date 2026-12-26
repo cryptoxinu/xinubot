@@ -131,7 +131,9 @@ function standing(
   const today = dayOf(now, zone);
   const aDay = settled(r, { ...l.money, period: { name: '', from, to: today.from } }) / PACE_DAYS;
   const { period } = l.money;
-  const at = leftMicro === 0 ? now : aDay > 0 ? dayStart(now, zone, Math.ceil(leftMicro / aDay)) : Infinity;
+  // No limit lasts for longer than a month. A day too far away is none that the calendar knows.
+  const days = leftMicro === 0 ? 0 : aDay > 0 ? Math.ceil(leftMicro / aDay) : Infinity;
+  const at = days === 0 ? now : days > DAYS_SHOWN ? Infinity : dayStart(now, zone, days);
   return {
     ...{ limit: l.name, spentMicro, heldMicro, ceilingMicro: l.ceiling, leftMicro },
     ...(l.of === undefined ? {} : { scope: l.of }),

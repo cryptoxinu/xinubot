@@ -205,7 +205,7 @@ function oldGrants(r: Reader, now: number): Omit<Due, 'mandate'>[] {
          AND (not_after > ? OR EXISTS (SELECT 1 FROM mandate_drafts d, json_each(d.draft, '$.want.due') x
                                        WHERE d.state = 'open' AND x.value = grants.id))
          AND NOT EXISTS (SELECT 1 FROM cards c, json_each(c.body, '$.grants') x
-                         WHERE c.kind = 'grant_renewal' AND c.state = 'dismissed'
+                         WHERE c.kind = 'grant_renewal' AND c.state = 'resolved' AND c.resolved_by IS NOT NULL
                            AND json_extract(x.value, '$.replaces') = grants.id)
        ORDER BY bot, space, created_at, id`,
     )

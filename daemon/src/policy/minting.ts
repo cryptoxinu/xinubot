@@ -5,7 +5,7 @@ import { XinuError } from '../errors.ts';
 import type { AuditSink } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { sameJson } from './case.ts';
-import { CLOCK_SKEW_MS, bindingOf, checkTool, grantColumns, tellGrant } from './grants.ts';
+import { CLOCK_SKEW_MS, DISCLOSE, bindingOf, checkTool, grantColumns, tellGrant } from './grants.ts';
 import { checkSigned } from './keys.ts';
 
 const MIN_NONCE = 16;
@@ -87,6 +87,9 @@ export function checkMinted(
   for (const k of ['perDay', 'sameText'] as const)
     if (minted[k] !== undefined && !(body[k] !== undefined && body[k] >= 1 && body[k] <= minted[k]))
       mismatch('a count of the term');
+  // Nobody counts what a server is told, so a number would promise what does not hold.
+  if (body.operation === DISCLOSE && (body.maxUses ?? body.perDay) !== undefined)
+    mismatch('a number for what a server may be told');
   if (Math.abs(body.issuedAt - now) > CLOCK_SKEW_MS) mismatch('the time of signing');
   if (body.nonce.length < MIN_NONCE) mismatch('its nonce');
   if (bindingOf(r, body.subject) !== body.binding)
