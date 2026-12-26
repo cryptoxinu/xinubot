@@ -17,7 +17,10 @@ const [MINUTE, DAY] = [60_000, 24 * 60 * 60_000];
 async function atNoon(t: TestContext, turns: Turn[] = [], modelClock?: FakeClock): Promise<Updating> {
   const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
   const clockOff = nextLocal(Date.now(), zone, 12, 0) - Date.now();
-  return updating(t, turns, { clockOff, ...(modelClock === undefined ? {} : { modelClock }) });
+  const u = await updating(t, turns, { clockOff, ...(modelClock === undefined ? {} : { modelClock }) });
+  // What the owner is told stands in a conversation.
+  await u.d.thread();
+  return u;
 }
 const now = (u: Updating): number => u.d.host.clock.now();
 /** Time goes on until a clock at the owner's shows this. */
@@ -41,6 +44,18 @@ async function signsForTonight(u: Updating): Promise<void> {
   await u.sign(u.d, { tonight: true });
   await until('the order', () => u.seen.ordered === u.entry.sha256);
 }
+/** The daemon hears a moment after Xinu Host has the word that it is there, and takes no other until then. */
+async function signsForNow(u: Updating): Promise<void> {
+  for (let n = 0; ; n += 1) {
+    try {
+      await u.sign();
+      return;
+    } catch (e) {
+      if (n === 100 || (e as { code?: string }).code !== 'conflict') throw e;
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
+}
 const notices = (u: Updating, code: string): string[] =>
   u.d
     .rows(
@@ -61,14 +76,15 @@ test('tonight: what the owner signs by day is put in place at night, once nothin
   assert.equal(state.from, nextLocal(now(u), d.store.readTx(ownerZone), 2, 0));
   await goesTo(u, 22);
   await looks(u);
-  await goesTo(u, 1, 58);
+  await goesTo(u, 1, 59);
   await looks(u);
   assert.deepEqual(u.asked, ['order, 0 fetched'], 'nothing is fetched before the night');
 
-  // A bot is at work when the night begins, and the update waits for it.
+  // A bot is at work when the night begins, and the update waits for it. A model that is silent for longer is given up.
+  await d.waited(40_000);
   const { runId } = await d.phone.send(thread, 'Say it.');
   await until('the first half', () => d.script.seen.length === 1);
-  await goesTo(u, 2, 1);
+  await goesTo(u, 2);
   await looks(u);
   assert.equal((await u.status()).state?.state, 'tonight');
   await modelClock.advance(1000);
@@ -115,7 +131,7 @@ test('tonight: the owner takes it back, or signs for now instead', async (t) => 
   await looks(u);
   assert.deepEqual(u.asked, ['order, 0 fetched']);
   await signsForTonight(u);
-  await u.sign();
+  await signsForNow(u);
   await u.asksToInstall();
   assert.equal(u.asked.filter((a) => a.startsWith('install')).length, 1);
   await assert.rejects(drop(), { code: 'not_found' });

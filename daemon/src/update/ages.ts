@@ -21,7 +21,7 @@ export interface Ages {
 }
 interface Authority {
   certChain: { certificates: { rawBytes: string }[] };
-  validFor: { end?: string };
+  validFor: { start: string; end?: string };
 }
 export interface Known {
   ages: Ages;
