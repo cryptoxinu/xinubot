@@ -68,6 +68,11 @@ const RESERVED = new Set([
 ]);
 // A field `local` after a dot reads like the name of a host in somebody's network, which `check:leaks` refuses.
 const QUOTED = new Set(['local']);
+/** `foo.Type` is the type of a type in Swift, so no type of ours may have such a name. */
+const OF_SWIFT = new Set(['Type', 'Protocol', 'Self']);
+/** The enum of a field, by the name of the field. */
+const enumOfField = (json: string): string =>
+  OF_SWIFT.has(pascal(json)) ? `${pascal(json)}Name` : pascal(json);
 const id = (name: string): string => (RESERVED.has(name) || QUOTED.has(name) ? `\`${name}\`` : name);
 const caseName = (value: string): string => id(camel(value));
 const quote = (s: string): string => JSON.stringify(s);
@@ -133,7 +138,7 @@ function fieldsOf(n: Node): Field[] {
   return Object.entries(n.properties ?? {}).map(([json, p]) => ({
     json,
     name: id(json),
-    type: typeOf(p, pascal(json)),
+    type: typeOf(p, enumOfField(json)),
     required: n.required?.includes(json) === true,
     node: p,
   }));
@@ -196,7 +201,7 @@ function struct(name: string, n: Node, closed: boolean): string {
   });
   const nested = fields.flatMap((f) => {
     const values = enumOf(f.node);
-    return values === undefined ? [] : [`\n${stringEnum(pascal(f.json), values, closed, '', '  ')}`];
+    return values === undefined ? [] : [`\n${stringEnum(enumOfField(f.json), values, closed, '', '  ')}`];
   });
   const choice = n['x-exactlyOne'];
   const custom = closed || choice !== undefined || fields.some((f) => f.node.const !== undefined);
