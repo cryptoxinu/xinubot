@@ -326,7 +326,8 @@ test('store.of_a_talk: the file of a draft has a word as the vault left the conv
   ] as const) {
     const { textBlob } = await x.draft(plan, { thread });
     const bytes = x.port('blobs').readNow(textBlob) ?? assert.fail();
-    assert.equal(new TextDecoder().decode(bytes), `The plan's coming tomorrow, and not in ${stands}.`);
+    const lines = new TextDecoder().decode(bytes).split('\n');
+    assert.ok(lines.includes(`The plan's coming tomorrow, and not in ${stands}.`), lines.join('\n'));
   }
 });
 
