@@ -148,6 +148,7 @@ private final class HeldClock: Clock {
       "issuer_changed",
       "Google changed where it signs people in. Xinu Bot stopped until you have looked."
     ),
+    ("not_available", "Google is not available right now. Nothing was changed."),
     ("server_unreachable", "Google has not answered since 9:12. Xinu Bot keeps trying."),
     ("turned_away", "Google has let nobody in since 9:12. Xinu Bot keeps trying."),
     ("key_missing", "Google needs a key."),
@@ -188,6 +189,10 @@ private final class HeldClock: Clock {
       Words.reason("server_unreachable", about) == "Lists does not answer. Try it again later.")
     #expect(
       Words.reason("turned_away", about) == "Lists lets nobody in for now. Try it again later.")
+    // It signs people in elsewhere now, and nothing of the owner went there.
+    #expect(
+      Words.reason("issuer_changed", about)
+        == "Lists is not available right now. Nothing was changed.")
   }
 
   @Test func aKeyThatWorksStaysAndSeveralValuesArePlural() {
@@ -548,8 +553,7 @@ private final class HeldClock: Clock {
     let scene = try await ConnectionsScene()
     let flow = ConnectionFlow(
       .service("google"), for: "work", model: scene.model, stage: scene.stage, ports: [0])
-    flow.missed()
-    #expect(flow.page == .service("google"))
+    #expect(flow.missing == nil)
     #expect(flow.spaces == ["work", "personal"])
     #expect(await scene.asked("/accounts").isEmpty)
     await flow.connect(to: flow.spaces[0])
@@ -568,8 +572,29 @@ private final class HeldClock: Clock {
   @Test func anOfferOfAServiceThatIsGoneSaysSo() async throws {
     let scene = try await ConnectionsScene()
     let flow = scene.flow(.service("not_there"))
-    flow.missed()
-    #expect(flow.page == .said(Words.notOffered))
+    #expect(flow.missing == Words.notOffered)
+  }
+
+  /// A phone that a notice has woken may have no way to the Mac yet. Its first reading fails, and the next one does not.
+  @Test func anOfferWhoseListCameLateHasItsChoices() async throws {
+    let scene = try await ConnectionsScene()
+    let model = ConnectionsModel(host: scene.workspace)
+    let flow = ConnectionFlow(
+      .service("google"), for: "work", model: model, stage: scene.stage, ports: [0])
+    #expect(flow.missing == nil)
+    await scene.demo.daemon.turn {
+      $0.refusals["/accounts"] = ErrorBody(code: .conflict, message: "", retryable: false)
+    }
+    await model.load()
+    #expect(flow.missing != nil)
+    #expect(flow.missing == model.problem)
+
+    await scene.demo.daemon.turn { $0.refusals["/accounts"] = nil }
+    await model.load()
+    #expect(flow.missing == nil)
+    #expect(flow.page == .service("google"))
+    #expect(flow.service?.available == true)
+    #expect(flow.spaces == ["work", "personal"])
   }
 
   @Test func pauseIsAtOnceAndResumeIsSigned() async throws {
@@ -698,6 +723,48 @@ private final class HeldClock: Clock {
     #expect(
       scene.model.services.map(\.id)
         == ["google", "microsoft", "imap", "notes", "lists", "mcp.address"])
+  }
+
+  // MARK: Search
+
+  @Test(arguments: [
+    ("goo", ["google"]), ("GMAIL", ["google"]), ("  outlook ", ["microsoft"]),
+    // A closed one is there for whoever looks for it, by any of its names and without its accents.
+    ("harbour", ["mcp.harbour_bank"]), ("tresor", ["mcp.harbour_bank"]),
+    ("TRÉSOR", ["mcp.harbour_bank"]), ("no such thing", []),
+  ]) func aServiceIsFoundByAnyOfItsNames(words: String, ids: [String]) async throws {
+    let scene = try await ConnectionsScene()
+    #expect(scene.model.found(words).map(\.id) == ids)
+  }
+
+  @Test func withoutWordsTheListIsAsItWas() async throws {
+    let scene = try await ConnectionsScene()
+    for words in ["", "   "] {
+      #expect(scene.model.found(words).map(\.id) == scene.model.services.map(\.id))
+    }
+    #expect(!scene.model.services.contains { !$0.available })
+    #expect(scene.model.byAddress?.id == "mcp.address")
+  }
+
+  @Test func aServiceThatIsAwaySaysSoAndLeavesNothing() async throws {
+    let scene = try await ConnectionsScene()
+    for reason in ["not_available", "issuer_changed"] {
+      scene.demo.connections.turn { $0.guardReason = reason }
+      let flow = scene.flow(.service("notes"))
+      await flow.connect(to: "personal")
+      let sentence = "Notes is not available right now. Nothing was changed."
+      #expect(flow.page == .trouble(.init(sentence: sentence, act: nil)))
+      #expect(scene.model.unfinished.isEmpty)
+    }
+  }
+
+  @Test func whatWasLookedAtLongAgoIsSaidOverItsTools() async throws {
+    let scene = try await ConnectionsScene(in: .scene("connections_old"))
+    let flow = scene.flow(.detail, id: "acc_tasks")
+    await flow.lookAtTools()
+    #expect(flow.page == .tools)
+    #expect(flow.row?.checkedLongAgo == true)
+    #expect(Words.checkedLongAgo == "Checked a while ago. Please look at each tool.")
   }
 
   /// Also in the sheet that opens from a card, where nobody follows the page.

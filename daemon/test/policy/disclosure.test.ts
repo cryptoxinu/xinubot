@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Labels } from '@xinu/proto';
+import type { Labels, MandateDraft, MandateOffer } from '@xinu/proto';
+import { joinLabels } from '../../src/policy/labels.ts';
 import type { Sink } from '../../src/policy/types.ts';
 import { type Call, mcp, open, post, read, send } from '../fakes/fixture-tools.ts';
 import { sayMetric } from '../../../evals/src/say.ts';
@@ -104,6 +105,40 @@ test('disclosure.table', async (t) => {
       /"Always" means: let primary send what it has read to "the ticket server"\.$/,
     );
     assert.deepEqual([body.covers, body.grant?.tool, body.grant?.operation], [[], 'mcp:tickets', 'disclose']);
+    const [term] = body.selection?.terms ?? [];
+    assert.deepEqual(
+      [term?.grant.tool, term?.grant.operation, term?.switches],
+      ['mcp:tickets', 'disclose', []],
+    );
+    // The chat has read what others wrote, so no term but this one may tell, and only of this server (R-156, R-539).
+    const add = { tool: 'mcp:other', operation: 'disclose', subject: { kind: 'account', account: p.server } };
+    const draft = { bot: 'primary', space: 'work', add: [add] } as MandateDraft;
+    const edit = (more: Partial<MandateDraft>): Promise<MandateOffer> =>
+      p.route('POST /mandates/pending', { body: { clientOpId: 'op-0001', draft: { ...draft, ...more } } });
+    const pendingId = body.selection?.pendingId ?? '';
+    const isRefused = { code: 'invalid_argument', message: /telling something private/ };
+    await assert.rejects(edit({ pendingId }), isRefused);
+    const mine = { ...add, tool: 'mcp:tickets' } as NonNullable<MandateDraft['add']>[number];
+    await assert.rejects(edit({ pendingId, add: [{ ...mine, coversDisclosure: true }] }), isRefused);
+    assert.throws(
+      () =>
+        p.tx((tx) =>
+          p.port('mandates').stage(tx, { ...draft, everyday: true, add: [mine] }, { labels: BOTH }),
+        ),
+      isRefused,
+      'nor this one, where it is not the question of a card',
+    );
+    // Nobody counts what a server is told, so it has no number that would promise it.
+    const number = { code: 'invalid_argument', message: /has no number/ };
+    await assert.rejects(edit({ pendingId, add: [{ ...mine, perDay: 7 }] }), number);
+    // Nor may a device sign one with it, for the bot alone or for this run.
+    for (const grant of [{ maxUses: 1 }, { perDay: 1 }])
+      for (const choice of ['always', 'task'] as const)
+        assert.throws(
+          () => p.decide(action?.id ?? '', choice, { grant }),
+          { code: 'approval_mismatch', message: /what a server may be told/ },
+          `${choice} ${JSON.stringify(grant)}`,
+        );
     p.decide(action?.id ?? '', 'always');
     // Another tool of the same server that only reads is not asked for again. One that acts is.
     const again = await p.propose(w.ctx, reads('mcp:tickets:list'));
@@ -143,7 +178,7 @@ test('reply_grant.elsewhere', async (t) => {
     assert.deepEqual([d.answer, d.covers], ['ask', ['tainted', 'disclosure']], source);
   }
   // Private content of which nobody said where it came from is nobody's own, also beside some that is known.
-  const unnamed: Labels[] = [from(), { ...BOTH, privateSources: [] }];
+  const unnamed: Labels[] = [from(), joinLabels(from('slack:C1'), from())];
   for (const labels of unnamed) {
     const d = await judge(call, labels);
     assert.deepEqual([d.answer, d.covers], ['ask', ['tainted', 'disclosure']]);

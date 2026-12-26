@@ -73,8 +73,8 @@ export async function world(t: TestContext, version: string, o: WorldOptions): P
   const talk = Object.assign({}, ...PARTS.map((p) => p.talk ?? {})) as Talk;
   const answers = answersOf({ writes: () => TRIP, chat: plays(talk) });
   const d = await wholeDaemon(t, (seen) => remembers(seen) ?? answers(seen), {
-    // The made-up services have a mail of their own.
-    without: ['mail'],
+    // The made-up services bring both suites, and a mail of their own.
+    without: ['cloud-files', 'mail'],
     ...{ background: true, spaces: ['personal', 'work'], tools: [post], appVersion: version, ...o, web },
     rules() {
       registerSubjectRule('post', 'pin', null, () => [{ kind: 'site', origin: SITE }]);
@@ -112,8 +112,15 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'views',
     'backup',
     'push',
+    'scheduler',
   ])
     assert.equal(await d.host.need(name), 'ready', `${name}: ${latest(d)}`);
+}
+
+/** A signature counts for one epoch, so after a restore and after a way back the owner signs what they had set up once more. */
+export async function signsAgain(d: WholeDaemon): Promise<void> {
+  d.signIn();
+  await d.host.port('hostRules').ask();
 }
 
 const latest = (d: WholeDaemon): string => d.lines.slice(-8).join('');

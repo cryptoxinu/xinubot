@@ -7,7 +7,8 @@ import { newMac } from '../support/new-mac.ts';
 import { rested, resume } from '../support/used-daemon.ts';
 import { OFF_MS, type Opened, phoneKeysOf, readBeside, secretsOf } from './beside.ts';
 import { NOW, unpacked } from './installation.ts';
-import { ready, world } from './world.ts';
+import { keyOf } from './keys.ts';
+import { ready, signsAgain, world } from './world.ts';
 
 /** (f) A new Mac, an empty folder, and the backup that the release has made. The owner has their phone and their key. */
 export async function openRestored(t: TestContext, packed: Buffer): Promise<Opened> {
@@ -23,6 +24,8 @@ export async function openRestored(t: TestContext, packed: Buffer): Promise<Open
     again: { root: mac.root, secrets: mac.secrets },
   });
   const { d } = w;
+  // It keeps the key that it signs its calls with, and makes a new one to approve with, as the app does (SEC-172).
+  d.phone.approve = keyOf(seed, 'phone approval after a restore');
   const { qr } = d.host.port('pairing').begin();
   await d.phone.pair(qr, { rePair: { deviceId: phone.id, epoch: phone.epoch } });
   await d.phone.call('POST', '/sync/ledger', { entries: [] });
@@ -31,6 +34,6 @@ export async function openRestored(t: TestContext, packed: Buffer): Promise<Open
   await rested(d);
   await resume(d.phone);
   await ready(d);
-  d.signIn();
+  await signsAgain(d);
   return { w, found };
 }

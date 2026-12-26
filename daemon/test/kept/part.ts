@@ -49,6 +49,9 @@ export interface Part {
   /** Gives what a user should find, as far as `tries` cannot know it. */
   put(w: World): Promise<JsonObject>;
   tries: (w: World, found: JsonObject) => Promise<void>;
-  /** What a user finds where the data itself came back, if that is less than after an update. */
+  /**
+   * What a user finds where the data itself came back, if that is less than after an update: permissions, and what waited,
+   * have ended, and on a new Mac so has all that was in the old one alone. `tries` holds for a part without it.
+   */
   returns?: (w: World, found: JsonObject, way: Way) => Promise<void>;
 }

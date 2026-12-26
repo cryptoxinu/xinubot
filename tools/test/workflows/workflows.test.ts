@@ -385,7 +385,7 @@ const MAC = readFileSync(join(ROOT, '.github/workflows/mac.yml'), 'utf8');
 test('workflows.draft: a draft takes no Mac, in whatever way a workflow asks for one', () => {
   assert.deepEqual(rulesOf('mac.yml', MAC), []);
   const condition = ' && github.event.pull_request.draft != true';
-  assert.equal(MAC.split(condition).length, 5, 'host, phone, shared and daemon');
+  assert.equal(MAC.split(condition).length, 6, 'host, phone, shared, the Mac app and daemon');
   const changes: [string, string][] = [
     [condition, ''],
     [condition, `${condition} || true`],
@@ -394,7 +394,7 @@ test('workflows.draft: a draft takes no Mac, in whatever way a workflow asks for
     [', ready_for_review', ''],
     ['synchronize, ', ''],
     ['    if: always()\n', ''],
-    ['phone, shared, ', 'phone, '],
+    ['phone, shared, pictures, ', 'phone, pictures, '],
     ['          DRAFT: ${{ github.event.pull_request.draft == true }}\n', ''],
   ];
   for (const [from, to] of changes) {
@@ -410,9 +410,10 @@ test('workflows.draft: whatever a Mac job builds, runs or reads makes it run, in
   const { changes } = (parsed(MAC) as { jobs: { changes: { steps: { id?: string; run?: string }[] } } }).jobs;
   const run = changes.steps.find((s) => s.id === 'compare')?.run ?? '';
   // Of everything here only this is left out: looks of code, what Linux alone runs, and words, which a test compares
-  // on Linux as well. A new folder has to be put into the list of the workflow, or here. A small trial brings its script.
+  // on Linux as well. A new folder has to be put into the list of the workflow, or here. A small trial brings two of its own.
   const NOT_ON_A_MAC = [
     ...[
+      '.lane-own.yml',
       '.lane-try.sh',
       '.gitignore',
       '.prettierignore',
@@ -720,7 +721,8 @@ test(
     assert.deepEqual(several, [
       ...['ci.yml/static', 'ci.yml/supply'],
       ...['lane.yml/static', 'lane.yml/host', 'lane.yml/shared'],
-      ...['mac.yml/host', 'mac.yml/phone', 'mac.yml/shared', 'mac.yml/pictures', 'mac.yml/daemon'],
+      ...['mac.yml/host', 'mac.yml/phone', 'mac.yml/shared', 'mac.yml/pictures'],
+      ...['mac.yml/mac_client', 'mac.yml/daemon'],
     ]);
   },
 );

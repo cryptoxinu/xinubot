@@ -6,6 +6,7 @@ import type { Tx } from '../store/index.ts';
 import { sameJson } from './case.ts';
 import type { PolicyChanges } from './changes.ts';
 import { policyVersion } from './earlier.ts';
+import type { StoredMandates } from './mandates/index.ts';
 import type { RuleItem } from './registries.ts';
 import { effective } from './signed-items.ts';
 import { type RuleChange, changesBy, putRuleRow, ruleRow } from './rule-log.ts';
@@ -15,6 +16,7 @@ export interface TakeBackParts {
   audit: AuditSink;
   grants: Grants;
   changes: PolicyChanges;
+  mandates: Pick<StoredMandates, 'notMe'>;
 }
 
 /**
@@ -60,11 +62,13 @@ export function takeBackRules(t: Tx, p: TakeBackParts, d: Disowned): string[] {
   const shut = back.filter(isShut);
   const granted = endGrants(t, p.grants, d.devices);
   const renewed = renewedSince(t, d.devices);
-  if (back.length + granted + asked > 0)
+  const sheets = p.mandates.notMe(t, d);
+  if (back.length + granted + asked + sheets.ended.length + sheets.asked > 0)
     p.audit.append(t, {
       kind: 'policy',
       body: {
         ...{ notMe: [...d.devices], deviceId: d.by, policyVersion: policyVersion(t), grants: granted, asked },
+        ...{ mandates: sheets.ended.length, sheets: sheets.asked },
         back: back.map(({ kind, key, value }) => ({ kind, key, set: value !== null })),
       },
     });
@@ -72,7 +76,12 @@ export function takeBackRules(t: Tx, p: TakeBackParts, d: Disowned): string[] {
     ...line('As it was before', back.filter((i) => !shut.includes(i)).map(nameOf)),
     ...line('Shut until you sign it again, as it was before or as you want it now', shut.map(nameOf)),
     ...(granted === 0 ? [] : [`Ended: what it had allowed without asking (${granted}).`]),
+    ...line('Ended for good, with the work under it', sheets.ended),
+    ...line('Off until you sign it again, without what it had added', sheets.rests),
     ...(asked === 0 ? [] : [`Not asked any more: changes of the rules that it had begun (${asked}).`]),
+    ...(sheets.asked === 0
+      ? []
+      : [`Not asked any more: sheets that it wanted signed, or that came from its talks (${sheets.asked}).`]),
     ...line(
       'It also changed this, and allowed no more by it. It stays so until you change it',
       stricter.map(nameOf),
@@ -80,6 +89,7 @@ export function takeBackRules(t: Tx, p: TakeBackParts, d: Disowned): string[] {
     ...line('You have signed this since, over something that it had changed. Look whether you want it', [
       ...builtOn.map(nameOf),
       ...renewed,
+      ...sheets.since,
     ]),
   ];
 }

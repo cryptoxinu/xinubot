@@ -4,167 +4,175 @@ import XinuCompat
 /// Every size, letter, colour and movement of both apps has its name in this folder, and so have the views that give
 /// them their shape. No view outside it has a literal of its own, and `LookTests` watches that.
 public enum Space {
-  public static let hair: CGFloat = 2
-  public static let xs: CGFloat = 4
-  public static let tight: CGFloat = 6
-  public static let s: CGFloat = 8
-  public static let ten: CGFloat = 10
-  public static let m: CGFloat = 12
-  public static let card: CGFloat = 14
-  public static let l: CGFloat = 16
+  public static var hair: CGFloat { Compat.grown(2) }
+  public static var xs: CGFloat { Compat.grown(4) }
+  public static var tight: CGFloat { Compat.grown(6) }
+  public static var s: CGFloat { Compat.grown(8) }
+  public static var ten: CGFloat { Compat.grown(10) }
+  public static var m: CGFloat { Compat.grown(12) }
+  public static var card: CGFloat { Compat.grown(14) }
+  public static var l: CGFloat { Compat.grown(16) }
   /// Between two things of different senders.
-  public static let turn: CGFloat = Compat.isPhone ? 16 : 14
+  public static var turn: CGFloat { Compat.grown(Compat.isPhone ? 16 : 14) }
   /// Between two things of one sender.
-  public static let sender: CGFloat = Compat.isPhone ? 8 : 3
-  public static let page: CGFloat = 20
-  public static let xl: CGFloat = 24
-  public static let composer: CGFloat = 26
-  public static let xxl: CGFloat = 40
+  public static var sender: CGFloat { Compat.grown(Compat.isPhone ? 8 : 3) }
+  public static var page: CGFloat { Compat.grown(20) }
+  public static var xl: CGFloat { Compat.grown(24) }
+  public static var composer: CGFloat { Compat.grown(26) }
+  public static var xxl: CGFloat { Compat.grown(40) }
   /// Beside the buttons of the first screen.
-  public static let welcome: CGFloat = 34
-  public static let bubbleSide: CGFloat = Compat.isPhone ? 16 : 14
+  public static var welcome: CGFloat { Compat.grown(34) }
+  public static var bubbleSide: CGFloat { Compat.grown(Compat.isPhone ? 16 : 14) }
   /// One more than the design names, for the system sets a line without the space that a browser puts around it.
-  public static let bubbleEdge: CGFloat = Compat.isPhone ? 10 : 9
+  public static var bubbleEdge: CGFloat { Compat.grown(Compat.isPhone ? 10 : 9) }
+  /// The Mac sets the space between lines below each of them, so its letters start lower.
+  public static var bubbleTop: CGFloat { Compat.isPhone ? bubbleEdge : Compat.grown(10) }
+  public static var bubbleFoot: CGFloat { Compat.isPhone ? bubbleEdge : Compat.grown(6) }
   /// Between two paragraphs of one bubble.
-  public static let paragraph: CGFloat = 7
+  public static var paragraph: CGFloat { Compat.grown(7) }
   /// From the edge of the phone to a bubble.
-  public static let chatSide: CGFloat = 12
+  public static var chatSide: CGFloat { Compat.grown(12) }
 }
 
 public enum Corner {
-  public static let bubble: CGFloat = 19
-  public static let card: CGFloat = 22
-  public static let tile: CGFloat = 11
-  public static let tileSmall: CGFloat = 9
-  public static let face: CGFloat = 12
-  public static let screen: CGFloat = 14
-  public static let menu: CGFloat = 18
-  public static let warning: CGFloat = 18
-  public static let sheet: CGFloat = 38
-  public static let panel: CGFloat = 16
-  public static let macSheet: CGFloat = 28
-  public static let macRow: CGFloat = 12
-  public static let key: CGFloat = 7
-  public static let siteIcon: CGFloat = 5
-  public static let fileKind: CGFloat = 8
-  public static let saved: CGFloat = 8
-  public static let shapeCell: CGFloat = 20
-  public static let pinned: CGFloat = 22
-  public static let held: CGFloat = 24
+  public static var bubble: CGFloat { Compat.grown(19) }
+  public static var card: CGFloat { Compat.grown(22) }
+  public static var tile: CGFloat { Compat.grown(11) }
+  public static var tileSmall: CGFloat { Compat.grown(9) }
+  public static var face: CGFloat { Compat.grown(12) }
+  public static var screen: CGFloat { Compat.grown(14) }
+  public static var menu: CGFloat { Compat.grown(18) }
+  public static var warning: CGFloat { Compat.grown(18) }
+  public static var sheet: CGFloat { Compat.grown(38) }
+  public static var panel: CGFloat { Compat.grown(16) }
+  public static var macSheet: CGFloat { Compat.grown(28) }
+  public static var macRow: CGFloat { Compat.grown(12) }
+  public static var key: CGFloat { Compat.grown(7) }
+  public static var siteIcon: CGFloat { Compat.grown(5) }
+  public static var fileKind: CGFloat { Compat.grown(8) }
+  public static var saved: CGFloat { Compat.grown(8) }
+  public static var shapeCell: CGFloat { Compat.grown(20) }
+  public static var pinned: CGFloat { Compat.grown(22) }
+  public static var held: CGFloat { Compat.grown(24) }
 }
 
 public enum Size {
   /// The smallest thing a finger hits, and the smallest for a pointer.
   public static let touch: CGFloat = 44
-  public static let pointer: CGFloat = 24
-  public static let target: CGFloat = Compat.isPhone ? touch : pointer
+  public static var pointer: CGFloat { Compat.grown(24) }
+  public static var target: CGFloat { Compat.isPhone ? touch : pointer }
 
   public enum Avatar {
-    public static let inline: CGFloat = 20
+    public static var inline: CGFloat { Compat.grown(20) }
     /// Before a word in a sentence.
-    public static let sentence: CGFloat = 24
-    public static let header: CGFloat = 28
-    public static let inbox: CGFloat = 32
-    public static let headerLive: CGFloat = 36
+    public static var sentence: CGFloat { Compat.grown(24) }
+    public static var header: CGFloat { Compat.grown(28) }
+    public static var inbox: CGFloat { Compat.grown(32) }
+    public static var headerLive: CGFloat { Compat.grown(36) }
     /// In a list that is not about bots.
-    public static let list: CGFloat = 40
-    public static let row: CGFloat = 48
-    public static let sheet: CGFloat = 52
-    public static let pin: CGFloat = 72
-    public static let page: CGFloat = 96
-    public static let maker: CGFloat = 184
-    public static let macHeader: CGFloat = 20
-    public static let macRow: CGFloat = 36
-    public static let macPin: CGFloat = 52
+    public static var list: CGFloat { Compat.grown(40) }
+    public static var row: CGFloat { Compat.grown(48) }
+    public static var sheet: CGFloat { Compat.grown(52) }
+    public static var pin: CGFloat { Compat.grown(72) }
+    public static var page: CGFloat { Compat.grown(96) }
+    public static var maker: CGFloat { Compat.grown(184) }
+    public static var macHeader: CGFloat { Compat.grown(20) }
+    public static var macRow: CGFloat { Compat.grown(36) }
+    public static var macPin: CGFloat { Compat.grown(52) }
   }
 
   /// The owner's devices.
   public enum House {
-    public static let disc: CGFloat = 40
-    public static let stripDisc: CGFloat = 44
-    public static let sheetDisc: CGFloat = 96
-    public static let tile: CGFloat = 76
-    public static let dot: CGFloat = 8
+    public static var disc: CGFloat { Compat.grown(40) }
+    public static var stripDisc: CGFloat { Compat.grown(44) }
+    public static var sheetDisc: CGFloat { Compat.grown(96) }
+    public static var tile: CGFloat { Compat.grown(76) }
+    public static var dot: CGFloat { Compat.grown(8) }
     /// The bar of a level, and a colour to pick.
-    public static let level = CGSize(
-      width: Compat.isPhone ? 128 : 96, height: Compat.isPhone ? 264 : 160)
-    public static let swatch: CGFloat = Compat.isPhone ? 40 : 28
-    public static let step: CGFloat = Compat.isPhone ? 52 : 40
+    public static var level: CGSize {
+      CGSize(
+        width: Compat.grown(Compat.isPhone ? 128 : 96),
+        height: Compat.grown(Compat.isPhone ? 264 : 160))
+    }
+    public static var swatch: CGFloat { Compat.grown(Compat.isPhone ? 40 : 28) }
+    public static var step: CGFloat { Compat.grown(Compat.isPhone ? 52 : 40) }
     /// A held thing under its tile, in the window of the Mac.
-    public static let held: CGFloat = 232
+    public static var held: CGFloat { Compat.grown(232) }
     /// Tiles across. The window of the Mac has fewer rather than narrower ones.
     public static let across = Compat.isPhone ? 2 : 4
-    public static let leastTile: CGFloat = 200
-    public static let gap: CGFloat = Compat.isPhone ? 8 : 10
+    public static var leastTile: CGFloat { Compat.grown(200) }
+    public static var gap: CGFloat { Compat.grown(Compat.isPhone ? 8 : 10) }
     /// From the edge of the page to its tiles.
-    public static let side: CGFloat = Compat.isPhone ? 16 : 40
+    public static var side: CGFloat { Compat.grown(Compat.isPhone ? 16 : 40) }
   }
 
   /// The chat on a wide window, and its cards.
-  public static let column: CGFloat = 760
-  public static let macCard: CGFloat = 460
-  public static let sidebar: CGFloat = 280
-  public static let panel: CGFloat = 452
-  public static let panelWide: CGFloat = 600
-  public static let macSheet: CGFloat = 560
-  public static let list: CGFloat = 372
+  public static var column: CGFloat { Compat.grown(760) }
+  public static var macCard: CGFloat { Compat.grown(460) }
+  public static var sidebar: CGFloat { Compat.grown(280) }
+  public static var panel: CGFloat { Compat.grown(452) }
+  public static var panelWide: CGFloat { Compat.grown(600) }
+  /// The narrowest that a page beside the talk can be laid out for.
+  public static var panelLeast: CGFloat { Compat.grown(520) }
+  public static var macSheet: CGFloat { Compat.grown(560) }
+  public static var list: CGFloat { Compat.grown(372) }
 
-  public static let pillSmall: CGFloat = Compat.isPhone ? 32 : 28
-  public static let pill: CGFloat = Compat.isPhone ? 36 : 32
-  public static let pillLarge: CGFloat = Compat.isPhone ? 52 : 44
+  public static var pillSmall: CGFloat { Compat.grown(Compat.isPhone ? 32 : 28) }
+  public static var pill: CGFloat { Compat.grown(Compat.isPhone ? 36 : 32) }
+  public static var pillLarge: CGFloat { Compat.grown(Compat.isPhone ? 52 : 44) }
   /// The round buttons and the name on glass.
-  public static let header: CGFloat = Compat.isPhone ? 44 : 30
-  public static let headerLive: CGFloat = 52
+  public static var header: CGFloat { Compat.grown(Compat.isPhone ? 44 : 30) }
+  public static var headerLive: CGFloat { Compat.grown(52) }
   /// The same at the largest text sizes.
-  public static let headerLargest: CGFloat = 56
-  public static let field: CGFloat = Compat.isPhone ? 44 : 36
-  public static let fieldLargest: CGFloat = 64
-  public static let fieldButton: CGFloat = Compat.isPhone ? 34 : 28
+  public static var headerLargest: CGFloat { Compat.grown(56) }
+  public static var field: CGFloat { Compat.grown(Compat.isPhone ? 44 : 36) }
+  public static var fieldLargest: CGFloat { Compat.grown(64) }
+  public static var fieldButton: CGFloat { Compat.grown(Compat.isPhone ? 34 : 28) }
   public static let fieldLines = 6
   /// What the system keeps at the bottom is higher than this only when the keyboard is there.
   public static let keyboard: CGFloat = 80
-  public static let needPill: CGFloat = 52
-  public static let banner: CGFloat = 36
+  public static var needPill: CGFloat { Compat.grown(52) }
+  public static var banner: CGFloat { Compat.grown(36) }
   /// Between the island and the edge of the header, below the safe area of the system.
-  public static let headerTop: CGFloat = 2
+  public static var headerTop: CGFloat { Compat.grown(2) }
   /// From the bar of a chat to the first line in it.
-  public static let headerFade: CGFloat = 17
+  public static var headerFade: CGFloat { Compat.grown(17) }
 
   /// An empty page stands higher than its middle by half of this.
-  public static let emptyLift: CGFloat = 240
+  public static var emptyLift: CGFloat { Compat.grown(240) }
   /// The same when something else stands at the foot of the page.
-  public static let emptyLiftOverMore: CGFloat = 72
+  public static var emptyLiftOverMore: CGFloat { Compat.grown(72) }
 
   /// How much of the width a bubble takes at most.
   public static let bubbleShare: CGFloat = 0.85
   public static let ownerShare: CGFloat = 0.71
-  public static let linkCard: CGFloat = 222
-  public static let linkPicture: CGFloat = 118
-  public static let document: CGFloat = 300
-  public static let paper: CGFloat = 196
+  public static var linkCard: CGFloat { Compat.grown(222) }
+  public static var linkPicture: CGFloat { Compat.grown(118) }
+  public static var document: CGFloat { Compat.grown(300) }
+  public static var paper: CGFloat { Compat.grown(196) }
   /// The tallest picture in a talk, and the usual width of one.
-  public static let picture: CGFloat = 260
-  public static let pictureWidth: CGFloat = 232
+  public static var picture: CGFloat { Compat.grown(260) }
+  public static var pictureWidth: CGFloat { Compat.grown(232) }
 
-  public static let rosterRow: CGFloat = 68
-  public static let row: CGFloat = 60
-  public static let pageCard: CGFloat = 108
-  public static let tile: CGFloat = 40
-  public static let tileSmall: CGFloat = 32
-  public static let key: CGFloat = 26
-  public static let mark: CGFloat = 22
-  public static let saved: CGFloat = 24
-  public static let emptyRing: CGFloat = 9
-  public static let factLabel: CGFloat = 74
-  public static let voicePlay: CGFloat = 30
-  public static let shapeCell: CGFloat = 64
-  public static let shapeAvatar: CGFloat = 44
-  public static let colourDot: CGFloat = 36
+  public static var rosterRow: CGFloat { Compat.grown(68) }
+  public static var row: CGFloat { Compat.grown(60) }
+  public static var pageCard: CGFloat { Compat.grown(108) }
+  public static var tile: CGFloat { Compat.grown(40) }
+  public static var tileSmall: CGFloat { Compat.grown(32) }
+  public static var key: CGFloat { Compat.grown(26) }
+  public static var mark: CGFloat { Compat.grown(22) }
+  public static var saved: CGFloat { Compat.grown(24) }
+  public static var emptyRing: CGFloat { Compat.grown(9) }
+  public static var factLabel: CGFloat { Compat.grown(74) }
+  public static var voicePlay: CGFloat { Compat.grown(30) }
+  public static var shapeCell: CGFloat { Compat.grown(64) }
+  public static var shapeAvatar: CGFloat { Compat.grown(44) }
+  public static var colourDot: CGFloat { Compat.grown(36) }
   public static let line: CGFloat = 0.5
   /// The stroke beside a quotation.
-  public static let quote: CGFloat = 3
-  public static let bar: CGFloat = 4
-  public static let tableColumn: CGFloat = 220
+  public static var quote: CGFloat { Compat.grown(3) }
+  public static var bar: CGFloat { Compat.grown(4) }
+  public static var tableColumn: CGFloat { Compat.grown(220) }
   public static let tableRowsInThread = 6
 }
 
