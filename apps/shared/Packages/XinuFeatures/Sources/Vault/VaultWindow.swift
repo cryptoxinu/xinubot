@@ -109,7 +109,9 @@ public struct VaultWindow: View {
         ForEach(group.items) { row($0) }
       }
     } item: {
-      if let item { VaultWindowItem(shelf: shelf, item: item, change: change, act: act).id(item.id) }
+      if let item {
+        VaultWindowItem(shelf: shelf, item: item, change: change, act: act).id(item.id)
+      }
     }
     .accessibilityIdentifier("vault")
   }
