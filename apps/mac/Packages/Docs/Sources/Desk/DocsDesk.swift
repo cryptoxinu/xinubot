@@ -71,7 +71,7 @@ public actor DocsDesk: NamespaceHandling {
     }
     let run = try tools.start(ask, job: job, out: out)
     steps[id] = Step(name: ask.step, out: URL(filePath: out), run: run)
-    Task { await self.ended(id, ask.step, await run.ended()) }
+    Task { self.ended(id, ask.step, await run.ended()) }
     return true
   }
 

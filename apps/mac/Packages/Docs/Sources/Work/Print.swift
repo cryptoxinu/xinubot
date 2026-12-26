@@ -91,9 +91,12 @@ private final class Printer: NSObject, WKNavigationDelegate {
   ) { over(.notPrinted) }
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { over(.broken) }
 
-  @objc func didPrint(
+  /// It is said on the thread that has printed, which is not the main one.
+  @objc nonisolated func didPrint(
     _ work: NSPrintOperation, success: Bool, contextInfo: UnsafeMutableRawPointer?
-  ) { over(success ? .done : .notPrinted) }
+  ) {
+    DispatchQueue.main.async { self.over(success ? .done : .notPrinted) }
+  }
 
   private func over(_ end: DocsEnd) { if self.end == nil { self.end = end } }
 }
