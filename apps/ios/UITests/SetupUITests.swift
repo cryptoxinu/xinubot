@@ -40,21 +40,22 @@ final class SetupUITests: DemoCase {
 
     see("setup.model_key")
     touch("setup.next")
-    touch("key.field")
-    element("key.field").typeText("not-a-real-key")
-    if app.keyboards.buttons["Return"].exists {
-      app.keyboards.buttons["Return"].tap()
-      taps += 1
-    }
+    see("sign_ins")
+    picture("sign-ins")
+    touch("door.claude-key")
+    touch("sign_in.secret")
     picture("key")
-    touch("key.add")
-    see("key.use")
-    touch("key.trains")
-    picture("key-who-does-what")
-    touch("key.use")
+    // The key of the keyboard that ends the line hands it over.
+    element("sign_in.secret").typeText("good-key\n")
+    taps += 1
+    see("sign_in.allow")
+    touch("sign_in.trains")
+    picture("key-who-may-use-it")
+    touch("sign_in.allow")
     see("signing.sheet")
     picture("key-signing")
     sign()
+    touch("header.back")
 
     see("setup.next")
     picture("setup-ask")
@@ -152,6 +153,22 @@ final class SetupUITests: DemoCase {
     tap("remove.do")
     isGone("remove")
     isGone("device.other")
+  }
+
+  /// A Mac shows its code, this phone reads it, and the owner signs for that Mac (L35, rule 3).
+  func testAMacIsLetIn() {
+    start("talks")
+    tap("roster.you")
+    tap("you.device")
+    tap("device.add_mac")
+    reads("demo.link")
+    see("add_mac.other")
+    picture("add-mac")
+    tap("demo.mac_code")
+    see("signing.sheet")
+    picture("let-mac-in")
+    sign()
+    see("device.other")
   }
 
   private func whose(_ name: String) {

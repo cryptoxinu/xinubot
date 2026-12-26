@@ -7,6 +7,7 @@ import { dayOf, ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
+import { placeAttachments } from '../tools/files/attachments.ts';
 import { sha256 } from '../tools/files/hash.ts';
 import { type Seen, saysKept } from '../tools/files/kept.ts';
 import {
@@ -31,7 +32,7 @@ import type { ToolContext } from '../tools/types.ts';
 import type { Separator } from './csv/read.ts';
 import type { DiffLine, SetCells, TextChange } from './edits.ts';
 import { type DocFile, docFile } from './files.ts';
-import type { EditJournal, EditKind, EditState } from './journal.ts';
+import type { EditJournal, EditKind, EditRow, EditState } from './journal.ts';
 import { DocFault } from './limits.ts';
 import type { NewFile } from './make/spec.ts';
 import { requireOwner } from './order.ts';
@@ -80,7 +81,7 @@ export type EditAsk =
 export interface Plan {
   kind: EditKind;
   at: Resolved;
-  old: { data: Uint8Array; sha256: string } | null;
+  old: { data: Uint8Array; sha256: string; mode: number } | null;
   next: Buffer;
   tag: string;
   beforeTag: string | null;
@@ -144,11 +145,15 @@ export interface EditorParts {
 const NOT_CHECKED =
   'edited workbooks have not been checked by hand in Excel and Numbers yet, so the change is in a copy and the file itself stays as it is';
 const WAS_SIGNED = 'the file is signed, so the change is in a copy and the file itself stays as it is';
+const MAY_BE_SIGNED =
+  'nobody can tell whether the file is signed, so the change is in a copy and the file itself stays as it is';
 /** Plans that wait for their run, so that a file is not worked out twice within one call. */
 const MOST_PLANS = 2;
 /** Bytes of all plans that wait. A larger one is worked out again when it runs. */
 const MOST_WAITING = 64 * 1024 * 1024;
 const sizeOf = ({ next, old }: Plan): number => next.length + (old?.data.length ?? 0);
+const CROSSED_TWICE =
+  'another program saved over the copy as well, so the change stands in no file. Tell the owner, and make it again when that program is done';
 const UNSEEN =
   'it was written, but the file could not be read again afterwards, so nobody has seen that it is whole';
 
@@ -273,6 +278,8 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
 
   async #make(ask: EditAsk, ctx: ToolContext): Promise<Plan> {
     const p = this.#p.files();
+    // This may be the first that a run does with files, and until then it has no workspace.
+    await placeAttachments(p, ctx);
     const context = p.labels(ctx.threadId);
     if (ask.op === 'undo') return this.#planUndo(ask.editId, ctx);
     if (ask.op === 'make') {
@@ -320,6 +327,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       stale,
       notUpdated,
       sends,
+      leadsOut,
       asText,
       notFound,
       left,
@@ -333,7 +341,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       ...{ next: done.made, tag: done.tag, beforeTag, lines },
       labels: joined([context, ...known.map((k) => k.labels)]),
       origin: known.some((k) => k.origin === 'untrusted') ? 'untrusted' : 'agent',
-      told: filled({ counts, notUpdated, stale, sends, asText, notFound, left, notes, takenOut }),
+      told: filled({ counts, notUpdated, stale, sends, leadsOut, asText, notFound, left, notes, takenOut }),
       pictures: ((pictures ?? []) as string[]).map((p) => Buffer.from(p, 'base64')),
       ownFlag:
         (done.stated?.manifest.some((s) => s.kind === 'calc_flag') ?? false) || journal.isOurFlag(beforeTag),
@@ -345,6 +353,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       ...draft,
       source,
       isUnchecked: this.#isUnchecked(ask.op, done.kind),
+      isUnsure: done.answer['isUnsure'] === true,
     });
   }
 
@@ -352,9 +361,9 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
   async #besideOrIn(
     ask: Extract<EditAsk, { op: 'cells' | 'text' }>,
     ctx: ToolContext,
-    d: Draft & { source: { file: DocFile; at: Resolved | null }; isUnchecked: boolean },
+    d: Draft & { source: { file: DocFile; at: Resolved | null }; isUnchecked: boolean; isUnsure: boolean },
   ): Promise<Plan> {
-    const { source, isUnchecked, ...draft } = d;
+    const { source, isUnchecked, isUnsure, ...draft } = d;
     const { at } = source;
     const beside = (why?: string): Promise<Plan> =>
       this.#placed(ask, ctx, {
@@ -365,6 +374,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     if (at === null) return beside('a file that came with a message stays as it came');
     if (ask.isCopy) return beside();
     if (draft.told['takenOut'] !== undefined) return beside(WAS_SIGNED);
+    if (isUnsure) return beside(MAY_BE_SIGNED);
     const now = await present(at.real);
     if (now?.sha256 !== draft.beforeTag) throw changedSince();
     const why = await this.#whyNot(at, now);
@@ -384,15 +394,10 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
         `this edit made the file ${basename(row.path)} and left every other one as it was, so there is nothing to put back`,
       );
     if (row.state === 'undone') throw new XinuError('conflict', 'this edit is undone already');
+    // What lay in the workspace of another run comes as a copy into this one.
+    const isOfOther = row.runId !== ctx.runId && this.#isOfWorkspace(row);
+    const at = isOfOther ? null : this.#stillOpen(row.path, ctx);
     const next = await this.#earlier(row.earlier ?? row.beforeTag ?? '', ctx);
-    const p = this.#p.files();
-    let at: Resolved | null = null;
-    try {
-      at = writable(p, row.path, ctx.runId);
-    } catch (e) {
-      // The folder is closed, or it lay in the workspace of another run: the version before comes as a copy.
-      if (!(e instanceof XinuError)) throw e;
-    }
     const now = at === null ? null : await present(at.real);
     if (now !== null && now.sha256 === row.beforeTag)
       throw new XinuError('conflict', 'the file holds the version before this edit already');
@@ -419,6 +424,27 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       ...{ ...draft, kind: 'copy', why: why ?? '' },
       at: this.#copyOf(at, basename(row.path), 'before', ctx),
     });
+  }
+
+  #isOfWorkspace({ path, runId }: EditRow): boolean {
+    try {
+      return this.#p.files().guard.zoneOf(path, runId).zone === 'workspace';
+    } catch (e) {
+      if (e instanceof XinuError) return false; // it lies in a folder of another space
+      throw e;
+    }
+  }
+  /** Undo gives nothing out of a folder that the owner has closed since (as the keeper of plain files, `kept.ts`). */
+  #stillOpen(path: string, ctx: ToolContext): Resolved {
+    try {
+      return writable(this.#p.files(), path, ctx.runId);
+    } catch (e) {
+      if (!(e instanceof XinuError)) throw e;
+      throw new XinuError(
+        'policy_blocked',
+        `the folder of ${basename(path)} is not open for writing now, so nothing was put back. Tell the owner: once they open it for writing again, this edit can be undone while the version before is kept`,
+      );
+    }
   }
 
   async #earlier(tag: string, ctx: ToolContext): Promise<Buffer> {
@@ -454,8 +480,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     const named = join(dirname(asNamed(given, at.real)), basename(at.real));
     const what = await judged(p, { ...plan, named, labels, texts: textsIn(ask) }, ctx);
     const keeps = p.kept.hasRoomFor(plan.old?.data.length ?? 0);
-    // The new values would go to a service as soon as somebody opens the file.
-    const isPlain = keeps && what.isPlain && plan.told['sends'] === undefined;
+    const isPlain = keeps && what.isPlain && !reachesOut(plan.told);
     return { keeps, isPlain, starts: what.starts, labels };
   }
 
@@ -594,8 +619,11 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     let state: Exclude<EditState, 'staged' | 'undone'> = 'settled';
     let { at, why } = plan;
     let seen: Seen = 'unseen';
+    // While somebody was asked, an app may have opened the file.
+    const closed = plan.kind === 'in_place' && plan.old !== null ? await this.#whyNot(at, plan.old) : null;
     try {
-      seen = await this.#put(plan, at, ctx);
+      if (closed === null) seen = await this.#put(plan, at, ctx);
+      else why = closed;
       FAULT: await faultAt('doc_written');
       if (seen === 'crossed') {
         state = 'overwritten';
@@ -609,7 +637,8 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       state = 'conflict';
       why = 'the file was saved by another program meanwhile, and that version stands there untouched';
     }
-    if (state !== 'settled') {
+    const isCopy = plan.kind === 'copy' || state !== 'settled' || closed !== null;
+    if (state !== 'settled' || closed !== null) {
       try {
         at = this.#copyOf(
           plan.at,
@@ -626,13 +655,15 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       }
     }
     FAULT: await faultAt('doc_before_end');
-    const isSeen = seen !== 'unseen';
-    if (!isSeen) why = why === undefined ? UNSEEN : `${why}; ${UNSEEN}`;
+    // What stands at the last place is what was read there, and nothing else counts as read.
+    const isSeen = seen === 'written';
+    const doubt = seen === 'crossed' ? CROSSED_TWICE : UNSEEN;
+    if (!isSeen) why = why === undefined ? doubt : `${why}; ${doubt}`;
+    if (seen === 'crossed') state = 'overwritten';
     // Of a file that nobody can read now, a later look says what became of it.
-    if (isSeen || state !== 'settled') journal.end(id, state);
-    else journal.letGo(id);
+    if (seen === 'unseen') journal.letGo(id);
+    else journal.end(id, state);
     if (plan.undoes !== undefined && isSeen && state === 'settled') journal.undone(plan.undoes, id);
-    const isCopy = plan.kind === 'copy' || state !== 'settled';
     const answer: JsonObject = {
       ...{ editId: id, state: state === 'settled' ? (isCopy ? 'copy' : 'done') : state },
       ...{ path: nameOf(at), tag: plan.tag },
@@ -699,8 +730,14 @@ const sourceOf = (name: string, bytes: Uint8Array): Source => ({
 /** The pictures of places in it are for the owner, and whoever builds a file has none to show them to. */
 const built = ({ made, tag, answer }: Written): Built => ({
   ...{ bytes: made, sha256: tag },
-  told: Object.fromEntries(Object.entries(answer).filter(([key]) => key !== 'pictures')),
+  told: Object.fromEntries(
+    Object.entries(answer).filter(([key]) => key !== 'pictures' && key !== 'isUnsure'),
+  ),
 });
+
+/** Whether the new file hands something on, or takes something in, as soon as somebody opens it. */
+export const reachesOut = (told: JsonObject): boolean =>
+  told['sends'] !== undefined || told['leadsOut'] !== undefined;
 
 const notKept = (): XinuError =>
   new XinuError('not_found', 'the version before this edit is not kept any more');

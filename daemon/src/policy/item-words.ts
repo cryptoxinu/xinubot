@@ -2,6 +2,7 @@ import type { Json } from '@xinu/proto';
 import { modelName, vendorName } from '../models/names.ts';
 import { SEND_KEY, accessValue, botOfAccess, isAccessKey } from './access-items.ts';
 import { isLocalOnlyKey } from './host-view.ts';
+import { MAC_KEYS, MAC_LICENCE, spaceOfMacKey } from './mac-items.ts';
 
 const money = (micro: unknown): string =>
   typeof micro === 'number' ? `$${(micro / 1_000_000).toFixed(2)}` : 'an amount that cannot be read';
@@ -27,6 +28,10 @@ const ACTS: Readonly<Record<string, string>> = {
   'calendar.update': 'change events in your calendar',
   'calendar.delete': 'delete events in your calendar',
   'calendar.respond': 'answer invitations',
+  'doc.*': 'read and change documents',
+  'doc.create': 'make documents',
+  'doc.edit': 'change documents',
+  'doc.pdf': 'make PDFs',
   'draft_message.send': 'send messages for you',
   'files_write.*': 'write files',
   'files_write.write': 'write files',
@@ -42,6 +47,10 @@ const ACTS: Readonly<Record<string, string>> = {
   'schedule.create': 'create automations',
   'schedule.update': 'change automations',
   'schedule.enable': 'switch on automations',
+  'sheet.*': 'read and change tables',
+  'sheet.create': 'make tables',
+  'sheet.edit': 'change tables',
+  'sheet.undo': 'take back changes to tables and documents',
   'shell.*': 'run commands on your Mac',
   'shell.run': 'run commands on your Mac',
   'sign_in.*': 'sign in to your accounts',
@@ -121,6 +130,11 @@ function setting(key: string, value: Json): string {
   if (key === 'mac_approval_on_host')
     return value === 'allow' ? 'This Mac may approve too' : 'Only your other devices approve';
   if (key.startsWith('mcp:')) return connector(key, value);
+  if (key === MAC_LICENCE) return "You confirm Apple's terms for a Mac of the bot's own";
+  if (key.startsWith(MAC_KEYS)) {
+    const space = upper(named(spaceOfMacKey(key) ?? key));
+    return `The bot's own Mac for ${space} is switched ${value === true ? 'on' : 'off'}`;
+  }
   if (key.startsWith('connection.')) return `A connection ${value === true ? 'stands still' : 'goes on'}`;
   if (key.startsWith('skill:')) return `Skill ${named(key.slice('skill:'.length))}: ${said(value)}`;
   const [bot = '', space = '', name = ''] = key.split('/');
@@ -158,14 +172,14 @@ function permission(key: string, value: Json): string {
   return `${bot}, ${named(right.replaceAll('.', ' '))}: ${said(value)}`;
 }
 
-function provider(key: string, value: Json): string {
+function provider(key: string, value: Json, called?: string): string {
   const [space = '', slug = ''] = key.split('/');
   const { trains, models } = (value ?? {}) as { trains?: unknown; models?: unknown };
   const names = Array.isArray(models)
     ? (models as { model?: unknown }[]).flatMap((m) => (typeof m.model === 'string' ? [m.model] : []))
     : [];
   const which = names.length === 0 ? '' : `, with ${and([...new Set(names)].map(modelName))}`;
-  const vendor = vendorName(slug);
+  const vendor = called ?? vendorName(slug);
   const privacy =
     trains === 'no'
       ? `You confirm that ${vendor} does not train on what you send.`
@@ -173,16 +187,16 @@ function provider(key: string, value: Json): string {
   return `${vendor} may answer in ${upper(named(space))}${which}. ${privacy}`;
 }
 
-const KINDS: Readonly<Record<string, (key: string, value: Json) => string>> = {
+const KINDS: Readonly<Record<string, (key: string, value: Json, called?: string) => string>> = {
   ...{ limit, provider_entry: provider, bot_permission: permission, thing_setting: setting },
 };
 
 /**
  * A rule in a plain sentence, for a list that somebody reads. What the owner signs is the exact line beside it: this
- * sentence is never signed, and never the only thing that is shown at a signature.
+ * sentence is never signed, and never the only thing that is shown at a signature. `called`: see `ChangeRule`.
  */
-export function itemWords(kind: string, key: string, value: Json): string {
-  const words = KINDS[kind]?.(key, value) ?? (typeof value === 'string' ? value : named(key));
+export function itemWords(kind: string, key: string, value: Json, called?: string): string {
+  const words = KINDS[kind]?.(key, value, called) ?? (typeof value === 'string' ? value : named(key));
   return upper(words);
 }
 

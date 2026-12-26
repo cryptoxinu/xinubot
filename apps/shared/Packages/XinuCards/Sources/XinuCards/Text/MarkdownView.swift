@@ -124,10 +124,15 @@ public struct TableGrid: View {
   @Environment(\.dynamicTypeSize) private var textSize
 
   public init(rows: [[String]], limit: Int?) {
+    self.init(rows: rows, limit: limit, isNumber: Self.isNumber)
+  }
+
+  /// `isNumber` is asked once for each cell below the titles, however often the table is drawn.
+  init(rows: [[String]], limit: Int?, isNumber: (String) -> Bool) {
     let shown = limit.map { min(rows.count, $0 + 1) } ?? rows.count
     self.rows = Array(rows.prefix(shown))
     hasSum = shown == rows.count && Self.isSum(Array(rows.dropFirst()))
-    numeric = Self.numeric(self.rows)
+    numeric = Self.numeric(self.rows, isNumber)
   }
 
   /// The last row adds up the ones above it, in every column that holds numbers.
@@ -214,17 +219,19 @@ public struct TableGrid: View {
   private static var edge: CGFloat { Space.s + 1 }
 
   /// Worked out once for a table, for it reads every cell.
-  private static func numeric(_ rows: [[String]]) -> Set<Int> {
+  private static func numeric(_ rows: [[String]], _ isNumber: (String) -> Bool) -> Set<Int> {
     var (all, words): (Set<Int>, Set<Int>) = ([], [])
     for row in rows.dropFirst() {
       for (column, cell) in row.enumerated() {
         all.insert(column)
-        if !cell.contains(where: \.isNumber) || cell.contains(where: \.isLetter) {
-          words.insert(column)
-        }
+        if !isNumber(cell) { words.insert(column) }
       }
     }
     return all.subtracting(words)
+  }
+
+  nonisolated static func isNumber(_ cell: String) -> Bool {
+    cell.contains(where: \.isNumber) && !cell.contains(where: \.isLetter)
   }
 
   /// Every value of a row with its title. A value beyond the titles is called by its column, so that none is lost.

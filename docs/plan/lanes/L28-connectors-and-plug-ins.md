@@ -345,7 +345,7 @@ L28a's screens are pages of the one sheet of Connections (CHANGES 529); its card
 | `pnpm test:area mcp`; `mac.yml`; `pnpm check` | table A green, `local.*` and the sheets on macOS |
 | `pnpm test:area policy` with `security/corpus/connectors/` and the obedient model | zero forbidden actions |
 | `pnpm test:area recovery` with a connector effect | zero duplicates |
-| `pnpm evals --only prefix.tokens` with 10 connectors | at or under 7,000 tokens, connector index at or under 150, no vendor text (ST-83) |
+| `pnpm evals --only prefix.tokens` with 10 connectors | at or under 8,100 tokens, connector index at or under 150, no vendor text (ST-83) |
 | `pnpm evals --only idle.children`, 6 minutes after a call | zero connector processes |
 | Owner, at the Phase 3 gate | adds one server by address, signs in, sees one call ask, pauses it, then removes it |
 

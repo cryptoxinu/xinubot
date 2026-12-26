@@ -2,7 +2,7 @@ import { XinuError } from '../errors.ts';
 import { named } from '../gateway/card-lines.ts';
 import type { Disowned } from '../gateway/ports.ts';
 import type { Logger } from '../log.ts';
-import type { Clock } from '../ports.ts';
+import type { Holds } from '../scheduler/holds.ts';
 import type { Tx } from '../store/index.ts';
 import type { Ends } from './ends.ts';
 import { botOf, kindOf } from './home-paths.ts';
@@ -15,11 +15,11 @@ const HOLD = 'device';
 const COPIES: ReadonlySet<string | null> = new Set(['accounts', 'providers']);
 
 export interface TakeBackBotsParts {
-  clock: Clock;
   log: () => Logger;
   roster: Roster;
   ends: Ends;
   proposals: Pick<ProposalQueue, 'lapse'>;
+  holds: () => Pick<Holds, 'add' | 'nameOf'>;
 }
 
 /**
@@ -43,7 +43,7 @@ export function takeBackBots(t: Tx, p: TakeBackBotsParts, d: Disowned): string[]
       stays.push(slug);
     }
   }
-  const held = hold(t, changed, p.clock.now());
+  const held = hold(t, changed, p.holds());
   const isTold = (path: string): boolean => {
     const bot = botOf(path);
     return kindOf(path) !== 'automation' && !(bot !== null && made.has(bot));
@@ -113,23 +113,17 @@ const changedBy = (t: Tx, d: Disowned): Set<string> =>
   );
 
 /** Holds each automation whose folder they made or changed. One that is held already for this is held once. */
-function hold(t: Tx, paths: ReadonlySet<string>, now: number): string[] {
+function hold(t: Tx, paths: ReadonlySet<string>, holds: Pick<Holds, 'add' | 'nameOf'>): string[] {
   const names = new Map<string, { bot: string; slug: string }>();
   for (const path of paths) {
     const [, bot, slug] = /^bots\/([^/]+)\/automations\/([^/]+)\//.exec(path) ?? [];
     if (bot !== undefined && slug !== undefined) names.set(`${bot}/${slug}`, { bot, slug });
   }
   return [...names.values()].flatMap(({ bot, slug }) => {
-    const row = t.prepare('SELECT * FROM automations WHERE bot = ? AND slug = ?').get([bot, slug]);
-    if (row === undefined) return [];
-    const holds = JSON.parse(String(row['holds'])) as { cause: string; since: number }[];
-    if (!holds.some((h) => h.cause === HOLD)) {
-      holds.push({ cause: HOLD, since: now });
-      t.prepare('UPDATE automations SET holds = ? WHERE bot = ? AND slug = ?').run([
-        ...[JSON.stringify(holds), bot, slug],
-      ]);
-    }
-    return [`the automation “${slug}” of ${bot}`];
+    const name = holds.nameOf(t, { bot, slug });
+    if (name === null) return [];
+    holds.add(t, { bot, slug }, HOLD);
+    return [`the automation “${name}” of ${bot}`];
   });
 }
 

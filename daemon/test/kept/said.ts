@@ -3,6 +3,7 @@ import type { JsonObject } from '@xinu/proto';
 import { type RawFile, readRaw } from '../../../proto/src/schema.ts';
 import type { World } from './part.ts';
 import { tripOf } from './parts/tasks.ts';
+import { PAGE, historyOf } from './parts/trackers.ts';
 
 /**
  * What this daemon says on a kept installation, for the test `ReadsWhatIsSaid` of an app of another release: every answer
@@ -36,12 +37,16 @@ async function pathsOf(w: World): Promise<Record<string, string[]>> {
     'GET /sync': [`/sync?after=${d.phone.cursor}&epoch=${d.phone.epoch}`],
     'GET /state': ['/state?after=0'],
     'GET /threads/{id}/events': of('SELECT id FROM threads', (id) => `/threads/${id}/events`),
+    'GET /devices/{id}/work': of('SELECT id FROM devices', (id) => `/devices/${id}/work`),
     'GET /views/{id}': of('SELECT id FROM views', (id) => `/views/${id}`),
     'GET /home/file': [`/home/file?path=${soul}`],
     'GET /home/history': [`/home/history?path=${soul}`],
     'GET /tasks/{bot}': ['/tasks/primary'],
     'GET /tasks/{bot}/{name}': [await tripOf(w)],
+    'GET /trackers/{space}/{slug}': [PAGE],
+    'GET /records/{id}/history': [await historyOf(w)],
     'GET /models': ['/models?provider=fake&spaces=personal'],
+    'GET /models/picker': ['/models/picker?scope=everyone', '/models/picker?scope=bot&id=travel'],
   };
 }
 

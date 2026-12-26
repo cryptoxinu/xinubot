@@ -52,8 +52,3 @@ const sentences: Readonly<Record<string, string>> = {
 };
 export const floorSentence = (ruleId: string): string =>
   sentences[ruleId] ?? 'This kind of action always needs your signature.';
-
-/** The conditions that something the owner signed beforehand can answer. None: each asks for that exact action. */
-const COVERED_AHEAD: ReadonlySet<string> = new Set();
-/** The one place that answers whether a condition can be covered by anything but an approval of the exact action. */
-export const signedAheadCovers = (ruleId: string): boolean => COVERED_AHEAD.has(ruleId);

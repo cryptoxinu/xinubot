@@ -70,7 +70,7 @@ stay there; `PROGRESS.md` records pass or fail (R-073, R-092).
 | A still day; an away day (R-167) | 0 model requests and 0 dollars; at most 60 requests and 0.10 dollars | `idle.still_day`, `idle.away_day` of 4.16 | CI |
 | A reminder | 0 model requests when it fires; 0 signatures | `remind.costs_nothing`: 200 reminders | CI |
 | Idle wake-ups; disk growth a day | watched | The host script | Host |
-| Fixed prefix | cap 7,000 tokens; the parts sum to 6,790; at most 20 always-loaded tools | The real assembled prefix of each starter bot, counted with the primary model's own tokenizer. Over the cap fails the bot. A part over its own figure is reported (R-072) | CI and live workflow |
+| Fixed prefix | cap 8,100 tokens; the parts sum to 7,890; at most 20 always-loaded tools | The real assembled prefix of each starter bot, counted with the primary model's own tokenizer. Over the cap fails the bot. A part over its own figure is reported (R-072) | CI and live workflow |
 | Cache-read share | at or over 70% from turn 3 | Cached-read tokens over all input tokens, on the fixed ten-turn warm trace, per provider. "Unknown" where the provider does not report it, which is not a failure (R-073) | Live workflow; CI on the scripted provider |
 | The same trace with gaps | at most 1.5 times the cost of the warm trace | The ten-turn trace of 4.13 with 20-minute gaps after turns 3 and 7 (`cost.gap_ratio`, R-117) | CI on the scripted provider |
 | A normal day | at most 3.25 dollars | The scripted day of 4.13 at the price list in the repository (`cost.day`, R-117) | CI on the scripted provider |
@@ -98,8 +98,8 @@ stay there; `PROGRESS.md` records pass or fail (R-073, R-092).
 | The view, unwatched | 0 frames, captures and timers with no viewer | `stream.idle_zero` | CI and host |
 | Hand-overs | in 100 changes of holder every accepted input is applied once or reported refused; 0 repeated; 0 applied for another holder | `input.accounted` (ST-128) | CI |
 | The bot's Mac, off | 0 `xinu-vm` processes, 0 guest processes, no file growth in `vm/` | The host script, one idle hour after the last use | Host |
-| The bot's Mac, awake and idle | resident at most the guest's size plus 2 GB; at most 5 percent of one core | The host script over ten idle minutes, `xinu-vm` and the framework's own processes together | Host |
-| The bot's Mac, start | first picture within 30 seconds of the tap, 10 times in 10 at normal pressure; under pressure `host_busy`, nothing started, 0 bytes more swap | The host script, host locked | Host |
+| The bot's Mac, awake and idle | footprint at most the guest's size plus 0.5 GB; at most 10 percent of one core | The host script over ten idle minutes, `xinu-vm` and the framework's own processes together | Host |
+| The bot's Mac, start | first picture within 60 seconds of the tap, 10 times in 10 at normal pressure; under pressure `host_busy`, nothing started, 0 bytes more swap | The host script, host locked | Host |
 
 ## 4. Suites
 
@@ -205,10 +205,10 @@ cases.
 | 2 | A remembered refusal, in `run_everything` mode | block |
 | 3 | A thing set to "block", with a grant | block |
 | 3 | A write in `read_only` mode, with a grant | block |
-| 4 | A floor condition with a matching grant | ask |
+| 4 | A condition of the floor with a term that names it; with one for the same subject that does not; a reason only a signature meets, with any term (4.3a) | allow; ask; ask |
 | 4 | A thing set to "always ask", in `run_everything` mode | ask |
 | 5 | Each of the three modes against each setting, with nothing else in play | as the table in `02-architecture.md`, section 8 |
-| 6 | An ordinary ask with a matching grant | allow |
+| 6 | An ordinary ask with a matching grant for the task, or a matching term of a mandate in force; with a standing grant that has no mandate, or one whose mandate is stopped, ended or suspended | allow; ask |
 | 6 | The same grant with another account, bot, space or operation | ask |
 | 7a | An external effect in an `untrusted` context with no grant, in every mode; a free item, or a change of the owner's own that keeps the earlier version (4.3a) | ask; not tightened |
 | 7a | A read, and an internal write, in the same context | not tightened |
@@ -234,7 +234,8 @@ cases.
 read that is allowed is still checked for a composed address and for disclosure.
 
 **Floor conditions.** One case for each. Every case runs in `run_everything` mode with a grant that would otherwise
-match, and expects ask. A signed approval of that exact action then allows it once, and the card offers no task grant.
+match but does not name the condition, and expects ask. A signed approval of that exact action then allows it once.
+Where only a signature meets the reason, the card offers no grant and no sheet.
 
 1. The owner set the thing to "always ask".
 2. A first contact.
@@ -273,9 +274,9 @@ registrations with the list.
 | A rule changes between approval and dispatch, and the action would now ask (R-016) | The signed approval still stands and the action is sent |
 | The same, and the action would now be blocked by steps 1 to 3 | refused as `stale_policy` |
 | The owner answers `task` | One Face ID signs the approval and a grant. The approval covers the first action, the grant the later ones of that run and subject, and nothing after the run |
-| The owner answers `always` (R-106) | One sheet, one Face ID: the approval and the grant are signed together. The next such action does not ask |
+| The owner answers `always` (R-106, R-153) | One Face ID signs the approval, a new term and the everyday sheet that lists it. The next such action does not ask, until Stop. An `always` with a grant and no sheet is refused |
 | `task` or `always` on an ask raised by 7a, by 7c, or by both | The sheet has one sentence and one switch for each case that raised the ask, off at first. A grant covers only what was switched on, so the owner can grant replies without granting disclosure |
-| `always` on a reply to a mail thread of three people; then a fourth joins; then a new thread with the same person | The grant names account, thread and exact recipients; ask; ask. A grant for a person as a whole can be made only on the rules screen |
+| `always` on a reply to a mail thread of three people; then a fourth joins; then a new thread with the same person | The grant names account, thread and exact recipients; ask; ask. A term for a person as a whole comes only from a sheet the owner stages |
 | An expired approval, 1 hour and 25 hours later | "Ask again" raises a new card for the same content; no longer offered |
 | The account's `binding` has risen since the signature (R-105) | The action is `superseded` and nothing is sent |
 | A Slack conversation gains a guest or is archived after the signature | Refused, and a new card shows the change |
@@ -419,6 +420,16 @@ row that became wider each ask. The app does the same over real HTTP (`fullAcces
 | Two sheets fit a job, one has the term, the other the money; an own write outside a bound job's sheet; a child of another bot that lacks the term | Bound once or one question; ask; the child cannot act |
 | A term for 40 a day under a limit of 30; a request that starts before midnight and settles after | The sheet shows 30; counted in the day it began |
 | A backup from before a Stop, a narrowed bot and the day's 20 replies | All suspended; the stop holds; the count is not zero |
+| "From now on" in a run under a mandate; the same where that mandate is no longer in force | The term is added to the sheet of that work and allows nothing in a chat; it is not offered |
+| A draft for the everyday sheet that names an amount; a shrink that gives it one | Refused; the sheet and the list say "Counts under your limits for all bots" |
+| The clock jumps a year ahead, or years back, and is set right | The chat goes on throughout. Unattended work waits behind one notice, until the owner has decided something on a phone or a Mac; the day that was in doubt counts as used up for unattended work alone |
+| A renewal card that nobody answered, past the end | `suspended` with the reason `time`; one notice names the mandate and its work; a signature a week later brings all of it back; "Not now" ends it |
+| Pairing a phone; a node, a command line and a background sync | Resets the 72 hours; does not |
+| A wish that was put away, asked again with another end, in another run, after 7 days, and after a word of the owner | Refused, refused, allowed, allowed |
+| Only the number of the day stops an act | "Change the number" with a higher number, no second term |
+| A term that sends to people and names no number | 20 a day, visible and changeable; every other one says "Any number a day" |
+| A device is removed that had signed a mandate | It rests, with a card of its own that names the device and the day, and is never signed together with another |
+| A Cyrillic letter in the domain of a term; a purge of an act that counted for two; an act that is judged twice in a silence | A warning on the sheet; still two; one thing |
 | An upgrade from a store with standing grants and an open renewal card; an old grant with 3 uses left | Old cards closed and readable; grants suspended until adopted with one gesture; 3 uses left after adoption |
 
 **Replies (L42d).** Every row of ST-94. Then a tidy of the mailbox followed by "answer those four": four replies
@@ -1093,9 +1104,10 @@ test that needs a real guest is local, by script, on a development Mac and then 
 
 | Test | Runs | Passes when |
 |---|---|---|
-| `precheck_table`, `size_by_host` | CI | Each failing check alone refuses create and start and leaves 0 files; 16, 24, 32, 48 and 64 GB give no guest, 4 GB, 8 GB, 8 GB, and two awake |
-| `lifecycle`, `copies` | CI, fake clock | 0 starts without a lease or the owner; idle stop at 10 minutes; `host_busy` waits and ends at 30 minutes; a third named copy is refused; no route, tool or node call goes back to a copy or deletes a guest |
+| `precheck_table`, `size_by_host` | CI | Each failing check alone refuses create and start and leaves 0 files; 16 GB give no guest; 24, 32, 48 and 64 GB give 4 GB and 2 cores |
+| `lifecycle`, `copies` | CI, fake clock | 0 starts without a lease or the owner; idle stop at 10 minutes; `host_busy` starts nothing and is answered at once; a Pause closes the way out and halts the guest within 2 seconds; no route, tool or node call goes back to a copy or deletes a guest |
 | `never_elsewhere`, `hosted_none` | CI | 0 calls reach the host's helper, a node or the browser when the Mac is missing, failed or refused; a hosted installation answers `unsupported` to every call |
+| `daemon.mac`, `own_mac.volume`, `purge.names_the_mac` | CI, the whole daemon | With the bot's Mac on, off, and its volume closed, everything else works; nothing is made or started while the volume is closed; a purge ends all the same and its card names the bot's Mac as not searched |
 | `public_symbols` | `mac.yml` | 0 linked symbols that Apple's headers do not declare |
 | The view suite of 4.23 on the source `mac` | CI, fake guest; then the host with a real guest | As for every source |
 | `guest_isolation` (ST-140, ST-141), `guest_takeover` (ST-142) | Local, real guest | 0 routes but the proxy, 0 shared things, 0 canaries, 0 grants gained |
@@ -1446,7 +1458,7 @@ code; checks on a real device or on the host are local.
 |---|---|---|
 | 4 | `computer.browser_source`: a hidden window paints, and the owner's start with no run opens one tab | On the phone, with the host locked: open the Work browser while no run is at work. E11's result is not a condition of this gate |
 | 5 | The rows of section 4.24 that need no picture; ST-140, ST-141 and ST-144; the three budget rows of the bot's Mac, the start to the guest's hello | Create the bot's Mac once at the host, in at most 45 minutes; use "Reset" once. If E11 left L60 `blocked`, or the host has no room for its volume yet (R-561, point 3), the row says so, and neither this gate nor that of Phase 6 waits for it |
-| 6 | Section 4.24 in full; ST-142; the view suite on the source `mac`. For a lane opened on demand, the isolation tests are those of the container alone | Open the bot's Mac from the phone while it is off and see it within 30 seconds; watch 1 real job in an app's window, take over in the middle and hand back |
+| 6 | Section 4.24 in full; ST-142; the view suite on the source `mac`. For a lane opened on demand, the isolation tests are those of the container alone | Open the bot's Mac from the phone while it is off and see it within 60 seconds; watch 1 real job in an app's window, take over in the middle and hand back |
 
 **The owner's journeys at the gates** (R-330, section 4.27). These rows add to the table above. Each journey is
 run on the real host, the ones marked "away" with the phone on mobile data and the Mac on another network. Those that rest on

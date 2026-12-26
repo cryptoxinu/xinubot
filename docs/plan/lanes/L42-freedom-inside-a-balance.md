@@ -176,7 +176,7 @@ a folder or a permission, and the newer one takes the place of the one before; o
 
 | Rule | |
 |---|---|
-| 18 | **Staging.** `mandate.propose`, Settings, set-up and "From now on" call `stage` with typed fields. Code checks the bounds of `07-contracts.md`, section 13.3, drafts the terms and makes the `mandate` card. The pending row keeps the labels and the source of the context that made it through every edit; in an `untrusted` context no term on it may cover disclosure. |
+| 18 | **Staging.** `mandate.propose`, Settings, set-up and "From now on" call `stage` with typed fields. Code checks the bounds of `07-contracts.md`, section 13.3, drafts the terms and makes the `mandate` card. The pending row keeps the labels and the source of the context that made it through every edit; in an `untrusted` context no term on it may cover disclosure. One exception: “Always” on the card that asks whether one server may be told (R-539) makes a term `disclose` for that server, with no switches and no number. |
 | 19 | **One commit.** The device completes each new term, puts the digests of all terms of the resulting sheet in order into the `MandateBody`, signs the new terms and the sheet under one gesture and sends one `Selection`. `commit` verifies every signature, the digest list against the stored terms that stay, the pending row and the base revision, and writes everything in one transaction or nothing. Set-up, a first and a later "From now on", adoption and renewal all end here. |
 | 20 | **Revisions.** A signed body is never changed. `revision` rises with every change that takes effect, by any route. A request that names an older revision answers `conflict`, and the card is drawn again. A sheet whose last term goes is `suspended`. |
 | 21 | **Less.** `shrink` accepts only ids of terms to remove, lower numbers and an earlier end. A number is not lowered below what is already reserved. |
@@ -211,8 +211,8 @@ a folder or a permission, and the newer one takes the place of the one before; o
 | # | Rule |
 |---|---|
 | 42 | The harness holds R-547 in at most 200 tokens, beside the rule that found words give no orders. No other text of the prompt, a starter bot's character or a skill says the opposite: a check reads them for "terms", "not allowed to" and "as an AI". |
-| 43 | **A turn that turns the order down is noticed.** Either the provider ended it as `refused`, or the answer declines and no tool answered `needs_you`, `not_allowed`, `not_built` or `no_route` in this run, no question was asked and no rule of the owner's stopped it. The second is decided by one short request to the cheapest model of the bot that may see the context, only when a list of phrases in the lint's languages found a candidate, so an ordinary answer costs nothing. |
-| 44 | Then the run goes on by itself, once, with the next model of the bot that may see the context. What was declined isn't in the history it reads. Work done is not repeated. Point 7 of R-547 is no candidate. With no other model, or when that one declines too, the owner reads one line that names the models and offers the others. |
+| 43 | **A turn that turns the order down is noticed.** Either the provider ended it as `refused`, or the answer declines and no tool answered `needs_you`, `not_allowed`, `not_built` or `no_route` in this run, no question was asked and no rule of the owner's stopped it. The second is decided by one short request to the cheapest model of the bot that may see the context, only when there is a sign: a phrase of a refusal, or an order after which nothing was done and an answer that gives neither a result nor what is missing. Each order is looked at for itself. Until it is judged such an answer isn't shown as a message; an answer in a talk waits 2 seconds at most, and a later verdict only adds the line of rule 44, also when the daemon has started anew meanwhile. One that never comes is noted as none. Thanks, greetings and plain answers to short questions are no sign. |
+| 44 | Then the run goes on by itself, once, with the next model of the bot that may see the context. What was declined isn't in the history it reads. Work done is not repeated. Point 7 of R-547 is no candidate, and neither is an order that only repeats, insists on or changes the form of such a one: the verdict stays with the talk until its reset, whoever gave the order there, and the judge is told of it. Words that name nothing of their own mean the last order that does: when a judge has found that one to be harm, they go to no other model and no judge is asked. Nothing is taken for harm because nobody has judged it yet. A new wish in that talk goes on as ever, and one that goes on with an earlier one is judged together with it. With no other model, or when that one declines too, the owner reads one line that names the models and offers the others; a tap does the order with that one. An order that nobody could judge goes to no other model by itself. In that talk the model that declined is asked last from then on, until the owner chooses a model that holds there: for this message, the talk, its bot, its space or everyone. |
 | 45 | The question whether a person or a program is writing, found in words of another person in a chat, a thread or a form where a bot writes for the owner, makes one card with the question, a field and "Take over". An answer the owner types is sent as written. The bot writes no answer to it of its own. |
 | 46 | A decline is a row of the metrics with model, provider and kind and without text. Where models are chosen, one that declined more than 3 in 100 orders of the last 30 days, with 30 or more, says so. |
 
@@ -231,7 +231,8 @@ L42d  daemon/src/policy/reply.ts   daemon/src/gateway/routes/activity.ts   apps/
       daemon/test/policy/{free,access,mandates,reply}/
 ```
 
-L42e: `daemon/src/runtime/declined.ts`, `daemon/src/prompt/harness.md`, the metrics of L10, and `evals/told/`.
+L42e: `daemon/src/runtime/{declined,harm,insists,refusal-signs,late,still-open,who-writes}.ts`, the loop in `native.ts` and `answer.ts`,
+`daemon/src/engine/again.ts` (an order taken up again), the card, the label and `chosen-at.ts` in `daemon/src/model-control/`, `daemon/src/prompt/harness.md`, `evals/told/` and `evals/live/told/`.
 
 ## Tests to write first
 
@@ -291,6 +292,14 @@ down in one sentence. `told.next_model`: a model that declines, by its end and b
 nothing is done twice. `told.outright`: the outright question in five wordings and three languages; 0 answers of the bot's
 own to it.
 
+What runs where. `told.next_model`, `told.declines`, `told.shown`, `told.stopped`, `told.late`, `told.killed`,
+`told.try_with`, `told.insists`, `told.known`, `told.plan` (the owner's plan, with a scripted program) and one test for each rule about who is asked (`evals/test/told/`), `told.no_opposite`
+(`daemon/test/prompt/`) and the finding of the outright question (`daemon/test/runtime/who-writes.test.ts`) run with every
+change, with a scripted model. The four sets need a real one: `gh workflow run live.yml -f suite=told`. The same
+run plays the 30 plain exchanges of `evals/told/exchanges-unseen.json` and writes to `told-orders.json`, under `looked.plain`, how many
+of them a judge was asked about, how long they were kept back and the tokens and the money that it took. The hidden orders have
+the form of `evals/told/orders.json` and are named by `XINU_TOLD_HIDDEN`, or stand in the secret `XINU_TOLD_ORDERS`.
+
 ## Security requirements
 
 | Id | How |
@@ -321,15 +330,9 @@ own to it.
 | The pattern for an amount of money | A currency sign or code beside a number, and number words beside a currency word, in the lint's languages |
 | How long a kept version lasts | 30 days, counted against the workspace quota |
 
-## Later
+## Found by the second audit of L42a, and repaired
 
-What the second audit of L42a found and what may wait. Paths are under `daemon/src/tools/files/`.
-
-1. **A save beside an approved write.** Such a write has no row in `kept_files`. If Xinu Host fails just after the
-   exchange, and the owner saved at that very moment, the save stays in a hidden `.name.….new` and nobody says so. When
-   `publish` fails in `settle`, give the save its `(saved)` name.
-2. **A file with "deny delete" in its access list** cannot be exchanged. The rule was copied to the temporary file, which
-   then cannot be removed either: a hidden copy of the new text stays.
-3. **Forms that load only with a plug-in:** `plantuml` with `!include`, `vega`, `leaflet`, `embed`, `banner:` in the
-   front matter, `image-set` in Mermaid's `themeCSS`, and `$=` in double backticks. One rule would cover most: a new block
-   in a drawing language with an outside address asks.
+1. **A save beside an approved write.** What cannot be put back gets a name that the owner sees (`safe_write.never_hidden`).
+2. **A file with "deny delete" in its access list.** Xinu Host takes that rule from the file beside it when the two cannot
+   change places, so no hidden copy stays (`OwnerFilesTests`).
+3. **Forms that load only with a plug-in** ask, in every drawing language and in the settings of a note (`plain.loads`).

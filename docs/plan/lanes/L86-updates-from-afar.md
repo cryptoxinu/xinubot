@@ -96,7 +96,7 @@ proto/schema/ (the names of 13.17)   daemon/test/update/
 | `versions.matrix` | integration | Every pair of app and daemon within and outside the range: works, or the page, the mirror, the outbox and Stop; no weaker check for an older app (ST-220) |
 | `update.again` | integration, macOS | "Stop", a quit and an orderly end are no fall. The newer build is tried again by a tap while the one before waits (R-542, points 15 to 19) |
 | `release` | integration | Trial, rescue, the build that waits and the way back with releases, by a port and over the link |
-| `second` | integration | A second update that fails in its copy, is refused, or is stopped leaves the way back of the first one, with its data (CHANGES 880) |
+| `second` | integration | A second update that fails in its copy, is refused, or is stopped leaves the way back of the first one, with its data, also when the build itself falls then (CHANGES 880, 946) |
 | `WayBackTests`, `BuildSwitchTests` | Swift | One write or read that fails costs no build, and a build that was good is watched as long as there is a way back (CHANGES 883) |
 | `journey.OJ17` | journey | The hermetic part of section 4.27 |
 

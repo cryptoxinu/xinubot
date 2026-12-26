@@ -191,7 +191,7 @@ test('pictures: the last job waits for the parts of all jobs that take pictures,
   });
   const run = jobs['pictures']?.steps.find((s) => s.run?.includes('pictures.ts lay'))?.run ?? '';
   assert.deepEqual(run.trim().split(/\s+/).slice(4).sort(), parts.sort());
-  assert.equal(parts.length, 6);
+  assert.equal(parts.length, 7);
 });
 
 test('pictures: the step of a job sorts what is there, and says what went wrong without making the job red', (t) => {

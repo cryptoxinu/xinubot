@@ -180,6 +180,19 @@ export class PriceBook implements Prices {
     };
   }
 
+  /** The most that a catalogue has ever asked for a million tokens of output of the models that are meant; 0 for none. */
+  highestOutput(provider: string, isMeant: (model: string) => boolean): number {
+    const rows = this.#store().readTx((q) =>
+      q
+        .prepare(
+          `SELECT model, max(output_micro_per_m) AS most FROM prices
+           WHERE provider = ? AND source = 'catalogue' AND output_micro_per_m IS NOT NULL GROUP BY model`,
+        )
+        .all([provider]),
+    );
+    return Math.max(0, ...rows.flatMap((r) => (isMeant(String(r['model'])) ? [Number(r['most'])] : [])));
+  }
+
   priced(ref: ModelRef): boolean {
     const r = this.current(ref);
     return r !== null && r.input !== null && r.output !== null;

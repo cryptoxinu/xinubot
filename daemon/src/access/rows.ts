@@ -53,6 +53,9 @@ const ON: OnRow[] = [
   op('web.search', 'web_search.search', 'read', 'L16'),
   op('web.x_search', 'web_search.x_search', 'read', 'L16'),
   op('web.fetch', 'web_fetch.fetch', 'read', 'L16'),
+  op('mail.search', 'mail.search', 'read', 'L20a'),
+  op('mail.read', 'mail.read', 'read', 'L20a'),
+  op('mail.thread', 'mail.thread', 'read', 'L20a'),
   op('skills.load', 'skill.load', 'read', 'L12'),
   op('skills.teach', 'skill.teach', 'internal_write', 'L89a'),
   op('skills.list', 'skill_admin.list', 'read', 'L12'),
@@ -77,6 +80,12 @@ const ON: OnRow[] = [
   op('tasks.create', 'task.create', 'internal_write', 'L14'),
   op('tasks.update', 'task.update', 'internal_write', 'L14'),
   op('tasks.hand_on', 'task.handoff', 'internal_write', 'L14'),
+  op('trackers.list', 'tracker.list', 'read', 'L24'),
+  op('trackers.query', 'tracker.query', 'read', 'L24'),
+  op('trackers.upsert', 'tracker.upsert', 'internal_write', 'L24'),
+  op('trackers.remove', 'tracker.remove', 'internal_write', 'L24'),
+  op('trackers.define', 'tracker.define', 'internal_write', 'L24'),
+  op('trackers.fill', 'tracker.fill', 'internal_write', 'L24'),
   op('house.find', 'house.find', 'read', 'L92a'),
   op('house.read', 'house.read', 'read', 'L92a'),
   op('house.explain', 'house.explain', 'read', 'L92a'),
@@ -85,6 +94,14 @@ const ON: OnRow[] = [
   op('house.group', 'house.group', 'internal_write', 'L92a'),
   op('house.runs', 'house.runs', 'internal_write', 'L92a'),
   op('house.save', 'house.save', 'internal_write', 'L92a'),
+  op('schedule.list', 'schedule.list', 'read', 'L19a'),
+  op('schedule.guide', 'schedule.guide', 'read', 'L19a'),
+  op('schedule.try', 'schedule.test_gate', 'read', 'L19a'),
+  op('schedule.remind', 'schedule.remind', 'by_call', 'L19a'),
+  op('schedule.stop', 'schedule.disable', 'internal_write', 'L19a'),
+  op('schedule.start', 'schedule.run_now', 'internal_write', 'L19a'),
+  op('mandate.see', 'mandate.status', 'read', 'L42c'),
+  op('mandate.propose', 'mandate.propose', 'internal_write', 'L42c'),
 ];
 
 const NEVER: NeverRow[] = [
@@ -109,6 +126,10 @@ const NEVER: NeverRow[] = [
   { what: 'authority', rule: 'R-154' },
   // The signature on the page of a new bot is what makes it, and what gives it its rights (R-265).
   { what: 'bot_admin.create', rule: 'R-154' },
+  // What begins by itself and is not free is signed as one version of it, or under a sheet of its own.
+  { what: 'schedule.create', rule: 'R-154' },
+  { what: 'schedule.update', rule: 'R-154' },
+  { what: 'schedule.enable', rule: 'R-154' },
   { what: 'command_line', rule: 'R-264' },
   { what: 'always_ask', rule: 'R-154' },
 ];

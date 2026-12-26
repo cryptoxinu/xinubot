@@ -1,10 +1,11 @@
 import Look
 import SwiftUI
+import XinuCompat
 
 /// The app's own mark: a rosette of eight lobes with a check in it. It stands beside "Xinu Bot" on the signing sheet and
 /// beside "Needs you" on the card that points to one, and nowhere else.
 public struct SealMark: View {
-  @ScaledMetric(relativeTo: .footnote) private var side: CGFloat = 17
+  @ScaledMetric(relativeTo: .footnote) private var side = Compat.grown(17)
 
   public init() {}
 

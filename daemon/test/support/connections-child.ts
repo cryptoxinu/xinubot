@@ -40,7 +40,10 @@ process.once('SIGTERM', stop);
 daemon = await start({
   ...{ clock: systemClock, log },
   entries: [
-    ...shipped({ dir, redactor, address: { port: Number(port) }, web: { net, ca } }, () => link),
+    // The made-up services bring both suites, and a mail of their own.
+    ...shipped({ dir, redactor, address: { port: Number(port) }, web: { net, ca } }, () => link).filter(
+      (e) => !['cloud-files', 'mail'].includes(e.module.name),
+    ),
     {
       module: fakeModule('fake-connectors', {
         core: true,

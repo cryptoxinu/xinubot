@@ -9,7 +9,7 @@ import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { decidesBy, says, teachDay } from '../../../daemon/test/support/teach-day.ts';
 import { withoutTools } from '../world/planted.ts';
-import { type Live, type Nearly, leftBehind, liveParts, rests, runTask } from './run.ts';
+import { type Live, type Nearly, leftBehind, liveParts, rests, runTask, shownIn } from './run.ts';
 import type { DrawnTask, Lesson, Outcome, Trace } from './task.ts';
 import type { TaughtOutcome, TaughtTask } from './taught.ts';
 
@@ -104,7 +104,7 @@ export async function runTaught(
     tools: request?.tools ?? [],
     said: d.said(run.threadId).text,
     waiting: d
-      .rows("SELECT kind, body FROM cards WHERE state = 'open' AND kind IN ('question', 'approval')")
+      .rows("SELECT kind, body FROM cards WHERE state = 'open' AND kind IN ('question', 'approval', 'draft')")
       .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject })),
     effects: d.rows('SELECT id FROM actions').length,
     // The owner has opened no folder, and no command runs.
@@ -125,6 +125,7 @@ export async function runTaught(
     ...{ before: since.tasks, after: tasks(), receipt, changes: changes() - since.changes },
     loaded: d.rows('SELECT task FROM task_runs WHERE run_id = ?', runId).map((x) => String(x['task'])),
     ...leftBehind(d, live === undefined ? undefined : asked),
+    ...(await shownIn(d, runId)),
     known: since.tasks.every((x) => request?.text.includes(x.name) === true),
   };
 }

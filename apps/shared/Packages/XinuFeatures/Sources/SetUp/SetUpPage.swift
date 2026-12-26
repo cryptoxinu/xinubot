@@ -30,7 +30,7 @@ struct SetUpPage: View {
         if Compat.isPhone, workspace.noticePermission == .notAsked {
           NoticesCard(workspace: workspace, stage: stage)
         }
-        if let link = LinkWords(workspace.link) {
+        if let link = LinkWords(workspace) {
           Text(link.title).font(Letters.second).foregroundStyle(Tint.text2)
         }
       }
@@ -77,7 +77,7 @@ struct SetUpPage: View {
   private static func act(_ name: SetupRow.Name) -> LocalizedStringKey {
     switch name {
     case .limits: "Choose the amounts"
-    case .modelKey: "Add a key"
+    case .modelKey: "Add a sign-in"
     case .ask: "Ask something"
     case .access: "Choose"
     default: "Look again"
@@ -87,7 +87,7 @@ struct SetUpPage: View {
   private func act(_ name: SetupRow.Name) {
     switch name {
     case .limits: go(.limits)
-    case .modelKey: go(.key)
+    case .modelKey: go(.surface(SignInsSurface.list))
     case .ask: ask()
     case .access: go(.access(nil))
     default: Task { await model.read(from: workspace) }

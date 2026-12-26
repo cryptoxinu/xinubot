@@ -6,13 +6,14 @@ import XinuProtocol
 import XinuStore
 import XinuSync
 
-/// Who a bot is, what it does now, and everything it was talked with about. A lane that brings Memory, Routines or
+/// Who a bot is, what it does now, and everything it was talked with about. A lane that brings Routines or
 /// another part of a bot adds its card here.
 struct BotPage: View {
   let bot: Slug
   let model: RosterModel
   let stage: Stage
   let go: (Place) -> Void
+  @State private var models: ModelPickerAnswer?
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
@@ -28,7 +29,7 @@ struct BotPage: View {
             }
           }
         }
-        .padding(.top, Space.xl).padding(.bottom, Space.xxl)
+        .padding(.top, Space.xl).padding(.bottom, Space.xxl).pageWidth()
       }
     }
     .safeAreaBar(edge: .top, spacing: 0) {
@@ -41,7 +42,9 @@ struct BotPage: View {
       }
       .padding(.bottom, Space.tight)
     }
+    .saysDone(stage)
     .background(Tint.canvas)
+    .readsModels(for: .bot(bot), model.workspace, stage, into: $models)
     .task(id: model.workspace.link.isLive) { await model.access.load() }
     .accessibilityElement(children: .contain).accessibilityIdentifier("bot.page")
   }
@@ -61,6 +64,13 @@ struct BotPage: View {
           Avatar(entry.face, state: model.state(entry), size: Size.Avatar.sentence)
         }
       }
+      PageCard("brain", "Thinks with", line: PickerWords.short(models), id: "bot.model") {
+        let opens = PickerSurface.route(bot: bot)
+        Task { await stage.perform(.open(surface: opens.surface, opens.parameters), card: nil) }
+      }
+      PageCard(
+        "book", "Memory", line: "What \(entry.face.name) knows about you", id: "bot.memory"
+      ) { go(.memory(bot)) }
       PageCard("hand.raised", "May do", line: mayDo, id: "bot.access") { go(.access(bot)) }
     }
   }

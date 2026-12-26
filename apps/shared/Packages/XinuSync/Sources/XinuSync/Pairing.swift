@@ -45,7 +45,7 @@ struct FormerMac: Sendable {
   /// were refused or came too late.
   let unsent: @Sendable () async -> Int
   let answers: @Sendable () async -> Bool
-  let pause: @Sendable (UUID) async throws -> Void
+  let pause: @Sendable () async throws -> Void
 }
 
 /// Pairs this device with the daemon whose code was scanned. Until both screens have said yes no key counts, and any
@@ -78,7 +78,6 @@ public final class Pairing {
   /// The pairing that gets new keys. Nil for the first one.
   @ObservationIgnored private let current: Identity?
   @ObservationIgnored private let former: FormerMac?
-  @ObservationIgnored private let pauseId = UUID()
   /// So long the digits wait for the earlier Mac to answer.
   private static let patience: Duration = .seconds(3)
   @ObservationIgnored private var looking: Task<Void, Never>?
@@ -353,7 +352,7 @@ public final class Pairing {
     guard let former, earlier.takesPause else { return }
     earlier = .pausing
     do {
-      try await former.pause(pauseId)
+      try await former.pause()
       earlier = .paused
     } catch { earlier = .after(error) }
   }
@@ -452,14 +451,8 @@ public final class Pairing {
     var identity = Identity(
       place: claim.place, daemonPub: status.daemonPub, deviceId: status.deviceId,
       epoch: status.epoch, keys: keys)
-    // What this device knows of the log and of the other devices holds for the Mac that it knew.
     if let current, reason != .anotherMac {
-      identity.previews = current.previews
-      identity.auditN = current.auditN
-      identity.auditHash = current.auditHash
-      identity.auditEpoch = current.auditEpoch
-      identity.auditNote = current.auditNote
-      identity.knownDevices = current.knownDevices
+      identity.keep(of: current)
     }
     identity.hostSignPub =
       claim.hostSignPub ?? (reason == .newKeys ? current?.hostSignPub : nil)

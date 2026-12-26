@@ -33,7 +33,13 @@ export interface TargetBuilder {
   signature?(account: Account): Promise<string | null>;
   /** Whether an address is one of this channel. Without it, any is that a person has. */
   fits?(handle: string): boolean;
+  /** Of several accounts the one from which these people are written to. Without it the bot has to name one. */
+  choose?(accounts: readonly Account[], to: readonly string[]): Promise<string | null>;
+  /** The addresses to which a message wants its answers, when they are not of who wrote it. Only the owner picks one. */
+  answersTo?(thread: ThreadRef): Promise<string[]>;
 }
+/** The owner's own messages in an account, by the audience that they have confirmed. Read only when they ask for it. */
+export type SampleSource = (account: Account, o: { since: number; limit: number }) => Promise<SampleBatch[]>;
 /** Whom the owner has written to, counted. No message is read. */
 export interface PeopleSource {
   top(
@@ -46,9 +52,11 @@ export interface PeopleSource {
 const threads = new Registry<AccountKind, ThreadSource>('thread source');
 const targets = new Registry<AccountKind, TargetBuilder>('target builder');
 const people = new Registry<AccountKind, PeopleSource>('people source');
+const samples = new Registry<AccountKind, SampleSource>('sample source');
 export const registerThreadSource = (kind: AccountKind, s: ThreadSource): void => threads.add(kind, s);
 export const registerTargetBuilder = (kind: AccountKind, b: TargetBuilder): void => targets.add(kind, b);
 export const registerPeopleSource = (kind: AccountKind, s: PeopleSource): void => people.add(kind, s);
+export const registerSampleSource = (kind: AccountKind, s: SampleSource): void => samples.add(kind, s);
 export const threadSource = (kind: string): ThreadSource | null => threads.get(kind) ?? null;
 export const targetBuilder = (kind: string): TargetBuilder | null => targets.get(kind) ?? null;
 /** Whether this version can write there at all, with an account or without. */
@@ -57,6 +65,7 @@ export const isBuilt = (channel: Channel): boolean =>
 /** Whether it can write anywhere. */
 export const hasChannel = (): boolean => targets.keys().length > 0;
 export const peopleSource = (kind: string): PeopleSource | null => people.get(kind) ?? null;
+export const sampleSource = (kind: string): SampleSource | null => samples.get(kind) ?? null;
 export const peopleKinds = (): string[] => people.keys();
 
 /** What a tap on a draft does that another part of the daemon knows (L13b): send now, undo, hand off. */

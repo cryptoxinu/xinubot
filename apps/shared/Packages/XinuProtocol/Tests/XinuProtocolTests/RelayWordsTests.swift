@@ -7,11 +7,12 @@ import XinuWords
   private let own = LinkRelay(kind: .own, url: "https://own.example/")
 
   private func view(
-    _ relays: [LinkRelay], ownOn: Bool? = nil, refused: Bool? = nil, spent: Bool = false
+    _ relays: [LinkRelay], _ choice: LinkChoice = .auto, ownOn: Bool? = nil,
+    refused: Bool? = nil, clockOff: Bool? = nil, spent: Bool = false
   ) -> LinkView {
     LinkView(
-      choice: .auto, rev: 1, relays: relays, freeOn: true, ownOn: ownOn, ownRefused: refused,
-      spent: spent)
+      choice: choice, rev: 1, relays: relays, freeOn: true, ownOn: ownOn, ownRefused: refused,
+      clockOff: clockOff, spent: spent)
   }
 
   @Test func withoutARelayOfOnesOwnThereIsNothingToChoose() {
@@ -33,6 +34,16 @@ import XinuWords
     #expect(
       view(both, ownOn: false, refused: true, spent: true).ownLine
         == "Our relay does not know this Mac")
+    #expect(
+      view(both, ownOn: false, refused: true, clockOff: true).ownLine
+        == "Our relay refuses this Mac, because its clock is wrong")
+  }
+
+  @Test func aRelayIsAloneOnlyWhereAnotherOneCouldTakeOver() {
+    let both = [free, own]
+    #expect(view(both, .own).only == .own && view(both, .free).only == .free)
+    #expect(view(both).only == nil && view(both, .unknown("later")).only == nil)
+    #expect(view([free], .own).only == nil && view([own], .own).only == nil)
   }
 
   @Test func figuresAreRoundedDownAndPricesAreWhole() {

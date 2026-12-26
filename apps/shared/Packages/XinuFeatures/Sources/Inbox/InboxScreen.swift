@@ -45,7 +45,7 @@ struct InboxScreen: View {
           }
           if !isQuiet, !model.earlier.isEmpty { earlier.padding(.top, Space.xl) }
         }
-        .padding(.top, -Space.s).padding(.bottom, Space.xxl)
+        .padding(.top, -Space.s).padding(.bottom, Space.xxl).pageWidth()
       }
       .swipeActionsContainer()
     }
@@ -219,8 +219,10 @@ struct InboxScreen: View {
   }
 
   /// The time stands beside the name, and below it when the letters are large.
-  private static let beside = HStackLayout(spacing: Space.s)
-  private static let stacked = VStackLayout(alignment: .leading, spacing: Space.hair)
+  private static var beside: HStackLayout { HStackLayout(spacing: Space.s) }
+  private static var stacked: VStackLayout {
+    VStackLayout(alignment: .leading, spacing: Space.hair)
+  }
 
   private func time(_ card: CardRecord) -> String? {
     card.endsAt.flatMap {
@@ -295,7 +297,7 @@ struct NeedText: View {
       }
       // Nobody says yes to a change that they did not see.
       if case .proposal(let proposal) = card.body {
-        DiffView(diff: proposal.diff).padding(.top, Space.m)
+        ProposalText(proposal.diff).padding(.top, Space.m)
       }
     }
     .multilineTextAlignment(.leading)

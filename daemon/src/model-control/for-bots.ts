@@ -5,7 +5,8 @@ import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
 import { made, registerCardKind } from '../tools/cards/kinds.ts';
 import type { ToolContext, ToolResult } from '../tools/types.ts';
-import { type ModelTalk, labelsOf } from './talk.ts';
+import { labelsOf } from './check.ts';
+import type { ModelTalk } from './talk.ts';
 
 /**
  * `send_card.model`: with it a bot can help an owner whose wish has reached it. It chooses nothing, and what the owner
@@ -56,7 +57,7 @@ function mayShow(r: Reader, { runId, threadId }: ToolContext): void {
   const { source, attended, parentId } = readRun(r, runId);
   if (source !== 'owner' || !attended || parentId !== undefined)
     throw new XinuError('policy_blocked', 'only in a talk that the owner has begun and watches');
-  if (labelsOf(r, { threadId }).untrusted)
+  if (labelsOf(r, threadId).untrusted)
     throw new XinuError(
       'policy_blocked',
       'this talk holds input from outside. The owner can choose the model by writing /model',

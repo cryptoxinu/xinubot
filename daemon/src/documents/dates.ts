@@ -6,9 +6,15 @@ const [SINCE_1900, SINCE_1904] = [25_569, 24_107];
 const LAST_YEAR = 9999;
 
 export type Moment = { date: string } | { datetime: string };
-/** The same moment gives the same number, however it is written: with seconds or without, and midnight as a day alone. */
+const writtenIn = (m: Moment): string => ('date' in m ? m.date : m.datetime);
+/** Whether the calendar has this day and the clock this time. `Date` counts February 29 on into March where it has none. */
+export const isMoment = (m: Moment): boolean => dateText(writtenIn(m)) !== null;
+/**
+ * The same moment gives the same number, however it is written: with seconds or without, and midnight as a day alone.
+ * No number for a moment that there is not, so that it equals none.
+ */
 export const instantOf = (m: Moment): number =>
-  Date.parse(`${'date' in m ? `${m.date}T00:00` : m.datetime.replace(' ', 'T')}Z`);
+  isMoment(m) ? Date.parse(`${'date' in m ? `${m.date}T00:00` : m.datetime.replace(' ', 'T')}Z`) : NaN;
 
 const two = (n: number): string => String(n).padStart(2, '0');
 function clockText(ms: number): string {
@@ -34,6 +40,12 @@ export function momentOf(digits: string, from1904: boolean): Moment | null {
   if (Number.isNaN(made.getTime()) || made.getUTCFullYear() > LAST_YEAR) return null;
   const date = false29 ? '1900-02-29' : made.toISOString().slice(0, 10);
   return time === 0 ? { date } : { datetime: `${date}T${clockText(time)}` };
+}
+
+/** A day, with or without a time, as day and time to the millisecond: the one form in which two can be compared. */
+export function fullMoment(moment: string): string {
+  const [day = '', time = ''] = moment.split('T');
+  return `${day}T${time}${'00:00:00.000'.slice(time.length)}`;
 }
 
 /** Whether there is such a day. */

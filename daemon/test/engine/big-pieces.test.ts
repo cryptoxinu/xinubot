@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { MOST_MEMORY_BYTES } from '../../src/desk/size.ts';
 import { MACHINE_DISK_FLOOR, MACHINE_DISK_SPARE } from '../../src/engine/big-pieces.ts';
 import { MemorySigns } from '../../src/engine/memory-signs.ts';
 import type { HostMemory, MemoryLevel, Piece } from '../../src/engine/types.ts';
@@ -80,13 +81,13 @@ async function lab(t: TestContext, freeGb: number): Promise<Lab> {
 void test('memory.room: a large part starts only when the host has room for it and for the others', async (t) => {
   const x = await lab(t, 16);
   const { pieces } = x.e;
-  const machine = { memoryBytes: 6 * GB, diskBytes: 40 * GB };
+  const machine = { memoryBytes: MOST_MEMORY_BYTES, diskBytes: 40 * GB };
   const refused = (piece: Piece, need = machine, code: 'host_busy' | 'disk_low' = 'host_busy') =>
     assert.rejects(pieces.take(piece, need), codeIs(code));
 
   const ended = await pieces.take('machine', machine);
-  // 16 GB are free as the machine has not taken its 6 yet: 10 are left, and beside a browser 7 stay free.
-  await refused('browser', { ...machine, memoryBytes: 3.5 * GB });
+  // 16 GB are free as the machine has not taken its 4.5 yet: 11.5 are left, and beside a browser 7 stay free.
+  await refused('browser', { ...machine, memoryBytes: 4.6 * GB });
   const browser = await pieces.take('browser', { memoryBytes: 2 * GB });
   // One of the two largest at a time, however much is free.
   x.host.memory = memory(60);
@@ -100,12 +101,13 @@ void test('memory.room: a large part starts only when the host has room for it a
   x.host.memory = memory(16);
   const settled = await pieces.take('browser', { memoryBytes: 6 * GB });
   await x.clock.advance(2 * MINUTE);
-  x.host.memory = memory(14);
+  // The 4.5 GB that E11 measured and the 8 beside them.
+  x.host.memory = memory(12.5);
   const second = await pieces.take('machine', machine);
   second();
   settled();
 
-  x.host.memory = memory(13.9);
+  x.host.memory = memory(12.4);
   await refused('machine');
   x.host.memory = memory(40, { pressure: 2 });
   await refused('embedder', { ...machine, memoryBytes: 1 });
@@ -125,7 +127,7 @@ void test('disk.machine: what a machine may still write is counted for others an
   for (const [name, freeDiskBytes, freeOutsideBytes, fits] of cases) {
     x.host = { loadPerCore: 0, memory: memory(40), freeDiskBytes };
     if (freeOutsideBytes !== null) x.host.freeOutsideBytes = freeOutsideBytes;
-    const asked = x.e.pieces.take('machine', { memoryBytes: 6 * GB, diskBytes: 40 * GB });
+    const asked = x.e.pieces.take('machine', { memoryBytes: MOST_MEMORY_BYTES, diskBytes: 40 * GB });
     if (fits) (await asked)();
     else await assert.rejects(asked, codeIs('disk_low'), name);
   }
@@ -138,7 +140,7 @@ void test('disk.machine: a machine on a volume of its own takes nothing from the
   const ask = (freeOutsideBytes: number, volumeFreeBytes: number) => {
     // The volume of the data is nearly full, and that is no matter here.
     x.host = { loadPerCore: 0, memory: memory(40), freeDiskBytes: 6 * GB, freeOutsideBytes };
-    return x.e.pieces.take('machine', { memoryBytes: 6 * GB, diskBytes: growth, volumeFreeBytes });
+    return x.e.pieces.take('machine', { memoryBytes: MOST_MEMORY_BYTES, diskBytes: growth, volumeFreeBytes });
   };
   (await ask(outside, growth))();
   await assert.rejects(ask(outside, growth - 1), codeIs('disk_low'));
@@ -148,7 +150,7 @@ void test('disk.machine: a machine on a volume of its own takes nothing from the
 void test('disk.machine: a machine that runs goes once when others need the disk, and nothing else does', async (t) => {
   const x = await lab(t, 40);
   x.host = { ...x.host, freeDiskBytes: 60 * GB, freeOutsideBytes: 130 * GB };
-  const release = await x.e.pieces.take('machine', { memoryBytes: 6 * GB });
+  const release = await x.e.pieces.take('machine', { memoryBytes: MOST_MEMORY_BYTES });
   (await x.e.pieces.take('browser', { memoryBytes: GB }))();
   x.host.freeOutsideBytes = MACHINE_DISK_FLOOR;
   await x.clock.advance(MINUTE);
@@ -166,7 +168,7 @@ void test('disk.machine: 110 and 100 GB are decimal, as macOS and the setup coun
   const x = await lab(t, 40);
   const growth = 27e9;
   x.host = { ...x.host, freeDiskBytes: 40e9, freeOutsideBytes: growth + 110e9 };
-  const release = await x.e.pieces.take('machine', { memoryBytes: 6 * GB, diskBytes: growth });
+  const release = await x.e.pieces.take('machine', { memoryBytes: MOST_MEMORY_BYTES, diskBytes: growth });
   for (const [free, gone] of [
     [106e9, []],
     [100e9, []],

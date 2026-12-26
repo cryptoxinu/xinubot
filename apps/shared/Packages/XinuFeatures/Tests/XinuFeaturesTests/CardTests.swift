@@ -31,8 +31,11 @@ import XinuSync
   @Test func signIn() { #expect(check(SignInModule.self) == []) }
   @Test func proposal() { #expect(check(ProposalModule.self) == []) }
   @Test func grantRenewal() { #expect(check(GrantRenewalModule.self) == []) }
+  @Test func modelPicker() { #expect(check(PickerModule.self) == []) }
   @Test func house() { #expect(check(HouseModule.self) == []) }
   @Test func notice() { #expect(check(NoticeModule.self) == []) }
+  @Test func mandate() { #expect(check(MandateModule.self) == []) }
+  @Test func reminder() { #expect(check(ReminderModule.self) == []) }
 
   @Test func aKindFromTheFutureGetsTheFallback() {
     let body = CardRecord.Body.unknown("hologram", .object(["title": .string("Approve")]))
@@ -50,8 +53,10 @@ import XinuSync
     let catalog = Catalog(registrations)
     let real = samples.card(samples.approval())
     #expect(catalog.actions(real, CardStatus()).isEmpty == false)
-    for kind in [CardKind.approval, .grantRenewal, .draft, .challenge, .signIn, .proposal, .notice]
-    {
+    for kind in [
+      CardKind.approval, .grantRenewal, .draft, .challenge, .signIn, .proposal, .notice, .mandate,
+      .reminder, .modelPicker,
+    ] {
       let body = samples.fixtures(kind)[0].card.body
       #expect(catalog.actions(samples.card(body, by: .bot), CardStatus()).isEmpty, "\(kind)")
     }
@@ -78,7 +83,7 @@ import XinuSync
     #expect(ids(Samples.house(until: now + 60_000)) == ["undo"])
     #expect(ids(Samples.house(until: now - 1)) == [])
     #expect(ids(Samples.house(until: 0, ask: Samples.askDo)) == ["no", "do"])
-    let which = [Samples.housePart(1), Samples.housePart(2)].map { "pick.\($0)" }
+    let which = [Samples.housePart(3), Samples.housePart(4)].map { "pick.\($0)" }
     #expect(ids(Samples.house(until: 0, ask: Samples.askWhich)) == which)
     for ask in [nil, Samples.askDo, Samples.askWhich] {
       let card = samples.card(Samples.house(until: now + 60_000, ask: ask))
@@ -102,6 +107,19 @@ import XinuSync
     let status = CardStatus(state: .expired)
     #expect(ids(samples.approval(expiresIn: -60), status) == ["ask_again"])
     #expect(ids(samples.approval(expiresIn: -60 * 25), status) == [])
+  }
+
+  /// A sign-in of a model is repaired where the owner is, in its own sheet, and nobody is sent to the Mac.
+  @Test func aLostModelSignInOpensItsSheet() async {
+    let card = samples.card(.signIn(SignInCard(accountId: "acc_plan", reason: "expired")))
+    let actions = catalog.actions(card, CardStatus())
+    #expect(actions.map(\.id) == ["sign_in", "give_up"])
+    let stage = Stage(host: HarnessHost(), catalog: catalog)
+    await stage.perform(actions[0].effect, card: card)
+    #expect(stage.surface == SignInsSurface.route(to: "acc_plan"))
+    // A connection has its own way.
+    let named = catalog.actions(samples.card(Samples.lostConnection), CardStatus())
+    #expect(Set(named.map(\.id)) == ["sign_in", "give_up"] && named.count == 2)
   }
 
   @Test func aNewDeviceCanBeDenied() {
@@ -170,6 +188,13 @@ import XinuSync
     let waits = Samples.notice("Your message waits.", code: "word_waits", [.answerNow])
     #expect(ids(waits) == ["answer_now"])
     #expect(ids(waits, CardStatus(state: .resolved)) == [])
+  }
+
+  @Test func workThatWasMissedCanBeRunNow() {
+    let missed = Samples.notice("It did not run.", code: "automation_missed", [.runNow, .ack])
+    let actions = catalog.actions(samples.card(missed), CardStatus())
+    #expect(actions.map(\.id) == ["run_now", "ack"])
+    #expect(actions.map(\.style) == [.main, .plain])
   }
 
   @Test func aLostFileSaysSoAndNothingMore() {
@@ -318,6 +343,28 @@ import XinuSync
     let flight = LocalTime.both(.string("2027-05-03T14:05+02:00"), .string("2027-05-03T16:25Z"))
     #expect(flight.start == "2027-05-03T14:05")
     #expect(flight.until == "2027-05-03T16:25")
-    #expect(LocalTime.both(.string("soon"), .null) == (nil, nil))
+    let none = LocalTime.both(.string("soon"), .null)
+    #expect(none.start == nil && none.until == nil)
+  }
+}
+
+@MainActor @Suite struct Reminders {
+  private let samples = Samples()
+
+  @Test func everyAnswerNamesItsFiring() throws {
+    let model = try ReminderModule.model(samples.card(Samples.reminder("Call")))
+    let actions = ReminderModule.actions(model, CardStatus())
+    #expect(
+      actions.map(\.id) == ["done", "snooze_10m", "snooze_1h", "snooze_tomorrow", "edit"])
+    for action in actions.dropLast() {
+      guard case .queue(let mutation) = action.effect else { return #expect(Bool(false)) }
+      #expect(mutation.route == "POST /reminders/poppy/remind-1/state")
+      #expect(mutation.body["firingId"] == .string("poppy/remind-1:t:1"))
+    }
+  }
+
+  @Test func aTimeIsWrittenAsTheClockShowsIt() throws {
+    let zone = try #require(TimeZone(identifier: "Asia/Kolkata"))
+    #expect(ReminderScreen.local(Date(timeIntervalSince1970: 0), in: zone) == "1970-01-01T05:30")
   }
 }

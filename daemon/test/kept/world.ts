@@ -62,6 +62,8 @@ export async function world(t: TestContext, o: Options): Promise<World> {
   const talk = Object.assign({}, ...PARTS.map((p) => p.talk ?? {})) as Talk;
   const answers = answersOf({ writes: () => TRIP, chat: plays(talk) });
   const d = await wholeDaemon(t, answers, {
+    // The made-up services bring both suites, and a mail of their own.
+    without: ['cloud-files', 'mail'],
     ...{ background: true, spaces: ['personal', 'work'], tools: [post], web, ...o },
     rules() {
       registerSubjectRule('post', 'pin', null, () => [{ kind: 'site', origin: SITE }]);
@@ -75,7 +77,11 @@ export async function world(t: TestContext, o: Options): Promise<World> {
       m.name === 'documents'
         ? documentsModule({ folder, ...(ON_MAC.skip ? { sandbox: new PlainRunner() } : {}) })
         : m.name === 'core-tools'
-          ? coreToolsModule({ folder, volumes: oneDisk(), toTrash: trashIn(folder) })
+          ? coreToolsModule({
+              ...{ folder, volumes: oneDisk(), toTrash: trashIn(folder) },
+              // Only a Mac can tell what was downloaded, and without an answer every file would count as brought from outside.
+              quarantined: () => Promise.resolve(false),
+            })
           : m,
   });
   made.port = d.host.port('connections');
@@ -93,8 +99,10 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'delegation',
     'web',
     'views',
+    'trackers',
     'backup',
     'push',
+    'scheduler',
   ])
     assert.equal(await d.host.need(name), 'ready', `${name}: ${latest(d)}`);
 }

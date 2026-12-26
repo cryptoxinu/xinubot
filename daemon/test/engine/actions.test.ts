@@ -102,7 +102,8 @@ test('action.transition_table', async (t) => {
   // What the policy keeps on the row (0007): the offer, a decision that was judged again, and the times.
   const policy = ['approvals', 'card-answers', 'trace', 'transitions'].map((f) => `policy/${f}.ts`);
   const written = /UPDATE actions\s+SET (?:offer|decision|dispatched_at|confirmed_at) = /;
-  assert.deepEqual(filesWith(written), policy);
+  // A clock that was set right takes back the times that it had written.
+  assert.deepEqual(filesWith(written), ['engine/periods.ts', ...policy]);
   assert.deepEqual(
     filesWith(/UPDATE actions/).filter((f) => !f.startsWith('engine/')),
     policy,

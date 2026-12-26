@@ -128,3 +128,47 @@ test('query.conditions: a join meets marks in both forms, and columns of two kin
   );
   await refuses(joining([day(46_000), day(46_001)], [46_000, 46_001]), /no key would meet its partner/);
 });
+
+test('query.conditions: a thousandth that is nothing changes no comparison of two times', async () => {
+  const at = csv(
+    'K,At\na,2026-03-31T08:00:00.000\nb,2026-03-31T08:00:00.001\nc,2026-04-01\nd,2026-04-02T09:30:00\n',
+  );
+  const eight = '2026-03-31T08:00:00';
+  const midnight = '2026-04-01T00:00:00';
+  for (const [op, value, is] of [
+    ['eq', `${eight}.000`, 'a'],
+    ['eq', eight, 'a'],
+    ['eq', `${eight}.001`, 'b'],
+    ['lt', `${eight}.001`, 'a'],
+    ['lt', `${eight}.000`, ''],
+    ['gt', `${eight}.000`, 'bcd'],
+    ['eq', `${midnight}.000`, 'c'],
+    ['gt', `${midnight}.000`, 'd'],
+    ['lt', `${midnight}.001`, 'abc'],
+    ['lt', `${midnight}.000`, 'ab'],
+  ] as const)
+    assert.deepEqual((await meeting(at, 'At', op, value)).rows, [...is], `${op} ${value}`);
+});
+
+test('query.conditions: true and false are read as such in a long column as in a short one', async () => {
+  for (const rows of [21, 22, 200]) {
+    const lines = Array.from({ length: rows }, (_, i) => `n${i},${i % 2 === 0 ? 'TRUE' : 'FALSE'}`);
+    const bytes = csv(`Name,Paid\n${lines.join('\n')}\n`);
+    const [t] = await tablesIn(bytes);
+    assert.equal(t?.columns[1]?.type, 'bool', String(rows));
+    const paid = await ask(bytes, { table: t?.id ?? '', where: [{ field: 'Paid', op: 'eq', value: true }] });
+    assert.equal(paid.total, Math.ceil(rows / 2));
+  }
+});
+
+test('query.conditions: "no cell is" is said only of a value that none of all the cells holds', async () => {
+  const names = Array.from({ length: 20_001 }, (_, i) => `Customer ${i + 1},${i % 2 === 0 ? 'Rom' : 'Oslo'}`);
+  const bytes = csv(`Name,City\n${names.join('\n')}\n`);
+  for (const n of [20_000, 20_001]) {
+    const last = await meeting(bytes, 'Name', 'eq', `Customer ${n}`);
+    assert.deepEqual([last.rows, last.exact, last.notes], [[`Customer ${n}`], true, '']);
+  }
+  const none = await meeting(bytes, 'Name', 'eq', 'Customer 99999');
+  assert.deepEqual([none.rows, none.exact], [[], false]);
+  assert.match(none.notes, /No cell of "Name" is "Customer 99999"/);
+});

@@ -46,27 +46,46 @@ type Role = (typeof ROLES)[number];
  * other providers take over when it fails, then the `background` ones.
  */
 export const modelsInForce = (store: Store, space?: string): BotModel | null =>
-  store.readTx((r) => modelsSetUp(r, space));
-export function modelsSetUp(r: Reader, space?: string): BotModel | null {
-  // An entry that the owner did not sign names no model (SH-14).
-  const entries = itemsInForce(r, 'provider_entry')
+  store.readTx((r) => modelsSetUp(r, space) ?? firstNamed(r, space));
+/**
+ * Of a space whose entries give no model a role, the first that they name: which one answers is Automatic's to say
+ * (R-563), and this only stands in its place where that part of the daemon is off.
+ */
+function firstNamed(r: Reader, space?: string): BotModel | null {
+  const [first] = signedModelEntries(r, space).flatMap(({ slug, models }) =>
+    models.length > 0
+      ? models.map(({ model }) => ({ provider: slug, model: model ?? 'automatic' }))
+      : [{ provider: slug, model: 'automatic' }],
+  );
+  return first === undefined ? null : { primary: first, fallback: [] };
+}
+/** Whether the owner has signed models for a space and given none of them a role. */
+export function isLeftToAutomatic(r: Reader, space: string): boolean {
+  const entries = signedModelEntries(r, space);
+  return entries.length > 0 && !entries.some((e) => e.models.some((m) => ROLES.some((x) => x === m.role)));
+}
+interface ModelEntry {
+  slug: string;
+  models: { model?: string; role?: string }[];
+}
+/** Those of model providers, oldest first. An entry that the owner did not sign names no model (SH-14). */
+const signedModelEntries = (r: Reader, space?: string): ModelEntry[] =>
+  itemsInForce(r, 'provider_entry')
     .filter((e) => e.trust === 'in_force' && (space === undefined || e.key.startsWith(`${space}/`)))
-    .sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1));
+    .sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1))
+    .flatMap(({ value }) => {
+      const v = value as { slug?: string; kind?: string; models?: ModelEntry['models'] } | null;
+      return v?.kind !== 'model' || v.slug === undefined ? [] : [{ slug: v.slug, models: v.models ?? [] }];
+    });
+export function modelsSetUp(r: Reader, space?: string): BotModel | null {
   const found: Record<Role, ModelRef[]> = { primary: [], writing: [], background: [] };
-  for (const { value } of entries) {
-    const v = value as {
-      slug?: string;
-      kind?: string;
-      models?: { model?: string; role?: string }[];
-    } | null;
-    if (v?.kind !== 'model' || v.slug === undefined) continue;
-    for (const { model, role } of v.models ?? []) {
+  for (const { slug, models } of signedModelEntries(r, space))
+    for (const { model, role } of models) {
       const known = ROLES.find((x) => x === role);
       if (known === undefined || model === undefined) continue;
-      const there = found[known].some((x) => x.provider === v.slug && x.model === model);
-      if (!there) found[known].push({ provider: v.slug, model });
+      const there = found[known].some((x) => x.provider === slug && x.model === model);
+      if (!there) found[known].push({ provider: slug, model });
     }
-  }
   const [primary, ...others] = found.primary;
   if (primary === undefined) return null;
   const [writing] = found.writing;
@@ -105,7 +124,8 @@ export function builtInSources(d: Deps): PromptSources {
     },
     memory: () => Promise.resolve({ memory: '', spaceIndex: '', labels: NONE }),
     indexes: () => Promise.resolve({ skills: '', connectors: '', labels: NONE }),
-    volatile: () => Promise.resolve({ task: '', skills: '', recall: '', openLoops: '', labels: NONE }),
+    volatile: () =>
+      Promise.resolve({ task: '', mandate: '', skills: '', recall: '', openLoops: '', labels: NONE }),
     opening: () => Promise.resolve({ text: '', labels: NONE, throughTseq: -1 }),
     kept: () => Promise.resolve({ text: '', labels: NONE }),
   };
@@ -200,6 +220,7 @@ const EMPTY: Readonly<Record<string, unknown>> = {
     skills: '',
     connectors: '',
     task: '',
+    mandate: '',
     recall: '',
     openLoops: '',
     text: '',

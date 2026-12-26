@@ -34,26 +34,40 @@ struct YouPage: View {
               "checklist", "Set up", line: SetUpWords(next).title, id: "you.setup"
             ) { go(.setUp) }
           }
-          PageCard("dollarsign.circle", "Models", line: "What they cost", id: "you.models") {
+          PageCard(
+            "book", "What it knows", line: "About you, and who may know it", id: "you.memory"
+          ) { go(.memory(nil)) }
+          PageCard(
+            "dollarsign.circle", "Models", line: "Who answers, and what it costs", id: "you.models"
+          ) {
             go(.models)
           }
           PageCard(
             "hand.raised", "What bots may do", line: access, id: "you.access"
           ) { go(.access(nil)) }
           PageCard(
-            "arrow.down.circle", "Update", line: "The version on your Mac", id: "you.update"
+            "arrow.down.circle", "Update",
+            line: Compat.isPhone ? "The version on your Mac" : "The version on your bots’ Mac",
+            id: "you.update"
           ) { go(.update) }
           PageCard("link", "Connections", line: "What your bots may read", id: "you.connections") {
             go(.surface(SurfaceRoute(surface: ConnectionsSurface.id)))
           }
-          PageCard("display", "This Mac", line: mac, id: "you.mac") { go(.mac) }
           PageCard(
-            "faceid", "This \(Compat.deviceWord)", line: device,
+            "hand.raised", "Without asking", line: "What your bots may do alone", id: "you.mandates"
+          ) { go(.mandates) }
+          PageCard(
+            Compat.isPhone ? "display" : "network", MacPage.title, line: mac, id: "you.mac"
+          ) { go(.mac) }
+          PageCard(
+            Compat.isPhone ? "faceid" : "touchid", "This \(Compat.deviceWord)",
+            line: String(localized: workspace.approving.short),
             id: "you.device"
           ) { go(.device) }
         }
       }
-      .padding(.top, Space.xxl).padding(.bottom, Space.xl)
+      .padding(.top, Compat.isPhone ? Space.xxl : Size.Mac.pageTop).padding(.bottom, Space.xl)
+      .pageWidth()
     }
     .task(id: workspace.link) {
       if let now = try? await workspace.restore() { restore = now }
@@ -85,9 +99,5 @@ struct YouPage: View {
     case .tooOld, .updateWaits, .clock, .notVerified, .notListed, .revoked: "Needs a look"
     case .noInternet, .signInPage, .unreachable, .hostSilent, .daemonDown: "Not connected"
     }
-  }
-
-  private var device: String {
-    workspace.canApprove ? "It can approve." : "It cannot approve. Pair it again."
   }
 }

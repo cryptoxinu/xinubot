@@ -105,7 +105,7 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
           threadId: String(row['thread_id']),
           blobs: h.port('blobs'),
         };
-        reader?.arrived({ ...at, digest: b.blob, name: b.name });
+        reader?.arrived({ ...at, digest: b.blob, name: b.name, message: id });
       }
     }
   }

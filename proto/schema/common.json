@@ -152,6 +152,12 @@
       "maxLength": 30,
       "examples": ["grt_01JZ0000000000000000000000"]
     },
+    "MandateId": {
+      "type": "string",
+      "pattern": "^mnd_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["mnd_01JZ0000000000000000000000"]
+    },
     "AccountId": {
       "type": "string",
       "pattern": "^acc_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -405,6 +411,10 @@
         "freeOn": { "type": "boolean" },
         "ownOn": { "type": "boolean" },
         "ownRefused": { "type": "boolean" },
+        "clockOff": {
+          "description": "With ownRefused: our relay refuses this Mac because its clock is wrong.",
+          "type": "boolean"
+        },
         "spent": { "type": "boolean" },
         "spend": { "$ref": "#/$defs/LinkSpend" },
         "billDay": { "type": "integer", "minimum": 1, "maximum": 31 }

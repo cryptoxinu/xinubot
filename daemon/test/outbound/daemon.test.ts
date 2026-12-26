@@ -79,6 +79,8 @@ test('daemon.outbound: one word changed, one tap, and it goes once; undone it do
   const o = {
     swap: (m: DaemonModule) => (m.name === 'voices' ? withChannels(m, channel) : m),
     spaces: ['personal', 'work'],
+    // The channels here are made up, so the mail that ships stays away.
+    without: ['mail'],
   };
   const d = await wholeDaemon(t, answers, o);
   d.store.tx((tx) => FixtureChannel.connect(tx, 'work', 'sam@work.example'));
