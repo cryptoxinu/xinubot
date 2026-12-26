@@ -258,10 +258,14 @@ test('migrate.tampered_or_newer: a changed migration or a newer database stops t
 
   const highest = Math.max(...shipped.map((m) => m.version));
   const next = (sql: string) => [...shipped, { version: highest + 1, name: 'next.sql', sql }];
-  assert.throws(open(next('CREATE TABLE extra (a) STRICT; SELECT * FROM nothing')));
-  s.raw((db) =>
-    assert.equal(db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'extra'").get(), undefined),
-  );
+  // The table is made, and the statement behind it fails.
+  const half = next('CREATE TABLE extra (a TEXT) STRICT; SELECT * FROM missing');
+  assert.throws(open(half), /no such table: missing/);
+  s.raw((db) => {
+    assert.equal(db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'extra'").get(), undefined);
+    const version = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get()?.['value'];
+    assert.equal(version, String(highest));
+  });
   s.reopen();
   s.close();
   open(next('CREATE TABLE extra (a TEXT) STRICT'))();
