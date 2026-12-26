@@ -397,6 +397,10 @@ private final class HeldClock: Clock {
     await flow.letEdit(part, true)
     await flow.allow(part)
     #expect(await uses() == [false, true, true])
+    // The owner has switched it off since, so nothing asks for it again.
+    await flow.letEdit(part, false)
+    await flow.allow(part)
+    #expect(await uses() == [false, true, true, false])
   }
 
   @Test func aGuardLetsNothingBegin() async throws {

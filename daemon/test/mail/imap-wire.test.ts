@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { subjectOf } from '../../src/connectors/mail/headers.ts';
 import { linesOf, paramOf, partsOf, sizeOf, unpacked } from '../../src/connectors/mail/imap/parts.ts';
 import { rangesOf } from '../../src/connectors/mail/imap/session.ts';
 import {
@@ -126,6 +127,8 @@ test('imap.parts: a file that goes out from here is read under the very name tha
   const data = Buffer.from('x');
   for (const name of [
     ...['café.pdf', '契約書.pdf', 'plan "1"; b.pdf', "it's 100%.pdf", '👩‍🚀.pdf', 'file'],
+    // With each of its spaces, and with the sign for a letter that nobody could read, which can stand in a name.
+    ...['a  b   c.pdf', 'é  b.pdf', 'plan \ufffd.pdf', '\ufffd.pdf'],
     // As long as the contract allows it, in letters that need two places each.
     `${'👩'.repeat(251)}.pdf`,
     `${'契約書'.repeat(83)}.pdf`,
@@ -152,6 +155,26 @@ test('imap.parts: a file that goes out from here is read under the very name tha
     ['filename*', "utf-8''"],
   ]);
   assert.equal(paramOf(broken, 'filename'), 'a.pdf');
+  broken.set('filename*', "utf-8''%FF.pdf");
+  assert.equal(paramOf(broken, 'filename'), 'a.pdf');
+});
+
+test('imap.parts: a subject that goes out from here is read as the very one that was approved', () => {
+  const data = Buffer.from('x');
+  for (const subject of [
+    'a  b   c',
+    'Größe  1',
+    'x'.repeat(1500),
+    'é '.repeat(700).trim(),
+    '👩‍🚀'.repeat(300),
+  ]) {
+    const raw = writtenOut({
+      ...{ from: { address: 'sam@firm.example', name: null }, to: ['dana@firm.example'], cc: [], bcc: [] },
+      ...{ subject, key: 'act_01JZ0000000000000000000000', at: 0, text: data, files: [] },
+    });
+    const line = linesOf(raw).find((l) => l.name === 'Subject');
+    assert.equal(subjectOf(line?.value ?? ''), subject);
+  }
 });
 
 test('imap.parts: bytes and lines as they were before they were sent', () => {

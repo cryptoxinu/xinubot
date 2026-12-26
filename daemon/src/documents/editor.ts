@@ -40,6 +40,7 @@ import { type ParserProcess, type Source, type Sources, Unread, type Worked } fr
 import type { FieldValues, FilledField } from './pdf/change.ts';
 import type { DocSource, DocText } from './reader.ts';
 import { onlineFile } from './online/source.ts';
+import { tellingWaits } from './online/waiting.ts';
 import type { OwnersWord } from './signed.ts';
 import type { Change } from './work.ts';
 
@@ -544,7 +545,11 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
   }
 
   async #source(path: DocSource, ctx: ToolContext): Promise<{ file: DocFile; at: Resolved | null }> {
-    if (typeof path !== 'string') return { file: await onlineFile(this.#p.cloud(), path, ctx), at: null };
+    if (typeof path !== 'string') {
+      const cloud = this.#p.cloud();
+      const file = await tellingWaits(cloud, ctx, this.#p.store, () => onlineFile(cloud, path, ctx));
+      return { file, at: null };
+    }
     const p = this.#p.files();
     const file = await docFile(p, path, ctx);
     if (isDigest(path)) return { file: { ...file, name: this.#nameOfBlob(path) ?? file.name }, at: null };

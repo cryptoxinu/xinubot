@@ -24,11 +24,18 @@ export interface TaskRun extends Resolved {
   reached?: Reached;
   /** How the rules stood when a leg or the run was over last. */
   rules?: RuleRow[];
+  /** The revision of which the bot was told last. */
+  told: number;
 }
 /** The plan of a run as its row holds it. One whose time is over is empty, and then nobody knows how far it was. */
 interface Plan extends Resolved, Partial<Reached> {
   asked?: true;
   rules?: RuleRow[];
+  /** The card with the buttons at the end of the run. */
+  card?: string;
+  /** Of a part that another run was given: what the end of the whole has still to say of it. */
+  say?: string;
+  told?: number;
 }
 const read = (x: Record<string, unknown>): TaskRun & { asked: boolean } => {
   const plan = JSON.parse(String(x['plan'])) as Partial<Plan>;
@@ -36,6 +43,7 @@ const read = (x: Record<string, unknown>): TaskRun & { asked: boolean } => {
     ...{ id: String(x['id']), runId: String(x['run_id']), bot: String(x['bot']), task: String(x['task']) },
     ...{ version: String(x['version']), rev: Number(x['rev']) },
     ...{ inputs: plan.inputs ?? [], missing: plan.missing ?? [], asked: plan.asked === true },
+    told: plan.told ?? 1,
     ...(plan.rules === undefined ? {} : { rules: plan.rules }),
     ...(plan.steps === undefined
       ? {}
@@ -128,7 +136,7 @@ export function startTask(
     bot: o.bot,
     task: json.id,
     version,
-    rev: 1,
+    ...{ rev: 1, told: 1 },
     ...{ inputs: plan.inputs, missing: plan.missing, reached },
     asked: false,
     json,
@@ -152,15 +160,51 @@ export function writeEnd(
   if (over !== undefined)
     t.prepare('UPDATE task_runs SET end = ?, ended_at = ? WHERE id = ?').run([over.end, over.at, row.id]);
 }
+/** What one row notes for the end: a field without a value goes. */
+export function writeNote(
+  t: Tx,
+  row: Pick<TaskRun, 'id' | 'runId'>,
+  more: Pick<Change, 'card' | 'say' | 'told'>,
+): void {
+  writePlan(t, row, more);
+}
+/**
+ * The owner wants the rest done. `isAll`: what was closed with a reason is tried once more, and they may be asked again.
+ * What was done, or may have been, stays as it is.
+ */
+export function reopen(t: Tx, row: TaskRun, isAll: boolean): void {
+  if (!isAll || row.reached === undefined) return;
+  const { steps, sources } = row.reached;
+  writePlan(t, row, {
+    asked: undefined,
+    steps: steps.filter((s) => s.state !== 'closed'),
+    sources: sources.filter((s) => s.why === undefined),
+  });
+}
+/**
+ * The owner has changed a task while runs work on it: each goes on by it as it is now, as a new revision of its plan, in
+ * the transaction of the change (rule 37 of the lane). What was done before stays done. Nobody else makes a revision.
+ */
+export const revise = (t: Tx, o: { bot: string; task: string; version: string }): void =>
+  void t
+    .prepare(
+      `UPDATE task_runs SET rev = rev + 1, version = ? WHERE bot = ? AND task = ? AND EXISTS (
+         SELECT 1 FROM runs x JOIN runs own ON own.id = task_runs.run_id
+         WHERE x.root_id = own.root_id AND x.state IN ('queued', 'running', 'needs_owner'))`,
+    )
+    .run([o.version, o.bot, o.task]);
 export const writeReached = (t: Tx, row: TaskRun, now: Reached): void => writePlan(t, row, { ...now });
-function writePlan(t: Tx, row: TaskRun, more: Partial<Plan>): void {
+type Change = { [K in keyof Plan]?: Plan[K] | undefined };
+function writePlan(t: Tx, row: Pick<TaskRun, 'id' | 'runId'>, more: Change): void {
   const old = JSON.parse(
     String(t.prepare('SELECT plan FROM task_runs WHERE id = ?').get([row.id])?.['plan'] ?? '{}'),
   ) as JsonObject;
   t.prepare('UPDATE task_runs SET plan = ? WHERE id = ?').run([
-    JSON.stringify(cleaned(t, { ...old, ...more }, threadOfRun(t, row.runId))),
+    JSON.stringify(cleaned(t, without({ ...old, ...more }), threadOfRun(t, row.runId))),
     row.id,
   ]);
 }
+const without = (plan: object): object =>
+  Object.fromEntries(Object.entries(plan).filter(([, x]) => x !== undefined));
 const cleaned = (t: Tx, plan: object, thread: string | null): Json =>
   t.cleanJson(plan as unknown as JsonObject, thread);

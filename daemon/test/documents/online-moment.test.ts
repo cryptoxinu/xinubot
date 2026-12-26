@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { EditJournal } from '../../src/documents/journal.ts';
 import { COUNTED } from '../../src/engine/nights.ts';
+import { ownerZone } from '../../src/engine/zone.ts';
 import type { Store } from '../../src/store/index.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { refusedWith, words } from '../support/core-tools.ts';
@@ -48,6 +49,36 @@ test('online.moment: after a "later" the edit is planned anew, and never sent as
   assert.deepEqual([typed.x.s.at('C3'), typed.x.sent(), typed.x.edits()], [77, 1, []]);
 });
 
+test('online.waits: an edit that waits for its turn says so, and until when', async (t) => {
+  const x = await lab(t);
+  const [lines, waits]: [string[], number[]] = [[], []];
+  x.waits = (ms) => void waits.push(ms);
+  let calls = 0;
+  x.call = (w, name, args) =>
+    x.executor
+      .as({ progress: (line) => lines.push(line) })
+      .call({ id: `call_of_a_day_${++calls}`, name, args }, w.ctx);
+  // No minute passes but by a wait.
+  const minute = new Intl.DateTimeFormat('en-GB', {
+    ...{ hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: x.p.read(ownerZone) },
+  } as const);
+  const by = minute.format(Math.ceil((x.p.clock.now() + 30_000) / 60_000) * 60_000);
+  done(await x.edit(x.w, x.source, PIECES));
+  assert.deepEqual([lines, waits], [[], []], 'nobody hears of a wait that is none');
+  let isBusy = true;
+  x.sheets.instead = (r, when) => {
+    if (!isBusy || !isSecond(r) || when !== 'before') return null;
+    isBusy = false;
+    return { status: 429, body: '{}', headers: { 'retry-after': '30' } };
+  };
+  done(await x.edit(x.w, x.source, set(['C3', { n: '21' }])));
+  assert.deepEqual([x.s.at('C3'), waits], [21, [30_000]]);
+  assert.deepEqual(lines, [
+    `Google takes no more requests of this account for now. It waits until ${by} and goes on by itself`,
+    'It goes on with the file',
+  ]);
+});
+
 test('online.moment: an edit whose reading has grown old while it waited is planned anew', async (t) => {
   for (const times of [1, 99]) {
     const x = await lab(t);
@@ -56,11 +87,11 @@ test('online.moment: an edit whose reading has grown old while it waited is plan
       if (when === 'before') isNext = isSecond(r);
       return null;
     };
-    // The turn of the change comes three seconds later than the reading.
+    // The turn of the change comes five seconds later than the reading.
     x.turns = async () => {
       if (!isNext || ++n > times) return;
       isNext = false;
-      await x.p.clock.advance(3_000);
+      await x.p.clock.advance(5_000);
       if (n === 1) x.s.insert(2, 1);
     };
     const c = await x.edit(x.w, x.source, PIECES);
@@ -68,10 +99,28 @@ test('online.moment: an edit whose reading has grown old while it waited is plan
       assert.equal(done(c)['state'], 'done');
       assert.deepEqual([x.s.at('C4'), x.s.at('C3'), x.sent()], [12, 3, 1]);
     } else {
-      refusedWith(c, 'conflict', /again and again right before the change can go out/);
+      refusedWith(c, 'conflict', /right before the change could go out/);
       assert.deepEqual([x.sent(), x.edits()], [0, []]);
     }
   }
+});
+
+test('online.moment: a slow answer is an old one, for nobody knows of which moment it is', async (t) => {
+  const x = await lab(t);
+  let [n, at] = [0, 0];
+  x.sheets.instead = async (r, when) => {
+    if (!isSecond(r) || when !== 'before' || ++n > 1) return null;
+    // The service looks at once and says it ten seconds later. In between somebody puts a row in.
+    const ranges = new URL(`https://${r.host}${r.path}`).searchParams.getAll('ranges');
+    const body = JSON.stringify(x.s.told(ranges));
+    x.s.insert(2, 1);
+    at = x.p.clock.now();
+    await x.p.clock.advance(10_000);
+    return { status: 200, type: 'application/json', body };
+  };
+  assert.equal(done(await x.edit(x.w, x.source, PIECES))['state'], 'done');
+  assert.deepEqual([x.s.at('C4'), x.s.at('C3'), x.sent(), n], [12, 3, 1, 2]);
+  assert.ok(x.p.clock.now() >= at + 10_000);
 });
 
 test('online.moment: what changes between the plan and the second reading is seen before anything goes out', async (t) => {
@@ -127,7 +176,7 @@ test('online.moment: a row that comes in as the edit goes out is seen, and the a
   refusedWith(await one.x.undo(one.x.w, answer), 'unsupported', /cannot be taken back here/);
 
   const { x, c } = await hit(gone('3'));
-  assert.match(asked(x, c), /in that very second, the change comes into the row beside/);
+  assert.match(asked(x, c), /in that very second, and the change comes into the row beside/);
   const told = done(await x.answer(x.w, c));
   assert.deepEqual([told['state'], orders(x)], ['partial', ['Order', null, 'A-2', 'A-3']]);
   assert.match(JSON.stringify(told['hit']), /2:2 .*A-1.* is gone, though it was to stay/);
@@ -246,6 +295,20 @@ test('online.undo: what no undo could put back is named before, and undo is not 
     const answer = isKept ? done(edit) : await allowed(y, edit);
     assert.equal(answer['undo'] === undefined, isKept, words(edit));
   }
+});
+
+test('online.card: on a long card the cells are cut, and what is to be known and the line on Undo stay', async (t) => {
+  const long = (n: number, of: string): string => `${of} ${n} ${of.repeat(180)}`;
+  const count = 199;
+  const rows = Array.from({ length: count }, (_, i): Typed[] => [`A-${i}`, long(i, 'a')]);
+  const x = await lab(t, { rows: [['Order', 'Text'], ...rows] });
+  x.s.gives('B3', { textFormatRuns: [{ startIndex: 1 }] });
+  const cells = rows.map((_, i): [string, string] => [`B${i + 2}`, long(i, 'b')]);
+  const card = asked(x, await x.edit(x.w, x.source, set(...cells)));
+  assert.match(card, /and more, which does not fit here/);
+  assert.match(card, /Note:.*Data!B3 \(words with a look of their own\)/);
+  assert.match(card, /Undo cannot take this back/);
+  assert.match(card, /Orders 2026/);
 });
 
 test('online.arrange: rows among which the formula of another cell fills cells are not sorted', async (t) => {

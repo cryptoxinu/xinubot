@@ -44,6 +44,16 @@ test('mail.frozen_bytes: the text arrives as the very bytes that were approved, 
   assert.equal(odd, messageIdOf('mail:a/b c', 'sam@firm.example'));
 });
 
+test('mail.large_files: a file of many megabytes goes along, and one sign that may not stand there is still found', () => {
+  const data = Buffer.alloc(20 * 1024 * 1024, 'a');
+  const raw = writtenOut(letter({ files: [{ name: 'film.bin', mediaType: 'video/mp4', data }] }));
+  assert.ok(raw.length > 26 * 1024 * 1024);
+  const text = raw.toString('latin1');
+  assert.equal(onTheLine(text).length, raw.length);
+  for (const odd of ['\u010d', '\r', '\n', '\0', '\x7f', '\n\r'])
+    assert.throws(() => onTheLine(`${text}${odd}a`), /not all of this is plain letters/, JSON.stringify(odd));
+});
+
 test('mail.frozen_bytes: files go along unchanged, each under its own name', () => {
   const data = Buffer.from(Array.from({ length: 300 }, (_, i) => i % 256));
   const all = writtenOut(

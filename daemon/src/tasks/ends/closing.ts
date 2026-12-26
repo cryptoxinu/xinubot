@@ -64,7 +64,9 @@ export function missingLines(task: TaskJson, now: AtEnd, { sources }: Closing): 
     return [
       row?.why === undefined
         ? `No sign that ${named(s.n, s)} was done.`
-        : `Not done: ${named(s.n, s)}, as ${WHY_NOT[row.why]}.`,
+        : row.isSaid === true
+          ? `Not done: ${named(s.n, s)}. The bot says: ${WHY_NOT[row.why]}.`
+          : `Not done: ${named(s.n, s)}, as ${WHY_NOT[row.why]}.`,
     ];
   });
   const ofSteps = new Set(task.steps.map((s) => s.source));
@@ -84,6 +86,17 @@ export function missingLines(task: TaskJson, now: AtEnd, { sources }: Closing): 
     ...(now.missing.length === 0 ? [] : [`Left open: ${now.missing.join(', ')}.`]),
   ];
 }
+
+/** Whether a step that code can see is neither done nor closed. */
+export const hasOpenStep = (task: TaskJson, { reached }: AtEnd, { sources }: Closing): boolean => {
+  const ids = stepIds(task.steps);
+  return task.steps.some(
+    (s, i) =>
+      isSeen(task, s) &&
+      !reached.steps.some((x) => x.id === ids[i]) &&
+      !sources.some((x) => x.id === s.source && x.rows > 0),
+  );
+};
 
 export function endOf(over: Over, now: AtEnd, c: Closing, missing: readonly string[]): RunEnd {
   if (over === 'stopped') return 'stopped';

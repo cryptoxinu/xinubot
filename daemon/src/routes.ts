@@ -27,6 +27,8 @@ export interface RouteHandler<Q, R> {
   present?(t: Tx, r: R, c: CallContext): Json;
   /** After the commit. The answer waits for it, a repeated one too, so it does nothing when its work is done. */
   after?(r: R, c: CallContext): Promise<void> | void;
+  /** So long the answer waits for `after`, when ten seconds are too few. */
+  afterMs?: number;
   /** For a mutation this runs inside `runOp`. */
   handle(t: Tx, q: Q, c: CallContext, prepared: unknown): { status: number; response: R; blind?: boolean };
 }
@@ -100,12 +102,12 @@ export class Mutations {
     FAULT: fault('after_accept_commit');
     // Another request with the same id was first, so what this one prepared is used by nobody.
     if (answer.repeated && before === null) await h.undo?.(prepared, c);
-    if (h.after !== undefined) await this.#finish(op, () => h.after?.(answer.response, c));
+    if (h.after !== undefined) await this.#finish(op, () => h.after?.(answer.response, c), h.afterMs);
     return answer;
   }
 
   /** One run at a time for each operation: a repeat joins the one under way. */
-  #finish(op: ClientOp, after: () => Promise<void> | void): Promise<void> {
+  #finish(op: ClientOp, after: () => Promise<void> | void, ms = AFTER_MS): Promise<void> {
     const key = JSON.stringify([op.deviceId, op.clientOpId]);
     let run = this.#after.get(key);
     if (run === undefined) {
@@ -114,7 +116,7 @@ export class Mutations {
     }
     return withDeadline(
       this.#clock,
-      AFTER_MS,
+      ms,
       run,
       () => new XinuError('timeout', 'accepted, but not finished yet'),
     );

@@ -52,6 +52,8 @@ export interface Drafts {
     file: StoredFile,
     labels: Labels,
   ): { rev: number };
+  /** The owner has switched sending on for this account: what met the switch at its last try can be tried again. */
+  mayGoAgain(t: Tx, accountId: string): void;
   /** Blanks what it says. A draft that nobody has sent is discarded with it (R-130). */
   purge(t: Tx, id: string, tombstoneId: string): void;
   /** In `wire`: runs in the transaction of the change. What it throws refuses the change. */
@@ -312,6 +314,11 @@ export class StoredDrafts implements Drafts {
       t.updateCard(d.cardId, { body, ...(o.labels === undefined ? {} : { labels: o.labels }) });
     this.#tell(t, d);
     return { d: d.state === before.state ? d : this.#relate(t, d), body };
+  }
+  mayGoAgain(t: Tx, accountId: string): void {
+    for (const d of this.alive(t))
+      if (d.accountId === accountId && d.context.canSend === 'switched_off')
+        this.save(t, { ...d, context: without(d.context, 'canSend') });
   }
   #tell(t: Tx, d: Draft): void {
     const { id: draftId, cardId, rev, state, actionId, editedAt } = d;

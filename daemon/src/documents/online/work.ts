@@ -7,7 +7,7 @@ import { planArrange } from './arrange.ts';
 import { planCells } from './cells.ts';
 import { inBook, isExcel, onlineBook } from './excel.ts';
 import { lookAt, planBack } from './look.ts';
-import { strayed } from './expected.ts';
+import { type Strayed, strayed } from './expected.ts';
 import { rowsFor, sheetsOf } from './rows.ts';
 import { pagesOf } from './spots.ts';
 import type { Looked, OnlinePlan, Watched } from './steps.ts';
@@ -19,15 +19,15 @@ import { planStructure } from './structure.ts';
  */
 export type OnlineAsk =
   | { do: 'plan'; changes: CellChange[] }
-  /** `steps`: what has just gone out. With it whoever looks compares all of the sheet with what it was before. */
-  | { do: 'look'; watched: Watched[]; steps?: Step[] }
+  /**
+   * `sent`: what has just gone out, and whether the service has said that it was carried out. With it whoever looks
+   * compares all of the sheet with what it was before.
+   */
+  | { do: 'look'; watched: Watched[]; sent?: { steps: Step[]; isSure: boolean } }
   | { do: 'back'; watched: Watched[] };
 /** `beside`: why a workbook is not changed where it is, though a changed copy of it can be made. */
 export type OnlineAnswer =
-  | { plan: OnlinePlan }
-  /** `strayed`: what it has hit beside its own places. */
-  | { looked: Looked[]; strayed?: string[] }
-  | { beside: string };
+  { plan: OnlinePlan } | { looked: Looked[]; strayed?: Strayed } | { beside: string };
 
 /** `base`: the sheet as the bot has read it, which is `now` when nobody has changed it since. */
 export async function onlineWork(ask: OnlineAsk, file: Book, read: Book): Promise<OnlineAnswer> {
@@ -58,7 +58,9 @@ async function worked(ask: OnlineAsk, now: Book, base: Book): Promise<OnlineAnsw
     case 'look':
       return {
         looked: await lookAt(now, ask.watched),
-        ...(ask.steps === undefined || base === now ? {} : { strayed: await strayed(base, now, ask.steps) }),
+        ...(ask.sent === undefined || base === now
+          ? {}
+          : { strayed: await strayed(base, now, ask.sent.steps, ask.sent.isSure) }),
       };
     case 'back':
       return { plan: await planBack(now, ask.watched) };
