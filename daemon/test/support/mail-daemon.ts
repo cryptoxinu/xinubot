@@ -43,10 +43,11 @@ export async function connectMail(
   provider: MailProvider,
   person: Person,
   space = 'personal',
+  more: string[] = [],
 ): Promise<{ suite: string; mail: string }> {
   for (const name of ['connections', 'mail'])
     assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));
-  return connectOn(d, world, provider, person, space);
+  return connectOn(d, world, provider, person, space, more);
 }
 /** The same at a daemon that is a program of its own, of which only the phone and the rows are seen. */
 export async function connectOn(
@@ -55,26 +56,31 @@ export async function connectOn(
   provider: MailProvider,
   person: Person,
   space = 'personal',
+  /** More parts of the suite, for a test in which something stands in for them. */
+  more: string[] = [],
 ): Promise<{ suite: string; mail: string }> {
-  const { suite, part: mail } = await connectPart(d, auth[provider], `${provider}_mail`, person, space);
+  const { suite, part: mail } = await connectPart(d, auth[provider], `${provider}_mail`, person, space, more);
   const address = "SELECT 1 FROM accounts WHERE id = ? AND json_extract(config, '$.address') IS NOT NULL";
   await until('it knows whose mail it is', () => d.rows(address, mail).length > 0);
   return { suite, mail };
 }
-/** One part of a suite, from the guide to "Connected". Its other part has nothing that stands in for it here. */
+/** One part of a suite, from the guide to "Connected". Its other parts are left out unless `more` names them: nothing stands in for them here. */
 export async function connectPart(
   { phone }: Pick<WholeDaemon, 'phone'>,
   auth: FakeAuth,
   service: `${MailProvider}_${'mail' | 'files'}`,
   person: Person,
   space: string,
+  more: string[] = [],
 ): Promise<{ suite: string; part: string }> {
   const provider = service.startsWith('google') ? 'google' : 'microsoft';
   const view = async (id: string): Promise<ConnectionView> => {
     const { accounts } = (await phone.call('GET', '/accounts')) as unknown as AccountsAnswer;
     return accounts.find((a) => a.id === id) ?? assert.fail('the list has no such account');
   };
-  const made = await phone.change('POST', '/accounts', { service: provider, space, parts: [service] });
+  const made = await phone.change('POST', '/accounts', {
+    ...{ service: provider, space, parts: [service, ...more] },
+  });
   const id = (made as unknown as AccountsAnswer).accounts[0]?.id ?? assert.fail('nothing was made');
   for (let n = 0; n < 20 && (await view(id)).next === 'guide'; n += 1) {
     for (const [entry, value] of Object.entries(ENTRIES[provider]))
@@ -103,7 +109,12 @@ export async function signInOn(
 export interface MailDaemon extends MailWorld {
   d: WholeDaemon;
   web: FixtureWeb;
-  connect(provider: MailProvider, person: Person, space?: string): Promise<{ suite: string; mail: string }>;
+  connect(
+    provider: MailProvider,
+    person: Person,
+    space?: string,
+    more?: string[],
+  ): Promise<{ suite: string; mail: string }>;
 }
 /** The daemon as it ships, with made-up people whose mail lies at a stand-in for Google and Microsoft. */
 export async function mailDaemon(

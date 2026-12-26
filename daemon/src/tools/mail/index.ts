@@ -95,11 +95,13 @@ export function mailTool(p: MailToolParts): Tool {
     notYet: {
       imap_labels: {
         kind: 'no_route',
-        what: 'This mailbox has folders and no labels, so I cannot label a mail there. I can archive it.',
+        what: 'This mailbox has folders and no labels, so I cannot label a mail there.',
+        nearest: 'I can archive it.',
       },
       no_account: {
         kind: 'needs_you',
-        what: 'No mail account is connected in this space. The owner can connect one under Connections.',
+        what: 'No mail account is connected in this space.',
+        nearest: 'The owner can connect one under Connections.',
       },
     },
     facts(op, args, ctx): Promise<ActionFacts> {

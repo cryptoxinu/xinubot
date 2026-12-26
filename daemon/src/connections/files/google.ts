@@ -7,6 +7,7 @@ import {
   type CloudFile,
   type Drive,
   type NewFile,
+  type Taking,
   type WhoCanOpen,
   fits,
   isFileId,
@@ -114,6 +115,23 @@ async function opened(line: Line, facts: JsonObject, o: NewFile): Promise<URL> {
   return to;
 }
 
+/** The bytes of what Google makes of something that exists there alone. */
+async function exported(
+  line: Line,
+  fileId: string,
+  { type, as }: { type: string; as: string },
+  o: Taking,
+): Promise<void> {
+  try {
+    await line.bytes(address(`/${fileId}/export`, { mimeType: type }), o);
+  } catch (e) {
+    // It is there, for its facts were just read. Google makes nothing that would be larger than ten megabytes.
+    if (e instanceof XinuError && e.code === 'not_found')
+      throw new XinuError('unsupported', `this is too large for Google to make ${as} of it`);
+    throw e;
+  }
+}
+
 /** Google Drive, version 3. */
 export const googleDrive: Drive = {
   id: 'google_files',
@@ -174,7 +192,7 @@ export const googleDrive: Drive = {
     }
     const made = MADE_OF[mediaType];
     if (made === undefined) return null;
-    await line.bytes(address(`/${fileId}/export`, { mimeType: made.type }), o);
+    await exported(line, fileId, { type: made.type, as: 'a file' }, o);
     return { suffix: made.suffix };
   },
 
@@ -212,6 +230,8 @@ export const googleDrive: Drive = {
     return { file: made, isBeside };
   },
 
+  asPdf: (line, fileId, o) => exported(line, fileId, { type: PDF, as: 'a PDF' }, o),
+
   async newest(line) {
     const url = address('', {
       ...{ q: `trashed = false and mimeType != ${quoted(`${OWN}folder`)}`, pageSize: '1' },
@@ -225,3 +245,7 @@ export const googleDrive: Drive = {
 
 /** What Google makes a file of only when it is asked to. */
 export const isOnlyThere = (f: CloudFile): boolean => f.mediaType.startsWith(OWN);
+/** Of these, what can be printed, so that a page of it says the same. */
+export const isPrinted = (f: CloudFile): boolean =>
+  ['document', 'presentation', 'drawing'].some((k) => f.mediaType === OWN + k);
+export const PDF = 'application/pdf';

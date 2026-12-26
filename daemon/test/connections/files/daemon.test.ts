@@ -22,7 +22,7 @@ const isLook = (r: string): boolean =>
   /^GET graph\.microsoft\.com\/v1\.0\/me\/drive\/root\/children\?/.test(r);
 const HOSTS = ['www.googleapis.com', 'graph.microsoft.com', 'files.1drv.com'];
 
-/** What `find_file` will do with the port: it finds one file, and takes it into the workspace of its run. */
+/** The port alone, without the card of `find_file`: it finds one file, and takes it into the workspace of its run. */
 const taking = (cloud: () => CloudFiles, account: () => string): Tool => ({
   ...{ name: 'fixture_cloud', description: 'Takes a file of the owner.', load: 'always' },
   operations: {

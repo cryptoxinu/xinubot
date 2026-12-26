@@ -1,4 +1,4 @@
-import type { Json, JsonObject } from '@xinu/proto';
+import type { Json, JsonObject, Labels } from '@xinu/proto';
 import type { FileRecord } from '../../engine/workspace.ts';
 import { XinuError } from '../../errors.ts';
 import { plain } from '../identity.ts';
@@ -107,6 +107,15 @@ export interface CloudFiles {
     fileId: string,
     o: { runId: string; maxBytes: number; signal?: AbortSignal },
   ): Promise<FileRecord>;
+  /**
+   * Into the store, for a file that the owner has chosen. A document or a presentation that exists at the service alone
+   * comes as a PDF that the service makes of it, and `name` says so. A sheet is never made into something else (rule 55).
+   */
+  keep(
+    a: CloudAccount,
+    fileId: string,
+    o: { maxBytes: number; signal?: AbortSignal },
+  ): Promise<{ blob: string; name: string; labels: Labels }>;
 }
 
 /** `gsheet`: no file but the answer of the service on a sheet of its own. `suffix`: of what it made a file of. */
@@ -151,6 +160,8 @@ export interface Drive {
   removeOwn?(line: Line, name: string): Promise<void>;
   /** The id in the drive of this account of what a link leads to. */
   linked?(line: Line, link: URL): Promise<string>;
+  /** For what exists at the service alone and can be printed there. */
+  asPdf?(line: Line, fileId: string, o: Taking): Promise<void>;
   /** The name of the file that was changed last, for the proof that the sign-in works. */
   newest(line: Line): Promise<string | null>;
 }
@@ -219,6 +230,12 @@ const folded = (text: string): string =>
     .normalize('NFD')
     .replaceAll(/\p{Mn}+/gu, '')
     .toLowerCase();
+
+/** What changes with what is in the file. The number of one that exists at the service alone counts every look at it. */
+export const stateIn = (f: CloudFile): string =>
+  f.size === 0 && f.mediaType.startsWith('application/vnd.google-apps.')
+    ? `changed ${f.dates.changed}`
+    : f.version;
 
 const FILE_ID = /^[A-Za-z0-9!_-]{1,200}$/;
 export const isFileId = (id: string): boolean => FILE_ID.test(id);

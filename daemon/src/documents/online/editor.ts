@@ -16,11 +16,10 @@ import { addsOnlyGiven } from '../../tools/files/given-addresses.ts';
 import { isFromOutside } from '../../tools/labels.ts';
 import { requireGoing } from '../../tools/limits.ts';
 import type { ToolContext } from '../../tools/types.ts';
-import { type Changed, type DocumentEditor, reachesOut } from '../editor.ts';
+import { type Changed, type DocumentEditor, reachesOut, told as toldOf } from '../editor.ts';
 import type { CellChange, LocalChange } from '../edits.ts';
 import type { EditJournal, OnlineEdit } from '../journal.ts';
-import { DocFault } from '../limits.ts';
-import { type ParserProcess, Unread } from '../parser-process.ts';
+import type { ParserProcess } from '../parser-process.ts';
 import {
   AS_ASKED,
   IS_SIGNED,
@@ -186,6 +185,7 @@ export class OnlineEditor {
       throw new XinuError(
         'unsupported',
         'files of Google Drive and OneDrive cannot be changed while accounts are off',
+        { notYet: 'accounts' },
       );
     return cloud;
   }
@@ -305,13 +305,17 @@ export class OnlineEditor {
     if (state === 'undone') throw new XinuError('conflict', 'this edit is undone already');
     if (online.sentAt === null) throw new XinuError('conflict', 'this edit was never carried out');
     if (!online.canUndo)
-      throw new XinuError('unsupported', `this edit cannot be taken back here. ${HISTORY}`);
+      throw new XinuError('unsupported', `this edit cannot be taken back here. ${HISTORY}`, {
+        notYet: 'history',
+      });
     const { account, fileId, watched } = online;
     return { named: { account, fileId }, watched };
   }
   async #backIn(file: OnlineFile, watched: Watched[], signal: AbortSignal): Promise<OnlinePlan> {
     if (!this.#cloud().isInPlace(file.account, file.file))
-      throw new XinuError('unsupported', `this file cannot be changed in its place now. ${HISTORY}`);
+      throw new XinuError('unsupported', `this file cannot be changed in its place now. ${HISTORY}`, {
+        notYet: 'history',
+      });
     const ask = { do: 'back', watched } as const;
     return planIn(await this.#ask(file, null, ask, signal), ask);
   }
@@ -457,7 +461,8 @@ function requireSame(planned: OnlinePlanned, allowed: JsonObject): void {
 
 /** The words of a file that was not read, or cannot be changed so, for whoever has asked. */
 function told(e: unknown): never {
-  const fault = e instanceof Unread ? e.fault : e;
-  if (fault instanceof DocFault) throw new XinuError(fault.code, fault.message);
-  throw e;
+  if (!(e instanceof XinuError) || e.code !== 'unsupported' || e.details?.['notYet'] !== undefined)
+    return toldOf(e);
+  // A row of the tool, so that the owner hears why (L87).
+  throw new XinuError(e.code, e.message, { ...e.details, notYet: 'change' });
 }

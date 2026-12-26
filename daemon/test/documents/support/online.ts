@@ -90,6 +90,7 @@ export async function onlineTools(t: TestContext, o: { wire?: (h: Host) => void 
         {
           ...{ clock, http: httpOn(t, web), quarantine: `${root}/quarantine`, store: () => h.store },
           workspace: () => h.port('workspace'),
+          blobs: () => h.port('blobs'),
           connections: () => ({
             use: (_id, _space, fn, signal) =>
               fn(

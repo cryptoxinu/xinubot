@@ -81,6 +81,7 @@ export async function onlineFile(
     throw new XinuError(
       'unsupported',
       'files of Google Drive and OneDrive cannot be opened while accounts are off',
+      { notYet: 'accounts' },
     );
   const { account, file } = await cloud.locate(ctx.space, given, ctx.signal);
   return contentOf(cloud, account, file, ctx);

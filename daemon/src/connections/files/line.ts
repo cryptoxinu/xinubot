@@ -34,6 +34,7 @@ export const notTaken = (): XinuError =>
   new XinuError(
     'unsupported',
     'the service did not take this change, and nothing was changed. Something in the sheet stands against it, such as a protected cell, a filter or a merged cell',
+    { notYet: 'refused' },
   );
 /** The upload has an address of its own, which the service has closed before the file was in. */
 const notUploaded = (): XinuError =>

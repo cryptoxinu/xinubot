@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { DaemonModule } from '../../src/host.ts';
+import { ASKS_CHECKPOINT, checkpoint, withShortLegs } from '../support/checkpoints.ts';
 import { until } from '../support/model-lab.ts';
 import { finds } from '../support/spellings.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
 import { factsOf, fakeTool, words } from '../support/tool-start.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import { calls, catches, everywhere, items, requests, says, textsOf } from './catch-lab.ts';
@@ -330,4 +333,129 @@ test('the fourth value: "Save this" takes it, and the bot says it no more (LC-25
   assert.match(String(textsOf(d, threadId, 'bot')[0]), /^Is \[vault: [^\]]+\] one more\?/);
   await d.ask(threadId, 'never mind');
   assert.doesNotMatch(requests(d, 5), /Maple/);
+});
+
+test('long work is named by the start of a message: when that ends within the value, no part of it stays', async (t) => {
+  const text = 'bring the shed and garden in order, they know me as marigoldfield over there';
+  const name = `${text.slice(0, 59)}…`;
+  assert.match(name, / marigol…$/);
+  let threadId = '';
+  let isTold = false;
+  /** What the end of a leg says, put there while the run is at work. */
+  const tell = (): void => {
+    if (isTold) return;
+    isTold = true;
+    const runId = String(d.rows('SELECT id FROM runs WHERE thread_id = ?', threadId)[0]?.['id']);
+    d.store.tx((tx) => {
+      tx.append({
+        ...{ type: 'run.leg', threadId },
+        payload: {
+          ...{ runId, leg: 1, line: 'The shed is done.', task: name },
+          ...{ spentMicro: 0, limitMicro: 5_000_000, startedAt: 0 },
+        },
+      });
+      tx.putCard({
+        ...{ kind: 'notice', threadId, runId, createdBy: 'engine', labels: NO_LABELS },
+        body: {
+          ...{ code: 'long_work_waits', actions: ['go_on', 'stop_here'] },
+          text: `“${name}” waits for you after 2 h.`,
+        },
+      });
+    });
+  };
+  const d: WholeDaemon = await wholeDaemon(t, (seen) => {
+    if (JSON.stringify(seen).includes('It is in the vault now')) return says('I put it away.');
+    tell();
+    return catches('marigoldfield');
+  });
+  threadId = await d.thread();
+  assert.equal(await d.ask(threadId, text), 'succeeded', d.lines.slice(-5).join(''));
+  assert.equal(items(d).length, 1);
+  const lines = JSON.stringify(
+    d.rows("SELECT payload FROM events WHERE type IN ('run.leg', 'card.created', 'card.updated')"),
+  );
+  const cards = JSON.stringify(d.rows('SELECT body FROM cards'));
+  assert.match(lines, /The shed is done/);
+  assert.match(cards, /bring the shed and garden in order.*waits for you after 2 h/);
+  assert.doesNotMatch(lines + cards, /marigol/);
+});
+
+/** What long work wrote down for itself, and the lines about it that the owner reads. */
+const noted = (d: WholeDaemon): string =>
+  JSON.stringify([
+    d.rows("SELECT blocks FROM messages WHERE role = 'system' ORDER BY n"),
+    d.rows("SELECT payload FROM events WHERE type = 'run.leg' ORDER BY seq"),
+  ]);
+const desk = () => fakeTool('desk', { read: { does: ({ n }) => words(`page ${JSON.stringify(n)}`) } });
+const legsOf = (stepLimit: number) => ({
+  swap: (m: DaemonModule) => (m.name === 'agent-loop' ? withShortLegs(m, stepLimit) : m),
+});
+
+test('catch.long_work: a model has said the value in its own notes between two legs, and a later catch reaches those', async (t) => {
+  const pages = desk();
+  const value = 'Heron#Lamp';
+  let stretch = 0;
+  let isCaught = false;
+  const d = await wholeDaemon(
+    t,
+    (seen) => {
+      if (JSON.stringify(seen).includes(ASKS_CHECKPOINT))
+        return says(checkpoint(`The sign ${value} hangs.\n- page ${++stretch}`, `paint ${value}`));
+      if (pages.ran.length < 5) return calls('desk', { op: 'read', n: pages.ran.length });
+      if (isCaught) return says('I put it away.');
+      isCaught = true;
+      return catches(value);
+    },
+    { tools: [pages], ...legsOf(4) },
+  );
+  const threadId = await d.thread();
+  assert.equal(
+    await d.ask(threadId, `read all five, they know me as ${value} over there`),
+    'succeeded',
+    d.lines.slice(-5).join(''),
+  );
+  assert.equal(items(d).length, 1);
+  assert.match(noted(d), /## Done\\+n- The sign \[vault: [^\]]+\] hangs\./);
+  assert.match(noted(d), /"?line\\*"?:\\*"The sign \[vault: [^\]]+\] hangs\./);
+  assert.deepEqual(finds(value, await everywhere(d)), []);
+});
+
+test('catch.long_work: notes that code has cut short hold no half of a value that is caught later', async (t) => {
+  const pages = desk();
+  const value = 'Heron#Lamp';
+  const MANY = 14;
+  let isCaught = false;
+  /** In each of these long texts the value stands a little further from both ends, so that any cut meets it once. */
+  const all = Array.from({ length: MANY }, (_, n) => ({
+    tool_call: {
+      name: 'desk',
+      args: { op: 'read', n, text: `${'.'.repeat(n)}${'pine '.repeat(80)}${value}${'.'.repeat(n + 4)}` },
+    },
+  }));
+  const d = await wholeDaemon(
+    t,
+    (seen) => {
+      const asked = JSON.stringify(seen);
+      if (asked.includes(ASKS_CHECKPOINT) || asked.includes('Write only the five parts now'))
+        return says('I am at it.');
+      if (pages.ran.length === 0)
+        return { events: [{ text: `${'fir '.repeat(120)}${value}` }, ...all, { stop: 'tool_calls' }] };
+      if (isCaught) return says('I put it away.');
+      isCaught = true;
+      return catches(value);
+    },
+    { tools: [pages], ...legsOf(MANY + 1) },
+  );
+  const threadId = await d.thread();
+  assert.equal(
+    await d.ask(threadId, `read them, they know me as ${value} over there`),
+    'succeeded',
+    d.lines.slice(-5).join(''),
+  );
+  assert.equal(pages.ran.length, MANY);
+  assert.equal(items(d).length, 1);
+  assert.match(noted(d), /14 steps are done, most of them with desk/);
+  assert.match(noted(d), /desk\.read/);
+  for (let at = 0; at + 4 <= value.length; at++)
+    assert.ok(!noted(d).includes(value.slice(at, at + 4)), `${value.slice(at, at + 4)} in ${noted(d)}`);
 });

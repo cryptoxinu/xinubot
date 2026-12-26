@@ -1,5 +1,7 @@
 import type { Effect, JsonObject } from '@xinu/proto';
+import { XinuError } from '../../errors.ts';
 import type { DocumentEditor, EditAsk } from '../../documents/editor.ts';
+import { LOCKED } from '../../documents/limits.ts';
 import type { OnlineEditAsk, OnlineEditor } from '../../documents/online/editor.ts';
 import type { Answer, DocSource } from '../../documents/reader.ts';
 import { type Given, sourceOf } from '../../documents/source-of.ts';
@@ -69,6 +71,10 @@ export function documentTool(o: {
     const { known, ...got } = await o.read(op, sourceOf(source), args, ctx);
     if ('fault' in got) {
       const { code, message } = got.fault;
+      if (code === 'unsupported') {
+        // These words name kinds of files and nothing out of this one.
+        throw new XinuError(code, message, { notYet: message === LOCKED ? 'locked' : 'kind' });
+      }
       return { ...known, isError: true, content: [{ type: 'text', text: `${code}: ${message}` }] };
     }
     const { path, online, answer } = got;
@@ -98,6 +104,46 @@ export function documentTool(o: {
         },
       ]),
     ]),
+    notYet: {
+      kind: {
+        kind: 'not_built',
+        what: 'Xinu Bot cannot read a file of this kind yet.',
+        nearest: 'A copy saved as .xlsx, .csv, .docx, .pptx or .pdf can be read.',
+        lane: 'L45',
+      },
+      change: {
+        kind: 'not_built',
+        what: 'Xinu Bot cannot make this change to a file yet.',
+        nearest: 'It can make a new file that holds what the changed one would say.',
+        lane: 'L45',
+      },
+      locked: {
+        kind: 'needs_you',
+        what: 'The file is protected with a password.',
+        nearest: 'A copy that the owner saves without the password can be read.',
+      },
+      accounts: {
+        kind: 'needs_you',
+        what: 'Files of Google Drive and OneDrive cannot be opened while accounts are off.',
+        nearest: 'A copy that the owner attaches or puts into an opened folder can be read and changed.',
+      },
+      sheets: {
+        kind: 'needs_you',
+        what: 'Google Sheets is not switched on in the project that the owner made at Google.',
+        nearest: 'One press on “Enable” in that project switches it on.',
+      },
+      refused: {
+        kind: 'needs_you',
+        what: 'The service did not take this change, and nothing was changed.',
+        nearest:
+          'A protected cell, a filter or a merged cell can stand against it. Without that it can go in.',
+      },
+      history: {
+        kind: 'needs_you',
+        what: 'This edit cannot be taken back here.',
+        nearest: 'The history of versions at the service has the file as it was.',
+      },
+    },
     run(op, given, ctx) {
       const write = writeOf(op);
       if (write === undefined) return readOnce(ctx, () => run(op, given as OfFile & JsonObject, ctx));

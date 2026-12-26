@@ -33,7 +33,7 @@ import type { Separator } from './csv/read.ts';
 import { type DiffLine, type LocalChange, type TextChange, valuesOf } from './edits.ts';
 import { type DocFile, docFile, madeFile } from './files.ts';
 import type { EditJournal, EditKind, EditRow, EditState } from './journal.ts';
-import { DocFault } from './limits.ts';
+import { DocFault, LOCKED } from './limits.ts';
 import type { NewFile } from './make/spec.ts';
 import { requireOwner } from './order.ts';
 import { type ParserProcess, type Source, type Sources, Unread, type Worked } from './parser-process.ts';
@@ -746,10 +746,13 @@ const notKept = (): XinuError =>
 const changedSince = (): XinuError =>
   new XinuError('conflict', 'the file has changed since it was read. Read it again; nothing was changed');
 /** The words of a file that was not read, and of one that was, for whoever has asked. */
-function told(e: unknown): never {
+export function told(e: unknown): never {
   const fault = e instanceof Unread ? e.fault : e;
-  if (fault instanceof DocFault) throw new XinuError(fault.code, fault.message);
-  throw e;
+  if (!(fault instanceof DocFault)) throw e;
+  const { code, message } = fault;
+  if (code !== 'unsupported') throw new XinuError(code, message);
+  // A row of the tool, so that the owner hears why (L87).
+  throw new XinuError(code, message, { notYet: message === LOCKED ? 'locked' : 'change' });
 }
 
 function changeOf(ask: Exclude<EditAsk, { op: 'make' | 'undo' }>, isUntrusted: boolean): Change {

@@ -30,6 +30,7 @@ export const notSwitchedOn = (): XinuError =>
   new XinuError(
     'unsupported',
     `Google Sheets is not switched on in the project that the owner made at Google. It takes one press on “Enable” at https://console.cloud.google.com/flows/enableapi?apiid=${SHEETS_API} and a few minutes`,
+    { notYet: 'sheets' },
   );
 
 /** All cells of all its sheets with their formulas and values, in one answer and so of one moment. */

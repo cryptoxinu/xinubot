@@ -7,8 +7,10 @@
 import { writeSync } from 'node:fs';
 import type { Json, JsonObject } from '@xinu/proto';
 import { watchFaults } from '../../src/engine/fault.ts';
+import { LONG_WORK } from '../../src/engine/go-on.ts';
+import { legsOf } from '../../src/engine/legs.ts';
 import { engineModule } from '../../src/engine/module.ts';
-import { actionsWhere, runsWhere } from '../../src/engine/rows.ts';
+import { actionsWhere, isPaused, runsWhere } from '../../src/engine/rows.ts';
 import { type Host, start } from '../../src/host.ts';
 import { createLogger } from '../../src/log.ts';
 import { modelsModule } from '../../src/models/module.ts';
@@ -19,7 +21,7 @@ import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { Mutations, type RouteInput, mount } from '../../src/routes.ts';
 import { agentLoopModule, registerTurnHandler } from '../../src/runtime/module.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
-import type { OpenedStore, Tx } from '../../src/store/index.ts';
+import { type OpenedStore, type Tx, cardRecord } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
 import { storeModule } from '../../src/store/module.ts';
 import { serviceAt } from './counting-service.ts';
@@ -28,7 +30,8 @@ import { FakeGate, decision } from './fake-gate.ts';
 import { FakePolicy } from './fake-policy.ts';
 import { signed } from './engine-start.ts';
 import { fakeModule } from './fake-start.ts';
-import { Mortal } from './mortal.ts';
+import { ASKS_CHECKPOINT, checkpoint, shortLegs } from './checkpoints.ts';
+import { Mortal, die } from './mortal.ts';
 import { endWithParent } from './orphan.ts';
 import { quickStore } from './quick-store.ts';
 import { withoutHost } from './without-host.ts';
@@ -44,9 +47,9 @@ const [root = '', port = '', client = '', began = '0'] = process.argv.slice(2);
 const SPEED = 100;
 /**
  * The points of the loop itself: around the commit of a request, of its answer, of what a call waits for, of the receipt
- * that stands between the last two, and of the end of a run.
+ * that stands between the last two, of the end of a run, and of the two that lead long work from one leg to the next.
  */
-const RUNTIME = ['ask', 'answer', 'park', 'receipt', 'terminal'].flatMap((p) => [
+const RUNTIME = ['ask', 'answer', 'park', 'receipt', 'terminal', 'checkpoint', 'leg'].flatMap((p) => [
   `before_${p}_commit`,
   `after_${p}_commit`,
 ]);
@@ -68,6 +71,10 @@ function time(): { day: number; elapsed: number } {
 /** The calls whose time is over before their tool is called, each at its first try: as when the computer has no time for it. */
 const late = new Set((process.env['XINU_CHILD_LATE'] ?? '').split(' ').filter(Boolean));
 let lost = 0;
+/** After how many steps a leg of long work is over, when that is not the usual number. */
+const LEG_STEPS = Number(process.env['XINU_CHILD_LEG_STEPS'] ?? 0);
+/** `stop` or `pause`, and the point at which the owner says it, such as `stop after_leg_commit`. It is killed soon after. */
+const [says, saysAt] = (process.env['XINU_CHILD_SAYS'] ?? '').split(' ');
 const PROVIDER = 'acc_0000000000000000000000FAKE';
 const clock: Clock = {
   now: () => time().day + lost,
@@ -167,10 +174,25 @@ const said = (call: WireCall, text: string): number =>
     .flatMap((m) => m.content)
     .filter((b) => b.type === 'text' && b.text.split('\n').includes(text)).length;
 
+/** What follows on the user's side goes out as one message, its results first, as the adapters send it. */
+function asSent(call: WireCall): { role: string; content: WireBlock[] }[] {
+  const sent: { role: string; content: WireBlock[] }[] = [];
+  for (const { role, content } of call.messages) {
+    const last = sent.at(-1);
+    if (role === 'user' && last?.role === 'user') last.content.push(...content);
+    else sent.push({ role, content: [...content] });
+  }
+  const isResult = (b: WireBlock): boolean => b.type === 'tool_result';
+  return sent.map(({ role, content }) => ({
+    role,
+    content: [...content.filter(isResult), ...content.filter((b) => !isResult(b))],
+  }));
+}
+
 /** Whether a provider would take this conversation, and whether each message of the owner stands in it once. */
 function inspect(call: WireCall): void {
   const wrong = refusalOf(
-    call.messages.map((m) => ({
+    asSent(call).map((m) => ({
       role: m.role,
       content: m.content.map((b) => {
         if (b.type === 'tool_call') return { type: 'tool_use', id: b.id };
@@ -189,6 +211,7 @@ function inspect(call: WireCall): void {
 
 /** Of the note that asks a model to go on after a cut answer. */
 const LIMIT = 'your last answer reached its limit';
+const USAGE = { input: 100, cachedRead: 0, cacheWrite: 0, output: 10, units: {} };
 let answers = 0;
 const model: Adapter = {
   async *stream(call): AsyncGenerator<WireEvent> {
@@ -196,6 +219,11 @@ const model: Adapter = {
     inspect(call);
     const n = `${process.pid}_${++answers}`;
     const done = over(call);
+    if (JSON.stringify(call.messages.at(-1)).includes(ASKS_CHECKPOINT)) {
+      yield { type: 'text', index: 0, text: checkpoint(`Over: ${[...done].sort().join(', ')}.`), done: true };
+      yield { type: 'finish', reason: 'end', usage: USAGE };
+      return;
+    }
     const next = MESSAGES.filter((m) => said(call, m) > 0)
       .flatMap((m) => PLANS[m] ?? [])
       .find((calls) => calls.some(([, text]) => !done.has(text)));
@@ -207,10 +235,7 @@ const model: Adapter = {
     yield { type: 'text', index: 0, text, done: true };
     for (const [i, [op, text]] of (next ?? []).entries())
       if (!done.has(text)) yield { type: 'tool_call', id: `id_${n}_${i}`, name: 'desk', args: { op, text } };
-    yield {
-      ...{ type: 'finish', reason },
-      usage: { input: 100, cachedRead: 0, cacheWrite: 0, output: 10, units: {} },
-    };
+    yield { type: 'finish', reason, usage: USAGE };
   },
 };
 
@@ -287,6 +312,7 @@ const fakes = fakeModule('fakes', {
         handled: (t) => void t.putCard({ ...about, kind: 'text', body: { markdown: 'Noted.' } }),
       };
     });
+    if (LEG_STEPS > 0) shortLegs(h, LEG_STEPS);
     h.provide('hostProbe', { sample: () => Promise.resolve({ loadPerCore: 0, freeDiskBytes: 2 ** 40 }) });
     mount<RouteInput<{ text: string }>, { runId: string }>('POST /threads/{id}/messages', {
       handle(t, { body: { text } }) {
@@ -325,8 +351,16 @@ async function write(m: Mutations, text: string): Promise<void> {
   host.port('engine').notify(threadId(text));
 }
 
-/** The owner approves whatever has a card. */
+/** The owner approves whatever has a card, and lets work that waits go on. */
 function decide(): void {
+  const holds = read((r) =>
+    r
+      .prepare(
+        "SELECT * FROM cards WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ?",
+      )
+      .all([LONG_WORK]),
+  );
+  for (const c of holds) store.tx((t) => host.port('signals').answerHold(t, cardRecord(c), 'go_on', DEVICE));
   const waiting = read((r) =>
     actionsWhere(r, "state = 'proposed' AND id IN (SELECT action_id FROM cards WHERE kind = 'approval')"),
   );
@@ -397,7 +431,24 @@ function prepare(t: Tx): void {
 }
 
 const points = new Map<string, number>();
-watchFaults((p) => void points.set(p, (points.get(p) ?? 0) + 1));
+let hasSaid = false;
+watchFaults((p) => {
+  points.set(p, (points.get(p) ?? 0) + 1);
+  if (hasSaid || p !== saysAt) return;
+  const isOver =
+    'EXISTS (SELECT 1 FROM run_legs l WHERE l.run_id = runs.id AND l.leg = runs.leg AND l.ended_at > 0)';
+  const working = "state = 'running' AND leg IS NOT NULL";
+  // First one whose leg is over, if there is one.
+  const [run] = read((r) => [...runsWhere(r, `${working} AND ${isOver}`), ...runsWhere(r, working)]);
+  if (run === undefined) return;
+  hasSaid = true;
+  const legs = read((r) => legsOf(r, run.id)).length;
+  if (says === 'pause') void host.port('engine').pause(DEVICE);
+  else host.port('engine').cancel(run.id, DEVICE);
+  say(`stopped ${run.id} ${legs}`);
+  // In the middle of whatever follows from it.
+  setTimeout(die, 1 + (process.pid % 20));
+});
 openDataDir(dir.root);
 const daemon = await start({
   ...{ clock, log },
@@ -431,6 +482,8 @@ const daemon = await start({
     serve: () => undefined,
   },
 });
+// The owner was back before this start.
+if (read(isPaused)) await host.port('engine').resume(DEVICE);
 const mutations = new Mutations({ store, clock, need: (m) => daemon.need(m) });
 await Promise.all(MESSAGES.map((m) => write(mutations, m)));
 // On a busy computer it may take long. It is stuck only when it was given its turns and nothing at all was written.
@@ -449,6 +502,8 @@ for (;;) {
   }
   await new Promise((resolve) => setTimeout(resolve, 3));
 }
+// A stop can leave so little to do that all of it is over before that.
+if (hasSaid) die();
 say(`points ${[...points.values()].reduce((n, k) => n + k, 0)}`);
 for (const p of RUNTIME) say(`${p} ${points.get(p) ?? 0}`);
 say(`writes ${mortal.writes}`);

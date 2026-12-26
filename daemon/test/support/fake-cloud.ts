@@ -111,8 +111,12 @@ export const googleNo = (reason: string, status = 403): Answer =>
 
 /** The folder at the top of a drive. */
 const TOP = 'the-top-of-the-drive';
+const PDF = 'application/pdf';
 /** Drive, version 3, as its reference describes it: it reads the query, and gives only the fields that were asked for. */
 export class FakeGoogleDrive extends FakeCloud {
+  /** The largest page that Google prints of a document. */
+  mostPrinted = 10 * 1024 * 1024;
+
   constructor(web: FixtureWeb, auth: FakeAuth, person: Person) {
     super(auth, person);
     web.set('www.googleapis.com/*', (_, r) => {
@@ -189,9 +193,13 @@ export class FakeGoogleDrive extends FakeCloud {
     if (f === undefined || (f.drive !== undefined && q.get('supportsAllDrives') !== 'true'))
       return googleNo('notFound', 404);
     if (what === 'export') {
-      const isOffice =
-        q.get('mimeType')?.startsWith('application/vnd.openxmlformats-officedocument.') === true;
-      return isOffice ? { type: q.get('mimeType') ?? '', body: f.body } : googleNo('badRequest', 400);
+      const type = q.get('mimeType') ?? '';
+      const isOffice = type.startsWith('application/vnd.openxmlformats-officedocument.');
+      if (!/apps\.(?:document|presentation|drawing|spreadsheet)$/.test(f.type) || !(isOffice || type === PDF))
+        return googleNo('badRequest', 400);
+      if (f.body.length > this.mostPrinted) return googleNo('exportSizeLimitExceeded');
+      await this.beforeBytes(f);
+      return { type, body: f.body };
     }
     if (q.get('alt') !== 'media') return json(this.#facts(f, q.get('fields') ?? 'id,name,mimeType'));
     if (f.type.startsWith('application/vnd.google-apps.')) return googleNo('fileNotDownloadable');
