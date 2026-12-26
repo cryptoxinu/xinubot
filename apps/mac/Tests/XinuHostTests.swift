@@ -5,6 +5,7 @@ import Foundation
 import HelperCore
 import HelperTestSupport
 import Testing
+import XinuProtocol
 
 @testable import XinuHost
 
@@ -254,11 +255,44 @@ import Testing
     for name in ["provider.openai", "provider.gateway.acc_1", "mcp.a"] {
       try secrets.put(name, .string("abc"))
     }
-    #expect(SecretForm.others(try secrets.list()) == ["gateway.acc_1"])
+    let names = KeyNames([SecretLabel(name: "provider.gateway.acc_1", label: "My gateway")])
+    #expect(
+      SecretForm.others(try secrets.list(), names)
+        == [SecretForm.Company(name: "gateway.acc_1", title: "My gateway")])
     let form = SecretForm(clock: clock)
     form.name = "openai"
     form.kind = .hook
     #expect(form.name.isEmpty)
+  }
+
+  /// The name in the Keychain says nothing to the owner, so no row shows it, with a daemon or without.
+  @Test func aRowSaysWhatItsKeyIsFor() {
+    let day = Date(timeIntervalSince1970: 1_790_000_000)
+    let saved = "saved \(day.formatted(date: .abbreviated, time: .omitted))"
+    func title(_ name: String, _ said: [SecretLabel] = []) -> String {
+      KeyNames(said).title(of: StoredSecret(name: name, changed: day))
+    }
+    #expect(title("provider.anthropic") == "Claude key")
+    #expect(title("provider.openai") == "OpenAI key")
+    #expect(title("provider.xai-search") == "xAI search key")
+    #expect(title("push.apns") == "Apple push key")
+    #expect(title("backup.key") == "Key of the backups")
+    #expect(title("hook.garden") == "Door for webhooks from garden")
+    let labels = [
+      SecretLabel(name: "provider.gateway.acc_1", label: "My gateway"),
+      SecretLabel(name: "connector.acc_2", label: "Google, sam@acc.example"),
+      SecretLabel(name: "site.acc_3", label: "Library"),
+    ]
+    #expect(title("provider.gateway.acc_1", labels) == "My gateway")
+    #expect(title("connector.acc_2", labels) == "Google, sam@acc.example")
+    #expect(title("site.acc_3.password", labels) == "Sign-in at Library")
+    // Nobody knows them: their kind and their day are all there is to say.
+    #expect(title("provider.gateway.acc_1") == "A key of a model, \(saved)")
+    #expect(title("connector.acc_2") == "A key of a connection, \(saved)")
+    #expect(title("mcp.acc_4") == "A key of a tool server, \(saved)")
+    #expect(title("site.acc_3.password") == "A sign-in at a website, \(saved)")
+    #expect(
+      KeyNames().title(of: StoredSecret(name: "mcp.a", changed: nil)) == "A key of a tool server")
   }
 
   /// A name as Apple gives them.
