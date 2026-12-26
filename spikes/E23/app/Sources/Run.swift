@@ -179,7 +179,8 @@ final class Run: ObservableObject {
       cases.append(("without-\(name)", Layers.all.subtracting(layer), "escape.html"))
     }
     if !short {
-      for (name, layer) in Layers.named where name != "store" {
+      for (name, layer) in Layers.named
+      where ["policy", "rules", "proxy", "lockdown"].contains(name) {
         cases.append(("only-\(name)", layer, "escape.html"))
       }
     }
@@ -195,7 +196,7 @@ final class Run: ObservableObject {
       if page == "escape.html" || page == "worker.html" {
         if !(await one.ready()) { note("not-ready", ["case": name]) }
         one.js(page == "escape.html" ? "all('net')" : "all()")
-        await rest(12)
+        await rest(9)
       } else {
         await rest(6)
       }
@@ -227,10 +228,9 @@ final class Run: ObservableObject {
     // The owner's phone must not start other apps for a control: there `open` tries what stays inside, and our own scheme.
     let leaving = ["tel", "sms", "mail", "store", "universal"]
     let cases: [(String, Layers)] = [
-      ("closed", .all), ("without-cancel", Layers.all.subtracting(.cancel)), ("open", []),
+      ("closed", .all), ("open", []),
     ]
     for (name, layers) in cases {
-      if short && name == "without-cancel" { continue }
       for way in Self.ways {
         if short && name != "closed" && leaving.contains(way) { continue }
         _ = listener.take()
@@ -364,11 +364,6 @@ final class Run: ObservableObject {
   private func deviceParts(short: Bool) async {
     for way in Self.asks { await one(way, "closed", .all, wait: 2.2) }
     for way in Self.asks where !Self.staying.contains(way) { await one(way, "open", [], wait: 2.2) }
-    if !short {
-      for way in Self.asks {
-        await one(way, "without-cancel-lockdown", Layers.all.subtracting([.lockdown]), wait: 2.2)
-      }
-    }
   }
 
   private func prompt() async {

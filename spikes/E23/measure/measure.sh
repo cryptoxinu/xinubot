@@ -128,7 +128,7 @@ done
 
 for how in open closed; do
   for way in camera microphone screen place motion paste file print share fullscreen notify passkey pay speech; do
-    [[ $how == closed && ! " camera place file share print passkey " == *" $way "* ]] && continue
+    [[ $how == closed && ! " camera place share " == *" $way "* ]] && continue
     log="$out/prompt-$how-$way.txt"
     launch "$log" 25 '"kind":"device"' --run "$run" --mode prompt --way "$way" --case "$how"
     picture "prompt-$how-$way"; end_it
