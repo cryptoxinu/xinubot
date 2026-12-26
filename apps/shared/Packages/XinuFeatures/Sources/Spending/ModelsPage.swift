@@ -219,7 +219,8 @@ struct ModelsPage: View {
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(Space.l).ground(.card).accessibilityIdentifier("models.asked_most")
+      .padding(Space.l).ground(.card)
+      .accessibilityElement(children: .contain).accessibilityIdentifier("models.asked_most")
     }
   }
 

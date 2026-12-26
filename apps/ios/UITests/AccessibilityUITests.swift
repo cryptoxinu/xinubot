@@ -15,8 +15,12 @@ final class AccessibilityUITests: DemoCase {
   private var clear: ClosedRange<CGFloat> {
     let above = [element("header.back"), element("roster.you")]
     let below = ["composer.text", "signing.scroll", "signing.approve"].map(element)
+    // Over the button at the foot of a page the words fade out.
+    let foot = ["rules.allow", "allow.sign", "file.save", "memory.add"].map(element)
     let top = above.first(where: \.exists)?.frame.maxY ?? 0
-    return top...(below.filter(\.exists).map(\.frame.minY).min() ?? app.frame.maxY)
+    let ends =
+      below.filter(\.exists).map(\.frame.minY) + foot.filter(\.exists).map { $0.frame.minY - 44 }
+    return top...(ends.min() ?? app.frame.maxY)
   }
 
   /// A screen comes in with a movement, and half-clear words have no contrast yet. So it has to stand still first. `bars`
@@ -57,6 +61,8 @@ final class AccessibilityUITests: DemoCase {
       if element.label.count == 1 { return true }
       switch issue.auditType {
       case .contrast where !element.isEnabled: return true
+      // The face in the pill has colours of its own, and the audit takes them for letters.
+      case .contrast where element.identifier == "allow.bot": return true
       case .dynamicType where Self.capped.contains(element.label): return true
       // The list of bots and the row of an approval show the beginning. The rest is one tap away.
       case .textClipped where element.label.count > 40 || element.identifier.hasPrefix("bot."):
@@ -161,6 +167,8 @@ final class AccessibilityUITests: DemoCase {
   private func editors(without left: XCUIAccessibilityAuditType) throws {
     for (place, part) in Self.editors {
       start("scene.suggestions", ["XINU_FACTS": "0", "XINU_OPEN": place])
+      comesToRest(part)
+      picture("audit-\(place.replacingOccurrences(of: "/", with: "-"))")
       try audit(place, with: part, without: left)
     }
   }

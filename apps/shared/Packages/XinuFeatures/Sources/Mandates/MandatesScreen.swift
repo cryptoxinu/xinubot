@@ -70,7 +70,10 @@ struct MandatesScreen: View {
     .safeAreaBar(edge: .top, spacing: 0) { header }
     .background(isSheet ? Tint.raised : Tint.canvas)
     .refreshable { await model.load() }
-    .task { await model.load() }
+    // The page may be there before the connection is, so each connection reads anew.
+    .task(id: stage.host.link.isLive) {
+      if stage.host.link.isLive || stage.host.link.isOutOfReach { await model.load() }
+    }
     // A sheet that was signed over this page is on it at once.
     .onChange(of: stage.signing == nil) { _, isOver in
       if isOver { Task { await model.load() } }

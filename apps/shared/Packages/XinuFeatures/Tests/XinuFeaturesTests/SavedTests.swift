@@ -57,15 +57,15 @@ import XinuSync
   @Test func anAnswerToAQuestionHasItsChipsToo() {
     let (visa, gone) = ("[vault: Visa ending 1111]", "[vault: removed]")
     let answer = "It is \(visa) and \(gone)"
-    func place(_ words: String, _ item: ItemId) -> TextRange {
+    func place(_ words: String, _ item: ItemId) -> TextSpan {
       let at = (answer as NSString).range(of: words)
-      return TextRange(start: at.location, end: at.location + at.length, kind: .vault, item: item)
+      return TextSpan(start: at.location, end: at.location + at.length, kind: .vault, item: item)
     }
     let pieces = OwnerPiece.pieces(
       ofAnswer: answer,
       [
         place(visa, "itm_1"), place(gone, "itm_2"),
-        TextRange(start: 4, end: 900, kind: .vault, item: "itm_3"),
+        TextSpan(start: 4, end: 900, kind: .vault, item: "itm_3"),
       ])
     let named = VaultChip(
       item: "itm_1", kind: .unknown("saved"), title: "Visa ending 1111", hint: VaultHint())

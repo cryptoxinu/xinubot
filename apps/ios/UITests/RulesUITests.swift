@@ -3,7 +3,7 @@ import XCTest
 /// The owner's rules in the running app.
 final class RulesUITests: DemoCase {
   func testTheRulesOfABotAreChangedThere() {
-    start("talks", ["XINU_OPEN": "access.mara"])
+    start("scene.quiet", ["XINU_OPEN": "access.mara"])
     tap("access.rules")
     see("rules.mode")
     picture("rules-bot")

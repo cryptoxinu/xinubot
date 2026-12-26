@@ -1,11 +1,11 @@
 import Foundation
 import Testing
-import XinuCards
 import XinuDemo
 import XinuProtocol
 import XinuSigning
 import XinuSync
 
+@testable import XinuCards
 @testable import XinuFeatures
 
 /// What waits for a yes, and an answer that can be taken back until it is sent.

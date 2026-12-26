@@ -33,8 +33,11 @@ final class SpoofUITests: DemoCase {
       start("scene.hostile", ["XINU_OPEN": place])
       see(part)
       picture("spoof-\(place)")
-      app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Approve with Face ID"))
-        .firstMatch.tap()
+      let words = app.descendants(matching: .any).matching(
+        NSPredicate(format: "label CONTAINS %@", "Approve with Face ID")
+      ).firstMatch
+      XCTAssertTrue(comes(words), "\(place) shows its words")
+      words.tap()
       for part in ["signing.sheet", "signing.approve", "signing.deny"] {
         XCTAssertFalse(element(part).exists, "\(place) shows \(part)")
       }

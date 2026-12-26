@@ -69,7 +69,8 @@ final class MemoryUITests: DemoCase {
     app.typeText("Never plan anything on Thursday evenings")
     picture("memory-add")
     tap("add.save")
-    XCTAssertTrue(comes(app.staticTexts["Never plan anything on Thursday evenings"]))
+    isGone("add.text")
+    openThing("Never plan anything on Thursday evenings")
   }
 
   func testMemoryWithTheLargestLetters() {

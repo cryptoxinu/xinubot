@@ -12,7 +12,7 @@ import XinuSync
   private func opened(
     _ bot: Slug
   ) async throws -> (demo: Demo, workspace: Workspace, stage: Stage, editor: BotEditor) {
-    let (demo, workspace) = try await open()
+    let (demo, workspace) = try await open(.scene("quiet"))
     let stage = Stage(host: workspace, catalog: Catalog(registrations))
     let editor = BotEditor(bot, workspace: workspace, stage: stage)
     await editor.read()
