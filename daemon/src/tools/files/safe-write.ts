@@ -156,6 +156,12 @@ export async function replaceOwn(real: string, data: Uint8Array, o: OwnWrite): P
     return settle(real, { ...o, ours });
   });
   if (kept !== 'nothing') {
+    if (kept !== 'in its place' && (await digestOf(real).catch(() => null)) === ours)
+      throw new XinuError(
+        'outcome_unknown',
+        `${real} was written. The owner saved it at that moment, and that save is now ${kept}. Read both`,
+        { savedAs: kept },
+      );
     o.isOut(false);
     throw kept === 'in its place' ? changed() : changed(kept);
   }
@@ -228,7 +234,8 @@ const digestOf = async (real: string): Promise<string | null> =>
 /**
  * What became of the file beside it, also after a stop at any step. It holds our bytes, or those that it replaced: then
  * it goes. Or the owner saved at that moment: then that save goes back into
- * its place, and where a newer one stands there already it gets a name of its own. `kept`: where the save is now.
+ * its place, and where a newer one stands there already, or Xinu Host does not do it, it gets a name of its own, for
+ * nobody finds a hidden file. `kept`: where the save is now.
  */
 export async function settle(
   real: string,
@@ -248,7 +255,8 @@ export async function settle(
     return { kept: 'nothing' };
   }
   if (live === ours) {
-    await publish({ path: real, temporary, replaces: true });
+    // What became of it, the files say.
+    await publish({ path: real, temporary, replaces: true }).catch(() => undefined);
     if ((await digestOf(temporary)) === ours) {
       await drop();
       return { kept: 'in its place' };

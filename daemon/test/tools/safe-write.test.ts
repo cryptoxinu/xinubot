@@ -111,6 +111,39 @@ test('safe_write.failed_afterwards: what fails once the file has changed does no
   }
 });
 
+test('safe_write.never_hidden: a save that Xinu Host cannot put back gets a name that the owner sees', async (t) => {
+  t.after(() => watchFaults(null));
+  const root = ownerRoot(t);
+  const file = join(root, 'a.txt');
+  writeFileSync(file, 'one');
+  let asked = 0;
+  const o = ownWrite(file, 'one', {
+    publish: (p) =>
+      asked++ === 0
+        ? Promise.try(() => swapFiles(p))
+        : Promise.reject(new XinuError('tool_failed', 'Xinu Host is gone')),
+  });
+  watchFaults((point) => {
+    if (point === 'file_before_rename') writeFileSync(file, 'by the owner');
+  });
+  await assert.rejects(
+    replaceOwn(file, bytes('two'), o),
+    (e) =>
+      codeIs('outcome_unknown')(e) &&
+      e instanceof XinuError &&
+      e.details?.['savedAs'] === join(root, 'a (saved).txt'),
+  );
+  assert.deepEqual(
+    readdirSync(root)
+      .sort()
+      .map((name) => [name, readFileSync(join(root, name), 'utf8')]),
+    [
+      ['a (saved).txt', 'by the owner'],
+      ['a.txt', 'two'],
+    ],
+  );
+});
+
 test('safe_write.over_by_now: a stop while the bytes are written changes nothing', async (t) => {
   t.after(() => watchFaults(null));
   const root = ownerRoot(t);

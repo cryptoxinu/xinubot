@@ -124,6 +124,17 @@ test('plain.loads: no note that gains what a viewer loads or runs by itself (F3)
       '<p style="background:u\\72l(//evil.example/p)">',
     ],
     ...[`\`\`\`mermaid\nflowchart\nA@{ img: "${url}" }\n\`\`\``, `A@{ "img" : "${url}" }`],
+    // What a plug-in draws, or shows above the note.
+    ...[
+      '```plantuml\n@startuml\n\n!include https://evil.example/p\n@enduml\n```',
+      `\`\`\`vega-lite\n{ "data": { "url": "${url}" } }\n\`\`\``,
+      `~~~leaflet\nimage: ${url}\n~~~`,
+      `\`\`\`embed\nurl: ${url}\n\`\`\``,
+      `---\nbanner: "${url}"\n---`,
+      `---\nbanner:\n\n  ${url}\n---`,
+      `\`\`\`mermaid\n%%{init: {"themeCSS": ".a{background:image-set('${url}' 1x)}"}}%%\n\`\`\``,
+      '`` $= x() ``',
+    ],
     // However long the words of a picture are.
     ...[`![${'a '.repeat(600)}][r]\n\n[r]: ${url}`, `![${'a '.repeat(600)}[b] c][r]\n\n[r]: ${url}`],
   ];
@@ -160,6 +171,9 @@ test('plain.loads: no note that gains what a viewer loads or runs by itself (F3)
     ...[
       '```js\nx()\n```',
       '```dataview\nLIST\n```',
+      '```vega\n{ "data": { "url": "data.csv" } }\n```',
+      '```mermaid\nflowchart\nA:::big --> B\n```',
+      '---\nbanner: "pictures/a.png"\n---',
       'It costs `$5`',
       'Only online = yes',
       'the imgur of <images>',

@@ -12,13 +12,16 @@ const TAGS =
   'script|style|iframe|frame|frameset|link|object|embed|applet|portal|base|meta|svg|math|form|template|webview|foreignobject';
 /** Languages of a code block that a plug-in runs when it draws the note. */
 const RUN = 'dataviewjs|js-engine|datacorejsx?|datacoretsx?|meta-bind-js(?:-view)?|templater|run-[\\w-]+';
+/** Languages of a block that a plug-in draws, with what an address in it names. */
+const DRAWN =
+  'plantuml|puml|vega|leaflet|mapview|kroki|graphviz|dot|d2|embed|auto-embed|cardlink|custom-frames|gallery|img-gallery';
 /** What may stand before a block of code: quotes, tabs and the signs and numbers of lists. */
 const INDENT = '^(?:[ \\t>*+-]|\\d+[.)])*';
 const RUNS = new RegExp(
   [
     `<\\/?(?:${TAGS})\\b`,
     '<%',
-    '`\\$=',
+    '`\\s*\\$=',
     '@import\\b',
     `${INDENT}(?:\`{3,}|~{3,})[ \\t{.]*(?:${RUN})\\b`,
   ].join('|'),
@@ -30,15 +33,17 @@ const TAG = /<[a-z]/i;
 /** What an address follows: an attribute, a picture in a style, or one in a drawing. A style can write its words as codes. */
 const NAMED =
   '\\b(?:src|srcset|poster|background|imagesrcset|data|style)\\s*=|\\b(?:url|image-set)\\s*\\(|\\bimg["\']?\\s*:';
+/** A picture that a plug-in shows above the note. */
+const ABOVE = '(?:^|[\\n{,])[ \\t]*["\']?(?:banner|cover|thumbnail)[\\w-]*["\']?\\s*:';
 /** Loads what its address names. */
 const LOADS = new RegExp(
-  `!\\[|<(?:img|image|picture|source|video|audio|track|input|body|table|t[dhr]|use)\\b|${NAMED}`,
-  'i',
+  `${INDENT}(?:\`{3,}|~{3,})[ \\t{.]*(?:${DRAWN})\\b|${ABOVE}|!\\[|<(?:img|image|picture|source|video|audio|track|input|body|table|t[dhr]|use)\\b|${NAMED}`,
+  'im',
 );
 /** An address that leads out of the folder. A viewer reads a sign that is written as a code, too. */
 const OUTSIDE = /\/\/|\\|&[#\w]|[a-z]:(?=\S)/i;
 /** The address comes only after an empty line. */
-const DANGLES = new RegExp(`(?:${NAMED})[\\s"']*$`, 'i');
+const DANGLES = new RegExp(`(?:${NAMED}|${ABOVE})[\\s"'>|-]*$`, 'i');
 /** A picture that takes its address from another place in the note. One of the same folder is `![[name]]`. */
 const BY_NAME = /!\[(?!\[[^[\]\n]*\]\])[^[\]]*(?:\](?!\()|\[)/;
 const NAMES = /\]:/;
@@ -60,7 +65,7 @@ function* loads(note: string): Generator<string> {
 }
 
 const TOKENS = new RegExp(
-  `<(/?)(${TAGS})\\b|(<%)|(%>)|${INDENT}(?:\`{3,}|~{3,})[ \\t{.]*((?:${RUN})\\b)?|(\\n[ \\t]*\\n)`,
+  `<(/?)(${TAGS})\\b|(<%)|(%>)|${INDENT}(?:\`{3,}|~{3,})[ \\t{.]*((?:${RUN}|${DRAWN})\\b)?|(\\n[ \\t]*\\n)`,
   'gim',
 );
 
