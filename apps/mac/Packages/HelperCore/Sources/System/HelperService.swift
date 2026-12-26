@@ -204,8 +204,9 @@ final class HelperSession: Sendable {
       guard let desk = service.parts.updates else { throw PlaceFault.updaterMissing.failure }
       return try await desk.answer(method, params)
     }
-    // What the owner gives is taken in from the first start, so neither has a switch.
-    guard ["cred", "vault"].contains(namespace) || service.switches.isOn(namespace) else {
+    // The media tool reads nothing but files that the daemon has already, and what the owner gives is taken in from the
+    // first start, so there is no right that the owner could withhold.
+    guard ["cred", "media", "vault"].contains(namespace) || service.switches.isOn(namespace) else {
       throw switchedOff(namespace)
     }
     if namespace == "cred", hasCriticalFault() {

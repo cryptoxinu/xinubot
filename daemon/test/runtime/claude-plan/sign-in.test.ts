@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { Breakers } from '../../../src/models/breakers.ts';
 import type { PlanDoor } from '../../../src/models/plan-door.ts';
+import { isRefusedInPlan } from '../../../src/models/plan-refusals.ts';
 import { lastAccount, rememberAccount } from '../../../src/runtime/claude-plan/billing.ts';
 import { claudeDoor, signedInAs } from '../../../src/runtime/claude-plan/door.ts';
 import { planHolds } from '../../../src/runtime/claude-plan/holds.ts';
@@ -210,6 +211,27 @@ test('claude_sign_in.other: when somebody else signs in, what was signed of the 
   writeFileSync(join(z.root, ID, 'who'), OWNER);
   await z.door.start(ID);
   assert.deepEqual([z.lapsed(), z.door.signIn(ID)], [undefined, SIGNED]);
+});
+
+test('claude_sign_in.holds: a bill that is no longer the plan alone is no limit, and a refused model goes with the login', async (t) => {
+  const x = lab(t);
+  const key = { provider: 'anthropic', profile: ID };
+  x.holds.billingLapsed(key);
+  assert.notEqual(x.lapsed(), undefined);
+  assert.equal(x.holds.limitedUntil(key), null, 'no time brings it back, only a new signature');
+  x.holds.limit(key, x.clock.now() + 60_000);
+  assert.equal(x.holds.limitedUntil(key), x.clock.now() + 60_000);
+
+  const isRefused = (): boolean =>
+    x.store.readTx((r) => isRefusedInPlan(r, { profile: ID, model: 'big', now: x.clock.now() }));
+  x.holds.modelRefused(ID, 'big');
+  assert.equal(isRefused(), true);
+  await x.door.start(ID);
+  await code(x, GOOD_CODE);
+  assert.equal(isRefused(), false, 'whoever signs in can have another plan');
+  x.holds.modelRefused(ID, 'big');
+  await x.door.signOut(ID);
+  assert.equal(isRefused(), false);
 });
 
 test('claude_sign_in.out: a sign-out counts once its program has said so, and until then nothing uses it', async (t) => {

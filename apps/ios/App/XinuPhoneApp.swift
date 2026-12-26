@@ -10,6 +10,9 @@ import XinuSync
 @main
 struct XinuPhoneApp: App {
   static let title = "Xinu Bot"
+  /// The files of a message go on while the app is away, under this name in the system.
+  static let uploads = "xinu-bot.uploads"
+
   @UIApplicationDelegateAdaptor(PhoneDelegate.self) private var phone
   @Environment(\.scenePhase) private var scene
 
@@ -27,10 +30,13 @@ struct XinuPhoneApp: App {
     }
     .onChange(of: scene) { if scene == .background { PhoneDelegate.askForRefresh() } }
     .backgroundTask(.appRefresh(PhoneDelegate.refresh)) { await phone.refreshed() }
+    // The system wakes the app when the last file is up, for the message that waits for it.
+    .backgroundTask(.urlSession(Self.uploads)) { await phone.client.filesArrived() }
   }
 
   private var root: some View {
     AppView(client: phone.client, scanner: CodeScanner { CodeCamera(found: $0) })
+      .environment(\.attachmentSources, .phone)
   }
 }
 
@@ -56,11 +62,12 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
     #endif
     reader = PushReader(identities: identities, keys: keys)
     notifier = PhoneNotifier(reader: reader)
+    let carrier = UploadCarrier(background: (XinuPhoneApp.uploads, PhoneVault.waiting))
     client = Client(
       platform: Platform(
         keys: keys, mirror: PhoneVault(folder: PhoneVault.standard), notifier: notifier,
         links: PhoneLinks(), session: PhoneSession(), buildEnds: BuildPaper.ends(of: .main)),
-      identities: identities, transport: AppWays.standard)
+      identities: identities, carrier: carrier, transport: AppWays.standard(carrier))
     desk = NoticeDesk(client: client, catalog: catalog)
     super.init()
   }

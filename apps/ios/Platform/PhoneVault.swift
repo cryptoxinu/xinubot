@@ -6,6 +6,9 @@ struct PhoneVault: MirrorVault {
   let folder: URL
 
   static var standard: URL { .applicationSupportDirectory.appending(path: "Store") }
+  /// Copies of files that the system carries up while the phone may be locked, each for as long as that takes. Nothing in
+  /// the store can be read then.
+  static var waiting: URL { .cachesDirectory.appending(path: "Uploads") }
 
   var persistent: Bool { true }
 

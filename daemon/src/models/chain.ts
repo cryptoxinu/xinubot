@@ -3,6 +3,7 @@ import { XinuError } from '../errors.ts';
 import { type Breakers, type Hold, profileKey } from './breakers.ts';
 import type { Catalogue } from './catalogue.ts';
 import type { Health } from './health.ts';
+import { modelName } from './names.ts';
 import { EXTRA_USE_OPEN, NOT_IN_PLAN, planDoors } from './plan-door.ts';
 import type { PolicyFilter } from './policy-filter.ts';
 import type { PriceBook } from './prices.ts';
@@ -241,6 +242,12 @@ export class Chain {
   ): { code: ErrorCode; detail: string; ref?: ModelRef; skipped: Skipped[] } {
     const skipped = this.explained(skips);
     const rest = skipped.filter((s) => s.why !== 'policy');
+    // It may see the talk. What is missing is a word of the owner on what it costs, which is no matter of privacy.
+    const unsaid = rest.length === 0 ? skipped.find((s) => s.detail === EXTRA_USE_OPEN) : undefined;
+    if (unsaid !== undefined) {
+      const detail = `${modelName(unsaid.ref.model)} ${EXTRA_USE_OPEN}. You give it with that sign-in, where your models are.`;
+      return { code: 'provider_not_allowed', detail, ref: unsaid.ref, skipped };
+    }
     if (rest.length === 0) {
       const { spaces, dataClass, private: secret } = req.policy;
       const what = `${dataClass} data${secret ? ', private,' : ''} of ${spaces.join(', ') || 'no known space'}`;

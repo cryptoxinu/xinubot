@@ -44,7 +44,7 @@ export function weatherTool(p: LookupParts & { forecast: ForecastPort }): Tool {
     Promise.resolve(null);
 
   const named = async (text: string, keep: boolean, ctx: ToolContext): Promise<Where | null> => {
-    const name = townAsItLeaves(p.redactor(), text);
+    const name = townAsItLeaves(p.redactor(), ctx.threadId, text);
     const [first, ...others] = await p.forecast.towns(name, { space: ctx.space, signal: ctx.signal });
     if (first === undefined) return null;
     if (keep)
@@ -111,7 +111,8 @@ export function weatherTool(p: LookupParts & { forecast: ForecastPort }): Tool {
     facts(_, given, ctx) {
       refuseLocalOnly(p.store(), p.labels(), ctx);
       const { place } = given as WeatherArgs;
-      const query = place === undefined ? 'the place of the owner' : townAsItLeaves(p.redactor(), place);
+      const query =
+        place === undefined ? 'the place of the owner' : townAsItLeaves(p.redactor(), ctx.threadId, place);
       return Promise.resolve(lookupFacts('weather', query));
     },
 

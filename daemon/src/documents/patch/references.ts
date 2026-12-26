@@ -122,6 +122,31 @@ function columnsOf(t: NamedTable, text: string | undefined): Reference {
   return columns.length === 0 ? out : { ...out, left: Math.min(...columns), right: Math.max(...columns) };
 }
 
+/**
+ * The formula with each of its references as `write` gives it back. `sheets`: those that it names, by their place in the
+ * workbook. Throws `Unbounded` for a text that is not understood.
+ */
+export function rewritten(
+  formula: string,
+  sheet: number,
+  known: Names,
+  write: (cells: string, sheets: readonly number[] | 'outside') => string,
+): string {
+  let out = '';
+  let on: number[] | 'outside' | undefined;
+  for (let at = 0; at < formula.length;) {
+    NEXT.lastIndex = at;
+    const m = NEXT.exec(formula);
+    if (m?.groups === undefined) return unbounded();
+    const { sheet: named, cells } = m.groups;
+    at = NEXT.lastIndex;
+    const sheets = on ?? [sheet];
+    out += cells === undefined ? m[0] : write(cells, sheets);
+    on = named === undefined ? undefined : sheetsOf(named, known);
+  }
+  return out;
+}
+
 /** Every range that a formula reads. Throws `Unbounded` for one that can read more than it names. */
 export function references(
   formula: string,
@@ -228,6 +253,12 @@ export interface Formula {
   sheet: number;
   row: number;
   column: number;
+  /** Its text; of one that several cells share, that of the first. */
+  text: string;
+  /** Where its element stands in the part, and its text in that. */
+  at: { from: number; body: number; end: number; to: number };
+  /** Several cells share it. */
+  isShared: boolean;
   /** Null: nobody can say what it reads. */
   reads: Reference[] | null;
   /** How far it stands from the first cell of a formula that several cells share. */
