@@ -3103,6 +3103,39 @@ export interface PushRequest {
   buildExpiresAt?: Millis;
 }
 
+/** What a push carries in its field x: a box only the device can open. HKDF-SHA256 of the agreement between epk and the device's pushKey, salt epk, info xinu-push-v1|<deviceId>; AES-256-GCM, whose tag ends box, with id as authenticated data. */
+export interface PushSealed {
+  v: 1;
+  id: string;
+  epk: string;
+  nonce: string;
+  box: string;
+}
+
+/** What the box holds. kind is withdraw for one that takes the notices in ids away and shows nothing. */
+export interface PushBody {
+  kind: string;
+  title: string;
+  body: string;
+  url: string;
+  cardId?: CardId;
+  actionId?: ActionId;
+  badge?: number;
+  ids?: string[];
+}
+
+/** knownSeq is the newest event the device held at the tap. A run that a message from another device joined after it is left alone. */
+export interface CancelRequest {
+  clientOpId: ClientOpId;
+  knownSeq?: number;
+}
+
+export interface CancelAnswer {
+  runId: RunId;
+  stopped: boolean;
+  reason?: "newer_message" | "unknown";
+}
+
 /** Where the value stood. The answer never holds it: the message comes back with its event. valueOnly: only the newer value goes, the one before it holds again, and the message stays as it is. */
 export interface VaultPutBackRequest {
   clientOpId: ClientOpId;
@@ -4842,6 +4875,10 @@ export interface ReceivedTypes {
   "HealthAnswer": HealthAnswer;
   "BlobAnswer": BlobAnswer;
   "PushRequest": PushRequest;
+  "PushSealed": PushSealed;
+  "PushBody": PushBody;
+  "CancelRequest": CancelRequest;
+  "CancelAnswer": CancelAnswer;
   "VaultPutBackRequest": VaultPutBackRequest;
   "VaultUseRequest": VaultUseRequest;
   "VaultPutBackAnswer": VaultPutBackAnswer;

@@ -74,6 +74,9 @@
       await daemon.keep(Samples.fileData)
     }
 
+    /// The first bot, before anybody said a word to it.
+    func begin() async { await daemon.turn { $0.bots = [Self.bots[0]] } }
+
     func fill() async {
       await prepare()
       let samples = Samples(now: now)

@@ -29,6 +29,7 @@ public actor SyncEngine {
   private(set) var daemon: Daemon
   private let notifier: any Notifier
   private let live: LiveTexts
+  private let news: News
   private let house: HouseFeed
   /// Called when the daemon's own signature says that this device was revoked.
   let onRevoked: @Sendable () async -> Void
@@ -61,7 +62,8 @@ public actor SyncEngine {
   private var onConnections: [UUID: AsyncStream<Void>.Continuation] = [:]
 
   init(
-    store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts, house: HouseFeed,
+    store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts, news: News,
+    house: HouseFeed,
     clock: any Clock<Duration> = ContinuousClock(),
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void
@@ -70,6 +72,7 @@ public actor SyncEngine {
     self.daemon = daemon
     self.notifier = notifier
     self.live = live
+    self.news = news
     self.house = house
     self.clock = clock
     self.onEpoch = onEpoch
@@ -528,6 +531,7 @@ public actor SyncEngine {
     await withdraw(events.flatMap(Self.handled))
     try await store.apply(events)
     if !events.isEmpty { gotThrough = true }
+    await news.take(events)
     // One word for all of them: the house is read whole.
     if events.contains(where: { if case .houseChanged = $0.payload { true } else { false } }) {
       await house.say(.changed)
@@ -613,9 +617,13 @@ public actor SyncEngine {
         do {
           try await upload(item.files, lane)
           let (method, path) = Self.split(item.mutation.route)
-          _ = try await proven(for: lane).send(
+          let answer = try await proven(for: lane).send(
             method, path, Daemon.bytes(item.mutation.body), mutation: true)
-          try await store.settle(item.id, .accepted)
+          if item.mutation.kind == .cancel, let reason = Self.leftAlone(answer) {
+            try await store.settle(item.id, .refused, error: reason)
+          } else {
+            try await store.settle(item.id, .accepted)
+          }
           refusals[lane] = nil
           gotThrough = true
         } catch DaemonError.refused(let body) {
@@ -627,6 +635,13 @@ public actor SyncEngine {
         }
       }
     }
+  }
+
+  /// Why a run goes on after a Stop: the owner asked it something more on another device since the tap.
+  private static func leftAlone(_ answer: Data) -> ErrorCode? {
+    guard let answer = try? JSONDecoder().decode(CancelAnswer.self, from: answer), !answer.stopped
+    else { return nil }
+    return ErrorCode(rawValue: answer.reason?.rawValue ?? "")
   }
 
   /// Returns true when this lane stops for now.
@@ -777,6 +792,11 @@ extension ErrorBody {
 
   /// Not a refusal: what was signed is kept, and counts as soon as Xinu Host answers.
   public var countsLater: Bool { code == .timeout && details?["reason"] == .string("counts_later") }
+
+  /// The owner has not said yet that this device is theirs. The message says where to.
+  public var isNotYoursYet: Bool {
+    code == .policyBlocked && details?["reason"] == .string("not_yours_yet")
+  }
 
   static let snapshotNeeded = ErrorBody(
     code: .snapshotRequired, message: "", retryable: true)

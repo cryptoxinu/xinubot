@@ -233,7 +233,10 @@ test('bot.rights_change: an automation is asked about with what the bot has when
 
 test('proposal.pending: the answer says what still waits for a signature', async (t) => {
   const b = await botsStart(t, (h) =>
-    h.provide('presence', { active: () => [{ deviceId: 'dev', canApprove: true, since: 0 }] }),
+    h.provide('presence', {
+      active: () => [{ deviceId: 'dev', canApprove: true, since: 0 }],
+      connected: () => true,
+    }),
   );
   await b.made('ada');
   b.write('bots/ada/BOT.yaml', `${b.text('bots/ada/BOT.yaml') ?? ''}mode: run_everything\n`);

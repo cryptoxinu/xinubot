@@ -99,6 +99,9 @@ function makeRuntime(o: {
   startupMs?: number;
   programVersion?: string;
   initHangs?: boolean;
+  initFails?: boolean;
+  endsAfterTurn?: boolean;
+  throwsAfterTurn?: boolean;
   accounts?: (SdkAccount | null)[];
   zone?: () => string;
 }): Made {
@@ -106,6 +109,9 @@ function makeRuntime(o: {
     init: o.init === undefined ? defaultInit(EXPECTED) : o.init,
     ...(o.preInit === undefined ? {} : { preInit: o.preInit }),
     ...(o.initHangs === undefined ? {} : { initHangs: o.initHangs }),
+    ...(o.initFails === undefined ? {} : { initFails: o.initFails }),
+    ...(o.endsAfterTurn === undefined ? {} : { endsAfterTurn: o.endsAfterTurn }),
+    ...(o.throwsAfterTurn === undefined ? {} : { throwsAfterTurn: o.throwsAfterTurn }),
     ...(o.accounts === undefined ? {} : { accounts: o.accounts }),
     onTurn: o.onTurn,
   });
@@ -506,6 +512,135 @@ test('a credits_required frame ends the turn as a plan limit, told as bought cre
   );
   assert.match(String(d.error?.message), /bought credits/);
   assert.equal(limits.length, 1, 'the sign-in is held at the breaker, not sent to a fresh child');
+});
+
+// LN-33 (fifth look): a limit sign followed by the child exiting or the stream breaking must still end the turn as a
+// limit — not as an incomplete answer or a generic "the stream failed" — so the sign-in is held and the next model
+// answers rather than the message going unanswered and repeating.
+test('LN-33: a rejected frame then the child exits ends as a held limit', async () => {
+  const limits: { provider: string; profile: string }[] = [];
+  const resetsAt = 1_800_000_100_000;
+  const m = makeRuntime({
+    reportLimit: (p) => limits.push(p),
+    endsAfterTurn: true,
+    onTurn: () => [{ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt } }],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(d.error?.code, 'provider_quota', 'the exit after a limit is read as the limit');
+  assert.equal(d.error?.details?.['resetsAt'], resetsAt, 'the reset from the frame is kept');
+  assert.equal(limits.length, 1, 'the sign-in is held');
+});
+
+test('LN-33: a rate_limit error then the stream breaks ends as a held limit, not "the stream failed"', async () => {
+  const limits: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    reportLimit: (p) => limits.push(p),
+    throwsAfterTurn: true,
+    onTurn: () => [{ type: 'assistant', message: { content: [] }, error: 'rate_limit' }],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(d.error?.code, 'provider_quota', 'a broken stream after a limit is the limit');
+  assert.equal(limits.length, 1, 'the sign-in is held');
+});
+
+// LN-33 (fifth look): `credits_required` and a `rate_limit` error must arm the short wait like a "rejected" frame, so
+// that if the stream then goes silent the turn ends promptly as a limit, not after the 90-second idle deadline.
+test('LN-33: a credits_required frame with no result ends as a limit after the short wait', async () => {
+  const limits: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    reportLimit: (p) => limits.push(p),
+    onTurn: () => [
+      { type: 'rate_limit_event', rate_limit_info: { status: 'allowed', errorCode: 'credits_required' } },
+    ],
+  });
+  const spec = fakeSpec({ tools: m.executor, toolNames: TOOLS });
+  const started = m.rt.start(spec);
+  const { ctx } = fakeRunContext({});
+  const w = fakeTurnInput({ ctx });
+  const ran = drain(m.rt.send(w.input));
+  await m.clock.advance(5_000);
+  const events = (await ran) as RuntimeEvent[];
+  await started.catch(() => undefined);
+  const d = done(events);
+  assert.equal(d.error?.code, 'provider_quota', 'the turn ends as a limit, not after the 90s idle');
+  assert.match(String(d.error?.message), /bought credits/);
+  assert.equal(limits.length, 1, 'the sign-in is held');
+});
+
+test('LN-33: a rate_limit error with no result ends as a limit after the short wait', async () => {
+  const limits: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    reportLimit: (p) => limits.push(p),
+    onTurn: () => [{ type: 'assistant', message: { content: [] }, error: 'rate_limit' }],
+  });
+  const spec = fakeSpec({ tools: m.executor, toolNames: TOOLS });
+  const started = m.rt.start(spec);
+  const { ctx } = fakeRunContext({});
+  const w = fakeTurnInput({ ctx });
+  const ran = drain(m.rt.send(w.input));
+  await m.clock.advance(5_000);
+  const events = (await ran) as RuntimeEvent[];
+  await started.catch(() => undefined);
+  const d = done(events);
+  assert.equal(d.error?.code, 'provider_quota', 'the turn ends as a limit, not after the 90s idle');
+  assert.equal(limits.length, 1, 'the sign-in is held');
+});
+
+// LN-33 (fifth look): before the first `init` frame, a 429 result and a `rate_limit` assistant frame are reached
+// limits too; they must hold the sign-in and hand on, not give a plain error that repeats the same child every message.
+test('LN-33: a 429 result before init is a held limit, not a plain error', async () => {
+  const limits: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    reportLimit: (p) => limits.push(p),
+    preInit: [resultOk({ is_error: true, api_error_status: 429 })],
+    onTurn: () => [resultOk()],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(d.error?.code, 'provider_quota', 'a 429 before init holds the plan and hands on');
+  assert.equal(limits.length, 1, 'the sign-in is held');
+});
+
+test('LN-33: a rate_limit assistant frame before init is a held limit', async () => {
+  const limits: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    reportLimit: (p) => limits.push(p),
+    preInit: [{ type: 'assistant', message: { content: [] }, error: 'rate_limit' }],
+    onTurn: () => [resultOk()],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(d.error?.code, 'provider_quota', 'a rate_limit before init holds the plan');
+  assert.equal(limits.length, 1, 'the sign-in is held');
+});
+
+// LN-33 (fifth look): a start that fails outright — the child exits before `init`, or the login will not even
+// initialise — is held briefly and handed to the next model, like a hung start, not dead-ended with no next model.
+test('LN-33: the child exiting before init holds the start briefly and hands on', async () => {
+  const limits: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    reportLimit: (p) => limits.push(p),
+    init: null,
+    endsAfterTurn: true,
+    onTurn: () => [],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(
+    d.error?.code,
+    'provider_quota',
+    'a bare start failure falls to the next model, not a dead end',
+  );
+  assert.equal(limits.length, 1, 'the sign-in is held briefly');
+});
+
+test('LN-33: a login that will not initialise holds the start briefly and hands on', async () => {
+  const limits: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    reportLimit: (p) => limits.push(p),
+    initFails: true,
+    onTurn: () => [resultOk()],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(d.error?.code, 'provider_quota', 'initializationResult refusing is treated like a hung start');
+  assert.equal(limits.length, 1, 'the sign-in is held briefly');
 });
 
 // LN-23: the lane reacted only to `allowed_warning` + `overageEnabled`; the published types also carry `isUsingOverage`
