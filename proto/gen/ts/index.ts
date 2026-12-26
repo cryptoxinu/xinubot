@@ -2732,6 +2732,7 @@ export interface FeatureState {
 
 export interface FeatureOfBot {
   bot: Slug;
+  name: string;
   on: boolean;
 }
 

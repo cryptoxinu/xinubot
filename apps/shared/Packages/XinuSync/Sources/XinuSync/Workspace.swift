@@ -711,6 +711,10 @@ public final class Workspace {
 
   /// Which build runs at the Mac, what is there, and how an update goes.
   public func updateStatus() async throws -> UpdateStatus { try await read("/update") }
+  public func features() async throws -> [FeatureState] {
+    let answer: FeaturesAnswer = try await read("/features")
+    return answer.features
+  }
 
   // MARK: What a bot can do
 

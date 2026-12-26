@@ -93,6 +93,9 @@
       current: UpdateCurrent(version: "1.0.0", commit: String(repeating: "a", count: 40)),
       ways: .ready)
     public var waitsForUpdate = false
+    /// The parts that are on trial, and what is new for a bot whose owner had changed the same.
+    public var features: [FeatureState] = []
+    public var shippedOffers: [ProposalRecord] = []
     /// How many times a pause took effect.
     public private(set) var pauses = 0
     /// The bodies that were signed for an update or for the way back.
@@ -730,6 +733,7 @@
         guard let link else { throw refusal(.notFound) }
         return try json(link)
       case ("GET", "update", _): return try json(update)
+      case ("GET", "features", 1): return try json(FeaturesAnswer(features: features))
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
       case ("GET", "mandates", 1):
         let asked = cards.filter { $0.state == .open }.flatMap { offers(on: $0) }
@@ -760,7 +764,8 @@
         return data
       case ("GET", "starters", _): return try json(StartersAnswer(starters: newBots.starters))
       case ("GET", "proposals", _):
-        return try json(ProposalsPage(proposals: [newBots.waiting].compactMap(\.self)))
+        return try json(
+          ProposalsPage(proposals: [newBots.waiting].compactMap(\.self) + shippedOffers))
       case ("GET", "memory", _):
         if let data = memoryPages[path] { return data }
         return try known { name in query?.queryItems?.first { $0.name == name }?.value }
@@ -907,6 +912,19 @@
       case ("bots", "bots"): return try wish(read(NewBotRequest.self, body))
       case ("proposals", "resolve") where newBots.waiting?.id == words[1]:
         return try makeBot(fields, by: device)
+      case ("proposals", "resolve") where shippedOffers.contains { $0.id == words[1] }:
+        if signedProposals.contains(words[1]), fields["decision"] == .string("accept") {
+          guard fields["authority"] != nil else { throw refusal(.needsApproval) }
+          guard case .proposal(let signed) = try owner(fields, [.proposal], device),
+            signed.proposalId == words[1]
+          else { throw refusal(.approvalMismatch) }
+        }
+        shippedOffers.removeAll { $0.id == words[1] }
+        update.bots = update.bots?.map { one in
+          var one = one
+          one.offers.removeAll { $0 == words[1] }
+          return one
+        }
       case ("proposals", "resolve"):
         guard let card = cards.first(where: { proposal(in: $0) == words[1] }) else {
           throw refusal(.notFound)
@@ -955,6 +973,17 @@
         guard case .resolve(let signed) = try owner(fields, [.resolve], device),
           signed.actionId == words[1]
         else { throw refusal(.approvalMismatch) }
+      case ("features", let id):
+        guard let at = features.firstIndex(where: { $0.id == id }) else { throw refusal(.notFound) }
+        features[at].turn(try read(FeatureChange.self, body))
+        return try json(features[at])
+      case ("bots", "undo") where words.count == 5:
+        let isIt = { (one: UpdateOfBot) in
+          one.bot == words[1] && one.version == words[3] && one.state == .given
+        }
+        guard let at = update.bots?.firstIndex(where: isIt) else { throw refusal(.notFound) }
+        update.bots?[at].state = .takenBack
+        return try json(UpdateUndoAnswer())
       case ("update", "start"): updates.append(try owner(fields, [.release], device))
       case ("update", "back"): updates.append(try owner(fields, [.rollback], device))
       case ("update", "again"):
@@ -1667,5 +1696,14 @@
     }
     /// By the app. The daemon ends one with `end`.
     var isClosed: Bool { closed.withLock { $0 } }
+  }
+
+  extension FeatureState {
+    fileprivate mutating func turn(_ change: FeatureChange) {
+      if change.bot == nil { on = change.on }
+      for index in bots.indices where change.bot == nil || bots[index].bot == change.bot {
+        bots[index].on = change.on
+      }
+    }
   }
 #endif

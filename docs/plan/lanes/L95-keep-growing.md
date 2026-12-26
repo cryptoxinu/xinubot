@@ -177,7 +177,7 @@ one file, so it has rows of its own and is no column of `shipped_parts`:
 | 39 | **The monthly look** is `upkeep.yml`. It compares with what is out: Node, the actions, npm and Swift packages (older than 7 days, SEC-137), the programs in `pinned-tools.json` and `sdk-pins.json`, the roots of Sigstore, advisories, Xcode and the systems on GitHub's machines, and the age of `ages.json`. It writes **one issue, "Upkeep"**, and brings it up to date each month: what is needed now, what can wait, which recipe of the guide to follow. It closes it when nothing is left. It changes no code. |
 | 40 | The job that looks has no right to write. A second one writes the issue, with `issues: write` alone; it installs nothing and takes from the first only a list in a fixed form with names, versions and dates. |
 | 41 | GitHub stops monthly runs of a public repository after 60 days without activity. So the row "Xinu Bot itself" of rule 37 does not depend on them. |
-| 42 | **The page "Updates"** has, in this order: the version that runs and since when; what waits, with "Now" and "Tonight"; what is new for the owner; what is new for each bot, with "Undo" and offers; parts on trial with their switches; what runs out; the way back. An empty part is not shown. It is the page of L86, in its words and look. |
+| 42 | **The page "Update"** keeps its name and has, in this order: the version that runs and since when; what waits, with "Now" and "Tonight"; what is new for the owner; what is new for each bot, with "Undo" and, where the owner had changed the same, "Compare"; parts on trial with their switches; what runs out; the way back. An empty part is not shown. It is the page of L86, in its words and look. |
 | 43 | Texts are at most 8th-grade English. Light, dark, the largest text size and VoiceOver are checked in pictures and tests on iPhone and Mac. |
 
 ### The try-out on the host (L95d)
@@ -223,6 +223,7 @@ daemon/src/try/  apps/shared/Packages/XinuFeatures/Sources/Update/
 | b | `shipped.undo`, `shipped.trial` | integration | Later edits stay, and nothing comes back. Nothing is given during a trial or by an older build |
 | b | `shipped.skill_stays_on` | integration | Rule 24, red today |
 | b | `features.off_now`, `features.owner_only`, `features.ends`, `guide.switch` | integration, unit | Off between two steps of a run, with the data still there; no tool, bot, file or network turns one; a switch goes in time |
+| b | `GrowthTests` | Swift | The page: each bot's newest and what still asks, "Undo", "Keep mine" and "Take the new one", the signature for an automation, a switch for all bots or for one, and nothing of it while the Mac is busy |
 | c | `tonight`, `quiet_line` | integration | Installed in the quiet hour, at most once, never after 24 hours; one line for each version, over 30 days |
 | c | `ages.rows`, `upkeep.issue` | unit | A date for each row of rule 37, 14 days ahead; one issue however often it runs; no text from outside in it |
 | d | `try.walls` | integration, macOS | Each wall alone holds with the other three taken down: mail, push, a purchase, the house, a page, a command of the shell |

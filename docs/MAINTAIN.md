@@ -133,7 +133,7 @@ A new file or folder in the data folder needs a line in `daemon/src/backup/set.t
 
 ### A part with a switch
 
-Tried by `guide.switch`. What may still go wrong at the owner's gets a switch on the page Updates, which they turn for all
+Tried by `guide.switch`. What may still go wrong at the owner's gets a switch on the page "Update", which they turn for all
 bots or for one. After a start in rescue every such part is off. A switch gives no right: rules and signatures stay.
 
 1. `daemon/src/features/list.ts`: a name and a line for the owner, where its code is, since when, and the day by which the
@@ -187,7 +187,7 @@ and stops. Run it again to go on. It builds nothing on your computer.
 |---|---|
 | Only look where it stands | `pnpm release state` |
 | Repair what is out, with commits that are on `main` already | `pnpm release repair <commit>...` |
-| Offer the version before again. A Mac that has the bad one goes back in the app, on the page "Updates" | `pnpm release withdraw <version>` |
+| Offer the version before again. A Mac that has the bad one goes back in the app, on the page "Update" | `pnpm release withdraw <version>` |
 | Begin with a new number, when a build with a tag cannot be saved | `pnpm release anew` |
 
 A repair cannot hold a table, a change between the parts, a right, or a bot. Make a usual release for those.

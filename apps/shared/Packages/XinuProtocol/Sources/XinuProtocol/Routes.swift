@@ -313,10 +313,12 @@ public struct FeatureState: Codable, Sendable, Equatable {
 
 public struct FeatureOfBot: Codable, Sendable, Equatable {
   public var bot: Slug
+  public var name: String
   public var on: Bool
 
-  public init(bot: Slug, on: Bool) {
+  public init(bot: Slug, name: String, on: Bool) {
     self.bot = bot
+    self.name = name
     self.on = on
   }
 }

@@ -208,8 +208,12 @@
     "FeatureOfBot": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["bot", "on"],
-      "properties": { "bot": { "$ref": "common.json#/$defs/Slug" }, "on": { "type": "boolean" } }
+      "required": ["bot", "name", "on"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "name": { "type": "string" },
+        "on": { "type": "boolean" }
+      }
     },
     "FeaturesAnswer": {
       "type": "object",

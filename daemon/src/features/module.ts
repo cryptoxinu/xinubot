@@ -1,4 +1,4 @@
-import type { FeatureChange, FeatureState, FeaturesAnswer } from '@xinu/proto';
+import type { BotRecord, FeatureChange, FeatureState, FeaturesAnswer } from '@xinu/proto';
 import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -14,15 +14,11 @@ const all = Object.keys(FEATURES).filter(isFeature);
 /** The switches of the parts that are on trial. A device of the owner turns them, and nothing else does (L95). */
 export function featuresModule(o: { root: string }): DaemonModule {
   let host: Host;
-  const botsIn = (r: Reader): string[] =>
-    host
-      .port('roster')
-      .all(r)
-      .map((b) => b.slug);
+  const botsIn = (r: Reader): BotRecord[] => host.port('botList').list(r);
   return {
     name: 'features',
     core: true,
-    requires: ['roster', 'audit'],
+    requires: ['botList', 'audit'],
     wire(h) {
       host = h;
       mount<RouteInput, FeaturesAnswer>('GET /features', {
@@ -36,7 +32,7 @@ export function featuresModule(o: { root: string }): DaemonModule {
           const id = params['id'] ?? '';
           const bots = botsIn(t);
           if (!isFeature(id)) throw new XinuError('not_found', 'nothing on trial is called so');
-          if (bot !== undefined && !bots.includes(bot))
+          if (bot !== undefined && !bots.some((b) => b.slug === bot))
             throw new XinuError('not_found', 'there is no such bot');
           const change = { id, on, ...(bot === undefined ? {} : { bot }) };
           turn(t, { ...change, deviceId, now: h.clock.now() });
@@ -54,7 +50,7 @@ export function featuresModule(o: { root: string }): DaemonModule {
 }
 
 /** A start that is cut off comes here again, and says it once. */
-function offAfterRescue(t: Tx, h: Host, bots: readonly string[]): void {
+function offAfterRescue(t: Tx, h: Host, bots: readonly BotRecord[]): void {
   const those = all.map((id) => stateOf(t, id, bots)).filter((s) => s.on || s.bots.some((b) => b.on));
   if (those.length === 0) return;
   const now = h.clock.now();
@@ -65,6 +61,6 @@ function offAfterRescue(t: Tx, h: Host, bots: readonly string[]): void {
   const names = those.map((s) => s.name).join(', ');
   putNotice(t, {
     code: 'trial_parts_off',
-    text: `Xinu Bot did not come up before, so what is still on trial is off now: ${names}. Nothing in it was lost. You can switch it on again on the page Updates.`,
+    text: `Xinu Bot did not come up before, so what is still on trial is off now: ${names}. Nothing in it was lost. You can switch it on again on the page "Update".`,
   });
 }

@@ -1,4 +1,4 @@
-import type { FeatureState } from '@xinu/proto';
+import type { BotRecord, FeatureState } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
 import { FEATURES, type Feature, type FeatureId } from './list.ts';
@@ -23,13 +23,13 @@ export function isOn(r: Reader, id: FeatureId, bot: string): boolean {
 
 /** What a bot is told, so that it can tell the owner. */
 export const offText = (id: FeatureId): string =>
-  `"${FEATURES[id].name}" is on trial and switched off. What was kept is still there. The owner can switch it on again on the page Updates`;
+  `"${FEATURES[id].name}" is on trial and switched off. What was kept is still there. The owner can switch it on again on the page "Update"`;
 
-export function stateOf(r: Reader, id: FeatureId, bots: readonly string[]): FeatureState {
+export function stateOf(r: Reader, id: FeatureId, bots: readonly BotRecord[]): FeatureState {
   const { name, line, until } = FEATURES[id];
   return {
     ...{ id, name, line, until, on: isOn(r, id, ALL) },
-    bots: bots.map((bot) => ({ bot, on: isOn(r, id, bot) })),
+    bots: bots.map(({ slug, name }) => ({ bot: slug, name, on: isOn(r, id, slug) })),
   };
 }
 

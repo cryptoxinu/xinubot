@@ -155,6 +155,7 @@
       await poppy(scene, samples)
       if scene == "many" { await many(samples) }
       if let update = update(scene) { await daemon.turn { $0.update = update } }
+      if scene == "updated" { await updated() }
     }
 
     /// "update": a newer version is there. "unfinished": one did not come up, and an earlier way back put data aside.
@@ -188,6 +189,50 @@
               size: 84_000_000)
           ])
       default: return nil
+      }
+    }
+
+    static let newWords = ProposalRecord(
+      id: "prp_new_words", kind: .soul, target: "bots/atlas",
+      diff:
+        "--- bots/atlas/SOUL.md\n+++ bots/atlas/SOUL.md\n@@ -1,3 +1,3 @@\n You plan trips.\n-Name three ways to go, the fastest first.\n+Name the best way to go, and say why.\n Never book without a yes.",
+      origin: .system, source: .object([:]), tainted: false, state: .open, createdAt: 0)
+
+    /// The day after an update: what is new for whom, a line that both changed, and a part that is on trial.
+    private func updated() async {
+      let now = now
+      await daemon.turn { daemon in
+        daemon.update = UpdateStatus(
+          current: UpdateCurrent(version: "1.1.0", commit: String(repeating: "b", count: 40)),
+          previous: UpdatePrevious(version: "1.0.0", until: (now + 72 * 60 * 60).millis),
+          checkedAt: (now - 2 * 60 * 60).millis, ways: .ready,
+          news: [
+            UpdateNews(
+              version: "1.1.0",
+              notes: [
+                UpdateNote(text: "Rooms open at once, also away from home."),
+                UpdateNote(name: "Atlas", text: "Looks for a train before a short flight."),
+              ]),
+            UpdateNews(version: "1.0.0", notes: [UpdateNote(text: "Bots can keep lists.")]),
+          ],
+          bots: [
+            UpdateOfBot(
+              bot: "atlas", name: "Atlas", version: "1.1.0", state: .given, at: now.millis,
+              commit: "c1", offers: [Self.newWords.id]),
+            UpdateOfBot(
+              bot: "pantry", name: "Pantry", version: "1.1.0", state: .given, at: now.millis,
+              commit: "c2", offers: []),
+          ])
+        daemon.shippedOffers = [Self.newWords]
+        daemon.features = [
+          FeatureState(
+            id: "trackers", name: "Lists that bots keep",
+            line: "A bot can keep a list for you, such as what you owe or what is in the freezer.",
+            until: "2027-06-01", on: true,
+            bots: daemon.bots.map {
+              FeatureOfBot(bot: $0.slug, name: $0.name, on: $0.slug != "post")
+            })
+        ]
       }
     }
 

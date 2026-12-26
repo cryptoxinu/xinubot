@@ -60,14 +60,17 @@ test('features.off_now: a part is switched off between two steps of a run, its d
 
   // For this one alone, while it stays off for all others.
   const now = (await switches(d.phone, { on: true, bot: 'primary' })) as unknown as FeatureState;
-  assert.deepEqual([now.on, now.bots], [false, [{ bot: 'primary', on: true }]]);
+  assert.deepEqual([now.on, now.bots.map((b) => [b.bot, b.on])], [false, [['primary', true]]]);
   assert.equal(await d.ask(thread, 'Now the other.'), 'succeeded', d.lines.slice(-8).join(''));
   assert.equal((await d.page('answers')).total, 2);
   d.script.check();
 
   // A word about all of them ends what was said of one.
   await switches(d.phone, { on: false });
-  assert.deepEqual((await trackers(d.phone)).bots, [{ bot: 'primary', on: false }]);
+  assert.deepEqual(
+    (await trackers(d.phone)).bots.map((b) => [b.bot, b.on]),
+    [['primary', false]],
+  );
   assert.equal(d.rows("SELECT seq FROM events WHERE type = 'features.changed'").length, 3);
 });
 
@@ -75,6 +78,8 @@ test('features.owner_only: nothing but a device of the owner turns a switch', as
   const d = await trackerDay(t, []);
   const before = await trackers(d.phone);
   assert.equal(before.on, true);
+  // The page has the switches of its bots by name.
+  assert.ok(before.bots.length > 0 && before.bots.every((b) => b.name !== ''));
   const body = { clientOpId: 'x', on: false };
   const unsigned = await d.phone.raw('POST', '/features/trackers', body, { unsigned: true });
   assert.equal(unsigned.status, 401);

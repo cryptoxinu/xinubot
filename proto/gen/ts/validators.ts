@@ -51926,7 +51926,7 @@ return errors === 0;
 
 const checkFeatureState = validate1352;
 const schema446 = {"type":"object","additionalProperties":false,"required":["id","name","line","until","on","bots"],"properties":{"id":{"type":"string","maxLength":40},"name":{"type":"string"},"line":{"type":"string"},"until":{"type":"string"},"on":{"type":"boolean"},"bots":{"type":"array","items":{"$ref":"#/$defs/FeatureOfBot"}}}};
-const schema447 = {"type":"object","additionalProperties":false,"required":["bot","on"],"properties":{"bot":{"$ref":"#/$defs/Slug"},"on":{"type":"boolean"}}};
+const schema447 = {"type":"object","additionalProperties":false,"required":["bot","name","on"],"properties":{"bot":{"$ref":"#/$defs/Slug"},"name":{"type":"string"},"on":{"type":"boolean"}}};
 
 function validate1353(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -51934,14 +51934,14 @@ let errors = 0;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if(((data.bot === undefined) && (missing0 = "bot")) || ((data.on === undefined) && (missing0 = "on"))){
+if((((data.bot === undefined) && (missing0 = "bot")) || ((data.name === undefined) && (missing0 = "name"))) || ((data.on === undefined) && (missing0 = "on"))){
 validate1353.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((key0 === "bot") || (key0 === "on"))){
+if(!(((key0 === "bot") || (key0 === "name")) || (key0 === "on"))){
 validate1353.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -51960,16 +51960,29 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.on !== undefined){
+if(data.name !== undefined){
 const _errs3 = errors;
-if(typeof data.on !== "boolean"){
-validate1353.errors = [{instancePath:instancePath+"/on",schemaPath:"#/properties/on/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+if(typeof data.name !== "string"){
+validate1353.errors = [{instancePath:instancePath+"/name",schemaPath:"#/properties/name/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 var valid0 = _errs3 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.on !== undefined){
+const _errs5 = errors;
+if(typeof data.on !== "boolean"){
+validate1353.errors = [{instancePath:instancePath+"/on",schemaPath:"#/properties/on/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs5 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -52128,14 +52141,14 @@ let errors = 0;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if(((data.bot === undefined) && (missing0 = "bot")) || ((data.on === undefined) && (missing0 = "on"))){
+if((((data.bot === undefined) && (missing0 = "bot")) || ((data.name === undefined) && (missing0 = "name"))) || ((data.on === undefined) && (missing0 = "on"))){
 validate1356.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((key0 === "bot") || (key0 === "on"))){
+if(!(((key0 === "bot") || (key0 === "name")) || (key0 === "on"))){
 validate1356.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -52154,16 +52167,29 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.on !== undefined){
+if(data.name !== undefined){
 const _errs3 = errors;
-if(typeof data.on !== "boolean"){
-validate1356.errors = [{instancePath:instancePath+"/on",schemaPath:"#/properties/on/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+if(typeof data.name !== "string"){
+validate1356.errors = [{instancePath:instancePath+"/name",schemaPath:"#/properties/name/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 var valid0 = _errs3 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.on !== undefined){
+const _errs5 = errors;
+if(typeof data.on !== "boolean"){
+validate1356.errors = [{instancePath:instancePath+"/on",schemaPath:"#/properties/on/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs5 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
