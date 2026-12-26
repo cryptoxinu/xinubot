@@ -138,6 +138,25 @@ import XinuSync
     #expect(await demo.daemon.restored?.paused == false)
   }
 
+  /// The page stays open beside the list of bots on a Mac. The link is live before and after both of them.
+  @Test func anOpenPageHearsOfAResumeAndOfAPause() async throws {
+    let (_, workspace, stage) = try await opened()
+    let model = PutBackModel(stage: stage)
+    let following = Task { await model.follow() }
+    defer { following.cancel() }
+    try await eventually("it was read") { model.restore?.paused == true }
+    await model.goOn()
+    let sheet = SigningModel(
+      try #require(stage.signing), workspace: workspace, close: stage.endSigning)
+    await sheet.load()
+    sheet.end(of: sheet.reading, isVisible: true)
+    await sheet.sign()
+    #expect(sheet.problem == nil)
+    try await eventually("it says that the bots work") { model.restore?.paused == false }
+    try await workspace.pause()
+    try await eventually("it says that the bots wait") { model.restore?.paused == true }
+  }
+
   @Test func aResumeFromElsewhereLeadsToThePage() async throws {
     let (demo, workspace, stage) = try await opened()
     await stage.perform(
