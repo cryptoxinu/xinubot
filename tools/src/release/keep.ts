@@ -20,7 +20,9 @@ function joined(root: string, kind: UnderWay['kind']): Note[] {
     .map(({ file, note }) => ({ note, at: at(file) }))
     .sort((a, b) => b.at - a.at)
     .flatMap(({ note }) =>
-      note === null || note.for === 'none' || isTold(note) ? [] : [{ for: note.for, text: note.text }],
+      note === null || note.for === 'none' || isTold(note)
+        ? []
+        : [{ for: note.for, ...(note.safety === true ? { safety: note.safety } : {}), text: note.text }],
     );
   return notes.length === 0 && kind === 'repair' ? [REPAIR] : notes;
 }

@@ -65,6 +65,7 @@ const cron = (...at: string[]): string =>
     .join('')}`;
 const NIGHTLY = '0 3 * * *';
 const WEEKLY = '30 4 * * 1';
+const MONTHLY = '20 5 3 * *';
 const env = (name: string, cond?: string): string =>
   `    environment: ${name}${cond === undefined ? '' : `\n    if: ${cond}`}`;
 const MAIN = "github.ref == 'refs/heads/main'";
@@ -74,6 +75,7 @@ const good: [string, string, Parts][] = [
   ['the base', 'ci.yml', {}],
   ['a local action', 'ci.yml', { steps: '\n      - uses: ./.github/actions/setup' }],
   ['a nightly schedule', 'evals.yml', { on: cron(NIGHTLY) }],
+  ['a monthly look at what ages', 'upkeep.yml', { on: cron(MONTHLY) }],
   ['a secret in live on main', 'live.yml', { on: MANUAL, job: env('live', MAIN), steps: SECRET }],
   [
     'a secret in testflight on main',
@@ -136,6 +138,9 @@ const bad: [string, string, Parts, string][] = [
       'schedule-not-allowed',
     ],
   ),
+  ['a nightly look at what ages', 'upkeep.yml', { on: cron(NIGHTLY) }, 'schedule-not-allowed'],
+  ['two looks a month', 'upkeep.yml', { on: cron(MONTHLY, '0 5 9 * *') }, 'schedule-not-allowed'],
+  ['a monthly schedule', 'evals.yml', { on: cron(MONTHLY) }, 'schedule-not-allowed'],
   ['two nightly schedules', 'evals.yml', { on: cron(NIGHTLY, '0 5 * * *') }, 'schedule-not-allowed'],
   ['an hourly schedule', 'evals.yml', { on: cron('0 * * * *') }, 'schedule-not-allowed'],
   ['a weekly schedule without its job', 'evals.yml', { on: cron(NIGHTLY, WEEKLY) }, 'schedule-not-allowed'],

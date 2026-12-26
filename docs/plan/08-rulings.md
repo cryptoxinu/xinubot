@@ -7404,6 +7404,7 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
 12. **A way back that returns the older data loses nothing of the newer.** The database, the files, `home/` and each held folder
     go whole to `previous/aside/<id>/`, and stay until the owner deletes them on the page. No time, no update and no purge
     does that. A purge marks them, and a notice says that they may still hold what was removed. They are not in a backup.
+    What this user of the Mac may not delete of one stays on the page and is named in a notice. All else in it goes.
     **What the owner changed by hand in `home/` and has not answered waits for their answer again,** also what nobody had looked
     at yet: `home/` is looked at before the copy is made, and the copy takes such changes along. After the way back they stand
     beside the history as a commit made by hand, so the next look asks. No file is written over. Where the older data has other
@@ -7414,7 +7415,9 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
     By then the databases have changed places, so nothing in the `home/` of the newer data may hold up the way back: a file
     or a folder that cannot be opened is named with those that cannot be used, a history that cannot be read makes the
     notice say that there may be more, and everything else is still asked about. Only a full disk stops it, as room comes
-    back. A name that differs from one of the older data in its letters alone is that file.
+    back. A name that differs from one of the older data in its letters alone is that file. Where the text that an edit was
+    made on is damaged, the whole edited text is asked for. A `home/` that is closed to its own user is opened before it goes
+    aside, as macOS moves no such folder. One that belongs to another user of the Mac still stops it until it is given back.
 13. **The page counts.** Before the owner signs a way back it says how much came since the copy, and afterwards how much lies
     aside. What the older build cannot count in a newer database is left out, never shown as none. **What was sent after the
     copy did go out, and the older data cannot know of it.** So the notice after the way back says how many mails and
@@ -7431,10 +7434,16 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
     the automations go on. A bot that was put away since is put away again. If it is the first bot of the older data it
     works, as there has to be one, and a notice says so. **What works by itself comes first:** parts, bots and automations,
     then the house and the vault. While something of the first three is not done, "Resume" is refused with the reason
-    `update_settles`, and it is tried each minute. The part that owns the kind does it. The house and the vault hold
-    nothing up and are asked each hour, as a device can be out of reach. The newer build writes the list once more when it
-    ends, so what the owner takes away between their signature and that moment is on it. What could not be read in the newer
-    data is said in the notice.
+    `update_settles`, and it is tried each minute. The refusal says which of the three it is and what helps, such as room on
+    the disk, and after 10 minutes a notice says it once, which goes when it is done. It names no bot and no automation, as
+    these may belong to another space. It is refused in the same way while the older build runs and has not read yet that a
+    way back was taken, as nobody knows then what there is to put to rest. Putting a bot away again needs no free room, as
+    removing one does not: an update asks for less of it than an edit in `home/`. **The pause after a way back ends by the
+    owner's "Resume" alone.** It has a mark of its own, so a later update, good or not, leaves it as it is. The part that
+    owns the kind does it. The house and the vault hold nothing up, not
+    even the next try, and are asked each hour, as a device can be out of reach. The newer build writes the list once more
+    when it ends, so what the owner takes away between their signature and that moment is on it. What could not be read in
+    the newer data is said in the notice.
 15. **A way back that costs the owner data is the last step, never the first.** Where the build before cannot read the data of
     now, a build that was good stays, says what is wrong (point 3) and is started as usual again after 10 minutes. It gives way
     only when that has failed too. While the one before then waits for the owner's word, the page offers "Try [version] again"
@@ -8321,7 +8330,7 @@ provenance. It could not:
 3. What the permission would save is one Face ID for each repair, which can be given from anywhere.
 4. So the tap stays (SEC-131, SEC-291), and what was a burden about it goes: the owner signs when it suits, with "Tonight",
    and the Mac installs in a quiet hour within the 24 hours of R-542, point 7. A release that waits is one quiet line,
-   never repeated. A repair of a fault in safety may send one push, once.
+   never repeated. A repair of a fault in safety may send one push, once, and is looked for each day, not each week.
 
 **R-569. A try-out cannot send, because it has no way out.** Before a change reaches the real bots it can be tried beside
 them, on made-up data by whoever builds it (L95a), and later on a copy of the owner's data at the host (L95d).

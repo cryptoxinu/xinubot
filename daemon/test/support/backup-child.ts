@@ -66,7 +66,7 @@ const to: Destination = {
   remove: (name) => change(() => real.remove(name)),
 };
 const runner = new BackupRunner({
-  ...{ clock, log, dir, store: () => store, blobs: () => blobs, home: () => home },
+  ...{ clock, log, dir, version: () => '1.0.0', store: () => store, blobs: () => blobs, home: () => home },
   ...{ identity: () => identityFrom(lab.identity), audit: () => audit, destination: () => to },
   ledger: () => ({
     purges: () => lab.purges,

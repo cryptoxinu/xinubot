@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { readHolder } from '../backup/claim.ts';
 import { reasonOf, trouble } from '../backup/destination.ts';
@@ -30,7 +30,7 @@ import { type Found, type Journal, RestoreFiles, isPast } from './journal.ts';
 export async function placeRestore(
   helper: Helper,
   root: string,
-  o: { log?: Logger; free?: () => Promise<number> } = {},
+  o: { version: string; log?: Logger; free?: () => Promise<number> },
 ): Promise<void> {
   emptyFolders(join(root, 'backup'));
   const files = new RestoreFiles(root);
@@ -42,7 +42,7 @@ export async function placeRestore(
   const worker = new WorkerLink();
   try {
     await place(files, {
-      ...{ worker, ...(o.free === undefined ? {} : { free: o.free }) },
+      ...{ worker, version: o.version, ...(o.free === undefined ? {} : { free: o.free }) },
       async open() {
         const { value } = await helper.call('system.secret_get', { name: 'backup.key' });
         const key = await parseBundle(value);
@@ -71,6 +71,8 @@ export interface PlaceParts {
   /** A test finds what is damaged and asks nobody. */
   isTest?: true;
   free?: () => Promise<number>;
+  /** The version that restores, for a set that a newer one has made. */
+  version?: string;
 }
 
 /** The steps `fetched`, `verified` and `placed`. Each can run twice, and the journal moves when one is on the disk. */
@@ -136,6 +138,7 @@ async function fetched(files: RestoreFiles, j: Journal, p: PlaceParts): Promise<
       ...(p.sample === undefined ? {} : { sample: p.sample }),
       ...(p.free === undefined ? {} : { free: p.free }),
       ...(p.isTest === undefined ? {} : { isTest: p.isTest }),
+      ...(p.version === undefined ? {} : { version: p.version }),
     });
   return fetchSnapshot({
     ...{ worker, files },
@@ -188,8 +191,10 @@ async function intoPlace(
   if (aside !== null) mkdirSync(join(aside, 'blobs'), { recursive: true, mode: 0o700 });
   /** What lies aside already went there before a kill, so what is here now is no longer what the owner had. */
   const goes = async (here: string, name: string): Promise<void> => {
-    if (aside !== null && existsSync(here) && !existsSync(join(aside, name)))
+    if (aside !== null && existsSync(here) && !existsSync(join(aside, name))) {
+      openToMove(here);
       await move(here, join(aside, name));
+    }
     rmSync(here, { recursive: true, force: true });
   };
   if (existsSync(from.database)) {
@@ -247,6 +252,15 @@ async function intoPlace(
   if (kind === 'restore' && existsSync(from.ledger))
     await move(from.ledger, join(root, 'ledger', 'revocations.jsonl'));
   for (const folder of [dir.blobs, join(root, 'ledger'), root]) flushFolder(folder);
+}
+
+/** A folder can go to another place only while its owner may write in it. Closed, it would stop each start here again. */
+function openToMove(path: string): void {
+  try {
+    if (lstatSync(path).isDirectory()) chmodSync(path, 0o700);
+  } catch {
+    // It is of another user of this Mac. The move says what is wrong.
+  }
 }
 
 /** What stays on this Mac whatever the time of the data: out of the folder that went aside, into the one in its place. */

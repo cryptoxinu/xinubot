@@ -37,7 +37,7 @@ export async function backupKey(h: Host): Promise<KeyBundle> {
 }
 
 /** The nightly backup, what thins it out, and what the owner sees of it. It works while everything else is paused. */
-export function backupModule(o: { dir: DataDir }): DaemonModule {
+export function backupModule(o: { dir: DataDir; version: () => string }): DaemonModule {
   let parts: { backups: Backups; lossList: LossList } | null = null;
   return {
     name: 'backup',
@@ -51,7 +51,7 @@ export function backupModule(o: { dir: DataDir }): DaemonModule {
       const store = (): Host['store'] => h.store;
       const configured = (): boolean => h.store.readTx((r) => placeOf(r)) !== null;
       const runner = new BackupRunner({
-        ...{ clock: h.clock, log: h.log, dir: o.dir, store, key: () => backupKey(h) },
+        ...{ clock: h.clock, log: h.log, dir: o.dir, version: o.version, store, key: () => backupKey(h) },
         blobs: () => h.port('blobs'),
         async home() {
           await started((module) => h.need(module), 'bots');
