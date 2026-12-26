@@ -159,7 +159,8 @@ export async function shownIn(d: WholeDaemon, runId: string): Promise<Pick<Outco
       if (result === undefined || result.isError) return [];
       const { content, full } = result;
       // A long one is cut for the model, and the whole of it is kept beside.
-      const text = full === undefined ? wholeText(content) : String(await readBlob(blobs, full));
+      const text =
+        full === undefined ? wholeText(content) : new TextDecoder().decode(await readBlob(blobs, full));
       return [{ by: `${String(s['tool'])}.${String(s['operation'])}`, text }];
     }),
   );
