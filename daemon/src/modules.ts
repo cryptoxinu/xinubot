@@ -4,6 +4,7 @@ import { backupModule } from './backup/module.ts';
 import { delegationModule } from './bots/delegation/module.ts';
 import { botsModule } from './bots/module.ts';
 import { BUILD_KIND } from './build-info.ts';
+import { macModule } from './desk/module.ts';
 import { documentsModule } from './documents/module.ts';
 import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
@@ -139,6 +140,9 @@ export const modules = (o: {
           // Bots ask each other, hand work on and split it (L14), above the bots and what they know.
           { module: delegationModule({ dir: o.dir }) },
           { module: backupModule({ dir: o.dir }), whenPaused: true as const },
+          // A Mac of the bot's own (L60a), behind the purge that names it. A Pause has to reach it, and a daemon that waits
+          // starts nothing.
+          { module: macModule(), whenPaused: true as const },
         ]
       : []),
     // Nothing is read in the copy of a daemon that waits, as nobody says anything there.
