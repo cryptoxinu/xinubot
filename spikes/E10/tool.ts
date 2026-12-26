@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile } from 'node:child_process';
 import {
   cpSync,
   mkdirSync,
@@ -8,10 +8,10 @@ import {
   realpathSync,
   rmSync,
   writeFileSync,
-} from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
-import { inflateRawSync } from "node:zlib";
+} from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { inflateRawSync } from 'node:zlib';
 
 export interface Facts {
   fault?: string;
@@ -28,7 +28,7 @@ export interface Ran {
   file(name: string): Buffer;
   json<T>(name: string): T;
 }
-export type Box = "strict" | "strict and fonts" | "no network" | "none";
+export type Box = 'strict' | 'strict and fonts' | 'no network' | 'none';
 
 const SYSTEM = `
 (allow file-read*
@@ -43,13 +43,13 @@ const SYSTEM = `
 (deny sysctl-read (sysctl-name-prefix "kern.proc"))
 (deny process-info*)
 (allow process-info* (target same-sandbox))`;
-const PROFILES: Record<Exclude<Box, "none">, string> = {
+const PROFILES: Record<Exclude<Box, 'none'>, string> = {
   strict: `(version 1)(deny default)${SYSTEM}`,
-  "strict and fonts": `(version 1)(deny default)${SYSTEM}
+  'strict and fonts': `(version 1)(deny default)${SYSTEM}
 (allow mach-lookup (global-name "com.apple.fonts") (global-name "com.apple.FontObjectsServer"))
 (allow iokit-open (iokit-user-client-class "IOSurfaceRootUserClient"))`,
   // For a reader of the system that needs its services: no network, no other program, no file of the owner.
-  "no network": `(version 1)(allow default)(deny network*)
+  'no network': `(version 1)(allow default)(deny network*)
 (deny process-exec*)(allow process-exec (literal (param "TOOL")))
 (deny file-write*)(allow file-write* (subpath (param "OUT")) (literal "/dev/null"))
 (deny file-read* (subpath (param "HOME")) (subpath "/Volumes"))
@@ -63,7 +63,7 @@ export class Worker {
   readonly #root: string;
   constructor(tool: string) {
     this.#tool = realpathSync(tool);
-    this.#root = realpathSync(mkdtempSync(join(tmpdir(), "e10-")));
+    this.#root = realpathSync(mkdtempSync(join(tmpdir(), 'e10-')));
   }
   get root(): string {
     return this.#root;
@@ -71,19 +71,13 @@ export class Worker {
   close(): void {
     rmSync(this.#root, { recursive: true, force: true });
   }
-  async run(
-    operation: string,
-    ask: object,
-    files: Record<string, Buffer>,
-    box: Box,
-  ): Promise<Ran> {
-    const job = mkdtempSync(join(this.#root, "job-"));
-    const out = join(job, "out");
+  async run(operation: string, ask: object, files: Record<string, Buffer>, box: Box): Promise<Ran> {
+    const job = mkdtempSync(join(this.#root, 'job-'));
+    const out = join(job, 'out');
     mkdirSync(out);
     try {
-      for (const [name, bytes] of Object.entries(files))
-        writeFileSync(join(job, name), bytes);
-      writeFileSync(join(job, "ask.json"), JSON.stringify(ask));
+      for (const [name, bytes] of Object.entries(files)) writeFileSync(join(job, name), bytes);
+      writeFileSync(join(job, 'ask.json'), JSON.stringify(ask));
       const began = performance.now();
       const { said, status } = await this.#start([operation, job], box, {
         JOB: job,
@@ -96,7 +90,7 @@ export class Worker {
         ...lastLine(said, status),
         wall,
       } as Facts;
-      const kept = join(this.#root, "kept");
+      const kept = join(this.#root, 'kept');
       rmSync(kept, { recursive: true, force: true });
       cpSync(out, kept, { recursive: true });
       const held = new Map<string, Buffer>();
@@ -106,19 +100,18 @@ export class Worker {
         return bytes;
       };
       // What is asked for later is read now, as the next run clears the folder.
-      for (const name of readdirSync(kept, { withFileTypes: true }))
-        if (name.isFile()) file(name.name);
+      for (const name of readdirSync(kept, { withFileTypes: true })) if (name.isFile()) file(name.name);
       return {
         facts,
         file,
-        json: <T>(name: string) => JSON.parse(file(name).toString("utf8")) as T,
+        json: <T>(name: string) => JSON.parse(file(name).toString('utf8')) as T,
       };
     } finally {
       rmSync(job, { recursive: true, force: true });
     }
   }
   async ask(operation: string): Promise<Record<string, unknown>> {
-    const { said, status } = await this.#start([operation], "none", {});
+    const { said, status } = await this.#start([operation], 'none', {});
     return lastLine(said, status);
   }
   #start(
@@ -128,40 +121,32 @@ export class Worker {
   ): Promise<{ said: string; status: string }> {
     const given = { TOOL: this.#tool, HOME: homedir(), ...places };
     const [file, all] =
-      box === "none"
+      box === 'none'
         ? [this.#tool, args]
         : [
-            "/usr/bin/sandbox-exec",
+            '/usr/bin/sandbox-exec',
             [
-              ...["-p", PROFILES[box]],
-              ...Object.entries(given).flatMap(([k, v]) => ["-D", `${k}=${v}`]),
+              ...['-p', PROFILES[box]],
+              ...Object.entries(given).flatMap(([k, v]) => ['-D', `${k}=${v}`]),
               ...[this.#tool, ...args],
             ],
           ];
     return new Promise((done) => {
       const env = {
-        PATH: "/usr/bin:/bin",
+        PATH: '/usr/bin:/bin',
         HOME: homedir(),
         TMPDIR: tmpdir(),
-        LANG: "en_US.UTF-8",
+        LANG: 'en_US.UTF-8',
       };
-      execFile(
-        file,
-        all,
-        { env, timeout: 120_000, maxBuffer: 1e7 },
-        (e, stdout, stderr) => {
-          const why =
-            e === null
-              ? "ended"
-              : `${e.signal ?? e.code ?? "fault"}: ${stderr.slice(-300)}`;
-          done({ said: stdout, status: why });
-        },
-      );
+      execFile(file, all, { env, timeout: 120_000, maxBuffer: 1e7 }, (e, stdout, stderr) => {
+        const why = e === null ? 'ended' : `${e.signal ?? e.code ?? 'fault'}: ${stderr.slice(-300)}`;
+        done({ said: stdout, status: why });
+      });
     });
   }
 }
 function lastLine(said: string, status: string): Record<string, unknown> {
-  const line = said.trim().split("\n").at(-1) ?? "";
+  const line = said.trim().split('\n').at(-1) ?? '';
   try {
     return JSON.parse(line) as Record<string, unknown>;
   } catch {
@@ -181,12 +166,10 @@ export function difference(
   b: { bytes: Buffer; size: [number, number] },
   apart: (x: number, y: number) => boolean = () => false,
 ): Difference {
-  if (a.size[0] !== b.size[0] || a.size[1] !== b.size[1])
-    return { share: 1, most: 255 };
+  if (a.size[0] !== b.size[0] || a.size[1] !== b.size[1]) return { share: 1, most: 255 };
   const [x, y] = [inflateRawSync(a.bytes), inflateRawSync(b.bytes)];
   const [wide, high] = a.size;
-  if (x.length !== wide * high * 3 || y.length !== x.length)
-    return { share: 1, most: 255 };
+  if (x.length !== wide * high * 3 || y.length !== x.length) return { share: 1, most: 255 };
   if (x.equals(y)) return { share: 0, most: 0 };
   let [count, most] = [0, 0];
   for (let i = 0; i < x.length; i += 3) {
