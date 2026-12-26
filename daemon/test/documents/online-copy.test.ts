@@ -55,7 +55,7 @@ for (const suite of ['google', 'microsoft'] as const)
     assert.match(copy.name, NAME);
     assert.equal(copy.folder, 'folder-of-rent');
     assert.deepEqual([x.f.body, x.f.rev, answer['unchanged']], [RENT, 1, 'Rent.xlsx']);
-    assert.match(String(answer['why']), /lets no program change such a file in its place/);
+    assert.match(answer['why'] as string, /lets no program change such a file in its place/);
     assert.deepEqual([await sum(x, copy.id), await sum(x, x.f.id)], [[[{ n: '11' }]], [[{ n: '10' }]]]);
     // Its digest is that of the copy, so the next change goes on from there. A copy of a copy is the next one.
     const next = done(
@@ -64,9 +64,9 @@ for (const suite of ['google', 'microsoft'] as const)
         changes: [set(['B3', { n: '7' }])],
       }),
     );
-    assert.match(String(next['name']), /^Rent \(edited \d{4}-\d\d-\d\d 2\)\.xlsx$/);
+    assert.match(next['name'] as string, /^Rent \(edited \d{4}-\d\d-\d\d 2\)\.xlsx$/);
     assert.deepEqual([filesOf(x, suite).length, uploads(x)], [3, 2]);
-    assert.deepEqual(await sum(x, String(next['fileId'])), [[{ n: '12' }]]);
+    assert.deepEqual(await sum(x, next['fileId'] as string), [[{ n: '12' }]]);
     refusedWith(await x.undo(x.w, answer), 'invalid_argument', /there is nothing to put back/);
   });
 
@@ -74,12 +74,12 @@ test('online.copy: a text in a letter is replaced in a copy beside it', async (t
   const letter = makeWord({ body: para(run('The rent is 900 euros.')) });
   const x = await lab(t, 'microsoft', { id: 'letter!one', name: 'Letter.docx', type: WORD, body: letter });
   const tagged = said(await x.call(x.w, 'doc', { op: 'read', source: x.source, part: 'outline' }));
-  const baseTag = String((tagged['file'] as JsonObject | undefined)?.['tag'] ?? tagged['tag']);
+  const baseTag = ((tagged['file'] as JsonObject | undefined)?.['tag'] ?? tagged['tag']) as string;
   const edits = [{ find: '900', replace: '950' }];
   const answer = done(await x.call(x.w, 'doc', { op: 'edit', source: x.source, baseTag, edits }));
   assert.deepEqual([answer['state'], x.f.body], ['copy', letter]);
-  assert.match(String(answer['name']), /^Letter \(edited .*\)\.docx$/);
-  const source = { ...x.source, fileId: String(answer['fileId']) };
+  assert.match(answer['name'] as string, /^Letter \(edited .*\)\.docx$/);
+  const source = { ...x.source, fileId: answer['fileId'] as string };
   assert.match(words(await x.call(x.w, 'doc', { op: 'read', source, part: 'text' })), /rent is 950/);
 });
 
@@ -98,7 +98,7 @@ test('online.copy: no file is ever replaced, also not one that gets the name in 
   assert.equal(Buffer.from(x.one.files[1]?.body ?? []).toString(), 'theirs');
   // The next one has another name.
   const answer = done(await x.edit(x.w, x.source, DEARER));
-  assert.match(String(answer['name']), / 2\)\.xlsx$/);
+  assert.match(answer['name'] as string, / 2\)\.xlsx$/);
 });
 
 test('online.copy: after a lost answer the new file is looked for and never sent again', async (t) => {
@@ -128,7 +128,7 @@ test('online.copy: a folder that is closed to this app is said, and the copy lie
   const x = await lab(t, 'google', { folder: 'closed-folder' });
   x.drive.closed.add('closed-folder');
   const answer = done(await x.edit(x.w, x.source, DEARER));
-  assert.match(String(answer['why']), /only at the top of the drive/);
+  assert.match(answer['why'] as string, /only at the top of the drive/);
   assert.notEqual(x.drive.files[1]?.folder, 'closed-folder');
 });
 
@@ -145,7 +145,7 @@ test('online.copy: marks that the drive of an organisation writes into a file ch
   x.one.marks = (f) => void (f.body = RENT);
   const answer = done(await x.edit(x.w, x.source, DEARER));
   assert.equal(answer['state'], 'partial');
-  assert.match(String(answer['why']), /somebody has saved it since/);
+  assert.match(answer['why'] as string, /somebody has saved it since/);
 });
 
 test('online.copy: the card says that it is a copy, how it is called and who can open it', async (t) => {

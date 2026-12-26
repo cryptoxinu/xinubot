@@ -97,7 +97,7 @@ test('online.own: what is not there right after the batch is told', async (t) =>
   };
   const answer = done(await x.edit(x.w, x.source, set(['C3', { n: '12' }], ['C2', { n: '5' }])));
   assert.deepEqual([answer['state'], answer['notWritten']], ['partial', ['Data!C3']]);
-  assert.match(String(answer['why']), /somebody has changed these places/);
+  assert.match(answer['why'] as string, /somebody has changed these places/);
 });
 
 test('online.shared: others who can open it are said on the card, and nothing goes out before the yes', async (t) => {
@@ -210,8 +210,8 @@ test('online.lost_answer: it is looked for and never sent again', async (t) => {
       x.s.type('C3', 31);
       return { status: 500, body: '' };
     };
-    const c = await x.edit(x.w, x.source, PIECES).catch((e: unknown) => e);
-    assert.ok(c instanceof Error || (c as Called).isError === true);
+    const c = await x.unsure(x.edit(x.w, x.source, PIECES));
+    assert.ok(c === null || c.isError);
     assert.deepEqual([x.s.at('C3'), x.sent()], [31, 1]);
     const [row] = x.edits();
     assert.equal(row?.['state'], 'staged', 'it stays open for the lookup of the engine');
@@ -302,8 +302,8 @@ test('online.lost_answer: after a stop the engine looks at the sheet, and no bat
     if (r.method === 'POST' && when === 'after') x.runner.isOpen = false;
     return r.method === 'POST' && when === 'after' ? { status: 502, body: '' } : null;
   };
-  const c = await x.edit(x.w, x.source, PIECES).catch(() => null);
-  assert.ok(c === null || c.isError === true);
+  const c = await x.unsure(x.edit(x.w, x.source, PIECES));
+  assert.ok(c === null || c.isError);
   assert.equal(x.edits()[0]?.['state'], 'staged');
   const id = String(x.edits()[0]?.['action_id']);
   x.runner.isOpen = true;

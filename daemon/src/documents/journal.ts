@@ -60,7 +60,7 @@ const rowOf = (r: Record<string, unknown>): EditRow => ({
   ...{ diff: JSON.parse(String(r['diff'])) as Json[], labels: JSON.parse(String(r['labels'])) as Labels },
   ...{ ownFlag: r['own_flag'] === 1, isAltered: r['is_altered'] === 1, state: r['state'] as EditState },
   earlier: r['earlier'] as string | null,
-  online: r['online'] === null ? null : (JSON.parse(String(r['online'])) as OnlineEdit),
+  online: r['online'] === null ? null : (JSON.parse(r['online'] as string) as OnlineEdit),
 });
 
 export interface JournalParts {

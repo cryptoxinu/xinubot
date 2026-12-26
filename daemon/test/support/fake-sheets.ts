@@ -17,6 +17,8 @@ export const dayNumber = (day: string): number => Date.parse(`${day}T00:00Z`) / 
 interface Cell {
   v: string | number | boolean | null;
   as?: Look;
+  /** It begins with `=` and was put there as a text, so it is no formula. */
+  isText?: boolean;
 }
 export interface Page {
   id: number;
@@ -33,7 +35,12 @@ export interface Page {
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 const object = (v: unknown): JsonObject => (isObject(v) ? v : {});
 const list = (v: unknown): JsonObject[] => (Array.isArray(v) ? v.map(object) : []);
-const cellOf = (t: Typed): Cell => (isObject(t) ? { v: t.v, as: t.as } : { v: t });
+const cellOf = (t: Typed): Cell => ({
+  isText: false,
+  ...(typeof t === 'object' && t !== null ? { v: t.v, as: t.as } : { v: t }),
+});
+const isFormula = (c: Cell | undefined): c is Cell & { v: string } =>
+  typeof c?.v === 'string' && c.v.startsWith('=') && c.isText !== true;
 const letters = (n: number): string =>
   (n > 26 ? letters(Math.floor((n - 1) / 26)) : '') + String.fromCharCode(65 + ((n - 1) % 26));
 const numberOf = (name: string): number => [...name].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
@@ -95,8 +102,7 @@ export class FakeSheet {
     for (const p of this.pages)
       for (const cells of p.rows)
         for (const c of cells) {
-          if (typeof c.v !== 'string' || !c.v.startsWith('=')) continue;
-          if (p !== page) continue;
+          if (!isFormula(c) || p !== page) continue;
           c.v = c.v.replace(REF, (...m: (string | undefined)[]) => {
             const [, a = '', from = '', b = '', top = '', x, to, y, bottom] = m;
             const first = row(Number(top) - 1);
@@ -130,8 +136,9 @@ export class FakeSheet {
   }
 
   #value(page: Page, row: number, column: number, deep = 0): string | number | boolean | null {
-    const v = page.rows[row]?.[column]?.v ?? null;
-    if (typeof v !== 'string' || !v.startsWith('=') || deep > 50) return v;
+    const cell = page.rows[row]?.[column];
+    if (!isFormula(cell) || deep > 50) return cell?.v ?? null;
+    const { v } = cell;
     const of = (r: string | undefined, c: string | undefined): number => {
       const x = this.#value(page, Number(r) - 1, numberOf(c ?? '') - 1, deep + 1);
       return typeof x === 'number' ? x : 0;
@@ -172,11 +179,10 @@ export class FakeSheet {
   }
   #cell(page: Page, c: Cell, row: number, column: number): JsonObject {
     if (c.v === null) return {};
-    const isFormula = typeof c.v === 'string' && c.v.startsWith('=');
     const is = this.#value(page, row, column);
     const look = c.as === undefined ? {} : { effectiveFormat: { numberFormat: { ...c.as } } };
     return {
-      userEnteredValue: isFormula ? { formulaValue: c.v } : valued(c.v),
+      userEnteredValue: isFormula(c) ? { formulaValue: c.v } : valued(c.v),
       effectiveValue: is === '#NAME?' ? { errorValue: { type: 'NAME', message: 'unknown' } } : valued(is),
       formattedValue: String(is),
       ...look,
@@ -218,8 +224,8 @@ export class FakeSheet {
             if (top + i >= page.size.rows || left + k >= page.size.columns)
               return 'it is outside of the grid';
             if (fields.includes('userEnteredValue')) {
-              const [v] = Object.values(object(cell['userEnteredValue']));
-              this.#set(page, top + i, left + k, { v: (v ?? null) as Cell['v'] });
+              const [[as, v] = ['', null]] = Object.entries(object(cell['userEnteredValue']));
+              this.#set(page, top + i, left + k, { v: v as Cell['v'], isText: as === 'stringValue' });
             }
             const look = object(cell['userEnteredFormat'])['numberFormat'];
             if (fields.includes('userEnteredFormat.numberFormat') && isObject(look))

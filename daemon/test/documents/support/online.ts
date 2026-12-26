@@ -10,10 +10,11 @@ import { Turns } from '../../../src/connections/turns.ts';
 import type { Use } from '../../../src/connections/types.ts';
 import { documentsModule } from '../../../src/documents/module.ts';
 import type { DaemonModule, Host } from '../../../src/host.ts';
+import type { Clock } from '../../../src/ports.ts';
 import type { Called } from '../../../src/tools/types.ts';
-import { type CoreTools, coreTools, said, words } from '../../support/core-tools.ts';
+import { type CoreTools, coreTools, onClock, said, words } from '../../support/core-tools.ts';
 import { httpOn } from '../../support/directory.ts';
-import type { AtWork } from '../../support/engine-start.ts';
+import { type AtWork, soon, until } from '../../support/engine-start.ts';
 import { sam } from '../../support/fake-auth/profiles.ts';
 import type { FakeAuth } from '../../support/fake-auth/server.ts';
 import { FakeGoogleDrive, FakeOneDrive } from '../../support/fake-cloud.ts';
@@ -51,16 +52,21 @@ export interface OnlineLab extends CoreTools {
   tag(w: AtWork, source: JsonObject): Promise<string>;
   /** Reads a sheet and changes it. */
   edit(w: AtWork, source: JsonObject, ...changes: JsonObject[]): Promise<Called>;
+  /**
+   * The end of an edit of which nobody can say what became of it, or null where it threw. The engine asks for it again
+   * after 5 and after 30 seconds of its own clock, which nobody else moves.
+   */
+  unsure(edit: Promise<Called>): Promise<Called | null>;
   undo(w: AtWork, done: JsonObject): Promise<Called>;
   /** What was written at a service or prepared for it, as `POST /path`. */
   written(suite: Suite): string[];
   /** The rows of `doc_edits`. */
   edits(): Record<string, unknown>[];
-  /** Set while an answer is waited for: such a wait passes at once, and what is done in it is done first. */
+  /** Set while an answer is waited for: a wait of the documents passes at once, and what is done in it is done first. */
   waits: ((ms: number) => void) | null;
 }
-/** The waits between two looks after a lost answer, and the one that a busy service asks for. */
-const WAITS = new Set([2, 4, 9, 20, 30, 55, 65].map((s) => s * 1_000));
+/** Real time, only for what hangs. */
+const LONG = 60_000;
 
 /** The tools for documents with files at Google and Microsoft. The sign-in is ours, and the services are the fakes. */
 export async function onlineTools(t: TestContext, o: { wire?: (h: Host) => void } = {}): Promise<OnlineLab> {
@@ -103,25 +109,31 @@ export async function onlineTools(t: TestContext, o: { wire?: (h: Host) => void 
       h.provide('cloudFiles', drives);
     },
   });
+  // Only the waits of these two modules pass by themselves: the timers of the engine are left to the test.
+  const passing = (clock: Clock): Clock => ({
+    now: () => clock.now(),
+    elapsed: () => clock.elapsed(),
+    setTimer(ms, fn) {
+      const timer = clock.setTimer(ms, fn);
+      if (lab.waits !== null)
+        setImmediate(() => {
+          lab.waits?.(ms);
+          void x.p.clock.advance(ms);
+        });
+      return timer;
+    },
+  });
   const x = await coreTools(t, {
     canary: () => Promise.resolve([]),
     ...(o.wire === undefined ? {} : { wire: o.wire }),
-    more: (folder) => [cloud(folder), documentsModule({ folder, sandbox: runner, workbooksChecked: true })],
+    more: (folder) =>
+      [cloud(folder), documentsModule({ folder, sandbox: runner, workbooksChecked: true })].map((m) =>
+        onClock(m, passing),
+      ),
   });
   const drive = new FakeGoogleDrive(web, auth('google'), sam);
   const looked: Record<Suite, number> = { google: 0, microsoft: 0 };
   let n = 0;
-  const { clock } = x.p;
-  const setTimer = clock.setTimer.bind(clock);
-  t.mock.method(clock, 'setTimer', (ms: number, fn: () => void) => {
-    const timer = setTimer(ms, fn);
-    if (lab.waits !== null && WAITS.has(ms))
-      setImmediate(() => {
-        lab.waits?.(ms);
-        void clock.advance(ms);
-      });
-    return timer;
-  });
   const lab: OnlineLab = Object.assign(x, {
     ...{ web, runner, drive, scopes, waits: null },
     sheets: new FakeGoogleSheets(web, auth('google'), sam, drive),
@@ -163,6 +175,19 @@ export async function onlineTools(t: TestContext, o: { wire?: (h: Host) => void 
     async edit(w: AtWork, source: JsonObject, ...changes: JsonObject[]) {
       const baseTag = await lab.tag(w, source);
       return x.call(w, 'sheet', { op: 'edit', source, baseTag, changes });
+    },
+    async unsure(edit: Promise<Called>) {
+      let isOver = false;
+      const end = edit
+        .catch(() => null)
+        .finally(() => {
+          isOver = true;
+        });
+      const isAsked = (): boolean =>
+        x.p.read((r) => r.prepare("SELECT 1 FROM actions WHERE state = 'unconfirmed'").all()).length > 0;
+      await until('the engine asks what became of it', () => isOver || isAsked(), LONG);
+      await soon(x.p, 'the edit ends', () => isOver, 1_000);
+      return end;
     },
     undo: (w: AtWork, { editId = '' }: JsonObject) => x.call(w, 'sheet', { op: 'undo', editId }),
     edits: () => x.p.read((r) => r.prepare('SELECT * FROM doc_edits ORDER BY created_at, id').all()),

@@ -35,7 +35,7 @@ test('online.graph_batch: the first change goes into a copy, and a small workboo
   const before = x.file.body;
   const first = done(await x.edit(x.w, x.source, PIECES));
   assert.equal(first['state'], 'copy');
-  assert.match(String(first['why']), /nobody has seen yet that Excel for the web changes workbooks/);
+  assert.match(first['why'] as string, /nobody has seen yet that Excel for the web changes workbooks/);
   assert.equal(await proven(x), 'holds');
   // Nothing of ours is left, and no workbook of the owner was in it.
   assert.deepEqual(
@@ -234,7 +234,7 @@ test('online.excel: a shared workbook is changed after a yes, and a wish for a c
   const copy = done(
     await y.sheet(y.w, { op: 'edit', source: y.source, baseTag, changes: [PIECES], to: 'copy' }),
   );
-  assert.match(String(copy['why']), /a changed copy was asked for/);
+  assert.match(copy['why'] as string, /a changed copy was asked for/);
   assert.deepEqual([copy['state'], y.book.batches, y.one.files.length], ['copy', 0, 2]);
 });
 
