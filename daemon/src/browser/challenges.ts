@@ -166,6 +166,12 @@ export class Challenges {
     return over;
   }
 
+  /** Code has signed the owner in: the card is answered, and the run goes on. */
+  signedIn(tab: string): void {
+    const w = this.#open.get(tab);
+    if (w?.kind === 'sign_in') this.#settle(w, 'solved');
+  }
+
   /** The owner gives up on it. In the transaction of the answer the card is settled by whoever took it. */
   giveUp(cardId: string): void {
     const w = [...this.#open.values()].find((x) => x.cardId === cardId);

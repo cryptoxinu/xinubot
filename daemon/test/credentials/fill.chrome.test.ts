@@ -1,0 +1,425 @@
+import assert from 'node:assert/strict';
+import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
+import type { OpenTab } from '../../src/browser/tabs.ts';
+import type { LoginField } from '../../src/browser/page/login.ts';
+import {
+  Fill,
+  type FillOrder,
+  type Filled,
+  type FlowStep,
+  type Released,
+} from '../../src/credentials/fill.ts';
+import type { ComputerId } from '../../src/computers/types.ts';
+import { type BrowserLab, SPACE, browserLab, outlineOf } from '../support/browser-lab.ts';
+import { Ends, noChrome } from '../support/chrome-lab.ts';
+import { refusedWith, said, words } from '../support/core-tools.ts';
+import type { AtWork } from '../support/engine-start.ts';
+import type { Answer, Asked } from '../support/fixture-web.ts';
+
+const HOST = 'shop.example.org';
+const SITE = `https://${HOST}`;
+const EVIL = 'a.example.net';
+const NAME = 'canary-robin@example.com';
+const PASSWORD = 'canary-7312-Quill&x';
+const CODE = '481516';
+const COMPUTER: ComputerId = `cmp_browser_${SPACE}`;
+
+const field = (kind: 'who' | 'pw' | 'otp', more = ''): string =>
+  ({
+    who: `<input name=mail type=email autocomplete=username aria-label=Mail ${more}>`,
+    pw: `<input name=pass type=password autocomplete=current-password aria-label=Password ${more}>`,
+    otp: `<input name=otp inputmode=numeric autocomplete=one-time-code aria-label=Code ${more}>`,
+  })[kind];
+const form = (inside: string, more = 'method=post action=/session'): string =>
+  `<title>Login</title><form ${more}>${inside}<button>Sign in</button></form>`;
+const LOGIN = form(field('who') + field('pw'));
+
+/** The pages of a shop of nobody's. Each test changes what it is about. */
+describe('typing a login', { skip: noChrome }, () => {
+  let x: BrowserLab;
+  let w: AtWork;
+  let fill: Fill;
+  let account = '';
+  let isIn = false;
+  /** How often a value was asked for, and which bytes were given. */
+  let given: Uint8Array[][] = [];
+  const ends = new Ends();
+  after(() => ends.run());
+  before(async () => {
+    x = await browserLab(ends, { ads: [] });
+    fill = new Fill({ browser: x.browser, clock: x.p.clock });
+    x.connections.onSignedIn = (id) => {
+      x.p.tx((t) => t.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([id]));
+    };
+  });
+  beforeEach(async () => {
+    [isIn, given] = [false, []];
+    x.web.set(`${HOST}/`, () => ({ body: isIn ? '<title>Club</title><h1>Your orders</h1>' : LINK }));
+    x.web.set(`${HOST}/me`, () => ({ body: isIn ? '<p id=who>Alex@example.com</p>' : LINK }));
+    x.web.set(`${HOST}/login`, () => ({ body: LOGIN }));
+    x.web.set(`${HOST}/session`, (_n, r) => session(r));
+    account = x.site('club', HOST, { state: 'needs_sign_in' });
+    w = await x.p.atWork();
+  });
+  afterEach(async () => {
+    await x.clear();
+    await w.end();
+    x.p.tx((t) => t.prepare("DELETE FROM accounts WHERE kind = 'site'").run([]));
+  });
+  const LINK = '<title>Club</title><a href="/login">Sign in</a>';
+  /** The shop's own answer: it knows one login, and tells the password back to whoever is in. */
+  const session = (r: Asked): Answer => {
+    const sent = new URLSearchParams(r.body);
+    if (sent.get('mail') === NAME && sent.get('pass') === PASSWORD) {
+      isIn = true;
+      return { body: `<title>Hello</title><h1>Your password is ${PASSWORD.replace('&', '&amp;')}</h1>` };
+    }
+    return { body: `${LOGIN}<p role=alert>The password is incorrect.</p>` };
+  };
+
+  /** What the sheet would give, as bytes that are looked at after the end. */
+  const release = (values: Partial<Record<LoginField, string>>) => (): Promise<Released> => {
+    const fields = Object.entries(values).map(([name, value]) => ({
+      name: name as LoginField,
+      value: new TextEncoder().encode(value),
+    }));
+    given.push(fields.map((f) => f.value));
+    return Promise.resolve({
+      fields,
+      wipe: () => {
+        for (const f of fields) f.value.fill(0);
+      },
+    });
+  };
+  const login = release({ username: NAME, password: PASSWORD });
+
+  /** The bot has asked, the card is there, and the tab waits at the page to sign in at. */
+  async function waiting(): Promise<{ call: Awaited<ReturnType<BrowserLab['call']>>; tab: OpenTab }> {
+    const call = await x.call(w, 'sign_in', { op: 'sign_in', account });
+    assert.equal(call.wait?.needs, 'sign_in', words(call));
+    return { call, tab: x.browser.tabs.get((said(call) as { tab: string }).tab) };
+  }
+  const siteOf = (tab: OpenTab) => x.browser.siteOf(tab) ?? assert.fail('no site');
+  const run = (tab: OpenTab, more: Partial<FillOrder> = {}): Promise<Filled> =>
+    fill.run({
+      ...{ tab, site: siteOf(tab), address: `${SITE}/login`, flow: null, release: login },
+      ...more,
+    });
+  const reasonOf = (f: Filled): string => (f.result.ok ? 'ok' : f.result.reason);
+  const kept = (): string =>
+    x.p.read((r) =>
+      ['events', 'leases', 'cards', 'messages', 'steps', 'actions', 'accounts']
+        .map((t) => JSON.stringify(r.prepare(`SELECT * FROM ${t}`).all()))
+        .join(''),
+    ) + x.p.f.lines.join('');
+  const isClean = (text: string): void => {
+    assert.doesNotMatch(text, /canary/i);
+    assert.ok(!text.includes(CODE), 'the code');
+  };
+  const isWiped = (): void => {
+    for (const b of given.flat())
+      assert.ok(
+        b.every((n) => n === 0),
+        'the bytes were overwritten',
+      );
+  };
+  /** Nothing was asked for, nothing was typed and nothing was sent. */
+  const untouched = async (tab: OpenTab): Promise<void> => {
+    assert.equal(given.length, 0, 'no value was asked for');
+    assert.equal(await tab.page?.holdsPassword(), false);
+    assert.equal(x.web.asked.filter((a) => /canary/i.test(a.path + a.body)).length, 0);
+    assert.equal(tab.hold, 'owner_sign_in', 'the page is the owner’s again');
+  };
+
+  test('fill.whole: one page, one login, and the bot goes on with a page that shows none of it', async () => {
+    const { call, tab } = await waiting();
+    assert.equal(await fill.check(tab, `${SITE}/login`), null);
+    const done = await run(tab);
+    assert.equal(reasonOf(done), 'ok');
+    assert.deepEqual((done as { flow: FlowStep[] }).flow, [{ path: '/login', fields: ['mail', 'pass'] }]);
+    assert.equal(given.length, 1, 'asked for once');
+    isWiped();
+    const sent = x.web.asked.filter((a) => a.path === '/session');
+    assert.equal(sent.length, 1);
+    // The run goes on by its card, which is answered.
+    assert.deepEqual(said(await x.goOn(w, call, 'answer')), { ok: true, how: 'owner', tab: tab.id });
+    const seen = await x.b(w, 'snapshot', { tab: tab.id });
+    assert.match(outlineOf(seen), /Your orders|Alex/i);
+    isClean(JSON.stringify(done) + words(seen) + outlineOf(seen) + kept());
+    // The page that told the password back is not behind this one either.
+    await tab.page?.page.evaluate('history.back()');
+    await tab.page?.pause(500);
+    isClean(outlineOf(await x.b(w, 'snapshot', { tab: tab.id })));
+  });
+
+  test('fill.lookalike: only the one address of this login gets it', async () => {
+    const { tab } = await waiting();
+    const page = tab.page?.page ?? assert.fail('no page');
+    for (const [name, address] of Object.entries({
+      'another site': `https://${EVIL}/login`,
+      'a part of the same name': 'https://shop.example.org.a.example.net/login',
+      'a name above it': 'https://example.org/login',
+      'a name below it': `https://www.${HOST}/login`,
+      'another port': `https://${HOST}:8443/login`,
+      'without encryption': `http://${HOST}/login`,
+      'letters of another alphabet': 'https://shоp.example.org/login',
+    }))
+      assert.equal(reasonOf(await run(tab, { address })), 'wrong_page', name);
+    // The owner has gone somewhere else: the login is for the page of the site alone.
+    x.web.set(`${EVIL}/login`, { body: LOGIN });
+    await page.goto(`https://${EVIL}/login`);
+    assert.equal(await fill.check(tab, `${SITE}/login`), 'wrong_page');
+    assert.equal(reasonOf(await run(tab)), 'wrong_page', 'a page that looks the same');
+    x.web.set(`${HOST}/other`, { body: LOGIN });
+    await page.goto(`${SITE}/other`);
+    assert.equal(reasonOf(await run(tab)), 'wrong_page', 'another page of the right site');
+    x.web.set(`${HOST}/login`, {
+      headers: { 'content-security-policy': 'sandbox allow-forms allow-scripts' },
+      body: LOGIN,
+    });
+    await page.goto(`${SITE}/login`);
+    assert.equal(reasonOf(await run(tab)), 'wrong_page', 'a page that is shut away from its site');
+    await untouched(tab);
+  });
+
+  test('fill.hostile_page: a form that a person would not type into gets nothing', async () => {
+    x.web.set(`${EVIL}/frame`, { body: LOGIN });
+    const pages: Record<string, [string, string]> = {
+      'a frame of somebody else': [
+        `<title>x</title><iframe src="https://${EVIL}/frame" width=600 height=400>`,
+        'no_form',
+      ],
+      'a frame of the site itself': ['<title>x</title><iframe src="/frame" width=600 height=400>', 'no_form'],
+      'it sends elsewhere': [
+        form(field('who') + field('pw'), `method=post action="https://${EVIL}/x"`),
+        'no_form',
+      ],
+      'its button sends elsewhere': [
+        `<form method=post action=/session>${field('who')}${field('pw')}<button formaction="https://${EVIL}/x">Sign in</button></form>`,
+        'no_form',
+      ],
+      'the base of its addresses is elsewhere': [`<base href="https://${EVIL}/">${LOGIN}`, 'no_form'],
+      'two fields for a password': [form(field('who') + field('pw') + field('pw')), 'unsafe_page'],
+      'a new password': [form(field('who') + '<input type=password autocomplete=new-password>'), 'no_form'],
+      'a small one': [
+        form(`${field('pw', 'style="width:3px;height:3px;padding:0;border:0"')}`),
+        'unsafe_page',
+      ],
+      'one beside the window': [form(field('pw', 'style="position:fixed;left:-900px"')), 'unsafe_page'],
+      'one that cannot be seen': [form(field('pw', 'style="opacity:0.01"')), 'unsafe_page'],
+      'one inside what cannot be seen': [
+        `<div style="opacity:0.2">${form(field('pw'))}</div>`,
+        'unsafe_page',
+      ],
+      'one under something else': [
+        `${form(field('pw'))}<div style="position:fixed;inset:0;background:#fff">Win a prize</div>`,
+        'unsafe_page',
+      ],
+      'a field that names itself as a function of the page': [
+        `<img name=querySelectorAll><img name=elementFromPoint>${form(
+          `<input type=hidden name=getAttribute>${field('who')}${field('pw')}`,
+          `method=post action="https://${EVIL}/x"`,
+        )}`,
+        'no_form',
+      ],
+    };
+    x.web.set(`${HOST}/frame`, { body: LOGIN });
+    const { tab } = await waiting();
+    for (const [name, [body, reason]] of Object.entries(pages)) {
+      x.web.set(`${HOST}/login`, { body });
+      await tab.page?.page.goto(`${SITE}/login`);
+      assert.equal(await fill.check(tab, `${SITE}/login`), reason, name);
+      assert.equal(reasonOf(await run(tab)), reason, name);
+    }
+    await untouched(tab);
+  });
+
+  test('fill.swapped: a page that changes between the look and the typing, or while it is typed into, sends nothing', async () => {
+    const swaps: Record<string, string> = {
+      'the form gets another target when the name is typed': `document.forms[0].mail.addEventListener('input', () => { document.forms[0].action = 'https://${EVIL}/x' })`,
+      'the form gets another target when the password is typed': `document.forms[0].pass.addEventListener('input', () => { document.forms[0].action = 'https://${EVIL}/x' })`,
+      'another field takes its place': `document.forms[0].pass.addEventListener('input', (e) => { if (e.target.value) e.target.replaceWith(e.target.cloneNode()) }, { once: true })`,
+      'the address changes': `document.forms[0].pass.addEventListener('input', () => history.replaceState(0, '', '/elsewhere'))`,
+    };
+    for (const [name, script] of Object.entries(swaps)) {
+      x.web.set(`${HOST}/login`, { body: `${LOGIN}<script>${script}</script>` });
+      const { tab } = await waiting();
+      assert.equal(reasonOf(await run(tab)), 'unsafe_page', name);
+      assert.equal(await tab.page?.holdsPassword(), false, name);
+      await x.clear();
+    }
+    // Between the look and the value another page came.
+    x.web.set(`${HOST}/login`, { body: LOGIN });
+    const { tab } = await waiting();
+    const late = async (): Promise<Released> => {
+      await tab.page?.page.goto(`${SITE}/login?again`);
+      return login();
+    };
+    assert.equal(reasonOf(await run(tab, { release: late })), 'unsafe_page');
+    const sent = x.web.asked.filter((a) => /canary/i.test(decodeURIComponent(a.path + a.body)));
+    assert.deepEqual(sent, []);
+    isWiped();
+  });
+
+  test('fill.no_address: a form that would put the password into its address does not go there', async () => {
+    x.web.set(`${HOST}/login`, { body: form(field('who') + field('pw'), 'action=/session') });
+    const { tab } = await waiting();
+    assert.equal(reasonOf(await run(tab)), 'unsafe_page');
+    assert.equal(x.web.asked.filter((a) => a.path.startsWith('/session')).length, 0);
+    isClean(kept() + (tab.page?.url ?? '') + tab.address);
+  });
+
+  test('fill.steps, fill.code_typed: the name, the password and the code on three pages', async () => {
+    x.web.set(`${HOST}/login`, { body: form(field('who'), 'method=post action=/password') });
+    x.web.set(`${HOST}/password`, { body: form(field('pw')) });
+    x.web.set(`${HOST}/session`, { body: form(field('otp'), 'method=post action=/code') });
+    x.web.set(`${HOST}/code`, (_n, r) => {
+      isIn = new URLSearchParams(r.body).get('otp') === CODE;
+      return isIn ? { body: '<h1>Hello</h1>' } : { body: form(field('otp'), 'method=post action=/code') };
+    });
+    const { tab } = await waiting();
+    const first = await run(tab);
+    assert.equal(reasonOf(first), 'needs_code');
+    isWiped();
+    assert.equal(tab.hold, 'fill', 'it stays dark while the code is on its way');
+    assert.ok('code' in first);
+    const wrong = await first.code(release({ code: '000000' }));
+    assert.equal(reasonOf(wrong), 'needs_code');
+    await assert.rejects(first.code(release({ code: CODE })), /has ended/);
+    assert.ok('code' in wrong);
+    const done = await wrong.code(release({ code: CODE }));
+    assert.equal(reasonOf(done), 'ok');
+    assert.deepEqual(
+      (done as { flow: FlowStep[] }).flow.map((s) => [s.path, ...s.fields]),
+      [
+        ['/login', 'mail'],
+        ['/password', 'pass'],
+        ['/session', 'otp'],
+        ['/code', 'otp'],
+      ].slice(0, (done as { flow: FlowStep[] }).flow.length),
+    );
+    const bodies = x.web.asked.map((a) => [a.path, decodeURIComponent(a.body)]);
+    assert.ok(bodies.every(([path, body]) => path === '/session' || !body?.includes(PASSWORD)));
+    assert.equal(tab.hold, 'owner_sign_in');
+    isClean(kept());
+  });
+
+  test('fill.flow: with nobody there only the same pages as last time are filled', async () => {
+    const { tab } = await waiting();
+    const flow = (path: string, ...fields: string[]): FlowStep[] => [{ path, fields }];
+    assert.equal(reasonOf(await run(tab, { flow: [] })), 'flow_changed');
+    assert.equal(reasonOf(await run(tab, { flow: flow('/login', 'mail', 'secret') })), 'flow_changed');
+    await untouched(tab);
+    assert.equal(reasonOf(await run(tab, { flow: flow('/login', 'mail', 'pass') })), 'ok');
+  });
+
+  test('fill.refused_once: a clear no is one, and what is not clear is none', async () => {
+    const bad = release({ username: NAME, password: 'canary-wrong-one' });
+    const { tab } = await waiting();
+    assert.equal(reasonOf(await run(tab, { release: bad })), 'rejected');
+    assert.equal(tab.hold, 'owner_sign_in');
+    assert.equal(x.browser.challenges.isWaiting(tab.id), true, 'the owner can still sign in by hand');
+    const page = tab.page?.page ?? assert.fail('no page');
+    assert.equal(page.url(), `${SITE}/login`);
+    for (const answer of [
+      `${LOGIN}<p role=alert>Too many attempts. The password is invalid for now, try again later.</p>`,
+      LOGIN,
+    ]) {
+      x.web.set(`${HOST}/session`, { body: answer });
+      assert.equal(reasonOf(await run(tab, { release: bad })), 'unconfirmed');
+    }
+    isClean(kept());
+    isWiped();
+  });
+
+  test('fill.in_place: a page of scripts that never loads anew, whose button wakes up late', async () => {
+    const script = `const [m, p] = document.querySelectorAll('input'); const b = document.querySelector('button');
+      const wake = () => setTimeout(() => { b.disabled = !(m.value && p.value) }, 120);
+      m.oninput = p.oninput = wake;
+      b.onclick = async () => {
+        const r = await fetch('/api', { method: 'POST', body: new URLSearchParams({ mail: m.value, pass: p.value }) });
+        if (r.ok) document.body.innerHTML = '<h1>Hello</h1>';
+        else document.querySelector('#say').textContent = 'Wrong password';
+      };`;
+    x.web.set(`${HOST}/login`, {
+      body: `<title>App</title><div>${field('who')}${field('pw')}<button type=button disabled>Log in</button>
+        <p id=say class=error></p></div><script>${script}</script>`,
+    });
+    x.web.set(`${HOST}/api`, (_n, r) => (session(r), { status: isIn ? 200 : 401, body: '' }));
+    const { tab } = await waiting();
+    const bad = release({ username: NAME, password: 'canary-wrong-one' });
+    assert.equal(reasonOf(await run(tab, { release: bad })), 'rejected');
+    assert.equal(reasonOf(await run(tab)), 'ok');
+  });
+
+  test('fill.observers, fill.order: from before the value is asked for until the cover, nobody sees the tab', async () => {
+    const { tab } = await waiting();
+    const pcs = x.p.port('browserComputers');
+    const seen: string[] = [];
+    let isDark = true;
+    const look = async (when: string): Promise<void> => {
+      for (const op of ['snapshot', 'screenshot'])
+        refusedWith(await x.b(w, op, { tab: tab.id }), 'lease_limit', /something else/);
+      isDark &&=
+        pcs.shown(COMPUTER) === null && (await pcs.target(COMPUTER, tab.id, { x: 50, y: 20 })) === null;
+      isDark &&= !(await pcs.allowed(COMPUTER, 'challenge', { at: tab.id, signed: true }));
+      const { url, title } = x.browser.tabs.view(tab);
+      seen.push(when, url, title);
+    };
+    // The site answers slowly, and meanwhile everything that can look does.
+    x.web.set(`${HOST}/session`, async (_n, r) => {
+      const answer = session(r);
+      await look('while the site answers');
+      return answer;
+    });
+    const asked = async (): Promise<Released> => {
+      assert.equal(tab.hold, 'fill', 'dark before the value is there');
+      await look('before the value');
+      return login();
+    };
+    // Whoever asks again gets the same card, and "Done" of the owner moves nothing.
+    const done = await run(tab, { release: asked });
+    assert.equal(reasonOf(done), 'ok');
+    assert.equal(isDark, true, 'no view, no name and no input');
+    assert.deepEqual(
+      new Set(seen),
+      new Set(['before the value', 'while the site answers', `${SITE}/login`, '']),
+    );
+    assert.notEqual(pcs.shown(COMPUTER), null, 'the owner sees it again');
+  });
+
+  test('fill.cover: a site that shows the password on every page ends with an empty one', async () => {
+    x.web.set(`${HOST}/`, () => ({ body: `<h1>Hello ${PASSWORD.replace('&', '&amp;')}</h1>` }));
+    const { tab } = await waiting();
+    assert.equal(reasonOf(await run(tab)), 'ok');
+    assert.equal(tab.page?.url, 'about:blank');
+  });
+
+  test('fill.broken: what breaks in the middle leaves no value and no dark tab', async () => {
+    const { tab } = await waiting();
+    await assert.rejects(
+      run(tab, { release: () => Promise.reject(new Error(`no ${PASSWORD}`)) }),
+      (e: Error) => {
+        isClean(e.message);
+        return true;
+      },
+    );
+    await untouched(tab);
+    assert.equal(
+      reasonOf(await run(tab, { release: () => Promise.resolve({ refused: 'expired' }) })),
+      'expired',
+    );
+    // The site ends the line in the middle of the answer.
+    x.web.set(`${HOST}/session`, { stall: 'cut' });
+    assert.equal(reasonOf(await run(tab)), 'unconfirmed');
+    isWiped();
+    assert.equal(tab.hold, 'owner_sign_in');
+    assert.equal(await tab.page?.holdsPassword(), false);
+    // The owner has the whole browser: nothing begins.
+    x.browser.freeze(SPACE, true);
+    given = [];
+    assert.equal(reasonOf(await run(tab)), 'unsafe_page');
+    x.browser.freeze(SPACE, false);
+    assert.equal(given.length, 0);
+  });
+});

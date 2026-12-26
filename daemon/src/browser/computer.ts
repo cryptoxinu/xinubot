@@ -65,6 +65,8 @@ declare module '../host.ts' {
     browserComputers: BrowserComputers;
   }
 }
+/** Code types a login there now: nobody sees it, the owner neither (rule 15 of L18a). */
+const isDark = (o: OpenTab): boolean => o.hold === 'fill';
 const PREFIX = 'cmp_browser_';
 const STARTS_MS = 60_000;
 
@@ -180,7 +182,7 @@ export function browserComputers(p: {
     },
     shown(id, at) {
       const o = pageOf(id, at);
-      const page = o === null ? null : frontOf(o);
+      const page = o === null || isDark(o) ? null : frontOf(o);
       const session = page?.guard.session ?? null;
       if (o === null || page === null || session === null) return null;
       return { tab: o.id, page: page.page, session, origin: page.origin };
@@ -204,7 +206,7 @@ export function browserComputers(p: {
     },
     async allowed(id, scope, { at, point, signed }) {
       const o = pageOf(id, at);
-      if (o?.page == null) return false;
+      if (o?.page == null || isDark(o)) return false;
       if (scope === 'public') return o.as === 'public';
       const isWaiting = browser.challenges.isWaiting(o.id) && o.pin?.why === 'challenge';
       if (!isWaiting || (o.as !== 'public' && !signed)) return false;
@@ -212,7 +214,7 @@ export function browserComputers(p: {
     },
     async target(id, at, point) {
       const o = pageOf(id);
-      if (o === null) return null;
+      if (o === null || isDark(o)) return null;
       const seen = (await frontOf(o)?.targetAt(point ?? null)) ?? null;
       if (seen === null) return null;
       return { ...seen, secret: seen.secret || o.hold !== null, otherTab: o.id !== at };

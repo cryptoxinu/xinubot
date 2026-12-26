@@ -46,6 +46,8 @@ export interface OpenTab {
   hold: HoldReason | null;
   /** Windows that its page opened while it was held: a part of it for the owner, with no name that a bot could give. */
   above: PageView[];
+  /** What was typed to sign in, for as long as that lasts: an address that carries it is not opened. */
+  keepsOut: ((url: URL) => boolean) | null;
   /** Its page was opened anew, and whoever reads it next is told so. */
   reopened: boolean;
   /** What became of the windows that its page opened. `Tabs.windows` tells it, each time what is new. */
@@ -118,7 +120,14 @@ export class Tabs {
     });
     const mine: OpenTab = {
       ...{ ...w, id, page: null, address: '', title: '', pin: null, hold: null, reopened: false },
-      ...{ above: [], opened: [], closed: 0, usedAt: this.#p.clock.now(), queue: Promise.resolve() },
+      ...{
+        above: [],
+        keepsOut: null,
+        opened: [],
+        closed: 0,
+        usedAt: this.#p.clock.now(),
+        queue: Promise.resolve(),
+      },
     };
     this.#all.set(id, mine);
     try {
