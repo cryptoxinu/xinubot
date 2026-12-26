@@ -168,6 +168,28 @@ test('daemon.house_maker: a pause and a key that counts no more stop every tap b
   assert.equal(shelf?.connected, false);
 });
 
+test('daemon.house_maker: of a maker that has not answered for long nobody says that the key is wrong', async (t) => {
+  const { d, id } = await connected(t);
+  const lost = (reason: string): void =>
+    d.store.tx((x) =>
+      x
+        .prepare(
+          "UPDATE accounts SET state = 'needs_sign_in', config = json_set(config, '$.connection.reason', ?) WHERE id = ?",
+        )
+        .run([reason, id]),
+    );
+  lost('server_unreachable');
+  const line = 'LIFX does not answer. I ask it again by myself.';
+  assert.equal(now(d).line, line);
+  const no = await tap(d, named(d, 'Desk lamp').id, 'power', 'off');
+  assert.deepEqual([no.code, no.outcomes[0]?.words], ['house_refused', line]);
+  assert.equal(await d.ask(await d.thread(), 'I have a LIFX lamp'), 'succeeded');
+  const [said] = d.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY n DESC");
+  assert.match(String(said?.['blocks']), /LIFX does not answer\. I ask it again by myself\./);
+  lost('expired');
+  assert.equal(now(d).line, 'Sign in to LIFX again, in Connections.');
+});
+
 test('daemon.house_maker: a daemon that dies while the maker has a tap says the lamp is as it was, and asks for it anew', async (t) => {
   const { d, lifx, asProcess } = await connected(t);
   const { id: part } = named(d, 'Desk lamp');
