@@ -40,6 +40,8 @@ export interface OwnerMessage {
   blocks: MessageBlock[];
   composerRev?: number;
   stops?: string;
+  /** Begins the run that answers it beside the one at work, and says which. */
+  beside?: (messageId: string) => string;
   /** One for each item that a range of the blocks names. */
   chips?: VaultChip[];
 }
@@ -122,6 +124,7 @@ interface Row {
   runId?: string;
   chips?: VaultChip[];
   answeredBy?: AnsweredBy;
+  beside?: true;
 }
 /** What the apps are told of it: nothing, unless there is a line to show. */
 export function shownAnsweredBy(a: AnsweredBy | undefined): Pick<MessageRecord, 'answeredBy'> {
@@ -157,6 +160,7 @@ function insert(o: Open, m: Row): number {
     ...(m.chips === undefined || m.chips.length === 0 ? {} : { chips: m.chips }),
     ...shownAnsweredBy(m.answeredBy),
     ...guestOf(o.db, m),
+    ...(m.beside === undefined ? {} : { beside: m.beside }),
   };
   o.inboxTouched = true;
   return append(o, { type: 'message.created', threadId: m.threadId, payload: { message } }).seq;
@@ -206,6 +210,7 @@ export function acceptOwnerMessage(
     },
     ...{ deviceId: m.deviceId, clientOpId: m.clientOpId },
     ...(m.stops === undefined ? {} : { runId: m.stops }),
+    ...(m.beside === undefined ? {} : { beside: true }),
     ...(m.chips === undefined ? {} : { chips: m.chips }),
   });
   const composer = `unsent:${m.threadId}`;
@@ -213,6 +218,12 @@ export function acceptOwnerMessage(
     putState(o, { key: composer, value: null, deviceId: m.deviceId });
   }
   if (m.stops !== undefined) return { messageId, runId: m.stops, seq };
+  if (m.beside !== undefined) {
+    // Read already, so whoever is at work here, or comes next, does not take it for a word to them.
+    const runId = m.beside(messageId);
+    o.db.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([runId, messageId]);
+    return { messageId, runId, seq };
+  }
   return { messageId, runId: runFor(o, m.threadId), seq };
 }
 

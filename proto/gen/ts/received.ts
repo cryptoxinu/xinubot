@@ -970,6 +970,8 @@ export interface MessageRecord {
   chips?: VaultChip[];
   answeredBy?: AnsweredBy;
   guest?: Slug;
+  asked?: MessageId;
+  beside?: boolean;
   createdAt: Millis;
 }
 
@@ -2504,6 +2506,7 @@ export interface MessageRequest {
   clientOpId: ClientOpId;
   blocks: MessageBlock[];
   composerRev?: number;
+  beside?: boolean;
 }
 
 export interface ViewQuery {
