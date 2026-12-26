@@ -20,12 +20,16 @@ export const UNKNOWN_STORE: StoreAccess = { ref: '', access: 'unknown', version:
 
 /** The stored form of an answer. Anything that is none of ours says nothing. */
 function checked(found: unknown): StoreAccess {
-  const { ref, access, version, readers } = (found ?? {}) as Partial<Record<keyof StoreAccess, unknown>>;
+  const { ref, place, access, version, readers } = (found ?? {}) as Partial<
+    Record<keyof StoreAccess, unknown>
+  >;
   if (typeof ref !== 'string' || typeof version !== 'string' || !ACCESS.includes(access))
     return UNKNOWN_STORE;
   if (readers !== undefined && !isList(readers)) return UNKNOWN_STORE;
+  if (place !== undefined && typeof place !== 'string') return UNKNOWN_STORE;
   return {
     ...{ ref: ref.slice(0, MAX_REF), access: access as StoreAccess['access'], version },
+    ...(place === undefined ? {} : { place }),
     ...(readers === undefined ? {} : { readers: [...readers] }),
   };
 }
