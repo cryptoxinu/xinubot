@@ -944,7 +944,7 @@ test('workflows.checks: what only a Mac can answer has a step on one', () => {
 });
 
 test(
-  'workflows.parts: every test file is in one part, and only what the desk joins takes eight machines',
+  'workflows.parts: every test file is in one part, and what the desk joins takes the most machines',
   { skip: NO_LANE_FILE },
   () => {
     const partsOf = (file: string): unknown =>
@@ -960,7 +960,7 @@ test(
     const lists = [desk, others].map((list) => JSON.parse(list) as string[]);
     assert.deepEqual(
       lists.map((list) => list.length),
-      [8, 4],
+      [10, 8],
     );
     const files = selectTests(ROOT, {});
     for (const list of [...lists, partsOf('ci.yml') as string[]])
