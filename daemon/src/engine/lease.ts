@@ -1,4 +1,4 @@
-import { errorFields } from '../errors.ts';
+import { XinuError, errorFields } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { fault } from './fault.ts';
@@ -662,6 +662,8 @@ export class Workers {
         FAULT: fault('before_leg_commit');
         const result = e.store.tx((t) => {
           const run = fenced(t);
+          if (presentLeg(t, run)?.endedBy === undefined)
+            throw new XinuError('conflict', 'the present leg is not over');
           const why = whyNot(e, t, run, hasAsked(t, run.id));
           if (why !== null) return why;
           fn(t, e.signals.nextLeg(t, run.id));

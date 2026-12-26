@@ -278,11 +278,16 @@ export function endOfHold(e: Engine, t: Tx, was: Run, w: Wait): { by: ResumedBy 
   }
   if (unread.length > 0 || (w.until !== null && w.until <= now))
     return { end: { state: 'out_of_budget', reason: why } };
-  if (why !== w.ref) {
-    t.prepare('UPDATE runs SET wait_ref = ? WHERE id = ?').run([why, run.id]);
-    showHold(e, t, run, why);
-  }
+  if (why !== w.ref) t.prepare('UPDATE runs SET wait_ref = ? WHERE id = ?').run([why, run.id]);
+  if (why !== w.ref || asksTooLittle(e, t, run)) showHold(e, t, run, why);
   return null;
+}
+/** The owner has signed what the card asked for, and now another limit has no room, or the same one still has none. */
+function asksTooLittle(e: Engine, t: Tx, run: Run): boolean {
+  const row = t.prepare(`SELECT body FROM cards WHERE id IN (${HOLDS})`).get([run.id, `["${LONG_WORK}"]`]);
+  const { raise } = row === undefined ? {} : (JSON.parse(String(row['body'])) as NoticeCard);
+  const no = raise === undefined ? null : e.budget.refusal(t, run.id, needed(t, run));
+  return raise !== undefined && no !== null && (no.limit !== raise.limit || no.ceiling >= raise.ceilingMicro);
 }
 
 /** The buttons of that card, in the transaction of the tap. A limit is raised by a signature alone, and never here. */
