@@ -7765,28 +7765,63 @@ Tests: `offer.who`, `offer.names`, `daemon.connect_by_page`.
 **R-608. The owner's own calendar changes without a question, a little at a time.** Adds to R-269 and to L21 rules 7
 to 10.
 
-1. A new event goes without a question when nobody else is in it and the service says that nobody else sees the
-   calendar.
-2. A change or a deletion does so too when it can be taken back, is of one event and not of a whole series, and the owner
-   is there: five in a run and twenty in a day. After that, or in a run that nobody attends, it asks.
+1. The owner's own calendar is one of which the service says that nobody else sees it. A change there goes without a
+   question when nobody else is in the event, it is of one event and not of a whole series, and it can be taken back. A
+   new event is such a change.
+2. How many go so depends on the mode, and new events, changes and deletions count together:
+
+   | Mode | Without a question |
+   |---|---|
+   | "Ask" | Five for one request, with all the helpers that work on it, and twenty in a day of the owner. In a run that nobody attends it asks |
+   | "Full access" that the owner signed | A hundred in a day, attended or not. When the run has read a text from outside, the five and the twenty hold here too |
+
+   They are counted in the transaction that dispatches, so two runs at the same time do not get past them together.
 3. Each of them leaves a notice with "Undo". Undo writes only over what the bot wrote: when the event was changed since,
-   it leaves it and says so. An event with other people has no such button, because they have heard of it.
-4. Whatever others hear of asks: an invitation, a change or a deletion with people in it, a calendar that others see, or
-   one of which the service cannot say. A standing permission for exactly these people covers the next one.
-5. An answer to an invitation is never covered. It asks each time, and is refused while the owner is away.
+   it leaves it and says so. An event with other people has no such button, because they have heard of it. It is offered
+   only where the state before comes back whole; where it does not, the change asks first (`no_way_back`) or has no
+   button. What Undo needs is kept for seven days.
+4. Whatever others hear of or see asks in every mode: an invitation, a change or a deletion with people in it, a calendar
+   that others see, and one of which the service cannot say. "Full access" alone never covers it. A standing permission
+   does: for exactly these people, or for one named calendar. That one names who sees the calendar, and holds only as
+   long as nobody more does. With it an automation may put things into a calendar.
+5. In every mode, and whatever stands, a signature is needed for a whole series, for more than 20 events in one act, for
+   what cannot be brought back, for a room that is booked with it, and when somebody is added to an event that has a text
+   which is hidden from bots.
+6. An answer to an invitation is never covered. It takes a fresh signature each time, and is refused while the owner is
+   away. Where a service takes no condition with the answer, the event is read once more right before it, and the
+   receipt says for which time it was given.
+7. What the owner agrees to is one thing: the event, its calendar, who sees that, its version, its scope and whether it
+   can be undone. All of it is read when the card is made and again right before the act; a difference makes a new card.
+8. Whoever is added to an event gets all of it, so the card shows the whole event as they get it.
+9. Work that unanswered invitations start is limited: three times a day for one sender and ten for all of them. An
+   invitation is an event that anybody can put there.
 
 Tests: `calendar.unasked`, `calendar.undo`, `calendar.floors`, `calendar.standing`, `calendar.audience`,
-`calendar.never_accepts`.
+`calendar.never_accepts`, `calendar.write_once`, `calendar.trigger`.
 
 **R-609. A card of an address book joins two people only when the names agree.** Changes L21 rule 19. One card can list
 the telephone of a household, and joining by it would give one person the messages of another.
 
 1. The same address is the same person.
-2. A card with two addresses joins their rows only when the names can be those of one person. Else the address stays with
+2. A card with two addresses joins their rows only when it has a real name, and when the names of all these rows agree
+   with it and with one another. An address, a number or signs without a letter are no name. Else the address stays with
    whoever has it, and the bot is told who shares it.
 3. Two rows that the owner has called two people are not joined by code, whatever a card says.
+4. Somebody of whom the owner has said who they are, or for whom they chose a voice, gains no address by code. The bot is
+   told that they may be one (`maybeOne`), and one tap of the owner settles it.
+5. Two answers that do not agree, of who somebody is or of their voice, leave neither, and the owner is asked once.
+6. An address that the card has no more is kept as retired: whoever writes from it is known, and no message and no
+   invitation goes there unless the owner says that address. A book that was not read whole retires nothing but what a
+   card that was read no longer has.
+7. Of several addresses of one person, an invitation goes to the only one that was written to within 90 days; else the
+   owner says which.
+8. Only people from an address book of the owner, from their own words, or whom they have written to count as known. A row
+   that a text from outside has made gives nobody an easier way to the owner's mail.
+9. When an address book is forgotten, the addresses that only it had go with it, and the names and addresses in the notes
+   of each join. Whom the owner knew without it stays.
 
-Tests: `people.join`, `people.split`, `people.same_person`.
+Tests: `people.join`, `people.confirmed`, `people.retired`, `people.forgotten`, `people.split`, `people.same_person`,
+`purge.people`, `voice.known`, `voice.retired`.
 
 **R-576. One offer for a service, where the owner is.** Adds to L36 rule 58.
 

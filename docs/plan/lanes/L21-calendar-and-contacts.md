@@ -253,7 +253,7 @@ ports of L06, L08, L12, L13a, L19, L20a and L36a. While it is off both tools ans
 | 27 | **"Same person?"** When an unknown handle bears the name of exactly one known person of the space, `sameName` returns that person and the draft card asks "Same person?". Until the owner taps yes the handle is a first contact with the neutral voice. The tap calls `/merge`; "No" is kept and not asked again for that pair. No bot, tool result or message can answer it. |
 | 28 | Each join, by code or by the owner, calls `onJoined` in the same transaction with the handles the person gained, so that L24 can fill in what was sent to them before. |
 | 30 | **Two rows that he says are one person.** `contacts.same_person` (internal_write; `a`, `b`: entity ids of the run's space) raises a `question` card with the words of rule 27, both names with their handles, and "Yes" and "No", and waits on it (`ToolResult.wait`). Its `resume` joins the rows through the code of `/merge` when the wait ended with the owner's "Yes", and only then; the bot's own words never do. From an `untrusted` context the card names its source. "No" is kept for that pair. So "Anna Lee and A. Lee are the same person" is one sentence and one tap, and no screen has to be found. |
-| 29 | **"Today".** `registerBriefSection('Today', …)` returns the space's events of the local day for the morning card: time, title, people and conflicts, at most 12, and the accounts that could not be read. Code writes it, no model. |
+| 29 | **"Today".** `registerBriefSection('Today', …)` returns the accounts that were asked and the space's events of the local day for the morning card: time, title, people and conflicts, at most 12, and the accounts that could not be read. Code writes it, no model. |
 
 ### From the security reviews
 These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
@@ -262,6 +262,8 @@ differ.
 | # | Rule |
 |---|---|
 | S1 | **"Own" is read from the service (R-269, SEC-295).** Each calendar and each list the connector returns carries `audience`: `own` when the service reports no other member, no delegate and no link, `others` when it reports one, `unknown` when it cannot say. The connector fills it at every listing and reads it again at dispatch; a change between proposal and dispatch stops the write and asks. Shared and unknown are a group of other people for every rule that frees the owner's own things. |
+
+Rules 7, 9, 10 and 19 hold as R-608 and R-609 say them now.
 
 ### Apple's own calendars and contacts (R-520)
 

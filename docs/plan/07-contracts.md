@@ -639,7 +639,7 @@ tool. A message to another person exists only as a draft, and its send is the ac
 | L23 | `draft_message.send` from `apple_messages` | every text until `text_grants` is in force |
 | L37a | `draft_message.send` from `telegram` | every send, always |
 | L13b | `draft_message.send` | a group text, always; a new mail to more than one person; a reply whose recipients differ from its thread's; an unattended send to a handle the owner has never written to, even when it wrote first |
-| L21 | `calendar` | `respond`, and any `create`, `update` or `delete` with attendees |
+| L21 | `calendar` | `respond`, always. `create`, `update` and `delete` with attendees or in a calendar that others see, until a standing permission names them. A whole series, more than 20 events at once, what cannot be brought back, a booked room and a hidden text for somebody new, always (R-608) |
 
 A reply to exactly the known people of its thread follows the mode and the grants.
 
@@ -679,6 +679,9 @@ type Subject =                                                               // 
   | { kind: 'command'; prefix: string[] } | { kind: 'account'; account: string }
   | { kind: 'app'; bundleId: string; nodeId: string }                        // nodeId: 'host' or a device id
   | { kind: 'job'; bot: string; name: string } | { kind: 'packages'; digest: string }   // job: an automation or a system
+  // readers: whoever sees it beside the owner. It fits only while nobody more does (R-608)
+  | { kind: 'calendar'; account: string; calendar: string; name: string;
+      audience: 'only_owner' | 'shared' | 'unknown'; readers: string[] }
   | { kind: 'recipients'; account: string; handles: string[] } | { kind: 'errand'; digest: string }   // the exact set
   // Classes, only for a term of a mandate: at most 200 handles
   | { kind: 'people'; account: string; handles: string[] } | { kind: 'domain'; account: string; domain: string }
@@ -754,7 +757,7 @@ type OwnerBody = { v: 1; expiresAt: number; epoch: number; deviceId: string; non
       report: 'each' | 'brief' | 'weekly' | 'failures'; awayDays: number; notAfter: number });
 // What a term may cover, R-154.
 type Condition = 'automation' | 'package' | 'first_contact' | 'several_people' | 'group' | 'invitation' | 'text'
-  | 'same_text' | 'desktop_commit' | 'bulk_trash' | 'bulk_move' | 'errand' | 'new_bot';
+  | 'same_text' | 'desktop_commit' | 'bulk_trash' | 'bulk_move' | 'errand' | 'new_bot' | 'shared_calendar';
 type Use = { name: string; origin: string; operation: { method: 'GET'; pathPrefix: string };
   credential?: { secret: string; place: string } };    // one line of a sheet's reach
 type MandateSelection = { pendingId: string; sheet: OwnerSigned; terms: SignedAuthority[]; access?: OwnerSigned };
@@ -884,7 +887,7 @@ function registerFloor(tool: string, operation: string, kind: AccountKind | null
   fn: (a: ProposedAction) => readonly Ask[]): void;
 // How a tool's store says who has access to it. A failure and a wait of too long are `unknown`. An `own` effect on a store
 // whose tool registered none is refused by the registry test.
-interface StoreAccess { ref: string; access: 'only_owner' | 'shared' | 'unknown'; version: string }
+interface StoreAccess { ref: string; access: 'only_owner' | 'shared' | 'unknown'; readers?: readonly string[]; version: string }
 function registerStoreAccess(tool: string, fn: (target: JsonObject) => Promise<StoreAccess>): void;
 // Who gets an effect that reaches others, from what the connector knows of the target. Called when it is judged and again
 // at dispatch; any difference supersedes the action and one new card shows it (R-163). Without one, a message is judged by
@@ -1487,7 +1490,7 @@ before and after. Nobody adds them earlier. From the day the slice is merged, th
 | Slice | Kind | Name | Holds |
 |---|---|---|---|
 | L42a | facts | `ActionFacts.reach`, `.keepsEarlier`, `.store` | `own`, `others` or `money`, none meaning `others`; whether the earlier state can be put back; for a store, what its connector read when the action is judged and again just before dispatch: `ref`, `access` (`only_owner`, `shared`, `unknown`) and `version` of the access list (R-269). They count only for the operations in `free-list.ts`, never for `mcp:*` |
-| L42a | types | `Condition`, `SignatureReason` | What a term may cover: `automation`, `package`, `first_contact`, `several_people`, `group`, `invitation`, `text`, `same_text`, `desktop_commit`, `bulk_trash`, `errand`, `new_bot`. What only a signature meets: `always_ask`, `crossing`, `earlier_copy`, `lint_failed_twice`, `permanent_delete`, `other_people` (L13b: a reply that goes to others than its conversation has), `credential_release`, `install`, `more_authority`, `money`, `sensitive` (L14: words for another bot, R-526 and R-543), `unknown` (a rule that failed, or a name nobody knows). `registerFloor` returns every one that applies |
+| L42a | types | `Condition`, `SignatureReason` | What a term may cover: `automation`, `package`, `first_contact`, `several_people`, `group`, `invitation`, `text`, `same_text`, `desktop_commit`, `bulk_trash`, `errand`, `new_bot`, `shared_calendar`. What only a signature meets: `answers_invitation`, `whole_series`, `many_events`, `no_way_back`, `hidden_text`, `books_room` (L21, R-608), `always_ask`, `crossing`, `earlier_copy`, `lint_failed_twice`, `permanent_delete`, `other_people` (L13b: a reply that goes to others than its conversation has), `credential_release`, `install`, `more_authority`, `money`, `sensitive` (L14: words for another bot, R-526 and R-543), `unknown` (a rule that failed, or a name nobody knows). `registerFloor` returns every one that applies |
 | L42a | rule ids | `free.<item>`, `store.shared`, `store.unknown` | `free.<item>`: an answer of step 5 for the operations of R-155 that go to a store. Their effect stays `external_effect`. The other two: the ask of one that would be free, were it known that nobody else can read its place. The card names the place |
 | L42b | facts | `ActionFacts.plain`, `.starts`, `.trashes` | A document that no program runs; `itself` when something starts the file unasked, `later` when somebody has to; how many things go to the Trash or out of their place. With full access an act on own files asks when `keepsEarlier` is not stated or `starts` is `itself` (R-535). The target of a move to the Trash holds `keepsEarlier`, and the act is refused when that is no longer true. `modules()` and `runProgram` take `toTrash`, which has no value of its own |
 | L42b | labels | `Labels.ownFiles` | All text from outside in this context came from folders that the owner opened, or from a command in the workspace without network. It counts for acts on files in those folders and for nothing else (R-535) |

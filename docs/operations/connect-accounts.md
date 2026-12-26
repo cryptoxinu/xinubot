@@ -67,6 +67,18 @@ work account and gives you a text to send. A private account needs nobody.
 
 There is no password to copy. If the page offers a client secret, you do not need one.
 
+## Who sees a calendar
+
+Bots change your own calendar without asking for each event, and ask when others see it. They go by what your provider
+says of it, and three things are good to know:
+
+- A calendar that you have published as a link counts as shared where the provider tells of the link. Not every provider
+  does: iCloud, and Microsoft for some links, may not. End such links in the calendar's own settings, or leave that
+  calendar out when you connect the account.
+- In a calendar of a firm everybody there usually sees when you are busy. So it counts as shared, and bots ask until you
+  allow that calendar on a card. The card says who sees it.
+- When somebody more gets to see the calendar later, that permission ends and you are asked again.
+
 ## iCloud and other calendars and address books
 
 No registration is needed here. You make a password that only Xinu Bot uses, and you can end it at any time. Calendars
@@ -78,7 +90,8 @@ password is good for both, and for your iCloud mail.
 3. In the app enter your mail address at Apple and that password. Never enter the password of your Apple account.
 
 At another provider look for "app password" in its settings. If the app then asks for the server, your provider's help
-names it under CalDAV or CardDAV. A server inside your own home network cannot be reached.
+names it under CalDAV or CardDAV. Enter the very name of the server: Xinu Bot does not take your password along when a
+server sends it to another name. A server inside your own home network cannot be reached.
 
 What is different from Google and Microsoft:
 
