@@ -159,6 +159,19 @@ import Testing
     }
   }
 
+  /// On a screen with one pixel to a point, wherever the line comes to lie.
+  @Test(arguments: [0, 0.5]) func aHairlineIsThereOnAPlainScreen(offset: CGFloat) throws {
+    let line = Hairline().frame(width: 8).padding(.top, 4 + offset).padding(.bottom, 4 - offset)
+    let image = try #require(
+      picture(
+        line.background(Color.white).environment(\.colorScheme, .light)
+          .environment(\.displayScale, 1)))
+    let bytes = try #require(image.dataProvider?.data as Data?)
+    // All that is darker than the ground, from top to bottom.
+    let ink = (0..<image.height).reduce(0) { $0 + 255 - Int(bytes[$1 * image.bytesPerRow + 16]) }
+    #expect(ink > 20, "a whole line of the tint is 27 darker than white")
+  }
+
   /// A page has no ground of its own, so a part of it can be bare and is drawn all the same.
   @Test(arguments: [2_000.4, 4_099.8, 5_000]) func aLongPageWithABareEndIsLookedAt(height: CGFloat)
   {

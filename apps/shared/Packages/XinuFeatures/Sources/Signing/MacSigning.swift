@@ -62,7 +62,7 @@ private struct MacSigningFoot: View {
 
   var body: some View {
     VStack(spacing: Space.tight) {
-      SigningNotes(model: model, toEnd: toEnd)
+      SigningNotes(model: model, toEnd: nil)
       HStack(alignment: .bottom, spacing: Space.page) {
         if case .refused = model.content {
           Spacer(minLength: 0)
@@ -98,20 +98,38 @@ private struct MacSigningFoot: View {
     }
   }
 
+  /// Until everything is read, the way to the end stands where the wider choices come. On a line of its own it would take
+  /// that line from the facts, and hide the end of some that fit.
   @ViewBuilder private var further: some View {
-    if let approval = model.approval, model.choice == .once {
+    if !model.wasReadToTheEnd, let hint = model.hint {
+      VStack(alignment: .leading, spacing: 0) {
+        QuietAction(to: Text(hint), id: "signing.scroll", action: toEnd)
+          .frame(minHeight: Size.target)
+        refusals
+      }
+      .frame(minHeight: Size.pillLarge)
+    } else if let approval = model.approval, model.choice == .once {
       VStack(alignment: .leading, spacing: 0) {
         StandingChoices(model: model, approval: approval, height: Size.target, turn: turn)
-        if approval.choices.contains(.never) {
-          WordButton("Never allow this", .danger, id: "signing.never") {
-            Task { await model.never() }
-          }
-          .frame(minHeight: Size.target).disabled(!isLive)
-        }
+        refusals
       }
       // One choice stands on the line of the pill; several stand above each other from the foot up.
       .frame(minHeight: Size.pillLarge)
       .disabled(model.isSigning)
+    } else {
+      refusals
+    }
+  }
+
+  /// To say no nobody has to read to the end.
+  @ViewBuilder private var refusals: some View {
+    if let approval = model.approval {
+      if model.choice == .once, approval.choices.contains(.never) {
+        WordButton("Never allow this", .danger, id: "signing.never") {
+          Task { await model.never() }
+        }
+        .frame(minHeight: Size.target).disabled(!isLive || model.isSigning)
+      }
     } else if model.change != nil {
       word("Drop", .danger, id: "signing.drop") { Task { await model.decline() } }
         .disabled(model.isSigning)

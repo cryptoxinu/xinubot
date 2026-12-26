@@ -188,10 +188,18 @@ public struct TileRow: View {
   }
 }
 
+/// Takes half a point, and is drawn as thick as one pixel at least: on a plain screen half a pixel is a whole one or none,
+/// and every second line of a list would be gone.
 public struct Hairline: View {
+  @Environment(\.displayScale) private var displayScale
+
   public init() {}
   public var body: some View {
-    Rectangle().fill(Tint.hairline).frame(height: Size.line).accessibilityHidden(true)
+    Color.clear.frame(height: Size.line)
+      .overlay(alignment: .top) {
+        Rectangle().fill(Tint.hairline).frame(height: max(Size.line, 1 / max(displayScale, 1)))
+      }
+      .accessibilityHidden(true)
   }
 }
 

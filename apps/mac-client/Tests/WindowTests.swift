@@ -202,6 +202,21 @@ final class TestWindow {
     }
   }
 
+  /// The words that send the reader to the end take no room from the facts, or they would hide an end that fits.
+  @Test func whatFitsIsNotAskedToBeScrolled() async throws {
+    defer { TextSize.shared.show(1) }
+    let app = try await TestWindow()
+    TextSize.shared.show(2)
+    app.desk.open("mara")
+    try await app.settle()
+    let before = app.all(NSScrollView.self)
+    app.desk.signFirst()
+    try await app.settle(.milliseconds(900))
+    let sheet = try #require(app.all(NSScrollView.self).first { !before.contains($0) })
+    let facts = try #require(sheet.documentView).frame.height
+    #expect(facts > 200 && facts <= sheet.frame.height + 1, "\(facts) in \(sheet.frame.height)")
+  }
+
   /// With very large letters the computer covers the talk, and its steps still stand below its picture.
   @Test func theStepsStandBelowTheScreen() async throws {
     defer { TextSize.shared.show(1) }

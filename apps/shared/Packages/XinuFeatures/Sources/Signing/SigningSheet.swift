@@ -388,10 +388,10 @@ struct SigningFoot: View {
   }
 }
 
-/// Why the last try failed, or why the pill is grey.
+/// Why the last try failed, or why the pill is grey. Without `toEnd` the way to the end stands elsewhere.
 struct SigningNotes: View {
   let model: SigningModel
-  let toEnd: () -> Void
+  let toEnd: (() -> Void)?
 
   var body: some View {
     if let problem = model.problem {
@@ -402,7 +402,7 @@ struct SigningNotes: View {
       if model.wasReadToTheEnd {
         Text(hint).font(Letters.small).foregroundStyle(Tint.text2)
           .multilineTextAlignment(.center)
-      } else {
+      } else if let toEnd {
         QuietAction(to: Text(hint), id: "signing.scroll", action: toEnd)
       }
     }

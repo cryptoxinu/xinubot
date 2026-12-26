@@ -77,23 +77,34 @@ extension View {
     if Compat.isPhone {
       self
     } else {
-      focusShape(.rect(cornerRadius: Corner.tile).inset(by: -Space.xs))
-        .contentShape(.interaction, BesideRows())
-        .focusable()
-        .onKeyPress(characters: .letters, phases: .down) { press in
-          guard press.modifiers.isSubset(of: [.shift, .capsLock]),
-            let index = press.characters.first.flatMap(ChoiceRow.index), index < count
-          else { return .ignored }
-          pick(index)
-          return .handled
-        }
+      modifier(PickedByLetters(count: count, pick: pick))
     }
   }
 }
 
-/// The rows fill their list, so what can be clicked beside them is the edge of the card.
-private struct BesideRows: Shape {
-  func path(in rect: CGRect) -> Path { Path(rect.insetBy(dx: -Space.l, dy: 0)) }
+private struct PickedByLetters: ViewModifier {
+  let count: Int
+  let pick: (Int) -> Void
+  @FocusState private var hasKeyboard: Bool
+
+  func body(content: Content) -> some View {
+    content
+      // The rows fill their list, so what can be clicked beside them is the edge of the card.
+      .background {
+        Color.clear.contentShape(.rect).onTapGesture { hasKeyboard = true }
+          .padding(.horizontal, -Space.l).accessibilityHidden(true)
+      }
+      .focusShape(.rect(cornerRadius: Corner.tile).inset(by: -Space.xs))
+      .focusable(interactions: .edit)
+      .focused($hasKeyboard)
+      .onKeyPress(characters: .letters, phases: .down) { press in
+        guard press.modifiers.isSubset(of: [.shift, .capsLock]),
+          let index = press.characters.first.flatMap(ChoiceRow.index), index < count
+        else { return .ignored }
+        pick(index)
+        return .handled
+      }
+  }
 }
 
 struct KeyCap: View {
