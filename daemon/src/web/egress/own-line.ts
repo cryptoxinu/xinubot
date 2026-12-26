@@ -11,8 +11,8 @@ export const [FIRST_OWN, LAST_OWN] = [20_000, 49_151];
 /** On this computer a connection stands at once, or not at all. */
 export const TRY_MS = 1_000;
 const TRIES = 4;
-/** The number is taken, or nothing came of it. Another one can work. */
-const AGAIN = new Set(['EADDRINUSE', 'ETIMEDOUT']);
+/** The number is taken, or a connection from it to the same place ended just now, or nothing came of it. Another can work. */
+const AGAIN = new Set(['EADDRINUSE', 'EADDRNOTAVAIL', 'ETIMEDOUT']);
 
 /** What touches the network and the time. Tests put their own in its place. */
 interface LineParts {
@@ -63,7 +63,11 @@ export async function ownLine(
   }
 }
 
-function stands(o: TcpNetConnectOpts & { host: string }, p: LineParts): Promise<Socket> {
+/** One try. It fails with `ETIMEDOUT` when nothing came of it in time. */
+export function stands(
+  o: TcpNetConnectOpts & { host: string },
+  p: Pick<LineParts, 'open' | 'clock'> = real,
+): Promise<Socket> {
   const { promise, resolve, reject } = Promise.withResolvers<Socket>();
   const s = p.open(o);
   // It stays on, since an end after this function has nobody else to hear of it.

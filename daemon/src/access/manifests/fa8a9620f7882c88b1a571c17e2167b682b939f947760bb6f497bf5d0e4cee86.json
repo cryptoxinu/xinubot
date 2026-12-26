@@ -128,6 +128,15 @@
       "lane": "L05"
     },
     {
+      "rowId": "tools.wishes",
+      "kind": "operation",
+      "tool": "wish",
+      "operation": "list",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L87"
+    },
+    {
       "rowId": "files.read",
       "kind": "operation",
       "tool": "files",
@@ -425,6 +434,42 @@
       "lane": "L20a"
     },
     {
+      "rowId": "find.search",
+      "kind": "operation",
+      "tool": "find_file",
+      "operation": "search",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L47a"
+    },
+    {
+      "rowId": "find.hand_over",
+      "kind": "operation",
+      "tool": "find_file",
+      "operation": "hand_over",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L47a"
+    },
+    {
+      "rowId": "mail.label",
+      "kind": "operation",
+      "tool": "mail",
+      "operation": "label",
+      "reach": "own",
+      "effect": "external_effect",
+      "lane": "L20b"
+    },
+    {
+      "rowId": "mail.archive",
+      "kind": "operation",
+      "tool": "mail",
+      "operation": "archive",
+      "reach": "own",
+      "effect": "external_effect",
+      "lane": "L20b"
+    },
+    {
       "rowId": "skills.load",
       "kind": "operation",
       "tool": "skill",
@@ -695,49 +740,22 @@
       "lane": "L24"
     },
     {
-      "rowId": "errands.open",
+      "rowId": "trackers.link",
       "kind": "operation",
-      "tool": "errand",
-      "operation": "open",
-      "reach": "own",
-      "effect": "read",
-      "lane": "L46a"
-    },
-    {
-      "rowId": "errands.plan",
-      "kind": "operation",
-      "tool": "errand",
-      "operation": "plan",
+      "tool": "tracker",
+      "operation": "link",
       "reach": "own",
       "effect": "internal_write",
-      "lane": "L46a"
+      "lane": "L94"
     },
     {
-      "rowId": "errands.ask",
+      "rowId": "trackers.unlink",
       "kind": "operation",
-      "tool": "errand",
-      "operation": "ask",
+      "tool": "tracker",
+      "operation": "unlink",
       "reach": "own",
       "effect": "internal_write",
-      "lane": "L46a"
-    },
-    {
-      "rowId": "errands.status",
-      "kind": "operation",
-      "tool": "errand",
-      "operation": "status",
-      "reach": "own",
-      "effect": "read",
-      "lane": "L46a"
-    },
-    {
-      "rowId": "errands.close",
-      "kind": "operation",
-      "tool": "errand",
-      "operation": "close",
-      "reach": "own",
-      "effect": "internal_write",
-      "lane": "L46a"
+      "lane": "L94"
     },
     {
       "rowId": "house.find",
@@ -940,22 +958,6 @@
     {
       "what": "sign_in.sign_in",
       "rule": "R-154"
-    },
-    {
-      "what": "errand.fill",
-      "rule": "R-616"
-    },
-    {
-      "what": "errand.operate",
-      "rule": "R-616"
-    },
-    {
-      "what": "errand.step",
-      "rule": "R-616"
-    },
-    {
-      "what": "errand.submit",
-      "rule": "R-616"
     },
     {
       "what": "outside_text",

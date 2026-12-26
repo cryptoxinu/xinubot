@@ -19,14 +19,14 @@ export function whereaboutsIn(db: Pick<SqlDriver, 'prepare'>, files: readonly st
   const onCard = db.prepare(
     `SELECT c.thread_id, c.created_at, t.title, json_extract(c.body, '$.name') AS name
      FROM cards c JOIN threads t ON t.id = c.thread_id
-     WHERE c.kind = 'file' AND json_extract(c.body, '$.blob') = ? ORDER BY c.created_at DESC LIMIT 1`,
+     WHERE c.kind = 'file' AND json_extract(c.body, '$.blob') = ? ORDER BY c.rowid DESC LIMIT 1`,
   );
   const said = db.prepare(
     `SELECT m.thread_id, m.created_at, t.title,
        (SELECT json_extract(b.value, '$.name') FROM json_each(m.blocks) b
         WHERE json_extract(b.value, '$.blob') = ?1) AS name
      FROM messages m JOIN threads t ON t.id = m.thread_id
-     WHERE instr(m.blocks, ?1) > 0 ORDER BY m.created_at DESC LIMIT 1`,
+     WHERE instr(m.blocks, ?1) > 0 ORDER BY m.n DESC LIMIT 1`,
   );
   return files.map((sha256) => {
     const about = row.get([sha256]);

@@ -40,7 +40,7 @@ const CAME: Readonly<Record<string, string>> = {
     AND NOT EXISTS (SELECT 1 FROM json_each(h.labels, '$.privateSources') s, json_each(?1) a
       WHERE substr(s.value, 1, length(a.value)) = a.value)))`,
   ...{ telegram_messages: of('account_id'), cursors: of('account_id'), contacts_sent: of('account_id') },
-  drafts: of('account_id'),
+  ...{ drafts: of('account_id'), watches: of('account_id') },
   // A sheet that waits, the addresses that an automation was given, and what set one off.
   ...{ mandate_drafts: NAMES, automations: NAMES, occurrences: NAMES },
   // Its lines and what it proves go with the form.
@@ -48,7 +48,7 @@ const CAME: Readonly<Record<string, string>> = {
   // The answer to the yes or no of the owner holds the whole suggestion.
   client_ops: `(${of('account_id')} OR x.response ->> '$.proposal.id' IN (
     SELECT p.id FROM proposals p WHERE p.source ->> 'runId' IN ${READ}))`,
-  ...{ doc_files: NAMES, doc_edits: NAMES },
+  ...{ doc_files: NAMES, doc_edits: NAMES, find_picks: NAMES },
   // An answer that described a picture can say what the same run has read there.
   picture_refs: `(${NAMES} OR x.run_id IN ${READ})`,
   wiki_sources: `(${of('account_id')} OR ${NAMES})`,

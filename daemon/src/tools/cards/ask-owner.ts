@@ -27,14 +27,14 @@ export function askOwnerTool(o: { store: () => Store; tasks?: () => QuestionPort
     t
       .prepare(
         `SELECT id, state, body FROM cards WHERE run_id = ? AND thread_id = ? AND kind = 'question'
-         ORDER BY id DESC LIMIT 1`,
+         AND created_by = 'bot' ORDER BY rowid DESC LIMIT 1`,
       )
       .get([ctx.runId, ctx.threadId]);
 
   return {
     name: 'ask_owner',
     description:
-      'Ask the owner one question and wait. `missing` names what you would have needed. An answer approves nothing.',
+      'Ask the owner one question and wait. `missing` names what you needed. An answer approves nothing.',
     load: 'always',
     operations: {
       ask: {
@@ -124,7 +124,8 @@ export function closeQuestions(t: Tx): void {
   const left = t
     .prepare(
       `SELECT c.id FROM cards c JOIN runs r ON r.id = c.run_id
-       WHERE c.kind = 'question' AND c.state = 'open' AND r.ended_at IS NOT NULL`,
+       WHERE (c.kind = 'question' OR c.kind = 'files' AND c.body ->> 'waits' = 1)
+         AND c.state = 'open' AND r.ended_at IS NOT NULL`,
     )
     .all();
   for (const { id } of left) t.updateCard(String(id), { state: 'superseded' });

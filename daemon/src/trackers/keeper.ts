@@ -32,12 +32,24 @@ export interface KeptList {
   every: Values;
   /** The words of the owner in the messages that this run answers. */
   words: string;
+  /** What the owner has chosen in this run on the card of a question. Null: it was not asked. */
+  answered: (prompt: string) => string | null;
+}
+/** Thrown out of `list`: the file can be read in two ways, and only the owner knows which one is right. */
+export class AskFirst extends Error {
+  readonly prompt: string;
+  readonly options: readonly string[];
+  constructor(prompt: string, options: readonly string[]) {
+    super('the owner has to be asked first');
+    this.prompt = prompt;
+    this.options = options;
+  }
 }
 export interface ReadList extends List {
   /** Columns that went into no field. */
   unmapped: string[];
-  /** Rows of other trackers of this part that the same file gives. */
-  also: { collection: string; list: List }[];
+  /** Rows of other trackers of this part that the same file gives. `gone`: keys of rows that it does not have any more. */
+  also: { collection: string; list: List; gone?: Values[] }[];
   /** What was read, in one sentence for the owner. */
   says: string;
 }
@@ -50,6 +62,12 @@ export interface Keeper {
   isOlder(now: Values, next: Values): boolean;
   /** What has to be said with a row, because it is old. */
   age(r: Reader, data: Values): string | null;
+  /** What has to be said with a row, because it may count something for the second time. */
+  doubt(data: Values): string | null;
+  /** The fields whose amounts make a sum over the rows. A price for one piece makes none. */
+  adds(slug: string): readonly string[];
+  /** The row for whoever adds up without asking `doubt`: what may be there twice has no amount, and says so. */
+  counted(data: Values): Values;
   /** What the columns of an exported file can be called. */
   names(slug: string): string[];
   /** The rows of such a file. Throws `invalid_argument` with the check that it fails: then nothing of it is written. */

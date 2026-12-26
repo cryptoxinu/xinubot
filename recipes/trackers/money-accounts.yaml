@@ -12,8 +12,9 @@ when:
   - girokonto
 about: >-
   Money the owner has. Write what the owner says and nothing you worked out: each figure and name has to stand in their
-  own message, with its currency. Leave out institution or name when they do not say it, and source always. as_of only
-  when they name a day. A file they export goes in with fill.
+  own message, with its currency. Leave out institution or name when they do not say it, and source and dates always. as_of only
+  when they name a day. A file they export goes in with fill. Never add up balances yourself: each query has sums made
+  by code.
 kept_by: money
 fields:
   - { name: institution, type: text }
@@ -22,6 +23,8 @@ fields:
   - { name: balance, type: money }
   - { name: as_of, type: date }
   - { name: source, type: select, options: [owner, file, connection] }
+  # How the files of this bank write a day. Code keeps it, or the owner by hand.
+  - { name: dates, type: select, options: [day_first, month_first] }
 key: [institution, name]
 writers: [primary]
 private: true

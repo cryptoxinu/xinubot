@@ -1,17 +1,30 @@
 import { type Socket as UdpSocket, createSocket } from 'node:dgram';
 import { Socket, connect } from 'node:net';
 import type { Duplex } from 'node:stream';
+import { systemClock } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
-import type { Datagram, DatagramSocket, LocalDialer, LocalStream } from '../ports.ts';
-import { type Home, LOOPBACK, isOfHome, readAddress } from './address.ts';
+import type { Clock } from '../../ports.ts';
+import type { Datagram, DatagramSocket, IsGiven, LocalStream, MatterDialer } from '../ports.ts';
+import { type Home, LOOPBACK, isBehindHome, isOfHome, readAddress } from './address.ts';
 import { JOIN, LEAVE, senderOf } from './hub.ts';
 
 const isPort = (n: number): boolean => Number.isInteger(n) && n >= 1 && n <= 65_535;
 
-/** One line for each refusal, without the address: that it was refused is ours to know, where it lay is not. */
-function check(home: Home, log: Logger, how: 'stream' | 'datagram', address: string, port: number): void {
-  if (isOfHome(address, home) && isPort(port)) return;
+/**
+ * One line for each refusal, without the address: that it was refused is ours to know, where it lay is not. `given` is there
+ * for a socket of the Matter driver.
+ */
+function check(
+  home: Home,
+  log: Logger,
+  how: 'stream' | 'datagram',
+  { address, port }: { address: string; port: number },
+  beyond?: { given: IsGiven | undefined; now: number },
+): void {
+  const isBeyond = (): boolean =>
+    beyond?.given !== undefined && isBehindHome(address, home, beyond.now) && beyond.given(address, port);
+  if (isPort(port) && (isOfHome(address, home) || isBeyond())) return;
   const read = readAddress(address);
   log.info('house.dial_refused', { how, form: read === null ? 'no_address' : `ipv${read.family}` });
   throw new XinuError('house_refused', 'this address is not in the home');
@@ -109,12 +122,44 @@ const emptyGroup = (): DatagramSocket => ({
   close: () => Promise.resolve(),
 });
 
+/** Another home for a simulated house: its addresses, and for each device that has one the address here behind it. */
+export interface Played {
+  home(): Home;
+  behind: ReadonlyMap<string, string>;
+}
+
 /**
  * The dialer of the simulated house: this machine and nothing else. `hub` is the port of its relay, which stands for the
- * two groups, so nothing is ever sent to a group of a real network.
+ * two groups, so nothing is ever sent to a group of a real network. With `plays` an address is judged as in that home, and
+ * what is let through still goes to this machine alone.
  */
-export function loopbackDialer({ log, hub }: { log: Logger; hub: number }): LocalDialer {
-  const home = LOOPBACK;
+export function loopbackDialer({
+  log,
+  hub,
+  clock = systemClock,
+  plays = { home: () => LOOPBACK, behind: new Map() },
+}: {
+  log: Logger;
+  hub: number;
+  clock?: Pick<Clock, 'elapsed'>;
+  plays?: Played;
+}): MatterDialer {
+  /** Where here it goes. */
+  function here(
+    how: 'stream' | 'datagram',
+    to: { address: string; port: number },
+    given?: IsGiven,
+  ): { address: string; port: number } {
+    check(plays.home(), log, how, to, { given, now: clock.elapsed() });
+    const at = { address: plays.behind.get(to.address) ?? to.address, port: to.port };
+    check(LOOPBACK, log, how, at);
+    return at;
+  }
+  /** The address by which that home knows who has spoken. */
+  const there = (d: Datagram): Datagram => {
+    const [address] = [...plays.behind].find(([, at]) => at === d.address) ?? [d.address];
+    return { ...d, address };
+  };
 
   async function group(name: 'mdns' | 'ssdp'): Promise<DatagramSocket> {
     const socket = createSocket('udp4');
@@ -127,11 +172,7 @@ export function loopbackDialer({ log, hub }: { log: Logger; hub: number }): Loca
     });
     return new CheckedSocket({
       ...{ socket, family: 4 },
-      to(to) {
-        if (to === undefined) return relay;
-        check(home, log, 'datagram', to.address, to.port);
-        return to;
-      },
+      to: (to) => (to === undefined ? relay : here('datagram', to)),
       read(d) {
         if (d.port !== hub) return d;
         const from = senderOf(d.data);
@@ -144,8 +185,7 @@ export function loopbackDialer({ log, hub }: { log: Logger; hub: number }): Loca
   return {
     connect(address, port, { signal }): Promise<LocalStream> {
       return new Promise((resolve, reject) => {
-        check(home, log, 'stream', address, port);
-        const stream = connect({ host: address, port, signal });
+        const stream = connect({ host: here('stream', { address, port }).address, port, signal });
         stream.once('error', reject);
         stream.once('connect', () => {
           stream.off('error', reject);
@@ -153,21 +193,21 @@ export function loopbackDialer({ log, hub }: { log: Logger; hub: number }): Loca
         });
       });
     },
-    async udp(to, { family = 4, port = 0 } = {}) {
+    async udp(to, { family = 4, port = 0, given } = {}) {
       if (to !== 'home') return family === 6 ? emptyGroup() : group(to);
       const socket = createSocket(family === 4 ? { type: 'udp4' } : { type: 'udp6', ipv6Only: true });
       await ready(socket, () => bound(socket, port, family === 4 ? '127.0.0.1' : '::1'));
       return new CheckedSocket({
         ...{ socket, family },
-        to(address) {
-          const given = address ?? { address: '', port: 0 };
-          const wrong = readAddress(given.address)?.family !== family;
-          check(home, log, 'datagram', wrong ? '' : given.address, given.port);
-          return given;
+        to(to = { address: '', port: 0 }) {
+          const isRight = readAddress(to.address)?.family === family;
+          return here('datagram', isRight ? to : { address: '', port: to.port }, given);
         },
+        read: there,
       });
     },
     own: () => ['127.0.0.1', '::1'],
+    interface: () => plays.home().interface,
   };
 }
 

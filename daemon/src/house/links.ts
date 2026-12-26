@@ -1,4 +1,3 @@
-import { createInterface } from 'node:readline';
 import {
   type FromHouse,
   type HouseEvent,
@@ -11,6 +10,7 @@ import { withDeadline } from '../clock.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
+import { linesOf } from './lines.ts';
 import type { Channel } from './ports.ts';
 
 /** What `xinu-house` answered when it could not do a thing. The words for the owner are made from `why`. */
@@ -39,8 +39,7 @@ export class HouseClient {
   }) {
     this.#channel = o.channel;
     this.#clock = o.clock;
-    const lines = createInterface({ input: o.channel.stream, crlfDelay: Infinity });
-    lines.on('line', (line) => {
+    linesOf(o.channel.stream, (line) => {
       if (this.#hasEnded) return;
       let m: FromHouse;
       try {
@@ -52,7 +51,6 @@ export class HouseClient {
       if ('event' in m) o.onEvent(m);
       else this.#answered(m);
     });
-    o.channel.stream.on('error', () => undefined);
     o.channel.onEnd(() => {
       if (this.#hasEnded) return;
       this.end();

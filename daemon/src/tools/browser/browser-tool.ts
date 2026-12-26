@@ -25,6 +25,7 @@ import { NeverBegun, requireGoing } from '../limits.ts';
 import type { PathGuard } from '../paths/guard.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
 import { ACTION, REF, actIn } from './act-args.ts';
+import { NEEDS_CHROME, NO_SITES } from './not-yet.ts';
 import { answerOf, mayEndUnclear, notDone, risksOf, shownAct, signedClass, targetOf } from './payload.ts';
 
 export const BROWSER_TOOL = 'browser';
@@ -114,7 +115,7 @@ export function browserTool(p: BrowserToolParts): Tool {
         .prepare(
           `SELECT json_extract(b.value, '$.name') AS name FROM messages m, json_each(m.blocks) b
            WHERE m.thread_id = ? AND m.blocks LIKE '%"attachment"%' AND json_extract(b.value, '$.blob') = ?
-           ORDER BY m.created_at DESC LIMIT 1`,
+           ORDER BY m.n DESC LIMIT 1`,
         )
         .get([ctx.threadId, digest]);
       return typeof came?.['name'] === 'string' ? came['name'] : digest.slice(0, 12);
@@ -381,7 +382,7 @@ export function browserTool(p: BrowserToolParts): Tool {
   return {
     name: BROWSER_TOOL,
     description:
-      "For what web_fetch cannot read, and to act on sites. Act by the `ref`s of the outline. `account` opens a site as the owner; go on there by links. Cite `source`. The last press of an order or signature is the owner's.",
+      "For what web_fetch cannot read, and to act on sites by the `ref`s of the outline. `account` opens a site as the owner; go on there by links. Cite `source`. The last press of an order or signature is the owner's.",
     load: 'always',
     operations: {
       open: {
@@ -417,6 +418,24 @@ export function browserTool(p: BrowserToolParts): Tool {
       close: {
         schema: object({ tab: id }, ['tab']),
         ...{ effect: 'read', labels: { readsPrivate: false, returnsUntrusted: false } },
+      },
+    },
+    notYet: {
+      ...{ sites: NO_SITES, chrome: NEEDS_CHROME },
+      kind: {
+        kind: 'not_allowed',
+        what: 'The browser takes in documents, pictures and data, and no programs or files of other kinds.',
+        nearest: 'The owner can download the file and attach it.',
+      },
+      size: {
+        kind: 'not_allowed',
+        what: 'The browser takes in files of up to 100 MB, and 500 MB in one task.',
+        nearest: 'The owner can download the file and put it into an opened folder.',
+      },
+      password_box: {
+        kind: 'needs_you',
+        what: 'This site asks for a name and a password in a box that the browser here does not show.',
+        nearest: 'The owner can open the site and paste the part that matters into the chat.',
       },
     },
     summary: (op, args) =>

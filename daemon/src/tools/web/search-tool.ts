@@ -97,7 +97,7 @@ export function searchTool(p: SearchParts): Tool {
   return {
     name: SEARCH_TOOL,
     description:
-      'Search the web or X. Cite a source by its ref, as [s1]. With `account`, tells how to search that account.',
+      'Search the web or X. Cite by ref, as [s1]. With `account`, tells how to search that account.',
     load: 'always',
     operations: {
       search: {
@@ -118,6 +118,18 @@ export function searchTool(p: SearchParts): Tool {
           since: day,
           until: day,
         }),
+      },
+    },
+    notYet: {
+      web: {
+        kind: 'no_route',
+        what: 'Every way to search the web was tried, and none works now.',
+        nearest: 'Xinu Bot reads a page whose address you send.',
+      },
+      x: {
+        kind: 'no_route',
+        what: 'Every way to search X was tried, and none works now.',
+        nearest: 'Paste the posts that matter into the chat.',
       },
     },
     summary: (op) => (op === 'x_search' ? 'Searching X' : 'Searching the web'),
@@ -191,12 +203,20 @@ export function searchTool(p: SearchParts): Tool {
       });
       const result = webResult({ ...(await shown(p.citations, ctx.runId, answer, isX)), ...notes });
       const { account } = answer;
-      if (account === undefined) return result;
-      const labels = { ...FROM_WEB, private: true, privateSources: [`account:${account}`] };
-      return { ...result, labels };
+      return {
+        ...result,
+        ...(isWayless(answer) ? { noRoute: kind } : {}),
+        ...(account === undefined
+          ? {}
+          : { labels: { ...FROM_WEB, private: true, privateSources: [`account:${account}`] } }),
+      };
     },
   };
 }
+
+/** Nobody could be asked, or nobody answered. One that found nothing has answered. */
+const isWayless = ({ answeredBy, tries }: Answer): boolean =>
+  answeredBy === null && !tries.some((t) => t.outcome === 'empty');
 
 interface Leaving {
   sent: string;

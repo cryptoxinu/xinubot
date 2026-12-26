@@ -1,52 +1,38 @@
 import { sha256Hex } from '@xinu/proto/signing';
-import {
-  type Decimal,
-  ZERO,
-  add,
-  compare,
-  format,
-  magnitude,
-  negate,
-  scaled,
-} from '../../documents/decimal.ts';
-import { type WholeCell, type WholeTable, plainName } from '../../documents/query/whole.ts';
+import { type Decimal, add, magnitude, negate } from '../../documents/decimal.ts';
+import { type WholeCell, plainName } from '../../documents/query/whole.ts';
 import { signOf } from '../../documents/totals.ts';
-import { XinuError } from '../../errors.ts';
 import type { ListRow } from '../../trackers/fill.ts';
 import type { KeptList, ReadList } from '../../trackers/keeper.ts';
 import { refuse } from '../../trackers/schema.ts';
-import { type FieldDef, type Values, textOf } from '../../trackers/types.ts';
-import { checked, digitsOf, folded, isDay, shown } from '../../trackers/values.ts';
+import { type FieldDef, type Values, isEmpty, textOf } from '../../trackers/types.ts';
+import { checked, digitsOf, folded, isDay, sameKey, shown } from '../../trackers/values.ts';
 import {
   type Amount,
   type Figure,
   type Mark,
+  type Order,
   currencyIn,
-  dayIn,
-  dayOfText,
   figureIn,
   markOf,
   minorOf,
   textIn,
 } from './cells.ts';
+import { badCell, fails } from './checks.ts';
+import { FileDays, keptAs, orderKept } from './dates.ts';
+import { type Facts, type Line, factOf, factsIn } from './facts.ts';
 import headers from './headers.json' with { type: 'json' };
+import { type HeldLine, heldIn, lotsNow } from './lots.ts';
 import { SaidWords } from './said.ts';
-import { ACCOUNTS, HOLDINGS, TRANSACTIONS } from './trackers.ts';
+import { asJoined } from './same.ts';
+import { Sum } from './sums.ts';
+import { ACCOUNTS, HOLDINGS, LOTS, TRANSACTIONS } from './trackers.ts';
 import { only, rowMeant } from './which-row.ts';
 
 /** What a column of an export can be called, the best name first (R-507, rule 29). A reviewed list; nothing adds to it. */
 const HEADERS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = headers;
-const FACTS = headers.facts;
-type Fact = keyof typeof FACTS;
 
 export const columnNames = (slug: string): string[] => Object.values(HEADERS[slug] ?? {}).flat();
-
-/** A check that the file fails. Nothing of it is written then. */
-const fails = (check: string, message: string): never => {
-  throw new XinuError('invalid_argument', `nothing was written: ${message}`, { reason: 'check', check });
-};
-const badCell = (what: string, line: number): never =>
-  fails('cell', `${what} in line ${line} of the file cannot be read in one way`);
 
 /** Which column holds what. The bot's word comes first, then the names. */
 function columnsBy(l: KeptList): { at: ReadonlyMap<string, number>; unmapped: string[] } {
@@ -76,111 +62,33 @@ function columnsBy(l: KeptList): { at: ReadonlyMap<string, number>; unmapped: st
   return { at, unmapped: l.table.columns.filter((_, i) => !out.has(i)) };
 }
 
-interface Facts {
-  account?: string;
-  as_of?: string;
-  currency?: string;
-  total?: Figure;
-  opening?: Figure;
-  closing?: Figure & { line: number };
-}
-type Line = WholeTable['rows'][number];
-
-const factOf = (label: string): Fact | undefined => {
-  const name = plainName(label);
-  return (Object.keys(FACTS) as Fact[]).find((k) => FACTS[k].some((n) => plainName(n) === name));
-};
-const AS_OF = /^(?:.{0,40}\s)?(?:as of|as at|stand|per|au|al)\s+(.{6,30})$/iu;
-
-/** What an export says above and below its table: whose it is, of which day, and what it adds up to. */
-function factsIn(lines: readonly Line[], mark: Mark | null): Facts {
-  const found: Facts = {};
-  const best: Partial<Record<Fact, number>> = {};
-  const put = (label: string, cell: WholeCell | undefined, line: number): void => {
-    const fact = factOf(label);
-    if (fact === undefined || cell === undefined) return;
-    // `Account name` says more than the number in the line below it.
-    const rank = FACTS[fact].findIndex((n) => plainName(n) === plainName(label));
-    if (rank >= (best[fact] ?? Infinity)) return;
-    const [text, day, figure, currency] = [textIn(cell), dayIn(cell), figureIn(cell, mark), currencyIn(cell)];
-    // The names of the columns of another table stand beside each other as a word and its value do.
-    if (fact === 'account' && text !== '' && factOf(text) === undefined) found.account = text;
-    else if (fact === 'as_of' && day !== null && day !== 'bad') found.as_of = day;
-    else if (fact === 'currency' && currency !== undefined) found.currency = currency;
-    else if ((fact === 'total' || fact === 'opening') && figure !== null && figure !== 'bad')
-      found[fact] = figure;
-    else if (fact === 'closing' && figure !== null && figure !== 'bad') found.closing = { ...figure, line };
-    else return;
-    best[fact] = rank;
-  };
-  for (const { line, cells } of lines) {
-    const full = cells.filter((c) => textIn(c) !== '');
-    full.forEach((c, i) => {
-      const text = textIn(c);
-      const [, label, rest] = /^([^:]{2,40}):\s*(\S.*)$/u.exec(text) ?? [];
-      if (label !== undefined && rest !== undefined)
-        put(label, { value: rest, shown: rest, status: 'ok' }, line);
-      else put(text, full[i + 1], line);
-      const day = dayOfText(AS_OF.exec(text)?.[1] ?? '');
-      if (day !== null) found.as_of ??= day;
-    });
-  }
-  return found;
-}
-
-/** Amounts by their currency. The empty one: nobody says what it counts. */
-type Sums = Map<string, Decimal>;
-const plus = (sums: Sums, { size, currency = '' }: Figure): void => {
-  sums.set(currency, add(sums.get(currency) ?? ZERO, size));
-};
-/** Adds up what a file adds up itself, as it goes. */
-class Sum {
-  readonly all: Sums = new Map();
-  #since: Sums = new Map();
-  /** What was rounded in each line may differ from the sum by half of the last digit for each. */
-  readonly #isRounded: boolean;
-  #lines = 0;
-  constructor(isRounded: boolean) {
-    this.#isRounded = isRounded;
-  }
-  add(f: Figure): void {
-    plus(this.all, f);
-    plus(this.#since, f);
-    this.#lines++;
-  }
-  /** Null: it holds several currencies, so nobody can say. */
-  isRight(stated: Figure): boolean | null {
-    const sums = [this.all, this.#since];
-    const fits = sums.some((s) => {
-      const [only] = s.values();
-      const own = s.size === 1 ? only : s.get(stated.currency ?? '');
-      return own !== undefined && this.#isSame(own, stated);
-    });
-    return fits ? true : this.all.size > 1 ? null : false;
-  }
-  /** Whether it is the sum of the whole file. */
-  isWhole(stated: Figure): boolean {
-    const [own] = this.all.values();
-    return this.all.size === 1 && own !== undefined && this.#isSame(own, stated);
-  }
-  /** Behind a total the next part begins. */
-  next(): void {
-    this.#since = new Map();
-  }
-  #isSame(own: Decimal, { size, currency }: Figure): boolean {
-    const off = magnitude(add(own, negate(size)));
-    const places = digitsOf(currency ?? [...this.all.keys()].find((k) => k !== '') ?? 'EUR');
-    const room = this.#isRounded ? scaled({ c: BigInt(this.#lines) * 5n, e: 0 }, places + 1) : ZERO;
-    return compare(off, room) <= 0;
-  }
-}
-
 const MINUS = new Set(['d', 'dr', 'debit', 's', 'soll', 'débit', 'cargo', '-']);
 const PLUS = new Set(['c', 'cr', 'credit', 'h', 'haben', 'crédit', 'abono', '+']);
+
+/** What stands in the place of a day in the line for several lots. */
+const SEVERAL = /^(?:various|multiple|several|mixed|n\/a|verschiedene|mehrere|divers|varios)$/iu;
+/** The roles whose cells are days. */
+const DAYS = ['date', 'as_of', 'bought'];
+
+/** What is known before the file is read. */
+interface Known {
+  /** The rows of the tracker that the file goes into. */
+  there: readonly Values[];
+  accounts: readonly Values[];
+  lots: readonly Values[];
+}
+export interface ImportParts extends Known {
+  today: string;
+  /** The zone of the owner. */
+  zone: string;
+  /** The tracker of accounts has the field for how a bank writes a day. */
+  keepsDays: boolean;
+}
 
 /** One export on its way into the rows of a tracker. */
 class Import {
   readonly #l: KeptList;
+  readonly #o: ImportParts;
   readonly #today: string;
   readonly #at: ReadonlyMap<string, number>;
   readonly #unmapped: string[];
@@ -188,13 +96,20 @@ class Import {
   readonly #mark: Mark | null;
   /** The one currency that the figures of the file name anywhere, also in the name of a column. */
   readonly #only: string | undefined;
+  /** All that its figures name. */
+  readonly #named: ReadonlySet<string>;
   #facts: Facts = {};
+  #days: FileDays;
+  /** The day that the file says it is of. */
+  #asOf: string | null = null;
   #left = 0;
   /** Why nobody can say whether the total of the file is right. */
   #unchecked = '';
 
-  constructor(l: KeptList, today: string) {
+  constructor(l: KeptList, o: ImportParts) {
+    const { today } = o;
     this.#l = l;
+    this.#o = o;
     this.#today = today;
     const { at, unmapped } = columnsBy(l);
     this.#at = at;
@@ -211,10 +126,43 @@ class Import {
       }),
     );
     this.#only = named.size === 1 ? [...named][0] : undefined;
+    this.#named = named;
+    this.#days = this.#daysOf();
   }
 
-  read(there: readonly Values[], accounts: readonly Values[]): ReadList {
+  /** How the days of this file are read. Whatever is a day anywhere in it helps to find out. */
+  #daysOf(): FileDays {
+    const { rows, columns } = this.#l.table;
+    const own = new Set(DAYS.flatMap((role) => this.#at.get(role) ?? []));
+    const isDay = ({ value, shown: text }: WholeCell, i: number): boolean =>
+      own.has(i) || (typeof value === 'object' && value !== null && 'date' in value && text.includes('/'));
+    const { account = textOf(this.#every['account']), day, currency } = this.#facts;
+    const role = this.#l.collection.slug === ACCOUNTS ? 'name' : 'account';
+    const names = new Set(rows.map((x) => textIn(this.#cell(x, role)) || account).filter((n) => n !== ''));
+    const currencies = [...rows.map((x) => currencyIn(this.#cell(x, 'currency'))), currency, ...this.#named];
+    return new FileDays({
+      texts: [
+        ...rows.flatMap((x) => x.cells.filter(isDay).map((c) => c.shown)),
+        ...(day === undefined ? [] : [typeof day === 'string' ? day : textIn(day)]),
+      ],
+      today: this.#today,
+      kept: keptFor(names, this.#o.accounts),
+      place: {
+        zone: this.#o.zone,
+        columns: columns.map(plainName),
+        currencies: new Set([
+          ...currencies.flatMap((c) => c ?? []),
+          ...(this.#every['currency'] === undefined ? [] : [textOf(this.#every['currency'])]),
+        ]),
+      },
+      account: names.size === 1 ? ([...names][0] ?? '').slice(0, MOST_NAME) : '',
+      answered: this.#l.answered,
+    });
+  }
+
+  read(): ReadList {
     const { slug } = this.#l.collection;
+    const known = this.#o;
     const lines = this.#l.table.rows;
     // A line under the records that says what the file adds up to belongs to what stands around them.
     const isFact = (x: Line): boolean => {
@@ -223,14 +171,18 @@ class Import {
       return facts.some((f) => f === 'opening' || f === 'closing');
     };
     this.#facts = factsIn([...(this.#l.table.around ?? []), ...lines.filter(isFact)], this.#mark);
+    this.#days = this.#daysOf();
+    const { day } = this.#facts;
+    const asOf = day === undefined ? null : typeof day === 'string' ? this.#days.of(day) : this.#days.in(day);
+    this.#asOf = asOf === 'bad' ? null : asOf;
     const own = lines.filter((x) => !isFact(x));
     switch (slug) {
       case HOLDINGS:
-        return this.#holdings(own, there);
+        return this.#holdings(own, known);
       case TRANSACTIONS:
-        return this.#payments(own, accounts);
+        return this.#payments(own, known);
       default:
-        return this.#accounts(own, there);
+        return this.#accounts(own, known.there);
     }
   }
 
@@ -282,9 +234,9 @@ class Import {
         );
   }
   #day(x: Line): string {
-    const own = dayIn(this.#cell(x, 'as_of'));
+    const own = this.#days.in(this.#cell(x, 'as_of'));
     if (own === 'bad') return badCell('the day', x.line);
-    const day = own ?? this.#facts.as_of ?? textOf(this.#every['as_of']);
+    const day = own ?? this.#asOf ?? textOf(this.#every['as_of']);
     if (day === '')
       return fails(
         'as_of',
@@ -308,7 +260,10 @@ class Import {
     if (rows.length === 0) fails('empty', 'the file holds no line that can be a row');
     const why = this.#unchecked;
     const open = why === '' ? '' : ` Its total could not be checked, as ${why}.`;
-    return { rows, leftOut: this.#left, unmapped: this.#unmapped, also, says: `${says}.${open}` };
+    return {
+      ...{ rows, leftOut: this.#left, unmapped: this.#unmapped, also },
+      says: `${says}.${open}${this.#days.says}`,
+    };
   }
   #total(sum: Sum, stated: readonly Figure[]): string {
     const whole = stated.find((f) => sum.isWhole(f));
@@ -319,41 +274,49 @@ class Import {
       : `, ${inWords({ minor, currency })} as the file says`;
   }
 
-  #holdings(lines: readonly Line[], there: readonly Values[]): ReadList {
+  /** The day on which a lot was bought. A line for all of the lots has none, or says that there are several. */
+  #bought(x: Line): string | null {
+    const cell = this.#cell(x, 'bought');
+    if (SEVERAL.test(textIn(cell))) return null;
+    const day = this.#days.in(cell);
+    return day === 'bad' ? badCell('the day it was bought', x.line) : day;
+  }
+  #held(x: Line, instrument: string, quantity: Decimal): HeldLine {
+    const cost = this.#figure(x, 'cost');
+    const price = cost === null ? null : this.#price(cost, x.line);
+    return {
+      ...{ line: x.line, account: this.#account(x), instrument, quantity, cost: price },
+      ...{ worth: this.#figure(x, 'value'), emptied: cost !== null && price === null ? 1 : 0 },
+      ...{ bought: this.#bought(x), lot: textIn(this.#cell(x, 'lot')), as_of: this.#day(x) },
+    };
+  }
+
+  #holdings(lines: readonly Line[], known: Known): ReadList {
     this.#need('instrument');
     this.#need('quantity');
     const [value, stated]: [Sum, Figure[]] = [new Sum(true), []];
-    const rows: ListRow[] = [];
-    for (const x of lines) {
+    const found: { x: Line; one: HeldLine | 'total' | null }[] = lines.map((x) => {
       const instrument = textIn(this.#cell(x, 'instrument'));
-      const [quantity, cost, worth] = [
-        figureIn(this.#cell(x, 'quantity'), this.#mark),
-        this.#figure(x, 'cost'),
-        this.#figure(x, 'value'),
-      ];
-      if (instrument === '' || this.#isTotal(x, ['instrument'])) {
-        if (worth !== null) {
-          this.#check(value, worth, `the total in line ${x.line}`);
-          stated.push(worth);
-          value.next();
-        }
+      if (instrument === '' || this.#isTotal(x, ['instrument'])) return { x, one: 'total' };
+      const quantity = figureIn(this.#cell(x, 'quantity'), this.#mark);
+      if (quantity === 'bad') return badCell('the quantity', x.line);
+      return { x, one: quantity === null ? null : this.#held(x, instrument, quantity.size) };
+    });
+    const { held, uncounted, alike } = heldIn(
+      found.flatMap(({ one }) => (one === null || one === 'total' ? [] : [one])),
+    );
+    for (const { x, one } of found) {
+      const worth = this.#figure(x, 'value');
+      if (one === 'total') {
+        if (worth === null) continue;
+        this.#check(value, worth, `the total in line ${x.line}`);
+        stated.push(worth);
+        value.next();
         continue;
       }
-      if (worth !== null) value.add(worth);
-      if (quantity === 'bad') badCell('the quantity', x.line);
-      if (quantity === null || quantity === 'bad') {
-        // Money that lies in the account is no holding, and counts in its total.
-        this.#left++;
-        continue;
-      }
-      const n = Number(format(quantity.size));
-      const key = { account: this.#account(x), instrument };
-      const price = cost === null ? null : this.#price(cost, x.line);
-      rows.push({
-        ...{ line: x.line, key },
-        values: { quantity: n, ...(price === null ? {} : { cost: { ...price } }), as_of: this.#day(x) },
-        emptied: cost !== null && price === null ? 1 : 0,
-      });
+      // Money that lies in the account is no holding, and counts in its total.
+      if (one === null) this.#left++;
+      if (worth !== null && (one === null || !uncounted.has(one))) value.add(worth);
     }
     const { total } = this.#facts;
     if (total !== undefined && value.all.size === 0) this.#unchecked = 'no column says what each is worth';
@@ -361,9 +324,40 @@ class Import {
       this.#check(value, total, 'the total that the file states');
       stated.push(total);
     }
-    requireApart(rows, ['account', 'instrument']);
-    const says = `${some(rows.length, 'holding')} from ${placesOf(rows, 'account')}${this.#total(value, stated)}`;
-    return this.#done(meantBy(rows, there, ['account', 'instrument']), [], says);
+    const isProved = this.#unchecked === '' && stated.some((f) => value.isWhole(f));
+    if (alike !== null && !isProved)
+      fails(
+        'twice',
+        `lines ${alike[0].line} and ${alike[1].line} of the file say the same, and no total of the file tells whether both count`,
+      );
+    const rows = held.map((h) => h.row);
+    const lots = lotsNow(held, { holdings: known.there, lots: known.lots });
+    const split = held.reduce((n, h) => n + h.lots.length, 0);
+    const also: ReadList['also'] =
+      lots.rows.length + lots.gone.length === 0
+        ? []
+        : [{ collection: LOTS, list: { rows: lots.rows, leftOut: 0 }, gone: lots.gone }];
+    const says = `${some(rows.length, 'holding')} from ${placesOf(rows, 'account')}${split === 0 ? '' : `, with ${some(split, 'lot')}`}${this.#total(value, stated)}`;
+    return this.#done(
+      meantBy(rows, known.there, ['account', 'instrument']),
+      [...also, ...this.#keepsDays(rows, known.accounts)],
+      says,
+    );
+  }
+
+  /** How this bank writes a day is kept with its accounts, so that nobody is asked twice. */
+  #keepsDays(rows: readonly ListRow[], accounts: readonly Values[]): ReadList['also'] {
+    const names = [...new Set(rows.map((r) => textOf(r.key['account'])))].filter((n) => n !== '');
+    const dates = this.#dates();
+    if (Object.keys(dates).length === 0 || names.length === 0) return [];
+    const own = names.map((name): ListRow => ({ line: 1, key: { name }, values: dates, emptied: 0 }));
+    return [
+      { collection: ACCOUNTS, list: { leftOut: 0, rows: meantBy(own, accounts, ['institution', 'name']) } },
+    ];
+  }
+  #dates(): Values {
+    const { news } = this.#days;
+    return news === null || !this.#o.keepsDays ? {} : { dates: keptAs(news) };
   }
 
   #accounts(lines: readonly Line[], there: readonly Values[]): ReadList {
@@ -397,7 +391,9 @@ class Import {
     }
     requireApart(rows, ['institution', 'name']);
     const says = `${some(rows.length, 'account')} from the file${this.#total(sum, stated)}`;
-    return this.#done(meantBy(rows, there, ['institution', 'name']), [], says);
+    const dates = this.#dates();
+    const own = rows.map((x) => ({ ...x, values: { ...x.values, ...dates } }));
+    return this.#done(meantBy(own, there, ['institution', 'name']), [], says);
   }
 
   /** Paid is less than zero, however the bank writes it. Null: the line has no amount. */
@@ -417,14 +413,14 @@ class Import {
     return isThere(credit) ? { ...credit, size: magnitude(credit.size) } : (credit ?? debit);
   }
 
-  #payments(lines: readonly Line[], accounts: readonly Values[]): ReadList {
+  #payments(lines: readonly Line[], { there, accounts }: Known): ReadList {
     this.#need('date');
     this.#need('amount', 'debit', 'credit');
     const sums = { amount: new Sum(false), debit: new Sum(false), credit: new Sum(false) };
     const parts = ['amount', 'debit', 'credit'] as const;
     const found: { line: number; ref: string; key: Values; values: Values }[] = [];
     for (const x of lines) {
-      const day = dayIn(this.#cell(x, 'date'));
+      const day = this.#days.in(this.#cell(x, 'date'));
       if ((day === null || day === 'bad') && this.#isTotal(x, ['text', 'date'])) {
         for (const part of parts) {
           const stated = this.#figure(x, part);
@@ -453,7 +449,8 @@ class Import {
         },
       });
     }
-    const { opening, closing, total, as_of } = this.#facts;
+    const { opening, closing, total } = this.#facts;
+    const as_of = this.#asOf;
     if (total !== undefined)
       this.#check(
         this.#at.has('amount') ? sums.amount : netOf(found),
@@ -470,7 +467,7 @@ class Import {
       days[0] === days.at(-1) ? `of ${days[0] ?? ''}` : `from ${days[0] ?? ''} to ${days.at(-1) ?? ''}`;
     const names = new Set(rows.map((r) => textOf(r.key['account'])));
     const [name] = names;
-    const isDated = closing !== undefined && as_of !== undefined && as_of <= this.#today && names.size === 1;
+    const isDated = closing !== undefined && as_of !== null && as_of <= this.#today && names.size === 1;
     const currency = closing?.currency ?? this.#facts.currency ?? onlyCurrency(rows);
     const end =
       isDated && currency !== undefined
@@ -478,7 +475,7 @@ class Import {
         : null;
     const also: ReadList['also'] =
       end === null || closing === undefined || name === undefined
-        ? []
+        ? this.#keepsDays(rows, accounts)
         : [
             {
               collection: ACCOUNTS,
@@ -489,7 +486,7 @@ class Import {
                     {
                       line: closing.line,
                       key: { name },
-                      values: { balance: { ...end }, as_of: as_of ?? null },
+                      values: { balance: { ...end }, as_of, ...this.#dates() },
                       emptied: 0,
                     },
                   ],
@@ -501,17 +498,24 @@ class Import {
           ];
     const says = `${some(rows.length, 'payment')} of ${placesOf(rows, 'account')}, ${span}`;
     return this.#done(
-      rows,
+      asJoined(rows, there),
       also,
       end === null ? says : `${says}, ${inWords(end)} at the end as the file says`,
     );
   }
 }
 
-export const readExport = (
-  l: KeptList,
-  o: { today: string; there: readonly Values[]; accounts: readonly Values[] },
-): ReadList => new Import(l, o.today).read(o.there, o.accounts);
+export const readExport = (l: KeptList, o: ImportParts): ReadList => new Import(l, o).read();
+
+/** What the owner once said, or a file once showed, of how the bank of these accounts writes a day. */
+function keptFor(names: ReadonlySet<string>, accounts: readonly Values[]): Order | null {
+  const own = accounts.filter((a) => [...names].some((n) => sameKey(n, a['name'])));
+  const banks = own.map((a) => a['institution']).filter((b) => !isEmpty(b));
+  const ofBank = accounts.filter((a) => own.includes(a) || banks.some((b) => sameKey(b, a['institution'])));
+  const said = new Set(ofBank.flatMap((a) => orderKept(textOf(a['dates'])) ?? []));
+  const [one = null] = said;
+  return said.size === 1 ? one : null;
+}
 
 /** What the bot says of every line stands in the words of the owner. A day may be `today` there, so code only knows that it has come. */
 function saidOfAll(l: KeptList, today: string): Values {

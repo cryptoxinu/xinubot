@@ -44,12 +44,16 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['recall_log', 'tasks', 'automations', 'occurrences', 'deliveries', 'system_jobs', 'attention_log'],
   // Without it what the owner wants less of would ring again after a restore.
   'attention_rates',
-  ...['mandates', 'mandate_drafts', 'periods', 'held_firings'],
+  ...['watches', 'mandates', 'mandate_drafts', 'periods', 'held_firings'],
   // Which sentences have taught something: without it a restore would teach or ask them again.
   ...['taught', 'task_runs'],
   // Without them a form that was sent would be a new one after a restore, and could go twice.
   ...['errands', 'errand_lines', 'errand_releases'],
+  // How far long work has come, and what was asked for that is not built.
+  ...['run_legs', 'wishes'],
   ...['collections', 'records', 'record_history', 'accounts', 'telegram_messages', 'folders', 'cursors'],
+  // Without the lines of the last step a restore would take what was changed here for what the sheet says.
+  ...['sheet_links', 'sheet_base'],
   // Without it what a bot saved out of the web would pass for the owner's own after a restore.
   'outside_files',
   ...['model_choices', 'model_changes', 'model_bounds', 'views', 'view_revs', 'view_state'],
@@ -57,6 +61,7 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['house_seen', 'house_state', 'house_log', 'house_days'],
   // The entries for the search among `chunks` carry the id of their file, so the two stay together.
   'doc_files',
+  'find_picks',
   // What was read of a picture, which code judges again for secrets after a restore, and how often a run has sent it.
   ...['blob_notes', 'picture_refs', 'picture_reads'],
   // The envelopes go as they are: neither a set nor its test can open one.
@@ -98,7 +103,7 @@ export const PATHS: Readonly<Record<string, PathUse>> = {
   // way-back signs the account out (its row's generation is bumped and it needs signing in again), and a purge takes it
   // with the account. So after any of the three the owner signs in again, as with `profiles/` (LN-39, L86).
   'claude/logins/<account>/': { out: 'plan sign-ins; the owner signs in again' },
-  'runtimes/': { out: 'installed again' },
+  'runtimes/': { out: 'installed again, and the owner signs in again to what has its sign-in there' },
   'vm/': { out: 'installed again' },
   'run/': { out: 'belongs to a running process' },
   'previous/': { out: 'the release before this one' },

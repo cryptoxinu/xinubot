@@ -461,6 +461,7 @@ private struct TimelineRowView: View {
         ThreadCard(card: card, model: model, bot: bot, stage: stage)
           .frame(maxWidth: Compat.isPhone ? nil : Size.macCard, alignment: .leading)
       }
+    case .work(let work): LongWorkRow(work: work, model: model)
     case .pictures(let cards):
       TalkSide(isOwner: false) {
         PictureStrip(files: cards.compactMap(Self.file), stage: stage)
@@ -498,9 +499,11 @@ private struct ThreadCard: View {
 }
 
 /// A card counts as seen after a second on the screen, or when the Mac can be told of it again.
-private struct Seen: ViewModifier {
+struct Seen: ViewModifier {
   let cards: [CardRecord]
   let model: ThreadModel
+  /// It has the screen for itself and can be longer than that, so no part of it is asked for.
+  var isWhole = false
   @State private var isVisible = false
   @Environment(\.scenePhase) private var scenePhase
 
@@ -516,6 +519,6 @@ private struct Seen: ViewModifier {
   }
 
   private var isInFront: Bool {
-    isVisible && scenePhase == .active && model.workspace.link.isLive
+    (isWhole || isVisible) && scenePhase == .active && model.workspace.link.isLive
   }
 }

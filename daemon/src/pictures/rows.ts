@@ -409,7 +409,7 @@ function nameIn(r: Reader, blob: string, threadId: string): string {
   const row = r
     .prepare(
       `SELECT b.value ->> 'name' AS name FROM messages m, json_each(m.blocks) b
-       WHERE m.thread_id = ? AND instr(m.blocks, ?) > 0 AND b.value ->> 'blob' = ? ORDER BY m.id DESC LIMIT 1`,
+       WHERE m.thread_id = ? AND instr(m.blocks, ?) > 0 AND b.value ->> 'blob' = ? ORDER BY m.n DESC LIMIT 1`,
     )
     .get([threadId, blob, blob]);
   return typeof row?.['name'] === 'string' ? row['name'] : '';

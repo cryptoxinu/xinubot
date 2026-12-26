@@ -312,6 +312,7 @@ export class Tab {
           throw new XinuError(
             'unsupported',
             'this site asks for a name and a password in a box of the browser',
+            { notYet: 'password_box' },
           );
         // The proxy asked for the credential and nobody answered.
         const lostWay = /ERR_(?:PROXY_AUTH|INVALID_AUTH|UNEXPECTED_PROXY|TUNNEL_CONNECTION|PROXY_CONN)/;
@@ -708,7 +709,7 @@ export class Tab {
     if (a.kind === 'hover' || a.kind === 'scroll') return;
     if (!(await target.isEnabled({ timeout: left() }))) throw new XinuError('tool_failed', NOT_USABLE);
     if (a.kind === 'select' && raw?.tag !== 'select')
-      throw new XinuError('unsupported', 'this is no list of the page: click it, then click a choice');
+      throw new XinuError('invalid_argument', 'this is no list of the page: click it, then click a choice');
     if (a.kind === 'type') {
       if (raw?.isSecret === true)
         throw new XinuError(
@@ -1309,7 +1310,10 @@ function openFailure(why: string): XinuError {
     );
   if (/Timeout|ERR_TIMED_OUT/.test(why)) return new XinuError('timeout', 'the page did not open in time');
   if (/Download is starting|ERR_ABORTED/.test(why))
-    return new XinuError('unsupported', 'this address is a file and no page: read or download it instead');
+    return new XinuError(
+      'invalid_argument',
+      'this address is a file and no page: read or download it instead',
+    );
   if (/ERR_TUNNEL_CONNECTION_FAILED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION|ERR_EMPTY/.test(why))
     return new XinuError(
       'tool_failed',

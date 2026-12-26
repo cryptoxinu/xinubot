@@ -122,6 +122,12 @@
       "maxLength": 30,
       "examples": ["ern_01JZ0000000000000000000000"]
     },
+    "WishId": {
+      "type": "string",
+      "pattern": "^wsh_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["wsh_01JZ0000000000000000000000"]
+    },
     "RecordId": {
       "type": "string",
       "pattern": "^rec_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -193,6 +199,12 @@
       "pattern": "^dce_[0-9A-HJKMNP-TV-Z]{26}$",
       "maxLength": 30,
       "examples": ["dce_01JZ0000000000000000000000"]
+    },
+    "FindId": {
+      "type": "string",
+      "pattern": "^fpk_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["fpk_01JZ0000000000000000000000"]
     },
     "RoomId": {
       "type": "string",

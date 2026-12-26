@@ -192,7 +192,7 @@ export function shellTool(p: ShellParts): Tool {
 
   return {
     name: 'shell',
-    description: `Run a bash command (with ${interpreters(p.developer)}). It reads and writes your workspace, reads \`folders\` named by id, and has no network.`,
+    description: `Run a bash command (with ${interpreters(p.developer)}). It writes in your workspace, reads \`folders\` named by id, and has no network.`,
     load: 'always',
     // It can hold a secret that no pattern knows. What the owner approved on a card still says it, and the note of the work
     // names what ran in the words of the model.
@@ -221,7 +221,14 @@ export function shellTool(p: ShellParts): Tool {
     notYet: {
       container: {
         kind: 'not_built',
-        what: 'Xinu Bot cannot run commands in a container yet; they run in the workspace only.',
+        what: 'Xinu Bot cannot run commands in a container yet.',
+        nearest: 'They run in the workspace.',
+        lane: 'L31',
+      },
+      strangers: {
+        kind: 'not_built',
+        what: 'Xinu Bot does not run the code of others on this Mac before it has containers.',
+        nearest: 'It reads that code and writes what is needed itself.',
         lane: 'L31',
       },
     },

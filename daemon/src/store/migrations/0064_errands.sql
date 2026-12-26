@@ -76,7 +76,7 @@ CREATE TABLE errand_releases (
 ) STRICT;
 CREATE UNIQUE INDEX errand_releases_by_action ON errand_releases (action_id) WHERE action_id IS NOT NULL;
 
--- The card `errand`. See 0010 for how the table is made anew, and 0011, 0016, 0031 and 0034 for what else it has.
+-- The card `errand`. See 0010 for how the table is made anew, and 0011, 0016, 0031, 0034 and 0057 for what else it has.
 CREATE TABLE cards_next (
   id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'crd_*' AND length(id) = 30),
   thread_id TEXT NOT NULL REFERENCES threads,
@@ -84,7 +84,7 @@ CREATE TABLE cards_next (
   kind TEXT NOT NULL CHECK (kind IN (
     'text', 'question', 'draft', 'approval', 'file', 'progress', 'table', 'trip', 'digest', 'challenge',
     'sign_in', 'proposal', 'grant_renewal', 'notice', 'model_picker', 'view', 'house', 'mandate', 'reminder',
-    'errand')),
+    'files', 'errand')),
   state TEXT NOT NULL CHECK (state IN ('open', 'resolved', 'expired', 'superseded', 'dismissed', 'lost')),
   body TEXT NOT NULL CHECK (json_valid(body)),
   created_by TEXT NOT NULL CHECK (created_by IN ('bot', 'engine')),
