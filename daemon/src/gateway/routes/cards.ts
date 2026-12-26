@@ -271,9 +271,7 @@ export function mountCards(p: Parts): void {
       const there = t.prepare('SELECT 1 FROM actions WHERE id = ?').get([actionId]);
       if (there === undefined || !seen.shows('actionId', actionId)) hidden('action');
       const row = t
-        .prepare(
-          "SELECT * FROM cards WHERE action_id = ? ORDER BY state = 'open' DESC, created_at DESC LIMIT 1",
-        )
+        .prepare("SELECT * FROM cards WHERE action_id = ? ORDER BY state = 'open' DESC, rowid DESC LIMIT 1")
         .get([actionId]);
       if (row !== undefined && row['state'] === 'resolved') refuseSettled(cardRecord(row));
       const port = h().optional('decision');

@@ -229,7 +229,7 @@ const ANSWERED_TOKENS = 1_000;
 /** What the owner was shown by the handler that ended this run, as it stands now. */
 function answeredPart(r: Reader, runId: string): Part {
   const cards = r
-    .prepare('SELECT kind, state, body, fallback, labels FROM cards WHERE run_id = ? ORDER BY id')
+    .prepare('SELECT kind, state, body, fallback, labels FROM cards WHERE run_id = ? ORDER BY rowid')
     .all([runId]);
   const lines = cards.map(({ kind, state, body, fallback }) => {
     const { markdown } = JSON.parse(String(body)) as { markdown?: string };

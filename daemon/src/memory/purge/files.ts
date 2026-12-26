@@ -4,6 +4,7 @@ import { dirname, join, relative } from 'node:path';
 import { sha256Hex } from '@xinu/proto/signing';
 import type { HomeFile, HomeRepo, HomeView, Rewritten } from '../../bots/home-repo.ts';
 import { othersFirst } from '../../clock.ts';
+import { wasThereFirst } from '../../engine/rows.ts';
 import type { Logger } from '../../log.ts';
 import type { PlaceItem } from '../../ports.ts';
 import { type TaughtBy, skillOf, taskIn, wordsOf } from '../../tasks/purge.ts';
@@ -79,6 +80,10 @@ export async function searchBlobs(
   return found;
 }
 
+/** For a step that nobody can name: no number is as high. */
+const NO_STEP = Number.MAX_SAFE_INTEGER;
+/** What came once a model had read an item: by its time (?2), and by the number of the step (?3), as a clock can be put back. */
+const SINCE = '(started_at >= ?2 OR rowid >= ?3)';
 /** The sessions of a conversation (?1) that go back to a moment (?2) or beyond. */
 const HAD = `WITH had AS (
   SELECT s.id, s.observation_blob, s.started_at FROM sessions s WHERE s.thread_id = ?1 AND s.from_seq <= ifnull((
@@ -117,52 +122,77 @@ export function blobsWith(r: Reader, refs: readonly string[], ofRows: readonly s
        UNION SELECT json_extract(body, '$.blob') FROM cards WHERE id IN ${REFS} AND kind = 'file'))`,
     [ids, JSON.stringify(ofRows)],
   );
-  const read = conversations(r, refs).flatMap(({ threadId, since }) =>
+  const talks = conversations(r, refs);
+  const read = talks.flatMap(({ threadId, since, step }) =>
     all(
       `${HAD}
-       SELECT result_blob AS sha FROM steps WHERE session_id IN (SELECT id FROM had) AND started_at >= ?2
+       SELECT result_blob AS sha FROM steps WHERE session_id IN (SELECT id FROM had) AND ${SINCE}
          AND result_blob IS NOT NULL
-       UNION SELECT observation_blob FROM had WHERE started_at >= ?2 AND observation_blob IS NOT NULL`,
-      [threadId, since],
+       UNION SELECT observation_blob FROM had WHERE observation_blob IS NOT NULL AND (started_at >= ?2 OR EXISTS (
+         SELECT 1 FROM steps f WHERE f.rowid = (SELECT min(s.rowid) FROM steps s WHERE s.session_id = had.id)
+           AND (f.rowid > ?3 OR f.rowid = ?3 AND f.started_at < ?2)))`,
+      [threadId, since, step],
     ),
   );
-  const calls = conversations(r, refs).flatMap(({ threadId, since }) =>
+  const calls = talks.flatMap(({ threadId, since, step }) =>
     all(
       `${HAD}
-       SELECT id AS sha FROM steps WHERE kind = 'tool' AND started_at >= ?2
+       SELECT id AS sha FROM steps WHERE kind = 'tool' AND ${SINCE}
          AND run_id IN (SELECT run_id FROM steps WHERE session_id IN (SELECT id FROM had))`,
-      [threadId, since],
+      [threadId, since, step],
     ),
   );
   const acted = all(`SELECT step_id AS sha FROM actions WHERE id IN ${REFS}`, [ids]);
   return [...new Set([...alone, ...read, ...callsOf(r, [...calls, ...acted])])];
 }
 
+/** The first step of a run (`x`) that is so, by its number. */
+const firstOf = (run: string, more = ''): string =>
+  `(SELECT x.rowid FROM steps x WHERE x.run_id = ${run} ${more} ORDER BY x.n LIMIT 1)`;
+
 /**
  * Where a model has read the items, or was the one who wrote them, and since when: also in a talk that goes on from there,
- * when it left after that.
+ * when it left after that. `step`: the number of the first step after it, since no time says that once the clock was put
+ * back. What a run was given counts from its first step on when nothing else says where in the run it came.
  */
-export function conversations(r: Reader, refs: readonly string[]): { threadId: string; since: number }[] {
+export function conversations(
+  r: Reader,
+  refs: readonly string[],
+): { threadId: string; since: number; step: number }[] {
   return r
     .prepare(
-      `WITH RECURSIVE had (thread_id, since) AS (SELECT thread_id, min(at) FROM (
-         SELECT thread_id, created_at AS at FROM messages WHERE id IN ${REFS}
-         UNION ALL SELECT r.thread_id, l.created_at FROM recall_log l JOIN runs r ON r.id = l.run_id
+      `WITH RECURSIVE named (thread_id, at, run, said, step, was_given) AS (
+         SELECT m.thread_id, m.created_at, m.run_id, m.n, iif(m.role <> 'bot' AND ${wasThereFirst('m')},
+             ${firstOf('m.run_id')}, NULL), m.role <> 'bot'
+           FROM messages m WHERE m.id IN ${REFS}
+         UNION ALL SELECT r.thread_id, l.created_at, r.id, NULL, NULL, 1 FROM recall_log l JOIN runs r ON r.id = l.run_id
            WHERE EXISTS (SELECT 1 FROM json_each(l.items) i WHERE i.value ->> 'ref' IN ${REFS})
-         UNION ALL SELECT d.thread_id, coalesce(
-             (SELECT max(m.started_at) FROM steps made JOIN steps m ON m.run_id = made.run_id
-               WHERE made.id = d.step_id AND m.kind = 'model' AND m.started_at <= made.started_at),
-             (SELECT min(s.started_at) FROM steps s WHERE s.run_id = d.run_id), d.created_at)
-           FROM drafts d WHERE d.id IN ${REFS}
-         UNION ALL SELECT r.thread_id, s.started_at FROM steps s JOIN runs r ON r.id = s.run_id
-           WHERE s.id IN ${REFS})
-       GROUP BY thread_id
-       UNION SELECT t.id, t.created_at FROM had JOIN threads t ON t.forked_from = had.thread_id
-         JOIN events e ON e.seq = t.forked_seq WHERE e.at >= had.since)
-       SELECT thread_id, min(since) AS since FROM had GROUP BY thread_id`,
+         UNION ALL SELECT d.thread_id, coalesce(m.started_at,
+             (SELECT min(s.started_at) FROM steps s WHERE s.run_id = d.run_id), d.created_at), d.run_id, NULL, m.rowid, 1
+           FROM drafts d LEFT JOIN steps m ON m.id = (SELECT x.id FROM steps made JOIN steps x ON x.run_id = made.run_id
+             WHERE made.id = d.step_id AND x.kind = 'model' AND x.n <= made.n ORDER BY x.n DESC LIMIT 1)
+           WHERE d.id IN ${REFS}
+         UNION ALL SELECT r.thread_id, s.started_at, r.id, NULL, s.rowid, 0 FROM steps s JOIN runs r ON r.id = s.run_id
+           WHERE s.id IN ${REFS}),
+       first (thread_id, since, step, said) AS (SELECT thread_id, min(at),
+           min(coalesce(step, ${firstOf('named.run', 'AND x.started_at >= named.at')},
+             iif(was_given, ${firstOf('named.run')}, NULL),
+             (SELECT min(x.rowid) FROM runs later JOIN steps x ON x.run_id = later.id
+               WHERE later.thread_id = named.thread_id AND later.rowid > (SELECT rowid FROM runs WHERE id = named.run)),
+             ${NO_STEP})),
+           -- The last word of a run comes after all of its steps.
+           min(coalesce(said, (SELECT max(y.n) FROM messages y WHERE y.run_id = named.run), ${NO_STEP}))
+         FROM named GROUP BY thread_id),
+       had (thread_id, since, step, said) AS (SELECT * FROM first
+       UNION SELECT t.id, t.created_at, 0, 0 FROM had JOIN threads t ON t.forked_from = had.thread_id
+         JOIN events e ON e.seq = t.forked_seq LEFT JOIN messages m ON m.id = t.forked_message
+         WHERE e.at >= had.since OR m.n >= had.said)
+       SELECT thread_id, min(since) AS since, min(step) AS step FROM had GROUP BY thread_id`,
     )
     .all([JSON.stringify(refs)])
-    .map((x) => ({ threadId: String(x['thread_id']), since: Number(x['since']) }));
+    .map((x) => ({
+      ...{ threadId: String(x['thread_id']), since: Number(x['since']), step: Number(x['step']) },
+    }));
 }
 
 /**

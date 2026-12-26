@@ -23,7 +23,7 @@ import {
 } from '../vault/items.ts';
 import type { Pending, Settled } from '../vault/late.ts';
 import { tellReplaced } from '../vault/replaced.ts';
-import { readSaid, textsOf, writeSaid } from '../vault/source.ts';
+import { readSaid, repeatedSince, textsOf, writeSaid } from '../vault/source.ts';
 import { type Looked, type Plan, Withdrawals, type Withdrawn, type Words } from '../vault/withdraw.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
@@ -197,6 +197,7 @@ export class LateWords {
     const said = store.readTx((r) => readSaid(r, source));
     if (said === null) return this.#dropped(s);
     const { threadId, space, at } = said;
+    const since = store.readTx((r) => repeatedSince(r, said));
     const first = (t: Tx): { runId: string | null } | null => {
       if (JSON.stringify(readSaid(t, source)?.blocks) !== s.stored) return null;
       if (!s.isStill(t)) moved();
@@ -219,7 +220,7 @@ export class LateWords {
     let done: { runId: string | null } | null;
     try {
       const words: Words = {
-        ...{ threadId, space, source, since: s.isOpen ? at : Infinity },
+        ...{ threadId, space, source, since: s.isOpen ? since : Infinity },
         ...{ swaps: values, was: s.isOpen ? s.was : [], others: s.others.map((o) => o.source) },
       };
       done = values.length === 0 ? store.tx(first) : await this.#withdrawals.run(words, first, last);
