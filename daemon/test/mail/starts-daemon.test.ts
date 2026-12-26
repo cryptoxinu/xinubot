@@ -150,28 +150,30 @@ test('trigger.mail_restart: a mail that comes after the switching on, and before
   assert.ok('armed' in state(d) && !('position' in state(d)), JSON.stringify(state(d)));
   await d.stop();
   const now = Date.now();
-  box.put({ at: now - DAY, subject: 'Of old' });
-  box.put({ at: now + 30_000, subject: 'While nobody looked' });
+  box.put({ id: 'of-old', at: now - DAY });
+  box.put({ id: 'while-nobody-looked', at: now + 30_000 });
   mails.refusals.length = 0;
 
-  // The next one finds in its database when it was switched on, and nothing else.
+  // The next one finds in its database when it was switched on, and nothing else. It rests no longer after the look that failed.
   const next = await wholeDaemon(t, () => says('Seen.'), {
     ...{ root: d.root, web: x.web, secrets: Object.fromEntries(d.mac.secrets) },
-    ...{ rules: mayConnect, clockOff: MINUTE },
+    ...{ rules: mayConnect, clockOff: 6 * MINUTE },
   });
-  for (const part of ['scheduler', 'triggers', 'mail'])
+  for (const part of ['scheduler', 'triggers', 'mail', 'connections'])
     assert.equal(await next.host.need(part), 'ready', next.lines.slice(-8).join(''));
   const begun = (): unknown[] =>
     next.rows("SELECT state FROM occurrences WHERE automation = 'each'").map((o) => o['state']);
-  // After a look at a service that was away it rests for five minutes, also over a restart.
-  await next.waited(6 * MINUTE);
-  await until('it is over', () => begun().length > 0 && begun().every((s) => s === 'done'));
+  // It looks by itself. No time may pass during a look, or it is over.
+  const isOver = (s: unknown): boolean => s !== 'due' && s !== 'running';
+  await until('its work is over', () => begun().length > 0 && begun().every(isOver));
   for (let n = 0; n < 2; n += 1) {
     const before = state(next)['at'];
     await next.waited(MINUTE + 1000);
     await until('it has looked again', () => state(next)['at'] !== before);
   }
-  assert.deepEqual(begun(), ['done']);
+  assert.deepEqual(begun(), ['nothing_to_do'], 'once, and it had nothing to say');
+  const given = next.script.seen.map(textOf).join('\n');
+  assert.deepEqual([given.includes('while-nobody-looked'), given.includes('of-old')], [true, false]);
 });
 
 const gather = (more: Partial<Automation> = {}): Automation =>
