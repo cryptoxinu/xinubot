@@ -38,7 +38,7 @@ import {
   services,
   unread,
 } from './support/own.ts';
-import { act, now } from './support/with-daemon.ts';
+import { act, now, view } from './support/with-daemon.ts';
 
 const POWER = (HALDEN['abilities'] as { power: JsonObject }).power;
 const power = (more: JsonObject): JsonObject => but({ abilities: { power: { ...POWER, ...more } } });
@@ -403,6 +403,108 @@ test('daemon.house_own: what runs is what was signed, a change of it asks again,
   assert.equal(await x.byBot('on'), 'refused');
   assert.equal(await x.tap('on'), 'confirmed');
   assert.deepEqual([x.asked.at(-1), await x.byBot('off')], ['v2 on', 'confirmed']);
+});
+
+/** Its maker says that it has taken what was asked, and not that it is done. */
+const SAYS_NOTHING: JsonObject = power({ answer: { at: '/done', is: { true: 'sent' } } });
+
+test('daemon.house_own: a thing that comes later has to be tried by itself, also in the place of the one that was', async (t) => {
+  const x = await connected(t);
+  const { d, things } = x;
+  assert.equal(await x.tap('on'), 'confirmed');
+  assert.equal(x.lamp().untried, undefined);
+  things.push({ id: 'l2', name: 'Other lamp', room: 'Hall', on: false, online: true });
+  const sets: string[] = [];
+  x.web.set('api.example.com/v1/things/l2', (_, q) => {
+    sets.push(q.body);
+    return { type: 'application/json', body: JSON.stringify({ done: true }) };
+  });
+  d.later(61_000);
+  await view(d);
+  await until('the second one is there', () => now(d).parts.length === 2);
+  const other = () => now(d).parts.find((p) => p.name === 'Other lamp') ?? assert.fail('it is not there');
+  assert.equal(other().untried, true);
+  // What the owner does with the one that they know says nothing of the new one.
+  assert.equal(await x.tap('off'), 'confirmed');
+  const { acts } = d.host.port('house');
+  const byBot = d.store.tx((s) =>
+    acts.start(s, [{ part: other().id, ability: 'power', value: 'on' }], {
+      cause: 'bot:run_1',
+      reach: 'lost',
+    }),
+  );
+  assert.deepEqual([byBot.outcomes[0]?.result, sets], ['refused', []]);
+  const tap = { part: other().id, ability: 'power', value: 'on', tTap: Date.now() };
+  assert.equal((await act<HouseActAnswer>(d, tap)).outcomes[0]?.result, 'confirmed');
+  assert.equal(other().untried, undefined);
+});
+
+test('daemon.house_own: an act that only the next look shows to be done counts as tried, and one that changed nothing does not', async (t) => {
+  const x = await connected(t, [], SAYS_NOTHING);
+  const { d, things } = x;
+  // The house believes that it is on already, and it is.
+  if (things[0] !== undefined) things[0].on = true;
+  d.later(61_000);
+  await view(d);
+  const power = (): unknown => x.lamp().state.find((s) => s.ability === 'power')?.value;
+  await until('it is seen to be on', () => power() === 'on');
+  assert.equal(await x.tap('on'), 'confirmed');
+  assert.equal(x.lamp().untried, true, 'it was on before, so nobody knows what the act did');
+  assert.equal(await x.tap('off'), 'confirmed');
+  assert.equal(x.lamp().untried, undefined);
+  assert.equal(await x.byBot('on'), 'confirmed');
+});
+
+test('daemon.house_own: what was read before an act was taken does not say that it is done', async (t) => {
+  const x = await connected(t);
+  const { d, web, things } = x;
+  // Somebody has switched it on with the app of the maker, and that is on its way here.
+  if (things[0] !== undefined) things[0].on = true;
+  const [list, setter] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let [isRead, isAsked] = [false, false];
+  web.set('api.example.com/v1/things', async () => {
+    const body = JSON.stringify({ things });
+    isRead = true;
+    await list.promise;
+    return { type: 'application/json', body };
+  });
+  web.set('api.example.com/v1/things/l1', async () => {
+    isAsked = true;
+    await setter.promise;
+    return { status: 503, body: '' };
+  });
+  d.later(61_000);
+  await view(d);
+  await until('the look', () => isRead);
+  const said = x.tap('on');
+  await until('the act', () => isAsked);
+  // It waits for the look that is under way.
+  const looked = d.phone.change('POST', '/house/read', { part: x.lamp().id });
+  list.resolve();
+  await looked;
+  setter.resolve();
+  assert.equal(await said, 'no_answer');
+  assert.equal(x.lamp().untried, true);
+});
+
+test('daemon.house_own: after an act that was only taken the maker is looked at anew, also when a look is under way', async (t) => {
+  const x = await connected(t, [], SAYS_NOTHING);
+  const { d, web, things } = x;
+  const list = Promise.withResolvers<void>();
+  let lists = 0;
+  web.set('api.example.com/v1/things', async () => {
+    const body = JSON.stringify({ things });
+    lists += 1;
+    if (lists === 1) await list.promise;
+    return { type: 'application/json', body };
+  });
+  d.later(61_000);
+  await view(d);
+  await until('the look', () => lists === 1);
+  const said = x.tap('on');
+  await until('the act', () => x.asked.includes('v1 on'));
+  list.resolve();
+  assert.deepEqual([await said, lists], ['confirmed', 2]);
 });
 
 test('daemon.house_own: a name that leads to this Mac or into the home is not followed, whenever it begins to', async (t) => {

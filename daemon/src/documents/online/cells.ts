@@ -2,12 +2,14 @@ import type { Json } from '@xinu/proto';
 import { short } from '../answer.ts';
 import { type DiffLine, type SetCells, cellsIn } from '../edits.ts';
 import { checkFit, place } from '../fit.ts';
+import { cellDigits } from '../decimal.ts';
 import { shown } from '../formats.ts';
 import { DocFault, needsApp, wrong } from '../limits.ts';
 import { refOf } from '../refs.ts';
 import { staleBeside } from '../stale.ts';
 import { MOST_LINES, lineOf } from '../verify.ts';
 import type { Book } from '../xlsx/workbook.ts';
+import { lostBySet, inWords as lostInWords } from './lost.ts';
 import { sendsOf } from './outward.ts';
 import {
   type Holds,
@@ -43,6 +45,11 @@ export function changedMeanwhile(lost: readonly string[]): DocFault {
   );
 }
 
+/** A sheet that somebody has given another name is not the one that was spoken of. */
+export function checkName(old: Page, now: Page): void {
+  if (now.name.toLowerCase() !== old.name.toLowerCase())
+    throw changedMeanwhile([`the sheet "${old.name}" is called "${now.name}" now`]);
+}
 /** What has to stay the same of one cell: by its key, for its row may move. */
 const guardOf = ({ sheetId, key, row, column }: Spot, before: Holds, after: Holds): Json => [
   ...[sheetId, key === undefined ? row : [key.column, key.holds], column, before, after],
@@ -70,6 +77,7 @@ export async function planCells(now: Book, base: Book, changes: readonly SetCell
 
   const [steps, watched, diff, guard]: [Step[], Watched[], DiffLine[], Json[]] = [[], [], [], []];
   const [lost, same]: [string[], string[]] = [[], []];
+  const ended: string[] = [];
   const asText: string[] = [];
   for (const { cell, grid, row: from, column, table, holds } of placed) {
     const [page, after] = [byName.get(grid.name), holdsOf(cell.value, `${cell.sheet}!${cell.ref}`)];
@@ -82,6 +90,7 @@ export async function planCells(now: Book, base: Book, changes: readonly SetCell
       names: editedIn(grid.name, names),
     });
     const next = pages.get(spot.sheetId);
+    if (next !== undefined) checkName(page, next);
     const row = rowOf(next, spot);
     const before = page.at(from, column);
     if (next === undefined || row === null) {
@@ -118,13 +127,17 @@ export async function planCells(now: Book, base: Book, changes: readonly SetCell
     if (typeof value === 'string' && value.startsWith('=')) asText.push(name);
     const line = lineOf(next.grid, row, column, holds === undefined ? undefined : table);
     diff.push({ ...line, after: short(seenAs(value, format ?? usual), 200) });
+    ended.push(...lostBySet(next, row, column));
   }
   if (lost.length > 0) throw changedMeanwhile(lost);
   if (steps.length === 0) throw wrong('the sheet holds these values already, so there is nothing to change');
   return {
     ...{ steps, watched, diff: diff.slice(0, MOST_LINES), counts: { cells: diff.length }, asText, guard },
-    ...{ stale: staleBeside(placed), sends: sendsOf(pages), canUndo: true },
-    notes: same.length === 0 ? [] : [`These hold the new value already: ${same.slice(0, 20).join(', ')}`],
+    ...{ stale: staleBeside(placed), sends: sendsOf(pages), canUndo: ended.length === 0 },
+    notes: [
+      ...(same.length === 0 ? [] : [`These hold the new value already: ${same.slice(0, 20).join(', ')}`]),
+      ...lostInWords(ended),
+    ],
   };
 }
 
@@ -176,5 +189,5 @@ function seenHolds(page: Page, row: number, column: number, holds: Holds): strin
   if (!holds.startsWith('n:')) return holds.slice(2);
   const digits = holds.slice(2);
   const at = page.grid.find(row, column);
-  return at < 0 ? digits : shown(page.grid.format(at), digits);
+  return at < 0 ? digits : shown(page.grid.format(at), cellDigits(digits) ?? digits);
 }

@@ -2180,7 +2180,8 @@ arrives as an attachment, code writes entries for memory search: the file first,
 200 KB of text for a file, with `coverage: partial` where that was not all. An entry carries the labels, the space
 and the thread of the reference it came from, and is found only where that reference may be read: equal bytes in two
 spaces or in a private thread are two references. Entries are never recalled by themselves, and nothing is read
-while idle.
+while idle. A run that may not open a file of its space, such as a guest who was not given it (1182), finds nothing of
+its entries either, and they are not counted for it (1203).
 
 **R-174. An errand starts with the owner and types only what the owner gave.** The instruction comes from the
 owner's device before any page is read. An address from a search hit, a mail or a page is a proposal, shown as one,
@@ -6796,7 +6797,7 @@ keeps it in step, with no model request.
 1. **Said once:** "keep the pipeline in step with this sheet", or one tap on the answer of a `fill`. The link holds
    the file and the columns of that `fill`.
 2. **One direction by default: the sheet fills the tracker.** A change of the file is one `fill` by code, on
-   a source of its own among L19b's triggers (R-594, point 9); an online sheet of L45c the same way, by its own change source.
+   a source of its own among L19b's triggers (R-594, point 9); an online sheet the same way, asked every five minutes (R-629).
 3. **Who wins.** For each cell code knows the value at the last step. Changed in the sheet only: the sheet's value.
    Changed in the tracker only: the tracker keeps it. Changed in both: the sheet wins, since it is the list he
    keeps, the other value goes to the history, and the line says how many. A field the sheet has no column for is
@@ -7399,12 +7400,26 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
 12. **A way back that returns the older data loses nothing of the newer.** The database, the files, `home/` and each held folder
     go whole to `previous/aside/<id>/`, and stay until the owner deletes them on the page. No time, no update and no purge
     does that. A purge marks them, and a notice says that they may still hold what was removed. They are not in a backup.
+    **What the owner changed by hand in `home/` and has not answered waits for their answer again,** also what nobody had looked
+    at yet: `home/` is looked at before the copy is made, and the copy takes such changes along. After the way back they stand
+    beside the history as a commit made by hand, so the next look asks. No file is written over. Where the older data has other
+    lines than the change was made on, only the lines of the owner are asked for, or the whole text when both changed the same.
+    A file of `home/rules/` is in no history. The one with an edit comes along when the older data has the rules that it was
+    made on; otherwise it stays aside and the one of before is laid there, as the file would bring newer rules along. A
+    notice names the files, those that cannot be used, and what the owner made with git there, and says where it lies.
 13. **The page counts.** Before the owner signs a way back it says how much came since the copy, and afterwards how much lies
-    aside. What the older build cannot count in a newer database is left out, never shown as none.
+    aside. What the older build cannot count in a newer database is left out, never shown as none. **What was sent after the
+    copy did go out, and the older data cannot know of it.** So the notice after the way back says how many mails and
+    messages went, with the day and with those of which it is not certain, and to look in what was sent before anything is
+    sent again. It names nobody and nothing of what was in them. Where the newer data cannot be read, it says that alone.
+    `daemon/src/update/went.ts` counts.
 
 14. **What the owner took away after the copy was made is taken away again.** `daemon/src/update/taken.ts` finds it by ids,
     never by a value: a device of the home, the whole house, and a message out of which a value went into the vault, which
-    then goes for good (R-545). The part that owns the kind does it, and is asked each hour until it is done, as a device
+    then goes for good (R-545). A part on trial that was switched off since is off again, for all bots or for the one, and
+    when that cannot be read every part on trial is off, as one tap brings it back. An automation that was switched off,
+    removed or paused since, or held as the work of a strange device, stays off or held, also after the signature that lets
+    the automations go on. The part that owns the kind does it, and is asked each hour until it is done, as a device
     can be out of reach. What could not be read in the newer data is said in the notice.
 15. **A way back that costs the owner data is the last step, never the first.** Where the build before cannot read the data of
     now, a build that was good stays, says what is wrong (point 3) and is started as usual again after 10 minutes. It gives way
@@ -7771,6 +7786,99 @@ or the answer of a tool can say "connect your mail to go on", and a model may re
    the outside text stands on it.
 
 Tests: `offer.who`, `offer.names`, `daemon.connect_by_page`.
+
+**R-608. The owner's own calendar changes without a question, a little at a time.** Adds to R-269 and to L21 rules 7
+to 10.
+
+1. The owner's own calendar is one of which the service says that nobody else sees it. A change there goes without a
+   question when nobody else is in the event, it is of one event and not of a whole series, and it can be taken back. A
+   new event is such a change, as long as it does not repeat.
+2. How many go so depends on the mode, and new events, changes and deletions count together:
+
+   | Mode | Without a question |
+   |---|---|
+   | "Ask" | Five for one request, with all the helpers that work on it, and twenty in a day of the owner. In a run that nobody attends it asks |
+   | "Full access" that the owner signed | A hundred in a day, attended or not. When the run has read a text from outside, the five and the twenty hold here too |
+
+   They are counted in the transaction that dispatches, so two runs at the same time do not get past them together.
+3. Each of them leaves a notice with "Undo". Undo writes only over what the bot wrote: when the event was changed since,
+   it leaves it and says so. An event with other people has no such button, because they have heard of it. It is offered
+   only where the state before comes back whole; where it does not, the change asks first (`no_way_back`) or has no
+   button. What Undo needs is kept for seven days.
+4. Whatever others hear of or see asks in every mode: an invitation, a change or a deletion with people in it, a calendar
+   that others see, and one of which the service cannot say. "Full access" alone never covers it. A standing permission
+   does: for exactly these people, or for one named calendar. That one names who sees the calendar, and holds only as
+   long as nobody more does. With it an automation may put things into a calendar.
+5. In every mode, and whatever stands, a signature is needed for a whole series, also for making one or for turning an
+   event into one, for more than 20 events in one act, for what cannot be brought back, for a room that is booked with it,
+   and when somebody is added to an event that has a text which is hidden from bots.
+6. An answer to an invitation is never covered. It takes a fresh signature each time, and is refused while the owner is
+   away. Where a service takes no condition with the answer, the event is read once more right before it, and the
+   receipt says for which time it was given.
+7. What the owner agrees to is one thing: the event, its calendar, who sees that, its version, its scope and whether it
+   can be undone. All of it is read when the card is made and again right before the act; a difference makes a new card.
+8. Whoever is added to an event gets all of it, so the card shows the whole event as they get it.
+9. Work that unanswered invitations start is limited: three times a day for one sender and ten for all of them. An
+   invitation is an event that anybody can put there.
+
+Tests: `calendar.unasked`, `calendar.undo`, `calendar.floors`, `calendar.standing`, `calendar.audience`,
+`calendar.never_accepts`, `calendar.write_once`, `calendar.trigger`.
+
+**R-609. A card of an address book joins two people only when the names agree.** Changes L21 rule 19. One card can list
+the telephone of a household, and joining by it would give one person the messages of another.
+
+1. The same address is the same person.
+2. A card with two addresses joins their rows only when it has a real name, and when the names of all these rows agree
+   with it and with one another. An address, a number or signs without a letter are no name. Else the address stays with
+   whoever has it, and the bot is told who shares it.
+3. Two rows that the owner has called two people are not joined by code, whatever a card says. "Same person?" is about the
+   two as the card shows them, with their names and addresses. When one of them has changed before the answer, or was
+   joined to a third, a Yes joins nobody and the question is asked anew.
+4. Somebody of whom the owner has said who they are, or for whom they chose a voice, gains no address by code. The bot is
+   told that they may be one (`maybeOne`), and one tap of the owner settles it.
+5. Two answers that do not agree, of who somebody is or of their voice, leave neither, and the owner is asked once. Until
+   they answer, nobody goes by either: of two rows that were joined only the one that stands is asked, for mail, for
+   voices and for whom the owner knows. The other is kept for a split alone.
+6. An address that the card has no more is kept as retired: whoever writes from it is known, and no message and no
+   invitation goes there unless the owner says that address. This holds wherever the address came from, so also for one
+   that a bot has read in an earlier mail and gives by itself: the last place that settles recipients asks for it. To say
+   it is to write it in the request at hand, or to choose it on a card of that request, on a device of the owner that is
+   no command line. A book that was not read whole retires nothing but what a card that was read no longer has.
+7. Of several addresses of one person, an invitation goes to the only one that was written to within 90 days; else the
+   owner says which.
+8. Only people from an address book of the owner, from their own words, or whom they have written to count as known. A row
+   that a text from outside has made gives nobody an easier way to the owner's mail.
+9. When an address book is forgotten, the addresses that only it had go with it, and the names and addresses in the notes
+   of each join. Whom the owner knew without it stays.
+
+Tests: `people.join`, `people.confirmed`, `people.retired`, `people.forgotten`, `people.split`, `people.same_person`,
+`purge.people`, `voice.known`, `voice.retired`.
+
+**R-630. A permission for a group reaches whom the owner knows to be in it.** The subject `contacts_group` of a mandate
+names a group of the owner's own address book. The group changes after the sheet was signed, so this says whom it means.
+
+1. A group is a label of Google, a contact folder or a category of Microsoft, or in a book of CardDAV a list or a word of
+   its cards. The one that counts is in the address book of the same connection as the account that sends, or for a service
+   whose parts are connected one by one, of the same address. The book of another account says nothing.
+2. Nobody is in it when that is not certain: the book was not read whole, the group is not there, has another name or was
+   made anew, two groups have the name, or an address stands on two cards. The bot then asks, as without the permission.
+3. Only a book that the owner alone can change counts. In an organisation nobody can say here who else may, so its books do
+   not count, nor does a shared one. For these the owner names the people.
+4. What was read holds for 60 seconds from the start of the reading, and is read anew after 30. That is long enough for the
+   messages of one answer and for the time between the yes and the act, and short enough that whoever is taken out is out
+   with the next thing the bot does. It is read before the judgement and again before the act, and is held in memory alone.
+5. The sheet names the group and says how many are in it now, and how many of them have no address of their own.
+6. Whoever comes later is reached only after the owner was told by name: the notice and the wider reach are written in one
+   transaction. The books are read before each act and every hour, so that the notice mostly comes first by itself.
+   A book that did not answer is asked again ten minutes later.
+   Somebody who was taken out and comes back is told of again. When a group is gone, the owner hears that once.
+7. Everybody whom a message goes to has to be in the group. A new mail to several people asks all the same, as with every
+   permission that does not name exactly these people (`several_people`). Whatever else asks goes on asking, and the
+   owner's drafts of mail still go by their own signature.
+8. Beside a term stand only digests of the addresses. They go with the term and with the account, and a restore drops them.
+
+Tests: `group.reach`, `group.closed`, `group.count`, `group.grows`, `group.sheet`, `group.dispatch`, `group.forget`,
+`daemon.contact_group`, `daemon.contact_group_killed`.
 
 **R-576. One offer for a service, where the owner is.** Adds to L36 rule 58.
 
@@ -8547,7 +8655,9 @@ it is meant.
    or not there is named with that word. None is passed over, and the model cannot leave one out.
 2. **What a run may see decides.** Chats are searched only for the bot that had them (R-140), and a run that another bot
    asked for sees none. A document that another bot of the space has read is found through the memory, by its own rules
-   (R-173). A folder of another space inside an open one is a closed place, and its files are not counted either.
+   (R-173). A folder of another space inside an open one is a closed place, and its files are not counted either. For a
+   file of a chat the search asks the same right as the tools that open it (`heldFile`), so a guest finds none that it
+   was not given (1203).
 3. **A service is asked up to four small questions.** All words with the days and the person; when nothing came, the same
    without them; then its two longest words, each alone. A service knows no "some of these words", and one question that
    finds nothing would leave the owner with nothing.
@@ -8558,7 +8668,9 @@ it is meant.
    each of them against the path guard, looks at size and date on the disk and opens nothing. A folder that the index
    does not know, or an older Xinu Host, means one look at the names, at most 20,000 and two seconds, and the card says
    "by name only". The daemon makes that look itself, since it has the guard and reads the folders anyway. Hidden files,
-   the inside of packages, keys and the files of password programs are never offered.
+   the inside of packages, keys and the files of password programs are never offered. The answer comes within `timeoutMs`
+   whatever Spotlight does: with what was found until then and `truncated`, or as `timeout` when that is nothing. At most
+   four searches are with Spotlight at once, and one that hangs keeps its place (1203).
 6. **One tap is the choice.** It is bound as R-180 says. Without a run that waits, code brings the file into the chat and
    no model is asked. A file that changed since is not taken: the card says so, and a second tap takes it as it is now.
    A Google document comes as a PDF; a sheet of Google stays there. A file of more than 50 MB stays where it is, and for
@@ -8964,7 +9076,8 @@ under another one. Adds to R-105 and R-601.
 1. **The address and the name that readers see** stand in the target of a mail (`MailTarget.from`), as the service of the account
    says them. The card shows them in place of the number, and they are signed with everything else.
 2. **They are looked up with the sign-in that sends.** What was noted beside an earlier sign-in is not used. When they have
-   changed since the card, prepare answers `conflict` and the card says it anew. When they have changed since the yes, nothing goes
+   changed since the card, prepare answers `conflict` and the card says it anew. Our own note of them is good enough for a
+   draft, and never for prepare or for the last look: the service itself is asked there each time. When they have changed since the yes, nothing goes
    (`approval_mismatch`). A mail whose target names no sender is not sent.
 3. **Prepare keeps its first look.** The account whose Send the owner tapped is the one of the moment they tapped it. Another
    sign-in, or a restore, while prepare is at work ends it with `superseded`.
@@ -8972,20 +9085,77 @@ under another one. Adds to R-105 and R-601.
    carry before the card is drawn. Later one that does not fit is refused, and never cut or cleaned. What a file is, is told
    by its approved name.
 5. **What may have gone is never told as "not sent".** After a restore, a mail that had its yes in the backup may have gone after
-   that backup was made. The owner reads so, and a second one with the same purpose or the same text is held as an earlier copy,
-   without a limit of time. A mail server that has the whole mail and says anything but "never" (5yz) leaves it open too.
+   that backup was made. The owner reads so, and a draft that waited in the backup says it too, on its card and in the answer of
+   prepare, also after it was opened again and changed, until it goes (`mayHaveGone`). A second one with the same purpose or the same text is held as an earlier copy,
+   without a limit of time. That holds after a way back to the copy from before an update as well, and for a draft that had no
+   yes in the older data: it names itself, or the new one with the same words to the same people, as an earlier copy
+   (`earlier`, by the id of the draft, `dup.unresolved`), the owner's signature has to name it (`despite`), and no permission
+   covers it. What the card said of a try from before the restore goes, and a later one that fails says "This time it was not sent". A mail server that has the whole mail and says anything but "never" (5yz) leaves it open too.
 6. **Answers at another address, in a new mail.** R-601 holds for every address in `Reply-To` and every reader of the draft,
    and also for a new mail: a bot does not write to an address that a mail it read in this talk asked its answers to, unless
-   the owner named it, has it on the card, or knows somebody with it.
+   the owner named it, has it on the card, or knows somebody with it. The owner's word counts from a device that is theirs, and
+   only when it names the whole address. What was read is every answer of a tool in this talk, those of its sub-agents too, and
+   a long one is searched whole. When that cannot be looked up, nobody writes a new mail: not when a result or its whole text is
+   lost or broken, and not when more was read than is looked through. Only what was purged on purpose counts as nothing. A sign
+   at the beginning of an address, as in `~sam@`, is a part of it unless the same sign closes it behind. Two addresses are the same by one
+   rule everywhere (`voices/addresses.ts`).
 7. **Mail leaves, and starts work, only once the owner has switched that on.** Both are off for each account until the owner signs
    the setting for it (`mail:<account id>:sends`, `mail:<account id>:starts_work`), whatever the service allows and whatever
-   the app shows. Sending is asked for in prepare, right before the dispatch and once more before the mail is handed over, so
-   a yes of earlier does not go either. Work by new mail is asked for when an automation is saved, at each look and right
-   before the work begins; mail that comes while it is off never starts any. A restore ends both. What was dispatched can
-   still be looked up, and reading, drafting and the morning card ask for neither.
+   the app shows. Sending is asked for in prepare, right before the dispatch, in the very transaction that dispatches, and once
+   more when the line to the service stands and before the first byte of the mail (over SMTP after `DATA`), so a yes of earlier
+   does not go either. From that byte on the rules for a receipt and for "not known" hold, whatever is switched. Work by new mail is asked for when an automation is saved, at each look and right
+   before the work begins; mail that comes while it is off never starts any. The place in the mailbox and all that was found
+   belong to one switching on, so this holds as well when it goes off and on again between two looks, over a restart, and while
+   the service is still being asked. A restore ends both. What was dispatched can
+   still be looked up, and reading, drafting and the morning card ask for neither. An automation that is there already says
+   in its own row that it waits, and nobody is told of it in another way.
+8. **Another person or another address ends both settings.** The owner signed them for one mailbox, and the text they sign names
+   its address. When after a sign-in nobody can tell that it is the same person, or the same person has another address there,
+   both end without a signature as in a restore, and a card says so (`mail_switched_off`). Neither can be switched on before the
+   address was read under the present sign-in (`conflict`; asking for it has it read again), and no sheet names an address from
+   an earlier one. Switching off always works.
+9. **Only signs that a mail can carry become bytes.** A check on letters and a conversion that then changes them made a line of
+   a mail out of the id of a stranger's mail. An id with anything but printable ASCII is left out, and a finished mail or a line
+   for a mail server with anything else in it goes nowhere.
 
 *Tests:* `mail.sending_off`, `mail.starts_off`, `mail.switch`, `mail.switches`, `trigger.mail_holds`, `mail.from_on_card`, `mail.from_changed`, `mail.other_account`, `mail.as_shown`, `mail.injection_send`, `prepare.same_account`,
-`outbound.restored`, `voice.answers_elsewhere`, `address_record.answers`.
+`outbound.restored`, `voice.answers_elsewhere`, `address_record.answers`, `mail.last_look`, `mail.switch_during_send`, `source.switched`, `mail.switches_unread`, `restore.mail_switches`, `mail.other_address`, `mail.answer_ids`, `prepare.exact_text`,
+`outbound.nameless_missed`, `source.positions`, `kept.older_mail`.
+
+**R-629. A sheet online is followed only while nobody else can open it, and what others may have written waits for a yes.**
+Adds to R-517 and R-594, whose points hold for a sheet online too unless one of these says otherwise. No service tells us of a
+change, and in a sheet that somebody else can open nobody can say whose a value is.
+
+1. **One question every five minutes.** The facts of a followed sheet are asked for once in five minutes, however many trackers
+   follow it, and it is read only when its version is another one. After a start of the daemon the first questions are spread
+   over five minutes. After an error, or an answer that there were too many requests, the wait doubles each time, up to an hour,
+   and nobody is told. Nothing is asked while the link is held, its account is paused or signed out, or the bots are off. A link
+   that only waits until something is out of the sheet that went into the vault is asked for as one that is followed.
+2. **"Nobody else" leaves nobody out.** The list of the service has to name the owner alone: no other person, also one who only
+   reads, no group or company, nobody by a link, and it is not published on the web. A sheet that the owner shares on purpose is
+   so not followed at first.
+3. **It is asked twice for each reading,** before it, and again after it right before the step is written. An answer to the second
+   question that does not come counts as "somebody else can open it"; where the first one does not come, nothing is read. If
+   somebody can open it, nothing is written, the link is held and one card says so.
+4. **The end of the sharing does not make it the owner's.** What came while others could open the sheet stays theirs. "Go on" then
+   has the sheet read and the step worked out and taken back again, and a card shows what it would change: twenty rows at most,
+   what changes or goes before what is new, and how many more there are. "Use the sheet as it is now" is a yes to this version
+   with just these changes. If either is another one by then, a new card asks. Where nothing would change, nobody is asked.
+   A word to a bot is no such yes, and neither is ending the link and beginning it anew, or a new list out of the same sheet.
+5. **A held link goes on by the owner's hand,** since nobody looks for another version meanwhile: "Go on" on its card, or their
+   words. One whose account was signed out goes on by itself after the sign-in. After an Undo a card says that it is held.
+   Whatever the owner says to a link, also to one with a file in a folder, is followed by a look right away: the growing wait
+   between two looks at the same version is for looks that nobody asked for.
+6. **A list out of a sheet that others can open is a list like others,** and does not offer to be kept in step. The tracker
+   forgets which sheet an older list came from, so that nobody's "keep it in step" means that one.
+7. **Reading is enough.** An account that only reads can be followed, and no tracker ever asks for more. Nothing is written into a
+   sheet.
+
+Not covered: a sheet that was shared and shut again between two looks, with no look in between, is taken as the owner's; the
+service tells who can open it now, and nothing of who could.
+
+*Tests:* `step.online` (`daemon/test/sheet-links/online.test.ts`), `daemon.sheet_online`, `migrate.sheets_online`, and the part
+`followed-online` of the kept installation.
 
 ## 37. Signing in without the bot seeing it
 

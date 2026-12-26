@@ -307,7 +307,7 @@ public struct RecipientName: Codable, Sendable, Equatable {
   }
 }
 
-/// An action or a hand-off that may have gone or was sent.
+/// An action or a hand-off that may have gone or was sent, or a draft that older data brought back and that may have gone since.
 public struct EarlierCopy: Codable, Sendable, Equatable {
   public var id: String
   public var state: String
@@ -342,9 +342,11 @@ public enum NoGrant: OpenEnum {
   case samePerson
   case otherDraft
   case answersElsewhere
+  case fromOutside
+  case mayHaveGone
   case unknown(String)
 
-  public static let known: [Self] = [.lint, .exemplars, .language, .claim, .samePerson, .otherDraft, .answersElsewhere]
+  public static let known: [Self] = [.lint, .exemplars, .language, .claim, .samePerson, .otherDraft, .answersElsewhere, .fromOutside, .mayHaveGone]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -355,6 +357,8 @@ public enum NoGrant: OpenEnum {
     case "same_person": self = .samePerson
     case "other_draft": self = .otherDraft
     case "answers_elsewhere": self = .answersElsewhere
+    case "from_outside": self = .fromOutside
+    case "may_have_gone": self = .mayHaveGone
     default: self = .unknown(rawValue)
     }
   }
@@ -368,6 +372,8 @@ public enum NoGrant: OpenEnum {
     case .samePerson: "same_person"
     case .otherDraft: "other_draft"
     case .answersElsewhere: "answers_elsewhere"
+    case .fromOutside: "from_outside"
+    case .mayHaveGone: "may_have_gone"
     case .unknown(let value): value
     }
   }
@@ -464,6 +470,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
   public var settles: Settles?
   public var canSend: CanSend?
   public var notSent: String?
+  public var mayHaveGone: String?
   public var warnings: [String]?
   public var accountName: String?
   public var byHand: ByHand?
@@ -473,7 +480,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
   public var samePerson: SamePerson?
   public var earlier: [EarlierCopy]
 
-  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, notSent: String? = nil, warnings: [String]? = nil, accountName: String? = nil, byHand: ByHand? = nil, noGrant: NoGrant? = nil, notes: [DraftNote]? = nil, audience: DraftAudience? = nil, samePerson: SamePerson? = nil, earlier: [EarlierCopy]) {
+  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, notSent: String? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil, accountName: String? = nil, byHand: ByHand? = nil, noGrant: NoGrant? = nil, notes: [DraftNote]? = nil, audience: DraftAudience? = nil, samePerson: SamePerson? = nil, earlier: [EarlierCopy]) {
     self.draftId = draftId
     self.rev = rev
     self.state = state
@@ -496,6 +503,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
     self.settles = settles
     self.canSend = canSend
     self.notSent = notSent
+    self.mayHaveGone = mayHaveGone
     self.warnings = warnings
     self.accountName = accountName
     self.byHand = byHand
@@ -1508,6 +1516,17 @@ public struct MandateChange: Codable, Sendable, Equatable {
   }
 }
 
+/// Who is in a group of contacts at the moment at which a sheet is drawn. unreached: people of the group whom the permission does not reach, for they have no address that is theirs alone.
+public struct GroupCount: Codable, Sendable, Equatable {
+  public var people: Int
+  public var unreached: Int?
+
+  public init(people: Int, unreached: Int? = nil) {
+    self.people = people
+    self.unreached = unreached
+  }
+}
+
 /// digest: of a term that stays and is not signed again. replaces: the grant that ends when this one is signed.
 public struct MandateTerm: Codable, Sendable, Equatable {
   public var grant: GrantBody
@@ -1516,14 +1535,16 @@ public struct MandateTerm: Codable, Sendable, Equatable {
   public var replaces: String?
   public var usedToday: Int?
   public var helperChecks: Bool?
+  public var group: GroupCount?
 
-  public init(grant: GrantBody, digest: String? = nil, switches: [GrantSwitch]? = nil, replaces: String? = nil, usedToday: Int? = nil, helperChecks: Bool? = nil) {
+  public init(grant: GrantBody, digest: String? = nil, switches: [GrantSwitch]? = nil, replaces: String? = nil, usedToday: Int? = nil, helperChecks: Bool? = nil, group: GroupCount? = nil) {
     self.grant = grant
     self.digest = digest
     self.switches = switches
     self.replaces = replaces
     self.usedToday = usedToday
     self.helperChecks = helperChecks
+    self.group = group
   }
 }
 

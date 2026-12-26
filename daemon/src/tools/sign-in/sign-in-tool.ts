@@ -1,7 +1,7 @@
 import type { Browser } from '../../browser/service.ts';
 import type { Site } from '../../browser/sites.ts';
 import type { OpenTab } from '../../browser/tabs.ts';
-import type { SignInResult } from '../../browser/types.ts';
+import type { SignInFailure, SignInResult } from '../../browser/types.ts';
 import { XinuError } from '../../errors.ts';
 import { NEEDS_CHROME, NO_SITES } from '../browser/not-yet.ts';
 import type { Tool, ToolContext, ToolResult } from '../types.ts';
@@ -20,6 +20,8 @@ export interface SignInParts {
   browser: Browser;
   /** Whether anybody can say whose account it is (L36a). */
   canClaim(): boolean;
+  /** How code signed the owner in for this card, or for the last one of a run. Null: it did not. */
+  outcome(of: { card: string } | { run: string }): 'ok' | SignInFailure | null;
   /** In the order in which they are tried. */
   tiers(): readonly SignInTier[];
 }
@@ -35,6 +37,12 @@ export function signInTool(p: SignInParts): Tool {
       ...{ content: [{ type: 'text', text: JSON.stringify(said) }], origin: 'system', labels: NONE },
       ...(r.ok ? {} : { isError: true }),
     };
+  };
+
+  /** The page is gone. What code knows of the sign-in holds all the same. */
+  const without = (how: 'ok' | SignInFailure | null): ToolResult => {
+    if (how === 'ok') return answer({ ok: true, how: 'owner' }, null, NO_TAB);
+    return answer({ ok: false, reason: how ?? 'challenge_lost' }, null, how === 'unconfirmed' ? SENT : LOST);
   };
 
   function waits(
@@ -134,9 +142,10 @@ export function signInTool(p: SignInParts): Tool {
       if (account === null) return answer({ ok: false, reason: 'needs_owner' }, null, UNNAMED);
       return signIn(browser.siteFor(account, { runId, space, signingIn: true }), ctx);
     },
-    async resume(_op, _args, _ctx, end) {
+    async resume(_op, _args, ctx, end) {
       const h = held.get(end.stepId);
-      if (h === undefined) return answer({ ok: false, reason: 'challenge_lost' }, null, LOST);
+      // The daemon began anew meanwhile. The sign-in itself may have come to its end before that.
+      if (h === undefined) return without(p.outcome({ run: ctx.runId }));
       const { tab, cardId, site } = h;
       const { challenges } = browser;
       if (challenges.isWaiting(tab.id) && end.by !== 'expired') {
@@ -149,10 +158,14 @@ export function signInTool(p: SignInParts): Tool {
       held.delete(end.stepId);
       const how = challenges.endOf(cardId);
       if (how === 'solved') {
-        await browser.signedIn(tab);
+        try {
+          await browser.signedIn(tab);
+        } catch {
+          return answer({ ok: true, how: 'owner' }, null, NO_TAB);
+        }
         return answer({ ok: true, how: 'owner' }, tab);
       }
-      if (how === 'lost') return answer({ ok: false, reason: 'challenge_lost' }, null, LOST);
+      if (how === 'lost') return without(p.outcome({ card: cardId }));
       await browser.drop(tab);
       const reason = challenges.wasGivenUp(cardId) ? 'denied' : 'expired';
       return answer({ ok: false, reason }, null);
@@ -169,6 +182,9 @@ function asked(args: unknown): { account: string | null; site: string } {
 const UNNAMED =
   'the owner has not named this site and keeps no login for it: ask them for its address, or whether you should sign in there';
 const LOST = 'the browser ended while the owner was signing in: ask once more';
+const NO_TAB = 'the owner is signed in, and the page is closed: open the site with its account';
+const SENT =
+  'the login was sent and the page is gone, so nobody knows whether it worked: look before you ask again';
 const receipt = (how: string, ctx: ToolContext) => ({
   ...{ level: 'read_back' as const, ref: { how }, at: ctx.clock.now() },
 });

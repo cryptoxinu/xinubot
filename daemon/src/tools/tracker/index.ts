@@ -12,8 +12,9 @@ import {
 } from '../../capture/entry.ts';
 import { MARK } from '../../capture/mark.ts';
 import type { WholeTable } from '../../documents/query/whole.ts';
+import { type Given, sourceOf as fileOf } from '../../documents/source-of.ts';
 import type { TableRef } from '../../documents/types.ts';
-import type { Workbooks } from '../../documents/reader.ts';
+import type { DocSource, Workbooks } from '../../documents/reader.ts';
 import { putNotice } from '../../engine/health.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
@@ -439,7 +440,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
 
   async function fill(a: JsonObject, ctx: ToolContext): Promise<ToolResult> {
     const slug = textOf(a['collection']);
-    const source = textOf(a['source']);
+    const source = a['source'] as string | Given;
     const { labels: before } = o.labels().read(ctx.threadId);
     const asked = read((r) => askedBy(r, ctx.runId)).filter((m) => m.isTheirs);
     // Whoever may not write is told so before a file is read.
@@ -463,7 +464,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
     if (isPasted && pasted === null) refuse('source', 'is "pasted", and the owner has pasted nothing here');
     const got =
       pasted === null
-        ? await (await o.workbooks()).rows(source, ask, ctx)
+        ? await (await o.workbooks()).rows(placeIn(source), ask, ctx)
         : await readPasted(Buffer.from(pasted), before, ask, ctx);
     if ('fault' in got) {
       const { code, message } = got.fault;
@@ -485,6 +486,8 @@ export function trackerTool(o: TrackerToolParts): Tool {
       untrusted: known.labels.untrusted || known.origin === 'untrusted',
     });
     const shut = unionLabels(labels, ofSpace(ctx, slug));
+    const online = keeper === null ? got.online : undefined;
+    const isShut = online !== undefined && (await o.links()?.isShut(ctx.space, online, ctx.signal)) === true;
     // The trackers of one part get their new fields together, as one file can fill several of them.
     const part = keeper === null ? undefined : o.files.template(slug)?.keptBy;
     const kin = part === undefined ? [] : o.files.templates.filter((x) => x.keptBy === part);
@@ -540,14 +543,21 @@ export function trackerTool(o: TrackerToolParts): Tool {
         }
         const text = wordsOf(c, done, kept?.says ?? (isPasted ? 'the list' : 'the file'), kept !== undefined);
         // A list out of the owner's own file can be kept in step with it. What the bot named itself is no part of a sheet.
-        const place =
-          kept === undefined && known.labels.ownFiles === true && 'place' in got ? got.place : null;
-        const links = place == null || c.schema.writers.length === 0 ? null : o.links();
-        const canFollow = links !== null && links.of(t, c.space, c.slug) === null;
+        const place = kept === undefined && known.labels.ownFiles === true ? got.place : undefined;
+        const at = place ?? (isShut ? online : undefined);
+        const links = c.schema.writers.length === 0 ? null : o.links();
+        const canFollow = at !== undefined && links !== null && links.of(t, c.space, c.slug) === null;
         const notice = isDone ? tell(t, c, { text, changeId, ctx, canFollow }) : null;
-        if (canFollow && place != null)
-          links.remember(t, {
-            ...{ space: c.space, collection: c.slug, place, asked: table, found: got.table.id, tag },
+        if (canFollow || online !== undefined)
+          links?.remember(t, {
+            ...{
+              space: c.space,
+              collection: c.slug,
+              place: at ?? null,
+              asked: table,
+              found: got.table.id,
+              tag,
+            },
             ...{ columns: columnsOf(c, got.table, columns), change: isDone ? (notice ?? changeId) : null },
           });
         const { written, changed, unchanged, leftOut, emptied } = done;
@@ -594,6 +604,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
     description:
       'Typed tables that the owner sees, corrects and undoes: people, trips, payments, any list. Begin with list. Give source for a value from a mail, a page or a file. When the owner says that something happened, write it down with one define with row, or upsert, and ask nothing. For a file or a pasted list use fill and copy nothing.',
     load: 'deferred',
+    feature: 'trackers',
     operations: {
       list: { schema: object({}, []), effect: 'read', labels: 'per_result' },
       query: {
@@ -664,7 +675,13 @@ export function trackerTool(o: TrackerToolParts): Tool {
         schema: object(
           {
             collection: COLLECTION,
-            source: { ...TEXT, minLength: 1, maxLength: 4096, description: 'path, digest, or "pasted"' },
+            source: {
+              anyOf: [
+                { ...TEXT, minLength: 1, maxLength: 4096 },
+                object({ fileId: { ...TEXT, maxLength: 2048 }, account: TEXT }, ['fileId']),
+              ],
+              description: 'path, digest, "pasted", or {fileId, account} of a sheet online as in `sheet`',
+            },
             columns: {
               ...{ type: 'object', additionalProperties: TEXT },
               description: 'column to field, only where the names differ; "" leaves a column out',
@@ -779,6 +796,13 @@ const plainList = (
   const { fields, unmapped } = mapped(c, table.columns, columns);
   return { list: listOf(c, table, fields), unmapped };
 };
+/** A link to a sheet online says which file it is as well as its id does. */
+const placeIn = (source: string | Given): DocSource =>
+  typeof source !== 'string'
+    ? fileOf(source)
+    : /^https:\/\//iu.test(source.trim())
+      ? { fileId: source }
+      : source;
 /** Which column of a file went into which field. */
 const columnsOf = (
   c: Collection,

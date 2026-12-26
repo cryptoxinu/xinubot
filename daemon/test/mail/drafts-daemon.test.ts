@@ -29,6 +29,8 @@ type Card = DraftCard & { id: string };
 interface Desk extends MailDaemon {
   /** The owner says this in a chat of Work, and the model answers with these. */
   ask(words: string, ...turns: Turn[]): Promise<string>;
+  /** Only begins it, and gives the run. */
+  begin(words: string, ...turns: Turn[]): Promise<string>;
   card(): Card;
   /** What the model was told last. */
   heard(): string;
@@ -40,12 +42,16 @@ async function desk(t: TestContext): Promise<Desk> {
     spaces: ['personal', 'work'],
   });
   const { d } = x;
+  const chat = async (turns: Turn[]): Promise<string> => {
+    [next, text] = [turns.filter((turn) => !isWritten(turn)), turns.find(isWritten)];
+    const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
+    return (thread as { id: string }).id;
+  };
   return {
     ...x,
+    begin: async (words, ...turns) => (await d.phone.send(await chat(turns), words))['runId'] as string,
     async ask(words, ...turns) {
-      [next, text] = [turns.filter((turn) => !isWritten(turn)), turns.find(isWritten)];
-      const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
-      const { id } = thread as { id: string };
+      const id = await chat(turns);
       assert.equal(await d.ask(id, words), 'succeeded', d.lines.slice(-8).join(''));
       return id;
     },
@@ -168,6 +174,38 @@ test('drafts.answers_elsewhere: a mail that wants its answers elsewhere says so 
     ...[drafts(to(other)), written(text), says('It is on the card.')],
   );
   assert.deepEqual(target(x.card())['to'], [other]);
+  assert.deepEqual(mails.writes(), []);
+});
+
+test('drafts.retired: a bot that gives an address of before asks which one, and writes where the owner taps', async (t) => {
+  const x = await desk(t);
+  const { d, mails } = x;
+  await x.connect('google', samAtWork, 'work');
+  const [old, now] = [DANA, 'dana@new.example'];
+  knows(x, 'Dana Reed', old, 'colleague');
+  const handles = [
+    { kind: 'email', value: old, had: ['acc_x/1'] },
+    { kind: 'email', value: now, from: ['acc_x/1'] },
+  ];
+  d.store.tx((tx) => tx.prepare('UPDATE entities SET handles = ?').run([JSON.stringify(handles)]));
+  const options = [`Dana Reed (${now})`, `Dana Reed (${old}, no longer in your address book)`];
+  for (const [option, to] of [
+    [options[0] ?? '', now],
+    [options[1] ?? '', old],
+  ] as const) {
+    const runId = await x.begin(
+      'Tell Dana where the key is.',
+      drafts({ recipients: [{ handle: old }], brief: 'the key is at the front desk', subject: 'The key' }),
+      ...[written("The key's at the front desk, so just ask there."), says('It is on the card.')],
+    );
+    assert.equal(await d.settled(runId), 'needs_owner', d.lines.slice(-8).join(''));
+    const [card] = d.rows("SELECT id, body FROM cards WHERE kind = 'question' AND run_id = ?", runId);
+    assert.deepEqual((JSON.parse(String(card?.['body'])) as { options: string[] }).options, options);
+    assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'draft' AND run_id = ?", runId), []);
+    await d.phone.answer(String(card?.['id']), { option });
+    assert.equal(await d.settled(runId, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+    assert.deepEqual(target(x.card())['to'], [to]);
+  }
   assert.deepEqual(mails.writes(), []);
 });
 

@@ -13,6 +13,7 @@ import {
   type Said,
   type Slot,
   type Test,
+  sizeOf,
   wordOf,
 } from './check.ts';
 import { namesPlace, nearOf } from './near.ts';
@@ -162,8 +163,7 @@ async function asked(
   if (url.origin !== base || url.pathname !== path) throw new ConnectionError('not_supported');
   const key = keyOf(d, { c });
   const body = q.body === undefined ? undefined : { ...(put(q.body, places) as JsonObject), ...more };
-  if (body !== undefined && JSON.stringify(body).length > MOST_BODY)
-    throw new ConnectionError('not_supported');
+  if (body !== undefined && sizeOf(body) > MOST_BODY) throw new ConnectionError('not_supported');
   // Put together out of its slots, a text can name a place that none of them names. What the thing calls itself is its own.
   const plain = { ...places, thing: 'x' };
   if (nearOf(d) !== null && namesPlace([decodeURIComponent(pathOf(plain)), put(q.body ?? {}, plain), more]))

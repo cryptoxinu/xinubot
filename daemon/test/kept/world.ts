@@ -13,6 +13,7 @@ import { PlainRunner } from '../documents/support/runner.ts';
 import { registerFakes } from '../support/fake-connectors.ts';
 import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
 import { oneDisk } from '../support/mac-disk.ts';
+import { askedOnceRead } from '../support/mail-daemon.ts';
 import { trashIn } from '../support/open-folder.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 import { answersOf } from '../support/teach-day.ts';
@@ -78,14 +79,12 @@ export async function world(t: TestContext, version: string, o: WorldOptions): P
   const talk = Object.assign({}, ...PARTS.map((p) => p.talk ?? {})) as Talk;
   const answers = answersOf({ writes: () => TRIP, chat: plays(talk) });
   const d = await wholeDaemon(t, (seen) => writes(seen) ?? remembers(seen) ?? answers(seen), {
-    // The made-up services have files of their own. The mail is the one that ships.
-    without: ['cloud-files'],
     ...{ background: true, spaces: ['personal', 'work'], tools: [post], appVersion: version },
     ...{ fixtures: { ...eyes.fixtures, ...desk.fixtures }, sees: true, ...o, web },
     rules() {
       registerSubjectRule('post', 'pin', null, () => [{ kind: 'site', origin: SITE }]);
       registerFakes((q) => port().ask(q), {
-        ...{ told: [], mail: 'ships' },
+        ...{ told: [], mail: 'ships', files: 'ships', calendar: 'ships' },
         waits: { stop: nothing, catchUp: nothing, proof: nothing },
       });
       registerConnectGuard('test', () => null);
@@ -129,6 +128,7 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'memory',
     'connections',
     'mail',
+    'cloud-files',
     'voices',
     'delegation',
     'web',
@@ -137,6 +137,7 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'backup',
     'push',
     'scheduler',
+    'shipped',
     'attention',
   ])
     assert.equal(await d.host.need(name), 'ready', `${name}: ${latest(d)}`);
@@ -197,7 +198,7 @@ function hands(d: WholeDaemon): Omit<World, 't' | 'd' | 'version' | 'web' | 'hea
       assert.equal(await d.settled(String(row['run_id']), 'needs_owner'), ends, latest(d));
     },
     async sign(item) {
-      const asked = await d.phone.change('POST', '/policy/pending', { items: [item] });
+      const asked = await askedOnceRead(d.phone, [item]);
       await confirms(d, asked as unknown as Asked);
     },
   };

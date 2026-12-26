@@ -2,18 +2,21 @@ import type { Json } from '@xinu/proto';
 import type { Roster } from '../bots/roster.ts';
 import type { Reader } from '../engine/rows.ts';
 import { isFirstContact } from '../policy/correspondents.ts';
+import type { Clock } from '../ports.ts';
+import { isAmong, sameHandle } from './addresses.ts';
 import type { VoiceBook } from './book.ts';
 import { flagged } from './drafts.ts';
 import { ownOf } from './exemplars.ts';
 import { targetBuilder } from './ports.ts';
 import { firstName } from './prompt.ts';
-import { ownerWords, sameHandle } from './relations.ts';
+import { ownerWords } from './relations.ts';
 import { resolveVoice } from './resolve.ts';
 import type { Account, Draft, DraftContext, MapRow, Recipient, Resolved, SamePerson } from './types.ts';
 import { type Named, whoGets } from './who.ts';
 import { without } from './without.ts';
 
 export interface PlacingParts {
+  clock: Clock;
   book: VoiceBook;
   roster: () => Pick<Roster, 'find'>;
 }
@@ -54,7 +57,12 @@ export class Placing {
   /** `chosen` holds for as long as the people are the same. */
   find(
     r: Reader,
-    at: Omit<Where, 'threadAudience'>,
+    /** `thread`: who takes part in the conversation that is answered. */
+    at: Omit<Where, 'threadAudience'> & {
+      thread?: readonly string[] | undefined;
+      /** Addresses that the owner has chosen or left on a card. */
+      tapped?: readonly string[];
+    },
     to: readonly Named[],
     runId: string,
     chosen: Chosen | null,
@@ -64,6 +72,7 @@ export class Placing {
     const { recipients, same } = whoGets(r, {
       ...{ space, to, account, audiences: this.#o.book.voices(r).audiences, said: ownerWords(r, runId) },
       fits: (handle) => builder?.fits?.(handle) ?? true,
+      ...{ thread: at.thread ?? [], tapped: at.tapped ?? [], now: this.#o.clock.now() },
     });
     const threadAudience = chosen !== null && areSame(recipients, chosen.recipients) ? chosen.audience : null;
     const resolved = this.voiceFor(r, { ...at, threadAudience }, recipients);
@@ -113,7 +122,15 @@ export function withPeople(
     c.recipients.some((p) => p.entity === undefined && sameHandle(p.handle, h)),
   );
   const elsewhere = c.answersTo ?? [];
-  const goes = elsewhere.some((h) => c.recipients.some((p) => sameHandle(p.handle, h)));
+  const readers = c.recipients.map((p) => p.handle);
+  const chosen = elsewhere.filter((h) => isAmong(readers, h));
+  // Of several the owner reads which of them get it, and not that one does.
+  const goes =
+    chosen.length === 0
+      ? 'This draft does not go there.'
+      : elsewhere.length === 1
+        ? 'This draft goes there.'
+        : `This draft goes to ${chosen.join(' and ')}.`;
   return (
     [
       ['unknown_audience', resolved.flags.includes('unknown_audience')],
@@ -132,9 +149,7 @@ export function withPeople(
       [
         'answers_elsewhere',
         elsewhere.length > 0,
-        `This message asks for answers to ${elsewhere.join(', ')}, which is not who wrote it. ${
-          goes ? 'This draft goes there.' : 'This draft does not go there.'
-        }`,
+        `This message asks for answers to ${elsewhere.join(', ')}, which is not who wrote it. ${goes}`,
       ],
       [
         'from_outside',

@@ -45,7 +45,7 @@ export function writeOrigin(t: Pick<Tx, 'prepare'>, runId: string, cause?: RunCa
     .get([runId]);
   const isBelow = row === undefined || row['above'] !== null;
   const above = { origin: (row?.['origin'] ?? 'other') as RunOrigin };
-  t.prepare('UPDATE runs SET origin = ? WHERE id = ?').run([
+  t.prepare('UPDATE runs SET origin = ?, is_origin_said = 1 WHERE id = ?').run([
     originOf(cause, isBelow ? above : undefined),
     runId,
   ]);

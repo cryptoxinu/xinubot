@@ -3,6 +3,7 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
+import { sameHandle } from './addresses.ts';
 import type { VoiceBook } from './book.ts';
 import { type MetricClaims, claimsOf, figuresFor } from './claims.ts';
 import { type StoredDrafts, flagged } from './drafts.ts';
@@ -11,7 +12,6 @@ import { languageOf } from './language.ts';
 import { hasList } from './lint.ts';
 import { type Placing, chosenFor } from './placing.ts';
 import { targetBuilder } from './ports.ts';
-import { sameHandle } from './relations.ts';
 import { peopleIn, retarget } from './retarget.ts';
 import type { StyleEvents } from './style-events.ts';
 import type { Account, Draft, Recipient } from './types.ts';
@@ -90,7 +90,9 @@ export function draftEditor(o: EditorParts): Editor {
     const builder = targetBuilder(accountOf(t, d.accountId).kind);
     if (now.some((p) => builder?.fits?.(p.handle) === false))
       throw new XinuError('invalid_argument', 'the answer does not fit the card', { field: 'target' });
-    const found = placing.find(t, { ...d, account: accountOf(t, d.accountId) }, now, d.runId, chosenFor(d));
+    // Whoever stands there, the owner has put or left there themself.
+    const at = { ...d, account: accountOf(t, d.accountId), tapped: now.map((p) => p.handle) };
+    const found = placing.find(t, at, now, d.runId, chosenFor(d));
     const recipients = now.map((p, i): Recipient => {
       const known = before.find((b) => sameHandle(b.handle, p.handle));
       const fresh = found.recipients[i];

@@ -4,7 +4,8 @@ import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { StoreAccess } from './facts.ts';
-import { claimsOwn } from './free-list.ts';
+import { readsStore } from './free-list.ts';
+import { readersFit } from './readers.ts';
 import { storeAccessRule } from './registries.ts';
 import type { StoredFacts } from './types.ts';
 
@@ -13,14 +14,20 @@ const READ_MS = 5_000;
 const MAX_REF = 200;
 const ACCESS: readonly unknown[] = ['only_owner', 'shared', 'unknown'];
 
+const isList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
+
 export const UNKNOWN_STORE: StoreAccess = { ref: '', access: 'unknown', version: '' };
 
 /** The stored form of an answer. Anything that is none of ours says nothing. */
 function checked(found: unknown): StoreAccess {
-  const { ref, access, version } = (found ?? {}) as Partial<Record<keyof StoreAccess, unknown>>;
+  const { ref, access, version, readers } = (found ?? {}) as Partial<Record<keyof StoreAccess, unknown>>;
   if (typeof ref !== 'string' || typeof version !== 'string' || !ACCESS.includes(access))
     return UNKNOWN_STORE;
-  return { ref: ref.slice(0, MAX_REF), access: access as StoreAccess['access'], version };
+  if (readers !== undefined && !isList(readers)) return UNKNOWN_STORE;
+  return {
+    ...{ ref: ref.slice(0, MAX_REF), access: access as StoreAccess['access'], version },
+    ...(readers === undefined ? {} : { readers: [...readers] }),
+  };
 }
 
 /**
@@ -31,7 +38,7 @@ export async function readAccess(
   o: { clock: Clock; log: Logger },
   a: { tool: string; operation: string; target: JsonObject } & Pick<StoredFacts, 'effect' | 'reach'>,
 ): Promise<StoreAccess | undefined> {
-  if (!claimsOwn({ ...a, effect: a.effect ?? 'external_effect' })) return undefined;
+  if (!readsStore({ ...a, effect: a.effect ?? 'external_effect' })) return undefined;
   const read = storeAccessRule(a.tool);
   if (read === undefined) return UNKNOWN_STORE;
   try {
@@ -44,7 +51,10 @@ export async function readAccess(
 }
 
 /** Whether what the owner signed for no longer holds: others can read it who could not then. */
-export const isWider = (then: StoreAccess | undefined, now: StoreAccess | undefined): boolean =>
-  now !== undefined &&
-  now.access !== 'only_owner' &&
-  (then?.access !== now.access || then.version !== now.version);
+export function isWider(then: StoreAccess | undefined, now: StoreAccess | undefined): boolean {
+  if (now === undefined || now.access === 'only_owner') return false;
+  if (then?.access !== now.access) return true;
+  if (then.version === now.version) return false;
+  // Where each of them is known, one who can no longer read it takes nothing from what was signed.
+  return then.readers === undefined || now.readers === undefined || !readersFit(now.readers, then.readers);
+}

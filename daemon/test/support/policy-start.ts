@@ -15,7 +15,7 @@ import type {
   OwnerBody,
   RouteId,
 } from '@xinu/proto';
-import { botsModule } from '../../src/bots/module.ts';
+import { type BotsOptions, botsModule } from '../../src/bots/module.ts';
 import type { Engine } from '../../src/engine/engine.ts';
 import { engineModule, registerEffect } from '../../src/engine/module.ts';
 import { type Reader, epochOf, readAction, readRun } from '../../src/engine/rows.ts';
@@ -129,8 +129,13 @@ export interface PolicyTest {
   action(id: string): Action;
   /** A run that this one asked for, in a thread of its own. */
   child(of: string): string;
-  /** A run whose worker does what the test does. Its columns are set before it starts. `device`: the one that began it. */
-  atWork(o?: { thread?: string; device?: string } & Record<string, SqlValue>): Promise<AtWork>;
+  /**
+   * A run whose worker does what the test does. Its columns are set before it starts. `device`: the one that began it.
+   * `words`: what the owner typed to begin it.
+   */
+  atWork(
+    o?: { thread?: string; device?: string; words?: string } & Record<string, SqlValue>,
+  ): Promise<AtWork>;
   device(name: string, o?: Partial<Parameters<typeof enrol>[2]>): Signer;
   /** Judges a call as the executor does, without doing it. */
   judge(ctx: { run: Run }, call: Call, more?: Partial<ProposedAction>): Promise<Decision>;
@@ -206,6 +211,8 @@ export async function policyStart(
     late?: (dir: DataDir) => DaemonModule[];
     /** Modules that need the folder and nothing of the tools. */
     beside?: (dir: DataDir) => DaemonModule[];
+    /** Which build this is, and the starters that it has. */
+    ships?: Partial<Pick<BotsOptions, 'version' | 'starterOf'>>;
     /** The data folder of an earlier one, with all that is in it. */
     dir?: DataDir;
   } = {},
@@ -267,7 +274,12 @@ export async function policyStart(
       { module: policyModule({ dir: f.dir }), whenPaused: true },
       { module: engineModule({ folder: f.dir.root }), whenPaused: true },
       ...(o.bots === 'real'
-        ? [{ module: botsModule({ dir: f.dir, version: () => '1.0.0' }), whenPaused: true as const }]
+        ? [
+            {
+              module: botsModule({ dir: f.dir, version: () => '1.0.0', ...o.ships }),
+              whenPaused: true as const,
+            },
+          ]
         : []),
       ...(o.bots === 'real' && o.tools === undefined ? [{ module: workspaces }] : []),
       ...(o.more ?? []),
@@ -340,13 +352,13 @@ export async function policyStart(
       return id;
     },
     async atWork(runOf = {}) {
-      const { thread = p.thread(), device = p.phone.deviceId, mode, ...set } = runOf;
+      const { thread = p.thread(), device = p.phone.deviceId, words = 'Go on', mode, ...set } = runOf;
       const w = await atWork(p as unknown as EngineTest, () => {
         // The run is as it should be before the engine takes it up.
         const { runId } = tx((t) => {
           const made = t.acceptOwnerMessage({
             ...{ deviceId: device, clientOpId: `op${++ops}`, threadId: thread },
-            blocks: typed('Go on'),
+            blocks: typed(words),
           });
           for (const [column, value] of Object.entries(set))
             t.prepare(`UPDATE runs SET ${column} = ? WHERE id = ?`).run([value ?? null, made.runId]);

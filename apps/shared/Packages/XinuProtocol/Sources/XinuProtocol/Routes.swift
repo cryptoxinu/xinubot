@@ -214,7 +214,137 @@ public struct UpdatePrevious: Codable, Sendable, Equatable {
   }
 }
 
-/// ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner.
+/// One thing that a release brought, in words for the owner. name: the bot or the skill that it is about. Absent: it is about all of Xinu Bot.
+public struct UpdateNote: Codable, Sendable, Equatable {
+  public var name: String?
+  public var text: String
+
+  public init(name: String? = nil, text: String) {
+    self.name = name
+    self.text = text
+  }
+}
+
+public struct UpdateNews: Codable, Sendable, Equatable {
+  public var version: String
+  public var notes: [UpdateNote]
+
+  public init(version: String, notes: [UpdateNote]) {
+    self.version = version
+    self.notes = notes
+  }
+}
+
+/// What one bot got with a version. given: what is new was written, and what the owner had changed too is offered. skipped: something is wrong with the bot or its starter, and it is tried again. offers: the proposals that wait. commit: what was written at once.
+public struct UpdateOfBot: Codable, Sendable, Equatable {
+  public var bot: Slug
+  public var name: String
+  public var version: String
+  public var state: State
+  public var at: Millis
+  public var commit: String?
+  public var offers: [String]
+
+  public init(bot: Slug, name: String, version: String, state: State, at: Millis, commit: String? = nil, offers: [String]) {
+    self.bot = bot
+    self.name = name
+    self.version = version
+    self.state = state
+    self.at = at
+    self.commit = commit
+    self.offers = offers
+  }
+
+  public enum State: OpenEnum {
+    case given
+    case skipped
+    case takenBack
+    case unknown(String)
+
+    public static let known: [Self] = [.given, .skipped, .takenBack]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "given": self = .given
+      case "skipped": self = .skipped
+      case "taken_back": self = .takenBack
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .given: "given"
+      case .skipped: "skipped"
+      case .takenBack: "taken_back"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// commit: absent when there was nothing to write.
+public struct UpdateUndoAnswer: Codable, Sendable, Equatable {
+  public var commit: String?
+
+  public init(commit: String? = nil) {
+    self.commit = commit
+  }
+}
+
+/// A part that is on trial. on: for every bot that bots does not say otherwise of. until: the day by which its switch goes.
+public struct FeatureState: Codable, Sendable, Equatable {
+  public var id: String
+  public var name: String
+  public var line: String
+  public var until: String
+  public var on: Bool
+  public var bots: [FeatureOfBot]
+
+  public init(id: String, name: String, line: String, until: String, on: Bool, bots: [FeatureOfBot]) {
+    self.id = id
+    self.name = name
+    self.line = line
+    self.until = until
+    self.on = on
+    self.bots = bots
+  }
+}
+
+public struct FeatureOfBot: Codable, Sendable, Equatable {
+  public var bot: Slug
+  public var name: String
+  public var on: Bool
+
+  public init(bot: Slug, name: String, on: Bool) {
+    self.bot = bot
+    self.name = name
+    self.on = on
+  }
+}
+
+public struct FeaturesAnswer: Codable, Sendable, Equatable {
+  public var features: [FeatureState]
+
+  public init(features: [FeatureState]) {
+    self.features = features
+  }
+}
+
+/// bot: absent for all of them, which ends what was said of single ones.
+public struct FeatureChange: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var on: Bool
+  public var bot: Slug?
+
+  public init(clientOpId: ClientOpId, on: Bool, bot: Slug? = nil) {
+    self.clientOpId = clientOpId
+    self.on = on
+    self.bot = bot
+  }
+}
+
+/// news: what the releases up to this one brought, the newest first. bots: what each bot got with them. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner.
 public struct UpdateStatus: Codable, Sendable, Equatable {
   public var current: UpdateCurrent
   public var available: UpdateOffer?
@@ -225,8 +355,10 @@ public struct UpdateStatus: Codable, Sendable, Equatable {
   public var updater: String?
   public var again: String?
   public var aside: [UpdateAside]?
+  public var news: [UpdateNews]?
+  public var bots: [UpdateOfBot]?
 
-  public init(current: UpdateCurrent, available: UpdateOffer? = nil, previous: UpdatePrevious? = nil, state: UpdateState? = nil, checkedAt: Millis? = nil, ways: Ways, updater: String? = nil, again: String? = nil, aside: [UpdateAside]? = nil) {
+  public init(current: UpdateCurrent, available: UpdateOffer? = nil, previous: UpdatePrevious? = nil, state: UpdateState? = nil, checkedAt: Millis? = nil, ways: Ways, updater: String? = nil, again: String? = nil, aside: [UpdateAside]? = nil, news: [UpdateNews]? = nil, bots: [UpdateOfBot]? = nil) {
     self.current = current
     self.available = available
     self.previous = previous
@@ -236,6 +368,8 @@ public struct UpdateStatus: Codable, Sendable, Equatable {
     self.updater = updater
     self.again = again
     self.aside = aside
+    self.news = news
+    self.bots = bots
   }
 
   public enum Ways: OpenEnum {
@@ -1111,6 +1245,7 @@ public struct PrepareRequest: Codable, Sendable, Equatable {
 public struct PrepareAnswer: Codable, Sendable, Equatable {
   public var actionId: ActionId
   public var content: ActionContent
+  public var text: String
   public var digest: String
   public var expiresAt: Millis
   public var epoch: Int
@@ -1121,12 +1256,15 @@ public struct PrepareAnswer: Codable, Sendable, Equatable {
   public var covers: [GrantSwitch]
   public var earlier: [EarlierCopy]
   public var flags: [DraftFlag]
+  public var notes: [DraftNote]?
+  public var mayHaveGone: String?
   public var warnings: [String]?
   public var grant: GrantBody?
 
-  public init(actionId: ActionId, content: ActionContent, digest: String, expiresAt: Millis, epoch: Int, policyVersion: Int, floor: Bool, rules: JSONValue, choices: [ApprovalDecision], covers: [GrantSwitch], earlier: [EarlierCopy], flags: [DraftFlag], warnings: [String]? = nil, grant: GrantBody? = nil) {
+  public init(actionId: ActionId, content: ActionContent, text: String, digest: String, expiresAt: Millis, epoch: Int, policyVersion: Int, floor: Bool, rules: JSONValue, choices: [ApprovalDecision], covers: [GrantSwitch], earlier: [EarlierCopy], flags: [DraftFlag], notes: [DraftNote]? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil, grant: GrantBody? = nil) {
     self.actionId = actionId
     self.content = content
+    self.text = text
     self.digest = digest
     self.expiresAt = expiresAt
     self.epoch = epoch
@@ -1137,6 +1275,8 @@ public struct PrepareAnswer: Codable, Sendable, Equatable {
     self.covers = covers
     self.earlier = earlier
     self.flags = flags
+    self.notes = notes
+    self.mayHaveGone = mayHaveGone
     self.warnings = warnings
     self.grant = grant
   }
@@ -3244,13 +3384,14 @@ public struct AutomationView: Codable, Sendable, Equatable {
   public var unread: Int
   public var why: String?
   public var waitsFor: String?
+  public var waits: String?
   public var threadId: ThreadId?
   public var last: AutomationLast?
   public var waiting: AutomationSheet?
   public var again: AutomationSheet?
   public var hooks: [HookView]?
 
-  public init(bot: Slug, slug: Slug, name: String, space: Slug, version: Int, approvedVersion: Int? = nil, enabled: Bool, holds: [AutomationHold], holdWords: [String]? = nil, provenance: String, priority: String, notify: String, form: Form, cost: CostLine, when: String, next: [Millis], unread: Int, why: String? = nil, waitsFor: String? = nil, threadId: ThreadId? = nil, last: AutomationLast? = nil, waiting: AutomationSheet? = nil, again: AutomationSheet? = nil, hooks: [HookView]? = nil) {
+  public init(bot: Slug, slug: Slug, name: String, space: Slug, version: Int, approvedVersion: Int? = nil, enabled: Bool, holds: [AutomationHold], holdWords: [String]? = nil, provenance: String, priority: String, notify: String, form: Form, cost: CostLine, when: String, next: [Millis], unread: Int, why: String? = nil, waitsFor: String? = nil, waits: String? = nil, threadId: ThreadId? = nil, last: AutomationLast? = nil, waiting: AutomationSheet? = nil, again: AutomationSheet? = nil, hooks: [HookView]? = nil) {
     self.bot = bot
     self.slug = slug
     self.name = name
@@ -3270,6 +3411,7 @@ public struct AutomationView: Codable, Sendable, Equatable {
     self.unread = unread
     self.why = why
     self.waitsFor = waitsFor
+    self.waits = waits
     self.threadId = threadId
     self.last = last
     self.waiting = waiting
@@ -6319,7 +6461,7 @@ public struct StageRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// Where the login may go. The tab is dark until until. address: the page that the owner signs for. isNew: it is not the page where they signed in the last time.
+/// Where the login may go. The tab is dark until until. address: the page that the owner signs for. isNew: it is not the page where they signed in the last time. fields: those that the page has, a password alone where it asks for that alone.
 public struct StageAnswer: Codable, Sendable, Equatable {
   public var stageId: String
   public var attempt: String
@@ -6360,7 +6502,7 @@ public struct StageFieldAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// What came of one sign-in. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one for five minutes.
+/// What came of one sign-in; the same request sent again gets the same. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one until five minutes after the signature. With `to_confirm` the site shows no name, and `done` on the card of the sign-in says that it is the owner.
 public struct FillAnswer: Codable, Sendable, Equatable {
   public var ok: Bool
   public var why: String?
@@ -7242,7 +7384,10 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/update/start", auth: .device, approvalKey: ["release"], mutation: true, transient: false),
     Route(method: "POST", path: "/update/back", auth: .device, approvalKey: ["rollback"], mutation: true, transient: false),
     Route(method: "POST", path: "/update/again", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/features", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/features/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "DELETE", path: "/update/aside/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/bots/{slug}/shipped/{version}/undo", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/blobs", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/blobs/parts", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/blobs/join", auth: .device, approvalKey: nil, mutation: false, transient: false),
@@ -7255,7 +7400,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/vault/items/{id}/forget", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/vault/save", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/secrets/{name}", auth: .device, approvalKey: nil, mutation: true, transient: false),
-    Route(method: "POST", path: "/accounts/{id}/stage", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/accounts/{id}/stage", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "POST", path: "/secrets/stage/{stageId}/{field}", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "DELETE", path: "/secrets/stage/{stageId}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/accounts/{id}/fill", auth: .device, approvalKey: ["site_fill"], mutation: true, transient: false),

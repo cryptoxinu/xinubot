@@ -8,7 +8,7 @@ import type { Tx } from '../../store/index.ts';
 import { SENT_AS } from '../../vault/file-text.ts';
 import { refusedHost } from '../../web/egress/addresses.ts';
 import { shownText } from '../model.ts';
-import { type Description, type Doing, MOST_BODY, checkDescription } from './check.ts';
+import { type Description, type Doing, MOST_BODY, checkDescription, sizeOf } from './check.ts';
 import { faultsOfNear, nearOf } from './near.ts';
 
 // Descriptions that a bot has written from the documents of a maker (R-468). The owner signs a text that is made here from
@@ -52,7 +52,7 @@ function faultsOfWakes([ability, { set, wakes }]: [string, Doing]): string[] {
   if (body === undefined) return [`${at} is sent with no body`];
   const both = Object.keys(wakes).filter((k) => Object.hasOwn(body, k));
   if (both.length > 0) return [`${at} has what the body has: ${both.join(', ')}`];
-  const isLarge = Buffer.byteLength(JSON.stringify({ ...body, ...wakes })) > MOST_BODY;
+  const isLarge = sizeOf({ ...body, ...wakes }) > MOST_BODY;
   return isLarge ? [`${at} is larger than 2 KB with the body`] : [];
 }
 

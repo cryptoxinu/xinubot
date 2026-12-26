@@ -95,8 +95,8 @@ interface Pending extends Target, Wish {
   timer: { cancel(): void };
   /** The way that it went. What comes back says nothing of another one that the owner has signed since. */
   way: string;
-  /** The device has said yes. Then its silence is no sign that it is gone. */
-  isHeard?: true;
+  /** When the device has said yes. Then its silence is no sign that it is gone, and what it is counts from there. */
+  heardAt?: number;
   over?: number;
 }
 type Answer = Requests['act']['result'];
@@ -254,10 +254,18 @@ export class Acts {
     }
   }
 
-  /** Whether something was asked of a part since, so that what was read of it may be of before that. */
-  isOvertaken = (part: string, since: number): boolean =>
-    ![...this.#pending.values()].some((p) => p.part === part) &&
-    (this.#recent.get(part)?.at ?? -Infinity) >= since - SETTLES_MS;
+  /**
+   * Whether what was read of a part may be of before something that was asked of it, when the reading began at `since`. Of
+   * an act that is under way only what was read after the device had taken it says that it is done.
+   */
+  isOvertaken(part: string, ability: Ability, since: number): boolean {
+    const isOlder = (p: Pending): boolean => p.heardAt === undefined || since < p.heardAt;
+    const own = this.#pending.get(key(part, ability));
+    if (own !== undefined) return isOlder(own);
+    const others = [...this.#pending.values()].filter((p) => p.part === part);
+    if (others.length > 0) return others.some(isOlder);
+    return (this.#recent.get(part)?.at ?? -Infinity) >= since - SETTLES_MS;
+  }
 
   /** Whether a thing may be another by now: it cannot tell by itself, and has not been asked for a while. */
   isOld = (part: Pick<PartRow, 'id' | 'tells'>, state: HouseState): boolean =>
@@ -313,25 +321,31 @@ export class Acts {
       t.prepare('UPDATE house_log SET t_out = ? WHERE id = ? AND t_out IS NULL').run([now, p.id]);
     });
     let result: Answer['result'];
+    let at: number;
     let also: readonly Setting[] = [];
     try {
       const { part, ability, value, quiet } = p;
       const deadlineMs = waitOf(p.kind, ability) - REST_MS;
-      ({ result, also = [] } = await this.#o.send({
+      ({
+        result,
+        at,
+        also = [],
+      } = await this.#o.send({
         ...{ part, ability, value, deadlineMs },
         ...(quiet === undefined ? {} : { quiet }),
       }));
     } catch (e) {
       if (!(e instanceof XinuError) || !EXPECTED.has(e.code)) this.#o.log().error('house.act_failed', e);
       result = e instanceof XinuError && e.code === 'house_refused' ? 'refused' : 'no_answer';
+      at = this.#o.clock.now();
     }
     // 'sent': the device has it and has not said what it is now. Its own word settles it, or the time.
-    if (result === 'sent') p.isHeard = true;
+    if (result === 'sent') p.heardAt = at;
     else this.#settle(p, result);
-    const at = this.#o.clock.now();
+    const now = this.#o.clock.now();
     if (also.length > 0)
       this.#o.store().tx((t) => {
-        for (const s of also) this.told(t, { ...s, part: p.part, at, source: 'set' });
+        for (const s of also) this.told(t, { ...s, part: p.part, at: now, source: 'set' });
       });
   }
 
@@ -346,9 +360,7 @@ export class Acts {
     const state = part === null ? undefined : stateOf(part.state, p.ability);
     if (part !== null) {
       const { ability, to } = p;
-      const isTried = result === 'confirmed' && isHis(p.cause) && wayOf(t, part) === p.way;
-      if (isTried && part.untried === true && part.via !== undefined)
-        for (const id of noteTried(t, part.via.account, now)) this.#changed(t, id);
+      if (result === 'confirmed') this.#noteTried(t, p, part);
       if (p.isSafer || state?.source === 'assumed') {
         if (result === 'confirmed') this.#write(t, p.part, { ability, value: to, at: now, source: 'set' });
         else if (!p.isSafer) putBack(t, p.part, ability, p.before);
@@ -356,12 +368,22 @@ export class Acts {
       if (result === 'confirmed') setReach(t, part.device, 'ok', now, true);
       // Somebody relies on this one, and nobody knows whether it was done, whatever it answers from now on.
       else if (result === 'no_answer' && p.isSafer) setReach(t, part.device, 'unconfirmed', now);
-      else if (result === 'no_answer' && p.isHeard !== true && p.quiet !== true)
+      else if (result === 'no_answer' && p.heardAt === undefined && p.quiet !== true)
         setReach(t, part.device, 'no_answer', now);
       this.#changed(t, p.part);
     }
     if (result === 'no_answer') this.#late.set(key(p.part, p.ability), { ...p, over: now });
     this.#endIn(t, p, result);
+  }
+  /** An act of the owner's was done, and by the way that is in force now. */
+  #noteTried(t: Tx, p: Pending, part: PartRow): void {
+    if (part.untried !== true || part.via === undefined || !isHis(p.cause) || wayOf(t, part) !== p.way)
+      return;
+    for (const id of noteTried(t, part.via.account, this.#o.clock.now())) this.#changed(t, id);
+  }
+  /** What a thing says by itself shows that an act was done only when it was seen to be something else before. */
+  #isDoneBy(p: Pending): boolean {
+    return p.before !== undefined && !isWhatWasAsked(p.ability, p.value, p.before.value);
   }
   #endIn(t: Tx, p: Pending, result: End): void {
     p.timer.cancel();
@@ -425,6 +447,7 @@ export class Acts {
     if (pending !== undefined && isWhatWasAsked(ability, pending.value, value)) {
       this.#pending.delete(key(s.part, ability));
       this.#write(t, s.part, { ability, value, at, source: 'set' });
+      if (this.#isDoneBy(pending)) this.#noteTried(t, pending, part);
       this.#changed(t, s.part);
       this.#endIn(t, pending, 'confirmed');
       return;
@@ -450,6 +473,7 @@ export class Acts {
     const late = isOld ? undefined : this.#lateOne(s.part, ability, value);
     if (late !== undefined) {
       this.#write(t, s.part, { ability, value, at, source: 'set' });
+      if (this.#isDoneBy(late)) this.#noteTried(t, late, part);
       this.#changed(t, s.part);
       this.#endIn(t, late, 'confirmed');
       this.#onLate(t, late.id);

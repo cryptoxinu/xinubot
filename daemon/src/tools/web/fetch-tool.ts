@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import type { Json, JsonObject } from '@xinu/proto';
+import type { ErrorCode, Json, JsonObject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
-import { isRuled, onwardOf } from '../../policy/onward.ts';
+import { type AddressCame, isRuled, onwardOf } from '../../policy/onward.ts';
 import { isLocalOnly } from '../../policy/settings.ts';
 import type { Decision, LabelStore, Policy, ProposedAction } from '../../policy/types.ts';
 import type { Store } from '../../store/index.ts';
@@ -41,7 +41,7 @@ export interface FetchParts {
   /** Whether something is there that opens a page as a person would (L17). */
   hasBrowser(): boolean;
 }
-type Item = Fetched | { status: 'refused'; code: string; message: string };
+type Item = Fetched | { status: 'refused'; code: ErrorCode; message: string };
 
 export function fetchTool(p: FetchParts): Tool {
   const isLocal = (ctx: ToolContext): boolean => {
@@ -161,15 +161,25 @@ export function fetchTool(p: FetchParts): Tool {
           });
         }),
       );
-      const result = await shown(p, ctx, { urls, items, offset, localOnly });
+      const hasBrowser = p.hasBrowser();
+      const reached = items.flatMap((x, i) => cameOf(x, urls[i] ?? '', hasBrowser));
+      const result = { ...(await shown(p, ctx, { urls, items, offset, localOnly })), reached };
       // In a space that stays on this Mac a rule closes the ways, and the answer names it.
-      const wayless = !localOnly && !p.hasBrowser() && items.every((x) => x.status === 'not_read');
+      const wayless = !localOnly && !hasBrowser && items.every((x) => x.status === 'not_read');
       return wayless ? { ...result, noRoute: 'page' } : result;
     },
   };
 }
 
-const refused = (code: string, message: string): Item => ({ status: 'refused', code, message });
+/** A page that only a browser can read has not come to nothing yet, while there is one. */
+function cameOf(x: Item, url: string, hasBrowser: boolean): AddressCame[] {
+  if (x.status === 'ok') return [{ url, came: { is: 'done' } }];
+  if (x.status === 'not_read')
+    return hasBrowser ? [] : [{ url, came: { is: 'failed', code: 'unsupported' } }];
+  const code = x.status === 'refused' ? x.code : x.error.code;
+  return [{ url, came: { is: 'failed', code } }];
+}
+const refused = (code: ErrorCode, message: string): Item => ({ status: 'refused', code, message });
 
 async function shown(
   p: Pick<FetchParts, 'citations' | 'hasBrowser'>,

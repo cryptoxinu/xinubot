@@ -1,11 +1,11 @@
 import Foundation
-import HelperCore
 import HelperTestSupport
 import Synchronization
 import Testing
 import XinuProtocol
 
 @testable import DaemonHost
+@testable import HelperCore
 
 private final class Memory: SecretVault {
   let items = Mutex<[String: Data]>([:])

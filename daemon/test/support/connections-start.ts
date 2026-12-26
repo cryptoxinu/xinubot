@@ -157,6 +157,8 @@ export async function connectionsStart(
     beside?: (dir: DataDir, web: FixtureWeb) => DaemonModule[];
     /** `ships`: the module that reads mail is one of those beside it. */
     mail?: 'made_up' | 'ships';
+    /** The same of the calendars. */
+    calendar?: 'made_up' | 'ships';
   } = {},
 ): Promise<ConnectionsTest> {
   const web = await startFixtureWeb(t);
@@ -203,7 +205,7 @@ export async function connectionsStart(
         const ask: AskService = (q) => h.port('connections').ask(q);
         if (o.fakes !== false)
           registerFakes(ask, {
-            ...{ told, waits, mail: o.mail ?? 'made_up' },
+            ...{ told, waits, mail: o.mail ?? 'made_up', calendar: o.calendar ?? 'made_up' },
             ...(o.without === undefined ? {} : { without: o.without }),
           });
         if (beside === undefined) h.provide('toolRegistry', new Tools());

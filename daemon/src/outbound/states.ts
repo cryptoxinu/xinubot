@@ -71,7 +71,7 @@ export class DraftStates {
 
   /** The draft is the owner's again. When they had said yes to it, its card says why it did not go. */
   #over(t: Tx, d: Draft, a: Action): void {
-    const why = a.authorisedBy === undefined ? null : whyNot(a);
+    const why = a.authorisedBy === undefined ? null : whyNot(a, d.context);
     const context = why === null ? d.context : { ...d.context, notSent: why };
     this.#o.drafts().save(t, { ...d, context, state: 'open', actionId: null });
   }
@@ -84,7 +84,7 @@ export class DraftStates {
     const drafts = this.#o.drafts();
     if (d.context.untouched) this.#o.styles().record(t, d, 'accepted');
     else this.#o.styles().record(t, d, 'edited', { text: drafts.textOf(t, d), blob: d.textBlob });
-    const context = without(d.context, 'notSent', 'canSend');
+    const context = without(d.context, 'notSent', 'canSend', 'mayHaveGone');
     const { d: gone, body } = drafts.save(t, { ...d, context, state: 'sent' }, { card: 'later' });
     const card = t.prepare('SELECT state FROM cards WHERE id = ?').get([d.cardId]);
     if (card?.['state'] === 'open')

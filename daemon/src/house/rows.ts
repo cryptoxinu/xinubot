@@ -12,6 +12,7 @@ import type {
   HouseState,
   Json,
 } from '@xinu/proto';
+import { type ConnectionReason, mayPass } from '../connections/types.ts';
 import type { Reader } from '../engine/rows.ts';
 import { classOfPart } from './classes.ts';
 import { iconOf, isOfNow, isWordless, leadOf } from './model.ts';
@@ -37,7 +38,8 @@ export interface Via {
   /** What its maker calls the device. */
   ref: string;
   maker: string;
-  state: 'ok' | 'paused' | 'needs_sign_in';
+  /** `silent`: it has not answered for long. That is no matter of its key, and it is asked again. */
+  state: 'ok' | 'paused' | 'silent' | 'needs_sign_in';
   /** One thing at home that a connector of a bot speaks to (R-631): it is reached only from there. */
   isNear?: true;
 }
@@ -46,15 +48,19 @@ export interface Via {
 const IS_NEAR = `EXISTS (SELECT 1 FROM meta m WHERE m.key = 'house_connector:' || substr(d.driver, 11)
     AND m.value ->> '$.origin' GLOB 'near:*')`;
 const PARTS = `SELECT p.*, d.driver, d.link_id, d.room_id, d.reach, d.reach_since, d.account_id, d.ref, d.maker,
-    a.state AS account_state, a.paused AS account_paused, ${IS_NEAR} AS is_near
+    a.state AS account_state, a.paused AS account_paused,
+    a.config ->> '$.connection.reason' AS account_reason, ${IS_NEAR} AS is_near
   FROM house_parts p JOIN house_devices d ON d.id = p.device_id LEFT JOIN accounts a ON a.id = d.account_id`;
 function viaOf(row: Row): Via | undefined {
   if (row['account_id'] === null) return undefined;
-  const state =
-    row['account_paused'] === 1 ? 'paused' : row['account_state'] === 'ok' ? 'ok' : 'needs_sign_in';
   const [account, ref] = [text(row['account_id']), text(row['ref'] ?? '')];
   const isNear = row['is_near'] === 1 ? { isNear: true as const } : {};
-  return { account, ref, maker: text(row['maker'] ?? 'its maker'), state, ...isNear };
+  return { account, ref, maker: text(row['maker'] ?? 'its maker'), state: stateOfVia(row), ...isNear };
+}
+function stateOfVia(row: Row): Via['state'] {
+  if (row['account_paused'] === 1) return 'paused';
+  if (row['account_state'] === 'ok') return 'ok';
+  return mayPass(row['account_reason'] as ConnectionReason | null) ? 'silent' : 'needs_sign_in';
 }
 
 function partOf(row: Row, states: readonly HouseState[]): PartRow {
