@@ -12,7 +12,7 @@ public enum EarlierMac: Sendable, Equatable {
   case answers, pausing, paused
   /// It said no.
   case notPaused
-  /// No word came back. It may be paused, and the same order again pauses once.
+  /// No word came back. It may be paused, and then one more order changes nothing.
   case unsure
   /// Xinu Bot did not come up there, or an update waits for the owner's word: it says so and does nothing. It can come up
   /// again, so it is still to be paused.
@@ -38,9 +38,10 @@ extension Daemon {
     } catch DaemonError.tooOld { return true } catch { return false }
   }
 
-  /// The same id again pauses once. Whatever is no yes throws.
-  func pauseEverything(_ id: UUID) async throws {
-    let order: JSONObject = ["clientOpId": .string(id.uuidString.lowercased())]
+  /// Each tap is an order of its own. To an id that it knows the Mac gives its first answer again and does nothing, also
+  /// when somebody has let it go on since. Whatever is no yes throws.
+  func pauseEverything() async throws {
+    let order: JSONObject = ["clientOpId": .string(UUID().uuidString.lowercased())]
     let answer: JSONObject = try await call("POST", "/pause", order)
     guard answer["paused"] == .bool(true) else { throw DaemonError.unreadable }
   }
@@ -55,7 +56,6 @@ public final class EarlierMacWatch {
 
   public private(set) var state = EarlierMac.quiet
   @ObservationIgnored private let daemon: Daemon
-  @ObservationIgnored private let pauseId = UUID()
   /// Nothing more is to be asked, and what was kept for it goes.
   @ObservationIgnored private let onEnd: @MainActor () -> Void
   @ObservationIgnored private var isOver = false
@@ -75,7 +75,7 @@ public final class EarlierMacWatch {
     guard !isOver, state.takesPause else { return }
     state = .pausing
     do {
-      try await daemon.pauseEverything(pauseId)
+      try await daemon.pauseEverything()
       state = .paused
       end()
     } catch { state = .after(error) }
