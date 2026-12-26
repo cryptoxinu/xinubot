@@ -10,6 +10,8 @@ import XinuSync
 public enum Place: Hashable, Sendable {
   case thread(ThreadId)
   case bot(Slug)
+  /// A page that a bot made.
+  case card(CardId)
   case inbox
   /// The owner's devices at home.
   case rooms
@@ -62,9 +64,16 @@ struct PhoneShell: View {
           } replace: {
             // Another thread takes the place of this one, so that "back" always leads to the bots.
             path[path.count - 1] = $0
+          } back: {
+            path.removeLast()
           }
           .withoutBars()
         }
+    }
+    .onChange(of: stage.page) { _, card in
+      guard let card else { return }
+      stage.page = nil
+      go(.card(card))
     }
     .sheet(isPresented: $showsYou) {
       YouPage(workspace: workspace, roster: roster) {
@@ -171,6 +180,7 @@ struct PlaceView: View {
   let rooms: RoomsModel
   let go: (Place) -> Void
   let replace: (Place) -> Void
+  let back: () -> Void
 
   var body: some View {
     switch place {
@@ -182,6 +192,11 @@ struct PlaceView: View {
       ) {
         if let bot = roster.threads[id]?.thread.bot { go(.bot(bot)) }
       }
+      .id(id)
+    case .card(let id):
+      OpenedCard(
+        id: id, stage: stage, workspace: workspace, roster: roster, isPage: true, close: back
+      )
       .id(id)
     case .inbox: InboxScreen(model: roster, stage: stage, go: go)
     case .rooms:

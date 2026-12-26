@@ -215,22 +215,29 @@ test('ledger_port.clients: until a purge is done, neither another device that kn
   await assert.rejects(engine.resume('host'), reasonOf('ledger_missing'));
 
   const purge = by(old, 'purge', TOMB(1), [m]);
-  x.purger.failsOnce = true;
+  const tried = Promise.withResolvers<void>();
+  Object.assign(x.purger, { held: tried.promise, failsOnce: true });
   await send(x, phone, [purge]);
-  await rest();
   assert.deepEqual((await send(x, mac, [purge])).applied, [TOMB(1)]);
   assert.match(x.blocks(m), /one/);
   assert.equal(x.ledger.pending(phone.deviceId), true);
   assert.equal(x.ledger.pending(mac.deviceId), true, 'it would show again what it had removed itself');
   await assert.rejects(engine.resume('host'), reasonOf('ledger_owed'));
 
+  // It cannot be done: the owner is not locked out, nothing runs where it may be, and the devices wait on.
+  tried.resolve();
+  await rest();
+  assert.equal(x.ledger.isClosed('work'), true);
+  assert.deepEqual([x.ledger.pending(phone.deviceId), x.ledger.pending(mac.deviceId)], [true, true]);
+  await engine.resume('host');
+  assert.equal(x.meta('paused'), '0');
+
   await x.p.clock.advance(31_000);
   await rest();
   assert.equal(x.blocks(m), '[]');
   assert.deepEqual([x.ledger.pending(phone.deviceId), x.ledger.pending(mac.deviceId)], [false, false]);
   assert.equal(notices(x).length, 1, 'told once, for the device that brought it');
-  await engine.resume('host');
-  assert.equal(x.meta('paused'), '0');
+  assert.equal(x.ledger.isClosed('work'), false);
 });
 
 test('ledger_port.proofs: without the word of this Mac nothing is removed or revoked, and the owner hears of it', async (t) => {

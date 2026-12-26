@@ -85,6 +85,9 @@ const added = (lines: readonly Line[], field: string): number[] =>
   lines.flatMap((l) => l.cells.get(field)?.n ?? []);
 const sum = (list: readonly number[]): number => tidy(list.reduce((a, b) => a + b, 0));
 
+const ROWS: readonly Kind[] = ['row', 'unclear'];
+const ALL: readonly Kind[] = [...ROWS, 'tax', 'tax_between'];
+
 class Reading {
   readonly lines: readonly Line[];
   readonly kinds: Kind[] = [];
@@ -140,7 +143,7 @@ class Reading {
   wayTo(i: number, field: string): Way | undefined {
     const own = this.lines[i]?.cells.get(field);
     if (own === undefined || own === null) return undefined;
-    return this.#ways(i, field).find(({ lines }) => {
+    const way = this.#ways(i).find(({ lines }) => {
       const cells = lines.flatMap((l) => l.cells.get(field) ?? (l.cells.has(field) ? [null] : []));
       if (cells.length === 0 || cells.some((c) => c === null || c.unit !== own.unit)) return false;
       const list = added(lines, field);
@@ -149,31 +152,54 @@ class Reading {
       const plain = this.lines[i]?.name === 'total' && list.length > 1;
       return plain && agrees(own.n, own.text, sum(list) / list.length);
     });
+    return way ?? this.#totalsTo(i, field, own);
   }
 
-  #ways(i: number, field: string): Way[] {
+  /**
+   * The last totals above a line, two of them or more, alone or with what stands below them. Each is added to those that
+   * were tried before it, so that a list full of totals is gone through once for each of them.
+   */
+  #totalsTo(i: number, field: string, own: Cell): Way | undefined {
+    const totals = this.#above(i, ['total']).filter((l) => l.cells.has(field));
+    const below = this.#above(i, ALL, this.#last(i)).filter((l) => l.cells.has(field));
+    const fits = (l: Line): boolean => l.cells.get(field)?.unit === own.unit;
+    const makes = (n: number, count: number): boolean =>
+      agrees(own.n, own.text, tidy(n)) ||
+      (this.lines[i]?.name === 'total' && agrees(own.n, own.text, tidy(n) / count));
+    const rest = below.every(fits) ? sum(added(below, field)) : undefined;
+    let n = 0;
+    for (const [k, line] of totals.toReversed().entries()) {
+      if (!fits(line)) return undefined;
+      n += line.cells.get(field)?.n ?? 0;
+      if (k === 0) continue;
+      const lines = (): Line[] => totals.slice(-k - 1);
+      if (makes(n, k + 1)) return { lines: lines(), taxed: false };
+      if (rest !== undefined && makes(n + rest, k + 1 + below.length))
+        return { lines: [...lines(), ...below], taxed: true };
+    }
+    return undefined;
+  }
+
+  /** The lines of these kinds above one, or between it and an earlier one. */
+  #above(i: number, kinds: readonly Kind[], after = -1): Line[] {
+    return this.lines.filter((_, j) => j < i && j > after && kinds.includes(this.kinds[j] ?? 'row'));
+  }
+
+  #ways(i: number): Way[] {
     if (i === 0) {
       const rest = this.lines.slice(1).filter((l) => l.name === undefined && !l.marked);
       return rest.length < 2 || this.lines[0]?.name === 'net' ? [] : [{ lines: rest, taxed: false }];
     }
     const from = this.#last(i);
-    const pick = (kinds: Kind[], after = -1): Line[] =>
-      this.lines.filter((_, j) => j < i && j > after && kinds.includes(this.kinds[j] ?? 'row'));
-    const rows: Kind[] = ['row', 'unclear'];
-    const all: Kind[] = [...rows, 'tax', 'tax_between'];
+    const all = this.#above(i, ALL, from);
     const ways: Way[] = [
-      { lines: pick(rows), taxed: false },
-      { lines: pick(rows, from), taxed: false },
-      { lines: pick(all), taxed: true },
-      { lines: pick(all, from), taxed: true },
+      { lines: this.#above(i, ROWS), taxed: false },
+      { lines: this.#above(i, ROWS, from), taxed: false },
+      { lines: this.#above(i, ALL), taxed: true },
+      { lines: all, taxed: true },
     ];
     const last = this.lines[from];
-    if (last !== undefined && from < i - 1) ways.push({ lines: [last, ...pick(all, from)], taxed: true });
-    const totals = pick(['total']).filter((l) => l.cells.has(field));
-    for (let k = 2; k <= totals.length; k++) {
-      ways.push({ lines: totals.slice(-k), taxed: false });
-      ways.push({ lines: [...totals.slice(-k), ...pick(all, from)], taxed: true });
-    }
+    if (last !== undefined && from < i - 1) ways.push({ lines: [last, ...all], taxed: true });
     return ways;
   }
 
@@ -250,21 +276,29 @@ const isYear = (n: number): boolean => Number.isInteger(n) && n > 1900 && n < 21
 
 /** The rules whose number is wrong when a total is counted with its rows. */
 const ADDS = ['sum', 'mean', 'share', 'min', 'max', 'change'];
-/** The figures over a field of this block. */
+/** The figures over a field of this block, the two sides of `left` and `per` among them. */
 const overField = (
   view: View,
   b: Listing,
 ): { path: string; field: string; counts: (row: Row) => boolean }[] =>
-  [...workedAt(view)].flatMap(({ path, value: { rule = '', of, where } }) =>
-    !ADDS.includes(rule) || of?.block !== b.id
-      ? []
-      : [
-          {
-            ...{ path: `${path}.of`, field: of.field ?? 'end' },
-            counts: (row) => where === undefined || rule === 'share' || matches(row, where, stateOf(view)),
-          },
-        ],
-  );
+  [...workedAt(view)]
+    .flatMap(({ path, value }) => [
+      { path, value },
+      ...(['a', 'b'] as const).flatMap((side) => {
+        const inner = value[side];
+        return typeof inner === 'object' ? [{ path: `${path}.${side}`, value: inner }] : [];
+      }),
+    ])
+    .flatMap(({ path, value: { rule = '', of, where } }) =>
+      !ADDS.includes(rule) || of?.block !== b.id
+        ? []
+        : [
+            {
+              ...{ path: `${path}.of`, field: of.field ?? 'end' },
+              counts: (row) => where === undefined || rule === 'share' || matches(row, where, stateOf(view)),
+            },
+          ],
+    );
 
 /** Code vouches for no sum over a list with a total that nobody can explain. */
 function vouchForNone(view: View, b: Listing, read: Reading, report: Report): void {

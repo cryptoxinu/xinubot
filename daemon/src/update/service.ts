@@ -32,7 +32,9 @@ import { type ProvenanceCheck, claimOf } from './provenance.ts';
 import { FORGED, WHY, type Why, because, isWhy, waitsForWord, whyOf } from './release.ts';
 import {
   type Left,
+  dropEarlier,
   dropSnapshot,
+  keepSnapshotOf,
   leftBehind,
   leftNow,
   makeSnapshot,
@@ -479,8 +481,10 @@ export class Updates {
     while (!this.#stop.signal.aborted && !this.#leaves) {
       const seen = await this.see();
       const about = seen?.to === j.to ? seen.state : 'none';
-      // None: somebody has put this very build here by hand while the journal lay. It runs, and it is the one.
-      if (seen !== null && (about === 'good' || about === 'none')) return this.#isGood(j, seen);
+      // None: somebody has put this very build here by hand while the journal lay. It runs, and it is the one. Where the
+      // program of root does not answer nobody knows that: then the trial takes its time, and the copy stays for its own.
+      const isByHand = about === 'none' && (seen?.updater === true || clock.now() >= j.startedAt + KEPT_MS);
+      if (seen !== null && (about === 'good' || isByHand)) return this.#isGood(j, seen);
       // Nothing else runs any more, so nothing is won by counting what fell before.
       if (about === 'rescue') this.files.forgetStarts(j.to);
       const now = clock.elapsed();
@@ -508,6 +512,8 @@ export class Updates {
   async #beginTrial(j: UpdateJournal): Promise<void> {
     FAULT: await faultAt('before_update_tried');
     this.files.write({ ...(this.files.journal() ?? j), step: 'trial' });
+    // It is whole, so the way back leads here and no longer to the build before that one.
+    dropEarlier(this.#p.root);
     this.#h.store.tx((t) => {
       this.#say(t, { state: 'trial', version: j.to });
       this.#goOn(t);
@@ -519,12 +525,10 @@ export class Updates {
   }
 
   async #giveUp(why: Why, version: string): Promise<void> {
-    const note = snapshotNote(this.#p.root);
     const isByHand = why === 'by_hand';
     // What somebody installs at the Mac takes the place of the build before too, so no way back is left.
     if (isByHand) this.files.keep(null);
-    // The copy of an earlier update stays as long as the way back of that one needs it.
-    if (note === null || this.files.kept()?.from !== note.version) dropSnapshot(this.#p.root);
+    keepSnapshotOf(this.#p.root, this.files.kept()?.from);
     this.#h.store.tx((t) => {
       if (isByHand) rows.putKept(t, null, this.#h.clock.now());
       this.#say(t, { state: 'refused', version, reason: why });
@@ -591,6 +595,7 @@ export class Updates {
     FAULT: await faultAt('after_update_settled');
     await this.#h.port('pauseSwitch').after();
     if (owes || !hasWay) dropSnapshot(this.#p.root);
+    else dropEarlier(this.#p.root);
     this.files.keep(hasWay ? { ...j, newSchema } : null);
     this.#trial = null;
     this.#h.log.info('update.good', { version: j.to, ms: this.#h.clock.now() - j.startedAt });
@@ -666,19 +671,20 @@ export class Updates {
   async #back(to: string, dataFrom: number | undefined, authority: OwnerSigned): Promise<void> {
     const { waits, version } = this.#p;
     const { clock } = this.#h;
-    if (waits === null) await this.#h.port('engine').pause('rollback', clock.now() + AWAY_MS);
-    const { epoch, accounts, added, taken, unread } = this.#leftBy(dataFrom);
-    const j: BackJournal = {
-      ...{ v: 1, step: 'asked', startedAt: clock.now(), swaps: waits === null },
-      ...{ from: waits?.journal.to ?? version(), to, minEpoch: epoch + 1 },
-      ...(dataFrom === undefined ? {} : { dataFrom, accounts, added, taken, unread }),
-    };
+    const swaps = waits === null;
     try {
+      if (swaps) await this.#h.port('engine').pause('rollback', clock.now() + AWAY_MS);
+      const { epoch, accounts, added, taken, unread } = this.#leftBy(dataFrom);
+      const j: BackJournal = {
+        ...{ v: 1, step: 'asked', startedAt: clock.now(), swaps },
+        ...{ from: waits?.journal.to ?? version(), to, minEpoch: epoch + 1 },
+        ...(dataFrom === undefined ? {} : { dataFrom, accounts, added, taken, unread }),
+      };
       FAULT: await faultAt('before_update_back_asked');
       this.files.writeBack(j);
       FAULT: await faultAt('after_update_back_asked');
       await this.#h.port('helper').call('system.update.back', { authority });
-      if (!j.swaps) {
+      if (!swaps) {
         FAULT: await faultAt('before_update_back_agreed');
         this.files.writeBack({ ...j, step: 'agreed' });
         FAULT: await faultAt('after_update_back_agreed');
@@ -688,11 +694,25 @@ export class Updates {
     } catch (e) {
       if (this.#stop.signal.aborted) return;
       this.#h.log.error('update.back', e);
-      if (!(e instanceof XinuError && e.code === 'outcome_unknown' && j.swaps))
-        return this.#stays(to, whyOf(e, 'not_placed'));
+      if (!(e instanceof XinuError && e.code === 'outcome_unknown' && swaps))
+        return this.#surelyStays(to, whyOf(e, 'not_placed'));
     }
     await this.#wait(HANDOVER_MS);
-    if (!this.#stop.signal.aborted) await this.#stays(to, 'not_placed');
+    if (!this.#stop.signal.aborted) await this.#surelyStays(to, 'not_placed');
+  }
+  /**
+   * The bots stand still and nothing else may begin until this is written down, and a trial would wait for ever. So what
+   * cannot be written now is written later.
+   */
+  async #surelyStays(version: string, why: Why): Promise<void> {
+    while (!this.#stop.signal.aborted) {
+      try {
+        return await this.#stays(version, why);
+      } catch (e) {
+        this.#h.log.error('update.back_stays', e);
+        await this.#wait(MINUTE);
+      }
+    }
   }
 
   /** What has to be known of the data that goes, while it can still be read. */
@@ -775,7 +795,7 @@ export class Updates {
       this.#say(t, { state: 'went_back', version: back.from });
       this.#audit(t, { what: 'back', version: back.to, from: back.from, dataFrom: back.dataFrom ?? 0 });
       rows.putKept(t, null, now);
-      rows.putAgain(t, taken, now);
+      rows.addAgain(t, taken, now);
       if (isAside) {
         const text = `Your data is as it was before version ${back.from}. What came after that is not lost: it lies aside on this Mac until you delete it. "Update" says how much it is.${unread.length === 0 ? '' : UNREAD}`;
         putNotice(t, { code: 'update_aside', text });

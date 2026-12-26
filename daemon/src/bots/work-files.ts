@@ -222,9 +222,19 @@ export class WorkFiles {
     const s = lstatSync(at);
     return s.isFile() && s.size <= MAX_BYTES ? oidOf('blob', bytesAt(at)) : null;
   }
-  /** Puts other words into it, which are then what somebody wrote into it. */
-  reword({ at }: Replaced, text: string): void {
-    writeFileSync(at, text);
+  /**
+   * Puts other words in the place of what somebody wrote, `written`, unless it changed again since: into the file, and
+   * into one that ours has replaced, where they are then what somebody wrote into it.
+   */
+  reword(path: string, written: string, text: string): void {
+    for (const r of this.replaced())
+      if (r.path === path && r.before !== written && this.#oidOf(r) === written) writeFileSync(r.at, text);
+    try {
+      this.replace(path, written, Buffer.from(text));
+    } catch (e) {
+      // Another thing has that name by now.
+      if (!(e instanceof NoPlainFile)) throw e;
+    }
   }
   forget({ at, path }: Replaced): void {
     this.#drop(at, path);

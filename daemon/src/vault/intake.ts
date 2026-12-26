@@ -1,38 +1,42 @@
-import type {
-  MessageBlock,
-  VaultField,
-  VaultHint,
-  VaultKnown,
-  VaultPutBackResult,
-  VaultSealItem,
-  VaultSealed,
-} from '@xinu/proto';
-import { defineFaultPoints, faultAt } from '../engine/fault.ts';
-import type { Reader } from '../engine/rows.ts';
-import { XinuError } from '../errors.ts';
+import type { MessageBlock } from '@xinu/proto';
 import type { Helper } from '../helper/client.ts';
-import { idMaker } from '../ids.ts';
 import type { Logger } from '../log.ts';
-import { sentencesOf } from '../memory/pass/own-words.ts';
-import { sitesIn } from '../policy/named-sites.ts';
 import type { Clock, Redactor } from '../ports.ts';
-import { PLACEHOLDERS, placeholder } from '../redact/patterns.ts';
+import { PLACEHOLDERS } from '../redact/patterns.ts';
+import type { Swap } from '../redact/withheld.ts';
 import type { SqlDriver, Store } from '../store/index.ts';
-import { type TextRange, put, standIn } from './chip.ts';
-import { type Earlier, earlier } from './earlier.ts';
+import { Belongs, type BelongsOptions } from './belongs.ts';
+import { type Earlier, earlier, saidBefore } from './earlier.ts';
 import { readingOf } from './file-text.ts';
 import { isCorrection } from './followup.ts';
-import { type Gathered, type Place, brandOf, gather, valueOf } from './gather.ts';
-import { type Outline, type SealedItem, type Take, knownFor, shownAs, tooLate } from './items.ts';
-import { type Kind, KINDS } from './kinds.ts';
-import { type Found, leftIn, recognise, signInCodes } from './recognise.ts';
+import { endOfWords } from './doubt.ts';
+import {
+  type Elsewhere,
+  type Other,
+  elsewhere,
+  keysOf,
+  openIn,
+  rewritten,
+  swapsOf,
+  wordsOf,
+} from './elsewhere.ts';
+import { type Gathered, type Place, gather, heldBack, moreAfter } from './gather.ts';
+import { type SealedItem, type Source, type Take, sourceId } from './items.ts';
+import { Holding, type Repeats } from './holding.ts';
+import { Late, type Pending } from './late.ts';
+import { anotherAnswer } from './question.ts';
+import type { Turn } from './reader/ask.ts';
+import type { VaultReader } from './reader/child.ts';
+import { type Look, type LookInput, type Read, SecondLook } from './reader/look.ts';
+import { type Found, leftIn, recognise, signInCodes, withReader } from './recognise.ts';
+import { whole } from './rest.ts';
+import { type Sealed, Sealing } from './sealing.ts';
 import { fileNameInShort } from './short.ts';
-import { atMost, isAddress, isStrong } from './text.ts';
-import { type Told, announcedIn, told } from './theirs.ts';
+import { standsIn } from './source.ts';
 
 /*
- * The one module of the daemon that holds a value on its way in (rule 21). It keeps none: a value lives as long as the
- * call that seals it, and what comes out of here names it only by its item.
+ * The way of the owner's words in (rule 21). Nothing here keeps a value: it lives as long as the call that seals it, or
+ * as long as a reader that is late, and what comes out of here names it only by its item.
  */
 
 export interface Taken {
@@ -45,9 +49,25 @@ export interface Taken {
   renamed: boolean;
   /** The net was asked as well. */
   net: boolean;
+  /** Each value that was taken, by the item that has it. */
+  values: Swap[];
+  /** Other words of the owner in the space in which one of them stands, as they are from here on (R-545). */
+  others: Other[];
+  /** Whether those are all of them, asked in the transaction that writes them. */
+  isStill: (r: Pick<SqlDriver, 'prepare'>) => boolean;
   /** What the vault held of these kinds when the values were sealed. Null: it was not asked. */
   stamp: string | null;
+  /** What the reader said, for another try with the same words. */
+  look?: Look;
+  /** The reader is not done. Until it is, a held item stands where a value may be, and `Late` puts right what it says. */
+  late?: Pending;
+  /** The words that are held back, so that the next message that says one of them is held as well. */
+  holds?: { space: string; words: string[] };
+  /** It repeats such a word itself: what the messages before it said, once they are settled. */
+  repeats?: Repeats['over'];
 }
+/** Nothing was taken, so nothing stands elsewhere. */
+const NOWHERE: Pick<Taken, 'values' | 'others'> = { values: [], others: [] };
 /** A file under `home/`: its path stands where a message has its thread. */
 export interface FileHow {
   path: string;
@@ -60,104 +80,74 @@ interface How {
   whole?: boolean;
   net?: boolean;
   file?: FileHow;
+  look?: Look;
 }
 export interface TakeInput {
   blocks: readonly MessageBlock[];
   space: string;
   thread: string;
   op: string;
+  /** These words answer a question on a card, which the run goes on with at once. */
+  asked?: string;
+  /** They stand here already, and the owner saves them. */
+  source?: Source;
+  /** Called with the values that are found, before they are sealed. */
+  found?(values: { words: string; title: string }[]): Promise<void>;
 }
-export interface IntakeOptions {
+export interface IntakeOptions extends Pick<BelongsOptions, 'itemOfTask' | 'names'> {
   helper: () => Helper | null;
   store: () => Store;
   redactor: () => Redactor;
   clock: Clock;
   log: () => Logger;
-  /** What a value is of when the words before it speak of a task: the item that it replaces, or its name and site. */
-  itemOfTask?: (
-    r: Reader,
-    at: { thread: string; kind: Kind; before: string },
-  ) => Pick<Gathered, 'title' | 'corrects' | 'site'> | null;
-  /** What the bots and the tasks are called: "Atlas: my password is ..." is said to that bot. */
-  names?: (r: Reader, thread: string) => readonly string[];
+  /** Who reads what code could not decide (R-312, step 4). Null: this build has none, and code decides alone. */
+  reader?: () => VaultReader | null;
   /** Another recogniser, for a test that makes it blind. */
   recognise?: typeof recognise;
 }
 
-const MAX_FIELD_BYTES = 65_536;
-/** One call to the helper: so many things, and so much text, that it stays well below the longest line. */
-const MOST_ITEMS = 50;
-const MOST_CHARS = 1024 * 1024;
-const MOST_PLACES = 1000;
-const SLOW_MS = 200;
-/** How far back the thread is looked through for the site it is about. */
-const MESSAGES_BACK = 20;
-const CODE = placeholder('one_time_code');
-
-FAULT: defineFaultPoints('intake', ['intake.before_seal', 'intake.after_seal']);
-
-/** "No sorry, 9043": the next version of exactly the item that the message before it gave, and never one more. */
-function corrected(
-  groups: Gathered[],
-  { texts, own }: { texts: readonly string[]; own: readonly string[] },
-  last: Earlier | undefined,
-): Gathered[] {
-  // What somebody else puts right does not put right what the owner gives beside it.
-  const said = groups[0]?.isTheirs === true ? texts : own;
-  if (last?.item === undefined || !said.some(isCorrection)) return groups;
-  const [first, ...more] = withoutWrong(groups, texts);
-  if (first === undefined) return groups;
-  if (first.kind !== last.kind || !mayBeNamed(first.title, last.title)) return groups;
-  return [{ ...first, corrects: last.item }, ...more];
-}
-
-/**
- * "I meant 9043" says no name, and neither does a value alone after "my new password for point.me is": it is of the thing
- * that the message before it named.
- */
-function named(g: Gathered, before: Earlier | undefined): Gathered {
-  if (before === undefined || g.kind !== before.kind) return g;
-  const title = g.title === '' || before.gave ? before.title : g.title;
-  const { site } = before;
-  return { ...g, title, ...(site === undefined || g.site !== undefined ? {} : { site }) };
-}
-
-/** "9043, not 9034", "not 9034, 9043": the value that was wrong is taken out with the right one and makes no item. */
-function withoutWrong(groups: Gathered[], texts: readonly string[]): Gathered[] {
-  const [one, two, ...more] = groups;
-  const [here, there] = [one?.places.at(-1), two?.places[0]];
-  if (one === undefined || two === undefined || here === undefined || there === undefined) return groups;
-  if (one.kind !== two.kind || here.block !== there.block || two.fields.length > 1) return groups;
-  const text = texts[here.block] ?? '';
-  const [lead, between] = [text.slice(0, one.places[0]?.start), text.slice(here.end, there.start)];
-  const isFirstWrong = ENDS_IN_NOT.test(lead) || IS_WRONG.test(between);
-  if (!isFirstWrong && !ENDS_IN_NOT.test(between)) return groups;
-  const [right, wrong] = isFirstWrong ? [two, one] : [one, two];
-  const places = [...right.places, ...wrong.places].sort((a, b) => a.block - b.block || a.start - b.start);
-  return [{ ...right, places }, ...more];
-}
-const ENDS_IN_NOT =
-  /(?<!\p{L})(?:not|instead of|rather than|nicht|statt|anstatt|kein|no|en vez de|pas|au lieu de|non|invece di|não|niet)\W*$/iu;
-const IS_WRONG =
-  /^\W*(?:(?:is|was|were|ist|war|es|era|est|était|è) )?(?:wrong|not right|a typo|falsch|equivocad\p{L}|faux|sbagliat\p{L})(?!\p{L})/iu;
-
-/** "Alarm code" can be the "Shed alarm code" of a minute ago, and is not the "Garage code". */
-function mayBeNamed(a: string, b: string): boolean {
-  const [short, long] = [a, b].map((x) => x.toLowerCase().split(/\s+/)).sort((x, y) => x.length - y.length);
-  return a === '' || b === '' || (short ?? []).every((w) => long?.includes(w) === true);
+/** "And a 6 at the end": a piece of what the message before gave is kept with it, in a field of its own. */
+function goingOn(groups: Gathered[], last: Earlier | undefined): Gathered[] {
+  const [one, ...more] = groups;
+  if (one === undefined || more.length > 0 || one.corrects !== undefined || last?.item === undefined)
+    return groups;
+  if (one.by !== 'reader') return groups;
+  const name = moreAfter(last.fields ?? []);
+  const fields = one.fields.map((f) => ({ ...f, name: f.secret ? name : f.name }));
+  return [{ ...one, kind: last.kind, title: last.title, fields, corrects: last.item }];
 }
 
 export class Intake {
   readonly #o: IntakeOptions;
-  readonly #count = { sealed: 0, failed: 0, missed: 0, codes: 0, putBack: 0, forgotten: 0 };
+  readonly #count = { missed: 0, codes: 0 };
+  /** Of the reader (rule 33): messages it read in time, late and never, parts it added and messages held back. */
+  readonly #read = { read: 0, late: 0, unread: 0, added: 0, held: 0 };
+  readonly #second: SecondLook;
+  readonly #sealing: Sealing;
+  readonly #belongs: Belongs;
+  /** What is found once a message is stored. */
+  readonly late: Late;
+  readonly holding: Holding;
 
   constructor(o: IntakeOptions) {
     this.#o = o;
+    this.holding = new Holding(o.clock);
+    this.#second = new SecondLook({ clock: o.clock, log: o.log, reader: () => o.reader?.() ?? null });
+    this.#sealing = new Sealing(o);
+    this.#belongs = new Belongs(o);
+    this.late = new Late({
+      ...{ store: o.store, redactor: o.redactor, clock: o.clock, count: this.#read },
+      ...{ second: this.#second, sealing: this.#sealing, belongs: this.#belongs },
+    });
   }
 
   /** What was done since the start, for health (rule 24). */
   get counts(): Readonly<Record<'sealed' | 'failed' | 'missed' | 'codes' | 'putBack' | 'forgotten', number>> {
-    return this.#count;
+    const { sealed, failed, ...later } = this.#sealing.counts;
+    return { sealed, failed, ...this.#count, ...later };
+  }
+  get readerCounts(): Readonly<Record<'read' | 'late' | 'unread' | 'added' | 'held', number>> {
+    return this.#read;
   }
 
   /**
@@ -171,92 +161,223 @@ export class Intake {
     const { redactor } = this.#o;
     const net = how.net === true;
     const { file } = how;
-    const blocks = input.blocks.map((b) => plain(b, file?.stands));
+    const stands = input.blocks.map((b) => (input.source === undefined ? [] : standsIn(b)));
+    const blocks = input.blocks.map((b, i) => (stands[i]?.length === 0 ? plain(b, file?.stands) : b));
+    // The owner saves what is left of a message: all of it, so nobody looks for a part.
+    const standIns = blocks.flatMap((b, i) =>
+      (stands[i] ?? []).map((r) => (b.type === 'text' ? b.text.slice(r.start, r.end) : '')),
+    );
+    const isRest = standIns.length > 0;
     const renamed = blocks.some((b, i) => isRenamed(b, input.blocks[i]));
     const texts = blocks.map((b) => (b.type === 'text' ? b.text : ''));
-    const codes = texts.map((text) => (file === undefined ? signInCodes(text) : []));
+    const codes = texts.map((text) => (file === undefined && !isRest ? signInCodes(text) : []));
     const read = this.#o.recognise ?? recognise;
-    const alone = texts.map((text) => (file === undefined ? read : readingOf(file.path, file.inForce))(text));
+    const alone = isRest
+      ? texts.map(() => [])
+      : texts.map((text) => (file === undefined ? read : readingOf(file.path, file.inForce))(text));
     // A message that gives something by itself is read with the one before it only when it puts that one right.
     const gives = alone.some((f) => f.length > 0);
+    const said = file === undefined ? this.#said(input) : [];
+    // "Which size?", "44": only a question that names a secret makes a bare answer one, whatever was said before it.
+    const another = gives ? null : anotherAnswer(texts.join(' '), said);
     const last =
-      file === undefined && (!gives || texts.some(isCorrection))
+      file === undefined && !isRest && another === null && (!gives || texts.some(isCorrection))
         ? this.#o.store().readTx((r) => earlier(r, input.thread, this.#o.clock.now()))
         : undefined;
     const before = gives ? undefined : last;
     const first = texts.findIndex((text) => text !== '');
-    const found = texts.map((text, i) => {
+    const isOpen = (text: string, f: Place | Found): boolean => !redactor().isKept(text, f, input.thread);
+    const byCode = texts.map((text, i) => {
       const finds = before !== undefined && i === first ? read(text, before) : (alone[i] ?? []);
-      const own = finds.filter((f) => !redactor().isKept(text, f, input.thread));
+      return finds.filter((f) => isOpen(text, f));
+    });
+    // Without a find by code the whole of it is kept, so there is nothing more to look for.
+    const isWhole = how.whole === true && !byCode.some((f) => f.length > 0);
+    const look =
+      file !== undefined || isWhole || another?.isNone === true
+        ? null
+        : (how.look ?? (await this.#look(input, { texts, found: byCode, closed: codes, said }, before)));
+    const [more, drop] = look?.how === 'read' ? [look.more, look.drop] : [[], []];
+    const found = texts.map((text, i) => {
+      const own = withReader(
+        // What the reader read may be of an earlier try, so a find is told by its place.
+        (byCode[i] ?? []).filter((f) => !drop[i]?.some((d) => d.start === f.start && d.end === f.end)),
+        (more[i] ?? []).filter((f) => isOpen(text, f)).map((f) => endOfWords(text, f)),
+      );
       return net ? this.#withNet(input.thread, text, own, codes[i] ?? []) : own;
     });
     if (net && file === undefined) this.#count.missed += 1;
-    let groups = gather(texts, found);
-    if (file === undefined) {
-      const { own, whose } = this.#told(input.thread, blocks);
-      const isAwaited = before !== undefined && !before.gave;
-      groups = groups.map((g) => {
-        const its = whose(g.places, { labels: [g.title], isAwaited });
-        const is = named(g, before);
-        if (its === null) return is;
-        // What it is shown as is what its own words say; what it is offered for is what the message before it named.
-        return { ...g, title: is.title, isTheirs: true, whose: its, titleSaid: g.title };
-      });
-      groups = this.#ofTasks(input.thread, { texts, own }, corrected(groups, { texts, own }, last));
-    }
-    if (groups.length === 0 && how.whole === true) groups = whole(texts, codes);
+    const things = gather(texts, found);
+    let groups =
+      file === undefined
+        ? this.#belongs.of({ thread: input.thread, source: input.source }, blocks, things, { last, before })
+        : things;
+    if (found.flat().some((f) => f.isPart === true)) groups = goingOn(groups, last);
+    if (isRest) groups = whole(texts, stands, standIns);
+    else if (groups.length === 0 && how.whole === true) groups = whole(texts, codes);
     const removed = codes.flatMap((list, block) => list.map((c) => ({ ...c, block })));
+    const repeats = this.holding.repeatsIn(
+      input.space,
+      file === undefined && how.whole !== true ? texts : [],
+    );
+    const back = this.#heldBack(input, texts, { look, again: repeats.places }, [
+      ...groups.flatMap((g) => g.places),
+      ...removed,
+    ]);
+    if (back !== undefined) groups = [...groups, back];
     const gone = removed.filter((c) => !groups.some((g) => g.places.some((p) => overlaps(p, c))));
     this.#count.codes += gone.length;
-    if (groups.length === 0 && gone.length === 0)
-      return { blocks, items: [], codes: 0, renamed, net, stamp: '' };
-    const { sealed, stamp } = await this.#seal(input, blocks, texts, groups, file);
-    const written = this.#rewrite(blocks, texts, groups, sealed, gone, file);
-    return { ...written, codes: gone.length, renamed, net, stamp };
+    const again = look === null ? {} : { look };
+    if (groups.length === 0 && gone.length === 0 && look?.how !== 'late')
+      return {
+        ...{ blocks, items: [], codes: 0, renamed, net, stamp: '', ...NOWHERE, ...again },
+        isStill: repeats.isAll,
+      };
+    // What stands in a file is nowhere compared with what the owner has said.
+    const open = file === undefined ? openIn(groups, texts) : [];
+    const find = (r: Pick<SqlDriver, 'prepare'>): Elsewhere[] =>
+      elsewhere(
+        r,
+        { threadId: input.thread, space: input.space, source: input.source ?? null },
+        { open, groups },
+        (text, at, thread) => redactor().isKept(text, at, thread),
+      );
+    if (open.length > 0)
+      await input.found?.(open.map((v) => ({ words: v.words, title: groups[v.group]?.title ?? '' })));
+    const others = this.#o.store().readTx(find);
+    const { sealed, stamp } = await this.#sealing.seal(input, blocks, texts, groups, {
+      ...{ isFile: file !== undefined, elsewhere: wordsOf(others, groups) },
+      apart: [...(input.source === undefined ? [] : [input.source]), ...others.map((o) => o.source)].map(
+        sourceId,
+      ),
+    });
+    const written = this.#sealing.rewrite(blocks, texts, groups, sealed, gone, file?.stands);
+    const taken = {
+      ...{ ...written, codes: gone.length, renamed, net, stamp, ...again },
+      values: swapsOf(open, sealed, written),
+      others: rewritten(this.#sealing, others, groups, sealed),
+      isStill: (r: Pick<SqlDriver, 'prepare'>) => repeats.isAll() && keysOf(find(r)) === keysOf(others),
+      ...(back === undefined ? {} : heldIn(back, texts, input.space)),
+      ...(repeats.places.length === 0 ? {} : { repeats: repeats.over }),
+    };
+    if (look?.how !== 'late') return taken;
+    const m = { blocks, texts, byCode, groups: groups.filter((g) => g !== back), sealed, gone };
+    return { ...taken, late: { answer: look.answer, of: (read) => this.#lateOf(m, read) } };
   }
 
-  #told(thread: string, blocks: readonly MessageBlock[]): Told {
-    const { store, clock, names } = this.#o;
-    return store().readTx((r) => told(blocks, announcedIn(r, thread, clock.now()), names?.(r, thread) ?? []));
+  /** What was said just before: in the thread, or on the card that is answered. */
+  #said({ asked, thread }: TakeInput): Turn[] {
+    const now = this.#o.clock.now();
+    return asked === undefined
+      ? this.#o.store().readTx((r) => saidBefore(r, thread, { now }))
+      : [{ isBot: true, text: asked }];
+  }
+
+  async #look(
+    input: TakeInput,
+    m: Pick<LookInput, 'texts' | 'found' | 'closed' | 'said'>,
+    open: Earlier | undefined,
+  ): Promise<Look | null> {
+    const look = await this.#second.look({
+      ...m,
+      ...(open === undefined ? {} : { open }),
+      isAnswer: input.asked !== undefined,
+    });
+    if (look !== null) this.#read[look.how] += 1;
+    if (look?.how === 'read') this.#read.added += look.more.flat().length;
+    return look;
   }
 
   /**
-   * "Change Award fares: the password is ...": it is of the site of that task, and "Change Award fares" is no name for it.
-   * Only what the owner typed or spoke can say so. The same words in a mail that they paste are of whoever wrote it: they
-   * only name the item that the value is offered for (R-529).
+   * What could be a value and nobody has read, and `again`, the words that stand in a message that is held: one note,
+   * which one tap puts back.
    */
-  #ofTasks(
-    thread: string,
-    { texts, own }: { texts: readonly string[]; own: readonly string[] },
-    groups: Gathered[],
-  ): Gathered[] {
-    const { itemOfTask, store, log } = this.#o;
-    if (itemOfTask === undefined || groups.length === 0) return groups;
-    const from = (block: number): number =>
-      Math.min(...groups.flatMap((g) => g.places.filter((p) => p.block === block).map((p) => p.start)));
-    try {
-      return store().readTx((r) =>
-        groups.map((g) => {
-          const [first] = g.places;
-          if (first === undefined || g.corrects !== undefined) return g;
-          // Only what stands before every value leaves this module.
-          const before = (g.isTheirs === true ? texts : own)
-            .slice(0, first.block + 1)
-            .map((text, block) => text.slice(0, from(block)))
-            .join('\n');
-          const its = (words: string): ReturnType<typeof itemOfTask> =>
-            itemOfTask(r, { thread, kind: g.kind, before: words });
-          if (g.isTheirs !== true) return { ...g, ...its(before) };
-          const corrects = its(before)?.corrects ?? its(lastSentence(before))?.corrects;
-          return corrects === undefined ? g : { ...g, corrects };
-        }),
-      );
-    } catch (e) {
-      // The value goes into the vault all the same, under the name that its own words give.
-      log().error('vault.item_of_task', e);
-      return groups;
-    }
+  #heldBack(
+    input: TakeInput,
+    texts: readonly string[],
+    { look, again }: { look: Look | null; again: readonly Place[] },
+    taken: readonly Place[],
+  ): Gathered | undefined {
+    const hold = look === null || look.how === 'read' ? [] : look.hold;
+    const open = hold.flatMap((list, block) => list.map((p) => ({ ...p, block })));
+    const places = [...open, ...again.filter((p) => !open.some((x) => overlaps(x, p)))]
+      .sort((a, b) => a.block - b.block || a.start - b.start)
+      .filter((p) => !taken.some((t) => overlaps(t, p)))
+      .filter((p) => !this.#o.redactor().isKept(texts[p.block] ?? '', p, input.thread));
+    if (places.length === 0) return undefined;
+    this.#read.held += 1;
+    return heldBack(places);
   }
+
+  /**
+   * What the reader says of a message that is stored meanwhile: the text as it stands there once what was held back is
+   * in it again, the parts to take, and the items that are no secret after all.
+   */
+  #lateOf(
+    m: {
+      blocks: readonly MessageBlock[];
+      texts: readonly string[];
+      byCode: readonly (readonly Found[])[];
+      groups: readonly Gathered[];
+      sealed: readonly Sealed[];
+      gone: readonly Place[];
+    },
+    read: Read | null,
+  ): ReturnType<Pending['of']> {
+    const drop = (read?.drop ?? []).flatMap((list, block) => list.map((f) => ({ ...f, block })));
+    const isNone = (g: Gathered): boolean =>
+      drop.length > 0 && g.fields.every((f) => drop.some((d) => overlaps(d, f)));
+    const names = m.texts.map((text, i) => (read?.more[i] ?? []).map((f) => endOfWords(text, f)));
+    // "Live", and the reader knows the whole of it, "live and let die": the thing is made anew with the longer one.
+    const isPart = (f: Place): boolean =>
+      names[f.block]?.some(
+        (x) => x.start <= f.start && f.end <= x.end && x.end - x.start > f.end - f.start,
+      ) ?? false;
+    const isAnew = (g: Gathered): boolean => g.fields.some((f) => f.secret && isPart(f));
+    const goes = (g: Gathered): boolean => isNone(g) || isAnew(g);
+    const none = m.groups.flatMap((g, i) => (goes(g) ? (m.sealed[i]?.item ?? []) : []));
+    const stay = m.groups.flatMap((g, i) => {
+      const sealed = m.sealed[i];
+      return goes(g) || sealed === undefined ? [] : [{ g, sealed }];
+    });
+    const [groups, sealed] = [stay.map((x) => x.g), stay.map((x) => x.sealed)];
+    const taken = [...groups.flatMap((g) => g.places), ...m.gone];
+    const anew = m.groups.filter((g) => !isNone(g) && isAnew(g)).flatMap((g) => g.fields);
+    const more = names.map((list, block) =>
+      withReader(
+        (m.byCode[block] ?? []).filter((f) => anew.some((x) => x.block === block && x.start === f.start)),
+        list,
+      ),
+    );
+    // Each part goes along as a range, as those move with the stand-ins that are put before them.
+    const carrying = m.blocks.map((b, block): MessageBlock => {
+      if (b.type !== 'text') return b;
+      const open = (more[block] ?? []).filter((f) => !taken.some((p) => overlaps(p, { ...f, block })));
+      const parts = open.map((find) => ({ start: find.start, end: find.end, kind: 'quoted' as const, find }));
+      return { ...b, ranges: [...(b.ranges ?? []), ...parts] };
+    });
+    const { blocks } = this.#sealing.rewrite(carrying, m.texts, groups, sealed, m.gone);
+    const texts = blocks.map((b) => (b.type === 'text' ? b.text : ''));
+    if (read === null) return { texts, none, read };
+    const moved = blocks.map((b) =>
+      ((b.type === 'text' ? b.ranges : undefined) ?? []).flatMap((r) => {
+        const { find } = r as { find?: Found };
+        return find === undefined ? [] : [{ ...find, start: r.start, end: r.end }];
+      }),
+    );
+    return { texts, none, read: { more: moved, drop: texts.map(() => []) } };
+  }
+
+  undo(taken: Pick<Taken, 'items'> | undefined): Promise<void> {
+    return this.#sealing.undo(taken);
+  }
+  putBack(op: string, take: Take): Promise<string[]> {
+    return this.#sealing.putBack(op, take);
+  }
+  forget(item: string): Promise<void> {
+    return this.#sealing.forget(item);
+  }
+
   #withNet(
     thread: string,
     text: string,
@@ -270,192 +391,17 @@ export class Intake {
       out.push(...more.map((f): Found => ({ ...f, kind: 'note', field: 'text' })));
     return out;
   }
-
-  /** Hands the values to the helper and forgets them. Without its answer nothing goes on (rule 10). */
-  async #seal(
-    input: TakeInput,
-    blocks: readonly MessageBlock[],
-    texts: readonly string[],
-    groups: readonly Gathered[],
-    file?: FileHow,
-  ): Promise<{ sealed: Omit<SealedItem, 'at'>[]; stamp: string | null }> {
-    if (groups.length === 0) return { sealed: [], stamp: '' };
-    const newId = idMaker(this.#o.clock);
-    const { outlines, known, stamp } = this.#o.store().readTx((r) => {
-      const sites = { here: sitesHere(blocks, groups), before: lastSite(r, input.thread) };
-      const asSaid = { here: sitesHere(asTyped(blocks), groups), before: undefined };
-      const outlines = groups.map((g): Outline => {
-        const o = outlineOf(g, texts, sites);
-        if (g.isTheirs !== true) return o;
-        const theirSite = outlineOf(g, texts, asSaid).site;
-        const titleSaid = g.titleSaid || (theirSite === undefined ? '' : siteName(theirSite));
-        return { ...o, titleSaid, ...(theirSite === undefined ? {} : { theirSite }) };
-      });
-      if (file !== undefined) return { outlines, known: [], stamp: null };
-      return knownFor(r, input.space, outlines);
-    });
-    const parts = groups.map((g, i): VaultSealItem => sealItem(g, texts, newId('itm'), known[i] ?? []));
-    FAULT: await faultAt('intake.before_seal');
-    const answers = await this.#ask(input, parts);
-    FAULT: await faultAt('intake.after_seal');
-    const sealed = answers.map((a, i): Omit<SealedItem, 'at'> => {
-      const [g, o] = [groups[i], outlines[i]];
-      if (g === undefined || o === undefined) throw unavailable();
-      return {
-        ...o,
-        ...{ item: a.item, version: a.version, how: a.how, by: g.by, said: a.said },
-        hint: { ...o.hint, ...(a.ending === undefined ? {} : { ending: a.ending }) },
-        fields: parts[i]?.fields.map(({ name, secret }) => ({ name, secret })) ?? [],
-        ...(g.person === undefined ? {} : { person: g.person }),
-        ...(a.envelope === undefined ? {} : { envelope: a.envelope }),
-        ...(a.hostWrap === undefined ? {} : { hostWrap: a.hostWrap }),
-      };
-    });
-    return { sealed, stamp };
-  }
-
-  async #ask(input: TakeInput, parts: readonly VaultSealItem[]): Promise<VaultSealed[]> {
-    const { clock, log } = this.#o;
-    const helper = this.#o.helper();
-    const from = clock.elapsed();
-    const sealed: VaultSealed[] = [];
-    try {
-      if (helper === null) throw unavailable();
-      for (const items of inCalls(parts)) {
-        const answer = await helper.call('vault.seal', { op: input.op, space: input.space, items });
-        sealed.push(...answer.items);
-        if (answer.items.length !== items.length) throw unavailable();
-      }
-      if (new Set(sealed.map((s) => s.item)).size !== sealed.length) throw unavailable();
-    } catch (e) {
-      this.#count.failed += 1;
-      log().error('vault.seal_failed', e);
-      await this.#drop(sealed);
-      if (e instanceof XinuError && e.code === 'invalid_argument') throw e;
-      throw unavailable();
-    }
-    this.#count.sealed += sealed.length;
-    const ms = Math.round(clock.elapsed() - from);
-    if (ms > SLOW_MS) log().info('vault.seal_slow', { ms });
-    return sealed;
-  }
-
-  /** The message as it is stored: each value and what joins it is one stand-in. */
-  #rewrite(
-    blocks: readonly MessageBlock[],
-    texts: readonly string[],
-    groups: readonly Gathered[],
-    sealed: readonly Omit<SealedItem, 'at'>[],
-    gone: readonly Place[],
-    file?: FileHow,
-  ): { blocks: MessageBlock[]; items: SealedItem[] } {
-    const names = this.#o.store().readTx((r) =>
-      sealed.map((s) => {
-        const { title, hint } = shownAs(r, s as SealedItem);
-        return standIn(s.kind, title, hint);
-      }),
-    );
-    if (file !== undefined) names.splice(0, names.length, ...onlyOnce(names, file.stands));
-    const at = new Map<string, SealedItem['at']>();
-    const out = blocks.map((b, block): MessageBlock => {
-      if (b.type !== 'text') return b;
-      const puts = [
-        ...groups.flatMap((g, i) =>
-          g.places
-            .filter((p) => p.block === block)
-            .map(({ start, end }) => ({ start, end, text: names[i] ?? '', item: sealed[i]?.item })),
-        ),
-        ...gone
-          .filter((p) => p.block === block)
-          .map(({ start, end }) => ({ start, end, text: CODE, item: undefined })),
-      ].sort((a, b) => a.start - b.start);
-      if (puts.length === 0) return b;
-      const done = put(texts[block] ?? '', puts, b.ranges ?? []);
-      const ranges = done.places.flatMap((p, i): TextRange[] => {
-        const item = puts[i]?.item;
-        if (item === undefined) return [];
-        const range: TextRange = { ...p, kind: 'vault', item };
-        if (!at.has(item)) at.set(item, { blockIndex: block, range });
-        return [range];
-      });
-      const all = [...done.ranges, ...ranges].sort((x, y) => x.start - y.start);
-      return { ...b, text: done.text, ...(all.length === 0 ? {} : { ranges: all }) };
-    });
-    const items = sealed.map((s): SealedItem => {
-      const first = at.get(s.item);
-      if (first === undefined) throw unavailable();
-      return { ...s, at: first };
-    });
-    return { blocks: out, items };
-  }
-
-  /** The transaction did not commit: what the helper holds for "Put back" goes. */
-  undo(taken: Taken | undefined): Promise<void> {
-    return this.#drop(taken?.items ?? []);
-  }
-
-  /** Only of new items: an item that was there keeps what an earlier message may still put back. */
-  async #drop(items: readonly { item: string; how: string }[]): Promise<void> {
-    for (const { item, how } of items) if (how === 'new') await this.#forget(item);
-  }
-
-  /** The owner's own words, once more, for the message they came from. */
-  async putBack(op: string, take: Take): Promise<string[]> {
-    const helper = this.#o.helper();
-    const { envelope, said } = take;
-    const ask = async (): Promise<VaultPutBackResult> => {
-      if (helper === null) throw unavailable();
-      return helper.call('vault.put_back', { op, envelope, said });
-    };
-    const answer = await ask().catch((e: unknown) => {
-      if (e instanceof XinuError && e.code === 'needs_device') throw tooLate(take.isInFile);
-      this.#o.log().error('vault.put_back_failed', e);
-      throw new XinuError(
-        'vault_unavailable',
-        'The vault on your Mac does not answer. Check that the Mac is on, then tap again.',
-      );
-    });
-    this.#count.putBack += 1;
-    return answer.said;
-  }
-
-  /** The item is gone. The helper holds nothing of it for longer than 10 minutes, so a failure is only logged. */
-  async forget(item: string): Promise<void> {
-    this.#count.forgotten += 1;
-    await this.#forget(item);
-  }
-  async #forget(item: string): Promise<void> {
-    try {
-      await this.#o.helper()?.call('vault.forget', { item });
-    } catch (e) {
-      this.#o.log().error('vault.forget_failed', e, { item });
-    }
-  }
 }
 
-const unavailable = (): XinuError =>
-  new XinuError(
-    'vault_unavailable',
-    'The vault on your Mac does not answer, so this waits on your device. Check that the Mac is on.',
-  );
-
+const heldIn = (back: Gathered, texts: readonly string[], space: string): Pick<Taken, 'holds'> => ({
+  holds: { space, words: back.places.map((p) => texts[p.block]?.slice(p.start, p.end) ?? '') },
+});
 const overlaps = (a: Place, b: Place): boolean => a.block === b.block && a.start < b.end && b.start < a.end;
 
 /** As long as the name of a file in a message may be. */
 const LONGEST_NAME = 255;
 const isRenamed = (now: MessageBlock, before: MessageBlock | undefined): boolean =>
   now.type === 'attachment' && before?.type === 'attachment' && now.name !== before.name;
-
-/** A file has no ranges, so each stand-in in it is a text of its own: `[vault: Code (2)]`. */
-function onlyOnce(names: readonly string[], there: ReadonlySet<string>): string[] {
-  const taken = new Set(there);
-  return names.map((name) => {
-    let own = name;
-    for (let n = 2; taken.has(own); n++) own = `${name.slice(0, -1)} (${n})]`;
-    taken.add(own);
-    return own;
-  });
-}
 
 /** What reads like a stand-in or a placeholder, in words that somebody wrote: `[vault: Netflix]`, `[removed: 4471]`. */
 const LIKE_STAND_IN = /\[(\s*(?:vault|removed)\s*:[^\][]*)\]/giu;
@@ -479,156 +425,4 @@ function plain(b: MessageBlock, own?: ReadonlySet<string>): MessageBlock {
   if (b.ranges === undefined) return { ...b, text };
   const ranges = b.ranges.filter((r) => r.kind === 'pasted' || r.kind === 'quoted');
   return { ...b, text, ranges: ranges.map(({ start, end, kind }) => ({ start, end, kind })) };
-}
-
-/** "Save this" of a message in which nothing was found: all of its words are one note. */
-function whole(
-  texts: readonly string[],
-  codes: readonly (readonly { start: number; end: number }[])[],
-): Gathered[] {
-  const places = texts.flatMap((text, block) => {
-    const out: Place[] = [];
-    let at = 0;
-    // The code of a sign-in is not kept, also not in a note.
-    for (const c of [...(codes[block] ?? []), { start: text.length, end: text.length }]) {
-      if (text.slice(at, c.start).trim() !== '') out.push({ block, start: at, end: c.start });
-      at = c.end;
-    }
-    return out;
-  });
-  if (places.length === 0) return [];
-  const fields = places.map((p) => ({ ...p, name: 'text', secret: true }));
-  return [{ kind: 'note', by: 'owner', fields, places, title: '' }];
-}
-
-/** The fields of a thing with their values, the one that makes it what it is first. */
-function valuesOf(g: Gathered, texts: readonly string[]): VaultField[] {
-  const { secret, plain: open, ending } = KINDS[g.kind];
-  const names = [...new Set(g.fields.map((f) => f.name))];
-  names.sort((a, b) => [...secret, ...open].indexOf(a) - [...secret, ...open].indexOf(b));
-  return names.map((name) => {
-    const parts = g.fields.filter((f) => f.name === name);
-    const value = parts
-      .map((p) => valueOf(g.kind, name, texts[p.block]?.slice(p.start, p.end) ?? ''))
-      .join('\n');
-    if (Buffer.byteLength(value) > MAX_FIELD_BYTES)
-      throw new XinuError(
-        'invalid_argument',
-        'One thing in the vault can have at most 64 KB. Send it in smaller parts.',
-        {
-          maxBytes: MAX_FIELD_BYTES,
-        },
-      );
-    // A name that is made like a password may be one, so it is shown to nobody.
-    const isSecret = secret.includes(name) || (name === 'user' && isStrong(value) && !isAddress(value));
-    return { name, secret: isSecret, value, ...(name === ending ? { ending: true } : {}) };
-  });
-}
-
-const SHORTEST_WITH_ENDING = 8;
-/** A site as a name: `example.com` of `https://www.example.com`. */
-const siteName = (origin: string): string => (URL.parse(origin)?.host ?? '').replace(/^www\./, '');
-
-/** What a list and a model may know of the thing, worked out here because it needs the value. */
-function outlineOf(
-  g: Gathered,
-  texts: readonly string[],
-  sites: { here: readonly string[]; before: string | undefined },
-): Outline {
-  const fields = valuesOf(g, texts);
-  const open = fields.filter((f) => !f.secret);
-  const plainFields = Object.fromEntries(open.map((f) => [f.name, atMost(f.value, 320)]));
-  const number = fields.find((f) => f.name === 'number')?.value ?? '';
-  const brand = g.kind === 'card' ? brandOf(number) : undefined;
-  const { user } = plainFields;
-  const isEnding = fields.some((f) => f.ending === true) && number.length >= SHORTEST_WITH_ENDING;
-  const hint: VaultHint = {
-    ...(user === undefined ? {} : { user }),
-    ...(brand === undefined ? {} : { brand }),
-    ...(isEnding ? { ending: number.slice(-4) } : {}),
-  };
-  const site =
-    g.kind === 'login' || g.kind === 'membership' ? (g.site ?? siteFor(g.title, sites)) : undefined;
-  return {
-    ...{ kind: g.kind, hint, plain: plainFields },
-    title: g.title !== '' ? g.title : site !== undefined ? siteName(site) : (brand ?? ''),
-    ...(g.corrects === undefined ? {} : { corrects: g.corrects }),
-    ...(g.isTheirs === true ? { isTheirs: true } : {}),
-    ...(g.whose === undefined ? {} : { whose: g.whose }),
-    ...(site === undefined ? {} : { site, isSiteSaid: site === g.site || sites.here.includes(site) }),
-  };
-}
-
-/** The site of this message that the name says, or its only one; else the last one of the thread, if the name allows. */
-function siteFor(
-  title: string,
-  { here, before }: { here: readonly string[]; before: string | undefined },
-): string | undefined {
-  const isNamed = (site: string): boolean => isSameName(title, siteName(site));
-  const found = here.find(isNamed) ?? (here.length === 1 ? here[0] : undefined);
-  if (found !== undefined || before === undefined) return found;
-  return title === '' || isNamed(before) ? before : undefined;
-}
-/** The sites in the words of a message that stay. A value can have the form of one. */
-function sitesHere(blocks: readonly MessageBlock[], groups: readonly Gathered[]): string[] {
-  const sites = blocks.flatMap((b, block) => {
-    if (b.type !== 'text') return [];
-    const blank = groups
-      .flatMap((g) => g.places)
-      .filter((p) => p.block === block)
-      .reduce((t, p) => t.slice(0, p.start) + ' '.repeat(p.end - p.start) + t.slice(p.end), b.text);
-    return [...sitesIn({ ...b, text: blank })];
-  });
-  return [...new Set(sites)];
-}
-/** What a text ends with, without the sign of a quoted line: a mail names a task in the middle of its words. */
-const lastSentence = (text: string): string =>
-  (sentencesOf(text.replace(/^[ \t]*>+[ \t]?/gmu, '')).at(-1)?.text ?? '') + ' ';
-/** The same words as if nobody had copied them: a mail that names a site names it, whoever wrote it. */
-const asTyped = (blocks: readonly MessageBlock[]): MessageBlock[] =>
-  blocks.map((b) => (b.type === 'text' ? { type: 'text', text: b.text, inputKind: 'typed' } : b));
-const isSameName = (title: string, host: string): boolean =>
-  host
-    .split('.')
-    .slice(0, -1)
-    .includes(title.toLowerCase().replace(/[^a-z\d]+/g, ''));
-
-function sealItem(g: Gathered, texts: readonly string[], item: string, known: VaultKnown[]): VaultSealItem {
-  const said = g.places.map((p) => texts[p.block]?.slice(p.start, p.end) ?? '');
-  if (said.length > MOST_PLACES)
-    throw new XinuError('invalid_argument', 'The same value stands here too often to save. Send it once.');
-  return { item, kind: g.kind, fields: valuesOf(g, texts), said, known };
-}
-
-/** The things of a long paste, in calls that each fit into a line of the channel. */
-function* inCalls(parts: readonly VaultSealItem[]): Generator<VaultSealItem[]> {
-  const size = (p: VaultSealItem): number => JSON.stringify(p).length;
-  let call: VaultSealItem[] = [];
-  let chars = 0;
-  for (const p of parts) {
-    const n = size(p);
-    if (call.length > 0 && (call.length === MOST_ITEMS || chars + n > MOST_CHARS)) {
-      yield call;
-      [call, chars] = [[], 0];
-    }
-    call.push(p);
-    chars += n;
-  }
-  if (call.length > 0) yield call;
-}
-
-/** The site that the owner named last in this thread. */
-function lastSite(r: Pick<SqlDriver, 'prepare'>, thread: string): string | undefined {
-  for (const m of r
-    .prepare(
-      `SELECT blocks FROM messages m WHERE thread_id = ? AND source = 'owner'
-         AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = m.device_id AND d.is_owners = 0)
-       ORDER BY id DESC LIMIT ?`,
-    )
-    .all([thread, MESSAGES_BACK])) {
-    const sites = (JSON.parse(String(m['blocks'])) as MessageBlock[]).flatMap((b) => [...sitesIn(b)]);
-    const last = sites.at(-1);
-    if (last !== undefined) return last;
-  }
-  return undefined;
 }

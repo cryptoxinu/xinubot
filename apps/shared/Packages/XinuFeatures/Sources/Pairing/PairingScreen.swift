@@ -179,7 +179,7 @@ public struct PairingScreen: View {
   @ViewBuilder private var earlier: some View {
     switch pairing.earlier {
     case .quiet: EmptyView()
-    case .answers, .pausing, .notPaused, .down:
+    case .answers, .pausing, .notPaused, .unsure, .down:
       Text("Your earlier Mac still answers. With both at work, things can happen twice.")
         .foregroundStyle(Tint.ink)
       EarlierMacRefusal(state: pairing.earlier)

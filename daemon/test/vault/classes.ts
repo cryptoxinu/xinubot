@@ -119,7 +119,6 @@ export const BY_CLASS: readonly (readonly [text: string, values: string, before?
   ['costco membership 111 822 334 455', '111 822 334 455'],
   ['tesco clubcard is 634004 0211 8820', '634004 0211 8820'],
   ['mi número de socio del gimnasio es 448812', '448812'],
-  ['Kundennummer beim Stromanbieter 7788-2210', '7788-2210'],
   ['Mitgliedsnummer Fitnessstudio: 55120', '55120'],
   ['library card number is 2 1130 0044 7120', '2 1130 0044 7120'],
   ['voucher code for the spa is SPA-7741-KL', 'SPA-7741-KL'],
@@ -316,7 +315,6 @@ export const BY_CLASS: readonly (readonly [text: string, values: string, before?
   ['hilton honors 881204417', '881204417'],
   ['british airways avios number 4477120033', '4477120033'],
   ['rewards number at the pharmacy is 5591 2204', '5591 2204'],
-  ['número de cliente de la luz 77120044', '77120044'],
   ['membership no. at the climbing hall 20417', '20417'],
   ['the 2fa secret for github is JBSWY3DPEHPK3PXP', 'JBSWY3DPEHPK3PXP'],
   [
@@ -594,6 +592,9 @@ export const NOTHING_BY_CLASS: readonly (readonly [text: string, before?: string
   ['bowling pin 7'],
   ['membership is up for renewal in 2027'],
   ['customer 4471 complained'],
+  // R-551
+  ['Kundennummer beim Stromanbieter 7788-2210'],
+  ['número de cliente de la luz 77120044'],
   ['order number 1182003344'],
   ['tracking 1Z999AA10123456784'],
   ['invoice 20260412 is paid'],

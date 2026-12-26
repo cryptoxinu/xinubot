@@ -15,7 +15,7 @@ import type { DelegationParts } from './parts.ts';
 import type { Passed } from './sensitive.ts';
 import { asksToSendOn } from './sent-on.ts';
 import type { Told } from './told.ts';
-import { type Task, findTask, isHandedOn, writeTask } from './tasks.ts';
+import { type Task, FORWARDED, findTask, firstLine, isHandedOn, notesOf, writeTask } from './tasks.ts';
 
 export interface HandoffArgs {
   bot: string;
@@ -26,8 +26,6 @@ export interface HandoffArgs {
   space?: string;
   budgetMicro?: number;
 }
-const FORWARDED = 'Forwarded message';
-const NAMED = 60;
 
 interface Forwarded {
   id: string;
@@ -160,15 +158,14 @@ export class Handoff {
       unionLabels(existing?.labels ?? NONE, { ...NONE, spaces: [space] }),
     );
     const what = { title: named, text, notes, forwarded };
+    const saying = { from: run, to: { bot: a.bot, space }, attended: ctx.attended, parts: wholeOf(what) };
     return {
       ...{ ...what, space, existing, labels },
       origin: isPure ? 'owner' : originOf(labels),
       crosses: crossing && !isPure,
-      ...(isPure && this.#isWished(r, run, { bot: a.bot, space }, forwarded)
-        ? this.#p.telling.asWished(r, { from: run, to: { bot: a.bot, space }, parts: wholeOf(what) })
-        : this.#p.telling.whole(r, {
-            ...{ from: run, to: { bot: a.bot, space }, attended: ctx.attended, parts: wholeOf(what) },
-          })),
+      ...(isPure && this.#isWished(r, run, saying.to, forwarded)
+        ? this.#p.telling.asWished(r, saying)
+        : this.#p.telling.whole(r, saying)),
     };
   }
 
@@ -181,15 +178,16 @@ export class Handoff {
     const since = this.#p.keptBack.since(r, run.threadId, to);
     const given = r
       .prepare(
-        "SELECT id, n, created_at AS at FROM messages WHERE thread_id = ? AND run_id = ? AND role = 'owner'",
+        `SELECT id, n, created_at AS at FROM messages
+         WHERE thread_id = ? AND run_id = ? AND role = 'owner' AND source = 'owner'`,
       )
       .all([run.threadId, run.id]);
     const before = r.prepare(
       "SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND n < ? ORDER BY n DESC LIMIT 1",
     );
     return given.some((m) => {
-      // What they have said in the same message, as in "Only between us: …", is what they want passed on.
-      if (Number(m['at']) < since) return false;
+      // What refuses wins over a wish of the same moment: "Tell Post this: … Actually, don't tell Post."
+      if (Number(m['at']) <= since) return false;
       if (m['id'] !== id && before.get([run.threadId, m['n'] ?? 0])?.['id'] !== id) return false;
       const said = forwardedIn(r, run, String(m['id']));
       return said.isPure && asksToSendOn(said.text, names);
@@ -206,10 +204,7 @@ const targetOf = (bot: string, from: string, x: Parcel): JsonObject => ({
 const wordsOf = (x: Pick<Parcel, 'text' | 'forwarded'>): string =>
   [x.text, ...(x.forwarded === null ? [] : [x.forwarded.text])].filter((s) => s !== '').join('\n\n');
 const wholeOf = (x: Pick<Parcel, 'title' | 'text' | 'notes' | 'forwarded'>): string =>
-  [
-    ...[x.title, wordsOf(x)],
-    ...(x.notes.length === 0 ? [] : [`Notes:\n${x.notes.map((n) => `- ${n.text}`).join('\n')}`]),
-  ].join('\n\n');
+  [...[x.title, wordsOf(x)], ...(x.notes.length === 0 ? [] : [notesOf(x.notes)])].join('\n\n');
 const payloadOf = (x: Parcel): Uint8Array => new TextEncoder().encode(JSON.stringify({ text: wholeOf(x) }));
 
 /** The owner has allowed these words for that bot and that space, and nothing that has come since. */
@@ -232,13 +227,19 @@ function requireSame(x: Parcel, { approved }: Pick<ToolContext, 'approved'>): vo
 function forwardedIn(r: Reader, run: Run, named: string): Forwarded {
   const row = r
     .prepare(
-      `SELECT m.id, m.blocks, d.kind, d.is_owners FROM messages m LEFT JOIN devices d ON d.id = m.device_id
+      `SELECT m.id, m.source, m.blocks, d.kind, d.is_owners FROM messages m LEFT JOIN devices d ON d.id = m.device_id
        WHERE m.thread_id = ?1 AND m.role = 'owner' AND (m.id = ?2 OR (?2 = 'last' AND m.run_id = ?3))
        ORDER BY m.n DESC LIMIT 1`,
     )
     .get([run.threadId, named, run.id]);
   if (row === undefined)
     throw new XinuError('not_found', 'the owner has written no such message here', {
+      field: 'forwardMessageId',
+    });
+  // A tap on a view stands there as a message of theirs, and its words are those of a program (R-414). In `body` they are
+  // compared and shown like any words of a bot.
+  if (row['source'] !== 'owner')
+    throw new XinuError('not_found', 'that was a tap and no message; say in body what it asks for', {
       field: 'forwardMessageId',
     });
   const id = String(row['id']);
@@ -269,7 +270,3 @@ function ownTask(r: Reader, run: Run, id: string): Task {
     throw new XinuError('conflict', `this task is ${isHandedOn(task) ? 'with another bot' : task.state}`);
   return task;
 }
-const firstLine = (text: string): string => {
-  const line = text.trim().split('\n')[0] ?? '';
-  return line.length > NAMED ? `${line.slice(0, NAMED - 1)}…` : line;
-};
