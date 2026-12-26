@@ -16,15 +16,15 @@ Another device, or the same one at another port, is another process. At most fou
 | `near.start` | `slot` 1 to 4, `word` as in `house.start`, `port` 1 to 65535, a whole number | Ends what runs in that slot, waits for its end, checks the signature, connects to `run/near<slot>.sock`, says the word and starts the program with that connection. Answers `ok` |
 | `near.stop` | `slot` | SIGTERM, after 2 s SIGKILL. `ok` too when nothing runs. The program has nothing to write down |
 
-- Errors as with `house.start`: `unsupported` (not in this build), `conflict` (stopped, or the old one lives on),
-  `tool_failed` (signature, door, start). Xinu Host starts none by itself and none a second time.
+- Errors as with `house.start`: `unsupported` (not in this build; said before anything in that slot is ended, and `near.stop`
+  answers `ok` there), `conflict` (stopped, or the old one lives on), `tool_failed` (signature, door, start). Xinu Host starts none by itself and none a second time.
 - It ends all four with the daemon, and records each like `xinu-house`, so that Stop finds it.
 - It learns the port and no address, no name of a device and no key. None of the parameters goes into a log but the slot.
 
 ## How it is started
 
-- `sandbox-exec -p <profile> <node> <xinu-near.mjs> --port <port>`, folder `/`, empty environment, no standard input. What it
-  writes to standard error goes to the log as that of `xinu-house` does.
+- `sandbox-exec -p <profile> <node> --disable-sigusr1 <xinu-near.mjs> --port <port>`, folder `/`, empty environment,
+  no standard input. What it writes to standard error goes to the log as that of `xinu-house` does.
 - Descriptor 3: the connection to `xinud`. Descriptor 4: from Xinu Host, one JSON object a line, and only this:
   `{"waysOut": ["192.0.2.1", "fe80::1%en0"]}`, or `{"waysOut": null}` for "not known". It comes first after the start and again
   with each change, exactly as for `xinu-house`. An empty list means that there is no router.
@@ -54,10 +54,13 @@ Text for `/usr/bin/sandbox-exec -p`, the last rule that fits wins. `NODE` and `P
 (deny process-info*)
 (allow process-info* (target self))
 (allow signal (target self))
+(deny iokit-get-properties)
 (allow file-read* (literal "/") (literal NODE) (literal PROGRAM) (literal "/private/etc/localtime")
   (literal "/private/etc/ssl/openssl.cnf") (subpath "/private/var/db/timezone") (subpath "/usr/lib") (subpath "/System/Library")
   (subpath "/System/Volumes/Preboot/Cryptexes") (subpath "/private/var/db/dyld"))
-(allow file-read-metadata (path-ancestors NODE) (path-ancestors PROGRAM) (literal "/etc") (literal "/var") (literal "/tmp"))
+(allow file-read-metadata (path-ancestors NODE) (path-ancestors PROGRAM)
+  (path-ancestors "/private/etc/ssl/openssl.cnf") (path-ancestors "/private/var/db/timezone")
+  (literal "/etc") (literal "/var") (literal "/tmp"))
 (allow file-read* file-write-data (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
 (allow system-socket)
 (allow network-outbound (remote tcp "*:PORT"))
@@ -77,6 +80,8 @@ One JSON object a line, one request at a time.
   which L92d adds). `interface` is the one on which it was heard.
 - `{"id":1,"status":200,"type":"application/json","body":"…"}`, or `{"id":1,"failed":"<why>"}` with one of `ways_unknown`, `router`,
   `this_mac`, `not_home`, `no_answer`, `redirect`, `too_large`, `not_http`.
+
+`--simulated` is for the simulated house of a development build. A release is built without what it does.
 
 Before the dial the program refuses an address that is not on the network of that interface, that is one of the ways out, for
 which the ways out are not known, or that is one of this Mac's, whose list it asks the system for each time. It judges the

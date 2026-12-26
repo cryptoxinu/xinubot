@@ -8878,6 +8878,40 @@ started before the house is on; the text and the Bonjour types), `house.ways_out
 runs the program of a release on a real interface with simulated lamps. *At the server:* whether macOS takes the route of a
 border router, and what a VPN does there (E25, Q9).
 
+**R-631. A connector for one thing at home.** On top of R-468, R-624 and R-628. A bot may write a connector for a thing in the
+home that no driver of ours speaks to and that answers plain HTTP. `xinu-house` has no TCP and holds the keys of the house, so a
+program of its own does it, `xinu-near`.
+
+1. **It is bound to one thing by what that thing says of itself.** The `origin` of the description is `near:` and the key of the
+   thing as the house hears it, type and name or number. It stands in the text that the owner signs, so text and thing are
+   signed together, and one connector is for one thing. Code lets nobody sign for a thing that is not heard at that moment.
+2. **The text names no place.** No address, port or host stands in a path, a body, a slot or a key, in whatever form. Where the
+   thing is, the house hears at each request anew. When two things say the same of themselves, neither is asked anything, and
+   the owner hears it.
+3. **One process for one thing.** Its port is a part of its profile, and it gets the key of that thing alone. Another thing, or
+   the same one at another port, is another process, four at once at most. It starts with a request, and ends 60 seconds after
+   the last answer, when the server leaves the home, and when the connector goes.
+4. **The address is judged twice,** before the dial and at the open connection, before the first byte. Refused are: every
+   router of the network, each address of this Mac on any interface, asked for anew each time, whatever is not on the network
+   where the thing was heard, and everything while the routers are not known. No name is looked up and no redirect is
+   followed. The owner hears a refusal once, in a sentence that names no address.
+5. **What the sheet says before the owner signs:** the key and all else cross the home network unprotected, and another program
+   there can pretend to be this thing. A key of an account, or one that is good anywhere else, is never asked for. When a thing
+   with a key has another address than before, the owner gets one line. Of the address only a hash is kept, to tell that.
+6. **Only a question is asked twice.** After a silence the thing is looked for again and asked once more, when the request was a
+   GET. An act may have arrived.
+7. **What the sandbox holds** was tried on GitHub's Mac with macOS 27.0.1: its rule for one port holds. Another port, a
+   datagram, listening, other files and a child are refused. A profile can name no address, so which device is dialled is held by
+   the program alone.
+8. **Off until three proofs are there,** each given with yes at the owner's own Mac by `spikes/E25/near-sitting.sh`: macOS asks
+   no second question "Local Network"; the profile holds; the program sees the addresses of this Mac inside it. Until then a
+   release has no way to it, a bot that writes such a connector is told that it is not open, and nobody is asked to sign one.
+9. **What stays open.** Whoever is on the home network can read and pretend. A router can have an address that is no way out,
+   such as one for guests, and such a one is not known as a router. The port of the thing
+   on this Mac itself is refused by the program and not by the profile: a second check looks for a rule that does it.
+
+*Tests:* `house.near.*` (judge, wire, answers, text, way, host), `house.nears.*`, `house.find.where`, `daemon.house_near`.
+
 **R-625. The free page is a worker, and its memory has no number of ours.** Settled by the desk after spike E23. In a page
 that the bot wrote whole, a script that never ends could not be stopped: the app took the page away, and its process went on
 at a full processor. A page also took 500 MB without the app seeing it. So:
