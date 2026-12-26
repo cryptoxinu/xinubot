@@ -7971,12 +7971,12 @@ signed entry of a space, the spending limits, the hops between sign-ins.
    family; `top` is off until the owner turns it on, all else is on. (3) **"Careful from":** once the spending of the
    day has reached this amount, Automatic takes only small models and plans. Preset: 60 percent of the limit of the day
    that the owner signed, so that a day of hard questions does not leave the bot without an answer in the evening. The
-   line under the answer then says that it is because of money, also when that led to another company, and under hard work it carries one button, "Use the
-   strong model today anyway": it lifts "careful from" until the day ends, and nothing else. The signed limits of the
-   day, the month and the run stay above it. (4) A request that would take more than a third of
-   what the run or the day has left goes one strength down. A strength that nobody in the bounds has becomes the next
-   lower one, and only when there is none the next higher one. What a part of the work may have at most (point 6) holds
-   for its whole chain, stand-ins too, as long as anything within it can answer.
+   line under the answer then says that it is because of money, also when that led to another company, and under hard
+   work it carries one button, "Use the strong model today anyway": it lifts "careful from" until the day ends, and
+   nothing else. The signed limits of the day, the month and the run stay above it. (4) A request that would take more
+   than a third of what the run or the day has left goes one strength down. A strength that nobody in the bounds has
+   becomes the next lower one, and only when there is none the next higher one. What a part of the work may have at most
+   (point 6) holds for its whole chain, stand-ins too, as long as anything within it can answer.
 5. **Which vendor.** One that the owner puts first; else a plan that has room, as its use costs nothing more; else the
    provider whose entry was signed first. All strengths of a talk come from there as long as it has a model that
    answers. When a model of a talk has answered within 5 minutes and going down to a smaller one would cost more than
@@ -8022,9 +8022,9 @@ something else carries the old time along. A plan is used only when it is signed
 signed in. A sign-in goes the way of every account, through Connections (rules 24 and 45 of L36): nothing uses it from the
 tap on, its program is told to sign out whatever it said last, and the row stays until that has worked, also over a
 restart. What is left of an account whose row is gone is cleared up by the program's own lane. A model
-that the vendor refuses to a plan stays in the picker as "Not in your plan", and nothing takes it: because its program lists
-it so (`PlanModel.notInPlan`), or because a request ended with "no such model". The second is kept for that sign-in (`meta`)
-for a day, as a plan can grow, or until somebody signs in anew.
+that the vendor refuses to a plan stays in the picker as "Not in your plan", and nothing takes it: because its program
+lists it so (`PlanModel.notInPlan`), or because a request ended with "no such model". The second is kept for that
+sign-in (`meta`) for a day, as a plan can grow, or until somebody signs in anew.
 
 **"Every model of this sign-in".** A sign-in is of use with all its models, and one Face ID for each new one is too much. So a
 signed entry may hold, beside its list `models`, the field `everyModel`: for a sign-in the place that it reaches (`at`:
