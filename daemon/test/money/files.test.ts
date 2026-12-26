@@ -6,7 +6,7 @@ import { type WholeArgs, wholeTable } from '../../src/documents/query/whole.ts';
 import { columnNames, readExport } from '../../src/money/views/file-import.ts';
 import type { ReadList } from '../../src/trackers/keeper.ts';
 import { shippedTemplates } from '../../src/trackers/templates.ts';
-import type { Values } from '../../src/trackers/types.ts';
+import { type Values, textOf } from '../../src/trackers/types.ts';
 import { exported } from './support.ts';
 
 const TODAY = '2025-01-15';
@@ -40,7 +40,7 @@ async function failed(slug: string, text: string, more?: More): Promise<string> 
   } catch (e) {
     const { code, message, details } = e as { code?: string; message: string; details?: JsonObject };
     assert.equal(code, 'invalid_argument', message);
-    return String(details?.['check'] ?? details?.['field']);
+    return textOf(details?.['check'] ?? details?.['field']);
   }
 }
 const eur = (minor: number): JsonObject => ({ minor, currency: 'EUR' });
@@ -84,7 +84,7 @@ test('rows.file: an export of a bank gives payments and the balance at its end, 
       { date: '2024-03-20', amount: gbp(-350), text: 'Coffee' },
     ],
   );
-  const refs = got.rows.map(({ key }) => String(key['ref']));
+  const refs = got.rows.map(({ key }) => textOf(key['ref']));
   assert.equal(new Set(refs).size, 4, 'two coffees on one day are two payments');
   assert.deepEqual(got.also, [
     {

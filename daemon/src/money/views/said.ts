@@ -2,6 +2,7 @@ import type { Json } from '@xinu/proto';
 import { type Decimal, compare, magnitude, multiply, parse } from '../../documents/decimal.ts';
 import { currencyOf } from '../../documents/formats.ts';
 import { numbersIn } from '../../trackers/evidence.ts';
+import { textOf } from '../../trackers/types.ts';
 import { digitsOf, folded } from '../../trackers/values.ts';
 
 /** Words for many, and the zeros that each stands for. */
@@ -69,7 +70,7 @@ export class SaidWords {
     return this.#numbers.some((n) => compare(n, magnitude(v)) === 0);
   }
   number(v: Json): boolean {
-    const d = parse(String(v));
+    const d = parse(textOf(v));
     return d !== null && this.counts(d);
   }
   amount({ minor, currency }: { minor: number; currency: string }): boolean {

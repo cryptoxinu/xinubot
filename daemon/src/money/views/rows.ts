@@ -193,7 +193,11 @@ export class MoneyRows implements Keeper {
       case 'text':
         if (!words.names(textOf(v))) throw unsaid(field);
         return v;
-      default:
+      case 'datetime':
+      case 'person':
+      case 'select':
+      case 'url':
+      case undefined:
         return v;
     }
   }

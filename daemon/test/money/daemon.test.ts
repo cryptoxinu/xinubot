@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { calls, seen, then } from '../documents/support/talk.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
+import { textOf } from '../../src/trackers/types.ts';
 import { trackerDay } from '../trackers/support/day.ts';
 import { exported } from './support.ts';
 
@@ -42,7 +43,7 @@ test('daemon.money_views: the owner says one holding and sends exports, and the 
 
   // The day of the export has to be a later one than that of the sentence, as the newest stands.
   const [{ data: said } = assert.fail()] = (await d.page('holdings')).rows;
-  const today = String(said['as_of']);
+  const today = textOf(said['as_of']);
   const file = exported('larkwing-holdings.csv').replace('2024-11-30', today);
   const at = 'Larkwing depot';
   await d.gives(thread, 'My export', 'first.csv', Buffer.from(file));

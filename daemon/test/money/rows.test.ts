@@ -21,7 +21,7 @@ const pay = (values: Values, key: Values = {}): Call => upsert('money-transactio
 const LARKWING = { instrument: 'Larkwing' };
 
 interface MoneyLab extends TrackerLab {
-  thread: string;
+  talk: string;
   /** The owner says it, the bot makes one call. `ok`, or why it was refused. */
   tries(text: string | MessageBlock[], c: Call): Promise<string>;
   /** The rows of a tracker, without what code adds to each. */
@@ -111,7 +111,7 @@ test('rows.said: a holding, a balance and a payment are rows from the words of t
   // Paid is less than zero, whatever the bot makes of it.
   assert.equal(await x.tries('Paid 24.50 for lunch', pay({ amount: eur(2_450), text: 'lunch' })), 'ok');
   const [paid] = x.held('money-transactions');
-  const ref = String(paid?.['ref']);
+  const ref = textOf(paid?.['ref']);
   assert.match(ref, /^said-[0-9a-f]{16}$/);
   assert.deepEqual(paid, { date: today, amount: eur(-2_450), text: 'lunch', source: 'owner', ref });
   // The same row is corrected by its mark, and what does not change need not be said.
