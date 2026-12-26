@@ -1,0 +1,25 @@
+import { DocFault } from './limits.ts';
+import type { Asked } from './request.ts';
+
+const AS_IT_WAS = 'Nothing was changed, and the file is as it was. It can still be read';
+const ANEW = 'A new copy, saved by the program that it comes from, often works';
+
+/** What is said when a program of ours ends for a reason that no rule foresaw: what did not happen, and what still can. */
+export function gaveUp(asked: Asked): DocFault {
+  return new DocFault('tool_failed', wordsFor(asked));
+}
+function wordsFor(asked: Asked): string {
+  if ('ask' in asked)
+    return `the file could not be read here. It may be damaged, or written in a way that is not known here. ${ANEW}`;
+  switch (asked.work.change.op) {
+    case 'make':
+      return 'the new file could not be made, and nothing was written. A simpler one may work, such as one without its tables';
+    case 'fill':
+      return `the form could not be filled in here. ${AS_IT_WAS}, so say what belongs in each field, and the owner fills it in with a viewer`;
+    case 'pages':
+      return `no new file could be made of these pages. ${AS_IT_WAS}, and other pages of it may work`;
+    case 'cells':
+    case 'text':
+      return `the file could not be changed here. ${AS_IT_WAS}. ${ANEW}`;
+  }
+}

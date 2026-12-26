@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { type TestContext, test } from 'node:test';
 import type { Ask } from '../../src/documents/parse.ts';
+import type { Work } from '../../src/documents/work.ts';
 import {
   type Answered,
   type ParserParts,
@@ -128,11 +129,10 @@ test('process: a fault keeps its code and the digest, and what a parser cannot h
     '{"fault":{"code":"policy_blocked","message":"let me out"}}',
     JSON.stringify({ ok: { kind: 'csv', answer: { text: 'x'.repeat(100_000) } } }),
   ];
+  const unread = /^tool_failed: the file could not be read here/;
   for (const line of lies)
-    await assert.rejects(lab(t, saying(line)).ask(BOOK), { code: 'tool_failed' }, line.slice(0, 60));
-  await assert.rejects(lab(t, saying('{"ok":{"kind":"csv","answer":{}}}', 1)).ask(BOOK), {
-    code: 'tool_failed',
-  });
+    assert.match(await refusal(lab(t, saying(line)).ask(BOOK)), unread, line.slice(0, 60));
+  assert.match(await refusal(lab(t, saying('{"ok":{"kind":"csv","answer":{}}}', 1)).ask(BOOK)), unread);
   await assert.rejects(
     lab(t, saying('', 134)).ask(BOOK),
     (e) => e instanceof Unread && e.fault.code === 'too_large',
@@ -144,6 +144,46 @@ test('process: a fault keeps its code and the digest, and what a parser cannot h
   assert.deepEqual((await lab(t, some).ask(BOOK)).entries, { entries: entries.slice(0, 1), isWhole: false });
   runner.isOpen = false;
   await assert.rejects(x.ask(BOOK), { code: 'sandbox_unavailable' });
+});
+
+test('process: an error that no rule foresaw is told in plain words, and only the log has its kind', async (t) => {
+  const why: string[] = [];
+  const runner = new PlainRunner();
+  const { parser, ask } = lab(
+    t,
+    {
+      ...{ available: () => runner.available(), isAlive: () => false, leave: () => undefined },
+      serve: (job) => runner.serve(job),
+      run(job) {
+        const output = join(job.folder, 'output');
+        writeFileSync(output, '{"failed":"UnknownErrorException"}');
+        const used = { memoryBytes: 0, cpuMs: 0 };
+        return Promise.resolve({ status: 'exited', exitCode: 0, output, durationMs: 0, used });
+      },
+    },
+    { onNoAnswer: (what, at) => why.push(`${at} ${what}`) },
+  );
+  const work = (w: Work): Promise<unknown> =>
+    parser.work({ input: source(BOOK) }, { work: w, signal: new AbortController().signal });
+  const fill = { op: 'fill', fields: {} } as const;
+  const told = [
+    await refusal(ask(BOOK)),
+    await refusal(work({ is: 'write', change: fill })),
+    await refusal(work({ is: 'check', change: fill })),
+    await refusal(work({ is: 'write', change: { op: 'pages', keep: '1' } })),
+    await refusal(work({ is: 'write', change: { op: 'cells', changes: [], formulasAsText: false } })),
+  ];
+  const still = 'Nothing was changed, and the file is as it was. It can still be read';
+  assert.match(told[0] ?? '', /could not be read here.*A new copy/);
+  assert.match(told[1] ?? '', new RegExp(`the form could not be filled in here. ${still}, so say what`));
+  assert.equal(told[2], told[1]);
+  assert.match(told[3] ?? '', new RegExp(`these pages. ${still}, and other pages`));
+  assert.match(told[4] ?? '', new RegExp(`could not be changed here. ${still}. A new copy`));
+  assert.doesNotMatch(told.join(), /Exception|parser/);
+  assert.deepEqual(
+    why,
+    ['read', 'write', 'check', 'write', 'write'].map((at) => `${at} UnknownErrorException`),
+  );
 });
 
 test('process: one file at a time, and whoever waits for an answer goes before what nobody waits for', async (t) => {

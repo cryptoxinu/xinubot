@@ -23,7 +23,17 @@ import type { JobResult, SandboxRunner, Used } from '../tools/shell/runner.ts';
 import { DocFault, ENTRY_CAPS, FAULT_CODES, type FaultCode, KINDS, LIMITS, PARSER_LIMITS } from './limits.ts';
 import type { EntryDraft } from './entries.ts';
 import type { Ask, Entries, Parsed } from './parse.ts';
-import { type Given, INPUTS, type InputName, MADE, REQUEST, type Request, STATED } from './request.ts';
+import {
+  type Asked,
+  type Given,
+  INPUTS,
+  type InputName,
+  MADE,
+  REQUEST,
+  type Request,
+  STATED,
+} from './request.ts';
+import { gaveUp } from './gave-up.ts';
 import type { Stated, Work } from './work.ts';
 
 /** The bundler puts them beside the daemon. */
@@ -114,6 +124,8 @@ export interface ParserParts {
   sandbox: () => SandboxRunner | Promise<SandboxRunner>;
   /** Whether an edit of ours set the flag for a full calculation in the file with this digest. */
   isOurFlag?: (tag: string) => boolean;
+  /** A parser ended without an answer. `why`: the kind of the error or how the process ended, and nothing of the file. */
+  onNoAnswer?: (why: string, at: 'read' | Work['is']) => void;
   /** For tests: another program than ours, and limits that are reached sooner. */
   program?: Program;
   limits?: Partial<ParserLimits>;
@@ -231,7 +243,9 @@ export class ParserProcess {
         const left = 'work' in asked && asked.work.is === 'write' ? leftIn(folder) : {};
         return { files, said: told, left, used: result.used };
       } catch (e) {
-        if (e instanceof DocFault) throw new Unread(e, files.input?.tag ?? '');
+        if (e instanceof NoAnswer) this.#p.onNoAnswer?.(e.message, 'ask' in asked ? 'read' : asked.work.is);
+        const fault = e instanceof NoAnswer ? gaveUp(asked) : e;
+        if (fault instanceof DocFault) throw new Unread(fault, files.input?.tag ?? '');
         throw e;
       }
     } finally {
@@ -297,7 +311,6 @@ export class ParserProcess {
   }
 }
 
-type Asked = { ask: Ask; withEntries: boolean } | { work: Work; stated?: Stated };
 interface JobOptions {
   isUrgent: boolean;
   signal: AbortSignal;
@@ -379,8 +392,9 @@ function said(
   return believed(readFileSync(output, 'utf8'), mostAnswer);
 }
 
-const failed = (why: string): XinuError =>
-  new XinuError('tool_failed', `the parser failed on this document (${why}). Nothing else is touched`);
+/** Why a parser gave no answer, for the log. Whoever has asked is told what that means for the file (`gaveUp`). */
+class NoAnswer extends Error {}
+const failed = (why: string): NoAnswer => new NoAnswer(why);
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
