@@ -494,7 +494,7 @@ private struct Bench {
     #expect(b.launcher.count == 0)
   }
 
-  @Test func aBlockedCarrierKeepsTheDaemonPortClosedAndStartsNothing() async throws {
+  @Test func aBlockedCarrierReportsBlockedAndStartsNothing() async throws {
     let memory = Memory()
     memory.check.withLock { $0 = LinkExit.blocked }
     let b = try await Bench(memory)
