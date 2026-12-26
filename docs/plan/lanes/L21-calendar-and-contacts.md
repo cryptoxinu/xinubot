@@ -55,6 +55,21 @@ Read on `build/next` after the vault was merged (L80a). Where the plan and the c
 | A proposal is written through the built port, and its kinds are a closed list that has `audience` | `daemon/src/bots/proposals.ts`, `proto/schema/store.json` | Rule 21 uses the port. Rule 30 adds no kind: its question is a card |
 | A tool can wait for the owner's answer to a question, and gets that answer back in code, not through the model | `daemon/src/tools/types.ts` (`ToolResult.wait`, `Tool.resume`, `WaitEnd`) | Rule 30 |
 
+## What was built differently
+
+The rulings R-608 and R-609 and the entries 1099 to 1102 of `CHANGES.md` win over the text below.
+
+| Of the brief | Built |
+|---|---|
+| The field `local` of `EventTime` | It is called `at` |
+| Rule 7: a signature each time, whatever grant exists | A standing permission for exactly these people covers the next invitation; an answer to one is never covered (R-608) |
+| Rule 18 and `people.same_person`: the part before `@` is compared exactly | An address is compared in small letters as a whole (R-536) |
+| Rule 19: a card with two addresses joins their rows | Only when the names can be those of one person (R-609) |
+| `ContactsConnector.search` asks the service | The address book is read into memory and searched here; only people who were asked for become rows |
+| Rule 33: new events by the sync token | A calendar is read anew when its change tag or sync token is another one, and held in memory for an hour at most |
+| Rule 34: a deleted event has no way back | A single event can be put back from what was read before; it asks as permanent all the same |
+| Rule 35: `create` and `update` with attendees | Also no change and no deletion of an event that has other people in it already |
+
 ## What only the owner can give
 
 | What | When | Without it |
