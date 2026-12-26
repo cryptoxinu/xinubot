@@ -88,9 +88,7 @@ test('typed_keys.labels: Xinu Host is told what each key is for, also one that t
   };
   const first = await labels();
   assert.equal(first.get(NAME), 'Claude key');
-  assert.ok(
-    [...first].some(([name, label]) => name.startsWith('provider.gateway') && label === 'My gateway'),
-  );
+  assert.equal(first.get('provider.b'), 'My gateway');
   const idOf = (letter: string): string => `acc_${letter.repeat(26)}`;
   const add = (id: string, kind: string, state: string, label: string, config: object) =>
     d.store.tx((tx) =>
