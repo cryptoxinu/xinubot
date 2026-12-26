@@ -92,9 +92,17 @@ private struct ComesBack: StopTool {
       window.close()
     }
 
+    /// The elements of SwiftUI answer as the protocol says, and do not say that they are of it. A plain cast finds none.
+    private static func element(_ one: Any) -> (any NSAccessibilityProtocol)? {
+      let one = one as AnyObject
+      let asks = ["accessibilityIdentifier", "accessibilityChildren", "accessibilityPerformPress"]
+      guard asks.allSatisfy({ one.responds(to: NSSelectorFromString($0)) }) else { return nil }
+      return unsafeBitCast(one, to: (any NSAccessibilityProtocol).self)
+    }
+
     func find(_ id: String) -> (any NSAccessibilityProtocol)? {
       func look(_ all: [Any]) -> (any NSAccessibilityProtocol)? {
-        for case let one as any NSAccessibilityProtocol in all {
+        for one in all.compactMap(Self.element) {
           if one.accessibilityIdentifier() == id { return one }
           if let inside = look(one.accessibilityChildren() ?? []) { return inside }
         }
