@@ -267,14 +267,14 @@ import Testing
     #expect(lined.replacing("\u{200B}", with: "") == "àcc")
   }
 
-  /// Every part fits in a line here, so no line may begin inside one.
+  /// Every part fits in a line here, so no line may begin inside one. Only the phone draws larger letters.
   @Test(arguments: [DynamicTypeSize.large, .accessibility5])
   func aMailAddressBreaksBetweenItsParts(size: DynamicTypeSize) {
     let address = "conversation.partner@reservations.example"
     let letters = Array(AddressBreaks.marked(AttributedString(address)).characters)
+    let areLarge = size != .large && Size.target == Size.touch
     let starts = AddedHyphens.starts(
-      of: Text(address: address).font(Letters.message), width: size == .large ? 130 : 393,
-      size: size)
+      of: Text(address: address).font(Letters.message), width: areLarge ? 393 : 130, size: size)
     #expect(starts.count > 1, "it stands in one line, and nothing was looked at")
     for start in starts.dropFirst() {
       #expect(

@@ -21,11 +21,8 @@ struct CompanyFace: Equatable {
     colour = company.flatMap { Self.colours[$0] } ?? Self.anyOther
   }
 
-  /// White has 4.5 to 1 on each of them, and no two companies share one: ChatGPT and Claude begin with the same letter.
-  static let colours: [String: UInt32] = [
-    "claude": 0x735C1A, "openai": 0x337354, "ambient": 0x2B669E, "google": 0x9E2E4D,
-  ]
-  static let anyOther: UInt32 = 0x545C6B
+  static let colours = CompanyColours.known
+  static let anyOther = CompanyColours.anyOther
 
   /// A door is called by its company, or by the program of the plan: "openai-key", "codex-plan".
   private static func company(behind door: String) -> String {
