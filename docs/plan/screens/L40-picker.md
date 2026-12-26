@@ -79,6 +79,8 @@ those in use.
 | Ambient key | a key; the address stands there already and can be changed | the same |
 | Another address | an address, a name, a key or none | the same |
 
+- *Its face:* a company has one, on a door, in the list and in the sheet: the first letter of the name in the row, on the
+  colour of the company. `CompanyFace` alone gives it. An address of the owner's own has the colour that is no company's.
 - *A key:* one secret field and one button, "Hand it to my Mac". The key goes from the app to the Mac and is not kept by
   the app. Then "The key works" with the models that it opens, whether the company trains on what it is sent, and for which
   spaces it is. One sentence stands over the signature: "Personal may use every model of OpenAI through this sign-in, also

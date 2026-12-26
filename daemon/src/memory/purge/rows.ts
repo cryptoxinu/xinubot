@@ -384,9 +384,10 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ at: 'x.at', remove: (t, keys, id) => o.audit(t, keys.map(Number), id) },
   },
   {
-    ...{ name: 'entities.name entities.handles', table: 'entities', kind: 'person', ids: 'ent_' },
+    ...{ name: 'entities.name entities.handles entities.card_names' },
+    ...{ table: 'entities', kind: 'person', ids: 'ent_' },
     ...{ key: 'x.id', at: 'x.created_at' },
-    remove: "UPDATE entities SET name = '', handles = '[]' WHERE id = :key",
+    remove: "UPDATE entities SET name = '', handles = '[]', card_names = '{}' WHERE id = :key",
   },
   {
     ...{ name: 'contacts_sent.handle', table: 'contacts_sent', kind: 'person', ids: 'sent:' },

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { HomeView } from '../../../src/bots/home-repo.ts';
+import type { Action } from '../../../src/engine/types.ts';
 import { setWorkRules } from '../../../src/policy/registries.ts';
 import type { RuleCheck, TaskJson } from '../../../src/tasks/schema/types.ts';
 import { rulesOfTasks } from '../../../src/tasks/rules/work.ts';
@@ -40,6 +41,7 @@ interface Day {
   /** What the task is now; null: it is forgotten. */
   is: { task: TaskJson | null; readable: boolean };
   posts: (text?: string) => Call;
+  view: () => HomeView | null;
   follows: () => Promise<AtWork>;
 }
 const takes = (p: PolicyTest, w: AtWork): void =>
@@ -81,7 +83,7 @@ async function day(t: TestContext, task: TaskJson, o: { isTaken?: boolean } = {}
   const w = await p.atWork({ mode: 'run_everything' });
   if (o.isTaken !== false) takes(p, w);
   return {
-    ...{ p, w, is },
+    ...{ p, w, is, view },
     posts: (text) => send(post(p.slack), text),
     follows: async () => {
       await w.end();
@@ -189,6 +191,27 @@ test('in force: a rule that comes between the yes and the act still holds it bac
   d.is.task = taskWith('Never send anything.');
   assert.equal(reasonOf(await settled(() => d.p.send(d.w.ctx, id))), 'stale_policy');
   assert.deepEqual(d.p.service.done, []);
+});
+
+test('in force: a step whose act was done in part does not count as done', async (t) => {
+  const from = [{ messageId: 'msg_1', start: 0, end: 1 }];
+  const steps = [{ n: 1, text: 'Book the cheapest at Kestrel', source: 'kestrel', from }];
+  const { p, w, view } = await day(t, { ...taskWith(), steps });
+  const rules = rulesOfTasks(view);
+  for (const [ref, says] of [
+    [{ part: true }, /by the record: perhaps done, nobody knows: 1/],
+    [{}, /by the record: done: 1/],
+  ] as const)
+    p.tx((x) => {
+      x.prepare(`UPDATE task_runs SET plan = '{"steps":[],"sources":[]}'`).run([]);
+      const act = {
+        ...{ id: 'act_1', runId: w.run.id, tool: 'browser', operation: 'act', state: 'confirmed' },
+        ...{ target: { origin: KESTREL, control: 'Book now' }, receipt: { level: 'read_back', at: 1, ref } },
+        facts: { subject: null, risks: [], effect: 'external_effect' },
+      } as unknown as Action;
+      rules.acted(x, act, () => new Uint8Array(), p.clock.now());
+      assert.match(rules.stands(x, w.run.id, p.clock.now()) ?? '', says);
+    });
 });
 
 test('in force: with the task its rules go, and rules that cannot be read let nothing by', async (t) => {

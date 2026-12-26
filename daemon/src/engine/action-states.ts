@@ -1,9 +1,10 @@
-import type { ActionState } from '@xinu/proto';
+import type { ActionState, JsonObject } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import { undoSeconds } from '../policy/signed-items.ts';
 import type { SqlValue, Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { failPart, fault } from './fault.ts';
+import { tellFound } from './found.ts';
 import { dropUnknown, noteUnknown } from './health.ts';
 import { byOwner, hooksOf, sentByEngine } from './registry.ts';
 import { findRun, isBlanked, isPaused, readAction } from './rows.ts';
@@ -84,9 +85,9 @@ export class StoredActionStates implements ActionStates {
     this.#move(t, id, ['dispatched'], 'failed', { reason, gen });
   }
 
-  resolve(t: Tx, id: string, to: 'confirmed' | 'failed', by: 'lookup' | 'owner', isPart = false): void {
-    const ref = { by, ...(isPart ? { part: true } : {}) };
-    const seen: Receipt = { level: 'read_back', ref, at: this.#e.clock.now() };
+  /** `ref`: what a look has found out beside that it was done. */
+  resolve(t: Tx, id: string, to: 'confirmed' | 'failed', by: 'lookup' | 'owner', ref: JsonObject = {}): void {
+    const seen: Receipt = { level: 'read_back', ref: { ...ref, by }, at: this.#e.clock.now() };
     const set = to === 'confirmed' ? this.#receipt(t, id, seen) : {};
     this.#move(t, id, ['unconfirmed'], to, { reason: by, set });
   }
@@ -149,7 +150,10 @@ export class StoredActionStates implements ActionStates {
         ...(a.receiptLevel === undefined ? {} : { receiptLevel: a.receiptLevel }),
       },
     });
-    if (from === 'unconfirmed') dropUnknown(t, a.id);
+    if (from === 'unconfirmed') {
+      dropUnknown(t, a.id);
+      tellFound(t, a, run);
+    }
     const engines = sentByEngine(a);
     if (from === 'proposed' && !engines && this.#isAnswer(a))
       pushInput(t, run, { kind: 'decision', actionId: a.id, result: a.state });

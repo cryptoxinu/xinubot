@@ -74,7 +74,12 @@ export type Watched =
       within?: Columns;
       /** The rows that undo takes out or puts in, from the top down, by their numbers while all of them are there. */
       back: { put: 'out' | 'in'; runs: Run[] };
+      /** What these rows held before they went, or hold now that they are back. */
       gone?: KeptCell[];
+      /** `before` reaches down to the last row of the sheet, so below it there was nothing. */
+      isLast?: true;
+      /** Of rows that hold nothing else: in which columns they have formulas. Only these tell them from empty ones. */
+      forms?: { before: string[]; after: string[] };
       /** Formulas that the service makes shorter as a range of theirs ends in one of these rows, and never longer again. */
       shorter?: Shorter[];
     }

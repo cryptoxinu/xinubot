@@ -250,7 +250,7 @@ function mayWrite(c: Case, mandate: string): boolean {
   const m = findMandate(c.t, mandate);
   if (m?.space !== c.run.space || !inForce(c.t, mandate, attendedTime(c.t, c.now))) return false;
   const places = [
-    ...(c.a.store === undefined ? [] : [c.a.store.ref]),
+    ...(c.a.store === undefined ? [] : [c.a.store.place ?? c.a.store.ref]),
     ...(c.account === null ? [] : [`account:${c.account.id}`]),
     ...c.subjects.flatMap((s) => (s.kind === 'folder' ? [`folder:${s.folderId}`] : [])),
   ];

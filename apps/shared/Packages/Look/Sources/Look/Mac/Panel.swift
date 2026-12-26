@@ -36,9 +36,11 @@ public struct SidePanel<Content: View, Foot: View>: View {
         Avatar(bot, state: state, size: Size.Mac.panelAvatar)
         VStack(alignment: .leading, spacing: 0) {
           title.font(Letters.row).foregroundStyle(Tint.ink).accessibilityAddTraits(.isHeader)
+            .lineLimit(1)
+          // It can be the name of a site, which is never cut.
           if let line { line.font(Letters.second).foregroundStyle(Tint.text2) }
         }
-        .lineLimit(1).lines(.row)
+        .lines(.row)
         .frame(maxWidth: .infinity, alignment: .leading)
         if let expand {
           FlatButton(

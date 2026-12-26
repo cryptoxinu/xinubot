@@ -231,6 +231,7 @@ private struct DigestRow: View {
   let answer: (DigestAction) -> Void
 
   private static let linesInTalk = 3
+  @Environment(\.dynamicTypeSize) private var textSize
 
   private var sender: String? { item.sender.flatMap { $0.isEmpty ? nil : $0 } }
   private var title: String { item.title.isEmpty ? "No title" : item.title }
@@ -254,14 +255,16 @@ private struct DigestRow: View {
     VStack(alignment: .leading, spacing: Space.hair) {
       if let sender {
         // An address is never cut: a long name must not push it out of sight.
-        Text(MarkedText.attributed(sender)).exactly().font(Letters.small)
+        Text(address: MarkedText.attributed(sender)).font(Letters.small)
           .foregroundStyle(Tint.text2)
       }
-      Text(MarkedText.attributed(title)).exactly().font(Letters.message.medium)
+      Text(address: MarkedText.attributed(title)).font(Letters.message.medium)
         .foregroundStyle(item.isDone ? Tint.text2 : Tint.ink)
       if !item.summary.isEmpty, isWhole || !item.isDone {
-        Text(MarkedText.attributed(item.summary)).exactly().font(Letters.second)
-          .foregroundStyle(Tint.text2).lineLimit(isWhole ? nil : Self.linesInTalk)
+        Text(address: MarkedText.attributed(item.summary)).font(Letters.second)
+          .foregroundStyle(Tint.text2)
+          // The last line can say what was not read, and large letters leave no room for it in so few.
+          .lineLimit(isWhole || textSize.isAccessibilitySize ? nil : Self.linesInTalk)
       }
       if item.isDone {
         NoteLine(symbol: "checkmark", text: Text("Done"))
@@ -287,18 +290,6 @@ private struct DigestRow: View {
     if answers.contains(.dismiss) {
       WordButton("Dismiss", id: "digest.dismiss") { answer(.dismiss) }
         .disabled(!canAnswer).accessibilityHint(about)
-    }
-  }
-}
-
-/// Words side by side from the left, and below each other where they do not fit.
-private struct ActRow<Words: View>: View {
-  @ViewBuilder let words: Words
-
-  var body: some View {
-    ViewThatFits(in: .horizontal) {
-      HStack(spacing: Space.l) { words }.fixedSize()
-      VStack(alignment: .leading, spacing: Space.l) { words }
     }
   }
 }

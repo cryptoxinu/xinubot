@@ -3,7 +3,8 @@ import { DECLINED, orderRun, takesUp } from '../engine/again.ts';
 import { Strangers } from '../engine/in-question.ts';
 import { storedInputs, type StoredInput } from '../engine/run-states.ts';
 import { hearsOwner, wasStopped } from '../engine/links.ts';
-import { findRun } from '../engine/rows.ts';
+import { sentByEngine } from '../engine/registry.ts';
+import { actionsWhere, findRun } from '../engine/rows.ts';
 import type { ResumedBy, Run } from '../engine/types.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
 import { ASKED_BESIDE, GUEST_WORDS } from '../store/guests.ts';
@@ -12,6 +13,7 @@ import { unionLabels } from '../store/tx.ts';
 import { whereabouts } from '../tools/files/attachments.ts';
 import { isPictureFile } from '../tools/files/kinds.ts';
 import { NONE } from '../tools/labels.ts';
+import { standing } from '../tools/outcome.ts';
 import { declinesOf } from './declined.ts';
 import {
   type Entry,
@@ -119,8 +121,13 @@ function newsOf(r: Reader, i: StoredInput, by: ResumedBy | undefined): string | 
   if (i.kind === 'child')
     return `: a helper has ended its task (${i.runId}): ${i.state}.${whoDeclined(r, i.runId)}`;
   if (i.kind === 'action_result') {
-    const a = r.prepare('SELECT tool, operation FROM actions WHERE id = ?').get([i.actionId]);
-    return `: an earlier action (${String(a?.['tool'])}.${String(a?.['operation'])}) is now ${i.state}.`;
+    const [a] = actionsWhere(r, 'id = ?', [i.actionId]);
+    if (a === undefined) return null;
+    const what = `an earlier action (${a.tool}.${a.operation})`;
+    if (sentByEngine(a)) return `: ${what} is now ${i.state}.`;
+    // Its call has said that it is being looked up, so here is what that call would say now.
+    const said = standing(r, a).content.map((b) => (b.type === 'text' ? b.text : ''));
+    return `: ${what}, of which its result was not known yet, is over: ${said.join(' ')}.`;
   }
   return null;
 }

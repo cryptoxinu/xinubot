@@ -69,7 +69,8 @@ export class AddressGroups implements ContactGroups {
       a,
       async (b, c): Promise<Held> => {
         const stamp = await b.stamp(c);
-        const isSame = held?.binding === binding && stamp !== null && stamp === held.stamp;
+        // Of one that was not read whole nothing is taken again, or the server could say for ever that it is the same.
+        const isSame = held?.binding === binding && held.book.all && stamp !== null && stamp === held.stamp;
         return { binding, at, stamp, book: isSame ? held.book : await b.groups(c) };
       },
       { binding },

@@ -188,6 +188,27 @@ export const listIn = (o: JsonObject | undefined, k: string): JsonObject[] => {
   return Array.isArray(v) ? v.filter(isObject) : [];
 };
 
+/**
+ * One page of a list, as far as it is one. `isWhole`: false where the list is none, or one of its records: then nobody may
+ * take what is here for all there is. `mayLack`: this service leaves an empty list out.
+ */
+export function pageIn(
+  o: JsonObject,
+  k: string,
+  { mayLack = false }: { mayLack?: boolean } = {},
+): { items: JsonObject[]; isWhole: boolean } {
+  const v = o[k];
+  const items = listIn(o, k);
+  return { items, isWhole: Array.isArray(v) ? items.length === v.length : v === undefined && mayLack };
+}
+/** The list of one record. Null: it has one that nobody can read. A service may leave an empty one out, or say `null`. */
+export function recordsIn(o: JsonObject, k: string): JsonObject[] | null {
+  const v = o[k];
+  if (v === undefined || v === null) return [];
+  const { items, isWhole } = pageIn(o, k);
+  return isWhole ? items : null;
+}
+
 /** An id as it goes into a path. One that a model made up cannot lead to another place of the service. */
 export function idIn(id: string, thing = 'mail'): string {
   if (!/^[\w=.+-]{1,512}$/.test(id) || /^\.+$/.test(id))
