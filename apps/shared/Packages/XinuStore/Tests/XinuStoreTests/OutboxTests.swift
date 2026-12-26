@@ -38,8 +38,10 @@ private let hour: Millis = 3_600_000
     defer { try? FileManager.default.removeItem(at: folder) }
     let first = try Store(StoreLocation(folder: folder), of: "one")
     try await first.replace(with: snapshot())
-    try await first.enqueue(Mutation(kind: .message, route: route), id: UUID(), at: 0)
-    let id = try await first.nextToSend(at: 1)?.id
+    let one = UUID()
+    let id = one.uuidString.lowercased()
+    try await first.enqueue(Mutation(kind: .message, route: route), id: one, at: 0)
+    #expect(try await first.nextToSend(at: 1)?.id == id)
     try first.close()
     let second = try Store(StoreLocation(folder: folder), of: "one")
     #expect(try await second.nextToSend(at: 2)?.id == id)
