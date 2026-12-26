@@ -560,6 +560,16 @@ private func isAnswer(_ line: Data) -> Bool {
     #expect(await wire.end.value == .rejected)
   }
 
+  @Test(arguments: [nil, "open", "locked", "missing", "wrong"])
+  func healthSaysHowTheVolumeIs(_ state: String?) async throws {
+    let host = try TestHost()
+    host.mac.dataVolume.withLock { $0 = state.map(DataVolume.State.init(rawValue:)) }
+    let answer = try await Wire(host.service).call(
+      "system.health", .object(["schemaVersion": .integer(Int64(protocolVersion))]))
+    #expect(answer.object("result")["epoch"] != nil)
+    #expect(answer.object("result")["volume"]?.text == state)
+  }
+
   @Test func anotherVersionEndsTheChannel() async throws {
     let wire = Wire(try TestHost().service)
     let answer = try await wire.call("system.health", .object(["schemaVersion": .integer(99)]))

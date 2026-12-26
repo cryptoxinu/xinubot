@@ -84,10 +84,18 @@ import Testing
 }
 
 @Suite("start-hold") struct StartHoldTests {
+  /// The menu says which it is, and no window has to be answered before the start goes on.
+  @Test func theMenuSaysHowTheVolumeIs() {
+    let states: [DataVolume.State] = [.locked, .missing, .wrong]
+    let holds = states.map { StartHold(StartHold.NoVolume(state: $0)) }
+    #expect(holds == states.map { .volume($0) } && holds.allSatisfy(\.isQuiet))
+    #expect(holds.map(\.sentence) == states.map(\.sentence))
+    #expect(Set(holds.map(\.sentence)).count == 3)
+  }
+
   @Test func aLockedKeychainIsNotADamagedOne() throws {
     #expect(StartHold(HelperFailure(.hostLocked, "no")) == .locked)
     #expect(StartHold(HelperFailure(.toolFailed, "no")) == .other)
-    #expect(StartHold(StartHold.VolumeIsClosed()) == .closed)
     let storage = MemoryStorage()
     try storage.save(Data("no state".utf8))
     do {

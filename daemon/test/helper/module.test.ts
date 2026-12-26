@@ -347,6 +347,22 @@ void test('GET /health gets what only Xinu Host knows', async (t) => {
   assert.deepEqual(parts.dates(), []);
 });
 
+void test('how the volume of the data is reaches the phone as Xinu Host says it', async (t) => {
+  const d = await daemon(t);
+  const rows = () => d.host.port('healthParts').components();
+  await settle();
+  assert.ok(!rows().some((c) => c.component === 'volume'));
+  for (const state of ['open', 'locked', 'missing', 'wrong'] as const) {
+    d.helper.volume = state;
+    await d.clock.advance(HOST_MS);
+    for (let i = 0; i < 5; i++) await settle();
+    assert.deepEqual(
+      rows().filter((c) => c.component === 'volume'),
+      [{ component: 'volume', state }],
+    );
+  }
+});
+
 void test('health.reported: what any part reports has a row from the first moment, and only its owner says how it is', async (t) => {
   const say = (h: Host, component: string, state: string): void => {
     h.store.tx((tx) => tx.append({ type: 'health.changed', payload: { component, state } }));

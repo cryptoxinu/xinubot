@@ -21,6 +21,7 @@ final class HostMemory: SecretVault, StateStorage {
 
 struct Quiet: MacFacts, SleepBlocking, Notifying, Permissions, CommandRunner, OwnerPrompts {
   var yes = true
+  var dataVolume: DataVolume.State?
   func session() -> SessionState {
     SessionState(loggedIn: true, onConsole: true, locked: false, displayOn: true, lidClosed: nil)
   }
@@ -29,6 +30,7 @@ struct Quiet: MacFacts, SleepBlocking, Notifying, Permissions, CommandRunner, Ow
   func loadPerCore() -> Double { 0 }
   func freeDiskBytes() -> Int { 1 }
   func freeOutsideBytes() -> Int? { nil }
+  func volume() -> DataVolume.State? { dataVolume }
   func memory() -> XinuProtocol.HostMemory? { nil }
   func block(_ name: String, seconds: Int) -> UInt32? { 1 }
   func release(_ id: UInt32) {}
@@ -121,12 +123,13 @@ struct HostBench {
   init(
     _ launcher: any DaemonLaunching, says yes: Bool = true,
     table: any ProcessTable = SystemProcesses(),
-    restore: HostCore.Parts.Restoring = .init(), link: StubLauncher? = nil
+    restore: HostCore.Parts.Restoring = .init(), link: StubLauncher? = nil,
+    volume: DataVolume.State? = nil
   ) throws {
     self.launcher = launcher
     scratch = try Scratch()
     run = RunFolder(data: scratch.url)
-    let quiet = Quiet(yes: yes)
+    let quiet = Quiet(yes: yes, dataVolume: volume)
     state = try StateBox(storage: memory)
     let posture = Posture(
       commands: quiet, home: scratch.url.path, privateFolders: [], programs: [], browsers: [],
@@ -185,6 +188,22 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     #expect(view.rows.contains { $0.component == "daemon" && $0.state == "ok" })
     #expect(view.rows.contains { $0.component == "module.x" && $0.sentence == "It fell." })
     b.kill()
+  }
+
+  /// It may have ended because its volume went away, and what it wrote then would lie on the start disk.
+  @Test(arguments: [DataVolume.State.locked, .missing, .wrong])
+  func noDaemonStartsWithoutItsVolume(volume: DataVolume.State) async throws {
+    let launcher = StubLauncher()
+    let b = try HostBench(launcher, volume: volume)
+    await b.core.begin()
+    for await now in await b.core.supervisor.conditions() {
+      guard case .waitsForOwner(let why) = now else { continue }
+      #expect(why == volume.sentence)
+      break
+    }
+    #expect(launcher.count == 0)
+    let row = await b.core.look().rows.first { $0.component == "volume" }
+    #expect(row?.state == volume.rawValue && row?.weight == .critical)
   }
 
   @Test func aGreetingAloneIsNotWorking() async throws {

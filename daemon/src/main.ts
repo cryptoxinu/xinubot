@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { userInfo } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { BUILD_KIND, versionLine } from './build-info.ts';
 import { XinuError, errorFields } from './errors.ts';
@@ -19,9 +19,10 @@ function dataFolder(given: string | undefined): string {
       throw new XinuError('invalid_argument', 'the data folder needs its whole path');
     if (given !== undefined) return given;
     const { homedir, username } = userInfo();
-    // Where the data has a volume of its own, it opens here. While it is closed the folder is root's and is refused.
+    // Where the data has a volume of its own, it opens here. While it is closed the folder is root's and is refused. Root's
+    // folder alone counts, as in Xinu Host (DataVolume.swift): without its place the data is missing, and not new.
     const own = join('/Library/Application Support/XinuHome', username, 'data');
-    return existsSync(own) ? own : join(homedir, 'Library', 'Application Support', 'XinuBot');
+    return existsSync(dirname(own)) ? own : join(homedir, 'Library', 'Application Support', 'XinuBot');
   }
   if (given === undefined)
     throw new XinuError('invalid_argument', 'a development build needs --data <folder>');

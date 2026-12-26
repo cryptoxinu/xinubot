@@ -117,29 +117,24 @@ import Testing
     for _ in 0..<6 { root.deleteLastPathComponent() }
     let daemon = try String(contentsOf: root.appending(path: "daemon/src/main.ts"), encoding: .utf8)
     #expect(daemon.contains("join(homedir, '\(DataRoot.path.joined(separator: "', '"))')"))
-    #expect(daemon.contains("join('\(DataRoot.volumes)', username, 'data')"))
+    #expect(daemon.contains("join('\(DataVolume.base)', username, 'data')"))
     let tool = try String(
       contentsOf: root.appending(path: "apps/mac/StopTool/main.swift"), encoding: .utf8)
     #expect(tool.contains("RunFolder(data: DataRoot.folder)"))
   }
 
+  /// Also when its place in there is gone: beginning anew in the home folder would look like a bot that forgot everything.
   @Test func theDataLiesInItsVolumeWhereThereIsOne() throws {
-    let volumes = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: volumes) }
-    #expect(DataRoot.folder(volumes: volumes).path().hasSuffix("/XinuBot/"))
-    let own = volumes.appending(path: NSUserName()).appending(path: "data")
+    let base = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: base) }
+    #expect(DataVolume(base: base) == nil)
+    #expect(DataRoot.folder(nil).path().hasSuffix("/XinuBot/"))
+    let own = base.appending(path: NSUserName())
     try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
-    let found = DataRoot.folder(volumes: volumes).path(percentEncoded: false)
-    #expect(found == own.path(percentEncoded: false) + "/")
-  }
-
-  @Test func aFolderOfRootMeansThatTheVolumeIsNotOpen() throws {
-    let mine = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    #expect(!DataRoot.isClosed(mine))
-    try FileManager.default.createDirectory(at: mine, withIntermediateDirectories: false)
-    defer { try? FileManager.default.removeItem(at: mine) }
-    #expect(!DataRoot.isClosed(mine))
-    #expect(DataRoot.isClosed(URL(filePath: "/usr")))
+    let found = DataRoot.folder(try #require(DataVolume(base: base)))
+    #expect(
+      found.path(percentEncoded: false) == own.appending(path: "data").path(percentEncoded: false)
+        + "/")
   }
 
   @Test func aSignalEndsTheWholeGroup() async throws {
