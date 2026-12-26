@@ -88,12 +88,26 @@ private func view(_ rev: Int, _ title: String = "Trains") -> KitView {
   }
 
   @Test func anAnswerFromBeforeARemovalIsNotKept() async throws {
-    let asked = try await store.link().ledgerN
+    let asked = try await store.link()
     let purge = XinuProtocol.PurgeApplied(
       n: 1, tombstoneId: "tmb_1", refs: [], seqs: [], reworded: [id], proof: proof)
     try await store.apply([event(1, .purgeApplied(purge), in: nil)])
     #expect(try await store.keepView(view(1, "kept-secret"), of: thread, asked: asked) == false)
     #expect(try await !store.everyText().contains("kept-secret"))
-    #expect(try await store.keepView(view(1), of: thread, asked: 1))
+    #expect(try await store.keepView(view(1), of: thread, asked: store.link()))
+  }
+
+  /// The one that came back from a backup counts on from an earlier revision, and can have another view under this one.
+  @Test func aRestoreEndsTheCopies() async throws {
+    let asked = try await store.link()
+    try await store.keepView(view(5, "of before"), of: thread)
+    try await store.replace(with: snapshot(epoch: 2))
+    #expect(try await store.view(id) == nil)
+    #expect(try await store.keepView(view(5, "of before"), of: thread, asked: asked) == false)
+    try await store.keepView(view(3, "of the backup"), of: thread, asked: store.link())
+    #expect(try await store.view(id)?.view.title == "of the backup")
+    try await store.apply([event(1, .viewChanged(ViewChanged(viewId: id, rev: 4, blocks: [])))])
+    var heard = store.observeRevision(of: id).makeAsyncIterator()
+    #expect(await heard.next() == .some(4))
   }
 }

@@ -402,6 +402,8 @@ extension Store {
         WHERE kind IN ('decision', 'denial') AND state IN ('queued', 'sending');
         UPDATE outbox SET state = 'held' WHERE state IN ('queued', 'sending');
         """)
+    // Of a view it can have another one under the same revision or an earlier one.
+    try db.execute(sql: "DELETE FROM views")
     // The daemon counts from an earlier number again, so what it has now may be anything.
     for thread in try String.fetchAll(db, sql: "SELECT thread_id FROM composer") {
       var composer = try XinuStore.composer(thread, db)

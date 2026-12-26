@@ -290,6 +290,7 @@ extension Store {
         UPDATE outbox SET state = 'kept', route = '', thread_id = NULL, card_id = NULL, last_error = NULL;
         DELETE FROM composer;
         DELETE FROM ledger;
+        DELETE FROM views;
         """)
   }
 

@@ -63,9 +63,10 @@ final class ViewReader {
     await load()
     for await latest in stage.host.revisions(of: id) {
       guard let latest else {
-        // Words went out of it that may stand here, so nothing of it stays on the screen until it is read again.
+        // Words went out of it that may stand here, or the Mac came back from a backup with another one under this
+        // revision. So nothing of it stays on the screen until it is read again.
         guard shown > 0 else { continue }
-        (model, shown) = (Self.empty(id), 0)
+        (model, shown, wanted) = (Self.empty(id), 0, 0)
         await load(again: true)
         continue
       }

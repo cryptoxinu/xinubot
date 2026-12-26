@@ -28,15 +28,17 @@ extension Store {
     }
   }
 
-  /// Keeps what was read. An answer that comes late never replaces a newer one. `line`: the last line of the ledger that
-  /// this device had when it asked. With a newer one the answer may say what is gone since, so it is not kept: false.
+  /// Keeps what was read. An answer that comes late never replaces a newer one. `link`: where this
+  /// device stood when it asked. After a restore, or with a newer line of the ledger, the answer may say what is not so
+  /// any more, so it is not kept: false.
   @discardableResult
-  public func keepView(_ view: KitView, of thread: ThreadId, asked line: Int? = nil) async throws
+  public func keepView(_ view: KitView, of thread: ThreadId, asked link: Link? = nil) async throws
     -> Bool
   {
     let json = try encoded(view)
     return try await db.write { db in
-      if let line, try XinuStore.link(db).ledgerN != line { return false }
+      let now = try XinuStore.link(db)
+      if let link, (link.epoch, link.ledgerN) != (now.epoch, now.ledgerN) { return false }
       try db.execute(
         sql: """
           INSERT INTO views (id, thread_id, rev, latest, json) VALUES (?, ?, ?, ?, ?)

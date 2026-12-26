@@ -577,15 +577,15 @@ public final class Workspace {
   }
 
   /// One revision of a view, or the newest where none is named, checked and as the daemon stored it. It is kept for the
-  /// times without a connection. What was removed while the answer was on its way can still be in it: then it is asked
-  /// for again.
+  /// times without a connection. What was removed or restored while the answer was on its way is not in it: then it is
+  /// asked for again.
   public func view(_ id: ViewId, rev: Int?, in thread: ThreadId) async throws -> ViewAnswer {
     while true {
-      let line = try? await store.link().ledgerN
+      let link = try? await store.link()
       let answer: ViewAnswer = try await engine.daemon.get(
         "/views/\(id)\(rev.map { "?rev=\($0)" } ?? "")")
       guard answer.view.id == id else { throw DaemonError.unreadable }
-      if (try? await store.keepView(answer.view, of: thread, asked: line)) != false {
+      if (try? await store.keepView(answer.view, of: thread, asked: link)) != false {
         return answer
       }
     }

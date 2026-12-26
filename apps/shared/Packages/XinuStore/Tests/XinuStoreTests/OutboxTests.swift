@@ -7,6 +7,7 @@ import XinuProtocol
 
 private let route = "POST /threads/\(thread)/messages"
 private let hour: Millis = 3_600_000
+private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", blocks: [])
 
 @Suite struct OutboxTests {
   let store: Store
@@ -175,6 +176,7 @@ private let hour: Millis = 3_600_000
     }
     try await first.settle(ids[0], .accepted)
     try await first.type(unsent("canary draft"), in: thread)
+    try await first.keepView(ofBefore, of: thread)
     try first.close()
 
     let move = Store.Move(from: "one", device: "dev_2", epoch: 5)
@@ -184,6 +186,7 @@ private let hour: Millis = 3_600_000
         moving: .init(from: "three", device: "dev_2", epoch: 5))
     }
     let second = try Store(StoreLocation(folder: folder), of: "two", moving: move)
+    #expect(try await second.view(ofBefore.id) == nil)
     #expect(try await second.outbox().map(\.state) == [.held, .held, .expired])
     #expect(try await second.thread(thread, limit: 1).thread == nil)
     #expect(try await second.composer(thread).text.text == "canary draft")
@@ -275,6 +278,7 @@ private let hour: Millis = 3_600_000
     }
     try await first.settle(ids[0], .accepted)
     try await first.type(unsent("canary draft"), in: thread)
+    try await first.keepView(ofBefore, of: thread)
     try first.close()
 
     let second = try Store(
@@ -285,6 +289,7 @@ private let hour: Millis = 3_600_000
     let left = try await second.outbox()
     #expect(left.map(\.state) == [.kept, .kept], "what was not sent, and the draft")
     #expect(left.first?.id == ids[1])
+    #expect(try await second.view(ofBefore.id) == nil)
     #expect(try await second.composer(thread).text.text.isEmpty)
     #expect(try await second.link().needsLedger == false)
     #expect(try await second.link().epoch == 5)
