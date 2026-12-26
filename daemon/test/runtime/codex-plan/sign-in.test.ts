@@ -120,6 +120,7 @@ test('codex.sign_in: a code that nobody types runs out', async (t) => {
 const FAILS: [string, FakeCodexOptions, RegExp][] = [
   ['refused on the page', { login: 'refused' }, /not finished/],
   ['no code for this account', { login: 'no_code' }, /security settings of ChatGPT/],
+  ['a vendor out of reach', { login: 'unreachable' }, /could not be reached/],
   ['a page of somebody else', { loginPage: 'https://auth.openai.com.example.test/x' }, /no address/],
   ['a page without a lock', { loginPage: 'http://auth.openai.com/x' }, /no address/],
   ['a key in the place of a plan', { account: { type: 'apiKey' } }, /no ChatGPT plan/],

@@ -326,6 +326,8 @@ function aborted(signal: AbortSignal): Promise<never> {
     else signal.addEventListener('abort', stop, { once: true });
   });
 }
+/** The program's code for a request that the vendor does not take. Whatever else went wrong has another. */
+const NOT_FOR_YOU = -32600;
 const RAN_OUT = 'the code ran out before it was typed; begin again';
 const NOT_DONE = 'the sign-in was not finished on the page of the vendor';
 const gone = (): XinuError =>
@@ -339,7 +341,9 @@ const shownOf = ({ usedPct, fullAgainAt }: Room): { usedPct: number; fullAgainAt
 /** One plain sentence. What the vendor said can be long and is not for a page. */
 function whyNot(e: unknown): string {
   if (e instanceof Refused)
-    return 'the vendor gave no code. Switch on sign-in by device code in the security settings of ChatGPT, then begin again';
+    return e.code === NOT_FOR_YOU
+      ? 'the vendor gave no code. Switch on sign-in by device code in the security settings of ChatGPT, then begin again'
+      : 'OpenAI could not be reached; try again in a while';
   return e instanceof XinuError ? e.message : 'the program could not be started';
 }
 

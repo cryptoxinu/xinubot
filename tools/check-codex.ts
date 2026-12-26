@@ -9,7 +9,6 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import type { JsonObject } from '@xinu/proto';
 import { systemClock } from '../daemon/src/clock.ts';
 import { createLogger } from '../daemon/src/log.ts';
 import { PatternRedactor } from '../daemon/src/redact/pattern-redactor.ts';
@@ -34,6 +33,7 @@ const RUNNER = {
     'sha512-J4NDVus5omTCK+onN+a8KFUcXmP2ddc3FB/FPikrGQfIU5eJyMZ/5gu5bvp49+9pbbvx2YwO6VDMqmT+arcyQg==',
   platform: 'linux-x64',
 };
+const RUNNER_PROGRAM = 'vendor/x86_64-unknown-linux-musl/bin/codex';
 const TOOLS = ['desk', 'lamp'].map((name) => ({
   ...{ name, description: `The ${name}.` },
   inputSchema: { type: 'object', properties: { operation: { type: 'string' } } },
@@ -76,7 +76,11 @@ const direct =
   };
 
 try {
-  const pins: Pins = { ...CODEX_PINS, packages: [...CODEX_PINS.packages, RUNNER] };
+  const pins: Pins = {
+    ...CODEX_PINS,
+    packages: [...CODEX_PINS.packages, RUNNER],
+    programs: { ...CODEX_PINS.programs, [RUNNER.platform]: RUNNER_PROGRAM },
+  };
   const platforms = pins.packages.flatMap((p) => (p.platform === undefined ? [] : [p.platform]));
   let isGood = true;
   for (const platform of platforms) {
@@ -109,9 +113,7 @@ try {
     try {
       say(`signed in: ${JSON.stringify(up.account)}`);
       const models = await modelsOf(up, log);
-      say(
-        `models that hold the lock with no tool: ${JSON.stringify(models satisfies unknown as JsonObject[])}`,
-      );
+      say(`models that hold the lock with no tool: ${JSON.stringify(models)}`);
       if (models.length === 0) isGood = false;
       for (const m of models) {
         const { contextTokens } = await up.look(m.id, TOOLS);

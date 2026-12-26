@@ -35,7 +35,7 @@ export interface FakeModel {
   hidden?: boolean;
   /** The size of its window, which it tells with its first use. */
   window?: number;
-  /** Its tools go as an entry of the talk, as those of the newest models do. */
+  /** Its tools go as an entry of the talk and under one roof, as those of the newest models do. */
   asEntry?: boolean;
 }
 
@@ -77,7 +77,7 @@ export interface FakeCodexOptions {
   /** What happens at each turn of the real talk; the last one repeats. */
   plays?: Play[];
   /** What the owner does with the code. `never`: nothing. */
-  login?: 'done' | 'refused' | 'never' | 'no_code';
+  login?: 'done' | 'refused' | 'never' | 'no_code' | 'unreachable';
   /** The page that it names. */
   loginPage?: string;
   /** Where the folders of the sign-ins are: a finished one leaves its file there. */
@@ -218,6 +218,8 @@ class Process {
     const { login = 'done', loginPage = 'https://auth.openai.com/codex/device', logins } = this.#all.o;
     if (login === 'no_code')
       return this.#send({ id, error: { code: -32600, message: 'device code login is not enabled' } });
+    if (login === 'unreachable')
+      return this.#send({ id, error: { code: -32603, message: 'failed to request device code' } });
     answer({
       type: 'chatgptDeviceCode',
       loginId: 'login-1',
@@ -331,7 +333,15 @@ class Process {
         }));
         const tools = o.offers?.(wire, round) ?? wire;
         const body = asEntry
-          ? { model: thread.model, input: [{ type: 'additional_tools', tools }] }
+          ? {
+              model: thread.model,
+              input: [
+                {
+                  type: 'additional_tools',
+                  tools: [{ type: 'namespace', name: 'functions', description: '', tools }],
+                },
+              ],
+            }
           : { model: thread.model, input: [], tools };
         const r = await fetch(`${String(this.#check)}/responses`, {
           method: 'POST',

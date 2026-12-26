@@ -266,11 +266,12 @@ export class Worker implements RunWorker {
           activity,
         );
         // The line that another model answers than the one that was chosen (L40), which the native lane tells itself.
-        const stoodIn = o.way !== null && !isFirst(o.way, o.talk.chain) && end.type === 'done';
+        const { way } = o;
+        const stoodIn = way !== null && !isFirst(way, o.talk.chain) && end.type === 'done';
         if (stoodIn && end.reason === 'end')
           await this.#answered(
             ctx,
-            { ...{ type: 'answered', ref: o.way.ref }, ...{ passed: [], seen: false } },
+            { ...{ type: 'answered', ref: way.ref }, ...{ passed: [], seen: false } },
             { talk: o.talk, vision: o.vision },
           );
         if (end.type === 'waiting')

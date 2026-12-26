@@ -40,6 +40,12 @@ trace_exporter = "none"
 metrics_exporter = "none"
 log_user_prompt = false
 
+[agents]
+enabled = false
+
+[skills.bundled]
+enabled = false
+
 [features]
 ${OFF.map((name) => `${name} = false`).join('\n')}
 `,

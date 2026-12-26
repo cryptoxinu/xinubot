@@ -138,6 +138,21 @@ test('codex.offered: every way in which a request can offer something is read', 
     'own.',
     'own.a',
   ]);
+  const roof = (name: string, ...tools: JsonObject[]): JsonObject => ({ type: 'namespace', name, tools });
+  const entry = (...tools: JsonObject[]): JsonObject => ({ input: [{ type: 'additional_tools', tools }] });
+  assert.deepEqual(
+    offeredIn(entry(roof('functions', f('a'), f('b')))),
+    ['a', 'b'],
+    'as the real program does',
+  );
+  assert.deepEqual(
+    offeredIn(entry(roof('functions', f('a'), { type: 'custom', name: 'exec' }), roof('others', f('b')))),
+    ['a', 'custom:exec', 'others.', 'others.b'],
+  );
+  assert.deepEqual(offeredIn(entry(roof('functions', roof('functions', f('a'))))), [
+    'functions.',
+    'functions.a',
+  ]);
   assert.deepEqual(offeredIn({ tools: [7, { name: 'no kind' }] }), ['?', '?:no kind']);
   assert.deepEqual(offeredIn({}), []);
 });

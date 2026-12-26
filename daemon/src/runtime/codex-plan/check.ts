@@ -16,12 +16,23 @@ import { objectOf } from './rpc.ts';
 const MOST_BYTES = 16 * 1024 * 1024;
 export const CHECK_WORDS = 'This is a test of the tool list.';
 
+/** Under this name the program puts the client's tools together for its newer models. A call comes back without it. */
+const ROOF = 'functions';
+
 /** Every name in a request under which a model could call something, whatever its kind. */
 export function offeredIn(body: JsonObject): string[] {
   const input = Array.isArray(body['input']) ? body['input'] : [];
   // Newer models get their list as an entry of the talk instead of a field of its own.
   const lists = [body['tools'], ...input.map((i) => objectOf(i)?.['tools'])];
-  return lists.flatMap((l) => (Array.isArray(l) ? l : [])).flatMap((t) => namesOf(t));
+  return lists
+    .flatMap((l) => (Array.isArray(l) ? l : []))
+    .flatMap((t) => underRoof(t) ?? [t])
+    .flatMap((t) => namesOf(t));
+}
+/** What lies directly under that roof. A roof within it, or one of another name, keeps its name and so is a stranger. */
+function underRoof(tool: Json): Json[] | null {
+  const t = objectOf(tool);
+  return t?.['type'] === 'namespace' && t['name'] === ROOF && Array.isArray(t['tools']) ? t['tools'] : null;
 }
 function namesOf(tool: Json, within = ''): string[] {
   const t = objectOf(tool);

@@ -1,7 +1,7 @@
 import type { Logger } from '../log.ts';
 import type { ContentBlock } from '../models/types.ts';
 import type { Redactor } from '../ports.ts';
-import type { Store } from '../store/index.ts';
+import type { BlobStore, Store } from '../store/index.ts';
 import { type Entry, type Part, type PartKind, part, withoutState } from './history.ts';
 
 /** What stands in the place of a picture once a model has seen it. L48's `Pictures` has more. */

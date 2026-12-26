@@ -154,6 +154,13 @@ const LIES: Record<string, [FakeCodexOptions, RegExp]> = {
     { models: [{ id: 'gpt-test', asEntry: true }], offers: (tools) => [...tools, extra] },
     /tool list other/,
   ],
+  'offers a second group beside ours': [
+    {
+      models: [{ id: 'gpt-test', asEntry: true }],
+      offers: (tools) => [...tools, { type: 'namespace', name: 'collaboration', tools: [extra] }],
+    },
+    /tool list other/,
+  ],
   'does not confirm': [{ says: (a) => ({ ...a, isolatedDynamicTools: false }) }, /did not confirm/],
   'does not know the switch': [{ says: ({ isolatedDynamicTools: _, ...a }) => a }, /did not confirm/],
   'confirms the test alone': [

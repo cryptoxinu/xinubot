@@ -55,6 +55,13 @@ export function settingsFile(): string {
     'metrics_exporter = "none"',
     'log_user_prompt = false',
     '',
+    // The two switches that the program names itself for what a feature no longer turns off alone.
+    '[agents]',
+    'enabled = false',
+    '',
+    '[skills.bundled]',
+    'enabled = false',
+    '',
     '[features]',
     ...OFF.map((name) => `${name} = false`),
     '',
