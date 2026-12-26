@@ -550,7 +550,8 @@ export function trackerTool(o: TrackerToolParts): Tool {
     notYet: {
       private_chat: {
         kind: 'not_allowed',
-        what: 'This chat is private to one of your devices, so nothing said here is kept outside it. Say it in another chat to have it kept.',
+        what: 'This chat is private to one of your devices, so nothing said here is kept outside it.',
+        nearest: 'Say it in another chat to have it kept.',
       },
     },
     async run(op, given, ctx) {

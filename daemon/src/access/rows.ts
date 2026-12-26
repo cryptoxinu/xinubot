@@ -31,6 +31,7 @@ const ON: OnRow[] = [
   op('talk.draft', 'draft_message.draft', 'internal_write', 'L13a'),
   op('tools.search', 'tool_search.search', 'read', 'L05'),
   op('tools.call', 'tool_call.call', 'by_call', 'L05'),
+  op('tools.wishes', 'wish.list', 'read', 'L87'),
   op('files.read', 'files.read', 'by_call', 'L07'),
   op('files.list', 'files.list', 'by_call', 'L07'),
   op('files.search', 'files.search', 'by_call', 'L07'),

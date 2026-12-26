@@ -128,6 +128,15 @@
       "lane": "L05"
     },
     {
+      "rowId": "tools.wishes",
+      "kind": "operation",
+      "tool": "wish",
+      "operation": "list",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L87"
+    },
+    {
       "rowId": "files.read",
       "kind": "operation",
       "tool": "files",

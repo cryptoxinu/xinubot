@@ -1,5 +1,6 @@
 import type {
   ActionState,
+  CardRecord,
   Json,
   JsonObject,
   Labels,
@@ -39,6 +40,8 @@ export interface Run {
   model: string;
   lane: 'native' | 'runtime';
   deadlineAt?: number;
+  /** The hour that the owner named for its end. No wait moves it. */
+  untilAt?: number;
   budgetMicro: number;
   spentMicro: number;
   generation: number;
@@ -205,14 +208,16 @@ export class LeaseLost extends Error {
 }
 
 export type StepLimit = 'step_limit' | 'repeated_call' | 'failure_limit';
+/** Why a leg of long work was over. */
+export type LegEnd = StepLimit | 'deadline';
 /**
  * From `beginStep` of a run that works in legs: this one is over, and no step begins before `EngineSignals.nextLeg`. The
- * run is still its worker's. Out of the worker it ends the run `failed` with this reason.
+ * run is still its worker's. Out of the worker it lets the run wait for the owner (R-338).
  */
 export class LegEnded extends Error {
-  readonly by: StepLimit;
+  readonly by: LegEnd;
 
-  constructor(by: StepLimit) {
+  constructor(by: LegEnd) {
     super('this leg of the run is over');
     this.name = 'LegEnded';
     this.by = by;
@@ -288,10 +293,14 @@ export interface EngineSignals {
   handedBack(t: Tx, runId: string): void;
   /**
    * In the transaction that decides that long work goes on: the next leg of the same run, whose number it answers. The
-   * counters of its steps and its recoveries start afresh; budget, deadline and generation stay. Throws `paused` during a
+   * present one is closed if it was not, and the counters of its steps and its recoveries start afresh; budget, deadline and generation stay. Throws `paused` during a
    * pause, and `conflict` for a run that works in no legs, is being cancelled or has ended.
    */
   nextLeg(t: Tx, runId: string): number;
+  /** In the transaction in which the owner answers the card with which long work waits. `by`: their device. */
+  answerHold(t: Tx, card: CardRecord, action: 'go_on' | 'stop_here', by: string): void;
+  /** In the transaction that changes what a stored message says: long work is named by its first words. */
+  reworded(t: Tx, messageId: string): void;
   /**
    * In the transaction in which the owner wants an order done that was turned down: a new run takes it up under the root
    * of that one, without a second message and with all that was done for it. It does nothing once the talk has gone on.
@@ -352,6 +361,29 @@ export interface RunPlan {
 }
 export interface RunPlanner {
   plan(run: Run): RunPlan;
+  /**
+   * What the owner typed or spoke in this message, on a phone or a Mac of theirs, without any word of another hand in it;
+   * null when there is none. Only from here comes a limit that the owner named (rule 15 of L87).
+   */
+  words?(r: Pick<Tx, 'prepare'>, messageId: string): { text: string; at: number } | null;
+}
+
+/** As what a run in legs waits with `needs: limit`. `provider`: no model answers now, and it goes on by itself. */
+export type HoldReason = 'budget' | 'deadline' | 'no_progress' | 'paused' | 'mandate';
+export const PROVIDER = 'provider';
+/** The way of a run in legs from one leg to the next, for its worker. Each part stands after a crash. */
+export interface Legs {
+  /** The leg that is over while the next one is not open. Null: the present one goes on. */
+  closed(): { leg: number; by: LegEnd; digest?: string } | null;
+  /** The same hold on the run for the few steps of a checkpoint, which begin only while the leg is over. */
+  readonly aside: RunContext;
+  /** Writes the checkpoint of the leg that is over, once, in one transaction with its line for the owner. */
+  checkpoint(c: { digest: string; line: string }, fn: (t: Tx) => void): void;
+  /**
+   * Decides in one transaction whether the work goes on, and opens the next leg with what `fn` writes. Null: it is open.
+   * Else what the worker returns: the run waits for the owner.
+   */
+  next(fn: (t: Tx, leg: number) => void): RunOutcome | null;
 }
 
 export type InputEvent =
@@ -368,7 +400,10 @@ export type InputEvent =
 export type RunOutcome =
   | { state: 'succeeded' | 'nothing_to_do' }
   | { state: 'failed'; reason: string }
-  /** `until: null`: no time ends the wait. That is always so for `owner_takeover`. */
+  /**
+   * `until: null`: no time ends the wait. That is always so for `owner_takeover`. Of a run in legs that waits for the
+   * provider it means that nobody knows, and the engine tries again after a while.
+   */
   | { state: 'needs_owner'; needs: Needs; ref: string; until: number | null }
   | { state: 'out_of_budget'; limit: LimitName };
 
@@ -388,6 +423,8 @@ export interface RunContext {
   /** Marks them read. Call it inside `commit`. */
   takeInputs(t: Tx): InputEvent[];
   onSteer(fn: () => void): void;
+  /** Of a run that works in legs. */
+  legs?: Legs;
   beginStep(s: { kind: 'model' | 'tool'; tool?: string; operation?: string; argsDigest?: string }): Step;
   endStep(id: string, r: { status: 'done' | 'failed'; resultBlob?: string }, also?: (t: Tx) => void): void;
   /** Throws LeaseLost when the run went on without this worker. */

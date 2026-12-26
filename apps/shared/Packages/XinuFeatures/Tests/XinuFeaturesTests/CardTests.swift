@@ -167,6 +167,23 @@ private let makers: [String: [String]] = {
     #expect(ids(Samples.notice("", code: "x", [NoticeAction(rawValue: "later")])) == [])
   }
 
+  /// Time is given with a tap, and money only with a signature on the figure that the button names.
+  @Test func longWorkGoesOnWithATapOrASignature() throws {
+    #expect(ids(Samples.longWork(raises: false)) == ["go_on", "stop_here"])
+    let card = samples.card(Samples.longWork(raises: true))
+    let actions = catalog.actions(card, CardStatus())
+    #expect(actions.map(\.id) == ["raise", "stop_here"])
+    guard case .sign(.owner(.limit(let limit)))? = actions.first?.effect else {
+      Issue.record("it asks for no signature")
+      return
+    }
+    #expect(limit.limit == "run")
+    #expect(limit.ceilingMicro == 8_000_000)
+    #expect(limit.runId == "run_01JZ0000000000000000000009")
+    // A bot cannot put up such a card.
+    #expect(catalog.actions(samples.card(card.body, by: .bot), CardStatus()).isEmpty)
+  }
+
   /// An OK that the daemon would refuse is grey and says why. "This was not me" is always taken.
   @Test func anOKThatWouldBeRefusedIsGrey() throws {
     let body = Samples.notice("A device was added.", code: "device_enrolled", [.ack, .notMe])

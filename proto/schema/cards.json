@@ -524,6 +524,8 @@
         "open",
         "answer_now",
         "not_me",
+        "go_on",
+        "stop_here",
         "run_now",
         "follow",
         "unfollow",
@@ -539,6 +541,7 @@
         "text": { "type": "string" },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/NoticeAction" } },
         "device": { "$ref": "#/$defs/NoticeDevice" },
+        "raise": { "$ref": "#/$defs/NoticeRaise" },
         "opens": { "$ref": "#/$defs/NoticePlace" },
         "chips": {
           "description": "What was moved into the vault. Undo is `POST /vault/items/{id}/put-back` with the id of this card.",
@@ -546,6 +549,17 @@
           "items": { "$ref": "entities.json#/$defs/VaultChip" },
           "maxItems": 200
         }
+      }
+    },
+    "NoticeRaise": {
+      "description": "The limit that `raise` signs, through `POST /limits/raise` and in no other way.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["limit", "ceilingMicro"],
+      "properties": {
+        "limit": { "type": "string", "enum": ["run", "day", "month"] },
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "ceilingMicro": { "type": "integer", "minimum": 0 }
       }
     },
     "NoticePlace": {

@@ -11,7 +11,7 @@ import {
   setsOf,
   valuesOf,
 } from './edits.ts';
-import { DocFault, LIMITS, broken, failed, notMade } from './limits.ts';
+import { DocFault, LIMITS, broken, failed, notMade, wrong } from './limits.ts';
 import { makeBook, makeCsv } from './make/book.ts';
 import { checkMade } from './make/check.ts';
 import { makeDeck } from './make/deck.ts';
@@ -121,12 +121,11 @@ async function write(change: Change, read: Read): Promise<Done> {
   const file = await opened(old, change.op === 'cells' ? change.separator : undefined);
   const kind = 'book' in file ? file.book.kind : file.doc.kind;
   const of = (kinds: string[], says: string): void => {
-    if (!kinds.includes(kind)) throw new DocFault('unsupported', `this is a ${kind} file. ${says}`);
+    if (!kinds.includes(kind)) throw wrong(`this is a ${kind} file. ${says}`);
   };
   switch (change.op) {
     case 'cells': {
-      if (!('book' in file))
-        throw new DocFault('unsupported', `this is a ${kind} file and has no cells. Use the tool doc`);
+      if (!('book' in file)) throw wrong(`this is a ${kind} file and has no cells. Use the tool doc`);
       const { bytes, stated, ...told } = await editBook(old.bytes, file.book, change);
       return { kind, answer: json(told), made: bytes, stated };
     }
