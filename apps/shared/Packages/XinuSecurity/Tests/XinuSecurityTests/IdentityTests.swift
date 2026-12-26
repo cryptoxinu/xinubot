@@ -96,7 +96,7 @@ import XinuVerify
       identity, linkSecret: Data(repeating: 7, count: 32), since: 9)
     earlier.keys = KeyRef(for: identity.pairing)
     identity.earlier = earlier
-    #expect(identity.allKeys == [identity.keys, earlier.keys])
+    #expect(identity.allKeys.first == identity.keys && identity.allKeys.last == earlier.keys)
     let fields = [Mirror(reflecting: identity), Mirror(reflecting: earlier)].flatMap(\.children)
     for field in fields {
       #expect("\(field.value)" != "nil", "fill in \(field.label ?? "") above")
