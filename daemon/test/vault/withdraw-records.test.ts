@@ -4,13 +4,15 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { systemClock } from '../../src/clock.ts';
-import { jobs } from '../../src/engine/registry.ts';
 import { idMaker } from '../../src/ids.ts';
 import { openOf } from '../../src/store/index.ts';
 import { endLink } from '../../src/sheet-links/purge.ts';
-import { HEAD, sheetLab } from '../sheet-links/support.ts';
+import { type JobInput, jobOf } from '../../src/scheduler/registries.ts';
+import { FOLLOW } from '../../src/sheet-links/starts.ts';
+import { HEAD, sheetLab, told as hears } from '../sheet-links/support.ts';
 import { ownerRoot } from '../support/folders.ts';
 import { openFolder } from '../support/open-folder.ts';
+import { until } from '../support/model-lab.ts';
 import { finds } from '../support/spellings.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 import { type Row, type TrackerDay, trackerDay } from '../trackers/support/day.ts';
@@ -111,11 +113,15 @@ for (const isFollowed of [true, false])
     ]);
     d.tracker('pipeline');
     await openFolder(d, folder);
+    assert.equal(await d.host.need('sheet-links'), 'ready');
+    const starts = (): number =>
+      d.rows("SELECT 1 FROM automations WHERE provenance = 'system' AND enabled = 1").length;
     const thread = await d.thread();
     await d.ask(thread, 'Put my list into the pipeline.');
     if (isFollowed) await d.ask(thread, 'Keep it in step with the sheet.');
     const look = async (): Promise<void> => {
-      await (jobs.get('sheet-links.look') ?? assert.fail('nobody looks')).fn();
+      const { signal } = new AbortController();
+      await jobOf(FOLLOW).run({} as unknown as JobInput, { link: 'personal/pipeline' }, signal);
     };
     await look();
     const kept = (): string =>
@@ -125,9 +131,12 @@ for (const isFollowed of [true, false])
     assert.match(kept(), /Heron#Lamp/);
     assert.equal(d.rows('SELECT * FROM sheet_base').length, isFollowed ? 2 : 0);
 
+    assert.equal(starts(), isFollowed ? 1 : 0);
     await taken(d);
     assert.doesNotMatch(kept(), /Heron/);
-    await look();
+    // Nobody has to look at the sheet for it: with the word out of the rows the owner is told, and nothing starts a step.
+    await until('the end of the link', () => starts() === 0);
+    assert.equal(d.notices('sheet_held').length, isFollowed ? 1 : 0);
     // A bot is not needed to go on, and nothing is read before the owner says so.
     writes(`meeting,Say ${VALUE}`);
     await look();
@@ -155,6 +164,7 @@ for (const isFollowed of [true, false])
 
     // The sheet is another one by now and has it still: it is held, and says where.
     await d.taps(list().id, 'follow');
+    assert.equal(starts(), 1);
     assert.doesNotMatch(list().text, /does not follow/);
     assert.ok(!list().actions.includes('follow'));
     await look();
@@ -178,7 +188,8 @@ test('the notice that a sheet has ended lets it go on too, and the same version 
   const x = await sheetLab(t);
   await x.followed([HEAD, ['Alder', 'Ann', 'lead', 'Call'], ['Birch', 'Bob', 'lead', 'Wait']]);
   x.tx((tx) => endLink(tx, { space: 'work', collection: 'pipeline' }));
-  await x.look();
+  await hears(x);
+  assert.equal(x.own.made.size, 0);
   const [told] = x.notices('sheet_held');
   assert.deepEqual(told?.actions, ['follow', 'ack']);
   await x.taps(told?.id ?? '', 'follow');

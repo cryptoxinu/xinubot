@@ -33,6 +33,7 @@ import type { Parts } from './parts.ts';
 import type { ReminderRows } from './reminder-form.ts';
 import { type ReminderWords, reminderParams } from './reminder-job.ts';
 import type { MoreAsked, ReminderEdit, Reminders } from './reminders.ts';
+import { isOurs } from './right.ts';
 import { type Stored, findAutomation } from './rows.ts';
 import { upcoming } from './upcoming.ts';
 import type { Asked, Versions } from './versions.ts';
@@ -66,7 +67,7 @@ export const waitingItems =
   (p: Parts): InboxItems =>
   (r, seen) =>
     waitingForOwner(r)
-      .filter((s) => isShown(seen, s))
+      .filter((s) => isShown(seen, s) && !isOurs(inForce(p, r, s)))
       .map((s) => ({
         ...{ kind: 'automation', bot: s.bot, slug: s.slug, name: inForce(p, r, s)?.name ?? s.slug },
         text: s.holds.map((h) => holdWords(h.cause)).join(' '),

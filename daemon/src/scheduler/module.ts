@@ -27,6 +27,7 @@ import { Held } from './held.ts';
 import { type Holds, StoredHolds, accountHolds, inForce } from './holds.ts';
 import { type Fired, type Firing, fire, foldedIn, labelsOfAll, latestOccurrence } from './occurrences.ts';
 import { Outcomes } from './outcomes.ts';
+import { StoredOwnJobs } from './own-jobs.ts';
 import type { Parts } from './parts.ts';
 import { registerReminderJob } from './reminder-job.ts';
 import { Reminders } from './reminders.ts';
@@ -123,6 +124,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       registerSystemJob('reminders.sweep', 'daily@04:35', () => Promise.try(() => reminders.sweep()));
 
       h.provide('automations', versions);
+      h.provide('ownJobs', new StoredOwnJobs(p, versions));
       h.provide('automationApplier', {
         accept(t, given, o) {
           const turn = convert(t, given, o.deviceId);

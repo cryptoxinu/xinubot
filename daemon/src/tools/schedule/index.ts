@@ -16,7 +16,7 @@ import {
   automationText,
   readAutomation,
 } from '../../scheduler/automation.ts';
-import { digestFor } from '../../scheduler/right.ts';
+import { digestFor, isOurs } from '../../scheduler/right.ts';
 import { inForce } from '../../scheduler/holds.ts';
 import { type FirstCost, LEARN_LOOP, offeredBudget } from '../../scheduler/offer.ts';
 import { fire } from '../../scheduler/occurrences.ts';
@@ -553,7 +553,13 @@ export function scheduleTool(p: ScheduleParts): Tool {
     return p.store().tx((t) => {
       const s = own(t, slug, ctx);
       if (!s.enabled) return { status: 'off', slug };
-      const name = inForce(p, t, s)?.name ?? slug;
+      const a = inForce(p, t, s);
+      if (isOurs(a))
+        throw new XinuError(
+          'policy_blocked',
+          'this one belongs to what the owner asked for, and ends with it: a tracker stops following its sheet with `unlink`',
+        );
+      const name = a?.name ?? slug;
       if (slug.startsWith('r-')) p.reminders.remove(t, s, null);
       else p.versions.disable(t, s, 'disabled', true);
       const { labels } = p.labels().read(ctx.threadId);

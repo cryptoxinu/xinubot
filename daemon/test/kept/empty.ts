@@ -3,8 +3,6 @@
  * `kept.every_table`, so whoever adds a table adds a part that fills it, or says here why not.
  */
 const LATER = 'nothing writes it yet';
-/** It holds something that the owner would miss, so a part should fill it. */
-const OWED = 'no part fills it yet';
 const PASSING = 'only for a while, and made again when it is needed';
 export const EMPTY: Readonly<Record<string, string>> = {
   handoffs: LATER,
@@ -16,7 +14,6 @@ export const EMPTY: Readonly<Record<string, string>> = {
   run_accounts: 'made of the steps of a run once a night has taken them',
   device_deeds: 'only until the owner has said whose a new device is',
   commit_map: 'only after a purge has rewritten `home/`',
-  watches: OWED,
   learn_findings: PASSING,
   skill_loads: 'which skill a run has loaded, and only the look back of the week reads it',
 };
