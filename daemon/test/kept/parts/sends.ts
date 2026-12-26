@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { until } from '../../support/model-lab.ts';
+import type { Part, World } from '../part.ts';
+import { says, uses } from '../talk.ts';
+
+/** The text whose sending never ends, so that the Mac can lose its power in the middle of it. */
+export const CUT = 'cut off while it was sent';
+const [SENT, WAITS] = ['sent before the update', 'waits for the owner'];
+const ASKS = {
+  [SENT]: 'Tell them the first news.',
+  [CUT]: 'Tell them the second news.',
+  [WAITS]: 'Tell them the third news.',
+};
+
+const stateOf = ({ d }: World, thread: string): unknown =>
+  d.rows(
+    'SELECT a.state FROM actions a JOIN runs r ON r.id = a.run_id WHERE r.thread_id = ? ORDER BY a.created_at DESC',
+    thread,
+  )[0]?.['state'];
+
+/** What was sent, what waits for the owner, and what was on its way when the Mac went off. It is put last. */
+export const sends: Part = {
+  ...{ name: 'sends', letter: 'e' },
+  talk: Object.fromEntries(
+    Object.entries(ASKS).map(([text, asks]) => [
+      asks,
+      [uses('post', { op: 'send', text }), says('They know.')],
+    ]),
+  ),
+  async put(w) {
+    const [sent, waits, cut] = [await w.thread(), await w.thread(), await w.thread()];
+    await w.ask(sent, ASKS[SENT] ?? '', 'needs_owner');
+    await w.decide(sent, 'once');
+    await w.ask(waits, ASKS[WAITS] ?? '', 'needs_owner');
+    await w.ask(cut, ASKS[CUT] ?? '', 'needs_owner');
+    void w.decide(cut, 'once').catch(() => undefined);
+    await until('it is on its way', () => w.sent.includes(CUT));
+    return { sent, waits, cut };
+  },
+  async tries(w, found) {
+    const { sent, waits, cut } = found as Record<'sent' | 'waits' | 'cut', string>;
+    const { d } = w;
+    // Told, and not done again.
+    await until('the owner is told of what was cut off', () => stateOf(w, cut) === 'unconfirmed');
+    const { cards } = await d.phone.call('GET', '/inbox');
+    assert.match(JSON.stringify(cards), new RegExp(cut), 'nobody is told of what was cut off');
+    assert.equal(stateOf(w, sent), 'confirmed');
+    assert.deepEqual(
+      w.sent.filter((x) => x === SENT || x === CUT),
+      [],
+      'it was sent again',
+    );
+    // What waited waits still, and goes with the yes of the owner, once.
+    assert.equal(stateOf(w, waits), 'proposed', 'what waited waits no more');
+    await w.decide(waits, 'once');
+    assert.deepEqual(
+      w.sent.filter((x) => x === WAITS),
+      [WAITS],
+    );
+  },
+};

@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import type { JsonObject } from '@xinu/proto';
+import { ASKS_CHECKPOINT, checkpoint } from '../../support/checkpoints.ts';
+import type { Part, World } from '../part.ts';
+import { finds, says } from '../talk.ts';
+
+const TASK = 'Add up the costs of the trip in my cloud folder.';
+/** Of a file online, which no tool opens yet. */
+const TRIES = finds('sheet', 'describe', { source: { account: 'cloud', fileId: 'costs' } });
+
+const cardOf = ({ d }: World, thread: string): { id: string; run: string } => {
+  const [row] = d.rows(
+    `SELECT id, run_id FROM cards WHERE thread_id = ? AND state = 'open' AND kind = 'notice'
+       AND json_extract(body, '$.code') = 'long_work_waits'`,
+    thread,
+  );
+  assert.ok(row !== undefined, 'no card asks whether the work goes on');
+  return { id: String(row['id']), run: String(row['run_id']) };
+};
+
+/** Long work that came no further and waits for the owner, and what it could not do. "Go on" takes it up after the update. */
+export const longWork: Part = {
+  ...{ name: 'long work', letter: 'e' },
+  talk: {
+    [ASKS_CHECKPOINT]: [says(checkpoint('The costs are not read.', 'open the file'))],
+    // The same call three times in a row ends a leg.
+    [TASK]: [TRIES, TRIES, TRIES, says('It needs a copy of the file.')],
+  },
+  async put(w) {
+    const thread = await w.thread();
+    await w.ask(thread, TASK, 'needs_owner');
+    cardOf(w, thread);
+    return { thread };
+  },
+  async tries(w, found) {
+    const { d } = w;
+    const { id, run } = cardOf(w, String(found['thread']));
+    await d.phone.change('POST', `/cards/${id}/answer`, { answer: { action: 'go_on' } });
+    assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+    assert.match(w.shown(), /The costs are not read\./, 'the next leg does not know how far the work came');
+    const legs = d.rows('SELECT leg, ended_by FROM run_legs WHERE run_id = ? ORDER BY leg', run);
+    assert.deepEqual(
+      legs.map((l) => [l['leg'], l['ended_by']]),
+      [
+        [1, 'repeated_call'],
+        [2, 'end'],
+      ],
+    );
+    const { wishes } = (await d.phone.call('GET', '/wishes')) as { wishes?: JsonObject[] };
+    assert.match(JSON.stringify(wishes), /"sheet"/, 'what it could not do is forgotten');
+  },
+};

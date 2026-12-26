@@ -80,6 +80,27 @@ import XinuSync
     #expect(faces(demo) == 1)
   }
 
+  @Test func aPermissionOfAFolderThatWasSharedAgain() async throws {
+    let (demo, workspace, access) = try await opened()
+    let old = try #require(access.grants(of: nil).first { !$0.counts })
+    #expect(SharesView.why(old).contains("shared this folder again"))
+    let (body, now) = (try #require(old.body), try #require(old.folder?.now))
+    let request = try #require(try await access.change(body, folder: now))
+    let model = await sheet(request, workspace)
+    await model.sign()
+    #expect(model.problem == nil && model.isDone)
+    await access.load()
+    let grants = access.grants(of: nil)
+    #expect(grants.count == 2 && grants.allSatisfy(\.counts), "the old one is gone")
+    #expect(faces(demo) == 1)
+
+    let folder = try #require(access.folders.first { $0.folderId == now })
+    _ = try await access.close(folder)
+    let stopped = try #require(access.grants(of: nil).first { !$0.counts })
+    #expect(stopped.folder?.label == "Plans" && stopped.folder?.now == nil)
+    #expect(SharesView.why(stopped).contains("Share it again"))
+  }
+
   /// One that is put away on its sheet does not wait on the page of the rules.
   @Test func aPermissionIsDeclinedOnItsSheet() async throws {
     let (_, workspace, access) = try await opened()

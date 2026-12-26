@@ -1,0 +1,291 @@
+import type { JsonObject } from '@xinu/proto';
+import type { Separator } from './csv/read.ts';
+import { editBook, partOfBook } from './edit-book.ts';
+import { type OneCell, type SetCells, type TextChange, mayName } from './edits.ts';
+import { DocFault, LIMITS, broken, failed, notMade, wrong } from './limits.ts';
+import { makeBook, makeCsv } from './make/book.ts';
+import { checkMade } from './make/check.ts';
+import { makeDeck } from './make/deck.ts';
+import { makePdf } from './make/pdf.ts';
+import type { NewFile } from './make/spec.ts';
+import { makeWord } from './make/word.ts';
+import { Package } from './package.ts';
+import { type Opened, open } from './parse.ts';
+import { patchText } from './patch/text.ts';
+import { type FieldValues, fillPdf } from './pdf/change.ts';
+import { pagesIn, pagesOf } from './pdf/pages.ts';
+import { checkFilled, checkOnlyPages } from './pdf/compare.ts';
+import { type PagesAsk, checkGone, withoutSigned } from './pdf/signed-pages.ts';
+import { cutOuts, ownersPart, valuesIn } from './pdf/read.ts';
+import type { Given, InputName, Request } from './request.ts';
+import type { OwnersWord } from './signed.ts';
+import type { Doc } from './text.ts';
+import { verifyText } from './verify-text.ts';
+import { requireUnsigned, signedMade } from './unsign/made.ts';
+import { checkUnsigned } from './unsign/unsign.ts';
+import { type Side, type StatedSpan, packageSide, plainSide, verifyBook } from './verify.ts';
+
+export interface PagesArgs extends PagesAsk {
+  keep?: string;
+  /** Pages of the second file. */
+  add?: string;
+}
+/** A change of one file, or a new one. */
+export type Change =
+  /** `onSigned`: what the owner has said of this very file, where it looks signed (R-548). */
+  | {
+      op: 'cells';
+      changes: SetCells[];
+      formulasAsText: boolean;
+      separator?: Separator;
+      onSigned?: OwnersWord;
+    }
+  | { op: 'text'; change: TextChange; isUntracked: boolean; onSigned?: OwnersWord }
+  | { op: 'fill'; fields: FieldValues; onSigned?: OwnersWord }
+  | ({ op: 'pages' } & PagesArgs)
+  | { op: 'make'; file: NewFile; isUntrusted: boolean };
+/** Work is done by one process and checked by another one, which shares no memory with the first (rule 18). */
+export type Work = { is: 'write'; change: Change } | { is: 'check'; change: Change };
+
+/** What the writer states of its work. Whoever checks it believes nothing of it. */
+export interface Stated {
+  cells?: OneCell[];
+  manifest: StatedSpan[];
+  derived?: { sheet: string; ref: string }[];
+  /** Fields of a form of which the answer says that they were not worked out. */
+  named?: string[];
+  /** Fields of which it says that programs for PDF count them as another number. */
+  apart?: string[];
+}
+export interface Done {
+  kind: string;
+  answer: JsonObject;
+  made?: Buffer;
+  stated?: Stated;
+}
+
+export async function carryOut(
+  request: Extract<Request, { work: Work }>,
+  bytesOf: (name: InputName) => Buffer,
+): Promise<Done> {
+  const { work, files, today } = request;
+  const read = (name: InputName): ReturnType<Read> => {
+    const given = files[name];
+    if (given === undefined) throw new DocFault('invalid_argument', `the ${name} file is missing`);
+    const bytes = bytesOf(name);
+    if (bytes.length === 0) throw broken('it is empty');
+    if (bytes.length > LIMITS.placeBytes)
+      throw new DocFault('too_large', `the file is larger than ${LIMITS.placeBytes / 1024 / 1024} MB`);
+    return { bytes, given, today };
+  };
+  if (work.is === 'check') return check(work.change, request.stated ?? { manifest: [] }, read);
+  const done = await write(work.change, read);
+  if ((done.made?.length ?? 0) > LIMITS.madeBytes)
+    throw new DocFault('too_large', `the new file would be larger than ${LIMITS.madeBytes / 1024 / 1024} MB`);
+  return done;
+}
+
+type Read = (name: InputName) => { bytes: Buffer; given: Given; today: string };
+const opened = ({ bytes, given, today }: ReturnType<Read>, separator?: Separator): Promise<Opened> =>
+  open(bytes, given.name, { ...given, today, separator });
+const TO_SIGN = 'Nothing was signed. The signature and its date are for the owner to fill in.';
+const json = (value: object): JsonObject => value as JsonObject;
+
+async function write(change: Change, read: Read): Promise<Done> {
+  if (change.op === 'make') {
+    const { file, isUntrusted } = change;
+    const made = await makeFile(file, isUntrusted);
+    requireUnsigned(file, made.bytes);
+    return { kind: file.kind, answer: json({ open: made.open }), made: made.bytes };
+  }
+  const old = read('input');
+  const file = await opened(old, change.op === 'cells' ? change.separator : undefined);
+  const kind = 'book' in file ? file.book.kind : file.doc.kind;
+  const of = (kinds: string[], says: string): void => {
+    if (!kinds.includes(kind)) throw wrong(`this is a ${kind} file. ${says}`);
+  };
+  switch (change.op) {
+    case 'cells': {
+      if (!('book' in file)) throw wrong(`this is a ${kind} file and has no cells. Use the tool doc`);
+      const { bytes, stated, ...told } = await editBook(old.bytes, file.book, change);
+      return { kind, answer: json(told), made: bytes, stated };
+    }
+    case 'text': {
+      of(['docx', 'pptx'], 'Only the text of a .docx or .pptx is changed; for a plain text use files_write');
+      const { bytes, manifest, ...told } = patchText(old.bytes, change.change, change);
+      return { kind, answer: json(told), made: bytes, stated: { manifest } };
+    }
+    case 'fill': {
+      of(['pdf'], 'Only a PDF has fields to fill');
+      const around = await ownersPart(old.bytes);
+      const { isToSign, beside } = around;
+      const made = await fillPdf(old.bytes, change.fields, around, change.onSigned);
+      const { bytes, manifest, fields, notes, named = [], apart = [], takenOut = [], doubts = [] } = made;
+      // Only where every place for a signature is surely empty.
+      const isEmpty = takenOut.length === 0 && doubts.length === 0 && change.onSigned !== 'blank';
+      if (isToSign && isEmpty) notes.push(TO_SIGN);
+      const said = fields.map((f) => ({
+        ...f,
+        ...(beside.has(f.name) ? { beside: beside.get(f.name) } : {}),
+      }));
+      const counts = { fields: fields.length };
+      const pictures = (await cutOuts(old.bytes, doubts)).map((png) => png.toString('base64'));
+      const answer = json({ fields: said, counts, notes, takenOut, pictures });
+      return { kind, answer, made: bytes, stated: { manifest, named, apart } };
+    }
+    case 'pages': {
+      of(['pdf'], 'Pages are taken from a PDF alone');
+      const other = change.add === undefined ? undefined : read('other').bytes;
+      const { bytes, manifest, doubts = [], ...told } = await pagesOf(old.bytes, change, other);
+      const pictures: string[] = [];
+      for (const [i, from] of [old.bytes, other].entries()) {
+        const own = doubts.filter((d) => ('isOfOther' in d && d.isOfOther === true) === (i === 1));
+        if (from !== undefined)
+          pictures.push(...(await cutOuts(from, own)).map((png) => png.toString('base64')));
+      }
+      return { kind, answer: json({ ...told, pictures }), made: bytes, stated: { manifest } };
+    }
+  }
+}
+
+async function makeFile(file: NewFile, isUntrusted: boolean): Promise<{ bytes: Buffer; open: number }> {
+  switch (file.kind) {
+    case 'xlsx':
+      return makeBook(file.sheets, { formulasAsText: isUntrusted });
+    case 'csv':
+      return makeCsv(file.sheets, { isUntrusted });
+    case 'docx':
+      return { bytes: makeWord(file.markdown), open: 0 };
+    case 'pptx':
+      return { bytes: makeDeck(file.slides), open: 0 };
+    case 'pdf':
+      return { bytes: await makePdf(file.markdown), open: 0 };
+  }
+}
+
+async function check(change: Change, stated: Stated, read: Read): Promise<Done> {
+  const separator = change.op === 'cells' ? change.separator : undefined;
+  const next = read('next');
+  const nextFile = await opened(next, separator);
+  const kind = 'book' in nextFile ? nextFile.book.kind : nextFile.doc.kind;
+  if (change.op === 'make') {
+    await checkMade(next.bytes, change.file, nextFile);
+    if (signedMade(change.file, next.bytes).length > 0)
+      throw notMade('a name stands in it as a signature, and nobody but the owner signs');
+    return { kind, answer: {} };
+  }
+  const old = read('input');
+  const oldFile = await opened(old, separator);
+  if (kind !== ('book' in oldFile ? oldFile.book.kind : oldFile.doc.kind))
+    throw failed('it is a file of another kind');
+  switch (change.op) {
+    case 'cells': {
+      if (!('book' in oldFile) || !('book' in nextFile)) throw failed('it is no table');
+      const isText = oldFile.book.fields !== undefined;
+      const sides = await sidesOf(old.bytes, next.bytes, isText);
+      const main = isText ? '' : partOfBook(await Package.open(old.bytes));
+      const { manifest, derived = [] } = stated;
+      const names = change.changes.some((c) => c.cells.some((x) => mayName(x.value)));
+      const out = isText
+        ? null
+        : checkUnsigned(old.bytes, next.bytes, { manifest, onSigned: change.onSigned, mayName: names });
+      const cells = asked(change.changes, stated, out?.cells);
+      const verified = await verifyBook({
+        ...{ old: oldFile.book, next: nextFile.book, sides, main, cells, manifest, derived },
+        ...(out === null ? {} : { gone: out.parts }),
+      });
+      return { kind, answer: json(verified) };
+    }
+    case 'text': {
+      const [a, b] = [docOf(oldFile), docOf(nextFile)];
+      const sides = await sidesOf(old.bytes, next.bytes, false);
+      const { manifest } = stated;
+      const { parts: gone, texts } = checkUnsigned(old.bytes, next.bytes, {
+        manifest,
+        onSigned: change.onSigned,
+      });
+      const told = await verifyText({
+        ...{ old: a, next: b, sides, change: change.change, manifest, gone, texts },
+      });
+      return { kind, answer: json(told) };
+    }
+    case 'fill':
+      await checkFields(
+        old.bytes,
+        next.bytes,
+        await checkFilled(old.bytes, next.bytes, change.fields, stated, change.onSigned),
+      );
+      return { kind, answer: {} };
+    case 'pages': {
+      const from: [Doc, string | undefined][] = [];
+      let first = 0;
+      for (const [given, wanted] of [
+        [old, change.keep],
+        ...(change.add === undefined ? [] : ([[read('other'), change.add]] as const)),
+      ] as const) {
+        const numbers = pagesIn(wanted ?? '1-', docOf(await opened(given)).count);
+        const { bytes, gone } = await withoutSigned(given.bytes, numbers, change);
+        await checkGone(next.bytes, first, numbers, gone);
+        from.push([docOf(await opened({ ...given, bytes })), wanted]);
+        first += numbers.length;
+      }
+      await checkPages(docOf(nextFile), from);
+      await checkOnlyPages(next.bytes);
+      return { kind, answer: {} };
+    }
+  }
+}
+const docOf = (o: Opened): Doc => {
+  if (!('doc' in o)) throw failed('it is no text');
+  return o.doc;
+};
+async function sidesOf(old: Buffer, next: Buffer, isText: boolean): Promise<{ old: Side; next: Side }> {
+  if (isText) return { old: plainSide(old), next: plainSide(next) };
+  return { old: packageSide(await Package.open(old)), next: packageSide(await Package.open(next)) };
+}
+
+/**
+ * The cells as they were asked for, and those that went with a signature. The writer may only write a place in its own way,
+ * and mark a formula as text.
+ */
+function asked(
+  changes: readonly SetCells[],
+  { cells = [] }: Stated,
+  emptied: readonly OneCell[] = [],
+): OneCell[] {
+  const key = (sheet: string, ref: string): string =>
+    `${sheet.toLowerCase()}!${ref.replaceAll('$', '').toUpperCase()}`;
+  const wanted = new Map(
+    changes.flatMap((c) =>
+      c.cells.map((x) => [key(c.sheet, x.ref), x.value === '' ? null : x.value] as const),
+    ),
+  );
+  for (const c of emptied) wanted.set(key(c.sheet, c.ref), c.value);
+  const isAll = cells.length === wanted.size && cells.every((c) => wanted.has(key(c.sheet, c.ref)));
+  if (!isAll) throw failed('other cells were changed than those that were named');
+  return cells.map((c) => ({ ...c, value: wanted.get(key(c.sheet, c.ref)) ?? null }));
+}
+
+/** The fields hold what was asked for, and all others what they held. */
+async function checkFields(old: Buffer, next: Buffer, fields: FieldValues): Promise<void> {
+  const [before, after] = [await valuesIn(old), await valuesIn(next)];
+  if (before.size !== after.size) throw failed('a field is missing');
+  for (const [name, was] of before) {
+    const given = Object.hasOwn(fields, name) ? fields[name] : undefined;
+    const wanted = given === undefined ? was : typeof given === 'boolean' ? (given ? 'yes' : 'no') : given;
+    const now = after.get(name) ?? '';
+    if (now.replaceAll(/\r\n?/g, '\n') !== wanted.replaceAll(/\r\n?/g, '\n'))
+      throw failed(
+        `the field "${name.slice(0, 80)}" ${given === undefined ? 'has changed' : 'does not read back'}`,
+      );
+  }
+}
+async function checkPages(next: Doc, from: readonly (readonly [Doc, string | undefined])[]): Promise<void> {
+  let n = 0;
+  for (const [doc, wanted] of from)
+    for (const i of pagesIn(wanted ?? '1-', doc.count)) {
+      const [was, now] = [await doc.unit(i), await next.unit(n++)];
+      if (was.text !== now.text) throw failed(`${was.at} of the source reads otherwise in the new file`);
+    }
+  if (n !== next.count) throw failed('it has another number of pages');
+}

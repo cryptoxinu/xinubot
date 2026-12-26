@@ -46,13 +46,15 @@ const GOES: Record<string, Record<string, string>> = {
     ...{ views: 'title body name', view_revs: 'body change', view_state: 'state' },
     kept_files: 'path moved_to temporary old_blob made_folders put_aside',
   },
+  'the documents (L45a and L45b, their own rows in the list of L12)': {
+    ...{ doc_files: 'place name', doc_edits: 'path diff earlier' },
+  },
   'the house (L92a, its own rows in the list of L12)': {
     ...{ house: 'name place_label lat_tenths lon_tenths tz', house_rooms: 'name', house_links: 'name' },
     ...{ house_devices: 'maker model', house_parts: 'name runs choice_body', house_groups: 'name members' },
     ...{ house_names: 'alias', house_seen: 'key', house_state: 'value' },
     ...{ house_log: 'value_from value_to cause', house_days: 'counts meter_sum' },
   },
-  'the documents that were read (L45a, its own rows in the list of L12)': { doc_files: 'place name' },
   'what a sentence that teaches was about, and what a run made of a task (L89a, in the list of rows of L12)':
     {
       ...{ taught: 'wish', task_runs: 'plan' },

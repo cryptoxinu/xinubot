@@ -66,6 +66,8 @@ export type FolderId = string;
 
 export type DocFileId = string;
 
+export type DocEditId = string;
+
 export type RoomId = string;
 
 export type HouseLinkId = string;

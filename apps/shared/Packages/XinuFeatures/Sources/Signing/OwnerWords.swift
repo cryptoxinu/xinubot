@@ -97,6 +97,7 @@ enum OwnerWords {
               : folder.copiedBy == nil
                 ? "Your bots ask when others can read it too" : "Your bots ask each time"
           ),
+          ("Folders inside", "One that you took back stays closed until you share it itself"),
         ]
       case .resolve(let resolve): [("Action", resolve.actionId)]
       case .device(let device):

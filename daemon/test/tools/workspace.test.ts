@@ -15,6 +15,7 @@ import type { Labels } from '@xinu/proto';
 import { RunWorkspaces } from '../../src/engine/workspace.ts';
 import { noteFiles } from '../../src/store/file-records.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
+import { digestOf } from '../../src/tools/files/tree.ts';
 import { NO_LABELS, codeIs, tempStore } from '../support/temp-store.ts';
 
 const RUN = 'run_01JZ0000000000000000000000';
@@ -137,6 +138,27 @@ test('workspace.sweep_keeps_what_a_link_leads_to', async (t) => {
   await ws.remove(RUN);
   assert.ok(!existsSync(files));
   assert.ok(existsSync(join(outside, 'kept')));
+});
+
+/** On a Mac /var is a link, and so may be the folder that the owner gave for the data. */
+test('workspace.rescue_behind_a_link', async (t) => {
+  const { s, files } = lab(t);
+  const link = join(s.dir.root, '..', 'data-link');
+  symlinkSync(s.dir.root, link);
+  const digests: string[] = [];
+  const ws = new RunWorkspaces({
+    ...{ dataRoot: link, blobs: () => s.blobs, store: () => s.store },
+    rescue: async (_, copies) => {
+      for (const { real } of copies) digests.push(await digestOf(real));
+    },
+  });
+  await ws.open(RUN);
+  put(join(files, 'letter'), 'dear all');
+  const digest = sha256(Buffer.from('dear all'));
+  ws.take(RUN, [{ path: '/gone/letter', sha256: digest }]);
+  await ws.remove(RUN);
+  assert.deepEqual(digests, [digest]);
+  assert.ok(!existsSync(files));
 });
 
 /** Before every command all files are looked at. The record is read once for all of them and not once for each. */

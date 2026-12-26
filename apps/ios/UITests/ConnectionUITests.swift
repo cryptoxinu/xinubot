@@ -23,6 +23,8 @@ final class ConnectionUITests: DemoCase {
     start("talks", ["XINU_OPEN": "relay"])
     let entry = see("relay.address")
     XCTAssertFalse(see("relay.save").isEnabled, "nothing is new yet")
+    // The key for HOST_KEYS is there as well when a relay is in use: a restored Mac has a new one.
+    see("relay.copy")
     entry.tap()
     entry.typeText("x y")
     see("relay.problem")

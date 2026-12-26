@@ -83,6 +83,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   vault_takes: { source: ulid('msg', 9), item_id: ITEM, version: 1, how: 'new' },
   vault_files: { source: ulid('crd', 9), item_id: ITEM },
   doc_files: { kind: 'xlsx' },
+  doc_edits: { kind: 'new', state: 'settled' },
   kept_files: { state: 'undone', not_after: 8e15, card_id: ulid('crd', 9) },
   // A place on the map and the count of a meter are numbers.
   house: { id: 1, lat_tenths: 1, lon_tenths: 1 },
@@ -135,11 +136,12 @@ const PREFIX: Readonly<Record<string, string>> = {
     house_links: 'hl',
     house_groups: 'grp',
     doc_files: 'dfl',
+    doc_edits: 'dce',
     wishes: 'wsh',
   },
 };
 /** Columns that hold a stored file by name. */
-const BLOB = /_blob$|^blob$/;
+const BLOB = /_blob$|^blob$|^earlier$/;
 
 /** The columns by which a row says from which account it came. */
 const ACCOUNT = ['account_id', 'account'];
