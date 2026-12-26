@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Json, Labels } from '@xinu/proto';
 import type { Account } from '../../connections/types.ts';
 import type { Reader } from '../../engine/rows.ts';
@@ -14,6 +15,7 @@ import {
   LONGEST_MS,
   type Look as CalendarLook,
 } from './index.ts';
+import { dayIn } from './time.ts';
 
 type CalendarTrigger = Extract<Trigger, { kind: 'calendar' }>;
 type Side = 'before' | 'after';
@@ -29,6 +31,12 @@ const ON_TIME_MS = 2 * MINUTE;
 const LATE_MS = 12 * 60 * MINUTE;
 /** After a very long time only what may still count is gone through. */
 const BACK_MS = 2 * DAY;
+/**
+ * Anybody can send an invitation, and each one that the owner has not answered would start work. So many a day may do that
+ * for one automation: of one sender, and of all of them together.
+ */
+const OF_ONE_SENDER = 3;
+const OF_ALL_SENDERS = 10;
 
 /**
  * `from`: the last look. `known`: those whose time had come by then. `next`: the first time that lies ahead. `binding`: whose
@@ -39,6 +47,8 @@ interface State {
   from: number;
   known: string[];
   next: number | null;
+  /** What invitations that nobody has answered have started today, by a digest of who sent them. */
+  invited?: { day: string; by: Record<string, number> };
 }
 interface Due {
   key: string;
@@ -49,14 +59,20 @@ interface Due {
   calendar: string;
 }
 
+/** The moment that counts: before an event its beginning, and after it its end, for either can be moved alone. */
+const momentOf = (e: CalendarEvent, side: Side): number => (side === 'before' ? e.startUtc : e.endUtc);
+const timeFor = (moment: number, side: Side, offset: number): number =>
+  side === 'before' ? moment - offset * MINUTE : moment + offset * MINUTE;
 const keyOf = (e: CalendarEvent, side: Side, offset: number): string =>
-  `cal:${e.accountId}:${e.id}:${e.startUtc}:${side}:${offset}`;
-const partsOf = (key: string): { start: number; side: Side } | null => {
-  const [, start, side] = /:(\d+):(before|after):\d+$/.exec(key) ?? [];
-  return start === undefined ? null : { start: Number(start), side: side as Side };
+  `cal:${e.accountId}:${e.id}:${momentOf(e, side)}:${side}:${offset}`;
+const partsOf = (key: string): { moment: number; side: Side; at: number } | null => {
+  const [, moment, side, offset] = /:(\d+):(before|after):(\d+)$/.exec(key) ?? [];
+  if (moment === undefined) return null;
+  const of = { moment: Number(moment), side: side as Side };
+  return { ...of, at: timeFor(of.moment, of.side, Number(offset)) };
 };
-const silent = (names: readonly string[]): XinuError =>
-  new XinuError('provider_error', `these calendars did not answer: ${names.join(', ')}`);
+const silent = (n: number): XinuError =>
+  new XinuError('provider_error', `${n} of the calendars of this account did not answer`);
 /** The Watcher counts no failure for it and asks again a little later. */
 const unreachable = (): XinuError =>
   new XinuError('tool_failed', 'the calendars cannot be reached now', { reason: 'offline' });
@@ -81,7 +97,7 @@ export function calendarSource(p: {
     const a = calendar.row(r, partBehind(r, w.trigger.account, 'calendar')?.id ?? '', w.space);
     return { a, binding: bindingIn(r, a) };
   };
-  /** The calendars of the owner alone: nothing begins for them when a meeting of somebody else does. */
+  /** The calendars that are the owner's own: nothing begins for them when a meeting of somebody else does. */
   async function look(
     a: Account,
     range: { start: number; end: number },
@@ -90,7 +106,7 @@ export function calendarSource(p: {
     // The connection works and its calendars alone do not: their card tells the owner, and that is no failure here.
     if (a.state !== 'ok' || a.paused) throw unreachable();
     try {
-      return await calendar.list(a, range, { ...under, mine: true });
+      return await calendar.list(a, range, { ...under, whose: 'own', isExact: true });
     } catch (e) {
       throw reasonIn(e) === 'server_unreachable' ? unreachable() : e;
     }
@@ -107,13 +123,14 @@ export function calendarSource(p: {
     const by = side === 'before' ? offset : -offset;
     const range = { start: r.start + by, end: r.end + by };
     const { events, failed, names } = await look(a, range, under);
-    if (failed.length > 0 && failed.length >= names.size) throw silent(failed);
+    // One of which only some can be read tells what it can: it would never be whole, and all the others would wait for it.
+    if (failed.length > 0 && failed.length >= names.size) throw silent(failed.length);
     const due = events
       .filter(isOn)
       .map((event) => ({
         ...{ key: keyOf(event, side, w.trigger.offset), side, event },
         calendar: names.get(event.calendarId) ?? '',
-        at: side === 'before' ? event.startUtc - offset : event.endUtc + offset,
+        at: timeFor(momentOf(event, side), side, w.trigger.offset),
       }))
       .filter((d) => d.at >= r.start && d.at < r.end);
     return { due, isWhole: failed.length === 0 };
@@ -148,8 +165,8 @@ export function calendarSource(p: {
       const known = given as unknown as State | null;
       const before = known?.binding === binding ? known : null;
       const from = Math.max(before?.from ?? now, now - BACK_MS);
-      // One that was put in just now for in a few minutes is late already, and still worth a word.
-      const late = Math.min(w.trigger.offset * MINUTE, DAY);
+      // One that was put in just now for in a few minutes is late already, and still worth a word until it begins.
+      const late = w.trigger.offset * MINUTE;
       const due: Due[] = [];
       let isWhole = true;
       for (const side of sidesOf(w.trigger)) {
@@ -158,44 +175,67 @@ export function calendarSource(p: {
         due.push(...found.due);
         isWhole &&= found.isWhole;
       }
-      const come = due.filter((d) => d.at <= now);
+      const come = due.filter((d) => d.at <= now).sort((x, y) => x.at - y.at);
       const told = new Set(before?.known);
-      const firings =
-        before === null
-          ? []
-          : come
-              .filter((d) => !told.has(d.key))
-              .map((d) => ({
-                ...firingOf(p.store(), w, d, calendar.zone()),
-                ...(inTime(w, d, now) ? {} : { over: 'missed' }),
-              }));
+      const invited = invitedOn(dayIn(now, calendar.zone()), before?.invited);
+      const firings = (before === null ? [] : come)
+        .filter((d) => !told.has(d.key))
+        .map((d) => {
+          const over = !inTime(w, d, now) ? 'missed' : mayStart(d.event, invited.by) ? null : 'too_many';
+          return { ...firingOf(p.store(), w, d, calendar.zone()), ...(over === null ? {} : { over }) };
+        });
+      // Those that no look comes to again are let go.
+      const isNear = (key: string): boolean => (partsOf(key)?.at ?? 0) >= from - late;
       const ahead = due.filter((d) => d.at > now).map((d) => d.at);
       const state: State = {
         binding,
         // What came to its time in a calendar that did not answer is found once it does.
         from: isWhole ? now : from,
-        known: [...new Set([...(isWhole ? [] : told), ...come.map((d) => d.key)])],
+        known: [...new Set([...(isWhole ? [] : [...told].filter(isNear)), ...come.map((d) => d.key)])],
+        invited,
         next: ahead.length === 0 ? null : Math.min(...ahead),
       };
       return { firings, state: state as unknown as Json };
     },
-    /** Right before the work: an event that was moved, declined or called off a minute ago starts nothing. */
+    /** Right before the work: an event that was moved, declined, called off or made longer a minute ago starts nothing. */
     async confirm(w, keys, signal) {
       const { a, binding } = p.store().readTx((r) => behind(r, w));
-      const there = new Set<string>();
-      const unread: string[] = [];
-      for (const start of new Set(keys.flatMap((k) => partsOf(k)?.start ?? []))) {
-        const { events, failed } = await look(a, { start, end: start + MINUTE }, { signal, binding });
-        unread.push(...failed);
-        for (const e of events.filter(isOn))
-          for (const side of sidesOf(w.trigger)) there.add(keyOf(e, side, w.trigger.offset));
+      const [there, over] = [new Set<string>(), new Set<string>()];
+      let unread = 0;
+      for (const moment of new Set(keys.flatMap((k) => partsOf(k)?.moment ?? []))) {
+        const range = { start: moment - MINUTE, end: moment + MINUTE };
+        const { events, failed, names } = await look(a, range, { signal, binding });
+        unread = Math.max(unread, failed.length);
+        const now = clock.now();
+        for (const event of events.filter(isOn))
+          for (const side of sidesOf(w.trigger)) {
+            const key = keyOf(event, side, w.trigger.offset);
+            const at = timeFor(momentOf(event, side), side, w.trigger.offset);
+            const d = { key, at, side, event, calendar: names.get(event.calendarId) ?? '' };
+            (at <= now && inTime(w, d, now) ? there : over).add(key);
+          }
       }
       const still = keys.filter((k) => there.has(k));
       // One that is missing may be in a calendar that did not answer.
-      if (unread.length > 0 && still.length < keys.length) throw silent(unread);
+      if (unread > 0 && keys.some((k) => !there.has(k) && !over.has(k))) throw silent(unread);
       return { keys: still };
     },
   };
+}
+
+const invitedOn = (day: string, before: State['invited']): NonNullable<State['invited']> =>
+  before?.day === day ? { day, by: { ...before.by } } : { day, by: {} };
+/** Whether this event may start something today, and notes that it does. The owner's own and what they answered always may. */
+function mayStart(e: CalendarEvent, by: Record<string, number>): boolean {
+  if (e.isMine || e.myResponse !== 'none') return true;
+  const who = createHash('sha256')
+    .update((e.organiser ?? '').toLowerCase())
+    .digest('hex')
+    .slice(0, 16);
+  const all = Object.values(by).reduce((n, x) => n + x, 0);
+  if ((by[who] ?? 0) >= OF_ONE_SENDER || all >= OF_ALL_SENDERS) return false;
+  by[who] = (by[who] ?? 0) + 1;
+  return true;
 }
 
 function firingOf(store: Store, w: Watch<CalendarTrigger>, d: Due, zone: string): FoundFiring {

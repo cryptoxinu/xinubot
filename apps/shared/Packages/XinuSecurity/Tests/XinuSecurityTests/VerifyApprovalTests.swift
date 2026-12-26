@@ -383,7 +383,7 @@ private func card(
     var content = content(text)
     content.target = frozen
     return PrepareAnswer(
-      actionId: "act_1", content: content, digest: try actionDigest(content),
+      actionId: "act_1", content: content, text: text, digest: try actionDigest(content),
       expiresAt: start.millis, epoch: 4, policyVersion: 1, floor: true, rules: .array([]),
       choices: [.once, .deny], covers: [], earlier: [], flags: [])
   }
@@ -398,6 +398,14 @@ private func card(
     #expect(
       try verify(prepared: changed, text: "Hi", target: target).differences
         == [.subject, .recipients])
+  }
+
+  @Test func namesAnotherSender() throws {
+    let changed = try answer("Hi") {
+      $0["from"] = .object(["address": .string("other@example.com")])
+    }
+    #expect(
+      try verify(prepared: changed, text: "Hi", target: target).differences == [.account])
   }
 
   @Test func refusesAnotherText() throws {

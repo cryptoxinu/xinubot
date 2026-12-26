@@ -1,7 +1,16 @@
 import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { textIn } from '../shared/api-reader.ts';
-import { type EventTime, type TimeRange, dayAfter, instantOf, midnightOf } from './time.ts';
+import {
+  type EventTime,
+  type TimeRange,
+  dayAfter,
+  instantOf,
+  isThere,
+  midnightOf,
+  timedAt,
+  utcOf,
+} from './time.ts';
 
 const DAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'] as const;
 type Day = (typeof DAYS)[number];
@@ -23,6 +32,26 @@ export interface Rule {
   weekStart: Day;
 }
 
+/** Nobody here can say for certain which events this makes. The service may be able to. */
+export class NotSaid extends Error {}
+
+/**
+ * How much is worked out in one look at a calendar, counted in days that are gone through. Whoever may put an event there
+ * could else keep the daemon busy for as long as they like.
+ */
+export interface Budget {
+  left: number;
+}
+const A_LOOK = 400_000;
+export class TooMuch extends Error {}
+export const newBudget = (left = A_LOOK): Budget => ({ left });
+export function spend(b: Budget, days: number): void {
+  b.left -= days;
+  if (b.left < 0) throw new TooMuch('there is more to work out than one look takes');
+}
+/** How many days are gone through for one period of a rule. */
+const COSTS = { DAILY: 1, WEEKLY: 7, MONTHLY: 31, YEARLY: 366 } as const;
+
 const notSaid = (what: string): never => {
   throw new XinuError('unsupported', `this way of repeating cannot be kept: ${what}`, { reason: 'rule' });
 };
@@ -30,6 +59,18 @@ const wrong = (what: string): never => {
   throw new XinuError('invalid_argument', what, { field: 'recurrence' });
 };
 
+/** `20270304`, or with a time behind it: one that the calendar and the clock know. */
+function isMoment(text: string): boolean {
+  const [, y, m, d, time] =
+    /^(\d{4})(\d{2})(\d{2})(?:T((?:[01]\d|2[0-3])[0-5]\d[0-5]\d)Z?)?$/.exec(text) ?? [];
+  if (y === undefined || (text.length > 8 && time === undefined)) return false;
+  try {
+    Temporal.PlainDate.from(`${y}-${m}-${d}`, { overflow: 'reject' });
+    return true;
+  } catch {
+    return false;
+  }
+}
 /** Reads `RRULE:FREQ=WEEKLY;BYDAY=MO`. */
 export function parseRule(text: string): Rule {
   const lines = text.trim().split(/\r?\n/);
@@ -64,13 +105,14 @@ export function parseRule(text: string): Rule {
   const count = take('COUNT');
   const until = take('UNTIL');
   if (count !== undefined && until !== undefined) return wrong('a rule has COUNT or UNTIL, not both');
-  if (until !== undefined && !/^\d{8}(?:T\d{6}Z?)?$/.test(until)) return wrong('UNTIL is no day or time');
+  if (until !== undefined && !isMoment(until)) return wrong('UNTIL is no day or time');
   const interval = take('INTERVAL');
   const weekStart = take('WKST');
   const byDay = (take('BYDAY')?.split(',') ?? []).map((x) => {
     const [, nth, day = ''] = /^([+-]?\d{1,2})?([A-Z]{2})$/.exec(x) ?? [];
     const named = DAYS.find((d) => d === day);
     if (named === undefined) return wrong(`BYDAY has no such day: ${x}`);
+    if (nth !== undefined && Number(nth) === 0) return wrong(`BYDAY has no such day: ${x}`);
     return { day: named, ...(nth === undefined ? {} : { nth: whole('BYDAY', nth, -53, 53) }) };
   });
   const rule: Rule = {
@@ -177,9 +219,6 @@ function periodsTo(r: Rule, first: Temporal.PlainDate, to: Temporal.PlainDate): 
   const long = { DAILY: 1, WEEKLY: 7, MONTHLY: 31, YEARLY: 366 }[r.every];
   return Math.max(0, Math.floor(days / (long * r.interval)) - 1);
 }
-/** Of one rule in one look. A daily event over two years, which is the longest look there is, has 731. */
-const MOST_PERIODS = 20_000;
-
 export interface Series {
   start: EventTime;
   end: EventTime;
@@ -196,8 +235,7 @@ export interface Instance {
   end: EventTime;
 }
 const dateOf = (t: EventTime): string => (t.kind === 'timed' ? t.at.slice(0, 10) : t.date);
-export const keyOf = (t: EventTime): string =>
-  t.kind === 'timed' ? String(instantOf(t.at, t.timeZone)) : t.date;
+export const keyOf = (t: EventTime): string => (t.kind === 'timed' ? String(utcOf(t, 'UTC')) : t.date);
 
 /** An event that begins at `start` and lasts as long as this one: whole days by the calendar, else by the clock. */
 export function lasting(like: Pick<Series, 'start' | 'end'>, start: EventTime): EventTime {
@@ -209,12 +247,9 @@ export function lasting(like: Pick<Series, 'start' | 'end'>, start: EventTime): 
   }
   const long =
     like.start.kind === 'timed' && like.end.kind === 'timed'
-      ? instantOf(like.end.at, like.end.timeZone) - instantOf(like.start.at, like.start.timeZone)
+      ? utcOf(like.end, 'UTC') - utcOf(like.start, 'UTC')
       : 0;
-  const zone = like.end.kind === 'timed' ? like.end.timeZone : start.timeZone;
-  const end = Temporal.Instant.fromEpochMilliseconds(instantOf(start.at, start.timeZone) + long);
-  const at = end.toZonedDateTimeISO(zone).toPlainDateTime().toString({ smallestUnit: 'minute' });
-  return { kind: 'timed', at, timeZone: zone };
+  return timedAt(utcOf(start, 'UTC') + long, like.end.kind === 'timed' ? like.end.timeZone : start.timeZone);
 }
 
 /** Whether a start still lies within `UNTIL`, which counts itself in. */
@@ -231,16 +266,23 @@ function isWithin(r: Rule, start: EventTime): boolean {
 /**
  * The instances of a series that touch a range, by the rule alone: what was moved or cancelled is the caller's to apply.
  * `days`: the zone in which a whole day begins. The first event counts, whether the rule names its day or not.
+ *
+ * One at a time that the clocks skip is an hour later. RFC 5545 says so, and in the same section (3.3.10) that there is none
+ * and that it does not count. `isStrict`: that is `NotSaid`, for whoever can ask the service.
  */
-export function instancesOf(s: Series, range: TimeRange, days: string): Instance[] {
+export function instancesOf(
+  s: Series,
+  range: TimeRange,
+  days: string,
+  { budget = newBudget(), isStrict = false }: { budget?: Budget; isStrict?: boolean } = {},
+): Instance[] {
   const { rule, start } = s;
   const first = Temporal.PlainDate.from(dateOf(start));
   const startOn = (d: Temporal.PlainDate): EventTime =>
     start.kind === 'timed'
       ? { ...start, at: `${d.toString()}T${start.at.slice(11)}` }
       : { kind: 'all_day', date: d.toString() };
-  const at = (t: EventTime): number =>
-    t.kind === 'timed' ? instantOf(t.at, t.timeZone) : midnightOf(t.date, days);
+  const at = (t: EventTime): number => utcOf(t, days);
   const long = at(lasting(s, start)) - at(start);
   const out = new Map<string, Instance>();
   const add = (t: EventTime): void => {
@@ -256,15 +298,16 @@ export function instancesOf(s: Series, range: TimeRange, days: string): Instance
     .toZonedDateTimeISO(start.kind === 'timed' ? start.timeZone : days)
     .toPlainDate()
     .subtract({ days: 1 });
-  const begin = rule.count === undefined ? periodsTo(rule, first, from) : 0;
   let made = 1;
   add(start);
-  look: for (let n = begin; n < begin + MOST_PERIODS; n += 1) {
+  look: for (let n = rule.count === undefined ? periodsTo(rule, first, from) : 0; ; n += 1) {
     if (rule.count !== undefined && made >= rule.count) break;
+    spend(budget, COSTS[rule.every]);
     for (const d of daysOf(rule, first, n)) {
       if (Temporal.PlainDate.compare(d, first) <= 0) continue;
       const t = startOn(d);
       if (!isWithin(rule, t) || (rule.count !== undefined && made >= rule.count)) break look;
+      if (isStrict && !isThere(t)) throw new NotSaid();
       made += 1;
       add(t);
     }
@@ -274,6 +317,45 @@ export function instancesOf(s: Series, range: TimeRange, days: string): Instance
   for (const t of s.also) add(t);
   return [...out.values()].sort((a, b) => at(a.start) - at(b.start));
 }
+const YEAR_MS = 366 * 86_400_000;
+const MOST_YEARS = 60;
+/**
+ * How many events a rule makes, and when the last one is over. Null: it has no end, it makes more than `most`, or it goes
+ * on for longer than anybody plans, and then it counts as one without an end.
+ */
+export function countOf(
+  rule: Rule,
+  start: EventTime,
+  end: EventTime,
+  most: number,
+): { n: number; end: number } | null {
+  if (rule.count === undefined && rule.until === undefined) return null;
+  if ((rule.count ?? 0) > most) return null;
+  const zone = start.kind === 'timed' ? start.timeZone : 'UTC';
+  const series: Series = { start, end, rule, except: new Set(), also: [] };
+  const begins = utcOf(start, zone);
+  const until = rule.until === undefined ? Infinity : utcOf(untilDay(rule.until), zone) + 2 * 86_400_000;
+  const keys = new Set<string>();
+  const budget = newBudget();
+  let last = utcOf(end, zone);
+  try {
+    for (let year = 0; year < MOST_YEARS; year += 1) {
+      const from = begins + year * YEAR_MS;
+      for (const i of instancesOf(series, { start: from, end: from + YEAR_MS }, zone, { budget })) {
+        keys.add(i.key);
+        last = Math.max(last, utcOf(i.end, zone));
+      }
+      if (keys.size > most) return null;
+      if (keys.size === rule.count || from + YEAR_MS > until) return { n: keys.size, end: last };
+    }
+  } catch (e) {
+    if (!(e instanceof TooMuch)) throw e;
+  }
+  return null;
+}
+const untilDay = (until: string): EventTime => ({
+  ...{ kind: 'all_day', date: `${until.slice(0, 4)}-${until.slice(4, 6)}-${until.slice(6, 8)}` },
+});
 function nextPeriod(r: Rule, first: Temporal.PlainDate, n: number): Temporal.PlainDate {
   const step = n * r.interval;
   switch (r.every) {
@@ -388,9 +470,11 @@ export function graphRule(r: Rule, start: EventTime): JsonObject {
 /** The last day of the rule on the clock of the event: an end in UTC may fall on the day before or after. */
 function lastDay(until: string, start: EventTime): string {
   const day = `${until.slice(0, 4)}-${until.slice(4, 6)}-${until.slice(6, 8)}`;
-  if (!until.endsWith('Z') || start.kind === 'all_day') return day;
-  const at = instantOf(`${day}T${until.slice(9, 11)}:${until.slice(11, 13)}`, 'UTC');
-  const on = Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(start.timeZone).toPlainDateTime();
+  if (until.length === 8 || start.kind === 'all_day') return day;
+  const local = Temporal.PlainDateTime.from(`${day}T${until.slice(9, 11)}:${until.slice(11, 13)}`);
+  const on = until.endsWith('Z')
+    ? local.toZonedDateTime('UTC').withTimeZone(start.timeZone).toPlainDateTime()
+    : local;
   // The last one begins at the time of the event: an end before that time on its day leaves that day out.
   const isIn = on.toPlainTime().toString({ smallestUnit: 'minute' }) >= start.at.slice(11);
   return (isIn ? on.toPlainDate() : on.toPlainDate().subtract({ days: 1 })).toString();
@@ -398,6 +482,15 @@ function lastDay(until: string, start: EventTime): string {
 
 /** What Microsoft wrote, as a rule. Null: words that nobody here knows. */
 export function ruleOfGraph(v: JsonObject): Rule | null {
+  const rule = ruleSaid(v);
+  try {
+    // A number that is none, or a day that no month has, makes no rule.
+    return rule === null ? null : parseRule(ruleText(rule));
+  } catch {
+    return null;
+  }
+}
+function ruleSaid(v: JsonObject): Rule | null {
   const [p, range] = [v['pattern'] as JsonObject | undefined, v['range'] as JsonObject | undefined];
   if (typeof p !== 'object' || typeof range !== 'object') return null;
   const days = (Array.isArray(p['daysOfWeek']) ? p['daysOfWeek'] : []).flatMap((d) => {

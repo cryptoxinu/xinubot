@@ -1,5 +1,6 @@
 import type { Labels } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
+import { isOn } from '../features/switches.ts';
 import { modelsInForce } from '../prompt/built-in-sources.ts';
 import { promptPart } from '../prompt/parts.ts';
 import type { BotModels } from '../runtime/planner.ts';
@@ -82,7 +83,9 @@ export function promptParts(o: PromptParts): void {
     'tools',
     (slug) => {
       const pinned = o.store().readTx((r) => o.roster.find(r, slug)?.rights.pinned) ?? [];
-      const tools = o.tools().filter((t) => t.load === 'deferred' && t.isOffered?.() !== false);
+      const isOnFor = ({ feature }: Tool): boolean =>
+        feature === undefined || o.store().readTx((r) => isOn(r, feature, slug));
+      const tools = o.tools().filter((t) => t.load === 'deferred' && t.isOffered?.() !== false && isOnFor(t));
       return { pinned: pinned.flatMap((name) => tools.find((t) => t.name === name) ?? []) };
     },
     ['pinned'],

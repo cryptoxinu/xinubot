@@ -2,7 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { decodedWords, peopleIn } from '../../src/connectors/mail/headers.ts';
 import { linesOf, unpacked } from '../../src/connectors/mail/imap/parts.ts';
-import { type Letter, codedLine, messageIdOf, writtenOut } from '../../src/connectors/mail/letter.ts';
+import {
+  type Letter,
+  codedLine,
+  messageIdOf,
+  onTheLine,
+  writtenOut,
+} from '../../src/connectors/mail/letter.ts';
+import { arrived, asSent } from '../support/fake-mail/arrived.ts';
 
 const TEXT = 'Grüße aus Köln.\n\nZwei Zeilen — und ein Ende ohne Umbruch';
 const letter = (more: Partial<Letter> = {}): Letter => ({
@@ -42,8 +49,8 @@ test('mail.frozen_bytes: files go along unchanged, each under its own name', () 
   const all = writtenOut(
     letter({
       files: [
-        { name: 'Grüße "1"/x.pdf', mediaType: 'application/pdf', data },
-        { name: '', mediaType: 'x\r\ny', data },
+        { name: 'Grüße "1"_x.pdf', mediaType: 'application/pdf', data },
+        { name: 'file', mediaType: 'x\r\ny', data },
       ],
     }),
   ).toString('latin1');
@@ -56,6 +63,23 @@ test('mail.frozen_bytes: files go along unchanged, each under its own name', () 
   assert.deepEqual([bytes(first), bytes(second)], [data, data]);
   assert.match(first, /filename="Gr__e _1__x\.pdf";\r\n filename\*=utf-8''Gr%C3%BC%C3%9Fe%20%221%22_x\.pdf/);
   assert.match(second, /application\/octet-stream[\s\S]*filename="file"/);
+});
+
+test('mail.letter: a long name of a file and a long subject go whole, in lines that every server takes', () => {
+  for (const name of [
+    `${'Vertrag '.repeat(28)}.pdf`,
+    `${'契約'.repeat(125)}.pdf`,
+    `${'👩‍🚀'.repeat(80)}.pdf`,
+  ]) {
+    const subject = `Re: ${name.repeat(5)}`;
+    const data = Buffer.from('x');
+    const raw = writtenOut(letter({ subject, files: [{ name, mediaType: 'application/pdf', data }] }));
+    const mail = arrived(raw.toString('latin1'));
+    assert.equal(mail.files[0]?.name, name);
+    assert.equal(asSent(mail).subject, subject);
+    for (const line of mail.raw.split('\r\n'))
+      assert.ok(line.length <= 998, `${line.length} signs in one line`);
+  }
 });
 
 test('mail.reply_headers: an answer names the mail that it answers, and the thread before it', () => {
@@ -74,16 +98,28 @@ test('mail.reply_headers: an answer names the mail that it answers, and the thre
   // An id that a stranger made up cannot begin a line of its own.
   const evil = parted(letter({ answers: { id: 'a@x>\r\nBcc: spy@evil.example', references: [] } }));
   assert.deepEqual([evil.head.has('in-reply-to'), evil.head.has('bcc')], [false, false]);
+  // And should a letter of two bytes ever get as far as the finished mail, nothing is made of it.
+  for (const text of ['\u010d', 'ü', 'a\rb', 'a\nb', '\0']) assert.throws(() => onTheLine(text), text);
+  assert.equal(onTheLine('a: b\r\n').toString(), 'a: b\r\n');
 });
 
 test('mail.letter: no name, subject or address can add a line or a reader', () => {
+  const evil = 'Hi\r\nBcc: spy@evil.example\r\n\r\nother text';
+  const data = Buffer.from('x');
+  // What was approved is not cleaned here, where nobody sees it any more: it does not go at all.
+  for (const [what, more] of Object.entries<Partial<Letter>>({
+    'a subject with a line of its own': { subject: evil },
+    'a subject with a sign that nobody sees': { subject: 'The\u200b key' },
+    'a sender with a line of their own': { from: { address: 'sam@firm.example', name: evil } },
+    'a file with a line of its own': { files: [{ name: evil, mediaType: 'text/plain', data }] },
+    'a file in another folder': { files: [{ name: '../a.txt', mediaType: 'text/plain', data }] },
+    'a file without a name': { files: [{ name: '', mediaType: 'text/plain', data }] },
+    'a file whose name is too long': { files: [{ name: 'a'.repeat(256), mediaType: 'text/plain', data }] },
+  }))
+    assert.throws(() => writtenOut(letter(more)), { code: 'invalid_argument' }, what);
   const { head, body } = parted(
-    letter({
-      from: { address: 'sam@firm.example', name: 'Sam "the\\boss"\r\nBcc: spy@evil.example' },
-      subject: 'Hi\r\nBcc: spy@evil.example\r\n\r\nother text',
-    }),
+    letter({ from: { address: 'sam@firm.example', name: 'Sam "the\\boss", spy@evil.example' } }),
   );
-  assert.ok(!head.has('bcc'));
   assert.deepEqual(
     peopleIn(head.get('from') ?? '').map((p) => p.handle.value),
     ['sam@firm.example'],
@@ -98,9 +134,16 @@ test('mail.letter: no name, subject or address can add a line or a reader', () =
   ])
     assert.throws(() => writtenOut(letter({ to: [to] })), { code: 'invalid_argument' }, to);
   assert.throws(() => writtenOut(letter({ to: [] })), { code: 'invalid_argument' });
-  for (const text of ['Grüße '.repeat(40), '=?utf-8?B?eA==?=', '👩‍🚀'.repeat(30), 'plain']) {
+  const texts = [
+    'Grüße '.repeat(40).trim(),
+    '=?utf-8?B?eA==?=',
+    '👩‍🚀'.repeat(30),
+    'plain',
+    'word '.repeat(99).trim(),
+  ];
+  for (const text of texts) {
     const line = codedLine(text);
-    assert.equal(decodedWords(line.replaceAll('\r\n', '')), text.trim());
+    assert.equal(decodedWords(line.replaceAll('\r\n', '')), text);
     assert.ok(
       line.split('\r\n').every((x) => x.length <= 76),
       text,

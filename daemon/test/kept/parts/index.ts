@@ -4,6 +4,7 @@ import { bots } from './bots.ts';
 import { choices } from './choices.ts';
 import { connection } from './connection.ts';
 import { drafts } from './drafts.ts';
+import { fileJobs } from './file-jobs.ts';
 import { files } from './files.ts';
 import { followed } from './followed.ts';
 import { found } from './found.ts';
@@ -20,13 +21,16 @@ import { schedule } from './schedule.ts';
 import { sends } from './sends.ts';
 import { sheets } from './sheets.ts';
 import { skills } from './skills.ts';
+import { switches } from './switches.ts';
 import { tasks } from './tasks.ts';
 import { told } from './told.ts';
 import { trackers } from './trackers.ts';
 import { vault } from './vault.ts';
 import { views } from './views.ts';
 
-/** In the order in which they are put. A lane adds its part here with its feature. `sends` leaves something in the middle. */
+/** Each leaves something in the middle, so they are put last, and the backup is made before them. */
+export const MIDDLE: readonly Part[] = [fileJobs, sends];
+/** In the order in which they are put. A lane adds its part here with its feature. */
 export const PARTS: readonly Part[] = [
   ...[
     bots,
@@ -44,6 +48,7 @@ export const PARTS: readonly Part[] = [
     vault,
     connection,
   ],
-  ...[imports, house, trackers, followed, drafts, automations, reminders, limits, longWork, schedule, mail],
-  sends,
+  ...[imports, house, trackers, followed, switches, drafts, automations],
+  ...[reminders, limits, longWork, schedule, mail],
+  ...MIDDLE,
 ];

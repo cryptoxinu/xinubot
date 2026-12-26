@@ -1,13 +1,14 @@
-import { siteOf } from '../../connections/directory.ts';
 import { ConnectionError } from '../../connections/oauth.ts';
 import type { Credentials } from '../../connections/types.ts';
 import { EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import { type Ask, type Got, type Http, retryAfter } from '../../web/http.ts';
+import { NOBODY_SAYS, seenBy } from '../calendar/seen.ts';
+import { EVERYBODY, type Seen } from '../calendar/types.ts';
 import { ProviderRefused } from '../shared/api-reader.ts';
 import { ChangedMeanwhile } from '../shared/api-writer.ts';
-import { type Entered, type Kind, enteredIn } from './places.ts';
+import { type Entered, type Kind, enteredIn, isSamePlace } from './places.ts';
 import { type Said, childIn, childrenIn, hrefsIn, propfind, saidIn } from './xml.ts';
 
 // WebDAV as calendars and address books use it: RFC 4918, with the discovery of RFC 5397 and RFC 6764.
@@ -71,7 +72,7 @@ export class DavClient {
     const isTheirs =
       url !== null &&
       [url.protocol === 'https:', url.username === '', url.password === ''].every(Boolean) &&
-      siteOf(url.hostname) === siteOf(this.entered(c).start.hostname);
+      isSamePlace(this.entered(c).start, url);
     if (!isTheirs) throw new XinuError('provider_error', `${WORDS[this.kind].service} led to another place`);
     return url;
   }
@@ -313,20 +314,25 @@ export const isOfKind = (x: Said, kind: string): boolean =>
 export const textOfProp = (x: Said, name: string): string => (x.props.get(name)?.text ?? '').trim();
 
 /** Who beside the owner sees a collection, as far as the server says it (rule 37). */
-export function seenBy(x: Said, principal: string, base: string): 'own' | 'others' | 'unknown' {
+export function readersOf(x: Said, principal: string, base: string): Seen {
   const owners = [...hrefsIn(x.props.get('owner')), ...hrefsIn(x.props.get('owner-principal'))];
-  if (owners.some((o) => !samePlace(o, principal, base))) return 'others';
-  if (isOfKind(x, 'shared') || isOfKind(x, 'shared-owner')) return 'others';
-  // An address at which anybody at all can read it.
-  if (hrefsIn(x.props.get('publish-url')).length > 0) return 'others';
+  if (owners.some((o) => !samePlace(o, principal, base))) return NOBODY_SAYS;
   const [access, invite] = [x.props.get('share-access'), x.props.get('invite')];
-  if (access !== undefined && childIn(access, 'not-shared') === undefined && access.children.length > 0)
-    return 'others';
   const guests = [...childrenIn(invite, 'user'), ...childrenIn(invite, 'sharee')].filter(
     (u) => !['invite-declined', 'invite-deleted'].some((n) => childIn(u, n) !== undefined),
   );
-  if (guests.length > 0) return 'others';
-  return access !== undefined || invite !== undefined ? 'own' : 'unknown';
+  const names = guests.map(
+    (u) => decoded(hrefsIn(u)[0]?.replace(/^mailto:/i, '') ?? '').toLowerCase() || 'somebody',
+  );
+  // An address at which anybody at all can read it.
+  if (hrefsIn(x.props.get('publish-url')).length > 0) names.push(EVERYBODY);
+  if (names.length > 0) return seenBy(names);
+  const isShared =
+    isOfKind(x, 'shared') ||
+    isOfKind(x, 'shared-owner') ||
+    (access !== undefined && childIn(access, 'not-shared') === undefined && access.children.length > 0);
+  // It is shared, and the server does not say with whom.
+  return isShared || (access === undefined && invite === undefined) ? NOBODY_SAYS : seenBy([]);
 }
 /** Two addresses of one thing: servers write them with and without the last stroke, whole or not. */
 export function samePlace(a: string, b: string, base: string): boolean {

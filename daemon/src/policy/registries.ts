@@ -1,4 +1,4 @@
-import type { Json, JsonObject, SendTarget, Subject } from '@xinu/proto';
+import type { ErrorCode, Json, JsonObject, SendTarget, Subject } from '@xinu/proto';
 import type { AccessManifest } from '../access/index.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
@@ -37,14 +37,20 @@ export interface WorkSays {
   /** Each begins with `work.`; they hold ids and digests only. */
   ruleIds: string[];
 }
+/** What came of a call. `failed` without a code: its tool says no more than that. */
+export type WorkCame = { is: 'done' } | { is: 'unknown' } | { is: 'failed'; code?: ErrorCode };
+/** The rule in the owner's own words; or, where the order of the work speaks and no rule, a sentence of ours. */
+export type WorkWords = { work: string; rule: string } | { work: string; sentence: string };
 /** The rules that the owner gave for a kind of work, which hold over every mode, grant and setting (R-606). */
 export interface WorkRules {
   /** Whether the owner gave any rule for what this run works on. */
   holds(r: Reader, runId: string, now: number): boolean;
   /** Null when no rule speaks of it. Whoever throws here blocks the action. */
   of(r: Reader, a: ProposedAction, now: number): WorkSays | null;
-  /** The rule in the owner's own words, and what the work is called; null once the rule is gone. */
-  wordsOf(r: Reader, ruleId: string): { work: string; rule: string } | null;
+  /** What the work is called, and what holds the call back; null once the rule is gone. */
+  wordsOf(r: Reader, ruleId: string): WorkWords | null;
+  /** Told of a call that is over and was no action, in the transaction that keeps its result. */
+  came(t: Tx, a: ProposedAction, came: WorkCame, now: number): void;
 }
 /** A group of the owner's own contacts, as it was read a moment ago (R-630). */
 export interface GroupNow {
@@ -71,6 +77,11 @@ export interface ContactGroups {
   read(account: string): Promise<void>;
   now(r: Reader, account: string, group: string): GroupNow | NoGroup;
 }
+/** A calendar of an account of this space, with those who see it now, as the owner would sign for it. */
+export type CalendarSubjectRule = (
+  space: string,
+  x: { account: string; calendar: string },
+) => Promise<Extract<Subject, { kind: 'calendar' }>>;
 export type PolicyApplier = (t: Tx, item: Json) => void;
 /** `all`: the items of the whole change, so that a new list of tools and a new mode are seen together. */
 export type BotAfter = (
@@ -134,6 +145,7 @@ const gated = new Registry<string, Rule<true>>('helper-gated operation');
 const limits = new Registry<string, Rule<GrantLimit>>('grant limit');
 const termCaps = new Registry<string, Rule<TermLimit>>('limit around a term');
 const groups = new Registry<'groups', ContactGroups>('groups of contacts');
+const calendars = new Registry<'calendar', CalendarSubjectRule>('calendar as a subject');
 const repliedTo = new Registry<AccountKind, RepliedToRule>('reply rule');
 type UnattendedGate = (run: Run, r: Reader, act: string) => boolean;
 const unattended = new Registry<'gate', UnattendedGate>('silence gate');
@@ -334,6 +346,11 @@ export const registerContactGroups = (g: ContactGroups): void => {
 };
 /** Undefined in a daemon without address books, in which nobody is in any group. */
 export const contactGroups = (): ContactGroups | undefined => groups.get('groups');
+
+export const registerCalendarSubject = (fn: CalendarSubjectRule): void => {
+  calendars.add('calendar', fn);
+};
+export const calendarSubjectRule = (): CalendarSubjectRule | undefined => calendars.get('calendar');
 
 export const registerFolderPlace = (fn: FolderPlace): void => {
   places.add('folder', fn);

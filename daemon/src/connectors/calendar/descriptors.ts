@@ -79,7 +79,7 @@ export function commonOf(
     },
     async proof(_a, c): Promise<Proof> {
       try {
-        const [account, all] = [await backend.me(c), await backend.calendars(c)];
+        const [account, { calendars: all }] = [await backend.me(c), await backend.calendars(c)];
         const usual = all.find((x) => x.isDefault) ?? all[0];
         const item = usual === undefined ? 'There is no calendar yet' : p.mask(usual.name).text;
         return { account, item: item === '' ? 'A calendar without a name' : item };
@@ -100,8 +100,8 @@ export function commonOf(
     },
     /** Every calendar of the account, those of others with their name (rule 1). */
     async choices(a) {
-      const all = await p.calendar.at(a, (b, c) => b.calendars(c));
-      return all.map((x) => ({
+      const { calendars } = await p.calendar.at(a, (b, c) => b.calendars(c));
+      return calendars.map((x) => ({
         ...{ id: x.id, kind: 'calendar' },
         title: x.owner === undefined || x.owner === x.name ? x.name : `${x.name} (${x.owner})`,
       }));

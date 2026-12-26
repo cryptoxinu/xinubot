@@ -13,8 +13,8 @@ import type {
 } from '../../voices/types.ts';
 import { confirmedAudience, parseHandle, sourceRef } from '../shared/handles.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
+import { asSent } from './as-sent.ts';
 import { pickAccount } from './from-account.ts';
-import { lineOf } from './headers.ts';
 import { type MailConnector, configOf, mailRow, ownOf, reasonIn } from './index.ts';
 import { cutText } from './message.ts';
 import { ownLastTo } from './own-last.ts';
@@ -133,22 +133,24 @@ export const mailTargets = (p: VoiceParts): Required<TargetBuilder> => ({
     ];
     const rest = {
       ...{ channel: 'mail' as const, account: account.id },
+      from: await p.mail.from(rowOf(p, account.id)),
       ...{ to: of('to'), cc: of('cc'), bcc: of('bcc') },
       attachments: attachments.map(({ name, sha256, size }) => ({
         ...{ name, sha256 },
         ...(size === undefined ? {} : { size }),
       })),
     };
-    if (thread === undefined) return { ...rest, subject: lineOf(subject ?? '', 2000) };
+    // As it leaves, so that the card shows nothing else.
+    if (thread === undefined) return asSent({ ...rest, subject: subject ?? '' });
     const ref = refOf(thread);
     if (ref.account !== account.id)
       throw new XinuError('invalid_argument', 'a reply goes out from the account that got the mail');
     // Read again rather than believed: the subject of the thread is that of the mail that is answered.
     const answered = await p.mail.whole(rowOf(p, ref.account), ref);
-    return {
+    return asSent({
       ...{ ...rest, subject: replySubject(answered.subject) },
       replyTo: { threadId: ref.threadId, messageId: ref.messageId },
-    };
+    });
   },
   /** The block that the provider keeps for this account, as plain text. Null where no program may read it. */
   async signature(account: VoiceAccount): Promise<string | null> {

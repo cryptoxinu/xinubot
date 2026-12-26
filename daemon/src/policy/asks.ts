@@ -5,11 +5,16 @@
 export const CONDITIONS = [
   ...(['automation', 'package', 'first_contact', 'several_people', 'group', 'invitation', 'text'] as const),
   ...(['same_text', 'desktop_commit', 'bulk_trash', 'bulk_move', 'errand', 'new_bot'] as const),
+  /** A calendar that others can see, or of which nobody knows who sees it. */
+  ...(['shared_calendar'] as const),
 ] as const;
 export const SIGNATURE_REASONS = [
   ...(['always_ask', 'crossing', 'earlier_copy', 'lint_failed_twice', 'permanent_delete'] as const),
   /** A reply that does not go to exactly the people of its conversation (L13b). */
   ...(['other_people'] as const),
+  /** Of a calendar (R-608): no permission and no mode answers any of these. */
+  ...(['answers_invitation', 'whole_series', 'many_events', 'no_way_back'] as const),
+  ...(['hidden_text', 'books_room'] as const),
   /** `unknown`: a rule that failed, or a name nobody knows. */
   ...(['credential_release', 'install', 'more_authority', 'money', 'sensitive', 'unknown'] as const),
 ] as const;
@@ -32,9 +37,15 @@ const OLDER_IDS: ReadonlyMap<string, Ask> = new Map([
 const PREFIX = 'floor.';
 /** Of a rule that the owner gave for a kind of work. Behind it stand ids and digests. */
 export const WORK = 'work.';
+/** In the place of the rule in such an id: the owner's order has another step first. Nothing forbids the call as such. */
+export const FIRST = 'first';
+export const isTooEarly = (ruleId: string): boolean =>
+  ruleId.startsWith(WORK) && ruleId.split('.')[2] === FIRST;
 
 /** Nothing lifts it, so the model is told not to look for another way. */
-export const workRefusal = (rule?: string): string =>
+export const workRefusal = (said?: { rule: string } | { sentence: string } | null): string =>
+  said != null && 'sentence' in said ? said.sentence : refusedBy(said?.rule);
+const refusedBy = (rule?: string): string =>
   `${rule === undefined ? 'a rule of the owner for this work forbids it' : `the owner's rule for this work forbids it: "${rule}"`}. Do not try it another way. Go on without it and say in the result what was left out`;
 
 const isCondition = (v: unknown): v is Condition => (CONDITIONS as readonly unknown[]).includes(v);

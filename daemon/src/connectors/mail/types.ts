@@ -43,6 +43,8 @@ export interface MailAttachment {
 export interface MailMessage extends MailSummary {
   cc: string[];
   replyTo?: string;
+  /** The same as addresses alone: what stands beside them in `replyTo` is a stranger's, and could hide one. */
+  answersTo?: string[];
   text: string;
   quoted: string | null;
   attachments: MailAttachment[];
@@ -184,7 +186,7 @@ export interface MailConfig {
   ownAddresses?: string[];
   /** As the provider writes it before the address of what the owner sends. */
   name?: string;
-  /** `accounts.binding` when these three were read. After another sign-in they may be those of somebody else. */
+  /** `accounts.binding` when these three were read. After another sign-in, or without it, they may be somebody else's. */
   readUnder?: number;
   use: 'read';
   pollSeconds: number;

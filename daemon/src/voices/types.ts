@@ -225,7 +225,8 @@ export type Flag =
   | 'thread_moved'
   | 'other_draft'
   | 'rough'
-  | 'answers_elsewhere';
+  | 'answers_elsewhere'
+  | 'from_outside';
 export interface SamePerson {
   handle: string;
   entity: string;
@@ -249,6 +250,8 @@ export interface DraftContext {
   wrote?: string[];
   /** Where the message that it answers wants its answers, when that is not who wrote it. */
   answersTo?: string[];
+  /** Addresses that only a text from outside gave: the owner has not named them, and nobody they know has them. */
+  outside?: string[];
   /** Facts that the model said it was missing (R-125). */
   missing: string[];
   /** Exemplars of the owner that the voice had when it was written. */
@@ -271,6 +274,8 @@ export interface DraftContext {
   canSend?: CanSend;
   /** Why the owner's last Send did not go, for the card. An edit takes it away, and so does the next Send. */
   notSent?: string;
+  /** It waited in the backup that Xinu Bot was restored from, so it may have gone since. True until it goes. */
+  mayHaveGone?: true;
   /** The step of the last rewrite, so that one which runs again after a crash finds what it did. */
   step?: string;
 }

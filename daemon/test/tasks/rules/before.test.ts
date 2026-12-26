@@ -4,6 +4,8 @@ import type { Proposed } from '../../../src/tasks/rules/acts.ts';
 import { type HeldTask, verdictOf } from '../../../src/tasks/rules/before.ts';
 import { NOT_BEGUN, type Progress } from '../../../src/tasks/rules/order.ts';
 import type { RuleCheck, TaskJson, TaskSource, TaskStep } from '../../../src/tasks/schema/types.ts';
+import type { Reached } from '../../../src/tasks/rules/progress.ts';
+import { stepIds } from '../../../src/tasks/teach/keep-parts.ts';
 import { checkFor } from '../../../src/tasks/teach/checks.ts';
 import { TASK_ID } from '../words.ts';
 
@@ -64,6 +66,11 @@ const open = (url: string): Proposed => {
     target,
   });
 };
+/** What another page shows as a part of itself. */
+const inFrame = (url: string): Proposed => {
+  const p = open(url);
+  return { ...p, tool: 'browser', operation: 'open', target: { url, frame: true } };
+};
 const press = (control: string, o: Partial<Proposed> = {}): Proposed =>
   call({ target: { origin: KESTREL, control }, ...o });
 const ofServer = (name: string, account = 'acc_1'): Proposed =>
@@ -81,8 +88,17 @@ const search = (query: string): Proposed =>
     sink: { kind: 'listed_search', names: 'search', query },
   });
 
+/** The row of a run whose steps are so far. */
+const reachedBy = ({ steps }: TaskJson, { over, at }: Progress): Reached => {
+  const ids = stepIds(steps);
+  const idOf = (n: number): string => ids[steps.findIndex((s) => s.n === n)] ?? '';
+  return {
+    ...{ steps: [...over].map((n) => ({ id: idOf(n), state: 'done' as const })), sources: [] },
+    ...(at === undefined ? {} : { at: idOf(at) }),
+  };
+};
 const says = (task: TaskJson, p: Proposed, o: { asked?: string[]; progress?: Progress } = {}): string => {
-  const held: HeldTask = { json: task, progress: o.progress ?? NOT_BEGUN };
+  const held: HeldTask = { json: task, reached: reachedBy(task, o.progress ?? NOT_BEGUN) };
   const v = verdictOf([held], p, (_, origin) => o.asked?.includes(origin) === true);
   return v.is === 'refused'
     ? `refused ${v.rule.id}`
@@ -140,6 +156,8 @@ test('before: a place that is banned is not even read, and one with an exception
     [open('https://notkestrel.example/'), 'ok'],
     [open('https://kestrel.example.org/'), 'ok'],
     [press('More', { effect: 'read' }), 'refused r1'],
+    [inFrame(`${KESTREL}/fares`), 'refused r1'],
+    [inFrame('https://pay.example/'), 'ok'],
     [search('hotels site:kestrel.example'), 'refused r1'],
     [search('hotels in Lisbon'), 'ok'],
     [ofServer('list_cars', 'acc_rondo'), 'refused r2'],
@@ -149,6 +167,8 @@ test('before: a place that is banned is not even read, and one with an exception
   ]);
   const asks = taskOf(['Never use Kestrel or Wayline for hotels.']);
   assert.equal(says(asks, open(KESTREL)), 'asks r1');
+  assert.equal(says(asks, inFrame(KESTREL)), 'asks r1');
+  assert.equal(says(asks, inFrame(KESTREL), { asked: [KESTREL] }), 'ok');
   assert.equal(says(asks, open(KESTREL), { asked: [KESTREL] }), 'ok');
   // A yes for one place is none for the other.
   assert.equal(says(asks, open('https://wayline.example/'), { asked: [KESTREL] }), 'asks r1');
@@ -158,6 +178,8 @@ test('before: "only" these sites refuses every other page, and neither a search 
   table(taskOf([['Only use Kestrel.', { kind: 'only_sites', origins: [KESTREL] }]]), [
     [open(`${KESTREL}/fares`), 'ok'],
     [open('https://m.kestrel.example/'), 'ok'],
+    // The bot has not gone there: Kestrel shows it, as a page shows its check or its payment.
+    [inFrame('https://pay.example/'), 'ok'],
     [open('https://wayline.example/'), 'refused r1'],
     [search('fares at kestrel.example and wayline.example'), 'ok'],
     [ofServer('list_cars', 'acc_rondo'), 'ok'],
@@ -219,7 +241,7 @@ test('before: a place that comes twice in an exact order is not mistaken for its
 
 test('before: the rules of every task at work hold, and a refusal goes before a question', () => {
   const [asks, never] = [taskOf(['Never book red-eyes.']), taskOf(['Never book anything.'])];
-  const both = [asks, never].map((json): HeldTask => ({ json, progress: NOT_BEGUN }));
+  const both = [asks, never].map((json): HeldTask => ({ json, reached: reachedBy(json, NOT_BEGUN) }));
   assert.equal(verdictOf(both, press('Book now'), () => true).is, 'refused');
   assert.equal(verdictOf(both.slice(0, 1), press('Book now'), () => true).is, 'asks');
   assert.equal(verdictOf([], press('Book now'), () => false).is, 'ok');

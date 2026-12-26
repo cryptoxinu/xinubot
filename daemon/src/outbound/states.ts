@@ -10,6 +10,7 @@ import { recipientsOf } from '../policy/case.ts';
 import type { ContactsSent } from '../policy/types.ts';
 import type { Tx } from '../store/index.ts';
 import { type Change, type Drafts, flagged } from '../voices/drafts.ts';
+import { settleNameless } from '../voices/nameless.ts';
 import type { StyleEvents } from '../voices/style-events.ts';
 import { momentIn } from '../voices/thread-flags.ts';
 import type { Draft, DraftState } from '../voices/types.ts';
@@ -83,7 +84,7 @@ export class DraftStates {
     const drafts = this.#o.drafts();
     if (d.context.untouched) this.#o.styles().record(t, d, 'accepted');
     else this.#o.styles().record(t, d, 'edited', { text: drafts.textOf(t, d), blob: d.textBlob });
-    const context = without(d.context, 'notSent', 'canSend');
+    const context = without(d.context, 'notSent', 'canSend', 'mayHaveGone');
     const { d: gone, body } = drafts.save(t, { ...d, context, state: 'sent' }, { card: 'later' });
     const card = t.prepare('SELECT state FROM cards WHERE id = ?').get([d.cardId]);
     if (card?.['state'] === 'open')
@@ -113,7 +114,9 @@ export class DraftStates {
           ? 'sending'
           : 'discarded';
     t.prepare('UPDATE drafts SET state = ? WHERE id = ?').run([next, id]);
-    if (next !== 'sending') this.#ended(t, { ref: id, state: next, actionId: a.id });
+    if (next === 'sending') return;
+    settleNameless(t, id, next, approvedOn(t, a));
+    this.#ended(t, { ref: id, state: next, actionId: a.id });
   }
   #ended(t: Tx, end: ReviewEnd): void {
     this.#o.signals().reviewEnded(t, end);

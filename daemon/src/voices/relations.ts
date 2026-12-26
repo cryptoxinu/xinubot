@@ -1,7 +1,8 @@
 import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import { entriesIn, knownIn } from '../memory/people-handles.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
-import { handleOf } from '../policy/case.ts';
+import { namesHandle, sameHandle } from './addresses.ts';
 import { SMALL_WORDS, plain, wordsOf } from './normalise.ts';
 import { TITLE } from './prompt.ts';
 import type { Audiences, KnownBy } from './types.ts';
@@ -21,12 +22,15 @@ export interface Known {
   by: KnownBy;
 }
 
-/** The words of the owner themself in what a run was asked, on a device in their hand. `after`: only those since then. */
+/**
+ * The words of the owner themself in what a run was asked, on a device of theirs that is in their hand. `after`: only
+ * those since then.
+ */
 export function ownerWords(r: Reader, runId: string, after = -1): string {
   return r
     .prepare(
       `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
-       WHERE m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli'
+       WHERE m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli' AND d.is_owners = 1
          AND m.run_id = (SELECT coalesce(root_id, id) FROM runs WHERE id = ?) AND m.created_at > ?
        ORDER BY m.rowid`,
     )
@@ -246,6 +250,10 @@ export interface Person {
   id: string;
   name: string;
   handles: string[];
+  /** Those of them that no card has any more. They say who writes, and nobody is written to there unasked. */
+  old: string[];
+  /** From an address book of the owner, or from their own words. A text from outside makes nobody known. */
+  isKnown: boolean;
   audience: string | null;
   confirmed: boolean;
   pin: string | null;
@@ -256,24 +264,26 @@ export const addressIn = (h: Json): string | null => {
   const value = typeof h === 'object' && h !== null && !Array.isArray(h) ? (h['value'] ?? h['handle']) : null;
   return typeof value === 'string' ? value : null;
 };
-const handlesIn = (json: unknown): string[] =>
-  (JSON.parse(String(json)) as Json[]).map(addressIn).filter((h) => h !== null);
 export function peopleOf(r: Reader, space: string): Person[] {
   return r
     .prepare(
-      `SELECT id, name, handles, audience, audience_confirmed, voice_pin FROM entities
+      `SELECT id, name, handles, audience, audience_confirmed, voice_pin, origin FROM entities
        WHERE space = ? AND kind = 'person' AND merged_into IS NULL ORDER BY id`,
     )
     .all([space])
     .map((p) => ({
-      ...{ id: String(p['id']), name: String(p['name']), handles: handlesIn(p['handles']) },
+      ...{
+        id: String(p['id']),
+        name: String(p['name']),
+        handles: entriesIn(p['handles']).map((h) => h.value),
+      },
+      old: entriesIn(p['handles']).flatMap((h) => (knownIn(h).old === true ? [h.value] : [])),
+      isKnown: ['owner', 'imported'].includes(String(p['origin'])) || p['audience_confirmed'] === 1,
       audience: typeof p['audience'] === 'string' ? p['audience'] : null,
       confirmed: p['audience_confirmed'] === 1,
       pin: typeof p['voice_pin'] === 'string' ? p['voice_pin'] : null,
     }));
 }
-/** Capitals before the @ make another address, and the way in which a number is written makes none (R-024). */
-export const sameHandle = (a: string, b: string): boolean => handleForm(a) === handleForm(b);
 /** Whether one of these went to somebody who did not get another one. Nobody can tell it of one without its people. */
 export function areApart(texts: readonly { handles: readonly string[] }[]): boolean {
   const known = texts.filter((x) => x.handles.length > 0);
@@ -281,8 +291,6 @@ export function areApart(texts: readonly { handles: readonly string[] }[]): bool
     known.some((b) => !a.handles.some((h) => b.handles.some((x) => sameHandle(x, h)))),
   );
 }
-const handleForm = (h: string): string =>
-  /^[+\d][\d\s()./-]+$/.test(h) ? h.replace(/[^\d+]/g, '') : handleOf(h);
 /**
  * Those known people whom the owner told the bot to write to by name, where the bot gives an address that is none of
  * theirs. Of an address that the owner typed themself it is only who stands right beside it.
@@ -290,7 +298,7 @@ const handleForm = (h: string): string =>
 export function toldToWrite(said: string, people: readonly Person[], handle: string): Person[] {
   const text = said.replaceAll(/[\u2018\u2019]/g, "'").replaceAll(/\s+/g, ' ');
   const at = literal(handle.trim());
-  const isTyped = plain(text).includes(plain(handle));
+  const isTyped = handle.includes('@') ? namesHandle(text, handle) : plain(text).includes(plain(handle));
   const toThem = new RegExp(`\\b${WRITE}\\s+(?:to\\s+)?(?:her|him|them)\\b`, 'iu').test(text);
   return people.filter((p) =>
     namesOf(p.name)

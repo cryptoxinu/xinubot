@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CanSend, JsonObject } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
+import { retarget } from '../../src/voices/retarget.ts';
 import { rest } from '../support/engine-start.ts';
 import {
   type OutboundTest,
+  MIRA,
   OTHER,
   UNDO_MS,
   codeOf,
@@ -91,6 +94,21 @@ test('prepare.signature: another signature block than the card shows is shown fi
   assert.equal(x.service.texts().at(-1), 'And one more thing.');
 });
 
+test('prepare.exact_text: the answer has the very text that is signed and sent, without outer blanks and with the block', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.mail();
+  const p = await x.prepare(d, { text: `  \n${MINE}\n\n ` });
+  assert.equal(p.text, `${MINE}\n\n${x.channel.block}`);
+  assert.equal(sha256Hex(p.text), p.content.payloadSha256);
+  x.sign(p);
+  await x.wait(UNDO_MS);
+  assert.deepEqual(x.service.texts(), [p.text]);
+  const off = await x.mail({ brief: 'and one more thing' });
+  await x.tap(off, { action: 'signature', rev: 1, on: false });
+  const q = await x.prepare(off, { text: `${MINE}\n` });
+  assert.deepEqual([q.text, sha256Hex(q.text)], [MINE, q.content.payloadSha256]);
+});
+
 const between: Record<string, (x: OutboundTest, id: string) => unknown> = {
   edit: (x, id) => x.tap(id, { action: 'edit', rev: 1, text: 'From the phone.' }, OTHER),
   discard: (x, id) => x.tap(id, { action: 'discard', rev: 1 }, OTHER),
@@ -123,6 +141,97 @@ for (const [what, act] of Object.entries(between))
       assert.ok(!x.f.lines.join('').includes(MINE));
     }
   });
+
+/** A mail of Mira that the owner answers. */
+const asked = (x: OutboundTest): object =>
+  x.channel.thread('mail', 'work', {
+    ...{ conversation: 't-1', subject: 'The plan', people: [MIRA] },
+    messages: [{ id: 'm-1', from: MIRA, at: x.clock.now(), text: 'When does the plan come?' }],
+  });
+test('prepare.same_account: whoever signs in while the thread is read gets nothing of what the owner sent before', async (t) => {
+  const x = await outboundStart(t);
+  const thread = asked(x);
+  const changes: [what: string, change: () => unknown][] = [
+    ['another sign-in', () => x.tx((tx) => tx.prepare('UPDATE accounts SET binding = binding + 1').run())],
+    ['a restore', () => x.store.bumpEpoch('restore', 0)],
+  ];
+  for (const [what, change] of changes) {
+    const d = await x.mail({ thread });
+    let isOn = true;
+    x.channel.during = (asked) => {
+      if (asked !== 'excerpt' || !isOn) return;
+      isOn = false;
+      change();
+    };
+    assert.equal(await codeOf(x.prepare(d, { text: MINE })), 'superseded', what);
+    x.channel.during = null;
+    assert.equal(isOn, false, 'the thread was read');
+    const { text, state } = x.card(d).body;
+    assert.deepEqual([actions(x), text, state], [0, x.shown(d), 'open'], what);
+  }
+});
+
+test('prepare.odd_characters: what a reader does not see for what it is stands on the card and in the answer', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.mail();
+  assert.equal(x.card(d).body.warnings, undefined);
+  // A sign without a width, words in tags that only a program reads, and a link with a letter of another alphabet.
+  const tags = [...'pay'].map((c) => String.fromCodePoint(0xe0000 + (c.codePointAt(0) ?? 0))).join('');
+  const text = `The pl\u200ban${tags} is at https://\u0430corn.example/plan now.`;
+  const p = await x.prepare(d, { text });
+  const { warnings = [] } = x.card(d).body;
+  assert.deepEqual(p.warnings, warnings);
+  assert.match(warnings.join('\n'), /hidden characters: .*200B.*E0070[\s\S]*Mixes alphabets/i);
+});
+
+/** The same with its fields in another order, all the way down, as an app writes them. */
+const turned = (v: unknown): unknown =>
+  Array.isArray(v)
+    ? v.map(turned)
+    : typeof v === 'object' && v !== null
+      ? Object.fromEntries(
+          Object.entries(v)
+            .toReversed()
+            .map(([k, w]) => [k, turned(w)]),
+        )
+      : v;
+test('prepare.field_order: an answer goes out in whatever order an app writes its fields', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.mail({ thread: asked(x) });
+  const target = turned(x.card(d).body.target) as JsonObject;
+  assert.ok(target['replyTo'] !== undefined);
+  assert.notEqual(JSON.stringify(target), JSON.stringify(x.card(d).body.target));
+  // One reader more, who is taken off again: what may not change is compared field by field then.
+  const more = { ...target, cc: ['kim@other.example'] };
+  const e = await x.tap(d, { action: 'edit', rev: 1, text: MINE, target: more });
+  assert.deepEqual((x.card(e).body.target as unknown as JsonObject)['cc'], more.cc);
+  const f = await x.tap(e, { action: 'edit', rev: e.rev, text: MINE, target });
+  await x.send(f, { target });
+  assert.deepEqual(x.service.texts(), [`${MINE}\n\n${x.channel.block}`]);
+});
+
+test('prepare.files: a file can be left out or moved, and none goes twice', () => {
+  const file = (name: string): JsonObject => ({ name, sha256: 'a'.repeat(64), size: 1 });
+  const [a, b] = [file('a.txt'), file('b.txt')];
+  const of = (...attachments: JsonObject[]): JsonObject => ({
+    ...{ channel: 'mail', account: 'acc_01JZ0000000000000000000000', to: [MIRA], cc: [], bcc: [] },
+    ...{ subject: 'The plan', attachments },
+  });
+  // The same bytes under two names are two files, and the same file is there as often as the draft has it.
+  for (const [now, wanted] of [
+    [of(a, b), of(b, a)],
+    [of(a, b), of(b)],
+    [of(a, a), of(a, a)],
+    [of(a), of()],
+  ] as const)
+    assert.deepEqual(retarget(now, wanted, undefined), wanted);
+  for (const [now, wanted] of [
+    [of(a), of(a, a)],
+    [of(a, b), of(a, a)],
+    [of(a), of(b)],
+  ] as const)
+    assert.throws(() => retarget(now, wanted, undefined), /added by asking/);
+});
 
 test('edit_during_prepare: a deleted draft keeps nothing of what was typed meanwhile', async (t) => {
   const x = await outboundStart(t);

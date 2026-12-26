@@ -1,7 +1,8 @@
 import { XinuError } from '../errors.ts';
 import type { Reader } from '../engine/rows.ts';
 import { areTwo, narrowed, writtenLately } from '../memory/people.ts';
-import { writtenLast } from '../policy/correspondents.ts';
+import { isKnown, writtenLast } from '../policy/correspondents.ts';
+import { isAmong } from './addresses.ts';
 import { plain } from './normalise.ts';
 import {
   type Person,
@@ -9,7 +10,6 @@ import {
   calledIn,
   namedLike,
   peopleOf,
-  sameHandle,
   sharing,
   takenFor,
   toldToWrite,
@@ -79,12 +79,11 @@ export function whoGets(
       const h = n.handle === undefined ? null : parted(n.handle).handle;
       return h === null
         ? n.entity === p.id || (n.entity !== undefined && namedLike([p], n.entity).length > 0)
-        : p.handles.some((x) => sameHandle(x, h));
+        : isAmong(p.handles, h);
     });
   const found = q.to.map((n): Found => {
     const given = n.handle === undefined ? null : parted(n.handle);
-    const byHandle = (h: string): Person | undefined =>
-      people.find((p) => p.handles.some((x) => sameHandle(x, h)));
+    const byHandle = (h: string): Person | undefined => people.find((p) => isAmong(p.handles, h));
     if (n.entity?.startsWith('ent_') === true) {
       const person = people.find((p) => p.id === n.entity);
       if (person === undefined) throw new XinuError('not_found', 'there is no such person in this space');
@@ -117,7 +116,7 @@ export function whoGets(
       throw new XinuError('invalid_argument', 'a recipient has a `handle` or an `entity`', {
         field: 'recipients',
       });
-    const within = (all: readonly Person[]): Person[] => all.filter((p) => p.handles.some(q.fits));
+    const within = (all: readonly Person[]): Person[] => all.filter((p) => current(p).some(q.fits));
     const alike = within(namedLike(people, name));
     // "My friend Nora" is the one of them who is a friend, also beside somebody who is kept as "Nora" alone.
     const all = within(people.filter((p) => ` ${plain(p.name)} `.includes(` ${plain(name)} `)));
@@ -131,6 +130,8 @@ export function whoGets(
             ...{ thread: q.thread, channel: q.fits, recent: writtenLately(r, q.space, q.now) },
           });
     const [person] = meant;
+    const left = namedLike(people, name).flatMap((p) => p.old.filter(q.fits).map((h) => leftOf(p, h)));
+    if (person === undefined && left.length > 0) throw new Ambiguous(name, left);
     if (person === undefined)
       throw new XinuError(
         'not_found',
@@ -143,7 +144,7 @@ export function whoGets(
       throw new Ambiguous(
         name,
         meant.map((p) => {
-          const handle = p.handles.find(q.fits) ?? '';
+          const handle = current(p).find(q.fits) ?? '';
           return { label: `${p.name} (${handle})`, handle };
         }),
       );
@@ -154,7 +155,10 @@ export function whoGets(
     const base = {
       ...{ kind, handle },
       ...(name === undefined ? {} : { name }),
-      ...(person === undefined ? {} : { entity: person.id }),
+      // Whoever only a text from outside has named is nobody the owner knows, whatever row there is of them.
+      ...(person !== undefined && (person.isKnown || isKnown(r, q.account.id, handle))
+        ? { entity: person.id }
+        : {}),
       ...(person?.pin == null ? {} : { pin: person.pin }),
     };
     if (person?.confirmed === true && person.audience !== null)
@@ -189,10 +193,22 @@ const canBe = (known: string, name: string): boolean => {
   return a.length < 2 || b.length < 2 || a.at(-1) === b.at(-1);
 };
 
+const current = (p: Person): string[] => p.handles.filter((h) => !p.old.includes(h));
+/** An address that their card has no more is offered to the owner, and never taken for them. */
+const leftOf = (p: Person, handle: string): { label: string; handle: string } => ({
+  ...{ label: `${p.name} (${handle}, no longer in your address book)`, handle },
+});
+
 /** The one address of a person in this channel; of several the one that was written to last. */
 function oneHandle(r: Reader, q: { account: Account; fits: (h: string) => boolean }, person: Person): string {
-  const fit = person.handles.filter(q.fits);
+  const fit = current(person).filter(q.fits);
   const [first] = fit;
+  const left = person.old.filter(q.fits);
+  if (first === undefined && left.length > 0)
+    throw new Ambiguous(
+      person.name,
+      left.map((h) => leftOf(person, h)),
+    );
   if (first === undefined)
     throw new XinuError('not_found', `no address is known for "${person.name}" there`, { name: person.name });
   if (fit.length === 1) return first;

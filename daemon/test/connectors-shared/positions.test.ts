@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import { MOST_BACK_MS } from '../../src/connectors/mail/source.ts';
 import { type MailProvider, proofLines } from '../support/fake-mail/index.ts';
 import { sam, samAtWork } from '../support/fake-auth/profiles.ts';
@@ -92,6 +93,48 @@ both('source.positions: a place that the service has forgotten', async ({ x, w }
   assert.deepEqual(w.ids(), [told, late]);
   assert.deepEqual(x.cards('notice'), []);
 });
+
+both(
+  'source.positions: two that wait since other times stand at one forgotten place',
+  async ({ x, id, w }) => {
+    const box = x.box(sam);
+    const since = w.state as JsonObject & { at: number };
+    const at = since.at + 10 * MINUTE;
+    const old = box.put({ at: since.at + 2 * MINUTE }).id;
+    const late = box.put({ at: at + MINUTE }).id;
+    await x.clock.advance(12 * MINUTE);
+    box.knownFrom = box.now;
+    // Whoever of them is asked first, and the other one right after it.
+    for (const isFirst of [true, false]) {
+      const [first, second] = [new MailWatch(x, id), new MailWatch(x, id, ANY, 'another')];
+      [first.state, second.state] = [since, { ...since, at, began: at }];
+      await x.clock.advance(MINUTE);
+      for (const each of isFirst ? [first, second] : [second, first]) each.keep(await each.ask());
+      assert.deepEqual([first.ids(), second.ids()], [[old, late], [late]], String(isFirst));
+    }
+  },
+);
+
+both(
+  'source.positions: what came before one of them began is no news for it, also in the same second',
+  async ({ x, id, w }) => {
+    const box = x.box(sam);
+    const since = w.state as JsonObject & { at: number };
+    // A service that is asked from this moment on answers from the whole second on.
+    const second = Math.ceil(since.at / 1000) * 1000 + MINUTE;
+    const [before, after] = [100, 1100].map((ms) => box.put({ at: second + ms }).id);
+    await x.clock.advance(3 * MINUTE);
+    box.knownFrom = box.now;
+    for (const isFirst of [true, false]) {
+      const [early, late] = [new MailWatch(x, id), new MailWatch(x, id, ANY, 'another')];
+      early.state = { ...since, at: second, began: second };
+      late.state = { ...since, at: second + 500, began: second + 500 };
+      await x.clock.advance(MINUTE);
+      for (const each of isFirst ? [early, late] : [late, early]) each.keep(await each.ask());
+      assert.deepEqual([early.ids(), late.ids()], [[before, after], [after]], String(isFirst));
+    }
+  },
+);
 
 both('source.positions: after more than a week the owner is told once what was not looked at', async (o) => {
   const { x, id, w } = o;
@@ -214,6 +257,12 @@ both(
         Promise.reject(new Error('it looks at nothing before the work')),
     );
     assert.deepEqual(now.keys, [`mail:${id}:${stays?.id}`]);
+    // The owner switches off that mail starts work, after it was found: nothing begins, and what is done comes out.
+    const still = (when: 'start' | 'delivery') =>
+      x.read((r) => w.source.recheck?.(r, w.watch, now.keys, when).keys);
+    assert.deepEqual(still('start'), now.keys);
+    x.may(id, 'starts_work', false);
+    assert.deepEqual([still('start'), still('delivery')], [[], now.keys]);
   },
 );
 

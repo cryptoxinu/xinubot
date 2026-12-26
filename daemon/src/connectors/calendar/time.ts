@@ -6,8 +6,12 @@ export interface TimeRange {
   start: number;
   end: number;
 }
-/** `2027-03-04T10:15` on the clock of an IANA zone, or a day that belongs to no zone and is never moved. */
-export type EventTime = { kind: 'timed'; at: string; timeZone: string } | { kind: 'all_day'; date: string };
+/**
+ * `2027-03-04T10:15` on the clock of an IANA zone, or a day that belongs to no zone and is never moved. `second`: the clocks
+ * go back then, and of the two times that look alike it is the later one.
+ */
+export type EventTime =
+  { kind: 'timed'; at: string; timeZone: string; second?: true } | { kind: 'all_day'; date: string };
 
 const LOCAL = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -40,12 +44,31 @@ export const midnightOf = (day: string, zone: string): number =>
 export const dayAfter = (day: string, days = 1): string =>
   Temporal.PlainDate.from(day).add({ days }).toString();
 
-/** What a clock on the wall says there. A time that the clocks skip counts on from before them, as RFC 5545 says. */
-export const instantOf = (local: string, zone: string): number =>
-  Temporal.PlainDateTime.from(local).toZonedDateTime(zone).epochMilliseconds;
+/**
+ * What a clock on the wall says there. A time that the clocks skip counts on from before them, and one that comes twice is
+ * the first of the two unless it is said otherwise, both as RFC 5545 says.
+ */
+export const instantOf = (local: string, zone: string, isSecond = false): number =>
+  Temporal.PlainDateTime.from(local).toZonedDateTime(zone, {
+    disambiguation: isSecond ? 'later' : 'compatible',
+  }).epochMilliseconds;
 /** `days`: the zone in which a whole day begins at midnight. */
 export const utcOf = (t: EventTime, days: string): number =>
-  t.kind === 'timed' ? instantOf(t.at, t.timeZone) : midnightOf(t.date, days);
+  t.kind === 'timed' ? instantOf(t.at, t.timeZone, t.second) : midnightOf(t.date, days);
+/** A moment on the clock of a zone, so that it leads back to that very moment. */
+export function timedAt(at: number, timeZone: string): Extract<EventTime, { kind: 'timed' }> {
+  const local = localIn(at, timeZone);
+  const isSecond = at - instantOf(local, timeZone) >= MINUTE_MS;
+  return { kind: 'timed', at: local, timeZone, ...(isSecond ? { second: true } : {}) };
+}
+/** Whether the clocks there ever show this time. In the night in which they go forward some are left out. */
+export const isThere = (t: EventTime): boolean =>
+  t.kind === 'all_day' || localIn(utcOf(t, 'UTC'), t.timeZone) === t.at;
+/** The same moment, or the same day: a service may write the zone of it by another name. */
+export const isSameTime = (a: EventTime, b: EventTime): boolean =>
+  a.kind === 'all_day'
+    ? b.kind === 'all_day' && a.date === b.date
+    : b.kind === 'timed' && utcOf(a, 'UTC') === utcOf(b, 'UTC');
 
 /**
  * A time that somebody wants to write into a calendar (rule 3). One that the clocks skip is refused with the next one that

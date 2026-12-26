@@ -14,7 +14,8 @@ import { confirmedAudience, isKnown, sourceRef } from '../shared/handles.ts';
 import { type MessageFacts, type NewItem, eventOf, filterOf, matches } from '../shared/message-source.ts';
 import { noteGap } from './gaps.ts';
 import { type MailConnector, ownOf, reasonIn } from './index.ts';
-import type { MailBackend, Whole } from './types.ts';
+import { isOn } from './switches.ts';
+import type { Changes, MailBackend, Whole } from './types.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -48,8 +49,11 @@ interface News {
   /** The oldest first, as they came. */
   ids: string[];
   position: string;
-  /** The position was lost, and with it the ids of what was handed on may be others now. */
-  isAnew: boolean;
+  /**
+   * The position was lost, and the mailbox was read again from this moment on. A provider can round it to the whole second or
+   * day, so what is older is dropped here as well.
+   */
+  since: number | null;
   /** What lies too far back to be read. */
   gap: { from: number; to: number } | null;
 }
@@ -60,13 +64,19 @@ export interface MailSourceParts {
   mail: MailConnector;
 }
 
-/** The row of mail behind the account that a trigger names. */
+/** The row of mail behind the account that a trigger names, which may be the whole connection that it is a part of. */
 export const mailBehind = (r: Reader, id: string): Account | null => partBehind(r, id, 'mail');
+/** Whether the owner has signed that new mail in this account may start work. */
+function startsWork(r: Reader, { trigger }: Watch<ByMessage>): boolean {
+  const a = mailBehind(r, trigger.account);
+  return a !== null && isOn(r, a.id, 'starts_work');
+}
 const works = (a: Account): boolean => a.state === 'ok' && !a.paused;
 
 /** New mail as something that starts work: looked for once a minute while an automation waits for it (rules 9 and 32). */
 export class MailSource implements TriggerSource<ByMessage> {
   readonly #p: MailSourceParts;
+  readonly #changes: Shared<Changes> = new Map();
   readonly #news: Shared<News> = new Map();
   readonly #wholes: Shared<Whole | null> = new Map();
 
@@ -83,8 +93,24 @@ export class MailSource implements TriggerSource<ByMessage> {
       throw new XinuError('invalid_argument', 'this connection has no mail', { field: 'trigger.account' });
     filterOf(trigger.filter, 'trigger.filter');
   }
+  mustBeAllowed(r: Reader, w: Watch<ByMessage>): void {
+    if (!startsWork(r, w))
+      throw new XinuError(
+        ...(['policy_blocked', 'new mail starts no work until you switch that on for this account'] as const),
+        { field: 'trigger.account' },
+      );
+  }
+
+  waits(r: Reader, w: Watch<ByMessage>): string | null {
+    // Of an account that is gone the owner hears by its hold.
+    return mailBehind(r, w.trigger.account) === null || startsWork(r, w)
+      ? null
+      : 'Waits: new mail may not start work in this account';
+  }
 
   async poll(w: Watch<ByMessage>, given: Json | null): Promise<Look> {
+    // While it is off nothing is asked, and the place is forgotten: what comes meanwhile is no news once it is on again.
+    if (!this.#p.store().readTx((r) => startsWork(r, w))) return { firings: [], state: null };
     const { a, binding } = this.#p.store().readTx((r) => {
       const found = mailBehind(r, w.trigger.account);
       if (found === null) throw new XinuError('not_found', 'there is no such mail account');
@@ -124,7 +150,7 @@ export class MailSource implements TriggerSource<ByMessage> {
         // Moved here by the owner, or put back by an Undo: a server may give it a new id, and it is no new mail. Its line,
         // its time and its size have to be the same together, as a sender chooses the first of them (rule 10).
         .filter((m) => m.sameAs === undefined || !seen.has(short(m.sameAs)))
-        .filter((m) => m.date >= known.at - SEEN_MS)
+        .filter((m) => m.date >= Math.max(known.at - SEEN_MS, news.since ?? 0))
         .map((m) => ({ item: this.#itemOf(r, a, m), isOwn: isFromSelf(a, m) }))
         .filter(({ item, isOwn }) => matches(filter, item.facts, isOwn))
         .map(({ item }) => firingOf(a, item)),
@@ -141,10 +167,16 @@ export class MailSource implements TriggerSource<ByMessage> {
     return { firings, state: stateOf({ ...known, position: news.position, at, seen: lately }) };
   }
 
-  #newsOf(a: Account, known: State, now: number): Promise<News> {
-    const { binding, position } = known;
-    return this.#shared(this.#news, [a.id, binding, position], () =>
-      this.#p.mail.at(a, (b, c) => newsOf(b, c, known, now), { binding }),
+  async #newsOf(a: Account, known: State, now: number): Promise<News> {
+    const { binding, position, at, began } = known;
+    const of = [a.id, binding, position];
+    const changes = await this.#shared(this.#changes, of, () =>
+      this.#p.mail.at(a, (b, c) => b.changes(c, position), { binding }),
+    );
+    if (!changes.lost) return { ids: changes.ids, position: changes.position, since: null, gap: null };
+    // How far back it goes hangs on when this very watch has looked last, and on when it began.
+    return this.#shared(this.#news, [...of, at, began], () =>
+      this.#p.mail.at(a, (b, c) => anew(b, c, known, now), { binding }),
     );
   }
   /** Null for one that was deleted since it was found. */
@@ -167,6 +199,10 @@ export class MailSource implements TriggerSource<ByMessage> {
     return made.work;
   }
 
+  /** What was found before the owner switched it off starts nothing either. What it has begun by then comes to its end. */
+  recheck(r: Reader, w: Watch<ByMessage>, keys: readonly string[], when: 'start' | 'delivery'): StillTrue {
+    return { keys: when === 'delivery' || startsWork(r, w) ? [...keys] : [] };
+  }
   /** Right before the work: whoever has deleted a mail, or put it in the bin, wants nothing done about it (rule 39). */
   async confirm(w: Watch<ByMessage>, keys: readonly string[]): Promise<StillTrue> {
     const a = this.#p.store().readTx((r) => mailBehind(r, w.trigger.account));
@@ -202,16 +238,15 @@ export class MailSource implements TriggerSource<ByMessage> {
   }
 }
 
-async function newsOf(b: MailBackend, c: Credentials, known: State, now: number): Promise<News> {
-  const changes = await b.changes(c, known.position);
-  if (!changes.lost) return { ids: changes.ids, position: changes.position, isAnew: false, gap: null };
+/** For a position that the provider does not know any more. */
+async function anew(b: MailBackend, c: Credentials, known: State, now: number): Promise<News> {
   // The new position first: what comes while the list is read is in both, and is dropped as known the second time.
   const position = await b.position(c);
   const wanted = Math.max(known.at - SLACK_MS, known.began);
   const since = Math.max(wanted, now - MOST_BACK_MS);
   const { ids, all } = await b.inboxSince(c, since, MOST_FOUND);
   const gap = wanted < since ? { from: known.at, to: since } : all ? null : { from: known.at, to: now };
-  return { ids: ids.toReversed(), position, isAnew: true, gap };
+  return { ids: ids.toReversed(), position, since, gap };
 }
 async function orGone(work: Promise<Whole>): Promise<Whole | null> {
   try {

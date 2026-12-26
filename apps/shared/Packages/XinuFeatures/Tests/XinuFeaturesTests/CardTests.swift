@@ -264,6 +264,14 @@ private let makers: [String: [String]] = {
     #expect(actions.map(\.style) == [.main, .plain])
   }
 
+  @Test func anOrderWhoseConnectionBrokeIsSentAgainWithOneTap() {
+    let broke = Samples.notice("It broke.", code: "connection_broke", [.goOn, .ack])
+    let actions = catalog.actions(samples.card(broke), CardStatus())
+    #expect(actions.map(\.id) == ["go_on", "ack"])
+    #expect(actions.first.map { String(localized: $0.title) } == "Try again")
+    #expect(actions.map(\.style) == [.main, .plain])
+  }
+
   /// The daemon has the words, as only it knows what else may have been meant.
   @Test func whatWasMeantInsteadIsOnePlainTap() {
     let made = NoticeCard(

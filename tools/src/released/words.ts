@@ -16,6 +16,9 @@ const ID_BEFORE_MORE = /01[0-9A-HJKMNP-TV-Z]{24}(?=[0-9a-f])/g;
  * internet ends in a word that only begins with `example`, so no real address is cut in two here.
  */
 const EXAMPLE_BEFORE_MORE = /@[\w.-]+\.example(?=[a-z]+(?![\w.-]))/gi;
+/** One of our ids, and what a page begins with that may be the end of one. */
+const ID = /01[0-9A-HJKMNP-TV-Z]{24}/g;
+const END_OF_ID = /^[0-9A-HJKMNP-TV-Z]{8,25}(?!\w)/gm;
 /** One packed thing lies in another at most, as a pack of git in a set. */
 const DEEP = 2;
 /** What a data folder holds beside texts, by how it begins: the database with its logs, and the lists and packs of git. */
@@ -30,6 +33,9 @@ const AGE = Buffer.from('age-encryption.org/v1\n');
 /** A picture that a test has made up: how a real one begins, and nothing but words behind it. */
 const PICTURES = ['\x89PNG\r\n\x1a\n', '\xff\xd8\xff\xe0'].map((head) => Buffer.from(head, 'latin1'));
 const ONLY_WORDS = /^[\t\n\r\x20-\x7e]+$/;
+/** The head of a PDF, and the line behind it that says to other programs that the file is no text. */
+const PDF_HEAD = /^(%PDF-\d\.\d\r?\n)%[\x80-\xff]+(?=\r?\n)/;
+const PDF_STREAM = /(?<=\bstream\r?\n)[^]*?(?=endstream\b)/g;
 
 /** `isRead`: all of it was understood. What was not may hold anything, whatever words were found in it. */
 export interface Words {
@@ -79,6 +85,24 @@ function objectIn(b: Buffer): { isFile: boolean; body: Buffer } | null {
   }
 }
 
+/** A PDF of words and of streams that hold words, or null. One with a picture or a font of its own is not read. */
+function pdfIn(b: Buffer): string[] | null {
+  const all = b.toString('latin1');
+  if (!PDF_HEAD.test(all)) return null;
+  const inside: string[] = [];
+  const rest = all.replace(PDF_HEAD, '$1').replaceAll(PDF_STREAM, (stream) => {
+    if (stream === '' || ONLY_WORDS.test(stream)) return stream;
+    try {
+      inside.push(inflateSync(Buffer.from(stream, 'latin1')).toString('latin1'));
+      return '';
+    } catch {
+      return stream;
+    }
+  });
+  const texts = [rest, ...inside.filter((text) => text !== '')];
+  return texts.every((text) => ONLY_WORDS.test(text)) ? texts : null;
+}
+
 const joined = (all: readonly Words[]): Words => ({
   texts: all.flatMap((w) => w.texts),
   isRead: all.every((w) => w.isRead),
@@ -93,6 +117,8 @@ export function wordsIn(content: Buffer, deep = DEEP): Words {
   const head = PICTURES.find((p) => content.subarray(0, p.length).equals(p));
   const behind = content.toString('latin1', head?.length);
   if (head !== undefined && ONLY_WORDS.test(behind)) return { texts: [behind], isRead: true };
+  const pdf = pdfIn(content);
+  if (pdf !== null) return { texts: pdf, isRead: true };
   if (deep > 0) {
     const object = objectIn(content);
     if (object?.isFile === true) return wordsIn(object.body, deep - 1);
@@ -130,9 +156,16 @@ export function textsOfKeep(packed: Buffer): { path: string; text: string; isRea
   } catch {
     return null;
   }
-  return files.map((f) => {
-    const { texts, isRead } = wordsAt(f);
+  const all = files.map((f) => ({ path: f.path, ...wordsAt(f) }));
+  const ids = [...new Set(all.flatMap((f) => f.texts.flatMap((text) => text.match(ID) ?? [])))];
+  // The log of a database holds a page of a long value also when the pages before it stand elsewhere or are gone. An id
+  // that is cut by that is still ours when it stands whole somewhere: only its very end is taken out.
+  const withoutEnds = (text: string): string =>
+    text.replace(END_OF_ID, (end) => (ids.some((id) => id.endsWith(end)) ? '' : end));
+  return all.map(({ path, texts, isRead }) => ({
+    path,
     // Its folders one a line: `data/home/bots` is no folder of somebody's machine.
-    return { path: f.path, text: [f.path.replaceAll('/', '\n'), ...texts].join('\n'), isRead };
-  });
+    text: [path.replaceAll('/', '\n'), ...texts.map(withoutEnds)].join('\n'),
+    isRead,
+  }));
 }

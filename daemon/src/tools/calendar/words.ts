@@ -8,6 +8,7 @@ import {
   instantOf,
   localIn,
   midnightOf,
+  utcOf,
 } from '../../connectors/calendar/time.ts';
 import { XinuError } from '../../errors.ts';
 
@@ -56,10 +57,20 @@ export function whenText(start: EventTime, end: EventTime, zone: string): string
       isTimed(start) ? start.at.slice(0, 10) : start.date,
       isTimed(end) ? end.at.slice(0, 10) : end.date,
     );
-  const [from, to] = [instantOf(start.at, start.timeZone), instantOf(end.at, end.timeZone)];
+  const [from, to] = [utcOf(start, zone), utcOf(end, zone)];
   const own = `${spanText(from, to, zone)} (${zone})`;
-  const isElsewhere = localIn(from, zone) !== start.at || localIn(to, zone) !== localIn(to, start.timeZone);
-  return isElsewhere ? `${own}, there ${spanText(from, to, start.timeZone)} (${start.timeZone})` : own;
+  if (localIn(from, zone) === start.at && localIn(to, zone) === end.at) return own;
+  // A flight begins on one clock and ends on another.
+  const at = (t: Timed): string => `${dayName(t.at.slice(0, 10))} ${clock(t.at)} (${t.timeZone})`;
+  return localIn(to, start.timeZone) === end.at
+    ? `${own}, there ${spanText(from, to, start.timeZone)} (${start.timeZone})`
+    : `${own}, there from ${at(start)} to ${at(end)}`;
+}
+/** Of a time that comes twice, `when` and the two in UTC say which one it is. */
+function plain(t: EventTime & { second?: true }): JsonObject {
+  const shown = { ...t };
+  delete shown.second;
+  return shown;
 }
 export const nowText = (now: number, zone: string): string =>
   `${dayName(dayIn(now, zone)).slice(0, 3)} ${localWhen(now, zone)}`;
@@ -68,7 +79,7 @@ export const nowText = (now: number, zone: string): string =>
 export function eventFacts(e: CalendarEvent, zone: string, calendar: string): JsonObject {
   return {
     ...{ id: e.id, account: e.accountId, calendar, version: e.version, title: e.title },
-    ...{ when: whenText(e.start, e.end, zone), start: { ...e.start }, end: { ...e.end } },
+    ...{ when: whenText(e.start, e.end, zone), start: plain(e.start), end: plain(e.end) },
     ...{ startUtc: new Date(e.startUtc).toISOString(), endUtc: new Date(e.endUtc).toISOString() },
     ...(e.location === undefined ? {} : { location: e.location }),
     ...(e.seriesId === null ? {} : { repeats: e.recurrence ?? true }),

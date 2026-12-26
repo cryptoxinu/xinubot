@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import { watchFaults } from '../../src/engine/fault.ts';
+import type { Called } from '../../src/tools/types.ts';
 import { type CalendarTest, calendarStart, factsOf, textOf } from '../support/calendar-start.ts';
+import { VIENNA, davStart } from '../support/dav-start.ts';
+import type { AtWork } from '../support/engine-start.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { inTime } from '../support/mcp-start.ts';
 
@@ -62,59 +66,207 @@ for (const p of ['google', 'microsoft'] as const) {
   });
 }
 
-/** Every step at which the daemon can stop while it writes: before and after each request, and at each point of the engine. */
-test('calendar.write_once, the daemon is stopped at every step, and there is one event at the most', async (t) => {
-  const x = await calendarStart(t);
-  await x.link('google', sam);
-  // The steps of a run that nothing stops.
-  const steps: string[] = [];
-  let isOn = true;
-  const note = (step: string): void => void (isOn && steps.push(step));
-  x.calendars.before = (one) => Promise.resolve(note(`before ${one.method}`));
-  x.calendars.after = (one) => Promise.resolve(note(`after ${one.method}`));
-  watchFaults((point) => note(point));
-  const first = await x.atWork();
-  assert.equal(factsOf(await x.tool(first, 'create', gym))['done'], 'create');
-  isOn = false;
-  await first.end();
-  assert.ok(steps.includes('after POST') && steps.includes('after_dispatch_commit'), steps.join(', '));
+/** More events are made here in a day than go without a yes, so the owner has allowed them. */
+const mayMake = (x: CalendarTest, account: string): void => {
+  x.grant({
+    ...{ tool: 'calendar', operation: 'create' },
+    subject: {
+      ...{ kind: 'calendar', account, calendar: sam.email, name: 'Personal' },
+      ...{ audience: 'only_owner', readers: [] },
+    },
+  });
+};
+/** What is done, how it was before, and what the service writes to other people about it. */
+interface Act {
+  op: 'create' | 'update' | 'delete' | 'respond';
+  /** What is there before, for each stop anew. */
+  there?: 'own' | 'meeting' | 'invitation';
+  args?: JsonObject;
+}
+const DANA = 'dana@firm.example';
+const ACTS: Record<string, Act> = {
+  'an event': { op: 'create', args: gym },
+  'an invitation': { op: 'create', args: { ...gym, attendees: [DANA] } },
+  'a change': { op: 'update', there: 'own', args: { changes: { title: 'Run' } } },
+  'a change of a meeting': { op: 'update', there: 'meeting', args: { changes: { title: 'Run' } } },
+  'a deletion': { op: 'delete', there: 'own' },
+  'a cancellation': { op: 'delete', there: 'meeting' },
+  'an answer': { op: 'respond', there: 'invitation', args: { response: 'declined' } },
+};
+/** One request to a service. `status` is 0 for one that it never got to. */
+interface Sent {
+  method: string;
+  status: number;
+}
+/** A service as this test needs it. */
+interface Service {
+  account: string;
+  /** The owner is asked here about what is their own as well. */
+  asks?: boolean;
+  empty: () => void;
+  put: (kind: NonNullable<Act['there']>) => void;
+  /** Everything that asked for a change. */
+  sent: () => Sent[];
+  /** Whom it wrote to. */
+  told: () => string[];
+  meet: (fn: ((step: string) => Promise<void>) | null) => void;
+}
 
-  for (let stop = 0; stop < steps.length; stop += 1) {
-    x.book(sam).entries.length = 0;
-    let n = 0;
-    const over = Promise.withResolvers<undefined>();
-    // Whoever comes here waits for good: nothing of the old process goes on.
-    const meet = (): Promise<void> => {
-      if (n++ < stop) return Promise.resolve();
-      over.resolve(undefined);
-      return new Promise(() => undefined);
-    };
-    x.calendars.before = x.calendars.after = meet;
-    watchFaults(meet);
+/**
+ * Stops the daemon at every step, from the owner's yes on where one is needed: before and after each request, and at each point of the engine.
+ * What was tried, what the service did and whom it told are counted apart, for one that is done once and told twice is a
+ * fault as well.
+ */
+async function stopEverywhere(x: CalendarTest, of: Service, act: Act): Promise<void> {
+  const ready = async (): Promise<{ w: AtWork; go: () => Promise<Called>; id: () => string }> => {
+    of.empty();
+    if (act.there !== undefined) of.put(act.there);
+    // What was done before counts for another day, or the twenty of this one are soon over.
+    x.tx((t) => t.prepare('UPDATE actions SET dispatched_at = dispatched_at - 172800000').run([]));
     const w = await x.atWork();
-    const call = x.begin(w, 'create', gym).catch(() => undefined);
-    await inTime(x, Promise.race([over.promise, call]));
-    watchFaults(null);
-    x.calendars.before = x.calendars.after = () => Promise.resolve();
-    await x.restart();
-    await settled(x, `a stop at ${steps[stop] ?? ''}`);
-  }
-});
+    const args: JsonObject = { account: of.account, ...act.args };
+    if (act.there !== undefined) {
+      const [e] = factsOf(await x.tool(w, 'list', { from: DAY, to: DAY }))['events'] as JsonObject[];
+      args['eventId'] = e?.['id'] as string;
+      if (act.op !== 'respond') args['version'] = e?.['version'] as string;
+    }
+    const id = (): string =>
+      x.read((r) =>
+        String(r.prepare('SELECT max(id) AS id FROM actions WHERE run_id = ?').get([w.run.id])?.['id']),
+      );
+    // Nobody is asked about the owner's own events, so the first step is one of the call itself.
+    const isOwn = (act.there ?? 'own') === 'own' && act.args?.['attendees'] === undefined;
+    if (isOwn && of.asks !== true) return { w, go: () => x.begin(w, act.op, args), id };
+    const c = await x.tool(w, act.op, args);
+    assert.equal(c.wait?.needs, 'approval', textOf(c));
+    x.decide(id(), 'once');
+    return { w, go: () => x.beginOn(w, c, 'decision'), id };
+  };
+  const changes = (from: number): Sent[] => of.sent().slice(from);
+  const isDone = (s: Sent): boolean => s.status >= 200 && s.status < 300;
 
-/** The daemon has looked up what the last one left: one event at the most, and no action that hangs. */
+  // The steps of one that nothing stops, by a daemon that knows as little as those that come after it.
+  await x.restart();
+  const steps: string[] = [];
+  const first = await ready();
+  of.meet((step) => Promise.resolve(void steps.push(step)));
+  const c = await inTime(x, first.go());
+  of.meet(null);
+  assert.equal(x.action(first.id()).state, 'confirmed', textOf(c));
+  await first.w.end();
+  const write = steps.findIndex((s) => /^after (?:POST|PATCH|PUT|DELETE)$/.test(s));
+  assert.ok(write >= 0 && steps.includes('after_dispatch_commit'), steps.join(', '));
+  assert.ok(new Set(of.told()).size === of.told().length, of.told().join());
+
+  const states = new Set<string>();
+  for (let stop = 0; stop < steps.length; stop += 1) {
+    await x.restart();
+    const { go, id } = await ready();
+    const from = of.sent().length;
+    const over = Promise.withResolvers<string>();
+    let n = 0;
+    // Whoever comes here waits for good: nothing of the old process goes on.
+    of.meet((step) => {
+      if (n++ < stop) return Promise.resolve();
+      over.resolve(step);
+      return new Promise(() => undefined);
+    });
+    const met = await inTime(x, Promise.race([over.promise, go().then(() => null)]));
+    const name = `a stop at ${stop}, ${steps[stop] ?? ''}`;
+    assert.equal(met, steps[stop], `${name} was never reached`);
+    of.meet(null);
+    await x.restart();
+    await settled(x, name);
+
+    const [sent, told] = [changes(from), of.told()];
+    // Stopped so early, there may be nothing yet that was wanted.
+    const state = id() === 'null' ? 'none' : x.action(id()).state;
+    states.add(state);
+    assert.ok(sent.filter(isDone).length <= 1, `${name}: done ${sent.filter(isDone).length} times`);
+    assert.equal(new Set(told).size, told.length, `${name}: told twice, ${told.join()}`);
+    // Whatever was done is never said to have failed, and what was not is never said to be done.
+    if (sent.some(isDone)) assert.notEqual(state, 'failed', name);
+    else assert.notEqual(state, 'confirmed', name);
+    if (stop >= write) assert.equal(sent.filter(isDone).length, 1, `${name}: it was done by then`);
+  }
+  assert.ok(states.has('confirmed') && states.size > 1, [...states].join());
+}
+
+for (const p of ['google', 'microsoft'] as const)
+  for (const [name, act] of Object.entries(ACTS))
+    test(`calendar.write_once, stopped at every step, ${name} happens once at the most: ${p}`, async (t) => {
+      const x = await calendarStart(t);
+      const account = await x.link(p, sam);
+      const book = x.book(sam);
+      const start = { at: `${DAY}T10:00`, zone: 'Europe/Vienna' };
+      const kinds = {
+        own: {},
+        meeting: { guests: [{ address: DANA, answer: 'accepted' as const }] },
+        invitation: { by: DANA, guests: [{ address: sam.email, answer: 'none' as const }] },
+      };
+      await stopEverywhere(
+        x,
+        {
+          account,
+          empty: () => (book.entries.length = book.mails.length = 0),
+          put: (kind) => void book.put({ title: 'Lunch', start, ...kinds[kind] }),
+          sent: () => x.calendars.writes(),
+          told: () => book.mails.map((m) => `${m.what} ${m.to}`),
+          meet(fn) {
+            const at = (when: string) => (one: { method: string }) =>
+              fn === null ? Promise.resolve() : fn(`${when} ${one.method}`);
+            [x.calendars.before, x.calendars.after] = [at('before'), at('after')];
+            watchFaults(fn);
+          },
+        },
+        act,
+      );
+    });
+
+for (const [name, act] of Object.entries(ACTS).filter(([, a]) => (a.there ?? 'own') === 'own'))
+  // Nobody is invited from such a server (rule 34).
+  if (name !== 'an invitation')
+    test(`calendar.write_once, stopped at every step, ${name} happens once at the most: dav`, async (t) => {
+      const { x, dav, home, connect } = await davStart(t);
+      const account = await connect();
+      await stopEverywhere(
+        x,
+        {
+          account,
+          // Nothing brings it back there.
+          asks: act.op === 'delete',
+          empty() {
+            home.files.clear();
+            home.version += 1;
+          },
+          put: () =>
+            dav.put(home, 'lunch.ics', [`${VIENNA}20270119T100000`, 'DURATION:PT1H', 'SUMMARY:Lunch']),
+          sent: () => dav.writes(),
+          told: () => [],
+          meet(fn) {
+            const at = (when: string) => (one: { method: string }) =>
+              fn === null ? Promise.resolve() : fn(`${when} ${one.method}`);
+            [dav.before, dav.after] = [at('before'), at('after')];
+            watchFaults(fn);
+          },
+        },
+        act,
+      );
+    });
+
+/** The daemon has looked up what the last one left, and no action hangs. */
 async function settled(x: CalendarTest, after: string): Promise<void> {
   for (let m = 0; m < 20; m += 1) {
     await new Promise((resolve) => setTimeout(resolve, 5));
     await x.clock.advance(1000);
   }
-  assert.ok(count(x) <= 1, `${count(x)} events after ${after}`);
   const hangs = x.read((r) => r.prepare("SELECT id FROM actions WHERE state = 'dispatched'").all());
   assert.deepEqual(hangs, [], `an action hangs after ${after}`);
 }
 
 test('calendar.write_once, the daemon is stopped at a hundred moments that nobody chose', async (t) => {
   const x = await calendarStart(t);
-  await x.link('google', sam);
+  mayMake(x, await x.link('google', sam));
   // The same moments each time, so that a red test can be looked at again.
   let seed = 20270115;
   const upTo = (most: number): number => {
@@ -130,6 +282,7 @@ test('calendar.write_once, the daemon is stopped at a hundred moments that nobod
     for (let turn = 0; turn < turns; turn += 1) await new Promise((resolve) => setImmediate(resolve));
     await x.restart();
     await settled(x, `a stop after ${turns} turns (${n})`);
+    assert.ok(count(x) <= 1, `${count(x)} events after ${turns} turns (${n})`);
     made.push(count(x));
   }
   // Some were stopped before the service heard of it, and some after.

@@ -47,12 +47,14 @@ const CAME: Readonly<Record<string, string>> = {
   // The answer to the yes or no of the owner holds the whole suggestion.
   client_ops: `(${of('account_id')} OR x.response ->> '$.proposal.id' IN (
     SELECT p.id FROM proposals p WHERE p.source ->> 'runId' IN ${READ}))`,
-  ...{ doc_files: NAMES, doc_edits: NAMES, find_picks: NAMES },
+  ...{ doc_files: NAMES, doc_edits: NAMES, file_jobs: NAMES, find_picks: NAMES },
   // An answer that described a picture can say what the same run has read there.
   picture_refs: `(${NAMES} OR x.run_id IN ${READ})`,
   wiki_sources: `(${of('account_id')} OR ${NAMES})`,
   actions: `(${of('account')} OR ${NAMES})`,
   house_devices: of('account_id'),
+  // As the maker calls it, also when a thing of another one stands in it by now.
+  house_rooms: of('name_by'),
   // A name that the owner gave stays.
   house_parts: `x.name_by = 'device' AND x.device_id IN ${DEVICES}`,
   ...{ house_state: `x.part_id IN ${PARTS}`, house_log: `x.part_id IN ${PARTS}` },
@@ -65,6 +67,9 @@ const CAME: Readonly<Record<string, string>> = {
   events: `x.type = 'step.progress' AND x.payload ->> 'runId' IN ${READ}`,
   // What a task of the owner was given to work with there. What they taught in such a run is theirs, and stays.
   task_runs: `x.run_id IN ${READ}`,
+  // Who was joined to whom: the names and addresses of both stand in it, each with the card that it came from.
+  memory_audit: `x.op IN ('people_join', 'people_split') AND EXISTS (SELECT 1 FROM json_each(?1) a
+    WHERE instr(ifnull(x.before, '') || ifnull(x.after, ''), '"' || a.value || '/') > 0)`,
   audit_log: `x.kind = 'search' AND x.body ->> 'runId' IN ${READ}`,
 };
 /** Tables that name an account, or have labels, and keep nothing of it in words. */

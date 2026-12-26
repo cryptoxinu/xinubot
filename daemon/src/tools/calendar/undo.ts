@@ -6,7 +6,6 @@ import {
   type CalendarConnector,
   type EventChanges,
   type EventDraft,
-  type FoundEvent,
 } from '../../connectors/calendar/index.ts';
 import { changedNothing } from '../../connectors/shared/api-writer.ts';
 import { putNotice } from '../../engine/health.ts';
@@ -42,6 +41,8 @@ type Ended = 'back' | 'changed' | 'gone' | 'unknown';
 
 const stream = (cardId: string): string => `card:${cardId}`;
 const TRIES = 5;
+/** So long what an event held before stays here. Whoever wants it back presses sooner. */
+const KEPT_MS = 7 * 24 * 60 * 60_000;
 const AGAIN_MS = 20_000;
 
 /** The event as the change left it. `eventId`: of the service, and not as a bot names it. */
@@ -113,6 +114,18 @@ export class CalendarUndo {
     return 'final';
   }
 
+  /** Lets go of what nobody has asked back for a week. What is being put back now is not touched. */
+  sweep(): void {
+    this.#p.store().tx((t) =>
+      t
+        .prepare(
+          `DELETE FROM cursors WHERE stream GLOB 'card:crd_*' AND account_id GLOB 'acc_*' AND created_at < ?
+             AND json_valid(position) AND position ->> '$.act' IS NOT NULL AND position ->> '$.asked' IS NULL`,
+        )
+        .run([this.#p.clock.now() - KEPT_MS]),
+    );
+  }
+
   /** Goes on with every press that nobody has answered yet. It never throws. */
   resume(): Promise<void> {
     this.#work = this.#work
@@ -172,11 +185,14 @@ export class CalendarUndo {
   /** Looks first, so that a second try after a crash does nothing twice. */
   async #putBack(a: Account, card: string, k: Kept): Promise<Ended> {
     const { calendar } = this.#p;
-    const under = { binding: k.binding };
+    // It was offered because nobody else saw the calendar, and says so to nobody else now.
+    const under = { binding: k.binding, seen: { audience: 'own' as const, readers: [] } };
     const now = await calendar.now(a, k.calendarId, k.eventId, under);
     if (k.act === 'delete') {
-      if (now === null)
-        await calendar.restore(a, k.calendarId, k.eventId, k.before as EventDraft, `undo-${card}`);
+      const before = k.before as EventDraft;
+      // The service may still show it, or somebody has brought it back in another form.
+      if (now !== null) return calendar.isAs(now, before) ? 'back' : 'changed';
+      await calendar.restore(a, k.calendarId, k.eventId, before, `undo-${card}`, under);
       return 'back';
     }
     if (k.act === 'create') {
@@ -187,7 +203,7 @@ export class CalendarUndo {
     }
     if (now === null) return 'changed';
     const before = k.before ?? {};
-    if (now.version !== k.version) return isLike(now, before) ? 'back' : 'changed';
+    if (now.version !== k.version) return calendar.isAs(now, before) ? 'back' : 'changed';
     await calendar.update(a, k.calendarId, { id: k.eventId, version: now.version }, before, under);
     return 'back';
   }
@@ -216,18 +232,3 @@ const isOffered = (t: Tx, action: string): boolean =>
   t
     .prepare("SELECT 1 FROM cursors WHERE stream LIKE 'card:%' AND instr(position, ?) > 0")
     .get([`"action":"${action}"`]) !== undefined;
-
-/** Whether an event has these values, as far as they are said. */
-export function isLike(e: FoundEvent, d: EventChanges): boolean {
-  const same = (x: unknown, y: unknown): boolean => JSON.stringify(x) === JSON.stringify(y);
-  const texts = (['title', 'location', 'notes', 'recurrence'] as const).every(
-    (k) => d[k] === undefined || (e[k] ?? '').trim() === d[k].trim(),
-  );
-  const invited = e.attendees.filter((x) => x.isMe !== true).map((x) => x.address.toLowerCase());
-  return (
-    texts &&
-    (d.start === undefined || same(e.start, d.start)) &&
-    (d.end === undefined || same(e.end, d.end)) &&
-    (d.attendees === undefined || same([...invited].sort(), d.attendees.map((x) => x.toLowerCase()).sort()))
-  );
-}

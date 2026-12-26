@@ -6,6 +6,7 @@ import type { Account } from '../../src/connections/types.ts';
 import { rowOf } from '../../src/connections/rows.ts';
 import { calendarModule } from '../../src/connectors/calendar/module.ts';
 import type { Action, RunContext } from '../../src/engine/types.ts';
+import type { Host } from '../../src/host.ts';
 import { noticeActs } from '../../src/gateway/ports.ts';
 import { visibleCard } from '../../src/gateway/routes/cards.ts';
 import type { Called } from '../../src/tools/types.ts';
@@ -38,6 +39,8 @@ export interface CalendarTest extends ConnectionsTest {
   alone(op: string, args: JsonObject, name?: string): Promise<Called>;
   /** What a call that waited gives. */
   goOn(w: At, c: Called, by?: 'answer' | 'expired' | 'decision'): Promise<Called>;
+  /** Only begins that, as `begin` does. */
+  beginOn(w: At, c: Called, by?: 'answer' | 'expired' | 'decision'): Promise<Called>;
   /** The owner answers the card of a call, and the call goes on. */
   answer(w: At, c: Called, decision?: ApprovalDecision): Promise<Called>;
   actionOf(c: Called): Action;
@@ -58,7 +61,7 @@ export const ZONE = 'Europe/Vienna';
 /** The calendars of made-up people, read and changed by the real module through real Connections, policy, tools and store. */
 export async function calendarStart(
   t: TestContext,
-  o: { zone?: string; wire?: () => void } = {},
+  o: { zone?: string; wire?: (h: Host) => void } = {},
 ): Promise<CalendarTest> {
   let got!: ReturnType<typeof wireTools>;
   const proposed: ProposalDraft[] = [];
@@ -69,7 +72,7 @@ export async function calendarStart(
       h.provide('proposals', {
         queue: (_: unknown, d: ProposalDraft) => proposed.push(d) && 'prp_1',
       } as never);
-      o.wire?.();
+      o.wire?.(h);
     },
     beside: (_, web) => [calendarModule({ ca: web.ca })],
   });
@@ -136,12 +139,14 @@ export async function calendarStart(
       await w.end();
       return called;
     },
-    async goOn(w: At, called: Called, by: 'answer' | 'expired' | 'decision' = 'answer') {
+    goOn: (w: At, called: Called, by: 'answer' | 'expired' | 'decision' = 'answer') =>
+      inTime(c, x.beginOn(w, called, by)),
+    async beginOn(w: At, called: Called, by: 'answer' | 'expired' | 'decision' = 'answer') {
       const { wait } = called;
       const ref = wait?.needs === 'sign_in' ? (wait.accountId ?? called.stepId) : called.stepId;
       // As in the engine: what the run does next, it does as the one that went on.
       w.ctx = { ...w.ctx, resumed: { ref, by } };
-      const all = await inTime(c, got.executor.resume(w.ctx));
+      const all = await got.executor.resume(w.ctx);
       return (
         all.find((r) => r.result.stepId === called.stepId)?.result ?? assert.fail('the call did not go on')
       );

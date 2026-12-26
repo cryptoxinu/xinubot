@@ -541,6 +541,19 @@ private func isAnswer(_ line: Data) -> Bool {
     await wire.close()
   }
 
+  @Test func theWorkOnFilesNeedsNoSwitch() async throws {
+    let reached = Mutex<[String]>([])
+    let host = try TestHost(handlers: [
+      "docs": Spy { m, _ in reached.withLock { $0.append(m.rawValue) } }
+    ])
+    let wire = Wire(host.service)
+    try await wire.greet()
+    _ = try await wire.call(
+      "docs.cancel", .object(["jobId": .string("fjb_01JV0000000000000000000000")]))
+    #expect(reached.withLock { $0 } == ["docs.cancel"])
+    await wire.close()
+  }
+
   @Test func aScriptInATextStaysText() async throws {
     let seen = Mutex<JSONValue?>(nil)
     let host = try TestHost(
@@ -558,6 +571,16 @@ private func isAnswer(_ line: Data) -> Bool {
     let wire = Wire(try TestHost().service)
     wire.channel.send(Data(repeating: 32, count: LineChannel.maxLine + 1))
     #expect(await wire.end.value == .rejected)
+  }
+
+  @Test(arguments: [nil, "open", "locked", "missing", "wrong"])
+  func healthSaysHowTheVolumeIs(_ state: String?) async throws {
+    let host = try TestHost()
+    host.mac.dataVolume.withLock { $0 = state.map(DataVolume.State.init(rawValue:)) }
+    let answer = try await Wire(host.service).call(
+      "system.health", .object(["schemaVersion": .integer(Int64(protocolVersion))]))
+    #expect(answer.object("result")["epoch"] != nil)
+    #expect(answer.object("result")["volume"]?.text == state)
   }
 
   @Test func anotherVersionEndsTheChannel() async throws {

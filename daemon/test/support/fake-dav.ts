@@ -6,6 +6,8 @@ import type { Answer, Asked, FixtureWeb } from './fixture-web.ts';
 export interface Kept {
   body: string;
   version: number;
+  /** The server names it and says nothing of what is in it, or says that it lies with somebody else. */
+  odd?: 'empty' | 'elsewhere';
 }
 export interface Collection {
   name: string;
@@ -20,6 +22,8 @@ export interface Collection {
   owner?: string;
   readOnly?: true;
   isPublic?: true;
+  /** It says who else sees it under a second name too, and nobody there. */
+  saysTwice?: true;
 }
 export interface DavAsked {
   host: string;
@@ -56,6 +60,11 @@ export class FakeDav {
   readonly refusals: { method: string; answer: Answer }[] = [];
   /** The next change is made, and its answer is lost on the way. */
   losesNext = false;
+  /** Waited for before each answer, and after what was asked for has been done. */
+  before: (one: DavAsked) => Promise<void> = () => Promise.resolve();
+  after: (one: DavAsked) => Promise<void> = () => Promise.resolve();
+  /** Said to the look that comes right after the next change, which is made. */
+  afterWrite: Answer | null = null;
   /** What the server works out itself, by the name of the entry: whole files with every one of a series in them. */
   readonly expanded = new Map<string, string>();
   readonly #front: Readonly<Record<'caldav' | 'carddav', string>>;
@@ -110,7 +119,7 @@ export class FakeDav {
     return this.asked.filter((a) => !['PROPFIND', 'REPORT', 'GET', 'OPTIONS'].includes(a.method));
   }
 
-  #answer(r: Asked): Answer {
+  async #answer(r: Asked): Promise<Answer> {
     const given = r.headers.authorization;
     const right = `Basic ${Buffer.from(`${this.user}:${this.password}`).toString('base64')}`;
     const path = decodeURIComponent(r.path);
@@ -119,6 +128,7 @@ export class FakeDav {
       signed: given !== undefined,
     };
     this.asked.push(one);
+    await this.before(one);
     const answer = ((): Answer => {
       if (/^\/\.well-known\//.test(path)) return { status: 301, headers: { location: '/' }, body: '' };
       if (given !== right)
@@ -128,10 +138,15 @@ export class FakeDav {
       return this.#said(r, path);
     })();
     one.status = answer.status ?? 200;
+    await this.after(one);
     const isWrite = r.method === 'PUT' || r.method === 'DELETE';
     if (this.losesNext && isWrite && one.status < 300) {
       this.losesNext = false;
       return { status: 200, body: ' '.repeat(200), stall: 'cut' };
+    }
+    if (this.afterWrite !== null && isWrite && one.status < 300) {
+      this.refuse('REPORT', this.afterWrite);
+      this.afterWrite = null;
     }
     return answer;
   }
@@ -203,6 +218,7 @@ export class FakeDav {
       ...(c.sharedWith === undefined && c.owner === undefined
         ? []
         : [`<CS:invite>${by}${users.join('')}</CS:invite>`]),
+      ...(c.saysTwice === true ? ['<O:invite xmlns:O="http://owncloud.org/ns"/>'] : []),
       ...(c.isPublic === true
         ? ['<CS:publish-url><href>https://p07-dav.icloud.com/public/1</href></CS:publish-url>']
         : []),
@@ -211,6 +227,8 @@ export class FakeDav {
   #report(c: Collection, path: string, body: string): Answer {
     const data = (name: string, f: Kept): string => {
       const field = c.kind === 'addressbook' ? 'A:address-data' : 'C:calendar-data';
+      if (f.odd === 'empty') return response(`${path}${encodeURIComponent(name)}`, '');
+      if (f.odd === 'elsewhere') return response(`https://elsewhere.example/${name}`, '');
       const text = /<c:expand /.test(body) ? (this.expanded.get(name) ?? f.body) : f.body;
       return response(
         `${path}${encodeURIComponent(name)}`,

@@ -206,6 +206,25 @@ test('limits: a bot has 40 skills of its own that are on, and not one more', asy
   await assert.rejects(x.stage('skill:bot/primary:s1', null), codeIs('invalid_argument'));
 });
 
+test('L95 rule 24: what the owner has said of a skill that ships holds for its next version, and of an import it ends', async (t) => {
+  const asleep = 'metadata:\n  xinu-enabled: "false"\n';
+  const now = { 'SKILL.md': skillText('clean', 'Newer.', 'Newer.', asleep) };
+  const x = await skillsStart(t, { shipped: { clean: now } });
+  // What the owner has read and signed is the version before.
+  const before = digestOfFiles({ 'SKILL.md': skillText('clean', 'Older.', 'Older.', asleep) });
+  const set = { digest: before, scripts: {}, bots: ['primary'], localSummary: 'Tidies my desk.' };
+  assert.deepEqual(await named(x), []);
+  await x.set('skill:builtin:clean', { ...set, enabled: true });
+  assert.deepEqual(await named(x), ['builtin:clean']);
+  assert.match(await x.library.index('primary', 'work'), /clean: Tidies my desk\./);
+  await x.set('skill:builtin:clean', { ...set, enabled: false });
+  assert.deepEqual(await named(x), []);
+
+  x.external('other', { 'SKILL.md': skillText('sweep') });
+  await x.set('skill:other:sweep', { ...set, enabled: true });
+  assert.deepEqual(await named(x), [], 'an import is on for the bytes alone that were signed');
+});
+
 test('precedence: an import never takes the name of one that ships, also when that one is off', async (t) => {
   const x = await skillsStart(t, {
     shipped: { clean: { 'SKILL.md': skillText('clean', 'Ours.', 'Ours.') } },

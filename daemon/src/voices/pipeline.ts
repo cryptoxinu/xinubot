@@ -12,6 +12,7 @@ import { repliedToRule } from '../policy/registries.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
+import { isAmong, namesHandle } from './addresses.ts';
 import { accountOf } from './editing.ts';
 import { byHandOf } from './card.ts';
 import { claimsOf, givenBy } from './claims.ts';
@@ -22,7 +23,7 @@ import { lintVersion } from './lint.ts';
 import { allWritten } from './ours.ts';
 import { type Chosen, type Placed, type Placing, areSame, chosenFor, withPeople } from './placing.ts';
 import { isBuilt, targetBuilder, threadSource } from './ports.ts';
-import { ownerWords, sameHandle } from './relations.ts';
+import { ownerWords } from './relations.ts';
 import { aboutStyle } from './remarks.ts';
 import { readAgain } from './thread-flags.ts';
 import type { Account, Attachment, Draft, DraftContext, Excerpt, Recipient, ThreadRef } from './types.ts';
@@ -75,6 +76,8 @@ export interface PipelineParts extends ComposeParts {
   contextOf: (runId: string) => SpaceContext;
   labels: (threadId: string) => Labels;
   choice: () => ModelChoice | null;
+  /** Where the messages that were read in this chat want their answers, when that is not who wrote them. */
+  answersSeen: (threadId: string) => Promise<ReadonlySet<string>>;
 }
 
 /** Makes a draft of what a bot wants said (rules 1 to 12). Nothing here can send it. */
@@ -119,7 +122,8 @@ export class Pipeline {
       };
     });
     const answersTo = thread === undefined ? [] : ((await builder.answersTo?.(thread)) ?? []);
-    this.#onlyTheOwner(answersTo, place.recipients, place.old, by);
+    const seen = await this.#p.answersSeen(by.threadId);
+    this.#onlyTheOwner({ answersTo, seen }, place.recipients, place.old, by);
     const handles = place.recipients.map((x) => x.handle);
     const ownLast = (await source?.ownLast(account, handles, thread)) ?? [];
     const labels = around(
@@ -224,18 +228,25 @@ export class Pipeline {
   }
   /**
    * A message can ask for its answers at an address of somebody else. A bot that has read it does not write there by
-   * itself: the owner names the address, or puts it on the card.
+   * itself, in an answer or in a new message: the owner names the address, or puts it on the card. `seen`: of what was
+   * read in this chat. Somebody whom the owner knows may have such an address, and a new message to them is none to that.
    */
-  #onlyTheOwner(answersTo: readonly string[], to: readonly Recipient[], old: Draft | null, by: Asker): void {
-    const there = to.find((p) => answersTo.some((h) => sameHandle(h, p.handle)));
-    if (there === undefined) return;
-    const { handle } = there;
-    if (old?.context.recipients.some((p) => sameHandle(p.handle, handle)) === true) return;
+  #onlyTheOwner(
+    { answersTo, seen }: { answersTo: readonly string[]; seen: ReadonlySet<string> },
+    to: readonly Recipient[],
+    old: Draft | null,
+    by: Asker,
+  ): void {
+    const there = to.filter(
+      (p) => isAmong(answersTo, p.handle) || (p.entity === undefined && isAmong(seen, p.handle)),
+    );
+    if (there.length === 0) return;
+    const before = (old?.context.recipients ?? []).map((p) => p.handle);
     const said = this.#p.store().readTx((r) => ownerWords(r, by.runId));
-    if (said.toLowerCase().includes(handle.toLowerCase())) return;
+    if (there.every((p) => isAmong(before, p.handle) || namesHandle(said, p.handle))) return;
     throw new XinuError(
       'invalid_argument',
-      'the message asks for answers at this address, which is not who wrote it. Draft to who wrote it: the card tells the owner, and only they can choose the other address',
+      'a message that was read here asks for answers at one of these addresses, which is not who wrote it. Draft to who wrote it: the card tells the owner, and only they can choose the other address',
       { field: 'recipients' },
     );
   }
@@ -297,6 +308,7 @@ export class Pipeline {
     const { labels } = w;
     const { drafts, styles, book } = this.#p;
     const target = q.target as unknown as Json;
+    const outside = labels.untrusted ? this.#fromOutside(t, place, q.wrote, by) : [];
     const base: DraftContext = {
       ...{ recipients: place.recipients, accountName: account.label, flags: [], notes: [] },
       ...byHandOf(account.kind, q.channel),
@@ -306,6 +318,7 @@ export class Pipeline {
       ...(place.same === null ? {} : { samePerson: place.same }),
       ...(q.block === null ? {} : { signature: q.block }),
       ...(q.answersTo.length === 0 ? {} : { answersTo: q.answersTo }),
+      ...(outside.length === 0 ? {} : { outside }),
       ...{ wrote: q.wrote, missing: w.missing, accepted: ownOf(w.voice).length, modelText: w.text },
       ...{ untouched: true, ask: q.ask, writtenFor: place.recipients.map((r) => r.handle) },
     };
@@ -350,7 +363,10 @@ export class Pipeline {
         ...{
           ...old,
           ...said,
-          context: { ...kept, step: by.stepId, wroteBefore: allWritten(old) },
+          context: {
+            ...{ ...kept, step: by.stepId, wroteBefore: allWritten(old) },
+            ...(old.context.mayHaveGone === true ? { mayHaveGone: true as const } : {}),
+          },
           rev: old.rev + 1,
         },
         ...{ editedAt: this.#p.clock.now(), accountId: account.id, channel: q.channel },
@@ -360,6 +376,28 @@ export class Pipeline {
       { text: w.text, labels },
     );
     return this.#made(t, d);
+  }
+
+  /**
+   * Those of the readers whom nobody but a text from outside has named: the owner knows nobody with that address and has
+   * not written it, and nobody is proved to have written from it in the thread that this answers.
+   */
+  #fromOutside(
+    r: Reader,
+    { recipients, old }: Placed & { old: Draft | null },
+    wrote: readonly string[],
+    by: Asker,
+  ): string[] {
+    const said = ownerWords(r, by.runId);
+    const before = (old?.context.recipients ?? []).map((p) => p.handle);
+    const strange = old?.context.outside ?? [];
+    return (
+      recipients
+        .filter((p) => p.entity === undefined && !isAmong(wrote, p.handle) && !namesHandle(said, p.handle))
+        .map((p) => p.handle)
+        // One that the owner has put on the card themself stays theirs.
+        .filter((h) => !isAmong(before, h) || isAmong(strange, h))
+    );
   }
 
   /** The flags that hang on the text and on what was in reach when it was written. */

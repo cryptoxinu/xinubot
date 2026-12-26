@@ -1,7 +1,7 @@
 import type { ApprovalBody, ApprovalDecision, GrantBody, SignedAuthority } from '@xinu/proto';
 import { actionDigest, canonicalJson, parseSignedBody } from '@xinu/proto/signing';
 import { actionContent } from '../engine/freeze.ts';
-import { epochOf, findRun, isActive, readAction } from '../engine/rows.ts';
+import { HEAD, epochOf, findRun, isActive, readAction } from '../engine/rows.ts';
 import type { Action, ActionStates } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
@@ -10,6 +10,7 @@ import type { Tx } from '../store/index.ts';
 import { offerOf } from './approvals.ts';
 import type { DecidedAction, DecisionPort } from '../gateway/ports.ts';
 import { checkSigned } from './keys.ts';
+import { bareSubject } from './readers.ts';
 import { assertNewNonce, checkMinted, putGrant } from './minting.ts';
 import type { StoredMandates } from './mandates/index.ts';
 import { exactTarget } from './steps.ts';
@@ -52,8 +53,8 @@ export class Decisions implements DecisionPort {
 
     const id = this.#o.newId('apr');
     t.prepare(
-      `INSERT INTO approvals (id, action_id, decision, device_id, body, key_id, signature, expires_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO approvals (id, action_id, decision, device_id, body, key_id, signature, expires_at, created_at, seq)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ${HEAD})`,
     ).run([
       ...[id, a.id, body.decision, d.deviceId, d.authority.body, d.authority.keyId, d.authority.signature],
       ...[body.expiresAt, now],
@@ -79,8 +80,8 @@ export class Decisions implements DecisionPort {
     const a = waiting(t, d.actionId);
     const id = this.#o.newId('apr');
     t.prepare(
-      `INSERT INTO approvals (id, action_id, decision, device_id, expires_at, created_at)
-       VALUES (?, ?, 'deny', ?, ?, ?)`,
+      `INSERT INTO approvals (id, action_id, decision, device_id, expires_at, created_at, seq)
+       VALUES (?, ?, 'deny', ?, ?, ?, ${HEAD})`,
     ).run([id, a.id, d.deviceId, a.expiresAt, now]);
     this.#o.states().refuse(t, a.id, 'denied', null);
     this.#settle(t, a, 'deny', d.deviceId, { approvalId: id });
@@ -141,7 +142,7 @@ export class Decisions implements DecisionPort {
 
   /** "Never": this bot does not do this to this subject again, or to this exact target when it has no subject. */
   #remember(t: Tx, a: Action, now: number): void {
-    const subject = a.facts.subject ?? exactTarget(a.target);
+    const subject = a.facts.subject === null ? exactTarget(a.target) : bareSubject(a.facts.subject);
     t.prepare(
       `INSERT INTO denials (id, tool, operation, subject, bot, reason, created_at) VALUES (?, ?, ?, ?, ?, 'never', ?)`,
     ).run([a.id, a.tool, a.operation, canonicalJson({ ...subject }), a.bot, now]);

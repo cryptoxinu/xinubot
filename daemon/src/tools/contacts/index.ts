@@ -62,19 +62,30 @@ export function contactsTool(p: ContactsParts): Tool {
     if (first !== undefined && got.length === 0 && before.length === 0) return notGiven(p, first, ctx);
     return ctx.commit((t) => {
       const shared: FromCard['shared'] = [];
+      const maybe = new Map<string, string[]>();
       const of = new Map<string, string>();
       const ids = before.map((x) => x.entityId);
-      for (const { account, value } of got)
+      for (const { account, value } of got) {
+        const from = { space: ctx.space, account: account.id };
+        people.refresh(t, from, value.known, value.all);
         for (const card of value.cards) {
-          const found = people.ofCard(t, { space: ctx.space, privateSources: [account.id] }, card);
+          const found = people.ofCard(t, from, card);
           shared.push(...found.shared);
+          const both = [found.person, ...found.maybe].flatMap((x) => x?.entityId ?? []);
+          ids.push(...both);
+          if (both.length > 1) maybe.set(both.join(), both);
           if (found.person === null) continue;
           ids.push(found.person.entityId);
           if (card.organisation !== undefined) of.set(found.person.entityId, card.organisation);
         }
+      }
       // Two of them may be one by now.
       const all = [...new Set(ids.flatMap((x) => people.get(t, { space: ctx.space }, x)?.entityId ?? []))];
       const shown = all.slice(0, limit).map((x) => inSpace(t, ctx, x));
+      // Those of whom the owner has said that they are two are no question any more.
+      const open = [...maybe.values()].flatMap((one) =>
+        one.flatMap((a, i) => one.slice(i + 1).flatMap((b) => (people.areApart(t, a, b) ? [] : [[a, b]]))),
+      );
       const incomplete = [
         ...unread.map((u) => whyNot(p, u.account, u.error)),
         ...got.flatMap(({ account, value }) => (value.all ? [] : [`${account.label} was not read whole`])),
@@ -83,6 +94,12 @@ export function contactsTool(p: ContactsParts): Tool {
         people: shown.map((x) => personFacts(x, of.get(x.entityId))),
         ...(all.length > shown.length ? { more: all.length - shown.length } : {}),
         ...(shared.length === 0 ? {} : { sharedAddresses: shared }),
+        ...(open.length === 0
+          ? {}
+          : {
+              maybeOne: open,
+              maybeOneNote: 'One card has addresses of these. contacts.same_person asks the owner',
+            }),
         ...(incomplete.length === 0 ? {} : { incomplete }),
         ...(accounts.length === 0
           ? { note: 'No address book is connected in this space, so only people known from before are here' }
@@ -140,7 +157,10 @@ export function contactsTool(p: ContactsParts): Tool {
   const questionFor = (r: Reader, ctx: ToolContext, a: string, b: string): string => {
     const lines = [a, b].map((x) => {
       const { name, handles } = inSpace(r, ctx, x);
-      return `${name}: ${handles.map(shownHandle).join(', ') || 'no address'}`;
+      const each = handles.map(
+        (h) => `${shownHandle(h)}${h.old === true ? ' (no longer in the address book)' : ''}`,
+      );
+      return `${name}: ${each.join(', ') || 'no address'}`;
     });
     const isTold = p.labels(ctx.threadId).untrusted;
     const from = isTold ? '\nThis comes up after a text from outside was read.' : '';
@@ -272,7 +292,10 @@ const own = (ctx: ToolContext): Labels => ({
 });
 const personFacts = (x: Person, organisation?: string): JsonObject => ({
   ...{ entityId: x.entityId, name: x.name },
-  handles: x.handles.map((h) => ({ kind: h.kind, value: shownHandle(h) })),
+  handles: x.handles.map((h) => ({
+    ...{ kind: h.kind, value: shownHandle(h) },
+    ...(h.old === true ? { note: 'no longer in the address book: ask the owner before it is used' } : {}),
+  })),
   ...(organisation === undefined ? {} : { organisation }),
   ...(x.audience === null ? {} : { audience: x.audience, audienceConfirmed: x.audienceConfirmed }),
 });

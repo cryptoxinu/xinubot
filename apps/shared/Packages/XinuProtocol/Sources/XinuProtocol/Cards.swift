@@ -253,9 +253,10 @@ public enum DraftFlag: OpenEnum {
   case otherDraft
   case rough
   case answersElsewhere
+  case fromOutside
   case unknown(String)
 
-  public static let known: [Self] = [.firstContact, .tainted, .unknownAudience, .crossSpace, .otherLanguage, .samePerson, .claimOpen, .youReplied, .threadMoved, .otherDraft, .rough, .answersElsewhere]
+  public static let known: [Self] = [.firstContact, .tainted, .unknownAudience, .crossSpace, .otherLanguage, .samePerson, .claimOpen, .youReplied, .threadMoved, .otherDraft, .rough, .answersElsewhere, .fromOutside]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -271,6 +272,7 @@ public enum DraftFlag: OpenEnum {
     case "other_draft": self = .otherDraft
     case "rough": self = .rough
     case "answers_elsewhere": self = .answersElsewhere
+    case "from_outside": self = .fromOutside
     default: self = .unknown(rawValue)
     }
   }
@@ -289,6 +291,7 @@ public enum DraftFlag: OpenEnum {
     case .otherDraft: "other_draft"
     case .rough: "rough"
     case .answersElsewhere: "answers_elsewhere"
+    case .fromOutside: "from_outside"
     case .unknown(let value): value
     }
   }
@@ -339,9 +342,11 @@ public enum NoGrant: OpenEnum {
   case samePerson
   case otherDraft
   case answersElsewhere
+  case fromOutside
+  case mayHaveGone
   case unknown(String)
 
-  public static let known: [Self] = [.lint, .exemplars, .language, .claim, .samePerson, .otherDraft, .answersElsewhere]
+  public static let known: [Self] = [.lint, .exemplars, .language, .claim, .samePerson, .otherDraft, .answersElsewhere, .fromOutside, .mayHaveGone]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -352,6 +357,8 @@ public enum NoGrant: OpenEnum {
     case "same_person": self = .samePerson
     case "other_draft": self = .otherDraft
     case "answers_elsewhere": self = .answersElsewhere
+    case "from_outside": self = .fromOutside
+    case "may_have_gone": self = .mayHaveGone
     default: self = .unknown(rawValue)
     }
   }
@@ -365,6 +372,8 @@ public enum NoGrant: OpenEnum {
     case .samePerson: "same_person"
     case .otherDraft: "other_draft"
     case .answersElsewhere: "answers_elsewhere"
+    case .fromOutside: "from_outside"
+    case .mayHaveGone: "may_have_gone"
     case .unknown(let value): value
     }
   }
@@ -461,6 +470,8 @@ public struct DraftCard: Codable, Sendable, Equatable {
   public var settles: Settles?
   public var canSend: CanSend?
   public var notSent: String?
+  public var mayHaveGone: String?
+  public var warnings: [String]?
   public var accountName: String?
   public var byHand: ByHand?
   public var noGrant: NoGrant?
@@ -469,7 +480,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
   public var samePerson: SamePerson?
   public var earlier: [EarlierCopy]
 
-  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, notSent: String? = nil, accountName: String? = nil, byHand: ByHand? = nil, noGrant: NoGrant? = nil, notes: [DraftNote]? = nil, audience: DraftAudience? = nil, samePerson: SamePerson? = nil, earlier: [EarlierCopy]) {
+  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, notSent: String? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil, accountName: String? = nil, byHand: ByHand? = nil, noGrant: NoGrant? = nil, notes: [DraftNote]? = nil, audience: DraftAudience? = nil, samePerson: SamePerson? = nil, earlier: [EarlierCopy]) {
     self.draftId = draftId
     self.rev = rev
     self.state = state
@@ -492,6 +503,8 @@ public struct DraftCard: Codable, Sendable, Equatable {
     self.settles = settles
     self.canSend = canSend
     self.notSent = notSent
+    self.mayHaveGone = mayHaveGone
+    self.warnings = warnings
     self.accountName = accountName
     self.byHand = byHand
     self.noGrant = noGrant

@@ -2,6 +2,7 @@ import { findRow } from '../../connections/rows.ts';
 import type { Account, Credentials } from '../../connections/types.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { ownerZone } from '../../engine/zone.ts';
+import { cardRef } from '../../memory/people-handles.ts';
 import { plain, wordsOf } from '../../voices/normalise.ts';
 import { AccountWork, type Under, type WorkParts, accountsOf, bindingIn } from '../shared/account-work.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
@@ -31,6 +32,8 @@ export interface Matches {
   cards: ContactCard[];
   /** False: the book was not read whole. */
   all: boolean;
+  /** Those cards of the whole book that an address was once taken from, by their refs. */
+  known: (refs: ReadonlySet<string>) => ReadonlyMap<string, ContactCard>;
 }
 export const configOf = (a: Pick<Account, 'config'>): ContactsConfig => a.config as unknown as ContactsConfig;
 
@@ -46,6 +49,8 @@ export class ContactsConnector {
   readonly #held = new Map<string, Held>();
   /** Who is in which group, for the permissions of the owner. */
   readonly groups: AddressGroups;
+  /** By the cards of a book that is held, so that none is worked out twice. */
+  readonly #refs = new WeakMap<ContactCard[], ReadonlyMap<string, ContactCard>>();
 
   constructor(p: ContactsParts) {
     [this.#p, this.#work] = [p, new AccountWork(p)];
@@ -67,10 +72,32 @@ export class ContactsConnector {
   async search(a: Account, query: string, limit: number, o: Under = {}): Promise<Matches> {
     const region = regionOf(this.#p.store().readTx(ownerZone));
     const isIt = matcher(query, region);
-    const first = await this.#book(a, FRESH_MS, o);
-    let found = first.cards.filter(isIt);
-    if (found.length === 0) found = (await this.#book(a, AGAIN_MS, o)).cards.filter(isIt);
-    return { cards: found.slice(0, limit).map((card) => this.#told(card, region)), all: first.all };
+    let book = await this.#book(a, FRESH_MS, o);
+    if (!book.cards.some(isIt)) book = await this.#book(a, AGAIN_MS, o);
+    const { cards, all } = book;
+    return {
+      ...{
+        cards: cards
+          .filter(isIt)
+          .slice(0, limit)
+          .map((x) => this.#told(x, region)),
+        all,
+      },
+      known: (refs) => {
+        const byRef = this.#byRef(a, cards);
+        return new Map(
+          [...refs].flatMap((ref) => {
+            const card = byRef.get(ref);
+            return card === undefined ? [] : [[ref, this.#told(card, region)] as const];
+          }),
+        );
+      },
+    };
+  }
+  #byRef(a: Account, cards: ContactCard[]): ReadonlyMap<string, ContactCard> {
+    const known = this.#refs.get(cards) ?? new Map(cards.map((x) => [cardRef(a.id, x.id), x]));
+    this.#refs.set(cards, known);
+    return known;
   }
 
   /** The book, not older than this. It is read once for all who ask at the same time in a row. */

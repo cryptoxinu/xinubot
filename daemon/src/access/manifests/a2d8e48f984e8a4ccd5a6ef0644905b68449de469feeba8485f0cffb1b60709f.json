@@ -272,6 +272,42 @@
       "lane": "L45c"
     },
     {
+      "rowId": "filejobs.start",
+      "kind": "operation",
+      "tool": "file_job",
+      "operation": "start",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L50a"
+    },
+    {
+      "rowId": "filejobs.status",
+      "kind": "operation",
+      "tool": "file_job",
+      "operation": "status",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L50a"
+    },
+    {
+      "rowId": "filejobs.cancel",
+      "kind": "operation",
+      "tool": "file_job",
+      "operation": "cancel",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L50a"
+    },
+    {
+      "rowId": "filejobs.save",
+      "kind": "operation",
+      "tool": "file_job",
+      "operation": "save",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L50a"
+    },
+    {
       "rowId": "files.write",
       "kind": "operation",
       "tool": "files_write",
@@ -456,7 +492,7 @@
       "kind": "operation",
       "tool": "calendar",
       "operation": "create",
-      "reach": "others",
+      "reach": "own",
       "effect": "by_call",
       "lane": "L21"
     },
@@ -465,7 +501,7 @@
       "kind": "operation",
       "tool": "calendar",
       "operation": "update",
-      "reach": "others",
+      "reach": "own",
       "effect": "by_call",
       "lane": "L21"
     },
@@ -474,7 +510,7 @@
       "kind": "operation",
       "tool": "calendar",
       "operation": "delete",
-      "reach": "others",
+      "reach": "own",
       "effect": "by_call",
       "lane": "L21"
     },
@@ -1015,8 +1051,16 @@
       "rule": "R-546"
     },
     {
+      "what": "docs",
+      "rule": "R-192"
+    },
+    {
       "what": "media",
       "rule": "R-319"
+    },
+    {
+      "what": "cred",
+      "rule": "R-619"
     },
     {
       "what": "connect",
@@ -1049,6 +1093,10 @@
     {
       "what": "house.scene",
       "rule": "R-477"
+    },
+    {
+      "what": "house.describe",
+      "rule": "R-468"
     },
     {
       "what": "browser.act",

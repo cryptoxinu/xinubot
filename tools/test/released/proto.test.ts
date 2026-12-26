@@ -182,14 +182,14 @@ test('released.since: what an app sends says since when, and the protocol goes u
   const route = (since?: number): Change => {
     const mark = since === undefined ? {} : { 'x-since': since };
     return ({ file }) =>
-      void (file('routes').routes['GET /features'] = {
+      void (file('routes').routes['GET /moods'] = {
         auth: 'device',
         mutation: false,
         response: { 'x-json': true },
         ...mark,
       });
   };
-  says(after(kept(1, 1, route())), /^new-without-since: GET \/features/);
+  says(after(kept(1, 1, route())), /^new-without-since: GET \/moods/);
   assert.deepEqual(after(kept(1, 2, route(2))), []);
 
   const value = (since?: number): Change => {

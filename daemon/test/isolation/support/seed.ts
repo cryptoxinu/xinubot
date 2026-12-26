@@ -30,6 +30,8 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   // Text is kept of what was said, and a file of what was added: each has a row.
   wiki_sources: { kind: 'said', blob: null },
   tasks: { state: 'done' },
+  // The scheduler would end one that is due and has no automation, whenever its next look comes.
+  occurrences: { state: 'done' },
   taught: { state: 'left' },
   cache: { ttl: 8e14 },
   accounts: { kind: 'mail' },
@@ -37,6 +39,8 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   kept_files: { state: 'undone', not_after: 8e15 },
   model_changes: { state: 'undone' },
   doc_edits: { state: 'undone', not_after: 8e15 },
+  // One that is still open would be ended at the start.
+  file_jobs: { state: 'done', ended_at: 8e15 },
   // A file that was handed over long ago.
   find_picks: { used_at: 1, is_no: 0 },
   // The ledger is made from them at the start, so they name something as every real one does.

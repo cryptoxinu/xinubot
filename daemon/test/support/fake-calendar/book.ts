@@ -1,3 +1,4 @@
+import type { JsonObject } from '@xinu/proto';
 import type { Person } from '../fake-auth/server.ts';
 
 // A calendar as a service holds it, with arithmetic of its own: nothing here comes from the code that it tests.
@@ -7,11 +8,15 @@ export interface When {
   at?: string;
   zone?: string;
   date?: string;
+  /** The very moment, where the clock alone does not say it. */
+  moment?: number;
 }
 export interface Guest {
   address: string;
   name?: string;
   answer: 'none' | 'accepted' | 'declined' | 'tentative';
+  /** A room or a thing, which is booked with the event. */
+  room?: true;
 }
 /** How often it comes again. `days`: 1 is Monday. */
 export interface Repeats {
@@ -41,10 +46,18 @@ export interface Entry {
   free: boolean;
   online: boolean;
   hidesGuests: boolean;
+  /** Files hang on it. */
+  files: boolean;
   /** What Google calls the kind of an event. */
   kind: string;
   /** The number that Microsoft was given with it. */
   key?: string;
+  /** When it was put in. */
+  created: number;
+  /** So many minutes before it the service reminds. Null: it does not. */
+  reminder?: number | null;
+  /** What the service says of it beside all this, in its own words. */
+  more?: JsonObject;
   /** Of one that was moved or taken out of a series: the series, and when it would have been. */
   of?: { series: string; was: number };
 }
@@ -70,6 +83,7 @@ const DAY = 24 * 60 * 60_000;
 const MOST = 1500;
 
 export const instantOf = (w: When, zone: string): number =>
+  w.moment ??
   (w.at === undefined
     ? Temporal.PlainDate.from(w.date ?? '').toZonedDateTime(zone)
     : Temporal.PlainDateTime.from(w.at).toZonedDateTime(w.zone ?? zone)
@@ -102,10 +116,11 @@ export class Book {
   page = 50;
   /** When others are busy, for those who let this person see it. */
   readonly others = new Map<string, { start: number; end: number }[]>();
+  readonly #now: () => number;
   #n = 0;
 
-  constructor(person: Person, zone: string) {
-    this.person = person;
+  constructor(person: Person, zone: string, now: () => number) {
+    [this.person, this.#now] = [person, now];
     this.calendar({ id: person.email, name: 'Personal', zone, usual: true });
   }
 
@@ -127,7 +142,16 @@ export class Book {
     const made: Entry = {
       ...{ id: `event${n}`, calendar: this.calendars[0]?.id ?? '', title: `Event ${n}` },
       ...{ place: '', notes: '', by: this.person.email, guests: [], version: 1, gone: false },
-      ...{ free: false, online: false, hidesGuests: false, kind: 'default', end: hourAfter(start), ...e },
+      ...{
+        free: false,
+        online: false,
+        hidesGuests: false,
+        files: false,
+        kind: 'default',
+        created: this.#now(),
+        end: hourAfter(start),
+        ...e,
+      },
     };
     this.entries.push(made);
     return made;

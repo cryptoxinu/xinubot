@@ -43,6 +43,7 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   // A place in what a service sends, and beside a notice how an event was before.
   cursors: ['position'],
   mandate_drafts: ['draft', 'source'],
+  file_jobs: ['args', 'checks', 'outputs', 'fault'],
   find_picks: ['request', 'words', 'candidates', 'picked'],
   audit_log: ['body', 'salt'],
   records: ['data'],

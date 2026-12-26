@@ -54,13 +54,13 @@ export const reminderRows: ReminderRows = {
     if (valueFor(f, row.value, found.data[f.name] ?? null) === undefined)
       wrong(`"${f.name}" cannot be “${valueWords(row.value)}”`, field);
   },
-  holds(r, bot, { row }: Condition, { outside } = { outside: false }) {
+  holds(r, bot, { row }: Condition) {
     const c = findCollection(r, row.space, row.tracker);
     const f = c === null ? undefined : fieldIn(c, row.field);
     if (c === null || f === undefined || !maySee(r, c, bot)) return null;
     const found = rowIn(r, c, row.key);
     if (found === null || found === 'several') return null;
-    if (found.origin === 'untrusted' && !outside) return null;
+    if (found.origin === 'untrusted') return null;
     // What a bot has only proposed is no fact yet.
     if (keepsDrafts(c) && !isApproved(found.data)) return false;
     const has = found.data[f.name];

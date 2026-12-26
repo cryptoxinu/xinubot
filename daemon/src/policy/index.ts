@@ -32,6 +32,7 @@ export {
   registerRepliedTo,
   registerServerTools,
   registerStoreAccess,
+  registerCalendarSubject,
   registerSubjectRule,
   registerTermLimit,
   setUnattendedGate,

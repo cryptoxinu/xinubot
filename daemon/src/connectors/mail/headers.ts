@@ -69,11 +69,13 @@ function quotedPrintable(data: string): Buffer {
 }
 
 /** One line as people read it: without signs that nobody sees, and never longer than a line is. */
-export const lineOf = (s: string, most: number): string =>
-  visible(s)
+export const lineOf = (s: string, most: number): string => {
+  const line = visible(s)
     .replaceAll(/[\p{Cc}\s]+/gu, ' ')
-    .trim()
-    .slice(0, most);
+    .trim();
+  // Counted in whole letters, as the contract does and as the name of a file goes out. Some need two places.
+  return [...line.slice(0, 2 * most)].slice(0, most).join('').trimEnd();
+};
 export const subjectOf = (raw: string): string => lineOf(decodedWords(raw), MOST_SUBJECT);
 export const nameOf = (raw: string): string | null => {
   const name = lineOf(decodedWords(raw), MOST_NAME);
@@ -232,8 +234,12 @@ export const HEAD_LINES = [
   ...(['List-Id', 'List-Unsubscribe', 'X-Autoreply', 'Authentication-Results'] as const),
 ] as const;
 
-/** What a mail program writes between two brackets, and nothing that could be read as more than that. */
-export const MESSAGE_ID = /<([^<>\s"\\\p{Cc}]{1,250})>/gu;
+/**
+ * What a mail program writes between two brackets, and nothing that could be read as more than that: plain letters alone,
+ * because each of them is one byte when it goes out again.
+ */
+export const MESSAGE_ID = /<([!#-;=?-[\]-~]{1,250})>/g;
+export const isMessageId = (id: string): boolean => /^[!#-;=?-[\]-~]{1,250}$/.test(id);
 export const idsIn = (lines: readonly HeaderLine[], name: string): string[] =>
   valuesOf(lines, name).flatMap((v) => [...v.matchAll(MESSAGE_ID)].map((m) => m[1] ?? ''));
 /** Of our own, beside the `Message-ID`, for a service that writes another one in its place. */

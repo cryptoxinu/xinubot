@@ -6,6 +6,7 @@ import type { AtWork } from '../support/engine-start.ts';
 import { policyStart } from '../support/policy-start.ts';
 import { NO_LABELS, typed } from '../support/temp-store.ts';
 import type { AddressFacts } from '../../src/policy/types.ts';
+import type { BlobStore } from '../../src/store/index.ts';
 import { jsonBlob } from '../../src/tools/stored.ts';
 import { StoredAddresses, differing, registerLinks } from '../../src/web/address-record.ts';
 
@@ -25,6 +26,10 @@ async function lab(t: TestContext) {
             .flatMap((b) => (b.type === 'text' ? b.text.split(' ') : []))
             .map((url) => ({ url, from })),
         );
+      registerLinks('letters', () => [], {
+        answersOf: ({ result }) =>
+          result.content.flatMap((b) => (b.type === 'text' ? b.text.split(' ') : [])),
+      });
       registerLinks('mcp:*', ({ tool, result }) =>
         result.content.flatMap((b) => (b.type === 'text' ? [{ url: b.text, from: tool }] : [])),
       );
@@ -33,9 +38,9 @@ async function lab(t: TestContext) {
   const store = () => p.f.store!;
   const blobs = () => p.f.host!.port('blobs');
   const record = () => new StoredAddresses({ store, blobs });
-  const read = (w: AtWork, tool: string, text: string): void => {
+  const read = (w: AtWork, tool: string, text: string, more: { full?: string } = {}): void => {
     const { id } = w.ctx.beginStep({ kind: 'tool', tool, operation: 'read' });
-    const result = { content: [{ type: 'text' as const, text }], isError: false };
+    const result = { content: [{ type: 'text' as const, text }], isError: false, ...more };
     const stored = { v: 1, callId: id, call: { name: tool, operation: 'read', args: {} } };
     const blob = jsonBlob(
       blobs(),
@@ -92,6 +97,62 @@ test('address_record.cases: where it was learned is said by code, the owner firs
   assert.equal(await from('https://example.org/a_(b)'), 'owner');
   assert.equal((await record().facts(thread, 'https://example.org/other')).ownerNamed, true);
   assert.equal((await record().facts(thread, 'https://made.example.net/up')).siteGiven, false);
+});
+
+test('address_record.answers: where the messages of a chat want their answers, and no address of a site', async (t) => {
+  const { p, record, read } = await lab(t);
+  const w = await p.atWork();
+  const other = await p.atWork();
+  read(w, 'letters', 'dana@post.example kim@post.example');
+  read(w, 'letters', 'dana@post.example');
+  read(w, 'page', 'https://one.example.com/');
+  const { threadId } = w.run;
+  assert.deepEqual([...(await record().answers(threadId))], ['dana@post.example', 'kim@post.example']);
+  assert.deepEqual([...(await record().addresses(threadId))], ['https://one.example.com/']);
+  assert.deepEqual([...(await record().answers(other.run.threadId))], []);
+});
+
+test('address_record.answers: what another bot of the same task has read counts, and each thread has a reset of its own', async (t) => {
+  const { p, record, read } = await lab(t);
+  const w = await p.atWork();
+  const under = { parent_id: w.run.id, root_id: w.run.rootId };
+  const [one, two] = [await p.atWork(under), await p.atWork(under)];
+  read(w, 'letters', 'dana@post.example');
+  read(one, 'letters', 'kim@post.example');
+  const of = async (a: AtWork): Promise<string[]> => [...(await record().answers(a.run.threadId))].toSorted();
+  // The one that gave the work, the one that has read it, and the one beside it.
+  for (const each of [w, one, two])
+    assert.deepEqual(await of(each), ['dana@post.example', 'kim@post.example']);
+  assert.deepEqual(await of(await p.atWork()), []);
+  await p.clock.advance(1);
+  p.f.store!.tx((tx) =>
+    tx
+      .prepare(
+        `INSERT INTO sessions (id, thread_id, session_no, reason, prefix_sha, prefix_blob, started_at, labels, created_at, from_seq)
+         VALUES ('ses_9', ?, 9, 'reset', '', '', ?, ?, 0, (SELECT max(seq) FROM events))`,
+      )
+      .run([w.run.threadId, p.clock.now(), JSON.stringify(NO_LABELS)]),
+  );
+  assert.deepEqual(await of(w), ['kim@post.example']);
+});
+
+test('address_record.answers: a long result counts whole, and one that cannot be read is not the same as none', async (t) => {
+  const { p, read } = await lab(t);
+  const w = await p.atWork();
+  const blobs = p.f.host!.port('blobs');
+  const whole = Buffer.from('dana@post.example kim@post.example ann@post.example');
+  const { sha256 } = p.f.store!.tx((tx) =>
+    blobs.putIn(tx, whole, { mediaType: 'text/plain', origin: 'untrusted', labels: NO_LABELS }),
+  );
+  // The model got its two ends.
+  read(w, 'letters', 'dana@post.example ann@post.example', { full: sha256 });
+  let isDown = true;
+  const down = { open: () => assert.fail('the disk does not answer') } as unknown as BlobStore;
+  const record = new StoredAddresses({ store: () => p.f.store!, blobs: () => (isDown ? down : blobs) });
+  const answers = () => record.answers(w.run.threadId);
+  await assert.rejects(answers(), /cannot be read now/);
+  isDown = false;
+  assert.deepEqual([...(await answers())], ['dana@post.example', 'kim@post.example', 'ann@post.example']);
 });
 
 test('address_record.cases: pasted text and a file are sources of their own', async (t) => {

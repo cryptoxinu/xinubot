@@ -45,12 +45,27 @@ enum GrantWords {
     case .recipients(let set):
       "to exactly \(set.handles.joined(separator: ", ")), from \(set.account)"
     case .errand(let errand): "for the errand \(errand.digest)"
+    case .calendar(let place):
+      "in the calendar “\(place.name)”, with \(place.account)\n\(seen(place))"
     case .people(let people):
       "to any of \(people.handles.joined(separator: ", ")), from \(people.account)"
     case .domain(let domain): "to anyone at \(domain.domain), from \(domain.account)"
     case .contactsGroup(let group):
       "to anyone in your contacts group “\(group.group)”, from \(group.account)"
     case .wroteFirst(let first): "to whoever wrote to you first, from \(first.account)"
+    }
+  }
+
+  /// For whom a permission for a calendar holds. It is signed for these and for nobody who comes to them later.
+  static func seen(_ place: CalendarSubject) -> String {
+    let names = place.readers.joined(separator: ", ")
+    return switch place.audience {
+    case .onlyOwner: "As long as nobody else can see it"
+    case .shared: "As long as nobody can see it but you and \(names)"
+    case .unknown:
+      names.isEmpty
+        ? "The service does not say who else can see it"
+        : "The service does not say who can see it beside \(names)"
     }
   }
 
@@ -83,6 +98,7 @@ enum GrantWords {
     case .packages: "Always for these packages"
     case .recipients, .people: "Always to these people"
     case .errand: "Always for this errand"
+    case .calendar(let place): "Always in “\(place.name)”"
     case .domain(let domain): "Always to anyone at \(domain.domain)"
     case .contactsGroup(let group): "Always to your group “\(group.group)”"
     case .wroteFirst: "Always to whoever wrote to you first"
@@ -168,7 +184,7 @@ enum GrantWords {
     case .firstContact: "To somebody nothing was ever sent to"
     case .severalPeople: "To more than one person at once"
     case .group: "To a group"
-    case .invitation: "To answer an invitation or change who is invited"
+    case .invitation: "To invite people, or to change an event with others in it"
     case .text: "As a text message"
     case .sameText: "The same text to many people"
     case .desktopCommit: "The step in an app that sends, deletes or confirms"
@@ -176,6 +192,7 @@ enum GrantWords {
     case .bulkMove: "To move many files at once"
     case .errand: "The last step of an errand on a site"
     case .newBot: "To make a new bot"
+    case .sharedCalendar: "In a calendar that others can see"
     }
   }
 

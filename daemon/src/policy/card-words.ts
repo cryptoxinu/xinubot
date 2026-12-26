@@ -26,6 +26,7 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   other_space: 'This looks into an account of another space.',
   device_gone: 'The device that began this was removed, so this asks.',
   unattended_cap: 'Nobody was there, so this asks.',
+  'calendar.many': 'Many changes of your calendar went without a question already, so this one asks.',
   ask_first: 'You chose "Ask first", so this asks whatever its mode is.',
   cli_cap: 'A command line had a word in this chat, so everything with an effect outside asks.',
   'mandate.sheet': 'The mandate of this work does not say that it may do this.',
@@ -183,7 +184,9 @@ export function wordsFor(
       // Never cut: what a rule makes an exception of can stand at its end.
       return said === null
         ? 'You gave a rule for this work that asks first.'
-        : `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`;
+        : 'sentence' in said
+          ? `For ${quoted(said.work)}: ${said.sentence}.`
+          : `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`;
     });
   const { subject } = a.facts;
   const isErrand = o.asked[0] === 'errand.site' && subject?.kind === 'site';

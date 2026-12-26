@@ -16,6 +16,7 @@ import type {
 import { canonicalJson } from '@xinu/proto/signing';
 import { systemClock } from '../../src/clock.ts';
 import { registerConnectGuard } from '../../src/connections/registry.ts';
+import { type MailSwitch, mailKey } from '../../src/policy/mail-items.ts';
 import { GOOGLE_CLIENT, MICROSOFT_CLIENT } from './connections-start.ts';
 import { PROFILES, startAuth } from './fake-auth/profiles.ts';
 import type { FakeAuth, Person } from './fake-auth/server.ts';
@@ -132,13 +133,32 @@ export async function signIn(
   const done = await phone.change('POST', `/accounts/${id}/oauth/finish`, back);
   assert.equal((done as unknown as SignInAnswer).status, 'connected', JSON.stringify(done));
 }
-/** The one tap that lets this mail account send and move, at the page of its provider. */
-export const allowMail = (
+/** The owner signs that mail may leave from this account, or that new mail in it may start work, or takes that back. */
+export async function switchMail(
+  { phone }: Pick<WholeDaemon, 'phone'>,
+  mail: string,
+  of: MailSwitch,
+  isOn = true,
+): Promise<void> {
+  const items = [{ kind: 'thing_setting', key: mailKey(mail, of), value: isOn ? true : null }];
+  const {
+    pendingId = '',
+    diffDigest = '',
+    policyVersion = 0,
+  } = await phone.change(...(['POST', '/policy/pending', { items }] as const));
+  const authority = phone.own({ kind: 'policy', pendingId, diffDigest, policyVersion });
+  await phone.change('POST', '/policy/confirm', { authority: { ...authority } });
+}
+/** All that lets this mail account send and move: the one tap at the page of its provider, and the owner's switch. */
+export async function allowMail(
   x: Pick<MailDaemon, 'd' | 'auth'>,
   provider: MailProvider,
   person: Person,
   mail: string,
-) => signIn(x.d, x.auth[provider], person, mail, { use: 'read_write' });
+): Promise<void> {
+  await signIn(x.d, x.auth[provider], person, mail, { use: 'read_write' });
+  await switchMail(x.d, mail, 'sends');
+}
 
 /** One tap on "Send": the phone prepares what stands in its editor, and signs what came back. */
 export async function tapSend(
@@ -176,8 +196,15 @@ export function sameInternet(web: FixtureWeb, folder: string): NodeJS.ProcessEnv
   const ca = join(folder, 'authority.pem');
   writeFileSync(ca, web.ca);
   const way = new URL(WAY);
+  const beside = [...web.net.names].flatMap(([name, found]) => {
+    const [address] = typeof found === 'function' ? found(1) : found;
+    return [...web.net.places].flatMap(([place, here]) => {
+      const [at, port] = place.split(':');
+      return at === address && port !== undefined ? [[name, at, Number(port), here]] : [];
+    });
+  });
   way.search = new URLSearchParams({
-    ...{ port: String(web.net.places.get(PUBLIC.a)), address: PUBLIC.a },
+    ...{ port: String(web.net.places.get(PUBLIC.a)), address: PUBLIC.a, beside: JSON.stringify(beside) },
   }).toString();
   return { NODE_OPTIONS: `--import ${way.href}`, NODE_EXTRA_CA_CERTS: ca };
 }

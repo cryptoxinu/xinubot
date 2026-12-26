@@ -10,14 +10,21 @@ import { textsOfKeep } from '../../../tools/src/released/words.ts';
 import { MAX_KEPT_BYTES, readKeep } from '../../../tools/src/released/xkeep.ts';
 import { scanPieces } from '../../../tools/src/secrets.ts';
 import { EMPTY, isLater } from './empty.ts';
+import { hitsIn } from './hits.ts';
 import { makeInstallation, openInstallation, unpacked } from './installation.ts';
 import { UNDONE, UNMADE, routesOf, saidWhileMade, typesOf } from './more.ts';
 import type { Letter, World } from './part.ts';
+import { sendsOldDraft } from './parts/mail.ts';
 import { tripOf } from './parts/tasks.ts';
 import { DONE, EVENTS, LATER, type Said, TYPED, UNASKED, pathsOf, whatIsSaid } from './said.ts';
 import { triesParts, triesTables } from './tries.ts';
 
 const ROOT = join(import.meta.dirname, '../../..');
+/**
+ * What `pnpm kept make` gave with the program as it was before a draft named its sender (ccf670a65). It is not made anew: nothing of
+ * today can make it. Its backup is left out, as it is large and no part that is tried here reads it.
+ */
+const BEFORE_MAIL = join(import.meta.dirname, 'before-mail.xkeep');
 
 /**
  * What a wrong build would do to an installation, one for each thing that has to stay. Each must be found, by the part
@@ -28,7 +35,8 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   { letter: 'b', part: 'bots', does: "UPDATE threads SET bot = 'primary' WHERE bot = 'travel'" },
   // What was given to a bot has to stay known (R-567), and of which release it was.
   { letter: 'b', part: 'bots', does: "DELETE FROM shipped_parts WHERE bot = 'travel'" },
-  { letter: 'b', part: 'bots', does: "UPDATE shipped_parts SET version = '0.0.0'" },
+  // An older number is put right by the next update. With one that is newer than all the bots would never get anything.
+  { letter: 'b', part: 'bots', does: "UPDATE shipped_parts SET version = '99999.0.0'" },
   {
     letter: 'b',
     part: 'trackers',
@@ -45,12 +53,19 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   { letter: 'b', part: 'vault', does: 'DELETE FROM vault_kept' },
   { letter: 'e', part: 'sends', does: "UPDATE actions SET state = 'superseded' WHERE state = 'proposed'" },
   { letter: 'e', part: 'automations', does: "UPDATE automations SET holds = '[]' WHERE slug = 'tide'" },
+  // The one that is paused, which nothing but its row tells of.
   {
     letter: 'e',
     part: 'reminders',
-    does: "UPDATE automations SET enabled = 0 WHERE slug = (SELECT max(slug) FROM automations WHERE slug LIKE 'r-%')",
+    does: "UPDATE automations SET enabled = 0 WHERE slug LIKE 'r-%' AND holds LIKE '%\"owner\"%'",
   },
+  { letter: 'e', part: 'reminders', does: "UPDATE automations SET holds = '[]' WHERE slug LIKE 'r-%'" },
   { letter: 'e', part: 'mail', does: "UPDATE cards SET state = 'superseded' WHERE kind = 'draft'" },
+  {
+    letter: 'e',
+    part: 'mail',
+    does: "UPDATE actions SET state = 'expired', state_reason = NULL WHERE state = 'approved'",
+  },
   { letter: 'e', part: 'mail', does: 'DELETE FROM style_events' },
   { letter: 'e', part: 'mail', does: 'DELETE FROM contacts_sent' },
   { letter: 'e', part: 'mail', does: 'UPDATE entities SET audience = NULL, audience_confirmed = 0' },
@@ -61,6 +76,13 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
     does: 'UPDATE find_picks SET picked = NULL, picked_at = NULL, used_at = NULL WHERE used_at IS NOT NULL',
   },
   { letter: 'e', part: 'found', does: 'DELETE FROM find_picks WHERE picked_at IS NULL' },
+  // One job is done, and one was cut off.
+  {
+    letter: 'e',
+    part: 'file jobs',
+    does: `UPDATE file_jobs SET outputs = '{"files":[],"notes":[]}' WHERE state = 'done'`,
+  },
+  { letter: 'e', part: 'file jobs', does: 'DELETE FROM file_jobs WHERE ended_at IS NULL' },
   { letter: 'e', part: 'schedule', does: 'UPDATE system_jobs SET next_due_at = next_due_at + 172800000' },
 ];
 
@@ -91,6 +113,17 @@ test('kept: every release is opened by the build of today, and works there as it
       const faults = [...(await triesParts(opened, known)), ...(await triesTables(one, opened))];
       assert.deepEqual(faults, []);
     });
+
+  await t.test(
+    'kept.older_mail: an installation from before a draft named its sender is whole, and sends',
+    async (one) => {
+      const opened = await openInstallation(one, readFileSync(BEFORE_MAIL));
+      assert.deepEqual(Object.keys(opened.found['mail'] ?? {}).sort(), ['account', 'card', 'gone']);
+      assert.deepEqual(await triesParts(opened, { only: ['mail'] }), []);
+      await sendsOldDraft(opened.w, opened.found['mail'] as unknown as { account: string; card: string });
+      assert.deepEqual(await triesTables(one, opened), []);
+    },
+  );
 
   await t.test('kept.every_table: a part fills it, or there is a reason', (one) => {
     const db = new DatabaseSync(unpacked(one, today).database);
@@ -155,9 +188,13 @@ test('kept: every release is opened by the build of today, and works there as it
     assert.ok(today.length <= MAX_KEPT_BYTES, size);
   });
 
-  await t.test('kept.public: nothing private or secret is in it, and nothing that nobody can read', () => {
-    assert.deepEqual(scanKeep('kept', today, { file: 'kept' }), []);
+  await t.test('kept.public: nothing private or secret is in it, and nothing that nobody can read', (one) => {
     const texts = textsOfKeep(today) ?? assert.fail('it is not whole');
+    const db = new DatabaseSync(unpacked(one, today).database);
+    const hits = hitsIn(texts, db);
+    db.close();
+    assert.deepEqual(hits, []);
+    assert.deepEqual(scanKeep('kept', today, { file: 'kept' }), []);
     assert.deepEqual(
       scanPieces(texts.map(({ path, text }) => ({ content: text, at: { file: path }, lines: false }))),
       [],

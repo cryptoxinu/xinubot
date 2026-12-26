@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Credentials } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Book, BookGroup, ContactCard, ContactsBackend, GroupBook } from '../contacts/types.ts';
-import { type DavClient, isOfKind, seenBy, textOfProp } from './client.ts';
+import { type DavClient, isOfKind, readersOf, textOfProp } from './client.ts';
 import { type Component, componentsIn, lineOf, linesOf, textIn, textsIn } from './lines.ts';
 import { type Said, childIn, childrenIn, propfind, question, xmlText } from './xml.ts';
 
@@ -112,8 +112,8 @@ export class DavContacts implements ContactsBackend {
       })) {
         if (!isOfKind(said, 'addressbook')) continue;
         const url = this.#client.at(c, said.href, home);
-        const seen = seenBy(said, principal, url.href);
-        const isKnown = seen === 'own' || (seen === 'unknown' && SHARES_NONE.test(url.hostname));
+        const { audience } = readersOf(said, principal, url.href);
+        const isKnown = audience === 'own' || (audience === 'unknown' && SHARES_NONE.test(url.hostname));
         out.set(url.pathname, { said, url, ownersAlone: isKnown && mayWrite(said) });
       }
     return [...out.values()];
@@ -136,8 +136,8 @@ export class DavContacts implements ContactsBackend {
       if (text === '') continue;
       try {
         out.entries.push(...entriesIn(text, this.#client.at(c, x.href, url.href).pathname));
-      } catch (e) {
-        if (!(e instanceof XinuError)) throw e;
+      } catch {
+        // Whatever is wrong with one entry, it hides no other.
         out.all = false;
       }
     }

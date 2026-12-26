@@ -67,7 +67,11 @@ export function answerGoogle(book: Book, q: Question): Answer {
   if (more !== '') {
     const from = Date.parse(query.get('timeMin') ?? '');
     const ahead = book.instances(e, idOf).filter((x) => !x.gone && x.endsAt > from);
-    return json({ items: ahead.slice(0, Number(query.get('maxResults'))).map((x) => ({ id: x.id })) });
+    return paged(
+      book,
+      query,
+      ahead.map((x) => eventOf(book, cal, x)),
+    );
   }
   if (method === 'GET') return json(eventOf(book, cal, e));
   if (q.ifMatch !== undefined && q.ifMatch !== etag(e)) return no(412, 'conditionNotMet');
@@ -90,10 +94,18 @@ function paged(book: Book, query: URLSearchParams, all: JsonObject[]): Answer {
   const at = Number(query.get('pageToken') ?? 0);
   const size = Math.min(book.page, Number(query.get('maxResults') ?? 250));
   const next = at + size;
-  return json({
+  const said: JsonObject = {
     items: all.slice(at, next),
     ...(next < all.length ? { nextPageToken: String(next) } : { nextSyncToken: 'later' }),
-  });
+  };
+  // Whoever names fields gets these alone, and not even the token of the next page beside them.
+  const named = query
+    .get('fields')
+    ?.replaceAll(/\([^)]*\)/g, '')
+    .split(',');
+  return json(
+    Object.fromEntries(Object.entries(said).filter(([k]) => named === undefined || named.includes(k))),
+  );
 }
 function list(book: Book, cal: Cal, query: URLSearchParams): Answer {
   // Without this, a series comes as one event, and its order cannot be asked for.
@@ -137,6 +149,7 @@ function eventOf(book: Book, cal: Cal, e: Shown): JsonObject {
     ...{ start: time(e.start, e.startsAt), end: time(e.end, e.endsAt), eventType: e.kind },
     ...(e.free ? { transparency: 'transparent' } : {}),
     ...(e.online ? { conferenceData: { conferenceId: 'abc' } } : {}),
+    ...(e.files ? { attachments: [{ title: 'plan.pdf', fileUrl: 'https://drive.example/plan' }] } : {}),
     ...(hidden ? { guestsCanSeeOtherGuests: false } : {}),
     ...(e.of !== undefined && e.repeats === undefined ? { recurringEventId: e.of.series } : {}),
     ...(e.repeats === undefined ? {} : { recurrence: e.repeats.said as string[] }),
@@ -147,8 +160,10 @@ function eventOf(book: Book, cal: Cal, e: Shown): JsonObject {
             ...{ email: g.address, responseStatus: ANSWERS[g.answer] },
             ...(g.name === undefined ? {} : { displayName: g.name }),
             ...(g.address === book.person.email ? { self: true } : {}),
+            ...(g.room === true ? { resource: true } : {}),
           })),
         }),
+    ...e.more,
   };
 }
 
@@ -158,8 +173,11 @@ function whenIn(v: unknown): When | null {
   if (typeof o['date'] === 'string' && (o['dateTime'] ?? null) === null) return { date: o['date'] };
   const [at, zone] = [o['dateTime'], o['timeZone']];
   if (typeof at !== 'string' || (o['date'] ?? null) !== null) return null;
-  if (typeof zone !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(at)) return null;
-  return { at: at.slice(0, 16), zone };
+  if (typeof zone !== 'string') return null;
+  const [, wall, offset] = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}):\d{2}([+-]\d{2}:\d{2})?$/.exec(at) ?? [];
+  if (wall === undefined) return null;
+  // With an offset it is that very moment, also in the hour that comes twice.
+  return { at: wall, zone, ...(offset === undefined ? {} : { moment: Date.parse(at) }) };
 }
 function repeatsIn(lines: unknown): Repeats | null {
   const rule = (lines as string[]).find((l) => l.startsWith('RRULE:'));
@@ -183,9 +201,10 @@ function repeatsIn(lines: unknown): Repeats | null {
   };
 }
 const guestsIn = (v: unknown): Guest[] =>
-  (v as { email: string; responseStatus?: string; displayName?: string }[]).map((g) => ({
+  (v as { email: string; responseStatus?: string; displayName?: string; resource?: true }[]).map((g) => ({
     address: g.email,
     ...(g.displayName === undefined ? {} : { name: g.displayName }),
+    ...(g.resource === true ? { room: true as const } : {}),
     answer: (Object.entries(ANSWERS).find(([, s]) => s === g.responseStatus)?.[0] ??
       'none') as Guest['answer'],
   }));

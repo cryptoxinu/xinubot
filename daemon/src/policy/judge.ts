@@ -222,6 +222,7 @@ function mayBeGranted(c: Case): boolean {
     case 'packages':
     case 'recipients':
     case 'errand':
+    case 'calendar':
       return true;
     case 'contact':
       return c.where.kind === 'apple_messages';

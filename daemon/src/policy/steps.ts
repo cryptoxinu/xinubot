@@ -5,6 +5,7 @@ import { attendedTime, isSetBack } from '../engine/periods.ts';
 import { automationWork } from '../engine/registry.ts';
 import { type Reader, atReset, findRun, readRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
+import { isOfFew, isWithinDay } from './calendar-limits.ts';
 import type { Case } from './case.ts';
 import { sinkOf } from './disclosure.ts';
 import { isHeldToAsk } from './access.ts';
@@ -13,6 +14,7 @@ import { type AccessAnswer, isNewSinceSigned, leavesOwner, startsByItself } from
 import { hardBlock } from './hard-blocks.ts';
 import { findMandate, inForce } from './mandates/rows.ts';
 import { neededFacts, unattendedGate } from './registries.ts';
+import { bareSubject } from './readers.ts';
 import { isLocalOnly, mcpServer, names, settingOf, toolsOf } from './settings.ts';
 import type { Decision } from './types.ts';
 import { refusalFor } from './untold.ts';
@@ -46,7 +48,7 @@ export function blockOf(c: Case, o: { dataRoot: string; signed: boolean }): Fire
 /** Step 2: an action that the owner refused for good. */
 function refusalOf(c: Case): Fired | null {
   const { a, t } = c;
-  const mine = new Set([...c.subjects, exactTarget(a.target)].map((s) => canonicalJson(s as JsonObject)));
+  const mine = new Set([...c.subjects.map(bareSubject), exactTarget(a.target)].map((s) => canonicalJson(s)));
   const id = refusalFor(t, { tool: a.tool, operation: a.operation, bot: a.run.bot }, mine);
   return id === null ? null : fired(2, `denial.${id}`);
 }
@@ -135,9 +137,9 @@ export function doubtOf(r: Reader, run: Run): Doubt | null {
          WHERE m.role = 'owner' AND ifnull(d.kind, 'cli') = 'cli' AND (m.run_id = ?1 OR (m.thread_id = ?2
            AND m.n > ${atReset('?2')}))
            -- What a device wrote that was never the owner's is in no run that begins after they have said so.
-           AND ifnull(d.disowned_at >= ?3, 1) LIMIT 1`,
+           AND ifnull(d.out_run >= (SELECT rowid FROM runs WHERE id = ?1), 1) LIMIT 1`,
       )
-      .get([at.id, at.threadId, at.createdAt]);
+      .get([at.id, at.threadId]);
     if (row !== undefined) return 'cli_cap';
   }
   return inQuestion(r, run.id) ? 'device_cap' : null;
@@ -201,6 +203,8 @@ export function startOf(
   const free = freeRule(c);
   if (free !== null) return { answer: 'allow', rules: [fired(5, free)] };
   if (c.isLeftBehind) return { answer: 'ask', rules: [fired(5, sharedRule(c) ?? 'device_gone')] };
+  if (access?.goes !== 'show' && (access !== null || run.mode === 'run_everything') && !isWithinDay(c))
+    return { answer: 'ask', rules: [fired(5, MANY)] };
   if (access !== null) return byAccess(c, access);
   if (run.mode === 'run_everything') {
     if (isHeldToAsk(c.t, run)) return { answer: 'ask', rules: [fired(5, sharedRule(c) ?? 'ask_first')] };
@@ -209,8 +213,11 @@ export function startOf(
       return { answer: 'allow', rules: [fired(5, 'mode.run_everything')] };
     return { answer: 'ask', rules: [fired(5, sharedRule(c) ?? 'unattended_cap')] };
   }
-  return { answer: 'ask', rules: [fired(5, sharedRule(c) ?? 'mode.ask')] };
+  const isOver = run.attended && !isOfFew(c);
+  return { answer: 'ask', rules: [fired(5, sharedRule(c) ?? (isOver ? MANY : 'mode.ask'))] };
 }
+/** So many changes of the owner's calendar went without a question that this one asks (R-608). */
+const MANY = 'calendar.many';
 
 /** What the owner chose with full access, attended or not (R-163). */
 function byAccess({ a }: Case, access: AccessAnswer): { answer: 'allow' | 'ask'; rules: Fired[] } {

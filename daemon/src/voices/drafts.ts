@@ -149,6 +149,18 @@ export class StoredDrafts implements Drafts {
     const d = draftOf(row);
     return isBlank(d) ? null : d;
   }
+  /** That a send is of. */
+  ofAction(r: Reader, actionId: string): Draft | null {
+    return this.#one(r, 'action_id = ?', actionId);
+  }
+  /** All that can still be changed or sent. */
+  alive(r: Reader): Draft[] {
+    return r
+      .prepare("SELECT * FROM drafts WHERE state IN ('open', 'prepared') ORDER BY id")
+      .all([])
+      .map(draftOf)
+      .filter((d) => !isBlank(d) && ['open', 'prepared'].includes(this.stateOf(r, d)));
+  }
   /** Those of one conversation, or to one person where there is none. */
   others(r: Reader, d: Draft): Draft[] {
     const { conversation, recipients } = d.context;

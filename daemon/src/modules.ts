@@ -10,7 +10,9 @@ import { macModule } from './desk/module.ts';
 import { documentsModule } from './documents/module.ts';
 import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
+import { fileJobsModule } from './file-jobs/module.ts';
 import { waysIn } from './gateway/link.ts';
+import { featuresModule } from './features/module.ts';
 import { findModule } from './find/module.ts';
 import { type Address, PORT } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
@@ -19,6 +21,7 @@ import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import { captureModule } from './capture/module.ts';
 import { cloudFilesModule } from './connections/files/module.ts';
 import { connectionsModule } from './connections/module.ts';
+import { credentialsModule } from './credentials/module.ts';
 import type { ModuleEntry } from './host.ts';
 import { ledgerModule } from './ledger/module.ts';
 import { calendarModule } from './connectors/calendar/module.ts';
@@ -46,6 +49,7 @@ import { codexPlanModule } from './runtime/codex-plan/index.ts';
 import { schedulerModule } from './scheduler/module.ts';
 import { silenceModule } from './scheduler/silence-module.ts';
 import { triggersModule } from './scheduler/triggers/module.ts';
+import { shippedModule } from './shipped/module.ts';
 import { skillsModule } from './skills/module.ts';
 import { type DataDir, dataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
@@ -137,6 +141,8 @@ export const modules = (o: {
     { module: skillsModule({ folder: o.dir.root }) },
     // Workbooks and documents (L45). A daemon that waits reads none: it has no purge, which has to find what was read.
     ...(o.waits === undefined ? [{ module: documentsModule({ folder: o.dir.root }) }] : []),
+    // Whole PDFs, with a second reader that checks each result (L50a). It works with the readers and writers above.
+    ...(o.waits === undefined ? [{ module: fileJobsModule({ folder: o.dir.root }) }] : []),
     // Pictures (L48): what is in one is read, and a model gets a copy of it. Not in a daemon that waits, for the same reason.
     ...(o.waits === undefined ? [{ module: picturesModule({ folder: o.dir.root, ...FOUND }) }] : []),
     // The rows of the owner's trackers, and the lists that fill them (L24).
@@ -152,7 +158,10 @@ export const modules = (o: {
     { module: webModule({ folder: o.dir.root, ...o.web }) },
     // A real Chrome for what plain requests cannot do (L17). It starts at the first use and rests after two minutes. A daemon
     // that waits works on a copy, and leaves the sites where the owner is signed in alone.
-    ...(o.waits === undefined ? [{ module: browserModule({ folder: o.dir.root, ...o.browser }) }] : []),
+    // Beside it, the hands that type a login of the owner's into the page it belongs to (L18a).
+    ...(o.waits === undefined
+      ? [{ module: browserModule({ folder: o.dir.root, ...o.browser }) }, { module: credentialsModule() }]
+      : []),
     // Drafts in the owner's voice (L13a). They need memory and the purge, and a daemon that waits has neither.
     ...(o.waits === undefined ? [{ module: voicesModule() }] : []),
     // What the owner sends of them (L13b). Each connector below brings its own way out.
@@ -247,6 +256,12 @@ export const modules = (o: {
       }),
       whenPaused: true,
     },
+    // What a new version brings to the bots that are there (L95b), once the update says that the version stays.
+    ...(o.waits === undefined ? [{ module: shippedModule(), whenPaused: true as const }] : []),
+    // The switches of the parts that are on trial (L95b).
+    ...(o.waits === undefined
+      ? [{ module: featuresModule({ root: o.dir.root }), whenPaused: true as const }]
+      : []),
     {
       module: gatewayModule({
         // The link looks for its socket in the data folder itself, also while the rest works on a copy of it.
