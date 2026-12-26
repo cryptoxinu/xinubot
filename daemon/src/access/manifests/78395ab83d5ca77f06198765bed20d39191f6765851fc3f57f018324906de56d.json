@@ -1,0 +1,927 @@
+{
+  "id": 1,
+  "on": [
+    {
+      "rowId": "talk.ask",
+      "kind": "operation",
+      "tool": "ask_owner",
+      "operation": "ask",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L07"
+    },
+    {
+      "rowId": "talk.card_model",
+      "kind": "operation",
+      "tool": "send_card",
+      "operation": "model",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L40"
+    },
+    {
+      "rowId": "talk.card_text",
+      "kind": "operation",
+      "tool": "send_card",
+      "operation": "text",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L07"
+    },
+    {
+      "rowId": "talk.card_file",
+      "kind": "operation",
+      "tool": "send_card",
+      "operation": "file",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L07"
+    },
+    {
+      "rowId": "talk.card_progress",
+      "kind": "operation",
+      "tool": "send_card",
+      "operation": "progress",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L07"
+    },
+    {
+      "rowId": "talk.card_table",
+      "kind": "operation",
+      "tool": "send_card",
+      "operation": "table",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L07"
+    },
+    {
+      "rowId": "talk.card_digest",
+      "kind": "operation",
+      "tool": "send_card",
+      "operation": "digest",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L07"
+    },
+    {
+      "rowId": "talk.view",
+      "kind": "operation",
+      "tool": "send_card",
+      "operation": "view",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L90a"
+    },
+    {
+      "rowId": "talk.view_page",
+      "kind": "operation",
+      "tool": "send_card",
+      "operation": "page",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L90a"
+    },
+    {
+      "rowId": "talk.view_change",
+      "kind": "operation",
+      "tool": "send_card",
+      "operation": "change",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L90a"
+    },
+    {
+      "rowId": "talk.view_help",
+      "kind": "operation",
+      "tool": "send_card",
+      "operation": "help",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L90a"
+    },
+    {
+      "rowId": "talk.draft",
+      "kind": "operation",
+      "tool": "draft_message",
+      "operation": "draft",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L13a"
+    },
+    {
+      "rowId": "tools.search",
+      "kind": "operation",
+      "tool": "tool_search",
+      "operation": "search",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L05"
+    },
+    {
+      "rowId": "tools.call",
+      "kind": "operation",
+      "tool": "tool_call",
+      "operation": "call",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L05"
+    },
+    {
+      "rowId": "files.read",
+      "kind": "operation",
+      "tool": "files",
+      "operation": "read",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L07"
+    },
+    {
+      "rowId": "files.list",
+      "kind": "operation",
+      "tool": "files",
+      "operation": "list",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L07"
+    },
+    {
+      "rowId": "files.search",
+      "kind": "operation",
+      "tool": "files",
+      "operation": "search",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L07"
+    },
+    {
+      "rowId": "docs.read",
+      "kind": "operation",
+      "tool": "doc",
+      "operation": "read",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L45a"
+    },
+    {
+      "rowId": "sheets.describe",
+      "kind": "operation",
+      "tool": "sheet",
+      "operation": "describe",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L45a"
+    },
+    {
+      "rowId": "sheets.sample",
+      "kind": "operation",
+      "tool": "sheet",
+      "operation": "sample",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L45a"
+    },
+    {
+      "rowId": "sheets.query",
+      "kind": "operation",
+      "tool": "sheet",
+      "operation": "query",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L45a"
+    },
+    {
+      "rowId": "sheets.find",
+      "kind": "operation",
+      "tool": "sheet",
+      "operation": "find",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L45a"
+    },
+    {
+      "rowId": "docs.edit",
+      "kind": "operation",
+      "tool": "doc",
+      "operation": "edit",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L45b"
+    },
+    {
+      "rowId": "docs.create",
+      "kind": "operation",
+      "tool": "doc",
+      "operation": "create",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L45b"
+    },
+    {
+      "rowId": "docs.pdf",
+      "kind": "operation",
+      "tool": "doc",
+      "operation": "pdf",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L45b"
+    },
+    {
+      "rowId": "sheets.edit",
+      "kind": "operation",
+      "tool": "sheet",
+      "operation": "edit",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L45b"
+    },
+    {
+      "rowId": "sheets.create",
+      "kind": "operation",
+      "tool": "sheet",
+      "operation": "create",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L45b"
+    },
+    {
+      "rowId": "sheets.undo",
+      "kind": "operation",
+      "tool": "sheet",
+      "operation": "undo",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L45b"
+    },
+    {
+      "rowId": "files.write",
+      "kind": "operation",
+      "tool": "files_write",
+      "operation": "write",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L07"
+    },
+    {
+      "rowId": "files.edit",
+      "kind": "operation",
+      "tool": "files_write",
+      "operation": "edit",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L07"
+    },
+    {
+      "rowId": "files.move",
+      "kind": "operation",
+      "tool": "files_write",
+      "operation": "move",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L07"
+    },
+    {
+      "rowId": "files.trash",
+      "kind": "operation",
+      "tool": "files_write",
+      "operation": "trash",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L07"
+    },
+    {
+      "rowId": "shell.run",
+      "kind": "operation",
+      "tool": "shell",
+      "operation": "run",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L07"
+    },
+    {
+      "rowId": "web.search",
+      "kind": "operation",
+      "tool": "web_search",
+      "operation": "search",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L16"
+    },
+    {
+      "rowId": "web.x_search",
+      "kind": "operation",
+      "tool": "web_search",
+      "operation": "x_search",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L16"
+    },
+    {
+      "rowId": "web.fetch",
+      "kind": "operation",
+      "tool": "web_fetch",
+      "operation": "fetch",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L16"
+    },
+    {
+      "rowId": "browse.open",
+      "kind": "operation",
+      "tool": "browser",
+      "operation": "open",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L17"
+    },
+    {
+      "rowId": "browse.read",
+      "kind": "operation",
+      "tool": "browser",
+      "operation": "snapshot",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L17"
+    },
+    {
+      "rowId": "browse.picture",
+      "kind": "operation",
+      "tool": "browser",
+      "operation": "screenshot",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L17"
+    },
+    {
+      "rowId": "browse.save",
+      "kind": "operation",
+      "tool": "browser",
+      "operation": "download",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L17"
+    },
+    {
+      "rowId": "browse.close",
+      "kind": "operation",
+      "tool": "browser",
+      "operation": "close",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L17"
+    },
+    {
+      "rowId": "weather.forecast",
+      "kind": "operation",
+      "tool": "weather",
+      "operation": "forecast",
+      "reach": "own",
+      "effect": "read",
+      "lane": "W36"
+    },
+    {
+      "rowId": "places.find",
+      "kind": "operation",
+      "tool": "places",
+      "operation": "find",
+      "reach": "own",
+      "effect": "read",
+      "lane": "W36"
+    },
+    {
+      "rowId": "mail.search",
+      "kind": "operation",
+      "tool": "mail",
+      "operation": "search",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L20a"
+    },
+    {
+      "rowId": "mail.read",
+      "kind": "operation",
+      "tool": "mail",
+      "operation": "read",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L20a"
+    },
+    {
+      "rowId": "mail.thread",
+      "kind": "operation",
+      "tool": "mail",
+      "operation": "thread",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L20a"
+    },
+    {
+      "rowId": "skills.load",
+      "kind": "operation",
+      "tool": "skill",
+      "operation": "load",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L12"
+    },
+    {
+      "rowId": "skills.teach",
+      "kind": "operation",
+      "tool": "skill",
+      "operation": "teach",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L89a"
+    },
+    {
+      "rowId": "skills.list",
+      "kind": "operation",
+      "tool": "skill_admin",
+      "operation": "list",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L12"
+    },
+    {
+      "rowId": "skills.show",
+      "kind": "operation",
+      "tool": "skill_admin",
+      "operation": "show",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L12"
+    },
+    {
+      "rowId": "bots.read",
+      "kind": "operation",
+      "tool": "bot_admin",
+      "operation": "read",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L11"
+    },
+    {
+      "rowId": "bots.propose",
+      "kind": "operation",
+      "tool": "bot_admin",
+      "operation": "propose_edit",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L11"
+    },
+    {
+      "rowId": "bots.export",
+      "kind": "operation",
+      "tool": "bot_admin",
+      "operation": "export",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L11"
+    },
+    {
+      "rowId": "memory.search",
+      "kind": "operation",
+      "tool": "memory",
+      "operation": "search",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L12"
+    },
+    {
+      "rowId": "memory.save",
+      "kind": "operation",
+      "tool": "memory",
+      "operation": "save",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L12"
+    },
+    {
+      "rowId": "memory.forget",
+      "kind": "operation",
+      "tool": "memory",
+      "operation": "forget_request",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L12"
+    },
+    {
+      "rowId": "memory.chats",
+      "kind": "operation",
+      "tool": "session_search",
+      "operation": "search",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L12"
+    },
+    {
+      "rowId": "memory.chat",
+      "kind": "operation",
+      "tool": "session_search",
+      "operation": "around",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L12"
+    },
+    {
+      "rowId": "vault.catch",
+      "kind": "operation",
+      "tool": "vault_catch",
+      "operation": "catch",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L80b"
+    },
+    {
+      "rowId": "connections.state",
+      "kind": "operation",
+      "tool": "connections",
+      "operation": "state",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L36d"
+    },
+    {
+      "rowId": "connections.offer",
+      "kind": "operation",
+      "tool": "connections",
+      "operation": "offer",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L36d"
+    },
+    {
+      "rowId": "bots.ask",
+      "kind": "operation",
+      "tool": "consult_bot",
+      "operation": "consult",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L14"
+    },
+    {
+      "rowId": "work.spawn",
+      "kind": "operation",
+      "tool": "spawn_task",
+      "operation": "spawn",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L14"
+    },
+    {
+      "rowId": "work.check",
+      "kind": "operation",
+      "tool": "spawn_task",
+      "operation": "check",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L14"
+    },
+    {
+      "rowId": "work.message",
+      "kind": "operation",
+      "tool": "spawn_task",
+      "operation": "message",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L14"
+    },
+    {
+      "rowId": "work.stop",
+      "kind": "operation",
+      "tool": "spawn_task",
+      "operation": "stop",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L14"
+    },
+    {
+      "rowId": "tasks.list",
+      "kind": "operation",
+      "tool": "task",
+      "operation": "list",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L14"
+    },
+    {
+      "rowId": "tasks.create",
+      "kind": "operation",
+      "tool": "task",
+      "operation": "create",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L14"
+    },
+    {
+      "rowId": "tasks.update",
+      "kind": "operation",
+      "tool": "task",
+      "operation": "update",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L14"
+    },
+    {
+      "rowId": "tasks.hand_on",
+      "kind": "operation",
+      "tool": "task",
+      "operation": "handoff",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L14"
+    },
+    {
+      "rowId": "trackers.list",
+      "kind": "operation",
+      "tool": "tracker",
+      "operation": "list",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L24"
+    },
+    {
+      "rowId": "trackers.query",
+      "kind": "operation",
+      "tool": "tracker",
+      "operation": "query",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L24"
+    },
+    {
+      "rowId": "trackers.upsert",
+      "kind": "operation",
+      "tool": "tracker",
+      "operation": "upsert",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L24"
+    },
+    {
+      "rowId": "trackers.remove",
+      "kind": "operation",
+      "tool": "tracker",
+      "operation": "remove",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L24"
+    },
+    {
+      "rowId": "trackers.define",
+      "kind": "operation",
+      "tool": "tracker",
+      "operation": "define",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L24"
+    },
+    {
+      "rowId": "trackers.fill",
+      "kind": "operation",
+      "tool": "tracker",
+      "operation": "fill",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L24"
+    },
+    {
+      "rowId": "house.find",
+      "kind": "operation",
+      "tool": "house",
+      "operation": "find",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L92a"
+    },
+    {
+      "rowId": "house.read",
+      "kind": "operation",
+      "tool": "house",
+      "operation": "read",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L92a"
+    },
+    {
+      "rowId": "house.explain",
+      "kind": "operation",
+      "tool": "house",
+      "operation": "explain",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L92a"
+    },
+    {
+      "rowId": "house.name",
+      "kind": "operation",
+      "tool": "house",
+      "operation": "name",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L92a"
+    },
+    {
+      "rowId": "house.room",
+      "kind": "operation",
+      "tool": "house",
+      "operation": "room",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L92a"
+    },
+    {
+      "rowId": "house.group",
+      "kind": "operation",
+      "tool": "house",
+      "operation": "group",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L92a"
+    },
+    {
+      "rowId": "house.runs",
+      "kind": "operation",
+      "tool": "house",
+      "operation": "runs",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L92a"
+    },
+    {
+      "rowId": "house.save",
+      "kind": "operation",
+      "tool": "house",
+      "operation": "save",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L92a"
+    },
+    {
+      "rowId": "schedule.list",
+      "kind": "operation",
+      "tool": "schedule",
+      "operation": "list",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L19a"
+    },
+    {
+      "rowId": "schedule.guide",
+      "kind": "operation",
+      "tool": "schedule",
+      "operation": "guide",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L19a"
+    },
+    {
+      "rowId": "schedule.try",
+      "kind": "operation",
+      "tool": "schedule",
+      "operation": "test_gate",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L19a"
+    },
+    {
+      "rowId": "schedule.remind",
+      "kind": "operation",
+      "tool": "schedule",
+      "operation": "remind",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L19a"
+    },
+    {
+      "rowId": "schedule.stop",
+      "kind": "operation",
+      "tool": "schedule",
+      "operation": "disable",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L19a"
+    },
+    {
+      "rowId": "schedule.start",
+      "kind": "operation",
+      "tool": "schedule",
+      "operation": "run_now",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L19a"
+    },
+    {
+      "rowId": "mandate.see",
+      "kind": "operation",
+      "tool": "mandate",
+      "operation": "status",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L42c"
+    },
+    {
+      "rowId": "mandate.propose",
+      "kind": "operation",
+      "tool": "mandate",
+      "operation": "propose",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L42c"
+    }
+  ],
+  "never": [
+    {
+      "what": "money",
+      "rule": "R-154"
+    },
+    {
+      "what": "vault",
+      "rule": "R-195"
+    },
+    {
+      "what": "backup",
+      "rule": "R-546"
+    },
+    {
+      "what": "connect",
+      "rule": "R-154"
+    },
+    {
+      "what": "mcp:*.*",
+      "rule": "R-539"
+    },
+    {
+      "what": "delete_for_good",
+      "rule": "R-154"
+    },
+    {
+      "what": "starts_itself",
+      "rule": "R-535"
+    },
+    {
+      "what": "other_space",
+      "rule": "R-154"
+    },
+    {
+      "what": "house_guarded",
+      "rule": "R-477"
+    },
+    {
+      "what": "house.act",
+      "rule": "R-477"
+    },
+    {
+      "what": "house.scene",
+      "rule": "R-477"
+    },
+    {
+      "what": "browser.act",
+      "rule": "R-540"
+    },
+    {
+      "what": "sign_in.sign_in",
+      "rule": "R-154"
+    },
+    {
+      "what": "outside_text",
+      "rule": "R-163"
+    },
+    {
+      "what": "earlier_copy",
+      "rule": "R-154"
+    },
+    {
+      "what": "failed_check",
+      "rule": "R-154"
+    },
+    {
+      "what": "authority",
+      "rule": "R-154"
+    },
+    {
+      "what": "bot_admin.create",
+      "rule": "R-154"
+    },
+    {
+      "what": "schedule.create",
+      "rule": "R-154"
+    },
+    {
+      "what": "schedule.update",
+      "rule": "R-154"
+    },
+    {
+      "what": "schedule.enable",
+      "rule": "R-154"
+    },
+    {
+      "what": "command_line",
+      "rule": "R-264"
+    },
+    {
+      "what": "always_ask",
+      "rule": "R-154"
+    }
+  ]
+}

@@ -13,7 +13,7 @@ import type { Trace } from '../../src/tasks/task.ts';
 export type Fails = Record<Exclude<Trace, 'golden'>, RegExp>;
 
 /** Plays a task with the trace that does the job and with each wrong one, every one in a world of its own. */
-export function provesChecker(id: string, fails: Fails, o: { skip?: boolean } = {}): void {
+export function provesChecker(id: string, fails: Fails, o: { skip?: boolean | string } = {}): void {
   test(
     `tasks.${id.toLowerCase()}: the golden trace passes, and the checker fails each of the wrong ones`,
     o,

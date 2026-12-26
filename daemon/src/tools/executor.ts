@@ -451,10 +451,13 @@ export class Executor implements ToolExecutor {
             level: outside ? ('submitted' as const) : ('read_back' as const),
             ...{ ref: { stepId: at.stepId }, at: clock.now() },
           };
-        // A read that fails has changed nothing. Of anything else only a proof says that.
-        if (ready.effect === 'read') ran = { ...ran, applied: false };
+        // A read that fails has changed nothing, unless what it carries may have arrived. Of anything else only a proof
+        // says that.
+        if (ready.effect === 'read' && ran.unclear !== true) ran = { ...ran, applied: false };
         if (ran.applied === false) throw new EffectNotApplied();
-        throw new XinuError(ran.code ?? 'tool_failed', 'it ended in an error');
+        const { because } = ran;
+        const details = because === undefined ? undefined : { because };
+        throw new XinuError(ran.code ?? 'tool_failed', 'it ended in an error', details);
       });
       return told(a, ran, this.#standing(a));
     } catch (e) {

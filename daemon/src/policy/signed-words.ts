@@ -19,6 +19,7 @@ const RIGHT = /^([\w-]+)\.(.+)$/;
 const SKILL = /^skill:(?:bot\/([^:]+)|([^:]+)):(.+)$/;
 const ENTRY = /^([^/]+)\/(.+)$/;
 const PAUSED = /^connection\.(acc_[0-9A-Z]{26})\.paused$/;
+const OF_BROWSER = /^browser\.(account|site|control_site)\.(.+)$/;
 
 const capital = (s: string): string => s.slice(0, 1).toUpperCase() + s.slice(1);
 /** The names that stand in a value, each marked, on one line. */
@@ -80,6 +81,8 @@ function ofThing(r: Reader, key: string, value: Json): string[] | null {
     return value === null ? [`Nothing that was signed of ${quote(key)} counts any more.`] : null;
   const account = PAUSED.exec(key)?.[1];
   if (account !== undefined) return value === false ? ofResumed(r, account) : null;
+  const [, part, of] = OF_BROWSER.exec(key) ?? [];
+  if (part !== undefined && of !== undefined) return ofBrowser(r, part, of, value);
   const [, bot, shared, skill] = SKILL.exec(key) ?? [];
   if (skill !== undefined) return ofSkill({ skill, bot, source: shared ?? '' }, value);
   const [, who, space, tool] = TOOL.exec(key) ?? [];
@@ -94,6 +97,40 @@ function ofResumed(r: Reader, id: string): string[] | null {
   if (row === undefined) return null;
   const name = `The account ${quote(String(row['label']))} in ${capital(String(row['space']))}`;
   return [`${name} is no longer paused. Your bots may use it again, and what waited for it goes on.`];
+}
+
+/** What the owner sets for the browser. Its own module has checked the value before. */
+function ofBrowser(r: Reader, part: string, of: string, value: Json): string[] | null {
+  if (part === 'account') return ofLogin(r, of, value);
+  const site = quote(of);
+  if (part === 'control_site')
+    return value === true
+      ? [`No bot may open ${site}, nor anything below that name.`]
+      : [`${site} is no longer closed to your bots by your own word.`];
+  if (value === null) return [`What you had set for the site ${site} no longer counts.`];
+  const { alwaysAsk, allow, ads } = fields(value);
+  const free = listed(allow);
+  const lines = [
+    ...(alwaysAsk === true ? [`Bots ask each time before they press something on ${site}.`] : []),
+    ...(alwaysAsk !== true && free !== ''
+      ? [`On ${site} bots press these without asking you: ${free}.`]
+      : []),
+    ...(ads === true ? [`While ${site} is open, the browser loads ads and trackers too.`] : []),
+  ];
+  return lines.length > 0 ? lines : [`Nothing of your own is set for the site ${site}.`];
+}
+
+/** Who may use the owner's login at a site. A list counts in every run, also in one that nobody began by hand. */
+function ofLogin(r: Reader, id: string, value: Json): string[] | null {
+  const row = r.prepare('SELECT label FROM accounts WHERE id = ?').get([id]);
+  if (row === undefined) return null;
+  const login = `your login at ${quote(String(row['label']))}`;
+  if (value === null)
+    return [`Only a bot to which you named the site may use ${login}, and only in what you begin yourself.`];
+  const bots = listed(value);
+  return bots === ''
+    ? [`No bot may use ${login}.`]
+    : [`These bots may use ${login}, also in runs that begin by themselves: ${bots}.`];
 }
 
 function ofTool(who: string, space: string, tool: string, value: Json): string {

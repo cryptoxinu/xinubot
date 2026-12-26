@@ -3,7 +3,7 @@ import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../../src/errors.ts';
 import { NO_PRICE, PriceBook } from '../../src/models/prices.ts';
 import type { ModelControl } from '../../src/models/types.ts';
-import type { Host } from '../../src/host.ts';
+import type { DaemonModule, Host } from '../../src/host.ts';
 import { webModule } from '../../src/web/module.ts';
 import { type CoreTools, coreTools, said } from './core-tools.ts';
 import type { Engine } from '../../src/engine/engine.ts';
@@ -30,7 +30,14 @@ export interface WebLab extends CoreTools {
 export const SPACE = 'work';
 
 /** The real tools on the real module `web`, on an internet of the test. */
-export async function webLab(t: TestContext, o: { wire?: (h: Host) => void } = {}): Promise<WebLab> {
+export async function webLab(
+  t: TestContext,
+  o: {
+    wire?: (h: Host) => void;
+    /** More modules on the same internet. */
+    more?: (root: string, web: FixtureWeb) => DaemonModule[];
+  } = {},
+): Promise<WebLab> {
   const web = await startFixtureWeb(t);
   const keys = new Map<string, string>();
   const native = new Set<string>();
@@ -55,7 +62,7 @@ export async function webLab(t: TestContext, o: { wire?: (h: Host) => void } = {
       } as unknown as ModelControl);
       o.wire?.(h);
     },
-    more: (root) => [webModule({ folder: root, net: web.net, ca: web.ca })],
+    more: (root) => [webModule({ folder: root, net: web.net, ca: web.ca }), ...(o.more?.(root, web) ?? [])],
   })) as WebLab;
   Object.assign(x, { web, search: new FakeSearch(web), keys });
   x.list = (name, more = {}) => {

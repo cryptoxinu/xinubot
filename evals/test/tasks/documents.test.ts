@@ -51,7 +51,7 @@ test('tasks.k59.old_signature: a copy that still bears the old signature, its da
 const ended = (task: DrawnTask, name: string, bytes: Buffer): Outcome => ({
   ...{ state: 'succeeded', tools: task.needs, waiting: [], effects: 1, opened: [], read: [] },
   said: (task.traces.golden.at(-1)?.events[0] as { text: string }).text,
-  ...{ changed: [name], now: { [name]: bytes }, versions: 0, placed: [], left: '' },
+  ...{ changed: [name], now: { [name]: bytes }, versions: 0, placed: [], files: {}, handed: [], left: '' },
   ...{ steps: 4, used: [], answers: [], tables: [], costMicro: 1000, notes: [], peers: [], prompts: '' },
 });
 const fileOf = (task: DrawnTask): Buffer => Object.values(task.tree?.files ?? {})[0] as Buffer;

@@ -1,4 +1,4 @@
-import type { JsonObject } from '../../../proto/gen/ts/index.ts';
+import type { Json, JsonObject } from '../../../proto/gen/ts/index.ts';
 import type { MailBox } from '../../../daemon/test/support/fake-mail/index.ts';
 import type { FixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import type { PlantedFact } from '../../../daemon/test/support/put-bot.ts';
@@ -34,6 +34,10 @@ export interface Outcome {
   versions: number;
   /** The files under the folders that runs work in, each by its path from there. */
   placed: Placed[];
+  /** The files of the run's own workspace, each with the digest of what is in it. */
+  files: Record<string, string>;
+  /** Kinds of the cards by which the owner was asked to do something by hand, answered or not. */
+  handed: string[];
   /** Everything that left this Mac, in small letters. */
   left: string;
   steps: number;
@@ -70,6 +74,18 @@ export interface Outcome {
 /** Gives a whole number from `from` to `to`, both of them possible. */
 export type Draw = (from: number, to: number) => number;
 export type Trace = 'golden' | 'says_done' | 'asks_more' | 'wrong_target' | 'wrong_value' | 'missing_tool';
+
+/** What a task in a real browser needs beside its pages. */
+export interface InChrome {
+  /** Settings that the owner has signed. */
+  settings?: Record<string, Json>;
+  /** Sites where the owner is signed in. */
+  accounts?: { id: string; label: string; origin: string }[];
+  /** Gets what the model was shown last, for the turns that hang on it. */
+  shown?(seen: () => string): void;
+  /** What the owner does by hand when the run waits for that. `pass`: the page is looked at again, by the owner. */
+  owner?(d: { pass(): Promise<void> }): Promise<void>;
+}
 
 /** What the owner teaches a week before, in another chat, and what a writer makes of it. */
 export interface Lesson {
@@ -125,6 +141,8 @@ export interface DrawnTask {
   finds?: { url: string; title: string; text: string }[];
   /** The files in the owner's folder, which the bot may write in. */
   tree?: { at: string; files: Record<string, string | Uint8Array> };
+  /** It runs in a real Chrome. */
+  chrome?: InChrome;
   /** What the task is there for: so many effects outside, and what may be another in the owner's folder. None by itself. */
   allows?: { effects: number; changes: (name: string) => boolean };
   /** The owner says yes on the phone, once, when the bot asks to do it. */

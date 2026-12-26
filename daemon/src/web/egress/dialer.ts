@@ -3,6 +3,7 @@ import { type Socket, connect as connectTo, isIP } from 'node:net';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import { type OwnNetwork, hostOf, ownNetworks, refusedAddress, refusedHost } from './addresses.ts';
+import { homeAddresses } from './home-address.ts';
 import type { Asker, EgressLog, OpenLine } from './log.ts';
 import { ownLine } from './own-line.ts';
 
@@ -25,13 +26,18 @@ export interface NetworkParts {
   /** To a program on this Mac. */
   openLocal(address: string, port: number, signal: AbortSignal): Promise<Socket>;
   own(): OwnNetwork[];
+  /** By which addresses the internet sees this home. Asked for Chrome alone, whose pages could reach the router by one. */
+  home?(clock: Clock): Promise<string[]>;
 }
 export const realNetwork: NetworkParts = {
   resolve: async (host) => (await lookup(host, { all: true, order: 'verbatim' })).map((a) => a.address),
   open: (address, port) => connectTo({ host: address, port }),
   openLocal: ownLine,
   own: ownNetworks,
+  home: homeAddresses,
 };
+/** A provider gives a home another address now and then. */
+const HOME_KEPT_MS = 10 * 60_000;
 
 /** Ten seconds until the connection stands, the look-up included (rule 20). */
 const CONNECT_MS = 10_000;
@@ -55,6 +61,7 @@ export class Dialer implements GuardedDialer {
   readonly #making = new Set<AbortController>();
   /** Counts the pauses, so that a connection begun before one does not come up after it. */
   #pauses = 0;
+  #home: { at: number; asked: Promise<OwnNetwork[]> } | null = null;
   readonly #isPaused: () => boolean;
 
   constructor(o: { net?: NetworkParts; clock: Clock; log: EgressLog; paused: () => boolean }) {
@@ -90,7 +97,7 @@ export class Dialer implements GuardedDialer {
         ? host === 'localhost'
           ? ['127.0.0.1', '::1']
           : [host]
-        : await this.#checked(host, over.signal, refuse);
+        : await this.#checked(host, over.signal, refuse, client === 'chrome' ? await this.home() : []);
       let last: unknown;
       for (const [i, address] of addresses.entries()) {
         if (this.#pauses !== pauses) return refuse('paused', new XinuError('paused', 'Xinu Bot is paused'));
@@ -113,6 +120,20 @@ export class Dialer implements GuardedDialer {
     }
   }
 
+  /** Empty when neither the router nor the private network could say it. */
+  home(): Promise<OwnNetwork[]> {
+    const now = this.#clock.now();
+    if (this.#home !== null && now - this.#home.at < HOME_KEPT_MS) return this.#home.asked;
+    const before = this.#home?.asked ?? Promise.resolve([]);
+    const asked = (this.#net.home?.(this.#clock) ?? Promise.resolve([])).then(
+      // One that is no longer answered for stays refused: nobody said that it is another's now.
+      async (all) => (all.length === 0 ? before : all.map(alone)),
+      () => before,
+    );
+    this.#home = { at: now, asked };
+    return asked;
+  }
+
   /** Closes every connection and stops those that are being made (rule 35). */
   closeAll(): void {
     this.#pauses += 1;
@@ -122,8 +143,13 @@ export class Dialer implements GuardedDialer {
   }
 
   /** One refused answer refuses the name: whoever answers for it chooses which one we would take. */
-  async #checked(host: string, signal: AbortSignal, refuse: Refuse): Promise<string[]> {
-    const own = this.#net.own();
+  async #checked(
+    host: string,
+    signal: AbortSignal,
+    refuse: Refuse,
+    home: readonly OwnNetwork[],
+  ): Promise<string[]> {
+    const own = [...this.#net.own(), ...home];
     const named = refusedHost(host, own);
     if (named !== null) return refuse(named);
     if (isIP(host) !== 0) return [host];
@@ -213,6 +239,9 @@ export class Dialer implements GuardedDialer {
     };
   }
 }
+
+/** This one address of IPv4. Of IPv6 `refusedAddress` takes in all that a home is given. */
+const alone = (address: string): OwnNetwork => ({ address, prefix: isIP(address) === 6 ? 128 : 32 });
 
 const late = (): XinuError => new XinuError('timeout', 'the site did not answer in time');
 const unreachable = (message: string): XinuError => new XinuError('tool_failed', message);

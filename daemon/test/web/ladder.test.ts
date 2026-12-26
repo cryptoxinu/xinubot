@@ -5,6 +5,7 @@ import { registerAccountTool } from '../../src/web/accounts.ts';
 import type { Searches } from '../../src/web/history.ts';
 import type { Rung } from '../../src/web/types.ts';
 import { refusedWith } from '../support/core-tools.ts';
+import { type EngineTest, atWork } from '../support/engine-start.ts';
 import { hit, post } from '../support/fake-search.ts';
 import { accountId } from '../support/policy-start.ts';
 import { SPACE, type WebLab, account, webLab } from '../support/web-lab.ts';
@@ -130,17 +131,19 @@ test('ladder.tries: two a rung and five for the providers, also over repeated ca
   assert.deepEqual(hits(), [2, 2, 1]);
   assert.equal(why(third, 'exa'), 'no tries left');
 
-  await x.p.crash();
+  // The same run goes on after the restart.
+  const { id } = w.run;
+  w = await atWork(x.p as unknown as EngineTest, () => x.p.crash());
+  assert.equal(w.run.id, id);
   x.limits();
-  w = await x.p.atWork({ thread: w.run.threadId });
   const row = x.p.read((r) =>
     r.prepare('SELECT count(*) AS n FROM audit_log WHERE kind = ?').get(['search']),
   );
   assert.equal(row?.['n'], 5);
   // The sixth is for a browser alone.
   const { asked } = browser(x);
-  await x.ask(w, 'other words here');
-  assert.equal(asked.length, 1);
+  await x.ask(w, '2026 best tents');
+  assert.deepEqual([hits(), asked], [[2, 2, 1], ['2026 best tents']]);
 });
 
 test('ladder.tries: the sixth goes to a browser, and there is no seventh', async (t) => {
@@ -231,4 +234,32 @@ test('local_only.web: a space that stays on this Mac searches nowhere, and the b
   x.p.item('thing_setting', `local_only.${SPACE}`, false);
   const other = await x.p.atWork();
   assert.equal((await x.ask(other, 'tents'))['answeredBy'], 'tavily');
+});
+
+test('ladder.account: what an account found is private, kept for nobody, and another run asks for itself', async (t) => {
+  const x = await webLab(t);
+  const [v, w] = [await x.p.atWork(), await x.p.atWork()];
+  const asked: string[] = [];
+  const both = Promise.withResolvers<undefined>();
+  x.p.port('ladder').register({
+    ...{ n: 6, name: 'a site', offers: () => true, accountFor: () => 'acc_1' },
+    attempt: async (q, leaving) => {
+      leaving();
+      asked.push(q.runId);
+      if (asked.length === 1) await both.promise;
+      return [{ title: 'Tent', url: hit(1).url, snippet: '', provider: 'a site', rank: 1 }];
+    },
+  });
+  const ask = (r: typeof w) => x.call(r, 'web_search', { op: 'search', query: 'the tent' });
+  const first = ask(w);
+  const second = ask(v);
+  await new Promise(setImmediate);
+  both.resolve(undefined);
+  for (const r of [await first, await second]) {
+    assert.deepEqual([r.labels?.untrusted, r.labels?.private], [true, true]);
+    assert.deepEqual(r.labels?.privateSources, ['account:acc_1']);
+  }
+  assert.deepEqual(new Set(asked), new Set([v.run.id, w.run.id]));
+  await ask(w);
+  assert.equal(asked.length, 3);
 });

@@ -43,6 +43,7 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   device_cap:
     'A device that you have not called yours had a word in this chat, so what goes outside or is kept for later asks.',
   'grant.limit': 'A grant fits, but its limit is reached.',
+  'errand.site': 'You did not name this site, so this asks once before anything is looked up there.',
   'tight.untrusted': 'This run has read something from outside that you did not write.',
   'tight.typed': 'This is more text than a bot may write to a site that you did not name.',
   'tight.disclosure': 'This could tell others something private.',
@@ -148,7 +149,13 @@ const sizeOf = (text: string): string => {
 export function wordsFor(
   r: Reader,
   a: Action,
-  o: { text: string | null; asked: readonly string[]; sources: ReturnType<LabelStore['read']>['sources'] },
+  o: {
+    text: string | null;
+    asked: readonly string[];
+    sources: ReturnType<LabelStore['read']>['sources'];
+    /** As the owner calls it. */
+    botName: string;
+  },
 ): Said {
   const source = broughtBy(o.sources);
   const others = [
@@ -166,17 +173,22 @@ export function wordsFor(
     if (ruleId === 'store.unknown') return `Nobody could tell who else can read ${name}, so this asks.`;
     return OTHER_RULES[ruleId] ?? floorSentence(ruleId);
   };
+  const { subject } = a.facts;
+  const isErrand = o.asked[0] === 'errand.site' && subject?.kind === 'site';
+  const site = isErrand ? (URL.parse(subject.origin)?.host ?? subject.origin) : '';
   return {
     summary: [
       // A tool of a server has the one operation `call`, which says nothing.
-      a.operation === 'call' && mcpServer(a.tool) !== null
-        ? `${toolIn(r, a.tool)}.`
-        : `${toolIn(r, a.tool)}: ${nameOf(a.operation)}.`,
+      isErrand
+        ? `Let ${nameOf(o.botName)} search on ${nameOf(site)}? This covers searching, filters and results there. Booking, paying and sending still ask.`
+        : a.operation === 'call' && mcpServer(a.tool) !== null
+          ? `${toolIn(r, a.tool)}.`
+          : `${toolIn(r, a.tool)}: ${nameOf(a.operation)}.`,
       ...givenBy(r, a),
       ...crossingOf(a.target),
       ...tellingOf(a.target),
       ...peopleIn(receivers),
-      ...(o.text === null ? [] : [sizeOf(o.text)]),
+      ...(o.text === null || isErrand ? [] : [sizeOf(o.text)]),
       ...oddCharacters(o.text ?? '', { target: a.target, words: others }),
     ].join(' '),
     rule: [

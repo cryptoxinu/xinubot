@@ -1,4 +1,5 @@
 import type { Case } from './case.ts';
+import type { Errand } from './errand.ts';
 import { type Outward, composedIn, isWithinLimits, learnedLimit, sourceOf, typedInto } from './composed.ts';
 import { disclosureOf } from './disclosure.ts';
 import { changesFiles, freeRule } from './free-list.ts';
@@ -14,7 +15,7 @@ export interface Tight {
   address: AddressAnswer;
   disclosure: 'none' | 'logged' | 'ask';
   /** More text for a page than an untrusted context may write there by itself, and whether the owner said no to it. */
-  typed: 'none' | 'ask' | 'refused';
+  typed: 'none' | 'logged' | 'ask' | 'refused';
   control: boolean;
   outward: Outward[];
 }
@@ -23,23 +24,42 @@ export interface Tight {
 const EACH_ALONE = 'web_fetch';
 
 /** Step 7: what the labels of the context add. */
-export function tightenersOf(c: Case, access: AccessAnswer | null = null): Tight {
+export function tightenersOf(
+  c: Case,
+  access: AccessAnswer | null = null,
+  errand: Errand | null = null,
+): Tight {
   const { labels, risks, typed } = c.a;
   const marked = labels.untrusted || labels.private;
   const address = addressOf(c);
   const types = typed !== undefined || neededFacts(c.where)?.has('typed') === true;
-  const text = marked && types ? typedInto(c, typed) : null;
+  // What was planned is written down like the rest and counts against no limit.
+  const planned = typed?.planned === true;
+  const text = marked && types && !planned ? typedInto(c, typed) : null;
   // With private content in the context the disclosure asks already.
   // It stays with the owner and can be taken back, so (a) and (c) add nothing (R-155). Addresses and typed text do.
   const isOwn = access?.goes === 'own';
   const isFree = freeRule(c) !== null || (isOwn && access.asks === undefined && staysOwn(c));
   const disclosure = disclosureOf(c);
+  // Whether the owner's yes for this task is there is asked in one place, before any grant is looked for (R-540).
+  if (errand !== null) {
+    const outward = [address.outward, text === null ? null : { ...text, how: 'chosen' as const }];
+    return {
+      ...{ untrusted: false, control: false, address: address.answer },
+      ...{
+        typed: text === null ? 'none' : 'logged',
+        disclosure: disclosure === 'ask' ? 'logged' : disclosure,
+      },
+      outward: outward.filter((o) => o !== null && (o.characters > 0 || o.how === 'learned')) as Outward[],
+    };
+  }
   const over = text !== null && labels.untrusted && !labels.private && !isWithinLimits(c, text);
   return {
     untrusted: labels.untrusted && c.external && !isFree,
     address: address.answer,
     disclosure: (isFree || isOwn) && disclosure === 'ask' ? 'logged' : disclosure,
-    typed: !over ? 'none' : answerFor(c, text.origin) === 'no' ? 'refused' : 'ask',
+    typed:
+      planned && marked ? 'logged' : !over ? 'none' : answerFor(c, text.origin) === 'no' ? 'refused' : 'ask',
     control: risks.includes('unclassified_control'),
     outward: [address.outward, text].filter(
       (o) => o !== null && (o.characters > 0 || o.how === 'learned'),
