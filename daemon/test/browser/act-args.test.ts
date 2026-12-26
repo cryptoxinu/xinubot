@@ -7,7 +7,7 @@ import { modelSchema } from '../../src/tools/schema.ts';
 import { signInTool } from '../../src/tools/sign-in/sign-in-tool.ts';
 
 /** What the two tools of this lane may take together, on every request of every bot (R-072). */
-const TWO = 450;
+const TWO = 380;
 
 test('act.args: an act takes the keys that are named and no other, and a refusal names them', () => {
   assert.deepEqual(actIn({ kind: 'key', key: 'PageDown' }), { kind: 'key', key: 'PageDown' });
