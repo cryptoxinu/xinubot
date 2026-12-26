@@ -79,14 +79,22 @@ private func answer(_ id: Int, _ result: String) -> String {
   "{\"jsonrpc\":\"2.0\",\"id\":\(id),\"result\":\(result)}"
 }
 
-/// A network that never changes.
-private struct OneRouter: NetworkReading {
+/// A network with one router, which is another one when a test says so.
+private final class OneRouter: NetworkReading {
+  private let ways = Mutex(["192.0.2.1"])
+  private let (stream, says) = AsyncStream<Void>.makeStream()
+  var waysOut: [String] { ways.withLock { $0 } }
+  /// Another router, of which the system tells.
+  func turns(to all: [String]) {
+    ways.withLock { $0 = all }
+    says.yield()
+  }
   func facts() -> NetworkFacts? {
     NetworkFacts(
       proof: .hardware("02:00:00:00:00:01"), subnet: nil, prefixes: [], link: .wifi, since: .now,
-      waysOut: ["192.0.2.1"])
+      waysOut: waysOut)
   }
-  func changes() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
+  func changes() -> AsyncStream<Void> { stream }
 }
 
 /// A daemon in shell that leaves the first call of `method` without an answer, and gives every other call the result of
@@ -463,7 +471,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
 
   @Test("near.host: they end with the daemon, and Stop finds each of them", .timeLimit(.minutes(1)))
   func theProgramsForOneDeviceLiveWithTheirDaemon() async throws {
-    let programs = StubLauncher()
+    let (programs, router) = (StubLauncher(), OneRouter())
     let mark = String(repeating: "m", count: 43)
     let keeper = Mutex<NearKeeper?>(nil)
     let b = try HostBench(
@@ -472,12 +480,12 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
         var parts = NearKeeper.Parts(
           plan: { _ in LaunchPlan(near: ["/bin/x"], profile: "(version 1)", data: data) },
           isOurs: { true }, run: run, table: programs.table, clock: clock,
-          network: { NetworkNow(mark: mark, waysOut: ["192.0.2.1"]) }, log: { _ in })
+          network: { NetworkNow(mark: mark, waysOut: router.waysOut) }, log: { _ in })
         parts.launcher = programs
         let made = NearKeeper(parts)
         keeper.withLock { $0 = made }
         return made
-      }, network: NetworkWatch(OneRouter(), key: { Data() }, clock: TestClock()))
+      }, network: NetworkWatch(router, key: { Data() }, clock: TestClock()))
     await b.core.begin()
     await b.running()
     #expect(programs.count == 0)
@@ -492,11 +500,20 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     await near.serves(getpid())
     try await near.start(1, word: word, port: 80, in: mark)
     try await near.start(4, word: word, port: 8080, in: mark)
-    for one in programs.made.withLock({ $0 }) {
-      var lines = one.far.lines.makeAsyncIterator()
-      let line = try #require(await lines.next())
-      #expect(String(decoding: line, as: UTF8.self) == #"{"waysOut":["192.0.2.1"]}"#)
+    let all = programs.made.withLock { $0 }
+    let heard = all.map { _ in Lines() }
+    for (one, lines) in zip(all, heard) {
+      Task { for await line in one.far.lines { lines.add(line + Data("\n".utf8)) } }
     }
+    let first = #"{"waysOut":["192.0.2.1"]}"# + "\n"
+    await until { heard.allSatisfy { $0.text == first } }
+    // Nobody looks again here but for what the system tells. A word that does not come is red soon, and not after a minute.
+    router.turns(to: ["192.0.2.2"])
+    let both = first + #"{"waysOut":["192.0.2.2"]}"# + "\n"
+    for _ in 0..<500 where !heard.allSatisfy({ $0.text == both }) {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(heard.map(\.text) == [both, both])
     // Stop goes by these records and asks nobody.
     #expect(b.run.records().all.filter { $0.role == "near" && $0.group }.count == 2)
     b.kill()
