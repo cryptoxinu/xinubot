@@ -15,7 +15,7 @@ import { statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readHolder } from '../backup/claim.ts';
 import { reasonOf, trouble } from '../backup/destination.ts';
-import { type BackupManifest, damaged, isNewer } from '../backup/manifest.ts';
+import { type BackupManifest, type Claim, damaged, isNewer } from '../backup/manifest.ts';
 import type { SealedPlace, Worker } from '../backup/place.ts';
 import { type Check, isUnreadable, manifestOf, opens, setsThere } from '../backup/service.ts';
 import { blobName, inOrder, inSet, readSetName } from '../backup/set.ts';
@@ -85,7 +85,7 @@ export async function fetchSet(o: {
   // Before anything large is fetched for nothing.
   if (m.schemaVersion > newestSchema()) isNewer();
   const { claim } = await readHolder(place);
-  const copy = await ledgerOf(place, claim?.ledger ?? 0, o.isTest === true);
+  const copy = await ledgerOf(place, claim, o.isTest === true);
   mkdirSync(parts.blobs, { recursive: true, mode: 0o700 });
   const { sample } = o;
   const blobs = sample === undefined ? m.blobs : sample(m.blobs);
@@ -93,13 +93,24 @@ export async function fetchSet(o: {
   const named = new Set(sample === undefined ? blobs.map((b) => b.plain) : []);
   for (const name of readdirSync(parts.blobs)) if (!named.has(name)) rmSync(join(parts.blobs, name));
   rmSync(parts.ledger, { force: true });
+  // Of a try before this one, and made again after the fetching.
+  rmSync(parts.home, { recursive: true, force: true });
+  const placeOf = (f: BackupManifest['files'][number]): string =>
+    f.name === 'db.age' ? parts.database : parts.pack;
+  const here = await hereAlready(worker, [
+    ...m.files.map((f) => ({ path: placeOf(f), sha256: f.plainSha256 })),
+    ...blobs.map((b) => ({ path: join(parts.blobs, b.plain), sha256: b.plain })),
+  ]);
   // Those of a sample are there one after the other, so the largest is all the room they take.
-  await room(files, sample === undefined ? [...m.files, ...blobs] : m.files, blobs, o.free);
+  const toFetch = [
+    ...m.files.filter((f) => !here.has(placeOf(f))),
+    ...(sample === undefined ? blobs.filter((b) => !here.has(join(parts.blobs, b.plain))) : []),
+  ];
+  await room(files, toFetch, [...m.files, ...blobs], o.free);
 
   for (const f of m.files) {
-    const to = f.name === 'db.age' ? parts.database : parts.pack;
-    if ((await worker.do('digest', { path: to })) === f.plainSha256) continue;
-    rmSync(to, { force: true });
+    const to = placeOf(f);
+    if (here.has(to)) continue;
     const made = await place.getFile(inSet(set, f.name), to);
     if (made.sha256 !== f.sha256 || made.plainSha256 !== f.plainSha256 || made.size !== f.size)
       damaged(f.name === 'db.age' ? 'database' : 'history of the files');
@@ -108,9 +119,7 @@ export async function fetchSet(o: {
   const lost: LostFile[] = [];
   for (const b of blobs) {
     const to = join(parts.blobs, b.plain);
-    const isHere = (await worker.do('digest', { path: to })) === b.plain;
-    if (!isHere) {
-      rmSync(to, { force: true });
+    if (!here.has(to)) {
       const how = await opens(place, b, to);
       if (how !== 'right') {
         rmSync(to, { force: true });
@@ -261,13 +270,15 @@ export async function verifyStaged(o: { worker: Worker; files: RestoreFiles }): 
 /**
  * The ledger as it lies there; null when there is none, none that can be opened, or one that ends before what the claim
  * or any set there has known (rule 23): a folder that went back in time holds a ledger that is right in itself
- * and lacks the end. When the newest set does not say what it has known, nobody can tell, and it counts as lacking too.
+ * and lacks the end. Nor does one count that the claim says may lack a line. When the newest set does not say what it has known, nobody can tell, and it counts as lacking too.
  */
 async function ledgerOf(
   place: SealedPlace,
-  claimed: number,
+  claim: Claim | null,
   isTest: boolean,
 ): Promise<{ keys: string[]; text: string } | null> {
+  // A test asks whether the set is as it was written, and not what the devices know.
+  if (claim?.lacks === true && !isTest) return null;
   try {
     const text = await place.getText('ledger.age');
     if (text === null) return null;
@@ -275,7 +286,7 @@ async function ledgerOf(
     const head = lines.at(-1)?.n ?? 0;
     const has = new Set(lines.flatMap((l) => (l.kind === 'purge' ? [l.tombstoneId] : [])));
     const sets = await manifestsAt(place);
-    if (sets === null || claimed > head) return null;
+    if (sets === null || (claim?.ledger ?? 0) > head) return null;
     for (const m of sets) if (m.ledgerN > head || m.purges.some((id) => !has.has(id))) return null;
     return { keys, text: text.slice(text.indexOf('\n') + 1) };
   } catch (e) {
@@ -317,19 +328,36 @@ async function goneThere(
     .map((b) => ({ plain: b.plain, stored: b.stored }));
 }
 
-/** Each file is on this disk twice for a moment, sealed and opened. `passing`: these too, and one at a time. */
+/** Those of these files that a try before this one has fetched. What else lies in their places goes, and takes no room. */
+async function hereAlready(
+  worker: Worker,
+  files: readonly { path: string; sha256: string }[],
+): Promise<Set<string>> {
+  const here = new Set<string>();
+  for (const { path, sha256 } of files) {
+    const digest = await worker.do('digest', { path });
+    if (digest === sha256) here.add(path);
+    else if (digest !== null) rmSync(path, { force: true });
+  }
+  return here;
+}
+
+/**
+ * Whether there is room for these parts, which are still to be fetched. `all` of the set: each is on this disk twice for a
+ * moment, sealed and opened, and the largest must fit so.
+ */
 async function room(
   files: RestoreFiles,
   parts: readonly { size: number }[],
-  passing: readonly { size: number }[],
+  all: readonly { size: number }[],
   free = async () => {
     const { bavail, bsize } = await statfs(files.root);
     return bavail * bsize;
   },
 ): Promise<void> {
-  const all = parts.reduce((sum, p) => sum + p.size, 0);
-  const largest = [...parts, ...passing].reduce((most, p) => Math.max(most, p.size), 0);
-  if ((await free()) - all - 2 * largest < DISK_FLOOR)
+  const sum = parts.reduce((so, p) => so + p.size, 0);
+  const largest = all.reduce((most, p) => Math.max(most, p.size), 0);
+  if ((await free()) - sum - 2 * largest < DISK_FLOOR)
     throw new XinuError('disk_low', 'there is no room for this backup');
 }
 
