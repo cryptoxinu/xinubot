@@ -169,25 +169,47 @@ import XinuVerify
     }
   }
 
-  /// One that is asked for or changed on a page lasts, so it is refused there too.
-  @Test func aPermissionIsNeverGivenForOne() async throws {
+  /// What stands on a sheet lasts, so a new term for one is refused, and the other sheets of its card are signed.
+  @Test func aSheetNeverGivesOneForGood() async throws {
     let (_, workspace) = try await open(.empty)
-    func content(_ address: String) async -> SigningModel.Content {
-      let grant = samples.grant(
-        samples.action(tool: "browser", operation: "act"),
-        .site(SiteSubject(origin: "https://\(address)")))
+    func term(_ subject: Subject) -> GrantBody {
+      samples.grant(samples.action(tool: "browser", operation: "act"), subject)
+    }
+    func content(_ sheets: [MandateOffer]) async throws -> SigningModel.Content {
       let model = SigningModel(
-        SigningItem(request: .grant(grant, change: "prp_1"), card: nil), workspace: workspace
+        SigningItem(request: .mandate(try sheets.map { try verify($0) }), card: nil),
+        workspace: workspace
       ) {}
       await model.load()
       return model.content
     }
-    guard case .refused = await content(Self.fake) else {
-      Issue.record("it can be given")
+    let fake = term(.site(SiteSubject(origin: "https://\(Self.fake)")))
+    let plain = term(.site(SiteSubject(origin: "https://shop.example")))
+    let others = [
+      fake, term(.domain(DomainClass(account: "acc_1", domain: Self.fake))),
+      term(
+        .people(PeopleClass(account: "acc_1", handles: ["kim@one.example", "mara@\(Self.fake)"]))),
+      term(.recipients(RecipientsSubject(account: "acc_1", handles: ["mara@\(Self.fake)"]))),
+    ]
+    for other in others {
+      guard case .refused = try await content([samples.sheet([plain, other])]) else {
+        Issue.record("it can be given: \(other.subject)")
+        continue
+      }
+    }
+    guard
+      case .mandate(let shown, let leftOut) = try await content([
+        samples.sheet([plain]), samples.sheet([fake], number: 3),
+      ])
+    else {
+      Issue.record("a plain one is refused")
       return
     }
-    guard case .grant = await content("shop.example") else {
-      Issue.record("a plain one is refused")
+    #expect(shown.map { $0.offer.sheet.mandateId } == [samples.sheet([plain]).sheet.mandateId])
+    #expect(leftOut == 1)
+    // It gives nothing new for what was signed before.
+    guard case .mandate = try await content([samples.sheet([fake, plain], staying: 1)]) else {
+      Issue.record("a sheet that has one from before is refused")
       return
     }
   }
