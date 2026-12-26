@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { ownRuntime } from '../../daemon/src/tools/shell/runtime.ts';
 
@@ -7,8 +7,12 @@ const each = (kind: 'literal' | 'subpath' | 'path-ancestors', all: readonly stri
   all.map((p) => `(${kind} ${text(p)})`).join(' ');
 
 const PRODUCT = '../../apps/mac/Packages/DaemonHost/Sources/House/HouseSandbox.swift';
+/** Beside the bundle in the kit for the server, which has no sources (`kit.ts`). */
+export const RULES = 'house-rules.sb';
 /** The profile that ships, out of the source of Xinu Host. */
-function rules(): string {
+export function rules(): string {
+  const beside = join(import.meta.dirname, RULES);
+  if (existsSync(beside)) return readFileSync(beside, 'utf8');
   const source = readFileSync(join(import.meta.dirname, PRODUCT), 'utf8');
   const [, found] = /static let rules = """\n([\s\S]*?)\n *"""/.exec(source) ?? [];
   if (found === undefined) throw new Error('the profile is not in HouseSandbox.swift');
