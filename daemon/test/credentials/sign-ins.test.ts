@@ -7,7 +7,7 @@ import type { Claimed, Site } from '../../src/browser/sites.ts';
 import type { OpenTab } from '../../src/browser/tabs.ts';
 import type { SignInFailure } from '../../src/browser/types.ts';
 import { type FillOrder, type Filled, type Released, stepOf } from '../../src/credentials/fill.ts';
-import { changeAttempt, endLeft, insertAttempt } from '../../src/credentials/rows.ts';
+import { changeAttempt, endLeft, insertAttempt, outcomeFor } from '../../src/credentials/rows.ts';
 import { SignIns } from '../../src/credentials/sign-ins.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { Helper } from '../../src/helper/client.ts';
@@ -415,6 +415,11 @@ void test('attempt.killed: what the last process had under way is over, and is n
       if (phase !== 'waiting') changeAttempt(tx, phase, { phase });
     }
   });
+  // A run that goes on before the start has closed them reads the same.
+  const early = phases.map((p) => {
+    store.tx((tx) => tx.prepare('UPDATE sign_ins SET card_id = ? WHERE id = ?').run([`crd-${p}`, p]));
+    return store.readTx((r) => outcomeFor(r, { card: `crd-${p}` }));
+  });
   store.tx((tx) => {
     endLeft(tx, clock.now());
   });
@@ -423,6 +428,7 @@ void test('attempt.killed: what the last process had under way is over, and is n
       .readTx((r) => r.prepare('SELECT outcome FROM sign_ins ORDER BY rowid').all())
       .map((r) => r['outcome']);
   assert.deepEqual(read(), ['expired', 'expired', 'unconfirmed', 'unconfirmed', 'unconfirmed']);
+  assert.deepEqual(early, read());
   assert.throws(
     () => {
       store.tx((tx) => {
@@ -505,6 +511,7 @@ void test('fill.to_confirm: a site that shows no name is confirmed by the owner,
   const claimed = { from: 4, to: 5 };
   const others: Record<string, () => unknown> = {
     'a run that looks': () => {
+      x.change('UPDATE accounts SET binding = 5');
       x.card('solved', 'run', claimed);
     },
     'the owner gives up': () => {
@@ -532,8 +539,8 @@ void test('fill.account_changed: an account that became another one while the si
   for (const claimed of [AS, { from: 4, to: 4 }, null]) {
     const x = bench(t);
     x.page = () => ({ ...ok, claimed: claimed ?? AS });
-    // With the first the row is another one, with the second the sign-in was noted for another one.
-    if (claimed === AS) x.at.sent = () => x.change('UPDATE accounts SET binding = 4');
+    // The row is another one: with the first the sign-in was noted for the old one, with the second for the new one.
+    if (claimed !== null) x.at.sent = () => x.change('UPDATE accounts SET binding = 4');
     const done = await x.whole();
     assert.equal(done.ok, claimed === null);
     assert.equal(x.answered, claimed === null ? 1 : 0);
@@ -553,8 +560,11 @@ void test('fill.code_repeated: an old request hears of its own sign-in, and of n
   }
   assert.equal(x.signIns.answerOf(first, DEVICE)?.why, 'codes_spent');
   x.page = () => ok;
+  let meanwhile: FillAnswer | null = null;
+  x.at.sent = () => (meanwhile = x.signIns.answerOf(first, DEVICE));
   assert.equal((await x.whole()).ok, true);
-  assert.equal(x.signIns.answerOf(first, DEVICE)?.why, 'codes_spent');
+  for (const said of [meanwhile, x.signIns.answerOf(first, DEVICE)])
+    assert.equal((said as FillAnswer | null)?.why, 'codes_spent');
 });
 
 void test('attempt.one_end_in_time: two minutes from the tap, however long the page and the helper take', async (t) => {
@@ -568,6 +578,15 @@ void test('attempt.one_end_in_time: two minutes from the tap, however long the p
   await x.clock.advance(30_000);
   assert.throws(() => x.accept(b), { code: 'conflict' });
   assert.deepEqual([x.rows(), x.typed], [['over expired'], []]);
+  isOver(x);
+  // A Mac that slept: its time is over, and nobody has been told so yet.
+  x.at.open = x.at.stage = () => undefined;
+  const c = await x.begin();
+  const late = x.body(c, await x.enter(c.stageId));
+  x.clock.set(120_000);
+  assert.throws(() => x.accept(late), { code: 'conflict' });
+  assert.deepEqual([x.rows().at(-1), x.typed], ['waiting null', []]);
+  await x.clock.advance(120_000);
   isOver(x);
   x.at.open = () => x.clock.advance(120_000);
   await assert.rejects(x.begin(), (e: XinuError) => e.details?.['reason'] === 'expired');
