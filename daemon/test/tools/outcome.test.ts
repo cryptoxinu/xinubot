@@ -4,10 +4,11 @@ import type { DraftCard } from '@xinu/proto';
 import { EffectNotApplied, epochChanged } from '../../src/engine/module.ts';
 import { LeaseLost } from '../../src/engine/types.ts';
 import { Quoted, XinuError, errorFields, withMore } from '../../src/errors.ts';
+import { readOnce } from '../../src/tools/files/reading.ts';
 import { resultsFor } from '../../src/runtime/results.ts';
 import type { StoredStep } from '../../src/runtime/context.ts';
 import { provably } from '../../src/tools/files/parts.ts';
-import type { Tool, ToolResult } from '../../src/tools/types.ts';
+import type { Tool, ToolContext, ToolResult } from '../../src/tools/types.ts';
 import { atWork, draftSend, rest, until } from '../support/engine-start.ts';
 import { decision } from '../support/fake-gate.ts';
 import { fakeModule } from '../support/fake-start.ts';
@@ -83,6 +84,8 @@ test('executor.outcome: an error that quotes a file is told as text of that file
     ['read', fails('tool_failed')],
     // As the tools for files say it: with the word that nothing was done.
     ['internal_write', () => provably({ key: 'act_1' }, fails('not_found'))],
+    // And a read that the owner had to allow.
+    ['read', () => readOnce({ key: 'act_1' } as ToolContext, fails('not_found'))],
   ] as const) {
     const { result, w, state } = await approved(t, effect, does);
     assert.equal(state, 'failed');
