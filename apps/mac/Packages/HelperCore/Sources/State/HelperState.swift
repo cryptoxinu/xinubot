@@ -100,6 +100,8 @@ public struct HelperState: Codable, Sendable, Equatable {
     var switches: Set<String>
     var pendingRevocations: Set<String>?
     var returnsUntil: Int?
+    var alarmDevices: [AlarmDevice]?
+    var alarmRung: Bool?
   }
 
   /// The owner cut this Mac off from the outside, until they take it back here (SEC-129).
