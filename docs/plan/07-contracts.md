@@ -1386,7 +1386,7 @@ default that one lane alone uses is stated in that lane's brief.
 | Cost gates | the same trace with 20-minute gaps after turns 3 and 7: at most 1.5 times the warm one; the scripted normal day: at most 3.25 dollars at `evals/prices/normal-day.json` (`cost.gap_ratio`, `cost.day`) |
 | Signature gates, sends not counted | at most 8 on a normal day in week 1 and 3 in week 6 (`prompts.week1`, `prompts.week6`, R-123) |
 | Recall items; recall block | at most 10, of which up to 5 are decisions in force, open promises and preferences; 900 tokens (R-296) |
-| Recall: time; nearness floor; candidates | 150 ms in all, 120 of them for the vectors, then words alone; cosine 0.40 for a row that only the vectors found (`recall.floor`); 60 by words and 100 by vectors (R-290, R-294) |
+| Recall: time; nearness floor; candidates | 150 ms in all, 120 of them for the vectors, then words alone; 1 s for the vector of a bot's own search; cosine 0.40 for a row that only the vectors found (`recall.floor`); 60 by words, 100 by vectors, and the nearest 60 facts (R-290, R-294) |
 | Embedder | starts on use, ends 5 minutes after its last use; killed above 400 MB resident; catch-up in batches of 64 rows under the numbers of R-168 (R-300) |
 | The pass that keeps what the owner says | one call on the background model after each turn of the owner and one more at the end of a session, at most 400 output tokens; it may hold a turn for 2 seconds only when the words hold a phrase such as "remember that" (R-305) |
 | Style gate (R-052) | 30 drafts, 5 for each of 6 audiences: at least 24 sendable with no style edit, at least 3 of 5 for each audience, none in the wrong register, none with an invented fact |

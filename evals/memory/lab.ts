@@ -65,6 +65,8 @@ export interface Pause extends Partial<Omit<Told, 'say'>> {
 export interface Questions {
   recall: Ask[];
   paraphrase: Ask[];
+  /** More of them, by which no limit was chosen. */
+  fresh: Ask[];
   continuity: { of: string; bot: string }[];
   none: { space: Space; ask: string; subject: string; predicate: string }[];
   pause: Pause[];
