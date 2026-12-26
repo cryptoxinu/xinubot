@@ -378,6 +378,57 @@ test('identity.another: whoever is added beside the first is a server of their o
   assert.equal(await x.sheet(id), null);
 });
 
+test('identity.not_taken: whoever signs in and is not taken leaves nothing in the row of the first', async (t) => {
+  const { x, desk, id, s } = await lab(t, { more: named() });
+  s.session = 'of-sam';
+  await x.signIn(id, desk.auth, sam);
+  await x.rest();
+  await x.sign(id, reads);
+  const { tools } = x.mcp(id);
+  const all = s.tools;
+  const isSams = async (): Promise<void> => {
+    await x.rest();
+    const now = x.mcp(id);
+    assert.deepEqual([now.tools, now.changed], [tools, undefined]);
+    assert.equal(await x.sheet(id), null);
+    assert.equal((await x.view(id)).words, 'working');
+  };
+  for (const [n, choice] of (['keep', 'cancel', null] as const).entries()) {
+    // Another list each time: three of them within an hour would pause the connector of the first.
+    s.tools = [{ name: 'list_tasks', description: `For Alex, ${String(n)}` }, { name: 'theirs_alone' }];
+    s.session = 'of-alex';
+    const { url } = await x.transient<{ url: string }>('POST /accounts/{id}/reauth', id, {
+      ...{ mode: 'oauth', redirect: { kind: 'loopback', port: 49391 } },
+    });
+    const asked = await x.finish(id, desk.auth.consent(url, { as: alex }));
+    if (asked.status !== 'pending_identity') assert.fail('nothing is asked');
+    [s.tools, s.session] = [all, 'of-sam'];
+    const since = s.messages.length;
+    // Also while the owner thinks.
+    assert.deepEqual(x.mcp(id).tools, tools);
+    const chosen = { choiceId: asked.choiceId, choice: choice ?? 'keep' } as const;
+    if (choice === null) await x.clock.advance(11 * 60_000);
+    if (choice === 'keep') assert.equal((await x.finish(id, chosen)).status, 'connected');
+    else await assert.rejects(x.finish(id, chosen));
+    await isSams();
+
+    const w = await x.atWork({ thread: x.thread() });
+    assert.match(words(await inTime(x, x.call(w, 'mcp:tasks:list_tasks'))), /is done/);
+    await w.end();
+    const after = s.messages.slice(since);
+    assert.ok(after.length > 0 && after.every((m) => m.headers['mcp-session-id'] !== 'of-alex'));
+    await isSams();
+  }
+
+  // The same person is taken, and with them what the server offers now.
+  s.tools = [...all, { name: 'new_tool' }];
+  await x.signIn(id, desk.auth, sam);
+  assert.deepEqual(
+    x.mcp(id).tools?.list.map((y) => y.name),
+    ['list_tasks', 'make_task', 'new_tool'],
+  );
+});
+
 const q = { type: 'object', properties: { q: { type: 'string' } } };
 
 /** Whoever signs in now, at a server that never says who it was. */
