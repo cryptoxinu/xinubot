@@ -3,7 +3,9 @@ import * as valid from '@xinu/proto/validators';
 import { addRef, dropRef } from './blob-rows.ts';
 import type { Row } from './driver.ts';
 import { append, checkItem } from './events.ts';
+import { cardWaits } from './inbox.ts';
 import { refuseSecrets } from './messages.ts';
+import { bringBack } from './thread-record.ts';
 import { type Open, cleaned, fail, json, maybe, requireLabels, text, unionLabels } from './tx.ts';
 
 type Content<C> = C extends { kind: infer K; body: infer B } ? { kind: K; body: B } : never;
@@ -109,12 +111,18 @@ export function cardRecord(r: Row): CardRecord {
   } as unknown as CardRecord;
 }
 
-function announce(o: Open, type: 'card.created' | 'card.updated', id: string): void {
+function announce(o: Open, type: 'card.created' | 'card.updated', id: string): CardRecord {
   const row = o.db.prepare('SELECT * FROM cards WHERE id = ?').get([id]);
   if (row === undefined) return fail('not_found', 'no such card');
   o.inboxTouched = true;
-  append(o, { type, threadId: text(row, 'thread_id'), payload: { card: cardRecord(row) } });
+  const card = cardRecord(row);
+  append(o, { type, threadId: card.threadId, payload: { card } });
+  return card;
 }
+
+const isAway = (o: Open, threadId: string): boolean =>
+  typeof o.db.prepare('SELECT archived_at FROM threads WHERE id = ?').get([threadId])?.['archived_at'] ===
+  'number';
 
 export function putCard(o: Open, c: NewCard): string {
   requireLabels(c.labels);
@@ -135,7 +143,8 @@ export function putCard(o: Open, c: NewCard): string {
       ...[id, c.threadId, c.runId ?? null, c.kind, JSON.stringify(body)],
       ...[c.createdBy, c.actionId ?? null, JSON.stringify(c.labels), words, o.clock.now()],
     ]);
-  announce(o, 'card.created', id);
+  // What asks for the owner is never in a talk that is put away, where no inbox shows it.
+  if (cardWaits(announce(o, 'card.created', id)) && isAway(o, c.threadId)) bringBack(o, c.threadId);
   return id;
 }
 

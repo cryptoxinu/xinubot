@@ -285,7 +285,9 @@
         "modelChoice": { "const": "writing" },
         "labels": { "$ref": "common.json#/$defs/Labels" },
         "privateTo": { "$ref": "common.json#/$defs/DeviceId" },
-        "archivedAt": { "$ref": "common.json#/$defs/Millis" },
+        "archivedAt": { "description": "It is put away.", "$ref": "common.json#/$defs/Millis" },
+        "pinnedAt": { "$ref": "common.json#/$defs/Millis" },
+        "asleepUntil": { "description": "It sleeps, and comes back by itself at that time.", "$ref": "common.json#/$defs/Millis" },
         "forkedFrom": { "$ref": "#/$defs/ThreadFork" },
         "createdAt": { "$ref": "common.json#/$defs/Millis" }
       }

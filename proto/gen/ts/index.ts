@@ -1507,6 +1507,8 @@ export interface ThreadRecord {
   labels: Labels;
   privateTo?: DeviceId;
   archivedAt?: Millis;
+  pinnedAt?: Millis;
+  asleepUntil?: Millis;
   forkedFrom?: ThreadFork;
   createdAt: Millis;
 }
@@ -2862,6 +2864,25 @@ export interface ThreadRequest {
 
 export interface ThreadAnswer {
   thread: ThreadRecord;
+}
+
+/** Where the talk stands in the list. place asleep comes with until, a day of the owner's; pinned stands by itself or beside a place. */
+export interface ThreadPlaceRequest {
+  clientOpId: ClientOpId;
+  place?: "list" | "away" | "asleep";
+  until?: string;
+  pinned?: boolean;
+}
+
+export interface ThreadFileQuery {
+  after?: number;
+}
+
+/** A talk as a Markdown file, one part after another. next: there is more, asked for with after. */
+export interface ThreadFilePart {
+  name: string;
+  text: string;
+  next?: number;
 }
 
 export interface ThreadEventsQuery {
@@ -5914,6 +5935,8 @@ export const ROUTES = {
   "WS /node": {"method":"WS","path":"/node","auth":"node","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /threads": {"method":"POST","path":"/threads","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /threads/{id}/events": {"method":"GET","path":"/threads/{id}/events","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "PUT /threads/{id}/place": {"method":"PUT","path":"/threads/{id}/place","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /threads/{id}/file": {"method":"GET","path":"/threads/{id}/file","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /threads/{id}/reset": {"method":"POST","path":"/threads/{id}/reset","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "PUT /threads/{id}/model": {"method":"PUT","path":"/threads/{id}/model","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /threads/{id}/messages": {"method":"POST","path":"/threads/{id}/messages","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

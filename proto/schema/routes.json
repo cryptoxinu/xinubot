@@ -461,6 +461,34 @@
       "required": ["thread"],
       "properties": { "thread": { "$ref": "entities.json#/$defs/ThreadRecord" } }
     },
+    "ThreadPlaceRequest": {
+      "description": "Where the talk stands in the list. place asleep comes with until, a day of the owner's; pinned stands by itself or beside a place.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "place": { "type": "string", "enum": ["list", "away", "asleep"] },
+        "until": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "maxLength": 10, "examples": ["2027-01-19"] },
+        "pinned": { "type": "boolean" }
+      }
+    },
+    "ThreadFileQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "after": { "description": "next of the part before.", "type": "integer", "minimum": 0 } }
+    },
+    "ThreadFilePart": {
+      "description": "A talk as a Markdown file, one part after another. next: there is more, asked for with after.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "text"],
+      "properties": {
+        "name": { "type": "string" },
+        "text": { "type": "string" },
+        "next": { "type": "integer", "minimum": 0 }
+      }
+    },
     "ThreadEventsQuery": {
       "type": "object",
       "additionalProperties": false,
@@ -3381,6 +3409,18 @@
       "mutation": false,
       "query": { "$ref": "#/$defs/ThreadEventsQuery" },
       "response": { "$ref": "#/$defs/ThreadEventsPage" }
+    },
+    "PUT /threads/{id}/place": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ThreadPlaceRequest" },
+      "response": { "$ref": "#/$defs/ThreadAnswer" }
+    },
+    "GET /threads/{id}/file": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/ThreadFileQuery" },
+      "response": { "$ref": "#/$defs/ThreadFilePart" }
     },
     "POST /threads/{id}/reset": {
       "auth": "device",

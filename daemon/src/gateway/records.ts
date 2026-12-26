@@ -1,31 +1,13 @@
-import type { Json, Labels, MessageRecord, ProposalRecord, SnapshotRun, ThreadRecord } from '@xinu/proto';
+import type { Json, MessageRecord, ProposalRecord, SnapshotRun } from '@xinu/proto';
 import type { Row, SqlDriver } from '../store/index.ts';
 import { type AnsweredBy, shownAnsweredBy } from '../store/messages.ts';
 import { chipsIn } from '../vault/chip.ts';
 
+export { threadRecord } from '../store/thread-record.ts';
+
 const maybe = <K extends string>(name: K, v: unknown): Record<K, never> | object =>
   v === null || v === undefined ? {} : { [name]: v };
 const parsed = (v: unknown): unknown => JSON.parse(String(v)) as Json;
-
-export const threadRecord = (r: Row): ThreadRecord => ({
-  ...{ id: String(r['id']), bot: String(r['bot']), space: String(r['space']), title: String(r['title']) },
-  ...{ sessionNo: Number(r['session_no']), labels: parsed(r['labels']) as Labels },
-  createdAt: Number(r['created_at']),
-  ...maybe('modelChoice', r['model_choice']),
-  ...maybe('privateTo', r['private_to']),
-  ...maybe('archivedAt', r['archived_at']),
-  ...forkedFrom(r),
-});
-/** What a talk goes on from, as the apps are told of it. */
-export const forkedFrom = (r: Row): Pick<ThreadRecord, 'forkedFrom'> =>
-  typeof r['forked_from'] !== 'string'
-    ? {}
-    : {
-        forkedFrom: {
-          ...{ threadId: r['forked_from'], messageId: String(r['forked_message']) },
-          seq: Number(r['forked_seq']),
-        },
-      };
 
 /** `rows`: where the items are read that the message names. */
 export function messageRecord(rows: Pick<SqlDriver, 'prepare'>, r: Row): MessageRecord {

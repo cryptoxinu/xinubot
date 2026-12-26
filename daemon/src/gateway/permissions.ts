@@ -27,6 +27,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'WS /node': 'node',
   'POST /threads': 'talk',
   'GET /threads/{id}/events': 'read',
+  'PUT /threads/{id}/place': 'write',
+  'GET /threads/{id}/file': 'read',
   'POST /threads/{id}/reset': 'talk',
   'PUT /threads/{id}/model': 'write',
   'POST /threads/{id}/messages': 'talk',
