@@ -93,6 +93,7 @@ struct KeptViewFoot: View {
               Image(systemName: "ellipsis").font(Letters.wordSymbol).accessibilityHidden(true)
             }
           }
+          .accessibilityLabel("Kept")
         }
       }
     }
