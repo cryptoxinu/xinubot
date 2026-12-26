@@ -35,6 +35,7 @@ export const FILES = [
   ['daemon/src/prompt', 'harness.md'],
   ['daemon/src/prompt', 'default-bot'],
   ['daemon/src/views', 'guide.md'],
+  ['daemon/src/tools/schedule', 'schedule-guide.md'],
   ['.', 'recipes/bots'],
   ['.', 'recipes/skills'],
 ] as const;

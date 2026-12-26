@@ -37,7 +37,7 @@ import { tellMade, tellReplaced, tellStarted, tellStopped } from './notices.ts';
 import { recordedPages, sourceOf } from './recorded.ts';
 
 export const SCHEDULE = 'schedule';
-export const GUIDE = readFileSync(join(import.meta.dirname, 'guide.md'), 'utf8');
+export const GUIDE = readFileSync(join(import.meta.dirname, 'schedule-guide.md'), 'utf8');
 /** An approval shows no more than this. */
 const MAX_SHOWN_BYTES = 64 * 1024;
 

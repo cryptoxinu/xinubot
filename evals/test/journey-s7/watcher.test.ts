@@ -13,6 +13,8 @@ import { calls, says } from '../../src/world/story.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+/** Longer than what was missed waits after a sleep of the Mac, which is what a jump of the clock looks like. */
+const AWAKE = 3 * MINUTE;
 const PATH = '/conference';
 const URL = `https://docs.example.com${PATH}`;
 const ENDED = "state NOT IN ('due', 'running')";
@@ -44,7 +46,7 @@ const CLOSED = conference('Registration is not open yet.');
 interface Lab {
   x: WholeDaemon;
   web: FixtureWeb;
-  /** So many hours pass, one after the other, and what is due in each is done. */
+  /** So many hours pass, one after the other. The Mac sleeps in each until just after it is due, and then it is done. */
   hours: (n: number) => Promise<void>;
   /** How each firing ended, the oldest first. */
   states: () => string[];
@@ -100,13 +102,14 @@ async function watching(t: TestContext, turns: Turn[]): Promise<Lab> {
     async hours(n) {
       for (let i = 0; i < n; i++) {
         const before = states().length;
-        await x.waited(HOUR);
+        await x.waited(HOUR - AWAKE);
+        await until('it is due', () => states().length > before);
+        await x.waited(AWAKE);
         await until(
           'the hour is over',
           () =>
-            states().length > before &&
             x.rows(`SELECT id FROM occurrences WHERE automation = 'conference' AND NOT (${ENDED})`).length ===
-              0,
+            0,
         );
       }
     },
@@ -176,6 +179,8 @@ test('S7.down: five hours without the daemon are one look', async (t) => {
   await hours(1);
   const read = web.hits(PATH);
   await x.waited(5 * HOUR);
+  await until('it is due', () => states().length === 6);
+  await x.waited(AWAKE);
   await until('it has looked', () => count(states(), 'gated_out') === 2);
   assert.deepEqual([states().length, count(states(), 'coalesced')], [6, 4]);
   assert.equal(web.hits(PATH) - read, 1);
