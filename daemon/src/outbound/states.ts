@@ -1,0 +1,141 @@
+import type { SendTarget } from '@xinu/proto';
+import { byOwner } from '../engine/registry.ts';
+import { type Reader, readAction } from '../engine/rows.ts';
+import type { Action, ActionStates, EngineSignals, ReviewEnd } from '../engine/types.ts';
+import { ownerZone } from '../engine/zone.ts';
+import { XinuError } from '../errors.ts';
+import type { Logger } from '../log.ts';
+import type { Clock } from '../ports.ts';
+import { recipientsOf } from '../policy/case.ts';
+import type { ContactsSent } from '../policy/types.ts';
+import type { Tx } from '../store/index.ts';
+import { type Change, type Drafts, flagged } from '../voices/drafts.ts';
+import type { StyleEvents } from '../voices/style-events.ts';
+import { momentIn } from '../voices/thread-flags.ts';
+import type { Draft, DraftState } from '../voices/types.ts';
+import { without } from '../voices/without.ts';
+import { mustBeAsShown } from './effect.ts';
+import { type How, sentHooks } from './senders.ts';
+import { whyNot } from './words.ts';
+
+export interface StateParts {
+  clock: Clock;
+  log: Logger;
+  drafts: () => Drafts;
+  styles: () => StyleEvents;
+  contacts: () => ContactsSent;
+  states: () => ActionStates;
+  signals: () => EngineSignals;
+}
+
+const REASONS: Record<Change, string> = { edit: 'edited', discard: 'discarded', expire: 'expired' };
+
+/** Keeps each draft in step with the action behind it, in the transaction of every move (rule 29). */
+export class DraftStates {
+  readonly #o: StateParts;
+  constructor(o: StateParts) {
+    this.#o = o;
+  }
+
+  /** After a move of the action, and at a start for a draft that missed one. */
+  follow(t: Tx, a: Action): void {
+    const row = t.prepare('SELECT id, text_blob FROM drafts WHERE action_id = ?').get([a.id]);
+    if (row === undefined) {
+      // One that no card shows is nobody's word any more.
+      if (a.state === 'dispatched') throw new XinuError('conflict', 'no draft stands behind this send');
+      return;
+    }
+    const id = String(row['id']);
+    if (String(row['text_blob']).startsWith('purged:')) return this.#blanked(t, id, a);
+    const d = this.#o.drafts().read(t, id);
+    switch (a.state) {
+      case 'proposed':
+        return;
+      case 'approved':
+        return void this.#o.drafts().save(t, { ...d, state: 'prepared' });
+      case 'dispatched':
+        mustBeAsShown(t, this.#o.drafts(), d, a);
+        return void this.#o.drafts().save(t, { ...d, state: 'sending' });
+      case 'unconfirmed':
+        return void this.#o.drafts().save(t, { ...d, state: 'sending' });
+      case 'confirmed':
+        return this.sent(t, d, a);
+      case 'refused':
+      case 'failed':
+      case 'expired':
+      case 'superseded':
+        return this.#over(t, d, a);
+    }
+  }
+
+  /** The draft is the owner's again. When they had said yes to it, its card says why it did not go. */
+  #over(t: Tx, d: Draft, a: Action): void {
+    const why = a.authorisedBy === undefined ? null : whyNot(a);
+    const context = why === null ? d.context : { ...d.context, notSent: why };
+    this.#o.drafts().save(t, { ...d, context, state: 'open', actionId: null });
+  }
+
+  sent(t: Tx, d: Draft, a: Action): void {
+    const now = this.#o.clock.now();
+    const by = byOwner(a) ? 'owner' : 'bot';
+    for (const { account, handle } of recipientsOf(d.target as unknown as SendTarget, []))
+      this.#o.contacts().record(t, account, handle, now, by);
+    const drafts = this.#o.drafts();
+    if (d.context.untouched) this.#o.styles().record(t, d, 'accepted');
+    else this.#o.styles().record(t, d, 'edited', { text: drafts.textOf(t, d), blob: d.textBlob });
+    const context = without(d.context, 'notSent', 'canSend');
+    const { d: gone, body } = drafts.save(t, { ...d, context, state: 'sent' }, { card: 'later' });
+    const card = t.prepare('SELECT state FROM cards WHERE id = ?').get([d.cardId]);
+    if (card?.['state'] === 'open')
+      t.updateCard(d.cardId, { body, state: 'resolved', resolvedBy: approvedOn(t, a) });
+    const when = momentIn(now, ownerZone(t));
+    for (const other of drafts.others(t, gone))
+      drafts.save(t, {
+        ...{ ...other, context: flagged(other.context, 'you_replied', true, `You answered this, ${when}.`) },
+      });
+    this.#ended(t, { ref: d.id, state: 'sent', actionId: a.id });
+    const how: How = a.stateReason === 'owner' ? 'owner_resolved' : 'confirmed';
+    for (const fn of sentHooks()) {
+      try {
+        t.savepoint(() => fn(t, gone, how));
+      } catch (e) {
+        this.#o.log.error('outbound.sent', e, { draft: d.id });
+      }
+    }
+  }
+
+  /** Its words are deleted: it can end, and never opens again. Nothing is learned from it (rule 21). */
+  #blanked(t: Tx, id: string, a: Action): void {
+    const next: DraftState =
+      a.state === 'confirmed'
+        ? 'sent'
+        : ['dispatched', 'unconfirmed'].includes(a.state)
+          ? 'sending'
+          : 'discarded';
+    t.prepare('UPDATE drafts SET state = ? WHERE id = ?').run([next, id]);
+    if (next !== 'sending') this.#ended(t, { ref: id, state: next, actionId: a.id });
+  }
+  #ended(t: Tx, end: ReviewEnd): void {
+    this.#o.signals().reviewEnded(t, end);
+  }
+
+  /** Before the owner's change of a draft: a send that has not begun is taken back, and one that has forbids it. */
+  changing(t: Tx, d: Draft, change: Change): void {
+    if (d.actionId !== null) {
+      const { state } = readAction(t, d.actionId);
+      if (state === 'proposed' || state === 'approved')
+        this.#o.states().supersede(t, d.actionId, REASONS[change]);
+      else if (['dispatched', 'unconfirmed', 'confirmed'].includes(state))
+        throw new XinuError('conflict', 'this message is on its way', { state });
+    }
+    if (change !== 'edit')
+      this.#ended(t, { ref: d.id, state: change === 'discard' ? 'discarded' : 'expired' });
+  }
+}
+
+/** The device on which the owner said yes to it. */
+function approvedOn(r: Reader, a: Action): string | null {
+  const id = a.authorisedBy?.startsWith('approval:') === true ? a.authorisedBy.slice('approval:'.length) : '';
+  const row = r.prepare('SELECT device_id FROM approvals WHERE id = ?').get([id]);
+  return typeof row?.['device_id'] === 'string' ? row['device_id'] : null;
+}

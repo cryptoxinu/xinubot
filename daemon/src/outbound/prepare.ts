@@ -1,0 +1,259 @@
+import type {
+  CanSend,
+  ErrorCode,
+  Json,
+  JsonObject,
+  PrepareAnswer,
+  PrepareRequest,
+  SendTarget,
+} from '@xinu/proto';
+import { withDeadline } from '../clock.ts';
+import { actionContent } from '../engine/freeze.ts';
+import { type Reader, epochOf, isBlanked, readAction } from '../engine/rows.ts';
+import type { Effects, Frozen } from '../engine/types.ts';
+import { XinuError } from '../errors.ts';
+import { visibleCard } from '../gateway/routes/cards.ts';
+import type { Logger } from '../log.ts';
+import { offerOf } from '../policy/approvals.ts';
+import { sameJson } from '../policy/case.ts';
+import { type Policy, type ProposedAction, storedFacts } from '../policy/types.ts';
+import type { CallContext, Clock } from '../ports.ts';
+import type { RouteHandler, RouteInput } from '../routes.ts';
+import type { Store, Tx } from '../store/index.ts';
+import { flagsOf } from '../voices/card.ts';
+import type { Drafts } from '../voices/drafts.ts';
+import { type VoicesPort, targetBuilder } from '../voices/ports.ts';
+import { retarget } from '../voices/retarget.ts';
+import type { Draft } from '../voices/types.ts';
+import { without } from '../voices/without.ts';
+import { accountRow, bytesIn } from './effect.ts';
+import { factsOf } from './facts.ts';
+import { refusalOf, waysOf } from './senders.ts';
+
+/** From prepare on, however long the owner looks at it (contracts, section 11). */
+const EXPIRES_MS = 60 * 60_000;
+/** For each thing that is asked outside before the answer. */
+const READ_MS = 10_000;
+
+export interface PrepareParts {
+  store: () => Store;
+  clock: Clock;
+  log: Logger;
+  drafts: () => Drafts;
+  voices: () => Pick<VoicesPort, 'edit' | 'look'>;
+  policy: () => Pick<Policy, 'evaluate' | 'offer' | 'refusalCode' | 'refusalText'>;
+  effects: () => Pick<Effects, 'freeze' | 'insert'>;
+}
+
+type Account = ReturnType<typeof accountRow>;
+/** The draft as it was when the outside was first asked, and all that may not have moved since (R-128). */
+interface Noted {
+  d: Draft;
+  account: Account;
+  epoch: number;
+}
+interface Refusal {
+  code: ErrorCode;
+  message: string;
+  details?: JsonObject;
+}
+/** What came of asking outside. Of a refusal and of a change there only the owner's words are kept. */
+type Prepared = { noted: Noted; signature?: string } & (
+  | { frozen: Frozen }
+  | { refused: Refusal; canSend?: CanSend }
+  /** Who gets it, or the signature block, is not what the card says any more. */
+  | { live: SendTarget }
+);
+/** Kept for a repeat: no word of the message is in it. */
+type Kept = { draftId: string; actionId: string } | { draftId: string; refused: Refusal };
+const MOVED: Refusal = { code: 'conflict', message: 'the draft has changed since' };
+
+const refusal = ({ code, message, details }: XinuError): Refusal => ({
+  ...{ code, message },
+  ...(details === undefined ? {} : { details }),
+});
+
+/**
+ * "Send", before the owner signs (rule 25): everything slow is asked with no transaction open, and one transaction then
+ * keeps it all, or nothing when something has moved meanwhile.
+ */
+export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRequest>, Kept> {
+  const { clock } = o;
+  const read = <T>(what: string, work: () => Promise<T>): Promise<T> =>
+    withDeadline(
+      ...([clock, READ_MS, Promise.try(work)] as const),
+      () => new XinuError('timeout', `${what} did not answer in time`),
+    );
+
+  function note(r: Reader, id: string, rev: number, c?: CallContext): Noted {
+    const d = o.drafts().read(r, id);
+    // A draft of a chat that is private to another device is none here.
+    if (c !== undefined) visibleCard(r, d.cardId, c.deviceId);
+    o.drafts().mustBeAt(r, d, rev);
+    return { d, account: accountRow(r, d.accountId), epoch: epochOf(r) };
+  }
+  const hasMoved = (a: Noted, b: Noted): boolean =>
+    a.d.rev !== b.d.rev || a.d.actionId !== b.d.actionId || a.d.state !== b.d.state;
+
+  async function outside({ params, body }: RouteInput<PrepareRequest>, c: CallContext): Promise<Prepared> {
+    const id = params['id'] ?? '';
+    if (body.text.trim() === '') throw new XinuError('invalid_argument', 'there is nothing in it to send');
+    const first = o.store().readTx((r) => note(r, id, body.rev, c));
+    try {
+      await read('the thread', () => o.voices().look(id));
+    } catch (e) {
+      // What the card says of the thread stays as it was.
+      o.log.error('outbound.look', e, { draft: id });
+    }
+    const noted = o.store().readTx((r) => note(r, id, body.rev));
+    if (hasMoved(first, noted)) throw moved(id);
+    const { d, account } = noted;
+    const target = retarget(d.target as JsonObject, body.target as unknown as Json, body.subject?.trim());
+    try {
+      return { noted, ...(await judged(noted, target as unknown as SendTarget, body.text.trim())) };
+    } catch (e) {
+      o.log.error('outbound.prepare', e, { draft: id, account: account.id });
+      const known = e instanceof XinuError ? e : new XinuError('tool_failed', 'this cannot be sent just now');
+      return { noted, refused: refusal(known) };
+    }
+  }
+
+  async function judged(
+    { d, account, epoch }: Noted,
+    target: SendTarget,
+    text: string,
+  ): Promise<
+    { frozen: Frozen } | { refused: Refusal; canSend?: CanSend } | { live: SendTarget; signature?: string }
+  > {
+    if (account.state !== 'ok')
+      return { refused: { code: 'needs_sign_in', message: 'this account needs you to sign in again' } };
+    const ways = waysOf(account.kind);
+    const can: CanSend =
+      ways === null
+        ? 'unsupported'
+        : await read('the service', async () => (await ways.canSend?.(target)) ?? 'ok');
+    const no = refusalOf(can);
+    if (no !== null) return { refused: refusal(no), canSend: can };
+    const live = await read('the service', async () => (await ways?.liveTarget?.(target)) ?? target);
+    const builder = targetBuilder(account.kind);
+    const block = d.withSignature
+      ? await read('the service', async () => (await builder?.signature?.(account)) ?? null)
+      : null;
+    const signature = block === null || block.trim() === '' ? undefined : block;
+    const isOther = d.withSignature && signature !== d.context.signature;
+    if (isOther || !sameJson(live, target))
+      return { live, ...(signature === undefined ? {} : { signature }) };
+
+    const payload = bytesIn(text, d);
+    const facts = await read('the service', () => factsOf(d, account, target, payload));
+    const labels = o.store().readTx((r) => o.drafts().labelsOf(r, d));
+    const p: ProposedAction = {
+      ...{ ...facts, runId: d.runId, stepId: o.store().readTx((r) => stepOf(r, d)) },
+      ...{ intentId: d.intentId, payload, labels },
+    };
+    const decision = await o.policy().evaluate(p);
+    if (decision.answer === 'block') {
+      const code = o.policy().refusalCode(decision);
+      const message = o.policy().refusalText(decision) ?? 'your rules do not allow this';
+      return { refused: { code, message, details: { rule: decision.rules[0]?.ruleId ?? '' } } };
+    }
+    const frozen = await o.effects().freeze({
+      ...{ runId: p.runId, stepId: p.stepId, tool: p.tool, operation: p.operation, machine: p.machine },
+      ...{ target: p.target, payload, facts: storedFacts(p), labels, decision },
+      ...{ intentId: d.intentId, expiresAt: clock.now() + EXPIRES_MS, binding: account.binding, epoch },
+    });
+    return { frozen };
+  }
+
+  /** All that was noted against what stands now. It throws what the owner has to hear, and then nothing is kept. */
+  function stillThere(t: Tx, id: string, { d, account, epoch }: Noted, rev: number): Draft {
+    const row = t.prepare('SELECT text_blob FROM drafts WHERE id = ?').get([id]);
+    if (row === undefined || String(row['text_blob']).startsWith('purged:'))
+      throw new XinuError('conflict', 'the draft was deleted meanwhile', { state: 'discarded' });
+    const now = note(t, id, rev);
+    if (now.account.binding !== account.binding || now.epoch !== epoch)
+      throw new XinuError('superseded', 'the account or the data changed while this was prepared');
+    if (hasMoved({ d, account, epoch }, now))
+      throw new XinuError('conflict', MOVED.message, stored(t, now.d));
+    return now.d;
+  }
+  const stored = (r: Reader, d: Draft): JsonObject => o.drafts().stored(r, d);
+  const moved = (id: string): XinuError =>
+    new XinuError(
+      ...(['conflict', MOVED.message] as const),
+      o.store().readTx((r) => stored(r, o.drafts().read(r, id))),
+    );
+
+  function keep(t: Tx, { params, body }: RouteInput<PrepareRequest>, p: Prepared): Kept {
+    const draftId = params['id'] ?? '';
+    const there = stillThere(t, draftId, p.noted, body.rev);
+    const { rev, text, subject } = body;
+    // As an edit by rule 13. It takes the action of an earlier Send back.
+    const mine = {
+      ...{ rev, text, target: body.target as unknown as Json },
+      ...(subject === undefined ? {} : { subject }),
+    };
+    const d = o.voices().edit(t, there, mine, 'send');
+    const refuse = (refused: Refusal): Kept => ({ draftId, refused });
+    if ('refused' in p) {
+      if (p.canSend !== undefined)
+        o.drafts().save(t, { ...d, context: { ...d.context, canSend: p.canSend } });
+      return refuse(p.refused);
+    }
+    if ('live' in p) {
+      const context = {
+        ...without(d.context, 'signature'),
+        ...(p.signature === undefined ? {} : { signature: p.signature }),
+      };
+      const withSignature = d.withSignature && p.signature !== undefined;
+      const target = p.live as unknown as Json;
+      o.drafts().save(t, { ...d, context, withSignature, target, rev: d.rev + 1 });
+      return refuse(MOVED);
+    }
+    // What the card cannot show whole, nobody can say yes to.
+    if (!o.drafts().shows(t, d, text.trim()))
+      return refuse({ code: 'policy_blocked', message: 'there is a password or a key in this message' });
+    const { action } = p.frozen;
+    if (!sameJson(d.target, action.target)) return refuse(MOVED);
+    const { id: actionId } = o.effects().insert(t, p.frozen);
+    o.policy().offer(t, actionId);
+    o.drafts().save(t, { ...d, state: 'prepared', actionId });
+    return { draftId, actionId };
+  }
+
+  return {
+    prepare: outside,
+    handle: (t, q, _, prepared) => ({ status: 200, response: keep(t, q, prepared as Prepared) }),
+    /** The owner's words are kept by now, so a refusal is told only here. */
+    after(kept) {
+      if (!('refused' in kept)) return;
+      const { code, message, details } = kept.refused;
+      if (kept.refused.code === 'conflict') throw moved(kept.draftId);
+      throw new XinuError(code, message, details);
+    },
+    present: (t, kept) => {
+      if ('refused' in kept) throw new XinuError(kept.refused.code, kept.refused.message);
+      return answerOf(t, o.drafts().read(t, kept.draftId), kept.actionId) as unknown as Json;
+    },
+  };
+}
+
+/** The step of the tool call that made the draft. */
+function stepOf(r: Reader, d: Draft): string {
+  const step = r.prepare('SELECT step_id FROM drafts WHERE id = ?').get([d.id])?.['step_id'];
+  return typeof step === 'string' ? step : d.id;
+}
+
+function answerOf(r: Reader, d: Draft, actionId: string): PrepareAnswer {
+  const a = readAction(r, actionId);
+  const offer = offerOf(r, a);
+  if (isBlanked(a) || offer === null) throw new XinuError('not_found', 'this send is gone');
+  const { choices, covers, earlier, grant } = offer;
+  return {
+    ...{ actionId, content: actionContent(a), digest: a.digest, expiresAt: a.expiresAt },
+    ...{ epoch: a.epoch, policyVersion: a.policyVersion },
+    ...{ floor: a.decision.floor || earlier.length > 0, rules: a.decision.rules },
+    ...{ choices, covers, earlier, flags: flagsOf(d).flags },
+    ...(grant === undefined ? {} : { grant }),
+  };
+}

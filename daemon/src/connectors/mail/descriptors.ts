@@ -1,5 +1,5 @@
 import { ConnectionError, reasonOf } from '../../connections/oauth.ts';
-import { changeRow, findRow } from '../../connections/rows.ts';
+import { changeRow, findRow, rootOf } from '../../connections/rows.ts';
 import type {
   Allowed,
   ConnectionDescriptor,
@@ -10,13 +10,11 @@ import type {
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
-import { parseHandle } from '../shared/handles.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import { ProviderRefused } from './client.ts';
-import { lineOf } from './headers.ts';
 import { enteredIn } from './imap/index.ts';
-import { type MailConnector, configOf } from './index.ts';
-import type { MailBackend, Profile } from './types.ts';
+import { type MailConnector, configOf, ownIn } from './index.ts';
+import type { MailBackend } from './types.ts';
 
 export interface DescriptorParts {
   clock: Clock;
@@ -177,28 +175,17 @@ function common(
     },
     /** After a sign-in and after a pause: whose mailbox it is. Whoever waits for new mail goes on by themself. */
     async catchUp(a) {
-      const profile = await p.mail.at(a, (b, c) => b.profile(c));
+      const { binding } = p.store().readTx((r) => rootOf(r, a));
+      const profile = await p.mail.at(a, (b, c) => b.profile(c), { binding });
       p.store().tx((t) => {
         const now = findRow(t, a.id);
-        if (now === null || now.state === 'removing') return;
-        const config = ownIn(profile);
-        const { address, ownAddresses, name } = configOf(now);
-        if (JSON.stringify(config) === JSON.stringify({ address, ownAddresses, name: name ?? '' })) return;
+        // Whoever has signed in meanwhile is asked for themself.
+        if (now === null || now.state === 'removing' || rootOf(t, now).binding !== binding) return;
+        const config = { ...ownIn(profile), readUnder: now.binding };
+        const { address, ownAddresses, name, readUnder } = configOf(now);
+        if (JSON.stringify(config) === JSON.stringify({ address, ownAddresses, name, readUnder })) return;
         changeRow(t, p.clock, a.id, { config });
       });
     },
-  };
-}
-/** The addresses of the owner in the one form in which code compares them (rule 7). */
-function ownIn({ address, own, name = '' }: Profile): {
-  address: string;
-  ownAddresses: string[];
-  name: string;
-} {
-  const form = (s: string): string | null => parseHandle('email', s)?.value ?? null;
-  return {
-    address: form(address) ?? address,
-    ownAddresses: [...new Set(own.flatMap((s) => form(s) ?? []))].slice(0, 200),
-    name: lineOf(name, 200),
   };
 }

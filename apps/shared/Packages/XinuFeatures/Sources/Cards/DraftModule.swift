@@ -233,6 +233,7 @@ struct DraftNotes: View {
     case .claim: "A figure or a fact is open, so only you can let it go"
     case .samePerson: "Say first whether you know this person"
     case .otherDraft: "There is another draft for this conversation, so only you can let it go"
+    case .answersElsewhere: "This mail asks for answers at another address, so only you can let it go"
     case .unknown: "Only you can let this one go"
     }
   }

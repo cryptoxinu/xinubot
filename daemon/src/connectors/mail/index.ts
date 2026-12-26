@@ -6,7 +6,9 @@ import { type Account, type ConnectionReason, type Credentials, mayPass } from '
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
+import { parseHandle } from '../shared/handles.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
+import { lineOf } from './headers.ts';
 import { messageOf, summaryOf, withinThread } from './message.ts';
 import type {
   Filed,
@@ -18,6 +20,7 @@ import type {
   MailRef,
   MailSummary,
   MailThreadRef,
+  Profile,
   Whole,
 } from './types.ts';
 
@@ -47,6 +50,19 @@ export const ownOf = (a: Pick<Account, 'config'>): string[] => {
   const { address, ownAddresses = [] } = configOf(a);
   return [...new Set([...(address === undefined ? [] : [address]), ...ownAddresses])];
 };
+/** The addresses of the owner in the one form in which code compares them (rule 7). */
+export function ownIn({ address, own, name = '' }: Profile): {
+  address: string;
+  ownAddresses: string[];
+  name: string;
+} {
+  const form = (s: string): string | null => parseHandle('email', s)?.value ?? null;
+  return {
+    address: form(address) ?? address,
+    ownAddresses: [...new Set(own.flatMap((s) => form(s) ?? []))].slice(0, 200),
+    name: lineOf(name, 200),
+  };
+}
 const BACKENDS: readonly string[] = ['gmail', 'graph', 'imap'] satisfies MailBackend['id'][];
 /** A row of mail that somebody here can read. */
 export const isMail = (a: Account): boolean => a.kind === 'mail' && BACKENDS.includes(configOf(a).backend);
