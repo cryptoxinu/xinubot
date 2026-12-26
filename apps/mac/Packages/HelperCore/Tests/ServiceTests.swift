@@ -708,6 +708,18 @@ private func isAnswer(_ line: Data) -> Bool {
     #expect(try vault.read("link.host") == Data("short".utf8))
   }
 
+  /// What opens the bot's own Mac is no name that anybody asks for.
+  @Test func thePasswordOfAGuestStaysHere() throws {
+    try secrets.keepGuestLogin(of: "work", "x")
+    #expect(try vault.read("vm.work.login") == Data("x".utf8))
+    #expect(code { try secrets.get("vm.work.login") } == .policyBlocked)
+    #expect(code { try secrets.put("vm.work.login", .string("y")) } == .policyBlocked)
+    #expect(code { try secrets.delete("vm.work.login") } == .policyBlocked)
+    #expect(try secrets.list().isEmpty)
+    try secrets.keepGuestLogin(of: "work", nil)
+    #expect(try vault.read("vm.work.login") == nil)
+  }
+
   @Test func beforeTheFirstUnlockThereIsNoBlankKey() {
     vault.isLocked.withLock { $0 = true }
     #expect(code { try secrets.linkKey() } == .hostLocked)

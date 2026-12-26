@@ -33,15 +33,18 @@ final class HostModel {
   @ObservationIgnored private let watch: DaemonWatch
   /// The backups, and a restore.
   @ObservationIgnored let backup: BackupModel
+  /// The bot's own Mac.
+  @ObservationIgnored let mac: OwnMacModel
   @ObservationIgnored var tell: (String) -> Void = { _ in }
   /// Ends the app and has it started anew. Set by the part that knows how the app ends.
   @ObservationIgnored var leaveForNewStart: @MainActor () async -> Void = {}
   @ObservationIgnored private let looks = OneAtATime()
 
-  init(core: HostCore, watch: DaemonWatch, backup: BackupModel) {
+  init(core: HostCore, watch: DaemonWatch, backup: BackupModel, mac: OwnMacModel) {
     self.core = core
     self.watch = watch
     self.backup = backup
+    self.mac = mac
     state =
       core.stopMark == .none ? .starting : core.stopMark == .stopped ? .stopped : .stopIncomplete
   }

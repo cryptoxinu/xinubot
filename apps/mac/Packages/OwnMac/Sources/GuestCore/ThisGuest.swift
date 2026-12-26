@@ -65,6 +65,17 @@ public struct ThisGuest: GuestSystem {
     try? order.run()
   }
 
+  /// Where the installer of the read-only disk puts it, and where launchd starts it.
+  private static let home = URL(filePath: "/usr/local/libexec", directoryHint: .isDirectory)
+
+  public func replaceHelper() {
+    let change = HelperChange(
+      of: URL(filePath: HelperKit.inGuest), to: Self.home.appending(path: HelperKit.program),
+      beside: Self.home.appending(path: ".\(HelperKit.program).new"))
+    // launchd starts the new one.
+    if change.make() { exit(0) }
+  }
+
   private static func number(_ name: String) -> Int32? {
     var (value, size) = (Int32(0), MemoryLayout<Int32>.size)
     return sysctlbyname(name, &value, &size, nil, 0) == 0 ? value : nil

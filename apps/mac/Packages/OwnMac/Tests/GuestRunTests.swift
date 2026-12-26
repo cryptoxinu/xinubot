@@ -7,7 +7,7 @@ import Testing
 @testable import OwnMac
 
 /// A machine without a machine. It writes down what is done with it, and its helper is the test.
-@MainActor private final class FakeMachine: GuestMachine {
+@MainActor final class FakeMachine: GuestMachine {
   var done: [String] = []
   var doors: [UInt32: @Sendable (Int32) -> Void] = [:]
   var canHalt = true
@@ -59,14 +59,16 @@ import Testing
   var reports: [Report] = []
   var hasLeft = false
   var fault: (any Error)?
+  var made: [[String]] = []
   private(set) var run: GuestRun!
 
   init() throws {
     proxy = try Listening()
     run = GuestRun(
       .init(
-        make: { [unowned self] _, _, ended in
+        make: { [unowned self] set, kit, _, ended in
           if let fault { throw fault }
+          made.append([set.lastPathComponent, kit?.lastPathComponent ?? "-"])
           machine.end = ended
           return machine
         },
@@ -74,17 +76,17 @@ import Testing
         leave: { [unowned self] in hasLeft = true }))
   }
 
-  func start() {
+  func start(kit: String? = "/kit.cdr") {
     run.take(
       .start(
         attempt: 5, folder: "/x", size: GuestSize(memoryMb: 4096, cpus: 2), way: proxy.path,
-        proxy: ProxyCredential(username: "first", password: "p")))
+        proxy: ProxyCredential(username: "first", password: "p"), kit: kit))
   }
 
   /// The guest's word with its clock so many milliseconds off.
-  func word(off: Int = 0) -> GuestWord {
+  func word(off: Int = 0, helper: String = HelperKit.version) -> GuestWord {
     GuestWord(
-      helper: "1", os: "27.0", isSignedIn: true, hasDesktop: true, now: clock.millis() + off)
+      helper: helper, os: "27.0", isSignedIn: true, hasDesktop: true, now: clock.millis() + off)
   }
 
   var stage: Stage? {
@@ -272,6 +274,23 @@ private func login(_ name: String) -> String { Data("\(name):p".utf8).base64Enco
     try? await Task.sleep(for: .milliseconds(20))
     #expect(lab.machine.done == ["start"] && lab.stage == .ready)
     #expect(try lab.page().head.contains(login("first")))
+  }
+
+  @Test func anotherHelperThanTheOneOnTheDiskIsToldOfIt() async throws {
+    try await lab.ready()
+    #expect(lab.made == [["live", "kit.cdr"]])
+    #expect(!lab.machine.heard.contains { $0.kit != nil })
+    try lab.machine.says(lab.word(helper: "0"))
+    await lab.eventually { lab.machine.heard.contains(HostWord(kit: HelperKit.version)) }
+    #expect(lab.stage == .ready, "it works with the one that it has")
+  }
+
+  @Test func withoutTheDiskNobodyIsToldToTakeTheHelperFromIt() async throws {
+    lab.start(kit: nil)
+    await lab.eventually { lab.machine.heard.contains { $0.now != nil } }
+    try lab.machine.says(lab.word(helper: "0"))
+    await lab.eventually { lab.machine.heard.contains(HostWord(way: true)) }
+    #expect(lab.made == [["live", "-"]] && !lab.machine.heard.contains { $0.kit != nil })
   }
 
   @Test func aGuestThatWouldShareSomethingIsNotStarted() {

@@ -108,4 +108,61 @@ import Testing
     #expect(guest.kept.isEmpty)
     #expect(try leftovers.isEmpty)
   }
+
+  @Test func aGuestIsNoneUntilItIsWholeAndThenItHasItsCopy() throws {
+    let new = GuestFolder(root: scratch.url.appending(path: "vm/work"))
+    try new.begin()
+    try write("made", to: new.fresh)
+    try Data("Apple's".utf8).write(to: new.image)
+    #expect(!new.isMade && new.kept.isEmpty)
+    let seen = Mutex<[Bool]>([])
+    var watched = new
+    watched.step = { [new] _ in
+      // Whenever it is cut, a guest that stands has its copy.
+      seen.withLock { $0.append(!new.isMade || new.kept == [.setup]) }
+    }
+    try watched.finish()
+    #expect(seen.withLock { !$0.isEmpty && !$0.contains(false) })
+    #expect(
+      new.isMade && Self.read(new.live) == "made" && Self.read(new.folder(of: .setup)) == "made")
+    let left = try FileManager.default.contentsOfDirectory(atPath: new.root.path()).sorted()
+    #expect(left == ["copies", "live"])
+    // The one that stands is never begun anew.
+    #expect(throws: CopyFault.self) { try new.begin() }
+    #expect(Self.read(new.live) == "made")
+  }
+
+  @Test func whatAMakingThatWasCutShortHasLeftIsGoneBeforeTheNext() throws {
+    struct Cut: Error {}
+    var new = GuestFolder(root: scratch.url.appending(path: "vm/work"))
+    try new.begin()
+    try write("made", to: new.fresh)
+    new.step = { if $0 == "copied" { throw Cut() } }
+    #expect(throws: Cut.self) { try new.finish() }
+    #expect(!new.isMade && new.kept == [.setup])
+    try FileManager.default.createDirectory(at: new.live, withIntermediateDirectories: true)
+    try new.begin()
+    #expect(new.kept.isEmpty)
+    let left = try FileManager.default.contentsOfDirectory(atPath: new.root.path())
+    #expect(left == [new.fresh.lastPathComponent])
+    #expect(throws: CopyFault.notWhole) { try new.finish() }
+  }
+
+  @Test func aDeletedGuestIsNoneFromTheFirstStepOn() throws {
+    struct Cut: Error {}
+    let vm = scratch.url.appending(path: "vm")
+    var made = GuestFolder(root: vm.appending(path: "work"))
+    try write("made", to: made.live)
+    made.step = { if $0 == "renamed" { throw Cut() } }
+    #expect(throws: Cut.self) { try made.delete() }
+    #expect(!made.isMade)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: vm.path()).count == 1)
+    try GuestFolder.sweep(vm)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: vm.path()).isEmpty)
+    made.step = nil
+    try write("made", to: made.live)
+    try made.delete()
+    try made.delete()
+    #expect(try FileManager.default.contentsOfDirectory(atPath: vm.path()).isEmpty)
+  }
 }

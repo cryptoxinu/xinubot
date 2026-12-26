@@ -1,0 +1,154 @@
+import DaemonHost
+import Foundation
+import HelperCore
+import MacCore
+import Testing
+import XinuProtocol
+
+@testable import XinuHost
+
+/// The daemon, the phone and the program that makes the Mac, as the page sees them.
+@MainActor private final class Around {
+  var seen = MacSeen(
+    state: .notConfigured, ok: false, checks: [.init(name: .licence, ok: false)], proposes: 4096,
+    terms: "Apple’s sentence",
+    sizes: [.init(memoryMb: 8192, holdsMb: 8704), .init(memoryMb: 4096, holdsMb: 4608)],
+    asked: false)
+  var space: String?
+  var isConfirmed = true
+  var isAway = false
+  var answer = MacAsked.State.asked
+  var end = MakingEnd.made(os: "27.0.0")
+  var progress: MakingView?
+  var done: [String] = []
+  /// Is called while it is made.
+  var within: () async -> Void = {}
+
+  func model() -> OwnMacModel {
+    OwnMacModel(
+      .init(
+        look: { [self] space, isThere in
+          if isAway { throw HelperFailure(.toolFailed, "Xinu Bot is not running") }
+          done.append("look \(space) \(isThere)")
+          return seen
+        },
+        ask: { [self] space, memoryMb in
+          done.append("ask \(space) \(memoryMb.map(String.init) ?? "-")")
+          return answer
+        },
+        reserve: { [self] space in
+          done.append("reserve \(space)")
+          return 9
+        },
+        start: { [self] in done.append("start \($0)") },
+        shutDown: { [self] in done.append("shut down") },
+        changed: { [self] in done.append("changed") },
+        confirm: { [self] question in
+          done.append("confirm \(question)")
+          return isConfirmed
+        },
+        space: { [self] in space }, image: { [self] in done.append("image") },
+        make: { [self] space, attempt in
+          done.append("make \(space) \(attempt)")
+          await within()
+          if case .made = end { self.space = space }
+          return end
+        },
+        making: { [self] in progress }, stopMaking: { [self] in done.append("stop") },
+        reset: { [self] in done.append("reset") }, delete: { [self] in space = nil }))
+  }
+  /// What was done but looked at.
+  var acts: [String] { done.filter { !$0.hasPrefix("look") } }
+}
+
+@Suite("page.own_mac", .timeLimit(.minutes(1))) @MainActor struct OwnMacModelTests {
+  private let around = Around()
+
+  @Test("the size that fits for good is chosen already, and the phone signs what is on the page")
+  func signs() async {
+    let model = around.model()
+    await model.look()
+    #expect(model.memoryMb == 4096 && !model.isSigned && !model.mayMake)
+    model.space = "work"
+    model.memoryMb = nil
+    await model.look()
+    #expect(model.memoryMb == nil, "what the owner chose stays")
+    await model.ask()
+    #expect(around.acts == ["ask work -"] && model.trouble == nil)
+    around.seen.checks = [.init(name: .licence, ok: true)]
+    around.seen.ok = true
+    await model.look()
+    #expect(model.isSigned && model.mayMake)
+    model.memoryMb = 8192
+    #expect(!model.isSigned, "another size is another signature")
+    around.answer = .declined
+    await model.ask()
+    #expect(model.trouble?.contains("no") == true)
+  }
+
+  @Test("it is made after the owner has shown who they are, in the place that the daemon kept")
+  func makes() async {
+    let model = around.model()
+    around.seen.ok = true
+    await model.look()
+    around.isConfirmed = false
+    await model.make()
+    #expect(around.acts == ["confirm makeMac"])
+    around.done = []
+    around.isConfirmed = true
+    around.within = { [around] in
+      #expect(model.progress?.step == .image && !model.mayMake)
+      around.progress = MakingView(step: .install, percent: 5)
+      await model.look()
+      #expect(model.progress?.percent == 5)
+      around.progress = nil
+      await model.look()
+      #expect(model.progress != nil, "its last moments")
+      // A second press is none.
+      await model.make()
+    }
+    await model.make()
+    #expect(
+      around.acts == ["confirm makeMac", "reserve personal", "make personal 9", "changed"])
+    #expect(model.progress == nil && model.there == "personal" && model.trouble == nil)
+    #expect(around.done.last == "look personal true")
+  }
+
+  @Test(arguments: MakingFault.allCases)
+  func everyFaultHasItsSentence(_ fault: MakingFault) async {
+    let model = around.model()
+    around.end = .not(fault)
+    await model.make()
+    #expect(model.trouble == OwnMacModel.words(fault) && model.there == nil)
+    #expect(around.acts.last == "changed", "the daemon gives the place back")
+  }
+
+  @Test("set back and deleted only after the same question, and the daemon looks anew")
+  func changes() async {
+    let model = around.model()
+    around.space = "personal"
+    await model.look()
+    around.isConfirmed = false
+    await model.reset()
+    await model.delete()
+    #expect(around.acts == ["confirm resetMac", "confirm deleteMac"] && model.there != nil)
+    around.done = []
+    around.isConfirmed = true
+    await model.reset()
+    await model.delete()
+    #expect(
+      around.acts == ["confirm resetMac", "reset", "changed", "confirm deleteMac", "changed"])
+    #expect(model.there == nil)
+  }
+
+  @Test("without the daemon it says so, and forgets it when the daemon is back")
+  func away() async {
+    let model = around.model()
+    around.isAway = true
+    await model.look()
+    #expect(model.trouble == "Xinu Bot is not running." && model.seen == nil && !model.mayMake)
+    around.isAway = false
+    await model.look()
+    #expect(model.trouble == nil && model.seen != nil)
+  }
+}

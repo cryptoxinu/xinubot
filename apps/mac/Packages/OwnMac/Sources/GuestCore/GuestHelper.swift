@@ -13,13 +13,15 @@ public protocol GuestSystem: Sendable {
   func session() -> (isSignedIn: Bool, hasDesktop: Bool)
   func inside() -> Inside?
   func shutDown()
+  /// Takes the helper from the read-only disk in the place of this one, when it is signed by the same hand. Then this
+  /// program ends, and launchd starts the other.
+  func replaceHelper()
 }
 
-/// Our small program inside the bot's Mac (L60, rule 23). It holds no key, and does three things for the host: it sets the
-/// clock, says how it stands, and shuts the guest down. Everything else that comes over the link says nothing to it.
+/// Our small program inside the bot's Mac (L60, rule 23). It holds no key, and does four things for the host: it sets the
+/// clock, says how it stands, takes a newer copy of itself from the host's disk, and shuts the guest down. Everything else that comes over the link says nothing to it.
 public actor GuestHelper {
-  /// Raised with every change of what runs in the guest.
-  public static let version = "1"
+  public static let version = HelperKit.version
   /// Where every program in the guest finds the proxy, on its own loopback.
   public static let proxyPort: UInt16 = 3128
   static let lookEvery: Double = 1
@@ -33,6 +35,8 @@ public actor GuestHelper {
   private var host: LineChannel?
   private var told: (isSignedIn: Bool, hasDesktop: Bool)?
   private var quiet = 0
+  /// Once in the life of this program. A disk that says one thing and holds another would else keep it busy.
+  private var hasTriedToReplace = false
 
   /// `ask` asks the proxy once through the port that all programs here use.
   public init(
@@ -72,6 +76,10 @@ public actor GuestHelper {
       say()
     }
     if word.way == true { askOnce() }
+    if let kit = word.kit, kit != Self.version, !hasTriedToReplace {
+      hasTriedToReplace = true
+      system.replaceHelper()
+    }
     if word.stop == true { system.shutDown() }
   }
 

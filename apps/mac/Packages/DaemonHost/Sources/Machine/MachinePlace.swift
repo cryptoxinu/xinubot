@@ -15,9 +15,11 @@ struct MachinePlace: Equatable {
     let files: GuestFolder
   }
 
+  static func vm(in disk: URL) -> URL { disk.appending(path: "vm", directoryHint: .isDirectory) }
+
   /// The one that was made here. What a making has left that was cut short is none.
   var guest: Guest? {
-    guard let folder = disk?.appending(path: "vm", directoryHint: .isDirectory) else { return nil }
+    guard let folder = disk.map(Self.vm(in:)) else { return nil }
     let names = (try? FileManager.default.contentsOfDirectory(atPath: Disk.path(folder))) ?? []
     return names.sorted().filter { !$0.hasPrefix(".") && $0.count <= 64 }
       .map { space in

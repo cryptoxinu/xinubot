@@ -42,6 +42,10 @@ targets:
       # The page that the window "Print" fills in.
       - path: ../../docs/operations/loss-export-retirement.md
         buildPhase: resources
+      # What the guest of the bot's Mac installs, beside the program xinu-guest.
+      - path: GuestKit
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: HelperCore
       - package: DaemonHost
@@ -51,6 +55,9 @@ targets:
       - package: Backup
       - package: XinuProtocol
         products: [XinuProtocol, XinuWords]
+      # The steps of making the bot's Mac, without the virtualization of macOS.
+      - package: OwnMac
+        product: MacCore
       - target: XinuPlace
         embed: true
         codeSign: true

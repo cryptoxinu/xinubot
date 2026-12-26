@@ -46,6 +46,10 @@ const APP_FILES = [
   // The icon, as Xcode writes it: in the catalog, and as a file of its own.
   'Contents/Resources/AppIcon.icns',
   'Contents/Resources/Assets.car',
+  // The scripts of the disk from which the bot's Mac installs its helper.
+  'Contents/Resources/GuestKit/Install.command',
+  'Contents/Resources/GuestKit/install.sh',
+  'Contents/Resources/GuestKit/xinu.guest.plist',
   // The page that the window "Print" fills in.
   'Contents/Resources/loss-export-retirement.md',
 ];

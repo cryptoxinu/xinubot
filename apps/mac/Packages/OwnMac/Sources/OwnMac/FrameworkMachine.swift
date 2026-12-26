@@ -10,17 +10,19 @@ import Virtualization
   private let ports: SocketPorts
   /// Its frames end here for as long as the guest lives.
   private let card: SilentCard
+  private let login: GuestLogin?
   private let ended: @MainActor (Bool) -> Void
 
-  /// `ended` is called when the guest stops by itself. True: with a fault.
+  /// `set`: the folder with everything that starts together. `login`: at the very first start, the account that the
+  /// framework makes in it. `ended` is called when the guest stops by itself. True: with a fault.
   public init(
-    folder: URL, helper: URL?, size: GuestSize, ended: @escaping @MainActor (Bool) -> Void
+    set: URL, helper: URL?, size: GuestSize, login: GuestLogin? = nil,
+    ended: @escaping @MainActor (Bool) -> Void
   ) throws {
-    let files = GuestFolder(root: folder)
     card = try SilentCard()
     let made = try GuestConfiguration.make(
-      platform: try Self.platform(in: files.live),
-      disks: GuestDisks(own: files.live.appending(path: GuestFolder.disk), helper: helper),
+      platform: try Self.platform(in: set),
+      disks: GuestDisks(own: set.appending(path: GuestFolder.disk), helper: helper),
       size: size, card: card)
     try made.validate()
     machine = VZVirtualMachine(configuration: made)
@@ -29,6 +31,7 @@ import Virtualization
     }
     self.device = device
     ports = SocketPorts(device)
+    self.login = login
     self.ended = ended
     super.init()
     machine.delegate = self
@@ -49,9 +52,40 @@ import Virtualization
   }
 
   public func start() async throws {
-    try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, any Error>) in
-      machine.start { done.resume(with: $0) }
+    let options = VZMacOSVirtualMachineStartOptions()
+    if let login {
+      let first = VZMacGuestProvisioningOptions()
+      first.fullName = "Xinu"
+      first.username = login.username
+      first.password = login.password
+      first.logsInAutomatically = true
+      first.enablesRemoteLogin = false
+      try options.setGuestProvisioning(first)
     }
+    try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, any Error>) in
+      machine.start(options: options) { fault in
+        if let fault { done.resume(throwing: fault) } else { done.resume() }
+      }
+    }
+  }
+  /// Installs macOS from an image that lies on this Mac. It is off afterwards.
+  func install(_ image: URL, _ percent: @escaping @MainActor (Int) -> Void) async throws {
+    let installer = VZMacOSInstaller(virtualMachine: machine, restoringFromImageAt: image)
+    let last = Changes()
+    let watching = installer.progress.observe(\.fractionCompleted) { progress, _ in
+      let now = Int(progress.fractionCompleted * 100)
+      if last.isNew(now) { Task { @MainActor in percent(now) } }
+    }
+    defer { watching.invalidate() }
+    try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, any Error>) in
+      installer.install { done.resume(with: $0) }
+    }
+  }
+  /// Its screen, with keyboard and mouse of whoever sits in front of it.
+  func screen() -> VZVirtualMachineView {
+    let view = VZVirtualMachineView()
+    view.virtualMachine = machine
+    return view
   }
   public func halt() async throws {
     try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, any Error>) in

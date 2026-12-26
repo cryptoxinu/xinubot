@@ -28,7 +28,7 @@ import MacCore
     /// `ended` is called when the guest stops by itself. True: with a fault.
     public var make:
       @MainActor (
-        _ folder: URL, _ size: GuestSize, _ ended: @escaping @MainActor (Bool) -> Void
+        _ set: URL, _ kit: URL?, _ size: GuestSize, _ ended: @escaping @MainActor (Bool) -> Void
       ) throws -> any GuestMachine
     public var clock: any HostClock
     public var report: @MainActor (Report) -> Void
@@ -38,7 +38,8 @@ import MacCore
     public init(
       make:
         @escaping @MainActor (
-          _ folder: URL, _ size: GuestSize, _ ended: @escaping @MainActor (Bool) -> Void
+          _ set: URL, _ kit: URL?, _ size: GuestSize,
+          _ ended: @escaping @MainActor (Bool) -> Void
         ) throws -> any GuestMachine,
       clock: any HostClock, report: @escaping @MainActor (Report) -> Void,
       leave: @escaping @MainActor () -> Void
@@ -67,6 +68,8 @@ import MacCore
   private var credential: ProxyCredential?
   private var relay: Relay?
   private var helper: LineChannel?
+  /// The read-only disk with the helper of this build is in the guest.
+  private var hasKit = false
   /// The processors stand still, also when an order came in between.
   private var isStill = false
   /// One thing at a time is done with the machine.
@@ -75,12 +78,14 @@ import MacCore
   public init(_ parts: Parts) { self.parts = parts }
 
   public func take(_ order: Order) {
-    if case .start(let attempt, let folder, let size, let way, let proxy) = order {
+    if case .start(let attempt, let folder, let size, let way, let proxy, let kit) = order {
       guard state == .empty else { return }
       self.way = way
       credential = proxy
       progress = GuestProgress(attempt: attempt)
-      return start(URL(filePath: folder, directoryHint: .isDirectory), size)
+      hasKit = kit != nil
+      let files = GuestFolder(root: URL(filePath: folder, directoryHint: .isDirectory))
+      return start(files.live, kit.map { URL(filePath: $0) }, size)
     }
     switch order {
     case .rest(progress.attempt): rest()
@@ -98,10 +103,10 @@ import MacCore
     await last?.value
   }
 
-  private func start(_ folder: URL, _ size: GuestSize) {
+  private func start(_ set: URL, _ kit: URL?, _ size: GuestSize) {
     let made: any GuestMachine
     do {
-      made = try parts.make(folder, size) { [weak self] in self?.end($0 ? .failed : .off) }
+      made = try parts.make(set, kit, size) { [weak self] in self?.end($0 ? .failed : .off) }
     } catch ConfigurationFault.shares(let shares) {
       parts.report(
         .refused(
@@ -251,6 +256,9 @@ import MacCore
     guard state == .running, let word = GuestWord(line: line),
       abs(word.now - parts.clock.millis()) <= Self.clockMayBeOff
     else { return }
+    if hasKit, word.helper != HelperKit.version, let helper {
+      send(HostWord(kit: HelperKit.version), to: helper)
+    }
     progress.word = word
     openWay()
     tell()

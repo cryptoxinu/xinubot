@@ -82,18 +82,24 @@ struct Assembly {
       enteredName: { HostConfig.enteredName },
       profile: { try? Data(contentsOf: profile) })
     let run = RunFolder(data: data)
+    let secrets = Secrets(vault: outside.vault)
+    let kit = GuestKit(
+      program: bundle.bundleURL.appending(path: "Contents/MacOS/xinu-guest"),
+      scripts: bundle.resourceURL!.appending(path: "GuestKit"),
+      isOurs: { code.isSigned(path(bundle.bundleURL), by: config.host) },
+      temporary: data.appending(path: "tmp"))
     let machine = MachineKeeper(
       .init(
         program: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-vm")), data: data,
         isOurs: { code.isSigned(path(bundle.bundleURL), by: config.host) }, run: run,
-        table: SystemProcesses(), clock: clock))
+        table: SystemProcesses(), clock: clock, kit: { await kit.disk(in: $0) },
+        keepLogin: { try secrets.keepGuestLogin(of: $0, $1) }))
     let handlers: [String: any NamespaceHandling] = [
       "backup": BackupNamespace(memory: outside.place, data: data),
       "vm": machine,
       "vault": VaultSealer(
         host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, clock: clock),
     ]
-    let secrets = Secrets(vault: outside.vault)
     let link = LinkKeeper(
       .init(
         program: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-link")), data: data,
@@ -153,7 +159,9 @@ struct Assembly {
       .init(
         service: service, memory: outside.place, control: CoreControl(core: core), clock: clock,
         data: data))
-    let model = HostModel(core: core, watch: watch, backup: backup)
+    let model = HostModel(
+      core: core, watch: watch, backup: backup,
+      mac: OwnMacModel(.init(core: core, service: service, machine: machine)))
     self.model = model
     var installed = Set(handlers.keys)
     if installed.contains("apple.messages") { installed.insert(Switches.textGrants) }

@@ -29,12 +29,18 @@ public actor MachineKeeper: NamespaceHandling {
     var clock: any HostClock
     var place: @Sendable () -> MachinePlace
     var soften: @Sendable (_ disk: URL, _ own: Int32) -> Bool = Softening.soften
+    /// The disk with the guest's helper, in the folder of the guests. Nil: it could not be made.
+    var kit: @Sendable (_ vm: URL) async -> URL?
+    /// Keeps the password of the guest's account, or takes it away.
+    var keepLogin: @Sendable (_ space: String, _ password: String?) throws -> Void
     /// Another launcher, in tests only.
     var launcher: (any DaemonLaunching)?
 
     public init(
       program: String, data: URL, isOurs: @escaping @Sendable () -> Bool, run: RunFolder,
-      table: any ProcessTable, clock: any HostClock
+      table: any ProcessTable, clock: any HostClock,
+      kit: @escaping @Sendable (_ vm: URL) async -> URL?,
+      keepLogin: @escaping @Sendable (_ space: String, _ password: String?) throws -> Void
     ) {
       self.program = program
       self.data = data
@@ -42,6 +48,8 @@ public actor MachineKeeper: NamespaceHandling {
       self.run = run
       self.table = table
       self.clock = clock
+      self.kit = kit
+      self.keepLogin = keepLogin
       place = { DataRoot.machines(of: data) }
     }
 
@@ -49,7 +57,7 @@ public actor MachineKeeper: NamespaceHandling {
     var way: String { Disk.path(run.folder.appending(path: "web.sock")) }
   }
 
-  private struct Run {
+  struct Run {
     let attempt: Int
     let process: any RunningDaemon
     var stage = VmStatus.Stage.started
@@ -62,15 +70,24 @@ public actor MachineKeeper: NamespaceHandling {
     /// How long it has to end once its channel is closed.
     var patience = LinkKeeper.orderly
     var limit: Task<Void, Never>?
+    /// Of one that is made, how far it is, and how it came out.
+    var making: MakingView?
+    var made: MakingEnd?
   }
 
-  private let parts: Parts
+  let parts: Parts
   private let launcher: any DaemonLaunching
   /// A daemon speaks with us. What an earlier one asked for and is only read now starts nothing.
-  private let hasDaemon = Mutex(false)
-  private var run: Run?
+  let hasDaemon = Mutex(false)
+  var run: Run?
+  /// How the last making came out.
+  var lastMade: MakingEnd?
+  /// The folder of the guest is being changed, so nothing starts on it.
+  var isChanging = false
+  /// What Apple offers, and when it said so.
+  var image: (os: String, at: Date)?
   private var last: (attempt: Int, hasFailed: Bool)?
-  private var following: Task<Void, Never>?
+  var following: Task<Void, Never>?
   /// What its last configuration would have shared. It is not started again as long as that is so.
   private var shares: [VmHost.Shares] = []
   /// Those who wait for its next word, or its end.
@@ -91,7 +108,14 @@ public actor MachineKeeper: NamespaceHandling {
     switch method {
     case .vmPrecheck: return try jsonValue(facts())
     case .vmStatus: return try jsonValue(status)
-    case .vmStart: try start(fromJSON(VmStartParams.self, params))
+    case .vmStart:
+      let p = try fromJSON(VmStartParams.self, params)
+      // Made anew only after an update. Without it the guest goes on with the helper that it has.
+      var kit: URL?
+      if let guest = parts.place().guest {
+        kit = await parts.kit(guest.files.root.deletingLastPathComponent())
+      }
+      try start(p, kit)
     case .vmStop:
       let p = try fromJSON(VmStopParams.self, params)
       stop(p.attempt, byForce: p.force)
@@ -135,7 +159,7 @@ public actor MachineKeeper: NamespaceHandling {
 
   // MARK: What the daemon asks for
 
-  private func start(_ p: VmStartParams) throws {
+  private func start(_ p: VmStartParams, _ kit: URL?) throws {
     if let run {
       // The answer was lost, and it asks again.
       if run.attempt == p.attempt { return }
@@ -143,37 +167,18 @@ public actor MachineKeeper: NamespaceHandling {
     }
     // The same, and it has ended since. How it ended is in the status.
     if p.attempt == last?.attempt { return }
-    guard hasDaemon.withLock({ $0 }), !parts.run.isStopped else {
-      throw HelperFailure(.conflict, "Xinu Bot is ending")
-    }
-    guard !isLeftRunning else {
-      throw HelperFailure(.conflict, "this Mac is still shutting down")
-    }
-    let place = parts.place()
-    guard place.disk != nil else {
-      throw HelperFailure(.unsupported, "the volume of this Mac is not open")
-    }
+    let place = try placeForStart()
     guard let guest = place.guest else { throw HelperFailure(.notFound, "there is no Mac here") }
     guard guest.space == p.space else {
       throw HelperFailure(.policyBlocked, "this Mac was made for another space")
     }
-    guard parts.isOurs() else {
-      throw HelperFailure(.toolFailed, "a part of Xinu Bot does not match its signature")
-    }
-    guard let process = try? launcher.launch() else {
-      throw HelperFailure(.toolFailed, "its program did not start")
-    }
-    // Without its record Stop would not find it, so it gets no order and no guest.
-    guard let record = record(process) else {
-      process.signal(SIGKILL)
-      throw HelperFailure(.toolFailed, "its program could not be written down")
-    }
+    let (process, record) = try launch(as: "machine")
     run = Run(attempt: p.attempt, process: process)
     send(
       .start(
         attempt: p.attempt, folder: Disk.path(guest.files.root),
         size: GuestSize(memoryMb: UInt64(max(p.size.memoryMb, 0)), cpus: p.size.cpus),
-        way: parts.way, proxy: ProxyCredential(p.proxy)))
+        way: parts.way, proxy: ProxyCredential(p.proxy), kit: kit.map(Disk.path)))
     let disk = guest.files.live.appending(path: GuestFolder.disk)
     following = Task {
       let softening = Task { await self.soften(disk, process) }
@@ -182,7 +187,7 @@ public actor MachineKeeper: NamespaceHandling {
     }
   }
 
-  private func stop(_ attempt: Int, byForce: Bool) {
+  func stop(_ attempt: Int, byForce: Bool) {
     guard let run, run.attempt == attempt else { return }
     self.run?.mayEnd = true
     if byForce { return run.process.signal(SIGKILL) }
@@ -212,15 +217,49 @@ public actor MachineKeeper: NamespaceHandling {
 
   // MARK: The program that runs
 
-  private func record(_ process: any RunningDaemon) -> ProcessRecord? {
+  /// Nothing runs on the folder of the guest, and something may.
+  func placeForStart() throws -> MachinePlace {
+    guard hasDaemon.withLock({ $0 }), !parts.run.isStopped else {
+      throw HelperFailure(.conflict, "Xinu Bot is ending")
+    }
+    return try placeForChange()
+  }
+  func placeForChange() throws -> MachinePlace {
+    guard run == nil, !isChanging, !isLeftRunning else {
+      throw HelperFailure(.conflict, "this Mac is still shutting down")
+    }
+    let place = parts.place()
+    guard place.disk != nil else {
+      throw HelperFailure(.unsupported, "the volume of this Mac is not open")
+    }
+    return place
+  }
+
+  /// `xinu-vm`, written down before it gets its first order.
+  func launch(as role: String) throws -> (process: any RunningDaemon, record: ProcessRecord) {
+    guard parts.isOurs() else {
+      throw HelperFailure(.toolFailed, "a part of Xinu Bot does not match its signature")
+    }
+    guard let process = try? launcher.launch() else {
+      throw HelperFailure(.toolFailed, "its program did not start")
+    }
+    // Without its record Stop would not find it, so it gets no order and no guest.
+    guard let record = record(process, role) else {
+      process.signal(SIGKILL)
+      throw HelperFailure(.toolFailed, "its program could not be written down")
+    }
+    return (process, record)
+  }
+
+  private func record(_ process: any RunningDaemon, _ role: String) -> ProcessRecord? {
     guard case .there(let facts) = parts.table.look(process.pid) else { return nil }
     let new = ProcessRecord(
-      pid: process.pid, facts, role: "machine", group: true, boot: parts.table.boot())
+      pid: process.pid, facts, role: role, group: true, boot: parts.table.boot())
     return (try? parts.run.add(new)) == nil ? nil : new
   }
 
   /// One of an earlier Xinu Host may still shut its guest down. Two on one disk would destroy it.
-  private var isLeftRunning: Bool {
+  var isLeftRunning: Bool {
     let records = parts.run.records().all.filter {
       $0.role == "machine" && $0.pid != run?.process.pid
     }
@@ -228,7 +267,7 @@ public actor MachineKeeper: NamespaceHandling {
     return records.contains { parts.table.remains(of: $0).state != .gone }
   }
 
-  private func follow(_ process: any RunningDaemon, _ record: ProcessRecord) async {
+  func follow(_ process: any RunningDaemon, _ record: ProcessRecord) async {
     for await line in process.channel.lines {
       // A line that is no report says nothing.
       if let report = try? JSONDecoder().decode(Report.self, from: line) { take(report) }
@@ -237,6 +276,7 @@ public actor MachineKeeper: NamespaceHandling {
     if let run {
       run.limit?.cancel()
       last = (run.attempt, run.hasFailed || !run.mayEnd)
+      if run.making != nil { lastMade = run.made }
     }
     run = nil
     parts.run.settle(record, parts.table)
@@ -245,6 +285,7 @@ public actor MachineKeeper: NamespaceHandling {
 
   private func take(_ report: Report) {
     guard let attempt = run?.attempt else { return }
+    if run?.making != nil { return takeMaking(report, attempt) }
     switch report {
     case .refused(attempt, let shares, _):
       self.shares = shares.map { VmHost.Shares(rawValue: $0.rawValue) }
@@ -270,7 +311,7 @@ public actor MachineKeeper: NamespaceHandling {
       guard await next.wait() != nil else { return }
     }
   }
-  private func tellWaiting() {
+  func tellWaiting() {
     for one in waiting { one.set(true) }
     waiting = []
   }
@@ -284,14 +325,14 @@ public actor MachineKeeper: NamespaceHandling {
     }
   }
 
-  private func soften(_ disk: URL, _ process: any RunningDaemon) async {
+  func soften(_ disk: URL, _ process: any RunningDaemon) async {
     for _ in 0..<Self.softenings where !parts.soften(disk, process.pid) {
       guard (try? await parts.clock.sleep(seconds: Self.softenEvery)) != nil else { return }
     }
   }
 
   /// What an order holds is written down nowhere: it may be the credential of the way out.
-  private func send(_ order: Order) {
+  func send(_ order: Order) {
     guard let line = try? JSONEncoder().encode(order) else { return }
     run?.process.channel.send(line)
   }
@@ -324,6 +365,7 @@ public actor MachineKeeper: NamespaceHandling {
     }
     let (guest, info) = (place.guest, ProcessInfo.processInfo)
     let os = info.operatingSystemVersion
+    let image = image.flatMap { isFresh($0.at) ? $0.os : nil }
     return VmHost(
       // Nothing sets Xinu Bot up for another person than the owner of the Mac yet.
       role: .operator, guestSpace: guest?.space,
@@ -331,7 +373,8 @@ public actor MachineKeeper: NamespaceHandling {
       memoryMb: Int(info.physicalMemory / (1024 * 1024)), place: place.kind,
       startDiskFree: startFree, volume: volume, liveHeld: guest?.files.held ?? 0,
       copies: (guest?.files.kept ?? []).map { VmHost.Copies(rawValue: $0.rawValue) },
-      hostOs: "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)", guestOs: guest?.files.os,
+      hostOs: "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)", imageOs: image,
+      guestOs: guest?.files.os,
       shares: shares)
   }
 }

@@ -23,6 +23,7 @@ public struct GuestFolder: Sendable {
   public static let machine = "machine.json"
   static let parts = [disk, startStorage, machine]
   private static let unfinished = ".new-"
+  private static let gone = ".gone-"
 
   public let root: URL
   public var live: URL { root.appending(path: "live", directoryHint: .isDirectory) }
@@ -54,6 +55,57 @@ public struct GuestFolder: Sendable {
       var info = stat()
       guard lstat(path(live.appending(path: part)), &info) == 0 else { return sum }
       return sum + Int(info.st_blocks) * 512
+    }
+  }
+
+  /// Where a guest is made. Until it is whole, nobody takes it for one.
+  public var fresh: URL {
+    root.appending(path: Self.unfinished + live.lastPathComponent, directoryHint: .isDirectory)
+  }
+  /// Apple's image, for as long as the guest is made from it.
+  public var image: URL { root.appending(path: Self.unfinished + "image.ipsw") }
+
+  /// Before a guest is made. What an earlier making has left is removed, and a guest that stands is never touched.
+  public func begin() throws {
+    guard !isMade else { throw CopyFault.system("begin", EEXIST) }
+    try makeFolder(root.deletingLastPathComponent())
+    try makeFolder(root)
+    try clean()
+    // Without the live set a copy belongs to nothing.
+    for left in [live, copies] where exists(left) { try FileManager.default.removeItem(at: left) }
+    try makeFolder(fresh)
+  }
+
+  /// The guest is made and off. Its copy `setup` comes first, so a guest that stands always has one.
+  public func finish() throws {
+    guard isWhole(fresh), !exists(live) else { throw CopyFault.notWhole }
+    if exists(image) { try FileManager.default.removeItem(at: image) }
+    for part in Self.parts { try settle(fresh.appending(path: part)) }
+    try makeFolder(copies)
+    try replace(folder(of: .setup), with: fresh)
+    try step?("copied")
+    try call("rename", renamex_np(path(fresh), path(live), UInt32(RENAME_EXCL)))
+    try settle(root)
+  }
+
+  /// The guest with everything that belongs to it. It gets another name first, so half of one is never taken for one.
+  public func delete() throws {
+    guard exists(root) else { return }
+    let vm = root.deletingLastPathComponent()
+    let gone = vm.appending(
+      path: Self.gone + UUID().uuidString, directoryHint: .isDirectory)
+    try call("rename", renamex_np(path(root), path(gone), UInt32(RENAME_EXCL)))
+    try settle(vm)
+    try step?("renamed")
+    try FileManager.default.removeItem(at: gone)
+  }
+
+  /// What a delete that was cut short has left in the folder of the guests.
+  public static func sweep(_ vm: URL) throws {
+    let names =
+      (try? FileManager.default.contentsOfDirectory(atPath: vm.path(percentEncoded: false)))
+    for name in names ?? [] where name.hasPrefix(gone) {
+      try FileManager.default.removeItem(at: vm.appending(path: name))
     }
   }
 

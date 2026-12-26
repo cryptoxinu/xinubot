@@ -6,7 +6,7 @@ public struct ProcessRecord: Codable, Sendable, Equatable {
   public var pid: Int32
   /// Unix seconds.
   public var startedAt: Int
-  /// `host`, `daemon`, `link`, `machine`, `browser`, `container` or `job`.
+  /// `host`, `daemon`, `link`, `machine`, `image` (asks Apple which macOS there is), `browser`, `container` or `job`.
   public var role: String
   /// It leads a group of its own, which ends with it.
   public var group: Bool

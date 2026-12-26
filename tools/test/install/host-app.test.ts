@@ -57,6 +57,8 @@ function lab(t: TestContext, o: { program?: string } = {}) {
   write(join(app, 'Contents/Resources/AppIcon.icns'), 'icns');
   write(join(app, 'Contents/Resources/Assets.car'), 'BOMStore');
   write(join(app, 'Contents/Resources/loss-export-retirement.md'), '# The page');
+  for (const name of ['Install.command', 'install.sh', 'xinu.guest.plist'])
+    write(join(app, 'Contents/Resources/GuestKit', name), 'of the disk for the guest');
   write(join(app, 'Contents/Library/LaunchAgents/agent.plist'), '');
   for (const name of ['Xinu Host', 'xinu-guest', 'xinu-link', 'xinu-place', 'xinu-stop', 'xinu-vm'])
     program(join(app, 'Contents/MacOS', name));

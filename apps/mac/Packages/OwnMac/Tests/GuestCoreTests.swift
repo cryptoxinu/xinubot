@@ -12,6 +12,7 @@ private final class FakeSystem: GuestSystem {
     var clock = 5
     var session = (isSignedIn: false, hasDesktop: false)
     var shutDowns = 0
+    var replaced = 0
   }
   let state = Mutex(State())
   let os = "27.1.0"
@@ -20,6 +21,7 @@ private final class FakeSystem: GuestSystem {
   func session() -> (isSignedIn: Bool, hasDesktop: Bool) { state.withLock { $0.session } }
   func inside() -> Inside? { Inside(level: .normal, swap: 1, diskFree: 2) }
   func shutDown() { state.withLock { $0.shutDowns += 1 } }
+  func replaceHelper() { state.withLock { $0.replaced += 1 } }
 }
 
 /// The host's end of the link: what it says, and the next word that it hears.
@@ -110,6 +112,18 @@ private final class Host {
     #expect(system.state.withLock { $0.clock } == 5)
   }
 
+  @Test("it takes another helper from the disk once, and none when the disk holds the same")
+  func replaces() throws {
+    let host = meets()
+    for kit in [GuestHelper.version, "7", "7", "8"] {
+      try host.says(HostWord(kit: kit))
+      // Its answer says that the word before was read.
+      try host.says(HostWord(now: 7))
+      _ = try host.hears()
+      #expect(system.state.withLock { $0.replaced } == (kit == GuestHelper.version ? 0 : 1))
+    }
+  }
+
   @Test("the newest connection counts, and a line that is too long ends one")
   func newest() throws {
     let old = meets()
@@ -169,5 +183,31 @@ private final class Host {
     #expect(word.inside != nil)
     #expect(GuestWord(line: try JSONEncoder().encode(word)) == word)
     #expect(abs(word.now - Int(Date().timeIntervalSince1970 * 1000)) < 2000)
+  }
+
+  @Test("a helper of another hand is not taken, and the one that is there stays")
+  func signature() throws {
+    let scratch = try Scratch()
+    let (new, old) = (scratch.url.appending(path: "new"), scratch.url.appending(path: "old"))
+    try Data("this one".utf8).write(to: old)
+    for other in [URL(filePath: "/bin/ls"), scratch.url.appending(path: "none")] {
+      #expect(!HelperChange(of: other, to: old, beside: new).make())
+      #expect(try Data(contentsOf: old) == Data("this one".utf8))
+      #expect(!FileManager.default.fileExists(atPath: new.path()))
+    }
+    try Data("no program".utf8).write(to: scratch.url.appending(path: "text"))
+    #expect(!HelperChange(of: scratch.url.appending(path: "text"), to: old, beside: new).make())
+  }
+
+  @Test("a helper of the same hand takes the place of the one that is there")
+  func sameHand() throws {
+    let scratch = try Scratch()
+    let (new, old) = (scratch.url.appending(path: "new"), scratch.url.appending(path: "old"))
+    try Data("this one".utf8).write(to: old)
+    let ls = URL(filePath: "/bin/ls")
+    let rule = try #require(HelperChange.rule(of: ls))
+    #expect(HelperChange(of: ls, to: old, beside: new, rule: rule).make())
+    #expect(try Data(contentsOf: old) == Data(contentsOf: ls))
+    #expect(FileManager.default.isExecutableFile(atPath: old.path()))
   }
 }

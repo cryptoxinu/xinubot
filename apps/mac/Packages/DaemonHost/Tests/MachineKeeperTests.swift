@@ -23,14 +23,17 @@ func makeGuest(_ space: String, in disk: URL) throws -> GuestFolder {
 }
 
 /// What the keeper finds outside itself.
-private final class Around: Sendable {
+final class Around: Sendable {
   let isOurs = Mutex(true)
   let place: Mutex<MachinePlace>
   let softened = Mutex<[Int32]>([])
+  let kit = Mutex<URL?>(URL(filePath: "/kit.cdr"))
+  /// The password of each space that is kept.
+  let logins = Mutex<[String: String]>([:])
   init(_ place: MachinePlace) { self.place = Mutex(place) }
 }
 
-private struct Bench {
+struct Bench {
   let clock = TestClock()
   let launcher = StubLauncher()
   let scratch: Scratch
@@ -39,15 +42,19 @@ private struct Bench {
   let around: Around
   let keeper: MachineKeeper
 
-  init(meets: Bool = true) throws {
+  init(meets: Bool = true, hasGuest: Bool = true) throws {
     scratch = try Scratch()
     run = RunFolder(data: scratch.url)
-    guest = try makeGuest("personal", in: scratch.url)
+    guest =
+      hasGuest
+      ? try makeGuest("personal", in: scratch.url)
+      : GuestFolder(root: scratch.url.appending(path: "vm/personal", directoryHint: .isDirectory))
     let around = Around(MachinePlace(kind: .data, disk: scratch.url))
     self.around = around
     var parts = MachineKeeper.Parts(
       program: "/bin/x", data: scratch.url, isOurs: { around.isOurs.withLock { $0 } }, run: run,
-      table: launcher.table, clock: clock)
+      table: launcher.table, clock: clock, kit: { _ in around.kit.withLock { $0 } },
+      keepLogin: { space, password in around.logins.withLock { $0[space] = password } })
     parts.launcher = launcher
     parts.place = { around.place.withLock { $0 } }
     parts.soften = { _, own in
@@ -98,7 +105,7 @@ private struct Bench {
   var roles: [String] { run.records().all.map(\.role) }
 }
 
-private func code(_ work: () async throws -> Void) async -> ErrorCode? {
+func code(_ work: () async throws -> Void) async -> ErrorCode? {
   do { try await work() } catch { return (error as? HelperFailure)?.code }
   return nil
 }
@@ -114,7 +121,7 @@ private func code(_ work: () async throws -> Void) async -> ErrorCode? {
     let order = Order.start(
       attempt: 1, folder: Disk.path(b.guest.root), size: GuestSize(memoryMb: 4096, cpus: 2),
       way: Disk.path(b.run.folder.appending(path: "web.sock")),
-      proxy: ProxyCredential(username: "machine", password: "of-this-start"))
+      proxy: ProxyCredential(username: "machine", password: "of-this-start"), kit: "/kit.cdr")
     #expect(try await b.orders() == [order])
     await until { b.around.softened.withLock { $0 } == [b.launcher.last.pid] }
     try b.say(.off)

@@ -22,6 +22,10 @@ public enum OwnerQuestion: Sendable, Equatable {
   case deleteAside(Date)
   case keepBackup(Date)
   case deleteBackup(Date)
+  /// The bot's own Mac (L60, rules 2 and 14).
+  case makeMac
+  case resetMac
+  case deleteMac
 }
 
 /// A window that needs "Confirm" and then Touch ID, Apple Watch or the account password.

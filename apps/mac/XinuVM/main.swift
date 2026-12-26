@@ -1,32 +1,45 @@
-import Foundation
+import AppKit
 import HelperCore
 import MacCore
 import OwnMac
 
-// xinu-vm: runs the one macOS guest of a bot (L60a). Xinu Host starts it and speaks with it on descriptor 3; it takes no
-// arguments and no credential any other way. It ends with its guest, and the guest ends with it.
+// xinu-vm: runs the one macOS guest of a bot, or makes it (L60a). Xinu Host starts it and speaks with it on descriptor 3; it
+// takes no arguments and no credential any other way. It ends with its guest, and the guest ends with it.
 
 umask(0o077)
 signal(SIGPIPE, SIG_IGN)
 guard CommandLine.arguments.count == 1, fcntl(3, F_GETFD) >= 0 else { exit(2) }
 let host = LineChannel(descriptor: 3)
+let clock = SystemClock()
+let report: @MainActor (Report) -> Void = { report in
+  if let line = try? JSONEncoder().encode(report) { host.send(line) }
+}
+// What was said last goes out before the end.
+let leave: @MainActor () -> Void = { host.closeAfterWrites(.exit) }
 let run = GuestRun(
   .init(
-    make: { folder, size, ended in
-      try FrameworkMachine(folder: folder, helper: nil, size: size, ended: ended)
-    },
-    clock: SystemClock(),
-    report: { report in
-      if let line = try? JSONEncoder().encode(report) { host.send(line) }
-    },
-    leave: {
-      // What was said last goes out before the end.
-      host.closeAfterWrites(.exit)
-    }))
-for await line in host.lines {
-  // A line that is no order says nothing.
-  if let order = try? JSONDecoder().decode(Order.self, from: line) { run.take(order) }
+    make: { set, kit, size, ended in
+      try FrameworkMachine(set: set, helper: kit, size: size, ended: ended)
+    }, clock: clock, report: report, leave: leave))
+let maker = GuestMaker(
+  .init(
+    tools: FrameworkTools(clock: clock), clock: clock,
+    hostOs: ProcessInfo.processInfo.operatingSystemVersion, report: report, leave: leave))
+
+Task { @MainActor in
+  for await line in host.lines {
+    // A line that is no order says nothing.
+    guard let order = try? JSONDecoder().decode(Order.self, from: line) else { continue }
+    // Only the making has a window, and only for that is this program an app.
+    if case .make = order { CFRunLoopStop(CFRunLoopGetMain()) }
+    run.take(order)
+    maker.take(order)
+  }
+  // Either the guest has ended, or Xinu Host has.
+  maker.alone()
+  await run.alone()
+  exit(0)
 }
-// Either the guest has ended, or Xinu Host has.
-await run.alone()
-exit(0)
+CFRunLoopRun()
+NSApplication.shared.setActivationPolicy(.accessory)
+NSApplication.shared.run()

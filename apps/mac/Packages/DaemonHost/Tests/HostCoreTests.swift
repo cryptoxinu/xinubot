@@ -261,7 +261,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     let run = RunFolder(data: scratch.url)
     var parts = MachineKeeper.Parts(
       program: "/bin/x", data: scratch.url, isOurs: { true }, run: run, table: program.table,
-      clock: TestClock())
+      clock: TestClock(), kit: { _ in nil }, keepLogin: { _, _ in })
     parts.launcher = program
     parts.soften = { _, _ in true }
     let keeper = MachineKeeper(parts)

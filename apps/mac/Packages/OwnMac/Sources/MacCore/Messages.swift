@@ -9,8 +9,11 @@ public enum Stage: String, Codable, Sendable {
 /// From Xinu Host to `xinu-vm`, one JSON object a line.
 public enum Order: Codable, Equatable, Sendable {
   /// `folder`: where the guest's files lie. `way`: the socket of the daemon's proxy, which Xinu Host knows by itself, so
-  /// that no message of the daemon names a place. `attempt` comes back with everything that is said about this start.
-  case start(attempt: Int, folder: String, size: GuestSize, way: String, proxy: ProxyCredential)
+  /// that no message of the daemon names a place. `kit`: the read-only disk with the helper. `attempt` comes back with
+  /// everything that is said about this start.
+  case start(
+    attempt: Int, folder: String, size: GuestSize, way: String, proxy: ProxyCredential, kit: String?
+  )
   case stop(attempt: Int)
   case pause(attempt: Int)
   /// The relay is closed and the processors stand still, and it stays like that (R-586, point 3).
@@ -18,6 +21,11 @@ public enum Order: Codable, Equatable, Sendable {
   /// Processors on, then the clock, then a new relay with this credential. Without one the guest gets no way out: macOS
   /// inside does its housekeeping.
   case wake(attempt: Int, proxy: ProxyCredential?)
+  /// Asks Apple which macOS a guest would get, and starts nothing.
+  case look
+  /// Makes the guest in `folder`, from Apple's image to the copy `setup` (L60, rules 4 and 6). A `stop` or a `pause` ends it,
+  /// and then nothing of it is left.
+  case make(attempt: Int, folder: String, size: GuestSize, kit: String, login: GuestLogin)
 }
 
 /// From `xinu-vm` to Xinu Host, one JSON object a line.
@@ -26,6 +34,13 @@ public enum Report: Codable, Equatable, Sendable {
   case stage(
     attempt: Int, stage: Stage, os: String?, helper: String?, isResting: Bool, inside: Inside?)
   case refused(attempt: Int, shares: [ShareKind], words: String)
+  /// The answer to `look`. Nil: nobody could say.
+  case image(os: String?)
+  /// `percent` where there is something to count.
+  case making(attempt: Int, step: MakingStep, percent: Int?)
+  /// The guest stands, is off, and its copy `setup` is taken.
+  case made(attempt: Int, os: String)
+  case notMade(attempt: Int, fault: MakingFault)
 }
 
 /// How the guest is doing (R-586, point 16). Numbers in bytes.
@@ -51,7 +66,7 @@ public struct Inside: Codable, Equatable, Sendable {
   var isPossible: Bool { [swap, diskFree].allSatisfy { (0...(1 << 50)).contains($0) } }
 }
 
-/// A line to the guest's helper: one of the three.
+/// A line to the guest's helper: one of the four.
 public struct HostWord: Codable, Equatable, Sendable {
   /// The right time in UTC milliseconds. The helper sets the clock of the guest and answers with its word.
   public var now: Int?
@@ -59,11 +74,14 @@ public struct HostWord: Codable, Equatable, Sendable {
   public var way: Bool?
   /// Shut down in order.
   public var stop: Bool?
+  /// The version of the helper on the read-only disk, when it is another than the one that runs.
+  public var kit: String?
 
-  public init(now: Int? = nil, way: Bool? = nil, stop: Bool? = nil) {
+  public init(now: Int? = nil, way: Bool? = nil, stop: Bool? = nil, kit: String? = nil) {
     self.now = now
     self.way = way
     self.stop = stop
+    self.kit = kit
   }
 }
 
