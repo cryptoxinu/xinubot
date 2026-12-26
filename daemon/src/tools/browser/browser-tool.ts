@@ -83,7 +83,12 @@ export function browserTool(p: BrowserToolParts): Tool {
   const { browser } = p;
   /** What waits for the owner, by the step that waits. A restart loses it with the page. */
   const held = new Map<string, Held>();
-  const mine = (tab: string, ctx: ToolContext): OpenTab => browser.tabs.get(tab, ctx.runId);
+  const mine = (tab: string, ctx: ToolContext): OpenTab => {
+    const o = browser.tabs.get(tab, ctx.runId);
+    // Only the lines that the owner has signed are typed there, and by code (L46, rule 15).
+    if (o.pin?.why === 'errand') throw new XinuError('policy_blocked', 'this tab is filled in by an errand');
+    return o;
+  };
   const isHttp = (url: string): boolean => URL.parse(url)?.protocol === 'http:';
 
   /** An address that a stranger gave does things as the owner by being opened in an account (S3). */

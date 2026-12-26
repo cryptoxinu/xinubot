@@ -5897,6 +5897,90 @@ public struct DropApprovalRequest: Codable, Sendable, Equatable {
   }
 }
 
+public struct ErrandsQuery: Codable, Sendable, Equatable {
+  public var space: Slug?
+  public var before: Millis?
+  public var limit: Int?
+
+  public init(space: Slug? = nil, before: Millis? = nil, limit: Int? = nil) {
+    self.space = space
+    self.before = before
+    self.limit = limit
+  }
+}
+
+public struct ErrandEntry: Codable, Sendable, Equatable {
+  public var errandId: ErrandId
+  public var space: Slug
+  public var bot: Slug
+  public var threadId: ThreadId
+  public var cardId: CardId?
+  public var site: String
+  public var address: String
+  public var purpose: String
+  public var `for`: RecordId?
+  public var state: ErrandState
+  public var at: Millis
+  public var pressed: Bool
+  public var resolved: Resolved?
+  public var reference: String?
+  public var files: [ErrandFile]
+  public var followUpDue: Millis?
+
+  public init(errandId: ErrandId, space: Slug, bot: Slug, threadId: ThreadId, cardId: CardId? = nil, site: String, address: String, purpose: String, `for`: RecordId? = nil, state: ErrandState, at: Millis, pressed: Bool, resolved: Resolved? = nil, reference: String? = nil, files: [ErrandFile], followUpDue: Millis? = nil) {
+    self.errandId = errandId
+    self.space = space
+    self.bot = bot
+    self.threadId = threadId
+    self.cardId = cardId
+    self.site = site
+    self.address = address
+    self.purpose = purpose
+    self.`for` = `for`
+    self.state = state
+    self.at = at
+    self.pressed = pressed
+    self.resolved = resolved
+    self.reference = reference
+    self.files = files
+    self.followUpDue = followUpDue
+  }
+
+  public enum Resolved: OpenEnum {
+    case arrived
+    case notArrived
+    case unknown(String)
+
+    public static let known: [Self] = [.arrived, .notArrived]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "arrived": self = .arrived
+      case "not_arrived": self = .notArrived
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .arrived: "arrived"
+      case .notArrived: "not_arrived"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct ErrandsAnswer: Codable, Sendable, Equatable {
+  public var errands: [ErrandEntry]
+  public var more: Bool
+
+  public init(errands: [ErrandEntry], more: Bool) {
+    self.errands = errands
+    self.more = more
+  }
+}
+
 public struct MandatePendingRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var draft: MandateDraft
@@ -6574,6 +6658,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/actions/{id}/decision", auth: .device, approvalKey: ["approval", "grant", "mandate"], mutation: true, transient: false),
     Route(method: "POST", path: "/actions/{id}/resolve", auth: .device, approvalKey: ["resolve"], mutation: true, transient: false),
     Route(method: "POST", path: "/grants/{id}/revoke", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/errands", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/mandates", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/mandates/pending", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/mandates/confirm", auth: .device, approvalKey: ["mandate", "grant"], mutation: true, transient: false),

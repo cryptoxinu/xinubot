@@ -41,6 +41,8 @@ public typealias TaskId = String
 
 public typealias TaskRunId = String
 
+public typealias ErrandId = String
+
 public typealias RecordId = String
 
 public typealias WikiSourceId = String

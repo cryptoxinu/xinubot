@@ -490,6 +490,16 @@ export interface RawField {
   accept: string;
   /** Its name or its place in the form, by which it is found again on the next visit. */
   key: string;
+  /** Of a round button: the group that it is one of, what that is called, and what the button stands for. */
+  group: string;
+  legend: string;
+  choice: string;
+  /** What the page says is wrong with it. */
+  error: string;
+  /** Where its label leads: the terms, beside a box that agrees to them. */
+  link: string;
+  /** Nothing can be put into it now. */
+  isOff: boolean;
 }
 /** What a person who fills it in can see of one field, beside its value. */
 export function readField(el: Dom): RawField {
@@ -526,6 +536,11 @@ export function readField(el: Dom): RawField {
     el,
   );
   const legend = cut(group?.innerText, 200);
+  const isWrong = el.getAttribute('aria-invalid') === 'true';
+  const says = [by('aria-errormessage'), by('aria-describedby')]
+    .map((x) => cut(x, 300))
+    .find((x) => x !== '');
+  const link = own.flatMap((l) => list(l.querySelectorAll('a[href]')))[0]?.href;
   return {
     label: legend === '' ? (label ?? '') : `${legend}: ${label ?? ''}`,
     help: cut(by('aria-describedby'), 500),
@@ -545,19 +560,39 @@ export function readField(el: Dom): RawField {
     pattern: el.pattern ?? '',
     accept: el.accept ?? '',
     key: `${el.form?.id ?? ''}/${el.name ?? ''}/${el.id}/${place}`,
+    group: el.type === 'radio' ? `${el.form?.id ?? ''}/${el.name ?? ''}` : '',
+    legend,
+    choice: el.type === 'radio' ? cut(el.value, 200) : '',
+    error: isWrong ? (says ?? 'it does not take this') : '',
+    link: typeof link === 'string' ? link.slice(0, 2000) : '',
+    isOff: el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true',
   };
 }
 /** The step that a form of several pages says it is at, and what else runs in its document. */
-export function readAround(): { step: string; scripts: string[]; hasFields: boolean } {
+export function readAround(): {
+  step: string;
+  scripts: string[];
+  hasFields: boolean;
+  /** How many fields there are that somebody could fill in, seen or not. */
+  count: number;
+  /** Where the other steps lead that stand beside that one. */
+  steps: string[];
+} {
   const list = (s: string): Dom[] => Array.prototype.slice.call(document.querySelectorAll(s)) as Dom[];
   const step = list('[aria-current=step], [class*=step i][class*=active i], [role=progressbar]')[0];
   const text = step?.innerText ?? step?.getAttribute('aria-valuetext') ?? '';
   const own = document.location.origin;
+  const fields = 'input:not([type=hidden]):not([type=submit]):not([type=button]), select, textarea';
+  const beside = Array.prototype.slice.call(
+    step?.closest('ol, ul, nav, [role=list], [role=tablist]')?.querySelectorAll('a[href]') ?? [],
+  ) as Dom[];
   const from = list('script[src]').map((x) => /^https?:\/\/[^/]+/.exec(x.src ?? '')?.[0] ?? '');
   return {
     step: text.replace(/\s+/g, ' ').trim().slice(0, 200),
     scripts: from.filter((o, i) => o !== '' && o !== own && from.indexOf(o) === i),
     hasFields: list('input:not([type=hidden]), select, textarea').length > 0,
+    count: list(fields).length,
+    steps: beside.map((a) => (typeof a.href === 'string' ? a.href : '')).filter((h) => h !== ''),
   };
 }
 

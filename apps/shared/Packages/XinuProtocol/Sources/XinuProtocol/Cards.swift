@@ -21,9 +21,10 @@ public enum CardKind: OpenEnum {
   case house
   case view
   case reminder
+  case errand
   case unknown(String)
 
-  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .mandate, .house, .view, .reminder]
+  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .mandate, .house, .view, .reminder, .errand]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -46,6 +47,7 @@ public enum CardKind: OpenEnum {
     case "house": self = .house
     case "view": self = .view
     case "reminder": self = .reminder
+    case "errand": self = .errand
     default: self = .unknown(rawValue)
     }
   }
@@ -71,6 +73,7 @@ public enum CardKind: OpenEnum {
     case .house: "house"
     case .view: "view"
     case .reminder: "reminder"
+    case .errand: "errand"
     case .unknown(let value): value
     }
   }
@@ -1559,6 +1562,1083 @@ public struct ReminderCard: Codable, Sendable, Equatable {
   }
 }
 
+/// An answer that the owner approved, at the revision that was shown.
+public struct ErrandFromAnswer: Codable, Sendable, Equatable {
+  public let kind: String
+  public var record: RecordId
+  public var topic: String
+  public var variant: String
+  public var rev: Int
+
+  public init(record: RecordId, topic: String, variant: String, rev: Int) {
+    self.kind = "answer"
+    self.record = record
+    self.topic = topic
+    self.variant = variant
+    self.rev = rev
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, record, topic, variant, rev
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "answer", "kind")
+    self.record = try values.decode(RecordId.self, forKey: .record)
+    self.topic = try values.decode(String.self, forKey: .topic)
+    self.variant = try values.decode(String.self, forKey: .variant)
+    self.rev = try values.decode(Int.self, forKey: .rev)
+  }
+}
+
+public struct ErrandFromFigure: Codable, Sendable, Equatable {
+  public let kind: String
+  public var record: RecordId
+  public var metric: String
+  public var unit: String
+  public var period: String
+  public var rev: Int
+
+  public init(record: RecordId, metric: String, unit: String, period: String, rev: Int) {
+    self.kind = "figure"
+    self.record = record
+    self.metric = metric
+    self.unit = unit
+    self.period = period
+    self.rev = rev
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, record, metric, unit, period, rev
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "figure", "kind")
+    self.record = try values.decode(RecordId.self, forKey: .record)
+    self.metric = try values.decode(String.self, forKey: .metric)
+    self.unit = try values.decode(String.self, forKey: .unit)
+    self.period = try values.decode(String.self, forKey: .period)
+    self.rev = try values.decode(Int.self, forKey: .rev)
+  }
+}
+
+public struct ErrandFromFile: Codable, Sendable, Equatable {
+  public let kind: String
+  public var name: String
+  public var sha256: String
+  public var bytes: Int
+
+  public init(name: String, sha256: String, bytes: Int) {
+    self.kind = "file"
+    self.name = name
+    self.sha256 = sha256
+    self.bytes = bytes
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, name, sha256, bytes
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "file", "kind")
+    self.name = try values.decode(String.self, forKey: .name)
+    self.sha256 = try values.decode(String.self, forKey: .sha256)
+    self.bytes = try values.decode(Int.self, forKey: .bytes)
+  }
+}
+
+/// The owner's own words on this card.
+public struct ErrandFromOwner: Codable, Sendable, Equatable {
+  public let kind: String
+  public var field: String
+  public var digest: String
+
+  public init(field: String, digest: String) {
+    self.kind = "owner"
+    self.field = field
+    self.digest = digest
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, field, digest
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "owner", "kind")
+    self.field = try values.decode(String.self, forKey: .field)
+    self.digest = try values.decode(String.self, forKey: .digest)
+  }
+}
+
+/// value: of the option, not its text.
+public struct ErrandFromOption: Codable, Sendable, Equatable {
+  public let kind: String
+  public var field: String
+  public var value: String
+
+  public init(field: String, value: String) {
+    self.kind = "option"
+    self.field = field
+    self.value = value
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, field, value
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "option", "kind")
+    self.field = try values.decode(String.self, forKey: .field)
+    self.value = try values.decode(String.self, forKey: .value)
+  }
+}
+
+/// What the page itself had set.
+public struct ErrandFromDefault: Codable, Sendable, Equatable {
+  public let kind: String
+  public var field: String
+  public var digest: String
+
+  public init(field: String, digest: String) {
+    self.kind = "default"
+    self.field = field
+    self.digest = digest
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, field, digest
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "default", "kind")
+    self.field = try values.decode(String.self, forKey: .field)
+    self.digest = try values.decode(String.self, forKey: .digest)
+  }
+}
+
+/// Left empty, or cleared, on purpose.
+public struct ErrandFromBlank: Codable, Sendable, Equatable {
+  public let kind: String
+  public var field: String
+
+  public init(field: String) {
+    self.kind = "blank"
+    self.field = field
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, field
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "blank", "kind")
+    self.field = try values.decode(String.self, forKey: .field)
+  }
+}
+
+/// For pages that nobody has seen yet: what an answer pairs with, and nothing else.
+public struct ErrandFromKnown: Codable, Sendable, Equatable {
+  public let kind: String
+
+  public init() {
+    self.kind = "known"
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "known", "kind")
+  }
+}
+
+public indirect enum ErrandSource: Codable, Sendable, Equatable {
+  case answer(ErrandFromAnswer)
+  case figure(ErrandFromFigure)
+  case file(ErrandFromFile)
+  case owner(ErrandFromOwner)
+  case option(ErrandFromOption)
+  case `default`(ErrandFromDefault)
+  case blank(ErrandFromBlank)
+  case known(ErrandFromKnown)
+  case unknown(String, JSONValue)
+
+  public init(from decoder: any Decoder) throws {
+    let tag = try decoder.tag("kind")
+    switch tag {
+    case "answer": self = .answer(try ErrandFromAnswer(from: decoder))
+    case "figure": self = .figure(try ErrandFromFigure(from: decoder))
+    case "file": self = .file(try ErrandFromFile(from: decoder))
+    case "owner": self = .owner(try ErrandFromOwner(from: decoder))
+    case "option": self = .option(try ErrandFromOption(from: decoder))
+    case "default": self = .`default`(try ErrandFromDefault(from: decoder))
+    case "blank": self = .blank(try ErrandFromBlank(from: decoder))
+    case "known": self = .known(try ErrandFromKnown(from: decoder))
+    default: self = .unknown(tag, try JSONValue(from: decoder))
+    }
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    switch self {
+    case .answer(let value): try value.encode(to: encoder)
+    case .figure(let value): try value.encode(to: encoder)
+    case .file(let value): try value.encode(to: encoder)
+    case .owner(let value): try value.encode(to: encoder)
+    case .option(let value): try value.encode(to: encoder)
+    case .`default`(let value): try value.encode(to: encoder)
+    case .blank(let value): try value.encode(to: encoder)
+    case .known(let value): try value.encode(to: encoder)
+    case .unknown(_, let value): try value.encode(to: encoder)
+    }
+  }
+}
+
+public enum ErrandFieldKind: OpenEnum {
+  case text
+  case longText
+  case email
+  case phone
+  case url
+  case number
+  case date
+  case choice
+  case multiChoice
+  case check
+  case file
+  case password
+  case code
+  case unknown(String)
+
+  public static let known: [Self] = [.text, .longText, .email, .phone, .url, .number, .date, .choice, .multiChoice, .check, .file, .password, .code]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "text": self = .text
+    case "long_text": self = .longText
+    case "email": self = .email
+    case "phone": self = .phone
+    case "url": self = .url
+    case "number": self = .number
+    case "date": self = .date
+    case "choice": self = .choice
+    case "multi_choice": self = .multiChoice
+    case "check": self = .check
+    case "file": self = .file
+    case "password": self = .password
+    case "code": self = .code
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .text: "text"
+    case .longText: "long_text"
+    case .email: "email"
+    case .phone: "phone"
+    case .url: "url"
+    case .number: "number"
+    case .date: "date"
+    case .choice: "choice"
+    case .multiChoice: "multi_choice"
+    case .check: "check"
+    case .file: "file"
+    case .password: "password"
+    case .code: "code"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// none: everything was read and nothing of money is there. A booking says so in words, too.
+public enum ErrandObligation: OpenEnum {
+  case none
+  case payment
+  case unknown(String)
+
+  public static let known: [Self] = [.none, .payment]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "none": self = .none
+    case "payment": self = .payment
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .none: "none"
+    case .payment: "payment"
+    case .unknown(let value): value
+    }
+  }
+}
+
+public enum ErrandState: OpenEnum {
+  case proposed
+  case planning
+  case waitingOwner
+  case running
+  case puzzle
+  case pressed
+  case accepted
+  case refusedBySite
+  case unconfirmed
+  case interrupted
+  case handedOver
+  case closed
+  case unknown(String)
+
+  public static let known: [Self] = [.proposed, .planning, .waitingOwner, .running, .puzzle, .pressed, .accepted, .refusedBySite, .unconfirmed, .interrupted, .handedOver, .closed]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "proposed": self = .proposed
+    case "planning": self = .planning
+    case "waiting_owner": self = .waitingOwner
+    case "running": self = .running
+    case "puzzle": self = .puzzle
+    case "pressed": self = .pressed
+    case "accepted": self = .accepted
+    case "refused_by_site": self = .refusedBySite
+    case "unconfirmed": self = .unconfirmed
+    case "interrupted": self = .interrupted
+    case "handed_over": self = .handedOver
+    case "closed": self = .closed
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .proposed: "proposed"
+    case .planning: "planning"
+    case .waitingOwner: "waiting_owner"
+    case .running: "running"
+    case .puzzle: "puzzle"
+    case .pressed: "pressed"
+    case .accepted: "accepted"
+    case .refusedBySite: "refused_by_site"
+    case .unconfirmed: "unconfirmed"
+    case .interrupted: "interrupted"
+    case .handedOver: "handed_over"
+    case .closed: "closed"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// Written before any page was read. message or card: where the owner named the address.
+public struct ErrandInstruction: Codable, Sendable, Equatable {
+  public var errandId: ErrandId
+  public var site: String
+  public var address: String
+  public var purpose: String
+  public var `for`: RecordId?
+  public var device: DeviceId
+  public var message: MessageId?
+  public var card: CardId?
+  public var at: Millis
+
+  public init(errandId: ErrandId, site: String, address: String, purpose: String, `for`: RecordId? = nil, device: DeviceId, message: MessageId? = nil, card: CardId? = nil, at: Millis) {
+    self.errandId = errandId
+    self.site = site
+    self.address = address
+    self.purpose = purpose
+    self.`for` = `for`
+    self.device = device
+    self.message = message
+    self.card = card
+    self.at = at
+  }
+}
+
+/// Who else runs on the page. origins: the first 8.
+public struct ErrandScripts: Codable, Sendable, Equatable {
+  public var count: Int
+  public var origins: [String]
+
+  public init(count: Int, origins: [String]) {
+    self.count = count
+    self.origins = origins
+  }
+}
+
+/// label is the page's word. shown is what is typed, or the name of a file. digest: of the value.
+public struct ErrandLine: Codable, Sendable, Equatable {
+  public var field: String
+  public var page: Int
+  public var label: String
+  public var shown: String
+  public var source: ErrandSource
+  public var held: Bool
+  public var digest: String
+
+  public init(field: String, page: Int, label: String, shown: String, source: ErrandSource, held: Bool, digest: String) {
+    self.field = field
+    self.page = page
+    self.label = label
+    self.shown = shown
+    self.source = source
+    self.held = held
+    self.digest = digest
+  }
+}
+
+public struct ErrandConsent: Codable, Sendable, Equatable {
+  public var field: String
+  public var label: String
+  public var link: String?
+  public var termsDigest: String?
+
+  public init(field: String, label: String, link: String? = nil, termsDigest: String? = nil) {
+    self.field = field
+    self.label = label
+    self.link = link
+    self.termsDigest = termsDigest
+  }
+}
+
+public struct ErrandFile: Codable, Sendable, Equatable {
+  public var name: String
+  public var sha256: String
+
+  public init(name: String, sha256: String) {
+    self.name = name
+    self.sha256 = sha256
+  }
+}
+
+/// What pages that nobody could read yet may draw on without a new sheet.
+public struct ErrandLater: Codable, Sendable, Equatable {
+  public var known: Bool
+  public var files: [ErrandFile]
+  public var pages: Int
+
+  public init(known: Bool, files: [ErrandFile], pages: Int) {
+    self.known = known
+    self.files = files
+    self.pages = pages
+  }
+}
+
+public struct ErrandReleaseCount: Codable, Sendable, Equatable {
+  public var steps: Int
+  public var submit: Bool
+
+  public init(steps: Int, submit: Bool) {
+    self.steps = steps
+    self.submit = submit
+  }
+}
+
+public struct ErrandLimit: Codable, Sendable, Equatable {
+  public var microUsd: Int
+  public var until: Millis
+
+  public init(microUsd: Int, until: Millis) {
+    self.microUsd = microUsd
+    self.until = until
+  }
+}
+
+public struct ErrandChange: Codable, Sendable, Equatable {
+  public var what: String
+  public var from: String?
+  public var to: String
+
+  public init(what: String, from: String? = nil, to: String) {
+    self.what = what
+    self.from = from
+    self.to = to
+  }
+}
+
+/// The earlier one with the same request.
+public struct ErrandAgain: Codable, Sendable, Equatable {
+  public var errandId: ErrandId
+  public var ticked: Bool
+
+  public init(errandId: ErrandId, ticked: Bool) {
+    self.errandId = errandId
+    self.ticked = ticked
+  }
+}
+
+/// One revision, never changed. SHA-256 of its canonical form is the digest in the term that the owner signs (R-616).
+public struct ErrandRecord: Codable, Sendable, Equatable {
+  public let v: Int
+  public var errandId: ErrandId
+  public var rev: Int
+  public var instruction: ErrandInstruction
+  public var formKey: String
+  public var receives: [String]
+  public var scripts: ErrandScripts
+  public var lines: [ErrandLine]
+  public var consents: [ErrandConsent]
+  public var later: ErrandLater
+  public var releases: ErrandReleaseCount
+  public var obligation: ErrandObligation
+  public var puzzle: Bool
+  public var again: ErrandAgain?
+  public var limit: ErrandLimit
+  public var changes: [ErrandChange]?
+
+  public init(errandId: ErrandId, rev: Int, instruction: ErrandInstruction, formKey: String, receives: [String], scripts: ErrandScripts, lines: [ErrandLine], consents: [ErrandConsent], later: ErrandLater, releases: ErrandReleaseCount, obligation: ErrandObligation, puzzle: Bool, again: ErrandAgain? = nil, limit: ErrandLimit, changes: [ErrandChange]? = nil) {
+    self.v = 1
+    self.errandId = errandId
+    self.rev = rev
+    self.instruction = instruction
+    self.formKey = formKey
+    self.receives = receives
+    self.scripts = scripts
+    self.lines = lines
+    self.consents = consents
+    self.later = later
+    self.releases = releases
+    self.obligation = obligation
+    self.puzzle = puzzle
+    self.again = again
+    self.limit = limit
+    self.changes = changes
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, errandId, rev, instruction, formKey, receives, scripts, lines, consents, later, releases, obligation, puzzle, again, limit, changes
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.errandId = try values.decode(ErrandId.self, forKey: .errandId)
+    self.rev = try values.decode(Int.self, forKey: .rev)
+    self.instruction = try values.decode(ErrandInstruction.self, forKey: .instruction)
+    self.formKey = try values.decode(String.self, forKey: .formKey)
+    self.receives = try values.decode([String].self, forKey: .receives)
+    self.scripts = try values.decode(ErrandScripts.self, forKey: .scripts)
+    self.lines = try values.decode([ErrandLine].self, forKey: .lines)
+    self.consents = try values.decode([ErrandConsent].self, forKey: .consents)
+    self.later = try values.decode(ErrandLater.self, forKey: .later)
+    self.releases = try values.decode(ErrandReleaseCount.self, forKey: .releases)
+    self.obligation = try values.decode(ErrandObligation.self, forKey: .obligation)
+    self.puzzle = try values.decode(Bool.self, forKey: .puzzle)
+    self.again = try values.decodeIfPresent(ErrandAgain.self, forKey: .again)
+    self.limit = try values.decode(ErrandLimit.self, forKey: .limit)
+    self.changes = try values.decodeIfPresent([ErrandChange].self, forKey: .changes)
+  }
+}
+
+public struct ErrandChoice: Codable, Sendable, Equatable {
+  public var value: String
+  public var text: String
+
+  public init(value: String, text: String) {
+    self.value = value
+    self.text = text
+  }
+}
+
+/// A question of the page that nothing answers yet. source: where draft came from.
+public struct ErrandGap: Codable, Sendable, Equatable {
+  public var field: String
+  public var page: Int
+  public var label: String
+  public var help: String?
+  public var kind: ErrandFieldKind
+  public var required: Bool
+  public var options: [ErrandChoice]?
+  public var maxChars: Int?
+  public var why: String?
+  public var draft: String?
+  public var last: String?
+  public var source: ErrandSource?
+
+  public init(field: String, page: Int, label: String, help: String? = nil, kind: ErrandFieldKind, required: Bool, options: [ErrandChoice]? = nil, maxChars: Int? = nil, why: String? = nil, draft: String? = nil, last: String? = nil, source: ErrandSource? = nil) {
+    self.field = field
+    self.page = page
+    self.label = label
+    self.help = help
+    self.kind = kind
+    self.required = required
+    self.options = options
+    self.maxChars = maxChars
+    self.why = why
+    self.draft = draft
+    self.last = last
+    self.source = source
+  }
+}
+
+public struct ErrandRelease: Codable, Sendable, Equatable {
+  public var n: Int
+  public var kind: Kind
+  public var page: Int
+  public var fields: Int
+  public var state: State
+  public var at: Millis
+
+  public init(n: Int, kind: Kind, page: Int, fields: Int, state: State, at: Millis) {
+    self.n = n
+    self.kind = kind
+    self.page = page
+    self.fields = fields
+    self.state = state
+    self.at = at
+  }
+
+  public enum Kind: OpenEnum {
+    case fill
+    case file
+    case step
+    case final
+    case unknown(String)
+
+    public static let known: [Self] = [.fill, .file, .step, .final]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "fill": self = .fill
+      case "file": self = .file
+      case "step": self = .step
+      case "final": self = .final
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .fill: "fill"
+      case .file: "file"
+      case .step: "step"
+      case .final: "final"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum State: OpenEnum {
+    case planned
+    case dispatched
+    case done
+    case unknown(String)
+
+    public static let known: [Self] = [.planned, .dispatched, .done]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "planned": self = .planned
+      case "dispatched": self = .dispatched
+      case "done": self = .done
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .planned: "planned"
+      case .dispatched: "dispatched"
+      case .done: "done"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct ErrandEarlier: Codable, Sendable, Equatable {
+  public var errandId: ErrandId
+  public var at: Millis
+  public var state: ErrandState
+  public var resolved: Bool?
+
+  public init(errandId: ErrandId, at: Millis, state: ErrandState, resolved: Bool? = nil) {
+    self.errandId = errandId
+    self.at = at
+    self.state = state
+    self.resolved = resolved
+  }
+}
+
+/// A control of the page of which code cannot say what it does.
+public struct ErrandUnclear: Codable, Sendable, Equatable {
+  public var ref: String
+  public var label: String
+  public var why: String
+
+  public init(ref: String, label: String, why: String) {
+    self.ref = ref
+    self.label = label
+    self.why = why
+  }
+}
+
+public struct ErrandMail: Codable, Sendable, Equatable {
+  public var from: String
+  public var subject: String
+  public var at: Millis
+  public var proves: Bool
+
+  public init(from: String, subject: String, at: Millis, proves: Bool) {
+    self.from = from
+    self.subject = subject
+    self.at = at
+    self.proves = proves
+  }
+}
+
+public struct ErrandProof: Codable, Sendable, Equatable {
+  public var before: String?
+  public var after: String?
+  public var mail: ErrandMail?
+
+  public init(before: String? = nil, after: String? = nil, mail: ErrandMail? = nil) {
+    self.before = before
+    self.after = after
+    self.mail = mail
+  }
+}
+
+public enum ErrandStep: OpenEnum {
+  case proposed
+  case sheet
+  case working
+  case more
+  case `class`
+  case preview
+  case puzzle
+  case signIn
+  case view
+  case accepted
+  case unconfirmed
+  case refused
+  case interrupted
+  case handedOver
+  case closed
+  case unknown(String)
+
+  public static let known: [Self] = [.proposed, .sheet, .working, .more, .`class`, .preview, .puzzle, .signIn, .view, .accepted, .unconfirmed, .refused, .interrupted, .handedOver, .closed]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "proposed": self = .proposed
+    case "sheet": self = .sheet
+    case "working": self = .working
+    case "more": self = .more
+    case "class": self = .`class`
+    case "preview": self = .preview
+    case "puzzle": self = .puzzle
+    case "sign_in": self = .signIn
+    case "view": self = .view
+    case "accepted": self = .accepted
+    case "unconfirmed": self = .unconfirmed
+    case "refused": self = .refused
+    case "interrupted": self = .interrupted
+    case "handed_over": self = .handedOver
+    case "closed": self = .closed
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .proposed: "proposed"
+    case .sheet: "sheet"
+    case .working: "working"
+    case .more: "more"
+    case .`class`: "class"
+    case .preview: "preview"
+    case .puzzle: "puzzle"
+    case .signIn: "sign_in"
+    case .view: "view"
+    case .accepted: "accepted"
+    case .unconfirmed: "unconfirmed"
+    case .refused: "refused"
+    case .interrupted: "interrupted"
+    case .handedOver: "handed_over"
+    case .closed: "closed"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// Answers: ErrandAnswer.
+public struct ErrandCard: Codable, Sendable, Equatable {
+  public var errandId: ErrandId
+  public var step: ErrandStep
+  public var site: String
+  public var address: String
+  public var purpose: String
+  public var proposedBy: String?
+  public var record: ErrandRecord?
+  public var offer: MandateOffer?
+  public var sending: Sending?
+  public var gaps: [ErrandGap]
+  public var releases: [ErrandRelease]
+  public var unclear: ErrandUnclear?
+  public var actionId: ActionId?
+  public var said: String?
+  public var reference: String?
+  public var proof: ErrandProof?
+  public var earlier: [ErrandEarlier]
+
+  public init(errandId: ErrandId, step: ErrandStep, site: String, address: String, purpose: String, proposedBy: String? = nil, record: ErrandRecord? = nil, offer: MandateOffer? = nil, sending: Sending? = nil, gaps: [ErrandGap], releases: [ErrandRelease], unclear: ErrandUnclear? = nil, actionId: ActionId? = nil, said: String? = nil, reference: String? = nil, proof: ErrandProof? = nil, earlier: [ErrandEarlier]) {
+    self.errandId = errandId
+    self.step = step
+    self.site = site
+    self.address = address
+    self.purpose = purpose
+    self.proposedBy = proposedBy
+    self.record = record
+    self.offer = offer
+    self.sending = sending
+    self.gaps = gaps
+    self.releases = releases
+    self.unclear = unclear
+    self.actionId = actionId
+    self.said = said
+    self.reference = reference
+    self.proof = proof
+    self.earlier = earlier
+  }
+
+  public enum Sending: OpenEnum {
+    case always
+    case askMe
+    case never
+    case unknown(String)
+
+    public static let known: [Self] = [.always, .askMe, .never]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "always": self = .always
+      case "ask_me": self = .askMe
+      case "never": self = .never
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .always: "always"
+      case .askMe: "ask_me"
+      case .never: "never"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// What the owner put there, one of them.
+public struct ErrandValue: Codable, Sendable, Equatable {
+  public var field: String
+  public var text: String?
+  public var options: [String]?
+  public var on: Bool?
+  public var file: String?
+  public var blank: Bool?
+
+  public init(field: String, text: String? = nil, options: [String]? = nil, on: Bool? = nil, file: String? = nil, blank: Bool? = nil) {
+    self.field = field
+    self.text = text
+    self.options = options
+    self.on = on
+    self.file = file
+    self.blank = blank
+  }
+}
+
+/// The owner lets an address that somebody else named be opened.
+public struct ErrandStart: Codable, Sendable, Equatable {
+  public let kind: String
+
+  public init() {
+    self.kind = "start"
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "start", "kind")
+  }
+}
+
+/// A new revision, with an offer to sign on the card. rev: the one that was shown.
+public struct ErrandEdit: Codable, Sendable, Equatable {
+  public let kind: String
+  public var rev: Int
+  public var values: [ErrandValue]
+  public var submit: Bool?
+  public var again: Bool?
+  public var limit: ErrandLimit?
+
+  public init(rev: Int, values: [ErrandValue], submit: Bool? = nil, again: Bool? = nil, limit: ErrandLimit? = nil) {
+    self.kind = "edit"
+    self.rev = rev
+    self.values = values
+    self.submit = submit
+    self.again = again
+    self.limit = limit
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, rev, values, submit, again, limit
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "edit", "kind")
+    self.rev = try values.decode(Int.self, forKey: .rev)
+    self.values = try values.decode([ErrandValue].self, forKey: .values)
+    self.submit = try values.decodeIfPresent(Bool.self, forKey: .submit)
+    self.again = try values.decodeIfPresent(Bool.self, forKey: .again)
+    self.limit = try values.decodeIfPresent(ErrandLimit.self, forKey: .limit)
+  }
+}
+
+public struct ErrandClass: Codable, Sendable, Equatable {
+  public let kind: String
+  public var ref: String
+  public var `is`: Is
+
+  public init(ref: String, `is`: Is) {
+    self.kind = "class"
+    self.ref = ref
+    self.`is` = `is`
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, ref, `is`
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "class", "kind")
+    self.ref = try values.decode(String.self, forKey: .ref)
+    self.`is` = try values.decode(Is.self, forKey: .`is`)
+  }
+
+  public enum Is: OpenEnum {
+    case goesOn
+    case sends
+    case unknown(String)
+
+    public static let known: [Self] = [.goesOn, .sends]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "goes_on": self = .goesOn
+      case "sends": self = .sends
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .goesOn: "goes_on"
+      case .sends: "sends"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// What was typed there may be used without asking the next time.
+public struct ErrandKeepAnswers: Codable, Sendable, Equatable {
+  public let kind: String
+  public var fields: [String]
+
+  public init(fields: [String]) {
+    self.kind = "keep_answer"
+    self.fields = fields
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, fields
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "keep_answer", "kind")
+    self.fields = try values.decode([String].self, forKey: .fields)
+  }
+}
+
+public struct ErrandClose: Codable, Sendable, Equatable {
+  public let kind: String
+
+  public init() {
+    self.kind = "close"
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "close", "kind")
+  }
+}
+
+public indirect enum ErrandAnswer: Codable, Sendable, Equatable {
+  case start(ErrandStart)
+  case edit(ErrandEdit)
+  case `class`(ErrandClass)
+  case keepAnswer(ErrandKeepAnswers)
+  case close(ErrandClose)
+  case unknown(String, JSONValue)
+
+  public init(from decoder: any Decoder) throws {
+    let tag = try decoder.tag("kind")
+    switch tag {
+    case "start": self = .start(try ErrandStart(from: decoder))
+    case "edit": self = .edit(try ErrandEdit(from: decoder))
+    case "class": self = .`class`(try ErrandClass(from: decoder))
+    case "keep_answer": self = .keepAnswer(try ErrandKeepAnswers(from: decoder))
+    case "close": self = .close(try ErrandClose(from: decoder))
+    default: self = .unknown(tag, try JSONValue(from: decoder))
+    }
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    switch self {
+    case .start(let value): try value.encode(to: encoder)
+    case .edit(let value): try value.encode(to: encoder)
+    case .`class`(let value): try value.encode(to: encoder)
+    case .keepAnswer(let value): try value.encode(to: encoder)
+    case .close(let value): try value.encode(to: encoder)
+    case .unknown(_, let value): try value.encode(to: encoder)
+    }
+  }
+}
+
 public struct CardRecord: Codable, Sendable, Equatable {
   public var id: CardId
   public var threadId: ThreadId
@@ -1593,6 +2673,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case house(HouseCard)
     case view(ViewCard)
     case reminder(ReminderCard)
+    case errand(ErrandCard)
     case unknown(String, JSONValue)
 
     public var tag: String {
@@ -1616,6 +2697,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
       case .house: "house"
       case .view: "view"
       case .reminder: "reminder"
+      case .errand: "errand"
       case .unknown(let tag, _): tag
       }
     }
@@ -1668,6 +2750,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case "house": self.body = .house(try values.decode(HouseCard.self, forKey: .body))
     case "view": self.body = .view(try values.decode(ViewCard.self, forKey: .body))
     case "reminder": self.body = .reminder(try values.decode(ReminderCard.self, forKey: .body))
+    case "errand": self.body = .errand(try values.decode(ErrandCard.self, forKey: .body))
     default: self.body = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .body) ?? .null)
     }
   }
@@ -1703,6 +2786,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case .house(let value): try values.encode(value, forKey: .body)
     case .view(let value): try values.encode(value, forKey: .body)
     case .reminder(let value): try values.encode(value, forKey: .body)
+    case .errand(let value): try values.encode(value, forKey: .body)
     case .unknown(_, let value): try values.encode(value, forKey: .body)
     }
   }

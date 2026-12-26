@@ -67,6 +67,9 @@ const SETTLE_MS = 5000;
 /** On the longest side of a picture. The window has fewer. */
 const MOST_PIXELS = 1280;
 const TYPED_LIKE_A_PERSON = 200;
+/** Of the words of a page with a form, and of the pages that its steps lead to. */
+const MOST_TEXT = 20_000;
+const MOST_STEPS = 20;
 /** How often it is looked whether the site has answered what a press sent. */
 const ANSWER_MS = 100;
 /** What sends by itself what it was given. */
@@ -389,12 +392,7 @@ export class Tab {
       this.#documentsOf(),
       this.#hasClosedPart(),
     ]);
-    const money = paymentFacts({
-      texts: documents.said.map((d) => d.text),
-      fields: sum(documents.said.map((d) => d.fields)),
-      frames: page.frames().filter((f) => isPaymentFrame(f.url())).length,
-      unreadable: documents.unread,
-    });
+    const money = this.#moneyOf(documents);
     const about = pageFacts(documents, hasUnread);
     const known = new Map<string, Known>();
     const controls = lines.filter(isControl);
@@ -604,12 +602,7 @@ export class Tab {
     if (raw === null || this.#look?.id !== snapshotId) throw stale();
     if (then.raw !== null && identityOf(raw) !== identityOf(then.raw)) throw stale();
     const frame = then.line.frame === null ? this.page.mainFrame() : (frames.get(then.line.frame) ?? null);
-    const money = paymentFacts({
-      texts: documents.said.map((d) => d.text),
-      fields: sum(documents.said.map((d) => d.fields)),
-      frames: this.page.frames().filter((f) => isPaymentFrame(f.url())).length,
-      unreadable: documents.unread,
-    });
+    const money = this.#moneyOf(documents);
     const about = pageFacts(documents, this.#look.hasUnread);
     const known = this.#knownOf(then.line, raw, frame, { money, about });
     this.#look.known.set(ref, known);
@@ -1026,7 +1019,40 @@ export class Tab {
 
   /** Every field that a person can fill in on this page, and every control that could send it (L46). */
   async form(): Promise<FormFacts> {
-    const look = await this.#lookNow();
+    return this.#formOf(await this.#lookNow());
+  }
+  /** The same page read once more under the references of before. `count` says whether a field has come. */
+  async formNow(snapshotId: string): Promise<FormFacts> {
+    const look = this.#look;
+    if (look?.id !== snapshotId) throw stale();
+    const documents = await this.#documentsOf();
+    const money = this.#moneyOf(documents);
+    const about = pageFacts(documents, look.hasUnread);
+    const frames = await this.#framesOf(
+      [...look.frames.keys()].map((ref) => ({ role: 'iframe', ref }) as Line),
+    );
+    await Promise.all(
+      [...look.known].map(async ([ref, k]) => {
+        const { frame } = k.line;
+        const at = frame === null ? this.page.mainFrame() : (frames.get(frame) ?? null);
+        const now = this.#knownOf(k.line, await this.#rawOf(ref), at, { money, about });
+        // Another thing under the same reference is another page.
+        if (k.raw !== null && now.raw !== null && identityOf(k.raw) !== identityOf(now.raw)) throw stale();
+        look.known.set(ref, now);
+      }),
+    );
+    if (this.#look !== look) throw stale();
+    look.money = money;
+    return this.#formOf(look, documents);
+  }
+  #moneyOf({ said, unread }: { said: RawMoney[]; unread: number }): PaymentFacts {
+    return paymentFacts({
+      ...{ texts: said.map((d) => d.text), fields: sum(said.map((d) => d.fields)), unreadable: unread },
+      frames: this.page.frames().filter((f) => isPaymentFrame(f.url())).length,
+    });
+  }
+  async #formOf(look: Look, read?: { said: RawMoney[] }): Promise<FormFacts> {
+    const { said } = read ?? (await this.#documentsOf());
     const fn = readField as unknown as (e: unknown) => RawField;
     const [fields, around] = await Promise.all([
       Promise.all(
@@ -1043,13 +1069,25 @@ export class Tab {
     ]);
     const with_ = around.filter(({ f, x }) => x?.hasFields === true && !isChallengeFrame(f.url()));
     const step = around.map(({ x }) => x?.step ?? '').find((s) => s !== '');
+    const steps = unique(around.flatMap(({ x }) => x?.steps ?? [])).filter(
+      (u) => originOf(u) === this.origin,
+    );
+    const signIn = await this.asksToSignIn();
     const known = [...look.known].filter(([, k]) => !look.guarded.has(k.line.frame ?? ''));
     const forms = known.flatMap(([, k]) => k.facts?.form ?? []);
     const { lastRequest } = this;
     return {
-      ...{ url: this.url, origin: this.origin, fields: fields.flat() },
+      ...{ snapshotId: look.id, url: this.url, origin: this.origin, fields: fields.flat() },
       sendsTo: unique(forms.map((f) => f.actionOrigin)),
       ...(step === undefined ? {} : { stepText: step }),
+      ...(steps.length === 0 ? {} : { steps: steps.slice(0, MOST_STEPS) }),
+      ...(look.challenge === null ? {} : { challenge: look.challenge }),
+      ...(signIn === null ? {} : { signIn }),
+      count: sum(with_.map(({ x }) => x?.count ?? 0)),
+      text: said
+        .map((d) => d.text)
+        .join('\n')
+        .slice(0, MOST_TEXT),
       documents: unique(with_.map(({ f }) => originOf(f.url()))),
       scripts: unique(with_.flatMap(({ x }) => x?.scripts ?? [])),
       controls: known.flatMap(([ref, k]) =>
@@ -1139,6 +1177,10 @@ function fieldOf(ref: string, frameOrigin: string, f: RawField, raw: RawControl)
     ...(f.maxLength < 0 ? {} : { maxLength: f.maxLength }),
     ...(f.pattern === '' ? {} : { pattern: f.pattern }),
     ...(f.accept === '' ? {} : { accept: f.accept.split(',').map((a) => a.trim()) }),
+    ...(f.group === '' ? {} : { group: `${frameOrigin}/${f.group}`, legend: f.legend, choice: f.choice }),
+    ...(f.error === '' ? {} : { error: f.error }),
+    ...(f.link === '' ? {} : { link: f.link }),
+    ...(f.isOff ? { isOff: true as const } : {}),
   };
 }
 

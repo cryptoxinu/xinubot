@@ -1,0 +1,173 @@
+import type { ErrandChange, ErrandConsent, ErrandGap, ErrandLine, ErrandRecord } from '@xinu/proto';
+import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import { isEmptyValue } from './canonical.ts';
+import { proposedLine } from './meaning.ts';
+import {
+  type SourceParts,
+  type Value,
+  digestOfValue,
+  ownLine,
+  questionOf,
+  shownOf,
+  valueOf,
+} from './sources.ts';
+import type { Errand, KeptField, Plan, PlanLine } from './types.ts';
+import { MOST_PAGES } from './types.ts';
+import { isNoChoice } from './words.ts';
+
+/** Of a form whose end nobody has seen: it goes on for at most so many pages. */
+const UNSEEN_PAGES = 10;
+const MOST_CONSENTS = 50;
+
+export const digestOfRecord = (r: ErrandRecord): string => sha256Hex(canonicalJson(r));
+
+export interface Sheet {
+  record: ErrandRecord;
+  gaps: ErrandGap[];
+  /** What is typed, by the field. Of a file its digest. */
+  values: Map<string, string>;
+  /** Nothing that the page wants is open, so the owner can sign it. */
+  isReady: boolean;
+}
+
+/** What a page brings with it: its own answer to a field, a box that is cleared, terms that the owner agrees to. */
+function ownOfPage(f: KeptField): PlanLine | null {
+  if (f.consent === 'terms') return ownLine(f.id, 'true');
+  if (f.consent === 'opt_in')
+    return f.value === 'true' ? { field: f.id, source: { kind: 'blank', field: f.id } } : null;
+  if (isEmptyValue(f.kind, f.value) || f.kind === 'password' || f.kind === 'code') return null;
+  // "Please choose" is no choice.
+  if (f.options !== undefined && isNoChoice(shownOf(f, f.value))) return null;
+  return { field: f.id, source: { kind: 'default', field: f.id, digest: sha256Hex(f.value) } };
+}
+
+export const fieldsOf = (p: Pick<Plan, 'pages'>): { page: number; field: KeptField }[] =>
+  p.pages.flatMap(({ page, fields }) => fields.map((field) => ({ page, field })));
+
+/** Every line for these pages: what was planned, else an approved answer that is sure to be meant, else what the page has. */
+export function linesFor(p: SourceParts, plan: Pick<Plan, 'pages' | 'lines'>): PlanLine[] {
+  const given = new Map(plan.lines.map((l) => [l.field, l]));
+  return fieldsOf(plan).flatMap(({ field: f }) => {
+    const line = given.get(f.id) ?? proposedLine(p, f) ?? ownOfPage(f);
+    return line === null ? [] : [line];
+  });
+}
+
+const cut = (s: string, n: number): string => s.slice(0, n);
+function gapOf(
+  p: SourceParts,
+  o: { page: number; f: KeptField; line?: PlanLine; why?: string },
+): ErrandGap {
+  const { f, line, why } = o;
+  // What they typed there the last time, also before they said that it may be used again.
+  const last = p.answers.find(p.r, p.space, questionOf(f))[0]?.text;
+  return {
+    ...{ field: f.id, page: o.page, label: f.label, kind: f.kind, required: f.required },
+    ...(f.help === undefined ? {} : { help: f.help }),
+    ...(f.options === undefined ? {} : { options: f.options }),
+    ...(f.maxChars === undefined || f.maxChars < 1 ? {} : { maxChars: f.maxChars }),
+    ...(why === undefined ? {} : { why: cut(why, 300) }),
+    ...(line?.draft === true ? { draft: cut(line.text ?? '', 20_000) } : {}),
+    ...(last === undefined || last === '' || line?.draft === true ? {} : { last: cut(last, 20_000) }),
+    ...(line === undefined ? {} : { source: line.source }),
+  };
+}
+
+/** The pages after this one: how many the sheet lets the form be sent on for. */
+function stepsOf({ pages, isWhole }: Plan): number {
+  const known = Math.max(pages.length, ...pages.map((x) => x.pagesKnown ?? 0));
+  const isToldAll = isWhole || pages.some((x) => x.pagesKnown !== undefined);
+  return Math.min(MOST_PAGES, isToldAll ? Math.max(0, known - 1) : UNSEEN_PAGES);
+}
+
+/**
+ * The sheet as it is now: each line with where it comes from, what is open, and the record that the owner signs. All of it
+ * is made anew from the rows, so nothing that a page or a model says can stand in it as something else.
+ */
+export function sheetOf(p: SourceParts, e: Errand, rev: number): Sheet {
+  const { plan } = e;
+  if (e.by === null) throw new Error('nobody has named this address yet');
+  const lines: ErrandLine[] = [];
+  const consents: ErrandConsent[] = [];
+  const gaps: ErrandGap[] = [];
+  const values = new Map<string, string>();
+  const planned = new Map(linesFor(p, plan).map((l) => [l.field, l]));
+  for (const { page, field: f } of fieldsOf(plan)) {
+    const line = planned.get(f.id);
+    if (f.kind === 'password' || f.kind === 'code') continue;
+    const v: Value | null = line === undefined ? null : valueOf(p, f, line);
+    if (v === null || 'why' in v || line === undefined) {
+      const isOpen = line !== undefined || f.required;
+      if (isOpen)
+        gaps.push(
+          gapOf(p, { page, f, ...(line === undefined ? {} : { line }), ...(v === null ? {} : { why: v.why }) }),
+        );
+      continue;
+    }
+    if (line.draft === true) gaps.push(gapOf(p, { page, f, line }));
+    values.set(f.id, v.value);
+    lines.push({
+      ...{ field: f.id, page, label: cut(f.label, 500), shown: cut(v.shown, 20_000), source: v.source },
+      ...{ held: v.held, digest: digestOfValue(f.kind, v.value) },
+    });
+    if (f.consent === 'terms' && v.value === 'true' && consents.length < MOST_CONSENTS)
+      consents.push({
+        ...{ field: f.id, label: cut(f.label, 500) },
+        ...(f.link === undefined ? {} : { link: cut(f.link, 2000) }),
+      });
+  }
+  const { pages, files, submit, again } = plan;
+  const steps = stepsOf(plan);
+  const scripts = [...new Set(pages.flatMap((x) => x.scripts.origins))];
+  const record: ErrandRecord = {
+    ...{ v: 1 as const, errandId: e.id, rev, instruction: instructionOf(e, e.by), formKey: e.formKey },
+    receives: [...new Set(pages.flatMap((x) => x.receives))].sort().slice(0, 20),
+    scripts: {
+      count: Math.max(scripts.length, ...pages.map((x) => x.scripts.count)),
+      origins: scripts.slice(0, 8),
+    },
+    ...{ lines, consents },
+    later: {
+      known: plan.isWhole,
+      files: files.map(({ name, sha256 }) => ({ name, sha256 })),
+      pages: plan.isWhole ? 0 : Math.max(0, steps + 1 - pages.length),
+    },
+    releases: { steps, submit },
+    obligation: worstOf(pages.map((x) => x.obligation)),
+    puzzle: pages.some((x) => x.puzzle !== 'none'),
+    ...(again === undefined ? {} : { again }),
+    limit: plan.limit,
+  };
+  const isOpen = gaps.some((g) => g.draft === undefined && g.required);
+  return { record, gaps, values, isReady: !isOpen && again?.ticked !== false };
+}
+const worstOf = (all: readonly ErrandRecord['obligation'][]): ErrandRecord['obligation'] =>
+  all.includes('payment') ? 'payment' : all.includes('unknown') || all.length === 0 ? 'unknown' : 'none';
+
+function instructionOf(e: Errand, by: NonNullable<Errand['by']>): ErrandRecord['instruction'] {
+  return {
+    ...{ errandId: e.id, site: e.origin, address: e.address, purpose: e.purpose, ...by },
+    ...(e.forId === undefined ? {} : { for: e.forId }),
+  };
+}
+
+/** What is new against the revision that the owner signed last (rule 14). */
+export function changesOf(before: ErrandRecord, now: ErrandRecord): ErrandChange[] {
+  const old = new Map(before.lines.map((l) => [l.field, l]));
+  const lines = now.lines.flatMap((l): ErrandChange[] => {
+    const was = old.get(l.field);
+    old.delete(l.field);
+    if (was === undefined) return [{ what: l.label, to: l.shown }];
+    return was.digest === l.digest ? [] : [{ what: l.label, from: was.shown, to: l.shown }];
+  });
+  const gone = [...old.values()].map((l): ErrandChange => ({ what: l.label, from: l.shown, to: '' }));
+  const added = (what: string, a: readonly string[], b: readonly string[]): ErrandChange[] =>
+    b.filter((x) => !a.includes(x)).map((to) => ({ what, to }));
+  const names = (r: ErrandRecord): string[] => r.later.files.map((f) => f.name);
+  return [
+    ...added('Typed into', before.receives, now.receives),
+    ...lines,
+    ...gone,
+    ...added('File', names(before), names(now)),
+  ].slice(0, 300);
+}

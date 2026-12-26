@@ -185,7 +185,8 @@
             "mandate",
             "reminder",
             "house",
-            "view"
+            "view",
+            "errand"
           ],
           "mark": "metadata"
         },
@@ -2141,6 +2142,122 @@
         "sent_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       }
+    },
+    "errands": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "mark": "metadata" },
+        "card_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "app_key": { "type": "text", "mark": "metadata" },
+        "form_key": { "type": "text", "mark": "metadata" },
+        "address": { "type": "text", "mark": "content" },
+        "purpose": { "type": "text", "mark": "content" },
+        "for_id": { "type": "text", "optional": true, "mark": "content" },
+        "origin": { "type": "text", "mark": "content" },
+        "by": { "type": "json", "optional": true, "mark": "metadata" },
+        "proposed_by": { "type": "text", "optional": true, "mark": "content" },
+        "state": {
+          "type": "text",
+          "values": [
+            "proposed",
+            "planning",
+            "waiting_owner",
+            "running",
+            "puzzle",
+            "pressed",
+            "accepted",
+            "refused_by_site",
+            "unconfirmed",
+            "interrupted",
+            "handed_over",
+            "closed"
+          ],
+          "mark": "metadata"
+        },
+        "step": {
+          "type": "text",
+          "values": [
+            "proposed",
+            "sheet",
+            "working",
+            "more",
+            "class",
+            "preview",
+            "puzzle",
+            "sign_in",
+            "view",
+            "accepted",
+            "unconfirmed",
+            "refused",
+            "interrupted",
+            "handed_over",
+            "closed"
+          ],
+          "mark": "metadata"
+        },
+        "rev": { "type": "integer", "mark": "metadata" },
+        "mandate_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "pending_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "signed_rev": { "type": "integer", "optional": true, "mark": "metadata" },
+        "lease_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "plan": { "type": "json", "mark": "content" },
+        "record": { "type": "json", "optional": true, "mark": "content" },
+        "outcome": { "type": "json", "optional": true, "mark": "content" },
+        "reference": { "type": "text", "optional": true, "mark": "content" },
+        "pressed_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "press_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "resolved": {
+          "type": "text",
+          "values": ["arrived", "not_arrived"],
+          "optional": true,
+          "mark": "metadata"
+        },
+        "follow_up_due": { "type": "integer", "optional": true, "mark": "metadata" },
+        "proof": { "type": "json", "mark": "content" },
+        "labels": { "type": "json", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "updated_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "errand_lines": {
+      "columns": {
+        "errand_id": { "type": "text", "mark": "metadata" },
+        "rev": { "type": "integer", "mark": "metadata" },
+        "field": { "type": "text", "mark": "metadata" },
+        "page": { "type": "integer", "mark": "metadata" },
+        "label": { "type": "text", "mark": "content" },
+        "value": { "type": "text", "mark": "content" },
+        "source": { "type": "json", "mark": "content" },
+        "state": {
+          "type": "text",
+          "values": ["planned", "typed", "read_back", "released"],
+          "mark": "metadata"
+        },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["errand_id", "rev", "field"]
+    },
+    "errand_releases": {
+      "columns": {
+        "errand_id": { "type": "text", "mark": "metadata" },
+        "n": { "type": "integer", "mark": "metadata" },
+        "rev": { "type": "integer", "mark": "metadata" },
+        "kind": { "type": "text", "values": ["fill", "file", "step", "final"], "mark": "metadata" },
+        "page": { "type": "integer", "mark": "metadata" },
+        "fields": { "type": "json", "mark": "metadata" },
+        "action_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "state": {
+          "type": "text",
+          "values": ["planned", "dispatched", "done", "unknown"],
+          "mark": "metadata"
+        },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["errand_id", "n"]
     }
   },
   "fts": {

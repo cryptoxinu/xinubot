@@ -36,6 +36,12 @@ export interface AnswerHit {
   old: boolean;
   sensitive: boolean;
 }
+/** An approved answer with all that says what it is. */
+export interface KnownAnswer extends AnswerHit {
+  metric: string;
+  unit: string;
+  period: string;
+}
 export interface AnswerQuestion {
   label: string;
   kind: string;
@@ -52,6 +58,8 @@ export interface Answers {
   /** Only an answer that the owner has signed for this same question before. */
   paired(r: Reader, space: string, q: AnswerQuestion): AnswerRef | null;
   value(r: Reader, space: string, ref: AnswerRef): AnswerValue;
+  /** Every one that the owner has approved. */
+  approved(r: Reader, space: string): KnownAnswer[];
   /** Keeps a new answer as a draft. One that is approved already stands, and the new text waits for the owner. */
   learn(
     t: Tx,
@@ -92,6 +100,13 @@ export function answersOf(o: { store: RecordStore; clock: Clock }): Answers {
   };
   const isOld = (asOf: string): boolean =>
     asOf === '' || o.clock.now() - Date.parse(`${asOf}T00:00:00Z`) > OLD_DAYS * DAY_MS;
+  const hitOf = (row: RowOf): AnswerHit => ({
+    ref: { recordId: row.id, rev: row.rev },
+    ...{ topic: textIn(row, 'topic'), variant: textIn(row, 'variant'), kind: textIn(row, 'kind') },
+    ...{ text: textIn(row, 'kind') === 'figure' ? '' : textIn(row, 'text'), asOf: textIn(row, 'as_of') },
+    old: isOld(textIn(row, 'as_of')),
+    sensitive: !['', 'no'].includes(textIn(row, 'sensitive')),
+  });
 
   return {
     find(r, space, q) {
@@ -116,17 +131,16 @@ export function answersOf(o: { store: RecordStore; clock: Clock }): Answers {
         .filter((x) => x.points > 0)
         .sort((a, b) => b.points - a.points || (a.row.id < b.row.id ? -1 : 1))
         .slice(0, MOST_HITS)
-        .map(({ row }) => ({
-          ref: { recordId: row.id, rev: row.rev },
-          ...{ topic: textIn(row, 'topic'), variant: textIn(row, 'variant'), kind: textIn(row, 'kind') },
-          ...{
-            text: textIn(row, 'kind') === 'figure' ? '' : textIn(row, 'text'),
-            asOf: textIn(row, 'as_of'),
-          },
-          old: isOld(textIn(row, 'as_of')),
-          sensitive: !['', 'no'].includes(textIn(row, 'sensitive')),
-        }));
+        .map(({ row }) => hitOf(row));
     },
+
+    approved: (r, space) =>
+      rowsIn(r, space)
+        .filter((x) => isApproved(x.data))
+        .map((row) => ({
+          ...hitOf(row),
+          ...{ metric: textIn(row, 'metric'), unit: textIn(row, 'unit'), period: textIn(row, 'period') },
+        })),
 
     paired(r, space, q) {
       const line = questionLine(q);

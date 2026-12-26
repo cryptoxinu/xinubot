@@ -23,7 +23,8 @@
         "mandate",
         "house",
         "view",
-        "reminder"
+        "reminder",
+        "errand"
       ]
     },
     "CardState": {
@@ -789,6 +790,539 @@
           "maxLength": 300
         }
       }
+    },
+    "ErrandFromAnswer": {
+      "description": "An answer that the owner approved, at the revision that was shown.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "record", "topic", "variant", "rev"],
+      "properties": {
+        "kind": { "const": "answer" },
+        "record": { "$ref": "common.json#/$defs/RecordId" },
+        "topic": { "type": "string", "maxLength": 200 },
+        "variant": { "type": "string", "maxLength": 100 },
+        "rev": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "ErrandFromFigure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "record", "metric", "unit", "period", "rev"],
+      "properties": {
+        "kind": { "const": "figure" },
+        "record": { "$ref": "common.json#/$defs/RecordId" },
+        "metric": { "type": "string", "maxLength": 200 },
+        "unit": { "type": "string", "maxLength": 40 },
+        "period": { "type": "string", "maxLength": 100 },
+        "rev": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "ErrandFromFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name", "sha256", "bytes"],
+      "properties": {
+        "kind": { "const": "file" },
+        "name": { "type": "string", "maxLength": 255 },
+        "sha256": { "type": "string", "maxLength": 64 },
+        "bytes": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "ErrandFromOwner": {
+      "description": "The owner's own words on this card.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "field", "digest"],
+      "properties": {
+        "kind": { "const": "owner" },
+        "field": { "type": "string", "maxLength": 40 },
+        "digest": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "ErrandFromOption": {
+      "description": "value: of the option, not its text.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "field", "value"],
+      "properties": {
+        "kind": { "const": "option" },
+        "field": { "type": "string", "maxLength": 40 },
+        "value": { "type": "string", "maxLength": 500 }
+      }
+    },
+    "ErrandFromDefault": {
+      "description": "What the page itself had set.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "field", "digest"],
+      "properties": {
+        "kind": { "const": "default" },
+        "field": { "type": "string", "maxLength": 40 },
+        "digest": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "ErrandFromBlank": {
+      "description": "Left empty, or cleared, on purpose.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "field"],
+      "properties": {
+        "kind": { "const": "blank" },
+        "field": { "type": "string", "maxLength": 40 }
+      }
+    },
+    "ErrandFromKnown": {
+      "description": "For pages that nobody has seen yet: what an answer pairs with, and nothing else.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": { "kind": { "const": "known" } }
+    },
+    "ErrandSource": {
+      "oneOf": [
+        { "$ref": "#/$defs/ErrandFromAnswer" },
+        { "$ref": "#/$defs/ErrandFromFigure" },
+        { "$ref": "#/$defs/ErrandFromFile" },
+        { "$ref": "#/$defs/ErrandFromOwner" },
+        { "$ref": "#/$defs/ErrandFromOption" },
+        { "$ref": "#/$defs/ErrandFromDefault" },
+        { "$ref": "#/$defs/ErrandFromBlank" },
+        { "$ref": "#/$defs/ErrandFromKnown" }
+      ]
+    },
+    "ErrandFieldKind": {
+      "type": "string",
+      "enum": [
+        "text",
+        "long_text",
+        "email",
+        "phone",
+        "url",
+        "number",
+        "date",
+        "choice",
+        "multi_choice",
+        "check",
+        "file",
+        "password",
+        "code",
+        "unknown"
+      ]
+    },
+    "ErrandObligation": {
+      "description": "none: everything was read and nothing of money is there. A booking says so in words, too.",
+      "type": "string",
+      "enum": ["none", "unknown", "payment"]
+    },
+    "ErrandState": {
+      "type": "string",
+      "enum": [
+        "proposed",
+        "planning",
+        "waiting_owner",
+        "running",
+        "puzzle",
+        "pressed",
+        "accepted",
+        "refused_by_site",
+        "unconfirmed",
+        "interrupted",
+        "handed_over",
+        "closed"
+      ]
+    },
+    "ErrandInstruction": {
+      "description": "Written before any page was read. message or card: where the owner named the address.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["errandId", "site", "address", "purpose", "device", "at"],
+      "properties": {
+        "errandId": { "$ref": "common.json#/$defs/ErrandId" },
+        "site": { "type": "string", "maxLength": 300 },
+        "address": { "type": "string", "maxLength": 2000 },
+        "purpose": { "type": "string", "maxLength": 200 },
+        "for": { "$ref": "common.json#/$defs/RecordId" },
+        "device": { "$ref": "common.json#/$defs/DeviceId" },
+        "message": { "$ref": "common.json#/$defs/MessageId" },
+        "card": { "$ref": "common.json#/$defs/CardId" },
+        "at": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "ErrandScripts": {
+      "description": "Who else runs on the page. origins: the first 8.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["count", "origins"],
+      "properties": {
+        "count": { "type": "integer", "minimum": 0 },
+        "origins": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 8 }
+      }
+    },
+    "ErrandLine": {
+      "description": "label is the page's word. shown is what is typed, or the name of a file. digest: of the value.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "page", "label", "shown", "source", "held", "digest"],
+      "properties": {
+        "field": { "type": "string", "maxLength": 40 },
+        "page": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "label": { "type": "string", "maxLength": 500 },
+        "shown": { "type": "string", "maxLength": 20000 },
+        "source": { "$ref": "#/$defs/ErrandSource" },
+        "held": { "description": "It is typed only because it stands here.", "type": "boolean" },
+        "digest": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "ErrandConsent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "label"],
+      "properties": {
+        "field": { "type": "string", "maxLength": 40 },
+        "label": { "type": "string", "maxLength": 500 },
+        "link": { "type": "string", "maxLength": 2000 },
+        "termsDigest": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "ErrandFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "sha256"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 255 },
+        "sha256": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "ErrandLater": {
+      "description": "What pages that nobody could read yet may draw on without a new sheet.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["known", "files", "pages"],
+      "properties": {
+        "known": { "description": "Every page was read.", "type": "boolean" },
+        "files": { "type": "array", "items": { "$ref": "#/$defs/ErrandFile" }, "maxItems": 20 },
+        "pages": {
+          "description": "How many more there may be.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20
+        }
+      }
+    },
+    "ErrandReleaseCount": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["steps", "submit"],
+      "properties": {
+        "steps": { "type": "integer", "minimum": 0, "maximum": 20 },
+        "submit": {
+          "description": "The owner ticked the box: the form may be sent once.",
+          "type": "boolean"
+        }
+      }
+    },
+    "ErrandLimit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["microUsd", "until"],
+      "properties": {
+        "microUsd": { "type": "integer", "minimum": 0, "maximum": 500000 },
+        "until": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "ErrandChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["what", "to"],
+      "properties": {
+        "what": { "type": "string", "maxLength": 500 },
+        "from": { "type": "string", "maxLength": 20000 },
+        "to": { "type": "string", "maxLength": 20000 }
+      }
+    },
+    "ErrandAgain": {
+      "description": "The earlier one with the same request.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["errandId", "ticked"],
+      "properties": {
+        "errandId": { "$ref": "common.json#/$defs/ErrandId" },
+        "ticked": { "type": "boolean" }
+      }
+    },
+    "ErrandRecord": {
+      "description": "One revision, never changed. SHA-256 of its canonical form is the digest in the term that the owner signs (R-616).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "errandId",
+        "rev",
+        "instruction",
+        "formKey",
+        "receives",
+        "scripts",
+        "lines",
+        "consents",
+        "later",
+        "releases",
+        "obligation",
+        "puzzle",
+        "limit"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "errandId": { "$ref": "common.json#/$defs/ErrandId" },
+        "rev": { "type": "integer", "minimum": 1 },
+        "instruction": { "$ref": "#/$defs/ErrandInstruction" },
+        "formKey": { "type": "string", "maxLength": 64 },
+        "receives": {
+          "description": "The origins that text is typed into, or that the form sends to.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 300 },
+          "maxItems": 20
+        },
+        "scripts": { "$ref": "#/$defs/ErrandScripts" },
+        "lines": { "type": "array", "items": { "$ref": "#/$defs/ErrandLine" }, "maxItems": 300 },
+        "consents": { "type": "array", "items": { "$ref": "#/$defs/ErrandConsent" }, "maxItems": 50 },
+        "later": { "$ref": "#/$defs/ErrandLater" },
+        "releases": { "$ref": "#/$defs/ErrandReleaseCount" },
+        "obligation": { "$ref": "#/$defs/ErrandObligation" },
+        "puzzle": { "type": "boolean" },
+        "again": { "$ref": "#/$defs/ErrandAgain" },
+        "limit": { "$ref": "#/$defs/ErrandLimit" },
+        "changes": { "type": "array", "items": { "$ref": "#/$defs/ErrandChange" }, "maxItems": 300 }
+      }
+    },
+    "ErrandChoice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "text"],
+      "properties": {
+        "value": { "type": "string", "maxLength": 500 },
+        "text": { "type": "string", "maxLength": 500 }
+      }
+    },
+    "ErrandGap": {
+      "description": "A question of the page that nothing answers yet. source: where draft came from.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "page", "label", "kind", "required"],
+      "properties": {
+        "field": { "type": "string", "maxLength": 40 },
+        "page": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "label": { "type": "string", "maxLength": 500 },
+        "help": { "type": "string", "maxLength": 1000 },
+        "kind": { "$ref": "#/$defs/ErrandFieldKind" },
+        "required": { "type": "boolean" },
+        "options": { "type": "array", "items": { "$ref": "#/$defs/ErrandChoice" }, "maxItems": 500 },
+        "maxChars": { "type": "integer", "minimum": 1 },
+        "why": { "description": "Why what was there does not fit.", "type": "string", "maxLength": 300 },
+        "draft": {
+          "description": "The bot's own words, until the owner signs them.",
+          "type": "string",
+          "maxLength": 20000
+        },
+        "last": {
+          "description": "What the owner wrote there the last time.",
+          "type": "string",
+          "maxLength": 20000
+        },
+        "source": { "$ref": "#/$defs/ErrandSource" }
+      }
+    },
+    "ErrandRelease": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["n", "kind", "page", "fields", "state", "at"],
+      "properties": {
+        "n": { "type": "integer", "minimum": 1 },
+        "kind": { "type": "string", "enum": ["fill", "file", "step", "final"] },
+        "page": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "fields": { "type": "integer", "minimum": 0 },
+        "state": { "type": "string", "enum": ["planned", "dispatched", "done", "unknown"] },
+        "at": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "ErrandEarlier": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["errandId", "at", "state"],
+      "properties": {
+        "errandId": { "$ref": "common.json#/$defs/ErrandId" },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "state": { "$ref": "#/$defs/ErrandState" },
+        "resolved": { "description": "The owner said what became of it.", "type": "boolean" }
+      }
+    },
+    "ErrandUnclear": {
+      "description": "A control of the page of which code cannot say what it does.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "label", "why"],
+      "properties": {
+        "ref": { "type": "string", "maxLength": 100 },
+        "label": { "type": "string", "maxLength": 500 },
+        "why": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "ErrandMail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "subject", "at", "proves"],
+      "properties": {
+        "from": { "type": "string", "maxLength": 320 },
+        "subject": { "type": "string", "maxLength": 998 },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "proves": { "description": "It holds the reference and is from the site.", "type": "boolean" }
+      }
+    },
+    "ErrandProof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "before": {
+          "description": "A picture of the page before the press.",
+          "type": "string",
+          "maxLength": 64
+        },
+        "after": { "type": "string", "maxLength": 64 },
+        "mail": { "$ref": "#/$defs/ErrandMail" }
+      }
+    },
+    "ErrandStep": {
+      "type": "string",
+      "enum": [
+        "proposed",
+        "sheet",
+        "working",
+        "more",
+        "class",
+        "preview",
+        "puzzle",
+        "sign_in",
+        "view",
+        "accepted",
+        "unconfirmed",
+        "refused",
+        "interrupted",
+        "handed_over",
+        "closed"
+      ]
+    },
+    "ErrandCard": {
+      "description": "Answers: ErrandAnswer.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["errandId", "step", "site", "address", "purpose", "gaps", "releases", "earlier"],
+      "properties": {
+        "errandId": { "$ref": "common.json#/$defs/ErrandId" },
+        "step": { "$ref": "#/$defs/ErrandStep" },
+        "site": { "type": "string", "maxLength": 300 },
+        "address": { "type": "string", "maxLength": 2000 },
+        "purpose": { "type": "string", "maxLength": 200 },
+        "proposedBy": {
+          "description": "Who names this address, when it is not the owner.",
+          "type": "string",
+          "maxLength": 300
+        },
+        "record": { "$ref": "#/$defs/ErrandRecord" },
+        "offer": {
+          "description": "What the device signs with POST /mandates/confirm: a sheet for this record alone.",
+          "$ref": "#/$defs/MandateOffer"
+        },
+        "sending": {
+          "description": "The owner's choice for sending forms that holds here.",
+          "type": "string",
+          "enum": ["always", "ask_me", "never"]
+        },
+        "gaps": { "type": "array", "items": { "$ref": "#/$defs/ErrandGap" }, "maxItems": 300 },
+        "releases": { "type": "array", "items": { "$ref": "#/$defs/ErrandRelease" }, "maxItems": 100 },
+        "unclear": { "$ref": "#/$defs/ErrandUnclear" },
+        "actionId": {
+          "description": "Of the last press: POST /actions/{id}/decision while it waits, POST /actions/{id}/resolve when nobody knows.",
+          "$ref": "common.json#/$defs/ActionId"
+        },
+        "said": {
+          "description": "What the site said at the end, or why it stopped.",
+          "type": "string",
+          "maxLength": 1000
+        },
+        "reference": { "type": "string", "maxLength": 100 },
+        "proof": { "$ref": "#/$defs/ErrandProof" },
+        "earlier": { "type": "array", "items": { "$ref": "#/$defs/ErrandEarlier" }, "maxItems": 20 }
+      }
+    },
+    "ErrandValue": {
+      "description": "What the owner put there, one of them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field"],
+      "properties": {
+        "field": { "type": "string", "maxLength": 40 },
+        "text": { "type": "string", "maxLength": 20000 },
+        "options": { "type": "array", "items": { "type": "string", "maxLength": 500 }, "maxItems": 500 },
+        "on": { "type": "boolean" },
+        "file": { "type": "string", "maxLength": 64 },
+        "blank": { "type": "boolean" }
+      }
+    },
+    "ErrandStart": {
+      "description": "The owner lets an address that somebody else named be opened.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": { "kind": { "const": "start" } }
+    },
+    "ErrandEdit": {
+      "description": "A new revision, with an offer to sign on the card. rev: the one that was shown.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "rev", "values"],
+      "properties": {
+        "kind": { "const": "edit" },
+        "rev": { "type": "integer", "minimum": 1 },
+        "values": { "type": "array", "items": { "$ref": "#/$defs/ErrandValue" }, "maxItems": 300 },
+        "submit": { "type": "boolean" },
+        "again": { "type": "boolean" },
+        "limit": { "$ref": "#/$defs/ErrandLimit" }
+      }
+    },
+    "ErrandClass": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "ref", "is"],
+      "properties": {
+        "kind": { "const": "class" },
+        "ref": { "type": "string", "maxLength": 100 },
+        "is": { "type": "string", "enum": ["goes_on", "sends"] }
+      }
+    },
+    "ErrandKeepAnswers": {
+      "description": "What was typed there may be used without asking the next time.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "fields"],
+      "properties": {
+        "kind": { "const": "keep_answer" },
+        "fields": { "type": "array", "items": { "type": "string", "maxLength": 40 }, "maxItems": 300 }
+      }
+    },
+    "ErrandClose": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": { "kind": { "const": "close" } }
+    },
+    "ErrandAnswer": {
+      "oneOf": [
+        { "$ref": "#/$defs/ErrandStart" },
+        { "$ref": "#/$defs/ErrandEdit" },
+        { "$ref": "#/$defs/ErrandClass" },
+        { "$ref": "#/$defs/ErrandKeepAnswers" },
+        { "$ref": "#/$defs/ErrandClose" }
+      ]
     }
   },
   "cards": {
@@ -810,6 +1344,7 @@
     "mandate": { "$ref": "#/$defs/MandateCard" },
     "house": { "$ref": "#/$defs/HouseCard" },
     "view": { "$ref": "#/$defs/ViewCard" },
-    "reminder": { "$ref": "#/$defs/ReminderCard" }
+    "reminder": { "$ref": "#/$defs/ReminderCard" },
+    "errand": { "$ref": "#/$defs/ErrandCard" }
   }
 }

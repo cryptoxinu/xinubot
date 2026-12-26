@@ -100,12 +100,26 @@ export interface FormField {
   accept?: string[];
   /** What the page had set. Empty for a secret. */
   value: string;
+  /** Of a round button: its group, what that is called, and what this one stands for. */
+  group?: string;
+  legend?: string;
+  choice?: string;
+  /** What the page says is wrong with it. */
+  error?: string;
+  /** Where its label leads. */
+  link?: string;
+  /** Nothing can be put into it now. */
+  isOff?: true;
 }
 export interface FormFacts {
+  /** The look at the page that every `ref` in it is of. */
+  snapshotId: string;
   url: string;
   origin: string;
   sendsTo: string[];
   stepText?: string;
+  /** Pages of the other steps, where they are links of this site. */
+  steps?: string[];
   /** Origins of the documents that hold fields, frames too. */
   documents: string[];
   /** Origins of the other scripts that are loaded in those documents. */
@@ -113,6 +127,13 @@ export interface FormFacts {
   fields: FormField[];
   controls: { ref: string; name: string; class: ControlClass; submits: boolean }[];
   payment: PaymentFacts;
+  /** Every field of its documents that is not hidden by its kind, seen or not. */
+  count: number;
+  /** What a person reads on it, at most 20,000 characters. */
+  text: string;
+  challenge?: ChallengeSeen;
+  /** A page to sign in at, or one that leads there. */
+  signIn?: 'form' | 'link';
   /** The form's own request after a press. */
   lastRequest?: { status: number; method: string };
 }
@@ -120,6 +141,23 @@ export type HoldReason = 'fill' | 'owner_sign_in' | 'owner';
 /** `owner`: the owner has taken the browser over. */
 export type PinReason = 'challenge' | 'approval' | 'sign_in' | 'errand' | 'owner';
 export type ChallengeEnd = 'solved' | 'lost' | 'expired';
+
+/** The page of a tab at one moment, for whoever has the owner's word for exactly one act on it. */
+export interface PageNow {
+  /** What the control is now. */
+  class: ControlClass;
+  /** Reads every field anew under the same references. It throws when the page is another one since. */
+  form(): Promise<FormFacts>;
+}
+export interface Press {
+  files?: readonly { name: string; data: Uint8Array }[];
+  /**
+   * Called before the page is touched at all, and again when the pointer is there and nothing has been given to the page
+   * yet. What it throws ends the act with the proof that nothing was done.
+   */
+  check(now: PageNow): Promise<void>;
+  signal?: AbortSignal;
+}
 
 /** What other lanes ask of the browser. */
 export interface BrowserService {
@@ -132,6 +170,8 @@ export interface BrowserService {
   open(l: TabLease, url: string): Promise<Snapshot>;
   snapshot(l: TabLease, o?: { scope?: string; offset?: number }): Promise<Snapshot>;
   act(l: TabLease, snapshotId: string, a: BrowserAct): Promise<ActResult>;
+  /** For an errand (L46), whose lines the owner has signed. An order and a password stay the owner's own. */
+  press(l: TabLease, snapshotId: string, a: BrowserAct, o: Press): Promise<ActResult>;
   screenshot(l: TabLease, at?: RefAt): Promise<BlobRef>;
   download(l: TabLease, at: RefAt): Promise<QuarantinedFile>;
   state(space: string): 'active' | 'grace' | 'stopped';

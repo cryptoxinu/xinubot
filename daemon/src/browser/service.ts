@@ -32,6 +32,7 @@ import type {
   FormFacts,
   HoldReason,
   PinReason,
+  Press,
   QuarantinedFile,
   RefAt,
   Snapshot,
@@ -88,7 +89,7 @@ export interface Order {
   act: BrowserAct;
   files?: readonly { name: string; data: Uint8Array }[];
   /** Called with what the control is at this moment. It throws when that is not what was allowed. */
-  check(now: Judged, page: PageView): void;
+  check(now: Judged, page: PageView): void | Promise<void>;
 }
 
 /** Everything that the browser does for a run, for the owner and for other lanes (07, section 7). */
@@ -467,7 +468,7 @@ export class Browser implements BrowserService {
         const check = async (): Promise<void> => {
           const now = await page.judgedNow(id, act);
           this.#requireFree(o);
-          order.check(now, page);
+          await order.check(now, page);
         };
         await check();
         const paths = files.length === 0 ? [] : await this.files.lay(o.id, files);
@@ -492,7 +493,7 @@ export class Browser implements BrowserService {
         const check = async (): Promise<void> => {
           const now = await page.judgedNow(order.id, order.act);
           this.#requireFree(o);
-          order.check(now, page);
+          await order.check(now, page);
         };
         await check();
         return this.files.take(page, o.runId ?? 'owner', () => page.act(order.id, order.act, [], check));
@@ -769,6 +770,16 @@ export class Browser implements BrowserService {
   /** For code of ours that has the owner's word for it already. An order, a signature and a password stay refused. */
   act(l: TabLease, id: string, act: BrowserAct): Promise<ActResult> {
     return this.carry(this.#of(l), { id, act, check: notOwnersAlone });
+  }
+  press(l: TabLease, id: string, act: BrowserAct, { check, files, signal }: Press): Promise<ActResult> {
+    const order: Order = {
+      ...{ id, act, ...(files === undefined ? {} : { files }) },
+      async check(now, page) {
+        if (now.class === 'order' || now.class === 'password_change') notOwnersAlone(now);
+        await check({ class: now.class, form: () => page.formNow(id) });
+      },
+    };
+    return this.carry(this.#of(l), order, signal);
   }
   screenshot(l: TabLease, at?: RefAt): Promise<BlobRef> {
     return this.shoot(this.#of(l), at);
