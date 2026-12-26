@@ -257,6 +257,13 @@ struct Bench {
       vault: opening)
   }
 
+  /// The same, with a disk that does its work here.
+  func parts(diskOn queue: DispatchQueue) -> BackupParts {
+    BackupParts(
+      service: service, memory: place, control: control, clock: clock, data: data, vault: opening,
+      disk: DiskLook(clock, on: queue))
+  }
+
   /// Backups of these moments under this key.
   func backups(
     _ key: RecoveryKey, _ sets: [String], version: Int = 1, in disk: String = "disk"

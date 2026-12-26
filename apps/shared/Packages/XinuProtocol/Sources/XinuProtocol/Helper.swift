@@ -2590,6 +2590,15 @@ public struct DeviceParams: Codable, Sendable, Equatable {
   }
 }
 
+/// epoch: that of the report that the owner has read at this Mac.
+public struct RestoreSeenParams: Codable, Sendable, Equatable {
+  public var epoch: Int
+
+  public init(epoch: Int) {
+    self.epoch = epoch
+  }
+}
+
 /// A name and where to end it, never a value.
 public struct LossItem: Codable, Sendable, Equatable {
   public var step: Int
@@ -2752,5 +2761,6 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case daemonBackupLetGo = "daemon.backup_let_go"
   case daemonRestoreDrill = "daemon.restore_drill"
   case daemonRestoreStatus = "daemon.restore_status"
+  case daemonRestoreSeen = "daemon.restore_seen"
   case daemonShutdown = "daemon.shutdown"
 }

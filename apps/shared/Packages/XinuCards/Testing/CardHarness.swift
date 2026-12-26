@@ -217,6 +217,8 @@
     public var changed: ViewLastChange?
     /// False: a device that missed the news of a change, and hears of it only when it reads.
     public var tellsOfRevisions = true
+    /// The device has dropped its copy, as words went out of the view.
+    public var dropped: Set<ViewId> = []
     /// What the daemon says to a tap, or why it takes none.
     public var answer = JSONValue.object([:])
     public var refusal: (any Error)?
@@ -235,6 +237,22 @@
       guard let note = notes[name], note.bot == bot else { throw TransportError.hostSilent }
       return note
     }
+
+    public var restored: RestoreView?
+    public var lost: Int?
+    /// So many answers about it are lost on the way.
+    public var losesRestore = 0
+    public func restore() async throws -> RestoreView? {
+      if let failure { throw failure }
+      if losesRestore > 0 {
+        losesRestore -= 1
+        throw TransportError.hostSilent
+      }
+      return restored
+    }
+    public func entriesLost(by restore: RestoreView) -> Int? { lost }
+    public var unchecked: [ClientEntry] = []
+    public func openLedger() async throws -> [ClientEntry] { unchecked }
 
     public func queue(_ mutation: Mutation) async throws {
       if let failure { throw failure }
@@ -295,7 +313,7 @@
     public func revisions(of view: ViewId) -> AsyncStream<Int?> {
       let rev = tellsOfRevisions ? views[view]?.rev : nil
       return AsyncStream {
-        $0.yield(rev)
+        if rev != nil || dropped.contains(view) { $0.yield(dropped.contains(view) ? nil : rev) }
         $0.finish()
       }
     }

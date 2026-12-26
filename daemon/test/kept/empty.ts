@@ -4,8 +4,14 @@
  */
 const LATER = 'nothing writes it yet';
 const PASSING = 'only for a while, and made again when it is needed';
+/**
+ * Bots write to other people through a channel, and learn from its Sent folder whom the owner knows. Its code is there, and
+ * no channel is.
+ */
+const NO_CHANNEL = 'nothing can be drafted before the first channel ships';
 export const EMPTY: Readonly<Record<string, string>> = {
-  ...{ drafts: LATER, handoffs: LATER, entities: LATER, style_events: LATER },
+  handoffs: LATER,
+  ...{ drafts: NO_CHANNEL, entities: NO_CHANNEL, style_events: NO_CHANNEL },
   ...{ wiki_pages: LATER, wiki_sources: LATER, wiki_links: LATER, wiki_lines: LATER, wiki_nights: LATER },
   ...{ automations: LATER, occurrences: LATER, deliveries: LATER, telegram_messages: LATER },
   ...{ collections: LATER, records: LATER, record_history: LATER },
@@ -16,3 +22,6 @@ export const EMPTY: Readonly<Record<string, string>> = {
   commit_map: 'only after a purge has rewritten `home/`',
 };
 export const isLater = (table: string): boolean => EMPTY[table] === LATER;
+/** What the first channel calls. From then on a part has to fill these tables. */
+export const CHANNEL_SHIPS = /\bregister(?:TargetBuilder|PeopleSource)\(/;
+export const NEEDS_CHANNEL: readonly string[] = Object.keys(EMPTY).filter((x) => EMPTY[x] === NO_CHANNEL);

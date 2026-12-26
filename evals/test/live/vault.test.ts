@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { FakeClock } from '../../../daemon/test/support/fake-clock.ts';
 import { ScriptedProvider, type Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
@@ -6,6 +8,7 @@ import { wireServer } from '../../../daemon/test/support/scripted-provider/wire-
 import { fake } from '../../../daemon/test/support/temp-store.ts';
 import { liveLab } from '../../live/models/lab.ts';
 import { Ledger } from '../../live/models/ledger.ts';
+import { PROVIDERS } from '../../live/models/providers.ts';
 import { STEPS, loadOf, passed, playCatch, table } from '../../live/vault/catch.ts';
 import type { Step4 } from '../../vault-intake/gone.ts';
 
@@ -106,4 +109,34 @@ test('vault.live: the recorded messages are the hard ones as steps 1 to 4 leave 
   const { requests, cachedRead } = await loadOf();
   // Asked is only where the answer can change something.
   assert.ok(requests > 100 && requests < STEPS.length && cachedRead > 0);
+});
+
+test('vault.live: providers that spend their share and break off stay under the cap together, and what they cost is said', () => {
+  const [cap, here] = [5, import.meta.dirname];
+  const keys = PROVIDERS.map((p): [string, string] => [`XINU_LIVE_${p.slug.toUpperCase()}_KEY`, 'none']);
+  const ran = spawnSync(
+    process.execPath,
+    [`--import=${join(here, 'support/spending-lab.ts')}`, join(here, '../../live/vault/catch.live.ts')],
+    {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        ...Object.fromEntries(keys),
+        XINU_LIVE_CAP_DOLLARS: String(cap),
+        XINU_LIVE_ONLY: 'all',
+      },
+    },
+  );
+  const spent = [...ran.stdout.matchAll(/^spent (\w+) (\d+)$/gm)].map(([, slug = '', micro]) => ({
+    ...{ slug, micro: Number(micro) },
+  }));
+  assert.equal(spent.length, PROVIDERS.length, ran.stderr);
+  const sum = spent.reduce((n, s) => n + s.micro, 0);
+  assert.ok(sum > 0 && sum <= cap * 1_000_000, `${sum / 1_000_000} dollars under a cap of ${cap}`);
+  for (const { slug, micro } of spent)
+    assert.match(
+      ran.stdout,
+      new RegExp(`^${slug}, none: .* ${(micro / 1_000_000).toFixed(3)} dollars, TypeError$`, 'm'),
+    );
+  assert.equal(ran.status, 1);
 });

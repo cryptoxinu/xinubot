@@ -25,11 +25,13 @@ import type { LabelStore } from '../../policy/types.ts';
 import type { Clock, Redactor } from '../../ports.ts';
 import type { Tx } from '../../store/index.ts';
 import type { JsonBlob } from '../../tools/stored.ts';
-import type { EndReason, StoredStep } from '../context.ts';
+import type { EndReason, StoredStep, Tail } from '../context.ts';
 import {
   type Entry,
   type Part,
   bare,
+  beginsRun,
+  isOwners,
   joined,
   labelsOf,
   part,
@@ -79,6 +81,8 @@ const SIGN_IN_ERRORS = new Set<SdkAssistantMessage['error']>([
 export interface StepStore {
   blob(step: StoredStep, labels: Labels, thread: string): JsonBlob;
   swap(t: Tx, stepId: string, to: JsonBlob): void;
+  /** This conversation's newest step, so a restart can see whether this run's last step already answered (EN-18). */
+  tail(threadId: string): Promise<Tail | null>;
 }
 
 export interface RuntimeDeps {
@@ -180,6 +184,25 @@ function accountDiffers(a: SdkAccount, b: SdkAccount): boolean {
   const differs = (x: string | undefined, y: string | undefined): boolean =>
     x !== undefined && y !== undefined && x !== y;
   return differs(a.email, b.email) || differs(a.organization, b.organization);
+}
+
+/**
+ * Carries this run's last, still-unanswered owner message out of the handover record and into the live prompt (EN-18).
+ * `live` holds the owner's own parts of that message (their words, a file, a described picture) — the question the model
+ * must answer now; `record` is the rest of the history, including the tool calls that ran, which stays a record not to
+ * act on again. Null when no such owner message of this run is found, so the caller falls back to the plain path.
+ */
+function splitLastAsk(history: readonly Entry[], runId: string): { record: Entry[]; live: Entry[] } | null {
+  const at = history.findLastIndex((e) => e.run === runId && beginsRun(e));
+  if (at < 0) return null;
+  const ask = history[at];
+  if (ask === undefined) return null;
+  const live = ask.parts.filter(isOwners);
+  if (live.length === 0) return null;
+  const record = history
+    .map((e, i) => (i === at ? { ...e, parts: e.parts.filter((p) => !isOwners(p)) } : e))
+    .filter((e) => e.parts.length > 0);
+  return { record, live: [{ ...ask, parts: live }] };
 }
 
 /** What one turn carries while it runs. */
@@ -415,9 +438,36 @@ export class ClaudePlanRuntime implements AgentRuntime {
       return;
     }
 
-    const { handover, fresh } = await this.#ensureSession(ctx, signal);
+    // A restart may re-drive this run with nothing new and no approved action pending (the owner sent nothing, and no
+    // waiting call resumed). Then look at this run's OWN last step (EN-18, parity with native.ts tail/#follow):
+    //   - it ENDED cleanly (`reason === 'end'`): the answer is already stored, and `screen.repair` re-delivers it on a
+    //     crash, so finish without opening a child or asking again — the owner must not be answered twice.
+    //   - it did not end: the owner's message sits in that step, which the handover would otherwise render as a record
+    //     line that says "do not act on it". Carry the owner's parts of it out of the record into this turn's prompt
+    //     ONCE, as the live question after the record (the tool calls that ran stay in the record). The message is
+    //     never re-stored (the continuation step's own input stays empty), so a crash before the answer promotes the
+    //     SAME step again, never a second copy — the owner's words live only in the step that first held them.
+    // The test is whether the step ended, not whether its `output` holds anything: `#persistProgress` writes the tool
+    // calls of an unfinished turn into `output` with `ref: null` and no reason, so a crash after the first tool call
+    // leaves a non-null `output` on a step that never answered — ending on `output !== null` would wrongly finish the
+    // run and leave the owner with no answer (OWN-1). This mirrors the native lane, which resumes a turn whose last
+    // step has no `ref` set (native.ts #follow).
+    let promotion: { record: Entry[]; live: Entry[] } | null = null;
+    if (input.input.length === 0 && this.#steered.length === 0 && resumed.length === 0) {
+      const tail = await this.#deps.contexts.tail(this.#here().spec.threadId);
+      if (tail !== null && tail.runId === ctx.run.id) {
+        if (tail.step.reason === 'end') {
+          yield { type: 'done', reason: 'end' };
+          return;
+        }
+        promotion = splitLastAsk(this.#here().spec.history, ctx.run.id);
+      }
+    }
 
-    // One persisted model step for the whole turn (ruling 2): input blob kept before any prompt leaves.
+    const { handover, fresh } = await this.#ensureSession(ctx, signal, promotion?.record ?? null);
+
+    // One persisted model step for the whole turn (ruling 2): input blob kept before any prompt leaves. On a promotion
+    // the step's own input stays empty — the promoted owner words are pushed below but not re-stored (EN-18).
     const turn = this.#begin(input, ctx, resumed);
     this.#current = turn;
     // The new input carries its own labels; a space it widened to may forbid this provider, so admission runs once
@@ -449,7 +499,13 @@ export class ClaudePlanRuntime implements AgentRuntime {
       session.push(
         await buildUserMessage(
           { redactor: this.#deps.redactor, log: this.#deps.log, image: this.#deps.image },
-          { handover, input: turn.step.input, resumed, runId: ctx.run.id, thread: ctx.run.threadId },
+          {
+            handover,
+            input: promotion?.live ?? turn.step.input,
+            resumed,
+            runId: ctx.run.id,
+            thread: ctx.run.threadId,
+          },
         ),
       );
       if (fresh) {
@@ -568,6 +624,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
   async #ensureSession(
     ctx: RunContext,
     signal: AbortSignal,
+    recordHistory: readonly Entry[] | null = null,
   ): Promise<{ handover: string | null; fresh: boolean }> {
     const { spec, plan } = this.#here();
     const want: SessionState = {
@@ -591,7 +648,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
     await this.#openSession(ctx, signal);
     this.#identity = want;
     return {
-      handover: buildHandover(spec.history, {
+      // On a promotion the owner's unanswered words are carried as the live question below, so the record handed over
+      // here leaves them out — otherwise the model would read them twice, once as a "do not act" record (EN-18).
+      handover: buildHandover(recordHistory ?? spec.history, {
         now: this.#deps.clock.now(),
         maxChars: this.#deps.handoverMaxChars ?? HANDOVER_MAX_CHARS,
         ...(this.#deps.noteOf === undefined ? {} : { noteOf: this.#deps.noteOf }),
