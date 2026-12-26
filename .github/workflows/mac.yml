@@ -291,10 +291,23 @@ jobs:
           XINU_DEMO=scene.long XINU_PLACE=bot.poppy apps/mac-client/Tools/measure.sh "$app" 60 200 >long.txt &
           wait
           cat work.txt long.txt | tee -a "$GITHUB_STEP_SUMMARY"
-      # The release as it is built for signing, without anything that only a debug build may hold. Last, so that the
-      # pictures are safe when it is slow.
+      # The release as it is built for signing, without anything that only a debug build may hold. After the pictures,
+      # so that they are safe when it is slow.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: scripts/build-client.sh "$RUNNER_TEMP/client"
+      # The window from outside, as VoiceOver and the pointer find it. It takes the screen, so nothing else runs beside it.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: |
+          swift apps/mac-client/Tools/screen.swift
+          tests() {
+            xcodebuild "$1" -project apps/mac-client/XinuMac.xcodeproj -scheme XinuMacAccess \
+              -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/dd" \
+              CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
+          }
+          tests build-for-testing
+          # The system does not start the app that holds these tests without any signature.
+          codesign --force --deep --sign - "$RUNNER_TEMP/dd/Build/Products/Debug/XinuMacUITests-Runner.app"
+          tests test-without-building
 
   # All of its tests would take nearly an hour on one Mac, and half of them came within five minutes of the end of a job. In thirds
   # the whole suite also ends sooner, though each part sets up a Mac of its own.

@@ -1,0 +1,144 @@
+import XCTest
+
+/// Rule 31 of L35: what VoiceOver finds on each page of the window, in which order, and how large it is.
+@MainActor
+final class MacAccessTests: MacCase {
+  /// Each thing that does something has a name, and is at least 24 by 24 points large, at the usual and at the largest
+  /// letters. A link inside a sentence is as high as its line.
+  private func walk(_ scene: String, _ pages: [String]) throws {
+    start(scene, at: "you")
+    see("header.sidebar")
+    var faults: Set<String> = []
+    for size in [1, 2] {
+      for page in pages {
+        go("\(page)@\(size)")
+        let parts = try reach()
+        let acts = parts.filter(\.acts)
+        if acts.count < 3 { faults.insert("\(page) at \(size): only \(acts) can be used") }
+        for part in acts where part.words.isEmpty { faults.insert("\(page): no name: \(part)") }
+        for part in acts where part.kind != .link && !part.isWritten && part.isSmall {
+          faults.insert("\(page) at \(size): too small: \(part)")
+        }
+        for part in parts where part.kind == .image && part.words.isEmpty {
+          faults.insert("\(page): a picture without words: \(part)")
+        }
+        for part in parts where part.kind == .other && part.isLeaf && !part.words.isEmpty {
+          faults.insert("\(page): words without a role: \(part)")
+        }
+      }
+    }
+    XCTAssert(faults.isEmpty, "\(faults.count)\n\(faults.sorted().joined(separator: "\n"))")
+  }
+
+  func testTheTalksAndWhatIsBesideThem() throws {
+    try walk(
+      "scene.mac.work",
+      [
+        "bot.poppy", "bot.poppy+computer", "bot.poppy+computer.full", "bot.poppy+search",
+        "bot.mara+sign", "bot.ledger+sign", "inbox", "vault", "page.poppy", "access.poppy",
+        "memory", "new_bot",
+      ])
+  }
+
+  func testThePagesOfTheOwner() throws {
+    try walk(
+      "scene.mac.work",
+      [
+        "you", "mac", "device", "connection", "relay", "models", "limits", "access", "waiting",
+        "folder", "setup",
+      ])
+  }
+
+  func testATrip() throws {
+    try walk("scene.mac.trip", ["bot.atlas", "bot.atlas+comparison", "can-do.atlas"])
+  }
+
+  func testACardBesideItsTalk() throws {
+    try walk("scene.mac.draft", ["bot.post", "bot.post+card"])
+  }
+
+  func testAChoice() throws { try walk("scene.mac.choice", ["bot.poppy"]) }
+  func testAnUpdate() throws { try walk("scene.mac.update", ["update", "update+sign"]) }
+
+  func testTheRooms() throws {
+    try walk("scene.house", ["rooms", "rooms+held.Big lamp", "bot.poppy"])
+  }
+
+  func testTheConnections() throws { try walk("scene.connections", ["connections"]) }
+
+  // MARK: The order
+
+  private func order(_ ids: [String], _ line: UInt = #line) throws {
+    let found = try reach().map(\.id)
+    let places = ids.map { found.firstIndex(of: $0) ?? -1 }
+    XCTAssert(
+      !places.contains(-1) && places == places.sorted(), "\(ids) at \(places)", line: line)
+  }
+
+  /// Sidebar, talk, panel, and each of the three has a name.
+  func testTheWindowIsReadFromTheSidebarToThePanel() throws {
+    start("scene.mac.work", at: "bot.poppy", "computer")
+    see("panel.close")
+    try order(["roster.search", "header.sidebar", "composer.text", "panel.close"])
+    let names = try reach().map(\.words)
+    for name in ["Bots", "Talk", "Panel"] { XCTAssert(names.contains(name), "no part \(name)") }
+  }
+
+  /// Also where the sidebar floats over the rest.
+  func testAFloatingSidebarIsReadFirst() throws {
+    start("scene.mac.work", at: "bot.poppy", "sidebar", ["XINU_TEXT": "2"])
+    see("roster.search")
+    try order(["roster.search", "header.sidebar", "composer.text"])
+  }
+
+  // MARK: What something lies over
+
+  /// Behind a decision to sign nothing is read, and no key arrives there.
+  func testNothingBehindADecisionIsRead() throws {
+    start("scene.mac.work", at: "bot.mara", "search,sign")
+    see("signing.approve")
+    for id in ["roster.search", "roster.settings", "header.sidebar", "composer.text"] {
+      isGone(id)
+    }
+    app.typeKey("x", modifierFlags: [])
+    escape()
+    XCTAssertEqual(see("roster.search.text").value as? String ?? "", "")
+  }
+
+  // MARK: The pointer
+
+  /// A field takes the click anywhere in its frame, and not on its one line alone.
+  func testAFieldTakesClicksAroundItsWords() throws {
+    start("scene.mac.work", at: "bot.poppy", "search")
+    func click(above id: String, by gap: CGFloat) {
+      let field = see(id)
+      field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+        .withOffset(CGVector(dx: 0, dy: -gap)).click()
+    }
+    see("roster.search.text")
+    click(above: "composer.text", by: 5)
+    app.typeKey("h", modifierFlags: [])
+    wait("the composer has the letter") { see("composer.text").value as? String == "h" }
+    go("folder")
+    click(above: "folder.path", by: 8)
+    app.typeKey("h", modifierFlags: [])
+    wait("the field has the letter") { see("folder.path").value as? String == "h" }
+  }
+
+  /// The letters pick only when the card has the keyboard. In the composer they are text.
+  func testALetterPicksOnceTheCardHasTheKeyboard() throws {
+    start("scene.mac.choice", at: "bot.poppy")
+    let composer = see("composer.text")
+    app.typeKey("b", modifierFlags: [])
+    wait("the composer has the letter") { composer.value as? String == "b" }
+    XCTAssertFalse(element("answered.1").exists)
+    // Between the edge of the card and the keys of its rows.
+    let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'action.'"))
+    XCTAssert(rows.count > 2, "\(rows.count) rows")
+    rows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+      .withOffset(CGVector(dx: -8, dy: 0)).click()
+    app.typeKey("b", modifierFlags: [])
+    see("answered.1")
+    XCTAssertEqual(composer.value as? String, "b")
+  }
+}

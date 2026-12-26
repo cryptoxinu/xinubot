@@ -27,6 +27,8 @@
     /// it shows too.
     let layers: [Substring]
     let picture: WindowPicture?
+    static let go = Notification.Name("dev.example.xinubot.demo.go")
+    static let there = Notification.Name("dev.example.xinubot.demo.there")
 
     @MainActor static let asked: DemoStart? = {
       let environment = ProcessInfo.processInfo.environment
@@ -80,6 +82,33 @@
       if let size = start.size { TextSize.shared.show(size) }
       for layer in start.layers where !pairs { desk.show(layer: String(layer)) }
       await start.picture?.take()
+      await follow()
+    }
+
+    /// A test looks at one page after the other: "bot.mara+sign@2" is a page, what lies beside it or over it, and the
+    /// size of the letters. The same words come back once it stands there.
+    private func follow() async {
+      let center = DistributedNotificationCenter.default()
+      let orders = center.notifications(named: DemoStart.go).compactMap { $0.object as? String }
+      for await order in orders {
+        let (page, size) = Self.halves(order, "@")
+        let (place, layer) = Self.halves(page, "+")
+        desk.clear()
+        TextSize.shared.show(Double(size).map { CGFloat($0) } ?? 1)
+        desk.show(place)
+        try? await Task.sleep(for: .milliseconds(600))
+        if !layer.isEmpty {
+          desk.show(layer: layer)
+          try? await Task.sleep(for: .milliseconds(700))
+        }
+        center.postNotificationName(
+          DemoStart.there, object: order, userInfo: nil, deliverImmediately: true)
+      }
+    }
+
+    private static func halves(_ words: String, _ mark: Character) -> (String, String) {
+      let parts = words.split(separator: mark, maxSplits: 1).map(String.init)
+      return (parts.first ?? "", parts.count > 1 ? parts[1] : "")
     }
 
     private func wait(for isDone: () -> Bool) async {

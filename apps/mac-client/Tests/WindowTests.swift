@@ -96,20 +96,7 @@ final class TestWindow {
     window.sendEvent(event)
   }
 
-  /// The pointer goes down on an element and up again after `time`.
-  func press(
-    on id: String, for time: Duration = .zero, at place: SourceLocation = #_sourceLocation
-  ) async throws {
-    try await wait("\(id) is there", at: place) { element(id) != nil }
-    let frame = try #require(element(id), sourceLocation: place).accessibilityFrame()
-    let point = window.convertPoint(fromScreen: CGPoint(x: frame.midX, y: frame.midY))
-    send(.leftMouseDown, point)
-    if time > .zero { try await settle(time) }
-    send(.leftMouseUp, point)
-    try await settle(.milliseconds(50))
-  }
-
-  private(set) var isRead = false
+  private var isRead = false
 
   /// SwiftUI names its elements only where assistive technology asks for them.
   func read(_ on: Bool) {
@@ -119,7 +106,8 @@ final class TestWindow {
       with: "AXEnhancedUserInterface")
   }
 
-  /// What carries this name, as VoiceOver finds it.
+  /// The part of AppKit that carries this name. A Mac without a person before it shows no part of SwiftUI in here, so
+  /// what has to do with those is tested from outside, in `UITests`.
   func element(_ id: String) -> (any NSAccessibilityProtocol)? {
     if !isRead { read(true) }
     func find(_ node: Any) -> (any NSAccessibilityProtocol)? {
@@ -133,13 +121,7 @@ final class TestWindow {
     return window.contentView?.subviews.first.flatMap { find($0) }
   }
 
-  func says(_ id: String) -> String { element(id)?.accessibilityLabel() ?? "" }
-
-  func press(
-    _ characters: String, code: UInt16 = 0, _ flags: NSEvent.ModifierFlags = [],
-    in sheet: NSWindow? = nil
-  ) {
-    let window = sheet ?? self.window
+  func press(_ characters: String, code: UInt16 = 0, _ flags: NSEvent.ModifierFlags = []) {
     for type in [NSEvent.EventType.keyDown, .keyUp] {
       guard
         let event = NSEvent.keyEvent(
@@ -167,10 +149,12 @@ final class TestWindow {
     return found
   }
 
-  var talk: NSScrollView? {
+  /// What scrolls in the window, without the field to write in.
+  var lists: [NSScrollView] {
     all(NSScrollView.self).filter { !($0.documentView is NSTextView) }
-      .max { $0.frame.width < $1.frame.width }
   }
+
+  var talk: NSScrollView? { lists.max { $0.frame.width < $1.frame.width } }
 
   func all<V: NSView>(_ kind: V.Type) -> [V] {
     func below(_ view: NSView) -> [V] {
@@ -243,13 +227,14 @@ final class TestWindow {
     let app = try await TestWindow("mac.draft")
     app.desk.open("post")
     try await app.settle()
+    let before = app.lists.count
     app.desk.openCard()
-    try await app.wait("the card is beside the talk") { app.element("panel.close") != nil }
+    try await app.wait("the card is beside the talk") { app.lists.count > before }
     #expect(app.window.attachedSheet == nil && app.element("composer.text") != nil)
     app.session.send(.locked)
-    try await app.wait("it is gone behind the lock") { app.element("panel.close") == nil }
+    try await app.wait("it is gone behind the lock") { app.lists.count <= before }
     app.session.send(.active)
-    try await app.wait("it is there again") { app.element("panel.close") != nil }
+    try await app.wait("it is there again") { app.lists.count > before }
     app.press(TestWindow.escape.0, code: TestWindow.escape.1)
     try await app.wait("Escape puts it away") { app.desk.isPlain }
   }
@@ -268,10 +253,17 @@ final class TestWindow {
     try await app.settle()
     let read = app.words()
     #expect(read.count > 2)
-    func isThere(_ when: Comment) async throws {
+    func isThere(_ when: String) async throws {
       try await app.settle(.milliseconds(900))
-      let moves = app.words().compactMap { text, y in read[text].map { abs($0 - y) } }
-      #expect(moves.count > 2 && moves.allSatisfy { $0 < 4 }, when)
+      func moves() -> [CGFloat] {
+        app.words().compactMap { text, y in read[text].map { abs($0 - y) } }
+      }
+      // A window that has just come back tells what is in it a little later.
+      for _ in 0..<200 where moves().count < 3 { try await app.settle(.milliseconds(25)) }
+      let found = moves()
+      #expect(
+        found.count > 2 && found.allSatisfy { $0 < 4 },
+        "\(when): \(found), of \(read.count) read and \(app.words().count) there")
     }
     app.desk.open("mara")
     try await app.settle()
@@ -282,27 +274,6 @@ final class TestWindow {
     app.session.send(.active)
     try await app.wait("open again") { app.desk.isReady }
     try await isThere("after the lock")
-  }
-
-  /// The letters pick only when the card has the keyboard; in the composer they are text.
-  @Test func aLetterPicksOnceTheCardHasTheKeyboard() async throws {
-    let app = try await TestWindow("mac.choice")
-    func answers() async -> Int {
-      await app.demo.daemon.seen.count { $0.path.hasSuffix("/answer") }
-    }
-    app.press("b", code: 11)
-    try await app.settle()
-    #expect(await answers() == 0)
-    let composer = try #require(app.window.firstResponder as? NSTextView)
-    #expect(composer.string == "b")
-    // Between the edge of the card, where the talk begins, and the keys of its rows.
-    app.click(408, 252)
-    try await app.settle()
-    #expect(await answers() == 0, "a click beside the rows picks nothing")
-    #expect(app.window.firstResponder !== composer)
-    app.press("b", code: 11)
-    for _ in 0..<100 where await answers() == 0 { try await app.settle(.milliseconds(25)) }
-    #expect(await answers() == 1)
   }
 
   /// "Bigger" in the menu "View". What is open grows at once, the letters that the owner writes included, and a talk
