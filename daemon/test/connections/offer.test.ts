@@ -142,7 +142,7 @@ test('offer.existing: a try that nobody finished is offered again, and leads int
 
 test('offer.guard: while a guard holds accounts back the bot is told its sentence, and no card is made', async (t) => {
   const x = await start(t);
-  for (const [reason, what] of [
+  for (const [reason, nearest] of [
     ['restore_not_proven', 'Finish the backup step first. Then connect your accounts.'],
     [
       'drill_overdue',
@@ -152,7 +152,8 @@ test('offer.guard: while a guard holds accounts back the bot is told its sentenc
     ['not_supported', 'Open Connections. It says what has to be done first.'],
   ] satisfies [ConnectionReason, string][]) {
     x.guard.reason = reason;
-    assert.deepEqual(await asks(x, 'Connect Google', 'Google'), { kind: 'needs_you', what });
+    const told = await asks(x, 'Connect Google', 'Google');
+    assert.deepEqual([told['kind'], told['nearest']], ['needs_you', nearest]);
   }
   assert.deepEqual(offers(x), []);
   // A maker of models is never held back.
