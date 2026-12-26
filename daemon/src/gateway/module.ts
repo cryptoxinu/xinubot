@@ -1,6 +1,7 @@
 import type { RouteId } from '@xinu/proto';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
+import { LinkSetting } from '../link/choice.ts';
 import { Mutations } from '../routes.ts';
 import { Intake, type IntakeOptions } from '../vault/intake.ts';
 import { OwnerWords } from './accept.ts';
@@ -22,6 +23,7 @@ import { type Listener, acknowledged } from './ports.ts';
 import { PresenceBook } from './presence.ts';
 import { mountCards } from './routes/cards.ts';
 import { mountDevices } from './routes/devices.ts';
+import { mountLink } from './routes/link.ts';
 import { mountReads } from './routes/read.ts';
 import { mountSystem } from './routes/system.ts';
 import { mountTalk } from './routes/talk.ts';
@@ -142,7 +144,9 @@ export function gatewayModule(o: {
       newcomers = new Newcomers({ host: h, devices });
       offers = new Offers({ host: h, devices, newDeviceId });
       const address = (): string | null => o.listener.address;
-      admission = new Admission(h, linkFault);
+      const linkChanged = (): void => feed.send();
+      const link = new LinkSetting(h, linkChanged);
+      admission = new Admission(h, linkFault, (r) => link.own(r));
       feed = new AdmissionFeed(h, admission);
       /** Who holds nothing but a code, and a new Mac that was dialled, come in by the same door. */
       const listed = (change: () => void): Promise<void> => {
@@ -191,6 +195,7 @@ export function gatewayModule(o: {
           late,
         },
         sync: new Sync({ host: h, owners }),
+        ...{ link, linkChanged },
         only: o.only ?? null,
       };
 
@@ -201,6 +206,14 @@ export function gatewayModule(o: {
       host.provide('presence', presence);
       host.provide('pairing', pairing);
       host.provide('linkAdmission', admission);
+      host.provide('linkSwitch', {
+        seen: (s) => link.seen(s),
+        choose(choice, rev) {
+          const now = host.store.tx((t) => link.choose(t, choice, rev));
+          linkChanged();
+          return now;
+        },
+      });
       host.provide('deltas', {
         push: (d) => serving?.streams.push(d),
         house: (key, make) => serving?.streams.house(key, make),
@@ -210,9 +223,11 @@ export function gatewayModule(o: {
       host.extend('healthParts', (health) =>
         health.also(() => {
           const detail = linkFault();
-          return detail === null ? [] : [{ component: 'link', title: 'Connection', state: 'off', detail }];
+          const fault = { component: 'link', title: 'Connection', state: 'off' } as const;
+          return [...(detail === null ? [] : [{ ...fault, detail }]), ...link.health()];
         }),
       );
+      host.extend('dates', (dates) => dates.register('link', () => link.dates()));
       onNoticeAction(ENROLLED, (t, card, _action, c) => newcomers.notMe(t, card, c));
       acknowledged.add(ENROLLED, (t, card) => newcomers.isTheirs(t, card));
       mountReads(parts);
@@ -221,6 +236,7 @@ export function gatewayModule(o: {
       mountVault(parts);
       mountDevices(parts);
       mountSystem(parts);
+      mountLink(parts);
     },
     /** What a crash left of an enrolment is undone, and a key that waited too long goes (rules 28 and 30). */
     reconcile() {

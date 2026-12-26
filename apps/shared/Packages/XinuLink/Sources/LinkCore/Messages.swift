@@ -41,11 +41,11 @@ public struct LinkOrder: Codable, Sendable, Equatable {
   public var start: Start?
   /// The whole list of who may call.
   public var allow: LinkAdmitParams?
-  /// All relays on which the host is from now on.
+  /// The free relays on which the host is from now on. Ours comes with the list, in `allow.own`.
   public var relays: [LinkRelay]?
   public var probe: Probe?
   /// Asks for the free relay of the maker's list that answers first. Xinu Host keeps the answer and gives it from then
-  /// on as one of the `relays`.
+  /// on as one of the `relays`. Where the present one was gone for ten minutes, the answer comes without the question.
   public var choose: Bool?
   public var dial: Dial?
 
@@ -75,11 +75,14 @@ public struct LinkReport: Codable, Sendable, Equatable {
     public var free: Bool?
     /// Connections that are open now.
     public var open: Int
+    /// Our relay did not take the list of who may use it.
+    public var refused: Bool?
 
-    public init(own: Bool? = nil, free: Bool? = nil, open: Int = 0) {
+    public init(own: Bool? = nil, free: Bool? = nil, open: Int = 0, refused: Bool? = nil) {
       self.own = own
       self.free = free
       self.open = open
+      self.refused = refused
     }
   }
   public struct Counts: Codable, Sendable, Equatable {
@@ -112,6 +115,8 @@ public struct LinkReport: Codable, Sendable, Equatable {
   public var dialled: Probed?
   /// The answer to `choose`. It is one of the addresses that everybody knows, and not one of the owner's.
   public var chosen: LinkRelay?
+  /// What our relay has sent this month, whenever that says something new.
+  public var month: LinkMonth?
   /// Written every `pace` seconds, so that Xinu Host can tell a program that hangs from one that has nothing to say.
   public var alive: Bool?
 
@@ -119,7 +124,7 @@ public struct LinkReport: Codable, Sendable, Equatable {
 
   public init(
     ready: Ready? = nil, state: State? = nil, counts: Counts? = nil, probed: Probed? = nil,
-    dialled: Probed? = nil, chosen: LinkRelay? = nil, alive: Bool? = nil
+    dialled: Probed? = nil, chosen: LinkRelay? = nil, month: LinkMonth? = nil, alive: Bool? = nil
   ) {
     self.ready = ready
     self.state = state
@@ -127,6 +132,7 @@ public struct LinkReport: Codable, Sendable, Equatable {
     self.probed = probed
     self.dialled = dialled
     self.chosen = chosen
+    self.month = month
     self.alive = alive
   }
 }

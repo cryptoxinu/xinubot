@@ -27,6 +27,12 @@ struct MacPage: View {
             line: roster.setUp.next.map { SetUpWords($0).title } ?? "Done", id: "mac.setup"
           ) { go(.setUp) }
           PageCard("checkmark.shield", "Rules", line: waiting, id: "mac.waiting") { go(.waiting) }
+          if let view = workspace.connection.view {
+            PageCard(
+              "point.topleft.down.to.point.bottomright.curvepath", "Connection",
+              line: WayWords(workspace, view).card, id: "mac.connection"
+            ) { go(.connection) }
+          }
         }
         if let value = health.value, trouble == nil { parts(value) }
       }

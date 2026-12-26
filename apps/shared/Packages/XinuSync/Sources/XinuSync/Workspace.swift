@@ -38,6 +38,7 @@ public final class Workspace {
   public let ownerState: OwnerState
   public let outbox: any Outbox
   public let live: LiveTexts
+  public let connection: Connection
   public let news: News
   /// What the stream says of the house.
   public let house: HouseFeed
@@ -93,7 +94,8 @@ public final class Workspace {
     now: @escaping @Sendable () -> Date,
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void,
-    onSecret: @escaping @Sendable () async -> Void
+    onSecret: @escaping @Sendable () async -> Void,
+    onLink: @escaping @Sendable (LinkView) async -> Void
   ) throws {
     let signers = try platform.keys.signers(identity.keys)
     self.store = store
@@ -127,6 +129,8 @@ public final class Workspace {
       notifier: platform.notifier, live: live, news: news, house: house, clock: clock,
       onEpoch: onEpoch,
       onRevoked: onRevoked)
+    connection = Connection(
+      engine: engine, transport: transport, identity: identity, clock: clock, keep: onLink)
     secret =
       identity.gaveSecret == true
       ? nil : Secret(vault: platform.keys, keys: identity.keys, given: onSecret)
@@ -159,6 +163,7 @@ public final class Workspace {
       await ownNotices.build(ends: buildEnds, now: now())
       noticePermission = await notices.permission()
     }
+    await connection.open()
     if let earlier {
       // Apart from the connection, which must not wait for a Mac that is gone.
       await engine.whenLive { [weak earlier] in
@@ -249,6 +254,7 @@ public final class Workspace {
 
   func close() async {
     for task in watching { task.cancel() }
+    connection.close()
     idling?.cancel()
     earlier?.close()
     registering?.cancel()
@@ -747,6 +753,7 @@ public final class Workspace {
     case .resume: ("POST /resume", [:])
     case .houseRemove: ("POST /house/remove", [:])
     case .houseNoHeat(let thing): ("POST /house/parts/\(thing.part)/no-heat", [:])
+    case .linkRelay: ("PUT /link/relay", [:])
     case .purge(let purge):
       ("POST /memory/purge", ["refs": .array(purge.refs.map(JSONValue.string))])
     case .resolve(let resolve): ("POST /actions/\(resolve.actionId)/resolve", [:])

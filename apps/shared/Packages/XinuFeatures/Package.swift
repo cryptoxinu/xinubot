@@ -26,6 +26,7 @@ let package = Package(
         "XinuRooms",
         .product(name: "XinuCardsTesting", package: "XinuCards"),
         .product(name: "XinuSigning", package: "XinuProtocol"),
+        .product(name: "XinuWords", package: "XinuProtocol"),
         .product(name: "XinuCompat", package: "XinuPlatform"),
         .product(name: "XinuVerify", package: "XinuSecurity"),
       ], path: "Sources"),

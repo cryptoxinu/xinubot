@@ -1965,40 +1965,6 @@ public struct NodeCapabilities: Codable, Sendable, Equatable {
 /// A key of the link, Ed25519. It opens the way to the daemon and nothing else (R-352).
 public typealias LinkKey = String
 
-public struct LinkRelay: Codable, Sendable, Equatable {
-  public var kind: Kind
-  public var url: String
-
-  public init(kind: Kind, url: String) {
-    self.kind = kind
-    self.url = url
-  }
-
-  public enum Kind: OpenEnum {
-    case own
-    case free
-    case unknown(String)
-
-    public static let known: [Self] = [.own, .free]
-
-    public init(rawValue: String) {
-      switch rawValue {
-      case "own": self = .own
-      case "free": self = .free
-      default: self = .unknown(rawValue)
-      }
-    }
-
-    public var rawValue: String {
-      switch self {
-      case .own: "own"
-      case .free: "free"
-      case .unknown(let value): value
-      }
-    }
-  }
-}
-
 /// Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352).
 public struct LinkPlace: Codable, Sendable, Equatable {
   public var id: LinkKey
@@ -2017,13 +1983,72 @@ public struct LinkAdmitParams: Codable, Sendable, Equatable {
   public var offered: [LinkKey]?
   public var gone: [LinkGone]?
   public var off: String?
+  public var own: LinkOwn?
 
-  public init(devices: [LinkKey], code: LinkKey? = nil, offered: [LinkKey]? = nil, gone: [LinkGone]? = nil, off: String? = nil) {
+  public init(devices: [LinkKey], code: LinkKey? = nil, offered: [LinkKey]? = nil, gone: [LinkGone]? = nil, off: String? = nil, own: LinkOwn? = nil) {
     self.devices = devices
     self.code = code
     self.offered = offered
     self.gone = gone
     self.off = off
+    self.own = own
+  }
+}
+
+/// The relay of the owner's own, and how many bytes it may send this month before the way over it ends (R-363). bytes is what the daemon knows of this month. only: the owner has chosen that nothing goes over a free relay, so no new Mac is dialled over one (R-519).
+public struct LinkOwn: Codable, Sendable, Equatable {
+  public var url: String
+  public var month: Month
+  public var bytes: Int
+  public var limit: Int
+  public var only: Bool?
+
+  public init(url: String, month: Month, bytes: Int, limit: Int, only: Bool? = nil) {
+    self.url = url
+    self.month = month
+    self.bytes = bytes
+    self.limit = limit
+    self.only = only
+  }
+}
+
+/// What our relay counted. limit is its own, which nobody but its setting can raise.
+public struct LinkMonth: Codable, Sendable, Equatable {
+  public var month: Month
+  public var bytes: Int
+  public var limit: Int
+
+  public init(month: Month, bytes: Int, limit: Int) {
+    self.month = month
+    self.bytes = bytes
+    self.limit = limit
+  }
+}
+
+/// How it stands with the link at Xinu Host, told at each change. free is the address of the free relay on which this Mac is.
+public struct LinkSeen: Codable, Sendable, Equatable {
+  public var free: String?
+  public var freeOn: Bool
+  public var ownOn: Bool
+  public var ownRefused: Bool?
+  public var month: LinkMonth?
+
+  public init(free: String? = nil, freeOn: Bool, ownOn: Bool, ownRefused: Bool? = nil, month: LinkMonth? = nil) {
+    self.free = free
+    self.freeOn = freeOn
+    self.ownOn = ownOn
+    self.ownRefused = ownRefused
+    self.month = month
+  }
+}
+
+public struct LinkChooseParams: Codable, Sendable, Equatable {
+  public var choice: LinkChoice
+  public var rev: Int
+
+  public init(choice: LinkChoice, rev: Int) {
+    self.choice = choice
+    self.rev = rev
   }
 }
 
@@ -2682,6 +2707,8 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case daemonOauthFinish = "daemon.oauth_finish"
   case daemonPause = "daemon.pause"
   case daemonResume = "daemon.resume"
+  case daemonLinkSeen = "daemon.link_seen"
+  case daemonLinkChoose = "daemon.link_choose"
   case daemonDeviceList = "daemon.device_list"
   case daemonDeviceRevoke = "daemon.device_revoke"
   case daemonLossList = "daemon.loss_list"
