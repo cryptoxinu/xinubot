@@ -35,7 +35,7 @@ Read on `build/next`. A builder checks each line before relying on it.
 | The free list, with a tracker row among what a bot may write without asking | `daemon/src/policy/free-list.ts` (L42a, merged) | A row from his words needs no card. Rule 28 adds the one check that is money's own |
 | The format of a view and its check, with sums and totals by code | `daemon/src/views/` (L90a part 1, merged) | The view "Money" is made of it; this lane draws nothing |
 | No trackers, no parser of files, no connections registry | L24, L45a and L36a are not merged | L43a cannot open before them |
-| No provider is chosen and no spike has run | `spike-results/` holds nothing for money | Rule 1 and the gate "connections" wait for E28; rules 27 to 34 do not |
+| No provider is chosen and nothing is measured | `spike-results/E28.md` says from published pages which way each large US broker and bank would take | Rule 1 and the gate "connections" wait for the measured half of E28; rules 27 to 34 do not |
 
 ## Goal
 

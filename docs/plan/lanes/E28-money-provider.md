@@ -20,8 +20,8 @@ Rows from his words and from export files do not wait for this spike (R-507). On
 
 ## What needs the owner
 
-- The names of his broker and of his banks, once, in a sentence. Without them the spike does not start: it cannot
-  choose a provider for him.
+- The names of his broker and of his banks, once, in a sentence. The part from published pages is done without them
+  (`spike-results/E28.md`): a name picks a row there. Nothing is measured before it.
 - Nothing else for the first half. No real login, no real key and no real account is asked for, used or shown.
 - For the second half, before L43b: his word that real orders are wanted at all (the gate of L43b).
 
