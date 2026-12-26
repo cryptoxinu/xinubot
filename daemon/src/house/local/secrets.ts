@@ -28,7 +28,7 @@ export function secretsOver(stream: Duplex, ...ears: Ear[]): SecretSide {
     waiting.clear();
   });
   linesOf(stream, (line) => {
-    const m = JSON.parse(line) as Answer | Record<string, unknown>;
+    const m = JSON.parse(line) as Answer | { waysOut: unknown } | { home: unknown };
     if (!('id' in m)) {
       for (const ear of ears) ear.hear(m);
       return;
