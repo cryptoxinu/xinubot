@@ -63,7 +63,11 @@ export async function ownLine(
   }
 }
 
-function stands(o: TcpNetConnectOpts & { host: string }, p: LineParts): Promise<Socket> {
+/** One try. It fails with `ETIMEDOUT` when nothing came of it in time. */
+export function stands(
+  o: TcpNetConnectOpts & { host: string },
+  p: Pick<LineParts, 'open' | 'clock'> = real,
+): Promise<Socket> {
   const { promise, resolve, reject } = Promise.withResolvers<Socket>();
   const s = p.open(o);
   // It stays on, since an end after this function has nobody else to hear of it.

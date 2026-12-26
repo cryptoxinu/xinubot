@@ -217,8 +217,9 @@ Ends with the milestone "Extended".
 
 ## Phase 6: reach
 
-E4 must be `done` before L29. L31, E2 and L32 are on demand: each stays `todo` until the owner names a real task that
-failed without it, and becomes `dropped` at the phase gate if none was named.
+E4 must be `done` before L29. L31 is on demand, and so are E2 and L32 for every vendor but Codex: each stays `todo`
+until the owner names a real task that failed without it, and becomes `dropped` at the phase gate if none was named. The
+Codex part of E2 and L32 was opened on 2026-12-25 at the owner's request (R-565).
 
 | Id | Name | Status | Session | Branch | Resume commit | Blocking reason | Gate evidence | Audit | Pull request | Next step or note |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -232,9 +233,9 @@ failed without it, and becomes `dropped` at the phase gate if none was named.
 | L43c | Money: purchases | dropped | | | | | | | | Replaced by L83 (R-325, CHANGES 174) |
 | L70c | Hosted installation: the release lane's part | todo | | | | | | | | After L33 |
 | L31 | The container for untrusted code | todo | | | | | | | | On demand: opened when a real task has failed without it. Turns on L28b's executable parts. The bot's Mac is L60 |
-| E2 | Runtime lane | open | | t3/openai-plan | | | | n/a | | Taken over by L32 for OpenAI's program, opened on 2026-12-25 at the owner's request: its answer comes with that lane. Any other vendor stays on demand |
+| E2 | Runtime lane | open | | t3/openai-plan | | | `spike-results/E2.md` | n/a | | Codex only, opened 2026-12-25 at the owner's request (R-565); without a login. Other vendors on demand |
 | E27 | Apple Home through a helper on the host | todo | | | | | | n/a | | Only on the owner's word, after he has read what it costs: his Apple Account signed in at the host. Not before L92j |
-| L32 | Runtime lane build | open | | t3/openai-plan | | | | | | OpenAI's program on the owner's ChatGPT plan, built on L39's parts. Any other vendor stays on demand |
+| L32 | Runtime lane build | open | | t3/openai-plan | | | | | | Codex only (R-565): built on L39's parts, tested with a stand-in and the real program without a login. Open: the first real sign-in and talk with the owner present. Other vendors on demand |
 
 ## Phase gates
 

@@ -65,6 +65,26 @@ final class PhoneSession: SessionGuard {
   }
 }
 
+extension PhoneSession {
+  /// The system gives about half a minute, once, and ends an app that does not give the time back.
+  @MainActor func stayAwake(ended: @escaping @MainActor () -> Void) -> @MainActor () -> Void {
+    let app = UIApplication.shared
+    var task = UIBackgroundTaskIdentifier.invalid
+    let giveBack: @MainActor () -> Void = {
+      guard task != .invalid else { return }
+      app.endBackgroundTask(task)
+      task = .invalid
+    }
+    task = app.beginBackgroundTask {
+      MainActor.assumeIsolated {
+        ended()
+        giveBack()
+      }
+    }
+    return giveBack
+  }
+}
+
 /// Notes that a finger is there and takes no touch from anybody: it never recognises anything.
 private final class Touches: UIGestureRecognizer {
   private let touched: () -> Void

@@ -140,6 +140,23 @@ import XinuVerify
     #expect(update("trial").title == "Its version")
   }
 
+  @Test func aFaultHasANameAndSomebodyWhoCanHelp() {
+    let part = { HealthLine(HealthComponent(component: $0, state: "degraded", detail: "Why.")) }
+    let disk = part("disk")
+    #expect(disk.title == "Room on your Mac" && disk.line == "Why." && disk.needsMac)
+    for (component, title) in [
+      ("job.backup-nightly", "Regular work: Backup nightly"),
+      ("quota.files", "Room for files"), ("home", "The files of your bots"),
+      ("vault", "Your passwords and keys"), ("purge", "Removing what you deleted"),
+      ("models/order", "Which model answers"),
+      ("models/anthropic/acc_1", part("models/anthropic").title),
+      ("models/anthropic#prices", part("models/anthropic").title),
+    ] {
+      let line = part(component)
+      #expect(line.title == title && !line.needsMac && !line.isFine)
+    }
+  }
+
   // MARK: UsageAndLimits
 
   @Test func whatWasSpentAndWhatIsLeft() async throws {

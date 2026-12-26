@@ -128,6 +128,7 @@ public enum Size {
   public static var field: CGFloat { Compat.grown(Compat.isPhone ? 44 : 36) }
   public static var fieldLargest: CGFloat { Compat.grown(64) }
   public static var fieldButton: CGFloat { Compat.grown(Compat.isPhone ? 34 : 28) }
+  public static var fieldButtonLargest: CGFloat { Compat.grown(48) }
   public static let fieldLines = 6
   /// What the system keeps at the bottom is higher than this only when the keyboard is there.
   public static let keyboard: CGFloat = 80
@@ -153,6 +154,15 @@ public enum Size {
   /// The tallest picture in a talk, and the usual width of one.
   public static var picture: CGFloat { Compat.grown(260) }
   public static var pictureWidth: CGFloat { Compat.grown(232) }
+  /// Several pictures beside each other in a talk.
+  public static var strip: CGFloat { Compat.grown(150) }
+  /// A file that waits in the composer, and the mark that takes it away.
+  public static var attached: CGFloat { Compat.grown(64) }
+  public static var attachedWide: CGFloat { Compat.grown(164) }
+  public static var removeMark: CGFloat { Compat.grown(20) }
+  public static var removeMarkLargest: CGFloat { Compat.grown(28) }
+  /// What a finger hits of the mark. It leaves the middle of the tile free, where a tap means the file itself.
+  public static var removeTouch: CGFloat { attached / 2 }
 
   public static var rosterRow: CGFloat { Compat.grown(68) }
   public static var row: CGFloat { Compat.grown(60) }

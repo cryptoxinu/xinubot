@@ -49,6 +49,7 @@ await asTest(async (t) => {
     'Install the phone app in the simulator, built for debugging, and start it with this line within 5 minutes:',
   );
   await tell();
+  say('In the app, "Pair with your Mac" takes the code from that line.');
   say('Return prints a new line: a code counts once. Ctrl-C ends all of it, and nothing of it stays.');
   await new Promise<void>((resolve) => {
     process.once('SIGINT', resolve);

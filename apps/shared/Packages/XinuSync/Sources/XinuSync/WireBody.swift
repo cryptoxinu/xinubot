@@ -10,6 +10,18 @@ public enum WireBody: Sendable, Equatable {
   /// Some of the bytes of a file, as a large one goes in parts.
   case slice(URL, Range<Int>)
 
+  init(_ file: Store.OwnFile) throws {
+    switch file {
+    case .disk(let url):
+      self = .file(url, size: try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
+    case .slice(let url, let range): self = .slice(url, range)
+    case .sealed(let file, let range) where range.count == file.size: self = .sealed(file)
+    // A part is small enough for the memory.
+    case .sealed(let file, let range): self = .data(try file.bytes(range))
+    case .memory(let data): self = .data(data)
+    }
+  }
+
   public var count: Int {
     switch self {
     case .data(let data): data.count

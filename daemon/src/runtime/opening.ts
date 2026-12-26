@@ -110,7 +110,9 @@ export async function openingAfter(
 ): Promise<Opening> {
   const { clock, store } = p;
   const { threadId } = o;
-  const entries = o.entries.filter((e) => !has(e, 'notes')).map((e) => asText(e, p.noteOf));
+  const entries = o.entries
+    .filter((e) => !has(e, 'notes'))
+    .map((e) => asText(e, (blob) => p.noteOf(blob, threadId)));
   const { end, zone } = store().readTx((r) => ({ end: lastEnd(r, threadId, o.runId), zone: ownerZone(r) }));
   const kept = await keptRows(p, threadId, DIGEST_TOKENS);
   const room = DIGEST_TOKENS - textTokens(kept.text);

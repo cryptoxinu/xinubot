@@ -38,6 +38,8 @@ export interface PlanModel {
 export const NOT_IN_PLAN = 'not in your plan';
 /** What a plan needs before it is asked anything, as it could cost more than its price. */
 export const EXTRA_USE_OPEN = 'needs your word that its paid extra use is off';
+/** Why a plan did not go on with a run after a break (R-584). */
+export const ONLY_AT_ONCE = 'answers only what you have just written';
 
 export type ModelsOfPlan = (profile: string) => PlanModel[];
 

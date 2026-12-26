@@ -1,8 +1,10 @@
-import { type OneCell, type SetCells, cellsIn } from './edits.ts';
+import { planRows } from './append.ts';
+import { type LocalChange, type OneCell, cellsIn, rowsOf, setsOf } from './edits.ts';
 import { checkFit, place } from './fit.ts';
-import { DocFault } from './limits.ts';
+import { DocFault, wrong } from './limits.ts';
 import type { Package } from './package.ts';
-import { patchCsv } from './patch/csv.ts';
+import { appendCsv, patchCsv } from './patch/csv.ts';
+import { patchRows } from './patch/rows.ts';
 import { patchWorkbook } from './patch/workbook.ts';
 import type { OwnersWord } from './signed.ts';
 import type { StatedSpan } from './verify.ts';
@@ -27,13 +29,27 @@ export interface EditedBook {
   isUnsure?: boolean;
 }
 
-/** Sets cells of a workbook or a text file, once every value fits the column that it goes to (rules 15, 16 and 23). */
+/** Sets cells of a workbook or a text file, or adds rows to a table of it, once every value fits its column (rules 15, 15a, 16 and 23). */
 export async function editBook(
   bytes: Buffer,
   book: Book,
-  o: { changes: readonly SetCells[]; formulasAsText: boolean; onSigned?: OwnersWord },
+  o: { changes: readonly LocalChange[]; formulasAsText: boolean; onSigned?: OwnersWord },
 ): Promise<EditedBook> {
-  const placed = await place(book, cellsIn(o.changes));
+  const added = rowsOf(o.changes);
+  if (added !== null) {
+    if (o.changes.length > 1)
+      throw wrong(
+        'new rows are an edit of their own. Give `append` alone in `changes`, and set cells afterwards',
+      );
+    const plan = await planRows(book, added);
+    if (book.fields !== undefined) {
+      const { manifest, ...made } = appendCsv(bytes, book, plan, o);
+      return { ...made, stated: { cells: [], manifest, derived: [] }, notUpdated: [], sends: [] };
+    }
+    const { manifest, derived, emptied, ...made } = patchRows(bytes, plan, o);
+    return { ...made, stated: { cells: emptied, manifest, derived } };
+  }
+  const placed = await place(book, cellsIn(setsOf(o.changes)));
   for (const p of placed) checkFit(p);
   const cells = placed.map((p) => p.cell);
   if (book.fields !== undefined) {

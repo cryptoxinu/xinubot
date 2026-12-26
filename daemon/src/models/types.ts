@@ -44,7 +44,7 @@ export interface ConfiguredPlan {
   allowance?: string;
 }
 /** The programs of vendors that this daemon can drive on the owner's plan. */
-export const PLAN_RUNTIMES = ['claude'] as const;
+export const PLAN_RUNTIMES = ['claude', 'codex'] as const;
 export type PlanRuntime = (typeof PLAN_RUNTIMES)[number];
 export interface ConfiguredModel {
   id: string;

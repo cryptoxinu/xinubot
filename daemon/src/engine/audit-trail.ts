@@ -40,11 +40,11 @@ export class AuditTrail {
 
   #broken(t: Tx): void {
     if (!this.#e.health.isOk('audit')) return;
-    this.#e.health.report(t, 'audit', 'critical', 'the record of what was done cannot be written');
+    this.#e.health.report(t, 'audit', 'critical', NOT_WRITTEN);
     if (openCards(t).length > 0) return;
     putNotice(t, {
       code: 'audit_broken',
-      text: 'Xinu Bot cannot write its record of what it does, so it sends and changes nothing outside.',
+      text: NOT_WRITTEN,
     });
   }
 
@@ -56,6 +56,8 @@ export class AuditTrail {
   }
 }
 
+const NOT_WRITTEN =
+  'Xinu Bot cannot write its record of what it does, so it sends and changes nothing outside.';
 const openCards = (t: Tx): string[] =>
   t
     .prepare(

@@ -158,7 +158,10 @@ test('run.unattended_ask: what goes out asks, nobody answers, and it never goes'
     x.host.port('fire')(tx, id, { key: 'n:1', labels: NO_LABELS });
   });
   const run = () => x.rows('SELECT * FROM runs')[0];
-  await until('it asks', () => run()?.['state'] === 'needs_owner');
+  await until('it asks', () => run()?.['state'] === 'needs_owner').catch((e: unknown) => {
+    const at = [run(), x.rows('SELECT * FROM occurrences'), x.rows('SELECT * FROM actions')];
+    throw new Error(`${JSON.stringify(at)}\n${x.lines.slice(-6).join('')}`, { cause: e });
+  });
   assert.deepEqual([run()?.['attended'], run()?.['mode']], [0, 'ask']);
   assert.equal(x.rows("SELECT id FROM cards WHERE kind = 'approval' AND state = 'open'").length, 1);
   x.later(25 * HOUR);

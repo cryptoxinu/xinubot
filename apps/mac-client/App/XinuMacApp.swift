@@ -5,8 +5,15 @@ import XinuCompat
 import XinuFeatures
 import XinuSync
 
-/// The owner's app for the Mac, with one window.
 @main
+enum Start {
+  @MainActor static func main() {
+    RightPlace.leaveUnlessRight()
+    XinuMacApp.main()
+  }
+}
+
+/// The owner's app for the Mac, with one window.
 struct XinuMacApp: App {
   static let title = "Xinu Bot"
 

@@ -6,6 +6,7 @@ import type { Reader } from '../engine/rows.ts';
 import { countBy, shownTo } from '../engine/usage.ts';
 import { monthOf, ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
+import { isHeld } from '../gateway/held.ts';
 import type { idMaker } from '../ids.ts';
 import { givesTo } from '../models/entry.ts';
 import { everyModelIn, placeOf } from '../models/every-model.ts';
@@ -39,7 +40,7 @@ export interface SignInParts {
   connections: () => Pick<Connections, 'remove'>;
   audit: () => AuditSink | null;
   /** Whether the word of the owner that nothing is paid beside a plan is signed and holds. */
-  isPlanOnly: (id: string) => boolean;
+  isPlanOnly: (runtime: PlanRuntime, id: string) => boolean;
 }
 /** What stood in the way when a sign-in was looked at just now, by its id. */
 export type Looked = ReadonlyMap<string, XinuError>;
@@ -141,7 +142,7 @@ export class SignIns {
     const how =
       x.runtime === null
         ? this.#ofKey(r, x, at === null ? (profile as { fault: string } | null) : null, monthMicro, looked)
-        : this.#ofPlan(r, x, door, own?.planSharedWith);
+        : this.#ofPlan(r, x, door, { sharedWith: own?.planSharedWith, deviceId });
     const models =
       at === null
         ? 0
@@ -150,7 +151,7 @@ export class SignIns {
             .models(x.id)
             .filter((m) => m.notInPlan !== true).length;
     const entries = this.#entries(r, x);
-    const isPlanOnly = x.runtime !== null && this.#o.isPlanOnly(x.id);
+    const isPlanOnly = x.runtime !== null && this.#o.isPlanOnly(x.runtime, x.id);
     // What was said of training was said of the account of a plan, and so was the word on what is paid.
     const trainsNot =
       entries.length > 0 && entries.every((e) => e.trains === 'no') && (x.runtime === null || isPlanOnly);
@@ -214,7 +215,7 @@ export class SignIns {
     r: Reader,
     { id }: Row,
     door: PlanDoor | undefined,
-    sharedWith: string | undefined,
+    { sharedWith, deviceId }: { sharedWith: string | undefined; deviceId: string },
   ): Partial<ModelSignIn> & Pick<ModelSignIn, 'state' | 'text'> {
     if (door === undefined) return { state: 'failed', text: 'This version has no program for this plan' };
     const { step: program, reason } = door.program();
@@ -241,6 +242,8 @@ export class SignIns {
           s.isRefused === true
             ? 'That code did not fit. Copy all of it from the page once more'
             : 'Waits for you to sign in';
+        // Whoever has the code can sign in with it, so it is for those alone who may also begin a sign-in.
+        if (isHeld(r, deviceId)) return { state: 'waiting', text };
         return { state: 'waiting', text, ...given(s, 'verificationUrl', 'userCode', 'takesCode') };
       }
       case 'signed_in': {

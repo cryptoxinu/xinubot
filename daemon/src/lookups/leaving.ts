@@ -6,8 +6,8 @@ import { SERVICES, type Service } from './services.ts';
 
 /**
  * One text as it leaves this Mac: without a secret, and without an address or a number of a person. A name of a place has
- * none of them, so a text with one is refused and not mended: what is left would be another place.
- * `thread`: the conversation that asks, for what is withheld there.
+ * none of them, so a text with one is refused and not mended: what is left would be another place. `thread`: the talk that
+ * it comes from, whose withheld words stay here as well.
  */
 export function asItLeaves(redactor: Redactor, thread: string, text: string, most: number): string {
   const redacted = redactor.redact(text, 'provider', { thread });

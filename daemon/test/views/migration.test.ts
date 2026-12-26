@@ -128,7 +128,7 @@ test('migration.views: `cards` can be made anew once more on top of a stored vie
     ];
     return { before: contents(db), things: others(db), sql: recipe.join('\n') };
   });
-  const version = shipped.length + 1;
+  const version = Math.max(...shipped.map((m) => m.version)) + 1;
   const next = { version, name: `${String(version).padStart(4, '0')}_again.sql`, sql };
   tempStore(t, { dir: old.dir, migrations: [...shipped, next] }).raw((db) => {
     assert.deepEqual(contents(db), before);

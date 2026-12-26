@@ -1,5 +1,5 @@
 import { Agent, type IncomingHttpHeaders, request } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { TestContext } from 'node:test';
 import type {
   DeviceKind,
@@ -93,6 +93,7 @@ export class ScriptedDevice {
   readonly #frames: { at: number; frame: JsonObject }[] = [];
   readonly #states = new Map<string, OwnerStateEntry>();
   readonly #outbox = new Map<string, { path: string; body: JsonObject; epoch: number }>();
+  readonly #own = randomUUID();
   readonly faults: string[] = [];
   snapshots: Snapshot[] = [];
   ws: WebSocket | null = null;
@@ -117,7 +118,13 @@ export class ScriptedDevice {
 
   nonce(): string {
     const bytes = Buffer.from(Array.from({ length: 16 }, () => this.#w.random(256)));
-    return bytes.toString('base64url');
+    // A phone that goes on beside a second daemon has the seed of the first, and must not say a number twice.
+    return createHash('sha256')
+      .update(this.#own)
+      .update(bytes)
+      .digest()
+      .subarray(0, 16)
+      .toString('base64url');
   }
 
   headers(method: string, path: string, body: string | Uint8Array, f: Forged = {}): Record<string, string> {

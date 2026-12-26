@@ -34,7 +34,7 @@ const CLI: RouteId[] = [
     'POST /mandates/{id}/shrink',
     'POST /mandates/{id}/stop',
   ] as const),
-  ...(['POST /blobs', 'WS /stream', 'POST /sync/ledger'] as const),
+  ...(['POST /blobs', 'POST /blobs/parts', 'POST /blobs/join', 'WS /stream', 'POST /sync/ledger'] as const),
   ...(['POST /backup/run', 'POST /backup/test'] as const),
   // The plans that the owner pays: the programs of the vendors, and signing in and out there (R-579).
   ...(['POST /runtime/install/{runtime}', 'POST /models/doors/{id}', 'POST /models/sign-ins/{id}'] as const),

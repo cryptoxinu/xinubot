@@ -11,7 +11,8 @@ public protocol MacFacts: Sendable {
   func bootTime() -> Int
   func macosBuild() -> String
   func loadPerCore() -> Double
-  /// Where the data lies, within the limit of its volume.
+  /// Where the data lies, within the limit of its volume. Only what is free now: what macOS says for "important usage"
+  /// adds files it might clear, hundreds of GB on some Macs, even beyond the limit of the volume, and is 0 for some volumes.
   func freeDiskBytes() -> Int
   /// What the whole start disk has free, when the data shares it from a volume of its own. Nil when it does not.
   func freeOutsideBytes() -> Int?
@@ -75,9 +76,7 @@ public struct ThisMac: MacFacts {
   }
 
   public func freeDiskBytes() -> Int {
-    let key = URLResourceKey.volumeAvailableCapacityForImportantUsageKey
-    let values = try? place.resourceValues(forKeys: [key])
-    return Int(clamping: values?.volumeAvailableCapacityForImportantUsage ?? 0)
+    Self.facts(of: place.path(percentEncoded: false)).map(Self.free) ?? 0
   }
 
   public func freeOutsideBytes() -> Int? {
@@ -88,15 +87,23 @@ public struct ThisMac: MacFacts {
     return start.free
   }
 
+  private static func facts(of path: String) -> statfs? {
+    var facts = statfs()
+    return statfs(path, &facts) == 0 ? facts : nil
+  }
+
+  private static func free(_ facts: statfs) -> Int {
+    Int(clamping: facts.f_bavail) * Int(facts.f_bsize)
+  }
+
   /// `disk` is the container that volumes share: `/dev/disk3` of `/dev/disk3s5`.
   private static func volume(of path: String) -> (device: String, disk: Substring, free: Int)? {
-    var facts = statfs()
-    guard statfs(path, &facts) == 0 else { return nil }
+    guard let facts = Self.facts(of: path) else { return nil }
     let device = withUnsafeBytes(of: facts.f_mntfromname) {
       String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
     }
     guard let disk = device.prefixMatch(of: #/\/dev\/disk[0-9]+/#)?.output else { return nil }
-    return (device, disk, Int(clamping: facts.f_bavail) * Int(facts.f_bsize))
+    return (device, disk, free(facts))
   }
 
   public func memory() -> HostMemory? {

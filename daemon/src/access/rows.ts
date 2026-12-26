@@ -39,6 +39,7 @@ const ON: OnRow[] = [
   op('sheets.sample', 'sheet.sample', 'by_call', 'L45a'),
   op('sheets.query', 'sheet.query', 'by_call', 'L45a'),
   op('sheets.find', 'sheet.find', 'by_call', 'L45a'),
+  op('pictures.look', 'look.at', 'by_call', 'L48b'),
   op('docs.edit', 'doc.edit', 'by_call', 'L45b'),
   op('docs.create', 'doc.create', 'by_call', 'L45b'),
   op('docs.pdf', 'doc.pdf', 'by_call', 'L45b'),
@@ -117,6 +118,8 @@ const NEVER: NeverRow[] = [
   { what: 'vault', rule: 'R-195' },
   // Where they go, the key and the switch are asked for at the Mac, and no tool has a way there.
   { what: 'backup', rule: 'R-546' },
+  // It makes the copies that models see. It has no switch and needs no right, and what it holds back stays back.
+  { what: 'media', rule: 'R-319' },
   { what: 'connect', rule: 'R-154' },
   // The tools of outside services: each has its own setting, which the owner signs with the service.
   { what: 'mcp:*.*', rule: 'R-539' },

@@ -32,10 +32,18 @@ test('owner-setup: one sitting makes all that the workflows ask for, and leaves 
     'live/XINU_SKILLS_SET',
     'live/XINU_TOLD_ORDERS',
   ]);
-  assert.equal(secrets.size, 3 + 10 + 9);
+  assert.equal(secrets.size, 3 + 10 + 10);
   assert.match(secrets.get('live/XINU_SENTINEL') ?? '', /^[0-9a-f]{64}$/);
   assert.equal(secrets.get('live/XINU_SENTINEL'), secrets.get('release/XINU_SENTINEL'));
   assert.deepEqual([secrets.get('release/XINU_TEAM'), secrets.get('testflight/XINU_PREFIX')], [TEAM, PREFIX]);
+  // Both apps for the Mac have a profile of their own, by the one certificate, and neither asks the owner for a tick.
+  const direct = x.apple.of('profiles').filter((p) => p.attributes['profileType'] === 'MAC_APP_DIRECT');
+  assert.deepEqual(
+    direct.map((p) => String(p.attributes['name']).replace(/ \w+$/, '')),
+    ['Xinu Host', 'Xinu Bot Mac'],
+  );
+  assert.deepEqual(direct[0]?.relationships?.['certificates'], direct[1]?.relationships?.['certificates']);
+  assert.notEqual(secrets.get('release/XINU_HOST_PROFILE'), secrets.get('release/XINU_CLIENT_PROFILE'));
   assert.equal(secrets.get('testflight/XINU_STORE_KEY_ID'), 'UPLOAD0002', 'never the key that may do all');
 
   // The certificate and its key come out of the file with the password that lies beside it.
@@ -102,7 +110,7 @@ test('owner-setup: a name that is taken stops it before anything is made', async
   const y = await lab(t);
   y.apple.add('bundleIds', { identifier: `${PREFIX}.phone.other`, name: 'Another App' });
   await sitting(y.outside);
-  assert.equal(y.apple.of('bundleIds').length, 4);
+  assert.equal(y.apple.of('bundleIds').length, 5);
   assert.throws(() => prefixOf('some one/x'), /cannot be a name/);
 });
 
@@ -140,7 +148,7 @@ test('owner-setup: started again it goes on, and makes nothing twice', async (t)
   await sitting(x.outside);
   assert.deepEqual(
     [before, x.apple.of('certificates').length, x.apple.of('bundleIds').length, x.github.rulesets.length],
-    [2, 2, 3, 2],
+    [2, 2, 4, 2],
   );
   assert.equal(x.person.made.length, 2, 'nor is a key asked for again');
 });
@@ -153,7 +161,7 @@ test('owner-setup: what GitHub does not have is seen, and the next start only ha
   x.github.loses = undefined;
   x.apple.refuses = () => assert.fail('nothing is made a second time');
   await sitting(x.outside);
-  assert.equal(x.github.secrets.size, 22);
+  assert.equal(x.github.secrets.size, 23);
   assert.equal(existsSync(x.outside.folder), false);
 });
 
@@ -675,7 +683,7 @@ test('owner-setup: another model key takes the place of the first, here and afte
   const outside = { ...x.outside, gh: next.gh, repository: 'Someone/new' };
   await move({ ...outside, ask: () => Promise.resolve('delete') });
   assert.deepEqual([live('ANTHROPIC', next), live('OPENAI', next)], [fresh, second]);
-  assert.equal(next.secrets.size, 22);
+  assert.equal(next.secrets.size, 23);
   assert.deepEqual([x.keep.has(), x.newer.has()], [false, false]);
 
   // Without a copy only GitHub gets it.
