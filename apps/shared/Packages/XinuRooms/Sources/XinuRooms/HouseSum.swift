@@ -29,10 +29,12 @@ struct HouseSum: Equatable {
   }
 
   /// Nothing says anything now: what fell silent is the way to all of it. Things that go through the account of their
-  /// maker answer where no home was named too, and as long as nothing beside them is out of reach they are counted.
+  /// maker answer where no home was named too, and they are counted as long as they stand alone. One that the server
+  /// reaches at home has a link, and beside it the server says no more than that it is on its way (`house-table.json`).
   private var isGone: Bool {
     if parts.contains(where: \.answers) {
-      return place != .here && parts.contains { [.lost, .away].contains($0.reach) }
+      return place != .here
+        && parts.contains { $0.link != nil || [.lost, .away].contains($0.reach) }
     }
     return place != .here || parts.contains { ![.noAnswer, .unconfirmed].contains($0.reach) }
   }
