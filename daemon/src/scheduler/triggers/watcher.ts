@@ -258,12 +258,15 @@ export class Watcher {
     if (x.is !== 'ready') return this.#not(t, row, x);
     const { a, w, name, source } = x;
     const prefix = prefixOf(a.trigger, w.member);
-    for (const { byRun, ...f } of firings)
+    for (const { byRun = [], mayNot, ...f } of firings) {
+      const isChain = [byRun].flat().some((run) => leadsBack(t, w, run));
+      const over = isChain ? 'chain' : (f.over ?? mayNot?.(t) ?? null);
       this.#fire()(t, w, {
         ...f,
         ...{ key: `${prefix}${f.key}`, labels: labelsFrom(name, w, f.labels) },
-        ...(byRun !== undefined && leadsBack(t, w, byRun) ? { over: 'chain' } : {}),
+        ...(over === null ? {} : { over }),
       });
+    }
     FAULT: fault('amid_watch_move');
     const now = this.#host().p.clock.now();
     patchWatched(t, row, {

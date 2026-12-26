@@ -19,11 +19,11 @@ final class SecretForm {
 
   /// The companies whose key alone makes a sign-in, by the name under which the daemon looks for it.
   nonisolated static let companies = [
-    Company(name: "anthropic", title: "Claude (Anthropic)"),
+    Company(name: "anthropic", title: "Claude"),
     Company(name: "openai", title: "OpenAI"),
     Company(name: "google", title: "Google"),
   ]
-  struct Company: Sendable { let name, title: String }
+  struct Company: Sendable, Equatable { let name, title: String }
 
   /// A name of one kind means nothing to another.
   var kind = Kind.provider { didSet { if kind != oldValue { name = "" } } }
@@ -72,10 +72,13 @@ final class SecretForm {
 
   /// The keys of other sign-ins, which were made on the phone. Here they can only be replaced, as a key under a name that
   /// no sign-in has would lie here and do nothing.
-  static func others(_ stored: [StoredSecret]) -> [String] {
+  static func others(_ stored: [StoredSecret], _ names: KeyNames) -> [Company] {
     let known = companies.map { "provider.\($0.name)" }
-    return stored.map(\.name).filter { $0.hasPrefix("provider.") && !known.contains($0) }
-      .map { String($0.dropFirst("provider.".count)) }.sorted()
+    return stored.filter { $0.name.hasPrefix("provider.") && !known.contains($0.name) }
+      .map {
+        Company(name: String($0.name.dropFirst("provider.".count)), title: names.title(of: $0))
+      }
+      .sorted { ($0.title, $0.name) < ($1.title, $1.name) }
   }
 
   func save(_ text: String? = nil, to secrets: Secrets) throws {
@@ -148,6 +151,7 @@ struct SecretsWindow: View {
   let model: HostModel
   @State private var form = SecretForm()
   @State private var stored = StoredList.reading
+  @State private var names = KeyNames()
   @State private var isChoosing = false
   @State private var removing: StoredSecret?
 
@@ -161,7 +165,9 @@ struct SecretsWindow: View {
           Picker("Company", selection: $form.name) {
             Text("Choose…").tag("")
             ForEach(SecretForm.companies, id: \.name) { Text($0.title).tag($0.name) }
-            ForEach(SecretForm.others(stored.secrets), id: \.self) { Text($0).tag($0) }
+            ForEach(SecretForm.others(stored.secrets, names), id: \.name) {
+              Text(verbatim: $0.title).tag($0.name)
+            }
           }
           Text("The key of another company is added on your iPhone, under “Sign-ins”.")
             .font(.callout).foregroundStyle(.secondary)
@@ -179,7 +185,10 @@ struct SecretsWindow: View {
         HStack {
           Button("Choose File…") { isChoosing = true }.disabled(!form.isComplete)
           Spacer()
-          if let saved = form.saved { Text("Saved \(saved)").foregroundStyle(.secondary) }
+          if let saved = form.saved {
+            Text(verbatim: names.purpose(of: saved).map { "Saved: \($0)" } ?? "Saved")
+              .foregroundStyle(.secondary)
+          }
           Button("Save") { save() }.disabled(!form.isComplete || form.value.isEmpty)
             .keyboardShortcut(.defaultAction)
         }
@@ -191,14 +200,16 @@ struct SecretsWindow: View {
           LabeledContent {
             if SecretName(secret.name)?.mayDelete == true {
               Button("Remove…", role: .destructive) { removing = secret }
-                .accessibilityLabel("Remove \(secret.name)")
+                .accessibilityLabel(Text(verbatim: "Remove \(names.title(of: secret))"))
             }
           } label: {
-            Text(secret.name)
-            if let changed = secret.changed {
+            Text(verbatim: names.title(of: secret))
+            // The title of any other one ends with its day.
+            if let changed = secret.changed, names.purpose(of: secret.name) != nil {
               Text("Changed \(changed.formatted(date: .abbreviated, time: .shortened))")
             }
           }
+          .accessibilityIdentifier(secret.name)
         }
       } header: {
         Text("Stored")
@@ -210,6 +221,7 @@ struct SecretsWindow: View {
     .frame(minWidth: 460, minHeight: 420)
     .background(PrivateWindow())
     .onAppear(perform: read)
+    .task { await askNames() }
     .onDisappear { form.clear() }
     .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
       form.clear()
@@ -221,7 +233,8 @@ struct SecretsWindow: View {
       }
     }
     .confirmationDialog(
-      "Remove \(removing?.name ?? "")?", isPresented: .constant(removing != nil),
+      Text(verbatim: "Remove “\(removing.map(names.title(of:)) ?? "")”?"),
+      isPresented: .constant(removing != nil),
       presenting: removing
     ) { secret in
       Button("Remove", role: .destructive) { remove(secret) }
@@ -242,6 +255,14 @@ struct SecretsWindow: View {
     }
   }
 
+  /// Without a daemon the rows keep the words that need none.
+  private func askNames() async {
+    guard let daemon = try? model.core.daemon(),
+      let said: SecretLabels = try? await daemon.call(.daemonSecretLabels, Nothing())
+    else { return }
+    names = KeyNames(said.items)
+  }
+
   /// Without an answer it finds the key at its next start.
   private func tellDaemon() async {
     guard let saved = form.saved, saved.hasPrefix("provider."),
@@ -249,6 +270,7 @@ struct SecretsWindow: View {
     else { return }
     let _: Done? = try? await daemon.call(
       .daemonSecretTyped, XinuProtocol.SecretName(name: saved))
+    await askNames()
   }
 
   private func load(_ file: URL) throws {

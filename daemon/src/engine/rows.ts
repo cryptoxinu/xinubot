@@ -51,6 +51,7 @@ export function actionOf(r: Row): Action {
     ...(some(r, {
       ...{ intentId: 'intent_id', account: 'account', targetKey: 'target_key', textDigest: 'text_digest' },
       ...{ stateReason: 'state_reason', authorisedBy: 'authorised_by', undoUntil: 'undo_until' },
+      dispatchedAt: 'dispatched_at',
       ...{ idempotencyKey: 'idempotency_key', receiptLevel: 'receipt_level' },
     }) as Partial<Action>),
     ...(r['receipt'] === null ? {} : { receipt: parsed<Receipt>(r, 'receipt') }),

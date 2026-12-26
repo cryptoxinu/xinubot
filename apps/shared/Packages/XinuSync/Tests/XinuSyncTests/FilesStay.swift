@@ -44,8 +44,10 @@ import XinuStore
         PurgeApplied(
           n: 1, tombstoneId: "tmb_1", refs: [message.id, "blob:9d1f0c", "evt:1"], seqs: [])),
       in: nil)
-    try await eventually("they are gone") { await workspace.ownFile(files[0].blob) == nil }
-    for file in files { #expect(await workspace.ownFile(file.blob) == nil) }
+    // One after the other.
+    for file in files {
+      try await eventually("it is gone") { await workspace.ownFile(file.blob) == nil }
+    }
     await workspace.close()
   }
 
