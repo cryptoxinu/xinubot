@@ -135,7 +135,7 @@ test('recall.crowded: the nearest fact has its place among any number of texts, 
   filler(s, 20);
   s.keep({ subject: 'Curlew', predicate: 'berth', value: 'north quay' });
   const rain = 'rain against the window';
-  for (let i = 0; i < 120; i++) s.chunk({ text: `${rain} ${i}` });
+  for (let i = 0; i < 1_100; i++) s.chunk({ text: `${rain} ${i}` });
   await s.embedAll();
   const [row, text] = [s.embedder.of('Curlew berth: north quay'), s.embedder.of(rain)];
   s.embedder.answer = () => Promise.resolve([row.map((x, i) => Math.round(x * 0.4 + (text[i] ?? 0)))]);
@@ -151,7 +151,7 @@ test('recall.crowded: the nearest fact has its place among any number of texts, 
 test('recall.same: what many people have in common takes one place of the nearest, and stands out for none', async (t) => {
   const s = recallLab(t);
   filler(s, 20);
-  for (let i = 0; i < 12; i++)
+  for (let i = 0; i < 60; i++)
     s.keep({ subject: `Helper ${i}`, predicate: 'role', value: 'sorts letters at the depot' });
   s.keep({ subject: 'Oda Lind', predicate: 'role', value: 'signs the papers' });
   await s.embedAll();

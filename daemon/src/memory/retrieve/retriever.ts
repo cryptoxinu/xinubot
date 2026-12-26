@@ -46,7 +46,11 @@ const OWN_FLOOR = 0.3;
 const OWN_MOST = 3;
 /** And for the nearest of any other question, "where is the ship moored?", when it stands out among the others. */
 const ASKED_FLOOR = 0.3;
-/** Of a crowd of texts that are all about as near, and that no word of the message found, a turn is given so many. */
+/**
+ * Among so many rows some texts are near by chance. Of a crowd of them that are all about as near, and that no word of the
+ * message found, a turn is given three.
+ */
+const MANY = 1_000;
 const TEXTS_OF_A_CROWD = 3;
 /** Who asks for "the accountant" gets the nearest of what people do, for no vector knows that they "do our books". */
 const MEANT_MOST = 5;
@@ -200,9 +204,12 @@ export class HybridRetriever implements Retriever {
           : this.#near(r, over === reach ? mine : this.#rows(r, over), vector, keepsPlaces);
       const facts = near?.facts ?? NO_FACTS;
       const lone = new Set(question.asks ? [standingOut(near?.all ?? []), ...facts.lone] : []);
-      const kept = { hits: near?.kept ?? [], facts: [], lone };
+      // What was told in a month is asked for as it is.
+      const many = over === reach && mine.codes.length > MANY;
+      const kept = { hits: near?.kept ?? [], facts: [], lone, many };
+      const all = { hits: near?.all ?? [], facts: facts.hits, lone, many };
       return {
-        ranked: this.#ranked(r, question, over, { hits: near?.all ?? [], facts: facts.hits, lone }, vector),
+        ranked: this.#ranked(r, question, over, all, vector),
         kept: keepsPlaces ? this.#ranked(r, question, { ...over, kinds: KEPT }, kept, vector) : [],
       };
     };
@@ -247,7 +254,7 @@ export class HybridRetriever implements Retriever {
     r: Reader,
     question: Question,
     reach: Reach,
-    { hits: near, facts, lone }: Near,
+    { hits: near, facts, lone, many }: Near,
     vector: Int8Array | null,
   ): Candidate[] {
     const { match } = statements(reach);
@@ -278,8 +285,8 @@ export class HybridRetriever implements Retriever {
       return lone.has(code) ? ASKED_FLOOR : FLOOR;
     };
     const isNear = (code: number): boolean => (cosines.get(code) ?? 0) >= floorOf(code);
-    // Not among the rows of a month, which are few, nor for a bot that looks for more by itself.
-    const isCrowd = reach.auto && reach.within === undefined && isCrowdOfTexts(near);
+    // Not for a bot that looks for more by itself.
+    const isCrowd = reach.auto && many && isCrowdOfTexts(near);
     let texts = 0;
     const all = this.#read(r, reach, [...score.keys()])
       .filter((c) => words.has(c.code) || isNear(c.code))
@@ -493,6 +500,7 @@ interface Near {
   hits: readonly Hit[];
   facts: readonly Hit[];
   lone: ReadonlySet<number | null>;
+  many: boolean;
 }
 interface Context {
   r: Reader;
