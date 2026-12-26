@@ -1,0 +1,244 @@
+# The checks of a lane while it is being built, before there is a pull request. The hosted runners cost nothing for a
+# public repository, so a builder's own computer need not run the whole suite. No job here has the name of a required
+# check, and none has a secret. What is pushed is the lane joined with the branch it goes into: the second parent.
+name: lane
+
+on:
+  push:
+    branches: ['lane/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lane-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+  SIM_OS: '27.2'
+  SIM_DEVICE: iPhone 17
+
+jobs:
+  # At most five jobs on a Mac run at once, for all lanes together. So a lane asks only for those it can break, and only
+  # once its fast checks have passed: one that is red already takes no Mac from the others. The same five serve every
+  # repository of the account, so a push asks for Macs only when its message says so: "Macs: yes" on a line of its own.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      daemon: ${{ steps.compare.outputs.daemon }}
+      host: ${{ steps.compare.outputs.host }}
+      shared: ${{ steps.compare.outputs.shared }}
+      phone: ${{ steps.compare.outputs.phone }}
+      mac_client: ${{ steps.compare.outputs.mac_client }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: compare
+        run: |
+          if ! git log -1 --format=%B | grep -qx 'Macs: yes'; then
+            echo 'No Mac was asked for: every output stays empty.'
+            exit 0
+          fi
+          look() {
+            name="$1"; shift
+            changed=true
+            if git cat-file -e 'HEAD^2^{commit}' 2>/dev/null && git diff --quiet 'HEAD^2' HEAD -- "$@"; then
+              changed=false
+            fi
+            echo "$name=$changed" | tee -a "$GITHUB_OUTPUT"
+          }
+          look daemon daemon proto tools
+          # A changed contract alone is tried in the shared packages; the pull request builds both apps with it.
+          others=(apps/shared ':(exclude)apps/shared/Packages/XinuProtocol')
+          look host apps/mac tools/src/owner-setup tools/src/host-app.ts tools/src/host-contents.ts tools/pinned-tools.json scripts \
+            .github/actions/host-app "${others[@]}"
+          # The gateway too: `shared` tries the client against the real daemon.
+          look shared apps/shared proto daemon/src/gateway
+          look phone apps/ios "${others[@]}"
+          if [ -e apps/mac-client/project.yml ]; then
+            look mac_client apps/mac-client "${others[@]}"
+          else
+            echo 'mac_client=false' | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Once this has succeeded every check runs, also after a red one, so that one run says all that is wrong.
+      - id: ready
+        uses: ./.github/actions/setup
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm lint
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm typecheck
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm codegen:check
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm build --release
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm check:licences
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pnpm check:vulns
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm check:workflows
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm check:seams
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm check:parity
+
+  # What several finished lanes are joined in is waited for by all of them, so it takes twice as many machines.
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: >-
+          ${{ fromJSON(startsWith(github.ref, 'refs/heads/lane/desk-')
+          && '["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]'
+          || '["1/4", "2/4", "3/4", "4/4"]') }}
+    env:
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm test --part "$PART"
+
+  # Needs no Xcode, and there are far more machines of this kind. The pull request runs it on the newer system too.
+  daemon:
+    needs: [changes, static, test]
+    if: needs.changes.outputs.daemon == 'true'
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter @xinu/daemon test
+
+  host:
+    needs: [changes, static, test]
+    if: needs.changes.outputs.host == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - id: ready
+        uses: ./.github/actions/xcode
+      # With Node the tests also join Xinu Host to the real daemon.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: >-
+          TEST_RUNNER_XINU_NODE="$(command -v node)"
+          xcodebuild test -project apps/mac/XinuHost.xcodeproj -scheme XinuHost -destination 'platform=macOS'
+          -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO
+      # The real listing of Xinu Host feeds the real clearing of the daemon, which deletes what no listed set needs.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          XINU_CLEARING: node ${{ github.workspace }}/daemon/test/support/clearing.ts
+        run: >-
+          swift test --package-path apps/mac/Packages/Backup --scratch-path "$RUNNER_TEMP/clearing"
+          --filter ClearingTests
+      # The program that runs the bot's own Mac. No project lists this package, so nothing else runs its tests.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: swift test --package-path apps/mac/Packages/OwnMac --scratch-path "$RUNNER_TEMP/own-mac"
+      # What signs, checks and installs the app, with the tools of macOS.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm test:area install
+      # What the owner is asked to do once: a real keychain takes what it packs, and keeps it closed.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm test:area owner-setup
+      # The release as it is built for signing, with every file in it.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        uses: ./.github/actions/host-app
+
+  shared:
+    needs: [changes, static, test]
+    if: needs.changes.outputs.shared == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - id: ready
+        uses: ./.github/actions/xcode
+      # One scheme for all packages, so each is built once. A test that fails does not stop the others; a package that does
+      # not compile stops all. `ran` is red when a package has no test that passed.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: |
+          node tools/src/shared-tests.ts write
+          xcodebuild test -workspace apps/shared/All.xcworkspace -scheme All -destination 'platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/shared.xcresult" \
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
+          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/shared.xcresult" > "$RUNNER_TEMP/shared.json"
+          node tools/src/shared-tests.ts ran "$RUNNER_TEMP/shared.json"
+      # The client over real HTTP and WebSockets, against the daemon beside a Mac that says yes. What was just built is
+      # used again. Without the server these tests are skipped, and `ran` is red.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          TEST_RUNNER_XINU_SERVER: node ${{ github.workspace }}/daemon/test/support/mac-server.ts
+        run: |
+          xcodebuild test-without-building -workspace apps/shared/All.xcworkspace -scheme All \
+            -destination 'platform=macOS' -only-testing:XinuSyncTests/AgainstAServer \
+            -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/server.xcresult" CODE_SIGNING_ALLOWED=NO
+          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/server.xcresult" > "$RUNNER_TEMP/server.json"
+          node tools/src/shared-tests.ts ran "$RUNNER_TEMP/server.json" AgainstAServer
+
+  phone:
+    needs: [changes, static, test]
+    if: needs.changes.outputs.phone == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ['1/3', '2/3', '3/3']
+    env:
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/xcode
+      # Every class of tests is in one of the parts; `tools/test/phone` makes sure of it.
+      # The simulator is not started ahead: beside it the build took 17 minutes instead of 3 (Dec 25).
+      - run: |
+          only="$(node tools/src/phone-tests.ts "$PART")"
+          # shellcheck disable=SC2086
+          xcodebuild test -project apps/ios/XinuPhone.xcodeproj -scheme XinuPhone $only \
+            -destination "platform=iOS Simulator,OS=$SIM_OS,name=$SIM_DEVICE" \
+            -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
+
+  mac_client:
+    needs: [changes, static, test]
+    if: needs.changes.outputs.mac_client == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/xcode
+      - run: |
+          project="$(ls -d apps/mac-client/*.xcodeproj)"
+          xcodebuild test -project "$project" -scheme "$(basename "$project" .xcodeproj)" \
+            -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO
