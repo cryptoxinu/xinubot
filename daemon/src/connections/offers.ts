@@ -99,12 +99,18 @@ const plainIn = (space: string): Labels => ({
 export function offerNamed(
   t: Tx,
   clock: Clock,
-  { runId, service }: { runId: string; service: Nameable },
+  { runId, messageId, service }: { runId: string; messageId: string; service: Nameable },
   isHeld: (space: string, service: string) => boolean,
 ): 'made' | 'stands' | null {
   const run = readRun(t, runId);
   if (!isOfOwner(run) || !service.available || isHeld(run.space, service.id)) return null;
-  if (namedByOwner(t, run, { service, all: [service], strict: true }) !== 'yes') return null;
+  // The run has not taken the message yet: that comes with the end of this transaction.
+  const said = t.prepare(OF_THE_MESSAGE).get([messageId, run.threadId]);
+  if (
+    said === undefined ||
+    !isNamedIn(ownWords(JSON.parse(String(said['blocks'])) as MessageBlock[]), service, [])
+  )
+    return null;
   return offerCard(t, clock, { run, service, labels: plainIn(run.space), source: null });
 }
 
@@ -137,6 +143,9 @@ export function namedByOwner(
 }
 
 const BY_OWNER = "m.role = 'owner' AND m.source = 'owner' AND d.is_owners = 1";
+/** A command line is no place for it: any program of that account could have written there (R-264). */
+const OF_THE_MESSAGE = `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
+  WHERE m.id = ? AND m.thread_id = ? AND ${BY_OWNER} AND d.kind <> 'cli'`;
 const OF_THE_RUN = `SELECT m.blocks, d.kind FROM messages m JOIN devices d ON d.id = m.device_id
   WHERE m.run_id = ? AND ${BY_OWNER} ORDER BY m.id DESC LIMIT ?`;
 /**

@@ -1199,6 +1199,7 @@ export interface HousePart {
   link?: HouseLinkId;
   runs?: string;
   asked?: HouseSetting;
+  untried?: boolean;
 }
 
 export interface HouseRoom {

@@ -62,7 +62,7 @@ export class Helped {
     if (route === null) return void say(hears, words.cannotReach(maker.name), maker.said ?? '', age);
     if (route.by === 'account') {
       const some = maker.routes.find((r) => r.by === 'matter')?.some;
-      const made = this.#o.connections().offer(t, m.runId, route.service ?? '');
+      const made = this.#o.connections().offer(t, { runId: m.runId, messageId: m.id }, route.service ?? '');
       const how = made === null ? words.IN_CONNECTIONS(maker.name) : '';
       return void say(
         ...[hears, route.says ?? '', how, some === undefined ? '' : words.alsoByCode(some), age],

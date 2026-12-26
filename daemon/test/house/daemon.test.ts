@@ -175,6 +175,8 @@ test('daemon.house_helped: a step waits for the thing itself, and goes when it i
   assert.equal(await d.ask(thread, 'I have a Hue lamp'), 'succeeded');
   assert.deepEqual(steps(), [['open', 'Step 1 of 2']]);
   const lamp = await home.lamp('Desk lamp');
+  // As the sheet "Add a device" does it when he opens it.
+  await d.phone.change('POST', '/house/find', {});
   await until('it is heard', () => steps().length === 2);
   assert.deepEqual(steps(), [
     ['resolved', 'Step 1 of 2'],

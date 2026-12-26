@@ -202,12 +202,11 @@ export class Connections {
   services(r: Reader): ServiceView[] {
     return this.#o.views.services(r);
   }
-  /** For code that answers the owner itself: the card that opens the service which they have named (rule 58). */
-  offer(t: Tx, runId: string, service: string): 'made' | 'stands' | null {
+  /** For code that answers the owner itself: the card that opens the service which this message of theirs names (rule 58). */
+  offer(t: Tx, by: { runId: string; messageId: string }, service: string): 'made' | 'stands' | null {
     const one = nameables(this.services(t)).find((n) => n.id === service);
-    return one === undefined
-      ? null
-      : offerNamed(t, this.#p.clock, { runId, service: one }, (space, id) => heldBack(space, id) !== null);
+    if (one === undefined) return null;
+    return offerNamed(t, this.#p.clock, { ...by, service: one }, (space, id) => heldBack(space, id) !== null);
   }
   /** Offers of bots that nobody took in time. Nothing is written while there is none. */
   endOffers(): void {

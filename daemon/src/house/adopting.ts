@@ -120,14 +120,14 @@ export function adoptFrom(
 }
 const OF_ACCOUNT = 'house_parts WHERE device_id IN (SELECT id FROM house_devices WHERE account_id = ?1)';
 /** An act of the owner's was confirmed, so the way to all that this account has is one that works (R-468). */
-export const noteTried = (t: Tx, account: string, now: number): PartId[] =>
+export const noteTried = (t: Tx, account: string, now: number): string[] =>
   t
     .prepare(
       `UPDATE house_parts SET tried_at = ?2 WHERE tried_at IS NULL
          AND device_id IN (SELECT id FROM house_devices WHERE account_id = ?1) RETURNING id`,
     )
     .all([account, now])
-    .map((r) => String(r['id']) as PartId);
+    .map((r) => String(r['id']));
 const isLongSilent = (p: PartRow, now: number): boolean =>
   p.reach === 'no_answer' && now - p.since >= MISSED_MS;
 
