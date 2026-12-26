@@ -480,5 +480,69 @@
     "values": [
       "8807af14467c587c"
     ]
+  },
+  {
+    "rule": "picture-with-text",
+    "path": "tools/src/publish/pages/docs/pictures/approval-dark.png",
+    "reason": "The size and the colour space of a picture from the simulator, in the first commit only; the file has none any more",
+    "commits": [
+      "26907cf3323b60d5525e302df9fc09a4e781fd78"
+    ]
+  },
+  {
+    "rule": "picture-with-text",
+    "path": "tools/src/publish/pages/docs/pictures/approval-light.png",
+    "reason": "The size and the colour space of a picture from the simulator, in the first commit only; the file has none any more",
+    "commits": [
+      "26907cf3323b60d5525e302df9fc09a4e781fd78"
+    ]
+  },
+  {
+    "rule": "picture-with-text",
+    "path": "tools/src/publish/pages/docs/pictures/bots-dark.png",
+    "reason": "The size and the colour space of a picture from the simulator, in the first commit only; the file has none any more",
+    "commits": [
+      "26907cf3323b60d5525e302df9fc09a4e781fd78"
+    ]
+  },
+  {
+    "rule": "picture-with-text",
+    "path": "tools/src/publish/pages/docs/pictures/bots-light.png",
+    "reason": "The size and the colour space of a picture from the simulator, in the first commit only; the file has none any more",
+    "commits": [
+      "26907cf3323b60d5525e302df9fc09a4e781fd78"
+    ]
+  },
+  {
+    "rule": "picture-with-text",
+    "path": "tools/src/publish/pages/docs/pictures/inbox-dark.png",
+    "reason": "The size and the colour space of a picture from the simulator, in the first commit only; the file has none any more",
+    "commits": [
+      "26907cf3323b60d5525e302df9fc09a4e781fd78"
+    ]
+  },
+  {
+    "rule": "picture-with-text",
+    "path": "tools/src/publish/pages/docs/pictures/inbox-light.png",
+    "reason": "The size and the colour space of a picture from the simulator, in the first commit only; the file has none any more",
+    "commits": [
+      "26907cf3323b60d5525e302df9fc09a4e781fd78"
+    ]
+  },
+  {
+    "rule": "picture-with-text",
+    "path": "tools/src/publish/pages/docs/pictures/talk-dark.png",
+    "reason": "The size and the colour space of a picture from the simulator, in the first commit only; the file has none any more",
+    "commits": [
+      "26907cf3323b60d5525e302df9fc09a4e781fd78"
+    ]
+  },
+  {
+    "rule": "picture-with-text",
+    "path": "tools/src/publish/pages/docs/pictures/talk-light.png",
+    "reason": "The size and the colour space of a picture from the simulator, in the first commit only; the file has none any more",
+    "commits": [
+      "26907cf3323b60d5525e302df9fc09a4e781fd78"
+    ]
   }
 ]
