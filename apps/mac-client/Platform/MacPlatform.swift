@@ -16,14 +16,19 @@ struct MacKeys {
 
   let identities: any IdentityStore
   let vault: any KeyVault
+  let mirror: any MirrorVault
 
   static var standard: MacKeys {
     #if DEBUG
       // An unsigned build has no Keychain of its own, and only a development daemon accepts its software keys.
-      MacKeys(identities: MemoryIdentityStore(), vault: SoftwareVault())
+      MacKeys(
+        identities: MemoryIdentityStore(), vault: SoftwareVault(),
+        mirror: MemoryVault(persistent: true))
     #else
       MacKeys(
-        identities: KeychainIdentityStore(service: service), vault: EnclaveVault(service: service))
+        identities: KeychainIdentityStore(service: service),
+        vault: EnclaveVault(service: service, prompt: SystemPrompt.afterName),
+        mirror: MacVault(keys: KeychainStoreKey(service: service)))
     #endif
   }
 }

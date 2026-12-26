@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Labels, ThreadRecord } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
+import { forkedFrom } from '../gateway/records.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { type PrefixTexts, assemble } from '../prompt/assemble.ts';
@@ -179,6 +180,7 @@ export function threadUpdated(t: Tx, threadId: string): void {
     ...(r['model_choice'] === 'writing' ? { modelChoice: 'writing' } : {}),
     ...(typeof r['private_to'] === 'string' ? { privateTo: r['private_to'] } : {}),
     ...(typeof r['archived_at'] === 'number' ? { archivedAt: r['archived_at'] } : {}),
+    ...forkedFrom(r),
   };
   t.append({ type: 'thread.updated', threadId, payload: { thread } });
 }

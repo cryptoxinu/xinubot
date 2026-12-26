@@ -54,6 +54,12 @@ export interface Outcome {
   peers: string[];
   /** Everything that any model was given to read. */
   prompts: string;
+  /** Of a task with a tracker: its rows, each with what its newest change was from. */
+  tracker?: {
+    rows: { data: JsonObject; evidence: string[] }[];
+    /** It was looked at after the last change of it. */
+    readBack: boolean;
+  };
 }
 /** Gives a whole number from `from` to `to`, both of them possible. */
 export type Draw = (from: number, to: number) => number;
@@ -85,6 +91,8 @@ export interface DrawnTask {
   needs: string[];
   /** Bots beside the first one, in the space of the task. */
   bots?: string[];
+  /** A tracker of the owner, with its file and the rows that they have put into it. */
+  tracker?: { slug: string; text: string; rows: JsonObject[] };
   /** What memory knows. */
   facts?: Omit<PlantedFact, 'id' | 'since'>[];
   /** Puts the pages in place. */

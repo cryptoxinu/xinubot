@@ -60,6 +60,8 @@ public final class Workspace {
   @ObservationIgnored private let identities: any IdentityStore
   @ObservationIgnored private let ownNotices: OwnNotices
   @ObservationIgnored private let buildEnds: Date?
+  /// False on a Mac whose disk is not encrypted: what is here goes when the app closes.
+  public let keepsData: Bool
   /// What the daemon has as the address of this device since the app was opened.
   @ObservationIgnored private var registered: PushRegistration?
   @ObservationIgnored private var registering: Task<Void, Never>?
@@ -83,6 +85,8 @@ public final class Workspace {
   private var asked: [DeviceId: CardState] = [:]
   func hasAnswered(_ device: DeviceId) -> Bool { asked[device] == .resolved }
   var arrivals: [DeviceId: Millis]
+  /// The last notice that the owner asked for here, by card.
+  public internal(set) var notified: [CardId: CardNotice] = [:]
   @ObservationIgnored private let session: any SessionGuard
   @ObservationIgnored private let links: any LinkOpener
   /// The last entry of the log that this device had seen when it was paired or started.
@@ -113,6 +117,7 @@ public final class Workspace {
     daemonPub = identity.daemonPub
     self.identities = identities
     buildEnds = platform.buildEnds
+    keepsData = platform.mirror.persistent
     showsPreviews = identity.previews == true
     ownNotices = OwnNotices(
       notifier: platform.notifier,
@@ -207,6 +212,7 @@ public final class Workspace {
         for await items in store.observeOutbox() {
           let words = items.filter { $0.state == .kept }
           guard let self else { return }
+          hasOneOnItsWay = items.contains { $0.state == .sending }
           if kept != words { kept = words }
           await followTakenBack(items)
         }
@@ -285,6 +291,33 @@ public final class Workspace {
     canApprove = (try? vault.signers(keys).approval) != nil
     await engine.start()
     await lookAtPermission()
+  }
+
+  // MARK: Watched without a touch
+
+  @ObservationIgnored private var watchers: Set<UUID> = []
+  /// The owner looks at something that goes on without their hands, so the app does not close under their eyes.
+  var isWatched: Bool { !watchers.isEmpty }
+  @ObservationIgnored var onWatched: (@MainActor () -> Void)?
+
+  /// For a bot that answers, a live picture and a talk by voice, each by its own id and for as long as it is on screen.
+  public func keepOpen(_ id: UUID, while isOn: Bool) {
+    let before = isWatched
+    if isOn { watchers.insert(id) } else { watchers.remove(id) }
+    if isWatched != before { onWatched?() }
+  }
+
+  @ObservationIgnored private var hasOneOnItsWay = false
+  /// Something is on its way to the daemon at this moment, as a large file.
+  var isSending: Bool { hasOneOnItsWay && link.isLive }
+
+  /// The daemon does not have all that the owner wrote and tapped here.
+  var hasUnsent: Bool {
+    get async {
+      let waiting = (try? await store.outbox())?.contains { $0.state != .accepted } ?? false
+      if waiting { return true }
+      return (try? await store.threadsWithUnsentText())?.isEmpty == false
+    }
   }
 
   // MARK: Presence
@@ -524,11 +557,13 @@ public final class Workspace {
       blob: kept.sha, name: name, mediaType: mediaType, size: kept.size, inputKind: "attached")
   }
 
-  public func newThread(bot: Slug, space: Slug) async throws -> ThreadRecord {
-    let answer = try await now(
-      Mutation(
-        kind: .other, route: "POST /threads",
-        body: ["bot": .string(bot), "space": .string(space)]))
+  /// `from`: it goes on from this message of another thread, with the same bot in the same space.
+  public func newThread(
+    bot: Slug, space: Slug, from message: MessageId? = nil
+  ) async throws -> ThreadRecord {
+    var body: JSONObject = ["bot": .string(bot), "space": .string(space)]
+    if let message { body["from"] = .string(message) }
+    let answer = try await now(Mutation(kind: .other, route: "POST /threads", body: body))
     guard let thread = (Lenient.decode(answer) as ThreadAnswer?)?.thread else {
       throw DaemonError.unreadable
     }
@@ -602,7 +637,7 @@ public final class Workspace {
     guard try await engine.fetch("/blobs/\(sha)", to: file, isUnasked: isUnasked) == sha else {
       throw WorkspaceError.wrongBytes
     }
-    let data = try Data(contentsOf: file.url, options: .mappedIfSafe)
+    let data = try store.bytes(ofNew: file.url)
     try? store.keepSeenFile(movedFrom: file.url, as: sha)
     return data
   }
@@ -630,6 +665,11 @@ public final class Workspace {
   public func tasks(of bot: Slug) async throws -> TaskList { try await read("/tasks/\(bot)") }
   public func task(_ name: Slug, of bot: Slug) async throws -> TaskNote {
     try await read("/tasks/\(bot)/\(name)")
+  }
+
+  /// What was changed in a row of a tracker.
+  public func history(of record: RecordId, after: Int?) async throws -> RecordHistoryAnswer {
+    try await read("/records/\(record)/history" + (after.map { "?after=\($0)" } ?? ""))
   }
 
   func read<T: Decodable>(_ path: String) async throws -> T {
