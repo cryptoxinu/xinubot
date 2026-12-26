@@ -90,7 +90,9 @@ export function draftEditor(o: EditorParts): Editor {
     const builder = targetBuilder(accountOf(t, d.accountId).kind);
     if (now.some((p) => builder?.fits?.(p.handle) === false))
       throw new XinuError('invalid_argument', 'the answer does not fit the card', { field: 'target' });
-    const found = placing.find(t, { ...d, account: accountOf(t, d.accountId) }, now, d.runId, chosenFor(d));
+    // Whoever stands there, the owner has put or left there themself.
+    const at = { ...d, account: accountOf(t, d.accountId), tapped: now.map((p) => p.handle) };
+    const found = placing.find(t, at, now, d.runId, chosenFor(d));
     const recipients = now.map((p, i): Recipient => {
       const known = before.find((b) => sameHandle(b.handle, p.handle));
       const fresh = found.recipients[i];

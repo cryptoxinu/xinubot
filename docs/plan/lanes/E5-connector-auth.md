@@ -278,3 +278,17 @@ account or employer.
 | A real account that only IMAP reaches | Opened with `EXAMINE` and a password made for the test (rule 6, R-001, SEC-150) |
 | Polling interval | 60 seconds |
 | "Personal mode" at Google | Published for external users without verification, unless Google's current page names another state for an app only its owner uses |
+
+## What calendars and address books leave to a real account
+
+L21 and L21b are built against stand-ins that follow the services' own pages. These points are looked at with a test
+account before the parts count as proven:
+
+| Service | To see |
+|---|---|
+| Microsoft | Events by their address below `/me/calendars/{id}`, with their instances and the answers to them. Whether `If-Match` holds for a change and a deletion, and that an answer takes no condition. What `calendarPermissions` needs as a scope, and what an empty list means: it counts as unknown. What a second event with the same `transactionId` answers. `$filter` on `createdDateTime`. Days without a time, the names of the zones, `getSchedule`, and the fields for reminder, category and place |
+| Google | A repeated event id answers 409. Bringing a deleted event back, and reading its guests while it is deleted. A change with an offset in the hour that comes twice. The pages of the People API |
+| iCloud | The hosts, an app password, `If-Match`, how it says who else sees a calendar, its change tag, and whether it expands a rule |
+| Other servers | Fastmail, GMX, WEB.DE, Yahoo and mailbox.org: the hosts that code knows by name |
+| All | Groups of contacts (R-630): that a label of Google, a folder and a category of Microsoft, and a list of iCloud come as the stand-ins give them, that somebody taken out is out within a minute, and what an address book of an organisation or a shared one says of itself |
+| All | A calendar that was published as a link and whose service does not say so. The guide tells the owner of it |

@@ -10,7 +10,6 @@ import { systemClock } from '../../src/clock.ts';
 import { PLACE } from '../../src/house/simulated-host.ts';
 import { usageOf } from '../house/support/usage.ts';
 import { startDaemon } from '../support/daemon-process.ts';
-import { until } from '../support/model-lab.ts';
 import { ScriptedClients } from '../support/scripted-client.ts';
 import { childrenOf, shownOf } from '../support/shown.ts';
 import { tempRoot } from '../support/temp-store.ts';
@@ -41,7 +40,7 @@ test('house-long.rest: with 40 devices at rest neither memory nor store nor log 
   writeFileSync(join(data, 'house', PLACE), JSON.stringify({ hub: home.hub.port }));
   const d = await startDaemon(t, { data, main: join(out, 'xinud.mjs') });
   end = () => (d.child.kill('SIGTERM'), d.ended);
-  await until('the daemon works', () => d.lines().some((l) => l.includes('"step":"work"')));
+  await d.logged('start.step', { step: 'work' });
   const phone = new ScriptedClients(t, { port: d.port, clock: systemClock }).device('phone');
   await phone.pair((await d.helper.call('daemon.pairing_begin', {})).qr);
   const look = async (): Promise<HouseView> => (await phone.call('GET', '/house')) as unknown as HouseView;

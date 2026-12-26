@@ -2,6 +2,7 @@ import type { JsonObject } from '@xinu/proto';
 import { MOST_FILES, mailRow } from '../../connectors/mail/index.ts';
 import { MOST_THREAD } from '../../connectors/mail/message.ts';
 import type { JSONSchema } from '../../models/types.ts';
+import { bindingOf } from '../account-answers.ts';
 import { argsText } from '../schema.ts';
 import { type ChangeArgs, change, changeFacts, changeLookup, isChange } from './change.ts';
 import type { ActionFacts, Operation, Tool, ToolContext } from '../types.ts';
@@ -11,7 +12,6 @@ import {
   type SearchArgs,
   type ThreadArgs,
   afterSignIn,
-  bindingOf,
   readOne,
   readThread,
   search,
