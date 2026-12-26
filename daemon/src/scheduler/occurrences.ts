@@ -1,0 +1,220 @@
+import type { JsonObject, Labels } from '@xinu/proto';
+import { defineFaultPoints, fault } from '../engine/fault.ts';
+import type { Reader } from '../engine/rows.ts';
+import type { Tx } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
+import { NONE } from '../tools/labels.ts';
+import { jsonBlob } from '../tools/stored.ts';
+import type { Automation, AutomationId } from './automation.ts';
+import { followsOwner, isTimed } from './automation.ts';
+import { type Firing as DueTime, decide } from './missed.ts';
+import type { Parts } from './parts.ts';
+import {
+  OVER,
+  type Occurrence,
+  type OccurrenceState,
+  type Stored,
+  occurrencesWhere,
+  patchStored,
+} from './rows.ts';
+
+FAULT: defineFaultPoints(
+  'scheduler',
+  ['fire', 'start', 'answer', 'settle'].flatMap((p) => [`before_occ_${p}`, `after_occ_${p}`]),
+);
+
+/** What starts an automation once. The key is unique for each automation, so the same thing starts it once. */
+export interface Firing {
+  key: string;
+  event?: JsonObject;
+  labels: Labels;
+  /** Now, when absent. */
+  dueAt?: number;
+}
+export type Fired = 'created' | 'folded' | 'repeat';
+
+/** So many firings one occurrence stands for (rule 11). */
+const MOST_FOLDED = 20;
+export const STATE_STREAM = 'state';
+export const stateAccount = ({ bot, slug }: AutomationId): string => `aut:${bot}/${slug}`;
+
+const isThere = (r: Reader, id: AutomationId, key: string): boolean =>
+  r
+    .prepare('SELECT 1 AS n FROM occurrences WHERE bot = ? AND automation = ? AND trigger_key = ?')
+    .get([id.bot, id.slug, key]) !== undefined;
+
+/** The one that waits for its turn and has room for another firing. One of a later time stands for itself. */
+function waiting(r: Reader, id: AutomationId, now: number): string | null {
+  const row = r
+    .prepare(
+      `SELECT id, (SELECT count(*) FROM occurrences f WHERE f.folded_into = o.id) AS n FROM occurrences o
+       WHERE bot = ? AND automation = ? AND state = 'due' AND started_at IS NULL AND due_at <= ?
+       ORDER BY due_at DESC, id DESC LIMIT 1`,
+    )
+    .get([id.bot, id.slug, now]);
+  return row === undefined || Number(row['n']) + 1 >= MOST_FOLDED ? null : String(row['id']);
+}
+
+interface Entry {
+  state: OccurrenceState;
+  key: string;
+  dueAt: number;
+  into?: string;
+  reason?: string;
+  firing?: Firing;
+}
+function insert(p: Parts, t: Tx, id: AutomationId, e: Entry): string {
+  const now = p.clock.now();
+  const own = p.newId('occ');
+  const { event, labels } = e.firing ?? {};
+  const blob =
+    event === undefined ? null : jsonBlob(p.blobs(), event, { origin: 'untrusted', labels: labels ?? NONE });
+  blob?.put(t);
+  t.prepare(
+    `INSERT INTO occurrences (id, bot, automation, trigger_key, due_at, state, folded_into, event_blob, reason, labels,
+       ended_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run([
+    ...[
+      own,
+      id.bot,
+      id.slug,
+      e.key,
+      e.dueAt,
+      e.state,
+      e.into ?? null,
+      blob?.sha256 ?? null,
+      e.reason ?? null,
+    ],
+    ...[labels === undefined ? null : JSON.stringify(labels), OVER.includes(e.state) ? now : null, now],
+  ]);
+  return own;
+}
+
+/** Rules 9 and 11, in the transaction of whoever noticed it. `alone`: it stands for itself, whatever waits. */
+export function fire(p: Parts, t: Tx, id: AutomationId, f: Firing, { alone = false } = {}): Fired {
+  if (isThere(t, id, f.key)) return 'repeat';
+  const now = p.clock.now();
+  const dueAt = f.dueAt ?? now;
+  const into = alone || dueAt > now ? null : waiting(t, id, now);
+  insert(p, t, id, {
+    ...{ key: f.key, dueAt, firing: f, state: into === null ? 'due' : 'coalesced' },
+    ...(into === null ? {} : { into, reason: 'folded' }),
+  });
+  return into === null ? 'created' : 'folded';
+}
+
+/**
+ * A time trigger whose time has come: every firing up to now gets its row, at most one of them runs, and the next time is
+ * written, all in one transaction (rules 9 and 13). True when it came too late for any of them.
+ */
+export function advance(p: Parts, t: Tx, s: Stored, a: Automation, owner: string): boolean {
+  if (!isTimed(a.trigger) || s.nextDueAt === null) return false;
+  const now = p.clock.now();
+  FAULT: fault('before_occ_fire');
+  const first: DueTime = { at: s.nextDueAt, key: s.nextKey ?? `t:${s.nextDueAt}`, zone: s.zone ?? owner };
+  const m = decide(a, first, owner, now);
+  let into: string | null = null;
+  if (
+    m.run !== undefined &&
+    fire(p, t, s, { key: m.run.key, dueAt: m.run.at, labels: s.labels }) !== 'repeat'
+  ) {
+    const row = occurrencesWhere(t, 'bot = ? AND automation = ? AND trigger_key = ?', [
+      s.bot,
+      s.slug,
+      m.run.key,
+    ])[0];
+    into = row?.foldedInto ?? row?.id ?? null;
+  }
+  const leave = (f: DueTime, e: Pick<Entry, 'state' | 'into' | 'reason'>): void => {
+    if (!isThere(t, s, f.key)) insert(p, t, s, { ...e, key: f.key, dueAt: f.at });
+  };
+  for (const f of m.folded)
+    leave(
+      f,
+      into === null ? { state: 'skipped', reason: 'missed' } : { state: 'coalesced', into, reason: 'missed' },
+    );
+  for (const f of m.skipped) leave(f, { state: 'skipped', reason: 'missed' });
+  setNext(t, s, a, m.next);
+  return m.run === undefined;
+}
+
+/** Writes when the clock starts it next. One that goes with its owner keeps the zone in which that was worked out. */
+export function setNext(t: Tx, id: AutomationId, a: Automation, next: DueTime | null): void {
+  patchStored(t, id, {
+    ...{ nextDueAt: next?.at ?? null, nextKey: next?.key ?? null },
+    zone: next !== null && followsOwner(a.trigger) ? next.zone : null,
+  });
+}
+
+/** Everything that this one stands for, itself first, the oldest before the newer. */
+export const foldedIn = (r: Reader, o: Occurrence): Occurrence[] => [
+  o,
+  ...occurrencesWhere(r, 'folded_into = ?', [o.id]),
+];
+export const labelsOfAll = (all: readonly Occurrence[], base: Labels): Labels =>
+  all.flatMap((o) => o.labels ?? []).reduce(unionLabels, base);
+
+/** Its code is at work from now on. False when somebody else has it, or it is over. */
+export const begin = (p: Parts, t: Tx, id: string): boolean =>
+  t
+    .prepare("UPDATE occurrences SET started_at = ? WHERE id = ? AND state = 'due' AND started_at IS NULL")
+    .run([p.clock.now(), id]).changes === 1;
+/** What was at work when the daemon stopped begins again. */
+export function takeBack(t: Tx): void {
+  t.prepare("UPDATE occurrences SET started_at = NULL WHERE state = 'due' AND started_at IS NOT NULL").run(
+    [],
+  );
+}
+export function move(
+  p: Parts,
+  t: Tx,
+  id: string,
+  state: OccurrenceState,
+  more: { reason?: string; runId?: string } = {},
+): void {
+  t.prepare(
+    `UPDATE occurrences SET state = ?, reason = ?, run_id = ifnull(?, run_id), ended_at = ? WHERE id = ?`,
+  ).run([state, more.reason ?? null, more.runId ?? null, OVER.includes(state) ? p.clock.now() : null, id]);
+}
+/** It waits again, for a later time. */
+export function putOff(t: Tx, id: string, dueAt: number): void {
+  t.prepare("UPDATE occurrences SET due_at = ?, started_at = NULL WHERE id = ? AND state = 'due'").run([
+    ...[dueAt, id],
+  ]);
+}
+/** A firing that is over before it came, so that the clock does not bring it any more. */
+export const settleAhead = (
+  p: Parts,
+  t: Tx,
+  id: AutomationId,
+  f: Pick<DueTime, 'at' | 'key'>,
+  reason: string,
+): string => insert(p, t, id, { key: f.key, dueAt: f.at, state: 'skipped', reason });
+/** The latest time at which one was written down. */
+export const latestOccurrence = (r: Reader): number => {
+  const newest = r.prepare('SELECT max(created_at) AS at FROM occurrences').get()?.['at'];
+  return typeof newest === 'number' ? newest : 0;
+};
+/** Those that waited and will not run any more. */
+export function skipWaiting(p: Parts, t: Tx, id: AutomationId, reason: string): void {
+  for (const o of occurrencesWhere(t, "bot = ? AND automation = ? AND state = 'due' AND started_at IS NULL", [
+    id.bot,
+    id.slug,
+  ]))
+    move(p, t, o.id, 'skipped', { reason });
+}
+
+/** What it saved, for the next look at the same thing (rule 17). */
+export function stateOf(r: Reader, id: AutomationId): unknown {
+  const row = r
+    .prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?')
+    .get([stateAccount(id), STATE_STREAM]);
+  return row === undefined ? null : (JSON.parse(String(row['position'])) as unknown);
+}
+export function saveState(p: Parts, t: Tx, id: AutomationId, state: unknown): void {
+  t.prepare(
+    `INSERT INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT (account_id, stream) DO UPDATE SET position = excluded.position`,
+  ).run([stateAccount(id), STATE_STREAM, t.clean(JSON.stringify(state)), p.clock.now()]);
+}

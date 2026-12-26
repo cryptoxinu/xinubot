@@ -87,7 +87,9 @@ async function lab(t: TestContext, text: string): Promise<Lab> {
     extend(h) {
       for (const { name } of [inbox, post, helper]) registerFacts(name, '*', []);
       registerFacts('page', '*', ['address']);
-      promptPart('volatile', () => Promise.resolve({ ...recalled, openLoops: '' }));
+      promptPart('volatile', () => Promise.resolve({ ...recalled, openLoops: '' }), [
+        ...(['task', 'skills', 'recall', 'openLoops', 'labels'] as const),
+      ]);
       h.extend('planner', (p) => {
         const plan = p.plan.bind(p);
         p.plan = (run) => ({ ...plan(run), mode: 'run_everything' });

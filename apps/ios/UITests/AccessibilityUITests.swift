@@ -8,7 +8,7 @@ final class AccessibilityUITests: DemoCase {
   /// Sizes that stop growing on purpose, because the screen has no more room: the foot of the signing sheet and the pill
   /// under the bots.
   private static let capped = [
-    "Do this once", "Not now", "3 need you", "Read to the end to go on.",
+    "Do this once", "Pay 18.40 EUR", "Not now", "3 need you", "Read to the end to go on.",
   ]
 
   private static let item = "something in the vault"

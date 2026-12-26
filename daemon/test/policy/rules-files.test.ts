@@ -2,17 +2,15 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import type { GrantBody, JsonObject, SignedAuthority } from '@xinu/proto';
+import type { GrantBody, JsonObject } from '@xinu/proto';
 import { parseDocument, stringify } from 'yaml';
 import { jobs } from '../../src/engine/registry.ts';
-import { Bots } from '../../src/policy/bots.ts';
 import { keepState, readState } from '../../src/policy/file-state.ts';
 import { RulesFiles } from '../../src/policy/rules-files.ts';
 import { reply, send } from '../fakes/fixture-tools.ts';
 import { rest } from '../support/engine-start.ts';
 import { SEND, changesStart, confirm, itemOf, setting, stage } from '../support/policy-changes.ts';
 import type { PolicyTest } from '../support/policy-start.ts';
-import { newNonce } from '../support/signer.ts';
 
 const OTHER = '*/*/fixture_other.do';
 type File = 'rules' | 'grants';
@@ -277,8 +275,6 @@ test('files.crash', async (t) => {
         clock: p.clock,
         log: p.f.log,
         folder,
-        newId: p.newId,
-        bots: new Bots(() => null),
       },
       changes: {
         proposeFile: (_: unknown, f: string) => {
@@ -319,51 +315,27 @@ test('files.grants', async (t) => {
     p
       .read((r) => r.prepare("SELECT id FROM grants WHERE state = 'in_force' ORDER BY id").all())
       .map((g) => String(g['id']));
-  const sign = (g: GrantBody | undefined, more: Partial<GrantBody> = {}): SignedAuthority => {
-    assert.ok(g !== undefined);
-    return p.phone.authority('grant', {
-      ...{ ...g, deviceId: p.phone.deviceId, nonce: newNonce(), issuedAt: p.clock.now(), ...more },
-    });
-  };
-  const signed = (w: Waiting, grants: SignedAuthority[]): Promise<JsonObject> => {
-    const { pendingId, diffDigest, policyVersion } = w;
-    return p.signedRoute(
-      'POST /policy/confirm',
-      { kind: 'policy', pendingId, diffDigest, policyVersion },
-      { grants },
-    );
-  };
-
-  await t.test('one that is changed ends, and the new one has a signature of its own', async () => {
+  await t.test('a term is not asked for here, nor changed', async () => {
     const [old] = inForce();
-    edit('grants', (list) =>
-      list.map((g) => ({ ...g, subject: { ...(g['subject'] as JsonObject), conversation: 'th-2' } })),
-    );
+    const written = text('grants');
+    for (const more of [
+      (list: JsonObject[]) =>
+        list.map((g) => ({ ...g, subject: { ...(g['subject'] as JsonObject), conversation: 'th-2' } })),
+      (list: JsonObject[]) => list.map((g) => ({ ...g, coversTainted: true })),
+      (list: JsonObject[]) => list.map((g) => ({ ...g, perDay: 900 })),
+      (list: JsonObject[]) => list.map((g) => ({ ...g, covers: ['first_contact'] })),
+    ]) {
+      const bad = edit('grants', more);
+      await look();
+      assert.deepEqual([await waiting(p), inForce(), text('grants')], [[], [old], bad]);
+      assert.match(
+        JSON.stringify(unreadable(p)[0]?.body['text']),
+        /term of a mandate, which is changed in the app/,
+      );
+    }
+    writeFileSync(path('grants'), written);
     await look();
-    const change = await only(p);
-    assert.equal(change.lines.length, 1);
-    const [line] = change.lines;
-    assert.equal(line?.ends, old);
-    assert.match(line?.text ?? '', /^No longer without asking: .*th-1.*\nWithout asking again, .*th-2/);
-    const good = sign(line?.grant);
-    for (const [what, grants] of Object.entries({
-      'no signature on the new one': [],
-      'one too many': [good, sign(line?.grant, { grantId: p.newId('grt') })],
-      'the same twice': [good, good],
-      'a wider one': [sign(line?.grant, { coversTainted: true })],
-      'another one': [sign(line?.grant, { grantId: p.newId('grt') })],
-    }))
-      await assert.rejects(signed(change, grants), { code: 'approval_mismatch' }, what);
-    // Beside a sheet of its own it is no change of the file.
-    await assert.rejects(p.route('POST /policy/confirm', { body: { grants: [good] } }), {
-      code: 'not_found',
-    });
-    assert.deepEqual(inForce(), [old]);
-    await signed(change, [good]);
-    assert.deepEqual(inForce(), [line?.grant?.grantId]);
-    assert.deepEqual([p.grantRow(old ?? '').state, p.grantRow(old ?? '').reason], ['revoked', 'replaced']);
-    assert.deepEqual(await waiting(p), []);
-    assert.match(text('grants'), new RegExp(line?.grant?.grantId ?? 'none'));
+    assert.equal(unreadable(p).length, 0);
   });
 
   await t.test('one that is taken out ends, once the owner has signed that', async () => {
@@ -372,8 +344,8 @@ test('files.grants', async (t) => {
     await look();
     const change = await only(p);
     assert.deepEqual(
-      change.lines.map((l) => [l.key, l.ends, l.grant]),
-      [[id, id, undefined]],
+      change.lines.map((l) => [l.key, l.ends]),
+      [[id, id]],
     );
     assert.deepEqual(inForce(), [id]);
     await confirm(p, change);

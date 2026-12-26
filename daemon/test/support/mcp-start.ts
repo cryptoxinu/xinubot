@@ -92,12 +92,17 @@ export async function mcpStart(
     wire?: (h: Host) => void;
     /** With the real sandbox, so that servers on this Mac run. */
     runs?: boolean;
+    /** The services that the build knows, in the place of its own list. */
+    directory?: unknown;
+    /** Where the document of this program is published. */
+    document?: string;
     /** Made-up services that this build does not have. */
     without?: readonly string[];
   } = {},
 ): Promise<McpTest> {
   let got!: ReturnType<typeof wireTools>;
   const c = await connectionsStart(t, {
+    ...(o.document === undefined ? {} : { document: o.document }),
     ...(o.without === undefined ? {} : { without: o.without }),
     more(h) {
       got = wireTools(h);
@@ -111,7 +116,7 @@ export async function mcpStart(
         quarantined: () => Promise.resolve(false),
       }),
       ...(o.runs === true ? [coreShellModule({ folder: root, canary: () => Promise.resolve([]) })] : []),
-      mcpModule({ folder: root, ca: web.ca }),
+      mcpModule({ folder: root, ca: web.ca, directory: o.directory }),
     ],
   });
   let calls = 0;

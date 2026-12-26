@@ -88,6 +88,14 @@
       }
       let renewal = samples.card(samples.renewal())
       try await expectNone(.renewal(renewal), renewal, "a renewal")
+      let term = samples.grant(
+        samples.action(), .wroteFirst(WroteFirstClass(account: Self.account)))
+      let alone = samples.card(
+        samples.mandate([
+          samples.sheet([term], switches: [.tainted], source: Self.account),
+          samples.sheet([term, term], staying: 1, number: 3, why: .renewal),
+        ]))
+      try await expectNone(.mandate(try verify(mandates: alone)), alone, "what is done alone")
       let items = [
         AutomationRef(
           bot: "internationalisation-representative", slug: "confirmreservationsautomatically",
@@ -138,7 +146,11 @@
           prompt: "Shall I write to \(Self.account)?", options: [Self.account, Self.host],
           allowFreeText: true))
       let account = CardRecord.Body.signIn(SignInCard(accountId: Self.account, reason: "expired"))
-      for body in [signIn, addOn, question, account] {
+      let reminder = Samples.reminder("Write to \(Self.account)", source: Self.host)
+      let alone = samples.mandate([
+        samples.sheet([samples.mailTerm], purpose: "Write to \(Self.account)")
+      ])
+      for body in [signIn, addOn, question, account, reminder, alone] {
         let card = samples.card(body)
         let status = CardStatus(state: .open, now: samples.now)
         expectNone(NeedText(card: card), "the question of \(card.kind)")

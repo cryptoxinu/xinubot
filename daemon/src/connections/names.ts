@@ -147,12 +147,12 @@ function distance(a: string, b: string): number {
 }
 
 /**
- * Whether somebody has named this service in what they said. `byKind`: its kind is enough, as in "connect my mail".
- * A name may have an ending of its own ("Googles").
+ * Whether somebody has named this service in what they said. `byKind`: the kinds of it that are enough, as in "connect
+ * my mail". A name may have an ending of its own ("Googles").
  */
-export function isNamedIn(said: string, n: Nameable, byKind: boolean): boolean {
+export function isNamedIn(said: string, n: Nameable, byKind: readonly string[]): boolean {
   const words = plainWords(said);
-  if (byKind && kindsIn(words).some((k) => n.kinds.includes(k))) return true;
+  if (kindsIn(words).some((k) => byKind.includes(k) && n.kinds.includes(k))) return true;
   return callsOf(n).some((w) => new RegExp(`(?<![^ ])${w}\\p{L}{0,2}(?![^ ])`, 'u').test(words));
 }
 

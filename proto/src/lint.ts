@@ -285,7 +285,7 @@ function checkRoute(
 
 const SIGNED_KINDS = [
   ...['approval', 'grant', 'policy', 'limit', 'proposal', 'automation', 'purge', 'resume', 'folder'],
-  ...['resolve', 'release', 'rollback', 'device', 'house_remove', 'house_no_heat', 'link_relay'],
+  ...['resolve', 'release', 'rollback', 'device', 'mandate', 'house_remove', 'house_no_heat', 'link_relay'],
   ...['vault_setup', 'vault_choice', 'vault_device', 'vault_rekey'],
 ] as const;
 

@@ -11,7 +11,8 @@ import { DEARER, PRICES, editTools, isDearer, made } from './support/edits.ts';
 import { asks, placeOf } from './support/hands.ts';
 import { certificate, signedBy } from './support/signed-office.ts';
 import { officeForm, signer } from './support/signed.ts';
-import { madeForm } from './support/made.ts';
+import { readFile } from './support/books.ts';
+import { madeFile, madeForm } from './support/made.ts';
 
 test('edit.workspace: a file of the run changes in its place and goes back, one that came with a message stays', async (t) => {
   const x = await editTools(t);
@@ -340,6 +341,16 @@ test('pdf: a form of an office is filled into a new file beside it, and the answ
     part: 'form',
   });
   assert.match(below(read), new RegExp(`${RegExp.escape(name)}" text: Robin Q\\. Example`));
+});
+
+test('form.search: a search that finds no field does not say that the form has none', async () => {
+  const none = /There are no fields to fill here/;
+  const notes = async (bytes: Buffer, o: { query?: string }): Promise<string> =>
+    ((await readFile(bytes, { part: 'form', ...o })).notes ?? []).join('\n');
+  const form = await madeForm();
+  assert.equal((await readFile(form, { part: 'form', query: 'zebra' })).text, '');
+  assert.doesNotMatch(await notes(form, { query: 'zebra' }), none);
+  assert.match(await notes(await madeFile({ kind: 'pdf', markdown: 'Words.' }), {}), none);
 });
 
 test('signed.unclear: what nobody can judge is shown to the bot as a picture beside the answer', async (t) => {

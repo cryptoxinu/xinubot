@@ -23,6 +23,16 @@ public enum AppWays {
     }
   }
 
+  /// This build has the library of the link.
+  public static var hasLink: Bool { RealCarrier.isBuilt }
+
+  /// Where a Mac that shows its code can be called.
+  public static let offered: @Sendable (Data) async throws -> any OfferPlace = { secret in
+    guard RealCarrier.isBuilt else { throw OfferFailure.notBuilt }
+    return try await CalledPlace(
+      secret: secret, carrier: RealCarrier.make(), relays: RealCarrier.freeRelays)
+  }
+
   private static func carrier(to place: LinkPlace) -> (any LinkCarrier)? {
     #if DEBUG
       if place.relays.allSatisfy({ LoopbackCarrier.port(of: $0) != nil }) {

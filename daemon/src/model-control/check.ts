@@ -38,7 +38,9 @@ export function placeOf(
 ): Place {
   const { scope, id = '', role } = q;
   if (scope === 'automation')
-    throw new XinuError('unsupported', 'an automation cannot have a model of its own yet');
+    throw new XinuError(
+      ...(['unsupported', 'the model of an automation is part of it: change the automation'] as const),
+    );
   if (scope === 'everyone') return { scope, id: '', role };
   if (id === '') throw new XinuError('invalid_argument', `a choice for a ${scope} names it`, { field: 'id' });
   if (scope === 'thread') {

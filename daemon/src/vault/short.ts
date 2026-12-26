@@ -29,6 +29,9 @@ export function titleInShort(title: string, longest: number): string {
   return atMost(put(title, secretParts(title), []).text, longest);
 }
 
+/** Whether a text that no vault reads holds what may not stay in the clear. */
+export const holdsSecret = (text: string): boolean => secretParts(text).length > 0;
+
 /** Where the ending of a file's name begins. */
 const endingAt = (name: string): number =>
   /(?:\.\p{L}[\p{L}\d]{0,7}){1,2}$/u.exec(name)?.index ?? name.length;

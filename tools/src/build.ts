@@ -37,6 +37,7 @@ export const FILES = [
   ['daemon/src/voices', 'writing.md'],
   ['daemon/src/prompt', 'default-bot'],
   ['daemon/src/views', 'guide.md'],
+  ['daemon/src/tools/schedule', 'schedule-guide.md'],
   ['.', 'recipes/bots'],
   ['.', 'recipes/skills'],
   ['.', 'recipes/voices'],

@@ -40,9 +40,19 @@ enum ActionWords {
     case ("schedule", "update"): return "Change an automation"
     case ("schedule", "enable"): return "Switch on an automation"
     case ("bot_admin", "create"): return "Create a bot"
+    case ("buy", "checkout"): return sum(content.target).map { "Pay \($0)" } ?? "Pay at a shop"
     case ("computer", "act"): return "Control your Mac"
     default: return other(content)
     }
+  }
+
+  /// What a purchase costs, as the daemon read it from the last page of the shop (L83): "18.40 EUR". Anything that is
+  /// not one plain number and a currency is no sum, and stands among the facts as it is.
+  static func sum(_ target: JSONObject) -> String? {
+    guard case .string(let total)? = target["total"],
+      total.wholeMatch(of: /[0-9][0-9.,]{0,14} [A-Z]{3}/) != nil
+    else { return nil }
+    return total
   }
 
   private static func send(_ target: JSONObject) -> String {
@@ -113,6 +123,7 @@ enum ActionWords {
     case ("schedule", "update"): return "Change automation"
     case ("schedule", "enable"): return "Switch on"
     case ("bot_admin", "create"): return "Create bot"
+    case ("buy", "checkout"): return sum(content.target).map { "Pay \($0)" } ?? "Pay once"
     default: return "Do this once"
     }
   }
@@ -128,6 +139,7 @@ enum ActionWords {
     case "reminders": "checklist"
     case "notes": "note.text"
     case "schedule": "repeat"
+    case "buy": "cart"
     case "computer": "display"
     case "browser", "web_fetch", "web_search": "globe"
     default: "bolt"
@@ -182,9 +194,17 @@ enum ActionWords {
     ("origin", "Website"), ("path", "File"), ("from", "From"), ("command", "Command"),
     ("title", "Title"), ("start", "Start"), ("end", "End"), ("attendees", "Guests"),
     ("calendar", "Calendar"), ("location", "Place"), ("list", "List"), ("folder", "Folder"),
+    ("total", "Total"), ("card", "Card"),
     ("label", "Service"), ("host", "Address"), ("signedInAs", "Signed in as"),
     ("listed", "In our list"),
   ]
+
+  /// The fields of an act, without the sum of a purchase: the question and the pill say it. No other act says its total.
+  static func fields(_ content: ActionContent) -> [Field] {
+    let saysSum =
+      (content.tool, content.operation) == ("buy", "checkout") && sum(content.target) != nil
+    return fields(content.target).filter { !saysSum || $0.id != "total" }
+  }
 
   /// Every field of the target, the known ones first and with their names. None is left out.
   static func fields(_ target: JSONObject) -> [Field] {

@@ -43,11 +43,17 @@ function textOf(l: Library, action: PDFObject | undefined): string | null {
   const at = (name: string): PDFObject | undefined =>
     action instanceof l.PDFDict ? action.lookup(l.PDFName.of(name)) : undefined;
   if (at('Next') !== undefined || String(at('S')) !== '/JavaScript') return null;
-  const js = at('JS');
+  return scriptIn(l, at('JS'));
+}
+/** The words of a script, which stand in a text or in a stream. */
+export function scriptIn(l: Library, js: PDFObject | undefined): string | null {
   if (js instanceof l.PDFString || js instanceof l.PDFHexString) return js.decodeText();
   if (js instanceof l.PDFRawStream) return Buffer.from(l.decodePDFRawStream(js).decode()).toString('latin1');
   return null;
 }
+/** One that surely does nothing but work out, show or check its own field. */
+export const isPlainScript = (script: string): boolean =>
+  OF_ONE_FIELD.test(script) || simple(script) !== null || readsOf(script) !== null;
 /** The field, its places on the pages, and what it stands under, from which programs take scripts as well. */
 const partsOf = (field: PDFField): PDFDict[] => {
   const over: PDFDict[] = [];

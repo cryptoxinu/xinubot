@@ -92,10 +92,11 @@ test('offer.own_words: a name counts as a word of its own, also with an ending o
     'verbinde mein Google-Konto',
     '连接Google账户',
   ])
-    assert.ok(isNamedIn(said, google, false), said);
+    assert.ok(isNamedIn(said, google, []), said);
   for (const said of ['a slackline for the garden', 'connect my mail', ''])
-    assert.ok(!isNamedIn(said, slack, false), said);
-  assert.ok(isNamedIn('connect my mail', google, true));
-  assert.ok(!isNamedIn('connect my mail', slack, true));
+    assert.ok(!isNamedIn(said, slack, []), said);
+  assert.ok(isNamedIn('connect my mail', google, google.kinds));
+  assert.ok(!isNamedIn('connect my mail', google, ['calendar', 'files']));
+  assert.ok(!isNamedIn('connect my mail', slack, slack.kinds));
   assert.equal(plainWords(' Straße  &  Café! '), 'strasse cafe');
 });

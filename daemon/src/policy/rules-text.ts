@@ -8,6 +8,7 @@ import { FILE_KINDS, ITEM_KEY } from './staging.ts';
 export const LIST = { 'rules.yaml': 'items', 'grants.yaml': 'grants' } as const;
 export const GRANT_FIELDS = [
   ...['tool', 'operation', 'subject', 'bot', 'space', 'codeSource', 'coversTainted', 'coversDisclosure'],
+  ...['mandateId', 'covers', 'perDay', 'sameText', 'maxUses'],
 ];
 const GRANT_ID = /^grt_[0-9A-Z]{26}$/;
 

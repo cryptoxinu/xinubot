@@ -23,6 +23,7 @@ export function ledgerModule(o: { dir: DataDir; isCopy?: boolean }): DaemonModul
         backups: () => h.optional('backupService'),
         updates: () => h.optional('updates'),
         pause: () => h.port('engine').pause('ledger'),
+        whole: (t) => h.optional('mandates')?.reconciled(t),
         opened: () => {
           h.port('engine').notify('');
           spaceOpened();

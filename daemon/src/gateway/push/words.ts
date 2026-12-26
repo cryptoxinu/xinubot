@@ -42,6 +42,13 @@ function ofCard(card: CardRecord, name: string): Pick<PushMessage, 'title' | 'bo
       return { title: `${name} needs you to sign in again`, body: 'An account is no longer signed in.' };
     case 'notice':
       return { title: APP, body: card.body.text };
+    case 'reminder':
+      return { title: 'A reminder', body: card.body.text };
+    // Of work that began by itself, when code wrote what it found.
+    case 'text':
+      return { title: name, body: card.body.markdown };
+    case 'digest':
+      return { title: name, body: card.body.title };
     default:
       return { title: name, body: GENERIC };
   }
@@ -104,8 +111,14 @@ export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
     card.runId === undefined
       ? undefined
       : r.prepare('SELECT source FROM runs WHERE id = ?').get([card.runId]);
+  // Code says what an automation found on a card without a run. A reminder and a notice are more than that.
+  const isResult =
+    card.runId === undefined &&
+    card.kind !== 'reminder' &&
+    card.kind !== 'notice' &&
+    r.prepare('SELECT 1 AS n FROM deliveries WHERE card_id = ?').get([card.id]) !== undefined;
   return {
-    ...{ id: card.id, kind: card.kind, subject: `card:${card.id}` },
+    ...{ id: card.id, kind: isResult ? 'result' : card.kind, subject: `card:${card.id}` },
     ...{
       bot: row === undefined ? null : String(row['bot']),
       space: row === undefined ? null : String(row['space']),

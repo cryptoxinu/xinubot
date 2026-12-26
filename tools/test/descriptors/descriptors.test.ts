@@ -28,3 +28,10 @@ test('descriptors.holes: a connector with a hole, and a part without its suite, 
   ]);
   assert.match((await descriptorFaults(more({ ...lame, suite: 'nobody' }))).join(), /part of nobody/);
 });
+
+test('descriptors.directory: an entry of the list of services that a start would drop is named', async () => {
+  assert.deepEqual(await descriptorFaults([], []), []);
+  assert.deepEqual(await descriptorFaults([], [{ id: 'lame', kind: 'oauth', command: 'node' }]), [
+    'the entry lame of the directory is dropped: it has the field command, which nobody reads',
+  ]);
+});

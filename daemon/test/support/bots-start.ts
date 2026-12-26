@@ -98,6 +98,7 @@ export async function botsStart(
   wire: (h: Host) => void = () => undefined,
   /** The real tools and what else stands on them; `wire` provides the registry and the labels then. */
   tools?: (dir: DataDir) => DaemonModule[],
+  more?: (dir: DataDir) => DaemonModule[],
   beside?: (dir: DataDir) => DaemonModule[],
 ): Promise<BotsTest> {
   const devices = new FakeDevices();
@@ -105,6 +106,7 @@ export async function botsStart(
     await policyStart(t, {
       bots: 'real',
       ...(tools === undefined ? {} : { tools }),
+      ...(more === undefined ? {} : { late: more }),
       ...(beside === undefined ? {} : { beside }),
       wire(h) {
         devices.wire(h);

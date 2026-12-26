@@ -88,6 +88,8 @@ public protocol KeyVault: Sendable {
   /// signs requests. It comes before any new key of `to`, and what is named `from` is left alone. A device that gets new
   /// keys keeps the old one so for the Mac it came back from.
   func carry(from: KeyRef, to: KeyRef) throws
+  /// Puts all keys of a name under another one. A Mac makes its keys before it knows for which daemon (R-519).
+  func give(_ from: KeyRef, to: KeyRef) throws
   /// `approval` is nil when there is none or when it is dead.
   func signers(_ ref: KeyRef) throws -> (device: any DeviceSigner, approval: (any ApprovalSigner)?)
   /// The public half of the key that the owner's key is sealed for on this device, as it travels. It is made when it is

@@ -43,6 +43,8 @@ final class HoldingClock: Clock {
   func holdsNext(_ time: Duration) { next.withLock { $0 = time } }
   func letGo() { held.withLock { $0 = false } }
   func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
+    // Whoever does not wait any more takes the place of nobody.
+    try Task.checkCancellation()
     let time = now.duration(to: deadline)
     let isHeld = next.withLock { next in
       guard let length = next, time <= length, time > length / 2 else { return false }

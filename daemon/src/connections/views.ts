@@ -142,11 +142,14 @@ export class Views {
         : { step: { guide: open.guide.id, n: open.at + 1, of: open.guide.steps.length } }),
       ...(next === undefined ? {} : { next }),
       ...(sign === null ? {} : { pendingId: sign }),
+      ...(sign !== null && d?.isOldNews?.(a) === true ? { checkedLongAgo: true } : {}),
       ...(isListed ? {} : { own: this.#serviceOf(d, allRows(r)) }),
       ...(settings === null ? {} : { settings }),
       deadlines: [...c.deadlines, ...(under === null ? [] : [{ kind: under.phase, at: under.at }])],
       ...(lastSync([a, ...parts]) === 0 ? {} : { lastSync: lastSync([a, ...parts]) }),
-      bots: this.#bots(r).flatMap((b) => (b.spaces.includes(a.space) ? [b.slug] : [])),
+      bots: this.#bots(r).flatMap((b) =>
+        b.spaces.includes(a.space) && d?.mayUse?.(r, a, b.slug) !== false ? [b.slug] : [],
+      ),
       ...(on === undefined ? {} : { on }),
       ...(c.left === undefined || this.#clock.now() - c.left > LEFT_MS || words === 'removing'
         ? {}
@@ -223,7 +226,7 @@ export class Views {
         route: d.route,
         signIn: d.signIn,
       },
-      ...{ available: true, ...setupOf(d.registration, rows), can: d.can },
+      ...{ available: d.isClosed !== true, ...setupOf(d.registration, rows), can: d.can },
       ...(d.redirect === undefined ? {} : { redirect: d.redirect }),
       ...(d.signInLasts === undefined ? {} : { signInLasts: d.signInLasts.days }),
       ...(d.keyPage === undefined ? {} : { keyPage: d.keyPage }),

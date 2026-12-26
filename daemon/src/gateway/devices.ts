@@ -6,6 +6,7 @@ import { hadKey, openers } from '../vault/setup.ts';
 import { signProof } from './identity.ts';
 import type { DeviceService, Disowned, OnDisowned, OnRevoked } from './ports.ts';
 import { forgetUploadsOf } from './files.ts';
+import { ownerActed } from './owner-act.ts';
 import type { HostCalls } from './host-calls.ts';
 import type { Newcomers } from './newcomers.ts';
 import type { PresenceBook } from './presence.ts';
@@ -351,6 +352,8 @@ export class Devices implements DeviceService {
     const ledger = this.#h().optional('ledgerPort');
     if (ledger === null) return;
     const isNamed = ledger.revoked(d.id, '');
+    if (!isNamed)
+      t.prepare('UPDATE devices SET revoked_at = ? WHERE id = ?').run([this.#h().clock.now(), d.id]);
     const keyIds = t
       .prepare("SELECT key_id FROM approval_keys WHERE device_id = ? AND retired_why = 'revoked'")
       .all([d.id])
@@ -371,12 +374,22 @@ export class Devices implements DeviceService {
 
   endAgain(
     t: Tx,
-    o: { deviceId: string; notMe?: readonly string[]; key?: { id: string; why: 'dropped' | 'replaced' } },
+    o: {
+      deviceId: string;
+      at: number;
+      notMe?: readonly string[];
+      key?: { id: string; why: 'dropped' | 'replaced' };
+    },
   ): void {
-    const { deviceId, notMe, key } = o;
-    if (notMe !== undefined) return this.#newcomers().notMeAgain(t, notMe);
+    const { deviceId, at, notMe, key } = o;
+    if (notMe !== undefined) this.#newcomers().notMeAgain(t, notMe);
+    else if (key === undefined && this.find(t, deviceId) !== null) this.revokeIn(t, deviceId, LEDGER);
     if (key === undefined) {
-      if (this.find(t, deviceId) !== null) this.revokeIn(t, deviceId, LEDGER);
+      // Since then, and not since the restore, which revoked every device: these were removed.
+      t.prepare(
+        `UPDATE devices SET revoked_at = min(revoked_at, ?) WHERE state = 'revoked'
+           AND id IN (SELECT value FROM json_each(?))`,
+      ).run([at, JSON.stringify([deviceId, ...(notMe ?? [])])]);
       return;
     }
     const known = t
@@ -628,7 +641,7 @@ export class Devices implements DeviceService {
   }
 
   ownerActed(t: Tx, deviceId: string): void {
-    t.prepare('UPDATE devices SET last_owner_act_at = ? WHERE id = ?').run([this.#h().clock.now(), deviceId]);
+    ownerActed(t, deviceId, this.#h().clock.now());
   }
 
   setTimeZone(deviceId: string, zone: string): void {

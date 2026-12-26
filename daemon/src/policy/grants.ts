@@ -1,5 +1,5 @@
 import type { AuditSink } from '../ports.ts';
-import type { GrantBody, GrantChanged, JsonObject, SignedAuthority, Subject } from '@xinu/proto';
+import type { Condition, GrantBody, GrantChanged, JsonObject, SignedAuthority, Subject } from '@xinu/proto';
 import { canonicalJson, parseSignedBody } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
 import type { Action } from '../engine/types.ts';
@@ -10,12 +10,15 @@ import { foldersAt } from './host-view.ts';
 import { checkSigned } from './keys.ts';
 import { type Where, grantLimits, isHelperGated, serverToolsRule } from './registries.ts';
 import { mcpServer } from './settings.ts';
+import { answers, overADay, subjectFits, termsFor } from './mandates/match.ts';
 import type { Grants } from './types.ts';
 
 const DAY_MS = 24 * 60 * 60_000;
-/** Length of a standing grant (07, section 11). The helper refuses one that is older than the first. */
+/** Length of a grant for a task (07, section 11). The helper refuses any that is older than the first. */
 export const HELPER_GRANT_MS = 30 * DAY_MS;
 export const GRANT_MS = 90 * DAY_MS;
+/** A term ends with its mandate, and no mandate lasts longer than this (07, section 13.3). */
+export const TERM_MS = 365 * DAY_MS;
 /** How far the clock of a device may be off. */
 export const CLOCK_SKEW_MS = 60_000;
 /** The operation of a grant that covers what is told to a server, and nothing it does (rule 8). */
@@ -26,6 +29,12 @@ export interface GrantRow {
   body: GrantBody;
   signed: SignedAuthority;
   uses: number;
+  /** What holds now: as signed, or less. */
+  notAfter: number;
+  perDay?: number;
+  sameText?: number;
+  /** Of a term: under which its uses are counted, also when it is signed again. */
+  line: string;
 }
 
 /** What the body of a grant says, in the columns by which it is found. */
@@ -39,8 +48,14 @@ export const grantColumns = (b: GrantBody): Record<string, string | number | nul
   ...{ bot: b.bot, space: b.space, covers_tainted: Number(b.coversTainted) },
   ...{ covers_disclosure: Number(b.coversDisclosure), scope: b.scope, run_id: b.runId ?? null },
   ...{ max_uses: b.maxUses ?? null, issued_at: b.issuedAt, not_after: b.notAfter, device_id: b.deviceId },
-  binding: b.binding,
+  ...{ binding: b.binding, mandate_id: b.mandateId ?? null, covers: canonicalJson(b.covers ?? []) },
+  ...{ per_day: b.perDay ?? null, same_text: b.sameText ?? null },
+  errand: b.errand === undefined ? null : canonicalJson(b.errand as unknown as JsonObject),
 });
+/** The numbers of a term that the owner can lower without a signature (R-157). */
+const LOWERED: ReadonlySet<string> = new Set(['not_after', 'per_day', 'same_text']);
+const isLower = (now: unknown, signed: string | number | null): boolean =>
+  typeof now === 'number' && typeof signed === 'number' && now < signed;
 
 /** Reads a grant by what was signed. A row that says something else than its body is no grant. */
 export function readGrant(row: Row): GrantRow {
@@ -50,15 +65,22 @@ export function readGrant(row: Row): GrantRow {
   };
   const body = parseSignedBody(signed.body, ['grant']);
   for (const [column, value] of Object.entries(grantColumns(body)))
-    if (row[column] !== value) throw new XinuError('bad_signature', `the grant was changed at ${column}`);
-  return { id: body.grantId, body, signed, uses: Number(row['uses']) };
+    if (row[column] !== value && !(LOWERED.has(column) && isLower(row[column], value)))
+      throw new XinuError('bad_signature', `the grant was changed at ${column}`);
+  const [perDay, sameText, line] = [row['per_day'], row['same_text'], row['line']];
+  return {
+    ...{ id: body.grantId, body, signed, uses: Number(row['uses']), notAfter: Number(row['not_after']) },
+    ...(typeof perDay === 'number' ? { perDay } : {}),
+    ...(typeof sameText === 'number' ? { sameText } : {}),
+    line: typeof line === 'string' ? line : body.grantId,
+  };
 }
 
 /** Throws unless this grant is good at this moment, for its own subject. */
 export function checkGrant(r: Reader, g: GrantRow, now: number): void {
   const { body } = g;
   checkSigned(r, g.signed, body);
-  if (body.issuedAt > now + CLOCK_SKEW_MS || body.notAfter <= now)
+  if (body.issuedAt > now + CLOCK_SKEW_MS || g.notAfter <= now)
     throw new XinuError('approval_expired', 'the grant is out of its time');
   if (body.maxUses !== undefined && g.uses >= body.maxUses)
     throw new XinuError('approval_expired', 'the grant is used up');
@@ -72,8 +94,12 @@ export function checkGrant(r: Reader, g: GrantRow, now: number): void {
   if (account === null && body.binding !== 0)
     throw new XinuError('superseded', 'the grant names an account that its subject does not');
   checkTool(r, body);
-  const kind = row === undefined ? null : String(row['kind']);
-  const longest = longestGrant({ tool: body.tool, operation: body.operation, kind });
+  const where = {
+    tool: body.tool,
+    operation: body.operation,
+    kind: row === undefined ? null : String(row['kind']),
+  };
+  const longest = body.mandateId === undefined ? longestGrant(where) : longestTerm(where);
   if (now - body.issuedAt > longest) throw new XinuError('approval_expired', 'the grant is too old');
 }
 /**
@@ -90,6 +116,7 @@ export function checkTool(r: Reader, body: Pick<GrantBody, 'tool' | 'operation' 
     throw new XinuError('superseded', 'the tool is another one than the one that this was signed for');
 }
 export const longestGrant = (w: Where): number => (isHelperGated(w) ? HELPER_GRANT_MS : GRANT_MS);
+export const longestTerm = (w: Where): number => (isHelperGated(w) ? HELPER_GRANT_MS : TERM_MS);
 
 export const accountOf = (s: Subject): string | null => ('account' in s ? s.account : null);
 /** `accounts.binding` for a subject: 0 without an account. */
@@ -117,37 +144,26 @@ export function closedFolderOf(
   return { label: String(was['label']), ...(now !== undefined && { now: now.id }) };
 }
 
-/**
- * The standing grants for the same thing: who may do what, where and to whom. A folder that was signed again is the same
- * place, and what named its earlier id is over.
- */
-export const standingLike = (r: Reader, b: GrantBody): string[] =>
-  b.scope !== 'standing'
-    ? []
-    : r
-        .prepare(
-          `SELECT id FROM grants WHERE state <> 'revoked' AND scope = 'standing' AND tool = ? AND operation = ?
-             AND bot = ? AND space = ? AND (subject = ? OR json_extract(subject, '$.folderId') IN (
-               SELECT was.id FROM folders was JOIN folders f ON f.path = was.path AND f.space = was.space
-               WHERE f.id = ? AND was.revoked_at IS NOT NULL)) ORDER BY id`,
-        )
-        .all([
-          ...[b.tool, b.operation, b.bot, b.space, String(grantColumns(b)['subject'])],
-          b.subject.kind === 'folder' ? b.subject.folderId : null,
-        ])
-        .map(({ id }) => String(id));
-
 /** `only`: the grant that authorised the action, at dispatch; null: none; undefined: any. */
 export type Which = string | null | undefined;
 
+/**
+ * What may answer for this run: the terms of its mandate, or of the everyday one, and for work without a mandate what the
+ * owner allowed for the run. Nothing is combined with another sheet (R-153, point 5).
+ */
 function candidates(c: Case, tool: string, operation: string, only: Which): GrantRow[] {
   if (only === null) return [];
+  const all = [...termsFor(c, tool, operation), ...taskGrants(c, tool, operation)];
+  return only === undefined ? all : all.filter((g) => g.id === only);
+}
+function taskGrants(c: Case, tool: string, operation: string): GrantRow[] {
+  if (c.run.mandate !== undefined) return [];
   const rows = c.t
     .prepare(
-      `SELECT * FROM grants WHERE state = 'in_force' AND tool = ? AND operation = ? AND bot = ? AND space = ?
-         AND (scope = 'standing' OR run_id = ?) AND (? IS NULL OR id = ?) ORDER BY created_at, id`,
+      `SELECT * FROM grants WHERE state = 'in_force' AND scope = 'task' AND run_id = ? AND tool = ? AND operation = ?
+         AND bot = ? AND space = ? ORDER BY created_at, id`,
     )
-    .all([tool, operation, c.run.bot, c.run.space, c.run.id, only ?? null, only ?? null]);
+    .all([c.run.id, tool, operation, c.run.bot, c.run.space]);
   return rows.flatMap((row) => {
     try {
       const g = readGrant(row);
@@ -161,27 +177,35 @@ function candidates(c: Case, tool: string, operation: string, only: Which): Gran
 
 export interface Match {
   grant: GrantRow | null;
-  /** A grant fits, and its registered limit is reached. */
-  limited: { grantId: string; limit: string } | null;
+  /** A grant fits, and a limit of it is reached. */
+  limited: { grant: GrantRow; limit: string } | null;
+}
+
+export interface Need {
+  tainted: boolean;
+  disclosure: boolean;
+  /** Every reason of step 4 that a term may answer. */
+  conditions: readonly Condition[];
 }
 
 /**
- * Step 6: the grant that fits this action exactly. Of several, one that covers what the tighteners ask for. An action
- * without a subject matches nothing.
+ * Step 6: the grant that fits this action, and answers every reason of step 4. Of several, one that covers what the
+ * tighteners ask for and that is not used up for today. An action without a subject matches nothing.
  */
-export function matchGrant(c: Case, need: { tainted: boolean; disclosure: boolean }, only: Which): Match {
+export function matchGrant(c: Case, need: Need, only: Which): Match {
   const none: Match = { grant: null, limited: null };
   if (c.a.operation === DISCLOSE) return none;
-  const fits = candidates(c, c.a.tool, c.a.operation, only).filter((g) =>
-    c.subjects.some((s) => sameJson(s, g.body.subject)),
+  const fits = candidates(c, c.a.tool, c.a.operation, only).filter(
+    (g) => subjectFits(c, g.body.subject) && answers(c, g, need.conditions),
   );
   if (fits.length === 0) return none;
   const covers = (g: GrantRow): boolean =>
     (g.body.coversTainted || !need.tainted) && (g.body.coversDisclosure || !need.disclosure);
-  const grant = fits.find(covers) ?? fits[0] ?? null;
-  const limit = limitOf(c);
-  if (grant === null || limit === null) return { ...none, grant };
-  return { grant: null, limited: { grantId: grant.id, limit } };
+  const ranked = [...fits.filter(covers), ...fits.filter((g) => !covers(g))];
+  const grant = ranked.find((g) => overADay(c, g) === null) ?? ranked[0];
+  const limit = grant === undefined ? null : (limitOf(c) ?? overADay(c, grant));
+  if (grant === undefined || limit === null) return { ...none, grant: grant ?? null };
+  return { grant: null, limited: { grant, limit } };
 }
 
 /** The registered limit that this action would pass, by name. One that cannot say counts as reached. */
@@ -214,33 +238,43 @@ export function coversDisclosureTo(c: Case): boolean {
   return candidates(c, server, DISCLOSE, undefined).some((g) => sameJson(g.body.subject, subject));
 }
 
+/** What the mandates do when something ends that a term, or a whole sheet, stands on. */
+export interface OfMandates {
+  /** A term of it was taken away or put back on hold: its revision rises (R-156). */
+  touched(t: Tx, mandateId: string, reason: string): void;
+  suspendAll(t: Tx): void;
+  signerGone(t: Tx, keyId: string): void;
+  endBot(t: Tx, bot: string): void;
+  /** A tool of a server is another one now: a sheet that would allow what it was can no longer be signed (R-539). */
+  endTool(t: Tx, tool: string): void;
+}
+
 /** Ends grants, and says so in the log and to the clients. The trust feed reads the rows after the commit. */
 export class StoredGrants implements Grants {
   readonly #audit: AuditSink;
   readonly #now: () => number;
   readonly #waiting: () => { endBot(t: Tx, bot: string): void };
+  readonly #mandates: () => OfMandates;
 
   constructor(o: {
     audit: AuditSink;
     now: () => number;
     /** The changes that wait. */
     waiting: () => { endBot(t: Tx, bot: string): void };
+    mandates: () => OfMandates;
   }) {
     this.#audit = o.audit;
     this.#now = o.now;
     this.#waiting = o.waiting;
+    this.#mandates = o.mandates;
   }
 
   revoke(t: Tx, grantId: string, reason: string): void {
-    const state = stateOf(t, grantId);
-    if (state === null) throw new XinuError('not_found', 'no such grant');
-    if (state !== 'revoked') this.#end(t, grantId, 'revoked', reason);
+    if (stateOf(t, grantId) !== 'revoked') this.#endAll(t, [grantId], 'revoked', reason);
   }
 
   suspend(t: Tx, grantId: string, reason: string): void {
-    const state = stateOf(t, grantId);
-    if (state === null) throw new XinuError('not_found', 'no such grant');
-    if (state === 'in_force') this.#end(t, grantId, 'suspended', reason);
+    if (stateOf(t, grantId) === 'in_force') this.#endAll(t, [grantId], 'suspended', reason);
   }
 
   suspendAccount(t: Tx, account: string): void {
@@ -248,28 +282,37 @@ export class StoredGrants implements Grants {
   }
 
   suspendAll(t: Tx): void {
+    this.#mandates().suspendAll(t);
     const tasks = t.prepare("SELECT id FROM grants WHERE scope = 'task' AND state <> 'revoked' ORDER BY id");
     for (const { id } of tasks.all()) this.revoke(t, String(id), 'restore');
     this.#suspendWhere(t, '1', [], 'restore');
   }
 
   endBot(t: Tx, bot: string): void {
+    this.#mandates().endBot(t, bot);
     const rows = t
       .prepare("SELECT id FROM grants WHERE bot = ? AND state <> 'revoked' ORDER BY id")
       .all([bot]);
-    for (const { id } of rows) this.revoke(t, String(id), 'bot_removed');
+    this.#endAll(t, rows.map(idOf), 'revoked', 'bot_removed');
     this.#waiting().endBot(t, bot);
+  }
+
+  endTool(t: Tx, tool: string, reason: string): void {
+    const rows = t
+      .prepare("SELECT id FROM grants WHERE tool = ? AND state <> 'revoked' ORDER BY id")
+      .all([tool]);
+    // First what waits: the end of a term draws the sheets again, with what the tool is now.
+    this.#mandates().endTool(t, tool);
+    this.#endAll(t, rows.map(idOf), 'revoked', reason);
   }
 
   /** Rule 19: a key is no longer in force. Its standing grants wait for a new signature, its task grants end. */
   signerGone(t: Tx, keyId: string): void {
-    const rows = t
-      .prepare("SELECT id, scope FROM grants WHERE key_id = ? AND state <> 'revoked' ORDER BY id")
-      .all([keyId]);
-    for (const { id, scope } of rows) {
-      if (scope === 'task') this.revoke(t, String(id), 'signer_revoked');
-      else this.suspend(t, String(id), 'signer_revoked');
-    }
+    this.#mandates().signerGone(t, keyId);
+    const all = (where: string): string[] =>
+      t.prepare(`SELECT id FROM grants WHERE key_id = ? AND ${where} ORDER BY id`).all([keyId]).map(idOf);
+    this.#endAll(t, all("scope = 'task' AND state <> 'revoked'"), 'revoked', 'signer_revoked');
+    this.#endAll(t, all("scope <> 'task' AND state = 'in_force'"), 'suspended', 'signer_revoked');
   }
 
   /** A task grant ends with its run. */
@@ -277,15 +320,27 @@ export class StoredGrants implements Grants {
     const rows = t
       .prepare("SELECT id FROM grants WHERE scope = 'task' AND run_id = ? AND state <> 'revoked'")
       .all([runId]);
-    for (const { id } of rows) this.revoke(t, String(id), 'run_ended');
+    this.#endAll(t, rows.map(idOf), 'revoked', 'run_ended');
   }
 
   #suspendWhere(t: Tx, where: string, p: string[], reason: string): void {
     const rows = t.prepare(`SELECT id FROM grants WHERE state = 'in_force' AND ${where} ORDER BY id`).all(p);
-    for (const { id } of rows) this.suspend(t, String(id), reason);
+    this.#endAll(t, rows.map(idOf), 'suspended', reason);
   }
 
-  #end(t: Tx, id: string, state: 'suspended' | 'revoked', reason: string): void {
+  /** By whatever route a term ends, the revision of its mandate rises once with it. */
+  #endAll(t: Tx, ids: readonly string[], state: 'suspended' | 'revoked', reason: string): void {
+    const of = new Set<string>();
+    for (const id of ids) {
+      this.end(t, id, state, reason);
+      const mandate = t.prepare('SELECT mandate_id FROM grants WHERE id = ?').get([id])?.['mandate_id'];
+      if (typeof mandate === 'string') of.add(mandate);
+    }
+    for (const id of of) this.#mandates().touched(t, id, reason);
+  }
+
+  /** One grant alone. For what changes its mandate too, in the same transaction (`mandates/`). */
+  end(t: Tx, id: string, state: 'suspended' | 'revoked', reason: string): void {
     const now = this.#now();
     t.prepare('UPDATE grants SET state = ?, state_reason = ?, revoked_at = ? WHERE id = ?').run([
       ...[state, reason, state === 'revoked' ? now : null, id],
@@ -295,9 +350,21 @@ export class StoredGrants implements Grants {
   }
 }
 
-const stateOf = (r: Reader, id: string): string | null => {
+const idOf = (row: Row): string => String(row['id']);
+/** The one that has taken the place of this grant by a new signature. A device that ends the old one may not know of it yet. */
+export function renewedSince(r: Reader, id: string): string {
+  const row = r
+    .prepare(
+      `SELECT g.id FROM grants old JOIN grants g ON g.line = ifnull(old.line, old.id) AND g.state <> 'revoked'
+       WHERE old.id = ? AND old.state = 'revoked' AND old.state_reason = 'renewed'`,
+    )
+    .get([id]);
+  return row === undefined ? id : idOf(row);
+}
+const stateOf = (r: Reader, id: string): string => {
   const row = r.prepare('SELECT state FROM grants WHERE id = ?').get([id]);
-  return row === undefined ? null : String(row['state']);
+  if (row === undefined) throw new XinuError('not_found', 'no such grant');
+  return String(row['state']);
 };
 
 /** `grant.changed`, from the row. */

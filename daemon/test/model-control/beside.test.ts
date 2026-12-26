@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { standInsOf } from '../../src/model-control/stand-in.ts';
 import { filler } from '../support/loop-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { BEHIND, SECOND, fails, lines, main, says, second, twoModels } from '../support/two-models.ts';
@@ -21,6 +22,17 @@ async function longTalk(d: WholeDaemon): Promise<string> {
 /** Before a talk is made shorter, its bot is asked for notes of its own. */
 const noNotes = (provider: 'fake' | 'other'): Turn => says(provider, 'Nothing.');
 const four = Array.from({ length: 4 }, () => says('fake'));
+
+test('beside: a page that names who stood in leaves out the other notes of the run', () => {
+  const [ref, wanted] = [
+    { provider: 'other', model: 'second' },
+    { provider: 'fake', model: 'main' },
+  ];
+  const one = { role: 'primary', ref, wanted, at: 1 };
+  const row = [{ declined: 'provider', ref, at: 1 }, one, { harm: true, step: 'stp_1', at: 2 }];
+  assert.deepEqual(standInsOf({ stand_ins: JSON.stringify(row) }), [one]);
+  assert.deepEqual(standInsOf({ stand_ins: null }), []);
+});
 
 test('beside: who worked in the background in the place of another is told once, with the next answer', async (t) => {
   const d = await twoModels(

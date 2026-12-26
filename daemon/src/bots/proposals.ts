@@ -79,6 +79,8 @@ export interface Proposals {
   queue(t: Tx, d: ProposalDraft): string;
   /** Nobody wants it any more. */
   lapse(t: Tx, id: string): void;
+  /** What it asked for is in force: the owner signed it with others, on a sheet. */
+  accepted(t: Tx, id: string, deviceId: string): void;
   /** The same wish against another fact, under an id of its own: the old one lapses, and its cards with it. */
   renew(t: Tx, id: string, contradicts: string): string;
 }
@@ -259,6 +261,9 @@ export class ProposalQueue implements Proposals {
 
   lapse(t: Tx, id: string): void {
     if (this.find(t, id)?.state === 'open') this.#settle(t, id, 'lapsed', null);
+  }
+  accepted(t: Tx, id: string, deviceId: string): void {
+    if (this.find(t, id)?.state === 'open') this.#settle(t, id, 'accepted', deviceId);
   }
   /**
    * A yes is for the pair that the owner was shown. When another fact holds now, the wish goes on as a new proposal, so

@@ -22,6 +22,10 @@ enum NeedWords {
     return try? model.check.get()
   }
 
+  private static func sheets(_ card: CardRecord) -> [VerifiedOffer] {
+    (try? verify(mandates: card)) ?? []
+  }
+
   static func question(_ card: CardRecord) -> String {
     switch card.body {
     case .approval:
@@ -34,6 +38,13 @@ enum NeedWords {
     case .grantRenewal(let renewal):
       return renewal.grants.count == 1
         ? "Renew a permission?" : "Renew \(renewal.grants.count) permissions?"
+    case .mandate:
+      // The name of the bot stands above it.
+      return sheets(card).first.map {
+        let words = MandateWords.title($0.offer, bot: "it", now: .now)
+        return words.prefix(1).uppercased() + words.dropFirst()
+      } ?? "A sheet that cannot be signed"
+    case .reminder(let reminder): return reminder.text
     case .modelPicker(let picker): return picker.title
     case .house(let house): return house.line
     case .file(let file): return file.name
@@ -54,6 +65,14 @@ enum NeedWords {
         .joined(separator: ": ")
     case .challenge(let challenge): return challenge.reason
     case .secretForm(let form): return first(form.why)
+    case .mandate:
+      let all = sheets(card)
+      let ends = all.contains { MandateWords.rests($0.offer, now: .now) != nil }
+      return all.first.map {
+        (ends ? MandateWords.endsForGood + " " : "") + $0.sheet.purpose
+          + (all.count == 1 ? "" : ", and \(all.count - 1) more")
+      }
+    case .reminder(let reminder): return ReminderModule.line(reminder, now: .now)
     case .signIn(let account):
       return account.name.map { ConnectionWords.card(account, $0) }
         ?? SignInModule.words(account.reason)

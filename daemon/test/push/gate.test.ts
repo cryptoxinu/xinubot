@@ -15,12 +15,16 @@ test('attention: what waits for the owner is urgent, news is not, and the rest i
   const of = (kind: string, code?: string): string =>
     gate.offer(item(kind, code === undefined ? {} : { class: code })).channel;
   assert.deepEqual(
-    ['approval', 'question', 'draft', 'challenge', 'sign_in', 'answer', 'result', 'digest'].map((k) => of(k)),
-    ['urgent', 'urgent', 'urgent', 'urgent', 'urgent', 'notify', 'notify', 'card'],
+    ['approval', 'question', 'draft', 'challenge', 'sign_in', 'reminder', 'answer', 'result', 'digest'].map(
+      (k) => of(k),
+    ),
+    ['urgent', 'urgent', 'urgent', 'urgent', 'urgent', 'urgent', 'notify', 'notify', 'card'],
   );
   assert.deepEqual(
-    ['audit_broken', 'budget_reached', 'date_near', 'connect_offer'].map((c) => of('notice', c)),
-    ['urgent', 'notify', 'card', 'card'],
+    ['audit_broken', 'budget_reached', 'held_summary', 'away_report', 'date_near', 'connect_offer'].map((c) =>
+      of('notice', c),
+    ),
+    ['urgent', 'notify', 'notify', 'notify', 'card', 'card'],
   );
 });
 

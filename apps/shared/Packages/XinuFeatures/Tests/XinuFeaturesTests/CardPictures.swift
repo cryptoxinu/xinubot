@@ -21,7 +21,7 @@ import XinuProtocol
     var held: String?
   }
 
-  /// Text on the Mac has one size.
+  /// The Mac grows by its own factor, which its window tests draw.
   nonisolated private static let sizes: [DynamicTypeSize] =
     Size.target == Size.touch ? [.large, .accessibility5] : [.large]
 
@@ -74,6 +74,16 @@ import XinuProtocol
         Shown(body: samples.approval()),
         Shown(body: samples.approval(expiresIn: -60), state: .expired),
         Shown(body: samples.renewal()),
+      ])
+  }
+
+  @Test(arguments: Self.sizes) func whatABotMayDoAlone(size: DynamicTypeSize) {
+    expectAlike(
+      "alone", size,
+      [
+        // Without a sum or a time, which each region writes its own way.
+        Shown(body: samples.mandate([samples.sheet([samples.mailTerm], everyday: true)])),
+        Shown(body: samples.mandates[8]), Shown(body: samples.mandates[5]),
       ])
   }
 

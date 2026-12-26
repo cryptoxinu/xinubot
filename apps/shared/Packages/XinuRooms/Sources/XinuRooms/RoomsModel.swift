@@ -108,7 +108,7 @@ public final class RoomsModel {
   var time: HouseTime { HouseTime(now: now(), calendar: calendar) }
 
   /// Somebody has said what there is, now or before.
-  var isKnown: Bool { view != nil }
+  public var isKnown: Bool { view != nil }
   public var hasDevices: Bool { view?.parts.isEmpty == false }
 
   /// Every room in the owner's order, also an empty one. What has no room yet stands at the end.

@@ -1,5 +1,5 @@
 import type { Effect, JsonObject } from '@xinu/proto';
-import { type DocumentEditor, type EditAsk, type Plan, textsIn } from '../../documents/editor.ts';
+import { type DocumentEditor, type EditAsk, type Plan, reachesOut, textsIn } from '../../documents/editor.ts';
 import type { NewCell, NewFile } from '../../documents/make/spec.ts';
 import { MOST_LINES } from '../../documents/verify.ts';
 import type { JSONSchema } from '../../models/types.ts';
@@ -40,8 +40,8 @@ export async function writeFacts(
   return {
     ...{ risks: [], account: null, machine: 'host', target, subject: folderSubjects(target)[0] ?? null },
     payload: bytes(wordsOf(plan, ask, keeps)),
-    // Formulas that hand its values to a service reach more than the owner as soon as somebody opens the file.
-    ...(at.folderId === undefined || plan.told['sends'] !== undefined ? {} : { reach: 'own' as const }),
+    // A file that hands its values on or loads something reaches more than the owner as soon as somebody opens it.
+    ...(at.folderId === undefined || reachesOut(plan.told) ? {} : { reach: 'own' as const }),
     ...(isKept ? { keepsEarlier: true } : {}),
     ...(isPlain ? { plain: true } : {}),
     ...(starts === undefined ? {} : { starts }),
@@ -85,6 +85,7 @@ function wordsOf({ kind, at, why, lines, told, undoes }: Plan, ask: EditAsk, kee
       : ['', 'Addresses in it:', ...addresses.slice(0, 50).map((x) => `- ${shownAs(x)}`)]),
     ...list('notUpdated', 'These show old numbers until the app refreshes them:'),
     ...list('sends', 'When the file is opened, these formulas hand the new values to the outside:'),
+    ...list('leadsOut', 'When the file is opened, this in it leads outside by itself:'),
     ...list('stale', 'Typed numbers that may not fit any more:'),
     ...list('notes', 'Note:'),
     ...(kind === 'in_place'

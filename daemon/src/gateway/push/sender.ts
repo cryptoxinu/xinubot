@@ -310,14 +310,27 @@ export class Sender implements PushSender, NotifyPort {
     // A connection that is lost again and again rings once a day.
     if (card.kind === 'sign_in' && card.body.name !== undefined && !mayPush(t, this.#h().clock, card.id))
       return;
-    this.#put(t, item, { threadId: card.threadId, noticeId: card.id, expiresAt: endOf(card), but: null });
+    const held = card.kind === 'reminder' ? this.#h().optional('heldFirings') : null;
+    this.#put(t, item, {
+      ...{ threadId: card.threadId, noticeId: card.id, expiresAt: endOf(card), but: null },
+      // A phone that holds this reminder rings by itself, so that it rings once.
+      ...(card.kind === 'reminder' && held !== null
+        ? { ringsItself: (deviceId) => held.speaks(deviceId, card.body) }
+        : {}),
+    });
   }
 
   /** One row for each phone that may know of it. One that is there already stays as it is. */
   #put(
     t: Tx,
     item: AttentionItem,
-    o: { threadId: string | null; noticeId: string; expiresAt: number | null; but: string | null },
+    o: {
+      threadId: string | null;
+      noticeId: string;
+      expiresAt: number | null;
+      but: string | null;
+      ringsItself?: (deviceId: string) => boolean;
+    },
   ): void {
     const now = this.#h().clock.now();
     const said = this.#gate.ask(item);
@@ -328,7 +341,7 @@ export class Sender implements PushSender, NotifyPort {
     const hold = this.#someoneIsThere(item.kind) ? HOLD_MS : 0;
     const due = Math.max(now + hold, said.as === 'hold' ? (said.until ?? now) : now);
     for (const deviceId of this.#phones(t)) {
-      if (deviceId === o.but) continue;
+      if (deviceId === o.but || o.ringsItself?.(deviceId) === true) continue;
       if (o.threadId !== null && !new Visibility(t, deviceId).thread(o.threadId)) continue;
       t.prepare(
         `INSERT INTO pushes (id, device_id, subject, notice_id, thread_id, level, state, due_at, expires_at, created_at)

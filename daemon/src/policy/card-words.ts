@@ -27,6 +27,7 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   unattended_cap: 'Nobody was there, so this asks.',
   ask_first: 'You chose "Ask first", so this asks whatever its mode is.',
   cli_cap: 'A command line had a word in this chat, so everything with an effect outside asks.',
+  'mandate.sheet': 'The mandate of this work does not say that it may do this.',
   'full_access.show.kind.known': 'You want to see messages to people you have written to first.',
   'full_access.show.kind.wrote_first': 'You want to see messages to people who wrote to you first.',
   'full_access.show.kind.new': 'This goes to somebody new, and you want to see that first.',

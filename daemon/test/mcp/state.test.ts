@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import type { XinuError } from '../../src/errors.ts';
 import { cameFrom } from '../../src/memory/purge/accounts.ts';
 import { removeRows, rowPlaces } from '../../src/memory/purge/rows.ts';
 import { type FakeServer, fakeServer, writeStdioServer } from '../fakes/mcp-server.ts';
@@ -41,6 +42,35 @@ test('state.pause: a running call ends before the pause has answered, and nothin
   assert.equal(s.calls.length, 1);
   assert.match((await x.sheet(id))?.diff ?? '', /Now it also deletes them/);
 });
+
+for (const [n, what] of [
+  [1, 'how it is'],
+  [2, 'the proof'],
+] as const)
+  test(`pause.check: a pause while "Check now" asks a server elsewhere for ${what} is answered at once`, async (t) => {
+    const x = await mcpStart(t);
+    x.thread();
+    const s = fakeServer(x.web, { tools: [{ name: 'list_tasks' }] });
+    const id = await x.ready(s, { change: reads });
+    const held = Promise.withResolvers<void>();
+    t.after(() => void held.resolve());
+    let asked = 0;
+    s.before = (m) => (m['method'] === 'tools/list' && ++asked === n ? held.promise : Promise.resolve());
+    const checked = x.check(id).then(
+      () => 'connected',
+      (e: unknown) => (e as XinuError).code,
+    );
+    await until('the server is asked', () => asked === n);
+    // It never answers, and the pause does not wait for it.
+    let isPaused = false;
+    void x.route('POST /accounts/{id}/pause', { params: { id }, body: {} }).then(() => (isPaused = true));
+    await until('the pause is answered', () => isPaused);
+    assert.equal(await checked, 'paused');
+    assert.equal((await x.view(id)).words, 'paused');
+    // That the owner ended it says nothing of the server.
+    assert.deepEqual(x.cards('sign_in'), []);
+    assert.ok(!x.f.lines.some((l) => l.includes('mcp.prove') || l.includes('connections.health')));
+  });
 
 test('state.interrupted: a start that ended while it asked a new server is not repeated by itself', async (t) => {
   const x = await mcpStart(t);

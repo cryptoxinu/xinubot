@@ -3,6 +3,8 @@ name: evals
 on:
   schedule:
     - cron: '0 3 * * *'
+    # Every Monday, for the job directory_probe alone.
+    - cron: '30 4 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -13,6 +15,7 @@ concurrency:
 
 jobs:
   evals:
+    if: github.event.schedule != '30 4 * * 1'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     permissions:
@@ -49,3 +52,15 @@ jobs:
             evals/out/metrics.md
           retention-days: 90
           if-no-files-found: error
+
+  # Whether each service that this build knows is still as it was recorded. It has no secret and changes nothing.
+  directory_probe:
+    if: github.event.schedule == '30 4 * * 1' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm directory:probe

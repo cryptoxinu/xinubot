@@ -136,7 +136,7 @@ private struct LineOfBot: View {
 
 extension View {
   /// "Mara, needs you: Pay 18.40 EUR?, 9:12"
-  fileprivate func botLabel(
+  func botLabel(
     _ entry: RosterModel.Entry, state: AvatarState, line: RosterModel.Line, time: String?
   ) -> some View {
     let lead = [entry.face.name, state.word].compactMap(\.self).joined(separator: ", ")

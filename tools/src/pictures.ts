@@ -1,5 +1,5 @@
 import { copyFileSync, existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { ROOT, isMain } from './lib.ts';
 
 /**
@@ -10,7 +10,8 @@ export interface Picture {
   /** The package and the page, such as `XinuRooms/held`. It is the folder too. */
   page: string;
   file: string;
-  /** What `LookPicture` found. A `screen` is a picture of the whole app, taken by a test of the phone; it has no reference. */
+  /** What `LookPicture` found. A `screen` is a picture of the whole app, taken by a test of the phone or by
+   * `mac-screens.ts`; it has no reference. */
   state: 'missing' | 'differs' | 'alike' | 'screen';
   /** Where its reference is, or has to be, in the repository. */
   place?: string;
@@ -52,7 +53,8 @@ interface Exported {
 }
 
 export interface Taken {
-  /** What `LookPicture` laid down below `XINU_PICTURES`: a folder for each state, and in it the whole path. */
+  /** What `LookPicture` laid down below `XINU_PICTURES`: a folder for each state, and in it the whole path. In the
+   * folder `screen` lie those of the Mac app, each below its page already. */
   look: string;
   /** What `xcresulttool export attachments` wrote. */
   screens: string;
@@ -76,6 +78,9 @@ export function gather(root: string, taken: Taken, out: string, part: string): P
   for (const state of STATES)
     for (const file of files(join(taken.look, state)))
       put(join(taken.look, state, file), { ...fromPlace(file), state });
+
+  for (const file of files(join(taken.look, 'screen')))
+    put(join(taken.look, 'screen', file), { page: dirname(file), file: basename(file), state: 'screen' });
 
   const manifest = join(taken.screens, 'manifest.json');
   const tests = existsSync(manifest) ? (JSON.parse(readFileSync(manifest, 'utf8')) as Exported[]) : [];

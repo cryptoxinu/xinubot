@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -19,6 +20,7 @@ import { noteNight } from '../../src/retention/night.ts';
 import { dataDir } from '../../src/store/datadir.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
+import { present } from '../../src/tools/files/safe-write.ts';
 import { words } from '../support/core-tools.ts';
 import { ownerRoot } from '../support/folders.ts';
 import { keeperOf, keptIn } from '../support/kept-lab.ts';
@@ -507,4 +509,76 @@ test('kept.killed_place: a move and the Trash are whole or not done, and go back
       }),
     ]),
   );
+});
+
+test('kept.killed_between_names: a file that a kill left with both names gets one, and it can be changed', async (t) => {
+  const between = async (t: TestContext) => {
+    const x = await killed(t, 'move_after_name', 'old', 'move');
+    const names = () => readdirSync(dirname(x.file)).sort();
+    assert.deepEqual(names(), ['a.txt', 'a.txt.moved']);
+    return { ...x, names, moved: `${x.file}.moved` };
+  };
+  const undo = async ({ s, kept, rows }: Awaited<ReturnType<typeof killed>>): Promise<void> => {
+    s.store.tx((tx) => kept.undo(tx, String(rows()[0]?.['card_id']), false));
+    await kept.resume();
+  };
+  await t.test('and goes back with Undo', async (t) => {
+    const x = await between(t);
+    await x.kept.resume();
+    assert.deepEqual([x.names(), x.rows()[0]?.['state']], [['a.txt.moved'], 'written']);
+    assert.equal(lstatSync(x.moved).nlink, 1);
+    const now = await present(x.moved);
+    assert.equal(now?.sha256, digest('old'), 'nobody refuses it for a second name');
+    await undo(x);
+    assert.deepEqual([x.names(), x.now(), x.rows()[0]?.['state']], [['a.txt'], 'old', 'undone']);
+  });
+  await t.test('also when the kill came on the way back', async (t) => {
+    const x = await killed(t, null, 'old', 'move');
+    await x.child('move_after_name', 'undo', String(x.rows()[0]?.['card_id']));
+    assert.equal(lstatSync(x.file).nlink, 2);
+    await x.kept.resume();
+    assert.deepEqual(readdirSync(dirname(x.file)), ['a.txt']);
+    assert.deepEqual([x.now(), x.rows()[0]?.['state'], x.rows()[0]?.['why']], ['old', 'undone', null]);
+  });
+  await t.test(
+    'but another file at the old name is not touched, though its bytes are the same',
+    async (t) => {
+      const x = await between(t);
+      rmSync(x.file);
+      writeFileSync(x.file, 'old');
+      await x.kept.resume();
+      assert.deepEqual([x.names(), x.rows()[0]?.['state']], [['a.txt', 'a.txt.moved'], 'crossed']);
+      await undo(x);
+      assert.deepEqual([x.names(), x.rows()[0]?.['why']], [['a.txt', 'a.txt.moved'], 'taken']);
+    },
+  );
+});
+
+test('kept.killed_and_made_again: a new thing of the old name does not end Undo of the Trash', async (t) => {
+  for (const [name, makes, state, why] of [
+    // A file is not put in the place of a new file, and the notice says so.
+    ['a file', (at: string) => writeFileSync(at, 'a new one'), 'left', 'taken'],
+    ['the same bytes', (at: string) => writeFileSync(at, 'old'), undefined, undefined],
+  ] as const)
+    await t.test(name, async (t) => {
+      const { s, kept, rows, file } = await killed(t, 'kept_after_place', 'old', 'trash');
+      makes(file);
+      await kept.resume();
+      assert.deepEqual(
+        rows().map((r) => r['state']),
+        state === undefined ? [] : ['written'],
+      );
+      if (state === undefined) return;
+      assert.equal(readdirSync(keptIn(s.dir.root)).length, 1, 'the copy is there');
+      s.store.tx((tx) => kept.undo(tx, String(rows()[0]?.['card_id']), false));
+      await kept.resume();
+      assert.deepEqual([rows()[0]?.['state'], rows()[0]?.['why']], [state, why]);
+      assert.equal(textOf(file), 'a new one');
+    });
+  await t.test('but one that was changed before it went there was never trashed', async (t) => {
+    const { kept, rows, now, file } = await killed(t, 'kept_after_row', 'old', 'trash');
+    writeFileSync(file, 'changed by the owner');
+    await kept.resume();
+    assert.deepEqual([rows(), now()], [[], 'changed by the owner']);
+  });
 });

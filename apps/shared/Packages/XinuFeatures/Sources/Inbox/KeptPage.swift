@@ -10,7 +10,7 @@ struct KeptPage: View {
   let workspace: Workspace
   let stage: Stage
   @State private var asks = false
-  @Environment(\.dismiss) private var dismiss
+  @Environment(\.leave) private var leave
 
   var body: some View {
     SidePage("Not sent", id: "kept") {
@@ -52,7 +52,7 @@ struct KeptPage: View {
     Task {
       do {
         try await workspace.discardKept()
-        dismiss()
+        leave()
       } catch { stage.problem = Words.problem(error) }
     }
   }

@@ -79,7 +79,17 @@ final class ConnectionsModel {
     let known = Self.order.flatMap { group in all.filter { $0.group == group } }
     return known + all.filter { !Self.order.contains($0.group) }
   }
-  private static let order = ["suite", "mail", "calendar", "chat", "home", "models"]
+  private static let order = [
+    "suite", "mail", "calendar", "chat", "files", "apple", "home", "models",
+  ]
+  /// The same for these words. A service that lets nobody in is among them, so that the owner learns why.
+  func found(_ words: String) -> [ServiceView] {
+    let closed = (answer?.services ?? []).filter { !$0.available }
+    let isSearch = words.contains { !$0.isWhitespace }
+    return ServiceSearch.find(words, in: services + (isSearch ? closed : []))
+  }
+  /// The way for what no list has.
+  var byAddress: ServiceView? { services.first { $0.id == AddByAddress.service } }
 
   func row(_ id: AccountId?) -> ConnectionView? { answer?.accounts.first { $0.id == id } }
   func service(_ id: String?) -> ServiceView? { answer?.services.first { $0.id == id } }

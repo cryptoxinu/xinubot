@@ -92,6 +92,8 @@
       public static let oldBackup = Trouble(rawValue: 65536)
       /// Xinu Bot did not come up on the first Mac, and it says so.
       public static let earlierDown = Trouble(rawValue: 131072)
+      /// The app stands on the Mac that Xinu Host runs on.
+      public static let hostHere = Trouble(rawValue: 262144)
 
       /// The backup came back on another Mac, one device was lost, and another asks to be let into the vault.
       public static let restored = Trouble(rawValue: 65536)
@@ -104,7 +106,7 @@
         "slow-list": .slowList, "new-device": .newDevice,
         "another-mac": .anotherMac, "whose": .whose, "restored": .restored,
         "replaced-mac": .replacedMac, "two-macs": .twoMacs,
-        "old-backup": .oldBackup, "earlier-down": .earlierDown,
+        "old-backup": .oldBackup, "earlier-down": .earlierDown, "host-here": .hostHere,
       ]
 
       public init(_ text: String) {
@@ -124,6 +126,7 @@
     public let links = TestLinks()
     public let desk: NoticeDesk
     public let connections: DemoConnections
+    let scenario: Scenario
     private static let device = "dev_01JZ0000000000000000000001"
 
     private static let relays = LinkView(
@@ -146,6 +149,7 @@
     ) async throws {
       let daemon = FakeDaemon()
       self.daemon = daemon
+      self.scenario = scenario
       connections = DemoConnections(daemon)
       vault = SoftwareVault(biometry: biometry)
       let pinned = trouble.contains(.anotherMac) ? otherMac.publicKey : daemon.publicKey
@@ -180,7 +184,17 @@
         identities: identities,
         transport: { [otherMac] place, _ in
           place == Self.otherPlace ? otherMac.transport : daemon.transport
-        }, clock: clock, setsUpVault: true)
+        },
+        // The one whose code this is has called already, and waits for the word of the owner's iPhone.
+        offers: OfferWays(
+          place: { FakePlace(secret: $0, called: [daemon.transport]) },
+          hasHost: { trouble.contains(.hostHere) },
+          hand: {
+            let desk = FakeHostDesk($0, $1, daemon)
+            desk.open()
+            return desk
+          }),
+        clock: clock, setsUpVault: true)
       desk = NoticeDesk(client: client, catalog: Catalog(registrations))
       desk.open()
       switch scenario {
@@ -224,6 +238,7 @@
         daemon.script = { await answers.answer($0, $1, $2) }
         daemon.macSaysYes =
           trouble.contains(.macSaysNo) ? false : trouble.contains(.macIsSilent) ? nil : true
+        daemon.isStillAsked = [.unpaired, .new].contains(scenario)
         daemon.impostor = trouble.contains(.impostor)
         daemon.unreachable =
           trouble.contains(.noInternet)

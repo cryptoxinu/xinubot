@@ -11,6 +11,8 @@ import XinuSync
 struct Composer: View {
   @Bindable var model: ThreadModel
   let botName: String
+  /// Files that fell onto the talk.
+  @Binding var dropped: [URL]
   /// How much of the screen the system keeps at the bottom: the home bar, or the keyboard. The screen measures it: from
   /// here it would depend on the very gap that is made of it.
   let kept: CGFloat
@@ -22,6 +24,7 @@ struct Composer: View {
   @State private var photos: [PhotosPickerItem] = []
   @State private var isLocked = false
   @Environment(\.dynamicTypeSize) private var textSize
+  @Environment(Desk.self) private var desk: Desk?
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.s) {
@@ -67,6 +70,11 @@ struct Composer: View {
       if case .success(let urls) = result { urls.forEach(take) }
     }
     .sensoryFeedback(.impact(weight: .light), trigger: sent)
+    .onChange(of: dropped) { _, urls in
+      guard !urls.isEmpty else { return }
+      dropped = []
+      urls.forEach(take)
+    }
     .onChange(of: photos) { _, items in
       guard !items.isEmpty else { return }
       photos = []
@@ -91,9 +99,9 @@ struct Composer: View {
       Button("Something secret", systemImage: "lock") { isLocked = true }
         .disabled(!model.workspace.link.isLive)
     } label: {
-      RoundLabel("Add", "plus")
+      RoundLabel("Add", "plus", side: Size.field)
     }
-    .buttonStyle(.plain)
+    .menuIndicator(.hidden).buttonStyle(.plain).help("Add a photo or a file")
     .accessibilityIdentifier("composer.add")
   }
 
@@ -103,20 +111,22 @@ struct Composer: View {
       HStack(alignment: .bottom, spacing: Space.xs) {
         EntryView(
           text: $model.text, label: String(localized: "Ask \(botName)"),
-          maxLines: Size.fieldLines, calls: model.calls, onChange: model.edited, onSubmit: send
+          maxLines: Size.fieldLines, focus: desk?.writes, calls: model.calls,
+          onChange: model.edited, onSubmit: send, onFiles: { $0.forEach(take) }
         )
+        .disabled(desk?.isSigning == true)
         .overlay(alignment: .topLeading) {
           if model.text.isEmpty {
-            Text(exactly: "Ask \(botName)").font(Letters.message).foregroundStyle(Tint.text2)
+            Text(exactly: "Ask \(botName)").font(Letters.entry).foregroundStyle(Tint.text2)
               .allowsHitTesting(false).accessibilityHidden(true).nameLines()
           }
         }
-        .padding(.vertical, Space.ten)
+        .padding(.vertical, Compat.isPhone ? Space.ten : Space.s)
         .frame(minHeight: textSize.isAccessibilitySize ? Size.fieldLargest : Size.field)
         actions
       }
     }
-    .padding(.leading, Corner.menu)
+    .padding(.leading, Compat.isPhone ? Corner.menu : Space.card)
     .padding(.trailing, (Size.field - Size.fieldButton) / 2)
     .floating(.field)
   }
@@ -129,7 +139,7 @@ struct Composer: View {
         button(.stop, "Stop", id: "composer.stop", isReady: !model.isStopping) {
           Task { await model.stop() }
         }
-        .keyboardShortcut(".", modifiers: .command)
+        .keyboardShortcut(".", modifiers: .command).help("Stop")
       }
       // Under the lock the words go together with what is secret, by the button up there.
       if model.offersSend, !isLocked {

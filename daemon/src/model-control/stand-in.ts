@@ -101,6 +101,9 @@ const isWaiting = (s: object): s is StandIn => isStandIn(s) && s.told === false;
 /** Beside them stand notes of the runtime on orders that were turned down, which nothing here tells or changes. */
 const kept = (row: Record<string, unknown> | undefined): object[] =>
   typeof row?.['stand_ins'] === 'string' ? (JSON.parse(row['stand_ins']) as object[]) : [];
+/** Who worked in whose place, without the other notes. */
+export const standInsOf = (row: Record<string, unknown> | undefined): StandIn[] =>
+  kept(row).filter(isStandIn);
 const put = (t: Tx, runId: string, all: readonly object[]): void =>
   void t.prepare('UPDATE runs SET stand_ins = ? WHERE id = ?').run([JSON.stringify(all), runId]);
 /** Once for each reason, however many steps the run has. */

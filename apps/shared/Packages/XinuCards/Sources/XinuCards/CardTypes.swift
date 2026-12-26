@@ -41,7 +41,7 @@ extension CardModule {
   public static var opensAsPage: Bool { false }
 }
 
-/// More actions for a kind that another lane built. Never for `approval` or `grant_renewal`.
+/// More actions for a kind that another lane built. Never for a kind that is signed.
 public protocol CardPart {
   static var id: String { get }
   static var kind: CardKind { get }
@@ -53,7 +53,21 @@ public protocol CardPart {
 public protocol Surface {
   associatedtype Screen: View
   static var id: String { get }
+  /// Where the window of the Mac has it. On the phone every one is a sheet.
+  static var place: SurfacePlace { get }
   @MainActor static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> Screen
+}
+
+public enum SurfacePlace: Sendable, Equatable {
+  case sheet
+  /// In the place of the talk.
+  case middle
+  /// Beside the talk, one at a time: `width` while there is room, and never less than `least`.
+  case beside(width: CGFloat = Size.panelWide, least: CGFloat = Size.panelLeast)
+}
+
+extension Surface {
+  public static var place: SurfacePlace { .sheet }
 }
 
 @MainActor
@@ -176,10 +190,12 @@ public enum SigningRequest: Sendable {
   case decision(VerifiedApproval, ApprovalDecision)
   case renewal(CardRecord)
   case owner(OwnerBody)
+  /// The Mac whose code was scanned.
+  case device(OfferCode)
+  /// Sheets of what a bot may do alone.
+  case mandate([VerifiedOffer])
   /// Several amounts of money, each a request of its own, with one look at the face for all.
   case limits([OwnerLimit])
-  /// A permission that the owner asked for on a page, and the change with which it waits.
-  case grant(GrantBody, change: ProposalId)
   /// Prepare, verify, sign and decide.
   case draft(draftId: DraftId, rev: Int, target: SendTarget, text: String)
 }

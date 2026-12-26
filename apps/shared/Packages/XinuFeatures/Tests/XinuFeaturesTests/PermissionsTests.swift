@@ -40,6 +40,36 @@ import XinuSync
     #expect(!all.map { words($0) }.contains { $0.lines.joined().contains("acc_") })
   }
 
+  /// A term of a sheet says its numbers and all that it covers, and never an id.
+  @Test func aTermOfASheetSaysHowFarItGoes() {
+    let samples = Samples(now: Self.now)
+    func said(_ body: GrantBody) -> PermissionWords {
+      words(
+        StandingGrants.Grant(
+          id: "grt_1", notAfter: body.notAfter, body: .object(Samples.object(body)),
+          place: "me@example.com"))
+    }
+    let mail = said(samples.mailTerm)
+    #expect(
+      mail.lines[0] == "To whoever wrote to you first, from me@example.com, in Personal.")
+    let all = mail.lines.joined(separator: "\n")
+    #expect(all.contains("At most 10 a day."))
+    #expect(all.contains("The same text to at most 5 people a day."))
+    for condition in [Condition.firstContact, .invitation] {
+      #expect(all.contains(GrantWords.sentence(condition)))
+    }
+    var many = samples.mailTerm
+    for subject: Subject in [
+      .people(PeopleClass(account: "acc_1", handles: ["m@a.example"])),
+      .recipients(RecipientsSubject(account: "acc_1", handles: ["m@a.example"])),
+      .domain(DomainClass(account: "acc_1", domain: "a.example")),
+    ] {
+      many.subject = subject
+      #expect(said(many).lines[0].contains("a.example, from me@example.com"))
+      #expect(!said(many).lines.joined().contains("acc_"))
+    }
+  }
+
   /// What this device may not see, or cannot read, is still there and can still be ended.
   @Test func oneWithoutItsWordsIsShownToo() {
     let hidden = StandingGrants.Grant(

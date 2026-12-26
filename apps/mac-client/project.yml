@@ -1,0 +1,109 @@
+# Xinu Bot for the Mac: the owner's app, beside the one for the iPhone.
+name: XinuMac
+options:
+  bundleIdPrefix: dev.example.xinubot
+  deploymentTarget:
+    macOS: '27.0'
+configFiles:
+  Debug: Config/Identity.xcconfig
+  Release: Config/Identity.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    MARKETING_VERSION: 0.0.0
+    CURRENT_PROJECT_VERSION: 1
+targets:
+  XinuMac:
+    type: application
+    platform: macOS
+    # One icon for both Mac apps; the drawings are in docs/design/app-icon.
+    sources: [App, Platform, ../shared/Icon/Mac.xcassets]
+    dependencies:
+      - package: XinuPlatform
+        product: XinuPlatform
+      - package: XinuPlatform
+        product: XinuCompat
+      - package: XinuSecurity
+        product: XinuSecurity
+      - package: XinuSync
+      - package: XinuLink
+        product: XinuLink
+      - package: Look
+      - package: XinuCards
+        product: XinuCards
+      - package: XinuFeatures
+        product: XinuFeatures
+      # Everything in it is inside `#if DEBUG`, so a release build links an empty module.
+      - package: XinuFeatures
+        product: XinuDemo
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_CLIENT_ID)
+        PRODUCT_NAME: Xinu Bot
+        PRODUCT_MODULE_NAME: XinuMac
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: To reach the Mac with Xinu Host directly when it is in the same network. Without this it works through a relay.
+        ENABLE_HARDENED_RUNTIME: YES
+    info:
+      path: Config/XinuMac-Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.example.xinubot
+            CFBundleURLSchemes: [xinubot]
+        # Where the page "Update" finds the newest Mac app.
+        XinuRepository: $(XINU_REPOSITORY)
+        # By these the app knows Xinu Host on the same Mac.
+        XinuTeam: $(XINU_TEAM)
+        XinuOfferService: $(XINU_OFFER_SERVICE)
+    # These and no others (L35, "Interfaces"): no camera, no microphone, no files that the owner did not choose.
+    entitlements:
+      path: Config/XinuMac.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        # For the answer of a sign-in in the browser, which comes to 127.0.0.1.
+        com.apple.security.network.server: true
+        com.apple.security.files.user-selected.read-write: true
+        com.apple.security.application-groups: [$(XINU_GROUP)]
+        keychain-access-groups: [$(XINU_TEAM).$(XINU_CLIENT_ID)]
+  XinuMacTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests]
+    dependencies: [target: XinuMac]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.example.xinubot.mac.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Xinu Bot.app/Contents/MacOS/Xinu Bot
+        BUNDLE_LOADER: $(TEST_HOST)
+packages:
+  XinuPlatform:
+    path: ../shared/Packages/XinuPlatform
+  XinuSecurity:
+    path: ../shared/Packages/XinuSecurity
+  XinuSync:
+    path: ../shared/Packages/XinuSync
+  XinuLink:
+    path: ../shared/Packages/XinuLink
+  Look:
+    path: ../shared/Packages/Look
+  XinuCards:
+    path: ../shared/Packages/XinuCards
+  XinuFeatures:
+    path: ../shared/Packages/XinuFeatures
+schemes:
+  XinuMac:
+    build:
+      targets:
+        XinuMac: all
+        XinuMacTests: [test]
+    test:
+      targets: [XinuMacTests]

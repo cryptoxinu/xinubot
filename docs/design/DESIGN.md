@@ -427,8 +427,8 @@ What follows says how those two look.
 
 ### iPhone
 
-- **Home is the roster.** No tab bar. "You" (top left) opens a sheet of eight cards: Needs you, Vault, Routines,
-  Ideas, Models, Connections, This Mac, This phone.
+- **Home is the roster.** No tab bar. "You" (top left) opens a sheet of cards: Needs you, Without asking, Vault,
+  Routines, Ideas, Models, Connections, This Mac, This phone.
 - **Where the rest lives:** people and voices in "Memory" (a bot's page, or "…" in the chat); standing rules and what
   bots may do in a bot's page under "May use", and for items in "Vault"; tasks and automations in "Routines"; trackers
   on the bot that keeps them and in search; the log of what was done, and health, in "This Mac"; usage in "Models". A
@@ -468,8 +468,15 @@ What follows says how those two look.
 - **List and item** (Vault, What a bot can do): a list of 372 and the item on a `side` panel with padding 34 and 40.
 - **The signed sheet:** 560 wide, radius 28, `raised`, `pop` shadow, 16 above the window's lower edge in the chat's
   column, with the `scrim` over the whole window. It never covers the message it belongs to.
-- Pointer targets at least 24 by 24. Hover puts `fillSoft` under a row. The system's focus ring. Escape answers "Not
-  now". Return does not sign.
+- Pointer targets at least 24 by 24. Hover puts `fillSoft` under a row. The system's focus ring. Escape puts the
+  signed sheet away without an answer, as a swipe does on the phone: "Not now" is final, and a key pressed by mistake
+  refuses nothing. Return does not sign.
+- **Text size:** macOS gives apps no text size, so "View" has "Bigger" (Command +), "Smaller" (Command -) and "Usual
+  Size" (Command 0), in eight steps from 0.9 to 2, kept on each Mac. Letters, rows, cards, tables and panels grow by
+  that one factor, and the window then lays itself out as a smaller one does.
+- **Too narrow for two:** large letters in a small window leave room for one thing. The panel then lies over the talk
+  until it is closed, a list shows its picked item in its own place with "Back", and the sums of a comparison stand
+  under each other. Nothing is ever cut off at the edge of the window.
 
 ## 11. Signed decisions
 
@@ -485,6 +492,9 @@ These rules keep what a bot sends apart from what the app asks. They come before
    nowhere else in the app, and no avatar colour is near it.
 5. **The question names the act** ("Pay 18.40 EUR?"), and under it **the place** in `lead` semibold: the domain
    without "https://". Then what, with what, and who asked.
+   For a purchase the signed target carries the sum as `total` ("18.40 EUR": one number, a space, the currency) and
+   the card as `card`. The checkout (L83) gives both, read by code from the shop's last page, never by the bot. Without
+   a plain sum the question is "Pay at this shop?" and the pill "Pay once".
 6. **One black pill** with the Face ID or Touch ID glyph, and on it the act: "Pay 18.40 EUR", "Sign in once", "Send
    mail". Under it "Not now" as a grey word. Nothing is signed without the system's own Face ID or Touch ID prompt.
 7. **"Always" is a line, then a step.** The line says what it would cover: "Always at shop.example, up to 100 EUR". It
@@ -515,6 +525,7 @@ These rules keep what a bot sends apart from what the app asks. They come before
 ## 13. Access
 
 - **Text size:** every text is a text style; every layout in section 9 has its form for the largest sizes.
+  The Mac has a size of its own (section 10).
 - **VoiceOver:** a row is one element with name, state, line and time. The header pill is a button "Mara, open its
   page". A card reads its question first and its actions as actions. The signed sheet starts with "Xinu Bot asks:"
   and reads the act, the place and the facts before the pill. A comparison row reads option, total, what comes on

@@ -2,7 +2,7 @@ import { spokenPlainly } from '../route/spoken.ts';
 import { LIMITS } from '../schema/check.ts';
 import type { RuleCheck, Span, TaskJson, TaskRule, TaskSource } from '../schema/types.ts';
 import { XinuError } from '../../errors.ts';
-import { apartFromBounds, besideCheck, boundIn, unclearIn } from './checks.ts';
+import { apartFromBounds, besideCheck, besideNumbers, boundIn, unclearIn } from './checks.ts';
 import { isNamed, sitesSaid, wordsAt } from './evidence.ts';
 import { namesIn } from './draft.ts';
 import { idFor } from './names.ts';
@@ -134,7 +134,9 @@ function withoutSources(task: TaskJson, going: readonly TaskSource[]): TaskJson 
         return meant(s.text).size > 3 ? [{ n: s.n, text: s.text, from: s.from }] : [];
       }),
     ),
-    rules: task.rules.filter((r) => r.check?.kind !== 'never_site' || !origins.has(r.check.origin)),
+    rules: task.rules.filter(
+      (r) => (r.check?.kind !== 'never_site' && r.check?.kind !== 'ask_site') || !origins.has(r.check.origin),
+    ),
   };
 }
 const numbered = (steps: TaskJson['steps']): TaskJson['steps'] => steps.map((s, i) => ({ ...s, n: i + 1 }));
@@ -208,6 +210,9 @@ function isReadingOf(now: RuleCheck | undefined, old: TaskRule, sources: readonl
 /** Whether a rule that is there and a newer one are of the same thing, so that the newer one can take its place. */
 export function isSameThing(old: TaskRule, now: TaskRule): boolean {
   if (letters(old.words) === letters(now.words)) return true;
+  // "At most 150 dollars per night" after "at most 200 dollars per night", which no check holds.
+  const rest = besideNumbers(old);
+  if (rest !== null && rest === besideNumbers(now)) return true;
   return isSameCheck(old.check, now.check) && !saysMore(old, now);
 }
 function isSameCheck(x: RuleCheck | undefined, y: RuleCheck | undefined): boolean {

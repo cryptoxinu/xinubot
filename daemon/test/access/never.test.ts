@@ -29,7 +29,7 @@ test('manifest.never_real: a new bot is made by the owner alone', async (t) => {
   for (const mode of ['ask', 'run_everything']) {
     const w = await b.atWork({ mode });
     const { decision } = await b.create(w, ADA, null);
-    assert.deepEqual([decision.answer, decision.floor, decision.choices], ['ask', true, ['once', 'deny']]);
+    assert.deepEqual([decision.answer, decision.floor, decision.choices], ['ask', false, ['once', 'deny']]);
     await w.end();
   }
   assert.equal(

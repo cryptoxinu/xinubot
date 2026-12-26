@@ -1,4 +1,58 @@
-import { ROOT } from './src/lib.ts';
-import { runStub } from './src/mac-client-guard.ts';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { ROOT, isMain, report, type Finding } from './src/lib.ts';
 
-runStub('check:seams', process.argv[2] ?? ROOT);
+/** The one folder that may tell the platforms apart. */
+const COMPAT = 'apps/shared/Packages/XinuPlatform/Sources/Compat/';
+
+/** The way back of a sign-in: one request on 127.0.0.1, open only while the owner signs in (SEC-164). */
+const LOOPBACK = 'apps/shared/Packages/XinuFeatures/Sources/Connections/Loopback.swift';
+
+/** The files of the shared packages that ship; tests may ask where they run. */
+const SHIPPED = /^apps\/shared\/Packages\/[^/]+\/(?!Tests\/|\.build\/).*\.swift$/;
+
+const RULES: readonly {
+  rule: string;
+  pattern: RegExp;
+  isAllowed?: (file: string, text: string) => boolean;
+}[] = [
+  {
+    rule: 'platform',
+    pattern: /^\s*#(?:else)?if\b.*\b(?:os|canImport|targetEnvironment)\s*\(/,
+    isAllowed: (file) => file.startsWith(COMPAT),
+  },
+  {
+    rule: 'platform',
+    pattern: /^\s*(?:@\w+\s+|public\s+|internal\s+)*import\s+(?:\w+\s+)?(?:UIKit|AppKit)\b/,
+    isAllowed: (file) => file.startsWith(COMPAT),
+  },
+  // Nothing else in an app of the owner waits for a connection.
+  {
+    rule: 'listener',
+    pattern: /\b(?:NWListener|NetworkListener|ServerSocket|CFSocketCreate)\b/,
+    isAllowed: (file, text) => file === LOOPBACK && text.includes('.hostPort(host: .ipv4(.loopback)'),
+  },
+];
+
+/** Every line of a shared package that names a platform outside the seam, or opens a port. */
+export function checkSeams(root: string): Finding[] {
+  const packages = join(root, 'apps', 'shared', 'Packages');
+  if (!existsSync(packages)) return [];
+  const findings: Finding[] = [];
+  for (const entry of readdirSync(packages, { recursive: true, withFileTypes: true })) {
+    const path = join(entry.parentPath, entry.name);
+    const file = relative(root, path);
+    if (!entry.isFile() || !SHIPPED.test(file)) continue;
+    const whole = readFileSync(path, 'utf8');
+    whole.split('\n').forEach((text, index) => {
+      if (/^\s*\/\//.test(text)) return;
+      for (const { rule, pattern, isAllowed } of RULES) {
+        if (pattern.test(text) && isAllowed?.(file, whole) !== true)
+          findings.push({ rule, file, line: index + 1 });
+      }
+    });
+  }
+  return findings;
+}
+
+if (isMain(import.meta.url)) report('check:seams', checkSeams(process.argv[2] ?? ROOT));

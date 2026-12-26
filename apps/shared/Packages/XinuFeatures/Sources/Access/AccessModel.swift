@@ -135,27 +135,35 @@ public final class AccessModel {
 
   /// The newer signature takes the place of the one before.
   func change(_ folder: Rules.Folder, mayWrite: Bool) async throws -> SigningRequest? {
-    try await OwnerAsk.share(
-      [
-        "kind": .string("folder"), "path": .string(folder.path), "label": .string(folder.label),
-        "access": .string(mayWrite ? "write" : "read"), "space": .string(folder.space),
-      ], workspace
-    ).request
+    try await .owner(
+      OwnerAsk.folder(
+        [
+          "kind": .string("folder"), "path": .string(folder.path), "label": .string(folder.label),
+          "access": .string(mayWrite ? "write" : "read"), "space": .string(folder.space),
+        ], workspace
+      ).body)
   }
 
-  /// `folder`: the one that has taken the place of its own.
+  /// A permission is a term of a sheet. The old one comes off, and the new one covers exactly what was asked for here, so
+  /// that it can also be less. Its numbers are not named, for the Mac knows them as they are now. What else is on the
+  /// sheet stays. `folder`: the one that has taken the place of its own, and there the Mac knows no numbers yet.
   func change(
     _ grant: GrantBody, tainted: Bool? = nil, disclosure: Bool? = nil, folder: FolderId? = nil
   ) async throws -> SigningRequest? {
-    let subject = folder.map { Subject.folder(FolderSubject(folderId: $0)) } ?? grant.subject
-    var item: JSONObject = [
-      "kind": .string("grant"), "tool": .string(grant.tool), "operation": .string(grant.operation),
-      "subject": try workspace.json(subject), "bot": .string(grant.bot),
-      "space": .string(grant.space), "coversTainted": .bool(tainted ?? grant.coversTainted),
-      "coversDisclosure": .bool(disclosure ?? grant.coversDisclosure),
-    ]
-    if let source = grant.codeSource { item["codeSource"] = .string(source) }
-    return try await OwnerAsk.share(item, workspace).request
+    let isNew = folder != nil
+    let term = TermDraft(
+      tool: grant.tool, operation: grant.operation,
+      subject: folder.map { .folder(FolderSubject(folderId: $0)) } ?? grant.subject,
+      covers: grant.covers, perDay: isNew ? grant.perDay : nil,
+      sameText: isNew ? grant.sameText : nil, errand: grant.errand,
+      coversTainted: tainted ?? grant.coversTainted,
+      coversDisclosure: disclosure ?? grant.coversDisclosure, codeSource: grant.codeSource)
+    // One from before there were sheets goes on the list of what is allowed from now on.
+    let isTerm = grant.mandateId != nil
+    let draft = MandateDraft(
+      mandateId: grant.mandateId, bot: grant.bot, space: grant.space,
+      everyday: isTerm ? nil : true, add: [term], remove: isTerm ? [grant.grantId] : nil)
+    return .mandate([try await workspace.draw(draft)])
   }
 
   /// Both hold at once and need no face.

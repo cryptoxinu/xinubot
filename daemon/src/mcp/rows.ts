@@ -38,6 +38,8 @@ export interface ServerConfig {
   entry?: Known;
   /** The files of the copy are not those that were signed. It never starts again. */
   spoiled?: true;
+  /** How many times in a row the weekly look at this service of our own list found nobody there (L36 rule 39). */
+  failedProbes?: number;
   /** It is being asked for the first time. Whoever finds this at a start knows that the last one ended in it. */
   connecting?: true;
   /** Of which change of its tools the owner has been told. */

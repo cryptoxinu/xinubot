@@ -152,13 +152,20 @@ function wordsOf(a: Annotation, texts: readonly Printed[], fields: readonly Anno
         ]),
   ];
 }
-/** The words beside each field of a page, by its name, so that whoever reads of a filled field sees which one it is. */
+/** By which the words beside one of several places of a choice are found. */
+export const choiceIn = (name: string, choice: string): string => `${name}\0${choice}`;
+/**
+ * The words beside each field of a page, by its name, so that whoever reads of a filled field sees which one it is. A
+ * choice has words of its own at each of its places, so they are found by `choiceIn`.
+ */
 export function besideFields(items: readonly Any[], annotations: readonly Annotation[]): [string, string][] {
   const texts = printed(items);
   const fields = shownFields(annotations);
   return fields.flatMap((a) => {
     const words = a.fieldName == null ? [] : wordsOf(a, texts, fields);
-    return words.length === 0 ? [] : [[a.fieldName ?? '', words.join('; ')] as [string, string]];
+    const name = a.fieldName ?? '';
+    const key = a.radioButton === true ? choiceIn(name, String(a.buttonValue)) : name;
+    return words.length === 0 ? [] : [[key, words.join('; ')] as [string, string]];
   });
 }
 /** The end of a line, which stands next to the field. */

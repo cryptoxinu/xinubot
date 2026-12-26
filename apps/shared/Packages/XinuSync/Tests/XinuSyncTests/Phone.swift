@@ -143,6 +143,10 @@ struct EndingKeys: KeyVault {
     try end.step("device key stays")
     try inner.carry(from: from, to: to)
   }
+  func give(_ from: KeyRef, to: KeyRef) throws {
+    try end.step("keys get their name")
+    try inner.give(from, to: to)
+  }
   func signers(_ ref: KeyRef) throws -> (
     device: any DeviceSigner, approval: (any ApprovalSigner)?
   ) { try inner.signers(ref) }

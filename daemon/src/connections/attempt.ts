@@ -38,6 +38,8 @@ export interface By {
 }
 /** A sign-in under way. It lives in memory beside the row and is stored nowhere (rule 48). */
 export interface Attempt {
+  /** Which try of its row it is. */
+  n: number;
   by: By;
   rootId: string;
   /** The account as it was at the start, for giving back what a sign-in brought when the row is gone. */
@@ -80,10 +82,19 @@ export interface Passed {
   open: string[];
 }
 
+/** The newest try of a row. `waits`: what comes once it is over. */
+interface Newest {
+  n: number;
+  isOver: boolean;
+  waits: (() => void)[];
+}
+
 /** The sign-ins under way, at most one for each connection, and what the apps show of them (rules 5, 26 to 28 and 47). */
 export class Attempts {
   readonly #p: Parts;
   readonly #attempts = new Map<string, Attempt>();
+  /** Also of one that was taken out of the list and goes on, so that an older one never comes in its place (rule 5). */
+  readonly #newest = new Map<string, Newest>();
   /** Who ended the last sign-in of a row, for the device that comes later. */
   readonly #finished = new Map<string, { deviceId: string; until: number }>();
   /** Registrations of other accounts that a service did not take for this one. */
@@ -136,12 +147,15 @@ export class Attempts {
   /** A sign-in that begins ends the one before, whichever device had begun it. */
   begin(
     rootId: string,
-    o: Omit<Attempt, 'rootId' | 'until' | 'ends' | 'timer' | 'choice' | 'start'>,
+    o: Omit<Attempt, 'n' | 'rootId' | 'until' | 'ends' | 'timer' | 'choice' | 'start'>,
   ): Attempt {
+    const last = this.#newest.get(rootId);
+    const n = (last?.n ?? 0) + 1;
+    this.#newest.set(rootId, { n, isOver: false, waits: last?.waits ?? [] });
     this.end(rootId);
     const { clock } = this.#p;
     const attempt: Attempt = {
-      ...{ ...o, rootId, choice: null, start: null },
+      ...{ ...o, n, rootId, choice: null, start: null },
       ...{ until: clock.elapsed() + ATTEMPT_MS, ends: clock.now() + ATTEMPT_MS },
       timer: clock.setTimer(ATTEMPT_MS, () => {
         if (this.#attempts.get(rootId) !== attempt) return;
@@ -159,6 +173,29 @@ export class Attempts {
     a.timer.cancel();
     this.#attempts.delete(rootId);
     if (a.choice !== null) void this.giveBack(a.root, a.choice);
+    // One in its exchange goes on, and says itself when it is over.
+    if (a.phase !== 'exchange') this.over(a);
+  }
+  /** Whatever came of it. Nothing happens when a newer one is under way, or when it waits for the owner to choose. */
+  over(attempt: Attempt): void {
+    const newest = this.#newest.get(attempt.rootId);
+    if (newest?.n !== attempt.n || this.#attempts.get(attempt.rootId) === attempt) return;
+    newest.isOver = true;
+    for (const go of newest.waits.splice(0)) go();
+  }
+  /** A second start ends the first, however far that one has come (rule 5). */
+  mustBeNewest({ rootId, n }: Attempt): void {
+    if ((this.#newest.get(rootId)?.n ?? n) !== n) throw new XinuError('conflict', 'this sign-in is over');
+  }
+  /**
+   * What a try brought that came to nothing. Many services end every access of a person at once, and with it what a
+   * newer try is about to get. So it waits for the end of that one, when it is known who holds what.
+   */
+  async cameToNothing(attempt: Attempt, x: Parameters<Attempts['giveBack']>[1]): Promise<void> {
+    const newest = this.#newest.get(attempt.rootId);
+    if (newest === undefined || newest.n === attempt.n || newest.isOver)
+      return this.giveBack(attempt.root, x);
+    newest.waits.push(() => void this.giveBack(attempt.root, x));
   }
   /** This one is over. Another may have begun after it, and that one goes on. */
   drop(attempt: Attempt): void {
@@ -210,6 +247,7 @@ export class Attempts {
 
   /** Keeps the new access in memory until the owner has chosen (rule 47). */
   ask(attempt: Attempt, x: Passed, claim: Claim): SignInAnswer {
+    this.mustBeNewest(attempt);
     const { clock } = this.#p;
     attempt.phase = 'choice';
     attempt.until = clock.elapsed() + ATTEMPT_MS;

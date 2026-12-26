@@ -158,7 +158,8 @@ function build(h: Host, { dir, free = freeAt, version }: BotsOptions) {
   home.addCheck('spaces/*/providers.yaml', readBy(readProviders));
   h.extend('devices', (d) => {
     d.onRevoked((t) => stopRuns(t));
-    d.onDisowned((t, gone) => takeBackBots(t, { clock, log, roster, ends, proposals: queue }, gone));
+    const holds = () => h.port('holds');
+    d.onDisowned((t, gone) => takeBackBots(t, { log, roster, ends, proposals: queue, holds }, gone));
   });
   home.onChange((t, { proposalId }, { commit, paths }) => {
     const again = (x: Tx, file: HomeFile): void => outside.askAgain(x, file);
@@ -171,8 +172,15 @@ function build(h: Host, { dir, free = freeAt, version }: BotsOptions) {
     }
   });
   rights.register();
-  for (const kind of ['soul', 'memory_file', 'home_edit', 'skill', 'automation'] as const)
+  for (const kind of ['soul', 'memory_file', 'home_edit', 'skill'] as const)
     queue.addApplier(applierOfFiles(kind, { home: repo, edits }));
+  const files = applierOfFiles('automation', { home: repo, edits });
+  queue.addApplier({
+    kind: 'automation',
+    // A version with its sheet is the scheduler's. Any other brings a file, which stays switched off.
+    apply: (t, p, accepted) =>
+      h.optional('automationApplier')?.accept(t, p, accepted) ?? files.apply(t, p, accepted),
+  });
   for (const kind of ['bot', 'recipe'] as const) queue.addApplier(applierOfBots(kind, makers));
   imports.register(recipeImporter({ ...makers, store, blobs, repo: home, proposals }));
   h.extend('toolRegistry', (r) =>

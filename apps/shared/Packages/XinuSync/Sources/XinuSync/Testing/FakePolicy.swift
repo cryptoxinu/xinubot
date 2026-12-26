@@ -27,6 +27,7 @@
       let expiresAt: Millis
       let choices: [ApprovalDecision]
       let grant: GrantBody?
+      var selection: MandateOffer?
       let covers: [GrantSwitch]
       let earlier: [String]
 
@@ -34,6 +35,7 @@
         (runId, digest, epoch) = (run, sha256Hex(card.digestInput), card.epoch)
         (policyVersion, expiresAt, choices) = (card.policyVersion, card.expiresAt, card.choices)
         (grant, covers, earlier) = (card.grant, card.covers, card.earlier.map(\.id))
+        selection = card.selection
       }
 
       init(_ answer: PrepareAnswer) {
@@ -62,8 +64,8 @@
     mutating func decide(
       _ action: ActionId, _ offer: Offer, _ request: DecisionRequest, by device: DeviceId,
       epoch: Int, at now: Millis, isActive: (RunId) -> Bool
-    ) throws {
-      guard request.decision != .deny else { return }
+    ) throws -> MandateBody? {
+      guard request.decision != .deny else { return nil }
       if request.decision == .task, offer.runId.map(isActive) != true {
         throw Refusal(.conflict, "the task has ended")
       }
@@ -83,14 +85,23 @@
       else { throw Refusal(.approvalMismatch, "not what was offered") }
       try use(body.nonce)
 
-      guard request.decision == .task || request.decision == .always else {
-        guard request.grant == nil else { throw Refusal(.approvalMismatch, "makes no grant") }
-        return
+      if request.decision == .always {
+        guard request.grant == nil, let sheet = request.selection, let offered = offer.selection,
+          sheet.sheet.keyId == authority.keyId
+        else { throw Refusal(.approvalMismatch, "the sheet is missing") }
+        return try take(sheet, as: offered, by: device, epoch: epoch, at: now)
+      }
+      guard request.decision == .task else {
+        guard request.grant == nil, request.selection == nil else {
+          throw Refusal(.approvalMismatch, "makes no grant")
+        }
+        return nil
       }
       guard let signed = request.grant, var minted = offer.grant, signed.keyId == authority.keyId
       else { throw Refusal(.approvalMismatch, "the grant is missing") }
-      if request.decision == .task { (minted.scope, minted.runId) = (.task, offer.runId) }
+      (minted.scope, minted.runId) = (.task, offer.runId)
       try take(signed, as: minted, covers: offer.covers, by: device, at: now)
+      return nil
     }
 
     /// The signed grant is the minted one, or narrower.

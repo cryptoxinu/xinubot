@@ -8,11 +8,13 @@ import XinuProtocol
 
 /// Takes the offer of the chat app on this Mac: one service in the application group, and no other way (rule 13).
 ///
-/// A message is a dictionary with `offer`, the JSON of a `PairingOffer`, and `secret`, its 32 bytes. The answer holds
-/// `hostTag`, or `refused`. macOS drops a peer of another team or identifier before a message arrives; the place of the
-/// app is read from the audit token of the message itself.
+/// A message is a dictionary with `offer`, the JSON of a `PairingOffer`, and `secret`, its 32 bytes. While its window is
+/// open the app hears `opened`, the JSON of a `PairingOpened`, and sends `answer`, the JSON of a `SignedPairing`. The
+/// reply holds `status`, the JSON of a `PairStatus`, or `refused`. macOS drops a peer of another team or identifier
+/// before a message arrives; the place of the app is read from the audit token of the message itself.
 final class OfferService: Sendable {
-  typealias Take = @Sendable (PairingOffer, Data) async -> OfferAnswer
+  typealias Tell = @Sendable (PairingOpened) -> Void
+  typealias Take = @Sendable (PairingOffer, Data, @escaping Tell) async -> OfferAnswer
   static let largest = 16 * 1024
 
   private let queue = DispatchQueue(label: "xinu.offer")
@@ -21,14 +23,17 @@ final class OfferService: Sendable {
   private let requirement: String
   private let client: String
   private let take: Take
+  private let answered: @Sendable (SignedPairing) async -> Void
 
   /// `client` is where the chat app has to lie. `service` nil makes a listener without a name, which only a test can reach.
   init?(
-    service: String?, peer requirement: String?, client: String, take: @escaping Take
+    service: String?, peer requirement: String?, client: String, take: @escaping Take,
+    answered: @escaping @Sendable (SignedPairing) async -> Void
   ) {
     guard let requirement else { return nil }
     self.requirement = requirement
     self.take = take
+    self.answered = answered
     self.client = client
     if let service {
       listener = xpc_connection_create_mach_service(
@@ -57,13 +62,18 @@ final class OfferService: Sendable {
         return asking.withLock { for one in $0.values { one.cancel() } }
       }
       let message = Message(event)
-      guard programPath(of: event) == client, let (offer, secret) = Self.read(event) else {
-        return message.answer(.refused)
+      let isOurs = programPath(of: event) == client
+      // Its digits are answered only by whoever has an offer open here.
+      if isOurs, let answer: SignedPairing = Self.value(event, "answer") {
+        guard asking.withLock({ !$0.isEmpty }) else { return }
+        Task { [answered] in await answered(answer) }
+        return
       }
+      guard isOurs, let (offer, secret) = Self.read(event) else { return message.answer(.refused) }
       let id = UUID()
       asking.withLock {
         $0[id] = Task { [take] in
-          message.answer(await take(offer, secret))
+          message.answer(await take(offer, secret, message.tell))
           asking.withLock { _ = $0.removeValue(forKey: id) }
         }
       }
@@ -72,10 +82,13 @@ final class OfferService: Sendable {
   }
 
   private static func read(_ event: xpc_object_t) -> (PairingOffer, Data)? {
-    guard let text = data(event, "offer"), let secret = data(event, "secret"),
-      let offer = try? JSONDecoder().decode(PairingOffer.self, from: text)
+    guard let secret = data(event, "secret"), let offer: PairingOffer = value(event, "offer")
     else { return nil }
     return (offer, secret)
+  }
+
+  private static func value<T: Decodable>(_ event: xpc_object_t, _ key: String) -> T? {
+    data(event, key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
   }
 
   private static func data(_ event: xpc_object_t, _ key: String) -> Data? {
@@ -94,13 +107,27 @@ final class OfferService: Sendable {
       reply = xpc_dictionary_create_reply(event)
       peer = xpc_dictionary_get_remote_connection(event)
     }
+    /// Before the answer, and beside it.
+    func tell(_ opened: PairingOpened) {
+      guard let peer, let text = try? JSONEncoder().encode(opened) else { return }
+      let news = xpc_dictionary_create_empty()
+      Self.put(text, "opened", in: news)
+      xpc_connection_send_message(peer, news)
+    }
     func answer(_ answer: OfferAnswer) {
       guard let reply, let peer else { return }
-      switch answer {
-      case .confirmed(let tag): xpc_dictionary_set_string(reply, "hostTag", tag)
-      case .refused: xpc_dictionary_set_bool(reply, "refused", true)
+      if case .confirmed(let status) = answer, let text = try? JSONEncoder().encode(status) {
+        Self.put(text, "status", in: reply)
+      } else {
+        xpc_dictionary_set_bool(reply, "refused", true)
       }
       xpc_connection_send_message(peer, reply)
+    }
+    private static func put(_ text: Data, _ key: String, in message: xpc_object_t) {
+      text.withUnsafeBytes { bytes in
+        guard let start = bytes.baseAddress else { return }
+        xpc_dictionary_set_data(message, key, start, bytes.count)
+      }
     }
   }
 }

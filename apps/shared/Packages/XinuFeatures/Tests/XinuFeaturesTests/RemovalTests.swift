@@ -12,7 +12,7 @@ import XinuSync
 /// A device that the owner removes, and what it leaves at work (R-578).
 @MainActor @Suite("removal.app") struct RemovalTests {
   private nonisolated static let old = "dev_old"
-  private static let work = [
+  private nonisolated static let work = [
     DeviceWork(bot: "poppy", threadId: "thr_1", title: "Dinner for the club on Friday"),
     DeviceWork(bot: "ledger"),
   ]

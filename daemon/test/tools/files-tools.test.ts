@@ -410,7 +410,9 @@ test('trash: many files are a signature each time, and what the Trash refuses is
   await x.answer(w, few, 'always');
   assert.equal(existsSync(join(folder, 'one.txt')), false);
   const many = await x.call(w, 'files_write', { op: 'trash', paths: [join(folder, 'old')] });
-  assert.equal(x.p.card(x.actionOf(many).id).body.floor, true, 'the grant does not cover it');
+  // The term for this folder names no such reason. The card offers the one that does.
+  const { floor, choices } = x.p.card(x.actionOf(many).id).body;
+  assert.deepEqual([floor, choices], [false, ['once', 'always', 'deny']], 'the term does not cover it');
   assert.deepEqual(readdirSync(join(folder, 'old')).length, 25);
   x.p.decide(x.actionOf(many).id, 'deny');
   await rest();

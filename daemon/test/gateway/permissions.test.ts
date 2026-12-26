@@ -29,7 +29,11 @@ const CLI: RouteId[] = [
     'POST /devices/{id}/stop',
     'POST /devices/{id}/drop-approval',
   ] as const),
-  'POST /policy/pending/{id}/decline',
+  ...([
+    'POST /policy/pending/{id}/decline',
+    'POST /mandates/{id}/shrink',
+    'POST /mandates/{id}/stop',
+  ] as const),
   ...(['POST /blobs', 'WS /stream', 'POST /sync/ledger'] as const),
   ...(['POST /backup/run', 'POST /backup/test'] as const),
 ];
@@ -103,7 +107,7 @@ const TESTED: readonly RouteId[] = [
 test('approval_key.k_routes: every route marked K asks for the right signature', async (t) => {
   const done: string[] = [];
   const own = ALL.filter(
-    ({ route }) => route.approvalKey?.some((k) => k !== 'approval' && k !== 'grant') === true,
+    ({ route }) => route.approvalKey?.some((k) => !['approval', 'grant', 'mandate'].includes(k)) === true,
   );
   const { g, phone, add } = await paired(t, {
     wire: () => {

@@ -129,6 +129,8 @@ async function fieldsOf(doc: Doc, base: DocResult, o: ReadArgs): Promise<DocResu
   const [from, to] = o.n === undefined ? [0, doc.count] : [o.n - 1, o.n];
   const found = await pieces(doc, base, { ...o, from, to, unit: form });
   if (found.text !== '' || found.nextOffset !== undefined) return found;
+  // A search that finds nothing, and the end of a long form, say nothing of whether there are fields.
+  if (o.query !== undefined || o.offset !== undefined) return found;
   return { ...found, notes: [...(found.notes ?? []), 'There are no fields to fill here.'] };
 }
 

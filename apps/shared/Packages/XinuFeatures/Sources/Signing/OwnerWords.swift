@@ -27,13 +27,14 @@ enum OwnerWords {
         ? "Let your bots read and change this folder" : "Let your bots read this folder"
     case .resolve(let resolve):
       resolve.outcome == .confirmed ? "Say that this happened" : "Say that this did not happen"
-    case .device: "Add a device"
+    case .device(let device): "Let “\(device.name)” use Xinu Bot"
     case .release(let release): "Install version \(release.version) on your Mac"
     case .rollback(let rollback): "Go back to version \(rollback.version)"
     case .vaultSetup: "Set up your vault"
     case .vaultChoice: "Choose what bots may use"
     case .vaultDevice: "Let a device open your vault"
     case .vaultRekey: "Change the key of your vault"
+    case .mandate(let sheet): "Let \(sheet.bot) work without asking"
     }
   }
 
@@ -53,13 +54,14 @@ enum OwnerWords {
     case .linkRelay(let relay): relay.url == nil ? "Stop using it" : "Use this relay"
     case .folder: "Give access"
     case .resolve(let resolve): resolve.outcome == .confirmed ? "It happened" : "It did not happen"
-    case .device: "Add device"
+    case .device: "Let it in"
     case .release: "Install"
     case .rollback: "Go back"
     case .vaultSetup: "Set up"
     case .vaultChoice: "Allow"
     case .vaultDevice: "Let it open"
     case .vaultRekey: "Change the key"
+    case .mandate: "Let it do this"
     }
   }
 
@@ -119,6 +121,7 @@ enum OwnerWords {
         ]
       case .release(let release):
         [("Version", release.version), ("Commit", release.commit), ("Its digest", release.digest)]
+      case .mandate(let sheet): [("What it is for", sheet.purpose)]
       case .rollback(let rollback): [("Version", rollback.version)]
       case .vaultSetup: []
       case .vaultChoice(let choice):
@@ -145,6 +148,11 @@ enum OwnerWords {
       } else {
         "Your data stays as it is. Your bots stop for a few minutes."
       }
+    case .device(let device):
+      "It will read all your talks and write to your bots as you. Go on only if this is your own Mac and its code is in front of you now."
+        + (device.hostInstalled
+          ? " Xinu Host runs on that Mac too, so it approves nothing. Your other devices keep doing that."
+          : "")
     default: nil
     }
   }

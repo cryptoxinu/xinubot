@@ -1,4 +1,5 @@
 import SwiftUI
+import XinuCompat
 
 /// Side by side, and one below the other at the largest text sizes, where two columns would break every word.
 public struct Abreast<Content: View>: View {
@@ -76,8 +77,10 @@ public struct GroupLabel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
       if let note { Text(verbatim: note).font(Letters.small).foregroundStyle(Tint.text2) }
     }
+    .lines(.page)
     .foregroundStyle(Tint.ink)
-    .padding(.horizontal, Space.page).padding(.top, Corner.menu).padding(.bottom, Space.xs)
+    .padding(.horizontal, Space.page)
+    .padding(.top, Compat.isPhone ? Corner.menu : Space.card).padding(.bottom, Space.xs)
   }
 }
 
@@ -117,8 +120,8 @@ public struct FactRow<Value: View>: View {
         .frame(width: textSize.isAccessibilitySize ? nil : width, alignment: .leading)
       value.foregroundStyle(Tint.ink).frame(maxWidth: .infinity, alignment: .leading)
     }
-    .font(Letters.second)
-    .padding(.vertical, Corner.tile)
+    .font(Letters.act)
+    .padding(.vertical, Compat.isPhone ? Corner.tile : Space.ten)
     .accessibilityElement(children: .combine)
   }
 }
@@ -193,10 +196,18 @@ public struct TileRow: View {
   }
 }
 
+/// Takes half a point, and is drawn as thick as one pixel at least: on a plain screen half a pixel is a whole one or none,
+/// and every second line of a list would be gone.
 public struct Hairline: View {
+  @Environment(\.displayScale) private var displayScale
+
   public init() {}
   public var body: some View {
-    Rectangle().fill(Tint.hairline).frame(height: Size.line).accessibilityHidden(true)
+    Color.clear.frame(height: Size.line)
+      .overlay(alignment: .top) {
+        Rectangle().fill(Tint.hairline).frame(height: max(Size.line, 1 / max(displayScale, 1)))
+      }
+      .accessibilityHidden(true)
   }
 }
 
@@ -326,7 +337,7 @@ public struct PlaceRow<End: View>: View {
     .accessibilityElement(children: .combine)
   }
 
-  private static var height: CGFloat { Size.pillLarge }
+  private static var height: CGFloat { Compat.isPhone ? 52 : 44 }
 }
 
 /// One offer beside others: what it is and where it was seen, and what it costs with what comes on top.

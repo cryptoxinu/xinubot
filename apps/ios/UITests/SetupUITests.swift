@@ -154,6 +154,22 @@ final class SetupUITests: DemoCase {
     isGone("device.other")
   }
 
+  /// A Mac shows its code, this phone reads it, and the owner signs for that Mac (L35, rule 3).
+  func testAMacIsLetIn() {
+    start("talks")
+    tap("roster.you")
+    tap("you.device")
+    tap("device.add_mac")
+    reads("demo.link")
+    see("add_mac.other")
+    picture("add-mac")
+    tap("demo.mac_code")
+    see("signing.sheet")
+    picture("let-mac-in")
+    sign()
+    see("device.other")
+  }
+
   private func whose(_ name: String) {
     start("talks", trouble: "whose")
     tap("roster.you")
