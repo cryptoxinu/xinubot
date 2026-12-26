@@ -345,6 +345,7 @@ test('writer.silent: a model that says nothing is asked once and for a minute, a
   const ask = {
     ...{
       runId: 'run_1',
+      threadId: 'thr_1',
       key: 'k',
       chain: [{ provider: 'fake', model: 'main' }],
       withSubject: false,

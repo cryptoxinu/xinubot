@@ -440,6 +440,43 @@
       "required": ["type", "at"],
       "properties": { "type": { "const": "ping" }, "at": { "$ref": "common.json#/$defs/Millis" } }
     },
+    "NoticeShow": {
+      "description": "One to show on this Mac. A later one with the same notice takes its place. It comes again until the app says that it has it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "notice", "level", "body"],
+      "properties": {
+        "type": { "const": "show" },
+        "id": { "type": "string" },
+        "notice": { "description": "The card, or the talk of an answer.", "type": "string" },
+        "level": { "type": "string", "enum": ["passive", "active", "time_sensitive"] },
+        "body": { "$ref": "#/$defs/PushBody" }
+      }
+    },
+    "NoticeGone": {
+      "description": "These are not worth reading any more: answered, seen or forgotten.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "notices"],
+      "properties": {
+        "type": { "const": "gone" },
+        "notices": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "NoticeBadge": {
+      "description": "The number on the icon of the app.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "badge"],
+      "properties": { "type": { "const": "badge" }, "badge": { "type": "integer", "minimum": 0 } }
+    },
+    "NoticeGot": {
+      "description": "The app has given the one with this id to the system.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id"],
+      "properties": { "type": { "const": "got" }, "id": { "type": "string", "maxLength": 64 } }
+    },
     "ThreadRequest": {
       "type": "object",
       "additionalProperties": false,
@@ -627,6 +664,17 @@
       "additionalProperties": false,
       "required": ["sent"],
       "properties": { "sent": { "type": "array", "items": { "$ref": "#/$defs/DeviceTime" } } }
+    },
+    "HandoffAnswer": {
+      "description": "What `POST /cards/{id}/answer` says to `handoff` on a draft: Messages is opened with exactly this. `id` is the hand-off that `reported_sent` and `not_sent` name.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "participants", "text"],
+      "properties": {
+        "id": { "type": "string" },
+        "participants": { "type": "array", "items": { "type": "string" } },
+        "text": { "type": "string" }
+      }
     },
     "PrepareRequest": {
       "type": "object",
@@ -1999,6 +2047,147 @@
           "items": { "$ref": "#/$defs/HeldFiring" }
         }
       }
+    },
+    "HeldBackQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "days": { "type": "integer", "minimum": 1, "maximum": 30 } }
+    },
+    "HeldBackRow": {
+      "description": "Something that did not get the notification it asked for: ids and a reason, and no text.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["itemId", "kind", "at", "threadId", "bot", "space", "reason"],
+      "properties": {
+        "itemId": { "description": "A card, or the run that answered.", "type": "string", "maxLength": 40 },
+        "kind": { "type": "string", "maxLength": 64 },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "reason": { "type": "string", "enum": ["quiet_hours", "budget", "bundled", "you_said_less"] }
+      }
+    },
+    "HeldBackAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rows"],
+      "properties": {
+        "rows": { "type": "array", "items": { "$ref": "#/$defs/HeldBackRow" }, "maxItems": 200 }
+      }
+    },
+    "DayPartRequest": {
+      "description": "Without time the part has the one of the table again.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "part"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "part": {
+          "type": "string",
+          "enum": ["morning", "noon", "after_lunch", "afternoon", "end_of_day", "evening", "tonight", "night"]
+        },
+        "time": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "examples": ["07:30"]
+        }
+      }
+    },
+    "DayPartAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["part", "time"],
+      "properties": { "part": { "type": "string" }, "time": { "type": "string" } }
+    },
+    "Today": {
+      "description": "The day on one screen, made by code when it is asked for. A client asks again when it hears inbox.changed, card.created, card.updated or automation.changed. quiet: nothing in it needs the owner, and next is the first thing that will.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["asOf", "quiet", "parts"],
+      "properties": {
+        "asOf": { "$ref": "common.json#/$defs/Millis" },
+        "quiet": { "type": "boolean" },
+        "next": { "$ref": "#/$defs/TodayRow" },
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/TodayPart" }, "maxItems": 40 }
+      }
+    },
+    "TodayPart": {
+      "description": "In the order in which they are shown. One without a row is not there.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "rows"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "enum": ["needs_you", "now", "due", "people", "prepared", "space", "done", "held_back"]
+        },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "rows": { "type": "array", "items": { "$ref": "#/$defs/TodayRow" }, "maxItems": 200 }
+      }
+    },
+    "TodayRow": {
+      "description": "private: of a talk that only this device sees, so no detail is shown outside of the open app.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "title", "actions", "more"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 400 },
+        "kind": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 80 },
+        "why": { "type": "string", "maxLength": 200 },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "private": { "type": "boolean" },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/TodayAction" }, "maxItems": 2 },
+        "more": { "type": "array", "items": { "$ref": "#/$defs/TodayMore" }, "maxItems": 3 },
+        "on": { "$ref": "#/$defs/TodayPlace" }
+      }
+    },
+    "TodayAction": {
+      "description": "done, 1h and tomorrow go to POST /reminders/{bot}/{slug}/state; dismiss is the answer to an item of a card; open shows what on names.",
+      "type": "string",
+      "enum": ["open", "done", "1h", "tomorrow", "dismiss"]
+    },
+    "TodayMore": { "type": "string", "enum": ["not_right", "less", "open_source"] },
+    "TodayPlace": {
+      "description": "What a row stands for. inbox and held_back are screens.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "screen": { "type": "string", "enum": ["inbox", "held_back"] },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "itemId": { "type": "string", "maxLength": 400 },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "firingId": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "AttentionLessRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "itemId", "word"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "itemId": {
+          "description": "A card, the run that answered, or the class itself as the lines of what the bots know name it.",
+          "type": "string",
+          "maxLength": 40
+        },
+        "word": { "$ref": "#/$defs/AttentionWord" }
+      }
+    },
+    "AttentionLessAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["word"],
+      "properties": { "word": { "$ref": "#/$defs/AttentionWord" } }
+    },
+    "AttentionWord": {
+      "description": "What the owner says about things alike that nobody asked for. more: as it was at the start.",
+      "type": "string",
+      "enum": ["less", "never", "more"]
     },
     "AccountsQuery": {
       "type": "object",
@@ -3410,6 +3599,19 @@
         { "$ref": "common.json#/$defs/ErrorBody" }
       ]
     },
+    "WS /notices": {
+      "auth": "device",
+      "mutation": false,
+      "clientFrames": [{ "$ref": "#/$defs/StreamHello" }, { "$ref": "#/$defs/NoticeGot" }],
+      "serverFrames": [
+        { "$ref": "#/$defs/StreamChallenge" },
+        { "$ref": "#/$defs/NoticeShow" },
+        { "$ref": "#/$defs/NoticeGone" },
+        { "$ref": "#/$defs/NoticeBadge" },
+        { "$ref": "#/$defs/StreamPing" },
+        { "$ref": "common.json#/$defs/ErrorBody" }
+      ]
+    },
     "WS /node": {
       "auth": "node",
       "mutation": false,
@@ -3900,6 +4102,25 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/HeldRequest" },
       "response": { "x-json": true }
+    },
+    "POST /reminders/dayparts": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/DayPartRequest" },
+      "response": { "$ref": "#/$defs/DayPartAnswer" }
+    },
+    "GET /today": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/Today" } },
+    "GET /attention/held": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/HeldBackQuery" },
+      "response": { "$ref": "#/$defs/HeldBackAnswer" }
+    },
+    "POST /attention/less": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/AttentionLessRequest" },
+      "response": { "$ref": "#/$defs/AttentionLessAnswer" }
     },
     "GET /accounts": {
       "auth": "device",

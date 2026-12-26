@@ -1632,6 +1632,9 @@ export interface Settles {
 /** Why nothing but the owner's own Send may send it (R-119). */
 export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft" | "unknown";
 
+/** How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service. */
+export type ByHand = "messages" | "copy" | "unknown";
+
 /** One line for the owner about a flag, with the time, the bot or the figure it is about. */
 export interface DraftNote {
   flag: DraftFlag;
@@ -1678,6 +1681,7 @@ export interface DraftCard {
   settles?: Settles;
   canSend?: CanSend;
   accountName?: string;
+  byHand?: ByHand;
   noGrant?: NoGrant;
   notes?: DraftNote[];
   audience?: DraftAudience;
@@ -2288,6 +2292,33 @@ export interface StreamPing {
   at: Millis;
 }
 
+/** One to show on this Mac. A later one with the same notice takes its place. It comes again until the app says that it has it. */
+export interface NoticeShow {
+  type: "show";
+  id: string;
+  notice: string;
+  level: "passive" | "active" | "time_sensitive" | "unknown";
+  body: PushBody;
+}
+
+/** These are not worth reading any more: answered, seen or forgotten. */
+export interface NoticeGone {
+  type: "gone";
+  notices: string[];
+}
+
+/** The number on the icon of the app. */
+export interface NoticeBadge {
+  type: "badge";
+  badge: number;
+}
+
+/** The app has given the one with this id to the system. */
+export interface NoticeGot {
+  type: "got";
+  id: string;
+}
+
 export interface ThreadRequest {
   clientOpId: ClientOpId;
   bot: Slug;
@@ -2387,6 +2418,13 @@ export interface DeviceTime {
 
 export interface CardNotifyAnswer {
   sent: DeviceTime[];
+}
+
+/** What `POST /cards/{id}/answer` says to `handoff` on a draft: Messages is opened with exactly this. `id` is the hand-off that `reported_sent` and `not_sent` name. */
+export interface HandoffAnswer {
+  id: string;
+  participants: string[];
+  text: string;
 }
 
 export interface PrepareRequest {
@@ -3212,6 +3250,94 @@ export interface HeldRequest {
   deviceId: DeviceId;
   held: HeldFiring[];
 }
+
+export interface HeldBackQuery {
+  days?: number;
+}
+
+/** Something that did not get the notification it asked for: ids and a reason, and no text. */
+export interface HeldBackRow {
+  itemId: string;
+  kind: string;
+  at: Millis;
+  threadId: ThreadId;
+  bot: Slug;
+  space: Slug;
+  reason: "quiet_hours" | "budget" | "bundled" | "you_said_less" | "unknown";
+}
+
+export interface HeldBackAnswer {
+  rows: HeldBackRow[];
+}
+
+/** Without time the part has the one of the table again. */
+export interface DayPartRequest {
+  clientOpId: ClientOpId;
+  part: "morning" | "noon" | "after_lunch" | "afternoon" | "end_of_day" | "evening" | "tonight" | "night" | "unknown";
+  time?: string;
+}
+
+export interface DayPartAnswer {
+  part: string;
+  time: string;
+}
+
+/** The day on one screen, made by code when it is asked for. A client asks again when it hears inbox.changed, card.created, card.updated or automation.changed. quiet: nothing in it needs the owner, and next is the first thing that will. */
+export interface Today {
+  asOf: Millis;
+  quiet: boolean;
+  next?: TodayRow;
+  parts: TodayPart[];
+}
+
+/** In the order in which they are shown. One without a row is not there. */
+export interface TodayPart {
+  name: "needs_you" | "now" | "due" | "people" | "prepared" | "space" | "done" | "held_back" | "unknown";
+  space?: Slug;
+  rows: TodayRow[];
+}
+
+/** private: of a talk that only this device sees, so no detail is shown outside of the open app. */
+export interface TodayRow {
+  id: string;
+  kind: string;
+  title: string;
+  why?: string;
+  at?: Millis;
+  private?: boolean;
+  actions: TodayAction[];
+  more: TodayMore[];
+  on?: TodayPlace;
+}
+
+/** done, 1h and tomorrow go to POST /reminders/{bot}/{slug}/state; dismiss is the answer to an item of a card; open shows what on names. */
+export type TodayAction = "open" | "done" | "1h" | "tomorrow" | "dismiss" | "unknown";
+
+export type TodayMore = "not_right" | "less" | "open_source" | "unknown";
+
+/** What a row stands for. inbox and held_back are screens. */
+export interface TodayPlace {
+  screen?: "inbox" | "held_back" | "unknown";
+  threadId?: ThreadId;
+  cardId?: CardId;
+  itemId?: string;
+  bot?: Slug;
+  slug?: Slug;
+  firingId?: string;
+}
+
+export interface AttentionLessRequest {
+  clientOpId: ClientOpId;
+  itemId: string;
+  word: AttentionWord;
+}
+
+export interface AttentionLessAnswer {
+  word: AttentionWord;
+}
+
+/** What the owner says about things alike that nobody asked for. more: as it was at the start. */
+export type AttentionWord = "less" | "never" | "more" | "unknown";
 
 export interface AccountsQuery {
   choices?: AccountId;
@@ -5568,6 +5694,7 @@ export interface ReceivedTypes {
   "EarlierCopy": EarlierCopy;
   "Settles": Settles;
   "NoGrant": NoGrant;
+  "ByHand": ByHand;
   "DraftNote": DraftNote;
   "DraftAudience": DraftAudience;
   "SamePerson": SamePerson;
@@ -5654,6 +5781,10 @@ export interface ReceivedTypes {
   "StreamHello": StreamHello;
   "StreamPresence": StreamPresence;
   "StreamPing": StreamPing;
+  "NoticeShow": NoticeShow;
+  "NoticeGone": NoticeGone;
+  "NoticeBadge": NoticeBadge;
+  "NoticeGot": NoticeGot;
   "ThreadRequest": ThreadRequest;
   "ThreadAnswer": ThreadAnswer;
   "ThreadEventsQuery": ThreadEventsQuery;
@@ -5671,6 +5802,7 @@ export interface ReceivedTypes {
   "CardAnswerRequest": CardAnswerRequest;
   "DeviceTime": DeviceTime;
   "CardNotifyAnswer": CardNotifyAnswer;
+  "HandoffAnswer": HandoffAnswer;
   "PrepareRequest": PrepareRequest;
   "PrepareAnswer": PrepareAnswer;
   "DecisionRequest": DecisionRequest;
@@ -5789,6 +5921,20 @@ export interface ReceivedTypes {
   "UpcomingAnswer": UpcomingAnswer;
   "HeldFiring": HeldFiring;
   "HeldRequest": HeldRequest;
+  "HeldBackQuery": HeldBackQuery;
+  "HeldBackRow": HeldBackRow;
+  "HeldBackAnswer": HeldBackAnswer;
+  "DayPartRequest": DayPartRequest;
+  "DayPartAnswer": DayPartAnswer;
+  "Today": Today;
+  "TodayPart": TodayPart;
+  "TodayRow": TodayRow;
+  "TodayAction": TodayAction;
+  "TodayMore": TodayMore;
+  "TodayPlace": TodayPlace;
+  "AttentionLessRequest": AttentionLessRequest;
+  "AttentionLessAnswer": AttentionLessAnswer;
+  "AttentionWord": AttentionWord;
   "AccountsQuery": AccountsQuery;
   "ConnectionStep": ConnectionStep;
   "ConnectionDeadline": ConnectionDeadline;

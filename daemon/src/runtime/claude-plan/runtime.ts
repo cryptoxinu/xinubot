@@ -345,7 +345,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
       model: first.model,
       profile,
       // The system prompt leaves for the provider, so it passes the same outbound filter as native (N6, rule 11).
-      systemPrompt: this.#deps.redactor.redact(systemPromptOf(spec.prefix), 'provider').text,
+      systemPrompt: this.#deps.redactor.redact(systemPromptOf(spec.prefix), 'provider', {
+        thread: spec.threadId,
+      }).text,
       loginDir: this.#deps.loginDir(profile),
       workDir: this.#deps.workDir(spec.threadId),
     };
