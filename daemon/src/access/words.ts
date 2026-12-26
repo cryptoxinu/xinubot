@@ -5,10 +5,12 @@ const VIEWS = 'Show you tables, charts and small screens it puts together, and c
 const TOOLS = 'Look up its own tools and skills, and use them';
 const FILES = 'Read, list and search the folders you opened';
 const DOCUMENTS =
-  'Read documents and tables you send or that lie in those folders, and work out figures from them';
+  'Read documents and tables you send, or that lie in those folders or in the cloud storage you connected, and work out figures from them';
 const PICTURES = 'Look at pictures and scanned pages you send or that lie in those folders';
 const PAPERS =
   'Change documents and tables in the folders you opened for writing, and make new ones there. Undo brings the earlier version back';
+const ONLINE =
+  'Change sheets online that only you can open, in the accounts where you let bots edit. Undo takes a change back';
 const CHANGE =
   'Write and change files in the folders you opened for writing, also scripts, a Makefile or a package.json. Undo brings the earlier version back';
 const MOVE =
@@ -78,9 +80,9 @@ const ROWS: Readonly<Record<string, string>> = {
   'docs.edit': PAPERS,
   'docs.create': PAPERS,
   'docs.pdf': PAPERS,
-  'sheets.edit': PAPERS,
+  'sheets.edit_online': ONLINE,
   'sheets.create': PAPERS,
-  'sheets.undo': PAPERS,
+  'sheets.undo_online': ONLINE,
   'files.write': CHANGE,
   'files.edit': CHANGE,
   'files.move': MOVE,

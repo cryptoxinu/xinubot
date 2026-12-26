@@ -103,7 +103,8 @@
         "thread_moved",
         "other_draft",
         "rough",
-        "answers_elsewhere"
+        "answers_elsewhere",
+        "from_outside"
       ]
     },
     "RecipientName": {
@@ -224,6 +225,11 @@
         "notSent": {
           "description": "Why the owner's last Send did not go out, in words for them.",
           "type": "string"
+        },
+        "warnings": {
+          "description": "One line for each kind of sign in it that is not seen for what it is (SEC-038).",
+          "type": "array",
+          "items": { "type": "string" }
         },
         "accountName": {
           "description": "The account it goes out from, as the owner calls it.",
@@ -582,6 +588,7 @@
         "go_on",
         "stop_here",
         "run_now",
+        "other",
         "follow",
         "unfollow",
         "use_now"
@@ -598,6 +605,7 @@
         "device": { "$ref": "#/$defs/NoticeDevice" },
         "raise": { "$ref": "#/$defs/NoticeRaise" },
         "opens": { "$ref": "#/$defs/NoticePlace" },
+        "other": { "$ref": "#/$defs/NoticeOther" },
         "chips": {
           "description": "What was moved into the vault. Undo is `POST /vault/items/{id}/put-back` with the id of this card.",
           "type": "array",
@@ -605,6 +613,13 @@
           "maxItems": 200
         }
       }
+    },
+    "NoticeOther": {
+      "description": "The button `other`: what may have been meant instead. The tap does it at once, and Undo takes it back.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label"],
+      "properties": { "label": { "type": "string", "maxLength": 80 } }
     },
     "NoticeRaise": {
       "description": "The limit that `raise` signs, through `POST /limits/raise` and in no other way.",

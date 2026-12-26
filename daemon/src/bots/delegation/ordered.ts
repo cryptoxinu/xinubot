@@ -21,22 +21,21 @@ export const wordsOfOwner = (blocks: unknown): string =>
 /** An order of theirs is among the last messages of a chat. Whatever is older asks once more. */
 const LOOKED_AT = 500;
 
-/**
- * The number of the message that said so at this time (`since`), or 0: it came with a tap. What has a lower one was said
- * before it, whatever its time says, as the clock may have been put back in between.
- */
-export const numberOf = (r: Reader, since: number): number =>
+/** The number of the last message that a chat had by this event, or 0. What has a higher one was said after it. */
+export const lastBy = (r: Reader, threadId: string, seq: number): number =>
   Number(
     r
       .prepare(
-        "SELECT max(n) AS n FROM messages INDEXED BY messages_by_thread WHERE created_at = ? AND role = 'owner'",
+        `SELECT m.n FROM events e JOIN messages m ON m.id = e.payload ->> '$.message.id'
+         WHERE e.thread_id = ? AND e.type = 'message.created' AND e.seq <= ? ORDER BY e.seq DESC LIMIT 1`,
       )
-      .get([since])?.['n'] ?? 0,
+      .get([threadId, seq])?.['n'] ?? 0,
   );
 
 /**
  * What the owner has allowed since they last said that something stays here, in this chat or for the whole space
- * (`since`). The newest word counts, and what refuses wins over anything as old as itself.
+ * (`since`, the number of an event). The newest word counts, whatever the clock showed. A yes has the number of the last
+ * event before it, so one that came after that word has at least the number of the word.
  */
 export function allowedBy(
   r: Reader,
@@ -48,11 +47,11 @@ export function allowedBy(
     .prepare(
       // A program can write as a command line (R-264), and a device that another one let in may not be theirs (R-541).
       `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
-       WHERE m.thread_id = ? AND m.role = 'owner' AND m.run_id IS NOT NULL AND m.created_at > ? AND m.n > ?
+       WHERE m.thread_id = ? AND m.role = 'owner' AND m.run_id IS NOT NULL AND m.n > ?
          AND d.kind IN ('phone', 'mac') AND d.is_owners = 1
        ORDER BY m.n DESC LIMIT ${LOOKED_AT}`,
     )
-    .all([threadId, since, numberOf(r, since)])
+    .all([threadId, lastBy(r, threadId, since)])
     .flatMap((m) => orderIn(wordsOfOwner(m['blocks']), names) ?? []);
   const facts = r
     .prepare(
@@ -60,7 +59,7 @@ export function allowedBy(
          json_each(a.target, '$.facts') f
        WHERE a.tool IN ('consult_bot', 'spawn_task', 'task') AND a.target ->> 'tells' = 1
          AND a.target ->> 'bot' = ? AND coalesce(a.target ->> 'space', a.space) = ?
-         AND p.decision <> 'deny' AND p.created_at > ?
+         AND p.decision <> 'deny' AND p.seq >= ?
          AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = p.device_id AND d.is_owners = 0)`,
     )
     .all([to.bot, to.space, since]);

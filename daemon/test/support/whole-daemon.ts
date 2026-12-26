@@ -505,11 +505,12 @@ export async function wholeDaemon(
         return last?.needs === 'child' ? 'running' : (last?.state ?? 'queued');
       };
       const look = process === null ? state : heard;
-      const end = clock.elapsed() + 30_000;
+      // A daemon that is a process of its own shares the machine with the other tests, and reading a table starts one more.
+      const end = clock.elapsed() + 120_000;
       while (process !== null && moves.includes(heard()) && clock.elapsed() < end) await phone.sync();
       // A Chrome that starts beside other work takes its time.
       const ms = o.browser === undefined ? 15_000 : 120_000;
-      await until('the run rests', () => !moves.includes(look()), ms);
+      await until(`the run rests, which was ${look()}`, () => !moves.includes(look()), ms);
       return look();
     },
     async ask(threadId, text) {

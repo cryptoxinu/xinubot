@@ -67,10 +67,7 @@ public enum ErrandModule: CardModule {
     // Only the owner can look at the site or in their mail, and what they say is signed.
     case .unconfirmed:
       guard let action = body.actionId else { return [] }
-      return [
-        AfterSend.settle(action, .confirmed, "It arrived"),
-        AfterSend.settle(action, .failed, "It did not arrive"),
-      ]
+      return AfterSend.settle(action)
     case .accepted, .closed, .unknown: return []
     }
   }

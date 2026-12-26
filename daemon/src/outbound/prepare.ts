@@ -20,7 +20,7 @@ import { type Policy, type ProposedAction, storedFacts } from '../policy/types.t
 import type { CallContext, Clock } from '../ports.ts';
 import type { RouteHandler, RouteInput } from '../routes.ts';
 import type { Store, Tx } from '../store/index.ts';
-import { flagsOf } from '../voices/card.ts';
+import { flagsOf, warned } from '../voices/card.ts';
 import type { Drafts } from '../voices/drafts.ts';
 import { type VoicesPort, targetBuilder } from '../voices/ports.ts';
 import { retarget } from '../voices/retarget.ts';
@@ -61,7 +61,7 @@ interface Refusal {
 type Prepared = { noted: Noted; signature?: string } & (
   | { frozen: Frozen }
   | { refused: Refusal; canSend?: CanSend }
-  /** Who gets it, or the signature block, is not what the card says any more. */
+  /** Who gets it, from whom it goes, or the signature block, is not what the card says any more. */
   | { live: SendTarget }
 );
 /** Kept for a repeat: no word of the message is in it. */
@@ -94,6 +94,11 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
   }
   const hasMoved = (a: Noted, b: Noted): boolean =>
     a.d.rev !== b.d.rev || a.d.actionId !== b.d.actionId || a.d.state !== b.d.state;
+  /** The owner has tapped "Send" for whose the account was then. */
+  function mustBeSameAccount(then: Pick<Noted, 'account' | 'epoch'>, now: Noted): void {
+    if (now.account.binding !== then.account.binding || now.epoch !== then.epoch)
+      throw new XinuError('superseded', 'the account or the data changed while this was prepared');
+  }
 
   async function outside({ params, body }: RouteInput<PrepareRequest>, c: CallContext): Promise<Prepared> {
     const id = params['id'] ?? '';
@@ -106,6 +111,7 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
       o.log.error('outbound.look', e, { draft: id });
     }
     const noted = o.store().readTx((r) => note(r, id, body.rev));
+    mustBeSameAccount(first, noted);
     if (hasMoved(first, noted)) throw moved(id);
     const { d, account } = noted;
     const target = retarget(d.target as JsonObject, body.target as unknown as Json, body.subject?.trim());
@@ -171,8 +177,7 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
     if (row === undefined || String(row['text_blob']).startsWith('purged:'))
       throw new XinuError('conflict', 'the draft was deleted meanwhile', { state: 'discarded' });
     const now = note(t, id, rev);
-    if (now.account.binding !== account.binding || now.epoch !== epoch)
-      throw new XinuError('superseded', 'the account or the data changed while this was prepared');
+    mustBeSameAccount({ account, epoch }, now);
     if (hasMoved({ d, account, epoch }, now))
       throw new XinuError('conflict', MOVED.message, stored(t, now.d));
     return now.d;
@@ -203,6 +208,7 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
     if ('live' in p) {
       const context = {
         ...without(d.context, 'signature'),
+        accountName: p.noted.account.label,
         ...(p.signature === undefined ? {} : { signature: p.signature }),
       };
       const withSignature = d.withSignature && p.signature !== undefined;
@@ -233,7 +239,8 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
     },
     present: (t, kept) => {
       if ('refused' in kept) throw new XinuError(kept.refused.code, kept.refused.message);
-      return answerOf(t, o.drafts().read(t, kept.draftId), kept.actionId) as unknown as Json;
+      const d = o.drafts().read(t, kept.draftId);
+      return answerOf(t, d, o.drafts().textOf(t, d), kept.actionId) as unknown as Json;
     },
   };
 }
@@ -244,7 +251,7 @@ function stepOf(r: Reader, d: Draft): string {
   return typeof step === 'string' ? step : d.id;
 }
 
-function answerOf(r: Reader, d: Draft, actionId: string): PrepareAnswer {
+function answerOf(r: Reader, d: Draft, text: string, actionId: string): PrepareAnswer {
   const a = readAction(r, actionId);
   const offer = offerOf(r, a);
   if (isBlanked(a) || offer === null) throw new XinuError('not_found', 'this send is gone');
@@ -254,6 +261,7 @@ function answerOf(r: Reader, d: Draft, actionId: string): PrepareAnswer {
     ...{ epoch: a.epoch, policyVersion: a.policyVersion },
     ...{ floor: a.decision.floor || earlier.length > 0, rules: a.decision.rules },
     ...{ choices, covers, earlier, flags: flagsOf(d).flags },
+    ...warned(d, text),
     ...(grant === undefined ? {} : { grant }),
   };
 }

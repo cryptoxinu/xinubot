@@ -26,11 +26,11 @@ import { until } from './model-lab.ts';
 import type { Seen, Turn } from './scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
 
-const SECRET = 'the-secret-of-the-program';
+export const GOOGLE_SECRET = 'the-secret-of-the-program';
 
 const REDIRECT = { kind: 'loopback', port: 49391 };
 const ENTRIES = {
-  google: { client_id: GOOGLE_CLIENT, client_secret: SECRET },
+  google: { client_id: GOOGLE_CLIENT, client_secret: GOOGLE_SECRET },
   microsoft: { client_id: MICROSOFT_CLIENT },
 };
 
@@ -44,7 +44,7 @@ export function mailWorld(web: FixtureWeb): MailWorld {
     google: startAuth(web, systemClock, PROFILES.google),
     microsoft: startAuth(web, systemClock, PROFILES.microsoft),
   };
-  auth.google.clients.set(GOOGLE_CLIENT, SECRET);
+  auth.google.clients.set(GOOGLE_CLIENT, GOOGLE_SECRET);
   auth.microsoft.clients.set(MICROSOFT_CLIENT, null);
   return { auth, mails: new FakeMail(web, systemClock, auth) };
 }
@@ -74,14 +74,30 @@ export async function connectOn(
   /** More parts of the suite, for a test in which something stands in for them. */
   more: string[] = [],
 ): Promise<{ suite: string; mail: string }> {
-  const { phone } = d;
+  const { suite, part: mail } = await connectPart(d, auth[provider], `${provider}_mail`, person, space, more);
+  const address = "SELECT 1 FROM accounts WHERE id = ? AND json_extract(config, '$.address') IS NOT NULL";
+  await until('it knows whose mail it is', () => d.rows(address, mail).length > 0);
+  return { suite, mail };
+}
+/**
+ * One part of a suite, from the guide to "Connected". Its other parts are left out unless `more` names them: nothing stands
+ * in for them here.
+ */
+export async function connectPart(
+  { phone }: Pick<WholeDaemon, 'phone'>,
+  auth: FakeAuth,
+  service: `${MailProvider}_${'mail' | 'files'}`,
+  person: Person,
+  space: string,
+  more: string[] = [],
+): Promise<{ suite: string; part: string }> {
+  const provider = service.startsWith('google') ? 'google' : 'microsoft';
   const view = async (id: string): Promise<ConnectionView> => {
     const { accounts } = (await phone.call('GET', '/accounts')) as unknown as AccountsAnswer;
     return accounts.find((a) => a.id === id) ?? assert.fail('the list has no such account');
   };
-  // The daemon as it ships has their files too, for which nothing stands in here.
   const made = await phone.change('POST', '/accounts', {
-    ...{ service: provider, space, parts: [`${provider}_mail`, ...more] },
+    ...{ service: provider, space, parts: [service, ...more] },
   });
   const id = (made as unknown as AccountsAnswer).accounts[0]?.id ?? assert.fail('nothing was made');
   for (let n = 0; n < 20 && (await view(id)).next === 'guide'; n += 1) {
@@ -89,15 +105,13 @@ export async function connectOn(
       await phone.change('POST', `/secrets/connector.${id}`, { entry, value });
     await phone.change('POST', `/accounts/${id}/reauth`, { mode: 'check' });
   }
-  await signIn(d, auth[provider], person, id);
-  const mail = (await view(id)).parts?.find((p) => p.service === `${provider}_mail`)?.id;
-  if (mail === undefined) return assert.fail('there is no mail in it');
-  const address = "SELECT 1 FROM accounts WHERE id = ? AND json_extract(config, '$.address') IS NOT NULL";
-  await until('it knows whose mail it is', () => d.rows(address, mail).length > 0);
-  return { suite: id, mail };
+  await signIn({ phone }, auth, person, id);
+  const part = (await view(id)).parts?.find((p) => p.service === service)?.id;
+  return part === undefined ? assert.fail(`there is no ${service} in it`) : { suite: id, part };
 }
 
-async function signIn(
+/** From the tap to "Connected". `more`: what this sign-in is for, where that is more than reading. */
+export async function signIn(
   { phone }: Pick<WholeDaemon, 'phone'>,
   auth: FakeAuth,
   as: Person,
@@ -153,8 +167,15 @@ export function sameInternet(web: FixtureWeb, folder: string): NodeJS.ProcessEnv
   const ca = join(folder, 'authority.pem');
   writeFileSync(ca, web.ca);
   const way = new URL(WAY);
+  const beside = [...web.net.names].flatMap(([name, found]) => {
+    const [address] = typeof found === 'function' ? found(1) : found;
+    return [...web.net.places].flatMap(([place, here]) => {
+      const [at, port] = place.split(':');
+      return at === address && port !== undefined ? [[name, at, Number(port), here]] : [];
+    });
+  });
   way.search = new URLSearchParams({
-    ...{ port: String(web.net.places.get(PUBLIC.a)), address: PUBLIC.a },
+    ...{ port: String(web.net.places.get(PUBLIC.a)), address: PUBLIC.a, beside: JSON.stringify(beside) },
   }).toString();
   return { NODE_OPTIONS: `--import ${way.href}`, NODE_EXTRA_CA_CERTS: ca };
 }
