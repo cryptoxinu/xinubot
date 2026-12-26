@@ -14,7 +14,7 @@ import type { EndpointProfile, Profile } from './profiles.ts';
 import { quietLog } from './quiet-log.ts';
 import { type ShapeCheck, isPlain, shapeCheck } from './schema.ts';
 import { Changed, type Made, Passed, type Ticket, TicketDesk, Unsettled } from './ticket.ts';
-import { Transport, quotaIn } from './transport.ts';
+import { Transport, connectionCode, quotaIn } from './transport.ts';
 import type {
   Bill,
   ChainOrder,
@@ -508,10 +508,9 @@ export class FallbackClient implements ModelClient {
         cools: 'vendor',
         detail: `${p.socket ?? new URL(p.baseUrl).host} cannot be reached`,
       };
-    // The message of a library can quote the request, so only the kind is logged.
-    this.#o
-      .log()
-      .info('models.stream_error', { provider: p.provider, kind: e instanceof Error ? e.name : 'unknown' });
+    // The message of a library can quote the request, so only the kind and the code are logged.
+    const kind = e instanceof Error ? e.name : 'unknown';
+    this.#o.log().info('models.stream_error', { provider: p.provider, kind, code: connectionCode(e) });
     const detail = transport.sent ? 'the stream broke' : 'the request could not be written for it';
     return { code: 'provider_error', cools: null, detail };
   }

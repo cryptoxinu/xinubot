@@ -214,6 +214,7 @@
         await daemon.addDevice("dev_2", "Sam’s MacBook", .mac)
       }
       await daemon.set { $0 = isNew ? .fresh : Self.settings }
+      if !isNew, scenario != .empty { await DemoTalks(daemon).know() }
       await daemon.quietly(link: Self.relays)
       if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
       await connections.install(links: links)

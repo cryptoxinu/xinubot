@@ -26,20 +26,21 @@ struct DayPlan: Equatable {
   init(_ events: [CalendarWords.Event], free: Double?, letter: CGFloat = 1) {
     let from = min(KitSize.dayFrom, Rules.whole((events.first?.start ?? 24).rounded(.down)))
     let to = max(KitSize.dayTo, Rules.whole((events.map(\.end).max() ?? 0).rounded(.up)))
-    let rooms = events.map { event in
-      let next = events.map(\.start).filter { $0 >= event.end && $0 > event.start }
-      let ends =
-        next + [Double(to)] + [free].compactMap(\.self).filter { event.hasEnd && $0 >= event.end }
+    let rooms: [CGFloat] = events.map { event in
+      var ends: [Double] = events.map(\.start).filter { $0 >= event.end && $0 > event.start }
+      ends.append(Double(to))
+      if let free, event.hasEnd, free >= event.end { ends.append(free) }
       return CGFloat((ends.min() ?? event.end) - event.start)
     }
     let gap = KitSize.blockGap
-    let wanted = rooms.filter { $0 > 0 }.map { (KitSize.blockTight * letter + gap) / $0 }
+    let tight: CGFloat = KitSize.blockTight * letter
+    let wanted: [CGFloat] = rooms.filter { $0 > 0 }.map { (tight + gap) / $0 }
     let hour = min(max(KitSize.hour, wanted.max() ?? 0), KitSize.hourMost)
     let least = KitSize.blockLeast * letter
-    let heights = zip(events, rooms).map { event, room in
-      max(
-        CGFloat(event.end - event.start) * hour - gap, min(least, room * hour - gap),
-        KitSize.blockTight * letter)
+    let heights: [CGFloat] = zip(events, rooms).map { event, room in
+      let own: CGFloat = CGFloat(event.end - event.start) * hour - gap
+      let grown: CGFloat = min(least, room * hour - gap)
+      return max(own, grown, tight)
     }
     // Two blocks may touch, so a line of the lower edge does not count.
     let lanes = Self.lanes(

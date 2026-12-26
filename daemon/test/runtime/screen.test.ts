@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
+import { XinuError } from '../../src/errors.ts';
+import { Contexts } from '../../src/runtime/context.ts';
 import { until } from '../support/engine-start.ts';
 import { calls, loopLab, says } from '../support/loop-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
@@ -184,4 +186,20 @@ test('progress.no_silence: a model that says nothing for a minute, and a slow to
   const all = x.events('step.progress').length;
   await x.clock.advance(60_000);
   assert.equal(x.events('step.progress').length, all);
+});
+
+test('progress.unread: a run that ends because its last step cannot be read leaves nothing that goes on telling', async (t) => {
+  const x = await loopLab(t, [says('What nobody asks for.')]);
+  const { mock } = t.mock.method(Contexts.prototype, 'tail', () =>
+    Promise.reject(new XinuError('tool_failed', 'the file is damaged')),
+  );
+  const run = await x.ask(x.thread(), 'look');
+  assert.equal(mock.callCount(), 1);
+  assert.equal(x.run(run).state, 'failed');
+  await x.clock.advance(30_000);
+  assert.deepEqual(x.events('step.progress'), []);
+  assert.deepEqual(
+    x.f.lines.filter((l) => l.includes('runtime.progress')),
+    [],
+  );
 });

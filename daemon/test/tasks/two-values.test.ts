@@ -27,3 +27,32 @@ test('one-question: where two values could be meant none is taken, and the same 
   ] as const)
     assert.deepEqual(readIn(of, words, today), { value, isDoubtful }, words);
 });
+
+test('one-question: of two fixed choices none is taken, and what is refused is no choice', () => {
+  const today = '2026-12-24' as Parameters<typeof readIn>[2];
+  const of = (...choices: string[]): Parameters<typeof readIn>[0] => ({
+    ...{ name: 'choice', type: 'choice', choices },
+  });
+  const [company, cabin, way] = [
+    of('Hertz', 'Sixt'),
+    of('economy', 'premium economy', 'business'),
+    of('car', 'train'),
+  ];
+  for (const [input, words, value, isDoubtful] of [
+    [company, 'Hertz or Sixt', null, true],
+    [company, 'sixt and hertz', null, true],
+    [company, 'Hertz, no, Sixt', null, true],
+    [company, 'at Sixt, please', 'Sixt', false],
+    [company, 'Hertz, yes, Hertz', 'Hertz', false],
+    [company, 'Hertz, not Sixt', 'Hertz', false],
+    [company, 'Sixt instead of Hertz', 'Sixt', false],
+    [company, 'not Hertz', null, true],
+    [company, 'not Hertz or Sixt', null, true],
+    [company, 'in Lisbon on Friday', null, false],
+    [cabin, 'premium economy', 'premium economy', false],
+    [cabin, 'economy or premium economy', null, true],
+    [way, 'a carefully chosen train', 'train', false],
+    [way, 'by trains', 'train', false],
+  ] as const)
+    assert.deepEqual(readIn(input, words, today), { value, isDoubtful }, words);
+});

@@ -1,3 +1,4 @@
+import type { Reader } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
@@ -7,7 +8,10 @@ import type { PromptSources } from '../prompt/types.ts';
 import type { BlobStore, Store } from '../store/index.ts';
 import { wireTools } from '../tools/wire.ts';
 import { Contexts } from './context.ts';
+import { Judging } from './judging.ts';
+import { LateVerdicts } from './late.ts';
 import { NativeRuntime } from './native.ts';
+import { isPassedOver } from './passed-over.ts';
 import { noteReader } from './pictures.ts';
 import { planCompactor } from './plan-compaction.ts';
 import { Planner } from './planner.ts';
@@ -16,6 +20,7 @@ import { contextPolicy } from './provider-check.ts';
 import { modelPicker, modelResolver } from './resolve-models.ts';
 import { registerRuntime, runtimes } from './runtimes.ts';
 import { Sessions } from './session.ts';
+import { judgeStillOpen } from './still-open.ts';
 import { TurnHandlers } from './turn-handlers.ts';
 import { Worker } from './worker.ts';
 
@@ -25,6 +30,8 @@ export * from './types.ts';
 
 /** The agent loop: every bot's way from a message to an answer. */
 export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
+  let late: LateVerdicts | null = null;
+  let begin = (): void => undefined;
   return {
     name: 'agent-loop',
     core: true,
@@ -63,15 +70,28 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
         executor,
       };
 
+      const verdicts = (late = new LateVerdicts({ clock, log, store, choice }));
+      const asks = {
+        client: () => h.port('modelClient'),
+        allowed: () => h.port('allowedChain'),
+        resolveModels,
+      };
+      const judging = new Judging({ ...common, ...asks, late: (l) => verdicts.add(l) });
+      h.provide('judging', judging);
+      const chosenAt = (r: Reader, run: Run): number => choice()?.chosenAt(r, run) ?? 0;
+      begin = () => {
+        const budget = () => h.port('budget');
+        judgeStillOpen({ ...common, ...asks, budget }, (l) => verdicts.add(l, true)).catch((e: unknown) =>
+          h.log.error('runtime.still_open', e),
+        );
+      };
       registerRuntime(
         'native',
         () =>
           new NativeRuntime({
             ...{ ...common, tools },
-            client: () => h.port('modelClient'),
-            allowed: () => h.port('allowedChain'),
-            control,
-            resolveModels,
+            ...asks,
+            ...{ control, chosenAt, judging },
           }),
       );
       // A plan sign-in whose program is installed and ready runs on the subscription lane; otherwise the
@@ -143,6 +163,8 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
             const make = runtimes.get('runtime');
             return ref === undefined || make === undefined ? null : { ref, make };
           },
+          passesOver: (run, ref, chain) =>
+            isPassedOver({ store, labels, control, chosenAt, allowed: asks.allowed }, run, ref, chain),
           handlers: new TurnHandlers({ clock, log, store }),
           need: (module) => h.need(module),
           whyOff: (module) => h.health().find((x) => x.module === module)?.reason,
@@ -155,5 +177,10 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       );
       mountRoutes({ clock, store, pickModels, labels, sessions, prices: () => h.port('prices') });
     },
+    work() {
+      begin();
+      return Promise.resolve();
+    },
+    stop: () => late?.stop() ?? Promise.resolve(),
   };
 }

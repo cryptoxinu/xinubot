@@ -548,7 +548,7 @@ const WORDS: Record<ScriptError['code'], Record<'anthropic' | 'openai' | 'google
 
 export interface WireServer {
   requests: WireRequest[];
-  /** The requests to models, without those for catalogues. */
+  /** The requests to models, without those for catalogues, and without the judge's when the script does not answer them. */
   calls(): WireRequest[];
   baseUrl(wire: Wire): string;
   /** Answers catalogue requests in place of the script: a status, never, or 200 with something else. */
@@ -632,6 +632,7 @@ export async function wireServer(
             resolve();
           });
         });
+        if (res.destroyed) return;
       } else if (b.type === 'cut') {
         begin();
         return void setImmediate(() => res.destroy());
@@ -676,7 +677,10 @@ export async function wireServer(
   t.after(close);
   const server: WireServer = {
     ...{ requests, close, catalogue: 'ok', headers: {} },
-    calls: () => requests.filter((r) => r.method === 'POST'),
+    calls: () =>
+      requests.filter(
+        (r) => r.method === 'POST' && (o.script.script.judge === true || !r.body.includes('</answer>')),
+      ),
     baseUrl: (wire) => `http://127.0.0.1:${port}${BASE[wire]}`,
   };
   return server;

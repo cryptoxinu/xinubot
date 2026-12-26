@@ -48,6 +48,16 @@ export interface StartOptions {
   plant?: PlantName;
 }
 
+/**
+ * A zone in which it is two in the afternoon. The daemon clears away what is old at half past three at night and later, up
+ * to nine in the morning, and what the seeder writes is as old as can be: a test that ran just then found it changed.
+ */
+function afternoonZone(): string {
+  const ahead = 14 - (Math.floor(systemClock.now() / 3_600_000) % 24);
+  // The names of these zones have the sign the other way round.
+  return `Etc/GMT${ahead > 0 ? '-' : '+'}${Math.abs(ahead)}`;
+}
+
 /** `/private/var/folders/<2>/<30>/T/` of an account on a Mac, and the folder that the runner of the tests makes there. */
 const LONGEST_TMP = 67;
 /** The longest name of a socket in the data folder, and all that a Mac takes. */
@@ -93,6 +103,8 @@ export class Installation {
   readonly outside: { permission: string; resource: string }[] = [];
   readonly #t: TestContext;
   readonly #waiting = new Set<() => void>();
+  /** The same for each start, as a Mac stays where it is. */
+  readonly #zone = afternoonZone();
   /** The helper keeps its secrets when the daemon goes, and so do its calls stay readable here. */
   #secrets: Record<string, string> = {};
   readonly #memory = new HostMemory();
@@ -245,6 +257,7 @@ export class Installation {
       env: {
         ...{ HOME: join(this.folder, 'home'), TMPDIR: join(this.folder, 'tmp') },
         ...{ XDG_CACHE_HOME: join(this.folder, 'cache'), PATH: '/usr/bin:/bin' },
+        TZ: this.#zone,
         NODE_EXTRA_CA_CERTS: this.#authority,
       },
     });

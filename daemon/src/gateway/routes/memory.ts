@@ -14,12 +14,14 @@ import type { Forgetter } from '../../memory/forget.ts';
 import type { Ledger } from '../../memory/ledger.ts';
 import type { ByHand } from '../../memory/pass/capture.ts';
 import type { Result } from '../../memory/pass/apply.ts';
+import type { Kept } from '../../memory/types.ts';
 import type { DataPurger, Gathered } from '../../memory/purge/purger.ts';
 import type { SheetQuery } from '../../memory/sheet.ts';
 import type { OwnerAuthority } from '../../policy/types.ts';
 import type { Clock } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { Tx } from '../../store/index.ts';
+import { Visibility, hidden } from '../private.ts';
 
 const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, response });
 const wrong = (field: string, why: string): never => {
@@ -60,9 +62,18 @@ export function mountMemory(o: MemoryRoutes): void {
   });
 
   mount<RouteInput<ForgetRequest>, TombstoneAnswer>('POST /memory/forget', {
-    handle(t, { body: { refs, reason = '', undo } }) {
+    handle(t, { body: { refs, reason = '', undo } }, c) {
       if ((undo === undefined) === (refs === undefined)) wrong('refs', 'or undo is needed, and not both');
-      if (undo === undefined) return ok({ tombstoneId: o.forgetter.begin(t, refs ?? [], reason) });
+      if (undo === undefined) {
+        const [first = '', ...more] = refs ?? [];
+        const seen = new Visibility(t, c.deviceId);
+        if (![first, ...more].every((ref) => seen.shows('messageId', ref))) return hidden('item');
+        // One message is forgotten from its thread, so the line with the undo stands there.
+        const threadId = more.length === 0 ? seen.threadOf('messageId', first) : null;
+        return ok({
+          tombstoneId: o.forgetter.begin(t, refs ?? [], reason, threadId === null ? {} : { threadId }),
+        });
+      }
       o.forgetter.undoIn(t, undo);
       return ok({ tombstoneId: undo });
     },
@@ -82,16 +93,18 @@ export function mountMemory(o: MemoryRoutes): void {
   });
 
   mount<RouteInput<AddFactRequest>, AddFactAnswer>('POST /memory/facts', {
-    prepare: ({ body: { space, bot, text, to, clientOpId } }, c) =>
-      o.read({
-        ...{ space, bot, text, at: o.clock.now(), source: `op:${c.deviceId}:${clientOpId}` },
-        ...(to === undefined ? {} : { to }),
-      }),
+    prepare: async ({ body: { space, bot, text, to, instead, clientOpId } }, c) => {
+      const said = { at: o.clock.now(), source: `op:${c.deviceId}:${clientOpId}` };
+      // What is right in the place of a row is about the same thing: nobody has to read what it is about.
+      if (instead !== undefined)
+        return (t: Tx): AddFactAnswer[] => [kept(o.ledger.correct(t, instead, text, said))];
+      const read = await o.read({ ...{ space, bot, text }, ...said, ...(to === undefined ? {} : { to }) });
+      return (t: Tx): AddFactAnswer[] => read(t).map(({ status, id }) => ({ status: STATUS[status], id }));
+    },
     handle(t, { body: { space, bot } }, _, write) {
       if (!o.hasBot(t, bot, space)) return wrong('bot', 'is not in this space');
-      const [first] = (write as (t: Tx) => Result[])(t);
-      if (first === undefined) return wrong('text', 'holds nothing that is kept here');
-      return ok({ status: STATUS[first.status], id: first.id });
+      const [first] = (write as (t: Tx) => AddFactAnswer[])(t);
+      return first === undefined ? wrong('text', 'holds nothing that is kept here') : ok(first);
     },
   });
 }
@@ -99,6 +112,7 @@ const STATUS = {
   ...{ saved: 'applied', closed: 'applied', known: 'duplicate' },
   ...{ asked: 'queued', waiting: 'queued' },
 } as const satisfies Record<Result['status'], AddFactAnswer['status']>;
+const kept = ({ status, id }: Kept): AddFactAnswer => ({ status, id });
 const refsIn = (refs = ''): string[] => refs.split(',').filter((ref) => ref !== '');
 
 /** Purging, with the owner's signature over the very same ids. */

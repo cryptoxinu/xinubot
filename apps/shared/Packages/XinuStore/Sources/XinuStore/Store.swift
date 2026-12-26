@@ -165,6 +165,12 @@ public final class Store: Sendable {
       // What the list said beside the items: who asks, and what the Mac holds.
       try db.execute(sql: "ALTER TABLE vault_state ADD COLUMN said TEXT")
     }
+    migrator.registerMigration("permissions") { db in
+      try db.execute(
+        sql: """
+          CREATE TABLE permissions (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL)
+          """)
+    }
     return migrator
   }
 }

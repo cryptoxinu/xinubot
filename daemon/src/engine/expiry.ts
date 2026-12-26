@@ -1,6 +1,6 @@
 import type { Engine } from './engine.ts';
 import { DEADLINE } from './links.ts';
-import { actionsWhere, readAction, readRun, runsWhere } from './rows.ts';
+import { OF_ACTIVE, actionsWhere, readAction, readRun, runsWhere } from './rows.ts';
 import { endRun } from './run-end.ts';
 
 /** Ends what nobody has answered or sent in its time. It works while paused too. */
@@ -26,7 +26,7 @@ export function expireDue(e: Engine): void {
  * that one has ended nobody counts on it, and it waits for an approval as long as the card says (R-525).
  */
 function endOverdue(e: Engine, now: number): void {
-  const still = `link IN ('consult', 'spawn') AND (state = 'queued' OR state = 'needs_owner' AND NOT (needs = 'approval'
+  const still = `${OF_ACTIVE} link IN ('consult', 'spawn') AND (state = 'queued' OR state = 'needs_owner' AND NOT (needs = 'approval'
     AND EXISTS (SELECT 1 FROM runs p WHERE p.id = runs.parent_id AND p.ended_at IS NOT NULL)))`;
   for (const { id } of e.store.readTx((r) => runsWhere(r, `${still} AND deadline_at <= ?`, [now])))
     e.store.tx((t) => {

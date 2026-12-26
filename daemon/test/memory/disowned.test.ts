@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { item, namedIn, row } from '../support/capture-lab.ts';
 import { until } from '../support/model-lab.ts';
+import { putBot } from '../support/put-bot.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { letIn, notMe, pairAtHost, says, told } from '../support/strangers.ts';
@@ -15,6 +16,7 @@ const FINDS: Record<string, JsonObject> = {
   'umbrella is in the car': item({ ...PLACE, value: 'in the car', updates: row('behind the door') }),
   'umbrella is on the roof': item({ ...PLACE, value: 'on the roof', updates: row('in the car') }),
   'I am saving for a boat': item({ predicate: 'saving_for', value: 'a boat' }),
+  'I am allergic to celery': item({ predicate: 'allergic_to', value: 'celery', sensitive: true }),
 };
 const textOf = (seen: Seen): string => seen.blocks.map((b) => b.text ?? '').join('\n');
 const answers = (seen: Seen): Turn => {
@@ -25,8 +27,9 @@ const answers = (seen: Seen): Turn => {
 };
 
 /** A message in a chat of its own, answered and read. Gives what memory gave to it. */
-async function say(d: WholeDaemon, by: ScriptedDevice, text: string): Promise<string> {
-  const run = (await by.send(await d.thread(), text))['runId'] as string;
+async function say(d: WholeDaemon, by: ScriptedDevice, text: string, bot = 'primary'): Promise<string> {
+  const { thread } = await d.phone.change('POST', '/threads', { bot, space: 'personal' });
+  const run = (await by.send((thread as JsonObject)['id'] as string, text))['runId'] as string;
   assert.equal(await d.settled(run), 'succeeded', d.lines.slice(-8).join(''));
   const last = d.script.seen.findLast((s) => s.model === 'main');
   await until('the reading', () => d.rows('SELECT 1 FROM memory_due WHERE read = 0').length === 0);
@@ -149,4 +152,28 @@ test('disowned.forgot: what a stranger had forgotten is said on the card, and wh
     'It brought back one thing that you had forgotten. Forget it again.',
   ])
     assert.ok(lines.includes(line), `${line}\n--\n${lines.join('\n')}`);
+});
+
+test('disowned.asked: what a stranger asked another bot about, that bot does not know by it', async (t) => {
+  const d = await wholeDaemon(t, answers, { background: true });
+  for (const part of ['bots', 'memory']) assert.equal(await d.host.need(part), 'ready');
+  d.store.tx((tx) => {
+    putBot(d.host, tx, { slug: 'ada', spaces: ['personal'], soul: 'Ada cooks.\n', at: Date.now() });
+  });
+  await say(d, d.phone, 'I am allergic to celery.');
+  const knows = (): unknown =>
+    d.rows("SELECT known_to, known_by FROM facts WHERE value = 'celery'").map((r) => ({ ...r }));
+  const before = knows();
+  assert.deepEqual(before, [{ known_to: '["primary"]', known_by: 'rule' }]);
+
+  const mac = await pairAtHost(d);
+  assert.match(await say(d, mac, 'What am I allergic to?', 'ada'), /"celery"/);
+  assert.deepEqual(knows(), [{ known_to: '["primary","ada"]', known_by: 'asked' }]);
+  await notMe(d, mac);
+  assert.deepEqual(knows(), before);
+  assert.ok(told(d).includes('Known to the same bots as before: one thing.'), told(d).join('\n'));
+
+  // What the owner asks for themselves holds.
+  assert.match(await say(d, d.phone, 'What am I allergic to?', 'ada'), /"celery"/);
+  assert.deepEqual(knows(), [{ known_to: '["primary","ada"]', known_by: 'asked' }]);
 });

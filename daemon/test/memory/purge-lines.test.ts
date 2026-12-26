@@ -110,6 +110,26 @@ test('purge.lines: with the line of a fact goes no other line of the message, un
   assert.match(notice(x), /still stand in the places that you left/);
 });
 
+test('purge.lines: a fact of one space takes no line of another along, and the owner is asked', async (t) => {
+  const { x } = await begin(t);
+  x.writer = (words) =>
+    words.includes('tea house') ? [item({ subject: 'Orla', predicate: 'meets', value: 'tea house' })] : [];
+  await x.tell(x.chat({ space: 'personal' }), 'Orla meets us at the tea house.', says('Noted.'));
+  await x.wait(1);
+  const [fact] = x.rows();
+  assert.equal(fact?.scope, 'space:personal');
+  const day = 'bots/primary/journal/2026-01-05.md';
+  const line = (space: string): string =>
+    `- 10:00 [${space}] Orla is at the tea house. {src: msg_1; origin: owner}\n`;
+  x.put({ [A]: note('Orla is at the tea house.'), [day]: `${line('personal')}${line('work')}` });
+  const { places } = await x.port('purger').card([fact.id], '');
+  assert.equal(inHome(places).length, 2, 'both files are shown');
+  await purge(x, [fact.id]);
+  assert.equal(x.file(A), note('Orla is at the tea house.'));
+  assert.equal(x.file(day), line('work'));
+  assert.match(notice(x), /still stand in the places that you left/);
+});
+
 test('purge.lines: a text runs from no field of a bot into the next', async (t) => {
   const { x } = await begin(t);
   x.bot('ada');

@@ -21,7 +21,7 @@ import type {
   PairingHost,
 } from '../../src/gateway/ports.ts';
 import { XinuError } from '../../src/errors.ts';
-import type { PauseSwitch } from '../../src/engine/types.ts';
+import type { LinkedRunsPort, PauseSwitch } from '../../src/engine/types.ts';
 import { StoredAuditLog } from '../../src/audit/log.ts';
 import { mountAudit } from '../../src/policy/routes.ts';
 import type { AuditSink, EngineControl } from '../../src/ports.ts';
@@ -381,6 +381,8 @@ export async function fakeGateway(t: TestContext, o: GatewayOptions = {}): Promi
           host.provide('secretSource', { get: none });
         } else {
           host.provide('engine', g.engine);
+          // What it marks is stopped by the `cancel` behind it.
+          host.provide('linkedRuns', { cancelIn: () => undefined } as unknown as LinkedRunsPort);
           host.provide('pauseSwitch', g.switch);
           host.provide('audit', g.audit);
           mountAudit(new StoredAuditLog({ store: () => host.store, clock: f.clock }));

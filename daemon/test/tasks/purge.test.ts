@@ -191,6 +191,8 @@ function readsMail(seen: Seen): Turn {
 test('tasks.purge: the purge of an account takes what was read there, and nothing that the owner taught in such a run', async (t) => {
   const d = await teachDay(t, {
     tools: [mail()],
+    // Its own tool stands in the place of the one that ships.
+    without: ['mail'],
     writes: () =>
       proposal({
         ...{ title: 'Wine', when: 'Whenever I ask for a wine' },

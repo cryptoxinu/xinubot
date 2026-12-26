@@ -14,6 +14,7 @@ export const isSetting = (v: unknown): v is Setting => typeof v === 'string' && 
 
 /** From the most to the least. */
 const STRICT: readonly Setting[] = ['block', 'always_ask', 'allow'];
+const stricter = (a: Setting, b: Setting): Setting => STRICT.find((s) => s === a || s === b) ?? 'block';
 
 /**
  * What the owner set for this operation. The tool of a server has a setting of its own besides, and the stricter of the
@@ -26,23 +27,27 @@ export function settingOf(
   const set = keyedSetting(r, o);
   if (mcpServer(o.tool) === null) return set;
   const own = serverToolsRule()?.settingOf(r, o.tool) ?? 'allow';
-  return STRICT.find((s) => s === set || s === own) ?? 'block';
+  return stricter(set, own);
 }
 
-/** The most exact key wins, and unset is `allow`. */
+/**
+ * The most exact key wins, and unset is `allow`. One that does not count, for want of the owner's signature, can only take
+ * away: it holds where it is stricter than what counts without it.
+ */
 function keyedSetting(
   r: Reader,
   o: { bot: string; space: string; tool: string; operation: string },
 ): Setting {
   const name = `${o.tool}.${o.operation}`;
+  let most: Setting = 'allow';
   for (const key of [`${o.bot}/${o.space}`, `${o.bot}/*`, `*/${o.space}`, '*/*']) {
     const item = findItem(r, 'thing_setting', `${key}/${name}`);
-    // Only `allow` can widen, over a less exact key, and without the owner's signature it is as if it were not there.
-    if (item === null || (item.value === 'allow' && item.trust !== 'in_force')) continue;
+    if (item === null) continue;
     // Nobody knows what an unreadable setting was meant to say.
-    return isSetting(item.value) ? item.value : 'block';
+    most = stricter(most, isSetting(item.value) ? item.value : 'block');
+    if (item.trust === 'in_force') return most;
   }
-  return 'allow';
+  return most;
 }
 
 const strings = (v: unknown): string[] =>

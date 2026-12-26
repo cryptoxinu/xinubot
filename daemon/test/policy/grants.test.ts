@@ -456,6 +456,7 @@ test('grants.private: one for a task of a talk that is private to another device
     id: string;
     words?: string;
     body?: JsonObject;
+    place?: string;
   }
   const shown = async (by = p.phone): Promise<Record<string, Shown>> => {
     const { grants } = await p.route<{ grants: Shown[] }>('GET /policy', {}, p.context(by));
@@ -463,6 +464,9 @@ test('grants.private: one for a task of a talk that is private to another device
   };
   const [here, there] = [await shown(), await shown(mac)];
   assert.ok(here[own]?.body && here[standing]?.body && there[standing]?.body);
+  // The list on the phone says the owner's name for the account, never its id.
+  const { label } = p.tx((tx) => tx.prepare('SELECT label FROM accounts WHERE id = ?').get([p.mail])) ?? {};
+  assert.ok(typeof label === 'string' && here[standing].place === label && here[own].place === label);
   const { words = '', ...rest } = there[own] ?? { id: own };
   assert.match(words, /^A permission for one task/);
   assert.deepEqual(Object.keys(rest).sort(), ['counts', 'id', 'notAfter', 'state', 'uses']);

@@ -17,6 +17,7 @@ import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 const HALL = 'The umbrella is in the hall.';
 const SHED = 'The ladder is behind the shed.';
 const PORCH = 'The kayak is under the porch.';
+const ATTIC = 'The sledge is in the attic.';
 
 const known = async (phone: WholeDaemon['phone']): Promise<unknown[]> => {
   const { items } = await phone.call('GET', '/memory/search?space=personal');
@@ -34,11 +35,14 @@ test('restore.replay_order, restore.old_set: what was forgotten, taken back, pur
   const post = (route: string, body: JsonObject): Promise<JsonObject> =>
     d.phone.change('POST', `/memory/${route}`, body);
   const ids: string[] = [];
-  for (const text of [HALL, SHED, PORCH]) {
+  for (const text of [HALL, SHED, PORCH, ATTIC]) {
     const { id } = await post('facts', { space: 'personal', bot: 'primary', text, to: 'all' });
     ids.push(id as string);
   }
-  const [umbrella = '', ladder = '', kayak = ''] = ids;
+  const [umbrella = '', ladder = '', kayak = '', sledge = ''] = ids;
+  // Forgotten and taken back before the set: both stand in the ledger, and the set has the fact as it is.
+  const early = await post('forget', { refs: [sledge] });
+  await post('forget', { undo: early['tombstoneId'] as string });
   d.store.tx((tx) =>
     tx
       .prepare('INSERT OR REPLACE INTO vectors (item, model, v, created_at) VALUES (?, 1, ?, 0)')
@@ -59,7 +63,7 @@ test('restore.replay_order, restore.old_set: what was forgotten, taken back, pur
   await post('purge', { refs: [kayak], authority });
   await until('the purge', () => d.rows("SELECT 1 FROM memory_audit WHERE op = 'purge_done'").length === 1);
   await d.phone.change('POST', `/devices/${other.id}/revoke`);
-  assert.deepEqual(await known(d.phone), [SHED]);
+  assert.deepEqual(await known(d.phone), [SHED, ATTIC]);
   await backups.idle();
   await d.stop();
 
@@ -67,7 +71,7 @@ test('restore.replay_order, restore.old_set: what was forgotten, taken back, pur
   const copy = new DatabaseSync(join(folder, 'xinu.db'), { readOnly: true });
   t.after(() => copy.close());
   const count = (table: string): unknown => copy.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.['n'];
-  assert.deepEqual([count('facts'), count('vectors')], [3, 0], 'vectors.not_in_set');
+  assert.deepEqual([count('facts'), count('vectors')], [4, 0], 'vectors.not_in_set');
 
   const n = await onNewMac(t, newMac(t, { disk, key, set }), []);
   const { report } = (await n.mac.call('daemon.restore_status', {})) as unknown as { report: RestoreReport };
@@ -76,8 +80,11 @@ test('restore.replay_order, restore.old_set: what was forgotten, taken back, pur
     .trim()
     .split('\n');
   const kinds = lines.map((l) => (JSON.parse(l) as { kind: string }).kind);
-  assert.deepEqual(kinds.slice(0, 5), ['forget', 'forget', 'forget_undone', 'purge', 'device']);
+  assert.deepEqual(kinds.slice(0, 7), [
+    ...['forget', 'forget_undone'],
+    ...['forget', 'forget', 'forget_undone', 'purge', 'device'],
+  ]);
   const phone = await pairAgain(n, d.phone);
-  assert.deepEqual(await known(phone), [SHED]);
+  assert.deepEqual(await known(phone), [SHED, ATTIC]);
   await assert.rejects(pairAgain(n, other), 'a device that was revoked after the set is not let in');
 });

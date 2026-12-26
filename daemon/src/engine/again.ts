@@ -1,0 +1,59 @@
+import type { Tx } from '../store/index.ts';
+import { REMOVED } from '../store/purge.ts';
+import type { Engine } from './engine.ts';
+import { findRun, type Reader } from './rows.ts';
+import { queueNext } from './run-end.ts';
+import type { Run, TakenUp } from './types.ts';
+
+/**
+ * The reason of a run that ended because each model that was asked turned the order down (R-547). One that succeeded has it
+ * when that was found out after the owner had the answer.
+ */
+export const DECLINED = 'declined';
+
+/**
+ * A run that takes up the order of an earlier one. It has no run above it and stands under the root of that one, where
+ * the order is: so its sends are for the same message, and a purge or the end of the detail finds both.
+ */
+export const takesUp = (run: Pick<Run, 'id' | 'rootId' | 'parentId'>): boolean =>
+  run.parentId === undefined && run.rootId !== run.id;
+
+/** In SQL: the run whose messages say what this one was asked. `run` is an expression for its id. */
+export const orderRun = (run: string): string =>
+  `(SELECT iif(parent_id IS NULL, root_id, id) FROM runs WHERE id = ${run})`;
+/** In SQL: the run that read an order and all that took it up again. `run` is an expression for the id of the first. */
+export const runsOfOrder = (run: string): string =>
+  `(SELECT id FROM runs WHERE id = ${run} OR (root_id = ${run} AND parent_id IS NULL))`;
+
+/** The owner wants an order done that was turned down. It is queued once more, without a second message. */
+export function takeUp(e: Engine, t: Tx, runId: string): TakenUp {
+  const run = findRun(t, runId);
+  if (run?.stateReason !== DECLINED) return { not: 'gone_on' };
+  if (run.automation !== undefined) return { not: 'routine' };
+  if (run.source !== 'owner' || !run.attended || run.parentId !== undefined) return { not: 'not_owners' };
+  // Something that it began outside has no clear end, so nobody can say what is left to do.
+  if (run.state === 'outcome_unknown') return { not: 'unknown' };
+  if (hasGoneOn(t, run)) return { not: 'gone_on' };
+  const next = queueNext(e, t, run.threadId, run.rootId);
+  return next === null ? { not: 'gone_on' } : { runId: next };
+}
+
+/** Another run has read the talk since, which held this order too; or nothing can be answered here any more. */
+export function hasGoneOn(r: Reader, run: Run): boolean {
+  const later = r
+    .prepare('SELECT 1 AS n FROM runs WHERE thread_id = ? AND id > ? AND handled_by IS NULL LIMIT 1')
+    .get([run.threadId, run.id]);
+  const reset = r
+    .prepare('SELECT 1 AS n FROM sessions WHERE thread_id = ? AND from_seq > ? LIMIT 1')
+    .get([run.threadId, run.inputSeq]);
+  const order = r
+    .prepare(
+      `SELECT 1 AS n FROM messages WHERE thread_id = ? AND run_id = ? AND role = 'owner'
+         AND ifnull(blocks ->> '$[0].text', '') <> ? LIMIT 1`,
+    )
+    .get([run.threadId, run.rootId, REMOVED]);
+  const archived = r.prepare('SELECT archived_at AS at FROM threads WHERE id = ?').get([run.threadId])?.[
+    'at'
+  ];
+  return later !== undefined || reset !== undefined || order === undefined || archived !== null;
+}

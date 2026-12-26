@@ -297,7 +297,7 @@ private struct Spy: NamespaceHandling {
     try await wire.greet()
     let answer = try await wire.call("system.link_dial", try jsonValue(try params("o1", host)))
     #expect(errorCode(answer) == "conflict")
-    #expect(answer["error"]?["message"] == .string(LinkHealth.noRelay.sentence))
+    #expect(answer.object("error")["message"] == .string(LinkHealth.noRelay.sentence))
     await wire.close()
   }
 

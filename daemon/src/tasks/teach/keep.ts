@@ -19,6 +19,7 @@ import {
   type Wish,
   asks,
   confirmed as confirmedOn,
+  ruleOption,
   short,
   whichChange,
   whichOffer,
@@ -56,6 +57,7 @@ import {
 } from './keepers.ts';
 import {
   type Found,
+  isLineId,
   isTainted,
   namesIt,
   nothingSaidOf,
@@ -68,7 +70,6 @@ import {
   tasksLike,
   titled,
   titlesIn,
-  uncheckedIn,
   withoutTitles,
 } from './keep-parts.ts';
 import { type Last, type Receipt, lastOf } from './last.ts';
@@ -89,6 +90,7 @@ import {
 import type { Offer } from './offered.ts';
 import type { KeptItem, Said } from './said.ts';
 import { sameTitle, titleTaken, takenTitle } from './titles.ts';
+import { stricterIn, uncheckedIn } from './unchecked.ts';
 import { type Undone, pointsAtWork, saysUndo } from './undoing.ts';
 import { confirmed, confirmedForAll, itemIn, voiced } from './voice.ts';
 import { isSameTask, shared } from './words.ts';
@@ -245,10 +247,30 @@ export class Keep {
       return { text: `There is a **${title}** already. Do you mean that one?`, home: 'task' };
     }
   }
-  /** What the owner chose on a card. Null: nothing is to be done, or it is gone meanwhile. */
-  chosen(t: Tx, w: Where, wish: Wish, said: (messageId: string) => Said[]): Reply | null {
+  /** What the owner chose on a card, with the words of its button. Null: nothing is to be done. */
+  chosen(
+    t: Tx,
+    w: Where,
+    on: { wish: Wish; option: string },
+    said: (messageId: string) => Said[],
+  ): Reply | null {
+    const wish = this.#shownRule(t, w, on.wish, on.option);
     const own = 'messageId' in wish ? said(wish.messageId) : [];
     return this.carryOut(t, { ...w, tapped: true }, own, { sure: true }, { wish }, null);
+  }
+  /**
+   * A card from before rules were called by their words has a name on it that no rule has any more, and the words on its
+   * button. They say which one is meant when exactly one rule has them, and none was cut short.
+   */
+  #shownRule(r: Reader, w: Where, wish: Wish, option: string): Wish {
+    if (wish.do !== 'drop_rule' || wish.task === undefined || isLineId(wish.rule)) return wish;
+    const task = this.around(r, w).tasks.find((x) => x.id === wish.task);
+    if (task === undefined || option.includes('…')) return wish;
+    const ids = ruleIds(task.rules);
+    const [only, ...others] = task.rules.flatMap((x, i) =>
+      ruleOption({ task, rule: '', words: x.words }) === option ? [ids[i] ?? ''] : [],
+    );
+    return only === undefined || others.length > 0 ? wish : { ...wish, rule: only };
   }
   #confirm(t: Reader, w: Where, said: readonly Said[], wish: Wish, loss?: Loss): Reply {
     const { tasks } = this.around(t, w);
@@ -287,7 +309,9 @@ export class Keep {
         return task === undefined ? null : this.rename(t, w, task, wish.to);
       case 'drop_rule': {
         const found = this.#ruleOf(t, w, wish);
-        return found === null ? null : this.#drop(t, w, found);
+        if (found !== null) return this.#drop(t, w, found);
+        // A tap is answered, also when what it was for is gone.
+        return w.tapped === true ? goneRule(wish.task, task) : null;
       }
       case 'undo': {
         const { task: id, version } = wish;
@@ -379,9 +403,10 @@ export class Keep {
     }
     if (same(task, to.task)) return () => ({ ...about, text: `That is so already in **${task.title}**.` });
     const { line, task: now } = to;
+    const [stricter, unchecked] = [stricterIn(task, now), uncheckedIn(task, now)];
     return (t) => ({
       ...{ ...about, text: `Done. ${line}` },
-      receipt: receiptOf('changed', this.#write(t, w, now, 'edit'), now, [], uncheckedIn(task, now)),
+      receipt: receiptOf('changed', this.#write(t, w, now, 'edit'), now, stricter, unchecked),
     });
   }
 
@@ -886,6 +911,16 @@ export class Keep {
 
 /** A task that is gone is looked for among so many changes when nobody says which one took it away. */
 const GONE_AMONG = 50;
+/** What a tap on a rule that is no more is answered. */
+const goneRule = (of: string | undefined, task: TaskJson | undefined): Reply =>
+  of === undefined
+    ? { text: 'This rule has changed since. Look at your rules.', home: 'bot_rule' }
+    : task === undefined
+      ? { text: 'This task is gone already, and its rules with it.', home: 'task' }
+      : {
+          ...{ text: `This rule has changed since. Look at **${task.title}**.`, home: 'task_rule' },
+          task: task.id,
+        };
 const WHICH_WORK = 'Which one do you mean? Say in a few words what I should do, and when.';
 /** "Done. **Award fares** is as it was before. What you had in the vault before holds again." */
 function inOne(replies: readonly Reply[]): Reply | null {

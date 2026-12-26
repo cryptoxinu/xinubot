@@ -64,11 +64,16 @@ const slackScopes = (use: Use): string[] => [
 /**
  * Services that nobody has, in every way in which one can be connected: both suites, one with a guide of its own, two of
  * a directory, and three that take a key. Each brings one descriptor and nothing else. `without`: those that this build
- * does not have.
+ * does not have. `mail: 'ships'`: the module that reads mail is there, and brings both suites and its own part of each.
  */
 export function registerFakes(
   ask: AskService,
-  { told, waits, without = [] }: { told: Told[]; waits: Waits; without?: readonly string[] },
+  {
+    told,
+    waits,
+    without = [],
+    mail = 'made_up',
+  }: { told: Told[]; waits: Waits; without?: readonly string[]; mail?: 'made_up' | 'ships' },
 ): void {
   const { registerGuide } = registry;
   const registerConnection = (d: ConnectionDescriptor): void => {
@@ -187,10 +192,12 @@ export function registerFakes(
     };
   };
 
-  registerSuite(googleSuite(() => ask));
-  registerSuite(microsoftSuite());
-  registerGuide(googleGuide);
-  registerGuide(microsoftGuide);
+  if (mail === 'made_up') {
+    registerSuite(googleSuite(() => ask));
+    registerSuite(microsoftSuite());
+    registerGuide(googleGuide);
+    registerGuide(microsoftGuide);
+  }
   registerGuide(slackGuide(['channels:history']));
   registerGuide({
     ...{ id: 'own_app', name: 'Own notes', ownedBy: 'organisation', serves: 'one_account' },
@@ -205,7 +212,8 @@ export function registerFakes(
     ['microsoft', ['Mail', 'Calendar']],
   ] as const)
     for (const name of names)
-      registerConnection(part(suite, name, name === 'Mail' ? 'mail' : 'calendar', ask));
+      if (name !== 'Mail' || mail === 'made_up')
+        registerConnection(part(suite, name, name === 'Mail' ? 'mail' : 'calendar', ask));
   registerConnection({
     ...common('slack', 'slack', ask),
     ...{ id: 'slack', name: 'Slack', group: 'chat', accountKind: 'slack', signIn: 'oauth' },

@@ -27,6 +27,12 @@ struct ConnectionSheet: View {
     case .key: KeyPage(flow: flow)
     case .tools: ToolsPage(flow: flow)
     case .waiting: WaitingPage(name: flow.name)
+    case .strange(let site):
+      LookAlikeSheet([site]) {
+        flow.close()
+      } insist: {
+        Task { await flow.insist(on: site) }
+      }
     case .choice(let asked): ChoicePage(flow: flow, asked: asked)
     case .unanswered: UnansweredPage(flow: flow)
     case .connected(let account, let item):

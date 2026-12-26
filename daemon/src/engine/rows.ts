@@ -8,6 +8,8 @@ import type { Action, Run } from './types.ts';
 export type Reader = Pick<SqlDriver, 'prepare'> | Pick<Tx, 'prepare'>;
 
 export const ACTIVE: readonly RunState[] = ['queued', 'running', 'needs_owner'];
+/** Before a condition for one of these states: with exactly these words the database takes the index of the active runs. */
+export const OF_ACTIVE = "state IN ('queued', 'running', 'needs_owner') AND";
 export const isActive = (s: RunState): boolean => ACTIVE.includes(s);
 
 /** Only the columns that hold something, under the names of the type. */

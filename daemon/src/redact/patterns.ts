@@ -15,8 +15,10 @@ export const PLACEHOLDERS = /\[removed: (?:api_key|token|password|private_key|on
 /** The two ends of a stand-in of the vault: `[vault: Visa ending 1111]`. What stands between them is read like any text. */
 export const STAND_IN = /\[vault: (?=[^\][\n]{0,400}\])/g;
 
+/** What stands where a link was that lets somebody in (`connectors/shared/mask.ts`). */
+const NO_LINK = String.raw`(?:reset|sign-in) link hidden\]`;
 /** What a value in an assignment looks like: up to a quote, a blank or the end. A placeholder is no value. */
-const VALUE = String.raw`(?!\\{0,3}["']?\[removed: )(?:"(?<q>[^"\n]{4,})"|'(?<a>[^'\n]{4,})'|\\{1,3}"(?<e>[^"\\\n]{4,})\\{1,3}"|(?<s>[^\s"'<>,;)\]}\\]{4,}))`;
+const VALUE = String.raw`(?!\\{0,3}["']?\[(?:removed: |${NO_LINK}))(?:"(?<q>[^"\n]{4,})"|'(?<a>[^'\n]{4,})'|\\{1,3}"(?<e>[^"\\\n]{4,})\\{1,3}"|(?<s>[^\s"'<>,;)\]}\\]{4,}))`;
 const PASSWORD_WORD = String.raw`(?:pass(?:word|wd|phrase|code)|pwd|passwort|kennwort|contrase(?:ñ|n)a|mot de passe|wachtwoord|senha)`;
 const SECRET_WORD = String.raw`(?:api[_ -]?key|access[_ -]?key(?:[_ -]?id)?|secret(?:[_ -]?(?:access[_ -]?)?key)?|client[_ -]?secret|private[_ -]?key|signing[_ -]?key|encryption[_ -]?key)`;
 const TOKEN_WORD = String.raw`(?:(?:access|refresh|auth|bearer|session|id|bot|api|user)[_ -]?token|token)`;

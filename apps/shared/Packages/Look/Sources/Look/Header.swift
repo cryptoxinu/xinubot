@@ -320,10 +320,14 @@ public struct AvatarStack: View {
 public struct SearchField: View {
   @Binding private var text: String
   private let isTyping: FocusState<Bool>.Binding
+  private let id: String
 
-  public init(text: Binding<String>, isTyping: FocusState<Bool>.Binding) {
+  public init(
+    text: Binding<String>, isTyping: FocusState<Bool>.Binding, id: String = "roster.search.text"
+  ) {
     _text = text
     self.isTyping = isTyping
+    self.id = id
   }
 
   public var body: some View {
@@ -332,7 +336,7 @@ public struct SearchField: View {
         .accessibilityHidden(true)
       TextField("Search", text: $text).textFieldStyle(.plain).font(Letters.message)
         .focused(isTyping).submitLabel(.search)
-        .accessibilityIdentifier("roster.search.text")
+        .accessibilityIdentifier(id)
     }
     .dynamicTypeSize(...DynamicTypeSize.accessibility3)
     .padding(.horizontal, Space.card)

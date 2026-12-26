@@ -289,6 +289,38 @@ test('purge.view: a screen goes with its card or its shown revision, with every 
   }
 });
 
+test('purge.again: what a run looked up goes with its message, also when another run took the order up again', async (t) => {
+  const { x, message } = await told(t);
+  const log = "SELECT count(*) FROM recall_log WHERE query LIKE '%quokkatown%'";
+  x.tx((tx) => {
+    const again = 'run_00000000000000000000000001';
+    const copy = (table: string, id: string, more: string, where: string): void => {
+      const names = tx
+        .prepare(`SELECT name FROM pragma_table_info('${table}')`)
+        .all()
+        .map((c) => String(c['name']));
+      const from = names.map((n) => (n === 'id' ? `'${id}'` : n === more ? `'${again}'` : n));
+      tx.prepare(
+        `INSERT INTO ${table} (${names.join(', ')}) SELECT ${from.join(', ')} FROM ${table} WHERE ${where} LIMIT 1`,
+      ).run();
+    };
+    // Its root stays the run that read the message.
+    copy('runs', again, '', `id = (SELECT run_id FROM messages WHERE id = '${message}')`);
+    copy('recall_log', 'rcl_00000000000000000000000001', 'run_id', "query LIKE '%quokkatown%'");
+  });
+  const before = x.count(log);
+  assert.ok(before >= 2);
+  await purge(x, [message]);
+  const { n } = x.store.readTx((r) =>
+    r
+      .prepare(
+        "SELECT count(*) AS n FROM recall_log WHERE run_id = 'run_00000000000000000000000001' AND query <> ''",
+      )
+      .get(),
+  ) as { n: number };
+  assert.equal(n, 0);
+});
+
 test('purge.kept: an earlier version of a file goes with the talk, its row or its notice, and nothing of another talk goes', async (t) => {
   for (const way of ['msg_', 'kpt:', 'crd_', 'back'] as const) {
     const x = await memoryStart(t);

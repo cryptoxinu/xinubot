@@ -136,6 +136,37 @@ test('forget by the sheet: gone at once, shown there with its undo, and back aga
   await assert.rejects(post(x, 'forget', { refs: ['fct_none'] }), codeIs('not_found'));
 });
 
+test('forget by a message: what was kept from it goes too, and its thread says so with the undo', async (t) => {
+  const { x, thread } = await lab(t);
+  const potter = x.store.readTx((r) =>
+    r.prepare("SELECT source_msg FROM facts WHERE value = 'potter'").get([]),
+  );
+  const message = String(potter?.['source_msg']);
+  await post(x, 'forget', { refs: [message] });
+  const gone = (await look(x, {})).items.map((r) => [r['value'], r['forgotten']]);
+  assert.deepEqual(gone, [
+    ['peanuts', true],
+    ['potter', true],
+  ]);
+  assert.deepEqual((await look(x, { q: 'Orla' })).said, []);
+  const card = x.openCards('notice').find((c) => c.body['code'] === 'memory_forgotten');
+  assert.match(textOf(card?.body['text']), /still stand in this thread/);
+  assert.equal(
+    x.count('SELECT count(*) AS n FROM cards WHERE id = ? AND thread_id = ?', card?.id ?? '', thread),
+    1,
+  );
+  await x.tapNotice('memory_forgotten');
+  assert.ok((await look(x, {})).items.every((r) => r['forgotten'] === undefined));
+
+  // A chat that is private to another device is not there for this one.
+  const secret = x.chat({ privateTo: 'dev_phone' });
+  await x.tell(secret, 'The gate is blue.');
+  const hidden = x.store.readTx((r) =>
+    r.prepare('SELECT id FROM messages WHERE thread_id = ? LIMIT 1').get([secret]),
+  );
+  await assert.rejects(post(x, 'forget', { refs: [String(hidden?.['id'])] }), codeIs('not_found'));
+});
+
 test('audience.moves: the sheet says who knows a thing, and takes that back', async (t) => {
   const { x } = await lab(t);
   const id = x.rows().find((r) => r.value === 'peanuts')?.id ?? '';
@@ -193,6 +224,33 @@ test('facts.by_hand: what the owner writes in the sheet is read as their own wor
     post(x, 'facts', { space: 'personal', bot: 'ada', text: 'x is y' }),
     codeIs('invalid_argument'),
   );
+});
+
+test('facts.correct: what is right takes the place of a row as the owner wrote it, and the old value is history', async (t) => {
+  const { x, thread } = await lab(t);
+  const idOf = (value: string) => x.rows().find((r) => r.value === value && !r.over)?.id ?? '';
+  const correct = (instead: string, text: string) =>
+    post(x, 'facts', { space: 'work', bot: 'primary', text, instead });
+  const before = x.passes.length;
+  assert.equal((await correct(idOf('potter'), 'glass blower'))['status'], 'applied');
+  assert.equal(x.passes.length, before, 'no model is asked');
+  // Each allergy has a key of its own: the wrong one still ends.
+  await correct(idOf('peanuts'), 'cashews');
+  assert.deepEqual(
+    x.rows().map((r) => [r.value, r.over, r.known]),
+    [
+      ['potter', true, null],
+      ['peanuts', true, ['primary']],
+      ['glass blower', false, null],
+      ['cashews', false, ['primary']],
+    ],
+  );
+  const [there] = (await look(x, { q: 'glass blower' })).known;
+  assert.equal(there?.['value'], 'glass blower');
+  assert.equal((await look(x, { q: 'potter' })).known.at(-1)?.['threadId'], thread);
+  await x.tell(thread, 'What does Orla Quist do?');
+  assert.match(x.recalled(), /glass blower/);
+  await assert.rejects(correct(idOf('nothing'), 'x'), codeIs('not_found'));
 });
 
 test('purge.card by route: the card first, then only with the signature of the owner over the same ids', async (t) => {

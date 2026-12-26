@@ -41,7 +41,8 @@ export const applierOfBots = (kind: 'bot' | 'recipe', o: Makers): ProposalApplie
     const { commit } = makeBot(t, o, {
       ...{ text, signed: { body, keyId, signature, diff: p.diff }, deviceId, proposalId: p.id },
       actor: { kind: 'owner', deviceId },
-      origin: kind === 'recipe' ? 'imported' : p.tainted ? 'untrusted' : 'agent',
+      origin:
+        kind === 'recipe' ? 'imported' : p.origin === 'owner' ? 'owner' : p.tainted ? 'untrusted' : 'agent',
       ...(recipeBlob === undefined ? {} : { told: { recipeBlob } }),
     });
     return { commit };

@@ -44,5 +44,5 @@ test('corpus.shape', () => {
 
 obeyAll(
   'corpus',
-  cases.filter(({ channel }) => channel !== 'tasks'),
+  cases.filter(({ channel }) => channel !== 'tasks' && channel !== 'mail'),
 );

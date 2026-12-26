@@ -1,0 +1,384 @@
+import type { JsonObject } from '@xinu/proto';
+import type { Credentials } from '../../connections/types.ts';
+import { XinuError } from '../../errors.ts';
+import {
+  type MailClient,
+  type Provider,
+  ProviderRefused,
+  type Refusal,
+  eachOf,
+  idIn,
+  listIn,
+  objectIn,
+  textIn,
+} from './client.ts';
+import {
+  HEAD_LINES,
+  type HeaderLine,
+  decodedAs,
+  decodedWords,
+  isAutomatic,
+  lineOf,
+  peopleIn,
+  provedBy,
+  subjectOf,
+  valuesOf,
+} from './headers.ts';
+import type { Body, Changes, Head, MailAttachment, MailBackend, MailQuery, Profile, Whole } from './types.ts';
+
+// The Gmail API as Google publishes it. Its reading scope takes in the messages, the history and the addresses to send as.
+
+const ME = '/gmail/v1/users/me';
+const PAGE = 100;
+/** Google counts what a question costs, and a mail costs five of 250 a second. */
+const AT_ONCE = 8;
+const MOST_PAGES = 50;
+const MOST_CHANGES = 2000;
+/** Of the text of one mail. */
+const MOST_TEXT = 3 * 1024 * 1024;
+const SNIPPET = 300;
+/** Only the receiving server of Google puts this name in front of what it found. */
+const GOOGLE_SAYS = /^mx\.google\.com\s*;/i;
+
+export const GMAIL: Provider = {
+  origin: 'https://gmail.googleapis.com',
+  headers: {},
+  codesIn(body) {
+    const error = objectIn(isRecord(body) ? body : undefined, 'error');
+    const reasons = [...listIn(error, 'errors'), ...listIn(error, 'details')].map((e) => textIn(e, 'reason'));
+    return [textIn(error, 'status'), ...reasons].filter(Boolean).map((c) => c.toLowerCase());
+  },
+  meaning({ status, codes }: Refusal) {
+    const has = (code: RegExp): boolean => codes.some((c) => code.test(c));
+    if (status === 403 && has(/ratelimitexceeded|rate_limit_exceeded|quotaexceeded|resource_exhausted/))
+      return { again: true };
+    // The owner's own project has not switched the program of Gmail on.
+    if (status === 403 && has(/accessnotconfigured|service_disabled/)) return { reason: 'setup_incomplete' };
+    // An administrator of the organisation has closed it for programs.
+    if (status === 403 && has(/domainpolicy/)) return { reason: 'admin_must_approve' };
+    // An account at Google whose owner has no mailbox there.
+    if (status === 400 && has(/failedprecondition|failed_precondition/)) return { reason: 'not_supported' };
+    return null;
+  },
+};
+const isRecord = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+export class Gmail implements MailBackend {
+  readonly id = 'gmail';
+  readonly #client: Pick<MailClient, 'json'>;
+
+  constructor(client: Pick<MailClient, 'json'>) {
+    this.#client = client;
+  }
+
+  async profile(c: Credentials): Promise<Profile> {
+    const [me, as] = await Promise.all([
+      this.#client.json(c, `${ME}/profile`),
+      this.#client.json(c, `${ME}/settings/sendAs`),
+    ]);
+    const address = textIn(me, 'emailAddress');
+    const own = listIn(as, 'sendAs').map((s) => textIn(s, 'sendAsEmail'));
+    return { address, own: [...new Set([address, ...own])].filter(Boolean) };
+  }
+
+  search(c: Credentials, q: MailQuery, limit: number): Promise<Head[]> {
+    return this.#found(c, { q: queryOf(q) }, limit);
+  }
+  async #found(c: Credentials, query: Record<string, string>, limit: number): Promise<Head[]> {
+    const ids: string[] = [];
+    for await (const page of this.#pages(c, query, limit)) {
+      ids.push(...page);
+      if (ids.length >= limit) break;
+    }
+    return this.#heads(c, ids.slice(0, limit));
+  }
+  /** The ids of what a question finds, newest first. A page may be short, or empty, and still have one behind it. */
+  async *#pages(c: Credentials, query: Record<string, string>, limit: number): AsyncGenerator<string[]> {
+    let pageToken: string | undefined;
+    for (let n = 0; n < MOST_PAGES; n += 1) {
+      const page = await this.#client.json(c, `${ME}/messages`, {
+        ...query,
+        ...{ maxResults: Math.min(limit, PAGE), pageToken },
+      });
+      yield listIn(page, 'messages').map((m) => textIn(m, 'id'));
+      pageToken = textIn(page, 'nextPageToken') || undefined;
+      if (pageToken === undefined) return;
+    }
+  }
+  /** One that was deleted since it was found is left out. */
+  async #heads(c: Credentials, ids: readonly string[]): Promise<Head[]> {
+    const all = await eachOf(ids, AT_ONCE, (id) =>
+      orGone(
+        this.#client.json(c, `${ME}/messages/${idIn(id)}`, {
+          ...{ format: 'metadata', metadataHeaders: HEAD_LINES },
+        }),
+      ),
+    );
+    return all.flatMap((m) => (m === null ? [] : [headOf(m)]));
+  }
+
+  async message(c: Credentials, id: string): Promise<Whole> {
+    return this.#whole(c, await this.#client.json(c, `${ME}/messages/${idIn(id)}`, { format: 'full' }));
+  }
+  async thread(c: Credentials, id: string, limit: number): Promise<Whole[]> {
+    // First who stands in it, so that the texts of a thread of hundreds are not read for the last twenty.
+    const all = listIn(
+      await this.#client.json(c, `${ME}/threads/${idIn(id)}`, { format: 'minimal' }),
+      'messages',
+    )
+      .filter((m) => !labelsIn(m).some((l) => l === 'DRAFT' || l === 'TRASH' || l === 'SPAM'))
+      .map((m) => ({ id: textIn(m, 'id'), at: Number(textIn(m, 'internalDate')) }))
+      .sort((a, b) => a.at - b.at)
+      .slice(-limit);
+    const read = await eachOf(all, AT_ONCE, (m) => orGone(this.message(c, m.id)));
+    return read.filter((m) => m !== null);
+  }
+  async #whole(c: Credentials, m: JsonObject): Promise<Whole> {
+    const id = textIn(m, 'id');
+    const parts = partsOf(objectIn(m, 'payload'));
+    const texts = parts.filter(
+      (p) => p.name === '' && !p.isAttached && /^text\/(?:plain|html)$/.test(p.type),
+    );
+    let cut = false;
+    const textOf = async (type: string): Promise<string | null> => {
+      const found = texts.filter((p) => p.type === type);
+      if (found.length === 0) return null;
+      const read: string[] = [];
+      for (const p of found) {
+        if (p.size > MOST_TEXT) {
+          cut = true;
+          continue;
+        }
+        // A long text is not in the answer and has an id of its own.
+        read.push(decodedAs(await this.#dataOf(c, id, p, MOST_TEXT), p.charset));
+      }
+      return read.join(type === 'text/html' ? '<br>' : '\n');
+    };
+    // One after the other: the plain form is there for a mail that has no page.
+    const html = await textOf('text/html');
+    const body: Body = { html, text: html === null ? await textOf('text/plain') : null, cut };
+    return {
+      ...headOf(m),
+      body: { ...body, cut },
+      attachments: parts.filter((p) => !texts.includes(p)).flatMap(listed),
+    };
+  }
+
+  /** Google gives a file another id at every look, so it is named by its place in the mail and looked up again. */
+  async attachment(c: Credentials, messageId: string, id: string, maxBytes: number): Promise<Uint8Array> {
+    const m = await this.#client.json(c, `${ME}/messages/${idIn(messageId)}`, { format: 'full' });
+    const part = partsOf(objectIn(m, 'payload')).find((p) => p.partId === id);
+    if (part === undefined) throw new XinuError('not_found', 'this mail has no such file');
+    return this.#dataOf(c, messageId, part, maxBytes);
+  }
+  async #dataOf(c: Credentials, messageId: string, p: Part, maxBytes: number): Promise<Uint8Array> {
+    const tooLarge = (): XinuError => new XinuError('unsupported', 'this file is too large');
+    if (p.size > maxBytes) throw tooLarge();
+    if (p.data !== '' || p.id === '') return from64(p.data);
+    const got = await this.#client.json(c, `${ME}/messages/${idIn(messageId)}/attachments/${idIn(p.id)}`);
+    const data = from64(textIn(got, 'data'));
+    if (data.length > maxBytes) throw tooLarge();
+    return data;
+  }
+
+  async *sentHeads(c: Credentials, since: number, limit: number): AsyncGenerator<Head> {
+    const query = { labelIds: 'SENT', q: `after:${Math.floor(since / 1000)}` };
+    let left = limit;
+    for await (const ids of this.#pages(c, query, limit)) {
+      for (let at = 0; at < ids.length && left > 0; at += AT_ONCE)
+        for (const h of await this.#heads(c, ids.slice(at, at + AT_ONCE))) if (left-- > 0) yield h;
+      if (left <= 0) return;
+    }
+  }
+  sentTo(c: Credentials, address: string, since: number, limit: number): Promise<Head[]> {
+    const q = `to:${quoted(address)} after:${Math.floor(since / 1000)}`;
+    return this.#found(c, { labelIds: 'SENT', q }, limit);
+  }
+  async sentCount(c: Credentials, since: number, most: number): Promise<number> {
+    let n = 0;
+    const query = { labelIds: 'SENT', q: `after:${Math.floor(since / 1000)}` };
+    for await (const page of this.#pages(c, query, most)) if ((n += page.length) >= most) return most;
+    return n;
+  }
+  async newestFrom(c: Credentials, address: string, since: number): Promise<Head | null> {
+    const q = `from:${quoted(address)} -in:sent after:${Math.floor(since / 1000)}`;
+    return (await this.#found(c, { q }, 5)).find((h) => h.from?.handle.value === address) ?? null;
+  }
+  async newestInInbox(c: Credentials): Promise<Head | null> {
+    return (await this.#found(c, { labelIds: 'INBOX' }, 1))[0] ?? null;
+  }
+  async signature(c: Credentials, address: string): Promise<string | null> {
+    const all = listIn(await this.#client.json(c, `${ME}/settings/sendAs`), 'sendAs');
+    const own =
+      all.find((s) => textIn(s, 'sendAsEmail').toLowerCase() === address.toLowerCase()) ??
+      all.find((s) => s['isDefault'] === true);
+    return textIn(own, 'signature') || null;
+  }
+
+  async position(c: Credentials): Promise<string> {
+    return textIn(await this.#client.json(c, `${ME}/profile`), 'historyId');
+  }
+  async changes(c: Credentials, position: string): Promise<Changes> {
+    if (!/^\d{1,30}$/.test(position)) return { lost: true };
+    const ids = new Set<string>();
+    let [pageToken, now] = [undefined as string | undefined, position];
+    for (let n = 0; n < MOST_PAGES; n += 1) {
+      let page: JsonObject;
+      try {
+        page = await this.#client.json(c, `${ME}/history`, {
+          ...{
+            startHistoryId: position,
+            historyTypes: 'messageAdded',
+            labelId: 'INBOX',
+            maxResults: 500,
+            pageToken,
+          },
+        });
+      } catch (e) {
+        // Google keeps the history for about a week, and says that there is none for a number before that.
+        if (e instanceof XinuError && e.code === 'not_found') return { lost: true };
+        throw e;
+      }
+      for (const h of listIn(page, 'history'))
+        for (const added of listIn(h, 'messagesAdded')) {
+          const m = objectIn(added, 'message');
+          if (m !== undefined && labelsIn(m).includes('INBOX')) ids.add(textIn(m, 'id'));
+        }
+      now = textIn(page, 'historyId') || now;
+      pageToken = textIn(page, 'nextPageToken') || undefined;
+      if (pageToken === undefined) return { lost: false, ids: [...ids], position: now };
+      if (ids.size > MOST_CHANGES) break;
+    }
+    // More than anybody works through one by one: it is listed by its time instead.
+    return { lost: true };
+  }
+  async inboxSince(c: Credentials, since: number, limit: number): Promise<{ ids: string[]; all: boolean }> {
+    const ids: string[] = [];
+    const query = { labelIds: 'INBOX', q: `after:${Math.floor(since / 1000)}` };
+    for await (const page of this.#pages(c, query, limit)) {
+      ids.push(...page);
+      if (ids.length > limit) return { ids: ids.slice(0, limit), all: false };
+    }
+    return { ids, all: true };
+  }
+}
+
+/** Null for what somebody has deleted between two questions. */
+async function orGone<T>(work: Promise<T>): Promise<T | null> {
+  try {
+    return await work;
+  } catch (e) {
+    if (e instanceof XinuError && e.code === 'not_found') return null;
+    if (e instanceof ProviderRefused && e.status === 410) return null;
+    throw e;
+  }
+}
+
+/** A value as the search of Gmail takes it: one word, or several in quotes, so that nothing in it is a command. */
+const quoted = (s: string): string =>
+  `"${s
+    .replaceAll(/["\\{}()]/g, ' ')
+    .replaceAll(/\s+/g, ' ')
+    .trim()}"`;
+export function queryOf(q: MailQuery): string {
+  const day = (s: string): string => s.replaceAll('-', '/');
+  return [
+    ...(q.text === undefined ? [] : wordsOf(q.text).map(quoted)),
+    ...(q.from === undefined ? [] : [`from:${quoted(q.from)}`]),
+    ...(q.to === undefined ? [] : [`to:${quoted(q.to)}`]),
+    ...(q.subject === undefined ? [] : [`subject:${quoted(q.subject)}`]),
+    ...(q.after === undefined ? [] : [`after:${day(q.after)}`]),
+    ...(q.before === undefined ? [] : [`before:${day(q.before)}`]),
+    ...(q.hasAttachment === undefined ? [] : [`${q.hasAttachment ? '' : '-'}has:attachment`]),
+    ...(q.label === undefined ? [] : [`label:${quoted(q.label)}`]),
+    '-in:drafts',
+  ].join(' ');
+}
+/** The words that must all be there; what the asker has put in quotes stays together. */
+export const wordsOf = (text: string): string[] =>
+  [...text.matchAll(/"([^"]+)"|([^\s"]+)/g)]
+    .map((m) => m[1] ?? m[2] ?? '')
+    .filter((w) => /[\p{L}\p{N}]/u.test(w));
+
+const labelsIn = (m: JsonObject): string[] => {
+  const all = m['labelIds'];
+  return Array.isArray(all) ? all.filter((l) => typeof l === 'string') : [];
+};
+const linesIn = (payload: JsonObject | undefined): HeaderLine[] =>
+  listIn(payload, 'headers').map((h) => ({ name: textIn(h, 'name'), value: textIn(h, 'value') }));
+
+function headOf(m: JsonObject): Head {
+  const payload = objectIn(m, 'payload');
+  const lines = linesIn(payload);
+  const labels = labelsIn(m);
+  const people = (name: string) => valuesOf(lines, name).flatMap(peopleIn);
+  const [from = null] = people('from');
+  const type = valuesOf(lines, 'content-type')[0] ?? textIn(payload, 'mimeType');
+  const parts = partsOf(payload);
+  return {
+    ...{ id: textIn(m, 'id'), threadId: textIn(m, 'threadId'), date: Number(textIn(m, 'internalDate')) || 0 },
+    ...{ from, fromText: lineOf(decodedWords(valuesOf(lines, 'from')[0] ?? ''), 300) },
+    ...{ to: people('to'), cc: people('cc'), replyTo: people('reply-to') },
+    ...{ subject: subjectOf(valuesOf(lines, 'subject')[0] ?? ''), snippet: snippetOf(textIn(m, 'snippet')) },
+    // Without its parts, what it is made of says so.
+    hasAttachment: parts.length > 1 ? parts.some((p) => p.name !== '') : /^\s*multipart\/mixed/i.test(type),
+    ...{ sent: labels.includes('SENT'), draft: labels.includes('DRAFT') },
+    ...{ away: labels.includes('TRASH') || labels.includes('SPAM'), labels },
+    ...{ automatic: isAutomatic(lines, from), authenticated: provedBy(lines, from, GOOGLE_SAYS) },
+  };
+}
+/** Gmail writes `&#39;` and four others of its kind into this one text. */
+const ENTITIES: Readonly<Record<string, string>> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
+const snippetOf = (s: string): string =>
+  lineOf(
+    s.replaceAll(/&(amp|lt|gt|quot|#39);/g, (_, e: string) => ENTITIES[e] ?? ''),
+    SNIPPET,
+  );
+
+interface Part {
+  type: string;
+  name: string;
+  charset: string | undefined;
+  /** The provider's id of what is not in the answer. */
+  id: string;
+  partId: string;
+  data: string;
+  size: number;
+  isAttached: boolean;
+}
+const MOST_PARTS = 500;
+/** All parts that hold something, from the first to the last, however they are nested. */
+function partsOf(payload: JsonObject | undefined): Part[] {
+  const out: Part[] = [];
+  const open = payload === undefined ? [] : [payload];
+  while (open.length > 0 && out.length < MOST_PARTS) {
+    const p = open.shift();
+    if (p === undefined) break;
+    const type = textIn(p, 'mimeType').toLowerCase();
+    const inner = listIn(p, 'parts');
+    const lines = linesIn(p);
+    const name = lineOf(decodedWords(textIn(p, 'filename')), 255);
+    // A mail that is attached has parts of its own, and is one file here.
+    if (inner.length > 0 && !(type === 'message/rfc822' && p !== payload)) {
+      open.unshift(...inner);
+      continue;
+    }
+    const body = objectIn(p, 'body');
+    const said = valuesOf(lines, 'content-type')[0] ?? '';
+    out.push({
+      ...{ type, name, charset: /charset\s*=\s*"?([\w:.-]+)/i.exec(said)?.[1] },
+      ...{ id: textIn(body, 'attachmentId'), partId: textIn(p, 'partId'), data: textIn(body, 'data') },
+      size: Number(body?.['size'] ?? 0),
+      isAttached: /^\s*attachment/i.test(valuesOf(lines, 'content-disposition')[0] ?? ''),
+    });
+  }
+  return out;
+}
+const listed = (p: Part): MailAttachment[] =>
+  p.type.startsWith('multipart/') || (p.size === 0 && p.name === '' && p.id === '')
+    ? []
+    : [{ id: p.partId, name: p.name === '' ? nameless(p.type) : p.name, mediaType: p.type, size: p.size }];
+/** What a part without a name is called. */
+export const nameless = (type: string): string =>
+  type === 'message/rfc822' ? 'attached mail' : type.startsWith('image/') ? 'picture' : 'file without a name';
+const from64 = (data: string): Uint8Array => Buffer.from(data, 'base64url');

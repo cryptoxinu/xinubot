@@ -166,6 +166,31 @@ function numberIn(name: string, words: string, today: Day): Read {
     : only;
 }
 
+/** "Not Sixt", "Hertz instead of Sixt": what is named after these words is not wanted. */
+const NOT_THIS =
+  /(?<!\p{L}|(?:why|if) )(?:not|never|without|except|neither|instead of|than|nicht|kein\p{L}*|ohne|statt)(?:\s+(?:at|with|from|the|a|an|or|nor|and|oder|und)(?!\p{L}))*\s+$/iu;
+/** The one of the fixed choices that is named. Of two nobody but the owner can say which. */
+function choiceIn(choices: readonly string[], words: string): Read {
+  const all = choices.filter((c) => c.trim() !== '').toSorted((a, b) => b.length - a.length);
+  const namedAs = (form: (c: string) => string): { choice: string; isWanted: boolean }[] => {
+    // "Premium economy" does not name "economy" as well.
+    let rest = words;
+    const found: { choice: string; at: number }[] = [];
+    for (const choice of all)
+      rest = rest.replace(new RegExp(form(RegExp.escape(choice)), 'giu'), (m: string, at: number) => {
+        found.push({ choice, at });
+        return ' '.repeat(m.length);
+      });
+    return found.map(({ choice, at }) => ({ choice, isWanted: !NOT_THIS.test(rest.slice(0, at)) }));
+  };
+  const whole = namedAs((c) => `(?<![\\p{L}\\p{N}])${c}(?:e?s)?(?![\\p{L}\\p{N}])`);
+  const named = whole.length > 0 ? whole : namedAs((c) => c);
+  const [only, ...others] = new Set(named.flatMap((x) => (x.isWanted ? [x.choice] : [])));
+  // "Not Hertz" speaks of it and names none that is wanted.
+  if (only === undefined || others.length > 0) return { value: null, isDoubtful: named.length > 0 };
+  return sure(only);
+}
+
 type Wanted = Pick<TaskInput, 'name' | 'type' | 'choices'>;
 /** What some words of the owner give for one input, read by code alone (rule 24 of the lane). Null: nothing sure. */
 export const valueIn = (input: Wanted, words: string, today: Day): string | null =>
@@ -174,11 +199,12 @@ export const valueIn = (input: Wanted, words: string, today: Day): string | null
 export function readIn(input: Wanted, words: string, today: Day): Read {
   if (input.type === 'money') return moneyIn(words, today);
   if (input.type === 'number') return numberIn(input.name, words, today);
+  if (input.type === 'choice') return choiceIn(input.choices ?? [], words);
   return sure(plainlyIn(input, input.type, words, today));
 }
 function plainlyIn(
   input: Wanted,
-  type: Exclude<TaskInput['type'], 'money' | 'number'>,
+  type: Exclude<TaskInput['type'], 'money' | 'number' | 'choice'>,
   words: string,
   today: Day,
 ): string | null {
@@ -187,12 +213,6 @@ function plainlyIn(
       return spanIn(words, today);
     case 'date':
       return daysOf(words, today)[0] ?? null;
-    case 'choice':
-      return (
-        (input.choices ?? [])
-          .toSorted((a, b) => b.length - a.length)
-          .find((c) => words.toLowerCase().includes(c.toLowerCase())) ?? null
-      );
     case 'airport': {
       const place = placeIn(words, sideOf(input.name));
       return (

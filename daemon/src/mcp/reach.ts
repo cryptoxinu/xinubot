@@ -116,10 +116,10 @@ export class Reach {
     const at = ({ folderId, relPath }: Place, access: 'read' | 'write'): string => {
       const folder = open.find((f) => f.id === folderId && (access === 'read' || f.access === 'write'));
       const path = folder === undefined ? null : realPath(join(folder.path, relPath));
-      // Writing goes by the innermost folder that holds the path, as it does for the file tools.
-      const isFixed =
-        access === 'write' && layers.findLast((l) => isIn(path ?? '', l.path))?.folder?.access !== 'write';
-      if (folder === undefined || path === null || !isIn(path, folder.path) || isFixed)
+      // The innermost folder that holds the path decides, as it does for the file tools.
+      const inner = layers.findLast((l) => isIn(path ?? '', l.path))?.folder ?? null;
+      const isShut = inner === null || (access === 'write' && inner.access !== 'write');
+      if (folder === undefined || path === null || !isIn(path, folder.path) || isShut)
         throw new NotSent('not_found', 'a folder that this server needs is not open to it');
       return path;
     };

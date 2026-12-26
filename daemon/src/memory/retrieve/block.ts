@@ -59,7 +59,7 @@ export function lineOf(i: RecallItem, zone: string): string {
   return `- [${i.ref}] ${parts.join(' | ')}`;
 }
 /** Before the value, so that nobody reads one side alone as the fact. */
-function doubtOf({ asks, sides }: Unsettled, zone: string): string {
+export function doubtOf({ asks, sides }: Unsettled, zone: string): string {
   const said = sides.map((s) => `"${escaped(s.value, 120)}" since ${dayIn(s.since, zone)}`);
   const what =
     said.length > 1

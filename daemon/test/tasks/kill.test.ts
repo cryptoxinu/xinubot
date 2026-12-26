@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { setTimeout as rest } from 'node:timers/promises';
-import { type TeachDay, decidesBy, proposal, teachDay } from '../support/teach-day.ts';
+import { type TeachDay, decidesBy, proposal, says, teachDay } from '../support/teach-day.ts';
 
 /** The ten places where the program is killed, from the message that comes in to the end of the run that answers it. */
 const LANES: [point: string, what: string, where: string][][] = [
@@ -145,4 +145,40 @@ test('one-commit-undo: what is taken back is byte for byte as it was', async (t)
       `${task}: ${differ.map((x) => `${was.get(x)}\n---\n${is.get(x)}`).join('')}`,
     );
   }
+});
+
+test('a question beside a teaching: killed when its answer is kept and not yet said, the receipt does not pass for the answer', async (t) => {
+  const decides = decidesBy((words) => (words.startsWith('Whenever') ? { as: 'task' } : null));
+  const d = await teachDay(t, {
+    writes: (): JsonObject =>
+      proposal({
+        ...{ title: 'Trip', when: 'Whenever I ask for a trip' },
+        sources: [{ label: 'Kestrel', name: null, site: null }],
+      }),
+    // Once the teaching is written, what is left is the question.
+    chat: (seen) =>
+      seen.blocks.at(-1)?.body.includes('tool_result') === true ? says('Porto is dry.') : decides(seen),
+  });
+  const thread = await d.thread();
+  // The first answer says what teaches, and the second is for the owner.
+  const p = await d.asProcess({ XINU_FAULT: 'after_answer_commit:2' });
+  const { runId } = await d.phone.send(
+    thread,
+    'Whenever I ask for a trip, check Kestrel. How is the weather in Porto?',
+  );
+  assert.equal((await p.ended).signal, 'SIGKILL');
+  const said = (): string[] =>
+    d
+      .rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY n")
+      .map((m) => (JSON.parse(String(m['blocks'])) as { type: string }[]).map((b) => b.type).join());
+  assert.deepEqual(said(), ['text,receipt'], 'only the receipt stands');
+  assert.equal(d.chats().length, 2);
+
+  const last = await d.asProcess();
+  assert.equal(await d.settled(runId as string), 'succeeded', last.lines().slice(-5).join('\n'));
+  last.child.kill('SIGTERM');
+  assert.equal((await last.ended).code, 0);
+  assert.deepEqual(said(), ['text,receipt', 'text']);
+  assert.equal(d.said(thread).text, 'Porto is dry.');
+  assert.equal(d.chats().length, 2, 'no model is asked again');
 });

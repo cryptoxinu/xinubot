@@ -53,6 +53,9 @@ export function requireOwnName(r: Reader, roster: Roster, slug: string, name: st
 export function requireOwnSlug(r: Reader, roster: Roster, slug: string): void {
   requireFree(takenNames(r, roster, slug), { field: 'slug', said: slug, most: MAX_SLUG, gap: '-' });
 }
+/** Whether no other bot has this short name, or one that looks like it. */
+export const isFreeSlug = (r: Reader, roster: Roster, slug: string): boolean =>
+  !takenNames(r, roster, slug).has(likeness(slug));
 const MAX_SLUG = 64;
 
 function requireFree(

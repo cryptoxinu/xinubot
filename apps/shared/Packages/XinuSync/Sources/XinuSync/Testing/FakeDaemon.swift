@@ -124,6 +124,10 @@
 
     /// What it says of its Mac.
     public internal(set) var settings = FakeSettings()
+    /// What the bots know.
+    public var memory = FakeMemory()
+    /// The bots that ship, and the one that the owner has wished for.
+    public var newBots = FakeBots()
     var chipped: [ItemId: FakeItem] = [:]
     var devices: [String: String] = [:]
     var names: [DeviceId: String] = [:]
@@ -685,9 +689,12 @@
       case ("GET", "blobs", _):
         guard let data = blobs[words[1]] else { throw refusal(.notFound) }
         return data
+      case ("GET", "starters", _): return try json(StartersAnswer(starters: newBots.starters))
+      case ("GET", "proposals", _):
+        return try json(ProposalsPage(proposals: [newBots.waiting].compactMap(\.self)))
       case ("GET", "memory", _):
-        guard let data = memoryPages[path] else { throw refusal(.notFound) }
-        return data
+        if let data = memoryPages[path] { return data }
+        return try known { name in query?.queryItems?.first { $0.name == name }?.value }
       case ("GET", "views", 2):
         guard let answer = views[words[1]] else { throw refusal(.notFound) }
         return try json(answer)
@@ -814,6 +821,9 @@
       case ("actions", "decision"):
         try decide(words[1], read(DecisionRequest.self, body), device)
         return try json(DecisionAnswer())
+      case ("bots", "bots"): return try wish(read(NewBotRequest.self, body))
+      case ("proposals", "resolve") where newBots.waiting?.id == words[1]:
+        return try makeBot(fields, by: device)
       case ("proposals", "resolve"):
         guard let card = cards.first(where: { proposal(in: $0) == words[1] }) else {
           throw refusal(.notFound)
@@ -857,6 +867,7 @@
         guard case .purge(let signed) = try owner(fields, [.purge], device),
           fields["refs"] == .array(signed.refs.map(JSONValue.string))
         else { throw refusal(.approvalMismatch) }
+      case ("memory", let act): return try remember(act, fields, op)
       case ("actions", "resolve"):
         guard case .resolve(let signed) = try owner(fields, [.resolve], device),
           signed.actionId == words[1]
@@ -874,8 +885,10 @@
         let left = asides.filter { $0.id != name }
         update.aside = left.isEmpty ? nil : left
       case ("devices", "revoke"):
-        if words[1] == device { try leave(read(RevokeRequest.self, body).about ?? []) }
+        let request = try read(RevokeRequest.self, body)
+        if words[1] == device { try leave(request.about ?? []) }
         try drop(words[1])
+        if request.stop == true { settings.work[words[1]] = nil }
       case ("vault", "setup"):
         guard case .vaultSetup(let signed) = try owner(fields, [.vaultSetup], device) else {
           throw refusal(.approvalMismatch)
@@ -925,10 +938,6 @@
         }
         if let words = request.words { say(words, chip, device, request.clientOpId) }
         return try json(answer)
-      case ("devices", "stop"):
-        guard devices[words[1]] == nil else { throw refusal(.conflict) }
-        let work = settings.work.removeValue(forKey: words[1]) ?? []
-        return try json(DeviceStopAnswer(stopped: work.count))
       case ("link", _): return try json(changeLink(words[1], fields, body, device))
       case ("drafts", "prepare"): return try prepare(words[1], read(PrepareRequest.self, body))
       case ("vault", _): if let done = try vaulted(words, body) { return done }

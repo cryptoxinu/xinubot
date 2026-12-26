@@ -1,10 +1,11 @@
 import { XinuError } from '../errors.ts';
 import { type Tx, openOf } from '../store/index.ts';
+import { takeUp } from './again.ts';
 import type { Engine } from './engine.ts';
 import { cancelledBy } from './fence.ts';
 import { actionsWhere, findRun, isPaused, readRun, runsWhere } from './rows.ts';
 import { pushInput } from './run-states.ts';
-import type { EngineSignals, ReviewEnd } from './types.ts';
+import type { EngineSignals, ReviewEnd, TakenUp } from './types.ts';
 import { sendNow } from './undo.ts';
 
 /** What other lanes tell the engine. What must not be lost is a row; the call only wakes the engine to read it. */
@@ -58,5 +59,9 @@ export class Signals implements EngineSignals {
     if (!goesOn || run.leg === undefined) throw new XinuError('conflict', 'this run has no next leg');
     t.prepare('UPDATE runs SET leg = ?, recoveries = 0 WHERE id = ?').run([run.leg + 1, runId]);
     return run.leg + 1;
+  }
+
+  takeUp(t: Tx, runId: string): TakenUp {
+    return takeUp(this.#e, t, runId);
   }
 }

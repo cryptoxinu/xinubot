@@ -3,7 +3,7 @@ import { XinuError } from '../../errors.ts';
 import { readJournal } from '../../memory/notes.ts';
 import { readTask } from '../schema/check.ts';
 import type { TaskJson } from '../schema/types.ts';
-import { allowsMore, isSameThing } from './change.ts';
+import { allowsMore, changesBeside, isSameThing } from './change.ts';
 import { STANDING } from './rules.ts';
 
 /** What a change takes away of what the owner has said: whole tasks by their titles, and rules, places and steps. */
@@ -51,7 +51,10 @@ export const isNoLoss = (l: Loss): boolean => l.tasks.length + l.words.length ==
 function lostIn(was: TaskJson, is: TaskJson): string[] {
   return [
     ...was.rules
-      .filter((r) => !is.rules.some((n) => isSameThing(r, n) && !allowsMore(r.check, n.check)))
+      .filter(
+        (r) =>
+          !is.rules.some((n) => isSameThing(r, n) && !allowsMore(r.check, n.check) && !changesBeside(r, n)),
+      )
       .map((r) => r.words),
     ...was.sources
       .filter((s) => !is.sources.some((n) => n.id === s.id && n.origin === s.origin))

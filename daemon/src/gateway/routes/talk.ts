@@ -123,6 +123,9 @@ export function mountTalk(p: Parts): void {
         active &&
         knownSeq !== undefined &&
         joinedSince(t, { runId, threadId, seq: knownSeq, but: c.deviceId });
+      // Stored with the answer: a daemon that dies before `after` does not go on with what the owner has stopped.
+      if (!isNewer && h().port('engine').underWay(runId))
+        h().port('linkedRuns').cancelIn(t, runId, c.deviceId);
       return {
         status: 202,
         response: isNewer ? { runId, stopped: false, reason: 'newer_message' } : { runId, stopped: true },

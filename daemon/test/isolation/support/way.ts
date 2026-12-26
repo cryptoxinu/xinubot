@@ -1,6 +1,7 @@
 /**
  * Loaded before the daemon of an installation under test: the internet as this installation sees it. The names of the
- * examples have a public address, behind which its own site on this Mac stands. The product is not changed for it, so its
+ * examples, and those of the services whose accounts it connects, have a public address, behind which its own site on this
+ * Mac stands. The product is not changed for it, so its
  * own checks judge the name and the address. Whatever else is not on this Mac cannot be reached.
  */
 import dns from 'node:dns/promises';
@@ -13,13 +14,15 @@ const { searchParams } = new URL(import.meta.url);
 const site = Number(searchParams.get('port'));
 const address = searchParams.get('address') ?? '';
 const apple = Number(searchParams.get('apple'));
+/** Google as the mail of an owner meets it: where access is given and renewed, and where the mail is. */
+const SERVICES = ['oauth2.googleapis.com', 'gmail.googleapis.com'];
 const real = net.connect;
 const realHttp2 = http2.connect;
 
 const refused = (what: string): Error => new Error(`${what} is not in the internet of this test`);
 Object.assign(dns, {
   lookup: (host: string) =>
-    /(^|\.)example\.(com|org|net)$/.test(host)
+    /(^|\.)example\.(com|org|net)$/.test(host) || SERVICES.includes(host)
       ? Promise.resolve([{ address, family: 4 }])
       : Promise.reject(refused(host)),
 });

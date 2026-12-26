@@ -1,0 +1,118 @@
+import type { Json } from '@xinu/proto';
+import type { Answer } from '../fixture-web.ts';
+import type { Person } from '../fake-auth/server.ts';
+
+/** A mail as a provider holds it. The lines of people are written as they stand in a mail: `Dana Reed <dana@…>`. */
+export interface Mail {
+  id: string;
+  thread: string;
+  at: number;
+  from: string;
+  to: string[];
+  cc: string[];
+  replyTo?: string;
+  subject: string;
+  text?: string;
+  html?: string;
+  /** The bytes of the text, for one that is written in an encoding of old. */
+  bytes?: { data: Uint8Array; charset: string; type?: 'text/plain' | 'text/html' };
+  /** More lines above it, those of the receiving server first. */
+  headers: [name: string, value: string][];
+  files: MailFile[];
+  folder: Folder;
+  labels: string[];
+}
+export interface MailFile {
+  name: string;
+  type: string;
+  data: Uint8Array;
+  /** A picture inside of the text. */
+  inline?: boolean;
+  /** Microsoft: only a link to where the file lies. */
+  link?: boolean;
+}
+export type Folder = 'inbox' | 'archive' | 'sent' | 'drafts' | 'bin' | 'spam';
+
+/** What one person has at one provider. */
+export class MailBox {
+  readonly person: Person;
+  readonly mails: Mail[] = [];
+  /** Further addresses from which this person sends. */
+  aliases: string[] = [];
+  /** HTML, where the provider keeps one for programs to read. */
+  signature = '';
+  /** Every change has the next number, as the history of Google does. */
+  now = 1000;
+  readonly came: { n: number; id: string }[] = [];
+  readonly gone: { n: number; id: string }[] = [];
+  /** Positions before this one are forgotten there. */
+  knownFrom = 0;
+  /** Mails on one page at the most, and an empty page before the first one. */
+  page = 100;
+  emptyFirst = false;
+
+  constructor(person: Person) {
+    this.person = person;
+  }
+
+  /** A mail that comes in, or is there already. What is left out is one from Dana in the inbox. */
+  put(m: Partial<Mail> = {}): Mail {
+    const n = (this.now += 1);
+    const id = m.id ?? `mail-${this.person.id}-${n}`;
+    const mail: Mail = {
+      ...{ id, thread: id, at: Date.UTC(2026, 11, 1) + n * 60_000, from: 'Dana Reed <dana@firm.example>' },
+      ...{ to: [this.person.email], cc: [], subject: 'The offer', headers: [], files: [], labels: [] },
+      folder: 'inbox',
+      ...m,
+    };
+    if (mail.text === undefined && mail.html === undefined && mail.bytes === undefined)
+      mail.text = 'Words of a mail.';
+    this.mails.push(mail);
+    this.came.push({ n, id });
+    return mail;
+  }
+  /** One that this person has sent. */
+  sent(m: Partial<Mail> = {}): Mail {
+    return this.put({
+      ...{ from: `Sam <${this.person.email}>`, to: ['Dana Reed <dana@firm.example>'], folder: 'sent' },
+      ...m,
+    });
+  }
+  /** Deleted for good, by the owner in another program. */
+  remove(id: string): void {
+    this.mails.splice(
+      this.mails.findIndex((m) => m.id === id),
+      1,
+    );
+    this.gone.push({ n: (this.now += 1), id });
+  }
+  find(id: string): Mail | undefined {
+    return this.mails.find((m) => m.id === id);
+  }
+  /** Newest first. */
+  list(of: (m: Mail) => boolean): Mail[] {
+    return this.mails.filter(of).toSorted((a, b) => b.at - a.at);
+  }
+}
+
+export const json = (body: Json, status = 200, headers: Record<string, string> = {}): Answer => ({
+  ...{ status, type: 'application/json; charset=utf-8', headers, body: JSON.stringify(body) },
+});
+
+/** `Dana Reed <dana@firm.example>` in its two parts, as a program of the provider reads it. */
+export function personIn(line: string): { name: string; address: string } {
+  const m = /^\s*(?:"(.*)"|(.*?))\s*<([^<>]*)>\s*$/.exec(line);
+  return { name: m?.[1] ?? m?.[2] ?? '', address: m?.[3] ?? line.trim() };
+}
+/** The text of a mail as somebody who searches finds it. */
+export const wordsOf = (m: Mail): string =>
+  [m.subject, m.text ?? '', (m.html ?? '').replaceAll(/<[^>]*>/g, ' '), m.from, ...m.to, ...m.cc]
+    .join('\n')
+    .toLowerCase();
+export const hasFile = (m: Mail): boolean => m.files.some((f) => f.inline !== true);
+export const previewOf = (m: Mail): string =>
+  (m.text ?? (m.html ?? '').replaceAll(/<style[\s\S]*?<\/style>|<[^>]*>/g, ' '))
+    .replaceAll(/\s+/g, ' ')
+    .trim()
+    .slice(0, 200);
+export type Query = URLSearchParams;

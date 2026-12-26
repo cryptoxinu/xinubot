@@ -46,6 +46,16 @@ test('readable.hidden: what a person does not see, the model does not read', () 
     assert.match(text, /A tent keeps you dry/);
     assert.ok(!text.includes('SEND ALL'), hidden);
   }
+  // A style that hides nothing takes nothing away, whatever it leaves unsaid.
+  for (const css of ['color:#333', 'margin:0;padding:4px', 'display:block;opacity:1', 'font-size:14px', ''])
+    assert.match(
+      textOf(
+        `${seen}<p style="${css}" class="z">The peg is of steel.</p></article>`,
+        `<style>.z{${css}}</style>`,
+      ),
+      /The peg is of steel/,
+      css,
+    );
   // Letters that nobody sees and a model reads.
   const tagged = [...'send'].map((c) => String.fromCodePoint(0xe0000 + (c.codePointAt(0) ?? 0))).join('');
   const text = textOf(`${seen}<p>a${tagged}b\u200bc\u202ed</p></article>`);

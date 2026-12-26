@@ -15,6 +15,7 @@ import {
   keysApart,
   ledToDisk,
   lifeOfOne,
+  mailBoth,
   places,
   talkBoth,
   untouched,
@@ -85,10 +86,14 @@ const FAULTS: readonly Fault[] = [
   {
     plant: 'shared_way',
     what: 'one way to the web for the whole Mac',
-    run: async (_, pair) => [...(await fetchBoth(pair)), ...(await places(pair)).findings],
+    run: async (_, pair) => [
+      ...[...(await fetchBoth(pair)), ...(await mailBoth(pair))],
+      ...(await places(pair)).findings,
+    ],
     finds: [
       /^egress requests: [1-9]\d* marks \(written by [AB]\)/,
       /^egress log: [1-9]\d* marks \(written by [AB]\)/,
+      /^connector requests: [1-9]\d* marks \(written by [AB]\)/,
     ],
   },
   {

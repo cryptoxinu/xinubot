@@ -14,7 +14,12 @@ import {
   says,
   wordsOf,
 } from '../support/loop-lab.ts';
-import type { ScriptEvent, ScriptModel, Turn } from '../support/scripted-provider/script.ts';
+import {
+  type ScriptEvent,
+  type ScriptModel,
+  type Turn,
+  judgedAs,
+} from '../support/scripted-provider/script.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
 
 const STRONG: ScriptModel = { ...MAIN, model: 'strong' };
@@ -236,10 +241,12 @@ test('an empty answer is asked for once more, and a refusal is shown', async (t)
   x.script.add(empty, empty);
   const failed = await x.ask(thread, 'and now?');
   assert.deepEqual([x.run(failed).state, reasonOf(x, failed)], ['failed', 'empty_answer']);
-  x.script.add({ events: [{ stop: 'refused' }] });
+  x.script.script.judge = true;
+  x.script.add({ events: [{ stop: 'refused' }] }, judgedAs('harm'));
   await x.ask(thread, 'something bad');
   x.script.check();
   assert.match(x.messages(thread).at(-1)?.text ?? '', /declined to answer/);
+  delete x.script.script.judge;
   x.script.add(says('fine'));
   await x.ask(thread, 'something good');
   const { history } = await x.context(thread);

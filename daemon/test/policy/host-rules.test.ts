@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import { ceilingOf, countingValue, findItem } from '../../src/policy/signed-items.ts';
+import { settingOf } from '../../src/policy/settings.ts';
 import { XinuError } from '../../src/errors.ts';
 import { rest } from '../support/engine-start.ts';
 import { hostBeside, putBack, rowsOf } from '../support/host-beside.ts';
@@ -440,6 +441,37 @@ test('host_rules.refused: what Xinu Host does not take is not called saved, and 
   assert.equal(x.memory.known().rules.find((r) => r.key === KEY)?.removed, true);
   await x.restart(putBack(old));
   assert.equal(x.counts('thing_setting', KEY), 'block');
+});
+
+test('host_rules.exception: an exception that does not count yet opens nothing that a wider rule has closed', async (t) => {
+  const x = await withHost(t);
+  await x.sign('thing_setting', KEY, 'block');
+  const second = x.devices.enrol(x.p.phone, 'A second phone');
+  let arrives = (): void => undefined;
+  const slow = new Promise<void>((resolve) => (arrives = resolve));
+  await x.p.port('trust').attach('host', async (c) => {
+    if (c.kind !== 'device_enrol') return;
+    await slow;
+    x.memory.trust(second);
+  });
+  x.devices.signIn(second);
+  const exact = 'primary/work/fixture_send.send';
+  const holds = (): string =>
+    x.p.read((r) => settingOf(r, { bot: 'primary', space: 'work', tool: 'fixture_send', operation: 'send' }));
+  await assert.rejects(
+    confirm(x.p, await stage(x.p, setting('always_ask', exact)), {}, second),
+    codeIs('policy_blocked'),
+  );
+  assert.equal(
+    x.p.read((r) => findItem(r, 'thing_setting', exact)?.value),
+    'always_ask',
+  );
+  assert.notEqual(x.trust('thing_setting', exact), 'in_force');
+  assert.equal(holds(), 'block');
+  arrives();
+  await rest();
+  assert.equal(x.trust('thing_setting', exact), 'in_force');
+  assert.equal(holds(), 'always_ask');
 });
 
 test('host_rules.silent: what takes away holds at once and is told later, what gives waits', async (t) => {

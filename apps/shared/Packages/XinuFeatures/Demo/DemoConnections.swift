@@ -29,6 +29,8 @@
       public var guardReason: String?
       /// The key that a service takes.
       public var key = "good-key"
+      /// Where a sign-in leads.
+      public var signInPage = "https://signin.example.com/authorize"
       public var steps = 0
       public fileprivate(set) var entered: [AccountId: [String: String]] = [:]
       /// The rules in force and what waits for a signature.
@@ -443,7 +445,7 @@
       }
       let secret = "state-\(state.next())"
       state.open = (secret, row.id, id)
-      var page = URLComponents(string: "https://signin.example.com/authorize")
+      var page = URLComponents(string: state.signInPage)
       page?.queryItems = [
         URLQueryItem(name: "state", value: secret), URLQueryItem(name: "redirect_uri", value: way),
       ]

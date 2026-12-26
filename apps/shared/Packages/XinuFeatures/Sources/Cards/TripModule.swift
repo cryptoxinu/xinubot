@@ -50,12 +50,38 @@ enum LocalTime {
     return "\(words) (\(place))"
   }
 
+  /// The start and the end in one line for a person: "Fri 14 May, 19:30 – 21:30". Empty when neither can be read.
+  static func range(_ start: JSONValue, _ end: JSONValue) -> String {
+    let (from, to) = (read(start), read(end))
+    guard let from else { return to.map(day) ?? "" }
+    guard let to else { return day(from) }
+    if calendar.isDate(from.date, inSameDayAs: to.date), from.hasTime, to.hasTime {
+      return "\(day(from)) – \(time(to))"
+    }
+    return "\(day(from)) – \(day(to))"
+  }
+
+  private static func day(_ moment: Moment) -> String {
+    var style = Date.FormatStyle(timeZone: zone).weekday(.abbreviated).day().month(.abbreviated)
+    if moment.hasTime { style = style.hour().minute() }
+    return moment.date.formatted(style)
+  }
+
+  private static func time(_ moment: Moment) -> String {
+    moment.date.formatted(Date.FormatStyle(timeZone: zone).hour().minute())
+  }
+
   private struct Moment {
     let date: Date
     let hasTime: Bool
   }
 
   private static let zone = TimeZone(identifier: "UTC")!
+  private static let calendar: Calendar = {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = zone
+    return calendar
+  }()
 
   /// `2027-05-03T14:05`, with or without an offset, alone or as `local` or `at` in an object.
   private static func read(_ value: JSONValue) -> Moment? {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json } from '@xinu/proto';
 import type { EventRow, OwnerStateRow } from '../../src/store/index.ts';
+import { cardFor } from '../support/fake-gate.ts';
 import { DEVICE, NO_LABELS, codeIs, fake, tempStore, typed } from '../support/temp-store.ts';
 
 test('owner_state.store: revisions rise, a cleared value stays listed, listeners hear after the commit', (t) => {
@@ -179,6 +180,9 @@ test('inbox.quiet: what was changed and can be taken back counts nowhere, and an
 test('cards: a bot cannot make a card that belongs to the engine', (t) => {
   const s = tempStore(t);
   const threadId = s.thread();
-  const card = { threadId, createdBy: 'bot', labels: NO_LABELS, kind: 'approval', body: {} };
-  assert.throws(() => s.store.tx((tx) => tx.putCard(card as never)), codeIs('invalid_argument'));
+  const body = cardFor(`act_${'0'.repeat(26)}`);
+  const put = (createdBy: 'bot' | 'engine'): string =>
+    s.store.tx((tx) => tx.putCard({ threadId, createdBy, labels: NO_LABELS, kind: 'approval', body }));
+  assert.throws(() => put('bot'), /only the engine makes a card of kind approval/);
+  assert.match(put('engine'), /^crd_/);
 });

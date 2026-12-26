@@ -2,7 +2,7 @@ import type { Tx } from '../store/index.ts';
 import { XinuError } from '../errors.ts';
 import type { Engine } from './engine.ts';
 import { cancelledBy, markCancelled } from './fence.ts';
-import { endsWith, isBelow, isNews, leftAtWork } from './links.ts';
+import { begunAt, endsWith, isBelow, isNews, leftAtWork } from './links.ts';
 import { linkHooks } from './registry.ts';
 import { findRun, isActive, isPausedForUpdate, runsWhere } from './rows.ts';
 import { type End, endRun, endWork } from './run-end.ts';
@@ -54,13 +54,13 @@ export function cancelTree(e: Engine, t: Tx, run: Run, by: string): Stopped[] {
     stop === null || !isActive(run.state)
       ? []
       : runsWhere(t, "thread_id = ? AND state = 'queued' AND id <> ?", [run.threadId, run.id]).filter(
-          (r) => r.source === 'owner' || (stop.hard && isNews(r) && r.createdAt <= stop.at),
+          (r) => r.source === 'owner' || (stop.hard && isNews(r) && begunAt(t, r) < stop.seq),
         );
   const others =
     stop?.hard === true
       ? leftAtWork(t, run.threadId)
           .flatMap((left) => endsWith(t, left))
-          .filter((r) => r.createdAt <= stop.at)
+          .filter((r) => begunAt(t, r) < stop.seq)
       : [];
   // Marked already: a stop that a crash broke off has said it.
   const isTold = cancelledBy(run) !== null;

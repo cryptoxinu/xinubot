@@ -74,6 +74,25 @@
       await daemon.keep(Samples.fileData)
     }
 
+    /// What the bots know. The first of it was said in a talk that is there.
+    func know() async {
+      await daemon.turn { [now] daemon in
+        daemon.memory.things = Samples.known(now: now)
+        guard let trip = daemon.threads.first(where: { $0.bot == "atlas" }),
+          let said = daemon.messages.first(where: { $0.threadId == trip.id && $0.role == .owner })
+        else { return }
+        (daemon.memory.things[0].source, daemon.memory.things[0].threadId) = (said.id, trip.id)
+        daemon.memory.said = [
+          [
+            "ref": .string(said.id), "threadId": .string(trip.id), "bot": .string(trip.bot),
+            "title": .string(trip.title),
+            "text": .string("Four days in Lisbon in May. No peanuts on the plane, please."),
+            "at": .integer(Int64(said.createdAt)),
+          ]
+        ]
+      }
+    }
+
     /// The first bot, before anybody said a word to it.
     func begin() async { await daemon.turn { $0.bots = [Self.bots[0]] } }
 

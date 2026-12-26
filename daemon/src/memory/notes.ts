@@ -112,19 +112,20 @@ export function indexFile(t: Tx, p: IndexParts, path: string, text: string | nul
   if (wanted === null) return;
   const sha = text === null ? '' : sha256Hex(text);
   const there = t
-    .prepare("SELECT id, scope, heading, text FROM chunks WHERE path = ? AND kind IN ('note', 'journal')")
+    .prepare(
+      "SELECT id, scope, heading, text FROM chunks WHERE path = ? AND kind IN ('note', 'journal') ORDER BY n",
+    )
     .all([path]);
-  const known = new Map(there.map((c) => [keyOf(c['scope'], c['heading'], c['text']), String(c['id'])]));
+  // The same words under the same heading can stand there more than once, each time as a row of its own.
+  const known = Map.groupBy(there, (c) => keyOf(c['scope'], c['heading'], c['text']));
   const kind = kindOf(path) === 'journal' ? 'journal' : 'note';
   for (const w of wanted)
     for (const piece of w.pieces) {
       const x = { ...piece, heading: masked(piece.heading), text: masked(piece.text) };
       const from = x.origin ?? origin;
-      const key = keyOf(w.scope, x.heading, x.text);
-      const id = known.get(key);
-      if (id !== undefined) {
-        known.delete(key);
-        t.prepare('UPDATE chunks SET file_sha = ? WHERE id = ?').run([sha, id]);
+      const same = known.get(keyOf(w.scope, x.heading, x.text))?.shift();
+      if (same !== undefined) {
+        t.prepare('UPDATE chunks SET file_sha = ? WHERE id = ?').run([sha, String(same['id'])]);
         continue;
       }
       const made = p.newId('chk');
@@ -138,7 +139,7 @@ export function indexFile(t: Tx, p: IndexParts, path: string, text: string | nul
       p.arrived(made);
     }
   const gone = t.prepare('DELETE FROM chunks WHERE id = ?');
-  for (const id of known.values()) gone.run([id]);
+  for (const left of known.values()) for (const c of left) gone.run([String(c['id'])]);
 }
 const keyOf = (...of: unknown[]): string => JSON.stringify(of);
 const labelsOf = (space: string, origin: Origin): Labels => ({
@@ -148,11 +149,9 @@ const labelsOf = (space: string, origin: Origin): Labels => ({
 
 /** At a start: files that the index has not read, as after a restore or the first start with this part. */
 export function indexAll(t: Tx, p: IndexParts, view: HomeView, originOf: (path: string) => Origin): string[] {
-  const read = new Map(
-    t
-      .prepare("SELECT DISTINCT path, file_sha FROM chunks WHERE kind IN ('note', 'journal')")
-      .all()
-      .map((c) => [String(c['path']), String(c['file_sha'])]),
+  const read = Map.groupBy(
+    t.prepare("SELECT DISTINCT path, file_sha FROM chunks WHERE kind IN ('note', 'journal')").all(),
+    (c) => String(c['path']),
   );
   const nowhere: string[] = [];
   for (const path of [...view.list('bots'), ...view.list('spaces')]) {
@@ -160,7 +159,10 @@ export function indexAll(t: Tx, p: IndexParts, view: HomeView, originOf: (path: 
     if (kind !== 'note' && kind !== 'space_note' && kind !== 'journal') continue;
     const text = view.read(path) ?? '';
     if (kind === 'note' && spaceOfNote(text) === null) nowhere.push(path);
-    if (read.get(path) !== sha256Hex(text)) indexFile(t, p, path, text, originOf(path));
+    // A row of an older version beside those of this one is too many.
+    const [first, ...older] = read.get(path) ?? [];
+    if (first?.['file_sha'] !== sha256Hex(text) || older.length > 0)
+      indexFile(t, p, path, text, originOf(path));
     read.delete(path);
   }
   for (const path of read.keys()) indexFile(t, p, path, null, 'system');

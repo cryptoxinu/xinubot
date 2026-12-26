@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
@@ -7,24 +6,34 @@ import type { Installation } from './installation.ts';
 import { type Mark, count } from './marks.ts';
 import { filesIn } from './seed.ts';
 
-/** One digest over every row that holds the mark, whole and in the order of the rows, however it got there. */
-export function digestOf(db: DatabaseSync, mark: Mark): string {
-  const hash = createHash('sha256');
-  for (const { table, rowid, row } of markedRows(db, mark)) hash.update(JSON.stringify([table, rowid, row]));
-  return hash.digest('hex');
-}
+/** What holds the mark, each row and each file under its name. */
+export type Held = Map<string, Record<string, unknown>>;
+
+/** Every row that holds the mark, whole, however it got there. */
+export const rowsHeld = (db: DatabaseSync, mark: Mark): Held =>
+  new Map(markedRows(db, mark).map(({ table, rowid, row }) => [`row ${rowid} of ${table}`, row]));
 
 /** The same with every file of the data folder that holds the mark. */
-export function fixedQuery(of: Installation): string {
+export function fixedQuery(of: Installation): Held {
   const { root } = of.dir;
-  const hash = createHash('sha256').update(of.read((db) => digestOf(db, of.mark)));
+  const held = of.read((db) => rowsHeld(db, of.mark));
   for (const path of filesIn(join(root)).sort()) {
     const name = relative(root, path);
     // `tmp/` is emptied at every start.
     if (['xinu.db', 'run/', 'tmp/'].some((own) => name.startsWith(own))) continue;
-    const held = readFileSync(path);
-    if (count(held, of.mark) + count(name, of.mark) > 0)
-      hash.update(JSON.stringify([name, held.toString('hex')]));
+    const bytes = readFileSync(path);
+    if (count(bytes, of.mark) + count(name, of.mark) > 0)
+      held.set(`file ${name}`, { bytes: bytes.toString('hex') });
   }
-  return hash.digest('hex');
+  return held;
+}
+
+/** What is new, gone or other than it was: names of rows, columns and files, never what they hold. */
+export function changes(before: Held, after: Held): string[] {
+  return [...new Set([...before.keys(), ...after.keys()])].flatMap((name) => {
+    const [was, is] = [before.get(name), after.get(name)];
+    if (was === undefined || is === undefined) return [`${name} is ${was === undefined ? 'new' : 'gone'}`];
+    const other = Object.keys(is).filter((c) => JSON.stringify(is[c]) !== JSON.stringify(was[c]));
+    return other.length === 0 ? [] : [`${name} has another ${other.join(', ')}`];
+  });
 }

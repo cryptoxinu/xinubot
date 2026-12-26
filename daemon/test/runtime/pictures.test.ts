@@ -187,7 +187,7 @@ for (const [name, breaks] of [
 ] as [string, Turn][])
   test(`pictures.once: a switch ${name} to a model without vision goes on from the line`, async (t) => {
     const { x, thread, blob, file, send } = await lab(t, { models: [SEES, BLIND] });
-    x.script.add(breaks, says('I cannot see it, but I have the file', [think]));
+    x.script.add(breaks, says('It is a file with the name board.png', [think]));
     await send(thread, 'what is this?', file);
     assert.deepEqual(
       x.script.seen.map((s) => s.provider),
