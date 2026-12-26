@@ -293,6 +293,9 @@ public final class ThreadModel {
     _ = await fetchOlder()
   }
 
+  /// Whether it was said in a thread that this one goes on from.
+  func isEarlier(_ message: MessageRecord) -> Bool { message.threadId != id }
+
   /// A new thread that begins with what was said up to this message. Nil when there is none.
   func goOn(from message: MessageId) async -> ThreadId? {
     guard !isAsking, let thread = content.thread else { return nil }

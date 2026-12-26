@@ -124,7 +124,8 @@ import XinuSync
     #expect(await talk.demo.daemon.threads.count == before)
   }
 
-  @Test func twoTapsMakeOneThread() async throws {
+  /// Without the guard the second tap would wait at the Mac like the first. So nobody waits for it before the Mac lets go.
+  @Test(.timeLimit(.minutes(1))) func twoTapsMakeOneThread() async throws {
     let talk = try await talk()
     let (model, end) = try await shown(talk.old, talk.workspace)
     defer { end() }
@@ -134,10 +135,44 @@ import XinuSync
     try await eventually("it is asked for") {
       await talk.demo.daemon.seen.contains { $0.method == "POST" && $0.path == "/threads" }
     }
-    #expect(await model.goOn(from: talk.said[1].id) == nil)
+    let ended = Ended()
+    let second = Task {
+      let made = await model.goOn(from: talk.said[1].id)
+      ended.isSo = true
+      return made
+    }
+    try await eventually("the second tap ends at once") { ended.isSo }
     await talk.demo.daemon.letGo()
     #expect(await first.value != nil)
+    #expect(await second.value == nil)
     #expect(await talk.demo.daemon.threads.count == before + 1)
+  }
+
+  @MainActor private final class Ended { var isSo = false }
+
+  /// "Save this" and "Forget this" have their undo in the thread of the message, so only there they are offered.
+  @Test func whatWasSaidBeforeIsChangedInItsOwnThread() async throws {
+    let talk = try await talk()
+    let id = try await newThread(talk, from: 1)
+    let (model, end) = try await shown(id, talk.workspace)
+    defer { end() }
+    model.text = "Book it"
+    await model.send()
+    try await eventually("sent") {
+      model.content.earlier.count == 2 && model.content.messages.first?.role == .owner
+    }
+    func offered(_ message: MessageRecord, in model: ThreadModel) -> [MessageOffer] {
+      MessageOffer.on(message, isEarlier: model.isEarlier(message))
+    }
+    #expect(offered(model.content.earlier[0], in: model) == [.copy, .goOn])
+    #expect(offered(model.content.earlier[1], in: model) == [.copy, .quote, .goOn])
+    let own = try #require(model.content.messages.first)
+    #expect(offered(own, in: model) == [.copy, .goOn, .save, .forget])
+
+    let (old, endOld) = try await shown(talk.old, talk.workspace)
+    defer { endOld() }
+    #expect(offered(talk.said[0], in: old) == [.copy, .goOn, .save, .forget])
+    #expect(offered(talk.said[1], in: old) == [.copy, .quote, .goOn, .forget])
   }
 
   // MARK: What was said before is not here
