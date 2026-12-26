@@ -70,7 +70,7 @@ private struct ComesBack: StopTool {
 /// The window "Permissions" as it is on the screen of a Mac: it is opened, and its buttons are pressed where they stand.
 @Suite("guide.window", .serialized) @MainActor struct GuideWindowTests {
   /// A window with the page in it, which presses what an owner would find by its name.
-  private final class Shown {
+  @MainActor private final class Shown {
     let window: NSWindow
     init(_ view: some View) {
       window = NSWindow(
