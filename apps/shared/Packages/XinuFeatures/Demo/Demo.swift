@@ -303,12 +303,25 @@
       (all.items, all.denials) = (Samples.rulesInForce, Samples.denials)
       all.dates = [
         DateRow(
+          kind: "connection", name: "Sign-in of me@example.com", at: (Date() + 9 * day).millis,
+          action: "Open Connections and sign in again."),
+        DateRow(
           kind: "build", name: "The app on your phone", at: (Date() + 41 * day).millis,
           action: "Install the newer one before then."),
         DateRow(
           kind: "certificate", name: "Xinu Host", at: (Date() + 220 * day).millis,
           action: "Update it on your Mac."),
       ]
+      let run = "act_01JZ0000000000000000000001"
+      all.note(
+        "decision",
+        [
+          "tool": .string("calendar"), "operation": .string("create"), "actionId": .string(run),
+          "answer": .string("ask"), "rules": .array([.string("mode.ask")]),
+        ], at: (Date() - 3_600).millis)
+      all.note(
+        "approval", ["actionId": .string(run), "decision": .string("once")],
+        at: (Date() - 3_500).millis)
       all.faults = [
         HealthComponent(component: "permission.calendar", state: "missing"),
         HealthComponent(

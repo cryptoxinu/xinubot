@@ -28,6 +28,8 @@ public enum Place: Hashable, Sendable {
   case rules(Slug?)
   case rule(RuleAsk)
   case allow(Slug?)
+  /// What was decided and done, as the Mac wrote it down.
+  case log
   /// What the bots know, or one of them.
   case memory(Slug?)
   /// How the bots write in the owner's name, one voice, and who hears which.
@@ -179,6 +181,7 @@ struct PhoneShell: View {
       case _ where name.hasPrefix("rule."):
         return RuleAsk(["rule": String(name.dropFirst(5))]).map(Place.rule)
       case "allow": return .allow(nil)
+      case "log": return .log
       case "memory": return .memory(nil)
       case _ where name.hasPrefix("memory."): return .memory(String(name.dropFirst(7)))
       case "suggestions": return .suggestions
@@ -208,7 +211,7 @@ struct PhoneShell: View {
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "edit.<slug>", "inbox", "rooms", "you", "mac", "connection",
     /// "relay", "device", "setup", "key", "limits", "models", "waiting", "folder", "kept", "access", "access.<slug>",
-    /// "rules", "rules.<slug>", "rule.<id of a rule>", "allow",
+    /// "rules", "rules.<slug>", "rule.<id of a rule>", "allow", "log",
     /// "memory", "memory.<slug>", "suggestions", "voices", "voice.<slug>", "audiences", "file.<path>", "history.<path>", the name of a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing
     /// sheet. "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
@@ -275,6 +278,7 @@ struct PlaceView: View {
         workspace: workspace, roster: roster, stage: stage, first: limit,
         task: run.map { LimitsPage.OfTask(run: $0, now: now ?? 0) })
     case .rule(let rule): RulePage(rule, roster: roster, stage: stage, go: go).id(rule)
+    case .log: LogPage(workspace: workspace, roster: roster, stage: stage)
     case .allow(let bot): NewAllowancePage(bot: bot, roster: roster, stage: stage)
     case .memory(let bot):
       MemoryPage(bot: bot, workspace: workspace, roster: roster, stage: stage, go: go).id(bot)

@@ -20,6 +20,7 @@ struct MacPage: View {
     SidePage("This Mac", id: "mac") {
       VStack(spacing: Space.l) {
         head(trouble)
+        if trouble == nil { DateRows(dates: soon, now: workspace.now(), isSoon: true, go: go) }
         if workspace.auditNote != nil { AuditCard(workspace: workspace) }
         PageCards {
           PageCard(
@@ -27,6 +28,12 @@ struct MacPage: View {
             line: roster.setUp.next.map { SetUpWords($0).title } ?? "Done", id: "mac.setup"
           ) { go(.setUp) }
           PageCard("checkmark.shield", "Rules", line: waiting, id: "mac.waiting") { go(.waiting) }
+          PageCard("list.bullet", "What was done", line: "The log of your Mac", id: "mac.log") {
+            go(.log)
+          }
+          PageCard(
+            "iphone", "Devices", line: "Who may read and approve", id: "mac.devices"
+          ) { go(.device) }
           if let view = workspace.connection.view {
             PageCard(
               "point.topleft.down.to.point.bottomright.curvepath", "Connection",
@@ -34,7 +41,7 @@ struct MacPage: View {
             ) { go(.connection) }
           }
         }
-        if let value = health.value, trouble == nil { parts(value) }
+        if health.value != nil, trouble == nil { parts }
       }
     } buttons: {
       LinkHelp(workspace: workspace, done: {}, update: { go(.update) })
@@ -98,22 +105,16 @@ struct MacPage: View {
   private var lines: [HealthLine] { (health.value?.components ?? []).map(HealthLine.init) }
   private var faults: [HealthLine] { lines.filter { !$0.isFine } }
 
-  @ViewBuilder private func parts(_ value: HealthAnswer) -> some View {
+  /// Those that need something within two weeks stand first on the page, the next one on top.
+  private var dates: [DateRow] { (health.value?.dates ?? []).sorted { $0.at < $1.at } }
+  private var soon: [DateRow] { dates.filter { DateWords.isSoon($0, now: workspace.now()) } }
+  private var later: [DateRow] { dates.filter { !DateWords.isSoon($0, now: workspace.now()) } }
+
+  private var parts: some View {
     VStack(alignment: .leading, spacing: 0) {
       group("Needs you at the Mac", faults.filter(\.needsMac), "display")
       group("Off right now", faults.filter { !$0.needsMac }, "exclamationmark.circle")
-      if !value.dates.isEmpty {
-        GroupLabel("Dates")
-        ForEach(value.dates.sorted { $0.at < $1.at }, id: \.self.name) { date in
-          ListRow(
-            Text(verbatim: date.name),
-            line: Text(verbatim: "\(Self.day(date.at)). \(date.action)")
-          ) {
-            Tile("calendar")
-          }
-          .accessibilityElement(children: .combine)
-        }
-      }
+      DateRows(dates: later, now: workspace.now(), isSoon: false, go: go)
       let fine = lines.filter(\.isFine)
       if !fine.isEmpty {
         QuietAction(
@@ -144,30 +145,40 @@ struct MacPage: View {
       }
     }
   }
-
-  private static func day(_ millis: Millis) -> String {
-    Date(millis: millis).formatted(date: .long, time: .omitted)
-  }
 }
 
-/// Stops everything. The page says "Paused" when the Mac says so, and not before.
+/// Stops everything, after one question. The page says "Paused" when the Mac says so, and not before.
 struct PauseButton: View {
   let workspace: Workspace
   let stage: Stage
   let id: String
   @State private var isBusy = false
+  @State private var isAsking = false
 
   var body: some View {
     Pill(
       isBusy ? "One moment" : "Pause everything", symbol: "pause", .pale, size: .large, id: id
     ) {
-      isBusy = true
-      Task {
-        do { try await workspace.pause() } catch { stage.problem = Words.problem(error) }
-        isBusy = false
-      }
+      isAsking = true
     }
     .disabled(isBusy || workspace.link != .live)
+    .confirmationDialog("Pause everything?", isPresented: $isAsking, titleVisibility: .visible) {
+      Button("Pause everything", role: .destructive) { pause() }
+        .accessibilityIdentifier("\(id).yes")
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text(
+        "Every bot stops at once, also in the middle of a task. They start again when you say so and confirm it."
+      )
+    }
+  }
+
+  private func pause() {
+    isBusy = true
+    Task {
+      do { try await workspace.pause() } catch { stage.problem = Words.problem(error) }
+      isBusy = false
+    }
   }
 }
 

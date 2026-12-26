@@ -28,6 +28,16 @@ final class RulesUITests: DemoCase {
     picture("models-days")
   }
 
+  func testTheLogIsSearched() {
+    start("talks", ["XINU_OPEN": "mac"])
+    tap("mac.log")
+    see("log.entry")
+    tap("log.words")
+    app.typeText("nothing like this\n")
+    see("log.empty")
+    picture("log-empty")
+  }
+
   func testAFloorRuleSaysWhyThereIsNothingToChoose() {
     start("talks", ["XINU_OPEN": "rule.floor.money"])
     see("rule.floor.money")

@@ -164,6 +164,34 @@ extension Store {
     }
   }
 
+  /// What this device has of some tasks and acts: the bot of each task, and the card that asked for each act.
+  public func doing(runs: [RunId], actions: [ActionId]) async throws
+    -> (bots: [RunId: Slug], cards: [ActionId: CardRecord])
+  {
+    try await db.read { db in
+      var bots: [RunId: Slug] = [:]
+      for row in try Row.fetchAll(
+        db,
+        sql: """
+          SELECT runs.id, json_extract(threads.json, '$.bot') AS bot
+          FROM runs JOIN threads ON threads.id = runs.thread_id
+          WHERE runs.id IN (SELECT value FROM json_each(?))
+          """, arguments: [try encoded(runs)])
+      {
+        bots[row["id"]] = row["bot"] as String?
+      }
+      let asked: [CardRecord] = try rows(
+        db,
+        """
+        SELECT json FROM cards WHERE kind IN ('approval', 'draft')
+        AND json_extract(json, '$.body.actionId') IN (SELECT value FROM json_each(?)) ORDER BY id
+        """, [try encoded(actions)])
+      var cards: [ActionId: CardRecord] = [:]
+      for card in asked { if let id = actionId(card) { cards[id] = card } }
+      return (bots, cards)
+    }
+  }
+
   /// The oldest event of a thread that this device has read. History goes on from there.
   public func firstSeq(of thread: ThreadId) async throws -> Int? {
     try await db.read { db in

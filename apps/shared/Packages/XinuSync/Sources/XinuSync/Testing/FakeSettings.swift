@@ -112,12 +112,14 @@
       return new
     }
 
-    public mutating func note(_ kind: String) {
+    public var auditPage = 200
+
+    public mutating func note(_ kind: String, _ body: JSONObject = [:], at: Millis? = nil) {
       let (n, before) = (audit.count + 1, audit.last?.hash ?? "")
       audit.append(
         AuditEntry(
           n: n, prevHash: before, hash: sha256Hex("\(before) \(n) \(kind)"), kind: kind,
-          body: .object([:]), bodyDigest: sha256Hex(kind), at: n * 1000))
+          body: .object(body), bodyDigest: sha256Hex(kind), at: at ?? n * 1000))
     }
 
     /// The rows of "Set up", as `daemon/src/gateway/setup.ts` works them out.
@@ -185,9 +187,15 @@
           AuditHead(n: settings.audit.last?.n ?? 0, hash: settings.audit.last?.hash ?? ""))
       case ["audit"]:
         let after = query("after").flatMap(Int.init) ?? 0
-        let kind = query("q")
-        let found = settings.audit.filter { $0.n > after && (kind == nil || $0.kind == kind) }
-        return try json(AuditPage(entries: found, more: false))
+        let words = query("q")
+        // As `daemon/src/audit/log.ts`: the kind, a blank and the body, a page at a time and the oldest first.
+        let found = try settings.audit.filter { entry in
+          guard entry.n > after else { return false }
+          return try words.map { "\(entry.kind) \(try canonicalJson(entry.body))".contains($0) }
+            ?? true
+        }
+        let page = found.prefix(settings.auditPage)
+        return try json(AuditPage(entries: Array(page), more: page.count < found.count))
       case ["devices"]:
         return try json(["devices": devices.keys.sorted().map(record)])
       case _ where words.first == "devices" && words.last == "work":

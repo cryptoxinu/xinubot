@@ -35,6 +35,15 @@ struct HealthLine: Identifiable, Equatable {
     "push.key": "The key for notices", "audit": "The log of what was done",
     "disk": "Room on your Mac", "pairing": "Adding a device", "update": "Its version",
     "documents": "Reading documents",
+    "posture.filevault": "The encryption of its disk",
+    "posture.sip": "The protection of macOS itself", "posture.firewall": "Its firewall",
+    "posture.screen_lock": "Its screen lock", "posture.auto_login": "Logging in by itself",
+    "posture.remote_login": "Logging in from outside",
+    "posture.own_account": "The account it runs in",
+    "posture.admins": "Who may administer it",
+    "posture.public_route": "Whether the internet can reach it",
+    "posture.browser": "Who can change its browser",
+    "posture.automatic_restarts": "Restarts by macOS",
   ]
 
   private static func title(_ group: String, _ name: String, _ isFine: Bool) -> String {
@@ -59,6 +68,9 @@ struct HealthLine: Identifiable, Equatable {
     case ("permission", _): return "macOS has not been asked for it yet."
     case ("host", _): return "Xinu Host did not answer. Open it on your Mac."
     case ("posture", "unknown"): return "It could not be looked at."
+    case _ where part.component == "posture.automatic_restarts":
+      return
+        "macOS may restart this Mac for an update, and your bots then wait until somebody logs in there. Switch it off in System Settings, under General and Software Update."
     case ("posture", _): return "It is not as it should be. Xinu Host on your Mac says what to do."
     case (_, "starting"): return "It is starting."
     default: return "It is off right now. The rest works."

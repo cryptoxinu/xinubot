@@ -93,6 +93,29 @@ import XinuProtocol
     #expect(try await store.thread(thread).messages.first?.chips == [])
   }
 
+  /// The log of the Mac names tasks and acts by their ids. What they were stands on this device, as far as it has them.
+  @Test func aTaskAndAnActAreKnownByTheirIds() async throws {
+    let approval = CardRecord.Body.approval(
+      ApprovalCard(
+        actionId: "act_1", summary: "", target: [:], account: nil, machine: "mac", payload: "",
+        digestInput: "", expiresAt: 1, epoch: 1, policyVersion: 1, rule: "", floor: false,
+        taintSource: nil, disclosure: nil, earlier: [], choices: [.once], grant: nil, covers: []))
+    let asked = CardRecord(
+      id: ulid("crd", 1), threadId: thread, state: .resolved, createdBy: .engine, body: approval)
+    try await store.replace(
+      with: snapshot(
+        cards: [asked],
+        runs: [
+          SnapshotRun(
+            threadId: thread, startedAt: 1, run: RunStateChanged(runId: "run_1", state: .running))
+        ]))
+    let known = try await store.doing(runs: ["run_1", "run_9"], actions: ["act_1", "act_9"])
+    #expect(known.bots == ["run_1": "sage"])
+    #expect(known.cards.mapValues(\.id) == ["act_1": ulid("crd", 1)])
+    let none = try await store.doing(runs: [], actions: [])
+    #expect(none.bots.isEmpty && none.cards.isEmpty)
+  }
+
   @Test func aRunThatGoesOnSurvivesASnapshot() async throws {
     try await store.apply([
       event(1, .runState(RunStateChanged(runId: "run_1", state: .running)))
