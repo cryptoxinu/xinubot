@@ -3,6 +3,7 @@ import SwiftUI
 import XinuCards
 import XinuCompat
 import XinuProtocol
+import XinuReminders
 import XinuRooms
 import XinuSync
 
@@ -179,6 +180,7 @@ struct WorkspaceView: View {
     }
     .task { await roster.follow() }
     .task { await rooms.follow() }
+    .modifier(HoldsReminders(workspace))
     .task(id: workspace.link.isLive) { await PutBackSurface.openIfUnread(stage) }
     .rereads(workspace, stage, on: workspace.news.health) {
       await roster.setUp.read(from: workspace)

@@ -1,3 +1,4 @@
+import BackgroundTasks
 import SwiftUI
 import XinuCards
 import XinuFeatures
@@ -10,6 +11,7 @@ import XinuSync
 struct XinuPhoneApp: App {
   static let title = "Xinu Bot"
   @UIApplicationDelegateAdaptor(PhoneDelegate.self) private var phone
+  @Environment(\.scenePhase) private var scene
 
   var body: some Scene {
     WindowGroup {
@@ -23,6 +25,8 @@ struct XinuPhoneApp: App {
         root
       #endif
     }
+    .onChange(of: scene) { if scene == .background { PhoneDelegate.askForRefresh() } }
+    .backgroundTask(.appRefresh(PhoneDelegate.refresh)) { await phone.refreshed() }
   }
 
   private var root: some View {
@@ -36,6 +40,7 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
   let client: Client
   private let notifier: PhoneNotifier
   private let reader: PushReader
+  private let catalog = Catalog(registrations)
   private let desk: NoticeDesk
 
   override init() {
@@ -56,7 +61,6 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
         keys: keys, mirror: PhoneVault(folder: PhoneVault.standard), notifier: notifier,
         links: PhoneLinks(), session: PhoneSession(), buildEnds: BuildPaper.ends(of: .main)),
       identities: identities, transport: AppWays.standard)
-    let catalog = Catalog(registrations)
     desk = NoticeDesk(client: client, catalog: catalog)
     super.init()
   }
@@ -77,12 +81,35 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
     _ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error
   ) { notifier.registered(.failure(error)) }
 
+  /// The name that `Info.plist` has for it.
+  nonisolated static let refresh = "\(Bundle.main.bundleIdentifier ?? "").refresh"
+  /// The system chooses the moment, not before this.
+  private static let refreshPause: TimeInterval = 4 * 60 * 60
+
+  /// What the phone holds for the time without a network is read again now and then, also when nobody opens the app.
+  static func askForRefresh() {
+    let request = BGAppRefreshTaskRequest(identifier: refresh)
+    request.earliestBeginDate = Date(timeIntervalSinceNow: refreshPause)
+    // It throws where the owner switched this off, and in the simulator. Then the app does it when it is opened.
+    try? BGTaskScheduler.shared.submit(request)
+  }
+
+  func refreshed() async {
+    Self.askForRefresh()
+    await wake()
+  }
+
+  private func wake() async {
+    await client.wake { [catalog] in await catalog.wake($0) }
+  }
+
   /// A push without words: notices that were answered elsewhere go.
   func application(
     _ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]
   ) async -> UIBackgroundFetchResult {
     guard let body = try? reader.open(userInfo) else { return .noData }
     await client.tookBack(body)
+    await wake()
     return .newData
   }
 }
