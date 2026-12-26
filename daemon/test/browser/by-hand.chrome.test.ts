@@ -4,6 +4,7 @@ import type { ComputerId } from '../../src/computers/types.ts';
 import type { OpenTab } from '../../src/browser/tabs.ts';
 import { type BrowserLab, SPACE, browserLab, outlineOf } from '../support/browser-lab.ts';
 import { Ends, noChrome } from '../support/chrome-lab.ts';
+import { PUBLIC } from '../support/fake-network.ts';
 import { refusedWith, said, words } from '../support/core-tools.ts';
 import { type AtWork, until } from '../support/engine-start.ts';
 
@@ -22,6 +23,7 @@ describe('signing in by hand', { skip: noChrome }, () => {
   after(() => ends.run());
   before(async () => {
     x = await browserLab(ends, { ads: [] });
+    x.web.net.names.set(DOOR, [PUBLIC.a]);
     x.web.set(`${HOST}/`, () => ({
       body: isIn
         ? '<title>Club</title><h1>Your orders</h1>'

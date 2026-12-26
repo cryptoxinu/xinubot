@@ -361,9 +361,11 @@ export class Tabs {
   }
   async #close(o: OpenTab): Promise<void> {
     this.#p.ended(o);
+    // Taken before anything is waited for: a page that comes meanwhile is no longer listed, and would stay open.
+    const making = this.#making.get(o);
     try {
       await this.clearAbove(o);
-      const page = o.page ?? (await this.#making.get(o)?.catch(() => null)) ?? null;
+      const page = o.page ?? (await making?.catch(() => null)) ?? null;
       if (page !== null) await this.#p.pages.close(page);
       const rest = this.all.some((x) => x.as === 'public' && x.runId === o.runId);
       if (o.as === 'public' && !rest) await this.#p.pages.endPublic(o.runId);

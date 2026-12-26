@@ -122,7 +122,7 @@ test('origin.kept: a message of the owner begins a run of theirs, and so does al
   let child = '';
   w.ctx.commit((tx) => {
     child = new LinkedRuns(x.e).begin(tx, {
-      ...{ from: w.run.id, link: 'handoff', stepId, threadId: x.childThread(tx, null), bot: 'primary' },
+      ...{ from: w.run.id, link: 'handoff', stepId, threadId: x.childThread(tx, w.run.threadId), bot: 'primary' },
       ...{ space: 'work', mode: 'ask', attended: false, budgetMicro: 0 },
     });
   });
