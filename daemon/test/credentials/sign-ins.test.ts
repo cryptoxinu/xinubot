@@ -563,8 +563,7 @@ void test('fill.code_repeated: an old request hears of its own sign-in, and of n
   let meanwhile: FillAnswer | null = null;
   x.at.sent = () => (meanwhile = x.signIns.answerOf(first, DEVICE));
   assert.equal((await x.whole()).ok, true);
-  for (const said of [meanwhile, x.signIns.answerOf(first, DEVICE)])
-    assert.equal((said as FillAnswer | null)?.why, 'codes_spent');
+  for (const said of [meanwhile, x.signIns.answerOf(first, DEVICE)]) assert.equal(said?.why, 'codes_spent');
 });
 
 void test('attempt.one_end_in_time: two minutes from the tap, however long the page and the helper take', async (t) => {
