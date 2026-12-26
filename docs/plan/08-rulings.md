@@ -7900,6 +7900,53 @@ or a link at that name does not count: it says nothing about the file, so the co
 Tests: `lookups.*`, `forecast.*`, `desk.*`, `hours.*`, `places.*`, `open_service`, `origins.*`, `tool_search.lookups`,
 `lookups.live_set`.
 
+**R-592. A row of money holds what the owner said, and nothing that a bot worked out.** R-507 has a model's row pass only when
+its numbers and names stand in the owner's message. Building it (L43a, part 1) needed an answer to what that means:
+
+1. **The words that count** are those that the owner typed or spoke in the messages that the run answers, and for a row
+   that code reads out of a sentence, those of the message that it stands in. A run that answers nobody writes nothing here
+   (`policy_blocked`, `not_said`), and neither does a system (`reads_only`).
+2. **What has to stand there:** every quantity and amount, the name of the account and of the instrument, and the remark. A
+   number said as "12.4k", "three thousand" or "2 Mio" is that number. What a write leaves as it was is not looked at
+   again.
+3. **The currency** has to be named, by its code, its sign or its name. When the owner names none, it is the one in which all
+   their figures of this space are; with none or several there, the bot asks (`which_currency`).
+4. **What the owner need not say, code completes.** `source` is always code's. The day is today in the owner's zone, and none to
+   come. A part of a name that was left out comes from the one row that fits the rest; when several fit, the bot asks
+   (`which_row`). A row that had only a part of its name gets the rest and does not become two.
+5. **The sign is code's as well.** Paid, bought and spent are less than zero, and refunded, received and earned more. "Got" says
+   neither: people get a lunch as they get a refund. A balance is less than zero only with a word for it, such as overdrawn.
+6. **A payment has a mark** made of its message, account, amount, remark and the day that was said, so that a run that writes
+   it again after a crash writes nothing new. The day that code adds is no part of it: midnight may lie between the two.
+7. **An older figure changes nothing** and is answered as `older`. One of more than 30 days ago carries its day wherever a bot
+   reads it.
+8. **By hand the owner writes what they like.** The figure is then theirs and of today, unless they give a day.
+
+*Tests:* `rows.said`, `rows.which`, `rows.age` and `system.reads_money` in `daemon/test/money/rows.test.ts`; `daemon.money_views`.
+
+**R-593. An export goes in whole or not at all.** L43 rule 29 with R-511. What the rows are read by, and what stops a file:
+
+1. **Only a file that the owner gave,** with a message, pasted, or in a folder that they opened, and only in a run that
+   answers them. One that a mail or a page brought is refused, whoever asks.
+2. **Nine checks before the first row:** the columns, each cell, the account, the day, the currency, the total, a row that is
+   there twice, a file without rows, and the date. The first that fails is named, and nothing at all is written.
+3. **A total that the file states is worked out again,** for each currency, and an opening balance with the sum of what moved has
+   to give the closing one. The value of holdings may differ by half of the smallest unit for each line, which is what
+   rounding gives; nothing else may differ. A file whose total cannot be worked out, because it holds no value or several
+   currencies with one sum, is written, and the line says that the total was not checked.
+4. **The file says how its numbers are written.** A cell such as `1.200` is settled by the other cells of the file, and
+   refused when they do not settle it. A date with dots has the day first. One with slashes that can be read in two ways is
+   refused.
+5. **What the file does not say, the owner does:** the account, the day and the currency go in as `every`, and only when they
+   stand in the owner's words. What the file says goes before it.
+6. **A bank's own number of a payment is its mark** when each line has one and all differ. Otherwise the mark is made of the
+   line, with a count for lines that are alike, so that two coffees on one day are two and the same file again is none.
+7. **The closing balance goes into the accounts** when the file gives its day. It is part of the same change, and one Undo
+   takes all of it back.
+8. **What is left out is counted** and said: lines of cash among holdings, which have no quantity.
+
+*Tests:* `rows.file` and what follows it in `daemon/test/money/files.test.ts`, with invented exports of two brokers and two banks in two languages.
+
 ## 32. Keeping it growing
 
 The owner wants to push updates for years without a bot that breaks or loses what is its own. L86 has settled how one
@@ -8218,6 +8265,31 @@ of a plan has to be fetched, and somebody has to sign in at it. Both needed a Te
 registry: status, install, sign-in, each to its end), `runtime.stranger` (a device in question is refused), `cli.runtime`
 (the same from the paired command line, and a node is refused), `claude_sign_in.*` (the page, a code that does not fit, the
 end of the time, another account).
+
+**R-599. What a view reads from a source, and what a query can say.** Completes R-411.
+
+1. **A closed list, and one more name: `file`.** Its rows are those of one table of a file that the bot can open with the
+   tool `sheet`: a file of this conversation, one that the bot has saved, or one in a folder that is open to this space.
+   Today `tracker`, `reminders` and `file` answer. A name of the list that no lane has built yet stands as "not yet".
+2. **A query is data that one schema allows.** A field that is not in the schema is refused before anything is read. It
+   can choose rows (`where`, `since`), make one row for each day, week or month with the sums of fields (`by`, `sum`),
+   order and end them (`sort`, `limit`) and say which field stands where (`fields`, `as`). It names no space, no bot, no
+   address, and no SQL.
+3. **The walls are those of the lane that owns the rows.** The bot, the space and the conversation come from the call and
+   never from the query. A source names the tool that reads the same rows, and a run that may not use that tool cannot read
+   them through a view. A private tracker is to a bot that may not see it as one that nobody has made.
+4. **A block with a source has the rows of the source,** all of them and in their order. A row that the bot sends beside it
+   lends only what the source does not hold, such as why it stands out. An empty cell stays empty: a sum counts it as not
+   known, and amounts in two currencies are never added up.
+5. **What was read marks the view.** The labels of the rows go into the view, its card, its conversation and the answer of
+   the tool, also when the view was sent back.
+6. **When rows are not to be had,** the bot is told why, once. The second time the view goes out without that part, or with
+   the rows that the bot itself has sent. A change of another part leaves what was drawn as it was.
+7. **No tap changes a row yet.** Until the route `record` is there (R-413), an action that would write into a source says
+   "not yet".
+
+*Tests:* `view.sources` (the queries, the rows in a block, and the started daemon with a tracker, a table file and reminders;
+the walls: another space, a private tracker, a child without the tool, a query with more in it), `view.help`.
 
 **R-615. What proves that a connection to money only reads, where a refused write cannot.** Rule 1 of L43 asks for a
 credential that the service limits to reading, and spike E28 proves it with a write that is refused on a test
