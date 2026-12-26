@@ -127,7 +127,7 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L21b | Calendars and address books over DAV | todo | | | | | | | | After L21 and E5's question Q18. His iCloud calendar and people (R-520) |
 | L22 | Slack | todo | | | | | | | | Built against the fake and a test workspace; a real one is connected when it is there (R-146) |
 | L23 | Texting and Apple data | todo | | | | | | | | |
-| L24 | Trackers: rows | todo | | | | | | | | First in the phase, after L12 and L45a (R-508). L91c, L43a, L41a, L46a, L51a, L90b and L25c need only this lane |
+| L24 | Trackers: rows | in_audit | | | | | | | | First in the phase, after L12 and L45a (R-508). Rows, history, undo, the tool with `fill`, routes, `Answers`, the list of changes in both apps. L91c, L43a, L41a, L46a, L51a, L90b and L25c need only this lane |
 | L93 | Trackers: the three that fill themselves | todo | | | | | | | | After L24, L13b, L19b, L20b and L21 |
 | L94 | A tracker in step with a sheet | todo | | | | | | | | After L24, L19b and L45a. Second gate after L45c; both ways after L45b (R-517) |
 | L91b | What is noticed | todo | | | | | | | | After L93. Its gate is the simulated month on a set the auditor writes and the builder never sees (R-459) |

@@ -171,6 +171,27 @@ test('private.tracker: its writers and the first bot see it, and to any other it
   );
 });
 
+test('private.tracker: a private chat reads a tracker and writes into none', async (t) => {
+  const x = await trackerLab(t);
+  x.tracker('pipeline');
+  await x.edit(byHand({ firm: 'Alder', contact: 'Jo' }));
+  const inside = x.chat({ privateTo: DEVICE });
+  await x.tell(inside, 'Birch is a lead.');
+  assert.equal((await x.use(inside, 'query', { collection: 'pipeline' })).value['total'], 1);
+  const [{ id } = { id: '' }] = x.records();
+  for (const [op, args] of [
+    ['upsert', LEAD],
+    ['remove', { collection: 'pipeline', recordId: id, reason: 'old' }],
+    ['define', { collection: 'other', fields: [{ name: 'firm', type: 'text' }], key: ['firm'] }],
+    ['fill', { collection: 'pipeline', source: 'message' }],
+  ] as [string, JsonObject][])
+    assert.equal((await x.use(inside, op, args)).notYet, 'private_chat', op);
+  assert.deepEqual(
+    x.records().map((r) => [r.data['firm'], r.rev, r.deletedAt]),
+    [['Alder', 1, null]],
+  );
+});
+
 test('template.fits: a sentence that a template is for gets that one, once, and any other gets what the bot thought of', async (t) => {
   const x = await trackerLab(t, { templates: [MONEY, TRIPS] });
   const thread = x.chat();
