@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { ErrandFieldKind } from '@xinu/proto';
+import type { PaymentFacts } from '../../src/browser/classify.ts';
+import type { FormFacts } from '../../src/browser/types.ts';
+import type { Reader } from '../../src/engine/rows.ts';
+import { appKeyOf, canonicalAddress, formKeyOf } from '../../src/errands/app-key.ts';
+import { compare } from '../../src/errands/canonical.ts';
+import { classOf, obligationOf } from '../../src/errands/controls.ts';
+import { knownLine, proposedLine } from '../../src/errands/meaning.ts';
+import { outcomeOf } from '../../src/errands/outcome.ts';
+import type { SourceParts } from '../../src/errands/sources.ts';
+import type { KeptField, PageMap } from '../../src/errands/types.ts';
+import { referenceIn, stepIn } from '../../src/errands/words.ts';
+import type { KnownAnswer } from '../../src/trackers/answers.ts';
+
+test('fill.read_back: a mask of the page is the same value, and another value is not', () => {
+  const same: [ErrandFieldKind, string, string][] = [
+    ['phone', '+44 7700 900123', '07700 900123'],
+    ['phone', '+44 7700 900123', '(0044) 7700-900-123'],
+    ['number', '1234.5', '1.234,50'],
+    ['number', '1234567', '1,234,567'],
+    ['number', '1234', '1.234'],
+    ['date', '2027-04-23', '23.04.2027'],
+    ['date', '2027-04-23', '4/23/2027'],
+    ['url', 'example.com/a', 'https://example.com/a/'],
+    ['email', 'Robin@example.net', 'robin@example.net'],
+    ['text', 'Robin  Lark', ' Robin Lark'],
+    ['text', '', ''],
+  ];
+  for (const [kind, planned, now] of same)
+    assert.equal(compare(kind, planned, now), 'matches', `${kind} ${planned} ${now}`);
+  const other: [ErrandFieldKind, string, string][] = [
+    ['phone', '+44 7700 900123', '07700 90012'],
+    ['number', '1234.5', '12345'],
+    ['number', '1.234', '1,234'],
+    // The page took the day for the month.
+    ['date', '2027-04-03', '4/3/2027'],
+    ['text', 'Robin Lark', 'Robin'],
+    ['choice', 'de', 'DE'],
+    // It stands there, and no line has it.
+    ['text', '', 'left by the page'],
+    ['check', 'false', 'true'],
+  ];
+  for (const [kind, planned, now] of other)
+    assert.equal(compare(kind, planned, now), 'differs', `${kind} ${planned} ${now}`);
+  assert.equal(compare('text', 'Robin', ''), 'empty');
+  assert.equal(compare('text', 'Robin', null), 'unreadable');
+  assert.equal(compare('password', 'x', 'x'), 'unreadable');
+});
+
+test('again: one form has one key in every spelling of its address, and another matter has another', () => {
+  const at = canonicalAddress('https://www.example.com/apply/?b=2&utm_source=mail&a=1#top');
+  assert.equal(at, 'https://www.example.com/apply?a=1&b=2');
+  assert.equal(canonicalAddress('https://www.example.com/apply?a=1&b=2&gclid=x'), at);
+  assert.equal(canonicalAddress('https://robin:pw@www.example.com/apply'), null);
+  const formKey = formKeyOf(at);
+  const key = appKeyOf({ space: 'personal', formKey });
+  assert.equal(appKeyOf({ space: 'personal', formKey }), key);
+  assert.notEqual(appKeyOf({ space: 'work', formKey }), key);
+  assert.notEqual(appKeyOf({ space: 'personal', formKey, forId: 'rec_1' }), key);
+  assert.doesNotMatch(key, /example/);
+});
+
+const PLAIN: PaymentFacts = {
+  ...{ fields: 0, frames: 0, amounts: 0, unreadable: 0, freeWords: [], chargeWords: [] },
+};
+const FREE = { ...PLAIN, freeWords: ['free of charge'] };
+type SiteControl = FormFacts['controls'][number];
+const button = (name: string, more: Partial<SiteControl> = {}): SiteControl =>
+  ({ ...{ ref: 'e1', name, class: 'write', submits: true }, ...more }) as SiteControl;
+
+test('booking.free: a booking is free only when the page says so and everything on it was read', () => {
+  const reserve = [button('Reserve')];
+  assert.equal(obligationOf(FREE, reserve), 'none');
+  assert.equal(obligationOf(PLAIN, reserve), 'unknown');
+  assert.equal(obligationOf({ ...FREE, fields: 1 }, reserve), 'payment');
+  assert.equal(obligationOf({ ...FREE, frames: 1 }, reserve), 'payment');
+  assert.equal(obligationOf({ ...FREE, chargeWords: ['cancellation fee'] }, reserve), 'payment');
+  assert.equal(obligationOf({ ...FREE, unreadable: 1 }, reserve), 'unknown');
+  assert.equal(obligationOf(PLAIN, [button('Send')]), 'none');
+  assert.equal(obligationOf({ ...PLAIN, unreadable: 1 }, [button('Send')]), 'unknown');
+
+  const about = { step: null, known: {} };
+  assert.equal(classOf(button('Reserve'), { ...about, obligation: 'none' }).class, 'final');
+  assert.equal(classOf(button('Reserve'), { ...about, obligation: 'unknown' }).class, 'order');
+  // No word of anybody makes an order a button that a bot presses.
+  const known = { reserve: 'final', 'buy now': 'final' } as const;
+  assert.equal(classOf(button('Reserve'), { step: null, known, obligation: 'payment' }).class, 'order');
+  assert.equal(
+    classOf(button('Buy now', { class: 'order' }), { step: null, known, obligation: 'none' }).class,
+    'order',
+  );
+});
+
+test('controls.class: "Continue" is a step only where the page says that more follows', () => {
+  const at = (name: string, step: { at: number; of: number } | null): string =>
+    classOf(button(name), { obligation: 'none', step, known: {} }).class;
+  assert.equal(at('Continue', null), 'unknown');
+  assert.equal(at('Continue', { at: 1, of: 3 }), 'step');
+  assert.equal(at('Continue', { at: 3, of: 3 }), 'final');
+  assert.equal(at('Send application', null), 'final');
+  assert.equal(at('Send application', { at: 1, of: 3 }), 'unknown');
+  assert.equal(at('Hooray', null), 'unknown');
+  assert.deepEqual(stepIn('Step 2 of 4'), { at: 2, of: 4 });
+  assert.equal(stepIn('Step 5 of 4'), null);
+});
+
+const pageAfter = (text: string, more: { facts?: object; map?: object } = {}) => ({
+  facts: {
+    ...{ text, origin: 'https://www.example.com', signIn: 'none', lastRequest: { status: 200 } },
+    ...more.facts,
+  } as unknown as FormFacts,
+  map: { ...{ fields: [], errors: [], puzzle: 'none' }, ...more.map } as unknown as PageMap,
+});
+test('outcome.site_said: "sent" takes the word of the site, and whatever is not plain is not known', () => {
+  const o = { sent: ['f1'], receives: ['https://www.example.com'] };
+  const thanks = 'Thank you, we have received your application. Reference number: AB-12345';
+  assert.deepEqual(outcomeOf(pageAfter(thanks), o), {
+    ...{ state: 'accepted', said: 'the site says that it has received the form', reference: 'AB-12345' },
+  });
+  const unsure: [string, ReturnType<typeof pageAfter> | null][] = [
+    ['no page', null],
+    ['an empty page', pageAfter('')],
+    ['a sign-in page', pageAfter(thanks, { facts: { signIn: 'form' } })],
+    ['a puzzle', pageAfter(thanks, { map: { puzzle: 'wall' } })],
+    ['another site', pageAfter(thanks, { facts: { origin: 'https://other.example' } })],
+    ['no answer seen', pageAfter(thanks, { facts: { lastRequest: undefined } })],
+    ['a server that failed', pageAfter(thanks, { facts: { lastRequest: { status: 503 } } })],
+    ['the form still there', pageAfter(thanks, { map: { fields: [{ id: 'f1' }] } })],
+  ];
+  for (const [what, page] of unsure) assert.equal(outcomeOf(page, o).state, 'unconfirmed', what);
+  const errors = { fields: [{ id: 'f1' }], errors: [{ text: 'Enter a date' }] };
+  assert.equal(outcomeOf(pageAfter('', { map: errors }), o).state, 'refused_by_site');
+  assert.equal(
+    outcomeOf(pageAfter('', { facts: { lastRequest: { status: 422 } } }), o).state,
+    'refused_by_site',
+  );
+  assert.equal(referenceIn('Application 2027'), null);
+});
+
+const answer = (topic: string, more: Partial<KnownAnswer> = {}): KnownAnswer => ({
+  ...{ ref: { recordId: `rec_${topic}`, rev: 1 }, topic, variant: '', kind: 'text', text: `my ${topic}` },
+  ...{ asOf: '2027-01-01', old: false, sensitive: false, metric: '', unit: '', period: '' },
+  ...more,
+});
+const field = (label: string, more: Partial<KeptField> = {}): KeptField => ({
+  ...{ id: 'f1', label, required: true, kind: 'text', origin: 'https://www.example.com', value: '' },
+  ...more,
+});
+const withAnswers = (all: KnownAnswer[], paired: Record<string, string> = {}): SourceParts => ({
+  ...{ r: {} as Reader, space: 'personal' },
+  answers: {
+    find: () => [],
+    approved: () => all,
+    paired: (_r, _space, q) => {
+      const recordId = paired[q.label];
+      return recordId === undefined ? null : { recordId, rev: 1 };
+    },
+    value: (_r, _space, ref) => {
+      const a = all.find((x) => x.ref.recordId === ref.recordId);
+      return a === undefined || a.ref.rev !== ref.rev
+        ? { gone: 'changed' }
+        : { text: a.text, asOf: a.asOf, old: a.old, unit: a.unit, period: a.period };
+    },
+    learn: () => assert.fail('nothing is learned here'),
+    pair: () => assert.fail('nothing is paired here'),
+  },
+});
+
+test('meaning.pairing: a line that nobody has seen takes a signed pairing or a standard word that the label bears out', () => {
+  const mail = answer('email', { text: 'robin@example.net' });
+  const all = [mail, answer('valuation', { text: '12 million' })];
+  const p = withAnswers(all);
+  const from = (f: KeptField): string | undefined => {
+    const s = knownLine(p, f)?.source;
+    return s?.kind === 'answer' ? s.record : s?.kind;
+  };
+  assert.equal(from(field('Email', { kind: 'email', token: 'email' })), 'rec_email');
+  // The page calls it `email` and asks for something else.
+  assert.equal(from(field('Valuation', { token: 'email' })), undefined);
+  assert.equal(from(field('Email or valuation', { token: 'email' })), undefined);
+  assert.equal(from(field('Email', { kind: 'email' })), undefined);
+  assert.equal(from(field('Valuation')), undefined);
+
+  const signed = withAnswers(all, { 'What are you worth?': 'rec_valuation' });
+  assert.notEqual(knownLine(signed, field('What are you worth?')), null);
+  assert.equal(knownLine(signed, field('What are you worth in euros?')), null);
+
+  // Two answers for one detail: only the owner can say which.
+  const two = withAnswers([mail, answer('mail', { text: 'lark@example.net' })]);
+  assert.equal(knownLine(two, field('Email', { kind: 'email', token: 'email' })), null);
+  // What is sensitive or old waits for a sheet that the owner reads, and stands on it.
+  for (const held of [{ sensitive: true }, { old: true }]) {
+    const one = withAnswers([answer('email', { text: 'robin@example.net', ...held })]);
+    const f = field('Email', { kind: 'email', token: 'email' });
+    assert.equal(knownLine(one, f), null);
+    assert.notEqual(proposedLine(one, f), null);
+  }
+  // A box to agree to is never filled in from what is known.
+  const terms = withAnswers(all, { 'I agree': 'rec_valuation' });
+  assert.equal(proposedLine(terms, field('I agree', { kind: 'check', consent: 'terms' })), null);
+});
