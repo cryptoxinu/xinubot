@@ -327,8 +327,9 @@ export const FOLDERS: readonly FolderPlace[] = [
   // A copy of the database from before an update.
   { name: 'previous/', always: /\.db(?:-wal|-shm)?$/ },
 ];
-/** What only clears as a whole, by its own switch. Older backups go by their own clock (L34). */
-export const WHOLE = ['profiles/', 'runtimes/', 'vm/', 'backup/', 'restore/', 'house/'];
+/** What only clears as a whole, by its own switch. Older backups go by their own clock (L34). A plan sign-in folder
+ * clears with its account (a purge takes it; a restore or way-back signs the account out), like `profiles/` (L86). */
+export const WHOLE = ['profiles/', 'claude/logins/', 'runtimes/', 'vm/', 'backup/', 'restore/', 'house/'];
 
 /** Is told of what a purge cannot do, by its path below the data folder. */
 export interface Told {

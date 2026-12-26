@@ -257,7 +257,9 @@ test('LN-36: a lost sign-in on the next model is shown, not hidden behind the pl
   makePlanSignIn(d);
   const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
   await d.settled(runId);
-  const said = d.rows("SELECT blocks FROM messages WHERE role = 'bot' AND run_id = ?", runId);
+  // The lost-sign-in sentence is an owner-facing system line, written by `screen.say` (role 'system'), as the plan
+  // limit line is (handover.test reads it the same way) -- not a model answer (role 'bot').
+  const said = d.rows("SELECT blocks FROM messages WHERE role = 'system' AND run_id = ?", runId);
   const shown = said.map((r) => String(r['blocks'])).join('\n');
   assert.match(shown, /sign-in of the provider is no longer good/, 'the dead second key is surfaced');
   assert.doesNotMatch(shown, /plan limit is reached/, 'not hidden behind the plan limit');

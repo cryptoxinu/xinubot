@@ -258,7 +258,12 @@ function storeAt(
       `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
        VALUES (?, 'personal', 'provider', 'Claude', 'ok', 0, 1, 1, 1, ?, 0)`,
     ).run([ACCOUNT, JSON.stringify({ provider: { slug: 'anthropic' } })]);
-    const value: Json = { slug: 'anthropic', kind: 'model', billing: naming(o.billing, ACCOUNT) };
+    const named = naming(o.billing, ACCOUNT);
+    const value: Json = {
+      slug: 'anthropic',
+      kind: 'model',
+      ...(named === undefined ? {} : { billing: named }),
+    };
     signed(tx, { kind: 'provider_entry', key: 'personal/anthropic', value, at: o.since });
     if (o.lapse !== undefined) lapseBilling(tx, ACCOUNT, o.lapse);
     // Record the restore/way-back with the SAME writer the restore transaction uses (`noteRestored`), so the test
