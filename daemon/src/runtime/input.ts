@@ -135,24 +135,27 @@ const ownersParts = (row: Record<string, unknown>): Part[] =>
   messageParts(blocksOf(row), 'owner', madeOutside(row['origin']));
 
 /**
- * Whether what this run would go on from holds what a device wrote that the owner has since said was never theirs, or what
- * was answered to it: `startedAt` is the time of its session. For a run that had begun before, one new session is enough,
- * and it stays under question all the same. The first that begins after it takes nothing over from such a run, whose
- * compaction may have made a session since.
+ * Whether what this run would go on from (`session`) holds what a device wrote that the owner has since said was never
+ * theirs, or what was answered to it. For a run that had begun before, one new session is enough, and it stays under
+ * question all the same. The first that begins after it takes nothing over from such a run, whose compaction may have
+ * made a session since. What came first is asked by the numbers.
  */
-export function heardStranger(r: Reader, run: Run, startedAt: number): boolean {
+export function heardStranger(r: Reader, run: Pick<Run, 'id' | 'threadId'>, session: string): boolean {
   const out = new Strangers(r).lastOut(run.threadId);
   if (out === null) return false;
-  if (startedAt <= out) return true;
-  if (run.createdAt <= out) return false;
-  const last = r
+  const row = r
     .prepare(
-      `SELECT created_at AS at FROM runs WHERE thread_id = ? AND EXISTS (
-         SELECT 1 FROM steps s WHERE s.run_id = runs.id AND s.session_id IS NOT NULL)
-       ORDER BY rowid DESC LIMIT 1`,
+      `SELECT (SELECT rowid FROM sessions WHERE id = ?1) AS session, (SELECT rowid FROM runs WHERE id = ?2) AS run,
+         (SELECT rowid FROM runs WHERE thread_id = ?3 AND EXISTS (
+           SELECT 1 FROM steps s WHERE s.run_id = runs.id AND s.session_id IS NOT NULL)
+         ORDER BY rowid DESC LIMIT 1) AS last`,
     )
-    .get([run.threadId])?.['at'];
-  return typeof last === 'number' && last <= out;
+    .get([session, run.id, run.threadId]);
+  const isBefore = (what: 'session' | 'run' | 'last', end: number): boolean => {
+    const n = row?.[what];
+    return typeof n === 'number' && n <= end;
+  };
+  return isBefore('session', out.session) || (!isBefore('run', out.run) && isBefore('last', out.run));
 }
 
 /** The last event that a run has read. */

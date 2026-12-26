@@ -40,6 +40,8 @@ export class FixtureChannel {
   readonly own = new Map<string, string[]>();
   readonly people: { handle: string; name: string | null; count: number }[] = [];
   block: string | null = 'Sam Doe\nAcorn Works, Example Street 1';
+  /** Where a mail that is answered wants its answers, when that is not who wrote it. */
+  answers: string[] = [];
   /** What was asked of it. */
   readonly asked: string[] = [];
   /** Set, and nothing can be read. */
@@ -142,7 +144,10 @@ export class FixtureChannel {
             build: (account, to, subject, thread, files) =>
               this.build(kind, account, to, subject, thread, files),
             ...(kind === 'mail'
-              ? { signature: async () => (await this.#asks('signature'), this.block) }
+              ? {
+                  signature: async () => (await this.#asks('signature'), this.block),
+                  answersTo: () => Promise.resolve(this.answers),
+                }
               : {}),
             fits: (h) =>
               kind === 'mail' ? h.includes('@') : kind === 'slack' ? h.startsWith('U') : h.startsWith('+'),

@@ -330,6 +330,7 @@ evals/test/journey-s13/
 | `online.moment` | integration, fakes | After a "later", a wait or a change of others the edit is planned anew and lands where it was meant; a row that comes in as the batch goes out is named with what was hit; formulas in rows that go are compared |
 | `online.undo`, `online.journal`, `online.errors` | integration, fakes | An undo in part can be asked for again; what no undo could put back is named before; words out of a sheet come as words of the sheet and reach no log |
 | `online.copy` | integration, fakes | A copy beside the file; none is replaced, also not one that takes the name in the last moment; one upload after a lost answer |
+| `online.killed` | integration, a real daemon with fake services | Killed at each point of an edit and of a copy: what has not gone out is told as not done and not made again by itself; what is at the service is found there and not sent a second time |
 | `online.graph_batch`, `online.excel` | integration, fakes | In place only after the proof with a workbook of our own; where the service does otherwise it stays with copies; the cells that others change stop it |
 | `tasks.k17` | the whole daemon | 30 rows into a shared sheet, once, after one yes, with the changes of somebody else still there |
 | `journey.S13`; `daemon.documents` | journey; integration, macOS | S13. The built daemon answers `sheet.describe`; a parser fault leaves health green |

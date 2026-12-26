@@ -23,6 +23,7 @@ import { AutomationFiles } from './digest.ts';
 import { takeBackAutomations } from './disowned.ts';
 import { nextExpected } from './expected.ts';
 import type { TaskForm } from './forms.ts';
+import { Held } from './held.ts';
 import { type Holds, StoredHolds, accountHolds, inForce } from './holds.ts';
 import { type Fired, type Firing, fire, foldedIn, labelsOfAll, latestOccurrence } from './occurrences.ts';
 import { Outcomes } from './outcomes.ts';
@@ -38,7 +39,6 @@ import { RunLog } from './run-log.ts';
 import { Scheduler, type SchedulerParts } from './scheduler.ts';
 import { SandboxedScripts, type Scripts } from './scripts.ts';
 import { setTimesRight } from './set-right.ts';
-import { heldFirings } from './upcoming.ts';
 import { Versions } from './versions.ts';
 
 /** Starts an automation once for this key, in the transaction of whoever saw why. */
@@ -72,6 +72,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
   let scheduler: Scheduler | null = null;
   let bots = (): Promise<unknown> => Promise.resolve();
   const pulse = (): void => scheduler?.pulse();
+  let follow = (): (() => void) => () => undefined;
   return {
     name: 'scheduler',
     core: false,
@@ -95,8 +96,31 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       const versions = new Versions(p, { proposals: () => h.port('proposals'), holds });
       const outcomes = new Outcomes(p, { holds, versions });
       scheduler = new Scheduler(p, { holds, versions, outcomes });
-      const reminders = new Reminders(p, { versions, holds, pulse });
-      registerReminderJob(() => h.optional('reminderChecks'));
+      const reminders = new Reminders(p, {
+        ...{ versions, holds, pulse },
+        rows: () => h.optional('reminderRows'),
+        seen: (t, s, text, other) => h.optional('reminderWords')?.tellDone(t, s, text, other),
+      });
+      follow = () =>
+        h.store.onCommit((events) => {
+          const changed = new Map(
+            events.flatMap(({ type, payload }) => {
+              if (type !== 'record.changed') return [];
+              const { space, collection: tracker } = payload as { space: string; collection: string };
+              return [[`${space}/${tracker}`, { space, tracker }] as const];
+            }),
+          );
+          // In a transaction of its own, after the one that wrote the row.
+          for (const at of changed.values())
+            queueMicrotask(() => {
+              try {
+                reminders.rowChanged(at);
+              } catch (e) {
+                h.log.error('scheduler.reminders.row', e);
+              }
+            });
+        });
+      registerReminderJob(reminders, () => h.optional('reminderChecks'));
       registerSystemJob('reminders.sweep', 'daily@04:35', () => Promise.try(() => reminders.sweep()));
 
       h.provide('automations', versions);
@@ -160,13 +184,16 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         pulse();
         return how;
       });
-      h.provide(
-        'heldFirings',
-        heldFirings((fn) => h.store.readTx(fn)),
-      );
+      const held = new Held(p, {
+        reminders,
+        rows: () => h.optional('reminderRows'),
+        rang: (t, deviceId, firingIds) => h.optional('pushStatus')?.rang(t, deviceId, firingIds),
+      });
+      h.provide('heldFirings', held);
       h.provide('inboxItems', waitingItems(p));
       mountScheduler({
-        ...{ p, versions, reminders, holds, pulse },
+        ...{ p, versions, reminders, holds, held, pulse },
+        ...{ rows: () => h.optional('reminderRows'), words: () => h.optional('reminderWords') },
         authority: () => h.port('ownerAuthority'),
       });
       wireSchedule(h, {
@@ -180,6 +207,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
           tools: () => h.port('toolRegistry').all(),
         },
         ...{ addresses: () => h.optional('addressRecord'), firstCost: () => h.optional('firstCost') },
+        words: () => h.optional('reminderWords'),
         ...{ robots: () => h.optional('robots'), openFiles: () => h.optional('fileParts') },
       });
       h.extend('homeRepo', (home) => home.onChange((t, c, info) => versions.fileChanged(t, c, info)));
@@ -212,7 +240,15 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       await bots();
       if (attempt.signal.aborted) return;
       scheduler?.begin();
-      attempt.signal.addEventListener('abort', () => void scheduler?.close(), { once: true });
+      const unfollow = follow();
+      attempt.signal.addEventListener(
+        'abort',
+        () => {
+          unfollow();
+          void scheduler?.close();
+        },
+        { once: true },
+      );
     },
     stop: () => scheduler?.close() ?? Promise.resolve(),
   };

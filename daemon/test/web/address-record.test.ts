@@ -25,6 +25,10 @@ async function lab(t: TestContext) {
             .flatMap((b) => (b.type === 'text' ? b.text.split(' ') : []))
             .map((url) => ({ url, from })),
         );
+      registerLinks('letters', () => [], {
+        answersOf: ({ result }) =>
+          result.content.flatMap((b) => (b.type === 'text' ? b.text.split(' ') : [])),
+      });
       registerLinks('mcp:*', ({ tool, result }) =>
         result.content.flatMap((b) => (b.type === 'text' ? [{ url: b.text, from: tool }] : [])),
       );
@@ -92,6 +96,19 @@ test('address_record.cases: where it was learned is said by code, the owner firs
   assert.equal(await from('https://example.org/a_(b)'), 'owner');
   assert.equal((await record().facts(thread, 'https://example.org/other')).ownerNamed, true);
   assert.equal((await record().facts(thread, 'https://made.example.net/up')).siteGiven, false);
+});
+
+test('address_record.answers: where the messages of a chat want their answers, and no address of a site', async (t) => {
+  const { p, record, read } = await lab(t);
+  const w = await p.atWork();
+  const other = await p.atWork();
+  read(w, 'letters', 'dana@post.example kim@post.example');
+  read(w, 'letters', 'dana@post.example');
+  read(w, 'page', 'https://one.example.com/');
+  const { threadId } = w.run;
+  assert.deepEqual([...(await record().answers(threadId))], ['dana@post.example', 'kim@post.example']);
+  assert.deepEqual([...(await record().addresses(threadId))], ['https://one.example.com/']);
+  assert.deepEqual([...(await record().answers(other.run.threadId))], []);
 });
 
 test('address_record.cases: pasted text and a file are sources of their own', async (t) => {

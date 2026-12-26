@@ -6439,8 +6439,8 @@ two programming languages, for sentences a model reads well.
    lists of names that ship for German and Spanish, is the form's; the time lies in the future. When all of it
    holds, the reminder exists and is read back like any other. When one does not, nothing is made silently: one
    card shows what was understood, with "Yes" and "Change".
-3. **The line is written by code** from the typed form, in the language of his device, so what he reads is what
-   will happen, in whatever language he asked.
+3. **The line is written by code** from the typed form, in the language that the apps ship in, so what he reads is what
+   will happen, in whatever language he asked. The first app that ships in a second language brings that of his device.
 4. **The gate is one mixed set of 300,** written by the auditor: at least 250 in English, the rest in German and
    Spanish, and in it at least 30 bare hours, 30 parts of the day, 40 changes of R-496 and 30 sentences that are
    no reminder. Code alone reads at least 150 of the English ones and reads none of any language wrongly: a
@@ -8027,7 +8027,8 @@ link (L94, parts 1 and 2) had to settle:
    that is missing is told at the second look, one that was written less than five seconds ago waits for the next one, and
    one whose disk is not in the Mac waits in silence.
 8. **What is deleted for good does not come back.** A purge that touches the tracker, a row of a line or the file ends the link,
-   and the owner is told once. A link that a device made which was never the owner's ends with it.
+   and the owner is told once. A link that a device made which was never the owner's ends with it. Each notice about a link names
+   the file, so all of them go with it, open or settled, also when the tracker goes long after its link (CHANGES 1196).
 9. **What starts a step** (CHANGES 1188) is an automation of the link's own, one for each, that names the link by its id.
    Its source is `registered:sheet` and not the kind `file`, for three reasons. The kind `file` writes the owner's path into
    `automation.json`, and so into the history of `home/`, where a purge of the link does not look. It begins with what comes
@@ -8578,6 +8579,38 @@ rules 28 and 29 of L89 want the rules of a task held before every action of its 
 leads on, and a kill while the card waits), `in-force`, `bans`, `rules.no_way_round` (a link, a script and a redirect in a real
 browser).
 
+**R-612. A device that rings by itself is told when that is no longer right, until it says that it knows.** A phone or a
+Mac holds the next reminders so that they come without a network (R-165, R-448). One that was moved, done or removed on
+another device would still ring there at the old time.
+
+1. **At once.** With the change the daemon looks at what each device holds of that reminder. What is wrong is told to the
+   phone in a push without a sound, which takes the notice away and lets the app read the list anew, and to the Mac over
+   its open line.
+2. **Until it is known.** A phone says so by saying anew what it holds, a Mac by its word on the line. Without that it is
+   told again after 15 minutes, then each time after twice as long, and at once when a Mac listens again or the daemon
+   starts anew.
+3. **No reminder is lost by it.** From the moment on which a firing is wrong the daemon says it itself, also when the change
+   is taken back. Each notice of the device names the list that it comes from, so a word that comes late takes away nothing
+   that the device has set since then.
+4. **The right words in the place of the wrong ones.** Apple brings no push without a sound to an app that its owner has
+   swiped away, and may hold one back for hours on low power or when there were many. Then the phone rings at the old time.
+   Five seconds later the same notice says what is true, without a sound: that the reminder was removed or is done, or when
+   it comes next. After an hour nothing is said any more.
+5. **What rang without a network** is looked at when the device reports what it holds: it names what it still shows, and the
+   answer names what of that is over.
+6. **What a device holds may be lost there**, with the app or with the word that notices are allowed, and an app that is
+   closed cannot say that it rang. Two minutes after the time the daemon pushes the reminder all the same, unless it was
+   answered or the app has said that it stands there. A push of a reminder carries `once`: the device makes no sound for it
+   where a notice with its id stands already. When Apple knows the app no more, or it comes with another address, nothing
+   that it said before counts, and the daemon rings at the time.
+7. **A push of a reminder whose end nobody knows goes out once more**, as the same notice and with `once`. For everything
+   else such a push counts as sent, as before (CHANGES 664).
+
+*Tests:* `push.held` (moved, done and removed while the app is closed; no word from the phone; a Mac that is deaf, asleep and
+awake; what is held and shown; what is made up for; an app that is gone or new), `PushUnclear` (a reminder), and in the apps
+`whatIsWrongByNowGoesHoweverItIsHeard`, `aReminderThatStandsThereDoesNotRingAgain`,
+`theMacSaysWhatIsWrongOfWhatIsHeldAndShown`, `whatTheMacHoldsAndIsWrongGoesAndItSaysSo`.
+
 **R-615. What proves that a connection to money only reads, where a refused write cannot.** Rule 1 of L43 asks for a
 credential that the service limits to reading, and spike E28 proves it with a write that is refused on a test
 environment. Two kinds of service do not fit that. R-507 and R-158 stay as they are.
@@ -8750,3 +8783,27 @@ keeps on a web server of its own.
 
 *Tests:* `house.find` (a device that offers a description over TCP as well is added and named by what it says itself, with no
 connection opened; of a flood of names no more than the limit are held), `house.dialer`, `house.pair` (80 devices).
+
+**R-627. From whom a mail goes is a part of what the owner approves.** The card showed the number of an account, two accounts
+of one service looked alike, and nothing that was signed named the address. So a yes could stand for a mail that then went
+under another one. Adds to R-105 and R-601.
+
+1. **The address and the name that readers see** stand in the target of a mail (`MailTarget.from`), as the service of the account
+   says them. The card shows them in place of the number, and they are signed with everything else.
+2. **They are looked up with the sign-in that sends.** What was noted beside an earlier sign-in is not used. When they have
+   changed since the card, prepare answers `conflict` and the card says it anew. When they have changed since the yes, nothing goes
+   (`approval_mismatch`). A mail whose target names no sender is not sent.
+3. **Prepare keeps its first look.** The account whose Send the owner tapped is the one of the moment they tapped it. Another
+   sign-in, or a restore, while prepare is at work ends it with `superseded`.
+4. **What was shown is not changed after the yes.** The subject and the names of files are brought into the form that a mail can
+   carry before the card is drawn. Later one that does not fit is refused, and never cut or cleaned. What a file is, is told
+   by its approved name.
+5. **What may have gone is never told as "not sent".** After a restore, a mail that had its yes in the backup may have gone after
+   that backup was made. The owner reads so, and a second one with the same purpose or the same text is held as an earlier copy,
+   without a limit of time. A mail server that has the whole mail and says anything but "never" (5yz) leaves it open too.
+6. **Answers at another address, in a new mail.** R-601 holds for every address in `Reply-To` and every reader of the draft,
+   and also for a new mail: a bot does not write to an address that a mail it read in this talk asked its answers to, unless
+   the owner named it, has it on the card, or knows somebody with it.
+
+*Tests:* `mail.from_on_card`, `mail.from_changed`, `mail.other_account`, `mail.as_shown`, `mail.injection_send`, `prepare.same_account`,
+`outbound.restored`, `voice.answers_elsewhere`, `address_record.answers`.

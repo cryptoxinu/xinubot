@@ -5,6 +5,7 @@ import { type Reader, isPaused } from '../engine/rows.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
 import { morningCard } from './attention.ts';
 import type { Parts } from './parts.ts';
+import { reminderParams } from './reminder-job.ts';
 import { judge } from './right.ts';
 import { automationsWhere, occurrencesWhere } from './rows.ts';
 
@@ -27,7 +28,10 @@ export function nextExpected(p: Parts, r: Reader, decisions: Decisions): number 
   const morning = morningCard(p, r)?.nextDueAt;
   if (typeof morning === 'number') add(morning, false);
   for (const s of automationsWhere(r, "enabled = 1 AND holds = '[]' AND substr(slug, 1, 2) = 'r-'")) {
-    if (!judge(p, r, s).ok) continue;
+    const j = judge(p, r, s, { isExtra: true });
+    if (!j.ok) continue;
+    const { unless, doneWhen } = reminderParams(j.a.job?.params ?? {});
+    if (unless !== undefined || doneWhen !== undefined) continue;
     const waits = occurrencesWhere(r, "bot = ? AND automation = ? AND state = 'due'", [s.bot, s.slug]);
     for (const at of [s.nextDueAt, ...waits.map((o) => o.dueAt)])
       if (at !== null) add(at, s.provenance === 'user');
