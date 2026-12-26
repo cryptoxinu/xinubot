@@ -342,8 +342,19 @@ export const FOLDERS: readonly FolderPlace[] = [
 /**
  * What only clears as a whole, by its own switch. Older backups go by their own clock (L34). The copy of the data from
  * before an update hears of each purge from the ledger, and goes with it, or when the update that needs it is over (L86).
+ * A plan sign-in folder clears with its account (a purge takes it; a restore or way-back signs the account out), like
+ * `profiles/` (L86).
  */
-export const WHOLE = ['previous/', 'profiles/', 'runtimes/', 'vm/', 'backup/', 'restore/', 'house/'];
+export const WHOLE = [
+  'previous/',
+  'profiles/',
+  'claude/logins/',
+  'runtimes/',
+  'vm/',
+  'backup/',
+  'restore/',
+  'house/',
+];
 
 /** Is told of what a purge cannot do, by its path below the data folder. */
 export interface Told {
