@@ -177,7 +177,8 @@ async function readFlow(
           return;
         }
         case 'gridBefore':
-          tables.at(-1)?.row.push(...Array<string>(spanOf(a['val'])).fill(''));
+          // Unlike a span, nothing before the row is a width too.
+          if (a['val'] !== '0') tables.at(-1)?.row.push(...Array<string>(spanOf(a['val'])).fill(''));
           return;
         case 'gridSpan': {
           const table = tables.at(-1);

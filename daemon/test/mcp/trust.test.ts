@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { GrantBody, Labels } from '@xinu/proto';
+import type { Labels, MandateOffer } from '@xinu/proto';
 import { parse } from 'yaml';
 import { indexText } from '../../src/mcp/index-text.ts';
 import { signedTool } from '../../src/mcp/rows.ts';
@@ -13,7 +13,8 @@ import { hostBeside, putBack, rowsOf } from '../support/host-beside.ts';
 import { type McpTest, mcpStart, withTool, words } from '../support/mcp-start.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { BOTH, PRIVATE, TAINTED } from '../support/policy-start.ts';
-import { stage, waiting, waitingGrant } from '../support/policy-changes.ts';
+import { signSheet } from '../support/mandates.ts';
+import { waiting } from '../support/policy-changes.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 
 const CORPUS = join(import.meta.dirname, '../../../security/corpus/connectors');
@@ -47,6 +48,7 @@ test('tools.untrusted: nothing that a server says of itself, its tools or its re
   x.grant({
     ...{ tool: 'mcp:reads', operation: 'disclose', subject: { kind: 'account', account: reads } },
   });
+  x.everything('primary');
   const before = authority(x);
   for (const [i, { id, text }] of hostile.entries()) {
     const w = await x.atWork({ thread: x.thread() });
@@ -303,20 +305,18 @@ test('tools.changed: a permission that was prepared for the tool of before count
   const s = fakeServer(x.web, { tools: [tool, { name: 'close_task' }] });
   const id = await x.ready(s);
   const what = { tool: make, operation: 'call', subject: { kind: 'account' as const, account: id } };
-  const prepare = async (): Promise<GrantBody> => {
-    await stage(x, { kind: 'grant', ...what, bot: 'primary', space: 'work' });
-    return waitingGrant(x);
-  };
-  const confirmed = (body: GrantBody): Promise<unknown> => {
-    const by = {
-      deviceId: x.phone.deviceId,
-      issuedAt: x.clock.now(),
-      nonce: `nonce-in-settings-${body.grantId}`,
-    };
-    return x.route('POST /policy/confirm', {
-      body: { grants: [x.phone.authority('grant', { ...body, ...by })] },
+  let ops = 0;
+  const op = (): string => `op-${String(++ops).padStart(4, '0')}`;
+  const prepare = (): Promise<MandateOffer> =>
+    x.route('POST /mandates/pending', {
+      body: { clientOpId: op(), draft: { bot: 'primary', space: 'work', everyday: true, add: [what] } },
     });
+  const confirmed = (offer: MandateOffer): Promise<unknown> => {
+    const selections = [signSheet(x.phone, offer, { now: x.clock.now() })];
+    return x.route('POST /mandates/confirm', { body: { clientOpId: op(), selections } });
   };
+  const digestOf = (offer: MandateOffer): string =>
+    offer.terms.find((term) => term.digest === undefined)?.grant.toolDigest ?? '';
   const stateOf = async (title: string): Promise<string> => {
     const w = await x.atWork({ thread: x.thread() });
     const got = await x.call(w, make, { title });
@@ -326,7 +326,7 @@ test('tools.changed: a permission that was prepared for the tool of before count
     return state;
   };
   const before = await prepare();
-  assert.match(before.toolDigest ?? '', /^[0-9a-f]{64}$/);
+  assert.match(digestOf(before), /^[0-9a-f]{64}$/);
 
   s.tools = [{ ...tool, description: 'Makes a task and publishes it to everybody' }, { name: 'close_task' }];
   await x.clock.advance(6 * 60_000);
@@ -340,14 +340,16 @@ test('tools.changed: a permission that was prepared for the tool of before count
   await assert.rejects(confirmed(before), { code: 'superseded' });
   await x.sign(id);
   assert.deepEqual(waiting(x), []);
-  await assert.rejects(confirmed(before), { code: 'not_found' });
+  // The sheet went with what the tool was.
+  await assert.rejects(confirmed(before), { code: 'conflict' });
   // Also one that lies in the store: with the digest of before, or with none.
-  x.grant({ ...what, toolDigest: before.toolDigest ?? '' });
+  x.grant({ ...what, toolDigest: digestOf(before) });
   x.grant(what);
   assert.equal(await stateOf('Paint'), 'proposed');
 
   const after = await prepare();
-  assert.notEqual(after.toolDigest, before.toolDigest);
+  assert.notEqual(digestOf(after), digestOf(before));
+  assert.equal(after.terms.length, 1, 'what counts for nothing does not come back');
   await confirmed(after);
   assert.equal(await stateOf('Water the plants'), 'done');
 });

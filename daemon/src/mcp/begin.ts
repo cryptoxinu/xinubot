@@ -71,7 +71,7 @@ export interface Beginning {
   http: Http;
   copies: PinnedCopies;
   folders: () => Folders;
-  changes: () => Pick<PolicyChanges, 'offer' | 'offered' | 'endTool'>;
+  changes: () => Pick<PolicyChanges, 'offer' | 'offered'>;
   /** Whether this text looks like a secret, whatever it is called. */
   isSecret: (value: string) => boolean;
   /** Offers the first sheet of a server, in the transaction that makes its row. */

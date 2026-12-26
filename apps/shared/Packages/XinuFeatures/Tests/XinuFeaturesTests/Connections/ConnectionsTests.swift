@@ -167,7 +167,7 @@ private final class HeldClock: Clock {
     ),
     (
       "folder_closed",
-      "Google needs a folder that Xinu Bot may not open any more. Allow the folder, then try again."
+      "Google needs a folder that is not open to it. If you took it back or shared it again, remove Google and add it again. If not, try again."
     ),
     (
       "files_changed",
@@ -525,6 +525,37 @@ private final class HeldClock: Clock {
     #expect(actions.map(\.id) == ["done", "give_up"])
   }
 
+  // MARK: Offered in a talk
+
+  /// The owner taps the card, then the space. Until that second tap nothing is asked of the daemon.
+  @Test func anOfferedServiceIsConnectedForTheSpaceThatWasAsked() async throws {
+    let scene = try await ConnectionsScene()
+    let flow = ConnectionFlow(
+      .service("google"), for: "work", model: scene.model, stage: scene.stage, ports: [0])
+    flow.missed()
+    #expect(flow.page == .service("google"))
+    #expect(flow.spaces == ["work", "personal"])
+    #expect(await scene.asked("/accounts").isEmpty)
+    await flow.connect(to: flow.spaces[0])
+    #expect(flow.row?.space == "work")
+    guard case .connected = flow.page else {
+      Issue.record("the page is \(flow.page)")
+      return
+    }
+  }
+
+  @Test func withoutACardPersonalStandsFirst() async throws {
+    let scene = try await ConnectionsScene()
+    #expect(scene.flow(.service("google")).spaces == ["personal", "work"])
+  }
+
+  @Test func anOfferOfAServiceThatIsGoneSaysSo() async throws {
+    let scene = try await ConnectionsScene()
+    let flow = scene.flow(.service("not_there"))
+    flow.missed()
+    #expect(flow.page == .said(Words.notOffered))
+  }
+
   @Test func pauseIsAtOnceAndResumeIsSigned() async throws {
     let scene = try await ConnectionsScene([
       DemoConnections.connected("acc_1", "sam@example.com")
@@ -619,10 +650,12 @@ private final class HeldClock: Clock {
     try await scene.workspace.submit(body, reason: OwnerWords.title(body))
     #expect(await scene.asked("/memory/purge").count == 1)
 
-    // Any other purge still names what goes.
+    // With anything else in it, it is a purge like any other: it says how much goes, and shows no id.
     let other = OwnerBody.purge(
       OwnerPurge(expiresAt: 0, epoch: 0, deviceId: "", nonce: "", refs: refs + ["msg:1"]))
-    #expect(OwnerWords.fields(other).map(\.value) == [(refs + ["msg:1"]).joined(separator: "\n")])
+    #expect(OwnerWords.title(other) == "Delete for good")
+    #expect(
+      OwnerWords.fields(other).map(\.value) == ["The 4 things you picked on the list before this"])
   }
 
   @Test func aTryThatNeverWorkedLeavesWithoutAQuestion() async throws {

@@ -5,6 +5,8 @@ import { type Commit, commits, git, ignoredPaths, readBlobs, tags, treeFiles, ve
 import { factMatches, isDocument } from './host-facts.ts';
 import { NOREPLY, binaryHit, fileHits, textMatches } from './leak-rules.ts';
 import { ROOT, type Finding, isMain, report } from './lib.ts';
+import { textsOfKeep } from './released/words.ts';
+import { isKeep } from './released/xkeep.ts';
 import { hideNames } from './show.ts';
 
 export interface Allow {
@@ -74,13 +76,22 @@ function scanFile(path: string, content: Buffer, commit?: string): Finding[] {
   const at = commit === undefined ? { file: path } : { file: path, commit };
   const found = fileHits(path).map((rule) => findingWith({ rule, ...at }, [content]));
   found.push(...scanText(path, at).map(({ rule }): Finding => ({ rule, note: 'in the file name', ...at })));
-  if (content.includes(0)) {
+  if (isKeep(content)) {
+    found.push(...scanKeep(path, content, at));
+  } else if (content.includes(0)) {
     const rule = binaryHit(path, content);
     if (rule !== null) found.push(findingWith({ rule, ...at }, [content]));
   } else {
     found.push(...scanText(content.toString('utf8'), at));
   }
   return found;
+}
+
+/** What lies in a kept installation, which is a data folder of a test. No name or word in it goes by unread. */
+function scanKeep(path: string, packed: Buffer, at: { file: string; commit?: string }): Finding[] {
+  const files = textsOfKeep(packed);
+  if (files === null) return [{ rule: 'opaque-file', ...at }];
+  return files.flatMap((f) => scanText(f.text, { ...at, file: `${path}!${f.path}` }));
 }
 
 /** What travels with a commit or a tag beside its files. Its author must not give away an address. */
@@ -177,7 +188,9 @@ export function cleanIn(repo: string, rules: readonly string[] = RULES): Clean {
     },
   };
 }
-const RULES = ['leaks.ts', 'leak-rules.ts'].map((f) => join(import.meta.dirname, f));
+const RULES = ['leaks.ts', 'leak-rules.ts', 'released/words.ts', 'released/xkeep.ts'].map((f) =>
+  join(import.meta.dirname, f),
+);
 
 /** The names, messages and authors of the tags a repository has. */
 export function scanTags(repo: string): Finding[] {

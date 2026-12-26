@@ -1,0 +1,84 @@
+/**
+ * What has to be made once at Apple and GitHub before Xinu Bot can be built and signed there. For the person whose
+ * accounts these are, on their own Mac, through `scripts/owner-setup.sh`:
+ *
+ *   main.ts <owner/name>        the sitting
+ *   main.ts renew <owner/name>  the sitting once more, where one has ended: all is made anew
+ *   main.ts move <owner/name>   puts what it made into another repository
+ *   main.ts models <owner/name> puts another key of a model company in the place of one that was handed in
+ *
+ * It needs no package of this repository. It creates and never changes or removes anything at Apple, shows no key and
+ * gives none to another program as an argument.
+ */
+import { execFileSync } from 'node:child_process';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
+import { KEPT_AS, Keychain, Replaceable } from './kept.ts';
+import { models } from './models.ts';
+import type { Outside } from './outside.ts';
+import { move, renew, sitting } from './sitting.ts';
+import { ask, hidden, lastWords, speakWhenStopped } from './terminal.ts';
+
+/** Its own words go to the person; what goes in is never among them. */
+function gh(args: readonly string[], input = ''): string {
+  try {
+    return execFileSync('gh', args, {
+      ...{ input, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+  } catch (e) {
+    const { stderr = '', code } = e as { stderr?: string; code?: string };
+    if (code === 'ENOENT') throw new Error('The program gh of GitHub is not on this Mac', { cause: e });
+    throw new Error(`GitHub refused: ${stderr.trim().split('\n').at(-1) ?? 'without a reason'}`, {
+      cause: e,
+    });
+  }
+}
+
+const { stdin, stdout } = process;
+const library = join(homedir(), 'Library');
+const folder = join(library, 'Application Support', 'Xinu Setup');
+const NEWER = `${KEPT_AS}, newer model keys`;
+const [first = '', second = ''] = process.argv.slice(2);
+const other = new Map([
+  ['renew', renew],
+  ['move', move],
+  ['models', models],
+]).get(first);
+try {
+  if (process.platform !== 'darwin' || !stdin.isTTY || !stdout.isTTY)
+    throw new Error('Start this in Terminal, on your own Mac');
+  process.umask(0o077);
+  speakWhenStopped(folder);
+  const chain = join(library, 'Keychains', 'login.keychain-db');
+  const outside: Outside = {
+    ...{ gh, ask, hidden, sleep: (ms) => setTimeout(ms) },
+    repository: other === undefined ? first : second,
+    keep: new Keychain(chain, { asks: true }),
+    newer: new Replaceable(
+      new Keychain(chain, { asks: true, name: NEWER }),
+      new Keychain(chain, { asks: true, name: `${NEWER}, on the way` }),
+    ),
+    say: (line) => console.log(line),
+    open: (what) => void execFileSync('/usr/bin/open', 'page' in what ? [what.page] : ['-R', what.file]),
+    leaveOut: (path) => {
+      try {
+        execFileSync('/usr/bin/tmutil', ['addexclusion', path], { stdio: 'pipe' });
+      } catch {
+        console.log(`  Time Machine would not leave this out of a backup: ${path}`);
+      }
+    },
+    downloads: join(homedir(), 'Downloads'),
+    folder,
+    at: {
+      apple: 'https://api.appstoreconnect.apple.com',
+      anthropic: 'https://api.anthropic.com',
+      openai: 'https://api.openai.com',
+    },
+  };
+  await (other ?? sitting)(outside);
+} catch (e) {
+  for (const line of lastWords(e, folder)) console.error(line);
+  process.exitCode = 1;
+}

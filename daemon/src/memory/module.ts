@@ -4,7 +4,7 @@ import { readSharing } from '../bots/space-files.ts';
 import { othersFirst } from '../clock.ts';
 import { HealthReports } from '../engine/health.ts';
 import { Strangers } from '../engine/in-question.ts';
-import { registerSystemJob } from '../engine/registry.ts';
+import { onSpaceOpened, registerSystemJob } from '../engine/registry.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
@@ -79,7 +79,7 @@ declare module '../host.ts' {
 export interface MemoryOptions {
   dir: DataDir;
   /** A test gives its own. */
-  embedder?: (o: { woken: () => void; slept: () => void }) => Embedder & { stop?(): void };
+  embedder?: (o: { woken: () => void; slept: () => void }) => Embedder & { rest?(): void; stop?(): void };
 }
 
 const ENDED = new Set([
@@ -169,7 +169,7 @@ function build(h: Host, o: MemoryOptions) {
   // -- What is known, and how it is found
 
   const vectors = new ShortVectors({ store, clock });
-  const embedder: () => Embedder & { stop?(): void } = once(() => {
+  const embedder: () => Embedder & { rest?(): void; stop?(): void } = once(() => {
     const told = { woken: () => void keeper.woken().catch(failed('vectors')), slept: () => keeper.slept() };
     return (
       o.embedder?.(told) ??
@@ -185,9 +185,12 @@ function build(h: Host, o: MemoryOptions) {
     host: () => h.optional('hostProbe'),
   });
   const wake = (): void => {
+    // While memory is very short the words alone have to do.
+    if (h.optional('bigPieces')?.level === 'short') return;
     keeper.asked();
     embedder().wake();
   };
+  h.extend('bigPieces', (p) => p.onShort('embedder', () => embedder().rest?.()));
   const ledger = new Ledger({
     ...{ clock, redactor, newId, zone: ownerZone },
     arrived: (_, id) => keeper.arrived(id),
@@ -539,6 +542,16 @@ function build(h: Host, o: MemoryOptions) {
     }
   };
 
+  /** What was left unread by a stop, or because its space was closed. A model may be asked here. */
+  async function readRest(): Promise<void> {
+    await capture().redo();
+    for (const id of capture().unfinished()) later(id);
+  }
+  onSpaceOpened('memory', () => {
+    if (stopped || unfollow === null) return;
+    void capture().redoAnswers().then(readRest).catch(failed('redo'));
+  });
+
   /** Brings the index to what the files say, where it has not followed each change. */
   function readFiles(t: Tx): void {
     const view = home().view(t);
@@ -570,13 +583,8 @@ function build(h: Host, o: MemoryOptions) {
         'notes',
         lost.length === 0 ? null : `no bot finds these notes, which name no space: ${lost.join(', ')}`,
       );
-      // A model may be asked here, and the start waits for none.
-      void heldRounds()
-        .then(() => capture().redo())
-        .then(() => {
-          for (const id of capture().unfinished()) later(id);
-        })
-        .catch(failed('redo'));
+      // The start waits for no model.
+      void heldRounds().then(readRest).catch(failed('redo'));
     },
     async stop(): Promise<void> {
       stopped = true;

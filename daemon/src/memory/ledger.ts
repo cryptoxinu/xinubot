@@ -11,7 +11,7 @@ import { unionLabels } from '../store/tx.ts';
 import { type Day, dayIn, startOf, whenWords, withIsoDays } from './dates.ts';
 import { holdsSecret } from './secrets.ts';
 import { besideKey, spoken } from './predicates.ts';
-import { HIDDEN, isTombstoned, plain } from './tombstones.ts';
+import { HIDDEN, between, isTombstoned, plain } from './tombstones.ts';
 import type { Audience, AudienceCause, Fact, Kept, Key, NewFact, Reader } from './types.ts';
 
 /** The value of a key that the owner said is no longer so. */
@@ -85,7 +85,8 @@ export class Ledger {
   before(r: Reader, id: string): Fact[] {
     return r
       .prepare(
-        `WITH RECURSIVE line(id) AS (VALUES (?) UNION SELECT f.id FROM facts f JOIN line ON f.superseded_by = line.id)
+        `WITH RECURSIVE line(id) AS (VALUES (?) UNION SELECT f.id FROM facts f JOIN line ON f.superseded_by = line.id
+           AND NOT ${between('f')})
          SELECT f.* FROM line JOIN facts f ON f.id = line.id WHERE f.id <> ? ORDER BY f.n DESC`,
       )
       .all([id, id])
@@ -209,6 +210,38 @@ export class Ledger {
     t.prepare('UPDATE facts SET valid_to = ?, superseded_by = ? WHERE id = ?').run([at, by, id]);
     this.audit(t, { op: 'replace', target: id, after: by, origin: 'owner', runId });
     if (!this.same(t, row.value, now.value)) this.#p.replaced?.(t, row, now);
+  }
+
+  /**
+   * A sentence that code kept as it stood gives way to the rows that a reading has made of it since, or `stays` beside
+   * them. The database lets a row of the owner end only for one of its own kind, so an empty one, over from the start,
+   * stands between the sentence and each of them.
+   */
+  giveWay(t: Tx, id: string, by: readonly string[], { stays = false } = {}): void {
+    const row = this.read(t, id);
+    const made = by.flatMap((x) => (x === id ? [] : (this.read(t, x) ?? [])));
+    if (row === null || row.validTo !== null || made.length === 0) return;
+    const { kind, scope, space, subject, predicate, origin, labels, sensitive, knownTo, knownBy } =
+      asNew(row);
+    const [first] = made.map((now) => {
+      const at = Math.max(row.validFrom, now.validFrom);
+      const between = this.#insert(
+        t,
+        {
+          ...{ kind: kind === 'promise' ? 'fact' : kind, scope, space, subject, predicate, origin, labels },
+          ...{ sensitive, knownTo, knownBy, unsure: false, value: NONE_VALUE, validFrom: at },
+          source: row.source ?? '',
+        },
+        at,
+        now.id,
+      );
+      return { at, between, by: now.id };
+    });
+    if (stays || first === undefined) return;
+    t.prepare('UPDATE facts SET valid_to = ?, superseded_by = ? WHERE id = ?').run([
+      ...[first.at, first.between, id],
+    ]);
+    this.audit(t, { op: 'replace', target: id, after: first.by, origin: 'owner' });
   }
 
   /** The fact in force that says something else of the same thing, for the owner to decide between the two. */

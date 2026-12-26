@@ -19,7 +19,7 @@ test('joined.order: who uses a part comes after it', async (t) => {
   const { g } = await paired(t);
   const names = shipped({ dir: g.dir, redactor: g.f.redactor }).map((m) => m.module.name);
   assert.deepEqual(names, [
-    ...['store', 'restore', 'helper', 'models', 'model-control', 'agent-loop', 'claude-plan', 'bots'],
+    ...['store', 'up', 'restore', 'helper', 'models', 'model-control', 'agent-loop', 'claude-plan', 'bots'],
     ...[
       'core-tools',
       'core-shell',
@@ -29,16 +29,19 @@ test('joined.order: who uses a part comes after it', async (t) => {
       'tasks',
       'web',
       'browser',
+      'voices',
       'connections',
       'mcp',
       'policy',
       'access',
+      'silence',
       'engine',
       'ledger',
       'purge',
       'memory',
       'delegation',
       'backup',
+      'scheduler',
       'vault',
       'views',
       'retention',
@@ -57,6 +60,7 @@ test('joined.flood: a tap on the summary shows what waited behind it', async (t)
       h.provide('identity', identity);
       h.provide('pairingHost', new FakePairingHost(() => h));
     },
+    signed: 'by the gateway',
     more: [gatewayModule({ listener, release: false })],
   });
   const stop = await p.port('gateway').listen();

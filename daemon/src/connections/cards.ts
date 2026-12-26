@@ -1,7 +1,9 @@
 import type { Labels } from '@xinu/proto';
 import { noticeThread, putNotice } from '../engine/health.ts';
+import type { Reader } from '../engine/rows.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
+import { settleOffers } from './offers.ts';
 import { allRows, changeRow, findRow, isRoot, partRows, stateOf } from './rows.ts';
 import type { Account, ConnectionReason, ConnectionState } from './types.ts';
 import { manyNeedYou, nameOf } from './words.ts';
@@ -46,14 +48,15 @@ function openNotice(t: Tx): { id: string; text: string } | null {
     .get([MANY]);
   return row === undefined ? null : { id: String(row['id']), text: String(row['text']) };
 }
-const isOpen = (t: Tx, card: string | null): boolean =>
-  card !== null && t.prepare("SELECT 1 FROM cards WHERE id = ? AND state = 'open'").get([card]) !== undefined;
+export const isOpen = (r: Reader, card: string | null): boolean =>
+  card !== null && r.prepare("SELECT 1 FROM cards WHERE id = ? AND state = 'open'").get([card]) !== undefined;
 
 /**
  * Brings the cards in line with the rows, in the transaction that changed them. Each connection has at most one open
  * card, one that the owner has put away does not come back for the same trouble, and many are one notice.
  */
 export function settleCards(t: Tx, clock: Clock): void {
+  settleOffers(t, clock);
   const now = clock.now();
   const rows = allRows(t);
   const wanting = rows.flatMap((a) => {

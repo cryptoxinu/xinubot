@@ -2,6 +2,7 @@ import type { ErrorCode, EventType, Json, JsonObject, Labels, Origin } from '@xi
 import { XinuError } from '../errors.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { Clock, Redactor } from '../ports.ts';
+import type { Whose } from '../redact/withheld.ts';
 import type { Access, Row, SqlDriver, Statement } from './driver.ts';
 
 export interface EventRow {
@@ -81,7 +82,8 @@ export function deepFreeze<T>(v: T): T {
 }
 
 /** Every place that holds text goes through here on its way to the disk. */
-export const cleaned = (o: Open, v: Json): Json => o.redactor.redactJson(v, 'store').value;
+export const cleaned = (o: Open, v: Json, whose: Whose = {}): Json =>
+  o.redactor.redactJson(v, 'store', whose).value;
 
 export function unionLabels(a: Labels, b: Labels): Labels {
   const both = (x: string[], y: string[]): string[] => [...new Set([...x, ...y])].sort();

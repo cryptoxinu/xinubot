@@ -23,6 +23,13 @@ export type AudienceRule = (target: JsonObject) => Audience;
 export type SubjectRule = (target: JsonObject, payload: Uint8Array) => Subject[];
 export type RepliedToRule = (t: SendTarget) => Promise<string[]>;
 export type GrantLimit = (t: Tx, a: ProposedAction, now: number) => { limit: string; retryAt: number } | null;
+/** How often a day anything of this kind may be done at most, whatever a term says (R-157). */
+export type TermLimit = (
+  r: Reader,
+  of: { bot: string; space: string },
+) => { limit: string; perDay: number } | null;
+/** Whether somebody is in a group of the owner's own contacts. */
+export type ContactsGroup = (r: Reader, group: string, who: { account: string; handle: string }) => boolean;
 export type PolicyApplier = (t: Tx, item: Json) => void;
 /** `all`: the items of the whole change, so that a new list of tools and a new mode are seen together. */
 export type BotAfter = (
@@ -79,8 +86,11 @@ const manifests = new Registry<'manifest', AccessManifest>('manifest of full acc
 const subjects = new Registry<string, Rule<SubjectRule>>('subject rule');
 const gated = new Registry<string, Rule<true>>('helper-gated operation');
 const limits = new Registry<string, Rule<GrantLimit>>('grant limit');
+const termCaps = new Registry<string, Rule<TermLimit>>('limit around a term');
+const groups = new Registry<'group', ContactsGroup>('group of contacts');
 const repliedTo = new Registry<AccountKind, RepliedToRule>('reply rule');
-const unattended = new Registry<'gate', (run: Run) => boolean>('silence gate');
+type UnattendedGate = (run: Run, r: Reader, act: string) => boolean;
+const unattended = new Registry<'gate', UnattendedGate>('silence gate');
 const facts = new Registry<string, Rule<ReadonlySet<NeededFact>>>('stated facts');
 const appliers = new Registry<string, Applier>('policy applier');
 const changeRules = new Registry<string, { kind: AppliedKind; keyPrefix: string; rule: ChangeRule }>(
@@ -247,11 +257,11 @@ export function registerHelperGated(tool: string, operation: string, kind: Accou
 }
 export const isHelperGated = (w: Where): boolean => matching(gated, w).length > 0;
 
-/** Answers false when a run that nobody attends may have no effect outside (R-084). */
-export function setUnattendedGate(fn: (run: Run) => boolean): void {
+/** Answers false when a run that nobody attends may have no effect outside (R-084). `act` is the same for the same act. */
+export function setUnattendedGate(fn: UnattendedGate): void {
   unattended.add('gate', fn);
 }
-export const unattendedGate = (): ((run: Run) => boolean) => unattended.get('gate') ?? (() => true);
+export const unattendedGate = (): UnattendedGate => unattended.get('gate') ?? (() => true);
 
 /** How often a grant may be used. A limit that is reached leaves the ask. */
 export function registerGrantLimit(tool: string, operation: string, fn: GrantLimit): void {
@@ -259,6 +269,17 @@ export function registerGrantLimit(tool: string, operation: string, fn: GrantLim
   limits.add(placeKey(rule), rule);
 }
 export const grantLimits = (w: Where): GrantLimit[] => matching(limits, w).map((x) => x.fn);
+
+export function registerTermLimit(tool: string, operation: string, fn: TermLimit): void {
+  const rule = { tool, operation, kind: null, fn };
+  termCaps.add(placeKey(rule), rule);
+}
+export const termLimits = (w: Where): TermLimit[] => matching(termCaps, w).map((x) => x.fn);
+
+export const registerContactsGroup = (fn: ContactsGroup): void => {
+  groups.add('group', fn);
+};
+export const contactsGroup = (): ContactsGroup | undefined => groups.get('group');
 
 export const registerFolderPlace = (fn: FolderPlace): void => {
   places.add('folder', fn);

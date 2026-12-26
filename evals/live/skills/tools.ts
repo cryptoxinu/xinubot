@@ -63,23 +63,11 @@ const built: readonly Tool[] = [
   spawnTaskTool(unused),
 ];
 
-const text = (description?: string): Json => ({
-  type: 'string',
-  ...(description === undefined ? {} : { description }),
-});
 /**
  * The tools of lanes that are not built yet, by the operations of the contract (07, section 6). Whoever builds one takes
  * its row out here and puts the real one above; `skills.live_tools` fails when one of a name is there twice or missing.
  */
-const PLANNED: Record<string, { about: string; operations: Record<string, Record<string, Json>> }> = {
-  draft_message: {
-    about:
-      'Prepare a mail, a Slack message or a text for the owner to look at and send. Nothing goes out by itself.',
-    operations: {
-      draft: { channel: text('mail, slack or text'), to: text(), subject: text(), body: text() },
-    },
-  },
-};
+const PLANNED: Record<string, { about: string; operations: Record<string, Record<string, Json>> }> = {};
 const planned: readonly Tool[] = Object.entries(PLANNED).map(([name, { about, operations }]) => ({
   ...{ name, description: about, load: 'always' as const },
   operations: Object.fromEntries(

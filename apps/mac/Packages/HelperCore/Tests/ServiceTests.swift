@@ -83,6 +83,114 @@ private struct Spy: NamespaceHandling {
   }
 }
 
+@Suite("alarm") struct AlarmTests {
+  private final class Post: AlarmSending {
+    let sent = Mutex<[AlarmRequest]>([])
+    let answers = Mutex<[Int?]>([])
+    func send(_ request: AlarmRequest) async -> Int? {
+      sent.withLock { $0.append(request) }
+      return answers.withLock { $0.isEmpty ? 200 : $0.removeFirst() }
+    }
+  }
+  private let phone = AlarmDevice(token: "0aF1", environment: "production", topic: "com.example.a")
+
+  private func secret(_ key: P256.Signing.PrivateKey) throws -> Data {
+    try JSONEncoder().encode([
+      "keyId": "ABCDEFGHIJ", "teamId": "ABCDE12345", "key": key.pemRepresentation,
+    ])
+  }
+
+  @Test func itSaysFixedWordsToTheOwnersPhonesAndProvesWhoAsks() async throws {
+    let (host, post) = (try TestHost(), Post())
+    let key = P256.Signing.PrivateKey()
+    let bell = AlarmBell(
+      state: host.state, secrets: host.secrets, clock: host.clock, sender: post)
+    // Without a key, or a phone, there is nobody to tell.
+    #expect(await !bell.tell(.down))
+    try host.vault.write("push.apns", secret(key))
+    #expect(await !bell.tell(.down))
+
+    let wire = Wire(host.service)
+    try await wire.greet()
+    let other = AlarmDevice(token: "0b", environment: "development", topic: "com.example.a")
+    let list = AlarmDevicesParams(devices: [phone, other])
+    let answer = try await wire.call("system.alarm_devices", try jsonValue(list))
+    #expect(answer["result"]?.fields["ok"] == .bool(true))
+    await wire.close()
+
+    // One phone that is reached is enough, and it is said once.
+    post.answers.withLock { $0 = [410, 200] }
+    #expect(await bell.tell(.down))
+    #expect(await bell.tell(.down))
+    let sent = post.sent.withLock { $0 }
+    #expect(
+      sent.map(\.url.absoluteString) == [
+        "https://api.push.apple.com/3/device/0aF1",
+        "https://api.sandbox.push.apple.com/3/device/0b",
+      ])
+    #expect(sent[0].headers["apns-topic"] == "com.example.a")
+    let aps = try JSONDecoder().decode(JSONValue.self, from: sent[0].body).fields.object("aps")
+    #expect(
+      aps.object("alert")["body"]?.text
+        == "Xinu Bot is not running on your Mac. Xinu Host there says why.")
+    let bearer = try #require(sent[0].headers["authorization"]).split(separator: " ")
+    let parts = bearer[1].split(separator: ".").map(String.init)
+    let signature = try P256.Signing.ECDSASignature(
+      rawRepresentation: #require(bytes(ofBase64url: parts[2])))
+    #expect(
+      key.publicKey.isValidSignature(signature, for: Data("\(parts[0]).\(parts[1])".utf8)))
+
+    // A new Xinu Host still knows that it rang.
+    let next = AlarmBell(
+      state: try StateBox(storage: host.storage), secrets: host.secrets, clock: host.clock,
+      sender: post)
+    #expect(await next.tell(.back))
+    #expect(post.sent.withLock { $0.count } == 4)
+    #expect(await next.tell(.back))
+    #expect(post.sent.withLock { $0.count } == 4)
+  }
+
+  @Test func nothingLeavesAMacThatIsCutOffAndNoTokenLeadsElsewhere() async throws {
+    let (host, post) = (try TestHost(), Post())
+    try host.vault.write("push.apns", secret(P256.Signing.PrivateKey()))
+    let bell = AlarmBell(
+      state: host.state, secrets: host.secrets, clock: host.clock, sender: post)
+    try host.state.change { ($0.alarmDevices, $0.isolated) = ([phone], true) }
+    #expect(await bell.tell(.down))
+    #expect(post.sent.withLock { $0.isEmpty })
+    try host.state.change { state in
+      state.isolated = false
+      state.alarmDevices = [
+        .init(token: "../../x", environment: "production", topic: "a"),
+        .init(token: "0a", environment: "https://example.net", topic: "a"),
+        .init(token: "0a", environment: "production", topic: "a\nb: c"),
+      ]
+    }
+    #expect(await !bell.tell(.down))
+    #expect(post.sent.withLock { $0.isEmpty })
+  }
+}
+
+@Suite("mac-facts") struct MacFactsTests {
+  @Test func theMemoryOfThisMacIsRead() throws {
+    let memory = try #require(ThisMac(dataFolder: .temporaryDirectory).memory())
+    #expect(memory.freeBytes > 0 && memory.freeBytes < Int(ProcessInfo.processInfo.physicalMemory))
+    #expect([1, 2, 4].contains(memory.pressure))
+  }
+
+  @Test func theDiskIsKnownBeforeTheDataFolderIsThere() {
+    let missing = URL.temporaryDirectory.appending(path: "\(UUID())/not/yet")
+    #expect(ThisMac(dataFolder: missing).freeDiskBytes() > 0)
+  }
+
+  /// A volume of its own can have a limit, and what it says of itself is then not what others have left.
+  @Test func aVolumeOfItsOwnOnTheStartDiskAlsoTellsWhatTheWholeDiskHasFree() throws {
+    let outside = { (path: String) in ThisMac(dataFolder: URL(filePath: path)).freeOutsideBytes() }
+    #expect(outside("/System/Volumes/Data") == nil)
+    #expect(try #require(outside("/System/Volumes/Preboot")) > 0)
+  }
+}
+
 @Suite("link.offered_mac") struct LinkDialTests {
   private let phone = TestDevice("0")
   private let mac = TestDevice("5")

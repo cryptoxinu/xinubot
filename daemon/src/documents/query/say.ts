@@ -9,6 +9,10 @@ export interface Used {
   table: Table;
   isMeasured?: boolean;
 }
+/** Days of which nobody knows the century: only that they were read as days to come. */
+export const guessedText = ({ info }: Column, { count, years }: { count: number; years: string }): string =>
+  `${plural(count, 'day')} of "${info.name}" ${count === 1 ? 'has a year' : 'have years'} of two digits and ${count === 1 ? 'was' : 'were'} read as ${years}, which is still to come. Meant can be a hundred years before.`;
+
 /**
  * What a reader of the figures has to know of the columns that were used. `kept`: the rows of the first table that
  * stand in the answer.
@@ -29,10 +33,7 @@ export function sayColumns(
       doubts.push(
         `1 column can be read two ways and is told as text: "${name}". ${hintOf(column.info) ?? ''}.`,
       );
-    if (column.guessed !== null)
-      doubts.push(
-        `${plural(column.guessed.count, 'day')} of "${name}" ${column.guessed.count === 1 ? 'has a year' : 'have years'} of two digits and ${column.guessed.count === 1 ? 'was' : 'were'} read as ${column.guessed.years}, which is still to come. Meant can be a hundred years before.`,
-      );
+    if (column.guessed !== null) doubts.push(guessedText(column, column.guessed));
     const merged = mergedCells(t, column.column, isMeasured === true, kept?.table === t ? kept.rows : null);
     if (merged > 0)
       doubts.push(

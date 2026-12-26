@@ -267,3 +267,28 @@ test('a code that is given later goes to the place it is for, and the bot asks w
     [],
   );
 });
+
+test('a limit that can be read two ways says that nothing checks it, and one tap says which way', async (t) => {
+  const { d, thread, tell } = await talk(t);
+  await tell('Whenever I ask for a rental car, check Hertz and Sixt.');
+  await tell('Change Rental car: cars above 4 stars.');
+  const lines = () => d.said(thread).receipts.flatMap((r) => r.lines);
+  assert.deepEqual(lines(), [
+    {
+      text: '"cars above 4 stars" can be read two ways, so it is not checked automatically. At least 4 stars?',
+      ...{ action: 'say', say: 'Change Rental car: at least 4 stars' },
+    },
+    { text: 'Or at most 4 stars?', action: 'say', say: 'Change Rental car: at most 4 stars' },
+  ]);
+  // What the button puts into the composer is sent as it stands.
+  const said = await tell(lines()[0]?.say ?? '');
+  assert.equal(said, 'Done. From now on: at least 4 stars. This holds no more: "cars above 4 stars".');
+  assert.deepEqual(lines(), []);
+  assert.deepEqual(
+    d.task('rental-car')?.rules.map((r) => [r.words, r.check]),
+    [['at least 4 stars', { kind: 'limit', field: 'rating', op: 'min', value: '4' }]],
+  );
+  // One that is clear has no such line, and neither has a later change of something else.
+  await tell('Change Rental car: at most one stop.');
+  assert.deepEqual(lines(), []);
+});

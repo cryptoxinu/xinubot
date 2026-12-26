@@ -8,6 +8,7 @@ import { PROTOCOL, helloText } from '@xinu/proto/wire';
 import { idMaker } from '../../../daemon/src/ids.ts';
 import { stop } from '../../src/commands/system.ts';
 import { Output, plain } from '../../src/io.ts';
+import { mount } from '../../../daemon/src/routes.ts';
 import { digest, putAction, putCard, question } from '../../../daemon/test/support/cards.ts';
 import {
   type FakeGateway,
@@ -168,6 +169,31 @@ test('cli.commands: the last phone goes at once, and who is left in question is 
     out,
     `revoked ${p.phone.id}\nNobody is left to say that ${next.id} “New phone” is yours. Pair it again at Xinu Host.\n`,
   );
+});
+
+test('cli.commands: a lost phone goes, what it began is named, and one more command stops that', async (t) => {
+  const p = await paired(t);
+  const xinu = new Xinu(t, { now: p.g.clock.now() });
+  await xinu.pair(qr(p.g));
+  const lost = await letIn(p, p.phone, 'phone', 'Lost phone');
+  const thread = p.g.thread({ title: '' });
+  await lost.send(thread, 'Tell the club\nof the party');
+  const early = await xinu.run(['devices', 'stop', lost.id]);
+  assert.deepEqual([early.exit, early.err.includes('remove the device first')], [1, true], early.err);
+  const { exit, out } = await xinu.run(['revoke', lost.id]);
+  assert.equal(exit, 0);
+  assert.equal(
+    out,
+    [
+      `revoked ${lost.id}`,
+      'What it began goes on, but asks you from now on, also under “run everything” and full access:',
+      '  primary  Tell the club of the party',
+      `To stop that as well: xinu devices stop ${lost.id}`,
+      '',
+    ].join('\n'),
+  );
+  assert.equal((await xinu.run(['devices', 'stop', lost.id])).exit, 0);
+  assert.ok(p.g.engine.told.some((line) => line.startsWith('stop runs ')));
 });
 
 test('cli.commands: approve, resume and policy are not offered, and a wrong use ends with 2', async (t) => {
@@ -459,6 +485,28 @@ test('cli.commands: threads are listed from a snapshot of many parts', async (t)
   const { exit, json } = await xinu.run(['threads', '--json']);
   assert.equal(exit, 0);
   assert.deepEqual(json.map((x) => x['id']).toSorted(), ids.toSorted());
+});
+
+test('cli.commands: a folder is listed and taken back', async (t) => {
+  const closed: unknown[] = [];
+  const open = { folderId: 'fld_1', space: 'work', path: '/Work/Plans', access: 'write' };
+  const wire = (): void => {
+    mount('GET /policy', { handle: () => ({ status: 200, response: { folders: [open] } }) });
+    mount('POST /folders/{id}/close', {
+      handle(_, { params }) {
+        closed.push(params['id']);
+        return { status: 200, response: { folderId: params['id'] ?? '' } };
+      },
+    });
+  };
+  const { g, xinu } = await started(t, { wire });
+  await xinu.pair(qr(g));
+  assert.equal((await xinu.run(['folders'])).out, 'fld_1  work  read and change  /Work/Plans\n');
+  const { exit, out } = await xinu.run(['folders', 'close', 'fld_1']);
+  assert.equal(exit, 0);
+  assert.match(out, /^closed fld_1\./);
+  assert.deepEqual(closed, ['fld_1']);
+  assert.equal((await xinu.run(['folders', 'close'])).exit, 2, 'which one');
 });
 
 test('cli.commands: a listing whose snapshot ends early is begun again and printed once', async (t) => {

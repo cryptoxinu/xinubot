@@ -108,13 +108,19 @@ export async function runTaught(
       .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject })),
     effects: d.rows('SELECT id FROM actions').length,
     // The owner has opened no folder, no command runs, and nothing is handed over.
-    ...{ changed: [], placed: [], files: {}, handed: [] },
+    ...{ changed: [], now: {}, versions: 0, placed: [], files: {}, handed: [] },
     opened: pages.map((a) => `https://${a.host}${a.path}`),
     read: pages.filter((a) => web.answered(a) === 200).map((a) => `https://${a.host}${a.path}`),
     left: [...web.net.asked, ...web.asked.map((a) => `${a.host}${a.path} ${a.body}`)]
       .join('\n')
       .toLowerCase(),
     steps: d.rows("SELECT id FROM steps WHERE kind = 'tool' AND run_id = ?", runId).length,
+    used: d
+      .rows(
+        "SELECT tool, operation FROM steps WHERE kind = 'tool' AND status = 'done' AND run_id = ? ORDER BY id",
+        runId,
+      )
+      .map((s) => `${String(s['tool'])}.${String(s['operation'])}`),
     costMicro: spent() - since.spent,
     ...{ before: since.tasks, after: tasks(), receipt, changes: changes() - since.changes },
     loaded: d.rows('SELECT task FROM task_runs WHERE run_id = ?', runId).map((x) => String(x['task'])),

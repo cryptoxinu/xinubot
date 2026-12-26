@@ -38,7 +38,11 @@
       "properties": {
         "user": { "type": "string", "maxLength": 320 },
         "brand": { "type": "string", "maxLength": 64 },
-        "ending": { "type": "string", "maxLength": 4 }
+        "ending": { "type": "string", "maxLength": 4 },
+        "doubtful": {
+          "type": "boolean",
+          "description": "The password stood in words without quotes, so it may end sooner, or behind the words that were taken. A field `longer` holds the longer reading when there are two."
+        }
       }
     },
     "VaultChip": {
@@ -211,6 +215,7 @@
     },
     "HandoffState": { "type": "string", "enum": ["open", "reported", "seen", "not_sent", "unknown"] },
     "GrantState": { "type": "string", "enum": ["in_force", "suspended", "revoked"] },
+    "MandateState": { "type": "string", "enum": ["in_force", "stopped", "ended", "suspended"] },
     "TaskState": { "type": "string", "enum": ["open", "claimed", "done", "cancelled"] },
     "ProposalKind": {
       "type": "string",
@@ -569,7 +574,7 @@
       }
     },
     "AutomationHold": {
-      "description": "cause: owner, budget, restore, unread, failures or account:<id>.",
+      "description": "cause: owner, budget, restore, unread, failures, mandate, check_failed, model, account:<id>, or one that its owner has named.",
       "type": "object",
       "additionalProperties": false,
       "required": ["cause", "since"],

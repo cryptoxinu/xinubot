@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ModelChoice } from '../../src/model-control/module.ts';
 import type { Resolved } from '../../src/model-control/types.ts';
-import type { ModelRef } from '../../src/models/types.ts';
+import type { ModelControl, ModelRef } from '../../src/models/types.ts';
 import type { PromptSources } from '../../src/prompt/types.ts';
 import type { Store } from '../../src/store/index.ts';
 import { modelPicker } from '../../src/runtime/resolve-models.ts';
@@ -85,4 +85,35 @@ test('resolve-models: for pictures only what was chosen for pictures', async () 
 test('resolve-models: without that part the switch of a talk to the model for writing still counts', async () => {
   const found = await pick(undefined, 'writing')('talk', scope);
   assert.deepEqual(found.chain, [ref('opus'), ref('sonnet'), ref('haiku')]);
+});
+
+test('plan.unattended: what nobody waits for is never asked of the plan of the owner', async () => {
+  const control = {
+    profiles: () => [
+      { provider: 'anthropic', profile: 'plan', kind: 'plan_login' },
+      { provider: 'anthropic', profile: 'key', kind: 'endpoint' },
+    ],
+    choices: (chain: ModelRef[]) => chain.map((r) => ({ ref: r })),
+  } as unknown as ModelControl;
+  const found = { chain: [plan, key], chosen: [plan] };
+  const row = { id: 'run_1', root_id: 'run_1', needs: null, link_tools: null };
+  /** What a run of this kind is given for its talk. */
+  const forRun = (run: { attended: 0 | 1; parent_id?: string; automation?: string }) =>
+    modelPicker({
+      sources,
+      control: () => control,
+      choice: () => ({ resolve: () => ({ ...base, ...found }) }) as unknown as ModelChoice,
+      store: () =>
+        ({
+          readTx: (fn: (r: unknown) => unknown) =>
+            fn({ prepare: () => ({ get: () => ({ ...row, ...run }) }) }),
+        }) as unknown as Store,
+    })('talk', { ...scope, id: 'run_1' });
+  assert.deepEqual((await forRun({ attended: 1 })).chain, [plan, key]);
+  for (const run of [
+    { attended: 0 },
+    { attended: 0, automation: 'morning' },
+    { attended: 1, parent_id: 'run_0' },
+  ] as const)
+    assert.deepEqual(await forRun(run), { chain: [key], wanted: [] });
 });

@@ -12,6 +12,8 @@ import { Admission } from './admission.ts';
 import { AuditTrail } from './audit-trail.ts';
 import { Budgets } from './budget.ts';
 import { cancelRun } from './cancel.ts';
+import { HostPieces } from './big-pieces.ts';
+import { stopRunsOf } from './disowned.ts';
 import { HostRoom } from './disk.ts';
 import { StoredEffects } from './effects.ts';
 import { fault } from './fault.ts';
@@ -61,6 +63,7 @@ export class Engine implements EngineControl {
   readonly queue: Queue;
   readonly linked: LinkedRuns;
   readonly host: HostRoom;
+  readonly pieces: HostPieces;
   readonly admission: Admission;
   readonly planner: Planning;
   readonly ownerDispatch: OwnerDispatch;
@@ -94,6 +97,7 @@ export class Engine implements EngineControl {
     this.queue = new Queue(this);
     this.linked = new LinkedRuns(this);
     this.host = new HostRoom(this);
+    this.pieces = new HostPieces(this);
     this.admission = new Admission(this);
     this.planner = new Planning(this);
     this.ownerDispatch = new OwnerDispatch(this);
@@ -163,6 +167,9 @@ export class Engine implements EngineControl {
   }
   stopsRun(threadId: string, blocks: MessageBlock[]): string | null {
     return this.store.readTx((r) => runStoppedBy(r, threadId, blocks));
+  }
+  stopRunsOf(t: Tx, o: Parameters<typeof stopRunsOf>[2]): number {
+    return stopRunsOf(this, t, o).stopped.length;
   }
   pause(by: string, expectedBackAt?: number): Promise<void> {
     return this.pauseSwitch.set(true, by, expectedBackAt);

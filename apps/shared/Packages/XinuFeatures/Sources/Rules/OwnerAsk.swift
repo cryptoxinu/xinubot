@@ -23,10 +23,8 @@ enum OwnerAsk {
     policy(staged.pendingId, staged.diffDigest, staged.policyVersion, staged.automations)
   }
 
-  /// A folder is signed with its own words, everything else with the change itself. Nil for a permission, which has a
-  /// sheet of its own.
-  static func confirm(_ change: WaitingChanges.Change, version: Int) -> OwnerBody? {
-    if change.grant != nil { return nil }
+  /// A folder is signed with its own words, everything else with the change itself.
+  static func confirm(_ change: WaitingChanges.Change, version: Int) -> OwnerBody {
     guard let folder = change.folder else {
       return policy(
         change.pendingId, change.diffDigest, change.policyVersion ?? version, change.automations)
@@ -36,6 +34,18 @@ enum OwnerAsk {
         expiresAt: 0, epoch: 0, deviceId: "", nonce: "", folderId: folder.folderId,
         path: folder.path, access: folder.access == "write" ? .write : .read, space: folder.space,
         copiedBy: folder.copiedBy))
+  }
+
+  /// Asks for a folder, and gives what the owner has to sign for it.
+  static func folder(_ item: JSONObject, _ workspace: Workspace) async throws
+    -> (change: ProposalId, body: OwnerBody)
+  {
+    let answer = try await workspace.stage([.object(item)])
+    let rules: WaitingChanges = try await workspace.load("/policy")
+    guard let change = rules.pending.first(where: { $0.pendingId == answer.pendingId }) else {
+      throw DaemonError.unreadable
+    }
+    return (answer.pendingId, confirm(change, version: rules.policyVersion))
   }
 
   private static func policy(

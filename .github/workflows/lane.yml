@@ -54,7 +54,7 @@ jobs:
           look daemon daemon proto tools
           # A changed contract alone is tried in the shared packages; the pull request builds both apps with it.
           others=(apps/shared ':(exclude)apps/shared/Packages/XinuProtocol')
-          look host apps/mac tools/src/host-app.ts tools/src/host-contents.ts tools/pinned-tools.json scripts \
+          look host apps/mac tools/src/owner-setup tools/src/host-app.ts tools/src/host-contents.ts tools/pinned-tools.json scripts \
             .github/actions/host-app "${others[@]}"
           # The gateway too: `shared` tries the client against the real daemon.
           look shared apps/shared proto daemon/src/gateway
@@ -86,6 +86,8 @@ jobs:
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm check:licences
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: pnpm check:vulns
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm check:workflows
@@ -119,7 +121,7 @@ jobs:
     needs: [changes, static, test]
     if: needs.changes.outputs.daemon == 'true'
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -155,6 +157,9 @@ jobs:
       # What signs, checks and installs the app, with the tools of macOS.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm test:area install
+      # What the owner is asked to do once: a real keychain takes what it packs, and keeps it closed.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm test:area owner-setup
       # The release as it is built for signing, with every file in it.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         uses: ./.github/actions/host-app

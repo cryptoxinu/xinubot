@@ -6,6 +6,8 @@ const TOOLS = 'Look up its own tools and skills, and use them';
 const FILES = 'Read, list and search the folders you opened';
 const DOCUMENTS =
   'Read documents and tables you send or that lie in those folders, and work out figures from them';
+const PAPERS =
+  'Change documents and tables in the folders you opened for writing, and make new ones there. Undo brings the earlier version back';
 const CHANGE =
   'Write and change files in the folders you opened for writing, also scripts, a Makefile or a package.json. Undo brings the earlier version back';
 const MOVE =
@@ -16,9 +18,13 @@ const BROWSE =
 const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
 const ACTS = 'Setting lamps, blinds, scenes and other things at home';
+const CONNECTIONS = 'See which services are connected, and offer to connect one that you name';
 const TOGETHER =
   'Ask your other bots, share work with them and keep a list of tasks. Telling one something sensitive it does not know still asks';
 const BOTS = 'Read and export your bots, and suggest changes to them';
+const PLANS = 'Remind you, show you what is planned, and start or stop work that you allowed';
+const SHEETS = 'See what you signed for it to do alone, and suggest changes that you then sign';
+const PLANNING = 'Planning new work that begins by itself, except a reminder or a check that costs nothing';
 
 /**
  * What the sheet says of each row, by its `rowId`. A row of a manifest that was shipped keeps its sentence for good.
@@ -36,6 +42,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'talk.view_page': VIEWS,
   'talk.view_change': VIEWS,
   'talk.view_help': VIEWS,
+  'talk.draft': 'Write mails and messages for you as drafts, the way you write. Drafting sends nothing',
   'tools.search': TOOLS,
   'tools.call': TOOLS,
   'skills.load': TOOLS,
@@ -51,6 +58,12 @@ const ROWS: Readonly<Record<string, string>> = {
   'sheets.sample': DOCUMENTS,
   'sheets.query': DOCUMENTS,
   'sheets.find': DOCUMENTS,
+  'docs.edit': PAPERS,
+  'docs.create': PAPERS,
+  'docs.pdf': PAPERS,
+  'sheets.edit': PAPERS,
+  'sheets.create': PAPERS,
+  'sheets.undo': PAPERS,
   'files.write': CHANGE,
   'files.edit': CHANGE,
   'files.move': MOVE,
@@ -72,6 +85,10 @@ const ROWS: Readonly<Record<string, string>> = {
   'memory.forget': MEMORY,
   'memory.chats': MEMORY,
   'memory.chat': MEMORY,
+  'vault.catch':
+    'Put a password or code that you wrote in a chat into your vault, and take it out of the chat',
+  'connections.state': CONNECTIONS,
+  'connections.offer': CONNECTIONS,
   'bots.ask': TOGETHER,
   'work.spawn': TOGETHER,
   'work.check': TOGETHER,
@@ -89,6 +106,14 @@ const ROWS: Readonly<Record<string, string>> = {
   'house.group': HOME,
   'house.runs': HOME,
   'house.save': HOME,
+  'schedule.list': PLANS,
+  'schedule.guide': PLANS,
+  'schedule.try': PLANS,
+  'schedule.remind': PLANS,
+  'schedule.stop': PLANS,
+  'schedule.start': PLANS,
+  'mandate.see': SHEETS,
+  'mandate.propose': SHEETS,
 };
 
 const NEVER: Readonly<Record<string, string>> = {
@@ -114,6 +139,9 @@ const NEVER: Readonly<Record<string, string>> = {
   failed_check: 'Sending a draft that failed its check twice',
   authority: 'Giving a bot more rights, or raising a limit',
   'bot_admin.create': 'Making a new bot. You sign its page once',
+  'schedule.create': PLANNING,
+  'schedule.update': PLANNING,
+  'schedule.enable': PLANNING,
   command_line: 'Reaching outside from a chat that the command line started',
   always_ask: 'Anything you set to "Always ask" or "Never"',
 };

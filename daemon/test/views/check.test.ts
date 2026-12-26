@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Json } from '@xinu/proto';
 import { type CheckContext, checkView } from '../../src/views/check.ts';
-import { textOf } from '../../src/views/rows.ts';
+import { rowsOf, textOf } from '../../src/views/rows.ts';
 import { MADE, madeView } from './made.ts';
 import { planted, wordsOn } from './planted.ts';
 import { bareView, context, fixtures, sorted, viewOf } from './support.ts';
@@ -301,7 +301,7 @@ describe('view.check: a word where a sum in the row needs a number', () => {
       [['blocks.t.rows[0].cells.fees', 'word_in_sum']],
     );
     assert.equal(first.ok, false);
-    assert.match(first.faults[0]?.says ?? '', /"included" is no number.*not ranked/);
+    assert.match(first.faults[0]?.says ?? '', /"included" in "fees" is no number.*no row with it is ranked/);
     const second = checkView(offers('included'), context({ last: true }));
     assert.equal(second.ok, true);
     const table = second.view?.blocks[0];
@@ -314,6 +314,38 @@ describe('view.check: a word where a sum in the row needs a number', () => {
         ['included', 130],
       ],
     );
+  });
+
+  it('is asked about for each word, and in a change only for a new one', () => {
+    const sent = (...fees: Json[]): Json =>
+      plainJson(
+        viewOf([
+          {
+            ...{ type: 'table', id: 't', title: 'Ferries' },
+            columns: [
+              { key: 'name', title: 'Name' },
+              { key: 'price', title: 'Price', kind: 'money', unit: 'EUR' },
+              { key: 'fees', title: 'Fees', kind: 'money', unit: 'EUR' },
+              { key: 'total', title: 'Total', kind: 'sum', unit: 'EUR', of: ['price', 'fees'] },
+            ],
+            rows: fees.map((fee, i) => ({
+              id: `r${i}`,
+              cells: { name: `Ferry ${i}`, price: 95 + i, fees: fee },
+            })),
+          },
+        ]),
+      );
+    const asked = (v: Json, more: Partial<CheckContext> = {}): string[] =>
+      checkView(v, context(more)).faults.map((f) => f.path);
+    assert.deepEqual(asked(sent('included', 5, 'Included ', 'on request')), [
+      'blocks.t.rows[0].cells.fees',
+      'blocks.t.rows[3].cells.fees',
+    ]);
+    const before = checkView(sent(5, 'included'), context()).faults.map((f) => f.says);
+    const change = { asked: (f: { says: string }): boolean => before.includes(f.says) };
+    // Rows that come, go or change their places ask nothing anew.
+    assert.deepEqual(asked(sent('included', 5, 'included'), change), []);
+    assert.deepEqual(asked(sent(5, 'included', 'on request'), change), ['blocks.t.rows[2].cells.fees']);
   });
 
   it('is no question where a number or nothing stands', () => {
@@ -359,5 +391,82 @@ describe('view.check on a small view that asks for much work', () => {
       isTotal: true,
     }));
     quick(plainJson(viewOf([{ ...table, rows }])));
+  });
+});
+
+describe('view.check: a time that names its zone', () => {
+  const away = { zone: 'America/Los_Angeles' };
+  const call = { title: 'Call', at: '2027-03-11T01:00Z', until: '2027-03-11T02:30Z' };
+  const day = (id: string, date: string, more: object): object => ({
+    ...{ type: 'calendar', id, title: id, kind: 'day', day: date },
+    ...more,
+  });
+
+  it('is on the day that the owner has then, for what counts and what draws', () => {
+    const count = (id: string): object => ({
+      ...{ type: 'stat', id: `n_${id}`, label: `Calls, ${id}` },
+      value: { rule: 'count', of: { block: id } },
+    });
+    const found = checkView(
+      plainJson(
+        viewOf([
+          ...[count('tenth'), count('eleventh')],
+          day('tenth', '2027-03-10', { rows: 'calls' }),
+          day('eleventh', '2027-03-11', { rows: 'calls' }),
+          { type: 'list', id: 'calls', title: 'Calls', rows: [call] },
+          {
+            type: 'timeline',
+            id: 'trip',
+            title: 'Trip',
+            events: [{ title: 'Flight', at: '2027-03-12T07:10+09:00' }],
+          },
+        ]),
+      ),
+      context(away),
+    );
+    assert.deepEqual(found.faults, []);
+    const { view } = found;
+    assert.ok(view);
+    const results = view.blocks.flatMap((b) =>
+      b.type === 'stat' && typeof b.value === 'object' ? [b.value.result] : [],
+    );
+    assert.deepEqual(results, [1, 0]);
+    const [row] = rowsOf(view, 'tenth') ?? [];
+    assert.deepEqual([row?.['at'], row?.['until']], ['2027-03-10T17:00', '2027-03-10T18:30']);
+    assert.deepEqual(rowsOf(view, 'eleventh'), []);
+    // No calendar draws it: it is said at the place where it is.
+    const trip = view.blocks.find((b) => b.id === 'trip');
+    assert.equal(trip?.type === 'timeline' && trip.events[0]?.at, '2027-03-12T07:10+09:00');
+    // Checked once more it is the same.
+    const again = checkView(plainJson(view), context({ ...away, id: view.id, rev: view.rev }));
+    assert.deepEqual(plainJson(again.view), plainJson(view));
+  });
+
+  it('is judged by that day against the days of its calendar', () => {
+    const codes = (date: string): string[] =>
+      checkView(plainJson(viewOf([day('one', date, { events: [call] })])), context(away)).faults.map(
+        (f) => f.code,
+      );
+    assert.deepEqual([codes('2027-03-10'), codes('2027-03-11')], [[], ['out_of_range']]);
+  });
+
+  it('has its hour on the day on which the clocks change', () => {
+    const found = (at: string): unknown => {
+      const sent = viewOf([
+        {
+          type: 'calendar',
+          id: 'c',
+          kind: 'month',
+          from: '2027-03-01',
+          to: '2027-03-31',
+          events: [{ title: 'Call', at, until: '18:00Z' }],
+        },
+      ]);
+      const [b] = checkView(plainJson(sent), context(away)).view?.blocks ?? [];
+      const [e] = b?.type === 'calendar' ? (b.events ?? []) : [];
+      return [e?.at, e?.until];
+    };
+    assert.deepEqual(found('2027-03-13T17:00Z'), ['2027-03-13T09:00', '10:00']);
+    assert.deepEqual(found('2027-03-14T17:00Z'), ['2027-03-14T10:00', '11:00']);
   });
 });

@@ -7,10 +7,10 @@ import { type Server, createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { EmbedderChild, type PinnedModel, SLEEP_MS } from '../../src/memory/embed/child.ts';
+import { EmbedderChild, FLAGS, type PinnedModel, SLEEP_MS } from '../../src/memory/embed/child.ts';
 import { LOAD_MARK, VectorKeeper } from '../../src/memory/embed/keeper.ts';
 import { CachedVectors } from '../../src/memory/embed/text-vectors.ts';
-import { FLAGS, profileFor, tied } from '../../src/memory/embed/sandbox.ts';
+import { profileFor, tied } from '../../src/local-model/sandbox.ts';
 import { ShortVectors } from '../../src/memory/retrieve/vectors.ts';
 import type { Clock } from '../../src/ports.ts';
 import { FakeClock, settle } from '../support/fake-clock.ts';
@@ -134,7 +134,15 @@ test('embedder.lifecycle: nothing runs before a question may come, nor five minu
   await x.clock.advance(31_000);
   await settle();
   assert.deepEqual([x.slept, x.child.pid], [2, undefined]);
-  assert.deepEqual(x.reports, [null, null]);
+
+  x.kb = 1_000;
+  // Others need the memory: it ends at once, and the next question starts another one.
+  await x.awake();
+  x.child.rest();
+  assert.deepEqual([x.slept, x.child.pid], [3, undefined]);
+  await x.awake();
+  assert.equal(x.started, 4);
+  assert.deepEqual(x.reports, [null, null, null, null]);
 });
 
 test('embedder.digest: another file is refused, and three starts that fail are the last ones', async (t) => {
@@ -168,6 +176,28 @@ test('embedder.sandbox: no network, and nothing to read or write but its own', (
   assert.match(p, /\(deny network\*\)/);
   assert.deepEqual(p.match(/file-write\*[^\n]*/g), ['file-write* (literal "/d/run/embed.sock"))']);
   assert.match(profileFor({ program: '/a"b', file: '', socket: '' }), /"\/a\\"b"/);
+});
+
+test('embedder.always_busy: after ten minutes the catch-up goes on beside the other work', async (t) => {
+  const x = ledgerLab(t);
+  const embedder = new FakeEmbedder();
+  const vectors = new ShortVectors({ store: () => x.store, clock: x.clock });
+  x.keep({ subject: 'Orla Quist', value: 'clerk' });
+  const keeper = new VectorKeeper({
+    ...{ clock: x.clock, log: () => x.log, store: () => x.store, embedder: () => embedder, vectors },
+    host: () => ({ sample: () => Promise.resolve({ loadPerCore: 4, freeDiskBytes: 1e12 }) }),
+  });
+  // It sleeps every four minutes, and a question wakes it again. So the ten minutes end within the third time.
+  const seen: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    const woken = keeper.woken();
+    await x.clock.advance(1);
+    await woken;
+    await x.clock.advance(4 * 60_000 - 1);
+    seen.push(embedder.asked.length);
+    keeper.slept();
+  }
+  assert.deepEqual(seen, [0, 0, 1]);
 });
 
 test('embedder.threads: two and no more, or on a busy Mac a question waits for its vector in vain (R-300)', () => {
@@ -303,7 +333,7 @@ test('vectors.swap: while the vectors are of another model, a question is answer
 });
 
 test('embedder.orphan: the program ends with the daemon, also when that is killed at once', async (t) => {
-  const code = `const { tied } = await import(${JSON.stringify(new URL('../../src/memory/embed/sandbox.ts', import.meta.url).href)});
+  const code = `const { tied } = await import(${JSON.stringify(new URL('../../src/local-model/sandbox.ts', import.meta.url).href)});
     console.log(tied('/bin/sleep', ['60']).pid); setInterval(() => {}, 1000);`;
   const daemon = spawn(process.execPath, ['--input-type=module', '-e', code], {
     stdio: ['ignore', 'pipe', 'inherit'],

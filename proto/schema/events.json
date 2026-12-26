@@ -211,6 +211,7 @@
       "properties": { "proposal": { "$ref": "entities.json#/$defs/ProposalRecord" } }
     },
     "PurgeApplied": {
+      "description": "refs are gone as a whole. reworded are the ids of threads, cards and views that stay and lost some of their words: a device drops its copy of such a view, and the notices of all of them.",
       "type": "object",
       "additionalProperties": false,
       "required": ["n", "tombstoneId", "refs", "seqs"],
@@ -219,6 +220,7 @@
         "tombstoneId": { "$ref": "common.json#/$defs/TombstoneId" },
         "refs": { "type": "array", "items": { "type": "string" } },
         "seqs": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "reworded": { "type": "array", "items": { "type": "string" } },
         "proof": { "$ref": "signing.json#/$defs/Proof" }
       }
     },
@@ -287,6 +289,13 @@
         "state": { "type": "string" },
         "detail": { "type": "string" }
       }
+    },
+    "LinkChanged": {
+      "description": "The choice, a relay or its state changed; the bytes alone do not make one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["link"],
+      "properties": { "link": { "$ref": "common.json#/$defs/LinkView" } }
     },
     "DeviceChanged": {
       "type": "object",
@@ -410,6 +419,19 @@
       "additionalProperties": false,
       "properties": {}
     },
+    "MandateChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mandateId", "bot", "space", "revision", "state", "notAfter"],
+      "properties": {
+        "mandateId": { "$ref": "common.json#/$defs/MandateId" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "revision": { "type": "integer", "minimum": 0 },
+        "state": { "$ref": "entities.json#/$defs/MandateState" },
+        "notAfter": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
     "HouseNow": {
       "description": "What parts are now, whole: one without asked is asked nothing any more. line and on are those of GET /house. again: more than values is another; the client reads GET /house.",
       "type": "object",
@@ -442,7 +464,11 @@
       "properties": {
         "parts": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 2000 },
         "rooms": { "type": "array", "items": { "$ref": "common.json#/$defs/RoomId" }, "maxItems": 200 },
-        "groups": { "type": "array", "items": { "$ref": "common.json#/$defs/HouseGroupId" }, "maxItems": 500 },
+        "groups": {
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/HouseGroupId" },
+          "maxItems": 500
+        },
         "links": { "type": "array", "items": { "$ref": "common.json#/$defs/HouseLinkId" }, "maxItems": 200 },
         "candidates": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 500 }
       }
@@ -464,6 +490,7 @@
     "approval.requested": { "payload": { "$ref": "#/$defs/ApprovalRequested" } },
     "approval.resolved": { "payload": { "$ref": "#/$defs/ApprovalResolved" } },
     "grant.changed": { "payload": { "$ref": "#/$defs/GrantChanged" } },
+    "mandate.changed": { "payload": { "$ref": "#/$defs/MandateChanged" } },
     "task.changed": { "payload": { "$ref": "#/$defs/TaskChanged" } },
     "usage.recorded": { "payload": { "$ref": "#/$defs/UsageRecorded" } },
     "budget.warning": { "payload": { "$ref": "#/$defs/BudgetNotice" } },
@@ -480,6 +507,7 @@
     "lease.changed": { "payload": { "$ref": "#/$defs/LeaseChanged" } },
     "health.changed": { "payload": { "$ref": "#/$defs/HealthChanged" } },
     "device.changed": { "payload": { "$ref": "#/$defs/DeviceChanged" } },
+    "link.changed": { "payload": { "$ref": "#/$defs/LinkChanged" } },
     "device.enrolled": { "payload": { "$ref": "#/$defs/DeviceEnrolled" } },
     "connection.changed": { "payload": { "$ref": "#/$defs/ConnectionChanged" } },
     "automation.changed": { "payload": { "$ref": "#/$defs/AutomationChanged" } },

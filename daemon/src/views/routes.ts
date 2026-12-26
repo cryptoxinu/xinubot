@@ -10,6 +10,7 @@ import type {
 } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { CardAnswer } from '../gateway/ports.ts';
+import { ownerActed } from '../gateway/owner-act.ts';
 import { Visibility, hidden } from '../gateway/private.ts';
 import type { Host } from '../host.ts';
 import type { CallContext } from '../ports.ts';
@@ -81,7 +82,7 @@ export function mountViews(p: { host: () => Host; rows: () => ViewRows }): void 
       const { clock } = h();
       const held = heldBack(t, view, clock.now());
       if (held !== undefined) return { status: 200, response: { held, threadId } };
-      const { value, hits } = h().port('redactor').redactJson(state, 'store');
+      const { value, hits } = h().port('redactor').redactJson(state, 'store', null);
       const kept = withoutCardParts(value as State, hits);
       p.rows().saveState(t, view, kept);
       const { messageId, runId, seq } = t.acceptViewTap({
@@ -97,7 +98,7 @@ export function mountViews(p: { host: () => Host; rows: () => ViewRows }): void 
           },
         },
       });
-      t.prepare('UPDATE devices SET last_owner_act_at = ? WHERE id = ?').run([clock.now(), c.deviceId]);
+      ownerActed(t, c.deviceId, clock.now());
       return { status: 202, response: { messageId, runId, seq, threadId } };
     },
     after(r) {

@@ -9,8 +9,9 @@ import { type Ledger, NONE_VALUE } from '../ledger.ts';
 import { amountsIn, secondOf, spoken, withAmount } from '../predicates.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Audience, Fact, Key, NewFact } from '../types.ts';
-import { type Decision, SAID, type Statement } from './decide.ts';
+import type { Decision, Statement } from './decide.ts';
 import { isCared, isDebt, isMoney, isOtherThing } from './matter.ts';
+import type { Place } from './phrases.ts';
 import { unanswered } from '../retrieve/unsettled.ts';
 
 export interface Said {
@@ -37,6 +38,12 @@ export interface Result {
   status: 'saved' | 'known' | 'closed' | 'asked' | 'waiting';
 }
 
+/** What a reading has made of the words at a place, in the words of its group. */
+export interface Placed {
+  id: string;
+  place: Place;
+}
+
 /** What waits for one word of the owner. The options of its card are the keys. */
 export type Pending =
   | { do: 'replace'; fact: NewFact; messageId: string }
@@ -59,23 +66,26 @@ export function apply(
   ledger: Ledger,
   g: Group,
   decisions: readonly Decision[],
-): { results: Result[]; dropped: number } {
+): { results: Result[]; dropped: number; placed: Placed[] } {
   const results: Result[] = [];
+  const placed: Placed[] = [];
   const asked = new Set<string>();
   let dropped = 0;
   const last = g.messages.at(-1);
-  if (last === undefined) return { results, dropped };
+  if (last === undefined) return { results, dropped, placed };
   // Each message by its own day: "tomorrow" is another one a day later.
   const dated = g.messages.map((m) => {
     const day = ledger.dayOf(t, m.at);
     return { m, day, words: plain(withIsoDays(m.words, day)) };
   });
-  const sourceOf = (quote: string): Said =>
-    dated.find((d) => holds(d.words, plain(withIsoDays(quote, d.day))))?.m ?? last;
+  const sourceOf = (d: Decision, quote: string): Said =>
+    g.messages.find((m) => m.id === d.from?.message) ??
+    dated.find((x) => holds(x.words, plain(withIsoDays(quote, x.day))))?.m ??
+    last;
 
   for (const given of decisions) {
     if (given.do === 'teach' || given.do === 'forget' || given.do === 'audience') continue;
-    const m = sourceOf(given.do === 'which' ? given.statement.quote : given.quote);
+    const m = sourceOf(given, given.do === 'which' ? given.statement.quote : given.quote);
     // One card for a message, whatever it leaves open, and none where there is no talk to put it in.
     const isAsked = asked.has(m.id) || g.threadId === '';
     try {
@@ -92,14 +102,38 @@ export function apply(
       );
       if (given.do === 'which' || given.do === 'over') asked.add(m.id);
       if (r === null) dropped++;
-      else results.push(r);
+      else {
+        results.push(r);
+        const place = given.from?.place ?? null;
+        if (place !== null && KEPT.has(r.status)) placed.push({ id: r.id, place });
+      }
     } catch (e) {
       if (!(e instanceof XinuError) || !['invalid_argument', 'conflict', 'not_found'].includes(e.code))
         throw e;
       dropped++;
     }
   }
-  return { results, dropped };
+  return { results, dropped, placed };
+}
+const KEPT: ReadonlySet<Result['status']> = new Set(['saved', 'known', 'closed']);
+
+/** Parts of what a row says, each as a row of its own. Null, and none of them, when the ledger does not take one. */
+export function keepParts(
+  t: Tx,
+  ledger: Ledger,
+  row: Fact,
+  parts: readonly Pick<Fact, 'predicate' | 'value'>[],
+): string[] | null {
+  const { kind, scope, space, subject, origin, labels, sensitive, knownTo, knownBy, unsure, validFrom } = row;
+  const as = { kind, scope, space, subject, origin, labels, sensitive, knownTo, knownBy, unsure, validFrom };
+  try {
+    return t.savepoint(() =>
+      parts.map((part) => ledger.write(t, { ...as, ...part, source: row.source ?? '' }).id),
+    );
+  } catch (e) {
+    if (!(e instanceof XinuError) || !['invalid_argument', 'conflict'].includes(e.code)) throw e;
+    return null;
+  }
 }
 
 function close(
@@ -199,11 +233,6 @@ function keep(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): Result | 
     !ledger.same(t, there.value, s.value) &&
     ledger.saidAt(t, there) <= m.at;
   if (s.unsure && other && !s.past) return null;
-  // One row for each thing: what code kept of this message as it stood says it already.
-  const asSaid = ledger
-    .fromMessage(t, m.id)
-    .some((f) => f.predicate.startsWith(`${SAID}/`) && holds(plain(f.value), plain(s.value)));
-  if (asSaid && !s.predicate.startsWith(`${SAID}/`)) return null;
   const fact = factOf(t, ledger, g, s, m);
   if (s.byBot && (g.labels.untrusted || g.previousId === null)) return null;
   if (g.labels.untrusted && other && there.origin === 'owner' && !s.past && !s.byBot)

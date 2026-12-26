@@ -36,18 +36,23 @@ function writeSheet(d: WholeDaemon, text: string): void {
   );
 }
 
-/** As the owner does it: the card says where else the words stand, all of that is ticked, and one signature covers it. */
+/**
+ * As the owner does it: the card says where else the words stand and which lines might belong to it, all of that is
+ * ticked, and one signature covers it.
+ */
 async function purge(d: WholeDaemon): Promise<string> {
   const [message] = d.rows("SELECT id FROM messages WHERE role = 'owner' ORDER BY created_at, rowid LIMIT 1");
   const id = String(message?.['id']);
   const card = (await d.phone.call('GET', `/memory/search?places=1&refs=${id}`)) as unknown as {
     places: { ref: string; place: string }[];
+    mayHold: { ref: string; place: string }[];
   };
-  assert.ok(
-    card.places.some((p) => p.place === 'home/'),
-    JSON.stringify(card),
-  );
-  const refs = [id, ...card.places.map((p) => p.ref)];
+  for (const list of [card.places, card.mayHold])
+    assert.ok(
+      list.some((p) => p.place === 'home/'),
+      JSON.stringify(card),
+    );
+  const refs = [id, ...[...card.places, ...card.mayHold].map((p) => p.ref)];
   const authority = d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
   const { tombstoneId } = await d.phone.change('POST', '/memory/purge', { refs, authority });
   await until(
@@ -71,8 +76,9 @@ test('restore.purged: words, file and history that were purged after the set do 
     set,
   } = await usedDaemon(t, {
     before: (d) => {
-      writeSheet(d, `- The owner asks: remember the word marzipan\n${STAYS}\n`);
-      writeSheet(d, `${STAYS}\n- Said again: remember the word marzipan\n`);
+      const said = 'remember the word marzipan for the next letter';
+      writeSheet(d, `- The owner asks: ${said}\n- Eva: marzipan and nuts please\n${STAYS}\n`);
+      writeSheet(d, `${STAYS}\n- Said again: ${said}\n- For Eva, marzipan and nuts please\n`);
     },
     made: async (d, to, its) => {
       const [made = ''] = setsIn(to);

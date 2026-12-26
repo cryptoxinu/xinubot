@@ -38,6 +38,7 @@ public final class Workspace {
   public let ownerState: OwnerState
   public let outbox: any Outbox
   public let live: LiveTexts
+  public let connection: Connection
   public let news: News
   /// What the stream says of the house.
   public let house: HouseFeed
@@ -77,6 +78,8 @@ public final class Workspace {
   var arrivals: [DeviceId: Millis]
   @ObservationIgnored private let session: any SessionGuard
   @ObservationIgnored private let links: any LinkOpener
+  /// The last entry of the log that this device had seen when it was paired or started.
+  @ObservationIgnored let auditSeen: Int?
   /// Nil when the daemon has it.
   @ObservationIgnored private let secret: Secret?
   @ObservationIgnored let clock: any Clock<Duration>
@@ -91,7 +94,8 @@ public final class Workspace {
     now: @escaping @Sendable () -> Date,
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void,
-    onSecret: @escaping @Sendable () async -> Void
+    onSecret: @escaping @Sendable () async -> Void,
+    onLink: @escaping @Sendable (LinkView) async -> Void
   ) throws {
     let signers = try platform.keys.signers(identity.keys)
     self.store = store
@@ -109,6 +113,7 @@ public final class Workspace {
     arrivals = identity.arrivals ?? [:]
     session = platform.session
     links = platform.links
+    auditSeen = identity.auditN
     notices = platform.notifier
     self.clock = clock
     deviceId = identity.deviceId
@@ -124,6 +129,8 @@ public final class Workspace {
       notifier: platform.notifier, live: live, news: news, house: house, clock: clock,
       onEpoch: onEpoch,
       onRevoked: onRevoked)
+    connection = Connection(
+      engine: engine, transport: transport, identity: identity, clock: clock, keep: onLink)
     secret =
       identity.gaveSecret == true
       ? nil : Secret(vault: platform.keys, keys: identity.keys, given: onSecret)
@@ -156,6 +163,7 @@ public final class Workspace {
       await ownNotices.build(ends: buildEnds, now: now())
       noticePermission = await notices.permission()
     }
+    await connection.open()
     if let earlier {
       // Apart from the connection, which must not wait for a Mac that is gone.
       await engine.whenLive { [weak earlier] in
@@ -241,11 +249,12 @@ public final class Workspace {
         return (left ?? 0) + ((try? await store.unsentTexts()) ?? 0)
       },
       answers: { [engine] in await engine.daemon.isThere() },
-      pause: { [engine] in try await engine.daemon.pauseEverything($0) })
+      pause: { [engine] in try await engine.daemon.pauseEverything() })
   }
 
   func close() async {
     for task in watching { task.cancel() }
+    connection.close()
     idling?.cancel()
     earlier?.close()
     registering?.cancel()
@@ -436,12 +445,20 @@ public final class Workspace {
 
   // MARK: Acting
 
+  /// Whether the Mac is new enough for this route of the protocol, such as `GET /update`. A screen that needs a newer
+  /// one says "Update Xinu Bot on your Mac" in its own place, and the rest goes on.
+  public func has(_ route: String) async -> Bool { await engine.has(route) }
+
   /// Another route on a live, verified link, or not at all.
   @discardableResult
   public func now(_ mutation: Mutation) async throws -> JSONValue {
     let data = try await engine.now(mutation)
+    if mutation.isTapOnView { try? await store.took(mutation) }
     return (try? JSONDecoder().decode(JSONValue.self, from: data)) ?? .null
   }
+
+  /// What a screen shows and this device does not keep: on a live, verified link, or not at all.
+  public func read(_ path: String) async throws -> Data { try await engine.read(path) }
 
   /// Kept on this device in one step, which also takes `typed` out of the composer it was written in, if that still
   /// holds it. Text typed after this stays. Without `from` that is the composer of the same thread.
@@ -516,10 +533,12 @@ public final class Workspace {
     try await links.consent(url, callbackScheme: callbackScheme)
   }
 
-  /// The card was in front of the owner for a second.
-  public func seen(_ card: CardRecord) async {
-    _ = try? await engine.now(
+  /// The card was in front of the owner for a second. Returns whether the Mac knows it now.
+  @discardableResult
+  public func seen(_ card: CardRecord) async -> Bool {
+    let told = try? await engine.now(
       Mutation(kind: .seen, route: "POST /cards/\(card.id)/seen", cardId: card.id))
+    return told != nil
   }
 
   /// Older events of a thread. Returns whether there are more.
@@ -577,13 +596,18 @@ public final class Workspace {
   }
 
   /// One revision of a view, or the newest where none is named, checked and as the daemon stored it. It is kept for the
-  /// times without a connection.
+  /// times without a connection. What was removed or restored while the answer was on its way is not in it: then it is
+  /// asked for again.
   public func view(_ id: ViewId, rev: Int?, in thread: ThreadId) async throws -> ViewAnswer {
-    let answer: ViewAnswer = try await engine.daemon.get(
-      "/views/\(id)\(rev.map { "?rev=\($0)" } ?? "")")
-    guard answer.view.id == id else { throw DaemonError.unreadable }
-    try? await store.keepView(answer.view, of: thread)
-    return answer
+    while true {
+      let link = try? await store.link()
+      let answer: ViewAnswer = try await engine.daemon.get(
+        "/views/\(id)\(rev.map { "?rev=\($0)" } ?? "")")
+      guard answer.view.id == id else { throw DaemonError.unreadable }
+      if (try? await store.keepView(answer.view, of: thread, asked: link)) != false {
+        return answer
+      }
+    }
   }
 
   /// Which build runs at the Mac, what is there, and how an update goes.
@@ -596,7 +620,7 @@ public final class Workspace {
     try await read("/tasks/\(bot)/\(name)")
   }
 
-  private func read<T: Decodable>(_ path: String) async throws -> T {
+  func read<T: Decodable>(_ path: String) async throws -> T {
     let data = try await engine.read(path)
     guard let answer: T = Lenient.decode(try JSONDecoder().decode(JSONValue.self, from: data))
     else { throw DaemonError.unreadable }
@@ -650,6 +674,7 @@ public final class Workspace {
       "decision": .string(decision.rawValue), "authority": try json(signed.authority),
     ]
     if let grant = signed.grant { body["grant"] = try json(grant) }
+    if let selection = signed.selection { body["selection"] = try json(selection) }
     try await outbox.enqueue(
       Mutation(
         kind: .decision, route: "POST /actions/\(approval.actionId)/decision", body: body,
@@ -677,6 +702,28 @@ public final class Workspace {
     }
     try await now(
       Mutation(kind: .other, route: "POST /policy/confirm", body: ["grants": try json(grants)]))
+  }
+
+  /// A sheet as the daemon draws it for this wish. It gives nothing until it is signed.
+  public func draw(_ draft: MandateDraft) async throws -> VerifiedOffer {
+    let answer = try await now(
+      Mutation(
+        kind: .other, route: "POST /mandates/pending", body: ["draft": try json(draft)]))
+    let offer = try JSONDecoder().decode(MandateOffer.self, from: JSONEncoder().encode(answer))
+    return try verify(offer)
+  }
+
+  /// The sheets of what a bot may do alone, all of them or none, under one Face ID (L42c, rule 19).
+  public func confirm(
+    _ sheets: [VerifiedOffer], covering: [String: Set<GrantSwitch>], reason: String,
+    ifStill isAsked: StillAsked = { true }
+  ) async throws {
+    let selections = try await signing(ifStill: isAsked) {
+      try await $0.select(sheets, covering: covering, reason: reason)
+    }
+    try await now(
+      Mutation(
+        kind: .other, route: "POST /mandates/confirm", body: ["selections": try json(selections)]))
   }
 
   /// Puts a change of the rules away. It leaves the rules as they are, so the device alone is enough.
@@ -737,6 +784,7 @@ public final class Workspace {
     case .resume: ("POST /resume", [:])
     case .houseRemove: ("POST /house/remove", [:])
     case .houseNoHeat(let thing): ("POST /house/parts/\(thing.part)/no-heat", [:])
+    case .linkRelay: ("PUT /link/relay", [:])
     case .purge(let purge):
       ("POST /memory/purge", ["refs": .array(purge.refs.map(JSONValue.string))])
     case .resolve(let resolve): ("POST /actions/\(resolve.actionId)/resolve", [:])
@@ -745,6 +793,8 @@ public final class Workspace {
         "POST /proposals/\(proposal.proposalId)/resolve",
         ["decision": .string("accept"), "confirmReplace": .bool(proposal.confirmReplace)]
       )
+    // It goes with its terms (`confirm`).
+    case .mandate: throw GateError.notOffered
     // Lane L35a sends it, with the tag and the proof of the scanned offer.
     case .device: throw GateError.notOffered
     case .release: ("POST /update/start", [:])

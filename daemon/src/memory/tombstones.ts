@@ -10,27 +10,36 @@ export interface Match {
   valueDigests: string[];
 }
 
-/** A value as it is compared: without case, spaces at the ends or marks around it. */
-export const plain = (text: string): string =>
+/** Without case and quotation marks, whichever way they are written. */
+export const bare = (text: string): string =>
   text
     .normalize('NFKC')
     .toLowerCase()
-    .replace(/[“”„«»"'‘’`]/g, '')
+    .replace(/[“”„«»"'‘’`]/g, '');
+/** A value as it is compared: without case, spaces at the ends or marks around it. */
+export const plain = (text: string): string =>
+  bare(text)
     .replace(/\s+/g, ' ')
     .replace(/^[\s.,;:!?]+|[\s.,;:!?]+$/g, '');
 
 /** Whether the words of `part` stand in `text` one after another, and not inside other words. */
 export function holds(text: string, part: string): boolean {
-  const words = part.replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
-  if (words === '') return false;
-  const all = ` ${text.replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ')} `;
-  if (!UNSPACED.test(words)) return all.includes(` ${words} `);
+  return placesOf(` ${wordsOnly(text)} `, wordsOnly(part)).length > 0;
+}
+/** The words of a text with one space between two of them. */
+export const wordsOnly = (text: string): string => text.replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
+/** Where these words begin in a text of words alone, with a space at each end of it. */
+export function placesOf(all: string, words: string): number[] {
+  const found: number[] = [];
+  if (words === '') return found;
+  const isUnspaced = UNSPACED.test(words);
   // Such a script has no borders of words, so there the place alone counts.
-  const ends = (a: string, b: string): boolean => a === ' ' || UNSPACED.test(a) || UNSPACED.test(b);
+  const ends = (a: string, b: string): boolean =>
+    a === ' ' || (isUnspaced && (UNSPACED.test(a) || UNSPACED.test(b)));
   for (let at = all.indexOf(words); at >= 0; at = all.indexOf(words, at + 1))
     if (ends(all[at - 1] ?? ' ', words[0] ?? '') && ends(all[at + words.length] ?? ' ', words.at(-1) ?? ''))
-      return true;
-  return false;
+      found.push(at);
+  return found;
 }
 /** Scripts that are written without spaces between words. */
 export const UNSPACED =
@@ -46,6 +55,14 @@ export const keyText = (k: Key): string => [k.scope, k.subject, k.predicate].joi
 
 /** For a condition in the statement of every search: what is named here is not found. */
 export const HIDDEN = "SELECT r.value FROM tombstones t, json_each(t.match, '$.refs') r";
+
+/**
+ * For a condition: the empty row between a sentence that code kept as it stood and a row that was made of it. It says
+ * nothing itself.
+ */
+export const between = (f: string): string => `(${f}.value = '(none)' AND ${f}.valid_to IS NOT NULL
+  AND ${f}.predicate GLOB 'said/*'
+  AND EXISTS (SELECT 1 FROM facts made WHERE made.id = ${f}.superseded_by AND made.predicate <> ${f}.predicate))`;
 
 export function putTombstone(
   t: Tx,
@@ -70,13 +87,18 @@ export function putTombstone(
 /**
  * What a tombstone over these ids names: the rows, the messages they come from with the round of talk around each, and
  * the digests by which the same thing is known again. A session that is read later finds none of it. `said`: also every
- * other round of the space in which the same was said, as it would come back from there.
+ * other round of the space in which the same was said, as it would come back from there. With a row goes the sentence
+ * that it was made of, also where that one still stands for what else it says.
  */
 export function matchOf(r: Reader, refs: readonly string[], { said = true } = {}): Match {
   const digest = digests(r);
   const facts = r
-    .prepare('SELECT * FROM facts WHERE id IN (SELECT value FROM json_each(?))')
-    .all([JSON.stringify(refs)]);
+    .prepare(
+      `SELECT * FROM facts WHERE id IN (SELECT value FROM json_each($refs)) OR id IN (SELECT f.id FROM facts b
+         JOIN facts f ON f.source_msg = b.source_msg AND f.predicate = b.predicate AND f.value <> '(none)'
+         WHERE b.superseded_by IN (SELECT value FROM json_each($refs)) AND ${between('b')})`,
+    )
+    .all({ refs: JSON.stringify(refs) });
   const messages = facts.flatMap((f) => (typeof f['source_msg'] === 'string' ? [f['source_msg']] : []));
   const rounds = r
     .prepare(
@@ -91,7 +113,7 @@ export function matchOf(r: Reader, refs: readonly string[], { said = true } = {}
       ...{ scope: String(f['scope']), subject: String(f['subject']), predicate: String(f['predicate']) },
     });
   return {
-    refs: [...new Set([...refs, ...messages, ...rounds, ...again])],
+    refs: [...new Set([...refs, ...facts.map((f) => String(f['id'])), ...messages, ...rounds, ...again])],
     keyDigests: [...new Set(facts.map((f) => digest(key(f))))],
     valueDigests: [...new Set(facts.map((f) => digest(String(f['value']))))],
   };

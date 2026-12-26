@@ -61,7 +61,20 @@
         "posture": { "type": "array", "items": { "$ref": "#/$defs/PostureCheck" } },
         "dates": { "type": "array", "items": { "$ref": "common.json#/$defs/DateRow" } },
         "loadPerCore": { "x-json": true },
-        "freeDiskBytes": { "type": "integer", "minimum": 0 }
+        "freeDiskBytes": { "type": "integer", "minimum": 0 },
+        "freeOutsideBytes": { "type": "integer", "minimum": 0 },
+        "memory": { "$ref": "#/$defs/HostMemory" }
+      }
+    },
+    "HostMemory": {
+      "description": "freeBytes: free pages with the file cache. pressure: the sign of macOS, 1 is normal. swappedOutBytes: since the Mac started.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["freeBytes", "pressure", "swappedOutBytes"],
+      "properties": {
+        "freeBytes": { "type": "integer", "minimum": 0 },
+        "pressure": { "type": "integer", "minimum": 0 },
+        "swappedOutBytes": { "type": "integer", "minimum": 0 }
       }
     },
     "SessionState": {
@@ -125,7 +138,10 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["code", "text"],
-      "properties": { "code": { "type": "string", "maxLength": 64 }, "text": { "type": "string", "maxLength": 200 } }
+      "properties": {
+        "code": { "type": "string", "maxLength": 64 },
+        "text": { "type": "string", "maxLength": 200 }
+      }
     },
     "NotifyResult": {
       "type": "object",
@@ -381,18 +397,52 @@
       "properties": { "verdict": { "type": "string", "enum": ["current", "old", "refused"] } }
     },
     "PolicyClosed": {
-      "description": "What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. earlier: what was signed for it until then, which never counts again, also when Xinu Host hears of it later. folder: the id of one that was closed. denial: the id of a \"Never\", with what it refuses in value.",
+      "description": "What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. earlier: what was signed for it until then, which never counts again, also when Xinu Host hears of it later. folder: the id of one that was closed, with its path. denial: the id of a \"Never\", with what it refuses in value.",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "key"],
       "properties": {
         "kind": {
           "type": "string",
-          "enum": ["thing_setting", "text_rule", "limit", "provider_entry", "bot_permission", "folder", "denial"]
+          "enum": [
+            "thing_setting",
+            "text_rule",
+            "limit",
+            "provider_entry",
+            "bot_permission",
+            "folder",
+            "denial"
+          ]
         },
         "key": { "type": "string", "maxLength": 1024 },
         "value": { "$ref": "#/$defs/RefusedForGood" },
+        "path": { "type": "string", "maxLength": 1024 },
         "earlier": { "$ref": "#/$defs/SignedEarlier" }
+      }
+    },
+    "ToldRule": {
+      "description": "One of the two: a rule with its signature, or what was taken away without one.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "seen": { "$ref": "#/$defs/PolicyRule" },
+        "closed": { "$ref": "#/$defs/PolicyClosed" }
+      }
+    },
+    "PolicyTold": {
+      "description": "Many at once, in the order in which it happened. Xinu Host keeps all of it in one step or nothing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["told"],
+      "properties": { "told": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/ToldRule" } } }
+    },
+    "PolicyVerdicts": {
+      "description": "One for each that was told, in the same order.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verdicts"],
+      "properties": {
+        "verdicts": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/PolicyVerdict" } }
       }
     },
     "SignedEarlier": {
@@ -425,7 +475,8 @@
       "properties": {
         "kind": { "type": "string", "enum": ["folder", "denial"] },
         "key": { "type": "string" },
-        "value": { "$ref": "#/$defs/RefusedForGood" }
+        "value": { "$ref": "#/$defs/RefusedForGood" },
+        "path": { "type": "string" }
       }
     },
     "KnownRule": {
@@ -1003,7 +1054,10 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["sha256", "size"],
-      "properties": { "sha256": { "$ref": "common.json#/$defs/Sha256" }, "size": { "type": "integer", "minimum": 0 } }
+      "properties": {
+        "sha256": { "$ref": "common.json#/$defs/Sha256" },
+        "size": { "type": "integer", "minimum": 0 }
+      }
     },
     "NodeHelloParams": {
       "type": "object",
@@ -1062,15 +1116,6 @@
       "maxLength": 64,
       "examples": ["0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"]
     },
-    "LinkRelay": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["kind", "url"],
-      "properties": {
-        "kind": { "type": "string", "enum": ["own", "free"] },
-        "url": { "type": "string", "maxLength": 256 }
-      }
-    },
     "LinkPlace": {
       "description": "Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352).",
       "type": "object",
@@ -1081,8 +1126,27 @@
         "relays": {
           "type": "array",
           "maxItems": 4,
-          "items": { "$ref": "#/$defs/LinkRelay" }
+          "items": { "$ref": "common.json#/$defs/LinkRelay" }
         }
+      }
+    },
+    "AlarmDevice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["token", "environment", "topic"],
+      "properties": {
+        "token": { "type": "string", "maxLength": 1024 },
+        "environment": { "type": "string", "maxLength": 32 },
+        "topic": { "type": "string", "maxLength": 255 }
+      }
+    },
+    "AlarmDevicesParams": {
+      "description": "The whole list of the phones that Xinu Host itself tells when the daemon stays down.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["devices"],
+      "properties": {
+        "devices": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/AlarmDevice" } }
       }
     },
     "LinkAdmitParams": {
@@ -1113,7 +1177,57 @@
           "description": "Why nobody gets in over the link now, in words for the owner: the daemon could not open its socket. Xinu Host ends the link then.",
           "type": "string",
           "maxLength": 300
-        }
+        },
+        "own": { "$ref": "#/$defs/LinkOwn" }
+      }
+    },
+    "LinkOwn": {
+      "description": "The relay of the owner's own, and how many bytes it may send this month before the way over it ends (R-363). bytes is what the daemon knows of this month. only: the owner has chosen that nothing goes over a free relay, so no new Mac is dialled over one (R-519).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "month", "bytes", "limit"],
+      "properties": {
+        "url": { "type": "string", "maxLength": 256 },
+        "month": { "$ref": "common.json#/$defs/Month" },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "limit": { "type": "integer", "minimum": 0 },
+        "only": { "type": "boolean" }
+      }
+    },
+    "LinkMonth": {
+      "description": "What our relay counted. limit is its own, which nobody but its setting can raise.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["month", "bytes", "limit"],
+      "properties": {
+        "month": { "$ref": "common.json#/$defs/Month" },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "limit": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "LinkSeen": {
+      "description": "How it stands with the link at Xinu Host, told at each change. free is the address of the free relay on which this Mac is.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["freeOn", "ownOn"],
+      "properties": {
+        "free": { "type": "string", "maxLength": 256 },
+        "freeOn": { "type": "boolean" },
+        "ownOn": { "type": "boolean" },
+        "ownRefused": {
+          "description": "Our relay did not take the list of who may use it.",
+          "type": "boolean"
+        },
+        "month": { "$ref": "#/$defs/LinkMonth" }
+      }
+    },
+    "LinkChooseParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["choice", "rev"],
+      "properties": {
+        "choice": { "$ref": "common.json#/$defs/LinkChoice" },
+        "rev": { "type": "integer", "minimum": 0 }
       }
     },
     "LinkDialed": {
@@ -1196,6 +1310,10 @@
         "kind": { "$ref": "entities.json#/$defs/VaultKind" },
         "fields": { "type": "array", "items": { "$ref": "#/$defs/VaultFieldName" }, "maxItems": 40 },
         "sealed": { "type": "string", "maxLength": 1400000 },
+        "held": {
+          "description": "Nobody has read these words yet, so this Mac can always give them back.",
+          "type": "boolean"
+        },
         "owner": { "$ref": "#/$defs/VaultWrap" }
       }
     },
@@ -1212,7 +1330,7 @@
       }
     },
     "VaultSealItem": {
-      "description": "`said`: the owner's own words that the item stands for, to put back to the character.",
+      "description": "`said`: the owner's own words that the item stands for, to put back to the character. `elsewhere`: the same for each other message that says the value. `held`: words that nobody has read yet, which are an item of their own.",
       "type": "object",
       "additionalProperties": false,
       "required": ["item", "kind", "fields", "said", "known"],
@@ -1221,6 +1339,12 @@
         "kind": { "$ref": "entities.json#/$defs/VaultKind" },
         "fields": { "type": "array", "items": { "$ref": "#/$defs/VaultField" }, "maxItems": 40 },
         "said": { "type": "array", "items": { "type": "string", "maxLength": 100000 }, "maxItems": 1000 },
+        "elsewhere": {
+          "type": "array",
+          "items": { "type": "array", "items": { "type": "string", "maxLength": 100000 }, "maxItems": 1000 },
+          "maxItems": 200
+        },
+        "held": { "type": "boolean" },
         "known": { "type": "array", "items": { "$ref": "#/$defs/VaultKnown" }, "maxItems": 20 }
       }
     },
@@ -1246,7 +1370,8 @@
         "ending": { "type": "string", "maxLength": 4 },
         "envelope": { "$ref": "#/$defs/VaultEnvelope" },
         "hostWrap": { "$ref": "#/$defs/VaultWrap" },
-        "said": { "type": "string" }
+        "said": { "type": "string" },
+        "elsewhere": { "type": "array", "items": { "type": "string" }, "maxItems": 200 }
       }
     },
     "VaultSealResult": {
@@ -1255,14 +1380,36 @@
       "required": ["items"],
       "properties": { "items": { "type": "array", "items": { "$ref": "#/$defs/VaultSealed" } } }
     },
+    "VaultSealMoreParams": {
+      "description": "The owner's words in further messages, for a version that was sealed just now: under the key that the helper still holds for it, so nothing is compared.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item", "version", "elsewhere"],
+      "properties": {
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "version": { "type": "integer", "minimum": 1 },
+        "elsewhere": {
+          "type": "array",
+          "items": { "type": "array", "items": { "type": "string", "maxLength": 100000 }, "maxItems": 1000 },
+          "maxItems": 200
+        }
+      }
+    },
+    "VaultSealMoreResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["elsewhere"],
+      "properties": { "elsewhere": { "type": "array", "items": { "type": "string" }, "maxItems": 200 } }
+    },
     "VaultPutBackParams": {
-      "description": "Works for 10 minutes after the seal, once, from a key the helper holds in memory.",
+      "description": "Works for 10 minutes after the seal, once, from a key the helper holds in memory; for `held` words at any time, with the wrap for this Mac.",
       "type": "object",
       "additionalProperties": false,
       "required": ["op", "envelope", "said"],
       "properties": {
         "op": { "$ref": "common.json#/$defs/ClientOpId" },
         "envelope": { "$ref": "#/$defs/VaultEnvelope" },
+        "hostWrap": { "$ref": "#/$defs/VaultWrap" },
         "said": { "type": "string", "maxLength": 1400000 }
       }
     },
@@ -1285,7 +1432,7 @@
       "properties": {
         "envelope": { "$ref": "#/$defs/VaultEnvelope" },
         "hostWrap": { "$ref": "#/$defs/VaultWrap" },
-        "said": { "type": "array", "items": { "type": "string", "maxLength": 1400000 }, "maxItems": 1000 }
+        "said": { "type": "array", "items": { "type": "string", "maxLength": 1400000 }, "maxItems": 40000 }
       }
     },
     "VaultSettleParams": {
@@ -1293,7 +1440,9 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["items"],
-      "properties": { "items": { "type": "array", "items": { "$ref": "#/$defs/VaultSettleItem" }, "maxItems": 50 } }
+      "properties": {
+        "items": { "type": "array", "items": { "$ref": "#/$defs/VaultSettleItem" }, "maxItems": 50 }
+      }
     },
     "VaultSettled": {
       "description": "The answer for one version. Without an envelope this Mac cannot open it: it is of another vault, or damaged.",
@@ -1398,6 +1547,11 @@
         "paused": { "type": "boolean" },
         "epoch": { "type": "integer", "minimum": 0 },
         "counts": { "$ref": "common.json#/$defs/JsonObject" },
+        "atWork": {
+          "description": "How many runs a stop would interrupt now.",
+          "type": "integer",
+          "minimum": 0
+        },
         "components": { "type": "array", "items": { "$ref": "routes.json#/$defs/HealthComponent" } }
       }
     },
@@ -1406,6 +1560,13 @@
       "additionalProperties": false,
       "required": ["deviceId"],
       "properties": { "deviceId": { "$ref": "common.json#/$defs/DeviceId" } }
+    },
+    "RestoreSeenParams": {
+      "description": "epoch: that of the report that the owner has read at this Mac.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["epoch"],
+      "properties": { "epoch": { "type": "integer", "minimum": 1 } }
     },
     "LossItem": {
       "description": "A name and where to end it, never a value.",
@@ -1439,7 +1600,11 @@
       "additionalProperties": false,
       "required": ["files"],
       "properties": {
-        "files": { "type": "integer", "minimum": 1, "description": "How many lost files the owner has read of. With another number now nothing is done." }
+        "files": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many lost files the owner has read of. With another number now nothing is done."
+        }
       }
     },
     "RestoreDrillParams": {
@@ -1611,11 +1776,23 @@
       "params": { "$ref": "#/$defs/PolicyClosed" },
       "result": { "$ref": "#/$defs/PolicyVerdict" }
     },
+    "system.policy_told": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/PolicyTold" },
+      "result": { "$ref": "#/$defs/PolicyVerdicts" }
+    },
     "vault.seal": {
       "from": "daemon",
       "changes": false,
       "params": { "$ref": "#/$defs/VaultSealParams" },
       "result": { "$ref": "#/$defs/VaultSealResult" }
+    },
+    "vault.seal_more": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VaultSealMoreParams" },
+      "result": { "$ref": "#/$defs/VaultSealMoreResult" }
     },
     "vault.put_back": {
       "from": "daemon",
@@ -1653,7 +1830,12 @@
       "params": { "$ref": "#/$defs/CodeParams" },
       "result": { "$ref": "#/$defs/CodeResult" }
     },
-    "cred.vault_sync": { "from": "daemon", "changes": true, "params": { "$ref": "#/$defs/Nothing" }, "result": { "x-json": true } },
+    "cred.vault_sync": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "x-json": true }
+    },
     "apple.messages.search": {
       "from": "daemon",
       "changes": false,
@@ -1720,7 +1902,12 @@
       "params": { "$ref": "#/$defs/ReminderListParams" },
       "result": { "$ref": "#/$defs/RemindersResult" }
     },
-    "apple.reminders.get": { "from": "daemon", "changes": false, "params": { "$ref": "#/$defs/IdParams" }, "result": { "x-json": true } },
+    "apple.reminders.get": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/IdParams" },
+      "result": { "x-json": true }
+    },
     "apple.reminders.create": {
       "from": "daemon",
       "changes": true,
@@ -1757,9 +1944,24 @@
       "params": { "$ref": "#/$defs/NoteListParams" },
       "result": { "$ref": "#/$defs/NotesResult" }
     },
-    "apple.notes.get": { "from": "daemon", "changes": false, "params": { "$ref": "#/$defs/IdParams" }, "result": { "x-json": true } },
-    "apple.notes.create": { "from": "daemon", "changes": true, "params": { "$ref": "#/$defs/NoteCreateParams" }, "result": { "x-json": true } },
-    "apple.notes.append": { "from": "daemon", "changes": true, "params": { "$ref": "#/$defs/NoteAppendParams" }, "result": { "x-json": true } },
+    "apple.notes.get": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/IdParams" },
+      "result": { "x-json": true }
+    },
+    "apple.notes.create": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NoteCreateParams" },
+      "result": { "x-json": true }
+    },
+    "apple.notes.append": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NoteAppendParams" },
+      "result": { "x-json": true }
+    },
     "files.stat": {
       "from": "daemon",
       "changes": false,
@@ -1802,8 +2004,18 @@
       "params": { "$ref": "#/$defs/DesktopObserveParams" },
       "result": { "x-json": true }
     },
-    "desktop.act": { "from": "daemon", "changes": true, "params": { "$ref": "#/$defs/DesktopActParams" }, "result": { "x-json": true } },
-    "desktop.apps": { "from": "daemon", "changes": false, "params": { "$ref": "#/$defs/Nothing" }, "result": { "x-json": true } },
+    "desktop.act": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/DesktopActParams" },
+      "result": { "x-json": true }
+    },
+    "desktop.apps": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "x-json": true }
+    },
     "desktop.windows": {
       "from": "daemon",
       "changes": false,
@@ -1876,6 +2088,12 @@
       "params": { "$ref": "#/$defs/LinkAdmitParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
+    "system.alarm_devices": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/AlarmDevicesParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
     "system.link_dial": {
       "from": "daemon",
       "changes": true,
@@ -1924,8 +2142,30 @@
       "params": { "$ref": "#/$defs/HostOAuthFinishParams" },
       "result": { "$ref": "routes.json#/$defs/SignInAnswer" }
     },
-    "daemon.pause": { "from": "helper", "changes": true, "params": { "$ref": "#/$defs/PauseParams" }, "result": { "$ref": "#/$defs/Done" } },
-    "daemon.resume": { "from": "helper", "changes": true, "params": { "$ref": "#/$defs/Nothing" }, "result": { "$ref": "#/$defs/Done" } },
+    "daemon.pause": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/PauseParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.resume": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.link_seen": {
+      "from": "helper",
+      "changes": false,
+      "params": { "$ref": "#/$defs/LinkSeen" },
+      "result": { "$ref": "common.json#/$defs/LinkView" }
+    },
+    "daemon.link_choose": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/LinkChooseParams" },
+      "result": { "$ref": "common.json#/$defs/LinkView" }
+    },
     "daemon.device_list": {
       "from": "helper",
       "changes": false,
@@ -1986,7 +2226,23 @@
       "params": { "$ref": "#/$defs/RestoreDrillParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
-    "daemon.restore_status": { "from": "helper", "changes": false, "params": { "$ref": "#/$defs/Nothing" }, "result": { "x-json": true } },
-    "daemon.shutdown": { "from": "helper", "changes": true, "params": { "$ref": "#/$defs/Nothing" }, "result": { "$ref": "#/$defs/Done" } }
+    "daemon.restore_status": {
+      "from": "helper",
+      "changes": false,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "x-json": true }
+    },
+    "daemon.restore_seen": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/RestoreSeenParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.shutdown": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/Done" }
+    }
   }
 }

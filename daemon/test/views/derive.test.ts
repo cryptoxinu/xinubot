@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Rule, Scalar, View, Worked } from '@xinu/proto';
-import { cardBlocks, standing } from '../../src/views/cut.ts';
+import { cardBlocks, sayUnshown, standing } from '../../src/views/cut.ts';
 import { derive, sayLack, sayMissing, sayValue } from '../../src/views/derive.ts';
 import { fallbackOf } from '../../src/views/fallback.ts';
 import { amountOf, sayAmount, saySpan } from '../../src/views/numbers.ts';
@@ -790,4 +790,144 @@ test('view.derive: left and per count no total row', () => {
     left_table: ['14,000 EUR', ''],
     per_table: ['500 EUR', ''],
   });
+});
+
+test('view.cut: a table says which rows its filter leaves out though they may fit', () => {
+  const shown = (more: object, fees: unknown = 'included', state: object = {}): string => {
+    const { view } = derive(INCLUDED(more, fees));
+    const table = view.blocks.find((b) => b.type === 'table');
+    assert.ok(table);
+    return sayUnshown(view, table, { ...state });
+  };
+  const where = { field: 'total', atMost: 60 };
+  assert.equal(shown({}), '');
+  // One has a word in place of its fees, and of one nobody knows them.
+  assert.equal(shown({ where }), '2 not shown: fees not counted');
+  assert.equal(shown({ where }, 5), '1 not shown: total not known');
+  assert.equal(shown({}, 5, { 't:where': where }), '1 not shown: total not known');
+  // What another part of the filter keeps out is not left open.
+  assert.equal(shown({ where }, 5, { 't:where': { field: 'name', is: 'a' } }), '');
+  const list = viewOf([
+    { type: 'list', where: { field: 'end', atMost: 5 }, rows: [{ title: 'a' }, { title: 'b', end: 9 }] },
+  ]);
+  const [rows] = list.blocks;
+  assert.ok(rows);
+  assert.equal(sayUnshown(list, rows), '1 not shown: not known whether it fits');
+  const { view } = derive(INCLUDED({ where }, null));
+  assert.match(fallbackOf({ ...view, lead: 't' }), /^2 not shown: total not known$/m);
+});
+
+const figure = (view: View, id: string): string => {
+  const b = view.blocks.find((x) => x.id === id);
+  assert.ok(b?.type === 'stat');
+  return sayValue(b.value, b.unit);
+};
+
+test('view.derive: a week has its seven days beside a figure and inside one, with an event or without', () => {
+  const days = { rule: 'days', of: { block: 'week' } };
+  for (const events of [[{ at: '2027-03-02T09:00', until: '2027-03-02T10:00', title: 'Visit' }], []]) {
+    const { view, faults } = derive(
+      viewOf([
+        { type: 'stat', id: 'days', value: days },
+        { type: 'stat', id: 'each', value: { rule: 'per', a: '700 EUR', b: days } },
+        { type: 'stat', id: 'nights', value: { rule: 'per', a: '600 EUR', b: { ...days, rule: 'nights' } } },
+        { type: 'calendar', id: 'week', kind: 'week', from: '2027-03-01', to: '2027-03-07', events },
+      ]),
+    );
+    assert.deepEqual(faults, []);
+    assert.deepEqual(
+      ['days', 'each', 'nights'].map((id) => figure(view, id)),
+      ['7', '100 EUR per day', '100 EUR per night'],
+    );
+  }
+});
+
+test('view.derive: a filter over a week asks for its events, beside a figure and inside one', () => {
+  const days = { rule: 'days', of: { block: 'week' }, where: { field: 'title', is: 'Visit' } };
+  const { view } = derive(
+    viewOf([
+      { type: 'stat', id: 'days', value: days },
+      { type: 'stat', id: 'each', value: { rule: 'per', a: '700 EUR', b: days } },
+      {
+        ...{ type: 'calendar', id: 'week', kind: 'week', from: '2027-03-01', to: '2027-03-07' },
+        events: [
+          { at: '2027-03-02T09:00', title: 'Visit' },
+          { at: '2027-03-04T09:00', title: 'Visit' },
+          { at: '2027-03-05T09:00', title: 'Call' },
+        ],
+      },
+    ]),
+  );
+  assert.deepEqual([figure(view, 'days'), figure(view, 'each')], ['2', '350 EUR per day']);
+});
+
+test('view.derive: a figure is in the currency of the rows that stand, whatever stood there before', () => {
+  const sum = { rule: 'sum', of: { block: 'offers' } };
+  let view = viewOf([
+    { type: 'stat', id: 'sum', value: sum },
+    { type: 'stat', id: 'least', value: { rule: 'min', of: { block: 'offers', field: 'end' } } },
+    { type: 'stat', id: 'left', value: { rule: 'left', a: sum, b: 5 } },
+    { type: 'stat', id: 'night', value: { rule: 'per', a: sum, b: '5 nights' } },
+    { type: 'stat', id: 'called', value: { ...sum, unit: 'points' } },
+    { type: 'choice', id: 'region', options: [{ title: 'EU' }, { title: 'US' }], value: ['EU'] },
+    {
+      ...{ type: 'list', id: 'offers', unit: 'EUR', where: { field: 'region', control: 'region' } },
+      rows: [
+        { title: 'a', end: 10, cells: { region: 'EU' } },
+        { title: 'b', end: '25 USD', cells: { region: 'US' } },
+      ],
+    },
+  ]);
+  const europe = ['10 EUR', '10 EUR', '5 EUR', '2 EUR per night', '10 points'];
+  const states = ['25 USD', '25 USD', '20 USD', '5 USD per night', '25 points'];
+  for (const [region, said] of [
+    ['EU', europe],
+    ['US', states],
+    ['EU', europe],
+  ] as const) {
+    // As a device does: from what was worked out before.
+    view = derive(view, { region: [region] }).view;
+    assert.deepEqual(
+      ['sum', 'least', 'left', 'night', 'called'].map((id) => figure(view, id)),
+      said,
+    );
+  }
+});
+
+test('view.derive: no foot adds up rows that a finger has hidden', () => {
+  const view = viewOf([
+    {
+      ...{ type: 'table', id: 't', total: ['cost'] },
+      columns: [
+        { key: 'name', title: 'Name' },
+        { key: 'cost', title: 'Cost', kind: 'money', unit: 'EUR' },
+      ],
+      rows: [{ cells: { name: 'a', cost: 30 } }, { cells: { name: 'b', cost: 60 } }],
+    },
+  ]);
+  const foot = (from: View, state = {}): unknown => {
+    const [t] = derive(from, state).view.blocks;
+    return t?.type === 'table' ? t.foot?.map((f) => f.result) : 'no table';
+  };
+  const { view: sent } = derive(view);
+  assert.deepEqual(foot(sent), [90]);
+  assert.equal(foot(sent, { 't:where': { field: 'cost', atMost: 40 } }), undefined);
+  assert.deepEqual(foot(sent, { 't:sort': '-cost' }), [90]);
+});
+
+test('view.derive: the last dot goes with its event, and one that the bot set stays', () => {
+  const month = { type: 'calendar', kind: 'month', from: '2027-03-01', to: '2027-03-31' };
+  const later = { title: 'Visit', at: '2027-04-01T10:00' };
+  const { view } = derive(
+    viewOf([
+      { ...month, id: 'rows', rows: 'visits', marks: ['2027-03-17'] },
+      { ...month, id: 'events', events: [later], marks: ['2027-03-17'] },
+      { ...month, id: 'own', marks: ['2027-03-17'] },
+      { type: 'list', id: 'visits', rows: [later] },
+    ]),
+  );
+  assert.deepEqual(
+    view.blocks.map((b) => (b.type === 'calendar' ? b.marks : undefined)),
+    [undefined, undefined, ['2027-03-17'], undefined],
+  );
 });

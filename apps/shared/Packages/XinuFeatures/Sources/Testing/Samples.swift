@@ -206,6 +206,44 @@
           earlier: earlier))
     }
 
+    /// Code took the reader for a customer, and the address may be that of somebody known.
+    public static var askingDraft: CardRecord.Body {
+      guard case .draft(var body) = draft(flags: [.samePerson]) else { return draft() }
+      body.voiceReason = "as you write to customers"
+      body.audience = DraftAudience(
+        handle: "mara@pension-alder.example", entity: "ent_1", name: "Mara Lind",
+        taken: "customer",
+        choices: ["customer", "partner", "colleague", "friend", "cold_outreach"])
+      body.samePerson = SamePerson(
+        handle: "mara@pension-alder.example", entity: "ent_2", name: "Mara Lind",
+        known: "mara@lind.example")
+      return .draft(body)
+    }
+
+    /// What the daemon answers before a purge.
+    public static let purge = """
+      {"items": [
+        {"ref": "drf_1", "kind": "draft", "at": 1773300000000, "title": "Draft to Kim Aster",
+         "preview": "Hi Kim, the spare key of the bakery hangs behind the blue door."},
+        {"ref": "msg_2", "kind": "message", "at": 1773300000000, "title": "What a bot said",
+         "preview": "The draft for Kim is ready.", "goesWith": true}],
+       "places": [
+        {"ref": "msg_1", "kind": "message", "place": "messages", "at": 1773299000000,
+         "title": "Your message",
+         "preview": "Tell Kim that the spare key of the bakery hangs behind the blue door."},
+        {"ref": "home:b", "kind": "file", "place": "home/", "at": 0, "title": "A line in shop.md",
+         "preview": "The spare key of the bakery hangs behind the blue door."}],
+       "mayHold": [
+        {"ref": "home:a:1", "kind": "file", "place": "home/", "at": 0,
+         "title": "A line in week.md", "preview": "Ask Tom about the spare key."},
+        {"ref": "home:a:2", "kind": "file", "place": "home/", "at": 0,
+         "title": "A line in week.md", "preview": "Behind the blue door: the spare key."}],
+       "clearOnly": ["profiles/", "backup/"],
+       "notSearched": ["binary_files", "linked_files", "short_values", "sent_copies",
+                       "sent_folder", "provider_logs"],
+       "notOpened": ["workspaces/oven/plan.txt"]}
+      """
+
     public func action(
       tool: String = "draft_message", operation: String = "send", target: JSONObject? = nil,
       payload: String = draftText, bot: Slug = "poppy"
@@ -230,6 +268,43 @@
         notAfter: at(minutes: 60 * 24 * 90), epoch: epoch, deviceId: "",
         nonce: String(repeating: "A", count: 22))
     }
+
+    /// What a restore of last night's backup left for the owner.
+    public func restored(_ id: Int = 2, seen: Bool = false, paused: Bool = true) -> RestoreView {
+      let subject = Subject.contact(
+        ContactSubject(account: "sam@example.org", handle: "mara@example.org"))
+      let limit = { (key: String, micro: Int64) in
+        WaitingSetting(
+          id: "itm_\(key)", kind: "limit", key: key,
+          value: .object(["ceilingMicro": .integer(micro)]))
+      }
+      return RestoreView(
+        id: id, kind: .restore, setAt: at(minutes: -60 * 9), restoredAt: at(minutes: -4),
+        auditN: Self.auditBefore - 7, seen: seen, paused: paused,
+        unconfirmed: 1, lost: 2,
+        signIn: [
+          WaitingSignIn(
+            id: "acc_01JZ0000000000000000000001", kind: "mail", name: "Post at example.org",
+            line: "It needs a new sign-in"),
+          WaitingSignIn(
+            id: "acc_01JZ0000000000000000000002", kind: "calendar", name: "Family calendar",
+            line: "It needs a new sign-in"),
+        ],
+        grants: [grant(action(), subject)],
+        automations: [
+          WaitingAutomation(bot: "ledger", slug: "monthly-report", alsoStopped: true),
+          WaitingAutomation(bot: "poppy", slug: "morning-news", alsoStopped: false),
+        ],
+        settings: [
+          limit("day", 5_000_000), limit("month", 60_000_000),
+          WaitingSetting(
+            id: "itm_tools", kind: "bot_permission", key: "poppy.tools.allow", value: .array([])),
+          WaitingSetting(
+            id: "itm_mode", kind: "bot_permission", key: "poppy.mode", value: .string("full")),
+        ])
+    }
+    /// The last entry of the log that the device of the demo had seen before that restore.
+    public static let auditBefore = 221
 
     private static func evening(_ time: String) -> JSONValue {
       .object([
@@ -257,6 +332,7 @@
         choices: [.once, .task, .always, .never, .deny],
         grant: grant(
           content, .account(AccountSubject(account: "me@example.com"))),
+        selection: everyday(content, .account(AccountSubject(account: "me@example.com")), covers),
         covers: covers, expiresIn: minutes)
     }
 
@@ -272,7 +348,8 @@
 
     public func approval(
       _ id: ActionId, _ content: ActionContent, payload: String, rule: String, floor: Bool,
-      choices: [ApprovalDecision], grant: GrantBody? = nil, covers: [GrantSwitch] = [],
+      choices: [ApprovalDecision], grant: GrantBody? = nil, selection: MandateOffer? = nil,
+      covers: [GrantSwitch] = [],
       taint: String? = nil, disclosure: String? = nil, earlier: [EarlierCopy] = [],
       expiresIn minutes: Double
     ) -> CardRecord.Body {
@@ -284,7 +361,8 @@
           machine: content.machine, payload: payload,
           digestInput: (try? canonicalJson(content)) ?? "", expiresAt: at(minutes: minutes),
           epoch: epoch, policyVersion: 3, rule: rule, floor: floor, taintSource: taint,
-          disclosure: disclosure, earlier: earlier, choices: choices, grant: grant, covers: covers))
+          disclosure: disclosure, earlier: earlier, choices: choices, grant: grant,
+          covers: covers, selection: selection))
     }
 
     public func challenge(_ reason: String = "The site wants to know that you are a person")
@@ -310,6 +388,31 @@
     public static let change = PolicyNow.Change(
       pendingId: "prp_1", diff: ruleDiff, diffDigest: sha256Hex(ruleDiff), policyVersion: 3,
       words: ruleWords)
+    /// What the page of full access shows besides.
+    public static let folders = [
+      Rules.Folder(
+        folderId: "fld_1", space: "personal", label: "Taxes", path: "/Users/me/Documents/Taxes",
+        access: "read"),
+      Rules.Folder(
+        folderId: "fld_2", space: "work", label: "Plans", path: "/Users/me/Work/Plans",
+        access: "write"),
+    ]
+    public var grants: [Rules.Grant] {
+      var calendar = grant(
+        action(tool: "calendar", operation: "create"),
+        .account(AccountSubject(account: "me@example.com")))
+      calendar.mandateId = "man_01JZ0000000000000000000009"
+      var ended = grant(
+        action(tool: "files_write", operation: "write"), .folder(FolderSubject(folderId: "fld_0")))
+      ended.grantId = "grt_01JZ0000000000000000000002"
+      ended.mandateId = calendar.mandateId
+      return [
+        Rules.Grant(id: calendar.grantId, counts: true, body: calendar),
+        Rules.Grant(
+          id: ended.grantId, counts: false, body: ended, folder: .init(label: "Plans", now: "fld_2")
+        ),
+      ]
+    }
     public static let ruleDiff = "+ thing_setting poppy/personal/calendar.create = \"allow\""
     public static let ruleWords = [
       "Poppy may create events in your personal calendar without asking"
@@ -397,11 +500,129 @@
           }, dueAt: at(minutes: 60 * 24 * 7)))
     }
 
+    // MARK: Without asking
+
+    /// A sheet that holds its terms: the first `staying` were signed before.
+    public func sheet(
+      _ terms: [GrantBody], staying: Int = 0, switches: [GrantSwitch] = [], number: Int = 1,
+      why: MandateOffer.Why = .new, everyday: Bool = false,
+      purpose: String = "Answer mails about bookings", by writer: MandateBody.PurposeBy = .bot,
+      source: String? = nil, untrusted: Bool? = nil, reach: MandateReach = Self.noReach,
+      changes: [MandateChange] = [], signer: GoneSigner? = nil, warnings: [String]? = nil
+    ) -> MandateOffer {
+      let id = "man_01JZ000000000000000000000\(number)"
+      let pending = "prp_01JZ000000000000000000000\(number)"
+      let base = staying == 0 ? 0 : 1
+      let all = terms.enumerated().map { index, term in
+        var grant = term
+        grant.mandateId = id
+        grant.grantId = "grt_01JZ00000000000000000\(number)\(1000 + index)"
+        let digest = index < staying ? (try? canonicalJson(grant)).map { sha256Hex($0) } : nil
+        return MandateTerm(
+          grant: grant, digest: digest, switches: digest == nil ? switches : nil,
+          usedToday: grant.perDay == nil ? nil : 2)
+      }
+      return MandateOffer(
+        pendingId: pending, why: why, baseRevision: base,
+        sheet: MandateBody(
+          expiresAt: at(minutes: 5), epoch: epoch, deviceId: "", nonce: "", pendingId: pending,
+          mandateId: id, version: 1, baseRevision: base, bot: "poppy", space: "personal",
+          everyday: everyday, purpose: purpose, purposeBy: writer, source: source,
+          grants: all.map { $0.digest ?? "" }, reach: reach,
+          balance: MandateBalance(modelDayMicro: 2_000_000, modelMonthMicro: 20_000_000),
+          report: .brief, awayDays: 3, notAfter: at(minutes: 60 * 24 * 90)),
+        terms: all, changes: changes, bounds: [], source: source, untrusted: untrusted,
+        signer: signer, warnings: warnings)
+    }
+
+    public static let noReach = MandateReach(
+      uses: [], reads: [], writes: [], tools: [], forms: [], diskMb: 0)
+
+    /// The list that "from now on" adds to. Something was on it before.
+    public func everyday(
+      _ content: ActionContent, _ subject: Subject, _ switches: [GrantSwitch]
+    ) -> MandateOffer {
+      let before = grant(
+        action(tool: "browser", operation: "act"),
+        .site(SiteSubject(origin: "https://timetable.example")))
+      return sheet(
+        [before, grant(content, subject)], staying: 1, switches: switches, number: 2,
+        why: .fromNowOn, everyday: true, purpose: "What Poppy may do without asking", by: .owner)
+    }
+
+    public var mailTerm: GrantBody {
+      var term = grant(
+        action(), .wroteFirst(WroteFirstClass(account: "me@example.com")))
+      term.covers = [.firstContact, .invitation]
+      (term.perDay, term.sameText) = (10, 5)
+      return term
+    }
+
+    public func mandate(_ offers: [MandateOffer], due minutes: Double = 60 * 24 * 7)
+      -> CardRecord.Body
+    {
+      .mandate(MandateCard(offers: offers, dueAt: at(minutes: minutes)))
+    }
+
+    /// What a bot asks for, one that goes on, and texts that try something.
+    public var mandates: [CardRecord.Body] {
+      let site = grant(
+        action(tool: "browser", operation: "act"),
+        .site(SiteSubject(origin: "https://xn--pple-43d.example")))
+      let word = String(repeating: "Donau", count: 40)
+      let bot = mandate([
+        sheet([mailTerm, site], switches: [.tainted], source: "Your message of Friday, 14 May")
+      ])
+      let renewal = mandate([
+        sheet([mailTerm], why: .renewal, by: .owner),
+        sheet([site, mailTerm], staying: 1, number: 3, why: .restore, by: .owner),
+      ])
+      let gone = mandate([
+        sheet(
+          [mailTerm], why: .signer, by: .owner,
+          signer: GoneSigner(device: "Old iPhone", removedAt: at(minutes: -60 * 24)))
+      ])
+      let ended = mandate(
+        [
+          sheet(
+            [mailTerm, site], staying: 1, why: .renewal, by: .owner,
+            changes: [
+              MandateChange(
+                field: "notAfter", from: .integer(Int64(at(minutes: -30))),
+                to: .integer(Int64(at(minutes: 60 * 24 * 90))))
+            ])
+        ], due: -30)
+      var forged = sheet([mailTerm, site], staying: 1)
+      forged.terms[0].grant.perDay = 1
+      return [
+        bot, renewal, mandate([sheet([mailTerm], purpose: Self.trickText, untrusted: true)]),
+        mandate([sheet([site], purpose: Self.lookAlike)]), mandate([sheet([site], purpose: word)]),
+        mandate([forged]), mandate([]), gone, ended,
+      ]
+    }
+
     public static func notice(
       _ text: String = "The backup of last night did not finish. Your Mac tries again tonight.",
-      code: String = "backup_failed", _ actions: [NoticeAction] = [.ack, .open]
+      code: String = "backup_failed", _ actions: [NoticeAction] = [.ack, .open],
+      opens: NoticePlace? = nil
     ) -> CardRecord.Body {
-      .notice(NoticeCard(code: code, text: text, actions: actions))
+      .notice(NoticeCard(code: code, text: text, actions: actions, opens: opens))
+    }
+
+    /// A bot offers to connect a service that the owner has named.
+    public static func connectOffer(_ values: JSONObject) -> CardRecord.Body {
+      notice(
+        "Google can be connected to Work.", code: "connect_offer", [.open],
+        opens: NoticePlace(place: .connectionSheet, values: values))
+    }
+
+    public static func reminder(
+      _ text: String, late: Bool? = nil, every: String? = nil, source: String? = nil
+    ) -> CardRecord.Body {
+      .reminder(
+        ReminderCard(
+          bot: "poppy", slug: "remind-1", firingId: "poppy/remind-1:t:1", text: text,
+          dueAt: 1_800_000_000_000, late: late, every: every, source: source))
     }
 
     // MARK: Fixtures
@@ -473,6 +694,13 @@
           .progress(ProgressCard(title: "", steps: [])),
           .progress(ProgressCard(title: trick, steps: [ProgressStep(label: trick, state: .doing)])),
         ]
+      case .reminder:
+        return [
+          Self.reminder("Call the dentist"),
+          Self.reminder(long, late: true, every: "every weekday"),
+          Self.reminder("", source: ""), Self.reminder(trick, source: trick),
+          Self.reminder(Self.lookAlike, source: word), Self.reminder(word),
+        ]
       case .table:
         return [
           Self.table,
@@ -516,6 +744,7 @@
           Self.proposal(oneLine: "You prefer an aisle seat"), Self.proposal("+ " + trick),
         ]
       case .grantRenewal: return [renewal(), renewal(1), renewal(20), renewal(0)]
+      case .mandate: return mandates
       case .house:
         let strange = HouseCardPart(
           id: Self.housePart(1), name: trick, kind: HouseKind(rawValue: "hologram"), icon: word,

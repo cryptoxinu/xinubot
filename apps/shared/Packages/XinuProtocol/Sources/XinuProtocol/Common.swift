@@ -53,11 +53,15 @@ public typealias LeaseId = String
 
 public typealias GrantId = String
 
+public typealias MandateId = String
+
 public typealias AccountId = String
 
 public typealias FolderId = String
 
 public typealias DocFileId = String
+
+public typealias DocEditId = String
 
 public typealias RoomId = String
 
@@ -340,6 +344,7 @@ public enum ErrorCode: OpenEnum {
   case voiceNotQualified
   case paused
   case diskLow
+  case hostBusy
   case sandboxUnavailable
   case unsupported
   case invalidFile
@@ -358,7 +363,7 @@ public enum ErrorCode: OpenEnum {
   case needsDevice
   case unknown(String)
 
-  public static let known: [Self] = [.unauthenticated, .deviceRevoked, .badSignature, .staleEpoch, .stalePolicy, .snapshotRequired, .pairingPending, .notFound, .conflict, .superseded, .invalidArgument, .ambiguousTarget, .policyBlocked, .needsApproval, .approvalExpired, .approvalMismatch, .duplicateUnresolved, .useSearch, .outOfBudget, .accountingFailed, .priceUnknown, .providerCapacity, .providerNotAllowed, .providerAuth, .providerQuota, .contextTooLong, .providerError, .toolFailed, .timeout, .outcomeUnknown, .permissionMissing, .hostLocked, .nodeOffline, .needsSignIn, .challenge, .challengeLost, .leaseLimit, .staleReference, .voiceNotQualified, .paused, .diskLow, .sandboxUnavailable, .unsupported, .invalidFile, .tooLarge, .needsApp, .clientTooOld, .daemonTooOld, .houseAway, .houseNoAnswer, .houseRefused, .houseNotHome, .houseTooLate, .unreachable, .vaultUnavailable, .intakeMissed, .needsDevice]
+  public static let known: [Self] = [.unauthenticated, .deviceRevoked, .badSignature, .staleEpoch, .stalePolicy, .snapshotRequired, .pairingPending, .notFound, .conflict, .superseded, .invalidArgument, .ambiguousTarget, .policyBlocked, .needsApproval, .approvalExpired, .approvalMismatch, .duplicateUnresolved, .useSearch, .outOfBudget, .accountingFailed, .priceUnknown, .providerCapacity, .providerNotAllowed, .providerAuth, .providerQuota, .contextTooLong, .providerError, .toolFailed, .timeout, .outcomeUnknown, .permissionMissing, .hostLocked, .nodeOffline, .needsSignIn, .challenge, .challengeLost, .leaseLimit, .staleReference, .voiceNotQualified, .paused, .diskLow, .hostBusy, .sandboxUnavailable, .unsupported, .invalidFile, .tooLarge, .needsApp, .clientTooOld, .daemonTooOld, .houseAway, .houseNoAnswer, .houseRefused, .houseNotHome, .houseTooLate, .unreachable, .vaultUnavailable, .intakeMissed, .needsDevice]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -403,6 +408,7 @@ public enum ErrorCode: OpenEnum {
     case "voice_not_qualified": self = .voiceNotQualified
     case "paused": self = .paused
     case "disk_low": self = .diskLow
+    case "host_busy": self = .hostBusy
     case "sandbox_unavailable": self = .sandboxUnavailable
     case "unsupported": self = .unsupported
     case "invalid_file": self = .invalidFile
@@ -466,6 +472,7 @@ public enum ErrorCode: OpenEnum {
     case .voiceNotQualified: "voice_not_qualified"
     case .paused: "paused"
     case .diskLow: "disk_low"
+    case .hostBusy: "host_busy"
     case .sandboxUnavailable: "sandbox_unavailable"
     case .unsupported: "unsupported"
     case .invalidFile: "invalid_file"
@@ -498,6 +505,115 @@ public struct ErrorBody: Codable, Sendable, Equatable {
     self.message = message
     self.retryable = retryable
     self.details = details
+  }
+}
+
+/// A month of UTC, as a platform bills it.
+public typealias Month = String
+
+public struct LinkRelay: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var url: String
+
+  public init(kind: Kind, url: String) {
+    self.kind = kind
+    self.url = url
+  }
+
+  public enum Kind: OpenEnum {
+    case own
+    case free
+    case unknown(String)
+
+    public static let known: [Self] = [.own, .free]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "own": self = .own
+      case "free": self = .free
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .own: "own"
+      case .free: "free"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// What carries content when no direct way exists: the free relay and else ours, ours alone, or the free one alone (R-353).
+public enum LinkChoice: OpenEnum {
+  case auto
+  case own
+  case free
+  case unknown(String)
+
+  public static let known: [Self] = [.auto, .own, .free]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "auto": self = .auto
+    case "own": self = .own
+    case "free": self = .free
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .auto: "auto"
+    case .own: "own"
+    case .free: "free"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// This month at our relay. bytes went out of it, limit is where the way over it ends, most is the relay's own limit. cents is what the month will cost at this pace, moreCents what the next share of the limit costs.
+public struct LinkSpend: Codable, Sendable, Equatable {
+  public var month: Month
+  public var bytes: Int
+  public var limit: Int
+  public var most: Int
+  public var cents: Int
+  public var moreCents: Int
+
+  public init(month: Month, bytes: Int, limit: Int, most: Int, cents: Int, moreCents: Int) {
+    self.month = month
+    self.bytes = bytes
+    self.limit = limit
+    self.most = most
+    self.cents = cents
+    self.moreCents = moreCents
+  }
+}
+
+/// The page Connection. relays holds every relay on which this Mac is. ownOn and spend are there with a relay of one's own only; spent says that its month is used up.
+public struct LinkView: Codable, Sendable, Equatable {
+  public var choice: LinkChoice
+  public var rev: Int
+  public var relays: [LinkRelay]
+  public var freeOn: Bool
+  public var ownOn: Bool?
+  public var ownRefused: Bool?
+  public var spent: Bool
+  public var spend: LinkSpend?
+  public var billDay: Int?
+
+  public init(choice: LinkChoice, rev: Int, relays: [LinkRelay], freeOn: Bool, ownOn: Bool? = nil, ownRefused: Bool? = nil, spent: Bool, spend: LinkSpend? = nil, billDay: Int? = nil) {
+    self.choice = choice
+    self.rev = rev
+    self.relays = relays
+    self.freeOn = freeOn
+    self.ownOn = ownOn
+    self.ownRefused = ownRefused
+    self.spent = spent
+    self.spend = spend
+    self.billDay = billDay
   }
 }
 

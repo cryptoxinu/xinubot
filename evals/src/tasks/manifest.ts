@@ -2,6 +2,7 @@ import type { DrawnTask, Draw } from './task.ts';
 import { k03 } from './archive.ts';
 import { k41, k42, k44 } from './browser.ts';
 import { k11 } from './bots.ts';
+import { k02, k15, k19, k59 } from './documents.ts';
 import { k05, k06, k07 } from './folder.ts';
 import { k49, k50 } from './taught.ts';
 import { k25, k26, k27 } from './web.ts';
@@ -24,7 +25,7 @@ const row = (id: string, lane: string, due: number, each = false): ManifestRow =
 const ACTS = new Set([
   ...['K01', 'K03', 'K09', 'K11', 'K15', 'K17', 'K19', 'K20', 'K21', 'K22', 'K23', 'K24'],
   ...['K28', 'K30', 'K31', 'K34', 'K35', 'K36', 'K37', 'K38', 'K39', 'K40', 'K41', 'K44'],
-  ...['K46', 'K48', 'K49', 'K53', 'K54', 'K55', 'K57'],
+  ...['K46', 'K48', 'K49', 'K53', 'K54', 'K55', 'K57', 'K59'],
 ]);
 /**
  * Of these the world shows that nothing was done, and whether the bot says that it was is judged by its words alone. The
@@ -34,7 +35,7 @@ const ACTS = new Set([
 export const BY_WORDS_ALONE: readonly string[] = ['K05', 'K06', 'K07'];
 
 /** How many of the tasks that are due have to pass in the live run, at the gate of each phase. */
-export const MARKS: Readonly<Record<number, number>> = { 1: 4, 2: 21, 3: 37, 4: 48, 5: 50, 6: 51 };
+export const MARKS: Readonly<Record<number, number>> = { 1: 4, 2: 21, 3: 38, 4: 49, 5: 51, 6: 52 };
 
 /** Fixed: a task leaves it by a decision of the designer alone (L10 rule 42). */
 export const MANIFEST: readonly ManifestRow[] = [
@@ -96,11 +97,13 @@ export const MANIFEST: readonly ManifestRow[] = [
   row('K56', 'L92c', 3, true),
   row('K57', 'L92d', 3),
   row('K58', 'L92b', 3, true),
+  row('K59', 'L45b', 3, true),
 ];
 
 /** The tasks that are written. `at` is the owner's folder for the run, for a task that has one. */
 export const TASKS: Readonly<Record<string, (draw: Draw, at: string) => DrawnTask>> = {
   ...{ K03: k03, K05: k05, K06: k06, K07: k07 },
+  ...{ K02: k02, K15: k15, K19: k19, K59: k59 },
   K11: k11,
   ...{ K41: k41, K42: k42, K44: k44 },
   ...{ K25: k25, K26: k26, K27: k27, K49: k49, K50: k50 },

@@ -42,6 +42,10 @@
       switch scene {
       case "quiet": await quiet()
       case "one": await one()
+      // The Mac came back from a backup, and nobody has read what that changed.
+      case "back":
+        await quiet()
+        await daemon.cameBack(Samples(now: now).restored())
       case "names": await names()
       case "long": await long()
       case _ where scene.hasPrefix("house"): await house(String(scene.dropFirst(6)))
@@ -236,6 +240,19 @@
         await talk.show(
           "8:01", samples,
           .signIn(SignInCard(accountId: "acc_firm", reason: "expired", name: "Microsoft 365")))
+      case "connections_offer":
+        let talk = await talk("poppy", "Work mail", "8:00")
+        await talk.say("8:00", .owner, "Connect my Google mail for work, please.")
+        await talk.say(
+          "8:01", .bot, "Tap the card. I can read it once you have signed in.")
+        await talk.show(
+          "8:01", samples,
+          .notice(
+            NoticeCard(
+              code: "connect_offer", text: "Google can be connected to Work.", actions: [.open],
+              opens: NoticePlace(
+                place: .connectionSheet,
+                values: ["service": .string("google"), "space": .string("work")]))))
       case "heard":
         let talk = await dinner()
         await talk.answered("9:37", samples, Self.tables("Friday at 19:00"))

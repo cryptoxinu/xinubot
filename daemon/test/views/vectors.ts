@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import type { Json, JsonObject, LocalOp, View } from '@xinu/proto';
-import { cardBlocks, cutRows, standing } from '../../src/views/cut.ts';
+import { cardBlocks, cutRows, sayUnshown, standing } from '../../src/views/cut.ts';
 import { derive, sayLack, sayMissing, sayValue } from '../../src/views/derive.ts';
 import {
   answered,
@@ -18,7 +18,7 @@ import {
 } from '../../src/views/local.ts';
 import { amountOf, clockOf, momentOf, sayAmount, saySpan } from '../../src/views/numbers.ts';
 import { placesIn } from '../../src/views/order.ts';
-import type { State } from '../../src/views/rows.ts';
+import { type State, stateOf } from '../../src/views/rows.ts';
 import { TWELVE_TIMES, allBefore, bareView, fixture, fixtures, pathOf, viewOf } from './support.ts';
 
 /**
@@ -502,6 +502,40 @@ const BESIDE_TOTALS = viewOf([
   },
 ]);
 
+/** Filters that leave out what they cannot judge: an empty cell, a word, a day, and a row that something else keeps out. */
+const UNSHOWN = viewOf([
+  {
+    ...{ type: 'table', id: 'table', where: { field: 'total', atMost: 60 }, total: ['price'] },
+    columns: OFFER,
+    rows: [
+      { cells: { name: 'a', price: 10, tax: 2 } },
+      { cells: { name: 'b', price: 40, fees: 5, tax: 1 } },
+      { cells: { name: 'c', price: 90, fees: 5, tax: 1 } },
+      { cells: { name: 'd', price: 20, fees: 9 } },
+      { isTotal: true, cells: { name: 'Total', price: 160 } },
+    ],
+  },
+  {
+    ...{ type: 'table', id: 'word', where: { field: 'total', atMost: 60 } },
+    columns: OFFER,
+    rows: [
+      { cells: { name: 'a', price: 30, fees: 'included', tax: 0 } },
+      { cells: { name: 'b', price: 40, fees: 'on request', tax: 1 } },
+    ],
+  },
+  {
+    ...{ type: 'list', id: 'days', where: { field: 'at', atLeast: '2027-03-10' } },
+    rows: [
+      { title: 'a', at: '2027-03-11', end: 3 },
+      { title: 'b', end: 4 },
+      { title: 'c', at: 'soon' },
+      { title: 'd', at: '2027-03-01' },
+    ],
+  },
+  { type: 'list', id: 'one', where: { field: 'end', atMost: 5, set: true }, rows: [{ title: 'a' }] },
+  { type: 'list', id: 'left', where: { field: 'end', atMost: 5 }, rows: [{ title: 'a' }] },
+]);
+
 const DERIVED: { name: string; view: View; state?: State; today?: string }[] = [
   { name: 'two values', view: TWO, today: '2027-03-11' },
   { name: 'two values on another day', view: TWO, state: { extra: 400, when: '' }, today: '2027-03-24' },
@@ -840,6 +874,16 @@ const DERIVED: { name: string; view: View; state?: State; today?: string }[] = [
   { name: 'rows that a filter cannot judge', view: OPEN },
   { name: 'what a table shows of sums that are not whole', view: SHOWN },
   { name: 'left and per beside total rows', view: BESIDE_TOTALS },
+  { name: 'rows that a table leaves out unjudged', view: UNSHOWN },
+  {
+    name: 'rows that a table and a finger leave out unjudged',
+    view: UNSHOWN,
+    state: {
+      'table:where': { field: 'fees', atMost: 3 },
+      'days:where': { field: 'end', atMost: 5 },
+      'word:where': { field: 'name', is: 'a' },
+    },
+  },
   {
     name: 'filters',
     view: viewOf([
@@ -944,6 +988,8 @@ const TAPS: { name: string; view: string; state: State; op: LocalOp; seed?: numb
   { name: 'a tab', view: '04', state: {}, op: { op: 'show', block: 'parts', to: 'costs' } },
   { name: 'a day', view: '02', state: {}, op: { op: 'show', block: 'day', to: '2027-03-12' } },
   { name: 'set past the end', view: '03', state: {}, op: { op: 'set', block: 'bad', to: 12.4 } },
+  { name: 'set a choice', view: '03', state: {}, op: { op: 'set', block: 'before', to: 'wine' } },
+  { name: 'set a choice to nothing', view: '03', state: {}, op: { op: 'set', block: 'before', to: '' } },
   { name: 'set between two steps', view: '03', state: {}, op: { op: 'set', block: 'bad', to: 3.5 } },
   {
     name: 'reset a form',
@@ -1011,6 +1057,8 @@ const STANDING: State[] = [
   {},
   { 'bill:sort': '-end' },
   { 'bill:where': { field: 'end', atLeast: 100 } },
+  { 'bill:where': { field: 'end', atMost: 1 } },
+  { 'bill:where': { field: 'fees', atMost: 5, not: 5 } },
   { 'bill:order': ['all', 'r4', 'r0'] },
 ];
 
@@ -1035,6 +1083,96 @@ function quizSteps(): Json {
   return steps;
 }
 
+/** A week with one visit in it, or none: its days are seven either way, also where they divide something. */
+const weekOf = (...events: object[]): View => {
+  const days = { rule: 'days', of: { block: 'week' } };
+  const visits = { ...days, where: { field: 'title', is: 'Visit' } };
+  const per = (id: string, b: object): object => ({
+    type: 'stat',
+    id,
+    value: { rule: 'per', a: '700 EUR', b },
+  });
+  return viewOf([
+    ...[
+      { type: 'stat', id: 'days', value: days },
+      { type: 'stat', id: 'visits', value: visits },
+    ],
+    ...[per('day', days), per('night', { ...days, rule: 'nights' }), per('visit', visits)],
+    { type: 'calendar', id: 'week', kind: 'week', from: '2027-03-01', to: '2027-03-07', events },
+  ]);
+};
+/** Offers in two currencies, of which a choice shows one: each figure is in that of the rows that stand. */
+const REGIONS = viewOf([
+  ...[
+    { type: 'stat', id: 'sum', value: { rule: 'sum', of: { block: 'offers' } } },
+    { type: 'stat', id: 'called', value: { rule: 'sum', of: { block: 'offers' }, unit: 'EUR so far' } },
+    { type: 'stat', id: 'least', value: { rule: 'min', of: { block: 'offers', field: 'end' } } },
+    { type: 'stat', id: 'left', value: { rule: 'left', a: { rule: 'sum', of: { block: 'offers' } }, b: 5 } },
+    {
+      ...{ type: 'stat', id: 'night' },
+      value: { rule: 'per', a: { rule: 'sum', of: { block: 'offers' } }, b: '5 nights' },
+    },
+  ],
+  {
+    type: 'choice',
+    id: 'region',
+    kind: 'segments',
+    options: [{ title: 'Europe' }, { title: 'US' }],
+    value: ['Europe'],
+  },
+  {
+    ...{ type: 'list', id: 'offers', unit: 'EUR', where: { field: 'region', control: 'region' } },
+    rows: [
+      { title: 'a', end: 10, cells: { region: 'Europe' } },
+      { title: 'b', end: '25 USD', cells: { region: 'US' } },
+    ],
+  },
+]);
+const inRegion = (view: View, region: string): View => derive(view, { region: [region] }).view;
+const COSTS = viewOf([
+  {
+    ...{ type: 'table', id: 't', total: ['cost'] },
+    columns: [
+      { key: 'name', title: 'Name' },
+      { key: 'cost', title: 'Cost', kind: 'money', unit: 'EUR' },
+    ],
+    rows: [{ cells: { name: 'a', cost: 30 } }, { cells: { name: 'b', cost: 60 } }],
+  },
+]);
+/** Months that were drawn while a visit was in March, and one whose dot no row has drawn. */
+const MOVED = viewOf([
+  ...[{ rows: 'visits' }, { events: [{ at: '2027-04-01T10:00', title: 'Visit' }] }, {}].map((own, i) => ({
+    ...{ type: 'calendar', id: `m${i}`, kind: 'month', from: '2027-03-01', to: '2027-03-31' },
+    ...{ marks: ['2027-03-17'], ...own },
+  })),
+  { type: 'list', id: 'visits', rows: [{ title: 'Visit', at: '2027-04-01T10:00' }] },
+]);
+/** What a finger or a change leaves of figures that were worked out before. */
+const SINCE: typeof DERIVED = [
+  {
+    name: 'the days of a week divide what a week costs',
+    view: weekOf({ at: '2027-03-02T09:00', title: 'Visit' }),
+  },
+  { name: 'the days of a week without an event', view: weekOf() },
+  { name: 'offers of the one region', view: REGIONS },
+  {
+    name: 'offers of the other region, from a view worked out for the one',
+    view: inRegion(REGIONS, 'Europe'),
+    state: { region: ['US'] },
+  },
+  {
+    name: 'offers of the one region again',
+    view: inRegion(inRegion(REGIONS, 'Europe'), 'US'),
+    state: { region: ['Europe'] },
+  },
+  {
+    name: 'no foot under the rows that a finger chose',
+    view: derive(COSTS).view,
+    state: { 't:where': { field: 'cost', atMost: 40 } },
+  },
+  { name: 'a visit that has gone to another month', view: MOVED },
+];
+
 export function buildVectors(): JsonObject {
   const scale = fixture('08').view.blocks.find((b) => b.id === 'w_price');
   if (scale?.type !== 'slider') throw new Error('no slider');
@@ -1056,7 +1194,7 @@ export function buildVectors(): JsonObject {
       asOf: 1_800_000_000_000,
       is: sayAge(1_800_000_000_000 + ms, 1_800_000_000_000),
     })),
-    derived: DERIVED.map(({ name, view, state = {}, today }) => {
+    derived: [...DERIVED, ...SINCE].map(({ name, view, state = {}, today }) => {
       const out = derive(view, state, today);
       const stats = out.view.blocks.filter((b) => b.type === 'stat');
       const said = stats.map((b) => [b.id, sayValue(b.value, b.unit)]);
@@ -1085,6 +1223,12 @@ export function buildVectors(): JsonObject {
         said: Object.fromEntries(said) as JsonObject,
         missing: Object.fromEntries(missing) as JsonObject,
         lacks: Object.fromEntries(lacks) as JsonObject,
+        unshown: Object.fromEntries(
+          out.view.blocks.flatMap((b) => {
+            const said = sayUnshown(out.view, b, { ...stateOf(out.view), ...state });
+            return said === '' ? [] : [[b.id, said]];
+          }),
+        ),
       };
     }),
     sorts: SORTS.map(({ rows: list, by }) => ({ rows: list, by, is: sorted(list, by) })),
@@ -1147,7 +1291,8 @@ export function buildVectors(): JsonObject {
         const [block] = view.blocks;
         if (block === undefined) throw new Error('no block');
         const rowIndexes = standing(view, block, state).map((r) => r.index);
-        return { state, rows: rowIndexes, groups: json(cutRows(view, block, { state })) };
+        const unshown = sayUnshown(view, block, { ...stateOf(view), ...state });
+        return { state, rows: rowIndexes, groups: json(cutRows(view, block, { state })), unshown };
       }),
     })),
     cards: CARDS.map(({ view: start, state = {}, now }) => {

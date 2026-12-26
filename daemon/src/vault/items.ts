@@ -97,6 +97,7 @@ function candidates(r: Reader, space: string, kinds: readonly Kind[]): Candidate
          (SELECT max(version) FROM vault_versions WHERE item_id = i.id) AS newest
        FROM vault_items i JOIN vault_versions v ON v.item_id = i.id AND v.version = i.version
        WHERE i.space = ? AND i.state <> 'removed' AND i.kind IN (SELECT value FROM json_each(?))
+         AND json_extract(v.envelope, '$.held') IS NULL
        ORDER BY i.updated_at DESC, i.id DESC`,
     )
     .all([space, JSON.stringify(kinds)])
@@ -173,9 +174,18 @@ export function knownFor(
   r: Reader,
   space: string,
   outlines: readonly Outline[],
+  /** Messages and cards that name an item once: what they gave already is not compared. */
+  apart: readonly string[] = [],
 ): { known: VaultKnown[][]; stamp: string; outlines: Outline[] } {
   if (outlines.length === 0) return { known: [], stamp: '', outlines: [] };
-  const there = candidates(r, space, [...new Set(outlines.map((o) => o.kind))]);
+  const all = candidates(r, space, [...new Set(outlines.map((o) => o.kind))]);
+  const given = new Set(
+    r
+      .prepare('SELECT item_id FROM vault_takes WHERE source IN (SELECT value FROM json_each(?))')
+      .all([JSON.stringify(apart)])
+      .map((x) => String(x['item_id'])),
+  );
+  const there = all.filter((c) => !given.has(c.id));
   const claimed = new Set<string>();
   const claim = (o: Outline): Candidate | undefined => {
     const asked = o.theirSite === undefined ? o : { ...o, site: o.theirSite, isSiteSaid: true };
@@ -189,7 +199,7 @@ export function knownFor(
   // What the owner gives comes first, wherever it stands.
   const own = outlines.map((o) => (o.isTheirs === true ? undefined : claim(o)));
   const named = outlines.map((o, i) => (o.isTheirs === true ? claim(o) : own[i]));
-  const sites = [...there, ...outlines.filter((o) => o.isTheirs !== true)].map((c) => c.site);
+  const sites = [...all, ...outlines.filter((o) => o.isTheirs !== true)].map((c) => c.site);
   const known = outlines.map((o, i) => {
     const first = named[i];
     const isExact = first !== undefined && o.corrects !== undefined;
@@ -215,12 +225,12 @@ export function knownFor(
     const isApart = o.isTheirs === true && named[i] === undefined;
     return isApart && (isSiteSaid !== true || sites.some((x) => same(x, site))) ? rest : o;
   });
-  return { known, stamp: stamp(there), outlines: kept };
+  return { known, stamp: stamp(all), outlines: kept };
 }
 
 /** The item changed between the seal and the commit, so what was sealed belongs to no version any more. */
 export const MOVED = 'vault_moved';
-const moved = (): never => {
+export const moved = (): never => {
   throw new XinuError('conflict', 'The vault changed at the same moment. Try again.', { reason: MOVED });
 };
 export const isMoved = (e: unknown): boolean =>
@@ -253,9 +263,12 @@ function learnt(r: Reader, s: SealedItem): { title: string; hint: VaultHint; pla
   const title = isLearnt && isGeneric(s.kind, String(old['title'])) ? fresh : String(old['title']);
   const places = isLearnt && String(old['places']) === '[]' ? site : String(old['places']);
   const isValue = s.how === 'version' || s.how === 'pending';
+  // A new value has its own doubt or none.
+  const hint = parsed<VaultHint>(old['hint']);
+  if (isValue) delete hint.doubtful;
   return {
     ...{ title, places },
-    hint: { ...parsed<VaultHint>(old['hint']), ...(isValue ? s.hint : {}) },
+    hint: { ...hint, ...(isValue ? s.hint : {}) },
     plain: { ...parsed<object>(old['plain']), ...(isValue ? s.plain : {}) },
   };
 }
@@ -374,6 +387,39 @@ export function noteTakes(
   }
 }
 
+/** Which providers had been sent a value before it was found, and when each first was (R-312, step 5). */
+export interface SeenBy {
+  provider: string;
+  at: number;
+}
+/** Those that a run of these threads has asked since a time. */
+export function askedSince(r: Reader, threads: readonly string[], since: number): SeenBy[] {
+  return r
+    .prepare(
+      `SELECT x.provider, min(x.created_at) AS at FROM reservations x JOIN runs r ON r.id = x.run_id
+       WHERE r.thread_id IN (SELECT value FROM json_each(?)) AND x.created_at >= ? AND x.provider IS NOT NULL
+       GROUP BY x.provider ORDER BY at`,
+    )
+    .all([JSON.stringify(threads), since])
+    .map((x) => ({ provider: String(x['provider']), at: Number(x['at']) }));
+}
+/** Notes it at the item, whose page says it once. A value that was there already keeps what is known of it. */
+export function noteSeen(t: Tx, items: readonly SealedItem[], seen: readonly SeenBy[]): void {
+  if (seen.length === 0) return;
+  for (const s of items) {
+    const known = parsed<SeenBy[]>(row(t, s.item)?.['seen_by'] ?? '[]');
+    t.prepare('UPDATE vault_items SET seen_by = ?, origin = iif(?, ?, origin) WHERE id = ?').run([
+      ...[JSON.stringify(joined(known, seen)), s.how === 'new' ? 1 : 0, 'caught', s.item],
+    ]);
+  }
+}
+/** Each provider once, with the first time. */
+function joined(...lists: readonly (readonly SeenBy[])[]): SeenBy[] {
+  const first = new Map<string, number>();
+  for (const { provider, at } of lists.flat()) first.set(provider, Math.min(at, first.get(provider) ?? at));
+  return [...first].map(([provider, at]) => ({ provider, at })).sort((a, b) => a.at - b.at);
+}
+
 const nothingThere = (): XinuError =>
   new XinuError('not_found', 'There is nothing left to undo here. It was undone or removed before.');
 /** Until L81 lets a device open an item, the words can only be typed again: in the chat, or in the file they stood in. */
@@ -393,11 +439,13 @@ export interface Take {
   /** It was taken out of a file, and not out of a message or an answer. */
   isInFile: boolean;
   envelope: VaultEnvelope;
+  /** With words that were only held back: the Mac opens them at any time. */
+  hostWrap?: VaultWrap;
 }
 export function readTake(r: Reader, item: string, source: Source, now: number): Take {
   const take = r
     .prepare(
-      `SELECT t.*, v.envelope,
+      `SELECT t.*, v.envelope, v.host_wrap,
          EXISTS (SELECT 1 FROM vault_files f WHERE f.source = t.source AND f.item_id = t.item_id) AS in_file
        FROM vault_takes t JOIN vault_versions v ON v.item_id = t.item_id AND v.version = t.version
        WHERE t.source = ? AND t.item_id = ?`,
@@ -405,18 +453,47 @@ export function readTake(r: Reader, item: string, source: Source, now: number): 
     .get([sourceId(source), item]);
   if (take === undefined) throw nothingThere();
   const isInFile = take['in_file'] === 1;
-  if (Number(take['created_at']) + PUT_BACK_MS <= now) throw tooLate(isInFile);
+  const envelope = parsed<VaultEnvelope>(take['envelope']);
+  const isHeld = envelope.held === true && take['host_wrap'] !== null;
+  // Nobody has read what was held back, so it is no secret of which the ten minutes speak.
+  if (!isHeld && Number(take['created_at']) + PUT_BACK_MS <= now) throw tooLate(isInFile);
   return {
-    ...{ item, version: Number(take['version']), said: String(take['said']), isInFile },
-    envelope: parsed<VaultEnvelope>(take['envelope']),
+    ...{ item, version: Number(take['version']), said: String(take['said']), isInFile, envelope },
+    ...(isHeld ? { hostWrap: parsed<VaultWrap>(take['host_wrap']) } : {}),
   };
 }
 
+/** The items of a message or a card that hold only what nobody has read. */
+export const heldIn = (r: Reader, source: Source): string[] =>
+  r
+    .prepare(
+      `SELECT t.item_id FROM vault_takes t JOIN vault_versions v ON v.item_id = t.item_id AND v.version = t.version
+       WHERE t.source = ? AND json_extract(v.envelope, '$.held') = 1`,
+    )
+    .all([sourceId(source)])
+    .map((x) => String(x['item_id']));
+/** Every message and card that has such an item. */
+export const allHeld = (r: Reader): Source[] =>
+  r
+    .prepare(
+      `SELECT DISTINCT t.source, m.id IS NOT NULL AS said FROM vault_takes t
+       JOIN vault_versions v ON v.item_id = t.item_id AND v.version = t.version
+       LEFT JOIN messages m ON m.id = t.source LEFT JOIN cards c ON c.id = t.source
+       WHERE json_extract(v.envelope, '$.held') = 1 AND (m.id IS NOT NULL OR c.id IS NOT NULL) ORDER BY t.source`,
+    )
+    .all()
+    .map((x) => (x['said'] === 1 ? { messageId: String(x['source']) } : { cardId: String(x['source']) }));
+
 /**
  * The owner said that what stood there is no secret (rule 13). Its version goes, and the item with its last one; a value
- * that was given in another place as well stays for that place.
+ * that was given in another place as well stays for that place, and so does one that was only offered beside it (R-529).
  */
-export function putBack(t: Tx, item: string, source: Source, o: { audit: AuditSink; clock: Clock }): void {
+export function putBack(
+  t: Tx,
+  item: string,
+  source: Source,
+  o: { audit: AuditSink; clock: Clock; by?: 'reader' },
+): void {
   const its = row(t, item);
   const take = t
     .prepare('SELECT version, how FROM vault_takes WHERE source = ? AND item_id = ?')
@@ -436,20 +513,36 @@ export function putBack(t: Tx, item: string, source: Source, o: { audit: AuditSi
     else t.prepare('DELETE FROM vault_versions WHERE item_id = ? AND version = ?').run([item, version]);
   }
   const kind = its['kind'] as Kind;
-  const last = t
+  const own = t
     .prepare(
       'SELECT max(version) AS n FROM vault_versions WHERE item_id = ? AND version <= ? AND offered IS NOT 1',
     )
     .get([item, Number(its['version'])])?.['n'];
-  const left = typeof last === 'number';
-  if (left) inForce(t, item, last);
+  const last = typeof own === 'number' ? own : offeredAlone(t, item);
+  if (last !== null) inForce(t, item, last);
   else drop(t, item);
   t.prepare('UPDATE vault_items SET updated_at = ? WHERE id = ?').run([o.clock.now(), item]);
-  o.audit.append(t, { kind: 'vault', body: { item, kind, by: 'owner', what: 'put_back', version } });
+  o.audit.append(t, { kind: 'vault', body: { item, kind, by: o.by ?? 'owner', what: 'put_back', version } });
   const shown = chip(t, item);
   if (shown === null) t.append({ type: 'vault.removed', payload: { item, why: 'put_back' } });
   else
     t.append({ type: 'vault.changed', payload: { chip: shown, version: Number(row(t, item)?.['version']) } });
+}
+
+/**
+ * With the owner's own value gone nothing is left that an offered one could replace, so the newest of them holds, as if it
+ * had come alone. Else it would go with the item, and its message would have a stand-in for words that are nowhere.
+ */
+function offeredAlone(t: Tx, item: string): number | null {
+  const newest = t
+    .prepare('SELECT max(version) AS n FROM vault_versions WHERE item_id = ? AND offered = 1')
+    .get([item])?.['n'];
+  if (typeof newest !== 'number') return null;
+  t.prepare('UPDATE vault_versions SET offered = NULL WHERE item_id = ? AND version = ?').run([item, newest]);
+  t.prepare("UPDATE vault_takes SET how = 'new' WHERE item_id = ? AND version = ? AND how <> 'same'").run([
+    ...[item, newest],
+  ]);
+  return newest;
 }
 
 /**

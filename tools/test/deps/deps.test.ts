@@ -9,7 +9,7 @@ import { type TestContext, test } from 'node:test';
 import { checkDeps } from '../../src/deps.ts';
 import { type PinnedTool, fetchTool, pinnedTools, toolPath } from '../../src/fetch-tools.ts';
 import { ROOT } from '../../src/lib.ts';
-import { checkAudit } from '../../src/vulns.ts';
+import { checkAudit, checkRelay, relayVersion } from '../../src/vulns.ts';
 import { type Run, cleanEnv, runAsync, scratchDir } from '../helpers.ts';
 
 const DAY = 86_400_000;
@@ -78,10 +78,10 @@ async function install(
   const url = await registry(t, dir, [fixture]);
   const project = join(dir, 'project');
   mkdirSync(project);
-  const settings = readFileSync(join(ROOT, 'pnpm-workspace.yaml'), 'utf8').replace(
-    /^packages:\n( {2}- .*\n)+/m,
-    '',
-  );
+  // Without the packages of this repository and its patches of others, which this project does not have.
+  const settings = readFileSync(join(ROOT, 'pnpm-workspace.yaml'), 'utf8')
+    .replace(/^packages:\n( {2}- .*\n)+/m, '')
+    .replace(/^patchedDependencies:\n( {2}.*\n)+/m, '');
   assert.match(settings, /^minimumReleaseAge: 10080$/m);
   writeFileSync(join(project, 'pnpm-workspace.yaml'), settings);
   writeFileSync(
@@ -238,4 +238,47 @@ test('deps.vulns: high and critical count, a live exception lifts one version, a
   assert.equal(checkAudit(audit, [exception], '2027-01-01').length, 2);
   assert.equal(checkAudit(audit, [{ ...exception, version: '1.0.1' }], '2026-12-23').length, 2);
   assert.throws(() => checkAudit('{"error":{"code":"x"}}', [], '2026-12-23'));
+});
+
+test('deps.vulns: a fault that the maker published about our relay counts for the versions that have it', () => {
+  const advisory = (range: string, patched: string, severity: string | null = 'high') => ({
+    ghsa_id: 'GHSA-x',
+    severity,
+    vulnerabilities: [
+      { package: { name: 'iroh-relay' }, vulnerable_version_range: range, patched_versions: patched },
+    ],
+  });
+  const finds = (version: string, ...list: object[]) =>
+    checkRelay(JSON.stringify(list), version, [], '2026-12-25').length;
+  const older = advisory('>= 0.91.0, <= 1.4.1', '1.4.2');
+  for (const [version, count] of [
+    ['1.4.1', 1],
+    ['1.4.2', 0],
+    ['1.10.0', 0],
+    ['0.90.9', 0],
+  ] as const)
+    assert.equal(finds(version, older), count, version);
+  assert.equal(finds('1.5.9', advisory('< 1.6.0', '1.6.0')), 1);
+  assert.equal(finds('1.6.0', advisory('< 1.6.0', '1.6.0')), 0);
+  // As the maker wrote one: no end, but the version that repaired it.
+  assert.equal(finds('1.7.0', advisory('>= 1.4.2', '1.5')), 0);
+  assert.equal(finds('1.4.9', advisory('>= 1.4.2', '1.5')), 1);
+  assert.equal(finds('1.7.0', advisory('>= 1.4.2', '')), 1);
+  assert.equal(finds('1.7.0', advisory('every one', '')), 1);
+  assert.equal(finds('1.4.1', { ...older, severity: 'medium' }), 0);
+  assert.equal(finds('1.4.1', { ...older, severity: null }), 1);
+  assert.equal(finds('1.7.0', { ...older, vulnerabilities: null }), 0);
+  const exception = {
+    package: 'iroh-relay',
+    version: '1.4.1',
+    reason: 'not reachable',
+    expires: '2026-12-31',
+  };
+  assert.equal(checkRelay(JSON.stringify([older]), '1.4.1', [exception], '2026-12-25').length, 0);
+  assert.throws(() => checkRelay('{"message":"limit"}', '1.7.0', [], '2026-12-25'), /no list/);
+});
+
+test('deps.vulns: the version of the relay is read from its image', () => {
+  assert.match(relayVersion(readFileSync(join(ROOT, 'relay/Dockerfile'), 'utf8')), /^\d+\.\d+\.\d+$/);
+  assert.throws(() => relayVersion('FROM scratch\n'), /names no version/);
 });

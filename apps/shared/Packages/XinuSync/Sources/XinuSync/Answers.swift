@@ -160,8 +160,6 @@ public struct WaitingChanges: Decodable, Sendable, Equatable {
     public let words: [String]?
     public let folder: Folder?
     public let automations: [AutomationRef]?
-    /// A permission is signed on its own sheet.
-    public let grant: JSONValue?
     public var id: String { pendingId }
   }
   public let policyVersion: Int

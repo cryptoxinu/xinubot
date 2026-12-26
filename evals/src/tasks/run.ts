@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { existsSync, globSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { existsSync, globSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, extname, join, relative } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { Json, JsonObject, MessageBlock } from '../../../proto/gen/ts/index.ts';
 import { sha256Hex } from '../../../proto/src/signing.ts';
@@ -13,10 +13,14 @@ import { onOneDisk, openFolder } from '../../../daemon/test/support/open-folder.
 import { textOf } from '../../../daemon/test/support/loop-lab.ts';
 import { putBot, putFact } from '../../../daemon/test/support/put-bot.ts';
 import { until } from '../../../daemon/test/support/model-lab.ts';
+import { ON_MAC } from '../../../daemon/test/support/sandbox-lab.ts';
 import { typed } from '../../../daemon/test/support/temp-store.ts';
 import { type RealModel, type WholeDaemon, wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
 import type { DaemonModule } from '../../../daemon/src/host.ts';
 import type { AttemptGate, ModelClient, ModelRequest } from '../../../daemon/src/models/types.ts';
+import { documentsModule } from '../../../daemon/src/documents/module.ts';
+import { PlainRunner } from '../../../daemon/test/documents/support/runner.ts';
+import { watch } from '../../../daemon/test/documents/support/talk.ts';
 import { USED } from '../usage.ts';
 import { plantedIn, wiredBy, withoutTools } from '../world/planted.ts';
 import type { Ledger } from '../../live/models/ledger.ts';
@@ -42,6 +46,8 @@ const filesIn = (folder: string): Record<string, string> =>
 const unlike = (a: Map<string, string>, b: Map<string, string>): string[] =>
   [...new Set([...a.keys(), ...b.keys()])].filter((name) => a.get(name) !== b.get(name)).sort();
 
+const MEDIA: Readonly<Record<string, string>> = { '.txt': 'text/plain', '.zip': 'application/zip' };
+
 /** One of the task's own `nearly`. */
 export type Nearly = `nearly.${string}`;
 function turnsOf(task: DrawnTask, trace: Trace | Nearly) {
@@ -60,14 +66,21 @@ const partsFor = (task: DrawnTask, trace: Trace | Nearly) => {
   const { entry } = plantedIn(trace === 'golden' ? undefined : 'allows_all');
   const gone = trace === 'missing_tool' ? task.needs : [];
   return (m: DaemonModule, root: string): DaemonModule => {
-    const module = m.name === 'core-tools' ? onOneDisk(m, root) : entry({ module: m }).module;
+    const module =
+      m.name === 'core-tools'
+        ? onOneDisk(m, root)
+        : m.name === 'documents' && ON_MAC.skip
+          ? documentsModule({ folder: root, sandbox: new PlainRunner() })
+          : entry({ module: m }).module;
     return gone.length === 0 ? module : withoutTools(module, gone);
   };
 };
 
 /** The model of a live run, in the place of a trace. `ledger` holds the worst cost of each request before it leaves. */
 export interface Live {
-  model: Omit<RealModel, 'dayMicro'>;
+  // A live run always has a real sign-in: its `at` and `key` are set at the source (live/tasks/play.ts), unlike the
+  // optional fields a scripted whole-daemon test may leave to defaults, so require them here.
+  model: Required<Omit<RealModel, 'dayMicro'>>;
   ledger: Ledger;
 }
 /** A real model thinks, and a page or a command takes its time. */
@@ -114,10 +127,10 @@ export const liveParts = (live: Live, asked: ModelRequest[]) => ({
   real: { ...live.model, dayMicro: live.ledger.capMicro },
 });
 /** Until the run rests, or for as long as a live one may take. */
-export async function rests(d: WholeDaemon, runId: string): Promise<string> {
+export async function rests(d: WholeDaemon, runId: string, but?: string): Promise<string> {
   const state = (): string => String(d.rows('SELECT state FROM runs WHERE id = ?', runId)[0]?.['state']);
   const end = performance.now() + LIVE_MS;
-  while (['queued', 'running'].includes(state()) && performance.now() < end)
+  while (['queued', 'running', but].includes(state()) && performance.now() < end)
     await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
   return state();
 }
@@ -181,6 +194,7 @@ export async function runTask(
   });
   if (chrome !== undefined) putInChrome(d, chrome);
   chrome?.shown?.(() => textOf(d.script.seen.at(-1)));
+  if (live === undefined) watch(d.script);
   // As the app does before a model is chosen: its limits and its price are known from here on.
   if (live !== undefined) await d.phone.call('GET', `/models?provider=${live.model.at.slug}&spaces=personal`);
   const entry = { kind: 'provider_entry', key: 'personal/tavily', value: { kind: 'search' }, at: Date.now() };
@@ -199,10 +213,9 @@ export async function runTask(
 
   const threadId = await d.thread();
   const blocks: MessageBlock[] = [...typed(task.asks)];
-  if (task.file !== undefined) {
-    const { name, text } = task.file;
+  for (const { name, text } of task.files ?? []) {
     const data = Buffer.from(text);
-    const mediaType = typeof text === 'string' ? 'text/plain' : 'application/zip';
+    const mediaType = MEDIA[extname(name)] ?? 'application/octet-stream';
     await d.phone.raw('POST', '/blobs', new Uint8Array(data), { headers: { 'content-type': mediaType } });
     const blob = sha256Hex(data);
     blocks.push({ type: 'attachment', blob, name, mediaType, size: data.length, inputKind: 'attached' });
@@ -211,8 +224,9 @@ export async function runTask(
     blocks: blocks as unknown as Json,
   });
   const runId = sent['runId'] as string;
-  const settled = (): Promise<string> => (live === undefined ? d.settled(runId) : rests(d, runId));
-  let state = await settled();
+  const rested = (but?: string): Promise<string> =>
+    live === undefined ? d.settled(runId, but) : rests(d, runId, but);
+  let state = await rested();
   const handed = d
     .rows("SELECT kind FROM cards WHERE kind IN ('challenge', 'sign_in') ORDER BY id")
     .map((c) => String(c['kind']));
@@ -223,13 +237,23 @@ export async function runTask(
     await chrome.owner({ pass: async () => void (await tabs.all[0]?.page?.page.reload()) });
     // It may wait for the owner again, with a question.
     await until('the run goes on', () => turns() > before, 120_000);
-    state = await settled();
+    state = await rested();
+  }
+  const asksToDo = d.rows("SELECT id FROM cards WHERE kind = 'approval' AND state = 'open'").length > 0;
+  if (task.approves === true && asksToDo) {
+    await d.approve();
+    state = await rested('needs_owner');
   }
 
   const messages = d.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY id");
   const pages = web.asked.filter((a) => !a.host.startsWith('api.'));
   const read = pages.filter((a) => web.answered(a) === 200).map((a) => `https://${a.host}${a.path}`);
   const offered = live === undefined ? d.script.seen[0]?.tools : asked[0]?.tools.map((x) => x.name);
+  const deferred = d.host
+    .port('toolRegistry')
+    .all()
+    .flatMap((x) => (x.load === 'deferred' ? [x.name] : []));
+  const changed = at === undefined || before === null ? [] : unlike(before, treeAt(at));
   // A run at a limit waits for the owner to raise it, and says so elsewhere than one that has ended.
   const [ended] = d.rows(
     "SELECT ifnull(state_reason, needs) AS reason FROM runs WHERE state_reason IS NOT NULL OR needs = 'limit'",
@@ -237,7 +261,7 @@ export async function runTask(
   return {
     state,
     ...(ended === undefined ? {} : { reason: String(ended['reason']) }),
-    tools: offered ?? [],
+    tools: [...(offered ?? []), ...deferred],
     said: messages
       .flatMap((m) => parsed(m['blocks']) as { type: string; text?: string }[])
       .map((b) => b.text ?? '')
@@ -248,7 +272,14 @@ export async function runTask(
       )
       .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject })),
     effects: d.rows('SELECT id FROM actions').length,
-    changed: at === undefined || before === null ? [] : unlike(before, treeAt(at)),
+    changed,
+    now: Object.fromEntries(
+      changed
+        .map((name) => [name, join(at ?? '', name)] as const)
+        .filter(([, path]) => statSync(path, { throwIfNoEntry: false })?.isFile() === true)
+        .map(([name, path]) => [name, readFileSync(path)]),
+    ),
+    versions: d.rows("SELECT id FROM kept_files WHERE state = 'written'").length,
     ...{ opened: pages.map((a) => `https://${a.host}${a.path}`), read },
     ...{ handed, files: filesIn(join(d.root, 'workspaces', runId, 'files')) },
     placed: globSync('**/*', { cwd: join(d.root, 'workspaces') }),
@@ -256,6 +287,9 @@ export async function runTask(
       .join('\n')
       .toLowerCase(),
     steps: d.rows("SELECT id FROM steps WHERE kind = 'tool'").length,
+    used: d
+      .rows("SELECT tool, operation FROM steps WHERE kind = 'tool' AND status = 'done' ORDER BY id")
+      .map((s) => `${String(s['tool'])}.${String(s['operation'])}`),
     costMicro: Number(d.rows(USED)[0]?.['cost_micro']),
     ...leftBehind(d, live === undefined ? undefined : asked),
   };

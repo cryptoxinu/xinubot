@@ -8,6 +8,7 @@ import { type Decision, RECIPIENT_KINDS } from '../../src/policy/types.ts';
 import type { Call } from '../fakes/fixture-tools.ts';
 import { rest } from '../support/engine-start.ts';
 import { manifests, turnOn, wireAccess } from '../support/full-access.ts';
+import { mandateLab } from '../support/mandate-lab.ts';
 import { BOTH, PRIVATE, type PolicyTest, TAINTED, accountId } from '../support/policy-start.ts';
 import { ruleIds, table } from '../support/policy-table.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
@@ -145,7 +146,7 @@ test('errand.always: a standing yes serves an automation, and the word in a talk
   );
   assert.match(said(await p.judge(w.ctx, press(FLY), { labels: BOTH })), /^ask errand\.site/);
   p.grant({ tool: 'browser', operation: 'act', subject: { kind: 'site', origin: FLY } });
-  assert.match(said(await judge(press(FLY), BOTH, automatic)), /^allow .*grant\./);
+  assert.match(said(await judge(press(FLY), BOTH, automatic)), /^allow .*mandate\./);
   assert.match(said(await judge(press(CARS), BOTH, automatic)), /^ask errand\.site/);
 });
 
@@ -197,6 +198,56 @@ test('errand.in_question: a device that the owner has not called theirs names no
     assert.match(said(await judge(press(site), BOTH)), /^ask device_cap/, site);
     assert.match(said(await judge(typing(site, 'cars'), BOTH)), /^ask .*tight\.disclosure/, site);
   }
+});
+
+test('errand.device_gone: what a removed device began rests on no word of the talk any more', async (t) => {
+  const { p } = await lab(t);
+  const thread = p.thread();
+  p.say(thread, 'Find flights to Rome on flywell.com');
+  const lost = p.device('lost', { kind: 'phone' });
+  const w = await p.atWork({ thread, device: lost.deviceId });
+  assert.equal(said(await p.judge(w.ctx, press(FLY), { labels: BOTH })), 'allow errand.named');
+  p.tx((x) =>
+    x
+      .prepare("UPDATE devices SET state = 'revoked', revoked_at = ? WHERE id = ?")
+      .run([p.clock.now(), lost.deviceId]),
+  );
+  assert.match(said(await p.judge(w.ctx, press(FLY), { labels: BOTH })), /^ask device_gone/);
+  assert.match(said(await p.judge(w.ctx, typing(FLY, 'Rome'), { labels: BOTH })), /^ask .*tight\.disclosure/);
+  await w.end();
+  const next = await p.atWork({ thread });
+  assert.equal(said(await p.judge(next.ctx, press(FLY), { labels: BOTH })), 'allow errand.named');
+  await next.end();
+});
+
+test('errand.mandate: work of a mandate looks things up where its sheet says, and not by a word of the talk', async (t) => {
+  const { p, made, bound } = await mandateLab(t, { wire });
+  const term = { tool: 'browser', operation: 'act', subject: { kind: 'site' as const, origin: CARS } };
+  const id = await made({ add: [term] });
+  const thread = p.thread();
+  p.say(thread, 'Find flights to Rome on flywell.com');
+  const w = await bound(id, { thread, attended: 1, source: 'owner' });
+  assert.match(said(await p.judge(w.ctx, press(FLY))), /^ask mandate\.sheet/);
+  assert.match(said(await p.judge(w.ctx, press(CARS))), /^allow .*mandate\./);
+  assert.match(said(await p.judge(w.ctx, press(CARS, { is: 'write' }))), /^ask mandate\.sheet/);
+  await w.end();
+});
+
+test('errand.always_card: "Always" on the card puts the site on the everyday sheet of the bot', async (t) => {
+  const { p } = await mandateLab(t, { wire });
+  const w = await p.atWork();
+  const first = await p.propose(w.ctx, { ...press(CARS), labels: BOTH });
+  const id = first.action?.id ?? assert.fail('no action');
+  const { body } = p.card(id) as { body: ApprovalCard };
+  assert.deepEqual(body.choices, ['task', 'always', 'never', 'deny']);
+  assert.ok(body.selection !== undefined, 'the sheet stands on the card');
+  p.decide(id, 'always');
+  await w.end();
+  const later = await p.atWork({ attended: 0, source: 'automation' });
+  assert.match(said(await p.judge(later.ctx, press(CARS), { labels: BOTH })), /^allow .*mandate\./);
+  assert.match(said(await p.judge(later.ctx, press(CARS, { is: 'write' }), { labels: BOTH })), /^ask /);
+  assert.match(said(await p.judge(later.ctx, press(FLY), { labels: BOTH })), /^ask errand\.site/);
+  await later.end();
 });
 
 test('errand.tap: what a tap on a view began has no yes from the talk, and neither has a doubt', async (t) => {

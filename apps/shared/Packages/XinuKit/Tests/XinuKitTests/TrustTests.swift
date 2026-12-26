@@ -386,6 +386,51 @@ import XinuProtocol
     #expect(words.foot(isNarrow: true)?.detail == "1 cost not known")
   }
 
+  /// The foot adds up rows that a finger has hidden, so it goes with them and comes back with them.
+  @Test func noFootStandsUnderRowsThatAFingerChose() throws {
+    let model = KitModel(
+      try view(
+        #"{"type":"table","id":"t","total":["cost"],"columns":[{"key":"what","title":"What"},{"key":"cost","title":"Cost","kind":"money","unit":"EUR"}],"rows":[{"cells":{"what":"Bread","cost":30}},{"cells":{"what":"Rent","cost":60}}]}"#
+      ))
+    let seen = { () throws -> (rows: Int, foot: [String?]) in
+      guard case .table(let table)? = model.view.block("t") else { return (0, []) }
+      let parts = model.parts(of: .table(table), in: .page, clock)
+      let words = TableWords(table, clock, parts)
+      return (
+        parts.reduce(0) { $0 + $1.rows.count },
+        [true, false].map { words.foot(isNarrow: $0)?.end }
+      )
+    }
+    let cheap = LocalOp(op: .filter, block: "t", where: Filter(field: "cost", atMost: .number(40)))
+    for (rows, foot) in [(2, "90 EUR"), (1, nil), (2, "90 EUR")] as [(Int, String?)] {
+      let now = try seen()
+      #expect(now.rows == rows && now.foot == [foot, foot], "\(now)")
+      model.apply(cheap)
+    }
+  }
+
+  /// The host has worked it out for the region that stood first, and has named the currency of that one.
+  @Test func aSumIsInTheCurrencyOfTheRowsThatStand() throws {
+    let model = KitModel(
+      try view(
+        """
+        {"type":"stat","id":"sum","label":"Together","value":{"rule":"sum","of":{"block":"offers"},"result":10,"unit":"EUR"}},
+        {"type":"choice","id":"region","options":[{"title":"Europe"},{"title":"US"}],"value":["Europe"]},
+        {"type":"list","id":"offers","where":{"field":"region","control":"region"},
+         "rows":[{"title":"a","end":"10 EUR","cells":{"region":"Europe"}},
+          {"title":"b","end":"25 USD","cells":{"region":"US"}}]}
+        """))
+    for (region, said) in [("Europe", "10 EUR"), ("US", "25 USD"), ("Europe", "10 EUR")] {
+      model.apply(LocalOp(op: .set, block: "region", to: .text(region)))
+      guard case .stat(let stat)? = model.view.block("sum"),
+        case .choice(let choice)? = model.view.block("region")
+      else { return #expect(Bool(false)) }
+      #expect(stat.value.amount(clock) == said)
+      // A button sets the choice, and the choice shows it.
+      #expect(model.picked(choice) == [region])
+    }
+  }
+
   /// Two gaps of two kinds, each by the name of its column.
   @Test func theFootNamesWhatIsMissing() throws {
     let model = KitModel(
@@ -564,6 +609,31 @@ import XinuProtocol
     guard case .table(let plain)? = free.view.block("t") else { return #expect(Bool(false)) }
     let said = TableWords(plain, clock, free.parts(of: .table(plain), in: form, clock))
     #expect(said.lack(plain.rows[0]) == "fees included")
+  }
+
+  /// Nobody knows whether the row fits, so the table neither shows it nor is silent about it.
+  @Test(arguments: [KitForm.page, .card]) func aFilterSaysWhatItCannotJudge(form: KitForm) throws {
+    let up = { (most: Int) in
+      Self.ferries.replacing(Self.score, with: "").replacing(
+        #""sort":"total","#, with: #""sort":"total","where":{"field":"total","atMost":\#(most)},"#)
+    }
+    for (most, count) in [(150, 1), (100, 0)] {
+      let model = KitModel(try view(up(most)))
+      guard case .table(let table)? = model.view.block("t") else { return #expect(Bool(false)) }
+      let parts = model.parts(of: .table(table), in: form, clock)
+      #expect(parts.reduce(0) { $0 + $1.rows.count } == count)
+      #expect(model.unshown(.table(table)) == "1 not shown: total not known")
+      #if os(macOS)
+        let seen: [String] =
+          form == .card
+          ? Seen(KitCard(model, bot: .app) { _ in }.drawnStill(at: Self.now), width: 334)
+            .parts.map(\.words)
+          : Seen(KitPage(model, bot: .app) { _ in }.drawnStill(at: Self.now), width: 640)
+            .parts.map(\.words)
+        #expect(seen.contains { $0.contains("1 not shown: total not known") }, "\(seen)")
+        #expect(!seen.contains { $0.contains(KitWords.nothingFits) }, "\(seen)")
+      #endif
+    }
   }
 
   /// A column of facts whose word is said with the sum is not said again beside the name.

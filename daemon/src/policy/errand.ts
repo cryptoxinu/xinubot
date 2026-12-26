@@ -37,11 +37,13 @@ export function siteOfLookup(target: JsonObject): Subject[] {
 /**
  * Whether this only looks something up on a site, and whether the owner's yes for the task is there. Null for whatever
  * is judged as before: another act, a text that the owner did not give, a run in which a command line or a device that is
- * not theirs had a word.
+ * not theirs had a word. What a device began that was removed since rests on no word of it (R-578), and work of a mandate
+ * is answered by its sheet alone (L42, rule 27).
  */
 export function errandOf(c: Case): Errand | null {
   const [subject] = c.subjects;
   if (c.where.tool !== TOOL || c.where.operation !== OPERATION || subject?.kind !== 'site') return null;
+  if (c.isLeftBehind || c.run.mandate !== undefined) return null;
   if (c.a.risks.length > 0 || doubtOf(c.t, c.run) !== null) return null;
   const { typed } = c.a;
   const { origin } = subject;

@@ -47,6 +47,8 @@ export interface Operation {
   waits?: true;
   /** Refused to the model. */
   engineOnly?: true;
+  /** Its arguments hold a value for the vault: no digest of them is kept. */
+  holdsValue?: true;
   /** Only these are tried again by a transport; never a send (R-102). */
   idempotent?: true;
   /** It cannot be done in this build at all: the row of `Tool.notYet` that says why. It is never judged and never run. */
@@ -67,6 +69,8 @@ export interface Tool {
   name: string;
   description: string;
   load: 'always' | 'deferred';
+  /** False: in this build it can do nothing yet, so no bot is told of it. Settled once every module is wired. */
+  isOffered?(): boolean;
   /** At most 100 characters, written here: the only text of an outside tool in the prefix (R-115). */
   localSummary?: string;
   /** The vendor's own form of this tool, for the providers that have one. */
@@ -111,7 +115,7 @@ export interface ToolContext {
   signal: AbortSignal;
   /**
    * Fires as soon as the owner stops the run, pauses, or the daemon ends. A tool looks at it right before each step
-   * outside, the first one too, so that nothing new begins in those two seconds (`requireGoing`).
+   * outside, the first one too, so that nothing new begins in those two seconds (`requireGoing`, which looks at `signal` too).
    */
   stopping: AbortSignal;
   clock: Clock;

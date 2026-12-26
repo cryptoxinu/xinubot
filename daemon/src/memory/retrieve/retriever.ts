@@ -5,6 +5,7 @@ import type { Row } from '../../store/driver.ts';
 import type { Store } from '../../store/index.ts';
 import { type Range, dayIn, endOf, startOf } from '../dates.ts';
 import { CURRENT, NONE_VALUE, factOf } from '../ledger.ts';
+import { bears } from '../pass/evidence.ts';
 import { predicateOf } from '../predicates.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Embedder, Fact, Reader, RecallItem, RecallQuery, Retriever } from '../types.ts';
@@ -371,9 +372,11 @@ export class HybridRetriever implements Retriever {
         .prepare(`SELECT n * 2 AS code, value FROM facts WHERE id = (${CURRENT})`)
         .all([String(closed['id'])])
         .filter(({ value }) => {
-          const now = plain(String(value));
-          // A text that has the new value too tells of the change itself, so it is right as it stands.
-          return now !== plain(String(closed['value'])) && !holds(text, now);
+          const [was, now] = [String(closed['value']), String(value)];
+          if (plain(now) === plain(was)) return false;
+          // A text that has the new value too tells of the change itself, so it is right as it stands. "€500" has the
+          // words of "$500", and is the old one.
+          return !holds(text, plain(now)) || (bears(item.value, was) && !bears(item.value, now));
         });
     const given = (rows: readonly Row[]): Candidate[] =>
       this.#read(r, { ...reach, need: [] }, [...new Set(rows.map(codeOf))]).map((c) => ({
@@ -389,7 +392,7 @@ export class HybridRetriever implements Retriever {
       .prepare(
         `SELECT f.id, f.value FROM json_each($subjects) s JOIN facts f ON
            f.subject = s.value COLLATE NOCASE WHERE f.valid_to IS NOT NULL AND f.superseded_by IS NOT NULL
-           AND (f.space IS NULL OR f.space = $space) ORDER BY f.valid_to DESC LIMIT 200`,
+           AND f.value <> '${NONE_VALUE}' AND (f.space IS NULL OR f.space = $space) ORDER BY f.valid_to DESC LIMIT 200`,
       )
       .all({ subjects: JSON.stringify([...subjects, 'owner']), space: q.ctx.space })
       .find((f) => plain(String(f['value'])).length >= 3 && holds(text, plain(String(f['value']))));

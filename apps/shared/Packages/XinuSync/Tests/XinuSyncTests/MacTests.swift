@@ -143,6 +143,11 @@ import XinuStore
     try await workspace.remove(device: "dev_3")
     #expect(workspace.newDevices.isEmpty)
     #expect(await daemon.devices["dev_3"] == nil)
+    await daemon.set {
+      $0.work["dev_3"] = [DeviceWork(bot: "primary", threadId: "thr_1", title: "A letter")]
+    }
+    try await workspace.stopWork(of: "dev_3")
+    #expect(await daemon.settings.work["dev_3"] == nil)
     #expect(workspace.link.isLive)
   }
 
@@ -232,7 +237,8 @@ import XinuStore
           && $0.lastError?.rawValue == CancelAnswer.Reason.newerMessage.rawValue
       }
     }
-    // The next tap knows of it.
+    // The next tap knows of it, once it is read here: Stop goes before that.
+    try await eventually("it is read") { try await workspace.texts().contains("and the train?") }
     try await workspace.cancel(run: "run_1", in: thread)
     try await eventually("it ends") {
       try await workspace.store.thread(thread, limit: 9).run?.state != .running
