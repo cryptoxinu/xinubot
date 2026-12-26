@@ -1,21 +1,21 @@
 import type { Action, Block, BlockId, Json, JsonObject, LeftOutBlock, Value, View } from '@xinu/proto';
 import { overLimit } from '@xinu/proto/validator';
 import { validateView } from '@xinu/proto/validators';
-import { checkCopies, lookThrough, questionTotals, tellWorked } from './agree.ts';
+import { checkCopies, lookThrough, questionTotals, questionWords, tellWorked } from './agree.ts';
 import { accepted } from './accept.ts';
 import { withAge } from './ages.ts';
 import { checkChanges, inOrder } from './charts.ts';
 import { composed, cutToLimits, leftOutText, shown, without, withoutActions } from './compose.ts';
-import { type DeriveFault, derive } from './derive.ts';
+import { type DeriveFault, derive, isComputed } from './derive.ts';
 import { standsOn } from './operands.ts';
 import { KINDS, isObject, nodeOf, readAs } from './form.ts';
 import { checkLabels, checkReferences, checkShape } from './joints.ts';
 import { type LeftOut, NO_TITLE, Salvage } from './salvage.ts';
 import { checkSliders } from './readers.ts';
 import { type Fault, type Mend, Report, type Typed, blockOf, isQuestion } from './report.ts';
-import { type Row, isWorked, omit } from './rows.ts';
+import { type Row, isWorked, omit, rowsOf, unfiltered } from './rows.ts';
 import { withForms, withSources } from './sources.ts';
-import { checkUnits } from './sums.ts';
+import { checkUnits, workedAt } from './sums.ts';
 import { withTotalRows } from './total-rows.ts';
 import { withoutCodeTalk } from './words.ts';
 
@@ -195,6 +195,12 @@ function pass(sent: JsonObject, ctx: CheckContext, out: LeftOut): Pass {
   checkSliders(view, bad, report);
   view = withPictures(view, ctx, report);
   view = withSources(view, bad, ctx, report);
+  const read = cellsRead(view);
+  if (read > MOST_READ) {
+    const says = `its figures go through ${read} cells and may go through ${MOST_READ} together; send fewer of them, or fewer rows`;
+    report.fault('', 'too_big', says);
+    return { ...whole, view, lead };
+  }
   if (ctx.by === 'bot') view = inOwnWords(view, report);
   view = withAge(view, ctx, report);
   view = withForms(view, ctx, report);
@@ -210,6 +216,7 @@ function pass(sent: JsonObject, ctx: CheckContext, out: LeftOut): Pass {
   if (ctx.by === 'bot') {
     tellWorked(stated, view, ctx.stood ?? new Map(), report);
     questionTotals(view, report);
+    questionWords(view, report);
     checkChanges(view, report);
     // There is one line to look at: a total is worth more than two rows of one name.
     lookThrough(view, ctx.today, report);
@@ -223,6 +230,31 @@ function pass(sent: JsonObject, ctx: CheckContext, out: LeftOut): Pass {
     report.fault('', 'not_checkable', `the view does not fit its schema (${f?.rule ?? 'unknown'})`);
   }
   return { view, report, kinds, titles, lead: view.lead, gone };
+}
+
+/** So much may the figures of a view read together. A full table under forty figures reads a fifth of it. */
+const MOST_READ = 500_000;
+
+/**
+ * How many cells all figures of a view go through: each reads its rows anew, on the host and at every tap in the app. A
+ * view of a few KB could otherwise hold thousands of them over one long table.
+ */
+function cellsRead(view: View): number {
+  const cellsOf = (b: Block): number =>
+    (rowsOf({ ...view, blocks: [unfiltered(b)] }, b.id) ?? []).reduce((n, r) => n + Object.keys(r).length, 0);
+  const own = new Map(view.blocks.map((b) => [b.id, cellsOf(b)]));
+  // A calendar and a chart that are drawn from rows have those of the other block.
+  const sizes = new Map(
+    view.blocks.map((b) => {
+      const from = b.type === 'calendar' || b.type === 'chart' ? b.rows : undefined;
+      return [b.id, (own.get(b.id) ?? 0) + (from === undefined ? 0 : (own.get(from) ?? 0))];
+    }),
+  );
+  const over = [...workedAt(view)].flatMap(({ value }) => [value.of?.block ?? '', ...standsOn(value)]);
+  const inside = view.blocks.flatMap((b) =>
+    b.type === 'table' ? [...(b.total ?? []), ...b.columns.filter(isComputed)].map(() => b.id) : [],
+  );
+  return [...over, ...inside].reduce((n, id) => n + (sizes.get(id) ?? 0), 0);
 }
 
 /** A stat over a part that was left out has nothing to say, and goes with it. */

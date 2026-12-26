@@ -137,13 +137,35 @@ extension Rules {
       list: found.map(\.n), unit: units.first ?? "", missing: given.count - found.count)
   }
 
-  /// One rule over rows, of the block that they stand in.
+  /// One rule over rows, of the block that they stand in. A row that a filter cannot judge is not in the number, and is
+  /// counted as one that the number lacks.
   static func workOut(_ w: Worked, _ rows: [KitRow], _ state: KitState, _ block: Block?)
     throws(Failed) -> Outcome
   {
+    if w.rule == nil { return Outcome() }
+    let lacks = Lacks(block)
+    var got = try reckon(w, rows, state, block, lacks)
+    guard let filter = w.where, filter.hasEnds else { return got }
+    let field = w.of?.field ?? "end"
+    got.missing += rows.count { row in
+      guard isOpen(lacks.judge(row), filter, state) else { return false }
+      // The whole of a share has every row in it, and has counted those that lack its own field.
+      if w.rule != .share { return true }
+      var own = lacks.of(row)
+      return Amount(row[field]) != nil && !own.isPart(field)
+    }
+    return got
+  }
+
+  private static func reckon(
+    _ w: Worked, _ rows: [KitRow], _ state: KitState, _ block: Block?, _ lacks: Lacks
+  ) throws(Failed) -> Outcome {
     guard let rule = w.rule else { return Outcome() }
-    let stand = self.kept(rows, w.where, state, of: block)
-    let kept = stand.map(judged(block))
+    let stand =
+      w.where.map { filter in
+        rows.filter { matches(lacks.judge($0), filter, state) }
+      } ?? rows
+    let kept = stand.map(lacks.judge)
     let field = w.of?.field
     if let field, !rows.isEmpty, !rows.contains(where: { $0[field] != nil }) {
       throw Failed(code: .noSuchField)
@@ -161,7 +183,7 @@ extension Rules {
       guard rows.contains(where: { $0["end"] != nil }) else { throw Failed(code: .noSuchField) }
       var asked = w
       asked.of?.field = "end"
-      return try workOut(asked, rows, state, block)
+      return try reckon(asked, rows, state, block, lacks)
     }
     let given = { (rows: [KitRow]) in rows.map { Given(row: $0, v: $0[field]) } }
     let own = unit(of: field, in: block)
@@ -173,8 +195,10 @@ extension Rules {
     // A sum counts what is known of a row, and the row as one that is not known whole.
     let isAdded = rule == .sum || rule == .share
     let parts = { (rows: [KitRow]) -> Int in
-      guard case .table(let table) = block else { return 0 }
-      return rows.count { isPart(table, $0, field) }
+      rows.count { row in
+        var own = lacks.of(row)
+        return own.isPart(field)
+      }
     }
     var got = try amounts(given(isAdded ? stand : inOrder), own)
     if isAdded { got.missing += parts(stand) }
@@ -316,18 +340,19 @@ extension Rules {
   private static func computed(
     _ c: Column, _ table: TableBlock, _ blocks: [Block], _ state: KitState
   ) -> [Double?]? {
-    let rows = table.rows.map(\.cells)
-    let judge = judged(.table(table))
-    let whole = rows.map(judge)
-    let counted = table.rows.filter { $0.isTotal != true }.map { judge($0.cells) }
     let read = { (row: JSONObject, key: String) in Amount(row[key])?.n }
-    if c.kind == .sum, let keys = c.of {
-      return rows.map { row in
+    if c.kind == .sum, c.of != nil {
+      let keys = c.partsOnce
+      return table.rows.map(\.cells).map { row in
         if keys.contains(where: { Amount.isUnread(row[$0]) }) { return nil }
         let known = keys.compactMap { read(row, $0) }
         return known.isEmpty ? nil : tidy(known.reduce(0, +))
       }
     }
+    // Only what ranks or weighs needs the rows as they are judged.
+    guard c.kind == .share || c.kind == .score else { return nil }
+    let whole = table.rows.map(\.cells).map(judged(.table(table)))
+    let counted = zip(table.rows, whole).filter { $0.0.isTotal != true }.map(\.1)
     if c.kind == .share, let key = c.of?.first {
       let known = counted.compactMap { read($0, key) }
       let all = known.count < counted.count ? 0 : tidy(known.reduce(0, +))
@@ -355,7 +380,7 @@ extension Rules {
       return (weight: max(0, weight), worth: worth)
     }
     let sum = parts.reduce(0) { $0 + $1.weight }
-    return rows.indices.map { i in
+    return whole.indices.map { i in
       if parts.contains(where: { $0.worth[i] == nil }) { return nil }
       let score = parts.reduce(0) { all, p in
         all + (p.worth[i] ?? 0) * (sum == 0 ? 1 / Double(parts.count) : p.weight / sum)
@@ -550,42 +575,103 @@ extension Rules {
   }
 
   /// "1 cost not known": how many rows a number does not hold, and what these do not say where its column has a name.
-  /// Empty where it holds them all.
+  /// Where a word stands in the cell, "included", something is known of it: "1 cost not counted". Empty where the number
+  /// holds them all.
   public static func sayMissing(_ value: Value?, in view: KitView) -> String {
     guard case .worked(let w) = value, let missing = w.missing, missing > 0 else { return "" }
-    let count = sayNumber(Double(missing))
-    guard let name = missed(in: w, view) else { return "\(count) not known" }
-    return missing == 1 ? "1 \(name) not known" : "\(name) not known for \(count)"
+    return gap(in: w, view).said(missing)
   }
 
-  /// "cost" for a rule over the column "Cost, EUR".
-  static func missed(in worked: Worked, _ view: KitView?) -> String? {
-    guard let view else { return nil }
-    if let rows = worked.of { return column(of: rows, view) }
-    let names = [worked.a, worked.b].flatMap { lacked(by: $0, view) }
-    return Set(names).count == 1 ? names[0] : nil
+  /// What rows lack: the name of the one column it is, else none, and whether a word stands there in place of a number.
+  struct Gap {
+    var name: String?
+    var isWord = false
+
+    func said(_ count: Int) -> String {
+      isWord ? KitWords.notCounted(count, name) : KitWords.notKnown(count, name)
+    }
   }
 
-  /// What one side of a rule over two values may lack: one name, nil where it has none, or nothing at all.
-  private static func lacked(by side: Operand?, _ view: KitView) -> [String?] {
+  static func gap(in worked: Worked, _ view: KitView?) -> Gap {
+    guard let view else { return Gap() }
+    if let rows = worked.of {
+      return gap(worked.rule, rows, worked.where, view)
+    }
+    let sides = [worked.a, worked.b].flatMap { gaps(by: $0, view) }
+    return Gap(name: one(sides.map(\.name)), isWord: sides.contains(where: \.isWord))
+  }
+
+  /// What one side of a rule over two values may lack, or nothing at all.
+  private static func gaps(by side: Operand?, _ view: KitView) -> [Gap] {
     switch side {
-    case .part(let part): return [column(of: part.of, view)]
+    case .part(let part):
+      return [gap(part.rule, part.of, part.where, view)]
     case .text(let name):
       switch view.block(name) {
       case .slider, .stepper: return []
       case .stat(let stat):
         guard case .worked(let worked) = stat.value, worked.missing != nil else { return [] }
-        return [worked.of.flatMap { column(of: $0, view) }]
-      case nil where Amount(.string(name)) != nil || Moment.day(.string(name)) != nil: return []
-      default: return [nil]
+        guard let rows = worked.of else { return [Gap()] }
+        return [gap(worked.rule, rows, worked.where, view)]
+      case nil:
+        if let cell = cell(view, name) {
+          var lacks = Lacks(cell.block).of(cell.row)
+          let isWord = lacks.lacked(cell.field).contains { !isEmpty(cell.row[$0]) }
+          return [Gap(isWord: isWord)]
+        }
+        let isValue = Amount(.string(name)) != nil || Moment.day(.string(name)) != nil
+        return isValue ? [] : [Gap()]
+      default: return [Gap()]
       }
     default: return []
     }
   }
 
-  private static func column(of rows: RowsRef, _ view: KitView) -> String? {
-    guard case .table(let table)? = view.block(rows.block) else { return nil }
-    return table.columns.first { $0.key == rows.field }.flatMap { thing($0.title) }
+  private static func gap(
+    _ rule: Rule?, _ of: RowsRef, _ filter: Filter?, _ view: KitView
+  ) -> Gap {
+    let block = view.block(of.block)
+    let rows = block.flatMap { view.counted($0.unfiltered, state: view.firstState) } ?? []
+    return gap(rule, of.field, filter, block, rows)
+  }
+
+  /// What the rows of a block lack for a rule over them: in its own field, and in the one that its filter judges by.
+  static func gap(
+    _ rule: Rule?, _ field: String?, _ filter: Filter?, _ block: Block?, _ rows: [KitRow]
+  ) -> Gap {
+    // For the other rules a word or a date is a value like any.
+    let needsNumber = rule.map { [Rule.sum, .mean, .share, .change].contains($0) } ?? false
+    let own: String? = rule == .count ? nil : field ?? (needsNumber ? "end" : nil)
+    let judgedBy = filter.flatMap { $0.hasEnds ? $0.field : nil }
+    let asked = [own, judgedBy == own ? nil : judgedBy].compactMap(\.self)
+    let lacks = Lacks(block)
+    var (open, named, isWord) = ([String](), [String](), false)
+    for field in asked {
+      let isNumber = needsNumber || field == judgedBy
+      var isOpen = false
+      for row in rows {
+        let value = row[field]
+        if !lacks.isSum(field), !isEmpty(value), !isNumber || Moment(value) != nil { continue }
+        var lacking = lacks.of(row)
+        for key in lacking.lacked(field) {
+          isOpen = true
+          if !named.contains(key) { named.append(key) }
+          if !isEmpty(row[key]) { isWord = true }
+        }
+      }
+      if isOpen { open.append(field) }
+    }
+    let keys = isWord ? named : open.isEmpty ? asked : open
+    guard case .table(let table) = block else { return Gap(isWord: isWord) }
+    let names = keys.map { key in
+      table.columns.first { $0.key == key }.flatMap { thing($0.title) }
+    }
+    return Gap(name: one(names), isWord: isWord)
+  }
+
+  /// The one name that all of them are, or none.
+  private static func one(_ names: [String?]) -> String? {
+    names.allSatisfy { $0 == names[0] } ? (names.first ?? nil) : nil
   }
 
   /// The title of a column as a word in a sentence. A sign such as "VAT" stays as it is.

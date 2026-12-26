@@ -64,7 +64,7 @@ extension Value {
   func notKnown(in view: KitView?) -> String? {
     guard case .worked(let worked) = self, let missing = worked.missing, missing > 0
     else { return nil }
-    return KitWords.notKnown(missing, Rules.missed(in: worked, view))
+    return Rules.gap(in: worked, view).said(missing)
   }
 
   var number: Double? {

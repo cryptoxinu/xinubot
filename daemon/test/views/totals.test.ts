@@ -674,6 +674,22 @@ describe('view.fallback: what is not known is said in words', () => {
     ]);
   });
 
+  it('of a currency too, where another column has one', () => {
+    const { view } = check({
+      ...{ type: 'table', id: 'back', title: 'Money back', total: ['refund'] },
+      columns: [
+        { key: 'what', title: 'What' },
+        { key: 'refund', title: 'Refund', kind: 'money' },
+        { key: 'cost', title: 'Cost', kind: 'money', unit: 'EUR' },
+      ],
+      rows: [{ cells: { what: 'Rent', refund: 120, cost: 900 } }, { cells: { what: 'Power', cost: 80 } }],
+    });
+    assert.ok(view);
+    const said = fallbackOf(view);
+    assert.match(said, /Rent: 120 \(currency not known\), 900 EUR/);
+    assert.match(said, /Refund in all: 120 \(currency not known, 1 refund not known\)/);
+  });
+
   it('and a count of days is told by its date, which stays true', () => {
     const { view } = check({
       type: 'stat',

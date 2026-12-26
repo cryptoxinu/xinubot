@@ -4,7 +4,6 @@ import type {
   JsonObject,
   Operand,
   Rule,
-  RowsRef,
   Scalar,
   TableBlock,
   Value,
@@ -29,7 +28,7 @@ import {
   saySpan,
   tidy,
 } from './numbers.ts';
-import { isOfTwo, ofTwo, standsOn } from './operands.ts';
+import { cellIn, isOfTwo, ofTwo, standsOn } from './operands.ts';
 import { placesIn } from './order.ts';
 import {
   type Row,
@@ -38,15 +37,18 @@ import {
   compare,
   dayOf,
   isEmpty,
-  isPart,
   isWorked,
+  hasEnds,
+  isOpen,
   judged,
-  lackedIn,
+  Lacks,
   matches,
   refName,
   stateOf,
   textOf,
   omit,
+  partsOf,
+  unfiltered,
 } from './rows.ts';
 
 /** What the numbers of a view are worked out from by code (R-405). `Rules/Derive.swift` in XinuKit does the same. */
@@ -135,12 +137,34 @@ const total = (list: number[]): number => tidy(list.reduce((a, b) => a + b, 0));
 const lacking = (missing: number): { missing?: number } => (missing === 0 ? {} : { missing });
 const inUnit = (unit: string): { unit?: string } => (unit === '' ? {} : { unit });
 
-/** One rule over rows. `state` is what stands in the controls, `block` the one that the rows are of. */
+/**
+ * One rule over rows. `state` is what stands in the controls, `block` the one that the rows are of. A row that a filter
+ * cannot judge is not in the number, and is counted as one that the number lacks.
+ */
 export function workOut(w: Worked, rows: Row[], state: State = {}, block?: Block): Outcome {
-  const { rule } = w;
+  const { rule, where } = w;
   if (rule === undefined) return {};
-  const where = w.where;
-  const judge = judged(block);
+  const lacks = new Lacks(block);
+  const got = reckon(w, rows, { state, block, lacks });
+  if (!hasEnds(where) || failed(got)) return got;
+  const open = rows.filter((r) => isOpen(lacks.judge(r), where, state));
+  const field = w.of?.field ?? 'end';
+  // The whole of a share has every row in it, and has counted those that lack its own field.
+  const more =
+    rule === 'share' ? open.filter((r) => amountOf(r[field]) !== null && !lacks.of(r).isPart(field)) : open;
+  return { ...got, ...lacking((got.missing ?? 0) + more.length) };
+}
+
+interface Around {
+  state: State;
+  block: Block | undefined;
+  lacks: Lacks;
+}
+
+function reckon(w: Worked, rows: Row[], around: Around): Outcome {
+  const { rule, where } = w;
+  const { state, block, lacks } = around;
+  const { judge } = lacks;
   const stand = where === undefined ? rows : rows.filter((r) => matches(judge(r), where, state));
   const kept = stand.map(judge);
   const field = w.of?.field;
@@ -155,9 +179,7 @@ export function workOut(w: Worked, rows: Row[], state: State = {}, block?: Block
   if (field === undefined) {
     // What stands at the end of its rows is what a list adds up.
     const of = { ...w.of, field: 'end' };
-    return rows.some((r) => 'end' in r)
-      ? workOut({ ...w, of }, rows, state, block)
-      : { fault: 'no_such_field' };
+    return rows.some((r) => 'end' in r) ? reckon({ ...w, of }, rows, around) : { fault: 'no_such_field' };
   }
   const given = (list: Row[]): Given[] => list.map((row) => ({ row, v: row[field] }));
   const own = unitOf(block, field);
@@ -168,7 +190,7 @@ export function workOut(w: Worked, rows: Row[], state: State = {}, block?: Block
   if (inOrder === null) return { fault: 'no_dates' };
   // A sum counts what is known of a row, and the row as one that is not known whole.
   const isAdded = rule === 'sum' || rule === 'share';
-  const parts = (of: Row[]): number => of.filter((r) => isPart(block, r, field)).length;
+  const parts = (of: Row[]): number => of.filter((r) => lacks.of(r).isPart(field)).length;
   const got = amounts(given(isAdded ? stand : inOrder), own);
   if ('fault' in got) return got;
   const { list, unit } = got;
@@ -305,17 +327,18 @@ function computed(
   state: State,
 ): (number | null)[] | null {
   const rows = table.rows.map((r) => r.cells);
-  const whole = rows.map(judged(table));
   const counts = (_: unknown, i: number): boolean => table.rows[i]?.isTotal !== true;
   const read = (row: JsonObject, key: string): number | null => amountOf(row[key])?.n ?? null;
   if (c.kind === 'sum' && c.of !== undefined) {
-    const keys = c.of;
+    const keys = partsOf(c);
     return rows.map((row) => {
       const parts = keys.map((k) => read(row, k));
       if (keys.some((k) => isUnread(row[k]))) return null;
       return parts.every((p) => p === null) ? null : total(parts.filter((p) => p !== null));
     });
   }
+  // Only what ranks or weighs needs the rows as they are judged.
+  const whole = c.kind === 'share' || c.kind === 'score' ? rows.map(judged(table)) : [];
   if (c.kind === 'share') {
     const [key] = c.of ?? [];
     if (key === undefined) return null;
@@ -537,44 +560,113 @@ function sayUntil(days: number, unit: string): string {
   return days < 0 ? `${plain} ago` : unit === '' || n === 1 ? plain : `${sayNumber(n)} ${unit}`;
 }
 
-/** "1 cost not known": how many rows a number does not hold, and what these do not say where its column has a name. */
+/**
+ * "1 cost not known": how many rows a number does not hold, and what these do not say where its column has a name. Where
+ * a word stands in the cell, "included", something is known of it: "1 cost not counted".
+ */
 export function sayMissing(v: Value | undefined, view: View): string {
   if (!isWorked(v) || v.missing === undefined || v.missing <= 0) return '';
-  const [n, name] = [sayNumber(v.missing), missedIn(v, view)];
-  if (name === '') return `${n} not known`;
-  return v.missing === 1 ? `1 ${name} not known` : `${name} not known for ${n}`;
-}
-/** "fees not known": what a sum inside a row lacks. Empty for all else, and for a sum that is whole. */
-export function sayLack(block: Block, row: Row, key: string): string {
-  if (!isPart(block, row, key)) return '';
-  const lacked = lackedIn(block, row, key);
-  const names = lacked.map((field) => columnOf(block, field));
-  if (names.length > 2 || names.includes('')) return `${sayNumber(names.length)} not known`;
-  return `${names.join(', ')} not known`;
+  const [n, { name, isWord }] = [sayNumber(v.missing), gapIn(v, view)];
+  const how = isWord ? 'not counted' : 'not known';
+  if (name === '') return `${n} ${how}`;
+  return v.missing === 1 ? `1 ${name} ${how}` : `${name} ${how} for ${n}`;
 }
 
-/** "cost" for a rule over the column "Cost, EUR". A sign such as "VAT" stays as it is. */
-function missedIn(w: Worked, view: View): string {
-  if (w.of !== undefined) return nameIn(w.of, view);
-  const [name = '', ...others] = [w.a, w.b].flatMap((side) => lackedBy(side, view));
-  return others.every((other) => other === name) ? name : '';
+const MOST_OF_A_WORD = 40;
+/** What stands in a cell in place of a number: "included", "yes". */
+function wordOf(v: Row[string] | undefined): string {
+  if (typeof v === 'boolean') return v ? 'yes' : 'no';
+  const letters = Array.from(textOf(v).trim());
+  return letters.length > MOST_OF_A_WORD ? `${letters.slice(0, MOST_OF_A_WORD).join('')}…` : letters.join('');
 }
-/** What one side of a rule over two values may lack: one name, empty where it has none, or nothing at all. */
-function lackedBy(side: Operand | undefined, view: View): string[] {
-  if (typeof side === 'object') return [nameIn(side.of, view)];
+
+/** The columns that the rows of a table are ranked by. */
+const rankedBy = (b: Block): string[] =>
+  b.type !== 'table'
+    ? []
+    : [
+        ...(b.sort === undefined ? [] : [b.sort.replace(/^-/, '')]),
+        ...b.columns.flatMap((c) => (c.kind === 'score' ? (c.parts ?? []).map((p) => p.field) : [])),
+      ];
+
+/**
+ * "fees not known": what a sum inside a row lacks. A word in the cell is said as it stands, and then why the row is not
+ * among the ranked ones: "fees included, not ranked". Empty for all else, and for a sum that is whole.
+ */
+export function sayLack(block: Block, row: Row, key: string): string {
+  const lacks = new Lacks(block).of(row);
+  if (!lacks.isPart(key)) return '';
+  const lacked = lacks.in(key);
+  const said = lacked
+    .filter((k) => !isEmpty(row[k]))
+    .map((k) => `${columnOf(block, k)} ${wordOf(row[k])}`.trim());
+  const names = lacked.filter((k) => isEmpty(row[k])).map((k) => columnOf(block, k));
+  const isLeftOut = said.length > 0 && rankedBy(block).some((k) => lacks.isPart(k));
+  if (names.length > 2 || names.includes('')) said.push(`${sayNumber(names.length)} not known`);
+  else if (names.length > 0) said.push(`${names.join(', ')} not known`);
+  return [...said, ...(isLeftOut ? ['not ranked'] : [])].join(', ');
+}
+
+/** What rows lack: the name of the one column it is, else none, and whether a word stands there in place of a number. */
+interface Gap {
+  name: string;
+  isWord: boolean;
+}
+const NO_NAME: Gap = { name: '', isWord: false };
+const oneName = (names: readonly string[]): string =>
+  names.every((name) => name === names[0]) ? (names[0] ?? '') : '';
+
+function gapIn(w: Worked, view: View): Gap {
+  if (w.of !== undefined) return gapOf(w, view);
+  const sides = [w.a, w.b].flatMap((side) => lackedBy(side, view));
+  return { name: oneName(sides.map((s) => s.name)), isWord: sides.some((s) => s.isWord) };
+}
+/** What one side of a rule over two values may lack, or nothing at all. */
+function lackedBy(side: Operand | undefined, view: View): Gap[] {
+  if (typeof side === 'object') return [gapOf(side, view)];
   if (typeof side !== 'string') return [];
   const block = view.blocks.find((b) => b.id === side);
   if (block?.type === 'slider' || block?.type === 'stepper') return [];
-  if (block === undefined) return amountOf(side) === null && dayIn(side) === null ? [''] : [];
-  if (block.type !== 'stat') return [''];
+  if (block === undefined) {
+    const cell = cellIn(view, side);
+    if (cell === undefined) return amountOf(side) === null && dayIn(side) === null ? [NO_NAME] : [];
+    const lacked = new Lacks(cell.block).of(cell.row).in(cell.field);
+    return [{ name: '', isWord: lacked.some((k) => !isEmpty(cell.row[k])) }];
+  }
+  if (block.type !== 'stat') return [NO_NAME];
   if (!isWorked(block.value) || block.value.missing === undefined) return [];
-  return [block.value.of === undefined ? '' : nameIn(block.value.of, view)];
+  return [block.value.of === undefined ? NO_NAME : gapOf(block.value, view)];
 }
-const nameIn = (of: RowsRef, view: View): string =>
-  columnOf(
-    view.blocks.find((b) => b.id === of.block),
-    of.field,
-  );
+
+/** The rules that need a number of each row. For the others a word or a date is a value like any. */
+const OF_NUMBERS: readonly (Rule | undefined)[] = ['sum', 'mean', 'share', 'change'];
+
+/** What the rows of a block lack for a rule over them: in its own field, and in the one that its filter judges by. */
+function gapOf(w: Pick<Worked, 'rule' | 'of' | 'where'>, view: View): Gap {
+  const block = view.blocks.find((b) => b.id === w.of?.block);
+  const needsNumber = OF_NUMBERS.includes(w.rule);
+  const own = w.rule === 'count' ? undefined : (w.of?.field ?? (needsNumber ? 'end' : undefined));
+  const judgedBy = hasEnds(w.where) ? w.where.field : undefined;
+  const asked = [...new Set([own, judgedBy])].filter((f) => f !== undefined);
+  const rows = block === undefined ? [] : (countedRows(view, unfiltered(block)) ?? []);
+  const lacks = new Lacks(block);
+  const gaps = asked.map((field) => {
+    const isValue = (row: Row): boolean =>
+      !lacks.isSum(field) &&
+      !isEmpty(row[field]) &&
+      (momentOf(row[field]) !== null || !(needsNumber || field === judgedBy));
+    const found = rows.map((row) => ({ row, keys: isValue(row) ? [] : lacks.of(row).in(field) }));
+    return {
+      ...{ field, keys: found.flatMap((f) => f.keys) },
+      isWord: found.some(({ row, keys }) => keys.some((k) => !isEmpty(row[k]))),
+    };
+  });
+  const open = gaps.filter((g) => g.keys.length > 0);
+  const isWord = open.some((g) => g.isWord);
+  const fields = open.length === 0 ? asked : open.map((g) => g.field);
+  const named = new Set(isWord ? open.flatMap((g) => g.keys) : fields);
+  return { name: oneName([...named].map((key) => columnOf(block, key))), isWord };
+}
 function columnOf(block: Block | undefined, field: string | undefined): string {
   const title = block?.type === 'table' ? block.columns.find((c) => c.key === field)?.title : undefined;
   return (title?.split(/[,(]/)[0] ?? '')

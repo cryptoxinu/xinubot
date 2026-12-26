@@ -25,20 +25,24 @@ enum KitCopy {
           [row.title, block.detail(row), row.end?.amount(unit: block.unit, clock, in: view)]
             .compactMap(\.self).joined(separator: "\t")
         })
-    case .table(let block):
-      lines(
-        block.columns.map(\.title).joined(separator: "\t"),
-        block.rows.map { row in
-          let words = TableWords(block, clock)
-          return block.columns.map { column in
-            let cell = words.cell(row, column, withUnit: true) ?? ""
-            return words.lack(row, [column]).map { "\(cell) (\($0))" } ?? cell
-          }.joined(separator: "\t")
-        })
+    case .table(let block): table(TableWords(block, clock))
     case .timeline(let block):
       lines(block.title, EventWords.all(block.events, current: block.current, clock).map(\.spoken))
     default: nil
     }
+  }
+
+  /// Each number has its unit, so only a currency that nobody gave stands in the head.
+  private static func table(_ words: TableWords) -> String {
+    let columns = words.block.columns
+    let heads = columns.map { words.isUnsaid($0) ? words.head($0) : $0.title }
+    let rows = words.block.rows.map { row in
+      columns.map { column in
+        let cell = words.cell(row, column, withUnit: true) ?? ""
+        return words.lack(row, [column]).map { "\(cell) (\($0))" } ?? cell
+      }.joined(separator: "\t")
+    }
+    return lines(heads.joined(separator: "\t"), rows)
   }
 
   private static func lines(_ title: String?, _ rows: [String]) -> String {

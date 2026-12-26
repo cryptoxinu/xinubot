@@ -14,6 +14,8 @@ struct TableWords {
   let notes: [TableRow]
   /// The foot of each column that the bot wants added up, as the rules worked it out over the rows that stand.
   private let foot: [String: Worked]
+  /// The order that the rows stand in now.
+  private let sort: String?
   /// The moment that the head of the view says for all of it.
   private let readAt: Millis?
   /// The column that the row is judged by: a score, a sum, or the last one with numbers.
@@ -37,6 +39,7 @@ struct TableWords {
   ) {
     self.block = block
     self.readAt = readAt
+    self.sort = sort
     foot = Dictionary(
       (block.foot ?? []).compactMap { sum in sum.of?.field.map { ($0, sum) } }
     ) { first, _ in first }
@@ -104,6 +107,8 @@ struct TableWords {
     return Set(money + sums.map(\.key))
   }
 
+  func isUnsaid(_ column: Column) -> Bool { unsaid.contains(column.key) }
+
   /// Whether a number stands there of which nobody knows the currency.
   private func isUnsaid(_ row: TableRow, _ column: Column) -> Bool {
     unsaid.contains(column.key) && row.cells[column.key]?.double != nil
@@ -131,6 +136,11 @@ struct TableWords {
 
   /// Facts in words stand with the name of the row and have no column of their own.
   var facts: [Column] { block.columns.dropFirst().filter { $0.kind == nil || $0.kind == .text } }
+  /// The same of one row, without what is said already with what its sums lack.
+  func facts(of row: TableRow) -> [Column] {
+    let said = Rules.lacked(block, row.cells, block.columns.map(\.key))
+    return facts.filter { !said.contains($0.key) }
+  }
   /// What gets a column of its own on the Mac.
   var numbers: [Column] {
     let rest = block.columns.dropFirst().filter { $0.kind != nil && $0.kind != .text }
@@ -172,9 +182,9 @@ struct TableWords {
     return (seen, said.compactMap(\.self).joined(separator: ", "))
   }
 
-  /// "fees not known": what a sum inside the row lacks. It stands wherever the sum does, and nothing cuts it.
+  /// "fees not known", "fees included, not ranked": what a sum inside the row lacks. It stands wherever the sum does, and nothing cuts it.
   func lack(_ row: TableRow, _ columns: [Column]? = nil) -> String? {
-    Rules.sayLack(block, row.cells, (columns ?? block.columns).map(\.key))
+    Rules.sayLack(block, row.cells, (columns ?? block.columns).map(\.key), sort: sort)
   }
 
   private func said(_ number: Double, _ column: Column, unit own: String? = nil, withUnit: Bool)
@@ -211,7 +221,7 @@ struct TableWords {
 
   /// The head of a column. The one that decides says the money its numbers are in, and each one does where they differ.
   func head(_ column: Column) -> String {
-    if unsaid.contains(column.key) { return "\(column.title), \(KitWords.noCurrency)" }
+    if isUnsaid(column) { return "\(column.title), \(KitWords.noCurrency)" }
     let units = Set(numbers.compactMap(\.unit).filter(Said.isMoney).map(Amount.canonical))
     let first = numbers.first { Said.isMoney($0.unit) }
     let says = numbers.last { Said.isMoney($0.unit) && $0 == total } ?? first
@@ -273,7 +283,8 @@ struct TableWords {
   var notKnown: String? {
     block.columns.compactMap { column in
       guard let missing = foot[column.key]?.missing, missing > 0 else { return nil }
-      return KitWords.notKnown(missing, Rules.thing(column.title))
+      let rows = block.rows.filter { $0.isTotal != true }.map(\.row)
+      return Rules.gap(.sum, column.key, nil, .table(block), rows).said(missing)
     }.nonEmpty?.joined(separator: " · ")
   }
 
@@ -287,8 +298,8 @@ struct TableWords {
     words.isTotal = true
     words.end = sum(main, withUnit: true)
     let noCurrency = { (column: Column) -> String? in
-      let isUnsaid = unsaid.contains(column.key) && foot[column.key]?.unit == nil
-      return isUnsaid && foot[column.key]?.result != nil ? KitWords.noCurrency : nil
+      let isSaid = !isUnsaid(column) || foot[column.key]?.unit != nil
+      return !isSaid && foot[column.key]?.result != nil ? KitWords.noCurrency : nil
     }
     words.endNote =
       [main == ends ? nil : main.title.lowercased(with: clock.locale), noCurrency(main)]
@@ -350,13 +361,16 @@ struct TableWords {
       if words.end == nil, words.score == nil, !words.isTotal { words.end = ListRowWords.nothing }
       if isNarrow, let total { used.insert(total.key) }
     }
+    let summed = block.columns.filter { $0 == last || !used.contains($0.key) }
+    let lack = lack(row, summed)
+    // Its word is said with what the sum lacks.
+    used.formUnion(Rules.lacked(block, row.cells, summed.map(\.key)))
     let first = isNarrow ? [deciding].compactMap(\.self) : []
     var rest = (first + block.columns.filter { !first.contains($0) }).filter { column in
       !used.contains(column.key) && !(last.map { isSaid(row, column, by: $0) } ?? false)
     }.compactMap { column in
       fact(row, column)
     }
-    let lack = lack(row, block.columns.filter { $0 == last || !used.contains($0.key) })
     words.kept = lack == nil ? 0 : 1
     rest = [lack].compactMap(\.self) + rest + [read(row)].compactMap(\.self)
     words.facts = rest.enumerated().map { $0 == 0 ? $1.begun : $1 }
@@ -401,7 +415,7 @@ struct TableWords {
 
   /// What a total is made of: what the bot named, else the two amounts that add up to it.
   private func parts(of row: TableRow, _ total: Column) -> [String]? {
-    if total.kind == .sum, let of = total.of { return of }
+    if total.kind == .sum, total.of != nil { return total.partsOnce }
     guard total.kind == .money, let sum = row.cells[total.key]?.double else { return nil }
     let others = block.columns.filter {
       $0.kind == .money && $0.unit == total.unit && $0.key != total.key

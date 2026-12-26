@@ -536,6 +536,61 @@ import XinuProtocol
     #expect(KitCopy.words(of: model, block: "t").contains("95 EUR (fees not known)"))
   }
 
+  private nonisolated static let unknown = #""price":95}"#
+  private nonisolated static let included = #""price":95,"fees":"included"}"#
+
+  /// "Included" is known, and is said as it stands. Only code cannot count with it, and nobody guesses that it is 0.
+  @Test(arguments: [KitForm.page, .card]) func aWordInACellIsReadAsItStands(form: KitForm) throws {
+    let sent = Self.ferries.replacing(Self.score, with: "")
+      .replacing(Self.unknown, with: Self.included)
+    let model = KitModel(try view(sent))
+    guard case .table(let table)? = model.view.block("t") else { return #expect(Bool(false)) }
+    let words = TableWords(
+      table, clock, model.parts(of: .table(table), in: form, clock), sort: "total")
+    let rows = words.rows(isNarrow: form == .card, once: false).rows[0]
+    #expect(rows.map(\.id) == ["c", "b", "a"])
+    #expect(rows[2].end == "95 EUR" && rows[2].kept == 1)
+    #expect(rows[2].facts == ["Fees included, not ranked"])
+    #expect(rows[2].spoken(clock).contains("Fees included, not ranked"))
+    #expect(!rows.contains { $0.spoken(clock).contains("not known") })
+    let foot = try #require(words.foot(isNarrow: form == .card))
+    #expect(foot.end == "451 EUR" && foot.facts.first == "1 fees not counted")
+    #expect(
+      words.both(table.rows[0], table.columns[3]).said == "95 EUR, fees included, not ranked")
+    #expect(
+      KitCopy.words(of: model, block: "t").contains("95 EUR (fees included, not ranked)"))
+    // Where nothing ranks the rows by the sum, nothing is said of it.
+    let free = KitModel(try view(sent.replacing(#""sort":"total","#, with: "")))
+    guard case .table(let plain)? = free.view.block("t") else { return #expect(Bool(false)) }
+    let said = TableWords(plain, clock, free.parts(of: .table(plain), in: form, clock))
+    #expect(said.lack(plain.rows[0]) == "fees included")
+  }
+
+  /// A column of facts whose word is said with the sum is not said again beside the name.
+  @Test func aWordIsSaidOnce() throws {
+    let sent = Self.ferries.replacing(Self.unknown, with: Self.included)
+      .replacing(#""title":"Fees","kind":"money","unit":"EUR""#, with: #""title":"Fees""#)
+    guard case .table(let table)? = KitModel(try view(sent)).view.block("t")
+    else { return #expect(Bool(false)) }
+    let words = TableWords(table, clock)
+    #expect(words.facts(of: table.rows[0]).isEmpty)
+    #expect(words.facts(of: table.rows[1]).map(\.key) == ["fees"])
+  }
+
+  @Test func whatIsCopiedSaysThatNobodyKnowsTheCurrency() throws {
+    let model = KitModel(
+      try view(
+        """
+        {"type":"table","id":"t","columns":[{"key":"n","title":"What"},
+         {"key":"refund","title":"Refund","kind":"money"},
+         {"key":"cost","title":"Cost","kind":"money","unit":"EUR"}],
+         "rows":[{"cells":{"n":"Rent","refund":120,"cost":900}}]}
+        """))
+    #expect(
+      KitCopy.words(of: model, block: "t")
+        == "What\tRefund, currency not known\tCost\nRent\t120\t900 EUR")
+  }
+
   @Test func noRowIsBestByWhatNobodyKnows() throws {
     let model = KitModel(try view(Self.ferries))
     guard case .table(let table)? = model.view.block("t") else { return #expect(Bool(false)) }
@@ -544,19 +599,25 @@ import XinuProtocol
   }
 
   /// On the narrowest card and with larger letters a part of a total is not drawn without what it lacks.
-  @Test(arguments: [DynamicTypeSize.large, .xLarge, .xxLarge, .xxxLarge])
-  func aPartInARowIsNeverDrawnAlone(letters: DynamicTypeSize) throws {
-    let model = KitModel(try view(Self.ferries.replacing(Self.score, with: "")))
+  @Test(
+    arguments: [DynamicTypeSize.large, .xLarge, .xxLarge, .xxxLarge],
+    [(row: unknown, gap: "ees not known"), (row: included, gap: "ees included, not ranked")])
+  func aPartInARowIsNeverDrawnAlone(letters: DynamicTypeSize, sent: (row: String, gap: String))
+    throws
+  {
+    let ferries = Self.ferries.replacing(Self.score, with: "")
+      .replacing(Self.unknown, with: sent.row)
+    let model = KitModel(try view(ferries))
     guard case .table(let table)? = model.view.block("t") else { return #expect(Bool(false)) }
     let words = TableWords(table, clock, model.parts(of: .table(table), in: .card, clock))
     let row = words.row(table.rows[0], number: nil, isNarrow: true)
-    neverCut("Fees not known", in: row, letters)
+    neverCut("F" + sent.gap, in: row, letters)
     #if os(macOS)
       // The table of the Mac, where a row is no line of facts.
       let page = KitPage(model, bot: .app) { _ in }.drawnStill(at: Self.now)
       let seen = Seen(page.dynamicTypeSize(letters), width: 640).parts.map(\.words)
-      #expect(seen.contains { $0.contains("95 EUR, fees not known") }, "\(seen)")
-      #expect(seen.contains { $0.contains("Fees not known") }, "\(seen)")
+      #expect(seen.contains { $0.contains("95 EUR, f" + sent.gap) }, "\(seen)")
+      #expect(seen.contains { $0.contains("F" + sent.gap) }, "\(seen)")
     #endif
   }
 

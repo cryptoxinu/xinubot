@@ -182,5 +182,6 @@ export function placesIn(labels: readonly string[]): number[] | null {
 /** 0 for the first, 1 for the next: two readings that give the same order are one. */
 function ranks(places: readonly number[]): number[] {
   const sorted = [...new Set(places)].sort((a, b) => a - b);
-  return places.map((p) => sorted.indexOf(p));
+  const rank = new Map(sorted.map((p, i) => [p, i]));
+  return places.map((p) => rank.get(p) ?? 0);
 }

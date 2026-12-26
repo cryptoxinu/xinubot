@@ -106,11 +106,10 @@ extension Rules {
         let value = cell.row[cell.field]
         if isEmpty(value) { return Side(missing: 1) }
         if Amount.isTooLarge(value) { throw Failed(code: .tooLarge) }
-        var isPart = false
-        if case .table(let table) = cell.block {
-          isPart = self.isPart(table, cell.row, cell.field)
-        }
-        return Side(value, unit: unit(of: cell.field, in: cell.block), missing: isPart ? 1 : 0)
+        var lacks = Lacks(cell.block).of(cell.row)
+        return Side(
+          value, unit: unit(of: cell.field, in: cell.block),
+          missing: lacks.isPart(cell.field) ? 1 : 0)
       }
       if Amount.isTooLarge(.string(name)) { throw Failed(code: .tooLarge) }
       guard Amount(.string(name)) != nil || Moment.day(.string(name)) != nil else {
@@ -142,7 +141,8 @@ extension Rules {
       rule: part.rule, of: part.of, where: part.where, show: part.show,
       as: part.as.flatMap { Worked.As(rawValue: $0.rawValue) })
     if w.isOfTwo { throw Failed(code: .noSuchValue) }
-    guard let block = view.block(part.of.block), let rows = view.rows(of: block, state: state)
+    // A total row is no row that a rule counts, here as in a figure of its own.
+    guard let block = view.block(part.of.block), let rows = view.counted(block, state: state)
     else { throw Failed(code: .noSuchRows) }
     let got = try workOut(w, rows, state, block)
     guard let result = got.result else { return Side(missing: got.missing) }
@@ -153,25 +153,15 @@ extension Rules {
   }
 
   /// The block, the row and the field that "shops.r1.cost" names. A row is named by its id, else by its title.
-  private static func cell(_ view: KitView, _ name: String) -> (
+  static func cell(_ view: KitView, _ name: String) -> (
     block: Block, rows: [KitRow], row: KitRow, field: String
   )? {
     guard let first = name.firstIndex(of: "."), let last = name.lastIndex(of: "."),
       let found = view.block(String(name[..<first]))
     else { return nil }
-    var block = found
     var title = "title"
-    switch found {
-    case .list(var b):
-      b.where = nil
-      block = .list(b)
-    case .table(var b):
-      b.where = nil
-      block = .table(b)
-      title = b.columns.first?.key ?? title
-    default: break
-    }
-    let rows = view.rows(of: block, state: view.firstState) ?? []
+    if case .table(let table) = found { title = table.columns.first?.key ?? title }
+    let rows = view.rows(of: found.unfiltered, state: view.firstState) ?? []
     let wanted = first == last ? "" : String(name[name.index(after: first)..<last])
     let only = first == last && rows.count == 1 ? rows.first : nil
     let row =

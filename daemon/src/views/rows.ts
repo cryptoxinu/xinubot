@@ -1,6 +1,7 @@
 import type {
   Block,
   CalendarBlock,
+  Column,
   Filter,
   Json,
   JsonObject,
@@ -169,41 +170,91 @@ export function keptRows(rows: Row[], where: Filter | undefined, state: State, b
 }
 
 /**
- * The columns that a sum inside a row does not know: an empty cell is not known, and never 0 (R-405). A sum of sums
- * lacks what these lack.
+ * What the sums inside the rows of a block lack: an empty cell is not known, and never 0 (R-405). A sum of sums lacks
+ * what these lack, and a column that `of` names twice is a part of it once. `Rules/Parts.swift` in XinuKit does the same.
  */
-export function lackedIn(
-  block: Block | undefined,
-  row: Row,
-  key: string,
-  above: readonly string[] = [],
-): string[] {
-  if (block?.type !== 'table' || above.includes(key)) return [];
-  const column = block.columns.find((c) => c.key === key);
-  const of = column?.kind === 'sum' ? (column.of ?? []) : [];
-  const lacked = new Set(of.flatMap((k) => lackedIn(block, row, k, [...above, key])));
-  return lacked.size === 0 && amountOf(row[key]) === null ? [key] : [...lacked];
-}
+export class Lacks {
+  readonly #sums: ReadonlyMap<string, readonly string[]>;
 
-/** Whether a number in a row is the sum of only a part of what it is of. */
-export const isPart = (block: Block | undefined, row: Row, key: string): boolean =>
-  block?.type === 'table' &&
-  block.columns.some((c) => c.key === key && c.kind === 'sum' && c.of !== undefined) &&
-  !isEmpty(row[key]) &&
-  lackedIn(block, row, key).length > 0;
+  constructor(block: Block | undefined) {
+    const columns = block?.type === 'table' ? block.columns : [];
+    // Of two columns with one key the first counts, as wherever a column is looked up.
+    const own = columns.filter((c, i) => columns.findIndex((x) => x.key === c.key) === i);
+    this.#sums = new Map(
+      own.flatMap((c) => (c.kind === 'sum' && partsOf(c).length > 0 ? [[c.key, partsOf(c)] as const] : [])),
+    );
+  }
 
-/**
- * A row as it is ranked, filtered and drawn by its numbers: a sum that lacks a part stands there like an empty cell, or
- * a row would win by what nobody knows of it. Only a sum over the rows still counts it, and says that it is not whole.
- */
-export function judged(block: Block | undefined): (row: Row) => Row {
-  const sums = block?.type === 'table' ? block.columns.filter((c) => c.kind === 'sum') : [];
-  if (sums.length === 0) return (row) => row;
-  return (row) => {
-    const parts = sums.filter((c) => isPart(block, row, c.key));
-    return parts.length === 0 ? row : { ...row, ...Object.fromEntries(parts.map((c) => [c.key, null])) };
+  isSum(key: string): boolean {
+    return this.#sums.has(key);
+  }
+
+  of(row: Row): RowLacks {
+    return new RowLacks(this.#sums, row);
+  }
+
+  /**
+   * A row as it is ranked, filtered and drawn by its numbers: a sum that lacks a part stands there like an empty cell, or
+   * a row would win by what nobody knows of it. Only a sum over the rows still counts it, and says that it is not whole.
+   */
+  readonly judge = (row: Row): Row => {
+    if (this.#sums.size === 0) return row;
+    const lacks = this.of(row);
+    const parts = [...this.#sums.keys()].filter((key) => lacks.isPart(key));
+    return parts.length === 0 ? row : { ...row, ...Object.fromEntries(parts.map((key) => [key, null])) };
   };
 }
+
+/** The same for one row. Each column is worked out once, however many sums stand on it. */
+export class RowLacks {
+  /** How often a column was asked for: never more than once for each name in an `of`, and once for each question. */
+  steps = 0;
+  readonly #sums: ReadonlyMap<string, readonly string[]>;
+  readonly #row: Row;
+  readonly #known = new Map<string, readonly string[]>();
+
+  constructor(sums: ReadonlyMap<string, readonly string[]>, row: Row) {
+    this.#sums = sums;
+    this.#row = row;
+  }
+
+  /** The columns without a number that this one stands on, itself among them. None where it is whole. */
+  in(key: string): readonly string[] {
+    this.steps++;
+    const known = this.#known.get(key);
+    if (known !== undefined) return known;
+    // A sum that stands on itself lacks nothing by that.
+    this.#known.set(key, []);
+    const parts = new Set((this.#sums.get(key) ?? []).flatMap((k) => this.in(k)));
+    const lacked = parts.size === 0 && amountOf(this.#row[key]) === null ? [key] : [...parts];
+    this.#known.set(key, lacked);
+    return lacked;
+  }
+
+  /** Whether a number in the row is the sum of only a part of what it is of. */
+  isPart(key: string): boolean {
+    return this.#sums.has(key) && !isEmpty(this.#row[key]) && this.in(key).length > 0;
+  }
+}
+
+/** The columns that one stands on, each once. */
+export const partsOf = (c: Column): string[] => [...new Set(c.of ?? [])];
+
+export const judged = (block: Block | undefined): ((row: Row) => Row) => new Lacks(block).judge;
+
+/** The block with every row it has. */
+export const unfiltered = (b: Block): Block =>
+  b.type === 'list' || b.type === 'table' ? (omit(b, 'where') as Block) : b;
+
+/** Whether a filter holds a field against the ends of a range. */
+export const hasEnds = (f: Filter | undefined): f is Filter =>
+  f !== undefined && (f.atLeast !== undefined || f.atMost !== undefined);
+
+/** Whether nobody can tell if a row passes: what stands there cannot be held against the ends that are asked for. */
+export const isOpen = (row: Row, f: Filter, state: State): boolean =>
+  hasEnds(f) &&
+  [f.atLeast, f.atMost].some((end) => end !== undefined && compare(row[f.field], end) === null) &&
+  matches(row, omit(f, 'atLeast', 'atMost'), state);
 
 export const refName = (of: RowsRef): string => of.block ?? of.source ?? '';
 

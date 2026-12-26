@@ -39,17 +39,19 @@ export function valueColumn(t: TableBlock): string | undefined {
   return found?.key;
 }
 
-function seen(block: Block, row: Row): Seen {
+const isKept = (row: Row): boolean => row['keep'] === true || row['state'] === 'not_checked';
+
+function seen(block: Block, row: Row, judge: (row: Row) => Row): Seen {
   const own = {
     pick: row['pick'] === true,
-    keep: row['keep'] === true || row['state'] === 'not_checked',
+    keep: isKept(row),
     total: row['isTotal'] === true,
     group: textOf(row['group']),
   };
   if (block.type === 'table') {
     const key = valueColumn(block);
     const column = block.columns.find((c) => c.key === key);
-    const amount = key === undefined ? null : amountOf(judged(block)(row)[key]);
+    const amount = key === undefined ? null : amountOf(judge(row)[key]);
     const unit = amount?.unit === '' ? (column?.unit ?? '') : (amount?.unit ?? '');
     return {
       ...own,
@@ -191,7 +193,8 @@ export function cutRows(
   const standingRows = standing(view, block, o.state);
   const source: Row[] = [];
   for (const { index, row } of standingRows) source[index] = row;
-  const rows = standingRows.map(({ index, row }) => ({ index, ...seen(block, row) }));
+  const judge = judged(block);
+  const rows = standingRows.map(({ index, row }) => ({ index, ...seen(block, row, judge) }));
   const groups = [...new Set(rows.map((r) => r.group))];
   return groups.map((group) => {
     const own = rows.filter((r) => r.group === group);
@@ -245,8 +248,7 @@ export function cardBlocks(view: View, given: State = {}): string[] {
   const never = (b: Block): boolean =>
     (b.type === 'text' && b.kind === 'warning') ||
     b.type === 'left_out' ||
-    ((b.type === 'list' || b.type === 'timeline') &&
-      (blockRows(view, b, state) ?? []).some((r) => seen(b, r).keep));
+    ((b.type === 'list' || b.type === 'timeline') && (blockRows(view, b, state) ?? []).some(isKept));
   const all = view.blocks.filter(stands);
   const lead = all.find((b) => b.id === view.lead) ?? all[0];
   let room: number = CARD.more - all.filter((b) => b !== lead && never(b)).length;

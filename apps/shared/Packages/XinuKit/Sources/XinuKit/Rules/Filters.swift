@@ -1,6 +1,26 @@
 import Foundation
 import XinuProtocol
 
+extension Filter {
+  /// Whether it holds a field against the ends of a range.
+  var hasEnds: Bool { atLeast != nil || atMost != nil }
+}
+
+extension Block {
+  /// The block with every row it has.
+  var unfiltered: Block {
+    switch self {
+    case .list(var b):
+      b.where = nil
+      return .list(b)
+    case .table(var b):
+      b.where = nil
+      return .table(b)
+    default: return self
+    }
+  }
+}
+
 extension Rules {
   static func isEmpty(_ value: JSONValue?) -> Bool {
     switch value {
@@ -51,6 +71,15 @@ extension Rules {
     case nil: chosen = []
     }
     return chosen.isEmpty || chosen.contains { same(v, $0) }
+  }
+
+  /// Whether nobody can tell if a row passes: what stands there cannot be held against the ends that are asked for.
+  static func isOpen(_ row: KitRow, _ filter: Filter, _ state: KitState) -> Bool {
+    let ends = [filter.atLeast, filter.atMost].compactMap { $0.map { JSONValue($0) } }
+    guard ends.contains(where: { compare(row[filter.field], $0) == nil }) else { return false }
+    var rest = filter
+    (rest.atLeast, rest.atMost) = (nil, nil)
+    return matches(row, rest, state)
   }
 
   static func kept(

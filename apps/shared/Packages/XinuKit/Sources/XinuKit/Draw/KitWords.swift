@@ -56,6 +56,14 @@ enum KitWords {
   static func notKnown(_ things: [String]) -> String {
     String(localized: "\(things.joined(separator: ", ")) not known")
   }
+  /// "1 fees not counted": a word stands there in place of a number, so nobody can say that it is not known.
+  static func notCounted(_ count: Int, _ thing: String?) -> String {
+    guard let thing else { return String(localized: "\(count) not counted") }
+    return count == 1
+      ? String(localized: "1 \(thing) not counted")
+      : String(localized: "\(thing) not counted for \(count)")
+  }
+  static var notRanked: String { String(localized: "not ranked") }
   static var noCurrency: String { String(localized: "currency not known") }
   static var next: String { String(localized: "Next") }
   static var again: String { String(localized: "Again") }

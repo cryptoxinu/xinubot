@@ -19,7 +19,7 @@ import {
 import { amountOf, clockOf, momentOf, sayAmount, saySpan } from '../../src/views/numbers.ts';
 import { placesIn } from '../../src/views/order.ts';
 import type { State } from '../../src/views/rows.ts';
-import { bareView, fixture, fixtures, pathOf, viewOf } from './support.ts';
+import { TWELVE_TIMES, allBefore, bareView, fixture, fixtures, pathOf, viewOf } from './support.ts';
 
 /**
  * The cases that both languages must agree on. The inputs are written here by hand, the answers are what this code
@@ -368,6 +368,140 @@ const PARTS = viewOf([
   },
 ]);
 
+const OFFER = [
+  { key: 'name', title: 'Name' },
+  { key: 'price', title: 'Price', kind: 'money', unit: 'EUR' },
+  { key: 'fees', title: 'Fees', kind: 'money', unit: 'EUR' },
+  { key: 'tax', title: 'VAT, EUR', kind: 'money', unit: 'EUR' },
+  { key: 'total', title: 'Total', kind: 'sum', unit: 'EUR', of: ['price', 'fees', 'tax'] },
+];
+/** A word is said as it stands: beside what is not known, as yes or no, and cut where it is long. */
+const words = (more: object, columns: object[] = []): View =>
+  viewOf([
+    ...['fees', 'tax', 'total'].map((field) => ({
+      ...{ type: 'stat', id: field },
+      value: { rule: 'sum', of: { block: 't', field } },
+    })),
+    { type: 'stat', id: 'left', value: { rule: 'left', a: 100, b: 't.a.total' } },
+    { type: 'stat', id: 'of_fees', value: { rule: 'left', a: 100, b: 'fees' } },
+    {
+      ...{ type: 'table', id: 't', total: ['fees', 'tax', 'total'], ...more },
+      columns: [...OFFER, ...columns],
+      rows: [
+        { id: 'a', cells: { name: 'a', price: 10, fees: 'included', tax: 2 } },
+        { id: 'b', cells: { name: 'b', price: 40, fees: 5, tax: 1 } },
+        { id: 'c', cells: { name: 'c', price: 30, fees: 'included' } },
+        { id: 'd', cells: { name: 'd', price: 20, fees: true, tax: false } },
+        { id: 'e', cells: { name: 'e', price: 20, fees: ` ${'é😀'.repeat(30)}`, tax: 0 } },
+        { id: 'f', cells: { name: 'f', price: 25, tax: 3 } },
+      ],
+    },
+  ]);
+const TWICE = viewOf([
+  {
+    ...{ type: 'table', id: 't', total: ['total', 'all'] },
+    columns: [
+      ...OFFER.slice(0, 4),
+      { key: 'total', title: 'Total', kind: 'sum', unit: 'EUR', of: ['price', 'fees', 'price'] },
+      { key: 'all', title: 'All', kind: 'sum', unit: 'EUR', of: ['total', 'tax', 'total', 'tax'] },
+    ],
+    rows: [
+      { cells: { name: 'a', price: 10, fees: 5, tax: 1 } },
+      { cells: { name: 'b', price: 40, tax: 1 } },
+      { cells: { name: 'c', price: 40 } },
+    ],
+  },
+]);
+/** Rules whose filter meets an empty cell, a sum that is not whole, a word and a day that nobody knows. */
+const OPEN = viewOf([
+  ...[
+    { field: 'fees', atLeast: 1 },
+    { field: 'total', atMost: 40 },
+    { field: 'tax', atLeast: 0, atMost: 2 },
+    { field: 'at', atLeast: '2027-03-02' },
+    { field: 'total', atMost: 40, control: 'pick' },
+    { field: 'fees', set: true },
+  ].flatMap((where, i) => [
+    { type: 'stat', id: `count_${i}`, value: { rule: 'count', of: { block: 't' }, where } },
+    ...['sum', 'mean', 'share', 'max'].flatMap((rule) =>
+      ['price', 'total'].map((field) => ({
+        ...{ type: 'stat', id: `${rule}_${field}_${i}` },
+        value: { rule, of: { block: 't', field }, where },
+      })),
+    ),
+    {
+      ...{ type: 'stat', id: `left_${i}` },
+      value: { rule: 'left', a: 500, b: { rule: 'sum', of: { block: 't', field: 'price' }, where } },
+    },
+  ]),
+  { type: 'field', id: 'pick', label: 'Total', value: '45' },
+  {
+    ...{ type: 'table', id: 't' },
+    columns: [...OFFER, { key: 'at', title: 'Day', kind: 'date' }],
+    rows: [
+      { id: 'a', cells: { name: 'a', price: 10, tax: 2, at: '2027-03-01' } },
+      { id: 'b', cells: { name: 'b', price: 40, fees: 5, tax: 0, at: '2027-03-02' } },
+      { id: 'c', cells: { name: 'c', price: 30, fees: 0, tax: 0 } },
+      { id: 'd', cells: { name: 'd', price: 20, fees: 1, tax: 'open', at: 'soon' } },
+      { id: 'e', cells: { name: 'e', fees: 1, tax: 1, at: '2027-03-04' } },
+      { id: 'f', isTotal: true, cells: { name: 'Total', price: 100 } },
+    ],
+  },
+]);
+/** A table that shows only some of its rows, by a sum that is not whole in each. */
+const SHOWN = viewOf([
+  { type: 'stat', id: 'sum', value: { rule: 'sum', of: { block: 't', field: 'price' } } },
+  { type: 'stat', id: 'left', value: { rule: 'left', a: 't.a.total', b: 1 } },
+  {
+    ...{ type: 'table', id: 't', total: ['price', 'total'], where: { field: 'total', atMost: 60 } },
+    columns: OFFER,
+    rows: [
+      { id: 'a', cells: { name: 'a', price: 10, tax: 2 } },
+      { id: 'b', cells: { name: 'b', price: 40, fees: 5, tax: 1 } },
+      { id: 'c', cells: { name: 'c', price: 90, fees: 5, tax: 1 } },
+      { id: 'd', cells: { name: 'd', price: 30, fees: 'included', tax: 0 } },
+    ],
+  },
+]);
+/** What is left of a budget, and what each costs: a total row is none of the rows. */
+const BESIDE_TOTALS = viewOf([
+  ...['bill', 'costs'].flatMap((block) => [
+    {
+      ...{ type: 'stat', id: `left_${block}` },
+      value: { rule: 'left', a: '15000 EUR', b: { rule: 'sum', of: { block, field: 'end' } } },
+    },
+    {
+      ...{ type: 'stat', id: `per_${block}` },
+      value: {
+        ...{ rule: 'per', a: { rule: 'sum', of: { block, field: 'end' } } },
+        b: { rule: 'count', of: { block } },
+      },
+    },
+  ]),
+  {
+    ...{ type: 'list', id: 'bill', unit: 'EUR' },
+    rows: [
+      { title: 'Hotel', end: 900 },
+      { title: 'Ferry', end: 100 },
+      { title: 'Subtotal', end: 1000, isTotal: true },
+      { title: 'Taxi', end: 50 },
+      { title: 'Total', end: 1050, isTotal: true },
+    ],
+  },
+  {
+    ...{ type: 'table', id: 'costs' },
+    columns: [
+      { key: 'what', title: 'What' },
+      { key: 'end', title: 'Cost', kind: 'money', unit: 'EUR' },
+    ],
+    rows: [
+      { cells: { what: 'Hotel', end: 900 } },
+      { cells: { what: 'Ferry', end: 100 } },
+      { isTotal: true, cells: { what: 'Total', end: 1000 } },
+    ],
+  },
+]);
+
 const DERIVED: { name: string; view: View; state?: State; today?: string }[] = [
   { name: 'two values', view: TWO, today: '2027-03-11' },
   { name: 'two values on another day', view: TWO, state: { extra: 400, when: '' }, today: '2027-03-24' },
@@ -694,6 +828,18 @@ const DERIVED: { name: string; view: View; state?: State; today?: string }[] = [
     ]),
   },
   { name: 'a part of a row that is not known', view: PARTS },
+  { name: 'sums of one column twelve times', view: TWELVE_TIMES },
+  { name: 'sums of all sums before them', view: allBefore(5) },
+  { name: 'a column that a sum names twice', view: TWICE },
+  { name: 'a word where a sum needs a number', view: words({ sort: '-total' }) },
+  { name: 'a word where a sum needs a number, and no order', view: words({}) },
+  {
+    name: 'a word where a sum needs a number, and a score',
+    view: words({}, [{ key: 'fit', title: 'Fit', kind: 'score', parts: [{ field: 'total', good: 'low' }] }]),
+  },
+  { name: 'rows that a filter cannot judge', view: OPEN },
+  { name: 'what a table shows of sums that are not whole', view: SHOWN },
+  { name: 'left and per beside total rows', view: BESIDE_TOTALS },
   {
     name: 'filters',
     view: viewOf([

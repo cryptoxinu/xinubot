@@ -249,7 +249,7 @@ private struct TableGrid: View {
 
   @ViewBuilder private func name(_ row: TableRow, opens: Bool) -> some View {
     let facts =
-      ([words.lack(row)] + words.facts.map { words.fact(row, $0) } + [words.read(row)])
+      ([words.lack(row)] + words.facts(of: row).map { words.fact(row, $0) } + [words.read(row)])
       .compactMap(\.self).joined(separator: " · ")
     let below = VStack(alignment: .leading, spacing: 0) {
       titled(row, opens: opens)

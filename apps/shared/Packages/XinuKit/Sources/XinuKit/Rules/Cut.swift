@@ -60,16 +60,22 @@ extension Rules {
 
   private static func isTotal(_ row: KitRow) -> Bool { row["isTotal"] == .bool(true) }
 
-  private static func seen(_ block: Block, _ row: KitRow, _ index: Int) -> Seen {
+  private static func isKept(_ row: KitRow) -> Bool {
+    row["keep"] == .bool(true) || row["state"] == .string("not_checked")
+  }
+
+  private static func seen(
+    _ block: Block, _ row: KitRow, _ index: Int, _ judge: (KitRow) -> KitRow
+  ) -> Seen {
     var seen = Seen(index: index)
     seen.pick = row["pick"] == .bool(true)
-    seen.keep = row["keep"] == .bool(true) || row["state"] == .string("not_checked")
+    seen.keep = isKept(row)
     seen.total = isTotal(row)
     seen.group = text(row["group"])
     if case .table(let table) = block {
       let key = valueColumn(table)
       seen.name = text(table.columns.first.flatMap { row[$0.key] })
-      seen.value = key.flatMap { Amount(judged(block)(row)[$0]) }
+      seen.value = key.flatMap { Amount(judge(row)[$0]) }
       if seen.value?.unit == "" {
         seen.value?.unit = table.columns.first { $0.key == key }?.unit ?? ""
       }
@@ -196,7 +202,8 @@ extension Rules {
     if case .timeline = block { before = 1 }
     let standing = standing(view, block, state: state)
     let source = Dictionary(uniqueKeysWithValues: standing.map { ($0.index, $0.row) })
-    let rows = standing.map { seen(block, $0.row, $0.index) }
+    let judge = judged(block)
+    let rows = standing.map { seen(block, $0.row, $0.index, judge) }
     var groups: [String] = []
     for row in rows where !groups.contains(row.group) { groups.append(row.group) }
     return groups.map { group in
@@ -245,7 +252,7 @@ extension Rules {
       case .text(let b): b.kind == .warning
       case .leftOut: true
       case .list, .timeline:
-        (view.rows(of: block, state: state) ?? []).contains { seen(block, $0, 0).keep }
+        (view.rows(of: block, state: state) ?? []).contains(where: isKept)
       default: false
       }
     }

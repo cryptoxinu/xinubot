@@ -181,6 +181,7 @@ enum Order {
   /// 0 for the first, 1 for the next: two readings that give the same order are one.
   private static func ranks(_ places: [Int]) -> [Int] {
     let sorted = Set(places).sorted()
-    return places.map { sorted.firstIndex(of: $0) ?? 0 }
+    let rank = Dictionary(uniqueKeysWithValues: sorted.enumerated().map { ($1, $0) })
+    return places.map { rank[$0] ?? 0 }
   }
 }
