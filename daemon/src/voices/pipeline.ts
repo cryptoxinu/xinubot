@@ -13,6 +13,7 @@ import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { accountOf } from './answers.ts';
+import { byHandOf } from './card.ts';
 import { claimsOf, givenBy } from './claims.ts';
 import { type Composed, type ComposeParts, NotWritten, compose } from './compose.ts';
 import { type StoredDrafts, flagged, replyIntent } from './drafts.ts';
@@ -295,6 +296,7 @@ export class Pipeline {
     const target = q.target as unknown as Json;
     const base: DraftContext = {
       ...{ recipients: place.recipients, accountName: account.label, flags: [], notes: [] },
+      ...byHandOf(account.kind, q.channel),
       ...(a.thread === undefined ? {} : { thread: a.thread }),
       ...(excerpt === null ? {} : { conversation: excerpt.conversation }),
       ...(q.subject === undefined ? {} : { subject: q.subject }),

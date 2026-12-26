@@ -465,8 +465,10 @@ import XinuVerify
     let handoff = Handoff(id: "hnd_1", deviceId: "dev_2", state: .open, at: 1)
     let open = try after(Samples.draft(state: .handedOff, handoff: handoff), status)
     #expect(open.1 == ["reported_sent", "not_sent"])
-    #expect(open.0?.line(thisDevice: "dev_1")?.contains("another device") == true)
-    #expect(open.0?.line(thisDevice: "dev_2")?.contains("this device") == true)
+    #expect(open.0?.title(at: now) == "Open in Messages on another device")
+    #expect(open.0?.title(at: now, place: "on My iPhone") == "Open in Messages on My iPhone")
+    #expect(open.0?.line(thisDevice: "dev_1")?.contains("there?") == true)
+    #expect(open.0?.line(thisDevice: "dev_2")?.contains("there") == false)
 
     let byHand = try after(Samples.draft(settles: Settles(handoffId: "hnd_1")), status)
     #expect(byHand.1 == ["reported_sent", "not_sent"])

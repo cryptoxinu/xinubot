@@ -376,7 +376,7 @@ export interface NodeSocket {
 export interface SocketHandler {
   open(s: NodeSocket, c: CallContext): void;
 }
-export type SocketRoute = '/node' | '/computer/{id}';
+export type SocketRoute = '/node' | '/notices' | '/computer/{id}';
 
 /** What `client_ops` keeps of an answer that hands content back. */
 export type AnswerRef = { ref: string; id: string };
