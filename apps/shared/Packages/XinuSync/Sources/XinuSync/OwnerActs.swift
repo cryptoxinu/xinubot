@@ -69,15 +69,14 @@ extension Workspace {
     return change
   }
 
-  /// Ends the trust in a device that the owner does not know.
-  public func remove(device id: DeviceId) async throws {
-    try await now(Mutation(kind: .other, route: "POST /devices/\(id)/revoke"))
+  /// Ends the trust in another device. `stopping`: what it began ends in the same step, so that this app may be gone
+  /// right after. Otherwise it goes on and asks (R-578).
+  public func remove(device id: DeviceId, stopping: Bool) async throws {
+    try await now(
+      Mutation(
+        kind: .other, route: "POST /devices/\(id)/revoke",
+        body: stopping ? ["stop": .bool(true)] : [:]))
     try know(id)
-  }
-
-  /// Stops what a device began that was removed. Until then it goes on and asks (R-578).
-  public func stopWork(of id: DeviceId) async throws {
-    try await now(Mutation(kind: .other, route: "POST /devices/\(id)/stop"))
   }
 
   /// This device ends here. `about` is what the owner says of those that they are still asked about.

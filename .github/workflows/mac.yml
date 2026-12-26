@@ -40,7 +40,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || (github.ref == 'refs/heads/main' && github.event.before) || '' }}
         run: |
-          paths=(apps proto daemon evals tools .github package.json pnpm-lock.yaml pnpm-workspace.yaml patches .node-version)
+          paths=(apps proto daemon cli evals fakes tools scripts recipes security docs/operations .github package.json pnpm-lock.yaml pnpm-workspace.yaml patches .node-version)
           changed=true
           if git cat-file -e "$BASE^{commit}" 2>/dev/null && git diff --quiet "$BASE...HEAD" -- "${paths[@]}"; then
             changed=false
@@ -80,6 +80,9 @@ jobs:
         run: >-
           swift test --package-path apps/mac/Packages/Backup --scratch-path "$RUNNER_TEMP/clearing"
           --filter ClearingTests
+      # The program that runs the bot's own Mac. No project lists this package, so nothing else runs its tests.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: swift test --package-path apps/mac/Packages/OwnMac --scratch-path "$RUNNER_TEMP/own-mac"
       # What signs, checks and installs the app, with the tools of macOS.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm test:area install

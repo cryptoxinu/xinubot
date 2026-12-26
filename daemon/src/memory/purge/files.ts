@@ -13,6 +13,7 @@ import { UPLOADED } from '../../store/file-records.ts';
 import type { BlobStore, Row, Tx } from '../../store/index.ts';
 import { letGoIn } from '../../store/purge.ts';
 import { heldBy, readBlob } from '../../tools/stored.ts';
+import { type Said, ofSpace } from '../forget.ts';
 import { placesOf, plain, wordsOnly } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
 import { BOT, botWithout, textsOfBot, withRightsOf } from './bot-doc.ts';
@@ -334,7 +335,7 @@ export async function searchHome(
     short: readonly string[];
     taught?: TaughtBy;
     refs?: readonly string[];
-    along?: ReadonlyMap<string, readonly string[]>;
+    along?: ReadonlyMap<string, readonly Said[]>;
   },
   digest: Digest,
 ): Promise<{ hits: HomeHit[]; lines: HomeLine[]; tasks: string[]; ids: string[]; folders: string[] }> {
@@ -392,7 +393,13 @@ export async function searchHome(
             .map((l) => l.raw)
             .join(' '),
         );
-      const ofFacts = spansOf(lines, wordsIn(along?.get(path) ?? [])).filter(isOneLine);
+      // Of a line that can only be of another space the owner is asked.
+      const ofFacts = (along?.get(path) ?? []).flatMap((v) => {
+        const isOf = ofSpace(path, text, v.space);
+        return spansOf(lines, wordsIn([v.text])).filter(
+          (s) => isOneLine(s) && isOf(lines[s.from]?.raw ?? ''),
+        );
+      });
       const sure = new Set(
         [...ofFacts, ...spans.filter((s) => isNamed.has(spanRef(digest, path, some(s))))].flatMap(linesOf),
       );
@@ -649,11 +656,13 @@ export const WHOLE = [
   'profiles/',
   'claude/logins/',
   'runtimes/',
-  'vm/',
   'backup/',
   'restore/',
   'house/',
 ];
+
+/** The disk of a bot's Mac: nobody can look into it, and it is deleted at the Mac alone (R-225, point 4). */
+export const LEFT_OUT = ['vm/'];
 
 /** Is told of what a purge cannot do, by its path below the data folder. */
 export interface Told {
