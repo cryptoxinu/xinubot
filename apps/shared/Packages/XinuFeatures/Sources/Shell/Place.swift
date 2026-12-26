@@ -29,14 +29,31 @@ public enum Place: Hashable, Sendable {
   case key
   case limits
   case models
-  /// Changes of the rules that wait for a signature, and a folder to share.
+  /// Standing permissions, changes of the rules that wait for a signature, and a folder to share.
   case waiting
   case folder
   /// What was written for a Mac before this one.
   case kept
+  /// What all bots know, or one of them.
+  case memory(Slug?)
+  /// The way to a new bot.
+  case newBot
   case update
   /// A page of another lane, by its line in `Registrations.swift`.
   case surface(SurfaceRoute)
+}
+
+extension [Place] {
+  /// Another thread takes the place of the page that asked for it, so that "back" always leads to the bots. The Mac may
+  /// answer late: when the owner has left that page by then, they stay where they are.
+  mutating func replace(_ asking: Place, with new: Place) {
+    if last == asking { self[count - 1] = new }
+  }
+
+  /// A page closes itself, once, and never another one.
+  mutating func leave(_ page: Place) {
+    if last == page { removeLast() }
+  }
 }
 
 /// The phone: one page at a time. The bars of the system are hidden; every page brings its own header.
@@ -65,10 +82,9 @@ struct PhoneShell: View {
           ) {
             go($0)
           } replace: {
-            // Another thread takes the place of this one, so that "back" always leads to the bots.
-            path[path.count - 1] = $0
+            path.replace(place, with: $0)
           } back: {
-            path.removeLast()
+            path.leave(place)
           }
           .withoutBars()
         }
@@ -163,6 +179,9 @@ struct PhoneShell: View {
       case "waiting": return .waiting
       case "folder": return .folder
       case "kept": return .kept
+      case "memory": return .memory(nil)
+      case "new_bot": return .newBot
+      case _ where name.hasPrefix("memory."): return .memory(String(name.dropFirst(7)))
       case "update": return .update
       case _ where stage.catalog.hasSurface(name): return .surface(SurfaceRoute(surface: name))
       case _ where name.hasPrefix("bot."): return .bot(String(name.dropFirst(4)))
@@ -175,9 +194,9 @@ struct PhoneShell: View {
 #if DEBUG
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "rooms", "you", "mandates", "mac",
-    /// "connection", "relay", "device", "setup", "key", "limits", "models", "waiting", "folder", "kept", "access",
-    /// "access.<slug>", the name of a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing sheet.
-    /// "sign.rules" is that of a change of the rules.
+    /// "connection", "relay", "device", "setup", "key", "limits", "models", "waiting", "folder", "kept", "memory",
+    /// "memory.<slug>", "new_bot", "access", "access.<slug>", the name of a surface, or "sign.<slug>" and
+    /// "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
   }
 #endif
@@ -232,9 +251,14 @@ struct PlaceView: View {
     case .key: ModelKeyPage(workspace: workspace, roster: roster, stage: stage)
     case .limits: LimitsPage(workspace: workspace, roster: roster, stage: stage)
     case .models: ModelsPage(workspace: workspace, roster: roster, stage: stage, go: go)
-    case .waiting: WaitingRulePage(workspace: workspace, stage: stage, go: go)
+    case .waiting:
+      WaitingRulePage(workspace: workspace, bots: roster.faces, stage: stage, go: go)
     case .folder: FolderPage(workspace: workspace, stage: stage)
     case .kept: KeptPage(workspace: workspace, stage: stage)
+    case .memory(let bot):
+      MemoryPage(workspace: workspace, roster: roster, stage: stage, bot: bot, go: go)
+    case .newBot:
+      NewBotPage(workspace: workspace, roster: roster, stage: stage, open: replace)
     case .access(let bot): AccessPage(bot: bot, roster: roster, stage: stage, go: go).id(bot)
     case .update: UpdateScreen(stage: stage)
     case .surface(let route): stage.catalog.screen(route, stage)

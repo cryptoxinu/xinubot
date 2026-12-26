@@ -105,7 +105,9 @@ export async function playTrace(
         const stream = c.stream.bind(c);
         c.stream = async function* (req, signal) {
           for await (const e of stream(req, signal)) {
-            if (e.type === 'usage') counted.set(running.run, [...(counted.get(running.run) ?? []), e.usage]);
+            // One with a form to fill is no request of the talk: the daemon asks what an answer is (R-547).
+            if (e.type === 'usage' && req.output === undefined)
+              counted.set(running.run, [...(counted.get(running.run) ?? []), e.usage]);
             yield e;
           }
         };
@@ -187,12 +189,13 @@ export async function playTrace(
   };
 
   // The prefix is filled up to its size with memory.
-  const before = await ask(first, 'Answer with the word ready.');
+  const before = await ask(first, 'Answer with the number 1.');
   const prefix = JSON.parse(await firstPrefix(host, first)) as { tools: []; system: [] };
   fill = trace.prefix - toolTokens(prefix.tools) - systemTokens(prefix.system) + AROUND;
 
   const calls = trace.requests.length - 1;
-  const order = `Call the tool look with op "read" ${calls} times, each time alone and after the result of the last one. Then answer with the word ready and nothing else.`;
+  // A number is a result that code sees, so that nobody is asked what the answer is.
+  const order = `Call the tool look with op "read" ${calls} times, each time alone and after the result of the last one. Then answer with the number 1 and nothing else.`;
   const shares: (number | null)[] = [];
   let trouble = before.state === 'succeeded' ? undefined : `the first request ended ${before.state}`;
   for (let n = 1; n <= trace.turns && trouble === undefined; n++) {

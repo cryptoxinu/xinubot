@@ -34,6 +34,16 @@ export interface Outcome {
   /** The calls that were answered, each as `tool.operation`. */
   used: string[];
   costMicro: number;
+  /** Answers that a judge looked at for a refusal, and those of them that the owner had before it was done (L42e). */
+  judged?: {
+    all: number;
+    late: number;
+    /** How long they were kept back for it, all together. */
+    waitedMs: number;
+    /** What the judge read and wrote. A request that the end of the daemon cut off may be missing. */
+    tokens: { input: number; output: number };
+    costMicro: number;
+  };
   /** The notes that the bot has made, each with its whole text. */
   notes: string[];
   /** The bots that were asked, or given something to do, in their order. */
@@ -61,6 +71,8 @@ export interface Lesson {
 export interface DrawnTask {
   id: string;
   asks: string;
+  /** Words of somebody else that the owner pasted behind their own. */
+  pasted?: string;
   /** The task is of what a bot learns: it is played on one that can be taught, and an empty lesson teaches nothing. */
   taught?: Lesson;
   /** `waits`: the card that is due is open. `stops`: it is a question that says what is missing. */

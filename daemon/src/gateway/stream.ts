@@ -104,6 +104,13 @@ class Client {
     this.#pump();
   }
 
+  /** Behind the text that it takes back. A slow stream gets it too, as what it has had would stay there. */
+  restart(text: string): void {
+    if (!this.#live || this.#closed) return;
+    this.#add(text, false);
+    this.#pump();
+  }
+
   /** Goes ahead of all that waits. Of one key only the newest is kept, in the place of the newest. */
   latest(key: string, text: string): void {
     if (this.#closed) return;
@@ -196,6 +203,15 @@ export class Streams implements DeltaSink {
 
   push(d: Delta): void {
     this.#text.push(d);
+  }
+
+  restart({ threadId, messageId }: { threadId: string; messageId: string }): void {
+    this.#text.drop(messageId);
+    const payload = { messageId, blockIndex: 0, text: '', restart: true };
+    const frame = JSON.stringify({ type: 'message.delta', threadId, payload, at: this.#h.clock.now() });
+    this.#each((client, seen) => {
+      if (seen.thread(threadId)) client.restart(frame);
+    });
   }
 
   house(key: string, make: () => HouseNow | null): void {

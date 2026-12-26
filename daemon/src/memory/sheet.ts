@@ -97,6 +97,7 @@ function item(r: Reader, f: Fact): JsonObject {
       `SELECT t.id FROM tombstones t, json_each(t.match, '$.refs') j WHERE t.mode = 'suppress' AND j.value = ? LIMIT 1`,
     )
     .get([f.id])?.['id'];
+  const thread = r.prepare('SELECT thread_id AS id FROM messages WHERE id = ?').get([f.source ?? ''])?.['id'];
   return {
     ...{ ref: f.id, kind: f.kind, subject: f.subject, predicate: spoken(f.predicate), value: f.value },
     ...(f.reason === null ? {} : { reason: f.reason }),
@@ -107,6 +108,7 @@ function item(r: Reader, f: Fact): JsonObject {
     ...(f.validTo === null ? {} : { closed: true, until: f.validTo }),
     ...(typeof gone === 'string' ? { forgotten: true, tombstoneId: gone } : {}),
     ...(f.vaultRef === null ? {} : { vaultRef: f.vaultRef }),
+    ...(typeof thread === 'string' ? { threadId: thread } : {}),
   };
 }
 
