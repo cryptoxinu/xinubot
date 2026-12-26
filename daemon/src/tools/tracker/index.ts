@@ -11,6 +11,7 @@ import { unionLabels } from '../../store/tx.ts';
 import { type DefineParts, type Wanted, define } from '../../trackers/define.ts';
 import { isApproved, keepsDrafts } from '../../trackers/drafts.ts';
 import { evidenceFor } from '../../trackers/evidence.ts';
+import type { Keepers } from '../../trackers/keeper.ts';
 import { MOST_ROWS, fillRows, mapped, pastedIn, separatorOf } from '../../trackers/fill.ts';
 import { askOwner } from '../../trackers/proposals.ts';
 import { labelsOfRows, query, sourceOf } from '../../trackers/query.ts';
@@ -44,6 +45,7 @@ export interface TrackerToolParts extends DefineParts {
   blobs: () => BlobStore;
   labels: () => Pick<LabelStore, 'read'>;
   workbooks: () => Promise<Workbooks>;
+  keepers: Pick<Keepers, 'ifThere'>;
   clock: Clock;
 }
 
@@ -83,6 +85,11 @@ export function trackerTool(o: TrackerToolParts): Tool {
     privateSources: [sourceOf({ space: ctx.space, slug: name })],
   });
 
+  const aboutOf = (slug: string): JsonObject => {
+    const about = o.files.template(slug)?.about;
+    return about === undefined ? {} : { about };
+  };
+
   function listAll(ctx: ToolContext): ToolResult {
     return read((r) => {
       const there = collectionsIn(r, ctx.space).filter((c) => maySee(r, c, ctx.bot));
@@ -97,10 +104,11 @@ export function trackerTool(o: TrackerToolParts): Tool {
           trackers: withRows.map(({ c, rows }) => ({
             ...{ collection: c.slug, rows, fields: c.schema.fields.map(inWords), key: c.schema.key },
             ...{ views: c.schema.views.map((v) => v.name), writes: c.schema.writers.includes(ctx.bot) },
+            ...aboutOf(c.slug),
           })),
           // One of these begins with its first row.
           ready: templates.map((x) => ({
-            ...{ collection: x.slug, fields: x.fields.map(inWords), key: x.key },
+            ...{ collection: x.slug, fields: x.fields.map(inWords), key: x.key, ...aboutOf(x.slug) },
           })),
         },
         labels,
@@ -128,10 +136,14 @@ export function trackerTool(o: TrackerToolParts): Tool {
         wanted === undefined ? data : Object.fromEntries(wanted.map((f) => [f, data[f] ?? null]));
       return answer(
         {
-          records: got.rows.map(({ id, collection, data, rev, origin, updatedAt }) => ({
-            ...{ id, collection, data: shows(data), rev, origin, updatedAt },
-            ...(keepsDrafts(c) && !isApproved(data) ? { draft: true } : {}),
-          })),
+          records: got.rows.map(({ id, collection, data, rev, origin, updatedAt }) => {
+            const age = o.keepers.ifThere(slug)?.age(r, data) ?? null;
+            return {
+              ...{ id, collection, data: shows(data), rev, origin, updatedAt },
+              ...(keepsDrafts(c) && !isApproved(data) ? { draft: true } : {}),
+              ...(age === null ? {} : { old: age }),
+            };
+          }),
           ...{ total: got.total, draftsLeftOut: got.draftsLeftOut },
           ...(got.next === undefined ? {} : { next: got.next }),
         },
@@ -162,12 +174,15 @@ export function trackerTool(o: TrackerToolParts): Tool {
         const odd = from.unsaid.find((f) => c.schema.key.includes(f));
         if (odd !== undefined) refuse(odd, 'is a value that the source does not hold');
         const said = Object.fromEntries(Object.entries(values).filter(([f]) => !from.unsaid.includes(f)));
-        const { record, proposals, empty } = records.write(t, {
+        const { record, proposals, empty, older } = records.write(t, {
           ...{ space: ctx.space, collection: slug, key, values: said, changeId },
           ...{ origin: from.origin, evidence: from.evidence, labels, runId: ctx.runId },
         });
         return answer(
-          { records: [{ ...record }], proposals, empty: [...empty, ...from.unsaid] },
+          {
+            ...{ records: [{ ...record }], proposals, empty: [...empty, ...from.unsaid] },
+            ...(older === true ? { older: 'What stands there is newer, so nothing was written.' } : {}),
+          },
           unionLabels(labelsOfRows(t, c, []), labels),
         );
       }),

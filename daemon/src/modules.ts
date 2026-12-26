@@ -24,6 +24,7 @@ import { purgeModule } from './memory/purge/module.ts';
 import { modelControlModule } from './model-control/module.ts';
 import { upModule } from './host/up.ts';
 import { houseModule } from './house/module.ts';
+import { moneyModule } from './money/module.ts';
 import { trackersModule } from './trackers/module.ts';
 import { type ModelsOptions, modelsModule } from './models/module.ts';
 import { policyModule } from './policy/module.ts';
@@ -108,6 +109,8 @@ export const modules = (o: {
     ...(o.waits === undefined ? [{ module: documentsModule({ folder: o.dir.root }) }] : []),
     // The rows of the owner's trackers, and the lists that fill them (L24).
     ...(o.waits === undefined ? [{ module: trackersModule() }] : []),
+    // What the owner holds and what moved in their accounts, in three of those trackers (L43a).
+    ...(o.waits === undefined ? [{ module: moneyModule() }] : []),
     // What the owner teaches a bot by talking (L89a), above skills and memory. The copy of a daemon that waits has no memory.
     ...(o.waits === undefined ? [{ module: tasksModule() }] : []),
     { module: webModule({ folder: o.dir.root, ...o.web }) },

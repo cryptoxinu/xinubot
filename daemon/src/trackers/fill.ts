@@ -138,7 +138,7 @@ export function fillRows(
           ...{ space: c.space, collection: c.slug, key, values, evidence, runId: w.runId },
           ...{ origin: w.given ? 'imported' : 'untrusted', labels: w.labels, changeId: w.changeId },
         },
-        { keys, asks: out.asks, given: w.given },
+        { keys, asks: out.asks, given: w.given, isList: true },
       );
       if (record.change === 'added') out.written++;
       else if (record.change === 'changed') out.changed++;
