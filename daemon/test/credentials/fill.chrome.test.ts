@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
+import { canonicalJson } from '@xinu/proto/signing';
 import type { OpenTab } from '../../src/browser/tabs.ts';
 import type { LoginField } from '../../src/browser/page/login.ts';
 import {
@@ -9,8 +10,12 @@ import {
   type FlowStep,
   type Released,
 } from '../../src/credentials/fill.ts';
+import { SignIns } from '../../src/credentials/sign-ins.ts';
+import type { Helper } from '../../src/helper/client.ts';
 import type { ComputerId } from '../../src/computers/types.ts';
 import { type BrowserLab, SPACE, browserLab, outlineOf } from '../support/browser-lab.ts';
+import { FakeStage } from '../support/fake-stage.ts';
+import { DEVICE } from '../support/temp-store.ts';
 import { Ends, noChrome } from '../support/chrome-lab.ts';
 import { refusedWith, said, words } from '../support/core-tools.ts';
 import type { AtWork } from '../support/engine-start.ts';
@@ -421,5 +426,63 @@ describe('typing a login', { skip: noChrome }, () => {
     assert.equal(reasonOf(await run(tab)), 'unsafe_page');
     x.browser.freeze(SPACE, false);
     assert.equal(given.length, 0);
+  });
+
+  test('signins.whole: from the tap on the card to the page, with the helper between', async () => {
+    const stage = new FakeStage();
+    const calls: Record<string, (p: never) => unknown> = {
+      'cred.stage_begin': (p) => stage.begin(p),
+      'cred.stage_put': (p) => stage.put(p),
+      'cred.stage_seal': (p) => stage.seal(p),
+      'cred.release_for_fill': (p) => stage.release(p),
+      'cred.stage_drop': (p) => stage.drop(p),
+    };
+    const { browser } = x;
+    const signIns = new SignIns({
+      ...{ clock: x.p.clock, log: x.p.f.log, store: () => x.p.store, fill },
+      helper: () =>
+        ({ call: (m: string, p: never) => Promise.resolve(calls[m]?.(p)) }) as unknown as Pick<
+          Helper,
+          'call'
+        >,
+      audit: () => x.p.port('audit'),
+      tabOf: (card) => browser.tabs.all.find((o) => o.id === browser.challenges.ofCard(card)) ?? null,
+      siteOf: (tab) => browser.siteOf(tab),
+      lighten: (tab, { back }) => {
+        browser.lighten(tab, back);
+      },
+    });
+    const { call, tab } = await waiting();
+    const card = String(
+      x.p.read((r) => r.prepare("SELECT id FROM cards WHERE kind = 'sign_in' AND state = 'open'").get())?.[
+        'id'
+      ],
+    );
+    await tab.page?.page.goto(`${SITE}/login?next=canary-place#x`);
+    const a = await signIns.begin(account, card, 'sheet', DEVICE);
+    assert.deepEqual([a.address, a.isNew], [`${SITE}/login`, true], 'without what else stood in the address');
+    assert.equal(browser.isWatchable(tab), false, 'nobody watches while the owner types');
+    await signIns.put(a.stageId, 'username', NAME, DEVICE);
+    const { token = '' } = await signIns.put(a.stageId, 'password', PASSWORD, DEVICE);
+    const body = {
+      ...{ v: 1 as const, kind: 'site_fill' as const, expiresAt: x.p.clock.now() + 60_000, epoch: 0 },
+      ...{
+        deviceId: DEVICE,
+        nonce: 'n',
+        account,
+        address: a.address,
+        attempt: a.attempt,
+        token,
+        keep: false,
+      },
+    };
+    const signed = { body: canonicalJson(body), keyId: 'k', signature: 's' };
+    assert.deepEqual(await signIns.fill(account, body, signed, DEVICE), {
+      ...{ ok: true, words: 'You are signed in.' },
+    });
+    const next = await x.goOn(w, call, 'answer');
+    assert.equal(next.isError ?? false, false, words(next));
+    assert.equal(stage.stages.size, 0);
+    isClean(kept() + words(next));
   });
 });

@@ -3068,6 +3068,62 @@
         "runId": { "$ref": "common.json#/$defs/RunId" }
       }
     },
+    "StageRequest": {
+      "description": "The owner wants to sign in with a login on this device. card: the sign-in card that waits. from: the sheet, the masked field of the view, or a code that the site asks for now.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "card", "from"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "card": { "$ref": "common.json#/$defs/CardId" },
+        "from": { "type": "string", "enum": ["sheet", "view", "code"] }
+      }
+    },
+    "StageAnswer": {
+      "description": "Where the login may go. The tab is dark until until. address: the page that the owner signs for. isNew: it is not the page where they signed in the last time.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stageId", "attempt", "address", "isNew", "fields", "until"],
+      "properties": {
+        "stageId": { "type": "string" },
+        "attempt": { "type": "string" },
+        "address": { "type": "string" },
+        "isNew": { "type": "boolean" },
+        "fields": { "type": "array", "items": { "type": "string" } },
+        "until": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "StageFieldRequest": {
+      "description": "One field of a login, for one stage. It is stored nowhere.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "value"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "value": { "type": "string", "maxLength": 1024 }
+      }
+    },
+    "StageFieldAnswer": {
+      "description": "token: the stage has all its fields, and this is what `site_fill` signs. result: what came of a code, which needs no signature of its own.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "token": { "type": "string" },
+        "result": { "$ref": "#/$defs/FillAnswer" }
+      }
+    },
+    "FillAnswer": {
+      "description": "What came of one sign-in. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one for five minutes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok", "words"],
+      "properties": {
+        "ok": { "type": "boolean" },
+        "why": { "type": "string" },
+        "words": { "type": "string" },
+        "kept": { "type": "boolean" }
+      }
+    },
     "SecretRequest": {
       "description": "entry names one value inside a bundle.",
       "type": "object",
@@ -4385,6 +4441,31 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/SecretRequest" },
       "response": { "x-json": true }
+    },
+    "POST /accounts/{id}/stage": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/StageRequest" },
+      "response": { "$ref": "#/$defs/StageAnswer" }
+    },
+    "POST /secrets/stage/{stageId}/{field}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/StageFieldRequest" },
+      "response": { "$ref": "#/$defs/StageFieldAnswer" }
+    },
+    "DELETE /secrets/stage/{stageId}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
+    },
+    "POST /accounts/{id}/fill": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["site_fill"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "#/$defs/FillAnswer" }
     },
     "GET /devices": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/DevicesAnswer" } },
     "POST /devices/enrol": {

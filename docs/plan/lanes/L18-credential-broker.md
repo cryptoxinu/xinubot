@@ -152,13 +152,11 @@ Routes: `POST /secrets/stage/{stageId}/{field}` (the body is the value; `blind`)
 { kind: 'code_source'; account: string; source: string; sender: string }      // L18b: source is an `acc_` id
 ```
 
-**The action.** A fill is an action like every other effect: written before it happens, judged by the policy
-engine, run at most once. `ActionContent` has tool and operation `sign_in`, the bot, the space, `machine` `host`,
-`target` `{account, origin, address}`, the account's `binding` and the payload `{"fields":[...],"from":"stage"}`.
-Its `Subject` is `{kind: 'account', account}`, by one pure rule held on both sides
-(`registerSubjectRule('sign_in', 'sign_in', null, fn)`, `ExpectedOperation.subject`), and
-`registerHelperGated('sign_in', 'sign_in', null)`. For a stage the authority is the owner's `site_fill` signature:
-the owner stands at the sheet, so no card is raised. For a kept login L82a builds the action (`vault`, `use`).
+**The act (R-619).** A login that the owner gives at the sheet is an act of the owner's: their signature `site_fill` is
+its authority, the audit log has a line `sign_in` before anything is typed, and no action of a bot is written for it. For
+a kept login L82a builds the action (`vault`, `use`), which is written before it happens, judged by the policy engine and
+run at most once, with the target `{account, origin, address}`, the account's `binding` and the `Subject`
+`{kind: 'account', account}`.
 
 **The fill module** (`daemon/src/credentials/fill.ts`), the only code of the daemon that holds a login.
 
@@ -302,8 +300,8 @@ its line in `ACTS`; both routes need a device key, so `OPEN` gains none; `runs.o
 34. **No value outside its path.** A value is bytes that are overwritten: in the helper, in the route's handler
     and in the fill module, which passes it as the argument of the page call and drops every reference in a
     `finally` block. It is in no error, event, log, digest or object that another module can read. Protocol
-    tracing of the automation library is refused at start in a release build. Only `fill.ts` names
-    `release_for_fill`, `otp_latest`, `latestCode` and `KeptRelease`.
+    tracing of the automation library is refused at start in a release build. Only the module
+    `credentials` names `release_for_fill` (`sign-ins.ts`), `otp_latest`, `latestCode` and `KeptRelease`.
 
 ### L18b: a code without the owner
 

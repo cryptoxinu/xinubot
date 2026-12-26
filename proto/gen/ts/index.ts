@@ -4467,6 +4467,43 @@ export interface VaultSaveAnswer {
   runId?: RunId;
 }
 
+/** The owner wants to sign in with a login on this device. card: the sign-in card that waits. from: the sheet, the masked field of the view, or a code that the site asks for now. */
+export interface StageRequest {
+  clientOpId: ClientOpId;
+  card: CardId;
+  from: "sheet" | "view" | "code";
+}
+
+/** Where the login may go. The tab is dark until until. address: the page that the owner signs for. isNew: it is not the page where they signed in the last time. */
+export interface StageAnswer {
+  stageId: string;
+  attempt: string;
+  address: string;
+  isNew: boolean;
+  fields: string[];
+  until: Millis;
+}
+
+/** One field of a login, for one stage. It is stored nowhere. */
+export interface StageFieldRequest {
+  clientOpId: ClientOpId;
+  value: string;
+}
+
+/** token: the stage has all its fields, and this is what `site_fill` signs. result: what came of a code, which needs no signature of its own. */
+export interface StageFieldAnswer {
+  token?: string;
+  result?: FillAnswer;
+}
+
+/** What came of one sign-in. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one for five minutes. */
+export interface FillAnswer {
+  ok: boolean;
+  why?: string;
+  words: string;
+  kept?: boolean;
+}
+
 /** entry names one value inside a bundle. */
 export interface SecretRequest {
   clientOpId: ClientOpId;
@@ -6248,6 +6285,10 @@ export const ROUTES = {
   "POST /vault/items/{id}/forget": {"method":"POST","path":"/vault/items/{id}/forget","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/save": {"method":"POST","path":"/vault/save","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /secrets/{name}": {"method":"POST","path":"/secrets/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /accounts/{id}/stage": {"method":"POST","path":"/accounts/{id}/stage","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /secrets/stage/{stageId}/{field}": {"method":"POST","path":"/secrets/stage/{stageId}/{field}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "DELETE /secrets/stage/{stageId}": {"method":"DELETE","path":"/secrets/stage/{stageId}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /accounts/{id}/fill": {"method":"POST","path":"/accounts/{id}/fill","auth":"device","approvalKey":["site_fill"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /devices": {"method":"GET","path":"/devices","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /devices/enrol": {"method":"POST","path":"/devices/enrol","auth":"device","approvalKey":["device"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /devices/{id}/revoke": {"method":"POST","path":"/devices/{id}/revoke","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

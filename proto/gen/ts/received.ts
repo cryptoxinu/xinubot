@@ -3887,6 +3887,43 @@ export interface VaultSaveAnswer {
   runId?: RunId;
 }
 
+/** The owner wants to sign in with a login on this device. card: the sign-in card that waits. from: the sheet, the masked field of the view, or a code that the site asks for now. */
+export interface StageRequest {
+  clientOpId: ClientOpId;
+  card: CardId;
+  from: "sheet" | "view" | "code" | "unknown";
+}
+
+/** Where the login may go. The tab is dark until until. address: the page that the owner signs for. isNew: it is not the page where they signed in the last time. */
+export interface StageAnswer {
+  stageId: string;
+  attempt: string;
+  address: string;
+  isNew: boolean;
+  fields: string[];
+  until: Millis;
+}
+
+/** One field of a login, for one stage. It is stored nowhere. */
+export interface StageFieldRequest {
+  clientOpId: ClientOpId;
+  value: string;
+}
+
+/** token: the stage has all its fields, and this is what `site_fill` signs. result: what came of a code, which needs no signature of its own. */
+export interface StageFieldAnswer {
+  token?: string;
+  result?: FillAnswer;
+}
+
+/** What came of one sign-in. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one for five minutes. */
+export interface FillAnswer {
+  ok: boolean;
+  why?: string;
+  words: string;
+  kept?: boolean;
+}
+
 /** entry names one value inside a bundle. */
 export interface SecretRequest {
   clientOpId: ClientOpId;
@@ -6050,6 +6087,11 @@ export interface ReceivedTypes {
   "VaultSaveRequest": VaultSaveRequest;
   "VaultSaveMessage": VaultSaveMessage;
   "VaultSaveAnswer": VaultSaveAnswer;
+  "StageRequest": StageRequest;
+  "StageAnswer": StageAnswer;
+  "StageFieldRequest": StageFieldRequest;
+  "StageFieldAnswer": StageFieldAnswer;
+  "FillAnswer": FillAnswer;
   "SecretRequest": SecretRequest;
   "DevicesAnswer": DevicesAnswer;
   "NotByYou": NotByYou;

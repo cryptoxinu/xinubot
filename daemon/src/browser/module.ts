@@ -35,6 +35,8 @@ import { versionBehind } from './version-age.ts';
 declare module '../host.ts' {
   interface PortMap {
     browser: BrowserService;
+    /** The same with the holds and the dark of a sign-in. Only the module that types a login in asks for it (L18a). */
+    signInBrowser: Browser;
   }
 }
 
@@ -97,6 +99,7 @@ export function browserModule(o: BrowserOptions): DaemonModule {
       });
       browser = made;
       h.provide('browser', made);
+      h.provide('signInBrowser', made);
       h.provide('browserComputers', browserComputers({ browser: made, clock, spaces: () => spacesIn(h) }));
 
       h.extend('leases', (l) => {

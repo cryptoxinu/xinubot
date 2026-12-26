@@ -5828,6 +5828,102 @@ public struct VaultSaveAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// The owner wants to sign in with a login on this device. card: the sign-in card that waits. from: the sheet, the masked field of the view, or a code that the site asks for now.
+public struct StageRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var card: CardId
+  public var from: From
+
+  public init(clientOpId: ClientOpId, card: CardId, from: From) {
+    self.clientOpId = clientOpId
+    self.card = card
+    self.from = from
+  }
+
+  public enum From: OpenEnum {
+    case sheet
+    case view
+    case code
+    case unknown(String)
+
+    public static let known: [Self] = [.sheet, .view, .code]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "sheet": self = .sheet
+      case "view": self = .view
+      case "code": self = .code
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .sheet: "sheet"
+      case .view: "view"
+      case .code: "code"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// Where the login may go. The tab is dark until until. address: the page that the owner signs for. isNew: it is not the page where they signed in the last time.
+public struct StageAnswer: Codable, Sendable, Equatable {
+  public var stageId: String
+  public var attempt: String
+  public var address: String
+  public var isNew: Bool
+  public var fields: [String]
+  public var until: Millis
+
+  public init(stageId: String, attempt: String, address: String, isNew: Bool, fields: [String], until: Millis) {
+    self.stageId = stageId
+    self.attempt = attempt
+    self.address = address
+    self.isNew = isNew
+    self.fields = fields
+    self.until = until
+  }
+}
+
+/// One field of a login, for one stage. It is stored nowhere.
+public struct StageFieldRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var value: String
+
+  public init(clientOpId: ClientOpId, value: String) {
+    self.clientOpId = clientOpId
+    self.value = value
+  }
+}
+
+/// token: the stage has all its fields, and this is what `site_fill` signs. result: what came of a code, which needs no signature of its own.
+public struct StageFieldAnswer: Codable, Sendable, Equatable {
+  public var token: String?
+  public var result: FillAnswer?
+
+  public init(token: String? = nil, result: FillAnswer? = nil) {
+    self.token = token
+    self.result = result
+  }
+}
+
+/// What came of one sign-in. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one for five minutes.
+public struct FillAnswer: Codable, Sendable, Equatable {
+  public var ok: Bool
+  public var why: String?
+  public var words: String
+  public var kept: Bool?
+
+  public init(ok: Bool, why: String? = nil, words: String, kept: Bool? = nil) {
+    self.ok = ok
+    self.why = why
+    self.words = words
+    self.kept = kept
+  }
+}
+
 /// entry names one value inside a bundle.
 public struct SecretRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
@@ -6699,6 +6795,10 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/vault/items/{id}/forget", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/vault/save", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/secrets/{name}", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/accounts/{id}/stage", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/secrets/stage/{stageId}/{field}", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "DELETE", path: "/secrets/stage/{stageId}", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/accounts/{id}/fill", auth: .device, approvalKey: ["site_fill"], mutation: true, transient: false),
     Route(method: "GET", path: "/devices", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/devices/enrol", auth: .device, approvalKey: ["device"], mutation: true, transient: false),
     Route(method: "POST", path: "/devices/{id}/revoke", auth: .device, approvalKey: nil, mutation: true, transient: false),

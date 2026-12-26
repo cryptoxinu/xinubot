@@ -34,8 +34,14 @@ export interface FillOrder {
   opens?: true;
   /** Nobody is there: each page has to be the one of the last time (rule 24). Null: the owner stands at the sheet. */
   flow: readonly FlowStep[] | null;
+  /** From `open`, when the owner types the login meanwhile. Without it the tab goes dark now. */
+  dark?: Dark;
   /** Asked for once, when the page was looked at and nobody else sees it any more. */
   release(fields: readonly LoginField[]): Promise<Released | { refused: SignInFailure }>;
+}
+/** A tab that nobody sees and nobody acts in, and whose it was before. */
+export interface Dark {
+  back: 'owner_sign_in' | null;
 }
 export type Filled =
   | { result: SignInResult & { ok: true }; flow: FlowStep[] }
@@ -75,19 +81,57 @@ export class Fill {
     return (await this.#p.browser.readBySignIn(tab, read)).why;
   }
 
-  async run(o: FillOrder): Promise<Filled> {
+  /**
+   * Before the owner types a login: the tab goes dark, and the page that is there is looked at once (rules 6, 13 and 15).
+   * `address` is what they sign for. `close` gives the tab back when nothing comes of it.
+   */
+  async open(
+    tab: OpenTab,
+    site: Site,
+  ): Promise<{ why: SignInFailure } | { dark: Dark; address: string; close(): void }> {
     const { browser } = this.#p;
-    const { tab, site } = o;
-    const { origin, pathname } = new URL(o.address);
-    if (origin !== site.origin) return no('wrong_page');
-    const back = tab.hold === 'owner_sign_in' ? 'owner_sign_in' : null;
+    const dark = await this.#darken(tab);
+    if (dark === null) return { why: 'unsafe_page' };
+    const close = (): void => {
+      browser.lighten(tab, dark.back);
+    };
     try {
-      await browser.darken(tab);
+      // The rest of an address can be a secret of its own, and no page is told apart by it (rule 16).
+      const seen = URL.parse(tab.page?.url ?? '');
+      const at = seen === null ? null : `${seen.origin}${seen.pathname}`;
+      const why = at === null || seen?.origin !== site.origin ? 'wrong_page' : await this.check(tab, at);
+      if (why === null && at !== null) return { dark, address: at, close };
+      close();
+      return { why: why ?? 'wrong_page' };
     } catch (e) {
-      if (e instanceof XinuError && ['conflict', 'lease_limit'].includes(e.code)) return no('unsafe_page');
+      close();
       throw e;
     }
-    return new Attempt(this.#p, o, back).begin(origin, pathname);
+  }
+
+  async run(o: FillOrder): Promise<Filled> {
+    const { origin, pathname } = new URL(o.address);
+    if (origin !== o.site.origin) {
+      if (o.dark !== undefined) this.#p.browser.lighten(o.tab, o.dark.back);
+      return no('wrong_page');
+    }
+    const dark = o.dark ?? (await this.#darken(o.tab));
+    if (dark === null) return no('unsafe_page');
+    return new Attempt(this.#p, o, dark.back).begin(origin, pathname);
+  }
+
+  /** Null: somebody else has the tab, or a log would take down what is typed. */
+  async #darken(tab: OpenTab): Promise<Dark | null> {
+    // The library of the browser writes every message to the browser down when this is set (rule 34).
+    if (/pw:|\*/.test(process.env['DEBUG'] ?? '')) return null;
+    const back = tab.hold === 'owner_sign_in' ? 'owner_sign_in' : null;
+    try {
+      await this.#p.browser.darken(tab);
+      return { back };
+    } catch (e) {
+      if (e instanceof XinuError && ['conflict', 'lease_limit'].includes(e.code)) return null;
+      throw e;
+    }
   }
 
   #page(page: PageView): LoginPage {

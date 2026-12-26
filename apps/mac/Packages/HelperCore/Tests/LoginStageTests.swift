@@ -222,7 +222,9 @@ private struct Bench {
     // Another signature of the owner's, which released nothing.
     #expect(await lateCode { try await b.release(try await code(), try b.sign(token)) } != nil)
     b.host.clock.advance(120)
-    #expect(try await b.release(try await code(), signed) == ["code": "482913"])
+    for _ in 1...LoginStages.mostCodes {
+      #expect(try await b.release(try await code(), signed) == ["code": "482913"])
+    }
     #expect(await lateCode { try await b.release(try await code(), signed) } != nil)
     // The login that waits to be kept is still there.
     #expect(try await b.keep(id).how == .new)

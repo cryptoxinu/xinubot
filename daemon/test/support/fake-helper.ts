@@ -22,6 +22,7 @@ import { helperMethods, validateErrorBody } from '@xinu/proto/validators';
 import { FolderDestination } from '../../src/backup/folder-destination.ts';
 import { HostMemory } from './host-memory.ts';
 import { XinuError } from '../../src/errors.ts';
+import { FakeStage, StageRefusal } from './fake-stage.ts';
 import { FakeVault, VaultRefusal } from './fake-vault.ts';
 import { type HelperTransport, streamTransport } from '../../src/helper/transport.ts';
 import { swapFiles } from './swap-files.ts';
@@ -93,7 +94,7 @@ export class Gone extends Error {
 
 /** Speaks the lines of Xinu Host, so that the daemon is tested without a Mac. */
 export class FakeHelper {
-  /** Every call that arrived, refused ones included. Of one for the vault only its name, as its values stay nowhere. */
+  /** Every call that arrived, refused ones included. Of one that holds values only its name, as they stay nowhere. */
   readonly calls: { method: string; params: Json }[] = [];
   /** Who may call over the link, as the daemon said it last. */
   admitted: HelperParams['system.link_admit'] | null = null;
@@ -107,6 +108,7 @@ export class FakeHelper {
   readonly #dialled = new Set<string>();
   readonly secrets: Map<string, string>;
   readonly vault: FakeVault;
+  readonly stage = new FakeStage();
   readonly transport: HelperTransport;
   /** The keys, grants and rules that Xinu Host knows. */
   readonly memory: HostMemory;
@@ -197,7 +199,7 @@ export class FakeHelper {
       else waiting?.reject(validateErrorBody(data) ? new Refusal(data.code, data.message) : new Error('no'));
       return;
     }
-    this.calls.push({ method: str(method), params: str(method).startsWith('vault.') ? null : params });
+    this.calls.push({ method: str(method), params: /^(vault|cred)\./.test(str(method)) ? null : params });
     if (this.#hung) return;
     if (this.#drop > 0) {
       this.#drop -= 1;
@@ -233,7 +235,7 @@ export class FakeHelper {
     this.#greeted = true;
     const namespace = name.slice(0, name.lastIndexOf('.'));
     if (
-      !['system', 'system.update', 'vault', 'vm'].includes(namespace) &&
+      !['cred', 'system', 'system.update', 'vault', 'vm'].includes(namespace) &&
       !(namespace === 'backup' && this.#o.backup) &&
       this.#o.switches?.[namespace] !== true
     )
@@ -250,7 +252,24 @@ export class FakeHelper {
     if (namespace === 'backup' && this.#o.backup !== undefined)
       return this.#backup(this.#o.backup, method, str((params as JsonObject)['name'] ?? params['prefix']));
     if (namespace === 'vault') return this.#vault(method, params);
+    if (namespace === 'cred') return this.#stage(method, params);
     throw new Refusal('unsupported', `${name} is not in this build`);
+  }
+
+  #stage(method: HelperMethod, p: Json): Json {
+    const as = <M extends HelperMethod>(): HelperParams[M] => p as unknown as HelperParams[M];
+    try {
+      if (method === 'cred.stage_begin') return this.stage.begin(as<'cred.stage_begin'>());
+      if (method === 'cred.stage_put') return this.stage.put(as<'cred.stage_put'>());
+      if (method === 'cred.stage_seal') return this.stage.seal(as<'cred.stage_seal'>());
+      if (method === 'cred.release_for_fill')
+        return this.stage.release(as<'cred.release_for_fill'>()) as unknown as Json;
+      if (method === 'cred.stage_drop') return this.stage.drop(as<'cred.stage_drop'>());
+    } catch (e) {
+      if (e instanceof StageRefusal) throw new Refusal(e.code, e.message);
+      throw e;
+    }
+    throw new Refusal('unsupported', `${method} is not in this build`);
   }
 
   #vault(method: HelperMethod, p: Json): Json {

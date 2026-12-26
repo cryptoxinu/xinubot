@@ -12,6 +12,8 @@ final class LoginStages: Sendable {
   static let secondsAfter: Double = 300
   static let most = 4
   static let largest = 1024
+  /// A code is mistyped easily, and the site itself counts the tries.
+  static let mostCodes = 3
 
   struct Stage {
     let device: String
@@ -33,7 +35,7 @@ final class LoginStages: Sendable {
   private struct Given {
     let fill: OwnerSiteFill
     let until: Date
-    var hasCode = false
+    var codes = 0
   }
   private struct Now {
     var stages: [StageId: Stage] = [:]
@@ -103,10 +105,10 @@ final class LoginStages: Sendable {
         fill.address == stage.address, fill.attempt == stage.attempt
       else { throw Self.mismatch }
       if stage.from == .code {
-        guard given?.hasCode == false else { throw Self.mismatch }
+        guard let given, given.codes < Self.mostCodes else { throw Self.mismatch }
         // Whoever signed may have been sent away since.
         try SiteFill.check(signed, state)
-        now.given[name]?.hasCode = true
+        now.given[name]?.codes += 1
       } else {
         guard let token = stage.token, fill.token == token, !stage.isToKeep else {
           throw Self.mismatch
