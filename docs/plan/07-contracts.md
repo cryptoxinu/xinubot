@@ -1585,6 +1585,8 @@ Names that wait for their lane, as the rest of this section. Those of R-343 are 
 |---|---|---|---|
 | L02, L09a, L08 | interfaces | `Listener` (daemon), `Transport` (apps) | The one seam for the way to the host: the gateway accepts connections from `Listener`, the apps dial through `Transport`; no other code names a maker. The daemon's key is checked inside it in every installation (R-331, R-343) |
 | L02, L09a | greeting | `protocol: { min, max }` in `POST /hello` and the first frame | The range each side speaks (R-334) |
+| L95a | `proto/schema` | `x-since: n` on a field, a member of a union or a route; `x-valuesSince: { value: n }` on a list of values | The number of the protocol that brought an addition. An app leaves a field out for a daemon below it, and does not send a value or call a route (R-566) |
+| L95a | `releases/<version>/` | `installation.xkeep`, `proto.json`, `migrations.json`, `recipes.json`, `made-from.json` | What a release leaves behind. Made once by `pnpm kept make`; `check:released` compares with it (R-566) |
 | L02 | errors | `client_too_old`, `daemon_too_old` | With the version to reach; the mirror, the outbox, Deny and Stop stay usable. The first is no longer a hosted installation's alone |
 | L02, L09a, L35a | pairing | `PairingOffer.kind` (`phone`, `mac`); event `device.enrolled` | Any enrolled approval key signs an offer; the event goes to every other device with the signer's key id (R-333) |
 | L03 | columns | `runs.step_limit`, `runs.leg` | Set by `RunPlanner`; rule 6 of L03 counts for the leg (R-338). Built, with `steps.leg`; only `EngineSignals.nextLeg` raises the leg |

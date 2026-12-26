@@ -157,8 +157,8 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L47b | Find a document: the owner's Mac | todo | | | | | | | | Built only when E21 says yes |
 | L45c | Workbooks and documents: online sheets | todo | | | | | | | | Last in the phase |
 | L86 | Updates from elsewhere, with a way back | todo | | | | | | | | Before the gate "Daily" (R-334). L33 runs its tests again |
-| L95a | Keep growing: the act and the proof | todo | | | | | | | | Before the first release that is offered to the owner's Mac (R-566): what a release leaves behind cannot be made later |
-| L95b | Keep growing: the bots get what is new | todo | | | | | | | | After L95a, L13a and L19a. Migration 0040 |
+| L95a | Keep growing: the act and the proof | open | | | | | | | | L95a-1, what a release leaves behind and the proof on it, before the first release that is offered to the owner's Mac (R-566): it cannot be made later. Then L95a-2, the act and the guide |
+| L95b | Keep growing: the bots get what is new | todo | | | | | | | | After L95a, L13a and L19a. Needs a migration number of its own: 0040 went to L95a |
 | L95c | Keep growing: tonight, dates, upkeep | todo | | | | | | | | After L95b and L91a |
 
 ## Phase 4: browser, the view, sign-in and documents

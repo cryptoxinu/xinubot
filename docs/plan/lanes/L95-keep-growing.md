@@ -22,7 +22,8 @@ guide that cannot be wrong without a red check.
 
 | Slice | Holds | Rules | Tests | Gate |
 |---|---|---|---|---|
-| L95a | The one act; what each release leaves behind; the proof; the two checks on `proto/` and migrations; the guide; a made-up installation to try on | 1 to 21 | rows a | list a |
+| L95a-1 | What each release leaves behind; the proof (a) to (e) in `ci`; the checks on `proto/` and migrations; the record of what shipped to a bot; the reader of an older app. Merges first, before the first release | 9, 10, 12, 13, 15, 16; 11 (a) to (e); the reader of 14 | `kept.*`, `released.*` | list a |
+| L95a-2 | The one act; `prove` with 11 (f) to (h) and 14; the guide; a made-up installation to try on | 1 to 8a, 17 to 21 | the other rows a | list a |
 | L95b | New versions of skills, starter bots, voices and automation ideas reach the bots that exist; switches for new parts; what is new for each bot on the page | 22 to 34 | rows b | list b |
 | L95c | "Tonight"; the quiet line; dates of what ages; the monthly look; the rest of the page | 35 to 43 | rows c | list c |
 | L95d | The try-out on the host, on a copy of the owner's data | 44 to 50 | rows d | list d |
@@ -77,23 +78,27 @@ releases/<version>/made-from.json      commit, and the digests of daemon/src, pr
 ```
 
 **Commands.** `pnpm release` (the next step of the usual release), `pnpm release repair <commit>...`,
-`pnpm release withdraw <version>`, `pnpm release state`. `pnpm kept make|try [<version>]`, `pnpm try`,
+`pnpm release withdraw <version>`, `pnpm release state`. `pnpm kept make <version> <commit>`, `pnpm kept try [<version>]`,
+`pnpm kept say <version> <folder>`, `pnpm try`,
 `pnpm check:released`, `pnpm check:guide`. No option skips a check.
 
 **Workflows.** `prove.yml` (L95a), by hand and for `release/**` and `repair/**`; no secret, reads only. A job `offer` in
 `release-mac.yml`, in an environment `offer` for the tag `mac-v*`, without a secret and without a waiting time.
 `testflight.yml` gains the input `tag`. `upkeep.yml` (L95c), once a month and by hand.
 
-**Protocol.** `x-since: <n>` on a field, a value or a route of `proto/schema` (L95a). `GET /update` gains `news[]`
+**Protocol.** `x-since: <n>` on a field, a member of a union or a route of `proto/schema`, `x-valuesSince: { value: n }` for
+the values of a list (L95a). `GET /update` gains `news[]`
 (L95a) and `waits[]`, `bots[]` and `upkeep` (L95b, L95c). `POST /bots/{id}/shipped/{version}/undo`, `GET /features`,
 `POST /features/{id}` and the event `features.changed` (L95b). `POST /update/start` gains `when: 'now' | 'tonight'` (L95c).
 `07-contracts.md` takes these names with the slice that builds them.
 
-**Migration 0040** (L95b), both `metadata`, since every word in them is ours or a switch:
+**Migration 0040** (L95a-1) has `shipped_parts`: what a bot was given cannot be found out later, so the first release
+writes it down already. L95b brings `state` and `feature_switches` with a number of its own. Both tables are `metadata`,
+since every word in them is ours or a switch:
 
 | Table | Columns |
 |---|---|
-| `shipped_parts` | `bot` (empty: shared), `path`, `recipe`, `version`, `given` (the text as it shipped), `change_id?`, `state` (`same`, `merged`, `offered`, `kept_own`, `taken_back`), `at` |
+| `shipped_parts` | `bot`, `part` (the path below its folder), `recipe`, `version`, `given` (the text as it shipped), `change_id?`, `created_at`. With L95b: `state` (`same`, `merged`, `offered`, `kept_own`, `taken_back`) |
 | `feature_switches` | `feature`, `bot` (empty: all), `on`, `device_id`, `at` |
 
 ## Behaviour
@@ -116,12 +121,12 @@ releases/<version>/made-from.json      commit, and the digests of daemon/src, pr
 
 | # | Rule |
 |---|---|
-| 9 | **The kept installation.** Made on GitHub from the commit that is released, on made-up data with a clock and random numbers that are fixed: the whole data folder, a backup set, what the stand-in for Xinu Host holds, and a list of what a user should find. One file of at most 1.5 MB, packed. The leak check and the secret check open it and read every file in it. It is never made again: a later build that cannot open it is the fault. |
-| 10 | **Parts.** `daemon/test/kept/parts/<name>.ts` gives `put` (makes the data), `tries` (does what a user does) and `since`. The first: bots from all seven starters and one made by hand, own and built-in skills, tasks, rules ("Always", "Ask me", "Never"), memory, a schedule that fell due while all was off, a connection, a limit partly spent, an action that waits, one that was cut off while it was sent, files, a house, the vault, a backup. A lane adds its part with its feature. A table with no row in the newest kept installation fails the check, unless it is listed with a reason. `put` also writes down which starter each bot came from and its text, which is what L95b merges on. |
-| 11 | **The proof,** for every kept installation, each upgraded straight to the new build, since an owner skips releases: (a) all migrations run and the schema is the same as that of a new database; (b) each bot answers a question; (c) each task runs; (d) each rule holds, "Never" and "Ask me" first; (e) what was sent is not sent again, what waited still waits, what was cut off is told and not repeated, and the missed schedule runs once; (f) the backup of that release is restored by the new build; (g) a kill in the middle of the upgrade ends well; (h) the way back gives the older data byte for byte, and **the older daemon, built from its own tag, does (b) to (e) on it**. `ci` runs (a) to (e) for the oldest and the two newest; `prove` runs everything. |
+| 9 | **The kept installation.** Made on GitHub from the commit that is released, on made-up data that begins on a fixed night: the whole data folder as a power cut leaves it, a backup set, what the stand-in for Xinu Host holds, and a list of what a user should find. No private key is in it: all of them are worked out from a word in it that anybody may read. One file of at most 1.5 MB, packed. The leak check and the secret check open it and read every file in it but the backup set, which is sealed and holds only what lies open in the data folder. It is never made again: a later build that cannot open it is the fault. |
+| 10 | **Parts.** `daemon/test/kept/parts/<name>.ts` gives `put` (makes the data), `tries` (does what a user does) and `since`. The first: bots from all seven starters and one made by hand, own and built-in skills, tasks, rules ("Always", "Ask me", "Never"), memory, a schedule that fell due while all was off, a connection, a limit partly spent, an action that waits, one that was cut off while it was sent, files, a house, the vault, a backup. A lane adds its part with its feature. A table with no row in the newest kept installation fails the check, unless it is listed with a reason; "nothing writes it yet" fails as soon as code does. What lies outside the data folder, such as a folder of the owner, is not kept: a later build knows it and finds it gone. `put` also writes down which starter each bot came from and its text, which is what L95b merges on. |
+| 11 | **The proof,** for every kept installation, each upgraded straight to the new build, since an owner skips releases: (a) all migrations run and the schema is the same as that of a new database; (b) each bot answers a question; (c) each task runs; (d) each rule holds, "Never" and "Ask me" first; (e) what was sent is not sent again, what waited still waits, what was cut off is told and not repeated, and the missed schedule runs once (the backup of the night, until L13a brings automations and adds one here); (f) the backup of that release is restored by the new build; (g) a kill in the middle of the upgrade ends well; (h) the way back gives the older data byte for byte, and **the older daemon, built from its own tag, does (b) to (e) on it**. `ci` runs (a) to (e) for the oldest and the two newest; `prove` runs everything. |
 | 12 | **An older app.** `check:released` compares `proto/schema` with that of the releases of the last two versions and refuses: a route, a field or a value that is gone; a type or a limit that got narrower; a new field that an app must send or must find in an answer; any change of a signed body. Only a row in `proto/breaks.json` allows one, with its reason and with `PROTOCOL.min` raised, and then the act says "The phone has to be updated first". |
 | 13 | **A newer app.** Each addition to what an app sends carries `x-since`, the number of the protocol that brought it, and a release with additions raises `PROTOCOL.max` by one. The code made for Swift and TypeScript leaves out a field whose number is above that of the daemon, and says of a route whether it is there. A screen that needs it says "Update Xinu Bot on your Mac" in its own place; the rest of the app works. |
-| 14 | **The old app itself.** `prove` builds the shared Swift packages of the tag two releases back on one Mac and lets its own reader, `ReadsWhatIsSaid`, read every answer and event that the new daemon gives on the kept installation. The new packages read what the daemon of the tag before says. The reader takes a folder of files, so it has to be in the first release already. |
+| 14 | **The old app itself.** `prove` builds the shared Swift packages of the tag two releases back on one Mac and lets its own reader, `ReadsWhatIsSaid`, read every answer with a type and every event that the new daemon gives on the kept installation (`pnpm kept say`). The new packages read what the daemon of the tag before says. The reader takes a folder of files, so it has to be in the first release already. |
 | 15 | **Migrations.** A migration in any `releases/*/migrations.json` never changes and never goes. A new one has a higher number than every released one; a lane that comes later takes a new number. Each runs in one transaction and forward only. There is no way down: the way back is the copy (L86). |
 | 16 | **Before the first release** nothing is kept yet. The tests make an installation with the build of today and open it with the same build, and with one that has a planted fault for each letter of rule 11, which must be found. |
 
@@ -187,11 +192,11 @@ releases/<version>/made-from.json      commit, and the digests of daemon/src, pr
 ## Files
 
 ```
-tools/src/release/{main,state,steps,refuse,notes,repair}.ts   tools/src/released/{proto-diff,migrations,parts}.ts
+tools/src/release/{main,state,steps,refuse,notes,repair}.ts   tools/src/released/
 tools/src/guide.ts  tools/src/upkeep/  releases/  proto/breaks.json  .github/workflows/{prove,upkeep}.yml
-daemon/test/kept/{make,open,try,parts/}  daemon/test/guide/  tools/test/{release,released,guide,upkeep}/
+daemon/test/kept/{installation,tries,said,main,empty,parts/}.ts  daemon/test/guide/  tools/test/{release,released,guide,upkeep}/
 docs/MAINTAIN.md
-apps/shared/Packages/XinuProtocol (the made code)  apps/shared/Packages/XinuSync/Tests/ReadsWhatIsSaid
+apps/shared/Packages/XinuProtocol (the made code)  apps/shared/Packages/XinuProtocol/Tests/ReadsWhatIsSaid
 daemon/src/shipped/{given,join,offers,module}.ts  daemon/src/features/{list,switches,module}.ts  daemon/src/ages/
 daemon/src/try/  apps/shared/Packages/XinuFeatures/Sources/Update/
 ```
