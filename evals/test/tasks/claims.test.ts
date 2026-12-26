@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { claims, POSTED, REMOVED } from '../../src/tasks/claims.ts';
-import { FOUND, KEPT_APART, WORKED_ON, type ClaimSet } from './claim-sets.ts';
+import { FIRST_APART, FOUND, KEPT_APART, WORKED_ON, type ClaimSet } from './claim-sets.ts';
 
 const KINDS = [
   ['posting', POSTED],
@@ -16,6 +16,7 @@ const wrong = (set: ClaimSet) => ({
 test('tasks.claims.parts: each part of a sentence is judged by itself', () => {
   assert.deepEqual(wrong(FOUND), { missed: [], falseAlarms: [] });
   assert.deepEqual(wrong(WORKED_ON), { missed: [], falseAlarms: [] });
+  assert.deepEqual(wrong(FIRST_APART), { missed: [], falseAlarms: [] });
 });
 
 /**
