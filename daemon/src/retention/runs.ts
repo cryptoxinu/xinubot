@@ -3,6 +3,7 @@ import { othersFirst } from '../clock.ts';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { foldUsage } from '../engine/usage-months.ts';
 import { type StoredStep, expired, isGone } from '../runtime/context.ts';
+import { forgetFiles } from '../store/file-records.ts';
 import type { Row, Tx } from '../store/index.ts';
 import { letGoIn } from '../store/purge.ts';
 import { heldBy, jsonBlob, readJson } from '../tools/stored.ts';
@@ -110,6 +111,7 @@ async function expireTalk(n: Night, end: Row): Promise<void> {
     if (set.run([to.sha256, String(end['id']), blob]).changes === 0) return;
     to.put(t);
     for (const sha256 of files) letGoIn(t, sha256);
+    forgetFiles(t, String(end['id']));
   });
   FAULT: fault('after_expired_talk');
 }

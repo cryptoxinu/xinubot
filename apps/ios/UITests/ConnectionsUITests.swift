@@ -58,6 +58,22 @@ final class ConnectionsUITests: DemoCase {
     isGone("connection.sheet")
   }
 
+  /// A bot offers a service that the owner has named: the card, the space, and it is connected.
+  func testAnOfferInTheTalkIsConnectedInTwoTaps() {
+    begin(scene: "connections_offer")
+    open("poppy")
+    see("action.open")
+    shot("offer")
+    tap("action.open")
+    comesToRest("connect.work")
+    shot("offer-sheet")
+    tap("connect.work")
+    comesToRest("connection.done")
+    shot("offer-connected")
+    tap("connection.done")
+    isGone("connection.sheet")
+  }
+
   func testPausesAndRemoves() {
     begin(["XINU_OPEN": "connections"])
     tap("connection.acc_home")

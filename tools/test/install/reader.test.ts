@@ -24,6 +24,9 @@ test('install-reader: the installer names the file that is pinned', () => {
   assert.ok(pin !== undefined);
   assert.ok(text.includes(`\nREADER_URL=${pin.url}\n`) && text.includes(`\nREADER_SHA=${pin.sha256}\n`));
   assert.match(text, /^MODELS="\$LIBRARY\/Application Support\/Xinu Bot\/models"$/m);
+  // The daemon looks where this puts it, for the same file.
+  const daemon = readFileSync(join(ROOT, 'daemon/src/vault/reader/pinned.ts'), 'utf8');
+  assert.ok(daemon.includes("'/Library/Application Support/Xinu Bot/models'") && daemon.includes(pin.sha256));
 });
 
 test('install-reader: it is fetched once, goes on where it stopped, and belongs to root', mac, (t) => {

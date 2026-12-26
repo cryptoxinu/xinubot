@@ -34,13 +34,13 @@ or its browser, and Xinu Bot cannot read theirs. You set this up once. After tha
 
    ```
    tar -xf Xinu-Install.tar*
-   "Xinu Install/scripts/install-mac.sh" --dry-run --no-reader --account botuser Xinu-Host.dmg
-   "Xinu Install/scripts/install-mac.sh" --no-reader --account botuser Xinu-Host.dmg
+   "Xinu Install/scripts/install-mac.sh" --dry-run --account botuser Xinu-Host.dmg
+   "Xinu Install/scripts/install-mac.sh" --account botuser Xinu-Host.dmg
    ```
 
    The first run of the installer makes every check, says what it would change and changes nothing. The second one asks for
-   the administrator password and installs. `--no-reader` leaves out the reader, the model that looks for passwords in what is
-   written to a bot (2.7 GB): nothing uses it yet.
+   the administrator password and installs. It also fetches the reader once, the model that looks for passwords in what is
+   written to a bot (2.7 GB, some minutes). It reads on this Mac alone.
    The password is asked for on purpose: Xinu Bot's own user cannot replace the app.
    Never copy a newer build over the app in its folder, with `ditto` or `cp -R`: run the installer of that version, which
    lays a new one in its place.

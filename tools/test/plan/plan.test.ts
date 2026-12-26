@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { git } from '../../src/git.ts';
 import { ROOT } from '../../src/lib.ts';
-import { checkProseIn, checkTracker, plannedIds } from '../../src/plan.ts';
-import { scratchDir } from '../helpers.ts';
+import { checkProseIn, checkRulings, checkTracker, plannedIds } from '../../src/plan.ts';
+import { scratchDir, scratchRepo } from '../helpers.ts';
 
 const PLAN = join(ROOT, 'docs/plan');
 const read = (name: string): string => readFileSync(join(PLAN, name), 'utf8');
@@ -74,6 +74,32 @@ test('plan.prose: no long dash in any file of the plan', (t) => {
       rmSync(join(dir, file));
     }
   }
+});
+
+test('plan.rulings: every ruling that is named has its entry', (t) => {
+  assert.deepEqual(checkRulings(ROOT), []);
+  const { dir, write, commit } = scratchRepo(t);
+  write(
+    'docs/plan/08-rulings.md',
+    '**R-001. One.** As R-003 has it.\n\nR-004. No entry.\nR-010 to R-019 stay free.\n',
+  );
+  write('docs/plan/lanes/L01.md', 'one (R-001)\n');
+  write('daemon/src/a.ts', '// R-001, R-002 and R-002 again; BR-005 is no ruling\n');
+  write('apps/a: b.swift', '/// R-019\n');
+  write('tools/test/a.test.ts', "'R-999'\n");
+  commit('a');
+  const missing = (file: string, line: number, note: string): object => ({
+    rule: 'ruling-missing',
+    file,
+    line,
+    note,
+  });
+  assert.deepEqual(checkRulings(dir), [
+    missing('apps/a: b.swift', 1, 'R-019'),
+    missing('daemon/src/a.ts', 1, 'R-002'),
+    missing('docs/plan/08-rulings.md', 1, 'R-003'),
+    missing('docs/plan/08-rulings.md', 3, 'R-004'),
+  ]);
 });
 
 test('plan.build_folder_ignored: the live tracker can never be committed by accident', () => {

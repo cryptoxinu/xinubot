@@ -34,7 +34,26 @@ enum OwnerAsk {
     return .folder(
       OwnerFolder(
         expiresAt: 0, epoch: 0, deviceId: "", nonce: "", folderId: folder.folderId,
-        path: folder.path, access: folder.access == "write" ? .write : .read, space: folder.space))
+        path: folder.path, access: folder.access == "write" ? .write : .read, space: folder.space,
+        copiedBy: folder.copiedBy))
+  }
+
+  /// What the signing sheet gets for a change that waits.
+  static func request(_ change: WaitingChanges.Change, version: Int) -> SigningRequest? {
+    if let grant = change.permission { return .grant(grant, change: change.pendingId) }
+    return confirm(change, version: version).map(SigningRequest.owner)
+  }
+
+  /// Asks for a folder or a permission, and gives what the owner has to sign for it.
+  static func share(_ item: JSONObject, _ workspace: Workspace) async throws
+    -> (change: ProposalId, request: SigningRequest)
+  {
+    let answer = try await workspace.stage([.object(item)])
+    let rules: WaitingChanges = try await workspace.load("/policy")
+    guard let change = rules.pending.first(where: { $0.pendingId == answer.pendingId }),
+      let request = request(change, version: rules.policyVersion)
+    else { throw DaemonError.unreadable }
+    return (answer.pendingId, request)
   }
 
   private static func policy(

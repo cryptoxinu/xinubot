@@ -94,11 +94,15 @@ export class RightsChange {
         if (key !== primary[0]) endItem(t, key, { deviceId, at: this.#o.clock.now() });
     for (const { key } of items) {
       const at = rightAt(key);
-      // The next call of a tool is judged by the mode of the run.
-      if (at?.right === 'mode')
+      // The next call of a tool is judged by the mode of the run. What another bot began keeps to what that one gave it.
+      if (at?.right === 'mode') {
+        const { mode } = rightsOf(t, at.bot);
+        const wider = MODES.slice(MODES.indexOf(mode) + 1);
         t.prepare(
-          "UPDATE runs SET mode = ? WHERE bot = ? AND state IN ('queued', 'running', 'needs_owner')",
-        ).run([rightsOf(t, at.bot).mode, at.bot]);
+          `UPDATE runs SET mode = ?1 WHERE bot = ?2 AND state IN ('queued', 'running', 'needs_owner')
+           AND (link IS NULL OR mode IN (SELECT value FROM json_each(?3)))`,
+        ).run([mode, at.bot, JSON.stringify(wider)]);
+      }
     }
     this.#o.endRuns(t);
     this.copy(t, { kind: 'owner', deviceId });

@@ -6,6 +6,8 @@ import { valueKey } from '../../src/memory/predicates.ts';
 import type { CaptureLab } from '../support/capture-lab.ts';
 import { captureLab, item, row } from '../support/capture-lab.ts';
 import { DEVICE, typed } from '../support/temp-store.ts';
+import { registerSpaceGate } from '../../src/engine/registry.ts';
+import { registeringAs } from '../../src/registry.ts';
 
 const inForce = (s: CaptureLab): string[] =>
   s.facts('valid_to IS NULL').map((f) => `${f.subject} | ${f.predicate} | ${f.value}`);
@@ -119,6 +121,32 @@ test('capture.what_counts: only what the owner says themselves, and as they say 
       await s.say(s.chat(), text);
       assert.deepEqual(inForce(s), row === '' ? [] : [row]);
       if (row !== '') assert.equal(s.facts()[0]?.unsure, true);
+    });
+});
+
+/** What the owner wrote, what the reading makes of it, and whether that is what they said. */
+const SIGNED: [text: string, predicate: string, value: string, isKept: boolean, span?: string][] = [
+  ['My blood type is O−', 'blood_type', 'O+', false],
+  ['My blood type is O−', 'blood_type', 'O', false],
+  ['My blood type is O−', 'blood_type', 'O−', true],
+  ['My blood type is O−', 'blood_type', 'O negative', true],
+  ['My blood type is O negative', 'blood_type', 'O−', true],
+  ['Mara is O+ and I am O−', 'blood_type', 'O+', false, 'I am O−'],
+  ['My salary is €5000', 'salary', '$5000', false],
+  ['My salary is €5000', 'salary', '€5000', true],
+  ['I take 1.5 mg Quokkaril', 'medication', '5 mg Quokkaril', false],
+  ['I take 1.5 mg Quokkaril', 'medication', '1.5 mg Quokkaril', true],
+];
+test('capture.what_counts: a plus, a minus, a currency and a dose are kept as the owner wrote them, or not at all', async (t) => {
+  for (const [text, predicate, value, isKept, span = text] of SIGNED)
+    await t.test(`${text}: ${value}`, async (t2) => {
+      const s = captureLab(t2);
+      s.writer = finds(item({ predicate, value, span, sensitive: true }));
+      await s.say(s.chat(), text);
+      const told = s.store.readTx((r) =>
+        r.prepare("SELECT count(*) AS n FROM events WHERE type = 'memory.kept'").get(),
+      );
+      assert.deepEqual([s.facts().map((f) => f.value), told?.['n']], isKept ? [[value], 1] : [[], 0]);
     });
 });
 
@@ -249,6 +277,33 @@ test('capture.one_question: only outside text that would replace what the owner 
   await s.capture.redoAnswers();
   assert.deepEqual(inForce(s), ['owner | vet | Dr Moss', 'owner | doctor/dentist | Dr Orr']);
   assert.equal(s.facts("value = 'Dr Orr'")[0]?.source, messageId);
+});
+
+test('capture.closed_space: an answer that writes waits until the space is open, and no model is shown its rows (LC-35)', async (t) => {
+  const s = captureLab(t);
+  s.writer = finds(item({ predicate: 'dentist', value: 'Dr Pell' }));
+  await s.say(s.chat(), 'My dentist is Dr Pell');
+  s.writer = finds(item({ predicate: 'dentist', value: 'Dr Orr' }));
+  const tainted = s.chat({ labels: { untrusted: true } });
+  const { runId } = await s.say(tainted, 'My dentist is Dr Orr');
+  let isClosed = true;
+  t.after(() => (isClosed = false));
+  registeringAs('test', () => registerSpaceGate('test', (space) => isClosed && space === 'work'));
+  await s.tap(s.cards()[0]?.id ?? '', 'Replace');
+  assert.deepEqual(inForce(s), ['owner | doctor/dentist | Dr Pell']);
+
+  const asked = s.requests.length;
+  const near = s.facts();
+  const run = { id: runId, threadId: tainted };
+  const at = { at: s.clock.now(), source: s.newId('msg'), near, run };
+  const write = await s.capture.byHand({ ...at, space: 'work', bot: 'one', text: 'My vet is Dr Moss' });
+  assert.equal(s.store.tx(write).length, 1, 'it is kept as it stands');
+  assert.equal(s.requests.length, asked);
+
+  isClosed = false;
+  await s.capture.redoAnswers();
+  assert.ok(inForce(s).includes('owner | doctor/dentist | Dr Orr'));
+  assert.ok(!inForce(s).includes('owner | doctor/dentist | Dr Pell'));
 });
 
 test('rows.closed: a thing that is no longer so, one that was so, and a promise that was kept', async (t) => {

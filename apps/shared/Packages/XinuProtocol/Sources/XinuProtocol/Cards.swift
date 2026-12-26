@@ -793,13 +793,15 @@ public struct ProposalCard: Codable, Sendable, Equatable {
   public var diffBlob: Sha256?
   public var contradicts: String?
   public var oneLine: String?
+  public var fullAccess: Bool?
 
-  public init(proposalId: ProposalId, diff: String, diffBlob: Sha256? = nil, contradicts: String? = nil, oneLine: String? = nil) {
+  public init(proposalId: ProposalId, diff: String, diffBlob: Sha256? = nil, contradicts: String? = nil, oneLine: String? = nil, fullAccess: Bool? = nil) {
     self.proposalId = proposalId
     self.diff = diff
     self.diffBlob = diffBlob
     self.contradicts = contradicts
     self.oneLine = oneLine
+    self.fullAccess = fullAccess
   }
 }
 
@@ -871,14 +873,50 @@ public struct NoticeCard: Codable, Sendable, Equatable {
   public var text: String
   public var actions: [NoticeAction]
   public var device: NoticeDevice?
+  public var opens: NoticePlace?
   public var chips: [VaultChip]?
 
-  public init(code: String, text: String, actions: [NoticeAction], device: NoticeDevice? = nil, chips: [VaultChip]? = nil) {
+  public init(code: String, text: String, actions: [NoticeAction], device: NoticeDevice? = nil, opens: NoticePlace? = nil, chips: [VaultChip]? = nil) {
     self.code = code
     self.text = text
     self.actions = actions
     self.device = device
+    self.opens = opens
     self.chips = chips
+  }
+}
+
+/// Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58).
+public struct NoticePlace: Codable, Sendable, Equatable {
+  public var place: Place
+  public var id: String?
+  public var values: JSONObject?
+
+  public init(place: Place, id: String? = nil, values: JSONObject? = nil) {
+    self.place = place
+    self.id = id
+    self.values = values
+  }
+
+  public enum Place: OpenEnum {
+    case connectionSheet
+    case unknown(String)
+
+    public static let known: [Self] = [.connectionSheet]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "connection_sheet": self = .connectionSheet
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .connectionSheet: "connection_sheet"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 

@@ -212,7 +212,19 @@ export interface Thing {
   endpoints: View[];
 }
 
-/** The things of one device (rule 15). Endpoints that only measure are one thing: a sensor with several readings. */
+/** What an endpoint answers with yes or no: that a door is closed, that it is wet, that somebody is there. */
+const answersOf = (e: View): string[] =>
+  valuesOf({ kind: 'sensor', endpoints: [e] }).flatMap(([ability, value]) =>
+    ability === 'sensor' && isObject(value)
+      ? Object.keys(value).filter((name) => typeof value[name] === 'boolean')
+      : [],
+  );
+
+/**
+ * The things of one device (rule 15). Endpoints that only measure are one thing: a sensor with several readings. One that
+ * gives an answer which that sensor has already is a thing of its own: a closed door says nothing of the open one beside
+ * it, and a dry floor nothing of the wet one (R-537).
+ */
 export function thingsOf(endpoints: readonly View[]): Thing[] {
   const things: Thing[] = [];
   const carried: View[] = [];
@@ -220,16 +232,21 @@ export function thingsOf(endpoints: readonly View[]): Thing[] {
   for (const e of endpoints) {
     const kind = kindOf(e);
     if (kind === null) carried.push(e);
-    else if (kind === 'sensor' && sensor !== undefined) sensor.endpoints.push(e);
+    else if (kind === 'sensor' && sensor !== undefined && !isAnswered(sensor, e)) sensor.endpoints.push(e);
     else {
       const thing = { kind, endpoints: [e] };
-      if (kind === 'sensor') sensor = thing;
+      if (kind === 'sensor') sensor ??= thing;
       things.push(thing);
     }
   }
   // What a meter or a battery on an endpoint of its own says is said of the whole device: it goes to its first thing.
   things[0]?.endpoints.push(...carried);
   return things;
+}
+
+function isAnswered(sensor: Thing, e: View): boolean {
+  const has = sensor.endpoints.flatMap(answersOf);
+  return answersOf(e).some((name) => has.includes(name));
 }
 
 /** The abilities of a thing, also of those whose value it does not know now. */

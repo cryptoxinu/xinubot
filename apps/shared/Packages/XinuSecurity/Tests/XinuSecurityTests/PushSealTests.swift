@@ -84,7 +84,7 @@ private struct Vectors: Decodable {
     identities.save(.wiping(keys.pairing, revoked: false))
     #expect(throws: PushError.notPaired) { try reader.open(push) }
     pair(vectors.phone.deviceId)
-    vault.destroy(allBut: nil)
+    vault.destroy(allBut: [])
     #expect(throws: PushError.notPaired) { try reader.open(push) }
   }
 }

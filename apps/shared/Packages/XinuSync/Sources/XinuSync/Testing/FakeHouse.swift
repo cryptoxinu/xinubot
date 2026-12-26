@@ -21,6 +21,10 @@
     public var delay: Duration = .zero
     /// What each code adds. Any other code is a wrong one.
     public var codes: [String: HousePart] = [:]
+    /// So many questions about an adding hear that it is still under way.
+    public var stillPairing = 0
+    /// The ids of the addings that were asked for.
+    public fileprivate(set) var pairs: Set<String> = []
     /// What was asked of the devices, in order.
     public fileprivate(set) var acts: [HouseActRequest] = []
     public fileprivate(set) var changes: [(route: String, body: JSONObject)] = []
@@ -57,6 +61,11 @@
         answer = try encodedHouse(HouseReadAnswer(part: self.part(id) ?? part, asOf: time))
       case "find": answer = try encodedHouse(HouseFindAnswer(until: time + 30_000))
       case "pair":
+        house?.pairs.insert(op)
+        if house!.stillPairing > 0 {
+          house!.stillPairing -= 1
+          return try encodedHouse(HousePairAnswer(state: .pairing, words: "Adding it."))
+        }
         answer = try encodedHouse(add(JSONDecoder().decode(HousePairRequest.self, from: body)))
       default: answer = try change("\(method) /\(words.joined(separator: "/"))", words, fields)
       }

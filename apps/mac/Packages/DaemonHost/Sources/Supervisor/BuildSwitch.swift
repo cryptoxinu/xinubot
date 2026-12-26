@@ -112,7 +112,10 @@ public struct BuildSwitch: Sendable {
         let now = try await placer.placement()
         missing = 0
         let isAwaited = now.awaits == version
-        let isKept = now.state == .good && now.to == version && now.previous != nil
+        // `previous` is named only while the build that was good lies in place, also when another one lies ready or was
+        // not put in place. That is this one, whatever `to` names.
+        let isKept =
+          [.good, .staged].contains(now.state) && now.previous != nil && now.previous != version
         guard isAwaited || isKept || now.state == .placing || now.state == .staged else { return }
         if isAwaited || isKept {
           let view = await core.look()

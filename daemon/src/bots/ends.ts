@@ -14,6 +14,7 @@ import { readBot, withRights } from './bot-file.ts';
 import type { Edits } from './edits.ts';
 import { botOf, kindOf } from './home-paths.ts';
 import type { Actor, CommitInfo, HomeFile, HomeRepo, HomeView } from './home-repo.ts';
+import { requireOwnName } from './like-names.ts';
 import { itemsBetween, rightKey, rightsOf } from './rights.ts';
 import type { Bot, Roster } from './roster.ts';
 
@@ -149,6 +150,7 @@ export class Ends {
       throw new XinuError('conflict', 'this change is taken back already');
     const text = was.read(fileOf(slug)) ?? '';
     const { says, file } = readBot(text);
+    requireOwnName(t, this.#o.roster, slug, file.name);
     const now = rightsOf(t, slug);
     const files: HomeFile[] = was.list(`bots/${slug}`).map((path) => ({
       path,

@@ -93,6 +93,7 @@ struct SigningPage: View {
       }
     case .renewal(let grants): RenewalPage(grants: grants, bots: bots, now: workspace.now())
     case .limits(let limits): LimitsToSign(limits: limits)
+    case .grant(let grant, _): AllowPage(grant: grant, bots: bots, now: workspace.now())
     case .owner(let body, let change, let words, let connector):
       OwnerPage(
         request: body, change: change, words: words, connector: connector,
@@ -269,6 +270,26 @@ private struct GrantPage: View {
   }
 }
 
+/// A permission that the owner asked for or changed on a page, whole.
+struct AllowPage: View {
+  let grant: GrantBody
+  let bots: [BotFace]
+  let now: Date
+
+  var body: some View {
+    let bot = bots.first { $0.slug == grant.bot }
+    SheetQuestion(question: "Allow this without asking?")
+    Text("It takes the place of what you signed for the same thing before.")
+      .font(Letters.second).foregroundStyle(Tint.text2).padding(.top, Space.xs)
+    Facts {
+      ForEach(GrantWords.fields(grant, bot: bot?.name, now: now, saysCovers: true)) {
+        SignedFact($0.name, $0.value, bot: $0.id == "Who" ? bot : nil)
+      }
+    }
+    .padding(.top, Space.s)
+  }
+}
+
 private struct RenewalPage: View {
   let grants: [GrantRenewal]
   let bots: [BotFace]
@@ -311,20 +332,19 @@ private struct LimitsToSign: View {
   }
 }
 
-private struct OwnerPage: View {
+struct OwnerPage: View {
   let request: OwnerBody
   let change: String?
-  let words: [String]
-  let connector: ChangeText?
+  var words: [String] = []
+  var connector: ChangeText?
   /// What it costs.
   let warning: String?
-  @State private var showsText = false
 
   var body: some View {
     if let connector {
       ConnectorPage(text: connector)
     } else {
-      SheetQuestion(question: OwnerWords.title(request) + "?")
+      SheetQuestion(question: OwnerWords.title(request, change) + "?")
     }
     if words.isEmpty {
       Facts { ForEach(OwnerWords.fields(request)) { SignedFact($0) } }.padding(.top, Space.s)
@@ -336,18 +356,14 @@ private struct OwnerPage: View {
         }
       }
       .padding(.top, Space.s)
-      if change != nil {
-        QuietAction(
-          to: Text(showsText ? "Hide what is written" : "Show exactly what is written"),
-          id: "signing.exact"
-        ) { showsText.toggle() }
-        .frame(minHeight: Size.touch).padding(.top, Space.s)
-      }
     }
     if let warning { SheetWarning("\(warning)") }
-    // Without words of ours the text itself is all there is to read.
-    if connector == nil, let change, showsText || words.isEmpty {
-      DiffView(diff: change).padding(.top, Space.s)
+    // The words above it are the daemon's and are not signed. This is, so it always stands here whole.
+    if connector == nil, let change {
+      if !words.isEmpty, ChangeWords.isDiff(change) {
+        ChangeWords.theSame.padding(.top, Space.card)
+      }
+      WholeChange(text: change).padding(.top, Space.s)
     }
     if case .proposal = request, change == nil {
       SheetWarning("The text of this suggestion is not the one that would be signed.")
@@ -357,6 +373,7 @@ private struct OwnerPage: View {
         Text(MarkedText.attributed(item.slug)).exactly().font(Letters.message.medium)
         Text(MarkedText.attributed("\(item.bot), version \(item.version)")).exactly()
           .font(Letters.second)
+        Text("The number of exactly this version:").font(Letters.small).foregroundStyle(Tint.text2)
         Text(verbatim: item.digest).exactly().font(Letters.codeSmall).foregroundStyle(Tint.text2)
       }
       .padding(.top, Space.card)
@@ -454,7 +471,7 @@ struct SigningFoot: View {
             SheetWord("Never allow this", .danger, id: "signing.never") {
               Task { await model.never() }
             }
-            .disabled(!isLive)
+            .disabled(!isLive || !model.wasReadToTheEnd)
           }
         }
       } else {
@@ -488,7 +505,8 @@ struct SigningFoot: View {
       return model.choice == .once ? act : "Allow, and \(ActionWords.inSentence(act))"
     case .renewal: return "Renew"
     case .limits: return "Allow these amounts"
-    case .owner(let body, _, _, _): return OwnerWords.act(body)
+    case .grant: return "Allow it"
+    case .owner(let body, let change, _, _): return OwnerWords.act(body, change)
     case .loading, .refused: return "One moment"
     }
   }

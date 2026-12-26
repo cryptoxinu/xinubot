@@ -84,7 +84,6 @@ const WITH: readonly Row[] = [
   ['identity', "my driver's licence no is {0}", j('RIVER', '806159', 'SM9IJ')],
   ['identity', 'passport no {0} (renewed last year)', j('X98', '76543')],
   ['bank', 'pay it into {0} please', 'GB82 WEST 1234 5698 7654 32'],
-  ['bank', 'my account no. is {0}', '31926819'],
   ['wifi', 'WiFi pass: {0}', j('lemon', 'Tree', '_5')],
   ['wifi', 'the network key is {0}', j('A1b2', 'C3d4', 'E5')],
   ['code', 'the code to the shed is {0}', '1066'],
@@ -110,6 +109,8 @@ const WITH: readonly Row[] = [
 ];
 
 const WITHOUT: readonly string[] = [
+  // It counted as a secret until R-551: the number of a customer or an account opens nothing by itself.
+  'my account no. is 31926819',
   'I changed my password yesterday and now the app logs me out',
   'the wifi password is too long to type on the TV',
   "what's my wifi password?",

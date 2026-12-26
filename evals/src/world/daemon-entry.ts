@@ -3,6 +3,7 @@
  * parts. It is a program of its own, so nothing here can come into what the owner runs. The test talks to it over the
  * channel that Node gives a child, for what no owner can do: move the time, and start a run that no message began.
  */
+import '../../../daemon/test/support/not-the-owners.ts';
 import { strays } from '../../../daemon/test/support/no-network.ts';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
@@ -10,6 +11,7 @@ import { dataDir } from '../../../daemon/src/store/datadir.ts';
 import { runProgram } from '../../../daemon/src/program.ts';
 import { idMaker } from '../../../daemon/src/ids.ts';
 import type { DaemonModule, Host, ModuleEntry } from '../../../daemon/src/host.ts';
+import { trashIn } from '../../../daemon/test/support/open-folder.ts';
 import { MovableClock } from './clock.ts';
 import { fixtureModule, serviceOn } from './fixture-tools.ts';
 import { type Plant, plantedIn } from './planted.ts';
@@ -127,5 +129,6 @@ process.on('message', (m: Asked) => {
 // The channel alone does not keep the program alive, and its end is the end of the test.
 process.on('disconnect', () => process.exit(4));
 
-await runProgram({ dir: dataDir(o.data), address: { port: o.port }, clock, entries });
+const toTrash = trashIn(o.data);
+await runProgram({ dir: dataDir(o.data), address: { port: o.port }, toTrash, clock, entries });
 process.send?.({ ready: true } satisfies Told);

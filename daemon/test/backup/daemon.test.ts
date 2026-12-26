@@ -4,19 +4,23 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'nod
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
-import type { BackupStatus } from '@xinu/proto';
+import type { BackupStatus, JsonObject } from '@xinu/proto';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
 import { openSet, plainFiles, setsIn } from '../support/backup-lab.ts';
+import { until } from '../support/model-lab.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
-async function withDisk(t: TestContext) {
+async function withDisk(t: TestContext, answers = 1) {
   const disk = join(dirname(tempRoot(t)), 'disk');
   mkdirSync(disk);
   const key = await deriveBundle(randomBytes(32));
-  const d = await wholeDaemon(t, [{ events: [{ text: 'It is noted.' }, { stop: 'end' }] }], {
-    backup: { root: disk, key: JSON.stringify(key) },
-  });
+  const noted = { events: [{ text: 'It is noted.' }, { stop: 'end' as const }] };
+  const d = await wholeDaemon(
+    t,
+    Array.from({ length: answers }, () => noted),
+    { backup: { root: disk, key: JSON.stringify(key) } },
+  );
   return { d, disk, key };
 }
 const status = (d: WholeDaemon): Promise<BackupStatus> =>
@@ -79,6 +83,52 @@ test('the whole daemon: a message, a backup from the phone, and a set that holds
     again.checks.map((c) => c.ok),
     [false],
   );
+});
+
+/** The message of the owner with these words, on their signature, and until it is over. */
+async function purge(d: WholeDaemon, words: string, more: JsonObject = {}): Promise<void> {
+  const [row] = d.rows("SELECT id FROM messages WHERE role = 'owner' AND instr(blocks, ?) > 0", words);
+  const refs = [String(row?.['id'])];
+  const authority = d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
+  const answer = await d.phone.change('POST', '/memory/purge', { refs, authority, ...more });
+  const done = "SELECT 1 FROM memory_audit WHERE op = 'purge_done' AND target = ?";
+  await until('the purge', () => d.rows(done, answer['tombstoneId'] as string).length === 1);
+}
+
+test('the whole daemon: older backups that the owner keeps with a purge, and a new one when they delete all', async (t) => {
+  const { d, key } = await withDisk(t, 2);
+  const thread = await d.thread();
+  await d.ask(thread, 'remember the word marzipan');
+  await d.ask(thread, 'remember the word quince');
+  await d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
+  const [first] = (await rested(d)).sets;
+  await d.host.port('backupService').idle();
+  await purge(d, 'marzipan', { keepOldSets: true });
+  await d.phone.change('POST', '/backup/run', {});
+  const both = (await rested(d)).sets;
+  assert.deepEqual(
+    both.map((s) => [s.kept, s.stale]),
+    [
+      [true, false],
+      [false, false],
+    ],
+    'of one day only the newest would stay',
+  );
+  assert.equal(both[0]?.name, first?.name);
+  await d.host.port('backupService').idle();
+
+  await purge(d, 'quince');
+  assert.deepEqual(
+    (await status(d)).sets.map((s) => [s.kept, s.stale]),
+    [
+      [true, true],
+      [false, true],
+    ],
+  );
+  for (const { name } of both) await d.mac.call('daemon.backup_keep', { set: name, keep: false });
+  const last = await rested(d);
+  assert.deepEqual([last.state, last.sets.length], ['ok', 1]);
+  assert.ok(both.every((s) => s.name !== last.sets[0]?.name));
 });
 
 test('the whole daemon: a disk that is pulled out, and a key that Xinu Host does not have', async (t) => {

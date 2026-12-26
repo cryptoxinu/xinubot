@@ -1,5 +1,4 @@
 import CoreLocation
-import Synchronization
 import UIKit
 import UserNotifications
 import XinuPlatform
@@ -13,8 +12,9 @@ final class PhoneNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate 
 
   private let answers = NoticeReplies()
   private let reader: PushReader
-  /// Who waits for the address that Apple gives this phone.
-  private let waiting = Mutex<[CheckedContinuation<Data, any Error>]>([])
+  private let address = PushAddress {
+    Task { @MainActor in UIApplication.shared.registerForRemoteNotifications() }
+  }
   private var center: UNUserNotificationCenter { .current() }
 
   init(reader: PushReader) {
@@ -29,29 +29,17 @@ final class PhoneNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate 
     guard await permission() == .allowed, let topic = Bundle.main.bundleIdentifier else {
       return nil
     }
-    let token = try await withCheckedThrowingContinuation { continuation in
-      let isFirst = waiting.withLock {
-        $0.append(continuation)
-        return $0.count == 1
-      }
-      if isFirst { Task { @MainActor in UIApplication.shared.registerForRemoteNotifications() } }
-    }
+    let token = try await address.value()
     return PushRegistration(
       token: token.map { String(format: "%02x", $0) }.joined(),
       environment: BuildPaper.of(.main)?.pushEnvironment ?? "production", topic: topic)
   }
 
-  /// What the system answered. It can answer again by itself; then nobody waits.
-  func registered(_ result: Result<Data, any Error>) {
-    let all = waiting.withLock { waiting in
-      defer { waiting = [] }
-      return waiting
-    }
-    for one in all { one.resume(with: result) }
-  }
+  func registered(_ result: Result<Data, any Error>) { address.came(result) }
 
   func unregister() async {
     await MainActor.run { UIApplication.shared.unregisterForRemoteNotifications() }
+    address.forget()
   }
 
   func permission() async -> NoticePermission {

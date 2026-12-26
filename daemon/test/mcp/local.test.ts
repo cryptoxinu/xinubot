@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { homedir } from 'node:os';
@@ -13,8 +13,10 @@ import { type LocalServer, readConfig } from '../../src/mcp/config.ts';
 import { IDLE_MS, LocalServers, type LocalSpec, MOST_AT_ONCE, type Whose } from '../../src/mcp/local.ts';
 import type { Clock } from '../../src/ports.ts';
 import { developerTools } from '../../src/tools/shell/developer.ts';
+import type { JobResult, SandboxRunner } from '../../src/tools/shell/runner.ts';
 import type { EgressProxy } from '../../src/web/egress/proxy.ts';
 import { writeStdioServer } from '../fakes/mcp-server.ts';
+import { until } from '../support/model-lab.ts';
 import { ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
 import { isSecret } from '../support/real-redactor.ts';
 
@@ -23,7 +25,12 @@ const o = (timeoutMs = 20_000) => ({ signal: new AbortController().signal, timeo
 
 function lab(
   t: TestContext,
-  more: { proxy?: EgressProxy; ready?: () => Promise<unknown>; isLinked?: boolean } = {},
+  more: {
+    proxy?: EgressProxy;
+    ready?: () => Promise<unknown>;
+    isLinked?: boolean;
+    sandbox?: SandboxRunner;
+  } = {},
 ) {
   // The programs end before their folder goes: one that still starts would write into it, and then nobody would end them.
   let made: LocalServers | null = null;
@@ -52,7 +59,7 @@ function lab(
   const servers = (made = new LocalServers({
     ...{
       clock,
-      sandbox: () => box.sandbox,
+      sandbox: () => more.sandbox ?? box.sandbox,
       ready: more.ready ?? (() => Promise.resolve()),
       jobs,
       node: process.execPath,
@@ -74,7 +81,9 @@ function lab(
       )[0]?.definition as LocalServer;
       return Promise.resolve({
         ...{ copy, secrets: {}, readRoots: [], writeRoots: [], space: 'work', definition },
-        ...{ owner: { layers: [], data: join(root, 'data') }, ...about },
+        ...{ owner: { layers: [], data: join(root, 'data') } },
+        hold: () => ({ signal: new AbortController().signal, release: () => undefined }),
+        ...about,
       });
     };
   /** Runs these lines inside the server. */
@@ -124,6 +133,49 @@ test('local.lifecycle: one start for many calls, and nothing is left after it re
   await idle();
   assert.deepEqual([servers.running(), left(), isRunning(pid)], [[], [], false]);
   assert.notEqual(await evaluate('s', 'return process.pid'), pid);
+});
+
+/** Runs the server as it is, on any system: for what the rules of the sandbox have no part in. */
+const withoutRules: SandboxRunner = {
+  available: () => Promise.resolve(true),
+  run: () => Promise.reject(new Error('it only serves')),
+  isAlive: () => false,
+  leave: () => undefined,
+  serve({ cwd }) {
+    const child = spawn(process.execPath, ['server.js'], { cwd, stdio: 'pipe' });
+    const { promise: exited, resolve } = Promise.withResolvers<JobResult>();
+    child.on('exit', () =>
+      resolve({ status: 'exited', output: '', durationMs: 0, used: { memoryBytes: 0, cpuMs: 0 } }),
+    );
+    const kill = async (): Promise<void> => {
+      child.kill('SIGKILL');
+      await exited;
+    };
+    return Promise.resolve({ stdin: child.stdin, stdout: child.stdout, stderr: child.stderr, exited, kill });
+  },
+};
+
+test('local.lifecycle: a server that comes up when nobody waits for it any more rests, and then ends', async (t) => {
+  const start = Promise.withResolvers<undefined>();
+  const { servers, spec, told, later, left } = lab(t, { ready: () => start.promise, sandbox: withoutRules });
+  const stop = new AbortController();
+  const asked = servers.use('s', spec({}), stop.signal, () => Promise.resolve('used'));
+  const stopped = assert.rejects(asked, (e) => e instanceof NotSent);
+  stop.abort();
+  await stopped;
+  start.resolve(undefined);
+  await until('it is up', () => servers.running().length === 1);
+  assert.equal(left().length, 1);
+  later();
+  await until('it has ended by itself', () => servers.running().length === 0 && left().length === 0);
+  assert.deepEqual(told, ['start s', 'stop s']);
+  // Whoever comes in time stops its rest.
+  await servers.use('s', spec({}), t.signal, async (c) => {
+    later();
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(servers.running(), ['s']);
+    return c.tools(o());
+  });
 });
 
 for (const mode of ['legacy', 'mute', 'greets'])
@@ -485,6 +537,22 @@ test('local.lifecycle: at a start of the daemon a server waits for the sandbox, 
   // It has looked for the sandbox only now, and this one has none.
   await assert.rejects(first, refusal('sandbox_unavailable'));
   assert.deepEqual(left(), []);
+});
+
+test('local.folders: a server that has a folder ends when the owner takes it back', ON_MAC, async (t) => {
+  const { servers, evaluate, spec, box, told, left } = lab(t);
+  const end = new AbortController();
+  let released = 0;
+  const hold = () => ({ signal: end.signal, release: () => void (released += 1) });
+  const s = spec({}, { readRoots: [box.mount], hold });
+  const pid = await evaluate('s', 'return process.pid', s);
+  const working = evaluate('s', 'return new Promise(() => undefined)', s);
+  await new Promise((r) => setTimeout(r, 200));
+  end.abort();
+  await assert.rejects(working);
+  await servers.stop('s', 'test');
+  assert.deepEqual([servers.running(), left(), isRunning(pid), released], [[], [], false, 1]);
+  assert.deepEqual(told, ['start s', 'stop s']);
 });
 
 test('local.sandbox: without a sandbox nothing starts', async (t) => {

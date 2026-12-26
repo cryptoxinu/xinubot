@@ -132,13 +132,21 @@ public final class Store: Sendable {
           CREATE TABLE history (thread_id TEXT PRIMARY KEY, first_seq INTEGER NOT NULL);
           """)
     }
-    migrator.registerMigration("3") { db in
-      // The newest number of a thread is asked for with every change. Without this each message is read for it.
-      try db.execute(sql: "CREATE INDEX messages_seq ON messages (thread_id, seq, role)")
+    migrator.registerMigration("views") { db in
+      try db.execute(
+        sql: """
+          CREATE TABLE views (
+            id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, rev INTEGER NOT NULL, latest INTEGER NOT NULL, json TEXT,
+            state TEXT NOT NULL DEFAULT '{}');
+          """)
     }
     migrator.registerMigration("house") { db in
       try db.execute(
         sql: "CREATE TABLE house (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL)")
+    }
+    migrator.registerMigration("3") { db in
+      // The newest number of a thread is asked for with every change. Without this each message is read for it.
+      try db.execute(sql: "CREATE INDEX messages_seq ON messages (thread_id, seq, role)")
     }
     return migrator
   }

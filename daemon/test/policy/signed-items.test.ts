@@ -277,7 +277,7 @@ test('settings.keys', async (t) => {
   // What a change does is judged with the wider rules it uncovers or covers.
   p.item('thing_setting', `*/*/${SEND}`, 'always_ask');
   const says = async (value: Json, key = `primary/work/${SEND}`): Promise<boolean> =>
-    (await stage({ kind: 'thing_setting', key, value })).diff.endsWith(' (loosens)');
+    (await stage({ kind: 'thing_setting', key, value })).diff.split('\n')[0]?.endsWith(' (loosens)') === true;
   assert.deepEqual(
     [await says('allow'), await says('block'), await says('always_ask')],
     [true, false, false],
@@ -367,6 +367,7 @@ test('run.cli', async (t) => {
   await t.test('what a command line began asks, whatever the mode', async (t) => {
     const { p, judge, w } = await table(t);
     const call = send(post(p.slack));
+    p.item('bot_permission', 'primary.mode', EVERY.mode, p.device('The other phone'));
     assert.equal((await judge(call, NO_LABELS, EVERY)).answer, 'allow');
     p.tx((t) => t.prepare("UPDATE devices SET kind = 'cli' WHERE id = ?").run([p.phone.deviceId]));
     const d = await judge(call, NO_LABELS, EVERY);
