@@ -248,10 +248,14 @@ test('offer.own_words: what was pasted, or was never said by the owner, makes no
   const after = await talk(x, 'Yes, go ahead', { thread });
   assert.equal((await offer(x, after, 'Slack'))['status'], 'ask_the_owner');
   await after.end();
-  // A command line, where any program could have written it.
-  const cli = await asks(x, 'Connect Slack', 'Slack', x.device('cli', { kind: 'cli' }));
-  assert.equal(cli['kind'], 'needs_you');
-  assert.match(cli['what'] as string, /command line/);
+  // A command line, where any program could have written it. The policy asks for a yes, and that makes no card either.
+  const cli = await talk(x, 'Connect Slack', { by: x.device('cli', { kind: 'cli' }) });
+  const waits = await x.call(cli, 'connections', { service: 'Slack' }, 'offer');
+  assert.match(words(waits), /^waiting for the owner/);
+  const { unsupported } = await x.answer(cli, waits);
+  assert.equal(unsupported?.kind, 'needs_you');
+  assert.match(unsupported.what, /command line/);
+  await cli.end();
   assert.deepEqual(offers(x), []);
 });
 
