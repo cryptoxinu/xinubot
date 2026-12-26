@@ -90,8 +90,8 @@ test('reminders.said: found by its words and cancelled, and what is not sure goe
 test('reminders.said: a device that the owner has not called theirs yet has no such way', async (t) => {
   const { x, thread } = await start(t, [says('I cannot do that yet.')]);
   const second = await letIn(x, x.phone, 'phone');
-  const { runId } = await second.send(thread, 'Remind me in 20 minutes to water the plants');
-  assert.equal(await x.settled(String(runId)), 'succeeded');
+  const run = (await second.send(thread, 'Remind me in 20 minutes to water the plants'))['runId'] as string;
+  assert.equal(await x.settled(run), 'succeeded');
   assert.equal(x.script.seen.length, 1, 'the model hears it, with all that holds there');
   assert.equal(x.rows("SELECT slug FROM automations WHERE substr(slug, 1, 2) = 'r-'").length, 0);
 });
