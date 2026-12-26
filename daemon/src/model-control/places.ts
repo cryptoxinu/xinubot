@@ -29,7 +29,8 @@ export interface Step extends Place {
 /** A choice to write. `back`: it is taken back, and the file of the bot gets what stood there. */
 export type Written = Place & { choice: Stored; back?: PartChange };
 
-const DAY_MS = 24 * 60 * 60_000;
+/** So long a choice waits for its message. A device keeps one for two days that it could not send. */
+const MESSAGE_WAITS_MS = 3 * 24 * 60 * 60_000;
 const IN_BOT: Readonly<Record<Role, ModelRole>> = {
   ...{ talk: 'primary', write_out: 'writing', background: 'background', vision: 'vision' },
 };
@@ -166,7 +167,7 @@ export class Places {
     }
     // One for a message that was never sent, or whose run is long over.
     t.prepare("DELETE FROM model_choices WHERE scope_kind = 'message' AND updated_at < ?").run([
-      now - DAY_MS,
+      now - MESSAGE_WAITS_MS,
     ]);
     return this.#writeBots(
       t,

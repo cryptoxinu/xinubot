@@ -110,6 +110,19 @@ test('choice: for one message, sent with it, and the next one has what it had be
   d.script.check();
 });
 
+test('choice: one for a message that a phone could not send for two days is still there when it comes', async (t) => {
+  const d = await twoModels(t, [says('other')]);
+  const id = await d.thread();
+  const clientOpId = randomUUID();
+  await choose(d.phone, { scope: 'message', id: clientOpId, choice: fixed(second) });
+  const hours = 47 * 60 * 60_000;
+  d.store.tx((tx) => tx.prepare('UPDATE model_choices SET updated_at = updated_at - ?').run([hours]));
+  await choose(d.phone, { scope: 'thread', id: await d.thread(), choice: fixed(second) });
+  const { runId } = await d.phone.send(id, 'Only this one', { clientOpId });
+  assert.equal(await d.settled(runId as string), 'succeeded');
+  d.script.check();
+});
+
 test('choice: for a space it waits for the signature, and is gone again the same way', async (t) => {
   const d = await twoModels(t, [says('fake'), says('other'), says('fake')]);
   const id = await d.thread();
