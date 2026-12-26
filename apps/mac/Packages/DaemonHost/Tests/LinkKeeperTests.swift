@@ -494,6 +494,16 @@ private struct Bench {
     #expect(b.launcher.count == 0)
   }
 
+  @Test func aBlockedCarrierKeepsTheDaemonPortClosedAndStartsNothing() async throws {
+    let memory = Memory()
+    memory.check.withLock { $0 = LinkExit.blocked }
+    let b = try await Bench(memory)
+    await b.keeper.admit(b.list)
+    #expect(b.keeper.isBuilt && b.keeper.health == .blocked)
+    #expect(b.launcher.count == 0)
+    #expect(throws: HelperFailure.self) { try b.keeper.place() }
+  }
+
   @Test func aBuildWithoutTheLibraryStartsNothingAndNamesNoPlace() async throws {
     let memory = Memory()
     memory.check.withLock { $0 = LinkExit.notBuilt }

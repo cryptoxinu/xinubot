@@ -69,6 +69,18 @@ private func offered(_ relay: LinkRelay) -> OfferedRelay {
 }
 
 @Suite("link.orders") struct OrderTests {
+  @Test func aCarrierAloneDoesNotPermitNetworkAccess() {
+    for arguments in [["xinu-link"], ["xinu-link", LinkExit.check]] {
+      #expect(LinkMain.exitBeforeStart(arguments, built: true) == LinkExit.blocked)
+      #expect(LinkMain.exitBeforeStart(arguments, built: false) == LinkExit.notBuilt)
+    }
+    #expect(LinkMain.exitBeforeStart(["xinu-link", "--other"], built: true) == LinkExit.badOrder)
+    #expect(LinkMain.exitBeforeStart(["xinu-link"], built: false, fixtures: true) == nil)
+    #expect(LinkMain.exitBeforeStart(["xinu-link"], built: true, fixtures: true) == LinkExit.blocked)
+    let check = ["xinu-link", LinkExit.check]
+    #expect(LinkMain.exitBeforeStart(check, built: false, fixtures: true) == LinkExit.notBuilt)
+  }
+
   @Test func readyIsSaidOnceWithTheListAndAPlace() async throws {
     let b = Bench()
     #expect(try await b.give(LinkOrder(start: b.start, relays: [b.relay])))

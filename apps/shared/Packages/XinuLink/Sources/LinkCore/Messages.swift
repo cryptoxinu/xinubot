@@ -155,7 +155,9 @@ public enum LinkExit {
   public static let badOrder: Int32 = 64
   /// This build has no library for the link.
   public static let notBuilt: Int32 = 69
-  /// Asks for nothing but the answer whether the build has the library: 0 or `notBuilt`.
+  /// The library is present but network access is not permitted.
+  public static let blocked: Int32 = 77
+  /// Asks whether the link can start: 0, `blocked` or `notBuilt`.
   public static let check = "--check"
 }
 

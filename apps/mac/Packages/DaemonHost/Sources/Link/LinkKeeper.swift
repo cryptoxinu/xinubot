@@ -63,7 +63,7 @@ public actor LinkKeeper {
   }
 
   private enum Build {
-    case unknown, with, without
+    case unknown, with, without, blocked
     /// The program gave no answer yet, or a file of the app was changed. It is asked again.
     case silent
   }
@@ -125,14 +125,14 @@ public actor LinkKeeper {
   /// Whether this build has the library. Until it does, the daemon is reached as before the link. A program that gives
   /// no answer counts as one that has it, so that a busy Mac opens no other way in.
   public nonisolated var isBuilt: Bool {
-    seen.withLock { $0.build == .with || $0.build == .silent }
+    seen.withLock { $0.build != .unknown && $0.build != .without }
   }
   /// Nil in a build without the library.
   public nonisolated var health: LinkHealth? {
     seen.withLock { seen in
       switch seen.build {
       case .with: seen.health
-      case .silent: seen.health == .isolated ? .isolated : .blocked
+      case .silent, .blocked: seen.health == .isolated ? .isolated : .blocked
       case .unknown, .without: nil
       }
     }
@@ -163,6 +163,7 @@ public actor LinkKeeper {
     let build: Build? =
       switch answer?.status {
       case LinkExit.done: .with
+      case LinkExit.blocked: .blocked
       case LinkExit.notBuilt: .without
       default: nil
       }

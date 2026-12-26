@@ -230,6 +230,22 @@ proved it with a carrier in memory and one on a port of the same Mac. From 2026-
 
 **Owed beyond the library**, so that nobody takes it for done:
 
+- **Release gate, change 1253.** A carrier in the binary alone gives exit 77, both on `--check` and at startup.
+  Xinu Host shows the link as blocked and keeps the daemon on its sockets. The build without the library stays at 69.
+  There is no selective address filter yet. The launcher cannot settle this with a list of addresses at start.
+  Interfaces change while the program runs, and both the carrier and the HTTPS client choose destinations themselves.
+  - Before enabling the carrier, put all IP sockets behind one independently enforced boundary. One design is a separate
+    broker with a private channel to the sandboxed link. Deny the link direct IP access. Require the carrier's transport
+    to use the broker for relay connections, discovery, direct traffic and retries. Move the HTTPS teller there too,
+    keeping certificate and hostname checks. If the binding cannot delegate those operations, integration stays blocked.
+  - Require an OS enforcement point at delivery that rejects local destinations even during interface changes. Cover
+    TCP and each UDP destination, including existing flows, on every interface. Treat mapped IPv4 as IPv4, refuse
+    unspecified and loopback destinations independently of the sandbox, and stop traffic while policy is unavailable.
+    A DNS answer or a snapshot from `getifaddrs` alone cannot give this guarantee.
+  - Gate release on evidence for the supported Mac versions. With synthetic interfaces and scripted transports show
+    local addresses refused across a network change, unrelated LAN and internet peers still reachable, relay failover,
+    direct IPv6 datagrams and the two daemon sockets preserved. Verify the packaged boundary covers both clients.
+    The startup and launcher tests cover only the refusal to run.
 - **`::ffff:0.0.0.0`** is another name for this Mac. The sandbox of `xinu-link` refuses connections to it by the address of
   this side (`LinkSandboxTests`). Datagrams stay open: the same rule would take the direct way over IPv6 with it. **This is
   settled with the real library before `RealCarrier.isBuilt` becomes true**, and shown by a test.
