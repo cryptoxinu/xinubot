@@ -268,7 +268,7 @@ export const answeredWords = (e: Entry): string[] =>
 export function ownMessage(
   r: Reader,
   run: Pick<Run, 'id' | 'threadId' | 'link'>,
-): { id: string; seq: number; words: string } | null {
+): { id: string; seq: number; words: string; pictures: string[] } | null {
   if (!hearsOwner(run)) return null;
   if (r.prepare('SELECT 1 AS n FROM steps WHERE run_id = ? LIMIT 1').get([run.id]) !== undefined) return null;
   const waiting = r
@@ -290,8 +290,11 @@ export function ownMessage(
   const row = r
     .prepare('SELECT m.blocks, d.kind FROM messages m JOIN devices d ON d.id = m.device_id WHERE m.id = ?')
     .get([id]);
-  const words = row === undefined ? null : ownWordsIn({ blocks: row['blocks'], kind: row['kind'] });
-  return words === null ? null : { id, seq: Number(first['seq']), words };
+  if (row === undefined) return null;
+  const message = { blocks: row['blocks'], kind: row['kind'] };
+  const words = ownWordsIn(message);
+  const said = words === null ? picturesIn(message) : { words, pictures: [] };
+  return said === null ? null : { id, seq: Number(first['seq']), ...said };
 }
 const FULL_VOICE = new Set(['phone', 'mac']);
 /** What a message says when all of it is the owner's own word: `kind` is that of the device that it came from. */
@@ -302,6 +305,24 @@ export function ownWordsIn(message: { blocks: unknown; kind: unknown }): string 
   if (said.length === 0 || labelsOfParts(parts).untrusted || said.some(({ by }) => by !== 'owner'))
     return null;
   return said.map(({ text }) => text).join('\n');
+}
+
+/** The pictures of a message, and its words, when nothing in it but the pictures is from another hand. */
+export function picturesIn(message: {
+  blocks: unknown;
+  kind: unknown;
+}): { words: string; pictures: string[] } | null {
+  const blocks = JSON.parse(String(message.blocks)) as MessageBlock[];
+  const pictures = blocks.flatMap((b) =>
+    b.type === 'attachment' && PICTURES.has(b.mediaType) && b.lost !== true ? [b.blob] : [],
+  );
+  const others = blocks.filter(
+    (b) => (b.type !== 'attachment' || !pictures.includes(b.blob)) && (b.type !== 'text' || b.text !== ''),
+  );
+  if (pictures.length === 0 || !FULL_VOICE.has(String(message.kind))) return null;
+  if (others.length === 0) return { words: '', pictures };
+  const words = ownWordsIn({ blocks: JSON.stringify(others), kind: message.kind });
+  return words === null ? null : { words, pictures };
 }
 
 /** What waits for the next answer in a thread, or has gone to this run already. */

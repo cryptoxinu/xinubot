@@ -23,6 +23,8 @@ export interface FirstMessage {
   runId: string;
   bot: string;
   space: string;
+  /** The files of the pictures that came with it. Only who has asked for such messages is given one. */
+  pictures?: readonly string[];
 }
 export interface HandlerContext {
   /** Fires when the time is over or the run is stopped. */
@@ -42,6 +44,7 @@ interface Entry {
   order: number;
   handler: TurnHandler;
   ms: number;
+  pictures: boolean;
 }
 const handlers = new Registry<string, Entry>('turn handler');
 
@@ -50,13 +53,14 @@ export function registerTurnHandler(
   name: string,
   order: number,
   handler: TurnHandler,
-  { ms = HANDLER_MS }: { ms?: number } = {},
+  // `pictures`: it is asked about the messages that bring pictures, and about no others.
+  { ms = HANDLER_MS, pictures = false }: { ms?: number; pictures?: boolean } = {},
 ): void {
   if (ms > LONGEST_MS) throw new XinuError('invalid_argument', `${name} may take ${LONGEST_MS} ms at most`);
   const there = handlers.keys().find((k) => k !== name && handlers.get(k)?.order === order);
   if (there !== undefined)
     throw new XinuError('conflict', `${name} and ${there} cannot both answer at ${order}`, { order });
-  handlers.add(name, { order, handler, ms });
+  handlers.add(name, { order, handler, ms, pictures });
 }
 
 const inOrder = (): (Entry & { name: string })[] =>
@@ -83,8 +87,14 @@ export class TurnHandlers {
     const found = this.#p.store().readTx((r) => ownMessage(r, ctx.run));
     if (found === null) return false;
     const { id: runId, threadId, bot, space } = ctx.run;
-    const message = { id: found.id, words: found.words, threadId, runId, bot, space };
-    for (const { name, handler, ms } of all) {
+    const { id, words, pictures } = found;
+    const hasPictures = pictures.length > 0;
+    const message = {
+      ...{ id, words, threadId, runId, bot, space },
+      ...(hasPictures ? { pictures } : {}),
+    };
+    for (const { name, handler, ms, pictures: wantsPictures } of all) {
+      if (wantsPictures !== hasPictures) continue;
       const ask = (signal: AbortSignal): HandlerAnswer | Promise<HandlerAnswer> =>
         handler(message, { signal, read: (fn) => this.#p.store().readTx(fn) });
       if (await this.#ask({ name, ms, readTo: found.seq }, ask, ctx)) return true;

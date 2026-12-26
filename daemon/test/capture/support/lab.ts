@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { todayOf } from '../../../src/capture/entry.ts';
-import { captureModule } from '../../../src/capture/module.ts';
+import { type CaptureOptions, captureModule } from '../../../src/capture/module.ts';
 import { moneyModule } from '../../../src/money/module.ts';
 import { DEVICE } from '../../support/temp-store.ts';
 import { asksJudge } from '../../support/loop-lab.ts';
@@ -39,8 +39,8 @@ export interface CaptureLab extends TrackerLab {
 /** The day of the owner, by the clock of the test. */
 export const today = (x: Pick<CaptureLab, 'store' | 'clock'>): string =>
   x.store.readTx((r) => todayOf(r, x.clock));
-export async function captureLab(t: TestContext): Promise<CaptureLab> {
-  const x = (await trackerLab(t, { modules: [moneyModule(), captureModule()] })) as CaptureLab;
+export async function captureLab(t: TestContext, o: CaptureOptions = {}): Promise<CaptureLab> {
+  const x = (await trackerLab(t, { modules: [moneyModule(), captureModule(o)] })) as CaptureLab;
   for (const part of ['money', 'capture'])
     assert.equal(await x.h.need(part), 'ready', x.f.lines.slice(-5).join('\n'));
   x.requests = () => x.asked.filter((r) => r.output === undefined && !asksJudge(r)).length;

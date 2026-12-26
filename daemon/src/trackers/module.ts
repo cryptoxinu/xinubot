@@ -17,7 +17,7 @@ import { applierOfFields, askOwner } from './proposals.ts';
 import { query, viewIn } from './query.ts';
 import { findCollection } from './rows.ts';
 import { mountTrackers } from './routes.ts';
-import { saidOn } from './said.ts';
+import { givenOn, saidOn } from './said.ts';
 import { readSchema } from './schema.ts';
 import { RecordStore, requireSight } from './store.ts';
 import { shippedTemplates } from './templates.ts';
@@ -91,7 +91,7 @@ function build(h: Host, templates: readonly Template[]): () => void {
   const files = new TrackerFiles({ home, clock, log: () => h.log, templates });
   const keepers = new Keepers((slug) => files.template(slug)?.keptBy);
   const store: RecordStore = new RecordStore({
-    ...{ clock, newId: idMaker(clock), saidOn, keeperOf: (slug, by) => keepers.of(slug, by) },
+    ...{ clock, newId: idMaker(clock), saidOn, givenOn, keeperOf: (slug, by) => keepers.of(slug, by) },
     fromTemplate(t, { space, slug, changeId, runId, deviceId }) {
       const bot = runId === undefined ? null : botOf(t, runId);
       const schema = files.schemaFrom(t, slug, bot);

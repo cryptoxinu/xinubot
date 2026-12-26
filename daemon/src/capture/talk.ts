@@ -1,4 +1,5 @@
 import type { CardRecord } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
@@ -32,6 +33,7 @@ import {
 } from './entry.ts';
 import { type Fit, fitting } from './fitting.ts';
 import { hasOtherHome } from './one-home.ts';
+import type { Photo } from './photo.ts';
 import { type Wish, meantBy, wishOf } from './words.ts';
 
 /** A tracker was put away, or is kept again, by the owner's own words. */
@@ -84,36 +86,62 @@ export class CaptureTalk {
     const fits = fitting(r, { ...m, at: now, templates: this.#p.trackers().templates() });
     const [one, ...more] = fits ?? [];
     if (one === undefined) return null;
-    if (more.length === 0) return (t) => this.#enter(t, m, one, now);
+    if (more.length === 0) return (t) => this.enter(t, m, one, now);
     return more.length < MOST_ASKED ? (t) => this.#ask(t, m, [one, ...more]) : null;
   }
 
   // -- An entry
 
-  /** `at`: when it was said, which is the day of an entry that names none. */
-  #enter(t: Tx, m: Said, { c: seen, values }: Fit, at: number): void {
+  /** `at`: when it was said, which is the day of an entry that names none. `photo`: the picture that it was read in. */
+  enter(t: Tx, m: Said, { c: seen, values }: Fit, at: number, photo?: Photo): void {
     const [trackers, today] = [this.#p.trackers(), dayOf(at, ownerZone(t)).name];
     const changeId = trackers.newChange();
     const isNew = findCollection(t, m.space, seen.slug) === null;
     const isKept = trackers.templates().some((x) => x.slug === seen.slug && x.keptBy !== undefined);
     // Whoever keeps the rows of money adds this day by itself, and only a day that was named is given.
-    const said = isKept ? withoutDay(seen, values, dayOf(this.#p.clock.now(), ownerZone(t)).name) : values;
+    const said =
+      isKept && photo === undefined
+        ? withoutDay(seen, values, dayOf(this.#p.clock.now(), ownerZone(t)).name)
+        : values;
     const all = isLog(seen.schema)
-      ? filled(seen, values, { today, kind: 'said', of: m.id })
+      ? filled(seen, values, { today, kind: photo === undefined ? 'said' : 'photo', of: m.id })
       : partedBy(seen, said);
+    const now = this.#p.clock.now();
+    const theirs = ownersWord(t, m.id, now);
     const { record, older } = trackers.writeRecord(t, {
       ...{ ...all, space: m.space, collection: seen.slug, changeId, said: m.id, origin: 'owner' },
-      ...{ labels: labelsOf(seen), evidence: [ownersWord(t, m.id, this.#p.clock.now())] },
+      ...(photo === undefined
+        ? { labels: labelsOf(seen), evidence: [theirs] }
+        : {
+            ...{ photo: true, labels: { ...labelsOf(seen), untrusted: true } },
+            evidence: [
+              { kind: 'picture', ref: photo.blob, digest: sha256Hex(photo.text), observedAt: now },
+              theirs,
+            ],
+          }),
     });
     if (older === true || record.change === 'unchanged')
       throw new XinuError('conflict', 'nothing was written of it', { reason: 'unchanged' });
-    this.#tell(t, m, { slug: seen.slug, recordId: record.id, changeId, isFirst: isNew });
+    this.#tell(t, m, {
+      slug: seen.slug,
+      recordId: record.id,
+      changeId,
+      isFirst: isNew,
+      isRead: photo !== undefined,
+    });
   }
 
   #tell(
     t: Tx,
     m: Said,
-    w: { slug: string; recordId: string; changeId: string; isFirst?: boolean; was?: string },
+    w: {
+      slug: string;
+      recordId: string;
+      changeId: string;
+      isFirst?: boolean;
+      isRead?: boolean;
+      was?: string;
+    },
   ): void {
     const trackers = this.#p.trackers();
     const [c, row] = [findCollection(t, m.space, w.slug), findRow(t, w.recordId)];
@@ -123,7 +151,9 @@ export class CaptureTalk {
       ...(w.isFirst === undefined ? {} : { isFirst: w.isFirst }),
       ...(w.was === undefined ? {} : { was: w.was }),
     });
-    tellEntry(t, c, { text, changeId: w.changeId, ...m }, (...x) => trackers.rename(...x));
+    tellEntry(t, c, { text, changeId: w.changeId, isRead: w.isRead === true, ...m }, (...x) =>
+      trackers.rename(...x),
+    );
   }
 
   // -- "No, 6"
@@ -195,7 +225,7 @@ export class CaptureTalk {
     const one = fits.find((f) => nameOf(f.c.slug) === answer);
     if (one === undefined) return;
     try {
-      t.savepoint(() => this.#enter(t, m, one, at));
+      t.savepoint(() => this.enter(t, m, one, at));
     } catch (e) {
       if (!(e instanceof XinuError) || e.retryable) throw e;
       t.putMessage({

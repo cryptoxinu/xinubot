@@ -79,7 +79,7 @@ export const partedBy = ({ schema }: Collection, all: Values): { key: Values; va
 export function filled(
   c: Collection,
   values: Values,
-  o: { today: string; kind: 'said' | 'run'; of: string },
+  o: { today: string; kind: 'said' | 'run' | 'photo'; of: string },
 ): { key: Values; values: Values } {
   const day = c.schema.fields.find((f) => f.type === 'date')?.name;
   const { [MARK]: _, ...rest } = values;
@@ -160,11 +160,13 @@ const upper = (text: string): string => text.charAt(0).toUpperCase() + text.slic
 export function tellEntry(
   t: Tx,
   c: Collection,
-  o: { text: string; changeId: string; threadId: string; runId?: string },
+  o: { text: string; changeId: string; threadId: string; runId?: string; isRead?: boolean },
   rename: (t: Tx, from: string, to: string) => void,
 ): string | null {
   const card = putNotice(t, {
-    ...{ code: ENTRY, text: o.text, actions: ['undo', 'ack'], labels: labelsOf(c), threadId: o.threadId },
+    ...{ code: ENTRY, text: o.text, actions: ['undo', 'ack'], threadId: o.threadId },
+    // What was read in a picture is the word of whoever wrote it there.
+    labels: { ...labelsOf(c), untrusted: o.isRead === true },
     ...(o.runId === undefined ? {} : { runId: o.runId }),
   });
   if (card !== null) rename(t, o.changeId, card);

@@ -6,9 +6,9 @@ import type { Collection, Values } from './types.ts';
 
 /**
  * Whose write it is. `hand`: the owner changes a row on a device. `taken`: they take what was proposed. `said`: code has
- * read it out of their sentence. `list`: code copies it out of a file.
+ * read it out of their sentence. `photo`: out of a picture that they gave. `list`: code copies it out of a file.
  */
-export type WrittenBy = 'hand' | 'taken' | 'said' | 'list' | 'run' | 'system';
+export type WrittenBy = 'hand' | 'taken' | 'said' | 'photo' | 'list' | 'run' | 'system';
 
 export interface KeptWrite {
   collection: Collection;

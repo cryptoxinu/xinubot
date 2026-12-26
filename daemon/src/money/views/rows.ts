@@ -58,6 +58,8 @@ export class MoneyRows implements Keeper {
         return { key, values: this.#with(w.collection, values, { source: 'file' }) };
       case 'system':
         throw refused('reads_only', 'a system reads what the owner holds and writes nothing there');
+      case 'photo':
+        return this.#fromPhoto(w);
       case 'said':
       case 'run':
         return this.#fromWords(r, w);
@@ -116,6 +118,17 @@ export class MoneyRows implements Keeper {
     return {
       key: isNew ? { ...key, ref: refOf('hand', String(this.#clock.now()), given) } : key,
       values: this.#with(collection, values, more),
+    };
+  }
+
+  /** A receipt that the owner has photographed: code has read what was paid, to whom and on which day (R-454). */
+  #fromPhoto({ collection: c, values, said = '' }: KeptWrite): { key: Values; values: Values } {
+    const { amount, text, date } = values;
+    if (c.slug !== TRANSACTIONS || isEmpty(amount) || isEmpty(date))
+      throw refused('not_said', 'only what was paid is taken from a receipt');
+    return {
+      key: { ref: refOf('photo', said, values) },
+      values: { amount, text, date, source: 'file' } as Values,
     };
   }
 
@@ -263,7 +276,7 @@ function transactionMeant(rows: readonly Values[], key: Values, values: Values):
 }
 
 /** The same payment out of the same message has the same mark, so that nothing is written twice. */
-const refOf = (kind: 'said' | 'hand', of: string, v: Values): string =>
+const refOf = (kind: 'said' | 'hand' | 'photo', of: string, v: Values): string =>
   markOf(kind, of, [v['account'], v['date'], v['amount'], folded(textOf(v['text']))]);
 
 /** The currencies in which the owner has figures in this space already. */

@@ -1,6 +1,6 @@
 import { registerSystemJob } from '../engine/registry.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
-import type { DaemonModule } from '../host.ts';
+import type { DaemonModule, Host } from '../host.ts';
 import { promptPart } from '../prompt/parts.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
 import { registerBriefSection } from '../scheduler/brief.ts';
@@ -9,11 +9,23 @@ import { NONE } from '../tools/labels.ts';
 import { settled } from './behind.ts';
 import { TrackerEnds } from './end.ts';
 import { captureHint } from './hint.ts';
+import { type Eyes, PhotoEntries } from './photo.ts';
 import { CaptureTalk, TRACKER_AGAIN, TRACKER_STOPPED } from './talk.ts';
 import { weeklyLines } from './trends.ts';
 
+export interface CaptureOptions {
+  /** For tests: who reads the words in a picture. */
+  eyes?: () => Eyes;
+}
+
+/** The part that reads pictures on this Mac (L48b). Null while there is none that gives their words. */
+function eyesOf(h: Host): Eyes | null {
+  const pictures: object | null = h.optional('pictures');
+  return pictures !== null && 'note' in pictures ? (pictures as Eyes) : null;
+}
+
 /** What the owner tells of stands in the right tracker, with nothing to set up (L91c). */
-export function captureModule(): DaemonModule {
+export function captureModule(o: CaptureOptions = {}): DaemonModule {
   let begin = (): void => undefined;
   let unfollow: (() => void) | null = null;
   return {
@@ -24,6 +36,18 @@ export function captureModule(): DaemonModule {
       const talk = new CaptureTalk({ clock: h.clock, trackers: () => h.port('trackers') });
       // Behind the tasks (5), the model of a talk (10) and the reminders (20), before the house (40).
       registerTurnHandler('capture', 30, talk.answer);
+      const photos = new PhotoEntries({
+        clock: h.clock,
+        templates: () => h.port('trackers').templates(),
+        eyes: () => o.eyes?.() ?? eyesOf(h),
+        enter: (m, fit, photo) => ({
+          handled: (t) => {
+            talk.enter(t, m, fit, h.clock.now(), photo);
+            return undefined;
+          },
+        }),
+      });
+      registerTurnHandler('capture-photo', 31, photos.answer, { ms: 5_000, pictures: true });
       onNoticeAction(TRACKER_STOPPED, talk.onUndo, { alsoSettled: true });
       onNoticeAction(TRACKER_AGAIN, talk.onUndo, { alsoSettled: true });
       promptPart(

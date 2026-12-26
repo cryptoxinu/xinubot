@@ -8,7 +8,7 @@ export const MARK = 'ref';
 
 /** The same entry out of the same message has the same mark, so that nothing is written twice. */
 export const markOf = (
-  kind: 'said' | 'hand' | 'run',
+  kind: 'said' | 'hand' | 'run' | 'photo',
   of: string,
   parts: readonly (Json | undefined)[],
 ): string => `${kind}-${sha256Hex(JSON.stringify([of, ...parts].map((x) => x ?? null))).slice(0, 16)}`;
