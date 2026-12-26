@@ -8902,14 +8902,15 @@ program of its own does it, `xinu-near`.
 6. **Only a question is asked twice.** After a silence the thing is looked for again and asked once more, when the request was a
    GET. An act may have arrived.
 7. **What the sandbox holds** was tried on GitHub's Mac with macOS 27.0.1: its rule for one port holds. Another port, a
-   datagram, listening, other files and a child are refused. A profile can name no address, so which device is dialled is held by
-   the program alone.
+   datagram, listening, other files and a child are refused, and so is that same port on this Mac itself. That last one holds
+   for IPv4 alone: with IPv6 allowed, two spellings of this Mac's own address get through. So a thing with only an IPv6 address
+   is not reached, and the owner is told. A profile can name no other address, so which device is dialled is held by the
+   program alone.
 8. **Off until three proofs are there,** each given with yes at the owner's own Mac by `spikes/E25/near-sitting.sh`: macOS asks
    no second question "Local Network"; the profile holds; the program sees the addresses of this Mac inside it. Until then a
    release has no way to it, a bot that writes such a connector is told that it is not open, and nobody is asked to sign one.
 9. **What stays open.** Whoever is on the home network can read and pretend. A router can have an address that is no way out,
-   such as one for guests, and such a one is not known as a router. The port of the thing
-   on this Mac itself is refused by the program and not by the profile: a second check looks for a rule that does it.
+   such as one for guests, and such a one is not known as a router.
 
 *Tests:* `house.near.*` (judge, wire, answers, text, way, host), `house.nears.*`, `house.find.where`, `daemon.house_near`.
 

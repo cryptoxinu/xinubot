@@ -2,7 +2,7 @@
 # The three proofs without which `xinu-near` stays off (R-631), at the server, ONLY in the sitting with the owner, who looks at
 # the screen. It comes after `server-sitting.sh first`, when the owner has allowed "Local Network" for E25Host, and before
 # `server-sitting.sh end`.
-#   near-sitting.sh <address> <port>     of one device in the home that answers TCP there, and is not the router
+#   near-sitting.sh <address> <port>     of one device in the home that answers TCP over IPv4 there, and is not the router
 # A connection to that device is opened and closed again, and nothing is said on it. Neither the address nor the port is
 # written down. The last lines are yes, no or "not known" for each of the three. Exit: 0 when all of them say yes.
 set -eu

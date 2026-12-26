@@ -92,6 +92,8 @@ export class ByNear implements NearWay {
     const w = await this.#o.where(thing);
     if (w.found !== 'here')
       throw w.found === 'none' ? silent() : this.#refused(thing, words.isTwice(nameOf(thing)));
+    // The profile of `xinu-near` lets out IPv4 alone: with IPv6 two spellings of this Mac's own address get through it.
+    if (w.address.includes(':')) throw this.#refused(thing, words.needsIPv4(nameOf(thing)));
     const place = { ...w, mark, at: this.#o.clock.elapsed() };
     this.#places.set(thing, place);
     return place;

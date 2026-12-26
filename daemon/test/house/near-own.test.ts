@@ -169,6 +169,10 @@ test('house.near.way: two with one name, a router, this Mac and an unknown route
   assert.equal(sent.length, 0);
   assert.equal(told.length, 1);
   assert.match(told[0] ?? '', /Two things at home call themselves "aabbccddeeff"/);
+  s.place = { ...place, address: 'fe80::20%en0' } as Where;
+  await assert.rejects(ask(), isRefused);
+  assert.equal(sent.length, 0, 'the profile of the program has no way over IPv6');
+  assert.match(told.at(-1) ?? '', /only be reached over IPv6/);
   s.place = place;
   for (const [why, line] of [
     ['router', /address of your router/],
