@@ -312,12 +312,13 @@ struct StageLayer: ViewModifier {
     Binding(get: { stage.signing }, set: { if $0 == nil { stage.endSigning() } })
   }
 
-  /// It comes back when the owner has signed or put the signature away. A screen that has its place in the window of the
-  /// Mac is no sheet, not even for a moment.
+  /// It comes back when the owner has signed or put the signature away, and on the phone when they have closed the card
+  /// that lies over it: of two sheets at once the system shows only the first. A screen that has its place in the
+  /// window of the Mac is no sheet, not even for a moment.
   private var surface: Binding<SurfaceRoute?> {
     Binding(
       get: {
-        guard stage.signing == nil else { return nil }
+        guard stage.signing == nil, !Compat.isPhone || stage.opened == nil else { return nil }
         return stage.surface.flatMap {
           let hasPlace = !Compat.isPhone && stage.catalog.place(of: $0.surface) != .sheet
           return hasPlace ? nil : $0

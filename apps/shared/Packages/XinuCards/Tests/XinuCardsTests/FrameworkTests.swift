@@ -178,6 +178,17 @@ private func notice(
     #expect(catalog.screen(SurfaceRoute(surface: "sample"), stage) != nil)
   }
 
+  /// On the phone the whole card and the screen are sheets of one view, and the system shows one at a time.
+  @Test func aScreenThatAWholeCardOpensTakesItsPlace() async {
+    let stage = Stage(host: HarnessHost(), catalog: Catalog([.surface(SampleSurface.self)]))
+    stage.open("crd_1", in: "thr_1")
+    await stage.perform(.open(surface: "not there", [:]), card: notice())
+    #expect(stage.opened == "crd_1")
+    await stage.perform(.open(surface: "sample", [:]), card: notice())
+    #expect(stage.surface == SurfaceRoute(surface: "sample"))
+    #expect(stage.opened == nil && stage.openedThread == nil)
+  }
+
   @Test func aWrongListIsFound() {
     let catalog = Catalog([
       .card(NoticeSample.self), .card(NoticeSample.self), .part(NoticePart.self),
