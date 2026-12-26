@@ -586,6 +586,14 @@ test('daemon.house_near: a bot describes one lamp at home, the owner signs, type
   assert.equal(await tap('off'), 'confirmed');
   assert.equal(lamp.on, false);
 
+  // End the search started by find(). This lamp alone must bring the listener back.
+  const { keeper } = d.host.port('house');
+  await keeper.end();
+  assert.equal(keeper.reach, 'lost');
+  await keeper.begin();
+  await keeper.settle();
+  assert.equal(keeper.reach, 'here', 'a near device alone keeps the house listening');
+
   // Away from home it is as far away as everything else there.
   leaves();
   await until('it is away', () => now(d).parts[0]?.reach === 'away');

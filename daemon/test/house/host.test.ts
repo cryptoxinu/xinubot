@@ -165,19 +165,25 @@ test('house.host: a start that is refused, or given up, leaves no way in and no 
   xinu.refuses = null;
   await assert.rejects(side.start(markOf('o').mark), { code: 'conflict' });
   assert.deepEqual([existsSync(door), xinu.programs.length], [false, 0]);
-  // Xinu Host does not come.
+  // The previous call was also house.start. Wait for this one to reach the host.
+  const asked = Promise.withResolvers<string>();
   const waits = Promise.withResolvers<void>();
-  xinu.before = () => waits.promise;
+  xinu.before = (path) => {
+    asked.resolve(path);
+    return waits.promise;
+  };
   const start = side.start(HOME.mark);
   const refused = assert.rejects(start, /given up/);
-  await until(() => xinu.calls.at(-1) === 'house.start' && existsSync(door), 'the start is on its way');
+  assert.equal(await asked.promise, door);
+  assert.equal(existsSync(door), true);
   await side.stop();
   await refused;
   assert.equal(existsSync(door), false);
   // It comes after all, and finds nobody.
   waits.resolve();
-  await until(() => xinu.late, 'it was too late');
-  assert.equal(xinu.running, undefined);
+  assert.ok(xinu.lastStart);
+  await assert.rejects(xinu.lastStart, { code: 'ENOENT' });
+  assert.equal(xinu.programs.length, 0);
 });
 
 test('house.host: the started daemon asks Xinu Host for the network, and hears when it is another one', async (t) => {

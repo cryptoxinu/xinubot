@@ -29,7 +29,11 @@ export class Handed {
     const over = Promise.withResolvers<never>();
     // Either may fail before anybody waits for it.
     for (const p of [came.promise, over.promise]) p.catch(() => undefined);
-    this.#giveUp = () => over.reject(this.#away('was given up on its way'));
+    let givenUp = false;
+    this.#giveUp = () => {
+      givenUp = true;
+      over.reject(this.#away('was given up on its way'));
+    };
     const callers = new Set<Duplex>();
     const door = await serveAt(
       this.#door,
@@ -42,7 +46,7 @@ export class Handed {
     let stream: Duplex;
     try {
       // Given up while the door was opened: then nobody is asked to start it.
-      await Promise.race([over.promise, undefined]);
+      if (givenUp) await over.promise;
       [stream] = await Promise.race([over.promise, Promise.all([came.promise, call(word)])]);
       callers.delete(stream);
     } finally {

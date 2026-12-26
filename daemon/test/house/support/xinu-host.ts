@@ -32,8 +32,8 @@ export class XinuHost {
   home: SaidHome | null | undefined;
   /** The way on which it says it. */
   own: Duplex | null = null;
-  /** It came to a daemon that no longer waited. */
-  late = false;
+  /** The host can finish its last start after the daemon has stopped waiting for it. */
+  lastStart: Promise<void> | undefined;
   /** What it does in place of saying the word, when a test wants that. */
   before: (path: string) => Promise<void> = () => Promise.resolve();
   readonly client: Pick<HelperClient, 'call' | 'handle'>;
@@ -65,8 +65,10 @@ export class XinuHost {
   async #answer(m: HelperMethod, { word, mark }: { word?: string; mark?: string }): Promise<object> {
     this.calls.push(m);
     if (m === 'system.network_mark') return this.mark === null ? {} : { mark: this.mark };
-    if (m === 'house.start') await this.#start(word ?? '', mark);
-    else if (m === 'house.stop') await this.#stop();
+    if (m === 'house.start') {
+      this.lastStart = this.#start(word ?? '', mark);
+      await this.lastStart;
+    } else if (m === 'house.stop') await this.#stop();
     else throw new XinuError('unsupported', `${m} is not here`);
     return { ok: true };
   }
@@ -79,12 +81,7 @@ export class XinuHost {
     const { run, dir, hub, secrets } = this.#o;
     await this.before(join(run, HOUSE));
     const socket = createConnection(join(run, HOUSE));
-    try {
-      await once(socket, 'connect');
-    } catch (e) {
-      this.late = true;
-      throw e;
-    }
+    await once(socket, 'connect');
     await new Promise<void>((resolve) => socket.write(`${word}\n`, () => resolve()));
     const main = join(import.meta.dirname, '../../../src/house/local/main.ts');
     const child = spawn(
