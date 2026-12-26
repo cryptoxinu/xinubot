@@ -155,6 +155,13 @@ export class Repository {
     };
   }
 
+  /** Whether somebody has set something here, or has git run something. */
+  hasOwnSettings(): boolean {
+    const hooks = join(this.dir, 'hooks');
+    const runs = existsSync(hooks) && readdirSync(hooks).some((name) => !name.endsWith('.sample'));
+    return runs || this.#read('config') !== CONFIG;
+  }
+
   /** Gives every head that is no commit of ours a name of its own, so that git never takes it for rubbish. */
   keepHeads(isOurs: (commit: string) => boolean): void {
     for (const head of this.heads()) if (!isOurs(head)) this.keep(head, head);
@@ -179,6 +186,10 @@ export class Repository {
     const under = (folder: string, names: Map<string, string>): [string, string][] =>
       [...names].map(([name, commit]) => [`${folder}/${name}`, commit]);
     return new Map([...under(KEPT, this.kept()), ...under(DONE, this.done())]);
+  }
+  /** The same with one more commit, which has no name here. */
+  byHandWith(commit: string): Map<string, string> {
+    return this.byHand().set(`${KEPT}/${commit}`, commit);
   }
   /** One of these names, as another copy of this folder gave it. */
   takeByHand(ref: string, commit: string): void {
