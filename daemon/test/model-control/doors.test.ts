@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ModelSignIn } from '@xinu/proto';
+import type { ModelSignIn, SetupAnswer } from '@xinu/proto';
 import {
   type PlanDoor,
   type PlanModel,
@@ -13,7 +13,7 @@ import { NONE } from '../../src/tools/labels.ts';
 import { until } from '../support/engine-start.ts';
 import { accountId } from '../support/sign-in.ts';
 import { cardAbout, letIn } from '../support/strangers.ts';
-import { doors, picker } from '../support/three-models.ts';
+import { ITS_ID, doors, picker, threeModels } from '../support/three-models.ts';
 import { SECOND, sign } from '../support/two-models.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -467,4 +467,24 @@ test('doors.unsigned: a plan with somebody signed in answers nothing before the 
   d.store.tx((x) => x.prepare("UPDATE accounts SET state = 'needs_sign_in' WHERE id = ?").run([id]));
   program.signIns.set(id, { step: 'signed_in' });
   assert.equal(why(), undefined);
+});
+
+test('doors.set_up: a sign-in that is allowed whole finishes the row "Who thinks for your bots", without any role', async (t) => {
+  const d = await threeModels(t, []);
+  const row = async () => {
+    const { rows } = (await d.phone.call('GET', '/setup')) as unknown as SetupAnswer;
+    return rows.find((r) => r.name === 'model_key');
+  };
+  const work = { profile: ITS_ID, spaces: ['work'], every: true };
+  assert.equal((await row())?.state, 'done');
+  await d.phone.change('POST', '/models/allow', work);
+  await sign(d);
+  // Nobody has said that it does not train on what it is sent, so nothing of work goes there.
+  assert.deepEqual(await row(), {
+    ...{ name: 'model_key', state: 'next' },
+    reason: 'No model may answer in work yet.',
+  });
+  await d.phone.change('POST', '/models/allow', { ...work, trainsNot: true });
+  await sign(d);
+  assert.equal((await row())?.state, 'done');
 });

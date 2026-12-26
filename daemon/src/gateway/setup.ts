@@ -1,4 +1,4 @@
-import type { SetupAnswer, SetupRow } from '@xinu/proto';
+import type { ModelRef, SetupAnswer, SetupRow } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
 import { ceilingOf, itemsInForce } from '../policy/signed-items.ts';
@@ -80,25 +80,30 @@ export function watchSetup(h: Host, read: () => SetupRow[]): () => void {
 }
 const isOurs = (payload: unknown): boolean => (payload as { component?: unknown }).component === 'setup';
 
-/** Done when each space that the owner chose has a model that may talk there (rule 48). */
+/**
+ * Done when each space that the owner chose has a model that may talk there (rule 48): one that its entry names for it,
+ * or any of the sign-ins, as Automatic takes those that no role was given (R-563).
+ */
 function modelKey(h: Host): Read {
   const allowed = h.optional('allowedChain');
   if (allowed === null) return { state: 'later' };
+  const all = (h.optional('modelFacts')?.all() ?? []).map(({ ref }) => ref);
   const talks = h.store.readTx((r) => {
-    const bySpace = new Map<string, { provider: string; model: string }[]>();
+    const bySpace = new Map<string, ModelRef[]>();
     for (const { key, value } of itemsInForce(r, 'provider_entry')) {
       const v = value as { kind?: unknown; slug?: unknown; models?: unknown } | null;
-      if (v?.kind !== 'model' || typeof v.slug !== 'string' || !Array.isArray(v.models)) continue;
+      if (v?.kind !== 'model' || typeof v.slug !== 'string') continue;
       const space = key.slice(0, key.indexOf('/'));
       const provider = v.slug;
-      const primary = (v.models as { model?: unknown; role?: unknown }[]).flatMap((m) =>
+      const models = Array.isArray(v.models) ? (v.models as { model?: unknown; role?: unknown }[]) : [];
+      const primary = models.flatMap((m) =>
         typeof m.model === 'string' && m.role === 'primary' ? [{ provider, model: m.model }] : [],
       );
-      bySpace.set(space, [...(bySpace.get(space) ?? []), ...primary]);
+      bySpace.set(space, [...(bySpace.get(space) ?? all), ...primary]);
     }
     return bySpace;
   });
-  if (talks.size === 0) return next('Add the key of a model provider.');
+  if (talks.size === 0) return next('Sign in to a model: with a plan, or with a key.');
   const missing = [...talks].filter(([space, chain]) => {
     const dataClass = space === 'work' ? ('work' as const) : ('personal' as const);
     return allowed(chain, { spaces: [space], dataClass, private: false }).length === 0;
