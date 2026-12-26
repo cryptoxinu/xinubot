@@ -302,12 +302,12 @@ public final class Pairing {
 
   /// The one button beside "Your earlier Mac still answers".
   public func pauseEarlier() async {
-    guard let former, [.answers, .notPaused].contains(earlier) else { return }
+    guard let former, earlier.takesPause else { return }
     earlier = .pausing
     do {
       try await former.pause(pauseId)
       earlier = .paused
-    } catch { earlier = .notPaused }
+    } catch { earlier = .after(error) }
   }
 
   /// Throws unless the daemon holds the secret that this device gave to the one before it. Nothing in the question says

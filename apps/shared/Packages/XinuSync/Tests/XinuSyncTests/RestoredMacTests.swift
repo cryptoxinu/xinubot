@@ -159,6 +159,36 @@ import XinuVerify
     if case .open(let second) = phone.client.phase { await second.close() }
   }
 
+  @Test("an earlier Mac that did not come up says so, and is paused once it did")
+  func earlierIsDown() async throws {
+    defer { clean() }
+    await mac.add(thread: plainThread())
+    let phone = Phone([mac, new], folder: folder)
+    await phone.client.start()
+    _ = try await phone.pair(.first, mac)
+    try await eventually("the Mac has the secret") { phone.identity?.gaveSecret == true }
+    await new.restore(from: mac.backup)
+    await mac.turn { $0.waitsForUpdate = true }
+    let pairing = try await scan(new, phone)
+    try await eventually("it is named") { pairing.earlier == .answers }
+    await pairing.pauseEarlier()
+    #expect(pairing.earlier == .down && pairing.earlier.isUnpaused)
+    await pairing.answer(match: true)
+    guard case .open(let second) = phone.client.phase else {
+      Issue.record("not open: \(phone.client.phase)")
+      return
+    }
+    let earlier = try #require(second.earlier, "it is not paused, so it is asked again")
+    try await eventually("it is named") { earlier.state == .answers }
+    await earlier.pause()
+    #expect(earlier.state == .down && phone.identity?.earlier != nil)
+
+    await mac.turn { $0.waitsForUpdate = false }
+    await earlier.pause()
+    #expect(earlier.state == .paused && phone.identity?.earlier == nil)
+    await second.close()
+  }
+
   /// LK-23: it slept while the other one took over, or the owner was faster than its answer.
   @Test(
     "an earlier Mac that wakes up later is named and paused after the move",

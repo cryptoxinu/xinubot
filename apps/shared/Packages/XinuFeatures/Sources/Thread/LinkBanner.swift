@@ -129,6 +129,23 @@ struct KeyBanner: View {
   }
 }
 
+/// Why the earlier Mac is not paused, after the owner has tried.
+struct EarlierMacRefusal: View {
+  let state: EarlierMac
+
+  var body: some View {
+    switch state {
+    case .notPaused: Text("It did not take the pause.").foregroundStyle(Tint.danger)
+    case .down:
+      Text(
+        "Xinu Bot did not come up on it, so your bots do nothing there for now. Try again later."
+      )
+      .foregroundStyle(Tint.ink)
+    case .quiet, .answers, .pausing, .paused: EmptyView()
+    }
+  }
+}
+
 /// After a restore the earlier Mac may wake up and work beside the new one (L34 rule 32). It can be paused from here for
 /// as long as it answers.
 struct EarlierMacBanner: View {
@@ -137,7 +154,7 @@ struct EarlierMacBanner: View {
 
   var body: some View {
     Group {
-      if earlier.state.isAtWork {
+      if earlier.state.isUnpaused {
         Button {
           explains = true
         } label: {
@@ -161,9 +178,7 @@ struct EarlierMacBanner: View {
         "Your bots went on with the Mac that came back from a backup. With both at work, things can happen twice."
       )
       .font(Letters.message).foregroundStyle(Tint.text2).multilineTextAlignment(.center)
-      if earlier.state == .notPaused {
-        Text("It did not take the pause.").font(Letters.second).foregroundStyle(Tint.danger)
-      }
+      EarlierMacRefusal(state: earlier.state).font(Letters.second).multilineTextAlignment(.center)
     } buttons: {
       Pill("Pause the earlier Mac", size: .large, id: "earlier.pause") {
         Task {

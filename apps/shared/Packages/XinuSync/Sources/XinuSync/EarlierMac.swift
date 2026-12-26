@@ -10,9 +10,22 @@ public enum EarlierMac: Sendable, Equatable {
   /// It did not answer, or was not asked.
   case quiet
   case answers, pausing, paused, notPaused
+  /// Xinu Bot did not come up there, or an update waits for the owner's word: it says so and does nothing. It can come up
+  /// again, so it is still to be paused.
+  case down
 
-  /// The owner can do something about it.
-  public var isAtWork: Bool { [.answers, .pausing, .notPaused].contains(self) }
+  /// It answers and is not paused, so the owner can do something about it.
+  public var isUnpaused: Bool { [.answers, .pausing, .notPaused, .down].contains(self) }
+  var takesPause: Bool { isUnpaused && self != .pausing }
+
+  /// What it is after it did not take the pause.
+  static func after(_ error: any Error) -> EarlierMac {
+    if case DaemonError.refused(let body) = error, body.isWaitingForUpdate {
+      .down
+    } else {
+      .notPaused
+    }
+  }
 }
 
 extension Daemon {
@@ -57,13 +70,13 @@ public final class EarlierMacWatch {
   }
 
   public func pause() async {
-    guard !isOver, [.answers, .notPaused].contains(state) else { return }
+    guard !isOver, state.takesPause else { return }
     state = .pausing
     do {
       try await daemon.pauseEverything(pauseId)
       state = .paused
       end()
-    } catch { state = .notPaused }
+    } catch { state = .after(error) }
   }
 
   /// The owner knows of it and lets it work.

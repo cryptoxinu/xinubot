@@ -133,6 +133,24 @@ final class PairingUITests: DemoCase {
     wait(for: "keys", 1)
   }
 
+  /// Xinu Bot did not come up on the first Mac: it does nothing, and it can take no pause yet.
+  func testAnEarlierMacThatIsDownSaysSo() {
+    start("talks", trouble: "other-face,two-macs,earlier-down")
+    tap("key.notice")
+    tap("key.pair_again")
+    reads("demo.other_code")
+    seeText("Your earlier Mac still answers")
+    tap("pairing.pause_earlier")
+    seeText("Xinu Bot did not come up on it")
+    picture("earlier-mac-down")
+    tap("pairing.match")
+    see("bot.poppy")
+    tap("earlier.banner")
+    tap("earlier.pause")
+    seeText("Xinu Bot did not come up on it")
+    picture("earlier-mac-down-later")
+  }
+
   /// The owner went on without a pause. The earlier Mac is still named afterwards, and what was written in a talk that
   /// the backup did not have is not lost.
   func testWhatIsLeftAfterTheOtherMacTookOver() {
