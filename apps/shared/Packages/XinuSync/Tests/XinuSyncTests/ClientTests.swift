@@ -128,7 +128,7 @@ private func newClient(
     await pairing.scanned(daemon.qr, deviceName: "Test phone")
     await pairing.answer(match: true)
     #expect(pairing.step == .done)
-    guard case .open(let second) = device.client.phase else { return }
+    let second = try opened(device.client)
     #expect(second.canApprove && second.deviceId != "dev_1")
     let keys = try #require(try device.identities.identity()).keys
     #expect(keys.pairing == device.keys.pairing && keys != device.keys)
@@ -409,6 +409,7 @@ private func newClient(
     let device = try await Device(daemon, id: "dev_1")
     let workspace = try await device.open()
     try await eventually("away") { await daemon.presence.last?.presence == .idle }
+    #expect(await daemon.presence.allSatisfy { $0.kit == 1 })
     await device.client.take(.input)
     try await eventually("there, and away again") {
       await daemon.presence.map(\.presence).suffix(3) == [.idle, .active, .idle]

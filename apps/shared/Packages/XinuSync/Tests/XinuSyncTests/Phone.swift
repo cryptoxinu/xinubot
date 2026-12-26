@@ -59,7 +59,7 @@ struct Phone {
     await pairing.scanned(mac.qr, deviceName: "Test phone")
     await pairing.answer(match: true)
     try #require(pairing.step == .done)
-    guard case .open(let workspace) = client.phase else { throw CancellationError() }
+    let workspace = try opened(client)
     try await eventually("live") { workspace.link.isLive }
     return workspace
   }

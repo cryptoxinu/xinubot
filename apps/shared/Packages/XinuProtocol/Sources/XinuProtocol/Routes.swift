@@ -565,10 +565,12 @@ public struct StreamHello: Codable, Sendable, Equatable {
 public struct StreamPresence: Codable, Sendable, Equatable {
   public var presence: Presence
   public var timeZone: String
+  public var kit: Int?
 
-  public init(presence: Presence, timeZone: String) {
+  public init(presence: Presence, timeZone: String, kit: Int? = nil) {
     self.presence = presence
     self.timeZone = timeZone
+    self.kit = kit
   }
 
   public enum Presence: OpenEnum {

@@ -2074,6 +2074,7 @@ export interface StreamHello {
 export interface StreamPresence {
   presence: "active" | "idle" | "unknown";
   timeZone: string;
+  kit?: number;
 }
 
 export interface StreamPing {

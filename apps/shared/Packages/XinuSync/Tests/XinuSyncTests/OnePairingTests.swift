@@ -353,7 +353,7 @@ import XinuVerify
   @Test func unpairingLeavesNothing() async throws {
     defer { clean() }
     let phone = try await pairedWithWork()
-    guard case .open(let workspace) = phone.client.phase else { return }
+    let workspace = try opened(phone.client)
     phone.notifier.show(Notice(id: "canary", title: "Plans", body: "canary"))
     phone.notifier.setBadge(3)
     let copy = try workspace.store.viewerCopy(Data("canary".utf8), named: "c.txt")
@@ -368,7 +368,7 @@ import XinuVerify
   @Test func lateWordsOfTheOldMacChangeNothing() async throws {
     defer { clean() }
     let phone = try await pairedWithWork()
-    guard case .open(let old) = phone.client.phase else { return }
+    let old = try opened(phone.client)
     await phone.client.wipe()
     let second = try await phone.pair(.first, other)
     await old.engine.onRevoked()
@@ -550,13 +550,13 @@ import XinuVerify
   @Test func aRestoredMacGetsNothing() async throws {
     defer { clean() }
     let phone = try await pairedWithWork()
-    guard case .open(let workspace) = phone.client.phase else { return }
+    let workspace = try opened(phone.client)
     // The same address, another key.
     phone.hosts.withLock { $0["a.example.net"] = other }
     let again = phone.relaunched()
     await workspace.close()
     await again.client.start()
-    guard case .open(let locked) = again.client.phase else { return }
+    let locked = try opened(again.client)
     try await eventually("the person is told") { locked.link == .notVerified }
     #expect(await other.seen.isEmpty)
     #expect(try await locked.store.outbox().count == 2)

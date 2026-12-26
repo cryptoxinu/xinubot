@@ -593,7 +593,8 @@ public actor SyncEngine {
 
   private func tellPresence() async throws {
     guard let socket else { return }
-    let frame = StreamPresence(presence: presence, timeZone: TimeZone.current.identifier)
+    let frame = StreamPresence(
+      presence: presence, timeZone: TimeZone.current.identifier, kit: StreamPresence.ownKit)
     try await socket.send(String(decoding: JSONEncoder().encode(frame), as: UTF8.self))
   }
 
