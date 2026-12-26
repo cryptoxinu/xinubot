@@ -1,7 +1,7 @@
 import type { Duplex } from 'node:stream';
 import { XinuError } from '../../errors.ts';
 import type { SecretSide } from '../ports.ts';
-import { linesOf } from './lines.ts';
+import { linesOf } from '../lines.ts';
 
 type Ask =
   { id: number; op: 'read'; name: string } | { id: number; op: 'store'; name: string; value: string };

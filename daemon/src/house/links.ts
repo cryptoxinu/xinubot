@@ -10,7 +10,7 @@ import { withDeadline } from '../clock.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
-import { linesOf } from './local/lines.ts';
+import { linesOf } from './lines.ts';
 import type { Channel } from './ports.ts';
 
 /** What `xinu-house` answered when it could not do a thing. The words for the owner are made from `why`. */

@@ -15,7 +15,7 @@ import { ABILITIES, isWatched } from '../model.ts';
 import type { HouseDriver, LocalDialer, SignSource } from '../ports.ts';
 import { HouseError } from './fault.ts';
 import { Finder } from './finder.ts';
-import { linesOf } from './lines.ts';
+import { linesOf } from '../lines.ts';
 
 /** How long each request may take at the devices. An act brings its own. */
 const PAIR_MS = 90_000;
