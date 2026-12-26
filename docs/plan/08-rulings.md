@@ -5635,7 +5635,8 @@ the same signed bundle and sealed manifest as the daemon.
    and no question.
 3. It is the only program of ours that opens a socket to a private address. Its one dialer, `LocalDialer`, connects
    to addresses inside the prefixes of the confirmed home network (R-464), to link-local addresses of that
-   interface, and to the multicast groups of Bonjour and SSDP, and to nothing else. It has no way to the internet.
+   interface, and to the multicast group of Bonjour, by datagram alone (R-624), and to nothing else. It has no way to
+   the internet.
    `xinud` goes on dialling no private address (SEC-074 stands): a maker's cloud is reached by `xinud` through
    L16's `GuardedDialer`, never by this process.
 4. It holds sessions, subscriptions and the keys of drivers, which it gets from the helper's Keychain by name
@@ -5716,13 +5717,12 @@ when it is used, and the bot reads the maker's page again before it relies on it
 | Bonjour `_hap._tcp` | An accessory of Apple Home, with its kind, its model text and whether it is paired: the hint to share it, or the row "Apple Home only". A bridge among them gets the words of point 6. A host that also announces AirPlay and a Thread border router is a home hub (an Apple TV, a HomePod): named in the count, never a candidate |
 | Bonjour `_meshcop._udp` | A Thread border router is in the house: devices on Thread can be reached |
 | Bonjour `_hue._tcp`, `_shelly._tcp`, `_home-assistant._tcp` | A candidate for that driver |
-| Bonjour `_wled._tcp`, `_nanoleafapi._tcp`, `_esphomelib._tcp`, `_sonos._tcp`, `_lutron._tcp`, `_miio._udp`; SSDP announcements and one search for the root device | A candidate of the makers' list, with its route |
+| Bonjour `_wled._tcp`, `_nanoleafapi._tcp`, `_esphomelib._tcp`, `_sonos._tcp`, `_lutron._tcp`, `_miio._udp` | A candidate of the makers' list, with its route |
 | Bonjour `_airplay._tcp`, `_googlecast._tcp` | A speaker or a screen: named in the count, not a candidate |
 
 1. The list of types is a file in the repository. No other type is asked for.
 2. Never: a port scan, a sweep of addresses, a request to an address that did not announce itself, a login with a
-   default password, a write. For a candidate, one read of the description the device documents for that purpose
-   is allowed.
+   default password, a write, a read of a description that lies at the device (R-624).
 3. A name from the network ("Living Room Lamp") is untrusted text: at most 64 characters, shown to him as a
    quotation, and given to a model only as labelled data.
 4. A search is open for 30 seconds when he opens "Add" or says "look for devices", and the list it shows then
@@ -8647,3 +8647,21 @@ Tests: `HealthTests` of `HelperCore` (L08).
 4. It does not help against a disk that says "stored" when it is not, nor against its loss. That is what the backup is for.
 
 Tests: `store.pragmas` (L03).
+
+**R-624. The house speaks by datagram alone, and says from 80 devices on that they are many.** Changes R-462 (3) and R-465.
+Spike E25 showed that nothing in the house needs TCP but one read: that of the description which a thing found by SSDP
+keeps on a web server of its own.
+
+1. **That read is gone.** A device is named by what it announces and by what it says over its own protocol once it is
+   added. No description is fetched, whatever a thing offers. The dialer has no stream any more, so the sandbox of
+   `xinu-house` gives no TCP in either direction, and a fault in the dialer opens none.
+2. **The search of SSDP is gone with it.** Its answer held the address of that description and nothing that names a
+   thing, so it would ask the whole home for something that nobody reads.
+3. **What is lost.** A thing that answers SSDP and announces nothing by Bonjour is not listed any more. It could not be
+   added before either. The owner can still say that he has it (R-467).
+4. **40 devices are what is promised, 80 are told of.** A device is one that the program speaks to itself; a bridge is one,
+   whatever hangs on it. The adding that makes them 80 says so once: "Your home has 80 devices now. I am made for 40, so
+   after a restart they can take longer to answer." Nothing is refused.
+
+*Tests:* `house.find` (a device that offers a description over TCP as well is added and named by what it says itself, with no
+connection opened; of a flood of names no more than the limit are held), `house.dialer`, `house.pair` (80 devices).
