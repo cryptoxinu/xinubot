@@ -102,7 +102,7 @@ test('late.documents: every text that the documents keep of a conversation is kn
   // A new one goes into `TEXTS` of `vault/space-scan.ts` and into `Rows` of `vault/withdraw-rows.ts`. `earlier` names the
   // bytes of a file, which stay as the file itself does.
   assert.deepEqual(own.sort(), [
-    ['doc_edits', ['path', 'diff', 'earlier']],
+    ['doc_edits', ['path', 'diff', 'earlier', 'online']],
     ['doc_files', ['place', 'name']],
   ]);
 });

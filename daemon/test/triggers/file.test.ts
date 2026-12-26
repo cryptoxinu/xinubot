@@ -7,7 +7,7 @@ import type { Trigger } from '../../src/scheduler/automation.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import { type Folder, layered } from '../../src/tools/paths/folders.ts';
 import { rest } from '../support/engine-start.ts';
-import { MINUTE, id, tells } from '../support/scheduler-lab.ts';
+import { HOUR, MINUTE, id, tells } from '../support/scheduler-lab.ts';
 import { NO_LABELS, tempRoot } from '../support/temp-store.ts';
 import { triggersLab, watches } from '../support/triggers-lab.ts';
 
@@ -228,4 +228,30 @@ test('event_source.file: a value in a file of the owner is compared as one on a 
   assert.equal(x.all('sales')[0]?.labels?.private, true);
   const css = { type: 'css', selector: 'p' } as const;
   assert.throws(() => x.propose(watches('css', { ...trigger, extract: css })), /read as text or as JSON/);
+});
+
+test('file.places: why the sheet of a tracker has a source of its own', async (t) => {
+  const { x, put, quiet, events, close } = await lab(t);
+  await x.make(watches('one', at('export.csv')));
+  assert.match(
+    x.b.text('bots/primary/automations/one/automation.json') ?? '',
+    /export\.csv/,
+    'its file names it',
+  );
+
+  const it = id('one');
+  x.b.tx((tx) => x.b.port('holds').add(tx, it, 'restore'));
+  put('export.csv');
+  await quiet();
+  x.b.tx((tx) => x.b.port('holds').end(tx, it, 'restore'));
+  await quiet();
+  assert.deepEqual(events('one'), [], 'after a restore it begins with what comes now');
+
+  close();
+  await x.pass(HOUR, MINUTE);
+  assert.match(
+    x.notices().join(' '),
+    /could not look at what starts it/,
+    'a closed folder is a look that fails',
+  );
 });

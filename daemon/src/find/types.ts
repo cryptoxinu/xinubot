@@ -93,6 +93,11 @@ export interface Fetched {
   name?: string;
 }
 
+/** A file in an account with files, as `source` of the tools for sheets and texts names it. */
+export interface OnlineAt {
+  account: string;
+  fileId: string;
+}
 /** One place with files, for one search. A lane that brings another place adds a source and nothing else. */
 export interface FileSource {
   /** As `mail:<account>`. */
@@ -109,6 +114,8 @@ export interface FileSource {
   check(ref: string, signal: AbortSignal): Promise<Checked | 'gone' | 'not_allowed'>;
   /** Of a place on this Mac: where the file lies, for the tools that read it there. */
   pathOf?(ref: string): string;
+  /** Of an account with files: what the tools for sheets and texts call this file, to read and to change it there. */
+  onlineOf?(ref: string): OnlineAt;
   /** The bytes, as a stored file. Only after a pick of the owner. */
   fetch(ref: string, o: { maxBytes: number; signal: AbortSignal }): Promise<Fetched>;
 }
