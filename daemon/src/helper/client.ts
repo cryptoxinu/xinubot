@@ -29,6 +29,8 @@ const MAX_OPEN = 64;
 const REQUEST_FIELDS: ReadonlySet<string> = new Set(['jsonrpc', 'id', 'method', 'params']);
 const CALL_MS = 10_000;
 const OWNER_MS = 120_000;
+/** Reading the words of a large page, in three steps of the tool, on a Mac that is busy with other things. */
+const MEDIA_MS = 100_000;
 const DISK_MS = 60_000;
 const COPY_MS = 2 * 60 * 60 * 1000;
 const VERIFY_MS = 10 * 60 * 1000;
@@ -37,6 +39,7 @@ const LIMITS: Partial<Record<HelperMethod, number>> = {
   ...{ 'system.local_auth': OWNER_MS, 'daemon.pairing_confirm': OWNER_MS },
   ...{ 'backup.stat': DISK_MS, 'backup.list': DISK_MS, 'backup.remove': DISK_MS },
   ...{ 'backup.put': COPY_MS, 'backup.get': COPY_MS },
+  ...{ 'media.convert': MEDIA_MS, 'media.page': MEDIA_MS, 'media.text': MEDIA_MS },
   // The image is copied, opened, and its app checked file by file.
   'system.update.verify': VERIFY_MS,
 };

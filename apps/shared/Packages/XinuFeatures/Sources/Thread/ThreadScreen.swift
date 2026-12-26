@@ -21,10 +21,10 @@ public struct ThreadScreen: View {
   private let openBot: () -> Void
   @State private var isAtEnd = true
   /// The end stays in view while the thread grows. Only the owner's own finger stops that.
-  @State private var follows: Bool
+  @State private var end: KeptEnd
   @State private var scroll = ScrollPhase.idle
   @State private var place = KeptPlace()
-  @State private var end = MacEnd()
+  @State private var macEnd = MacEnd()
   @State private var kept: CGFloat = 0
   /// Which model answers here, as the Mac said it last.
   @State private var models: ModelPickerAnswer?
@@ -49,7 +49,7 @@ public struct ThreadScreen: View {
       initialValue: ThreadModel(
         id, workspace: workspace, catalog: stage.catalog, reach: reading?.reach ?? 0))
     _wanted = State(initialValue: reading)
-    _follows = State(initialValue: reading == nil)
+    _end = State(initialValue: KeptEnd(follows: reading == nil))
     _position = State(
       initialValue: reading == nil
         ? ScrollPosition(edge: .bottom) : ScrollPosition(idType: String.self))
@@ -87,7 +87,8 @@ public struct ThreadScreen: View {
               .padding(.horizontal, Space.composer).padding(.bottom, Compat.isPhone ? 0 : Space.l)
           } else {
             Composer(
-              model: model, botName: bot.name, dropped: $dropped, kept: kept, openThread: openThread
+              model: model, composer: model.composer, botName: bot.name, dropped: $dropped,
+              kept: kept, openThread: openThread
             ) { toEnd() }
           }
         }
@@ -188,14 +189,14 @@ public struct ThreadScreen: View {
     // On the Mac the system leaves out changes that come in one frame, and with them a step to the end. So this looks again.
     .task(id: follows && !isAtEnd) {
       guard !Compat.isPhone, follows, !isAtEnd else { return }
-      if end.isPulledAway() { follows = false }
+      if macEnd.isPulledAway() { end.moved(isAtEnd: false) }
       while follows, !isAtEnd {
         try? await Task.sleep(for: .milliseconds(50))
         guard !Task.isCancelled else { return }
-        if !end.isGliding { position.scrollTo(edge: .bottom) }
+        if !macEnd.isGliding { position.scrollTo(edge: .bottom) }
       }
     }
-    .onChange(of: Compat.growth) { end.grows() }
+    .onChange(of: Compat.growth) { macEnd.grows() }
     .defaultScrollAnchor(.bottom)
     // A short talk starts at the top.
     .defaultScrollAnchor(.top, for: .alignment)
@@ -203,7 +204,7 @@ public struct ThreadScreen: View {
     .defaultScrollAnchor(follows ? .bottom : .top, for: .sizeChanges)
     .onScrollPhaseChange { _, phase, context in
       scroll = phase
-      if phase == .idle, wanted == nil { follows = isAtEnd }
+      if phase == .idle, wanted == nil, end.rests(isAtEnd: isAtEnd) { toEnd() }
       loadOlder(near: context.geometry.contentOffset.y)
     }
     .scrollDismissesKeyboard(.interactively)
@@ -218,10 +219,11 @@ public struct ThreadScreen: View {
       isAtEnd = edges.isAtEnd
       inView.offset = edges.y + edges.top
       guard wanted == nil else { return }
-      if isMoved || end.isOwnMove(old.y, edges.y, room: edges.room, length: edges.length) {
-        follows = edges.isAtEnd
+      if isMoved || macEnd.isOwnMove(old.y, edges.y, room: edges.room, length: edges.length) {
+        end.moved(isAtEnd: edges.isAtEnd)
       } else if follows, old.room != edges.room {
         // The keyboard comes, and the talk goes up together with it.
+        end.go()
         withAnimation(Compat.isPhone ? Motion.keyboard : nil) { position.scrollTo(edge: .bottom) }
       } else if follows, old.length != edges.length {
         position.scrollTo(edge: .bottom)
@@ -258,6 +260,7 @@ public struct ThreadScreen: View {
     withTransaction(transaction) { position.scrollTo(y: next + edges.top) }
   }
 
+  private var follows: Bool { end.follows }
   /// The owner moves the talk, or it still runs on from that.
   private var isMoved: Bool { isHeld || scroll == .decelerating }
   /// A finger that is down holds the rows it touches, so nothing comes in above them until it lifts.
@@ -278,7 +281,7 @@ public struct ThreadScreen: View {
     guard let wanted, model.isLoaded else { return }
     defer { self.wanted = nil }
     guard model.items.contains(where: { $0.id == wanted.row }) else {
-      follows = true
+      end.moved(isAtEnd: true)
       return position.scrollTo(edge: .bottom)
     }
     scroll.scrollTo(wanted.row, anchor: .top)
@@ -294,12 +297,12 @@ public struct ThreadScreen: View {
       if abs(off) < 1 { break }
       position.scrollTo(y: inView.offset + off)
     }
-    follows = isAtEnd
+    end.moved(isAtEnd: isAtEnd)
   }
 
   private func toEnd() {
-    follows = true
-    end.reachesFor()
+    end.go()
+    macEnd.reachesFor()
     withAnimation(Motion.unless(reduceMotion, Motion.settle)) { position.scrollTo(edge: .bottom) }
   }
 
@@ -444,7 +447,7 @@ private struct TimelineRowView: View {
         LiveWords(live: live, bot: bot)
       } else {
         MessageView(
-          message: message, bot: bot, stage: stage, quote: model.quote,
+          message: message, bot: bot, stage: stage, quote: model.composer.quote,
           goOn: model.workspace.link.isLive ? { goOn(message.id) } : nil,
           isEarlier: model.isEarlier(message))
       }
@@ -458,23 +461,31 @@ private struct TimelineRowView: View {
         ThreadCard(card: card, model: model, bot: bot, stage: stage)
           .frame(maxWidth: Compat.isPhone ? nil : Size.macCard, alignment: .leading)
       }
+    case .pictures(let cards):
+      TalkSide(isOwner: false) {
+        PictureStrip(files: cards.compactMap(Self.file), stage: stage)
+      }
+      .modifier(Seen(cards: cards, model: model))
     case .waiting(let item):
       WaitingMessage(
         item: item, stage: stage, outbox: model.workspace.outbox,
-        isLive: model.workspace.link.isLive)
+        isLive: model.workspace.link.isLive, shares: model.workspace.shares
+      ) { Task { await model.composer.takeBack(item) } }
     case .ended(let run): EventLine(Text(WorkingLine.ending(run)))
     }
   }
+
+  private static func file(_ card: CardRecord) -> ShownFile? {
+    if case .file(let file) = card.body { ShownFile(file) } else { nil }
+  }
 }
 
-/// A card in a thread. It counts as seen after a second on the screen, or when the Mac can be told of it again.
+/// A card in a thread.
 private struct ThreadCard: View {
   let card: CardRecord
   let model: ThreadModel
   let bot: BotFace
   let stage: Stage
-  @State private var isVisible = false
-  @Environment(\.scenePhase) private var scenePhase
 
   var body: some View {
     TimelineView(.periodic(from: .now, by: 30)) { _ in
@@ -482,12 +493,26 @@ private struct ThreadCard: View {
         card: card, status: model.status(of: card, now: model.workspace.now()), bot: bot,
         stage: stage, labels: model.content.thread?.labels, thisDevice: model.workspace.deviceId)
     }
-    .onScrollVisibilityChange(threshold: 0.5) { isVisible = $0 }
-    .task(id: isInFront) {
-      guard isInFront else { return }
-      try? await Task.sleep(for: .seconds(1))
-      if !Task.isCancelled { await model.saw(card) }
-    }
+    .modifier(Seen(cards: [card], model: model))
+  }
+}
+
+/// A card counts as seen after a second on the screen, or when the Mac can be told of it again.
+private struct Seen: ViewModifier {
+  let cards: [CardRecord]
+  let model: ThreadModel
+  @State private var isVisible = false
+  @Environment(\.scenePhase) private var scenePhase
+
+  func body(content: Content) -> some View {
+    content
+      .onScrollVisibilityChange(threshold: 0.5) { isVisible = $0 }
+      .task(id: isInFront) {
+        guard isInFront else { return }
+        try? await Task.sleep(for: .seconds(1))
+        guard !Task.isCancelled else { return }
+        for card in cards { await model.saw(card) }
+      }
   }
 
   private var isInFront: Bool {

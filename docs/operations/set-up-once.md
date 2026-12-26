@@ -81,6 +81,12 @@ nothing. If the Mac has other work to do as well, read `shared-mac.md` first.
 13. **Print the page for loss** from the menu of Xinu Host, and keep it away from this Mac and from the recovery key. Print it
     again when you have added an account or a device.
 
+## The chat app on a Mac
+
+On each Mac that you chat from, download `Xinu-Bot.dmg` from the same release, open it and drag Xinu Bot into Applications.
+It starts from there and from nowhere else. macOS checks who made it before it opens the first time. A newer one goes the
+same way: quit the app, then replace it.
+
 ## After a restart
 
 **Somebody has to sign in at that Mac.** Until then nothing of Xinu Bot runs, and no app can start it from afar. The disk

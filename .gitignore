@@ -53,3 +53,4 @@ apps/ios/Config/*.plist
 apps/ios/Config/*.entitlements
 apps/mac-client/Config/*.plist
 apps/mac-client/Config/*.entitlements
+!apps/mac-client/Config/Release.entitlements

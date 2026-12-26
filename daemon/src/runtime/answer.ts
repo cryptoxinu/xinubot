@@ -11,6 +11,7 @@ import type {
   ModelRequest,
   Skipped,
 } from '../models/types.ts';
+import type { Pictures } from '../pictures/types.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { systemTokens, toolTokens } from '../prompt/estimate.ts';
 import type { Tx } from '../store/index.ts';
@@ -35,6 +36,8 @@ export interface AnswerParts {
   allowed: () => AllowedChain;
   labels: LabelStore;
   contexts: Contexts;
+  /** L48: counts the pictures of each request that goes out. */
+  pictures?: () => Pick<Pictures, 'sent'> | null;
 }
 
 export interface Question {
@@ -82,6 +85,7 @@ function gateOf(ctx: RunContext, stepId: string): BudgetGate {
   if (gate === undefined) gates.set(ctx.budget, (gate = new BudgetGate(ctx.budget)));
   gate.step = { runId: ctx.run.id, stepId };
   gate.refusal = null;
+  gate.leaves = null;
   return gate;
 }
 
@@ -182,6 +186,8 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   let end: Pick<Extract<Answer, { kind: 'answer' }>, 'ref' | 'reason' | 'passed'> | null = null;
   try {
     const messages = forModel(entries);
+    const seen = messages.flatMap((m) => m.content.flatMap((b) => (b.type === 'image' ? [b.blob] : [])));
+    if (seen.length > 0) gate.leaves = () => p.pictures?.()?.sent(run.id, seen);
     const left = q.left ?? [];
     const request = {
       ...q.request,

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, globSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, globSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join, relative } from 'node:path';
 import { build } from 'esbuild';
@@ -76,17 +76,34 @@ const LEFT_OUT = new Set(['bin', 'cli.js', 'index.d.ts', 'types', 'lib/vite', 'l
 const REQUIRE = `import { createRequire as xinuRequire } from 'node:module';
 const require = xinuRequire(import.meta.url);`;
 
-/** The commit the tree is at and its day, or 'uncommitted' when it holds changes or is no checkout. */
-function currentCommit(): { commit: string; at: number | null } {
+const LANE = '.github/workflows/lane.yml';
+/** A trial on GitHub's machines is a commit with a workflow of its own, and keeps the real one here meanwhile. */
+const KEPT_LANE = '.lane-own.yml';
+
+/** The commit the tree is at, or 'uncommitted' when it holds changes or is no checkout. */
+export function commitAt(root: string): string {
   try {
     const git = (...args: string[]) =>
-      execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    if (git('status', '--porcelain') !== '') return { commit: 'uncommitted', at: null };
-    const [commit = '', seconds] = git('log', '-1', '--format=%H %ct').split(' ');
-    return { commit, at: Number(seconds) * 1000 };
+      execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    // That the trial has put the real workflow back is no change of ours: this very move and nothing beside it.
+    const isPutBack = (): boolean =>
+      git('ls-files', '--others', '--exclude-standard') === '' &&
+      git('diff', '--name-only', 'HEAD') === `${LANE}\n${KEPT_LANE}` &&
+      !existsSync(join(root, KEPT_LANE)) &&
+      git('hash-object', LANE) === git('rev-parse', `HEAD:${KEPT_LANE}`);
+    return git('status', '--porcelain') === '' || isPutBack() ? git('rev-parse', 'HEAD') : 'uncommitted';
   } catch {
-    return { commit: 'uncommitted', at: null };
+    return 'uncommitted';
   }
+}
+/** When a commit was made. Null: what is built belongs to none. */
+function madeAt(commit: string): number | null {
+  if (commit === 'uncommitted') return null;
+  const seconds = execFileSync('git', ['show', '-s', '--format=%ct', commit], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  });
+  return Number(seconds) * 1000;
 }
 
 export async function buildBundles(o: {
@@ -94,7 +111,8 @@ export async function buildBundles(o: {
   outDir: string;
   programs?: readonly Program[];
 }): Promise<void> {
-  const { commit, at } = currentCommit();
+  const commit = commitAt(ROOT);
+  const at = madeAt(commit);
   const built = await Promise.all(
     (o.programs ?? PROGRAMS).map(({ entry, out }) =>
       build({
