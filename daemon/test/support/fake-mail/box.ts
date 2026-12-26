@@ -41,9 +41,13 @@ export class MailBox {
   aliases: string[] = [];
   /** HTML, where the provider keeps one for programs to read. */
   signature = '';
+  /** What the provider writes before the address of this person. */
+  name = '';
   /** Every change has the next number, as the history of Google does. */
   now = 1000;
   readonly came: { n: number; id: string }[] = [];
+  /** The labels that this person has made, by their names. Each has its place in the list for an id. */
+  readonly labels: string[] = [];
   readonly gone: { n: number; id: string }[] = [];
   /** Positions before this one are forgotten there. */
   knownFrom = 0;
@@ -69,6 +73,7 @@ export class MailBox {
       mail.text = 'Words of a mail.';
     this.mails.push(mail);
     this.came.push({ n, id });
+    for (const l of mail.labels) this.#knows(l);
     return mail;
   }
   /** One that this person has sent. */
@@ -77,6 +82,14 @@ export class MailBox {
       ...{ from: `Sam <${this.person.email}>`, to: ['Dana Reed <dana@firm.example>'], folder: 'sent' },
       ...m,
     });
+  }
+  #knows(label: string): void {
+    if (!this.labels.includes(label)) this.labels.push(label);
+  }
+  /** Moved by the owner in another program, or by this one. A mail server gives it a new number there. */
+  move(m: Mail, folder: Folder): void {
+    m.folder = folder;
+    this.came.push({ n: (this.now += 1), id: m.id });
   }
   /** Deleted for good, by the owner in another program. */
   remove(id: string): void {
@@ -98,6 +111,10 @@ export class MailBox {
 export const json = (body: Json, status = 200, headers: Record<string, string> = {}): Answer => ({
   ...{ status, type: 'application/json; charset=utf-8', headers, body: JSON.stringify(body) },
 });
+
+/** The line that every mail has, for one that names none of its own. */
+export const ownId = (m: Mail): string => `<${m.id}@mail.example>`;
+export const hasId = (m: Mail): boolean => m.headers.some(([n]) => n.toLowerCase() === 'message-id');
 
 /** `Dana Reed <dana@firm.example>` in its two parts, as a program of the provider reads it. */
 export function personIn(line: string): { name: string; address: string } {

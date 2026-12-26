@@ -94,14 +94,8 @@ export function ensurePerson(
   origin: Origin,
 ): string | null {
   if (ctx.own.some((own) => handleOf(own) === h.value)) return null;
-  const row = t
-    .prepare(
-      `SELECT e.id, h.value AS handle FROM entities e, json_each(e.handles) h
-       WHERE e.space = ? AND e.kind = 'person' AND e.merged_into IS NULL AND instr(lower(h.value), lower(?)) > 0 ORDER BY e.id`,
-    )
-    .all([ctx.space, h.value])
-    .find((r) => isIn(r['handle'], h.value));
-  if (row !== undefined) return String(row['id']);
+  const there = personWith(t, ctx.space, h.value);
+  if (there !== null) return there;
   const id = ctx.newId('ent');
   const labels: Labels = {
     ...{ spaces: [ctx.space], private: true, untrusted: origin === 'untrusted' },
@@ -115,6 +109,17 @@ export function ensurePerson(
     ...[JSON.stringify(labels), ctx.clock.now()],
   ]);
   return id;
+}
+/** The person of this space with exactly this address, or null. */
+export function personWith(r: Reader, space: string, handle: string): string | null {
+  const row = r
+    .prepare(
+      `SELECT e.id, h.value AS handle FROM entities e, json_each(e.handles) h
+       WHERE e.space = ? AND e.kind = 'person' AND e.merged_into IS NULL AND instr(lower(h.value), lower(?)) > 0 ORDER BY e.id`,
+    )
+    .all([space, handleOf(handle)])
+    .find((x) => isIn(x['handle'], handle));
+  return row === undefined ? null : String(row['id']);
 }
 /** Whether this space knows an address from its owner or from what the owner sent, and not only from a mail. */
 export function isKnown(r: Reader, space: string, handle: string): boolean {
