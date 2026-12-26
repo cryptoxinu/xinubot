@@ -87,6 +87,14 @@ test('words: a name fits when each part of it is a part of the model', () => {
   assert.equal(matches('some large 5.6', 'some-large-5-6'), 'whole');
   assert.equal(matches('larg', 'some-large-5-6'), null);
   assert.equal(matches('', 'some-large-5-6'), null);
+  // Numbers are the version, in their order.
+  assert.equal(matches('large 5', 'some-large-5-6'), 'part');
+  assert.equal(matches('atlas-5.6', 'atlas-5-6'), 'whole');
+  for (const [said, name] of [
+    ...[['atlas-5.5', 'atlas-5-6'] as const, ['atlas-6.5', 'atlas-5-6'] as const],
+    ...[['gpt-6.6', 'gpt-6.3'] as const, ['large 6', 'some-large-5-6'] as const],
+  ])
+    assert.equal(matches(said, name), null, said);
 });
 
 test('words: what a bot passes on is about a model for sure, however it is put', () => {

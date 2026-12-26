@@ -183,9 +183,18 @@ export function isAboutModels(text: string, models: readonly string[]): boolean 
   return models.some((m) => split(m).some((p) => isOwnWord(p) && said.has(p)));
 }
 
-/** `large 5.6` names `some-large-5-6`: each part of what was said is a part of the name. Whole: nothing of it is missing. */
+const isNumber = (part: string): boolean => /^\d+$/.test(part);
+/** Whether a version was said, and not a family alone. */
+export const saysVersion = (said: string): boolean => split(said).some(isNumber);
+
+/**
+ * `large 5.6` names `some-large-5-6`: each word that was said is a part of the name, and the numbers are its version, from
+ * the first on. Whole: nothing of it is missing.
+ */
 export function matches(said: string, name: string): 'whole' | 'part' | null {
   const [asked, has] = [split(said), split(name)];
-  if (asked.length === 0 || !asked.every((p) => has.includes(p))) return null;
+  const version = has.filter(isNumber);
+  const isVersion = asked.filter(isNumber).every((n, i) => n === version[i]);
+  if (asked.length === 0 || !isVersion || !asked.every((p) => has.includes(p))) return null;
   return asked.length === has.length ? 'whole' : 'part';
 }

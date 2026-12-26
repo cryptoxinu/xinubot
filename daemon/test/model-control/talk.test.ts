@@ -29,6 +29,30 @@ test('talk: a model for this talk alone, by its name, with a button that takes i
   d.script.check();
 });
 
+test('talk: a version that is said is that one, and a family alone is its newest', async (t) => {
+  const [older, newer] = ['claude-opus-5-5', 'claude-opus-5-6'];
+  const d = await twoModels(
+    t,
+    [says('fake')],
+    [
+      {
+        ...{ id: 'B', label: 'A key', slug: 'anthropic', wire: 'anthropic' },
+        ...{ model: newer, background: older },
+      },
+    ],
+  );
+  const id = await d.thread();
+  await d.ask(id, 'Switch to opus 6.5');
+  assert.deepEqual(lines(d, id), [], 'there is none of that version');
+  await d.ask(id, 'Switch to opus 5.5');
+  await d.ask(id, 'Switch to opus');
+  assert.deepEqual(lines(d, id), [
+    `This talk uses ${older} from now on.`,
+    `This talk uses ${newer} from now on.`,
+  ]);
+  d.script.check();
+});
+
 test('talk: asked which model answers, the daemon says it and why, without a model', async (t) => {
   const d = await twoModels(t, []);
   const id = await d.thread();

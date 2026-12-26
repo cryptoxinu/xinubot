@@ -34,7 +34,7 @@ import {
   type Where,
   meant,
 } from './types.ts';
-import { type Said, isAboutModels, matches, names, read, readWish } from './words.ts';
+import { type Said, isAboutModels, matches, names, read, readWish, saysVersion } from './words.ts';
 
 export const CHANGED = 'model_changed';
 const INFO = 'model_info';
@@ -149,13 +149,14 @@ export class ModelTalk {
     });
     const whole =
       typeof target === 'object' ? found.filter((o) => matches(target.name, o.ref.model) === 'whole') : [];
-    const fit = whole.length > 0 ? whole : typeof target === 'object' ? this.#newest(found) : found;
+    const isFamily = typeof target === 'object' && !saysVersion(target.name);
+    const fit = whole.length > 0 ? whole : isFamily ? this.#newest(found) : found;
     const [first] = fit;
     const isOne = target !== 'any' && first !== undefined && fit.every((o) => sameModel(o.ref, first.ref));
     return { options, fit, isOne };
   }
 
-  /** Of several versions of one family the newest is meant: whoever says "opus" does not mean one of last year. */
+  /** Of a family without a version the newest is meant: whoever says "opus" does not mean one of last year. */
   #newest(found: Option[]): Option[] {
     const known = this.#o.facts()?.all() ?? [];
     const kinds = found.map(({ ref }) => known.find((k) => sameModel(k.ref, ref)));
