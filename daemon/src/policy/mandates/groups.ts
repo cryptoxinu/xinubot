@@ -48,14 +48,13 @@ function putTold(t: Tx, grant: string, account: string, told: Told, now: number)
 }
 const nowOf = (r: Reader, s: GroupSubject): GroupNow | NoGroup =>
   contactGroups()?.now(r, s.account, s.group) ?? 'no_book';
-/** One that has another name now, or was made anew, is not the one that the owner signed for. */
-const isSame = (g: GroupNow, s: GroupSubject, told: Told): boolean =>
-  g.name === s.group && g.id === told.group && g.book === told.book;
+/** It is looked for by its name. One that was made anew under that name is not the one that the owner signed for. */
+const isSame = (g: GroupNow, told: Told): boolean => g.id === told.group && g.book === told.book;
 
 /** Every address that this term reaches at this moment. Whatever is not certain makes it none. */
 export function reachedBy(r: Reader, grant: string, s: GroupSubject): ReadonlySet<string> {
   const [g, told] = [nowOf(r, s), toldOf(r, grant)];
-  if (typeof g === 'string' || told === null || !isSame(g, s, told)) return new Set();
+  if (typeof g === 'string' || told === null || !isSame(g, told)) return new Set();
   const known = new Set(told.known);
   return new Set([...g.reached.keys()].filter((a) => known.has(digest(grant, a))));
 }
@@ -98,7 +97,7 @@ export function noteDrawn(t: Tx, offer: MandateOffer, now: number): void {
     const [g, before] = [nowOf(t, subject), toldOf(t, grantId)];
     if (typeof g !== 'string') {
       // The same sheet drawn again: a device may still show the one of before, so whoever came since is told of.
-      if (before !== null && isSame(g, subject, before)) continue;
+      if (before !== null && isSame(g, before)) continue;
       const known = before === null ? [...g.reached.keys()].map((a) => digest(grantId, a)) : [];
       putTold(t, grantId, subject.account, { group: g.id, book: g.book, known }, now);
     } else if (replaces !== undefined && before === null) {
@@ -169,7 +168,7 @@ export function tellGroups(t: Tx, now: number, account?: string): void {
     const [g, told] = [nowOf(t, subject), toldOf(t, grant)];
     const group = `“${short(subject.group)}”`;
     if (g === 'unread' || g === 'no_book') continue;
-    if (typeof g === 'string' || (told !== null && !isSame(g, subject, told))) {
+    if (typeof g === 'string' || (told !== null && !isSame(g, told))) {
       if (told === null || told.lost === true) continue;
       const why =
         g === 'not_alone'
