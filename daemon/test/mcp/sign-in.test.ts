@@ -74,6 +74,28 @@ test('auth.mcp: a service that registers nobody by itself gets the app of the ow
   assert.equal(desk.registered.length, 0);
 });
 
+test('auth.mcp: a tenant that says only under its own path how to sign in is signed in to, and renewed after a restart', async (t) => {
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web, { tools: [{ name: 'list_tasks' }] });
+  const host = 'auth.example.com/tenant';
+  const desk = signInAt(x, s, { host });
+  x.web.set(`${host}/.well-known/openid-configuration`, () => ({
+    ...{ type: 'application/json', body: JSON.stringify(desk.metadata) },
+  }));
+  const { id } = await x.put({ url: s.url });
+  await x.sign(id);
+  assert.equal((await x.signIn(id, desk.auth, sam)).status, 'connected');
+  await x.rest();
+  await x.sign(id, reads);
+  // Nothing in the memory of the new process says where a new token comes from.
+  await x.restart();
+  await x.rest();
+  desk.auth.expire();
+  assert.equal((await x.check(id)).status, 'connected');
+  assert.equal(desk.auth.count.renewals, 1);
+  assert.match(words(await x.call(await x.atWork(), 'mcp:tasks:list_tasks')), /is done/);
+});
+
 test('auth.mcp: a wrong issuer is refused, a missing one where the server promised to name itself', async (t) => {
   for (const saysIss of [true, false]) {
     const { x, desk, id, s } = await lab(t, { saysIss });

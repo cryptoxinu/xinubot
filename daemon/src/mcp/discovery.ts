@@ -1,4 +1,5 @@
 import type { Json, JsonObject } from '@xinu/proto';
+import { issuerPlaces } from '../connections/oauth.ts';
 import { XinuError } from '../errors.ts';
 import type { Http } from '../web/http.ts';
 import type { RemoteServer } from './config.ts';
@@ -142,16 +143,9 @@ function covers(resource: string, url: URL): boolean {
   return url.pathname === above || url.pathname.startsWith(`${above}/`);
 }
 
-/** By both standard ways. The document has to name exactly the issuer that was asked for. */
+/** In the places where the sign-in looks as well. The document has to name exactly the issuer that was asked for. */
 async function issuerMetadata(issuer: string, p: DiscoveryParts): Promise<JsonObject> {
-  const url = new URL(issuer);
-  const path = url.pathname === '/' ? '' : url.pathname.replace(/\/$/, '');
-  const places = [
-    `${url.origin}/.well-known/oauth-authorization-server${path}`,
-    `${url.origin}/.well-known/openid-configuration${path}`,
-    ...(path === '' ? [] : [`${url.origin}${path}/.well-known/openid-configuration`]),
-  ];
-  for (const place of places) {
+  for (const place of issuerPlaces(issuer)) {
     const doc = await jsonAt(place, p);
     if (doc === null) continue;
     if (doc['issuer'] !== issuer) throw changed('the place where you sign in calls itself something else');
