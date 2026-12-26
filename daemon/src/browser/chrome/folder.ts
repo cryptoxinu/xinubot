@@ -100,10 +100,9 @@ export class ProfileFolder {
       this.#leaders.set(pid, start);
       this.#records.set(file, start.text);
       this.#isClear = false;
+      // The next lookup can be cancelled after a helper has changed both parent and group.
+      this.#remember(there, false);
     }
-    // A verified leader's children can lose both parent and group while we read the records.
-    // Only the next, group-wide look can rule out a replacement leader outside this profile.
-    this.#remember(there, false);
     if (this.#isClear || (await this.clear()) === 'other') throw occupied();
   }
   async #recorded(

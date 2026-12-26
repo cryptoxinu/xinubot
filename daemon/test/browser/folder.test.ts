@@ -298,6 +298,33 @@ test('folder.recovery: helpers move during boot lookup and a reused number stays
   assert.deepEqual(readdirSync(records), []);
 });
 
+test('folder.cancel_recovery: a verified helper stays known when the next lookup is cancelled', async (t) => {
+  const { clock, s, proc, record, folder, system, records } = mac(t);
+  const f = folder();
+  record(71);
+  record(81);
+  s.ps = [proc(71, 1), proc(72, 71, 71), proc(81, 1)];
+  Object.assign(system, {
+    processesOf: (path: string, groups: ReadonlySet<number>, known: ReadonlySet<number>) =>
+      Promise.resolve(familyOf(path, s.ps, process.pid, groups, known)),
+  });
+  const stop = new AbortController();
+  let checks = 0;
+  t.mock.method(stop.signal, 'throwIfAborted', () => {
+    if (++checks === 2) {
+      s.ps = [{ ...proc(72, 1), command: 'helper' }];
+      stop.abort(new Error('cancelled'));
+      throw new Error('cancelled');
+    }
+  });
+  await assert.rejects(f.prepare(stop.signal), /cancelled/);
+  const clearing = f.clear();
+  await clock.advance(1000);
+  assert.equal(await clearing, 'gone');
+  assert.deepEqual(s.ended, [72]);
+  assert.deepEqual(readdirSync(records), ['81.json']);
+});
+
 test('folder.replacement: cleanup leaves a newer record at the same path', async (t) => {
   const { clock, s, proc, record, folder, system, records } = mac(t);
   record(71);
