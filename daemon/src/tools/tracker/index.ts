@@ -39,6 +39,7 @@ import {
 } from '../../trackers/fill.ts';
 import { AskFirst, type Keepers } from '../../trackers/keeper.ts';
 import { askOwner } from '../../trackers/proposals.ts';
+import { quoteOf } from '../../trackers/claims.ts';
 import { labelsOfRows, query, sourceOf } from '../../trackers/query.ts';
 import { MOST_PATTERNS } from '../../trackers/capture-form.ts';
 import { sumsOf } from '../../trackers/sums.ts';
@@ -221,9 +222,11 @@ export function trackerTool(o: TrackerToolParts): Tool {
         {
           records: got.rows.map(({ id, collection, data, rev, origin, updatedAt }) => {
             const [age, doubt] = [keeper?.age(r, data) ?? null, keeper?.doubt(data) ?? null];
+            const quote = slug === FIGURES ? quoteOf({ id, rev, data }) : null;
             return {
               ...{ id, collection, data: shows(data), rev, origin, updatedAt },
               ...(keepsDrafts(c) && !isApproved(data) ? { draft: true } : {}),
+              ...(quote === null ? {} : { quote }),
               ...(age === null ? {} : { old: age }),
               ...(doubt === null ? {} : { twice: doubt }),
             };

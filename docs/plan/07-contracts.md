@@ -647,7 +647,8 @@ the destination conversation (R-023).
 
 - `task.handoff` takes `forwardMessageId`: a hand-off that carries only the owner's own message, copied by code, is not
   a crossing between spaces. Anything the bot adds is, and asks (R-040).
-- `tracker.query` on `company-metrics` returns only `approved` rows unless `includeDraft` is set, and then says so.
+- `tracker.query` on `company-metrics` returns only `approved` rows unless `includeDraft` is set, and then says so. An
+  approved row with its `as_of` carries `quote`, the words for a message: "3.9 EUR m, as of 30 November 2026".
 - `schedule.disable` from an `untrusted` context also raises a `notice` card with undo (R-026).
 - On a channel the capability table marks `host_locked`, `send_if_allowed` makes a draft card with the compose action
   for both apps. Nothing is dispatched and no grant use is counted (R-028). A hand-off that the Messages store confirms
@@ -1330,6 +1331,9 @@ row. A change to a `protected[]` field from an untrusted source is a proposal of
 | `pipeline` | `firm`, `contact`, `stage`, `next_step`, `next_step_due`, `last_contact`, `notes` | `firm`, `contact` | `stage`, `notes` |
 | `trips`, one row per segment | `trip`, `kind` (flight, hotel, car, other), `provider`, `reference`, `service` (flight number or similar), `start`, `end` (both datetime), `start_place`, `end_place`, `hours?` (text, such as the opening hours of a car desk), `status` (booked, changed, cancelled) | `provider`, `reference`, `service` | `reference` |
 | `company-metrics` | `metric`, `period`, `value`, `unit`, `source`, `as_of`, `status` (draft, approved) | `metric`, `period` | `value`, `unit`, `as_of`, `status` |
+
+`contact` is a text: a person's name as the owner's people have it, or an address. `last_contact`, `status` and `as_of` are
+`owner_only`: no bot writes them.
 
 Code sets `last_contact` when a send to the linked person is confirmed, or from the timestamp of a mail or meeting with
 them, and it needs no approval. For `trips`, a change mail that matches the reference and comes from the sender domain

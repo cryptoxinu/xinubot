@@ -60,7 +60,7 @@ export interface Schema {
   views: ViewDef[];
   /** The bots that may change rows. */
   writers: string[];
-  /** Written from a device of the owner and by nothing else. */
+  /** Written from a device of the owner, and by code where it knows better. No bot and no file fills one. */
   owner_only: string[];
   /** Only its writers and the first bot know of it. */
   private: boolean;
