@@ -140,6 +140,23 @@ import XinuVerify
     #expect(update("trial").title == "Its version")
   }
 
+  @Test func aFaultHasANameAndSomebodyWhoCanHelp() {
+    let part = { HealthLine(HealthComponent(component: $0, state: "degraded", detail: "Why.")) }
+    let disk = part("disk")
+    #expect(disk.title == "Room on your Mac" && disk.line == "Why." && disk.needsMac)
+    for (component, title) in [
+      ("job.backup-nightly", "Regular work: Backup nightly"),
+      ("quota.files", "Room for files"), ("home", "The files of your bots"),
+      ("vault", "Your passwords and keys"), ("purge", "Removing what you deleted"),
+      ("models/order", "Which model answers"),
+      ("models/anthropic/acc_1", part("models/anthropic").title),
+      ("models/anthropic#prices", part("models/anthropic").title),
+    ] {
+      let line = part(component)
+      #expect(line.title == title && !line.needsMac && !line.isFine)
+    }
+  }
+
   // MARK: UsageAndLimits
 
   @Test func whatWasSpentAndWhatIsLeft() async throws {
@@ -448,8 +465,10 @@ import XinuVerify
     let handoff = Handoff(id: "hnd_1", deviceId: "dev_2", state: .open, at: 1)
     let open = try after(Samples.draft(state: .handedOff, handoff: handoff), status)
     #expect(open.1 == ["reported_sent", "not_sent"])
-    #expect(open.0?.line(thisDevice: "dev_1")?.contains("another device") == true)
-    #expect(open.0?.line(thisDevice: "dev_2")?.contains("this device") == true)
+    #expect(open.0?.title(at: now) == "Open in Messages on another device")
+    #expect(open.0?.title(at: now, place: "on My iPhone") == "Open in Messages on My iPhone")
+    #expect(open.0?.line(thisDevice: "dev_1")?.contains("there?") == true)
+    #expect(open.0?.line(thisDevice: "dev_2")?.contains("there") == false)
 
     let byHand = try after(Samples.draft(settles: Settles(handoffId: "hnd_1")), status)
     #expect(byHand.1 == ["reported_sent", "not_sent"])

@@ -2,6 +2,8 @@ import type { TestContext } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { Capability } from '../../src/models/types.ts';
+import { dataDir } from '../../src/store/datadir.ts';
+import type { Eyes } from '../pictures/support/eyes.ts';
 import { Refused, type ScriptedDevice } from './scripted-client.ts';
 import type { ScriptError, Turn } from './scripted-provider/script.ts';
 import type { SignIn } from './sign-in.ts';
@@ -33,8 +35,13 @@ export async function twoModels(
   t: TestContext,
   turns: Turn[],
   signIns: Own[] = [SECOND],
+  eyes?: Eyes,
 ): Promise<WholeDaemon> {
-  const d = await wholeDaemon(t, turns, { signIns });
+  const d = await wholeDaemon(t, turns, {
+    signIns,
+    ...(eyes === undefined ? {} : { fixtures: eyes.fixtures }),
+  });
+  if (eyes !== undefined) eyes.folder = dataDir(d.root).blobs;
   await d.host.need('bots');
   return d;
 }

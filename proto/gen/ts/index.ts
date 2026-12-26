@@ -66,6 +66,8 @@ export type FolderId = string;
 
 export type DocFileId = string;
 
+export type PictureId = string;
+
 export type DocEditId = string;
 
 export type RoomId = string;
@@ -1349,7 +1351,7 @@ export interface Action {
 /** Rows that the host reads. */
 export interface Source {
   id: string;
-  name: "reminders" | "calendar" | "tracker" | "today" | "task" | "system" | "state";
+  name: "reminders" | "calendar" | "tracker" | "today" | "task" | "system" | "state" | "file";
   query?: JsonObject;
 }
 
@@ -1629,6 +1631,7 @@ export interface LeaseRecord {
   resource: string;
   pinned: boolean;
   expiresAt: Millis;
+  place?: number;
 }
 
 export interface ProposalRecord {
@@ -2197,6 +2200,9 @@ export interface Settles {
 /** Why nothing but the owner's own Send may send it (R-119). */
 export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft";
 
+/** How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service. */
+export type ByHand = "messages" | "copy";
+
 /** One line for the owner about a flag, with the time, the bot or the figure it is about. */
 export interface DraftNote {
   flag: DraftFlag;
@@ -2243,6 +2249,7 @@ export interface DraftCard {
   settles?: Settles;
   canSend?: CanSend;
   accountName?: string;
+  byHand?: ByHand;
   noGrant?: NoGrant;
   notes?: DraftNote[];
   audience?: DraftAudience;
@@ -2853,6 +2860,33 @@ export interface StreamPing {
   at: Millis;
 }
 
+/** One to show on this Mac. A later one with the same notice takes its place. It comes again until the app says that it has it. */
+export interface NoticeShow {
+  type: "show";
+  id: string;
+  notice: string;
+  level: "passive" | "active" | "time_sensitive";
+  body: PushBody;
+}
+
+/** These are not worth reading any more: answered, seen or forgotten. */
+export interface NoticeGone {
+  type: "gone";
+  notices: string[];
+}
+
+/** The number on the icon of the app. */
+export interface NoticeBadge {
+  type: "badge";
+  badge: number;
+}
+
+/** The app has given the one with this id to the system. */
+export interface NoticeGot {
+  type: "got";
+  id: string;
+}
+
 export interface ThreadRequest {
   clientOpId: ClientOpId;
   bot: Slug;
@@ -2952,6 +2986,13 @@ export interface DeviceTime {
 
 export interface CardNotifyAnswer {
   sent: DeviceTime[];
+}
+
+/** What `POST /cards/{id}/answer` says to `handoff` on a draft: Messages is opened with exactly this. `id` is the hand-off that `reported_sent` and `not_sent` name. */
+export interface HandoffAnswer {
+  id: string;
+  participants: string[];
+  text: string;
 }
 
 export interface PrepareRequest {
@@ -4328,6 +4369,13 @@ export interface BlobAnswer {
   size: number;
 }
 
+export interface JoinBlobs {
+  sha256: Sha256;
+  size: number;
+  parts: Sha256[];
+  mediaType: string;
+}
+
 export interface PushRequest {
   clientOpId: ClientOpId;
   kind: "alert" | "live_activity";
@@ -4742,6 +4790,40 @@ export interface FilePublishParams {
   path: string;
   temporary: string;
   replaces: boolean;
+}
+
+export interface MediaConvertParams {
+  blob: Sha256;
+}
+
+export interface MediaPageParams {
+  blob: Sha256;
+  page: number;
+}
+
+/** page: of a PDF. A picture has none. */
+export interface MediaTextParams {
+  blob: Sha256;
+  page?: number;
+}
+
+/** A JPEG for a model: at most 1,568 pixels long, upright, without the place it was taken and without the notes of the camera. It lies in the folder of the blobs as .up-media-<blob>, where the daemon takes it over. takenAt has no zone, as the camera noted none. pages: of a PDF. */
+export interface MediaCopy {
+  blob: Sha256;
+  size: number;
+  width: number;
+  height: number;
+  takenAt?: string;
+  pages?: number;
+}
+
+/** The words that the system reads in a picture, by lines. confidence: 0 to 100, how sure it is. coverage: 0 to 100, how much of the picture the lines take. careful: false when only the quick reader has answered, which misses words; then nothing may be concluded from what is not there. */
+export interface MediaText {
+  text: string;
+  confidence: number;
+  coverage: number;
+  careful: boolean;
+  pages?: number;
 }
 
 export interface KeepAwakeParams {
@@ -6007,6 +6089,7 @@ export const ROUTES = {
   "POST /backup/run": {"method":"POST","path":"/backup/run","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /backup/test": {"method":"POST","path":"/backup/test","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "WS /stream": {"method":"WS","path":"/stream","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "WS /notices": {"method":"WS","path":"/notices","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "WS /node": {"method":"WS","path":"/node","auth":"node","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /threads": {"method":"POST","path":"/threads","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /threads/{id}/events": {"method":"GET","path":"/threads/{id}/events","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
@@ -6140,6 +6223,8 @@ export const ROUTES = {
   "POST /update/again": {"method":"POST","path":"/update/again","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /update/aside/{id}": {"method":"DELETE","path":"/update/aside/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /blobs": {"method":"POST","path":"/blobs","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /blobs/parts": {"method":"POST","path":"/blobs/parts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /blobs/join": {"method":"POST","path":"/blobs/join","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /blobs/{sha}": {"method":"GET","path":"/blobs/{sha}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /devices/continuity": {"method":"POST","path":"/devices/continuity","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /push/register": {"method":"POST","path":"/push/register","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -6173,6 +6258,9 @@ export const ROUTES = {
 export type HelperMethod = keyof HelperParams;
 export interface HelperParams {
   "system.health": HealthParams;
+  "media.convert": MediaConvertParams;
+  "media.text": MediaTextParams;
+  "media.page": MediaPageParams;
   "system.session_state": Nothing;
   "system.file_place": FilePlaceParams;
   "system.file_publish": FilePublishParams;
@@ -6291,6 +6379,9 @@ export interface HelperParams {
 
 export interface HelperResults {
   "system.health": HealthResult;
+  "media.convert": MediaCopy;
+  "media.text": MediaText;
+  "media.page": MediaCopy;
   "system.session_state": SessionState;
   "system.file_place": FilePlace;
   "system.file_publish": Done;

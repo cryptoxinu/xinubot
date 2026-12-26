@@ -1,32 +1,27 @@
+import type { Labels } from '@xinu/proto';
 import type { Logger } from '../log.ts';
 import type { ContentBlock } from '../models/types.ts';
+import { ONCE } from '../pictures/reader.ts';
+import type { Pictures, PlacedPicture } from '../pictures/types.ts';
 import type { Redactor } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import { type Entry, type Part, type PartKind, part, withoutState } from './history.ts';
 
-/** What stands in the place of a picture once a model has seen it. L48's `Pictures` has more. */
-export interface PictureNotes {
-  attachmentNote(blob: string): string;
-}
-declare module '../host.ts' {
-  interface PortMap {
-    /** L48. Without it, or while there is no note, the line that names the file stays. */
-    pictures: PictureNotes;
-  }
-}
-/** The note of a picture; undefined while there is none. */
-export type NoteOf = (blob: string) => string | undefined;
+/** The note of a picture in a conversation; undefined where nothing reads pictures. */
+export type NoteOf = (blob: string, threadId: string) => string | undefined;
+/** The same for one conversation. */
+export type NoteHere = (blob: string) => string | undefined;
 
 export function noteReader(p: {
   log: () => Logger;
   redactor: () => Redactor;
-  pictures: () => PictureNotes | null;
+  pictures: () => Pick<Pictures, 'attachmentNote'> | null;
 }): NoteOf {
-  return (blob) => {
+  return (blob, threadId) => {
     try {
-      const note = p.pictures()?.attachmentNote(blob).trim() ?? '';
-      // It goes to the disk with the step, and `Contexts.blob` cleans that with its conversation.
-      return note === '' ? undefined : p.redactor().redact(note, 'store', { thread: null }).text;
+      const note = p.pictures()?.attachmentNote(blob, threadId).trim() ?? '';
+      // It goes to the disk with the step.
+      return note === '' ? undefined : p.redactor().redact(note, 'store', { thread: threadId }).text;
     } catch (e) {
       p.log().error('runtime.picture', e, { blob });
       return undefined;
@@ -101,14 +96,33 @@ export function withLines(entries: readonly Entry[], store: () => Store): Entry[
   );
 }
 
-/** An entry whose pictures have been seen: the note of each stands there, else the line that names it. */
-export const asText = (e: Entry, noteOf: NoteOf): Entry =>
+/** The pictures of a conversation, in their order and each once, with the labels that they have there. */
+export function picturesIn(entries: readonly Entry[]): PlacedPicture[] {
+  const found = new Map<string, Labels>();
+  const add = (b: ContentBlock, labels: Labels): void => {
+    if (isPicture(b) && !found.has(b.blob)) found.set(b.blob, labels);
+  };
+  for (const e of entries)
+    for (const { block, labels } of e.parts) {
+      add(block, labels);
+      if (block.type === 'tool_result') for (const b of block.content) add(b, labels);
+    }
+  return [...found].map(([blob, labels]) => ({ blob, labels }));
+}
+
+/** An entry without its pictures, or those of them that are meant: the note of each stands there, else its line. */
+export const asText = (
+  e: Entry,
+  noteOf: (blob: string) => string | undefined,
+  isMeant: (blob: string) => boolean = () => true,
+): Entry =>
   hasPicture(e)
     ? inside(
         e,
         (b, next) => {
-          if (isPicture(b)) return [];
-          if (next === undefined || !isPicture(next) || !isLineOf(b, next.blob)) return [b];
+          if (isPicture(b)) return isMeant(b.blob) ? [] : [b];
+          if (next === undefined || !isPicture(next) || !isMeant(next.blob) || !isLineOf(b, next.blob))
+            return [b];
           const note = noteOf(next.blob);
           return [note === undefined ? b : { type: 'text', text: note }];
         },
@@ -116,22 +130,51 @@ export const asText = (e: Entry, noteOf: NoteOf): Entry =>
       )
     : e;
 
+const NOBODY = '[Nothing reads pictures here now, so nobody has seen this one.]';
+/** Pictures that no request shows, with what is known of them instead. `null`: the part that reads them is off. */
+export const readAs = (
+  entries: readonly Entry[],
+  isShown: (blob: string) => boolean,
+  noteOf: ((blob: string) => string | undefined) | null,
+): Entry[] =>
+  entries.map((e) =>
+    noteOf === null
+      ? hasPicture(e)
+        ? inside(e, (b) => (isPicture(b) ? [{ type: 'text', text: NOBODY }] : [b]))
+        : e
+      : asText(e, noteOf, (blob) => !isShown(blob)),
+  );
+
+/** What a model must know that sees a picture once. It stands behind each entry with one, and is not kept. */
+export const seenNow = (entries: readonly Entry[]): Entry[] =>
+  entries.map((e) => {
+    const last = e.parts.findLast(holds);
+    return last === undefined
+      ? e
+      : { ...e, parts: [...e.parts, part('nudge', { type: 'text', text: ONCE }, last.labels)] };
+  });
+
 /**
  * A picture goes out until a model has answered, which is once when nothing fails (R-183). From then on its text stands
  * there. The answers after it lose their provider state, as what came before them reads otherwise now.
  */
-export function seenOnce(entries: readonly Entry[], noteOf: NoteOf): Entry[] {
+export function seenOnce(entries: readonly Entry[], noteOf: (blob: string) => string | undefined): Entry[] {
   const first = entries.findIndex((e) => e.seen === true && hasPicture(e));
   if (first < 0) return [...entries];
   return entries.map((e, i) => (i < first ? e : withoutState(e.seen === true ? asText(e, noteOf) : e)));
 }
 
 /** For models that read no pictures, and for a request that is not the one which shows them. */
-export const withoutPictures = (entries: readonly Entry[]): Entry[] =>
-  entries.map((e) =>
-    hasPicture(e)
-      ? inside(e, (b) =>
-          isPicture(b) ? [{ type: 'text', text: '[This model cannot see the picture.]' }] : [b],
-        )
-      : e,
-  );
+export const withoutPictures = (
+  entries: readonly Entry[],
+  noteOf: (blob: string) => string | undefined = () => undefined,
+): Entry[] =>
+  entries
+    .map((e) => asText(e, noteOf, (blob) => noteOf(blob) !== undefined))
+    .map((e) =>
+      hasPicture(e)
+        ? inside(e, (b) =>
+            isPicture(b) ? [{ type: 'text', text: '[This model cannot see the picture.]' }] : [b],
+          )
+        : e,
+    );

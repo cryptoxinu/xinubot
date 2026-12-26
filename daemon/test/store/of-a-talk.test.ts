@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { AuditLog } from '../../src/audit/log.ts';
+import { StoredAuditLog } from '../../src/audit/log.ts';
 import { type Task, findTask, writeTask } from '../../src/bots/delegation/tasks.ts';
+import { PictureRows } from '../../src/pictures/rows.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import type { Tx } from '../../src/store/index.ts';
 import { saysWithheld, threadOfMessage, threadOfRun } from '../../src/store/talks.ts';
@@ -121,7 +122,7 @@ test('store.of_a_talk: a button of a card does what it says after its words were
 
 test('store.of_a_talk: the inputs of a task and a row of the audit log are of the talk of their run', (t) => {
   const { s, both, tx } = lab(t);
-  const audit = new AuditLog({ store: () => s.store, clock: s.clock });
+  const audit = new StoredAuditLog({ store: () => s.store, clock: s.clock });
   for (const { runId, stands } of both) {
     const id = s.newId('trn');
     const row = {
@@ -146,4 +147,21 @@ test('store.of_a_talk: the inputs of a task and a row of the audit log are of th
     assert.equal((JSON.parse(String(body)) as JsonObject)['query'], `a house for the ${stands}`);
   }
   assert.ok(audit.verify().ok);
+});
+
+test('store.of_a_talk: the name of a picture and what a model said of it are of the talk that shows it', (t) => {
+  const { s, both, tx } = lab(t);
+  const nobody = (): never => assert.fail('nothing of a file is asked for here');
+  const rows = new PictureRows({
+    ...{ store: () => s.store, clock: s.clock, newId: s.newId },
+    ...{ blobs: nobody, judge: nobody },
+  });
+  both.forEach(({ threadId, runId, stands }, i) => {
+    const at = { threadId, runId, space: 'work' };
+    const { id, name } = rows.refer({ blob: `${i}`.repeat(64), labels: NO_LABELS, name: 'summer.png' }, at);
+    assert.equal(name, `${stands}.png`);
+    rows.mark(id, { state: 'described', text: 'A beach in summer', runId });
+    const row = tx((x) => x.prepare('SELECT description FROM picture_refs WHERE id = ?').get([id]));
+    assert.equal(row?.['description'], `A beach in ${stands}`);
+  });
 });

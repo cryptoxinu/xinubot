@@ -18,6 +18,7 @@ import {
   standing,
 } from './rows.ts';
 import { isApproved, keepsDrafts } from './drafts.ts';
+import type { Keeper, WrittenBy } from './keeper.ts';
 import { checkedValues, fieldIn, refuse } from './schema.ts';
 import {
   type Ask,
@@ -44,6 +45,8 @@ export interface StoreParts {
   ask(t: Tx, c: Collection, asks: readonly Ask[], from: { runId?: string }): string | null;
   /** The device on which the owner typed or spoke this message in this space, with nothing of another hand in it. */
   saidOn(r: Reader, messageId: string, space: string): string | null;
+  /** The part that checks the rows of this tracker. Null: none does. */
+  keeperOf(slug: string, by: WrittenBy): Keeper | null;
 }
 export interface By {
   runId?: string;
@@ -112,6 +115,17 @@ interface Way {
   keys?: Keys;
   /** Protected fields of a new row are filled: the owner has given the file for it (rule 42). */
   given?: boolean;
+  /** Code copies the row out of a file. */
+  isList?: boolean;
+}
+
+const isByHand = (how: WrittenBy): boolean => how === 'hand' || how === 'taken';
+function writtenBy(w: WriteRequest, way: Way): WrittenBy {
+  if (way.isList === true) return 'list';
+  if (w.said !== undefined) return 'said';
+  // The device itself is the place that a value typed by hand is from. One that was proposed has another.
+  if (w.deviceId !== undefined) return w.evidence.every((e) => e.ref === w.deviceId) ? 'hand' : 'taken';
+  return w.runId === undefined ? 'system' : 'run';
 }
 
 /** The only writer of rows. */
@@ -181,20 +195,34 @@ export class RecordStore {
       // Not even in a clean run: only a hand on a device says that something is approved (rule 34).
       if (schema.owner_only.includes(f) && (w.deviceId === undefined || w.said !== undefined))
         throw new XinuError('policy_blocked', `only the owner sets ${f}`, { reason: 'owner_only', field: f });
-    const key = checkedValues(c, w.key);
-    const odd = Object.keys(key).find((k) => !schema.key.includes(k));
+    const checked = { key: checkedValues(c, w.key), values: checkedValues(c, w.values) };
+    const odd = Object.keys(checked.key).find((k) => !schema.key.includes(k));
     if (odd !== undefined) refuse(odd, 'is no field of the key');
+    const how = writtenBy(w, way);
+    const keeper = this.#p.keeperOf(c.slug, how);
+    const named = w.recordId === undefined ? null : this.#byId(t, c, w.recordId);
+    const { key, values: given } =
+      keeper?.row(t, {
+        ...{ ...checked, collection: c, by: how, now: named?.data ?? null },
+        ...(w.runId === undefined ? {} : { runId: w.runId }),
+        ...(w.said === undefined ? {} : { said: w.said }),
+      }) ?? checked;
     const thread = threadOfRun(t, w.runId) ?? threadOfMessage(t, w.said);
-    const values = cleaned(t, checkedValues(c, w.values), thread);
+    const values = cleaned(t, given, thread);
     this.#requirePeople(t, c, { ...key, ...values });
 
-    const row = w.recordId === undefined ? this.#byKey(t, c, key, way) : this.#byId(t, c, w.recordId);
+    const row = named ?? this.#byKey(t, c, key, way);
     if (row === null && w.recordId === undefined && w.rev !== undefined)
       throw new XinuError('conflict', 'the row is not there any more', { reason: 'removed' });
     if (row !== null && w.rev !== undefined && row.rev !== w.rev) throw inTheWay(row, 'changed_since');
     // A new row by hand, and there is one: the owner has not seen what they would write over.
     if (row !== null && w.recordId === undefined && w.deviceId !== undefined && w.said === undefined)
       throw inTheWay(row, 'exists');
+    if (row !== null && !isByHand(how) && keeper?.isOlder(row.data, values) === true)
+      return {
+        record: { id: row.id, rev: row.rev, change: 'unchanged' },
+        ...{ proposals: [], empty: [], older: true },
+      };
     const wanted = row === null ? { ...cleaned(t, key, thread), ...values } : values;
     if (row === null && schema.key.every((k) => isEmpty(wanted[k])))
       refuse(schema.key[0] ?? 'key', 'has to say which row it is');

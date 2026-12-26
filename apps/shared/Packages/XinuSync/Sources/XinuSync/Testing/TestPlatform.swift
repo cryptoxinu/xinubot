@@ -87,6 +87,8 @@
     public let events: AsyncStream<SessionEvent>
     private let continuation: AsyncStream<SessionEvent>.Continuation
     private let answer: Mutex<Bool>
+    /// So often the app has asked for time after it left the screen, and has not given it back.
+    public let awake = Mutex(0)
     /// So many times the owner was asked.
     public let questions = Mutex(0)
     public init(opens: Bool = true) {
@@ -98,6 +100,12 @@
     public func authenticateOwner(reason: String) -> Bool {
       questions.withLock { $0 += 1 }
       return answer.withLock { $0 }
+    }
+    @MainActor public func stayAwake(
+      ended: @escaping @MainActor () -> Void
+    ) -> @MainActor () -> Void {
+      awake.withLock { $0 += 1 }
+      return { self.awake.withLock { $0 -= 1 } }
     }
   }
 
@@ -114,7 +122,14 @@
       guard let owner = atThePage.withLock({ $0 }) else { throw CancellationError() }
       return try await owner(url)
     }
-    public func compose(_ request: ComposeRequest) -> ComposeResult { .failed }
+    public var fillsInMessages: Bool { true }
+    /// What was shown in Messages, and how the owner closes it.
+    public let composed = Mutex<[ComposeRequest]>([])
+    public let closes = Mutex(ComposeResult.opened)
+    public func compose(_ request: ComposeRequest) -> ComposeResult {
+      composed.withLock { $0.append(request) }
+      return closes.withLock { $0 }
+    }
   }
 
   /// Keeps the store in a folder of its own, so that a test can open it again.

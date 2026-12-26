@@ -31,10 +31,17 @@ public struct Notice: Sendable, Equatable {
   public let rings: Bool
   /// Where a tap leads in the app.
   public let url: URL?
+  /// Notices of one talk stand together.
+  public let group: String?
+  /// What its actions are about.
+  public let actionId: String?
+  /// Also over the app itself when that is in front, for nobody sits before it.
+  public let comesOverApp: Bool
 
   public init(
     id: String, title: String, body: String, category: String? = nil, level: Level = .active,
-    rings: Bool = false, url: URL? = nil
+    rings: Bool = false, url: URL? = nil, group: String? = nil, actionId: String? = nil,
+    comesOverApp: Bool = false
   ) {
     self.id = id
     self.title = title
@@ -43,6 +50,9 @@ public struct Notice: Sendable, Equatable {
     self.level = level
     self.rings = rings
     self.url = url
+    self.group = group
+    self.actionId = actionId
+    self.comesOverApp = comesOverApp
   }
 
   /// All that a notice says while the owner has not switched its words on (S2). The daemon and a push that cannot be

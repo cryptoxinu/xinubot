@@ -8,10 +8,12 @@ import { Http } from '../web/http.ts';
 import { Bundles } from './bundle.ts';
 import { Calls } from './calls.ts';
 import { namedOfConnections, withoutNames } from './disowned.ts';
+import { connectionFaults } from './faults.ts';
 import { Flow } from './flow.ts';
 import { Guides } from './guides.ts';
 import { Health } from './health.ts';
 import { TokenAddress } from './oauth.ts';
+import { OpenServices } from './open-services.ts';
 import { serviceAsker } from './outside.ts';
 import { ClientDocument } from './client-metadata.ts';
 import type { AccountHolds, Parts } from './parts.ts';
@@ -26,6 +28,8 @@ import { Views } from './views.ts';
 declare module '../host.ts' {
   interface PortMap {
     connections: Connections;
+    /** The public services that ask for no account, each with its switch (R-590). */
+    openServices: OpenServices;
     /** L19a. */
     accountHolds: AccountHolds;
   }
@@ -88,9 +92,11 @@ export function connectionsModule(o: {
       const port = new Connections(parts, all);
       made = { flow, health, removals, access, port };
       h.provide('connections', port);
+      h.provide('openServices', new OpenServices(parts));
       mountAccounts({ connections: () => port, store });
       pauses.register();
       h.extend('devices', (d) => d.onDisowned(namedOfConnections));
+      h.extend('healthParts', (parts) => parts.also(() => store().readTx(connectionFaults), ['connection']));
       h.extend('purger', (p) =>
         p.onAccounts((t, ids) => h.optional('devices')?.retell(t, withoutNames(t, ids)) ?? []),
       );
