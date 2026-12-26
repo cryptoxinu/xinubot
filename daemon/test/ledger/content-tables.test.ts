@@ -60,6 +60,7 @@ const GOES: Record<string, Record<string, string>> = {
   },
   'the documents (L45a and L45b, their own rows in the list of L12)': {
     ...{ doc_files: 'place name', doc_edits: 'path diff earlier' },
+    find_picks: 'request words candidates picked',
   },
   'what a tracker that follows a sheet knows of it (L94, its own rows in the list of L12)': {
     ...{ sheet_links: 'rel_path place columns', sheet_base: 'key data was' },

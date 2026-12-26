@@ -43,10 +43,11 @@ export async function connectMail(
   provider: MailProvider,
   person: Person,
   space = 'personal',
+  more: string[] = [],
 ): Promise<{ suite: string; mail: string }> {
   for (const name of ['connections', 'mail'])
     assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));
-  return connectOn(d, world, provider, person, space);
+  return connectOn(d, world, provider, person, space, more);
 }
 /** The same at a daemon that is a program of its own, of which only the phone and the rows are seen. */
 export async function connectOn(
@@ -55,6 +56,8 @@ export async function connectOn(
   provider: MailProvider,
   person: Person,
   space = 'personal',
+  /** More parts of the suite, for a test in which something stands in for them. */
+  more: string[] = [],
 ): Promise<{ suite: string; mail: string }> {
   const { phone } = d;
   const view = async (id: string): Promise<ConnectionView> => {
@@ -63,7 +66,7 @@ export async function connectOn(
   };
   // The daemon as it ships has their files too, for which nothing stands in here.
   const made = await phone.change('POST', '/accounts', {
-    ...{ service: provider, space, parts: [`${provider}_mail`] },
+    ...{ service: provider, space, parts: [`${provider}_mail`, ...more] },
   });
   const id = (made as unknown as AccountsAnswer).accounts[0]?.id ?? assert.fail('nothing was made');
   for (let n = 0; n < 20 && (await view(id)).next === 'guide'; n += 1) {
@@ -86,7 +89,12 @@ export async function connectOn(
 export interface MailDaemon extends MailWorld {
   d: WholeDaemon;
   web: FixtureWeb;
-  connect(provider: MailProvider, person: Person, space?: string): Promise<{ suite: string; mail: string }>;
+  connect(
+    provider: MailProvider,
+    person: Person,
+    space?: string,
+    more?: string[],
+  ): Promise<{ suite: string; mail: string }>;
 }
 /** The daemon as it ships, with made-up people whose mail lies at a stand-in for Google and Microsoft. */
 export async function mailDaemon(

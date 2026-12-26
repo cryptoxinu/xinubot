@@ -65,6 +65,8 @@ public typealias PictureId = String
 
 public typealias DocEditId = String
 
+public typealias FindId = String
+
 public typealias RoomId = String
 
 public typealias HouseLinkId = String

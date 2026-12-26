@@ -19,6 +19,8 @@ const BROWSE =
 const LOOKUPS =
   'Look up the weather, and places with their opening hours, at free public services. Their switches are under Connections';
 const MAIL = 'Search and read the mail of the accounts you connected';
+const FIND =
+  'Look for a file of yours by its name and its facts, in your chats, the folders you opened and the accounts you connected. It opens none before you choose one';
 const MAIL_ORDER = 'Label your mail and put it into the archive. It deletes no mail';
 const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
 const TRACKERS =
@@ -88,6 +90,8 @@ const ROWS: Readonly<Record<string, string>> = {
   'weather.forecast': LOOKUPS,
   'places.find': LOOKUPS,
   'mail.search': MAIL,
+  'find.search': FIND,
+  'find.hand_over': FIND,
   'mail.read': MAIL,
   'mail.thread': MAIL,
   'mail.label': MAIL_ORDER,
