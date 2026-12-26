@@ -340,6 +340,12 @@
         "propose": { "effect": "internal_write" }
       }
     },
+    "wish": {
+      "load": "deferred",
+      "lane": "L87",
+      "labels": [],
+      "operations": { "list": { "effect": "read" } }
+    },
     "computer": {
       "load": "deferred",
       "lane": "L29",

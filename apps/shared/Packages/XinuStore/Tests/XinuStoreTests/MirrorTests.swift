@@ -216,6 +216,51 @@ import XinuProtocol
     #expect(await plain.next()?.notes.isEmpty == true)
   }
 
+  /// Every part of long work comes with its thread, and a wait says until when.
+  @Test func thePartsOfLongWorkComeWithTheThread() async throws {
+    func part(_ seq: Int, _ number: Int) -> EventFrame {
+      event(
+        seq,
+        .runLeg(
+          RunLeg(
+            runId: "run_1", leg: number, line: "Part \(number)", task: "Sort", spentMicro: 1,
+            limitMicro: 5, startedAt: 1)))
+    }
+    try await store.replace(with: snapshot())
+    let waits = RunStateChanged(
+      runId: "run_1", state: .needsOwner, reason: "provider", needs: .limit, until: 99)
+    _ = try await store.apply([part(1, 2), event(2, .runState(waits))])
+    try await store.backfill([part(-1, 1)], of: thread)
+    let content = try await store.thread(thread)
+    #expect(content.legs.map(\.seq) == [-1, 1])
+    #expect(content.run?.until == 99)
+    let goesOn = RunStateChanged(runId: "run_1", state: .running)
+    _ = try await store.apply([event(3, .runState(goesOn))])
+    #expect(try await store.thread(thread).run?.until == nil)
+  }
+
+  /// What long work wrote down for itself is no news in the list, and keeps no notice of what was read.
+  @Test func aCheckpointIsNoNewMessage() async throws {
+    let read = OwnerStateEntry(
+      key: "read:\(thread)", rev: 1, stateSeq: 1, deviceId: "dev_2", at: 1,
+      value: .object(["seq": .integer(1)]))
+    try await store.replace(with: snapshot(state: [read]))
+    _ = try await store.apply([said(1)])
+    var lists = store.observeRoster().makeAsyncIterator()
+    let before = try #require(await lists.next()?.threads.first { $0.id == thread })
+    let note = MessageRecord(
+      id: ulid("msg", 9), threadId: thread, role: .system, source: .system,
+      blocks: [.text(TextBlock(text: "Done so far: all", checkpoint: true))], origin: .system,
+      createdAt: 9)
+    _ = try await store.apply([event(2, .messageCreated(MessageCreated(message: note)))])
+    #expect(try await store.thread(thread).messages.last?.id == note.id)
+    var after = store.observeRoster().makeAsyncIterator()
+    let now = try #require(await after.next()?.threads.first { $0.id == thread })
+    #expect(now.last?.id == before.last?.id)
+    #expect(!before.unread && !now.unread)
+    #expect(try await store.read(among: [thread]) == [thread])
+  }
+
   /// A long thread brings the notes of its page only.
   @Test func notesComeWithTheirMessages() async throws {
     try await store.replace(with: snapshot())

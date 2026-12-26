@@ -55,15 +55,19 @@ export class HookCaller {
       res.on('data', (d: Buffer) => parts.push(d));
       res.on('error', reject);
       res.on('end', () => {
-        resolve({
-          status: res.statusCode ?? 0,
-          body: JSON.parse(Buffer.concat(parts).toString('utf8')) as JsonObject,
-        });
+        const text = Buffer.concat(parts).toString('utf8');
+        try {
+          resolve({ status: res.statusCode ?? 0, body: JSON.parse(text) as JsonObject });
+        } catch {
+          reject(new Error(`${res.statusCode} without JSON: "${text}"`));
+        }
         req.destroy();
       });
     });
     req.on('error', reject);
     if (c.only === 'head') req.flushHeaders();
+    // Node says nothing of the length of a body behind a GET, so the server would take it for a second, broken request.
+    else if (c.method === 'GET') req.end();
     else req.end(body);
     return promise;
   }

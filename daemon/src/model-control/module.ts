@@ -113,6 +113,7 @@ export function modelControlModule(): DaemonModule {
         audit: () => h.optional('audit'),
         isPlanOnly: (runtime, id) => planLanes.get(runtime)?.billingSafe(id) ?? false,
       });
+      h.provide('keyDoor', signIns.openFor);
       mountPickerRoutes({
         ...{ clock, control, facts: need, resolver, signIns, policy },
         checks: { control, roster },

@@ -43,7 +43,7 @@ function openNotice(t: Tx): { id: string; text: string } | null {
   const row = t
     .prepare(
       `SELECT id, json_extract(body, '$.text') AS text FROM cards
-       WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ? ORDER BY id DESC LIMIT 1`,
+       WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ? ORDER BY +rowid DESC LIMIT 1`,
     )
     .get([MANY]);
   return row === undefined ? null : { id: String(row['id']), text: String(row['text']) };

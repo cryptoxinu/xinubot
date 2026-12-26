@@ -228,6 +228,7 @@
     /// The taps on views that were taken.
     public private(set) var taps: [ViewActRequest] = []
     private var tasks = FakeTasks()
+    public var wishes: [WishRecord] = []
     private var records = FakeRecords()
     /// Changes of rules that were taken back.
     public private(set) var rulesUndone: [String] = []
@@ -580,11 +581,17 @@
     /// No device hears of it.
     public func quietly(link: LinkView) { self.link = link }
 
-    public func run(_ id: RunId, _ state: RunState, needs: Needs? = nil, in thread: ThreadId) {
+    public func run(
+      _ id: RunId, _ state: RunState, needs: Needs? = nil, reason: String? = nil,
+      until: Millis? = nil, in thread: ThreadId
+    ) {
       runs[id] = thread
       active[id] = state
       startedAt[id] = startedAt[id] ?? now().millis
-      append(.runState(RunStateChanged(runId: id, state: state, needs: needs)), in: thread)
+      append(
+        .runState(
+          RunStateChanged(runId: id, state: state, reason: reason, needs: needs, until: until)),
+        in: thread)
       if state == .succeeded { set { $0.hasAsked = true } }
     }
 
@@ -808,6 +815,7 @@
       case ("GET", "attention", 2): return try json(HeldBackAnswer(rows: heldBack))
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
       case ("GET", "bots", 2): return try botPage(words[1])
+      case ("GET", "wishes", 1): return try json(WishesAnswer(wishes: wishes))
       case ("GET", "mandates", 1):
         let asked = cards.filter { $0.state == .open }.flatMap { offers(on: $0) }
         return try json(MandatesAnswer(mandates: mandates, waiting: drafts + asked))

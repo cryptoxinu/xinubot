@@ -283,7 +283,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
       .prepare(
         `SELECT c.body ->> 'answer' AS answer FROM cards c JOIN devices d ON d.id = c.resolved_by
          WHERE c.run_id = ? AND c.kind = 'question' AND c.state = 'resolved' AND c.created_by = 'bot'
-           AND d.is_owners = 1 AND c.body ->> 'prompt' = ? ORDER BY c.id DESC LIMIT 1`,
+           AND d.is_owners = 1 AND c.body ->> 'prompt' = ? ORDER BY c.rowid DESC LIMIT 1`,
       )
       .get([runId, t.clean(prompt)]);
     return typeof card?.['answer'] === 'string' ? card['answer'] : null;
@@ -550,7 +550,8 @@ export function trackerTool(o: TrackerToolParts): Tool {
     notYet: {
       private_chat: {
         kind: 'not_allowed',
-        what: 'This chat is private to one of your devices, so nothing said here is kept outside it. Say it in another chat to have it kept.',
+        what: 'This chat is private to one of your devices, so nothing said here is kept outside it.',
+        nearest: 'Say it in another chat to have it kept.',
       },
     },
     async run(op, given, ctx) {
@@ -582,7 +583,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
       o.store().tx((t) => {
         const open = t
           .prepare(
-            `SELECT id FROM cards WHERE run_id = ? AND kind = 'question' AND state = 'open' ORDER BY id DESC LIMIT 1`,
+            `SELECT id FROM cards WHERE run_id = ? AND kind = 'question' AND state = 'open' ORDER BY rowid DESC LIMIT 1`,
           )
           .get([ctx.runId]);
         if (open !== undefined)

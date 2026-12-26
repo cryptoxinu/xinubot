@@ -23,7 +23,7 @@ import {
 } from '../vault/items.ts';
 import type { Pending, Settled } from '../vault/late.ts';
 import { tellReplaced } from '../vault/replaced.ts';
-import { readSaid, textsOf, writeSaid } from '../vault/source.ts';
+import { readSaid, repeatedSince, textsOf, writeSaid } from '../vault/source.ts';
 import { type Looked, type Plan, Withdrawals, type Withdrawn, type Words } from '../vault/withdraw.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
@@ -197,12 +197,14 @@ export class LateWords {
     const said = store.readTx((r) => readSaid(r, source));
     if (said === null) return this.#dropped(s);
     const { threadId, space, at } = said;
+    const since = store.readTx((r) => repeatedSince(r, said));
     const first = (t: Tx): { runId: string | null } | null => {
       if (JSON.stringify(readSaid(t, source)?.blocks) !== s.stored) return null;
       if (!s.isStill(t)) moved();
       writeItems(t, { space, items: s.items, stamp: s.stamp, clock, audit });
       for (const item of s.gone) putBack(t, item, source, { audit, clock, by: 'reader' });
       writeSaid(t, source, s.blocks);
+      this.#reworded(t, source);
       noteTakes(t, { source, threadId, items: s.items, clock });
       tellReplaced(t, { source, threadId, items: s.items });
       if (s.isOpen) t.forgetBody(sourceId(source));
@@ -219,7 +221,7 @@ export class LateWords {
     let done: { runId: string | null } | null;
     try {
       const words: Words = {
-        ...{ threadId, space, source, since: s.isOpen ? at : Infinity },
+        ...{ threadId, space, source, since: s.isOpen ? since : Infinity },
         ...{ swaps: values, was: s.isOpen ? s.was : [], others: s.others.map((o) => o.source) },
       };
       done = values.length === 0 ? store.tx(first) : await this.#withdrawals.run(words, first, last);
@@ -238,9 +240,14 @@ export class LateWords {
     const { clock } = this.#h();
     for (const { source, threadId, blocks, items } of others) {
       writeSaid(t, source, blocks);
+      this.#reworded(t, source);
       noteTakes(t, { source, threadId, items, clock });
       t.forgetBody(sourceId(source));
     }
+  }
+  /** The start of a message names long work. It can end within a value, of which no search finds the first half. */
+  #reworded(t: Tx, source: Source): void {
+    if ('messageId' in source) this.#h().optional('signals')?.reworded(t, source.messageId);
   }
   /** Writes down that a value went out of what is kept, for the apps, the ledger and the audit. */
   #tell(
