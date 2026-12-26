@@ -385,7 +385,7 @@ test('workflows.draft: a draft takes no Mac, in whatever way a workflow asks for
     [', ready_for_review', ''],
     ['synchronize, ', ''],
     ['    if: always()\n', ''],
-    ['phone, shared, ', 'phone, '],
+    ['phone, shared, pictures, ', 'phone, pictures, '],
     ['          DRAFT: ${{ github.event.pull_request.draft == true }}\n', ''],
   ];
   for (const [from, to] of changes) {
