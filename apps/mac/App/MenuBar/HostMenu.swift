@@ -5,7 +5,7 @@ import ServiceManagement
 import SwiftUI
 
 enum HostWindow: String {
-  case setup, pairing, health, backup, permissions, secrets
+  case setup, pairing, health, backup, permissions, secrets, print
 }
 
 struct HostMenu: View {
@@ -32,6 +32,7 @@ struct HostMenu: View {
     Button("Backup…") { open(.backup) }
     Button("Permissions…") { open(.permissions) }
     Button("Keys and Passwords…") { open(.secrets) }
+    Button("Print the Page for Loss…") { open(.print) }
     Divider()
     link
     if model.state != .stopped && model.state != .stopping {

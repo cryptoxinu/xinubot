@@ -294,6 +294,9 @@ function build(h: Host, o: MemoryOptions) {
   h.provide('embedder', awake);
   h.provide('textVectors', new CachedVectors({ clock, embedder: () => awake }));
   h.provide('indexer', documents);
+  h.extend('healthParts', (parts) =>
+    parts.also(() => health.faults('memory').map((row) => ({ ...row, title: 'Memory' }))),
+  );
   h.extend('proposals', (q) =>
     q.addApplier(
       applierOfFacts(
