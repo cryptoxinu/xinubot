@@ -1,4 +1,4 @@
-import type { ProtocolRange } from '@xinu/proto';
+import type { ProtocolRange } from '../../../proto/gen/ts/index.ts';
 import { additionsOf } from '../../../proto/src/additions.ts';
 import { buildSchema } from '../../../proto/src/schema.ts';
 import type { Finding } from '../lib.ts';

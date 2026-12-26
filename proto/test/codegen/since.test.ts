@@ -62,7 +62,8 @@ test('since.as_of: a field goes for an older daemon alone, and a value or a rout
   const of = (type: string): JsonObject => ({ type, caption: 'A' });
   const body: JsonObject = { blocks: [of('image'), of('table'), null], when: 'now' };
   assert.deepEqual(asOf(1, SAY, body, additions), { blocks: [{ type: 'image' }, of('table'), null] });
-  assert.equal(asOf(2, SAY, body, additions), body);
+  assert.deepEqual(asOf(2, SAY, body, additions), body);
+  assert.equal(asOf(3, SAY, body, additions), body);
   assert.equal(asOf(1, 'POST /threads', body, additions), body);
   assert.throws(() => asOf(1, SAY, { when: 'tonight' }, additions), { name: 'NotYetThere', since: 2 });
   assert.throws(() => asOf(2, SAY, { blocks: [of('song')] }, additions), NotYetThere);

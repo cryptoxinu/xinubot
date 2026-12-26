@@ -1,4 +1,4 @@
-import type { ProtocolRange } from '@xinu/proto';
+import type { ProtocolRange } from '../../../proto/gen/ts/index.ts';
 import type { Def, Node, RawSchema, Route, Schema } from '../../../proto/src/schema.ts';
 import { buildSchema, refName, unionMembers, unionTag } from '../../../proto/src/schema.ts';
 
@@ -52,13 +52,14 @@ export function compareProtocols(before: RawSchema, now: RawSchema): { breaks: B
     if (node.$ref === undefined) return { node, closed };
     const def: Def | undefined = schema.defs.get(refName(node.$ref));
     if (def === undefined) return { node, closed };
-    return opened(schema, { node: { ...def.node, ...nullOf(node) }, closed: def.closed });
+    // What a signed body holds is signed too, wherever its type is written down.
+    return opened(schema, { node: { ...def.node, ...nullOf(node) }, closed: closed || def.closed });
   };
 
   const compare = (a: Side, b: Side, at: string, way: Way): void => {
     const [was, is] = [refName(a.node.$ref ?? ''), refName(b.node.$ref ?? '')];
     if (was !== '' || is !== '') {
-      const key = `${way} ${was} ${is} ${nullable(a.node)} ${nullable(b.node)}`;
+      const key = `${way} ${was} ${is} ${nullable(a.node)} ${nullable(b.node)} ${a.closed}`;
       if (seen.has(key)) return;
       seen.add(key);
       // What an envelope can hold is compared below, by its events and cards.
@@ -196,6 +197,13 @@ export function compareProtocols(before: RawSchema, now: RawSchema): { breaks: B
   said(old.cards, new_.cards);
   for (const [type, e] of Object.entries(old.events))
     if ((e.live === true) !== (new_.events[type]?.live === true)) say(type, 'is kept on one side only');
+  // What is signed travels as text, so no route leads to its type.
+  for (const [name, { closed }] of old.defs) {
+    if (!closed) continue;
+    const ref = { $ref: `#/$defs/${name}` };
+    if (new_.defs.has(name)) pair(ref, ref, name, 'sent');
+    else say(name, 'is gone');
+  }
   // The outer fields of every event and card.
   for (const name of ['EventFields', 'LiveFields', 'CardFields']) {
     const ref = { $ref: `#/$defs/${name}` };

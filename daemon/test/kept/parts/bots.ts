@@ -6,6 +6,8 @@ import { finds, says, uses } from '../talk.ts';
 
 const HAND = 'ada';
 const HANDS_SOUL = 'Ada compares offers and names the best one.\n';
+/** The first bot comes from this one, so nobody makes another of it. */
+const FIRST = 'chief-of-staff';
 /** The owner has changed what this one was given, so an update must not give it back. */
 const CHANGED = 'travel';
 const CHANGED_SOUL = 'Trains before planes, always.\n';
@@ -13,8 +15,9 @@ const asksFor = (slug: string): string => `Make me the bot ${slug}, please.`;
 const HELLO = 'Are you there?';
 const GIVES = 'Have Ada compare the three offers.';
 
+const OTHERS = starters().filter((s) => s !== FIRST);
 const wants: Record<string, JsonObject> = {
-  ...Object.fromEntries(starters().map((s) => [s, { slug: s, spaces: ['personal'], starter: s }])),
+  ...Object.fromEntries(OTHERS.map((s) => [s, { slug: s, spaces: ['personal'], starter: s }])),
   [HAND]: { slug: HAND, spaces: ['personal'], name: 'Ada', soul: HANDS_SOUL },
 };
 const soulOf = async (w: World, slug: string): Promise<JsonObject> =>
@@ -75,7 +78,7 @@ export const bots: Part = {
       }
     }
     // What we gave is known for each bot from a starter, and for no other (R-567).
-    assert.deepEqual(given.map((g) => g['bot']).sort(), ['primary', ...starters()].sort());
+    assert.deepEqual(given.map((g) => g['bot']).sort(), ['primary', ...OTHERS].sort());
     assert.notEqual(starter(CHANGED).profile.soul, CHANGED_SOUL);
     const { tasks } = await w.d.phone.call('GET', '/tasks');
     const [task] = tasks as { toBot: string; state: string }[];

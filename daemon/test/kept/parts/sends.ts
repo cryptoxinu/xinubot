@@ -38,7 +38,7 @@ export const sends: Part = {
     return { sent, waits, cut };
   },
   async tries(w, found) {
-    const [sent, waits, cut] = [String(found['sent']), String(found['waits']), String(found['cut'])];
+    const { sent, waits, cut } = found as Record<'sent' | 'waits' | 'cut', string>;
     const { d } = w;
     // Told, and not done again.
     await until('the owner is told of what was cut off', () => stateOf(w, cut) === 'unconfirmed');

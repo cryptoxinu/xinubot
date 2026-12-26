@@ -40,5 +40,5 @@ export interface Part {
   talk?: Talk;
   /** Gives what a user should find, as far as `tries` cannot know it. */
   put(w: World): Promise<JsonObject>;
-  tries(w: World, found: JsonObject): Promise<void>;
+  tries: (w: World, found: JsonObject) => Promise<void>;
 }

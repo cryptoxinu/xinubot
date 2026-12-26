@@ -27,7 +27,7 @@ export const connection: Part = {
     new FakeKeyService(w.web).keys.set(WORD, sam);
     const its = (await listed(w)).find((a) => a.id === id);
     assert.deepEqual([its?.words, its?.label], ['working', sam.email], 'the account is not connected');
-    const said = await w.d.phone.change('POST', `/accounts/${String(id)}/reauth`, { mode: 'check' });
+    const said = await w.d.phone.change('POST', `/accounts/${id as string}/reauth`, { mode: 'check' });
     assert.equal(said['status'], 'connected', 'the service does not know the key any more');
   },
 };

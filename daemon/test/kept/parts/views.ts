@@ -39,10 +39,10 @@ export const views: Part = {
     return { id: (JSON.parse(String(card?.['body'])) as { viewId: string }).viewId };
   },
   async tries({ d }, { id }) {
-    const { view } = (await d.phone.call('GET', `/views/${String(id)}`)) as unknown as { view: View };
+    const { view } = (await d.phone.call('GET', `/views/${id as string}`)) as unknown as { view: View };
     const [sum] = view.blocks;
     assert.equal(sum?.type === 'stat' && typeof sum.value === 'object' && sum.value.result, 41);
-    const { runId } = await d.phone.change('POST', `/views/${String(id)}/act`, { rev: 1, action: 'why' });
+    const { runId } = await d.phone.change('POST', `/views/${id as string}/act`, { rev: 1, action: 'why' });
     assert.equal(await d.settled(runId as string), 'succeeded');
   },
 };

@@ -78,7 +78,7 @@ export class HostMemory {
       ...{ devices: [...this.devices], grants: [...this.grants] },
       keys: [...this.keys] as unknown as Json,
       aside: [...this.aside].map(([id, given]) => [id, [...given]]),
-      rules: [...this.rules].map(([name, x]) => [name, { ...x, begun: [...x.begun] }]) as unknown as Json,
+      rules: [...this.rules].map(([name, x]) => [name, { ...x, begun: [...x.begun] }]),
       closedOnes: [...this.closedOnes] as unknown as Json,
     };
   }
@@ -92,8 +92,8 @@ export class HostMemory {
     for (const id of list<string>('grants')) m.grants.add(id);
     for (const [id, key] of list<[string, Key]>('keys')) m.keys.set(id, key);
     for (const [id, given] of list<[string, [string, string][]]>('aside')) m.aside.set(id, new Map(given));
-    for (const [name, x] of list<[string, Newest & { begun: unknown }]>('rules'))
-      m.rules.set(name, { ...x, begun: new Map(x.begun as unknown as [string, number][]) });
+    for (const [name, x] of list<[string, Omit<Newest, 'begun'> & { begun: [string, number][] }]>('rules'))
+      m.rules.set(name, { ...x, begun: new Map(x.begun) });
     for (const [name, x] of list<[string, { at: number; value?: RefusedForGood }]>('closedOnes'))
       m.closedOnes.set(name, x);
     return m;

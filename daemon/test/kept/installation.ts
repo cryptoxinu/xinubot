@@ -73,6 +73,7 @@ export async function makeInstallation(t: TestContext, seed: string): Promise<Bu
   });
   const { d } = w;
   const found: Beside['found'] = {};
+  const faults: Error[] = [];
   try {
     await ready(d);
     await carriesPhone(d);
@@ -83,15 +84,22 @@ export async function makeInstallation(t: TestContext, seed: string): Promise<Bu
         await rested(d);
         await d.host.port('backupService').idle();
       }
-      found[part.name] = await part.put(w);
+      try {
+        found[part.name] = await part.put(w);
+      } catch (e) {
+        faults.push(new Error(`the part ${part.name} cannot be put`, { cause: e }));
+      }
     }
+    // All of them are named, also those behind the first.
+    if (faults.length > 0) throw new AggregateError(faults);
     // In one step, so that nothing is written between two files: what is there is what a cut of the power leaves.
     cpSync(d.root, join(keep, 'data'), {
       recursive: true,
       // The ways into a daemon that runs are made anew by the next one.
       filter: (from) => !lstatSync(from).isSocket(),
     });
-    const { 'daemon.identity': _, 'backup.key': __, ...secrets } = Object.fromEntries(d.mac.secrets);
+    const ofSeed = ['daemon.identity', 'backup.key'];
+    const secrets = Object.fromEntries([...d.mac.secrets].filter(([name]) => !ofSeed.includes(name)));
     const beside: Beside = {
       ...{ v: 1, seed, at: d.host.clock.now(), found },
       mac: { memory: d.mac.memory.kept(), vault: installation, secrets },

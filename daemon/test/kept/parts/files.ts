@@ -58,7 +58,7 @@ export const files: Part = {
     return { blob: sha256Hex(ORDERS) };
   },
   async tries({ d }, { blob }) {
-    const answer = await d.phone.raw('GET', `/blobs/${String(blob)}`);
+    const answer = await d.phone.raw('GET', `/blobs/${blob as string}`);
     assert.ok(answer.bytes.equals(ORDERS), 'a file of the owner is another one');
     const [file] = d.rows("SELECT id FROM doc_files WHERE kind = 'xlsx'");
     assert.ok(d.host.port('indexer').has(String(file?.['id'])), 'nobody finds what is in it');

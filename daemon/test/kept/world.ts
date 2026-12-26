@@ -32,7 +32,7 @@ export async function world(t: TestContext, o: Options): Promise<World> {
   const sent: string[] = [];
   const over = Promise.withResolvers<void>();
   const does = async (args: JsonObject) => {
-    const text = String(args['text']);
+    const text = args['text'] as string;
     sent.push(text);
     if (text === CUT) await over.promise;
     return words('It is on the board.');
@@ -46,7 +46,7 @@ export async function world(t: TestContext, o: Options): Promise<World> {
         Promise.resolve(
           factsOf({
             target: { to: 'the board' },
-            payload: new TextEncoder().encode(String((args as JsonObject)['text'])),
+            payload: new TextEncoder().encode((args as { text: string }).text),
             subject: op === 'pin' ? { kind: 'site', origin: SITE } : null,
           }),
         ),
