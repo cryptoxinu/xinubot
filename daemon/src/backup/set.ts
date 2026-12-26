@@ -81,6 +81,9 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
   },
   // The files that came of them lie with their cards.
   file_jobs: { why: 'work on files that is over, kept for a short time' },
+  sign_ins: {
+    why: 'sign-ins under way and how the last ones went; the tab and the device are gone after a restore',
+  },
   pushes: { why: 'notices for devices that a restore cuts off' },
   vectors: { why: 'worked out again from the text (R-298)' },
 };

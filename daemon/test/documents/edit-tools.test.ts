@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { Change } from '../../src/documents/work.ts';
+import { Quoted } from '../../src/errors.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { below, refusedWith, said, words } from '../support/core-tools.ts';
@@ -302,6 +303,18 @@ test('formats: other code of the daemon gets the checked bytes of a new and of a
     formats.patch({ name: 'a.xlsx', bytes: PRICES }, price, signal),
     /not been checked by hand/,
   );
+  // Why it could not be done names what stands in the file, and nobody has said here whose words those are.
+  const cells = [{ ref: 'B2', value: { n: '5' } }];
+  const wrong: Change = {
+    op: 'cells',
+    changes: [{ op: 'set', sheet: 'Nope', cells }],
+    formulasAsText: false,
+  };
+  const failed = await formats
+    .patch({ name: 'a.xlsx', bytes: PRICES }, wrong, signal)
+    .catch((e: unknown) => e);
+  assert.ok(failed instanceof Quoted, String(failed));
+  assert.equal(failed.code, 'not_found');
 });
 
 test('pdf: a form is filled into a new file and read back', async (t) => {

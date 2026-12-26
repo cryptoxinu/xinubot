@@ -33,7 +33,7 @@ import { ArchiveNotices, MAIL_ARCHIVED } from './change/notice.ts';
 import { GmailChanger, GraphChanger } from './change/web.ts';
 import { MailClient } from './client.ts';
 import { MailCodes } from './codes.ts';
-import { mailDescriptors } from './descriptors.ts';
+import { mailDescriptors, readAddress } from './descriptors.ts';
 import { GMAIL, Gmail } from './gmail.ts';
 import { GRAPH, Graph } from './graph.ts';
 import { Imap } from './imap/index.ts';
@@ -143,7 +143,19 @@ export function mailModule(o: {
       registerLinks(MAIL_TOOL, linksIn, { opens: false, answersOf: answersIn });
       registerAccountTool('mail', MAIL_TOOL);
 
-      registerMailSwitches();
+      const reading = new Set<string>();
+      registerMailSwitches({
+        drafts: () => h.optional('drafts'),
+        read(a) {
+          if (reading.has(a.id)) return;
+          reading.add(a.id);
+          // After the transaction in which it was missed.
+          void Promise.resolve()
+            .then(() => readAddress({ clock, store, mail: connector }, a))
+            .catch((e: unknown) => h.log.error('mail.read_address', e, { account: a.id }))
+            .finally(() => reading.delete(a.id));
+        },
+      });
       // What starts work: a new mail, once the owner has switched that on, and what waits in the morning.
       const news = new MailSource({ clock, store, mail: connector });
       registerTriggerSource('message:mail', news);

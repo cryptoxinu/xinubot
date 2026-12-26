@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Holds } from '../../connections/files/steps.ts';
 import { format, parse } from '../decimal.ts';
 import { instantOf } from '../dates.ts';
@@ -13,9 +14,10 @@ const LONGEST = 50_000;
 // eslint-disable-next-line no-control-regex -- signs that no cell shows
 const NO_TEXT = /[\0-\x08\x0b\x0c\x0e-\x1f]/;
 
-export function numberOf(digits: string): Holds {
-  const known = parse(digits);
-  return `n:${known === null ? digits : format(known)}`;
+/** A number as both services keep it, so that what was read, what is sent and what is read again are one text. */
+export function numberOf(n: number): Holds {
+  const known = parse(String(n));
+  return `n:${known === null ? String(n) : format(known)}`;
 }
 export const dayOf = (moment: { date: string } | { datetime: string }): number =>
   Number((instantOf(moment) / DAY_MS + FIRST_DAY).toPrecision(15));
@@ -29,8 +31,12 @@ export function holdsOf(value: CellValue, ref: string): Holds {
       throw wrong(`the new text of ${ref} is longer than a cell can hold or has signs that no cell can hold`);
     return `s:${value}`;
   }
-  if ('n' in value) return numberOf(digitsOf(value.n, ref));
+  if ('n' in value) return numberOf(Number(digitsOf(value.n, ref)));
   const day = dayOf(value);
   if (Number.isNaN(day)) throw wrong(`${ref}: there is no such day or time`);
-  return numberOf(String(day));
+  return numberOf(day);
 }
+
+/** A sheet of a workbook has a name and no number, so its name gives one. It is the same as long as the name is. */
+export const idOf = (name: string): number =>
+  parseInt(createHash('sha256').update(name.toLowerCase()).digest('hex').slice(0, 12), 16);

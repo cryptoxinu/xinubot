@@ -9,7 +9,7 @@ import type { Case } from './case.ts';
 import { sinkOf } from './disclosure.ts';
 import { isHeldToAsk } from './access.ts';
 import { freeRule, sharedRule } from './free-list.ts';
-import { type AccessAnswer, isNewSinceSigned, leavesOwner, startsByItself } from './kinds.ts';
+import { type AccessAnswer, isNewSinceSigned, leavesOwner, movesRows, startsByItself } from './kinds.ts';
 import { hardBlock } from './hard-blocks.ts';
 import { findMandate, inForce } from './mandates/rows.ts';
 import { neededFacts, unattendedGate } from './registries.ts';
@@ -197,6 +197,7 @@ export function startOf(
   if (!external) return { answer: 'allow', rules: [fired(5, `mode.${run.mode}`)] };
   if (startsByItself(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.starts')] };
   if (leavesOwner(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.sends')] };
+  if (movesRows(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.rows')] };
   if (run.mandate !== undefined) return ofMandate(c, run.mandate);
   const free = freeRule(c);
   if (free !== null) return { answer: 'allow', rules: [fired(5, free)] };

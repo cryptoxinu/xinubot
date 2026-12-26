@@ -150,6 +150,7 @@ function build(h: Host, { dir, free = freeAt, version, starterOf = shippedStarte
   h.provide('spaceContext', new SpaceContexts(store, roster));
   h.provide('proposals', queue);
   h.provide('importers', imports);
+  h.provide('outsideEdits', { look });
   h.provide(
     'botUpdates',
     new BotUpdates({

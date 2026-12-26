@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { parse } from 'yaml';
@@ -59,6 +68,14 @@ test('what the job with the packages made comes in as the project and nothing el
   const tool = 'apps/ios/Tools/take-project.sh';
   const settings = 'apps/ios/Config/Identity.xcconfig';
   const project = 'apps/ios/XinuPhone.xcodeproj/project.pbxproj';
+  // How the tar of a Mac lists a hard link. The one of Linux says it in the first letter.
+  const asOnMac = scratchDir(t);
+  writeFileSync(
+    join(asOnMac, 'tar'),
+    '#!/bin/sh\nPATH=${PATH#*:}\ncase "$1" in -tvf) tar "$@" | sed "s/^h/-/" ;; *) exec tar "$@" ;; esac\n',
+    { mode: 0o755 },
+  );
+  const env = cleanEnv({ PATH: `${asOnMac}${delimiter}${process.env['PATH'] ?? ''}` });
   const takes = (makes: (dir: string, write: (path: string, text: string) => void) => string[]) => {
     const { dir, git, write, commit } = scratchRepo(t);
     write(tool, readFileSync(join(ROOT, tool), 'utf8'));
@@ -75,7 +92,7 @@ test('what the job with the packages made comes in as the project and nothing el
     const tar = join(scratchDir(t), 'project.tar');
     const packed = spawnSync('tar', ['-cPf', tar, ...makes(made, put)], { cwd: made, encoding: 'utf8' });
     assert.equal(packed.status, 0, packed.stderr);
-    const done = spawnSync(join(dir, tool), [tar], { encoding: 'utf8', env: cleanEnv() });
+    const done = spawnSync(join(dir, tool), [tar], { encoding: 'utf8', env });
     return { ...done, dir, changed: git('status', '--short') };
   };
   const both = ['apps/ios/XinuPhone.xcodeproj', 'apps/ios/Config'];
@@ -111,6 +128,32 @@ test('what the job with the packages made comes in as the project and nothing el
         return both;
       },
     ],
+    [
+      /^error: the project holds a link$/m,
+      (dir) => {
+        linkSync(join(dir, project), join(dir, 'apps/ios/Config/again'));
+        return both;
+      },
+    ],
+    [
+      /^error: the project holds a program$/m,
+      (dir) => {
+        chmodSync(join(dir, project), 0o755);
+        return both;
+      },
+    ],
+    ...[
+      '{ isa = PBXShellScriptBuildPhase; shellScript = "true"; };',
+      '{ isa = PBXBuildRule; script = "true"; };',
+      'SWIFT_EXEC = "$(SRCROOT)/Config/swiftc";',
+      '"CC" = clang;',
+    ].map((line): (typeof refused)[number] => [
+      /project\.pbxproj:1:.*\nerror: the project starts a program that main does not have$/m,
+      (_, put) => {
+        put(project, line);
+        return both;
+      },
+    ]),
     [
       /^error: the project changes a file of the commit$/m,
       (_, put) => {

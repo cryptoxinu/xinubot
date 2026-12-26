@@ -61,6 +61,8 @@ export interface TriggerSource<T extends Trigger = Trigger> {
    * the source finds nothing while that is so.
    */
   mustBeAllowed?(r: Reader, w: Watch<T>): void;
+  /** The same for the row of an automation that is there already: the line that it has while that is so. */
+  waits?(r: Reader, w: Watch<T>): string | null;
   /**
    * Where a watch begins, in the transaction that switches it on. Without it the first look is given null. What was there
    * before that starts nothing.

@@ -20,6 +20,10 @@ const MOST_STOPS = 3;
 const CHECK_MS = [5000, 30_000] as const;
 const CALM_MS = 60_000;
 const UPDATE_MS = 15 * 60_000;
+/** So long does whoever needs a Chrome wait, with the check of a new version and the end of one that was there before. */
+export const MOST_WAIT_MS = 4 * 60_000;
+/** So long does whoever closes it wait for one that is only starting. */
+const END_MS = 30_000;
 
 export interface RunningParts {
   clock: Clock;
@@ -55,7 +59,10 @@ interface Off {
 export class Running {
   readonly #p: RunningParts;
   #now: { key: string; chrome: Chrome } | null = null;
-  /** One that is starting. `stop` ends it: whoever closes the browser means that one too. */
+  /**
+   * One that is starting. `stop` ends it: whoever closes the browser means that one too. It stands here until nothing of
+   * it is at work any more, also when nobody waits for it: until then no other Chrome starts, and no profile is cleared.
+   */
   #starting: { key: string; work: Promise<Chrome>; stop: AbortController } | null = null;
   #off: Off | null = null;
   #rest: { cancel(): void } | null = null;
@@ -104,25 +111,35 @@ export class Running {
     return this.why;
   }
 
-  /** The Chrome of this profile, started if need be. Another one that is open is closed before. */
+  /**
+   * The Chrome of this profile, started if need be. Another one that is open is closed before. After its time it fails for
+   * whoever asked, and what it had started is told to end.
+   */
   async need(key: string): Promise<Chrome> {
     this.#rest?.cancel();
+    const { clock } = this.#p;
+    const end = clock.elapsed() + MOST_WAIT_MS;
+    const late = (): XinuError => new XinuError('tool_failed', 'the browser did not start in time');
+    const inTime = <T>(work: Promise<T>, why = late): Promise<T> =>
+      withDeadline(clock, Math.max(0, end - clock.elapsed()), work, why);
     for (;;) {
       if (this.#now?.key === key) return this.#now.chrome;
       const other = this.#starting;
       if (other === null) break;
-      if (other.key === key && !other.stop.signal.aborted) return other.work;
-      await other.work.catch(() => undefined);
+      if (other.key === key && !other.stop.signal.aborted) return inTime(other.work);
+      await inTime(settled(other.work));
     }
     const stop = new AbortController();
-    const mine = { key, work: this.#open(key, stop.signal), stop };
-    this.#starting = mine;
-    try {
-      return await mine.work;
-    } finally {
-      if (this.#starting === mine) this.#starting = null;
+    const work = this.#open(key, stop.signal).finally(() => {
+      this.#starting = null;
       this.used();
-    }
+    });
+    this.#starting = { key, work, stop };
+    return inTime(work, () => {
+      const why = late();
+      stop.abort(why);
+      return why;
+    });
   }
 
   async #open(key: string, signal: AbortSignal): Promise<Chrome> {
@@ -306,7 +323,9 @@ export class Running {
       new XinuError('tool_failed', this.#isStopped ? 'the browser is off' : 'the browser was closed'),
     );
     await this.#closeOpen(o);
-    await under?.work.catch(() => undefined);
+    if (under === null) return;
+    const still = (): XinuError => new XinuError('conflict', 'the browser that was starting does not end');
+    await withDeadline(this.#p.clock, END_MS, settled(under.work), still);
   }
   async #closeOpen(o: { atOnce?: true } = {}): Promise<void> {
     const { chrome } = this;
@@ -334,6 +353,12 @@ export class Running {
 }
 
 class Late extends Error {}
+/** When it is over, however it ended. */
+const settled = (work: Promise<unknown>): Promise<void> =>
+  work.then(
+    () => undefined,
+    () => undefined,
+  );
 export const NO_CHROME = 'Google Chrome is not on this Mac. Install it, and the browser works.';
 
 /** In the owner's own folder of apps, or in that of the Mac. */

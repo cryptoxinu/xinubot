@@ -366,6 +366,7 @@ export class Executor implements ToolExecutor {
       };
       const intentId = p.intentId ?? this.#intent(run.id);
       if (intentId !== undefined) p = { ...p, intentId };
+      at.judged = p;
     } catch (e) {
       if (e instanceof CannotDo) return cannot(tool, e.row);
       return this.#unprepared(at, e, 'tools.facts');
@@ -407,6 +408,8 @@ export class Executor implements ToolExecutor {
     if (decision.answer === 'allow' && ready.effect !== 'external_effect') return this.#attempt(at, ready);
     if (decision.answer === 'ask' && this.#view.flush === true)
       return refused('policy_blocked', 'nothing can be asked now');
+    // What came of a read says its result; an effect has a row that does.
+    if (ready.effect !== 'read') delete at.judged;
     this.#steps.pend(at);
     let action: Action;
     try {
@@ -667,6 +670,11 @@ export class Executor implements ToolExecutor {
       return this.#settle(at, null, found);
     }
     const ready = { ...found, effect: this.#effectOf(at, found.op) };
+    if (ready.effect === 'read') {
+      const { runId, stepId, tool, operation, target, machine, account = null } = action;
+      const given = { runId, stepId, tool, operation, target, machine, account };
+      at.judged = { ...action.facts, ...given, effect: 'read', payload: new Uint8Array() };
+    }
     return this.#settle(at, ready.op, await this.#dispatch(at, ready, action.id));
   }
 

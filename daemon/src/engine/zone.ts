@@ -28,6 +28,10 @@ export function localWhen(at: number, zone: string): string {
   return `${t.toPlainDate().toString()} ${two(t.hour)}:${two(t.minute)} ${zone}`;
 }
 
+/** The hour and the minute that a clock in that zone shows, e.g. `14:05`. */
+export const clockTime = (at: number, zone: string): string =>
+  local(at, zone).toPlainTime().toString({ smallestUnit: 'minute' });
+
 export interface Period {
   /** `2027-01-15` or `2027-01`. */
   name: string;

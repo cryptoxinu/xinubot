@@ -5,6 +5,7 @@ import { XinuError } from '../../errors.ts';
 import { readMeta, writeMeta } from '../../gateway/meta.ts';
 import { holdsUnseen } from '../../policy/odd-characters.ts';
 import type { Tx } from '../../store/index.ts';
+import { SENT_AS } from '../../vault/file-text.ts';
 import { refusedHost } from '../../web/egress/addresses.ts';
 import { shownText } from '../model.ts';
 import { type Description, type Doing, MOST_BODY, checkDescription } from './check.ts';
@@ -74,6 +75,7 @@ export function ownDescription(given: unknown): Description {
     ...(shownText(d.key.removeBy) === d.key.removeBy
       ? []
       : ['key.removeBy is no plain text of 64 characters at most']),
+    ...(SENT_AS.test(d.key.value) ? [] : ['key.value is not {key} alone, or one word and a space before it']),
     // The button beside the form would open it. The owner finds the page of the maker himself.
     ...(d.key.page === undefined ? [] : ['key.page is taken from no bot: tell the owner where the key is']),
     ...(isPublicName(hostname) ? [] : ['origin is no name of a public host']),
@@ -92,6 +94,8 @@ const requestLine = (what: string, { set, wakes }: Pick<Doing, 'set' | 'wakes'>)
   return `- ${what}: ${method} ${path}${sent}${also}\n`;
 };
 
+export const CONNECTORS = 'house/connectors';
+export const connectorFile = (slug: string): string => `${CONNECTORS}/${slug}.json`;
 /** The file of `home/`, which stands in the text that is signed too. */
 export const fileOf = (d: Description): string => `${JSON.stringify(d, null, 2)}\n`;
 
@@ -134,6 +138,8 @@ export interface Kept {
   called: string;
   origin: string;
   removeBy: string;
+  /** When a first sign-in with it was given up: from then on it waits for another one. Null: nobody has given one up. */
+  leftAt: number | null;
 }
 type KeptRow = { [K in keyof Kept]: Kept[K] };
 export const keptAs = (r: Reader, slug: string): Kept | null =>
@@ -184,18 +190,23 @@ export function keepOwn(t: Tx, d: Description, o: { action: string; now: number 
   requireRoom(t, d);
   const row: Json = {
     ...{ text: textOfOwn(d), action: o.action, at: o.now },
-    ...{ called: calledOf(d), origin: d.origin, removeBy: d.key.removeBy },
+    ...{ called: calledOf(d), origin: d.origin, removeBy: d.key.removeBy, leftAt: null },
   };
   writeMeta(t, `house_connector:${d.slug}`, row, o.now);
 }
+/** Somebody has begun to sign in with it and has given that up, so its time begins anew. */
+export function noteLeft(t: Tx, slug: string, now: number): void {
+  const row = keptAs(t, slug);
+  if (row !== null) writeMeta(t, `house_connector:${slug}`, { ...row, leftAt: now }, now);
+}
 export const dropOwn = (t: Tx, slug: string): void =>
   void t.prepare('DELETE FROM meta WHERE key = ?').run([`house_connector:${slug}`]);
-/** Of those that were signed before `at`. */
+/** Of those that were signed before `at`, and that nobody has given up a sign-in with since. */
 export const slugs = (r: Reader, at: number): string[] =>
   r
     .prepare(
       `SELECT substr(key, length('house_connector:') + 1) AS slug FROM meta
-       WHERE key GLOB 'house_connector:*' AND value ->> '$.at' < ? ORDER BY key`,
+       WHERE key GLOB 'house_connector:*' AND COALESCE(value ->> '$.leftAt', value ->> '$.at') < ? ORDER BY key`,
     )
     .all([at])
     .map((m) => String(m['slug']));

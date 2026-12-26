@@ -14,6 +14,7 @@ import type { Parts } from './parts.ts';
 import { REFUSED, judge } from './right.ts';
 import { type Stored, automationsWhere, occurrencesWhere } from './rows.ts';
 import { hooksOf } from './triggers/hooks.ts';
+import { waitsIn } from './triggers/kinds.ts';
 import type { Versions } from './versions.ts';
 import { whenWords } from './words.ts';
 
@@ -39,6 +40,7 @@ export function viewOf(p: Parts, r: Reader, versions: Versions, s: Stored): Auto
   const owner = ownerZone(r);
   const cost = costOf(versions, shown, s.bot);
   const isOn = a !== null && s.enabled && s.holds.length === 0;
+  const waits = isOn ? waitsIn(r, s, a) : null;
   const limit = isOn && cost.form !== 'code' ? waitsFor(r, s, p.clock.now()) : null;
   // One that came with a new bot was never approved, and is off until the owner signs the same sheet.
   const again = a !== null ? mayNot(p, r, versions, s) : {};
@@ -52,6 +54,7 @@ export function viewOf(p: Parts, r: Reader, versions: Versions, s: Stored): Auto
     ...{ when: whenOf(r, shown, owner), next: isOn ? nextOf(p, s, a, owner) : [] },
     ...(s.authority === null ? {} : { why: s.authority.by }),
     ...(limit === null ? {} : { waitsFor: LIMITS[limit] }),
+    ...(waits === null ? {} : { waits }),
     ...(s.threadId === null ? {} : { threadId: s.threadId }),
     ...lastOf(r, s),
     ...(waiting === null ? {} : { waiting: waiting.sheet }),

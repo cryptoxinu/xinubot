@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { closeSync, createReadStream, openSync, readdirSync, rmSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
@@ -26,6 +27,7 @@ import {
   type NewFile,
   type Proof,
   type Taking,
+  type Waits,
   type WhoCanOpen,
   asked,
   isFileId,
@@ -107,8 +109,15 @@ export class Drives implements CloudFiles {
   /** The beginning of the names that this process gives. */
   readonly #mine = `${OURS}${randomUUID().slice(0, 8)}-`;
 
+  /** Who hears of the waits in the work that is under way. One edit asks in twenty places, so none of them hands it on. */
+  readonly #tells = new AsyncLocalStorage<(w: Waits | null) => void>();
+
   constructor(p: DrivesParts, drives: readonly Drive[]) {
     [this.#p, this.#drives] = [p, drives];
+  }
+
+  telling<T>(tells: (w: Waits | null) => void, work: () => Promise<T>): Promise<T> {
+    return this.#tells.run(tells, work);
   }
 
   /** What a kill in the middle of a download has left goes. What is under way now stays. */
@@ -143,6 +152,11 @@ export class Drives implements CloudFiles {
         throw e;
       }
     });
+  }
+
+  /** Without a folder that this account may know, the new file lies at the top of its own drive, where nobody else is. */
+  async accessBeside(a: CloudAccount, { folder }: CloudFile, signal?: AbortSignal): Promise<WhoCanOpen> {
+    return folder === undefined ? 'only_owner' : this.access(a, folder, signal);
   }
 
   download(
@@ -264,12 +278,11 @@ export class Drives implements CloudFiles {
   change(
     a: CloudAccount,
     file: CloudFile,
-    o: { steps: readonly Step[]; book?: InBook; mayGo: () => void; runId?: string; signal?: AbortSignal },
+    o: { steps: readonly Step[]; book: InBook; mayGo: () => void; runId?: string; signal?: AbortSignal },
   ): Promise<void> {
     const { steps, book } = o;
-    const way = { steps, ...(book === undefined ? {} : { book }) };
     return this.#work(a, { ...forRun(o), fileId: file.fileId }, (drive, line) =>
-      drive.change(line, file, { ...way, mayGo: this.#may(a, line, o.mayGo) }),
+      drive.change(line, file, { steps, book, mayGo: this.#may(a, line, o.mayGo) }),
     );
   }
 
@@ -396,10 +409,13 @@ export class Drives implements CloudFiles {
 
   #line(drive: Drive, id: string, credentials: Credentials, signal: AbortSignal, runId?: string): Line {
     const { http, clock, connections } = this.#p;
+    const tells = this.#tells.getStore();
+    const hears = (until: number | null): void =>
+      tells?.(until === null ? null : { service: drive.by, until });
     return new Line({
       ...{ http, clock, credentials, signal, meaning: (body) => drive.meaning(body) },
       asker: { credentialId: `files:${id}`, ...(runId === undefined ? {} : { runId }) },
-      turn: () => connections().turn(id, signal),
+      turn: () => connections().turn(id, signal, tells === undefined ? undefined : hears),
       quiet: (ms) => connections().quiet(id, ms),
     });
   }

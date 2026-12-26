@@ -16,10 +16,12 @@ export const CONTENT: ReadonlySet<string> = new Set([
   ...['placeholder', 'prefix', 'preview', 'problem', 'prompt', 'reason', 'recipients', 'reference'],
   ...['result', 'right', 'room', 'round', 'rows', 'rowTitle', 'rule', 'say', 'score', 'sender'],
   ...['address', 'request', 'service', 'sharedBy', 'show'],
-  ...['start', 'startPlace', 'step', 'strong', 'accountName', 'known', 'notSent'],
+  ...['start', 'startPlace', 'step', 'strong', 'accountName', 'known', 'notSent', 'mayHaveGone'],
   ...['device', 'every', 'forms', 'handles', 'pathPrefix', 'purpose', 'reads', 'warnings', 'writes'],
   ...['subject', 'summary', 'tag', 'taintSource', 'text', 'title', 'to'],
   ...['expected', 'given', 'pasted', 'wrote'],
+  // Behind a result: where a task stands, with the name that it has from the owner's words.
+  'stands',
   ...['total', 'trip', 'unit', 'until', 'url', 'value', 'voiceReason', 'was', 'why', 'words', 'x', 'y'],
 ]);
 /** Everything below them is content, by whatever name. With a point: under this parent alone. */

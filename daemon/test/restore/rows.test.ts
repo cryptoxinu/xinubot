@@ -33,6 +33,8 @@ test('restore.nothing_sent: whatever was under way has ended, is held or is aske
     before: (d) => {
       seeded = String(d.rows('SELECT id FROM threads')[0]?.['id']);
       seedWork(d.store, seeded);
+      const about = JSON.stringify({ recipients: [], flags: [], accepted: 0 });
+      d.store.tx((tx) => tx.prepare('UPDATE drafts SET context = ?').run([about]));
       insert(d.store, 'push_tokens', [
         {
           ...{ device_id: d.phone.id, kind: 'alert', token: 'a-token', environment: 'sandbox', topic: 'x' },
@@ -76,12 +78,11 @@ test('restore.nothing_sent: whatever was under way has ended, is held or is aske
       'standing suspended',
       'task revoked',
     ]);
-    assert.deepEqual(rows(d, 'SELECT state FROM drafts ORDER BY id'), [
-      'expired',
-      'expired',
-      'handed_off',
-      'sent',
-    ]);
+    // Whatever waited may have gone after the backup, and its card is to say so.
+    assert.deepEqual(
+      rows(d, "SELECT state, json_extract(context, '$.mayHaveGone') FROM drafts ORDER BY id"),
+      ['expired 1', 'expired 1', 'handed_off null', 'sent null'],
+    );
     assert.deepEqual(rows(d, 'SELECT account_id, position FROM cursors'), ['aut:primary/morning {"last":7}']);
     for (const table of ['breakers', 'cache', 'leases', 'push_tokens'])
       assert.deepEqual(rows(d, `SELECT * FROM ${table}`), [], table);

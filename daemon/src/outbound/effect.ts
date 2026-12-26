@@ -66,6 +66,7 @@ export function sendEffect(o: {
       if (!sameJson(live, a.target))
         throw new XinuError('approval_mismatch', 'who gets this has changed since it was approved');
     },
+    still: (r, a) => senderOf(accountRow(r, a.account ?? '').kind)?.mayLeave?.(r, a),
     async run(a, key, signal, payload) {
       const sender = senderOf(kindOf(a));
       if (sender === null) throw new EffectNotApplied('nobody can send there');

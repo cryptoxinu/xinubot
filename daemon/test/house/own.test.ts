@@ -78,9 +78,14 @@ test('house.describe.own: what a bot may write is less than what is shipped, and
     [but({ script: 'x' }), /script is not known/],
     [keyBut({ page: 'https://docs.example.com/key' }), /key\.page is taken from no bot/],
     [keyBut({ value: 'abc' }), /key\.value does not hold \{key\} once/],
+    // What stands beside the place of the key could be a key.
+    ...['Tulip-4471 {key}', 'Bearer  {key}', 'Bearer {key} ', '{key}4471', `${'a'.repeat(21)} {key}`].map(
+      (value): [JsonObject, RegExp] => [keyBut({ value }), /key\.value is not \{key\} alone, or one word/],
+    ),
     [but({ things: 'x'.repeat(33 * 1024) }), /larger than 32 KB/],
   ];
   for (const [d, says] of wrong) assert.throws(() => ownDescription(d), { message: says });
+  assert.equal(ownDescription(keyBut({ value: 'Bearer {key}' })).key.value, 'Bearer {key}');
   // What it is for is said by code, whatever the file says of that.
   assert.deepEqual(ownDescription(but({ can: { reads: ['nothing'], asks: ['x'] } })).can, {
     ...{ reads: ['your things at Halden and how they are'], asks: [] },
@@ -201,7 +206,10 @@ test('house.describe.own: without the signature of the owner, or with a value th
   const secret = 'a-value-that-somebody-pasted';
   const describing = new Describing({
     store: () => store,
-    redactor: () => ({ redact: (text) => ({ text: text.replaceAll(secret, '[key]'), hits: [], edits: [] }) }),
+    redactor: () => ({
+      redact: (text) => ({ text: text.replaceAll(secret, '[key]'), hits: [], edits: [] }),
+      isKept: () => false,
+    }),
     copy: () => assert.fail('no copy of what is not kept'),
   });
   const facts = describing.facts({ description: HALDEN }, HOME);
@@ -218,6 +226,9 @@ test('house.describe.own: without the signature of the owner, or with a value th
   assert.throws(() => describing.facts({ description: but({ things }) }, HOME), {
     message: /holds no secret/,
   });
+  // What `home/` would refuse in the copy is not signed, so no copy is missing later.
+  const pin = power({ set: { method: 'PUT', path: '/v1/{thing}', body: { on: '{value}', pin: 4471 } } });
+  assert.throws(() => describing.facts({ description: pin }, HOME), { message: /holds no secret/ });
 });
 
 test('house.describe.own: its copy in home/ is no secret for the names in it, and a secret in it is one', () => {
@@ -231,6 +242,10 @@ test('house.describe.own: its copy in home/ is no secret for the names in it, an
     assert.deepEqual(found(keyBut({ label, removeBy: 'halden.example.com, Account 2, Keys' })), [], label);
   const secret = ['Tulip', '4471'].join('-');
   assert.deepEqual(found(keyBut({ removeBy: `The password is ${secret}` })), [secret]);
+  // The place of the key is no place for one: whatever else stands there is taken for it.
+  assert.deepEqual(found(keyBut({ value: 'Bearer {key}' })), []);
+  for (const value of [secret, 'deadbeefcafe', `${secret} {key}`, `Bearer ${secret}`])
+    assert.deepEqual(found(keyBut({ value })), [value]);
   const sends = (body: JsonObject): JsonObject =>
     power({ set: { method: 'PUT', path: '/v1/{thing}', body } });
   assert.deepEqual(found(sends({ on: '{value}', password: secret })), [secret]);

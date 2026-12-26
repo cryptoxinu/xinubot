@@ -33,10 +33,13 @@ export function retarget(now: JsonObject, wanted: Json | undefined, subject: str
   for (const key of keys)
     if (!free.has(key) && !isDeepStrictEqual(now[key], (target as unknown as JsonObject)[key]))
       return refuse(`${key} of a draft stays as it is`);
-  const files = now['attachments'] as Json[];
-  const left = (target as SendTarget).attachments;
-  if (left.some((a) => !files.some((f) => isDeepStrictEqual(f, a))))
-    return refuse('a file is added by asking for it');
+  // Each file of the draft once at the most: the same one twice would be one more.
+  const files = [...(now['attachments'] as Json[])];
+  for (const a of (target as SendTarget).attachments) {
+    const at = files.findIndex((f) => isDeepStrictEqual(f, a));
+    if (at < 0) return refuse('a file is added by asking for it');
+    files.splice(at, 1);
+  }
   if (peopleIn(target)?.length === 0) return refuse('somebody has to get it');
   return target;
 }

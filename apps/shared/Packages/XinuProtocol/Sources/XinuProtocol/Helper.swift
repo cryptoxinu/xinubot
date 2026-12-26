@@ -114,9 +114,10 @@ public struct HealthResult: Codable, Sendable, Equatable {
   public var loadPerCore: JSONValue
   public var freeDiskBytes: Int
   public var freeOutsideBytes: Int?
+  public var volume: Volume?
   public var memory: HostMemory?
 
-  public init(schemaVersion: Int, appVersion: String, macosBuild: String, bootTime: Millis, epoch: Int, namespaces: [HelperNamespace], posture: [PostureCheck], dates: [DateRow], loadPerCore: JSONValue, freeDiskBytes: Int, freeOutsideBytes: Int? = nil, memory: HostMemory? = nil) {
+  public init(schemaVersion: Int, appVersion: String, macosBuild: String, bootTime: Millis, epoch: Int, namespaces: [HelperNamespace], posture: [PostureCheck], dates: [DateRow], loadPerCore: JSONValue, freeDiskBytes: Int, freeOutsideBytes: Int? = nil, volume: Volume? = nil, memory: HostMemory? = nil) {
     self.schemaVersion = schemaVersion
     self.appVersion = appVersion
     self.macosBuild = macosBuild
@@ -128,7 +129,38 @@ public struct HealthResult: Codable, Sendable, Equatable {
     self.loadPerCore = loadPerCore
     self.freeDiskBytes = freeDiskBytes
     self.freeOutsideBytes = freeOutsideBytes
+    self.volume = volume
     self.memory = memory
+  }
+
+  public enum Volume: OpenEnum {
+    case open
+    case locked
+    case missing
+    case wrong
+    case unknown(String)
+
+    public static let known: [Self] = [.open, .locked, .missing, .wrong]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "open": self = .open
+      case "locked": self = .locked
+      case "missing": self = .missing
+      case "wrong": self = .wrong
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .open: "open"
+      case .locked: "locked"
+      case .missing: "missing"
+      case .wrong: "wrong"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 

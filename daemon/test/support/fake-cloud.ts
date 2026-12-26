@@ -28,6 +28,8 @@ export interface Stored {
   /** The id of its folder, where that is not the top of the drive. */
   folder?: string;
   trashed?: boolean;
+  /** A document of Google that everybody can read who has the address of its page on the web. */
+  isPublished?: boolean;
   /** Said in the place of the length of the body. */
   size?: number;
 }
@@ -112,6 +114,7 @@ export const googleNo = (reason: string, status = 403): Answer =>
 /** The folder at the top of a drive. */
 const TOP = 'the-top-of-the-drive';
 const PDF = 'application/pdf';
+const FOLDER = 'application/vnd.google-apps.folder';
 /** Drive, version 3, as its reference describes it: it reads the query, and gives only the fields that were asked for. */
 export class FakeGoogleDrive extends FakeCloud {
   /** The largest page that Google prints of a document. */
@@ -188,10 +191,18 @@ export class FakeGoogleDrive extends FakeCloud {
   }
 
   async #one(path: string, q: URLSearchParams): Promise<Answer> {
-    const [id, what] = path.split('/');
-    const f = this.files.find((x) => x.id === id);
+    const [id = '', what] = path.split('/');
+    // A folder that no test speaks of is one of Sam alone.
+    const isFolder = id === TOP || this.files.some((x) => x.folder === id);
+    const f = this.files.find((x) => x.id === id) ?? (isFolder ? this.#folder(id) : undefined);
     if (f === undefined || (f.drive !== undefined && q.get('supportsAllDrives') !== 'true'))
       return googleNo('notFound', 404);
+    if (what === 'revisions') {
+      const isDoc = f.type.startsWith('application/vnd.google-apps.') && f.type !== FOLDER;
+      if (!isDoc || f.owner.email !== this.person.email) return googleNo('insufficientFilePermissions');
+      const first = { id: '1', published: false };
+      return json({ revisions: [first, { id: '2', published: f.isPublished ?? false }] });
+    }
     if (what === 'export') {
       const type = q.get('mimeType') ?? '';
       const isOffice = type.startsWith('application/vnd.openxmlformats-officedocument.');
@@ -205,6 +216,14 @@ export class FakeGoogleDrive extends FakeCloud {
     if (f.type.startsWith('application/vnd.google-apps.')) return googleNo('fileNotDownloadable');
     await this.beforeBytes(f);
     return this.files.includes(f) ? { type: f.type, body: f.body } : googleNo('notFound', 404);
+  }
+
+  #folder(id: string): Stored {
+    return {
+      ...{ id, name: 'a folder', type: FOLDER, body: Buffer.alloc(0), text: '', rev: 1, others: [] },
+      ...{ made: '2026-01-02T03:04:05Z', changed: '2026-01-02T03:04:05Z' },
+      owner: { name: 'Sam Example', email: this.person.email },
+    };
   }
 
   #facts(f: Stored, fields: string): JsonObject {
@@ -305,6 +324,10 @@ const OFFICE = 'application/vnd.openxmlformats-officedocument.';
 const ROOT = 'the-root';
 /** The folder that OneDrive keeps for this app alone. */
 export const OWN = 'the-folder-of-the-app';
+const OWNER = {
+  ...{ id: '1', roles: ['owner'] },
+  grantedToV2: { user: { id: 'u1', displayName: 'Sam Example' } },
+};
 const NO_ITEM = json({ error: { code: 'itemNotFound', message: 'Item not found' } }, 404);
 const TAKEN = json({ error: { code: 'nameAlreadyExists', message: 'The name is taken' } }, 409);
 
@@ -420,8 +443,11 @@ export class FakeOneDrive extends FakeCloud {
       const wanted = words.replaceAll("''", "'").toLowerCase().split(' ');
       return some(newest.filter((f) => wanted.every((w) => `${f.name} ${f.text}`.toLowerCase().includes(w))));
     }
-    const [, items, id, what] = path.split('/');
+    const [, items, id = '', what] = path.split('/');
     const f = this.files.find((x) => x.id === id);
+    // A folder that no test speaks of is one of Sam alone.
+    if (f === undefined && what === 'permissions' && (id === ROOT || this.files.some((x) => x.folder === id)))
+      return json({ value: [OWNER] });
     if (items !== 'items' || f === undefined) return no;
     if (what === undefined) return json(this.#facts(f, q));
     const inside = /\/workbook\/(.+)$/.exec(path)?.[1];
@@ -452,7 +478,7 @@ export class FakeOneDrive extends FakeCloud {
 
   #permissions(f: Stored): JsonObject[] {
     return [
-      { id: '1', roles: ['owner'], grantedToV2: { user: { id: 'u1', displayName: f.owner.name } } },
+      OWNER,
       ...f.others.map(({ role, kind }, i): JsonObject => {
         const roles = [role === 'reader' ? 'read' : 'write'];
         if (kind === 'link') return { id: `l${i}`, roles, link: { scope: 'anonymous', type: 'view' } };

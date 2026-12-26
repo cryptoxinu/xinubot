@@ -218,7 +218,7 @@
       "lane": "L48b"
     },
     {
-      "rowId": "docs.edit",
+      "rowId": "docs.edit_online",
       "kind": "operation",
       "tool": "doc",
       "operation": "edit",
@@ -522,6 +522,15 @@
       "reach": "own",
       "effect": "internal_write",
       "lane": "L89a"
+    },
+    {
+      "rowId": "skills.close",
+      "kind": "operation",
+      "tool": "skill",
+      "operation": "close",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L89b"
     },
     {
       "rowId": "skills.list",

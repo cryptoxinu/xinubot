@@ -1,7 +1,12 @@
 import { pause } from '../../clock.ts';
+import type { CloudFiles } from '../../connections/files/types.ts';
+import { clockTime, ownerZone } from '../../engine/zone.ts';
 import type { Clock } from '../../ports.ts';
+import type { Store } from '../../store/index.ts';
+import type { ToolContext } from '../../tools/types.ts';
 
 const SECOND = 1_000;
+const MINUTE = 60 * SECOND;
 /**
  * When it is looked again after an answer was lost, counted from the sending. Google ends a request of its own that takes
  * more than three minutes, so what is not there by then does not come any more.
@@ -53,5 +58,34 @@ export async function untilWritten<T>(
     const next = LOOKS.find((at) => at > clock.now() - from && at <= WRITTEN_BY);
     if ((now !== null && isAll(now)) || next === undefined || signal.aborted) return now;
     await pause(clock, next - (clock.now() - from), signal);
+  }
+}
+
+/**
+ * Work at a service for a call. While a request of it waits for its turn, the owner reads on the phone that it does and
+ * until when (rule 34), as an edit asks some sixteen times and an account may ask sixty times a minute.
+ */
+export async function tellingWaits<T>(
+  cloud: CloudFiles | null,
+  ctx: Pick<ToolContext, 'progress' | 'signal'>,
+  store: () => Store,
+  work: () => Promise<T>,
+): Promise<T> {
+  if (cloud === null) return work();
+  // What the work leaves behind, such as the proof of an account, is no longer of this call.
+  let isOver = false;
+  try {
+    return await cloud.telling((wait) => {
+      if (isOver || ctx.signal.aborted) return;
+      if (wait === null) return ctx.progress('It goes on with the file');
+      const { service, until } = wait;
+      // Never a time that is over before the wait is.
+      const by = clockTime(Math.ceil(until / MINUTE) * MINUTE, store().readTx(ownerZone));
+      ctx.progress(
+        `${service} takes no more requests of this account for now. It waits until ${by} and goes on by itself`,
+      );
+    }, work);
+  } finally {
+    isOver = true;
   }
 }

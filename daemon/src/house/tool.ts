@@ -23,7 +23,7 @@ import { calledOf } from './describe/own.ts';
 import { ABILITIES, type Ability, type Value, isAct, isOfNow } from './model.ts';
 import { asWords, wordsOf } from './grammar.ts';
 import { MAX_ALIAS, Names } from './names.ts';
-import { readGroups, readPart, readParts, readRoomRows, readRooms } from './rows.ts';
+import { OWNER, readGroups, readPart, readParts, readRoomRows } from './rows.ts';
 import { type HouseTalk, MOST_AT_ONCE } from './talk.ts';
 import { refusal, saying, showsOnly, wouldDo } from './words.ts';
 
@@ -261,8 +261,9 @@ export function houseTool(p: HouseToolParts): Tool {
   function write(op: string, args: unknown, ctx: ToolContext): ToolResult {
     return p.store().tx((t) => {
       const own = ` ${asWords(ownWords(t, ctx.runId))} `;
+      const hasSaid = (name: string): boolean => asWords(name) !== '' && own.includes(` ${asWords(name)} `);
       const his = (name: string): string => {
-        if (asWords(name) === '' || !own.includes(` ${asWords(name)} `))
+        if (!hasSaid(name))
           throw new XinuError('policy_blocked', 'the owner has not said this name in this chat');
         return name.trim();
       };
@@ -276,8 +277,11 @@ export function houseTool(p: HouseToolParts): Tool {
         }
         if (op === 'room') {
           const { part, room } = args as { part: string; room: string };
-          const there = readRooms(t).find((x) => x.id === room || asWords(x.name) === asWords(room));
-          return edits.patchPart(t, part, there === undefined ? { newRoom: his(room) } : { room: there.id });
+          const there = readRoomRows(t).find((x) => x.id === room || asWords(x.name) === asWords(room));
+          if (there === undefined) return edits.patchPart(t, part, { newRoom: his(room) });
+          // A room that is there becomes the owner's when they say its name, like one that they make.
+          const isNamed = there.by !== OWNER && hasSaid(there.name);
+          return edits.patchPart(t, part, isNamed ? { newRoom: there.name } : { room: there.id });
         }
         if (op === 'runs') {
           const { part, runs } = args as { part: string; runs: string };

@@ -73,6 +73,8 @@ export class FixtureChannel {
   }
   /** Who is in a chat by now, as a real channel says it in the target. */
   members = 'm';
+  /** From whom a mail goes by now. Null: as the draft says. */
+  from: string | null = null;
 
   excerpt(ref: ThreadRef, maxTokens: number): Promise<Excerpt> {
     return this.#asks('excerpt').then(() => {
@@ -187,6 +189,8 @@ export class FixtureChannel {
       },
       liveTarget: async (target) => {
         await this.#asks('liveTarget');
+        if (target.channel === 'mail' && this.from !== null)
+          return { ...target, from: { address: this.from } };
         return target.channel === 'text' ? { ...target, membersDigest: this.members } : target;
       },
     };

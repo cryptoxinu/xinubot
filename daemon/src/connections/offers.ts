@@ -57,6 +57,11 @@ export function settleOffers(t: Tx, clock: Clock): void {
     else if (isOver(o, clock)) t.updateCard(o.id, { state: 'expired' });
 }
 
+/** The service is there no more, so there is nothing that an offer of it could open. */
+export function endOffersOf(t: Tx, service: string): void {
+  for (const o of openOffers(t)) if (o.service === service) t.updateCard(o.id, { state: 'superseded' });
+}
+
 /**
  * The one open offer of this service in this space. In the talk that has it nothing is made anew. Asked for in another
  * talk it moves there, where the owner is.

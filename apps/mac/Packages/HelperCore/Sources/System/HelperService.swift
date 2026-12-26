@@ -83,6 +83,7 @@ public final class HelperService: Sendable {
   /// The epoch that the daemon which runs now has named. Nil before that.
   private let namedEpoch = Mutex<Int?>(nil)
   public var secrets: Secrets { parts.secrets }
+  public var mac: any MacFacts { parts.mac }
   public let switches: Switches
   public let pairing: PairingDesk
   public let offers: OfferDesk
@@ -252,7 +253,7 @@ final class HelperSession: Sendable {
         epoch: parts.state.now.epoch ?? 0, namespaces: service.switches.rows(),
         posture: parts.posture(), dates: parts.dates(),
         loadPerCore: .number(parts.mac.loadPerCore()), freeDiskBytes: parts.mac.freeDiskBytes(),
-        freeOutsideBytes: parts.mac.freeOutsideBytes(),
+        freeOutsideBytes: parts.mac.freeOutsideBytes(), volume: parts.mac.volume(),
         memory: parts.mac.memory()))
   }
 

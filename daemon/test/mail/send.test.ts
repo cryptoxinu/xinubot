@@ -10,7 +10,7 @@ import { sam } from '../support/fake-auth/profiles.ts';
 import { arrived, asSent, lineIn } from '../support/fake-mail/arrived.ts';
 import { MailBox } from '../support/fake-mail/box.ts';
 import { type FakeImap, startImap } from '../support/fake-mail/imap.ts';
-import { type MailProvider, proofLines } from '../support/fake-mail/index.ts';
+import { HOSTS, type MailProvider, proofLines } from '../support/fake-mail/index.ts';
 import { type FakeSmtp, startSmtp } from '../support/fake-mail/smtp.ts';
 import { type MailTest, caughtUp, mailStart, mailsOf } from '../support/mail-start.ts';
 import { inTime } from '../support/mcp-start.ts';
@@ -331,6 +331,26 @@ both(
   },
 );
 
+both('mail.switch_during_send: switched off while the line is laid, nothing leaves', async (x, p, id) => {
+  await allow(x, p, id);
+  const { names } = x.web.net;
+  const found = names.get(HOSTS[p]);
+  const places = Array.isArray(found) ? found : assert.fail('nobody is there');
+  let isNext = false;
+  // The service says whose mailbox it is, and the very next line to it is that of the mail.
+  x.mails.before = () => Promise.resolve(void (isNext = true));
+  names.set(HOSTS[p], () => {
+    if (isNext) x.may(id, 'sends', false);
+    return places;
+  });
+  await assert.rejects(send(x, actionOf(x, target(id))), notSent);
+  assert.deepEqual([isNext, x.mails.writes(), x.mails.taken], [true, [], []]);
+  names.set(HOSTS[p], places);
+  x.may(id, 'sends');
+  await send(x, actionOf(x, target(id), 'act_01JZ0000000000000000000002'));
+  assert.equal(x.mails.taken.length, 1);
+});
+
 both('mail.pause_during_send: a paused account sends nothing and is asked nothing', async (x, p, id) => {
   await allow(x, p, id);
   const a = actionOf(x, target(id));
@@ -466,6 +486,28 @@ test('imap.send: whoever signs in between a send and its copy gets no mail of th
   x.tx((tx) => tx.prepare('UPDATE accounts SET binding = binding + 1 WHERE id = ?').run([root]));
   await inTime(x, new Promise((resolve) => x.clock.setTimer(60_000, () => resolve(null))));
   assert.deepEqual([smtp.taken.length, appends(c)], [1, []]);
+});
+
+test('mail.switch_during_send: a server of mail that signs in and hears the readers while it is switched off gets no mail', async (t) => {
+  const { x, smtp, id } = await cloud(t);
+  for (const [n, when] of [/^EHLO/, /^AUTH/, /^MAIL/, /^RCPT/, /^DATA/].entries()) {
+    smtp.hears = (what) => {
+      if (when.test(what)) x.may(id, 'sends', false);
+    };
+    await assert.rejects(send(x, actionOf(x, target(id), `act_01JZ000000000000000000001${n}`)), notSent);
+    assert.deepEqual(smtp.taken, [], String(when));
+    smtp.hears = () => undefined;
+    x.may(id, 'sends');
+  }
+  // After its last line it is as ever: what the server said counts, and without an answer nobody knows.
+  smtp.hears = (what) => {
+    if (what === 'the mail') x.may(id, 'sends', false);
+  };
+  await send(x, actionOf(x, target(id), 'act_01JZ0000000000000000000020'));
+  x.may(id, 'sends');
+  smtp.instead.push({ when: /^the mail$/, say: null });
+  await assert.rejects(send(x, actionOf(x, target(id), 'act_01JZ0000000000000000000021')), nobodyKnows);
+  assert.equal(smtp.taken.length, 2);
 });
 
 test('imap.send: a service of which nobody knows where it takes mail in cannot send', async (t) => {

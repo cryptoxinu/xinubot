@@ -215,6 +215,18 @@ export function roomNamed(t: Tx, name: string, { by, newId, now }: Naming): Room
 }
 export const nameRoom = (t: Tx, id: string, name: string): void =>
   void t.prepare('UPDATE house_rooms SET name = ?, name_by = ? WHERE id = ?').run([name, OWNER, id]);
+/**
+ * A room that is older than `name_by` and was made in the same moment as a thing is that of the maker or the link which
+ * brought the thing: the owner makes one with a request of their own, for a thing that is there. Of any other nobody knows.
+ */
+export const knowOldRooms = (t: Tx): void =>
+  void t
+    .prepare(
+      `UPDATE house_rooms SET name_by = (SELECT COALESCE(d.account_id, d.link_id) FROM house_devices d
+         WHERE d.added_at = house_rooms.created_at LIMIT 1)
+       WHERE name_by IS NULL AND created_at IN (SELECT added_at FROM house_devices)`,
+    )
+    .run([]);
 /** An empty room goes with the account or the link that had named it. One that the owner named stays theirs. */
 const forgetRooms = (t: Tx, ref: string): string[] =>
   t

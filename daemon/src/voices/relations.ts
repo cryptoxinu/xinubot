@@ -1,7 +1,7 @@
 import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
-import { handleOf } from '../policy/case.ts';
+import { namesHandle, sameHandle } from './addresses.ts';
 import { SMALL_WORDS, plain, wordsOf } from './normalise.ts';
 import { TITLE } from './prompt.ts';
 import type { Audiences, KnownBy } from './types.ts';
@@ -21,12 +21,15 @@ export interface Known {
   by: KnownBy;
 }
 
-/** The words of the owner themself in what a run was asked, on a device in their hand. `after`: only those since then. */
+/**
+ * The words of the owner themself in what a run was asked, on a device of theirs that is in their hand. `after`: only
+ * those since then.
+ */
 export function ownerWords(r: Reader, runId: string, after = -1): string {
   return r
     .prepare(
       `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
-       WHERE m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli'
+       WHERE m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli' AND d.is_owners = 1
          AND m.run_id = (SELECT coalesce(root_id, id) FROM runs WHERE id = ?) AND m.created_at > ?
        ORDER BY m.rowid`,
     )
@@ -272,8 +275,6 @@ export function peopleOf(r: Reader, space: string): Person[] {
       pin: typeof p['voice_pin'] === 'string' ? p['voice_pin'] : null,
     }));
 }
-/** Capitals before the @ make another address, and the way in which a number is written makes none (R-024). */
-export const sameHandle = (a: string, b: string): boolean => handleForm(a) === handleForm(b);
 /** Whether one of these went to somebody who did not get another one. Nobody can tell it of one without its people. */
 export function areApart(texts: readonly { handles: readonly string[] }[]): boolean {
   const known = texts.filter((x) => x.handles.length > 0);
@@ -282,29 +283,13 @@ export function areApart(texts: readonly { handles: readonly string[] }[]): bool
   );
 }
 /**
- * Whether this very address stands in what somebody wrote. One that is a part of a longer one is another address:
- * "max@firm.example" does not name "x@firm.example", nor does it name "max@firm.example.net".
- */
-export function namesHandle(said: string, handle: string): boolean {
-  const form = handleForm(handle.trim());
-  if (form === '') return false;
-  const text = said.normalize('NFC');
-  const before = "[\\p{L}\\p{N}._%+-]|(?<=\\p{L})'";
-  const after = '[\\p{L}\\p{N}-]|\\.[\\p{L}\\p{N}]';
-  const isThere = new RegExp(`(?<!${before})${literal(form)}(?!${after})`, 'iu');
-  // A number is written with spaces and strokes.
-  return isThere.test(text) || isThere.test(text.replaceAll(/(?<=\d)[ ()./-]+(?=\d)/g, ''));
-}
-const handleForm = (h: string): string =>
-  /^[+\d][\d\s()./-]+$/.test(h) ? h.replace(/[^\d+]/g, '') : handleOf(h);
-/**
  * Those known people whom the owner told the bot to write to by name, where the bot gives an address that is none of
  * theirs. Of an address that the owner typed themself it is only who stands right beside it.
  */
 export function toldToWrite(said: string, people: readonly Person[], handle: string): Person[] {
   const text = said.replaceAll(/[\u2018\u2019]/g, "'").replaceAll(/\s+/g, ' ');
   const at = literal(handle.trim());
-  const isTyped = plain(text).includes(plain(handle));
+  const isTyped = handle.includes('@') ? namesHandle(text, handle) : plain(text).includes(plain(handle));
   const toThem = new RegExp(`\\b${WRITE}\\s+(?:to\\s+)?(?:her|him|them)\\b`, 'iu').test(text);
   return people.filter((p) =>
     namesOf(p.name)

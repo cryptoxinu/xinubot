@@ -231,7 +231,7 @@ enum ActionWords {
     var shownElsewhere: Set = isOfConnector(target) ? ["channel"] : ["account", "channel"]
     if !attachments(target).isEmpty { shownElsewhere.insert("attachments") }
     if sender(target) != nil { shownElsewhere.insert("from") }
-    let known = names.compactMap { key, name in
+    let known = names.filter { !shownElsewhere.contains($0.key) }.compactMap { key, name in
       target[key].flatMap { time(key, $0) ?? value($0) }
         .map { Field(id: key, name: name, value: $0) }
     }

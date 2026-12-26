@@ -1,9 +1,9 @@
-import { plainNameOf, readsWhatItNames } from '../patch/functions.ts';
+import { handsOn, plainNameOf, readsWhatItNames } from '../patch/functions.ts';
 import { placeText } from '../refs.ts';
 import type { Page, Pages } from './spots.ts';
 
 /** Functions of Google that hand what they read to an address on the web. */
-const OUTWARD = new Set(['IMPORTDATA', 'IMPORTHTML', 'IMPORTXML', 'IMPORTFEED', 'IMAGE', 'WEBSERVICE']);
+const OUTWARD = new Set(['IMPORTDATA', 'IMPORTHTML', 'IMPORTXML', 'IMPORTFEED', 'IMAGE']);
 /**
  * Functions that Google has beside those of Excel and that ask nobody but Google. Any other name is one that somebody
  * has written in a script, which can send what it gets anywhere.
@@ -26,16 +26,18 @@ export function handsOut(formula: string): string[] {
   const rest = bare.replaceAll(CALLS, '(').replaceAll(/\b(?:TRUE|FALSE)\b/gi, '');
   if (!READS.test(rest) && !/\bINDIRECT\s*\(/i.test(bare)) return [];
   const names = [...bare.matchAll(CALLS)].map(([, name = '']) => plainNameOf(name));
-  return [...new Set(names)].filter((n) => OUTWARD.has(n) || !(readsWhatItNames(n) || OWN.has(n)));
+  return [...new Set(names)].filter(
+    (n) => OUTWARD.has(n) || !(OWN.has(n) || (readsWhatItNames(n) && !handsOn(n))),
+  );
 }
 
 const MOST = 20;
 /** Every formula of the file that does, as nobody here follows which of them reads the cells of an edit. */
-export function sendsOf(pages: Pages): string[] {
+export function sendsOf(pages: Pages, waysOut: (formula: string) => string[] = handsOut): string[] {
   const out: string[] = [];
   for (const page of pages.values())
     for (const [cell, formula] of page.grid.formulas) {
-      const by = handsOut(formula);
+      const by = waysOut(formula);
       if (by.length > 0) out.push(`${placeOf(page, cell)} (${by.join(', ')})`);
       if (out.length >= MOST) return out;
     }

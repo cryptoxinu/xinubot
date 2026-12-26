@@ -6,6 +6,7 @@ import type { KnownFile } from '../../store/file-records.ts';
 import type { Store } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { NONE } from '../labels.ts';
+import { bearing } from '../outcome.ts';
 import type { FolderHold, Folders } from '../paths/folders.ts';
 import type { PathGuard, Resolved } from '../paths/guard.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
@@ -154,7 +155,7 @@ export async function provably<T extends ToolResult>(
   } catch (e) {
     if (ctx.key === undefined || !(e instanceof XinuError) || e.code === 'outcome_unknown') throw e;
     const text = `${e.code}: ${e.message}`;
-    return { content: [{ type: 'text', text }], origin: 'system', isError: true, applied: false };
+    return { content: [{ type: 'text', text }], ...bearing(e), isError: true, applied: false };
   }
 }
 

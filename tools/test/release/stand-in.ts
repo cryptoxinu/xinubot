@@ -24,6 +24,7 @@ const SECRET = /\bsecrets\.([A-Z][A-Z0-9_]*)/g;
 
 /** GitHub as somebody sees it who only knows its API: a repository, runs that a test ends, requests and releases. */
 export class RemoteStandIn implements Remote {
+  readonly owner = 'x';
   readonly runs = new Map<string, Run>();
   readonly pulls = new Map<string, Pull>();
   readonly shown: Seen[] = [];

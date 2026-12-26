@@ -63,6 +63,11 @@
         "loadPerCore": { "x-json": true },
         "freeDiskBytes": { "type": "integer", "minimum": 0 },
         "freeOutsideBytes": { "type": "integer", "minimum": 0 },
+        "volume": {
+          "description": "The volume that the setup made for the data. Absent when it made none.",
+          "type": "string",
+          "enum": ["open", "locked", "missing", "wrong"]
+        },
         "memory": { "$ref": "#/$defs/HostMemory" }
       }
     },

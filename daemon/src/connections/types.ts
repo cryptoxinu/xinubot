@@ -167,6 +167,8 @@ export type Group = 'mail' | 'calendar' | 'chat' | 'files' | 'apple' | 'models' 
 export interface ConnectionDescriptor {
   id: string;
   name: string;
+  /** Of one that a bot has written: its name without the host. It leads here only when nothing else is called like it. */
+  bareName?: string;
   aliases?: string[];
   suite?: string;
   group: Group;
@@ -193,6 +195,11 @@ export interface ConnectionDescriptor {
   proof(a: Account, c: Credentials): Promise<Proved>;
   health(a: Account, c: Credentials): Promise<ConnectionReason | null>;
   catchUp?(a: Account): Promise<void>;
+  /**
+   * In the transaction in which this account becomes another person's, or in which nobody can tell whose it is: what the
+   * owner has allowed for it alone ends.
+   */
+  otherPerson?(t: Tx, a: Account): void;
   ownStep?(a: Account, c: Credentials, step: number): Promise<{ url?: string; missing?: string }>;
   /** Ends the access at the service. `registration`: of this program, for a service that wants to see it too. */
   revoke?(a: Account, c: LastCredentials, registration?: Record<string, string>): Promise<void>;

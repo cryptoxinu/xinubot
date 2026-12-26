@@ -86,13 +86,13 @@ import XinuVerify
       "to": .array([.string(address)]), "subject": .string("Room"),
       "account": .string("me@example.com"),
     ])
+    let subject = Subject.contact(ContactSubject(account: "me@example.com", handle: address))
     let card = samples.card(
       samples.approval(
         "act_1", content, payload: Samples.draftText, rule: "Ask", floor: false,
-        choices: [.once, .task, .always, .never, .deny],
-        grant: samples.grant(
-          content, .contact(ContactSubject(account: "me@example.com", handle: address))),
-        expiresIn: 5))
+        choices: [.once, .task, .always, .never, .deny], grant: samples.grant(content, subject),
+        // Without the sheet that it signs, "Always" is offered for no address.
+        selection: samples.everyday(content, subject, []), expiresIn: 5))
     await demo.daemon.add(card: card)
     await demo.daemon.run(Samples.run, .needsOwner, needs: .approval, in: card.threadId)
     try await eventually("the card is here") { try await workspace.store.card(card.id) != nil }

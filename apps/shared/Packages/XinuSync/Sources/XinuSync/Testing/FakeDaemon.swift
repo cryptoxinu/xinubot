@@ -1465,8 +1465,9 @@
         binding: 1, target: target, payloadSha256: sha256Hex(request.text))
       alterPrepared?(&content)
       let answer = PrepareAnswer(
-        actionId: id("act"), content: content, digest: try actionDigest(content),
-        expiresAt: now().millis + 3_600_000, epoch: epoch, policyVersion: 3, floor: true,
+        actionId: id("act"), content: content, text: request.text,
+        digest: try actionDigest(content), expiresAt: now().millis + 3_600_000, epoch: epoch,
+        policyVersion: 3, floor: true,
         rules: .array([]), choices: [.once, .deny], covers: [], earlier: [], flags: [])
       prepared[answer.actionId] = FakePolicy.Offer(answer)
       return try json(answer)

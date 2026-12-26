@@ -43,6 +43,8 @@ export interface MailAttachment {
 export interface MailMessage extends MailSummary {
   cc: string[];
   replyTo?: string;
+  /** The same as addresses alone: what stands beside them in `replyTo` is a stranger's, and could hide one. */
+  answersTo?: string[];
   text: string;
   quoted: string | null;
   attachments: MailAttachment[];

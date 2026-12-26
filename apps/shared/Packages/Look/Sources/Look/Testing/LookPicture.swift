@@ -28,23 +28,26 @@
       }
     }
 
-    /// Says what differs. Empty when all is well.
+    /// Says what differs. Empty when all is well. A view that `hasField` is drawn in a window of the Mac, for without one
+    /// the system puts a bar in the place of a field for text.
     public static func check(
       _ view: some View, _ name: String, width: CGFloat? = 393, size: DynamicTypeSize = .large,
-      beside file: String = #filePath
+      hasField: Bool = false, beside file: String = #filePath
     ) -> [String] {
-      check(view, name, width: width, size: size, beside: file, shelf: Shelf.asked)
+      check(
+        view, name, width: width, size: size, hasField: hasField, beside: file, shelf: Shelf.asked)
     }
 
     static func check(
       _ view: some View, _ name: String, width: CGFloat?, size: DynamicTypeSize,
-      beside file: String, shelf: Shelf?
+      hasField: Bool = false, beside file: String, shelf: Shelf?
     ) -> [String] {
       let folder = URL(filePath: file).deletingLastPathComponent().appending(path: "Pictures")
         .appending(path: Size.target == Size.touch ? "phone" : "mac")
       return [ColorScheme.light, .dark].compactMap { scheme in
         let place = folder.appending(path: "\(name)-\(scheme == .dark ? "dark" : "light").png")
-        guard let image = draw(view, width, size, scheme), let drawn = Pixels(image) else {
+        guard let image = draw(view, width, size, scheme, hasField), let drawn = Pixels(image)
+        else {
           return "\(name): no picture"
         }
         if ProcessInfo.processInfo.environment["XINU_RECORD_LOOK"] == "1" {
@@ -72,14 +75,18 @@
     }
 
     private static func draw(
-      _ view: some View, _ width: CGFloat?, _ size: DynamicTypeSize, _ scheme: ColorScheme
+      _ view: some View, _ width: CGFloat?, _ size: DynamicTypeSize, _ scheme: ColorScheme,
+      _ hasField: Bool
     ) -> CGImage? {
-      let renderer = ImageRenderer(
-        content: view.frame(width: width).fixedSize(horizontal: false, vertical: true)
-          .background(Tint.canvas)
-          .environment(\.avatarsHoldStill, true).environment(\.glassIsSolid, true)
-          .environment(\.colorScheme, scheme).environment(\.locale, Locale(identifier: "en_GB"))
-          .environment(\.timeZone, .gmt).dynamicTypeSize(size))
+      let page = view.frame(width: width).fixedSize(horizontal: false, vertical: true)
+        .background(Tint.canvas)
+        .environment(\.avatarsHoldStill, true).environment(\.glassIsSolid, true)
+        .environment(\.colorScheme, scheme).environment(\.locale, Locale(identifier: "en_GB"))
+        .environment(\.timeZone, .gmt).dynamicTypeSize(size)
+      #if os(macOS)
+        if hasField { return WindowPicture.take(page, scheme) }
+      #endif
+      let renderer = ImageRenderer(content: page)
       renderer.scale = 1
       return renderer.whole
     }

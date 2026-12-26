@@ -4,6 +4,7 @@ import { type Reader, isBlanked, readAction } from '../engine/rows.ts';
 import { offerOf } from '../policy/approvals.ts';
 import { oddCharacters } from '../policy/odd-characters.ts';
 import { grantMaySend } from './grant-may-send.ts';
+import { MAY_HAVE_GONE } from './restored.ts';
 import type { Draft, DraftContext } from './types.ts';
 import { without } from './without.ts';
 
@@ -26,6 +27,10 @@ export function warned(d: Draft, text: string): Pick<DraftCard, 'warnings'> {
   const warnings = oddCharacters(all, { target, words: [] });
   return warnings.length === 0 ? {} : { warnings };
 }
+
+/** What the owner reads of a draft that a backup brought back, on its card and before each yes. */
+export const restoredWords = ({ context }: Pick<Draft, 'context'>): Pick<DraftCard, 'mayHaveGone'> =>
+  context.mayHaveGone === true ? { mayHaveGone: MAY_HAVE_GONE } : {};
 
 type Sending = Pick<DraftCard, 'undoUntil' | 'held' | 'settles' | 'earlier'>;
 /** What the linked action says of a draft: until when it can be taken back, that it waits, or that nobody knows. */
@@ -92,6 +97,7 @@ export function cardBody(d: Draft, text: string, choices: string[], sending: Sen
     ...(c.samePerson === undefined ? {} : { samePerson: c.samePerson }),
     ...(c.canSend === undefined ? {} : { canSend: c.canSend }),
     ...(c.notSent === undefined ? {} : { notSent: c.notSent }),
+    ...restoredWords(d),
     ...warned(d, text),
     ...sending,
   };

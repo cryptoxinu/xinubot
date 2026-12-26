@@ -48,6 +48,10 @@ export interface OpenTab {
   above: PageView[];
   /** What was typed to sign in, for as long as that lasts: an address that carries it is not opened. */
   keepsOut: ((url: URL) => boolean) | null;
+  /** The document that code looked at after it had typed a login. The bot gets this one or an empty page. */
+  covered: string | null;
+  /** The hand of the owner ends: no window comes any more. */
+  isEnding: boolean;
   /** Its page was opened anew, and whoever reads it next is told so. */
   reopened: boolean;
   /** What became of the windows that its page opened. `Tabs.windows` tells it, each time what is new. */
@@ -122,7 +126,7 @@ export class Tabs {
       ...{ ...w, id, page: null, address: '', title: '', pin: null, hold: null, reopened: false },
       ...{
         above: [],
-        keepsOut: null,
+        ...{ keepsOut: null, covered: null, isEnding: false },
         opened: [],
         closed: 0,
         usedAt: this.#p.clock.now(),
@@ -174,12 +178,13 @@ export class Tabs {
 
   /**
    * Does something in the page of a tab, one after the other. A tab whose page went gets a new one at its address,
-   * unless `opens` says that it goes somewhere else anyway. `holder`: whoever holds it may still use it.
+   * unless `opens` says that it goes somewhere else anyway, or `stays` that only the page that is there will do. `holder`:
+   * whoever holds it may still use it.
    */
   use<T>(
     o: OpenTab,
     act: (page: PageView) => Promise<T>,
-    { opens = false, holder = false, signal = new AbortController().signal } = {},
+    { opens = false, stays = false, holder = false, signal = new AbortController().signal } = {},
   ): Promise<T> {
     const isHeld = (): boolean => o.hold !== null && !holder;
     const held = (): XinuError =>
@@ -195,6 +200,8 @@ export class Tabs {
         if (!this.line.holds(o.id)) await this.line.enter(wantOf(o), { wait: true, signal });
         return await this.line.during(o.id, async () => {
           try {
+            if (stays && (o.page === null || o.page.page.isClosed()))
+              throw new XinuError('not_found', 'the page of this tab is gone', { reason: 'page_gone' });
             const page = await this.#pageOf(o, opens);
             signal.throwIfAborted();
             return await act(page);
@@ -307,7 +314,8 @@ export class Tabs {
 
   /** A window that the page of a held tab has opened. False: it may not stay. */
   putAbove(from: OpenTab, view: PageView): boolean {
-    if (this.#all.get(from.id) !== from || !isByHand(from) || from.above.length >= MOST_ABOVE) return false;
+    if (this.#all.get(from.id) !== from || !isByHand(from) || from.isEnding) return false;
+    if (from.above.length >= MOST_ABOVE) return false;
     from.above.push(view);
     view.page.once('close', () => (from.above = from.above.filter((v) => v !== view)));
     return true;

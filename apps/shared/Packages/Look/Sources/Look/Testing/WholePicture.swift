@@ -57,11 +57,14 @@
     }
 
     private static func canvas(_ width: Int, _ height: Int) -> CGContext? {
-      CGColorSpace(name: CGColorSpace.sRGB).flatMap {
+      let context = CGColorSpace(name: CGColorSpace.sRGB).flatMap {
         CGContext(
           data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
           space: $0, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
       }
+      // The memory may hold what was drawn before, which shows through every clear part.
+      context?.clear(CGRect(x: 0, y: 0, width: width, height: height))
+      return context
     }
   }
 #endif

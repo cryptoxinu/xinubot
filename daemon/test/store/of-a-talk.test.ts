@@ -126,7 +126,7 @@ test('store.of_a_talk: the inputs of a task and a row of the audit log are of th
   for (const { runId, stands } of both) {
     const id = s.newId('trn');
     const row = {
-      ...{ id, runId, bot: 'main', task: 'tsk_1', version: 'v', rev: 1 },
+      ...{ id, runId, bot: 'main', task: 'tsk_1', version: 'v', rev: 1, told: 1 },
       inputs: [],
       missing: [],
     };

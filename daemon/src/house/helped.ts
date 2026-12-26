@@ -4,7 +4,7 @@ import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { readMeta, writeMeta } from '../gateway/meta.ts';
 import type { Clock } from '../ports.ts';
-import type { FirstMessage, HandlerAnswer } from '../runtime/turn-handlers.ts';
+import type { FirstMessage, HandlerAnswer, HandlerContext } from '../runtime/turn-handlers.ts';
 import type { Tx } from '../store/index.ts';
 import type { House } from './house.ts';
 import { KNOWN_MAKERS, type KnownMaker, type Route, makerAskedFor } from './known-makers.ts';
@@ -15,7 +15,7 @@ import * as words from './words.ts';
 export const HOUSE_STEP = 'house_step';
 /** A step that nobody took goes after this time. */
 const LASTS_MS = 24 * 60 * 60_000;
-/** What was read of a maker longer ago than this is said with its day (rule 74). */
+/** What was read of a maker longer ago than this is read again before anybody relies on it (rule 74). */
 const OLD_MS = 365 * 24 * 60 * 60_000;
 
 interface Step {
@@ -39,40 +39,46 @@ export class Helped {
     this.#o = o;
   }
 
-  handle(m: FirstMessage): HandlerAnswer {
+  handle(m: FirstMessage, { read }: Pick<HandlerContext, 'read'>): HandlerAnswer {
     const maker = makerAskedFor(m.words);
-    return maker === null ? 'pass' : { handled: (t) => void this.#answer(t, m, maker) };
+    if (maker === null) return 'pass';
+    if (!this.#isOld(maker) || read((r) => this.#standing(r, maker)) !== null)
+      return { handled: (t) => void this.#answer(t, m, maker) };
+    // No way and no step comes from an old row. The run goes on, and its model gets the row with `note`.
+    return { also: (t) => void say(t, m, words.readsAgain(maker.name, maker.checked)) };
+  }
+
+  /** For the model of a run: what an old row says, when the owner asks in it for the things of that maker. */
+  note(r: Reader, said: readonly string[]): string {
+    const makers = new Set(said.flatMap((s) => makerAskedFor(s) ?? []));
+    return [...makers]
+      .filter((m) => this.#isOld(m) && this.#standing(r, m) === null)
+      .map((m) => words.oldNote(m.name, m.checked, knownOf(m)))
+      .join('\n');
+  }
+  #isOld({ checked }: KnownMaker): boolean {
+    return this.#o.clock.now() - Date.parse(checked) > OLD_MS;
   }
 
   #answer(t: Tx, m: FirstMessage, maker: KnownMaker): void {
     const at = { threadId: m.threadId, runId: m.runId };
-    const say = (...said: string[]): void =>
-      void t.putMessage({
-        ...{ role: 'bot', source: 'bot', origin: 'system', ...at },
-        blocks: [{ type: 'text', text: said.filter((s) => s !== '').join(' ') }],
-      });
     const there = this.#standing(t, maker);
-    if (there !== null) return void say(there);
+    if (there !== null) return void say(t, m, there);
 
     const heard = this.#o.house.view(t).candidates.filter((c) => isOf(maker, c));
     const hears = heard.length === 0 ? '' : words.hears(maker.name, heard.length);
     const route = this.#routeOf(maker, heard);
-    const isOld = this.#o.clock.now() - Date.parse(maker.checked) > OLD_MS;
-    const age = isOld ? words.readOn(maker.checked) : '';
-    if (route === null) return void say(hears, words.cannotReach(maker.name), maker.said ?? '', age);
+    if (route === null) return void say(t, m, hears, words.cannotReach(maker.name), maker.said ?? '');
     if (route.by === 'account') {
       const some = maker.routes.find((r) => r.by === 'matter')?.some;
       const made = this.#o.connections().offer(t, { runId: m.runId, messageId: m.id }, route.service ?? '');
       const how = made === null ? words.IN_CONNECTIONS(maker.name) : '';
-      return void say(
-        ...[hears, route.says ?? '', how, some === undefined ? '' : words.alsoByCode(some), age],
-      );
+      const byCode = some === undefined ? '' : words.alsoByCode(some);
+      return void say(t, m, hears, route.says ?? '', how, byCode);
     }
     const isHome = this.#o.house.keeper.place === 'here';
-    say(
-      ...[hears, route.says ?? route.some ?? '', maker.said ?? ''],
-      ...[isHome ? '' : words.WHERE_THE_SERVER_IS, age],
-    );
+    const place = isHome ? '' : words.WHERE_THE_SERVER_IS;
+    say(t, m, hears, route.says ?? route.some ?? '', maker.said ?? '', place);
     // One way at a time: what was begun for another thing is asked for again when it is wanted.
     for (const { id } of openSteps(t)) end(t, id, 'superseded');
     this.#put(t, at, { maker: maker.name, n: 0 });
@@ -134,6 +140,22 @@ export class Helped {
   }
 }
 
+const say = (t: Tx, { threadId, runId }: FirstMessage, ...said: string[]): void =>
+  void t.putMessage({
+    ...{ role: 'bot', source: 'bot', origin: 'system', threadId, runId },
+    blocks: [{ type: 'text', text: said.filter((s) => s !== '').join(' ') }],
+  });
+/** All that a row says, in one line. A way that this build does not go is named as such. */
+function knownOf({ routes, said }: KnownMaker): string {
+  const ways = routes.map(({ by, says, some, steps = [] }) => {
+    const isOpen = by === 'matter' || by === 'account';
+    return isOpen ? [`By ${by}:`, says ?? '', some ?? '', ...steps].filter((s) => s !== '').join(' ') : '';
+  });
+  const open = ways.filter((w) => w !== '');
+  return [...(open.length === 0 ? ['There was no way for Xinu Bot.'] : open), said ?? '']
+    .filter((s) => s !== '')
+    .join(' ');
+}
 const isOf = (maker: KnownMaker, c: HouseCandidate): boolean => {
   const called = c.maker?.toLowerCase();
   return maker.signs?.includes(c.sign) === true || maker.names.some((n) => n === called);

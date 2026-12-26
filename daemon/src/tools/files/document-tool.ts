@@ -28,8 +28,7 @@ export const SOURCE: JSONSchema = {
     account: { type: 'string' },
   },
   additionalProperties: false,
-  description:
-    'path: as in `files`, or the digest of an attachment. fileId: link or id at Google Drive or OneDrive',
+  description: 'path: as in `files`, or digest of an attachment. fileId: link or id in Drive or OneDrive',
 };
 /** For its turn, as one file is read at a time, and for the reading itself. */
 const CALL_MS = 150_000;

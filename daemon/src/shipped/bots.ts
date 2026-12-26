@@ -72,12 +72,20 @@ export class BotUpdates {
         store.tx((t) => this.give(t, bot, version));
       } catch (e) {
         this.#o.log().error('shipped.skipped', e, { bot, version });
-        const at = this.#o.clock.now();
-        store.tx((t) => {
-          const isNew = updateOfBot(t, bot, version)?.state !== 'skipped';
-          if (isNew) putUpdate(t, { ...{ bot, version, state: 'skipped', changeId: null }, at });
-        });
+        this.#skipped(bot, version);
       }
+    }
+  }
+  /** On a full disk this cannot be written either. The next start tries that bot again in any case. */
+  #skipped(bot: string, version: string): void {
+    const at = this.#o.clock.now();
+    try {
+      this.#o.store().tx((t) => {
+        const isNew = updateOfBot(t, bot, version)?.state !== 'skipped';
+        if (isNew) putUpdate(t, { ...{ bot, version, state: 'skipped', changeId: null }, at });
+      });
+    } catch (e) {
+      this.#o.log().error('shipped.not_said', e, { bot, version });
     }
   }
 

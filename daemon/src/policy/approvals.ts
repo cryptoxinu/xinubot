@@ -294,7 +294,7 @@ function grantFor(
   });
 }
 
-/** An action or a hand-off, as a card names it: where it went, unless its content was deleted since. */
+/** An action, a hand-off or a draft, as a card names it: where it went, unless its content was deleted since. */
 function copyOf(t: Reader, id: string): EarlierCopy {
   const row =
     t
@@ -308,6 +308,10 @@ function copyOf(t: Reader, id: string): EarlierCopy {
         `SELECT h.state, d.target, NULL AS facts, ifnull(h.ended_at, h.at) AS at
          FROM handoffs h LEFT JOIN drafts d ON d.id = h.draft_id WHERE h.id = ?`,
       )
+      .get([id]) ??
+    // One that older data have brought back: it may have gone since.
+    t
+      .prepare("SELECT 'expired' AS state, target, NULL AS facts, edited_at AS at FROM drafts WHERE id = ?")
       .get([id]);
   const [target, facts] = [row?.['target'], row?.['facts']];
   const to = typeof target === 'string' ? placeOf(target, typeof facts === 'string' ? facts : null) : null;
