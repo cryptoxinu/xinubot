@@ -395,6 +395,19 @@ hold), and a real subprocess crash (`asProcess`) would lose the in-process probe
 clean-answer-stored-no-message state cannot be frozen mid-finalize through this harness; the runtime unit drives the
 same resume code against the same step shapes instead.
 
+**EN-19 and EN-20 (the handover's owner framing and quiet-thread trim) are built and tested** (CHANGES entry 836),
+each with a test that failed first. EN-19: the handover's `partLines` framed a whole owner message under "the owner
+wrote" and ignored the spans another hand wrote in it (the part's `strange` ranges), so a pasted or quoted instruction
+reached the next child as the owner's own words rather than as somebody else's. It now renders owner text span-aware
+through the same `inWords` the live message uses, so the owner's own words stay the owner's, each foreign span keeps
+its own "the owner pasted words of somebody else" frame, and every end mark, own or pasted, stays defused so no span
+can close a frame of its own. EN-20: after the thirty-minute quiet the layout kept only the last two exchanges with
+`lastExchanges`, which counts the leading digest (the `notes` user entry `openingAfter` prepares) as one of the two and
+dropped it in exactly the run that reconnects and needs it (L39 rule 12, R-117). The digest is now kept apart: the
+leading `notes` entries are always carried, and the two exchanges are counted only behind them. Both are shown at the
+runtime-unit level against `buildHandover` directly (`handover.test`): a typed, a fully pasted, a mixed and a
+frame-imitating owner message for EN-19, and a digest with two exchanges and the clock thirty-one minutes on for EN-20.
+
 ## Security requirements
 
 | Id | How |
