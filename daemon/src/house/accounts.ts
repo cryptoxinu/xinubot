@@ -90,7 +90,11 @@ export class Accounts {
 
   /** One that a bot has written: the owner signed what it does, and nobody of ours has seen it work. */
   #ofBot(d: Description): ConnectionDescriptor {
-    return { ...this.#descriptor({ ...d, name: calledOf(d) }), isUntried: true };
+    return {
+      ...this.#descriptor({ ...d, name: calledOf(d) }),
+      isUntried: true,
+      drop: (t) => this.#drop(t, d.slug),
+    };
   }
   /** The check of this version refuses it. It does nothing any more, and can be taken away like every other. */
   #notInForce(slug: string, { called, removeBy }: Kept): ConnectionDescriptor {

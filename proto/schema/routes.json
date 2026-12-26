@@ -2462,7 +2462,8 @@
         "parts": { "type": "array", "items": { "$ref": "#/$defs/ServicePart" } },
         "entries": { "type": "array", "items": { "$ref": "#/$defs/ServiceEntry" } },
         "keyPage": { "type": "string" },
-        "guide": { "$ref": "#/$defs/ServiceGuide" }
+        "guide": { "$ref": "#/$defs/ServiceGuide" },
+        "canRemove": { "type": "boolean" }
       }
     },
     "ConnectionChoice": {

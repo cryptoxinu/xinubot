@@ -8,7 +8,7 @@ import { ownDescription, textOfOwn } from '../../src/house/describe/own.ts';
 import { Describing } from '../../src/house/describing.ts';
 import type { ToolContext } from '../../src/tools/types.ts';
 import { turnOn } from '../support/choice.ts';
-import { type Journey, journey } from '../support/connections-journey.ts';
+import { type Journey, app, journey } from '../support/connections-journey.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import {
@@ -110,6 +110,32 @@ test('daemon.house_own: a connector that nobody has connected goes after 7 days,
   await nights(d, 3);
   assert.deepEqual(keptIn(d), []);
   await until('its copy is gone', () => !existsSync(copyIn(d)));
+});
+
+test('daemon.house_own: what was signed and never connected goes with one button, and with an account it goes by that', async (t) => {
+  const { d, thread } = await asked(t, [
+    ...[says('It is described.'), describe(HALDEN), says('It is described again.')],
+  ]);
+  await signs(d);
+  const id = 'house_maker.own_halden';
+  const isOffered = async (): Promise<unknown> =>
+    (await app(d.phone).list()).services.find((s) => s.id === id)?.canRemove;
+  const removes = () => d.phone.change('DELETE', `/accounts/${id}`);
+  assert.equal(await isOffered(), true);
+  await until('its copy is in home/', () => existsSync(copyIn(d)));
+  await removes();
+  assert.deepEqual([await services(d), keptIn(d)], [[], []]);
+  await until('its copy is gone', () => !existsSync(copyIn(d)));
+  await assert.rejects(removes(), /not_found/);
+
+  assert.equal(await d.ask(thread, 'After all.'), 'needs_owner', d.lines.slice(-8).join(''));
+  await signs(d);
+  const account = await connects(d);
+  assert.equal(await isOffered(), undefined);
+  await assert.rejects(removes(), /conflict/);
+  assert.equal(keptIn(d).length, 1);
+  await takesAway(d, account);
+  assert.deepEqual(keptIn(d), []);
 });
 
 test('daemon.house_own: a copy that could not be written, or not be taken away, is made right in the night', async (t) => {

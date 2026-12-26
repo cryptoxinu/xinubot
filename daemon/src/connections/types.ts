@@ -198,6 +198,8 @@ export interface ConnectionDescriptor {
   revoke?(a: Account, c: LastCredentials, registration?: Record<string, string>): Promise<void>;
   stop?(a: Account, reason: string): Promise<void>;
   forget?(a: Account): Promise<void>;
+  /** Of a service that is there because the owner has signed it: takes it away again, as long as no account works with it. */
+  drop?(t: Tx): void;
   choices?(a: Account): Promise<{ id: string; title: string; kind: string }[]>;
   removeBy?: string;
   /** It is found and cannot be connected; `note` says why (rule 36). */
