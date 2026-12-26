@@ -203,6 +203,8 @@ public final class HostCore: Sendable {
       }
       return try await peer.call(.daemonLinkSeen, seen)
     }
+    let house = parts.house
+    await parts.network?.leaves { await house?.leaves(by: $0) }
     await parts.network?.begin { seen in
       guard let peer = line.peer else { return false }
       let done: Done = try await peer.call(.daemonNetworkMoved, seen)

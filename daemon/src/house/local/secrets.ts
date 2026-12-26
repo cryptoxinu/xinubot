@@ -2,22 +2,31 @@ import type { Duplex } from 'node:stream';
 import { XinuError } from '../../errors.ts';
 import type { SecretSide } from '../ports.ts';
 import { linesOf } from '../lines.ts';
+import type { WaysOut } from './ways-out.ts';
 
 type Ask =
   { id: number; op: 'read'; name: string } | { id: number; op: 'store'; name: string; value: string };
 type Answer = { id: number; value: string | null } | { id: number; failed: true };
 
-/** `xinu-house`'s end: the store of the one who started it, by one line for each request. No secret goes to a file here. */
-export function secretsOver(stream: Duplex): SecretSide {
+/**
+ * `xinu-house`'s end: the store of the one who started it, by one line for each request. No secret goes to a file here.
+ * What that one says unasked is for `ways`.
+ */
+export function secretsOver(stream: Duplex, ways?: WaysOut): SecretSide {
   const waiting = new Map<number, { resolve: (v: string | null) => void; reject: (e: Error) => void }>();
   let next = 1;
   const gone = (): Error => new XinuError('conflict', 'nobody keeps the secrets of the house');
   stream.once('close', () => {
+    ways?.forget();
     for (const w of waiting.values()) w.reject(gone());
     waiting.clear();
   });
   linesOf(stream, (line) => {
-    const m = JSON.parse(line) as Answer;
+    const m = JSON.parse(line) as Answer | { waysOut: unknown };
+    if (!('id' in m)) {
+      ways?.hear(m);
+      return;
+    }
     const w = waiting.get(m.id);
     waiting.delete(m.id);
     if ('failed' in m) w?.reject(gone());

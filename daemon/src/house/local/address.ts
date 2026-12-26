@@ -36,6 +36,9 @@ export function readAddress(text: string): { address: string; family: 4 | 6; zon
 }
 
 const LINK_LOCAL = listOf(['fe80::/10']);
+/** It means nothing without its interface. */
+export const isLinkLocal = (a: { address: string; family: 4 | 6 }): boolean =>
+  a.family === 6 && LINK_LOCAL.check(a.address, 'ipv6');
 function listOf(prefixes: readonly string[]): BlockList {
   const list = new BlockList();
   for (const p of prefixes) {

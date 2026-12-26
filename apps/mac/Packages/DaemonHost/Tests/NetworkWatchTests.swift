@@ -21,7 +21,8 @@ private final class Network: NetworkReading {
 private let home = NetworkFacts(
   router: "02:00:00:00:00:01", subnet: "192.0.2.0/24",
   prefixes: ["fd00:1::/64", "2001:db8:1::/64"],
-  link: .wifi, since: Date(timeIntervalSince1970: 1_800_000_000))
+  link: .wifi, since: Date(timeIntervalSince1970: 1_800_000_000),
+  waysOut: ["192.0.2.1", "fe80::1%en0"])
 private func changed(_ change: (inout NetworkFacts) -> Void) -> NetworkFacts {
   var facts = home
   change(&facts)
@@ -82,6 +83,27 @@ private func changed(_ change: (inout NetworkFacts) -> Void) -> NetworkFacts {
     // The next daemon knows nothing yet.
     await watch.greeted()
     await until { told.withLock { $0.count } == 4 }
+  }
+
+  @Test func theWaysOutAreToldAtOnceAndAtEachChange() async throws {
+    let (network, clock, told) = (Network(), TestClock(), Mutex<[[String]?]>([]))
+    let watch = NetworkWatch(network, key: { [key] in key }, clock: clock)
+    network.now.withLock { $0 = home }
+    await watch.leaves { ways in told.withLock { $0.append(ways) } }
+    await watch.begin { _ in true }
+    #expect(told.withLock { $0 } == [home.waysOut])
+    // Nobody advances the clock here: this does not wait until the network has settled.
+    network.moves(to: changed { $0.waysOut = ["192.0.2.2"] })
+    await until { told.withLock { $0.count } == 2 }
+    network.moves(to: changed { $0.waysOut = nil })
+    await until { told.withLock { $0.count } == 3 }
+    network.moves(to: nil)
+    await until { told.withLock { $0.count } == 4 }
+    #expect(told.withLock { $0 } == [home.waysOut, ["192.0.2.2"], nil, nil])
+    clock.advance(NetworkWatch.settles)
+    // Another router address of the same home is no other home.
+    let same = changed { $0.waysOut = [] }
+    #expect(NetworkWatch.mark(of: same, key: key) == NetworkWatch.mark(of: home, key: key))
   }
 
   @Test func aDaemonThatDidNotAnswerIsToldAgain() async throws {

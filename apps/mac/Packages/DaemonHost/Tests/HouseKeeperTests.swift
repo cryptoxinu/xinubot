@@ -160,12 +160,39 @@ private func text(_ line: Data?) -> String? { line.map { String(decoding: $0, as
     b.launcher.last.end(DaemonExit(code: nil))
   }
 
+  @Test func theProgramAloneHearsHowOneLeavesThisNetwork() async throws {
+    let b = try Bench()
+    func ways(_ line: Data?) throws -> JSONObject {
+      try JSONDecoder().decode(JSONValue.self, from: try #require(line)).fields
+    }
+    // Before anybody has looked it is not known, and that is said as such.
+    try await b.start()
+    var said = b.launcher.last.far.lines.makeAsyncIterator()
+    #expect(try ways(await said.next()) == ["waysOut": .null])
+    let all = ["192.0.2.1", "fe80::1%en0"]
+    await b.keeper.leaves(by: all)
+    // The same again is no news.
+    await b.keeper.leaves(by: all)
+    await b.keeper.leaves(by: [])
+    let known = JSONValue.array(all.map { .string($0) })
+    #expect(try ways(await said.next()) == ["waysOut": known])
+    #expect(try ways(await said.next()) == ["waysOut": .array([])])
+    await b.keeper.leaves(by: all)
+    try await b.stop()
+    // The next one knows it from its first line on.
+    try await b.start()
+    var next = b.launcher.last.far.lines.makeAsyncIterator()
+    #expect(try ways(await next.next()) == ["waysOut": known])
+    try await b.stop()
+  }
+
   @Test func itReadsAndStoresTheKeysOfTheHouseAndNoOther() async throws {
     let b = try Bench()
     b.memory.items.withLock { $0["provider.a"] = Data("theirs".utf8) }
     try await b.start()
     let program = b.launcher.last.far
     var answers = program.lines.makeAsyncIterator()
+    _ = await answers.next()  // the ways out
     func ask(_ line: String) async throws -> JSONObject {
       program.send(Data(line.utf8))
       let answer = try #require(await answers.next())

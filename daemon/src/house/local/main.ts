@@ -8,8 +8,9 @@ import { HouseProgram } from './program.ts';
 import { secretsOver } from './secrets.ts';
 import { dialedSigns } from './signs.ts';
 import { Things } from './things.ts';
+import { WaysOut } from './ways-out.ts';
 
-/** Whoever starts it leaves the channel and the way to the secrets here. There is no other way to start it. */
+/** Whoever starts it leaves the channel here, and the way to the secrets and to what it says of the network. */
 const CHANNEL_FD = 3;
 const SECRETS_FD = 4;
 /** For the devices to hear that it goes. */
@@ -34,7 +35,7 @@ function main(): void {
     process.exit(1);
   });
   const stream = inherited(CHANNEL_FD);
-  const secrets = secretsOver(inherited(SECRETS_FD));
+  const secrets = secretsOver(inherited(SECRETS_FD), new WaysOut());
   const dialer = loopbackDialer({ log, clock, hub: Number(hub) });
   const things = new Things({ dir, clock });
   const program = new HouseProgram({

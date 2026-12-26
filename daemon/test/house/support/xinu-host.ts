@@ -9,6 +9,7 @@ import { XinuError } from '../../../src/errors.ts';
 import type { HelperClient } from '../../../src/helper/client.ts';
 import { HOUSE } from '../../../src/helper/house-host.ts';
 import { serveSecrets } from '../../../src/house/local/secrets.ts';
+import { sayWaysOut } from '../../../src/house/local/ways-out.ts';
 import type { SecretSide } from '../../../src/house/ports.ts';
 import { onEnd } from '../../support/on-end.ts';
 
@@ -83,7 +84,9 @@ export class XinuHost {
     this.programs.push(child);
     // The program has the connection now, and nobody else.
     socket.destroy();
-    serveSecrets(child.stdio[4] as unknown as Duplex, secrets);
+    const own = child.stdio[4] as unknown as Duplex;
+    serveSecrets(own, secrets);
+    sayWaysOut(own, ['192.0.2.1', 'fe80::1%en0']);
   }
 
   async #stop(): Promise<void> {

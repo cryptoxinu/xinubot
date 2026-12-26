@@ -3,7 +3,8 @@ import Foundation
 import HelperCore
 import XinuProtocol
 
-/// What tells one network from another. None of it leaves this app: only the hash does.
+/// What tells one network from another, and how one leaves it. The daemon gets a hash of it, and `waysOut` goes to
+/// `xinu-house` alone, which refuses these addresses. None of it is ever written to a log.
 public struct NetworkFacts: Sendable, Equatable {
   /// The hardware address of the default router.
   public var router: String
@@ -13,14 +14,19 @@ public struct NetworkFacts: Sendable, Equatable {
   public var prefixes: [String]
   public var link: NetworkMark.Link
   public var since: Date
+  /// The address of every router that a default route names, on any interface and of both families. A link-local one has its
+  /// interface behind it: `fe80::1%en0`. Nil when that could not be read whole.
+  public var waysOut: [String]?
   public init(
-    router: String, subnet: String?, prefixes: [String], link: NetworkMark.Link, since: Date
+    router: String, subnet: String?, prefixes: [String], link: NetworkMark.Link, since: Date,
+    waysOut: [String]?
   ) {
     self.router = router
     self.subnet = subnet
     self.prefixes = prefixes
     self.link = link
     self.since = since
+    self.waysOut = waysOut
   }
 }
 
@@ -51,6 +57,7 @@ public actor NetworkWatch {
   private let clock: any HostClock
   /// False when there is no daemon to tell. The next one is told when it greets.
   private var teller: (@Sendable (NetworkSeen) async throws -> Bool)?
+  private var leaver: @Sendable ([String]?) async -> Void = { _ in }
   private var watching: Task<Void, Never>?
   private var telling: Task<Void, Never>?
   private var isDue = false
@@ -88,14 +95,23 @@ public actor NetworkWatch {
     return base64url(Data(code))
   }
 
-  func begin(_ teller: @escaping @Sendable (NetworkSeen) async throws -> Bool) {
+  /// Who hears of the ways out: once when this begins, and at each change at once, one after the other. An address that is
+  /// to be refused waits for nothing to settle.
+  func leaves(_ leaver: @escaping @Sendable ([String]?) async -> Void) { self.leaver = leaver }
+
+  func begin(_ teller: @escaping @Sendable (NetworkSeen) async throws -> Bool) async {
     self.teller = teller
     guard watching == nil else { return }
-    let (changes, clock) = (network.changes(), clock)
+    let (changes, network, leaver) = (network.changes(), network, leaver)
+    // Before the first change is looked at, so that an older word never comes after a newer one.
+    await leaver(network.facts()?.waysOut)
     watching = Task {
       for await _ in changes {
-        guard (try? await clock.sleep(seconds: Self.settles)) != nil else { return }
-        self.tell()
+        await leaver(network.facts()?.waysOut)
+        Task {
+          guard (try? await self.clock.sleep(seconds: Self.settles)) != nil else { return }
+          self.tell()
+        }
       }
     }
   }

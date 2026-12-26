@@ -43,6 +43,8 @@ public actor HouseKeeper: NamespaceHandling {
 
   private let parts: Parts
   private var process: (any RunningDaemon)?
+  /// The routers of this network, or nil when they are not known. The program hears of them before anything else.
+  private var waysOut: [String]?
   /// The start or the end that was asked for last. The next one waits for it.
   private var last: Task<Void, Never>?
 
@@ -58,6 +60,18 @@ public actor HouseKeeper: NamespaceHandling {
     default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
     }
     return .object(["ok": .bool(true)])
+  }
+
+  /// From now on these are the ways out of this network. Only the program hears of it: no log and no daemon.
+  func leaves(by waysOut: [String]?) {
+    guard waysOut != self.waysOut else { return }
+    self.waysOut = waysOut
+    if let process { sayWaysOut(process) }
+  }
+  private func sayWaysOut(_ process: any RunningDaemon) {
+    let all = waysOut.map { JSONValue.array($0.map { .string($0) }) } ?? .null
+    guard let line = try? JSONEncoder().encode(JSONValue.object(["waysOut": all])) else { return }
+    process.channel.send(line)
   }
 
   /// With the daemon, or because there is none any more.
@@ -92,6 +106,7 @@ public actor HouseKeeper: NamespaceHandling {
     // Without its record Stop would not find it.
     if record == nil { process.signal(SIGKILL) }
     self.process = process
+    sayWaysOut(process)
     Task { await self.serve(process, record) }
     if record == nil {
       throw HelperFailure(.toolFailed, "Xinu Host could not write down what it runs")
