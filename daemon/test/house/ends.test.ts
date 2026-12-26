@@ -124,7 +124,8 @@ test('house.ends: a number that another program has is no failure: the next one 
   assert.equal((await r.ask('pair', { proof: { code: lamp.code } })).devices.length, 1);
   assert.equal(taken.length, 2);
   assert.deepEqual(asked.slice(0, 2), taken);
-  assert.equal(asked.length, 3, 'the third number was free');
+  // On a busy computer the third one can be gone as well, and then one more is taken.
+  assert.ok(asked.length > taken.length, 'a further number was tried');
 });
 
 test('house.ends: a device of the simulated house says of a taken number what matter.js can act on', async (t) => {
