@@ -72,6 +72,79 @@
         "signature": { "type": "string" }
       }
     },
+    "UpdateCurrent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "commit"],
+      "properties": { "version": { "type": "string" }, "commit": { "type": "string" } }
+    },
+    "UpdateOffer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "commit", "digest", "notes"],
+      "properties": {
+        "version": { "type": "string" },
+        "commit": { "type": "string" },
+        "digest": { "type": "string" },
+        "notes": { "type": "string" }
+      }
+    },
+    "UpdateAdded": {
+      "description": "What came since the copy of the data was made. Without a field nobody can count that kind. house: devices of the home. devices: paired ones.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "messages": { "type": "integer", "minimum": 0 },
+        "files": { "type": "integer", "minimum": 0 },
+        "vault": { "type": "integer", "minimum": 0 },
+        "house": { "type": "integer", "minimum": 0 },
+        "devices": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "UpdateAside": {
+      "description": "The newer data that a way back has put aside, whole, until the owner deletes it. holdsPurged: the owner has purged something since, which may still stand in it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "at", "added", "size"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[0-9]{1,16}$", "examples": ["1800000000000"] },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "from": { "type": "string" },
+        "dataFrom": { "$ref": "common.json#/$defs/Millis" },
+        "added": { "$ref": "#/$defs/UpdateAdded" },
+        "size": { "type": "integer", "minimum": 0 },
+        "holdsPurged": { "type": "boolean" }
+      }
+    },
+    "UpdatePrevious": {
+      "description": "The kept build before. dataFrom: going back puts aside what came after it, and added counts that.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "until"],
+      "properties": {
+        "version": { "type": "string" },
+        "until": { "$ref": "common.json#/$defs/Millis" },
+        "dataFrom": { "$ref": "common.json#/$defs/Millis" },
+        "added": { "$ref": "#/$defs/UpdateAdded" }
+      }
+    },
+    "UpdateStatus": {
+      "description": "ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["current", "ways"],
+      "properties": {
+        "current": { "$ref": "#/$defs/UpdateCurrent" },
+        "available": { "$ref": "#/$defs/UpdateOffer" },
+        "previous": { "$ref": "#/$defs/UpdatePrevious" },
+        "state": { "$ref": "events.json#/$defs/UpdateState" },
+        "checkedAt": { "$ref": "common.json#/$defs/Millis" },
+        "ways": { "type": "string", "enum": ["ready", "no_updater", "no_source"] },
+        "updater": { "type": "string" },
+        "again": { "type": "string", "maxLength": 40 },
+        "aside": { "type": "array", "items": { "$ref": "#/$defs/UpdateAside" } }
+      }
+    },
     "SuccessorRequest": {
       "description": "Of a device that does not say who it is, to a daemon with another key than the one it was paired with.",
       "type": "object",
@@ -1365,6 +1438,10 @@
         "noteWhere": {
           "description": "How the owner gets to what the note is about, as one sentence. The page shows it when the owner asks for it.",
           "type": "string"
+        },
+        "stays": {
+          "description": "Only where the service is not asked to end the access when this connection is removed: one sentence that says so, and where the owner ends it. The app shows it before the removal.",
+          "type": "string"
         }
       }
     },
@@ -2640,6 +2717,33 @@
       "mutation": true,
       "approvalKey": ["resume"],
       "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
+    "GET /update": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/UpdateStatus" } },
+    "POST /update/start": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["release"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
+    "POST /update/back": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["rollback"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
+    "POST /update/again": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
+    },
+    "DELETE /update/aside/{id}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
       "response": { "x-json": true }
     },
     "POST /blobs": {

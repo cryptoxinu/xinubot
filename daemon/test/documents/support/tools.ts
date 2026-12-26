@@ -1,0 +1,36 @@
+import type { TestContext } from 'node:test';
+import type { Labels, Origin } from '@xinu/proto';
+import { type DocumentsOptions, documentsModule } from '../../../src/documents/module.ts';
+import { type CoreTools, coreTools } from '../../support/core-tools.ts';
+import { NO_LABELS } from '../../support/temp-store.ts';
+import { PlainRunner } from './runner.ts';
+
+export interface DocumentTools extends CoreTools {
+  runner: PlainRunner;
+  /** Puts a file into the store, as one that came with a message. Gives its digest. */
+  sent(bytes: Uint8Array, o?: { origin?: Origin; labels?: Labels }): Promise<string>;
+}
+
+/** The file tools and those for documents as the daemon runs them, with a plain child in the place of the sandbox. */
+export async function documentTools(
+  t: TestContext,
+  o: Pick<DocumentsOptions, 'search' | 'places'> = {},
+): Promise<DocumentTools> {
+  const runner = new PlainRunner();
+  const x = await coreTools(t, {
+    canary: () => Promise.resolve([]),
+    more: (folder) => [documentsModule({ folder, sandbox: runner, ...o })],
+  });
+  const sent: DocumentTools['sent'] = async (bytes, { origin = 'owner', labels = NO_LABELS } = {}) => {
+    const { sha256 } = await x.p.port('blobs').put(
+      // eslint-disable-next-line @typescript-eslint/require-await -- the store takes a stream
+      (async function* () {
+        yield bytes;
+      })(),
+      { origin, labels, mediaType: 'application/octet-stream', maxBytes: 10e6 },
+    );
+    return sha256;
+  };
+  // `x` has getters, which a copy would lose.
+  return Object.assign(x, { runner, sent });
+}

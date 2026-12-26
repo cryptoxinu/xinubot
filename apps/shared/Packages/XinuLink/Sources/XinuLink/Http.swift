@@ -58,7 +58,12 @@ struct HttpStream: Sendable {
     // The daemon may refuse a large body before all of it is there.
     let sending = Task {
       try await write(head)
-      try await request.body.pieces(of: LinkLimits.piece) { try await write($0) }
+      var sent = 0
+      try await request.body.pieces(of: LinkLimits.piece) { piece in
+        try await write(piece)
+        sent += piece.count
+        request.sent?(sent)
+      }
     }
     defer { sending.cancel() }
     var input = Input(self)

@@ -39,7 +39,7 @@ export const MARKS: Readonly<Record<number, number>> = { 1: 4, 2: 21, 3: 37, 4: 
 /** Fixed: a task leaves it by a decision of the designer alone (L10 rule 42). */
 export const MANIFEST: readonly ManifestRow[] = [
   row('K01', 'L10', 1),
-  row('K02', 'L45a', 2),
+  row('K02', 'L45b', 3),
   row('K03', 'L10', 1, true),
   row('K04', 'L45a', 2),
   row('K05', 'L10', 1),

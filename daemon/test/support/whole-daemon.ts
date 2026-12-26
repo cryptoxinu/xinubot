@@ -15,6 +15,7 @@ import { placeRestore } from '../../src/restore/place.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
 import type { OpenedStore, Tx } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
+import type { ProvenanceCheck } from '../../src/update/provenance.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { type DaemonProcess, startDaemon } from './daemon-process.ts';
 import { owner, signed } from './engine-start.ts';
@@ -34,7 +35,7 @@ import { type SignIn, putSignIn } from './sign-in.ts';
 import { tempRoot } from './temp-store.ts';
 
 /** The short form of the name: Xinu Host does not take the one with an account yet (contracts, section 8). */
-const KEY = 'provider.fake';
+export const KEY = 'provider.fake';
 const keyOf = (id: string): string => `provider.${id.toLowerCase()}`;
 
 /** An answer of one block that pauses in the middle, in the words of the wire, until the clock of the model has moved. */
@@ -96,6 +97,8 @@ export interface WholeDaemon {
   settled(runId: string, but?: string): Promise<string>;
   /** Sends a message from the phone and waits until its run rests. */
   ask(threadId: string, text: string): Promise<string>;
+  /** After a restore: the owner enters the key of the model again, and signs again on the phone what it may do. */
+  signIn(): void;
   /**
    * The yes of the owner on the phone, or on another device, for the one action that waits, or for the card shown. Gives
    * the run of the first. `task` and `always` sign the grant that the card offers.
@@ -110,8 +113,6 @@ export interface WholeDaemon {
    * ended, and the program keeps its database to itself, so `rows` reads only when it has ended too.
    */
   asProcess(env?: NodeJS.ProcessEnv, main?: string): Promise<DaemonProcess>;
-  /** After a restore: the owner enters the key of the model again, and signs again on the phone what it may do. */
-  signIn(): void;
 }
 
 /** A provider that is asked in the place of the script, and what it may cost in a day. */
@@ -168,6 +169,14 @@ export async function wholeDaemon(
     secrets?: Record<string, string>;
     /** How Chrome starts for a test: without a window, and with the certificate of the invented sites. */
     browser?: Omit<BrowserOptions, 'folder'>;
+    /** The version of Xinu Host, what it does with an update, and how the origin of a release is proven. */
+    update?: {
+      version: string;
+      fixtures: FixtureMap;
+      proves: ProvenanceCheck;
+      free?: () => Promise<number>;
+      trialMs?: number;
+    };
     /** What Xinu Host answers. */
     fixtures?: FixtureMap;
     /** The module of this name throws when it starts to work. */
@@ -226,7 +235,8 @@ export async function wholeDaemon(
   });
   const before = macs.get(root);
   const mac = new FakeHelper({
-    fixtures: o.fixtures ?? {},
+    fixtures: { ...o.fixtures, ...o.update?.fixtures },
+    ...(o.update === undefined ? {} : { appVersion: o.update.version }),
     ...(before === undefined ? {} : { memory: before }),
     secrets: {
       ...Object.fromEntries(more.map((s) => [keyOf(s.id), `the-key-of-${s.id}`])),
@@ -290,7 +300,16 @@ export async function wholeDaemon(
   const running = await start({
     ...{ clock, log },
     entries: [
-      ...shipped({ dir, redactor, address, ...(web === undefined ? {} : { web }), ...browser }, () => link)
+      ...shipped(
+        {
+          ...{ dir, redactor, address, ...(web === undefined ? {} : { web }) },
+          ...browser,
+          ...(o.update === undefined ? {} : { proves: o.update.proves }),
+          ...(o.update?.free === undefined ? {} : { freeForUpdate: o.update.free }),
+          ...(o.update?.trialMs === undefined ? {} : { trialMs: o.update.trialMs }),
+        },
+        () => link,
+      )
         .filter((e) => !(o.without ?? []).includes(e.module.name))
         .map((e) => {
           const module = { ...(o.swap?.(e.module, root) ?? e.module) };

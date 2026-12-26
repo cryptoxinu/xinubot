@@ -5,6 +5,7 @@ import type { Calls } from './calls.ts';
 import { family, settleCards } from './cards.ts';
 import { reasonOf } from './oauth.ts';
 import type { Parts } from './parts.ts';
+import { endWithOthers } from './programs.ts';
 import { descriptorOf, suiteOf } from './registry.ts';
 import { type Access, draftOf, serviceOf } from './renewal.ts';
 import {
@@ -208,6 +209,8 @@ export class Removals {
     const d = suite === undefined ? await descriptorOf(a) : null;
     if (suite === undefined ? d?.revoke === undefined : suite.revoke === undefined) return 'none';
     try {
+      // Another connection would go with it, so this one stays at the service, and the owner reads how to end it there.
+      if ((await endWithOthers(p.bundles, p.store().readTx(allRows), a.id)).size > 0) return 'none';
       const bundle = await p.bundles.read(a.id);
       // The helper may have been away when the removal began.
       let last = tokens ?? bundle.slots[now.inForce]?.tokens;

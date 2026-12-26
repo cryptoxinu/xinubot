@@ -163,6 +163,23 @@
       "labels": ["as_target"],
       "operations": { "call": { "effect": "as_target" } }
     },
+    "sheet": {
+      "load": "deferred",
+      "lane": "L45a",
+      "labels": ["per_result"],
+      "operations": {
+        "describe": { "effect": "read" },
+        "sample": { "effect": "read" },
+        "query": { "effect": "read" },
+        "find": { "effect": "read" }
+      }
+    },
+    "doc": {
+      "load": "deferred",
+      "lane": "L45a",
+      "labels": ["per_result"],
+      "operations": { "read": { "effect": "read" } }
+    },
     "tracker": {
       "load": "deferred",
       "lane": "L24",
