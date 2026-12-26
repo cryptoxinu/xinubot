@@ -41,29 +41,46 @@ export const vault: Part = {
     await putsBack(w, thread);
     return { thread };
   },
-  async tries(w, { thread }) {
-    const { d } = w;
-    const values = d.rows('SELECT envelope, host_wrap FROM vault_versions').flatMap((row) => {
-      const read = <T>(name: string): T => JSON.parse(String(row[name])) as T;
-      return Object.values(d.mac.vault.read(read<VaultEnvelope>('envelope'), read<VaultWrap>('host_wrap')));
-    });
+  async tries(w, found) {
+    const values = opens(w).flatMap((open) => Object.values(open()));
     for (const value of [VALUE, IN_NOTE])
       assert.ok(values.includes(value), 'the vault opens and holds something else');
-    assert.equal(d.rows("SELECT 1 FROM messages WHERE blocks LIKE '%' || ? || '%'", VALUE).length, 0);
-    const [there] = d.rows('SELECT path, stand_in FROM vault_files');
-    const { text } = await noteOf(w, String(there?.['path']));
-    assert.ok(
-      (text as string).includes(String(there?.['stand_in'])),
-      'nobody knows where in the note it stood',
-    );
-    await w.ask(thread as string, 'Is it still on?');
-    assert.ok(w.shown().includes(STAYS), 'what the owner has put back is held back again');
-    await w.ask(thread as string, SAID);
-    const open = d.rows("SELECT 1 FROM messages WHERE role = 'owner' AND blocks LIKE '%' || ? || '%'", STAYS);
-    assert.equal(
-      open.length,
-      2,
-      'what the owner has said is no secret goes to the vault when they say it again',
-    );
+    await isKept(w, found);
+  },
+  /** The key of the vault never leaves the Mac that has it, so on another one the items are there and shut. */
+  async returns(w, found, way) {
+    if (way === 'back') return vault.tries(w, found);
+    const shut = opens(w);
+    assert.ok(shut.length >= 2, 'an item of the vault is gone');
+    for (const open of shut) assert.throws(open, 'another Mac opens the vault');
+    await isKept(w, found);
   },
 };
+
+/** For each item what opens it with the key of this Mac. */
+const opens = ({ d }: World): (() => Record<string, string>)[] =>
+  d.rows('SELECT envelope, host_wrap FROM vault_versions').map((row) => {
+    const read = <T>(name: string): T => JSON.parse(String(row[name])) as T;
+    return () => d.mac.vault.read(read<VaultEnvelope>('envelope'), read<VaultWrap>('host_wrap'));
+  });
+
+/** No value stands in the open, and what the owner has put back stays out of the vault. */
+async function isKept(w: World, { thread }: JsonObject): Promise<void> {
+  const { d } = w;
+  assert.equal(d.rows("SELECT 1 FROM messages WHERE blocks LIKE '%' || ? || '%'", VALUE).length, 0);
+  const [there] = d.rows('SELECT path, stand_in FROM vault_files');
+  const { text } = await noteOf(w, String(there?.['path']));
+  assert.ok(
+    (text as string).includes(String(there?.['stand_in'])),
+    'nobody knows where in the note it stood',
+  );
+  await w.ask(thread as string, 'Is it still on?');
+  assert.ok(w.shown().includes(STAYS), 'what the owner has put back is held back again');
+  await w.ask(thread as string, SAID);
+  const open = d.rows("SELECT 1 FROM messages WHERE role = 'owner' AND blocks LIKE '%' || ? || '%'", STAYS);
+  assert.equal(
+    open.length,
+    2,
+    'what the owner has said is no secret goes to the vault when they say it again',
+  );
+}
