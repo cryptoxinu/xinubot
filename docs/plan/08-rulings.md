@@ -1897,7 +1897,8 @@ command is no condition: `sudo` is refused, and any other job is judged by what 
 - a reminder (R-165), and an automation or a system that calls no model, has no tool, reads and writes nothing of the
   owner's, tells only the owner, and has no network. It may name whole addresses, each given to its thread unchanged;
   they are kept with the version, and the daemon fetches them. Anything worked out needs a sheet (R-282). A watch the
-  owner asked for may call its model behind its check, up to 5 dollars a month (R-582);
+  owner asked for may call its model behind its check, up to 5 dollars a month (R-582). What keeps a tracker in step with
+  a sheet runs by the owner's yes to that (R-594, point 10);
 - a page a bot makes for the owner alone (R-270);
 - adding to a store that is the owner's own (R-269) where it can be taken back: a reminder, a note, an event with no
   other person;
@@ -5635,7 +5636,8 @@ the same signed bundle and sealed manifest as the daemon.
    and no question.
 3. It is the only program of ours that opens a socket to a private address. Its one dialer, `LocalDialer`, connects
    to addresses inside the prefixes of the confirmed home network (R-464), to link-local addresses of that
-   interface, and to the multicast groups of Bonjour and SSDP, and to nothing else. It has no way to the internet.
+   interface, and to the multicast group of Bonjour, by datagram alone (R-624), and to nothing else. It has no way to
+   the internet.
    `xinud` goes on dialling no private address (SEC-074 stands): a maker's cloud is reached by `xinud` through
    L16's `GuardedDialer`, never by this process.
 4. It holds sessions, subscriptions and the keys of drivers, which it gets from the helper's Keychain by name
@@ -5716,13 +5718,12 @@ when it is used, and the bot reads the maker's page again before it relies on it
 | Bonjour `_hap._tcp` | An accessory of Apple Home, with its kind, its model text and whether it is paired: the hint to share it, or the row "Apple Home only". A bridge among them gets the words of point 6. A host that also announces AirPlay and a Thread border router is a home hub (an Apple TV, a HomePod): named in the count, never a candidate |
 | Bonjour `_meshcop._udp` | A Thread border router is in the house: devices on Thread can be reached |
 | Bonjour `_hue._tcp`, `_shelly._tcp`, `_home-assistant._tcp` | A candidate for that driver |
-| Bonjour `_wled._tcp`, `_nanoleafapi._tcp`, `_esphomelib._tcp`, `_sonos._tcp`, `_lutron._tcp`, `_miio._udp`; SSDP announcements and one search for the root device | A candidate of the makers' list, with its route |
+| Bonjour `_wled._tcp`, `_nanoleafapi._tcp`, `_esphomelib._tcp`, `_sonos._tcp`, `_lutron._tcp`, `_miio._udp` | A candidate of the makers' list, with its route |
 | Bonjour `_airplay._tcp`, `_googlecast._tcp` | A speaker or a screen: named in the count, not a candidate |
 
 1. The list of types is a file in the repository. No other type is asked for.
 2. Never: a port scan, a sweep of addresses, a request to an address that did not announce itself, a login with a
-   default password, a write. For a candidate, one read of the description the device documents for that purpose
-   is allowed.
+   default password, a write, a read of a description that lies at the device (R-624).
 3. A name from the network ("Living Room Lamp") is untrusted text: at most 64 characters, shown to him as a
    quotation, and given to a model only as labelled data.
 4. A search is open for 30 seconds when he opens "Add" or says "look for devices", and the list it shows then
@@ -6438,8 +6439,8 @@ two programming languages, for sentences a model reads well.
    lists of names that ship for German and Spanish, is the form's; the time lies in the future. When all of it
    holds, the reminder exists and is read back like any other. When one does not, nothing is made silently: one
    card shows what was understood, with "Yes" and "Change".
-3. **The line is written by code** from the typed form, in the language of his device, so what he reads is what
-   will happen, in whatever language he asked.
+3. **The line is written by code** from the typed form, in the language that the apps ship in, so what he reads is what
+   will happen, in whatever language he asked. The first app that ships in a second language brings that of his device.
 4. **The gate is one mixed set of 300,** written by the auditor: at least 250 in English, the rest in German and
    Spanish, and in it at least 30 bare hours, 30 parts of the day, 40 changes of R-496 and 30 sentences that are
    no reminder. Code alone reads at least 150 of the English ones and reads none of any language wrongly: a
@@ -6785,7 +6786,7 @@ keeps it in step, with no model request.
 1. **Said once:** "keep the pipeline in step with this sheet", or one tap on the answer of a `fill`. The link holds
    the file and the columns of that `fill`.
 2. **One direction by default: the sheet fills the tracker.** A change of the file is one `fill` by code, on
-   L19b's file trigger; an online sheet of L45c the same way, by its own change source.
+   a source of its own among L19b's triggers (R-594, point 9); an online sheet of L45c the same way, by its own change source.
 3. **Who wins.** For each cell code knows the value at the last step. Changed in the sheet only: the sheet's value.
    Changed in the tracker only: the tracker keeps it. Changed in both: the sheet wins, since it is the list he
    keeps, the other value goes to the history, and the line says how many. A field the sheet has no column for is
@@ -7310,8 +7311,8 @@ time it was taken in time, and the first one, the answer and the fact that memor
 1. **One withdrawal for every road.** Once a value is taken, in time, with "Save this" or late, its stand-in is written
    wherever this daemon keeps the value in that space: older messages of the owner, answers of the bot, cards, proposals,
    events, facts, tasks, steps and their files, drafts to other people with what the owner's edits taught, what was
-   read in pictures and said of them, the pages about people and matters, and the other conversations, for the whole reading
-   of the value and the shorter one.
+   read in pictures and said of them, the pages about people and matters, the rows of trackers with their history, and the
+   other conversations, for the whole reading of the value and the shorter one.
 2. **In time and with "Save this" it is one transaction with the message.** What memory made of the value goes right after
    it by the purger of memory.
 3. **A value that is an ordinary word** ("sunshine") goes out of what was made after it was said, and elsewhere only where it
@@ -7319,7 +7320,8 @@ time it was taken in time, and the first one, the answer and the fact that memor
 4. **One space only.** The withdrawal of one owner never touches the space of another.
 5. **What waits is safe:** an approval that waits for something else keeps its words, and no other words of the owner change.
 6. **What was signed stays:** a permission, a sheet, a rule or an opened folder keeps its words, as the signature counts for
-   them alone. The owner is told which of these still have the value, and can take them back.
+   them alone. The owner is told which of these still have the value, and can take them back. The same holds for what an
+   account is connected with, as nothing would be reached without it.
 
 Tests: `withdraw.space`, `reader.late` (L80b).
 
@@ -8025,10 +8027,91 @@ link (L94, parts 1 and 2) had to settle:
    that is missing is told at the second look, one that was written less than five seconds ago waits for the next one, and
    one whose disk is not in the Mac waits in silence.
 8. **What is deleted for good does not come back.** A purge that touches the tracker, a row of a line or the file ends the link,
-   and the owner is told once. A link that a device made which was never the owner's ends with it.
+   and the owner is told once. A link that a device made which was never the owner's ends with it. Each notice about a link names
+   the file, so all of them go with it, open or settled, also when the tracker goes long after its link (CHANGES 1196).
+9. **What starts a step** (CHANGES 1188) is an automation of the link's own, one for each, that names the link by its id.
+   Its source is `registered:sheet` and not the kind `file`, for three reasons. The kind `file` writes the owner's path into
+   `automation.json`, and so into the history of `home/`, where a purge of the link does not look. It begins with what comes
+   after a restore, so a change since the backup would be missed. And it cannot look into a folder that is closed, where
+   point 7 holds the link and says so. The source compares the size and the time of the file with those that the link saw
+   last, listens in its folder, and looks every five minutes for what the system did not tell. The same news start a step
+   again only after 30 seconds, then twice as long each time, once an hour at most.
+10. **It runs without a signature, by the owner's yes to the link** (R-155, R-166). That right is judged anew before every
+    firing and comes from the link, never from a mark in the file: the owner has asked for the link, it has not ended, and
+    the version is, by its text, the one that code would make for it now. It holds for a closed list of jobs in code,
+    `follow_sheet` alone. Such a job has no money for a model, no tool and no network, tells only the owner, and writes only
+    in the tracker of its link. Nobody else can make, change or replace one: not a bot, not a route, not an import, not a
+    restore, not an edit in `home/`, signed or not. A signature in the list starts one again that was stopped, and gives it
+    no other right. A bot that is handed on takes none along. The bot is told to end the link and not to switch this off.
+11. **It stands still with its automation, and never in silence.** The owner sees it in the list with its sentence and can
+    pause it or switch it off there. Then, and after a restore, or while no bot is at work in its space, one card says that
+    the tracker does not follow for now and why, with "Go on" and "Stop following"; the scheduler adds no card of its own.
+    Only the owner's word or tap ends what they or a restore had stopped. Then there is one look against what the link saw
+    last, by points 5 to 7. "Stop following" ends the link and its automation in one transaction; after a purge the automation
+    goes right behind it. At each start of the daemon a link without one gets its own, without a question, and one without
+    its link goes. When its bot is gone, another one at work in the space has it. When the vault takes something out of the
+    rows that the sheet still has (R-545), the link ends: the owner is told at once and not at the next look, the automation
+    goes, and "Keep in step" brings both back.
 
 *Tests:* `daemon/test/sheet-links/`, with `step.three_way` over every case of a cell and 1,000 random histories, and
-`daemon.sheet_link` through the whole daemon.
+`daemon.sheet_link` through the whole daemon. Points 9 to 11: `daemon/test/scheduler/own-jobs.test.ts`,
+`daemon/test/sheet-links/starts.test.ts`, `daemon.sheet_starts` and `daemon.sheet_starts_killed`.
+
+**R-610. Tracking by talking, as it is built.** Building L91c (R-454, R-509, R-510) left these to decide:
+
+1. **The first sentence is one call.** `tracker.define` takes the first `row`, the patterns (`capture`) and the end (`ends`),
+   so the tracker, its row and what reads the next sentence are one change with one line and one Undo. When its key names no
+   thing, a tracker is a log: code gives each entry a mark, a day and a view with the newest first. The run ends with
+   the line that code has told; no second request says it again.
+2. **A pattern is kept only when code has proved it** on the owner's own message: it reads the same row, takes up every
+   word, and fits none of the sentences in `capture/look-alikes.json`. One that fails, or has no right form, is left out
+   without a word, and the row stands all the same. Nothing is learned in a talk that has read something from outside, nor
+   from words that were pasted, quoted or forwarded.
+3. **When two to four trackers fit, code asks one short question,** and the tap writes the row with the day on which it was
+   said. Rule 55 of L91 handed these to a model, which would have asked the same with a request. More than four, or a word
+   left over, goes to the model.
+4. **A picture is read on the owner's own Mac, not in each app.** L48b reads the text there with the system's reader, masks
+   what is secret before anything is stored, and calls no service. A second reader in the shared packages would need a
+   second check for secrets, and an update of both apps for each repair; so `PictureText` is not built. What a picture hides, or what
+   was hard to read, goes the way of every picture. A receipt needs one total in one currency, one day of the last year and
+   its shop in the first lines; a meter one figure beside the unit of one tracker, near to what it has shown so far. A receipt is
+   the owner's word that they paid: the line of the bank joins it as it joins what they said, and one for a payment that is
+   there already makes no second row. The text stays `untrusted`; that the owner sent the picture is what makes it a row.
+5. **The order gains 31, for messages with pictures.** A handler says at its registration whether it is asked about these
+   messages. One that says nothing is never given one, so a caption is not answered as if there were no picture.
+6. **"No, 6" changes a number, an amount, a day or a choice** of the newest entry in that talk, for ten minutes, and only when
+   it can mean one field. What was paid stays paid.
+7. **The weekly lines are worked out when the card of Sunday morning is written,** not by a job before it, so that they hold what
+   was said until then. Sums are only for units that add up, such as kilometres; a weight is compared by its average. The
+   trackers of money have figures of their own.
+8. **The end asks for one tracker a day and gives each reason once.** After "Keep", a silence has to last at least as long as the
+   one before. An entry answers the question by itself. A tracker that is put away takes no sentence until the owner names
+   it: "start tracking runs" or a row that they ask for brings it back.
+
+*Tests:* `capture.*` in `daemon/test/capture/`, and `daemon.capture` through the whole daemon.
+
+**R-611. In an online sheet, what others have written stays.** For L45c, with R-170 and R-171. A sheet at Google or Microsoft
+has no lock and no condition on a cell, and people write in it while a bot works.
+
+1. **An edit is meant for what the bot has read.** Right before it goes out the sheet is read again. A cell is found by
+   what names its row, not by its number. If it holds something else by now, nothing at all goes out, and the bot is told
+   which places have changed. All else that others did in the meantime is no reason to stop.
+2. **New rows are put in, never written over.** They get rows of their own, so somebody who adds one at the same place loses
+   nothing. Rows are deleted only while they hold what was read.
+3. **One request, once.** All of an edit goes in one batch. A lost answer is looked up in the sheet and never sent again.
+4. **What cannot be prevented is said.** Between the last reading and the change lies about a second. A value that somebody
+   types into the very same cell in it is replaced. The card says so and names the history of versions as the way back.
+5. **No file is replaced.** Where the service cannot change a file in its place for certain, a changed copy goes beside it.
+   Excel for the web counts as certain on an account once it has changed a small workbook of our own there as it was told.
+6. **Undo keeps to the same rules:** it takes back only what is still as the edit left it.
+
+*Not taken.* Protecting the range for the time of the edit: it locks the others out of their own sheet, and stays locked when
+the daemon stops in the middle. Uploading the changed file over the old one, with a condition on its version: Google has no
+such condition, and whoever has the file open loses what they type. Restoring a whole earlier version for Undo: it takes away
+what others did since. The right to all of the owner's Drive, which would let a copy into every folder: it also allows to
+delete everything there.
+
+*Tests:* `online.own`, `online.shared`, `online.rows`, `online.structure`, `online.copy`, `online.excel`, `tasks.k17`.
 
 **R-614. A device on Thread counts as home, behind a router that the home itself has.** Adds to R-462 (3). A Thread device
 has no address in the prefixes of the home: a border router (an Apple TV, a HomePod, a Nest hub) announces a private
@@ -8386,6 +8469,32 @@ registry: status, install, sign-in, each to its end), `runtime.stranger` (a devi
 (the same from the paired command line, and a node is refused), `claude_sign_in.*` (the page, a code that does not fit, the
 end of the time, another account).
 
+**R-613. What a bot learns, and what it brings in, is kept only by the owner's yes to exactly that.** (L27b)
+
+1. **A proposal is a task on a card.** The owner reads what the bot would do, not a file. Everything that would be in
+   force stands on the card or on its sheet. A text that does not fit is cut with a mark that says so, and the whole of it
+   can be opened from the card. A script that is too long to be shown whole cannot be proposed.
+2. **A tap keeps words, a signature keeps a script.** The signature is for the bytes that were shown. Each script has a
+   row of its own with its digest, so that two proposals do not undo each other, and a skill that is taken back to an
+   older state runs only bytes that were signed once.
+3. **After something from outside** a proposal says so on the card, takes no script and asks for no tool. Work that is
+   cited as its reason brings along what it had read. It must be of this bot and this space.
+4. **What the owner taught is the owner's.** No bot writes `task.json` or a file of a site, nor touches a skill that has
+   one. It may propose a skill of its own beside it. What ships and what came from elsewhere is not changed either.
+5. **A proposal is for what was there when it was made.** When a file of the skill changes, it ends, and the bot can ask
+   again. To put a skill away takes no signature: it takes something from the bot and gives it nothing.
+6. **A package comes by its digest.** The daemon asks the list of the source for what a command would bring, before the
+   owner is asked. This tells the source a name, and nothing else: a name has a fixed form, the hosts stand in our code,
+   and no address that a command, a list or a package names is ever opened. After the yes only the files with these
+   digests are fetched. One that differs, and nothing runs. No job has a way to a source, before or after.
+7. **What nobody asked for is not run.** The scripts that a package wants started at its install are not, and the bot
+   is told which they are. A package that would have to be built is refused.
+8. **A week.** Of two versions that will do, the one that has been out for seven days is taken. One that was named and is
+   younger is asked about, also with full access, and the card names it.
+
+*Tests:* `proposal.*`, `proposal-*`, `daemon.proposals`, `daemon.proposals_killed`, `packages.*`, `installs.*`,
+`text-origin.*`.
+
 **R-599. What a view reads from a source, and what a query can say.** Completes R-411.
 
 1. **A closed list, and one more name: `file`.** Its rows are those of one table of a file that the bot can open with the
@@ -8469,6 +8578,38 @@ rules 28 and 29 of L89 want the rules of a task held before every action of its 
 *Tests:* `rule-before-act` (each kind of check in `run_everything` with a standing permission; through a child, a page that
 leads on, and a kill while the card waits), `in-force`, `bans`, `rules.no_way_round` (a link, a script and a redirect in a real
 browser).
+
+**R-612. A device that rings by itself is told when that is no longer right, until it says that it knows.** A phone or a
+Mac holds the next reminders so that they come without a network (R-165, R-448). One that was moved, done or removed on
+another device would still ring there at the old time.
+
+1. **At once.** With the change the daemon looks at what each device holds of that reminder. What is wrong is told to the
+   phone in a push without a sound, which takes the notice away and lets the app read the list anew, and to the Mac over
+   its open line.
+2. **Until it is known.** A phone says so by saying anew what it holds, a Mac by its word on the line. Without that it is
+   told again after 15 minutes, then each time after twice as long, and at once when a Mac listens again or the daemon
+   starts anew.
+3. **No reminder is lost by it.** From the moment on which a firing is wrong the daemon says it itself, also when the change
+   is taken back. Each notice of the device names the list that it comes from, so a word that comes late takes away nothing
+   that the device has set since then.
+4. **The right words in the place of the wrong ones.** Apple brings no push without a sound to an app that its owner has
+   swiped away, and may hold one back for hours on low power or when there were many. Then the phone rings at the old time.
+   Five seconds later the same notice says what is true, without a sound: that the reminder was removed or is done, or when
+   it comes next. After an hour nothing is said any more.
+5. **What rang without a network** is looked at when the device reports what it holds: it names what it still shows, and the
+   answer names what of that is over.
+6. **What a device holds may be lost there**, with the app or with the word that notices are allowed, and an app that is
+   closed cannot say that it rang. Two minutes after the time the daemon pushes the reminder all the same, unless it was
+   answered or the app has said that it stands there. A push of a reminder carries `once`: the device makes no sound for it
+   where a notice with its id stands already. When Apple knows the app no more, or it comes with another address, nothing
+   that it said before counts, and the daemon rings at the time.
+7. **A push of a reminder whose end nobody knows goes out once more**, as the same notice and with `once`. For everything
+   else such a push counts as sent, as before (CHANGES 664).
+
+*Tests:* `push.held` (moved, done and removed while the app is closed; no word from the phone; a Mac that is deaf, asleep and
+awake; what is held and shown; what is made up for; an app that is gone or new), `PushUnclear` (a reminder), and in the apps
+`whatIsWrongByNowGoesHoweverItIsHeard`, `aReminderThatStandsThereDoesNotRingAgain`,
+`theMacSaysWhatIsWrongOfWhatIsHeldAndShown`, `whatTheMacHoldsAndIsWrongGoesAndItSaysSo`.
 
 **R-615. What proves that a connection to money only reads, where a refused write cannot.** Rule 1 of L43 asks for a
 credential that the service limits to reading, and spike E28 proves it with a write that is refused on a test
@@ -8624,3 +8765,45 @@ Tests: `HealthTests` of `HelperCore` (L08).
 4. It does not help against a disk that says "stored" when it is not, nor against its loss. That is what the backup is for.
 
 Tests: `store.pragmas` (L03).
+
+**R-624. The house speaks by datagram alone, and says from 80 devices on that they are many.** Changes R-462 (3) and R-465.
+Spike E25 showed that nothing in the house needs TCP but one read: that of the description which a thing found by SSDP
+keeps on a web server of its own.
+
+1. **That read is gone.** A device is named by what it announces and by what it says over its own protocol once it is
+   added. No description is fetched, whatever a thing offers. The dialer has no stream any more, so the sandbox of
+   `xinu-house` gives no TCP in either direction, and a fault in the dialer opens none.
+2. **The search of SSDP is gone with it.** Its answer held the address of that description and nothing that names a
+   thing, so it would ask the whole home for something that nobody reads.
+3. **What is lost.** A thing that answers SSDP and announces nothing by Bonjour is not listed any more. It could not be
+   added before either. The owner can still say that he has it (R-467).
+4. **40 devices are what is promised, 80 are told of.** A device is one that the program speaks to itself; a bridge is one,
+   whatever hangs on it. The adding that makes them 80 says so once: "Your home has 80 devices now. I am made for 40, so
+   after a restart they can take longer to answer." Nothing is refused.
+
+*Tests:* `house.find` (a device that offers a description over TCP as well is added and named by what it says itself, with no
+connection opened; of a flood of names no more than the limit are held), `house.dialer`, `house.pair` (80 devices).
+
+**R-627. From whom a mail goes is a part of what the owner approves.** The card showed the number of an account, two accounts
+of one service looked alike, and nothing that was signed named the address. So a yes could stand for a mail that then went
+under another one. Adds to R-105 and R-601.
+
+1. **The address and the name that readers see** stand in the target of a mail (`MailTarget.from`), as the service of the account
+   says them. The card shows them in place of the number, and they are signed with everything else.
+2. **They are looked up with the sign-in that sends.** What was noted beside an earlier sign-in is not used. When they have
+   changed since the card, prepare answers `conflict` and the card says it anew. When they have changed since the yes, nothing goes
+   (`approval_mismatch`). A mail whose target names no sender is not sent.
+3. **Prepare keeps its first look.** The account whose Send the owner tapped is the one of the moment they tapped it. Another
+   sign-in, or a restore, while prepare is at work ends it with `superseded`.
+4. **What was shown is not changed after the yes.** The subject and the names of files are brought into the form that a mail can
+   carry before the card is drawn. Later one that does not fit is refused, and never cut or cleaned. What a file is, is told
+   by its approved name.
+5. **What may have gone is never told as "not sent".** After a restore, a mail that had its yes in the backup may have gone after
+   that backup was made. The owner reads so, and a second one with the same purpose or the same text is held as an earlier copy,
+   without a limit of time. A mail server that has the whole mail and says anything but "never" (5yz) leaves it open too.
+6. **Answers at another address, in a new mail.** R-601 holds for every address in `Reply-To` and every reader of the draft,
+   and also for a new mail: a bot does not write to an address that a mail it read in this talk asked its answers to, unless
+   the owner named it, has it on the card, or knows somebody with it.
+
+*Tests:* `mail.from_on_card`, `mail.from_changed`, `mail.other_account`, `mail.as_shown`, `mail.injection_send`, `prepare.same_account`,
+`outbound.restored`, `voice.answers_elsewhere`, `address_record.answers`.

@@ -4,12 +4,14 @@ import { XinuError } from '../errors.ts';
 import type { Redactor } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { ActionFacts, ToolContext } from '../tools/types.ts';
-import { driverOf } from './accounts.ts';
+import { HOME_SPACE, driverOf } from './accounts.ts';
 import { noteUntried } from './adopting.ts';
 import type { Description } from './describe/check.ts';
 import {
   calledOf,
   digestOf,
+  fileOf,
+  hostOf,
   isKept,
   keepOwn,
   ownDescription,
@@ -18,6 +20,9 @@ import {
   textOfOwn,
 } from './describe/own.ts';
 import { changedPart } from './values.ts';
+
+/** More than this cannot be read on a card, so no yes to it counts. */
+const MAX_SHOWN_BYTES = 64 * 1024;
 
 export interface DescribingParts {
   store: () => Store;
@@ -28,6 +33,8 @@ export interface DescribingParts {
 interface Aim extends JsonObject {
   slug: string;
   name: string;
+  /** Where the key goes, by itself. */
+  host: string;
   digest: string;
 }
 
@@ -45,18 +52,32 @@ export class Describing {
     this.#p = p;
   }
 
-  facts(args: { description: JsonObject }): ActionFacts {
+  facts(args: { description: JsonObject }, { space }: Pick<ToolContext, 'space'>): ActionFacts {
+    if (space !== HOME_SPACE)
+      throw new XinuError('policy_blocked', 'the house is the matter of a chat in the personal space');
     const d = ownDescription(args.description);
-    this.#p.store().readTx((r) => requireRoom(r, d));
+    const isThere = this.#p.store().readTx((r) => {
+      requireRoom(r, d);
+      return isKept(r, d.slug, digestOf(d));
+    });
+    if (isThere)
+      throw new XinuError(
+        'conflict',
+        'this very connector is there already: offer it with connections.offer',
+      );
     const text = textOfOwn(d);
+    // It is read again from what was signed. A text that would not come back asks nobody.
+    ownFrom(text);
     // What is signed is what is kept, and a key belongs on the form.
     if (this.#p.redactor().redact(text, 'store', { thread: null }).text !== text)
       throw new XinuError(
         'invalid_argument',
         'a description holds no secret: the owner types the key on the form',
       );
-    const target: Aim = { slug: d.slug, name: calledOf(d), digest: digestOf(d) };
     const payload = new TextEncoder().encode(text);
+    if (payload.byteLength > MAX_SHOWN_BYTES)
+      throw new XinuError('invalid_argument', 'the description is too long to be shown on a card');
+    const target: Aim = { slug: d.slug, name: calledOf(d), host: hostOf(d), digest: digestOf(d) };
     return { subject: null, risks: ['install_extension'], target, account: null, machine: 'host', payload };
   }
 
@@ -71,10 +92,12 @@ export class Describing {
         )
         .get([key]);
       if (signed === undefined) throw new EffectNotApplied();
+      // Two chats can have asked for the same. The second yes changes nothing, so what he has tried still holds.
+      const isAnother = !isKept(t, d.slug, digestOf(d));
       keepOwn(t, d, { action: key, now: clock.now() });
-      const parts = noteUntried(t, driverOf(d));
+      const parts = isAnother ? noteUntried(t, driverOf(d)) : [];
       if (parts.length > 0) changedPart(t, ...parts);
-      this.#p.copy(t, d.slug, `${JSON.stringify(d, null, 2)}\n`);
+      this.#p.copy(t, d.slug, fileOf(d));
     });
     return d;
   }

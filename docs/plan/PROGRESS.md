@@ -119,8 +119,8 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 
 | Id | Name | Status | Session | Branch | Resume commit | Blocking reason | Gate evidence | Audit | Pull request | Next step or note |
 |---|---|---|---|---|---|---|---|---|---|---|
-| L13b | The outbound path | todo | | | | | | | | The first code that can send anything |
-| L27b | Skills: proposals from elsewhere, the designer, the learn loop | todo | | | | | | | | After L27a and L19a (R-341, R-387). The scheduled learn loop is built last in the slice and is offered, not hidden (R-513) |
+| L13b | The outbound path | open | | t3/really-send | | | Tests of the port through the whole daemon, 2026-12-25 | | | The first code that can send anything. Done: "Send" on a draft card, the signature on exactly its text and people, undo, "Send now", the look-up of a send whose outcome is unknown, and the registry in which a connector puts its channel. Tried against a made-up service only. Open: the hand-off to Messages, `send_if_allowed`, a reply from a digest item, the shared Send part of the apps |
+| L27b | Skills: proposals from elsewhere, the designer, the learn loop | in_audit | | t3/learned-skills | | | | | | Entries 1121 to 1126, R-613: proposals with their card, packages by digest, the learn loop, the designer, seven more starter skills, K46 and K47. Open: the pages of the apps tried by hand, and what a real model does with them |
 | L19b | Triggers | todo | | | | | | | | |
 | L20b | Mail: send and watch | todo | | | | | | | | |
 | L21 | Calendar and contacts | todo | | | | | | | | The Mac's own store is not built; its eight helper methods leave the schema in the first commit (R-520) |
@@ -129,15 +129,15 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L23 | Texting and Apple data | todo | | | | | | | | |
 | L24 | Trackers: rows | in_audit | | t3/trackers | | | | | | First in the phase, after L12 and L45a (R-508). Rows, history, undo, the tool with `fill`, routes, `Answers`, the list of changes in both apps. L91c, L43a, L41a, L46a, L51a, L90b and L25c need only this lane |
 | L93 | Trackers: the three that fill themselves | todo | | | | | | | | After L24, L13b, L19b, L20b and L21 |
-| L94 | A tracker in step with a sheet | in_audit | | t3/sheet-links | | | | | | The step and the link (parts 1 and 2 of its brief) are built. A job looks at the followed files once a minute until the `file` trigger of L19b is there: then `whenASheetChanges` in `daemon/src/sheet-links/starts.ts` hands `look` to the trigger, the job goes, and each link gets its line in the list of automations. Second gate, an online sheet, after L45c; both ways after L45b and E20 (R-517, R-594) |
+| L94 | A tracker in step with a sheet | in_audit | | t3/sheet-links | | | | | | The step and the link (parts 1 and 2 of its brief) are built. Each link has an automation of its own, which starts its steps and stands in the list (CHANGES 1188). Second gate, an online sheet, after L45c; both ways after L45b and E20 (R-517, R-594) |
 | L91b | What is noticed | todo | | | | | | | | After L93. Its gate is the simulated month on a set the auditor writes and the builder never sees (R-459) |
-| L91c | Tracking by talking | todo | | | | | | | | After L24 and L91a. Capture answers at order 30 and its rows are the owner's (R-509, R-510) |
+| L91c | Tracking by talking | in_audit | | t3/track-by-talking | | | | | | After L24 and L91a. Capture answers at order 30 and its rows are the owner's (R-509, R-510); pictures at 31 with the reader of L48b (R-610) |
 | L91d | What is noticed: messages that are not in English | todo | | | | | | | | After L91b. The auditor writes the 240 messages and the builder never sees them (R-516) |
 | L92b | The house: rules | todo | | | | | | | | After L92a, L92i, L19b and L91a. No second engine: a rule of the house is an automation of L19. Part of the gate "Daily" |
 | L92c | The house: guarded things | todo | | | | | | | | After L92a, L92i and L81a. Until it is merged a lock is shown and locked, not unlocked. Its gate holds ST-318: text from outside gets a refusal and no card |
 | L92d | The house: the helped way | todo | | | | | | | | After L92a, L92i, L16 and L36a: makers' accounts, the secure form, and the drivers `hue`, `shelly` and `hass`, each only when a house needs it |
-| E10 | File jobs by library on the locked host | todo | | | | | | n/a | | Phase 3 prerequisite: must be `done` before L50a. Fixture files only; no app of a vendor is started or probed |
-| L50a | File jobs: the frame and a checked new PDF | todo | | | | | |  | | After L45b, which is designed apart |
+| E10 | File jobs by library on the locked host | open | | | | | Partial: `spike-results/E10.md` | n/a | | Measured unlocked and locked on a virtual Mac. Open: the locked run on the host itself (`spikes/E10/locked.sh`), which also settles the careful reading of scans. Until then no job runs while the host is locked |
+| L50a | File jobs: the frame and a checked new PDF | in_audit | | t3/file-jobs | | | | | | Four kinds: pages, words behind a scan, pictures, compare. They work unlocked; one constant opens them for the locked host after E10 |
 | L50b | File jobs: blacking out, drafts and the hand-off | todo | | | | | |  | | The rows for vendor apps stay switched off (R-192) |
 | L41a | Systems a bot builds | todo | | | | | | | | After L19a, L42c and L87. The auditor reads the brief first. A paper book alone needs no sheet; the two sentences of the owner are its journeys OJ74 and OJ75 (R-504, R-505) |
 | L90b | Screens that bots compose: kept and live | todo | | | | | | | | After L90a, L19a and L24. Part of the gate "Daily". The model's look ships only if its measure passes (R-408) |
@@ -178,7 +178,7 @@ E16 must be `done` before L54, and E12 before L52a. L54 follows L17.
 | L52b | The owner's passwords: bring several over | todo | | | | | |  | | Built only if E12 showed that only the chosen entries arrive; otherwise `dropped` |
 | L51a | Documents: compose to PDF | todo | | | | | |  | | After L45b and L50a. Starts with one contract taken through every step |
 | E28 | A provider that only reads, for money | open | | | | | Part from published pages done, nothing measured: `spike-results/E28.md` | n/a | | The measured part needs the owner's word on which broker and banks he uses. Before the connections of L43a, and again before L43b |
-| L43a | Money: views | open | | t3/money-rows | | | | | | Rows from the owner's words and from export files (parts 1 and 2 of its brief) are built, with one row for a payment that was said and exported, lots, and dates that read two ways (CHANGES 1143); sums by code, split payments and other currencies (CHANGES 1160); the view waits for L90b, sentences without a model for L91c, systems for L41a. After L24 and L45a. Rows from his words and from export files and the view need no spike; only the connections wait for E28 (R-507) |
+| L43a | Money: views | open | | t3/money-rows | | | | | | Rows from the owner's words and from export files (parts 1 and 2 of its brief) are built, with one row for a payment that was said and exported, lots, and dates that read two ways (CHANGES 1143); sums by code, split payments and other currencies (CHANGES 1160), and sentences without a model with L91c; the view waits for L90b, systems for L41a. After L24 and L45a. Rows from his words and from export files and the view need no spike; only the connections wait for E28 (R-507) |
 | L46a | Web errands: a prepared form | todo | | | | | | | | Needs L42c |
 | L46b | Web errands: long forms | todo | | | | | | | | Days B and D of 06, section 4.16, pass here. A sign-in goes the one way of R-499; "Book this" on a row of a comparison starts here (R-502) |
 | L82a | The vault: the release, the card, a page, the log; scrubbing | todo | | | | | | | | Built against L18a as amended; ST-207 runs on a signed build |

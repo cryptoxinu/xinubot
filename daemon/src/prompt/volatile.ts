@@ -23,6 +23,7 @@ export function volatileTexts(o: {
   skills?: string;
   recall: string;
   openLoops: string;
+  capture?: string;
   house?: string;
 }): VolatileText[] {
   const part = (title: string, text: string): string[] =>
@@ -33,6 +34,7 @@ export function volatileTexts(o: {
     ...part('Your skills', o.skills ?? ''),
     ...part('Remembered, and perhaps of use', o.recall),
     ...part('Still open', o.openLoops),
+    ...part('Writing down what they tell of', o.capture ?? ''),
     ...part('About the things of this maker', o.house ?? ''),
   ];
   const task = o.task.trim();

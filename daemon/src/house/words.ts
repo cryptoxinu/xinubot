@@ -83,6 +83,10 @@ export const added = (names: readonly string[], room: string | null): string =>
   room === null ? `Added: ${listed(names)}. No room yet.` : `Added: ${listed(names)}, in ${room}.`;
 /** After the line of an adding, while no list of the makers' roots is here that names its maker (CHANGES 437). */
 export const UNKNOWN_MAKER = 'I could not check who made it.';
+/** From so many devices on that it speaks to itself, the program is at the edge of what it may take (E25, R-624). */
+export const MANY_DEVICES = 80;
+export const isMany = (n: number): string =>
+  `Your home has ${n} devices now. I am made for 40, so after a restart they can take longer to answer.`;
 export const handedOver = (bridge: string, n: number): string =>
   `${bridge} handed over ${n === 1 ? '1 thing' : `${n} things`}. What it does not pass on stays in its own app.`;
 
@@ -242,7 +246,7 @@ const MAKERS: Readonly<Record<string, string>> = {
     wled: 'A WLED lamp',
   },
   ...{ nanoleaf: 'A Nanoleaf light', esphome: 'An ESPHome device', sonos: 'A Sonos speaker' },
-  ...{ lutron: 'A Lutron bridge', miio: 'A Xiaomi device', root_device: 'A device on your network' },
+  ...{ lutron: 'A Lutron bridge', miio: 'A Xiaomi device' },
 };
 /** What a thing that was heard is, and how it can be added. Its own words stand in quotation marks at most. */
 export function says(c: Candidate): string {

@@ -28,6 +28,15 @@ export function* placesIn(text: string, sheet: string): Generator<{ sheet: strin
   }
 }
 
+/** The names and tables that a formula uses, in lower case. */
+export const namedIn = (text: string): string[] =>
+  [
+    ...text
+      .replaceAll(PIECES, (all) => (all.startsWith('[') ? all : ' '))
+      .replaceAll(COLUMNS, ' ')
+      .matchAll(WORDS),
+  ].flatMap((m) => m.groups?.['word']?.toLowerCase() ?? []);
+
 /** For which cell a formula is written, by its row. */
 export type Written =
   /** One that stands in the rows of data, and keeps to its own row. */

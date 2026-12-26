@@ -190,7 +190,8 @@ export interface ModelRequest {
   attempts: AttemptGate;
   /**
    * Whether the same model is asked once more, now that the connection broke before a byte of the answer came. Asked each
-   * time that happens. Without it the next entry of the chain has its turn. The repeat has a ticket of its own.
+   * time that happens. Without it that is done once, and only when the broken request cost nothing; else the next entry of
+   * the chain has its turn. The repeat has a ticket of its own.
    */
   repeatsBroken?: () => boolean;
 }

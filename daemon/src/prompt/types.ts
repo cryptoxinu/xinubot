@@ -31,6 +31,7 @@ export interface PromptSources {
     /** `task`: the owner's rules for this job, at most `TASK_TOKENS`. A run does not begin without what its owner has. */
     /** `mandate`: what the mandate that this run is bound to allows and leaves it, in one line. */
     /** `skills`: which of the bot's skills the words of the owner seem to ask for, and what has become of them. */
+    /** `capture`: how to write down what the owner tells of, when their message seems to (L91c). */
     /** `house`: what is known of the maker that the owner asks for, when it was read too long ago to be said as it is. */
   }): Promise<{
     task: string;
@@ -38,6 +39,7 @@ export interface PromptSources {
     skills: string;
     recall: string;
     openLoops: string;
+    capture: string;
     house: string;
     labels: Labels;
   }>;

@@ -23,7 +23,7 @@ import { calledOf } from './describe/own.ts';
 import { ABILITIES, type Ability, type Value, isAct, isOfNow } from './model.ts';
 import { asWords, wordsOf } from './grammar.ts';
 import { MAX_ALIAS, Names } from './names.ts';
-import { readGroups, readPart, readParts, readRooms } from './rows.ts';
+import { readGroups, readPart, readParts, readRoomRows, readRooms } from './rows.ts';
 import { type HouseTalk, MOST_AT_ONCE } from './talk.ts';
 import { refusal, saying, showsOnly, wouldDo } from './words.ts';
 
@@ -227,11 +227,8 @@ export function houseTool(p: HouseToolParts): Tool {
           groups: view.groups.map((g) => ({ id: g.id, name: g.name, kind: g.kind })),
           parts: house.shown(rows).map((x) => brief(x, view.asOf)),
         },
-        labelsOf(
-          rows,
-          // A room may have the name that a bridge or a maker gave it.
-          view.links.some((l) => l.kind === 'bridge') || all.some((x) => x.via !== undefined),
-        ),
+        // Its line can name any thing of the house, and all of the rooms stand in it.
+        labelsOf(all, false, { rooms: readRoomRows(r) }),
       );
     });
   }
@@ -362,9 +359,9 @@ export function houseTool(p: HouseToolParts): Tool {
         ...{ nearest: 'It saves the lights as a scene, and sets that when you ask.', build: 'job' },
       },
     },
-    facts(op, args): Promise<ActionFacts> {
+    facts(op, args, ctx): Promise<ActionFacts> {
       return Promise.try(() => {
-        if (op === 'describe') return p.describing.facts(args as { description: JsonObject });
+        if (op === 'describe') return p.describing.facts(args as { description: JsonObject }, ctx);
         const target = ['act', 'scene'].includes(op) ? read((r) => aimOf(r, targetsOf(r, op, args))) : {};
         const payload = new TextEncoder().encode(
           canonicalJson(op === 'act' || op === 'scene' ? target : (args as JsonObject)),
