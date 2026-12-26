@@ -307,7 +307,7 @@ export class GatewayServer {
     this.#connections.end(req.socket, this.#raw(error, nonce, req.headers[HEADERS.fill]));
   }
 
-  #raw(error: HttpError, nonce: string | undefined, asked: string | string[] | undefined): string {
+  #raw(error: HttpError, nonce?: string, asked?: string | string[]): string {
     const fill = typeof asked === 'string' && FILL.test(asked) ? { [HEADERS.fill]: asked } : {};
     if (nonce === undefined) return rawAnswer(error, fill);
     const body = hexDigest(JSON.stringify(error.body));
