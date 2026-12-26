@@ -67,6 +67,18 @@ test('the memory of the page is judged only when the search found the secret whe
   assert.equal(of(''), 'not shown');
 });
 
+test('the leash of the worker is judged by its count and its time, with a control that went on', () => {
+  const loop = (ms: string) => line({ kind: 'worker-loop', said: [{ way: 'watch-ended', said: ms }], whileItSpun: 'still answers' });
+  const away = (ends: boolean, left: string, back: string) => line({ kind: 'worker-away', ends, left, back, again: '400' });
+  const of = (...events: string[]) => point(events, '', '6 A leash, the bot').verdict;
+  assert.equal(of(loop('5100'), away(false, '50', '290'), away(true, '54', '54')), 'yes');
+  assert.equal(of(loop('5100'), away(false, '50', '50'), away(true, '54', '54')), 'not shown');
+  assert.equal(of(loop('5100'), away(false, '50', '290'), away(true, '54', '80')), 'no');
+  assert.equal(of(loop('9000'), away(false, '50', '290'), away(true, '54', '54')), 'no');
+  assert.equal(of(), 'not shown');
+  assert.equal(point([], '', '5').verdict, 'not shown');
+});
+
 test('a page that left, kept or got something is a no', () => {
   const nav = (name: string, more: object) => line({ kind: 'nav', case: name, way: 'link', ready: true, moved: false, pages: 0, counts: {}, arrived: [], front: [], ...more });
   assert.equal(point([nav('open', { moved: true }), nav('closed', {})], '', '2').verdict, 'yes');

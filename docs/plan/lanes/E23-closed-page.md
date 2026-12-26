@@ -117,8 +117,11 @@ network: each way is shut at least twice.
 
 Camera, microphone, motion, place and saved passwords with the real parts there; mobile data; a finger on a held page; the system's
 own limit of memory; the worker's leash and Q9 on an iPhone. It is ten minutes of the owner's in three steps
-(`spikes/E23/OWNER-STEPS.md`). `prepare.sh` and the file he opens were tried on a rented Mac with a
-simulator in the iPhone's place: both apps were built and the file started; it has not run to its end yet.
+(`spikes/E23/OWNER-STEPS.md`). The whole of it was rehearsed on a rented Mac with a simulator in
+the iPhone's place (run 51952567857), from building to the text at the end: 8.5 minutes for the iPhone's part, 10 for the Mac's beside
+it. The Mac's text said yes for points 1 to 4 a third time. The text for the simulator was empty in places, as the app could not write to a path that
+was not whole; its own words were kept beside it and say the same as before, and the path is repaired. Signing, putting the app on an
+iPhone and the capture over the cable were not tried: they need a real one.
 
 ### What was ruled
 

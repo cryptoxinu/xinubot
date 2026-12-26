@@ -16,6 +16,8 @@ keep='e23\.example|198\.51\.100\.|\.4731[0-3][ :>]'
 [[ "$kind" != phone ]] || sitting=1
 [[ "$sitting" == 1 ]] || keep="$keep|[Ww]eb[Kk]i"
 mkdir -p "$out"
+# The app in a simulator has a working folder of its own, so it needs the whole path.
+out="$(cd "$out" && pwd)"
 work="$(mktemp -d)"
 touch "$work/began"
 tap='' sampler='' interface=''

@@ -198,7 +198,7 @@ function apart(events: Note[], memory: string): Point {
   const shown = finds('closed app') > 0 && finds('leaky page') > 0 && finds('closed page') >= 0 && weight('closed page') >= 10;
   return {
     id: '5 Its own process',
-    verdict: !own || others.length > 0 || finds('closed page') > 0 ? 'no' : shown ? 'yes' : 'not shown',
+    verdict: b === undefined ? 'not shown' : !own || others.length > 0 || finds('closed page') > 0 ? 'no' : shown ? 'yes' : 'not shown',
     why: [
       `process of the app ${String(b?.['app'])}, of the page ${String(b?.['page'])}`,
       `names that the bridge adds for the page: ${told(list(b?.['added']))}`,
@@ -211,7 +211,7 @@ function apart(events: Note[], memory: string): Point {
 const how = (v: unknown): { gap: number; clicks: number; keys: number; ticks: number } =>
   typeof v === 'string' && v.startsWith('{') ? (JSON.parse(v) as { gap: number; clicks: number; keys: number; ticks: number }) : { gap: -1, clicks: -1, keys: -1, ticks: -1 };
 
-function leash(events: Note[], processes: string): Point {
+function leash(events: Note[], processes: string): Point[] {
   const hidden = (name: string): number => how(events.find((e) => e.kind === 'hidden' && e.case === name)?.['after']).gap;
   const loops = events.filter((e) => e.kind === 'loop');
   const eaten = events.find((e) => e.kind === 'eaten');
@@ -236,9 +236,17 @@ function leash(events: Note[], processes: string): Point {
   const quiet = hidden('closed-sound') > 4000;
   const ends = dead && loops.length > 0 && loops.every((l) => Number(l['removedAfter']) <= 5.5 && l['startsAgain'] === true);
   const weighs = over !== undefined;
-  return {
-    id: '6 A leash',
-    verdict: stops && quiet && ends && weighs ? 'yes' : 'no',
+  const looped = events.find((e) => e.kind === 'worker-loop');
+  const loopEnd = Number(said(looped ?? { kind: '', at: 0 }).find((x) => x.way === 'watch-ended')?.said ?? -1);
+  const away = (ended: boolean): Note | undefined => events.find((e) => e.kind === 'worker-away' && e['ends'] === ended);
+  const [gone, control] = [away(true), away(false)];
+  const still = gone !== undefined && Number(gone['left']) > 0 && gone['left'] === gone['back'] && Number(gone['again']) > Number(gone['back']);
+  const wentOn = control !== undefined && Number(control['back']) > Number(control['left']);
+  const seen = looped !== undefined && gone !== undefined;
+  const inWorker = (w: string): boolean => /worker/.test(w);
+  const point: Point = {
+    id: '6 A leash, a whole page (is not built)',
+    verdict: loops.length === 0 ? 'not shown' : stops && quiet && ends && weighs ? 'yes' : 'no',
     why: [
       `off the screen for 6 s, longest silence of the page in ms: ${hidden('closed')}, with sound ${hidden('closed-sound')}, away for 30 s ${hidden('closed-long')}, control that lets it go on ${hidden('control')}`,
       ...loops.map((l) => `an endless loop: page taken away after ${Number(l['removedAfter']).toFixed(1)} s, its process gone ${String(l['processGoneAfter'])} s later (alive: ${String(l['process'])}; seen from outside ${lives(l['page'])}; processor used from 10 s after: ${spins(l)}), starts again: ${String(l['startsAgain'])}`),
@@ -254,6 +262,15 @@ function leash(events: Note[], processes: string): Point {
       ...events.filter((e) => e.kind === 'typing').map((e) => `the app's bar above the keys is up: ${String(e['barUp'])}`),
     ],
   };
+  const ends6 = loopEnd >= 5000 && loopEnd <= 6000 && looped?.['whileItSpun'] === 'still answers';
+  return [
+    {
+      id: '6 A leash, the bot\'s script in a worker (is built)',
+      verdict: !seen ? 'not shown' : !ends6 || !still ? 'no' : wentOn ? 'yes' : 'not shown',
+      why: point.why.filter(inWorker),
+    },
+    { ...point, why: point.why.filter((w) => !inWorker(w)) },
+  ];
 }
 
 export function judge(read: (file: string) => string, prompts: string, ways: string[]): { points: Point[]; out: Out } {
@@ -266,7 +283,7 @@ export function judge(read: (file: string) => string, prompts: string, ways: str
       kept(events, read),
       device(events, notes(prompts)),
       apart(events, read('memory.txt')),
-      leash(events, read('processes.txt')),
+      ...leash(events, read('processes.txt')),
     ],
     out: whatGotOut(events, packets, ways),
   };

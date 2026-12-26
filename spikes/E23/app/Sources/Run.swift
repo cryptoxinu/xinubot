@@ -504,7 +504,7 @@ final class Run: ObservableObject {
       await held()
     #endif
     // An endless loop: the app asks twice a second and ends the page when 5 seconds go by without an answer.
-    for start in 1...1 {
+    do {
       let one = await frame("loop", .all, "leash.html")
       _ = await one.ready()
       let process = one.process
@@ -536,7 +536,7 @@ final class Run: ObservableObject {
       note(
         "loop",
         [
-          "try": start, "answeredBefore": answer ?? "no", "removedAfter": noticed,
+          "answeredBefore": answer ?? "no", "removedAfter": noticed,
           "processGoneAfter": gone, "process": alive(process),
           "appHeldUp": late, "startsAgain": ready, "page": Int(process ?? 0),
         ])
