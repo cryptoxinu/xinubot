@@ -146,6 +146,11 @@ export const CODES: readonly [string, string][] = [
   ['Your login code for order #451293 is 607942.', '607942'],
   ['Your verification code for your order no. 738291: 4821', '4821'],
   ['Your confirmation code for order number 738291 is 2026', '2026'],
+  ['Confirmation code: 482913. Enter it to finish your hotel booking.', '482913'],
+  ['Your booking waits. Confirmation code: 482913. It expires soon.', '482913'],
+  ['Your flight is booked.\n\nConfirmation code: 482913', '482913'],
+  ['Sign in to see your reservation. Confirmation code: 482913', '482913'],
+  ['The hotel asks for your security code: 482913', '482913'],
   ['OTP 4821', '4821'],
   ['One-time code: 493027', '493027'],
   ['2FA code = 493027', '493027'],
@@ -183,4 +188,6 @@ export const NO_CODES: readonly string[] = [
   'order number 738291, paid 1200 USD',
   'The error code is 50001 when you log in',
   'Sign in, then look up zip code 94107',
+  'Hotel booking confirmed.\nConfirmation code:\n77120934\nCheck-in from 15:00.',
+  'Your flight to Porto is booked. Confirmation code: 77120934.',
 ];

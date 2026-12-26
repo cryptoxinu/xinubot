@@ -87,7 +87,7 @@ type Place = 'content' | 'form' | 'number' | 'record';
 const STEP: Record<keyof StoredStep, Place> = {
   ...{ v: 'number', sessionId: 'form', ref: 'record', input: 'record', through: 'number', notes: 'content' },
   ...{ alone: 'number', output: 'record', reason: 'form', aside: 'form', size: 'record' },
-  ...{ holds: 'form', expired: 'number' },
+  ...{ holds: 'form', declined: 'record', expired: 'number' },
 };
 const CALL: Record<keyof StoredCall | keyof StoredCall['call'], Place> = {
   ...{ v: 'number', callId: 'form', call: 'record', wait: 'record', result: 'record', late: 'form' },
