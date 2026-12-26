@@ -150,7 +150,11 @@ public struct OwnerFiles: Sendable {
     }
     let how = UInt32(p.replaces ? RENAME_SWAP : RENAME_EXCL) | UInt32(RENAME_NOFOLLOW_ANY)
     guard renamex_np(temporary, path, how) == 0 else {
-      switch errno {
+      let why = errno
+      // A rule against deleting would keep the file beside it there, where nobody sees it.
+      if p.replaces { dropRules(temporary) }
+      errno = why
+      switch why {
       case EEXIST: throw HelperFailure(.conflict, "something has this name already")
       case ENOTSUP, EINVAL:
         throw HelperFailure(.unsupported, "this volume cannot exchange two files in one step")
@@ -158,6 +162,12 @@ public struct OwnerFiles: Sendable {
       default: throw said("the file cannot be put in its place")
       }
     }
+  }
+
+  private func dropRules(_ path: String) {
+    guard let none = acl_init(1) else { return }
+    defer { acl_free(UnsafeMutableRawPointer(none)) }
+    _ = acl_set_link_np(path, ACL_TYPE_EXTENDED, none)
   }
 
   private func needFile(_ path: String) throws {

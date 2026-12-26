@@ -44,6 +44,8 @@ export async function table(t: TestContext, o: { wire?: (h: Host) => void } = {}
           .prepare('UPDATE runs SET mode = ?, attended = ?, source = ?, bot = ?, space = ? WHERE id = ?')
           .run([set.mode, set.attended, set.source, set.bot, set.space, w.run.id]),
       );
+      // The mode of a run counts as long as the owner's signature on that of its bot does.
+      if (set.mode === 'run_everything') p.everything(set.bot);
       return await p.judge(w.ctx, call, { labels, ...more });
     },
   };

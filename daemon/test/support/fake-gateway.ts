@@ -63,6 +63,11 @@ export class FakeEngine implements EngineControl {
     return row === undefined ? null : String(row['id']);
   }
 
+  stopRunsOf(_: Tx, { runs }: { runs: readonly string[] }): number {
+    this.told.push(`stop runs ${runs.length}`);
+    return runs.length;
+  }
+
   pause(by: string): Promise<void> {
     this.told.push(`pause ${by}`);
     return Promise.resolve();

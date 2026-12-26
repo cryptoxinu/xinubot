@@ -64,7 +64,10 @@ export class FakeDevices
     this.ledger.push(`off ${itemId}`);
   }
 
-  dropApproval(deviceId: string, keyId: string): void {
+  dropApproval(deviceId: string, keyId: string, by: string, hostInstalled?: true): void {
+    // As the real one: only that Mac itself says that Xinu Host is on it.
+    if (hostInstalled === true && by !== deviceId)
+      throw new XinuError('policy_blocked', 'only the Mac itself says that Xinu Host is on it');
     this.#test.tx((t) => this.#retire(t, deviceId, [keyId], 'dropped'));
   }
   revoke(deviceId: string): void {

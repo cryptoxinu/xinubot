@@ -54,7 +54,9 @@ public struct HostDevices: Sendable, Equatable {
 
   /// What the owner reads before a device is revoked. With the last one that opens the vault goes more than the device.
   public func revocationWords(_ device: Device) -> String {
-    let words = "It can no longer read, write or approve. To use it again you pair it anew."
+    let words =
+      "It can no longer read, write or approve. To use it again you pair it anew. What it began goes on, but asks you "
+      + "first from now on, also where you gave full access. To stop that too, open the talk in Xinu Bot."
     guard device.opensVault,
       paired?.contains(where: { $0.opensVault && $0.id != device.id }) != true
     else { return words }

@@ -39,6 +39,7 @@ test('under_question.table: each route that changes something has its way while 
   for (const id of [
     'POST /limits/raise',
     'POST /policy/confirm',
+    'POST /folders/{id}/close',
     'POST /memory/purge',
     'POST /resume',
     'DELETE /bots/{slug}',

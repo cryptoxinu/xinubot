@@ -1,15 +1,21 @@
 import type {
   ContinuityRequest,
+  DeviceStopAnswer,
+  DeviceWorkAnswer,
   DropApprovalRequest,
   EnrolAnswer,
   EnrolRequest,
+  Operation,
   PushRequest,
   RevokeRequest,
   SecretRequest,
 } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { type RouteInput, mount } from '../../routes.ts';
+import type { Tx } from '../../store/index.ts';
 import { keepSecret } from '../continuity.ts';
+import { workOf } from '../device-work.ts';
+import { type Device, runsOf } from '../devices.ts';
 import { isHeld, requireTheirs, sayFirst } from '../held.ts';
 import { type CheckedOffer, Offers } from '../offers.ts';
 import { linkKeyIn } from '../pairing.ts';
@@ -26,6 +32,12 @@ export function mountDevices(p: Parts): void {
     offered.undo(c);
     offers.undo(c);
     devices.sendHostCalls();
+  };
+
+  const known = (t: Tx, deviceId: string): Device => {
+    const d = devices.find(t, deviceId);
+    if (d === null) throw new XinuError('not_found', 'no such device');
+    return d;
   };
 
   // Rule 28. The signature itself is spent in the transaction of the operation.
@@ -91,6 +103,27 @@ export function mountDevices(p: Parts): void {
       devices.revokeIn(t, deviceId, c.deviceId);
       const unanswered = p.newcomers.unanswered(t);
       return { status: 200, response: { deviceId, ...(unanswered.length === 0 ? {} : { unanswered }) } };
+    },
+  });
+
+  mount<RouteInput, DeviceWorkAnswer>('GET /devices/{id}/work', {
+    handle(t, { params }, c) {
+      const { id } = known(t, params['id'] ?? '');
+      return { status: 200, response: { work: workOf(t, id, c.deviceId) } };
+    },
+  });
+
+  // Of one that is there still, the owner stops what they want in the talk itself.
+  mount<RouteInput<Operation>, DeviceStopAnswer>('POST /devices/{id}/stop', {
+    handle(t, { params }, c) {
+      const { id, revoked } = known(t, params['id'] ?? '');
+      p.newcomers.mayEnd(t, c, id);
+      if (!revoked) throw new XinuError('conflict', 'remove the device first');
+      const runs = runsOf(t, [id]);
+      const stopped = h()
+        .port('engine')
+        .stopRunsOf(t, { devices: [id], runs, by: c.deviceId });
+      return { status: 200, response: { stopped } };
     },
   });
 

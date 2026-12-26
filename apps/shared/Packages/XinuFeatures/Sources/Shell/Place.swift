@@ -223,7 +223,7 @@ struct PlaceView: View {
     case .you: YouPage(workspace: workspace, roster: roster, go: go)
     case .leftOver: LeftOverPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .mac: MacPage(workspace: workspace, roster: roster, stage: stage, go: go)
-    case .device: DevicePage(workspace: workspace, stage: stage)
+    case .device: DevicePage(workspace: workspace, stage: stage, roster: roster)
     case .vault: VaultPlaceView(workspace: workspace, roster: roster, stage: stage, go: go)
     case .vaultItem(let id):
       if Compat.isPhone {

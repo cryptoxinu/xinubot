@@ -176,6 +176,8 @@ export class ParserProcess {
       const request: Request = { name: source.name, tag, withEntries: o.withEntries, today, ask: o.ask };
       writeFileSync(join(folder, REQUEST), JSON.stringify(request), { mode: 0o600 });
       const result = await this.#run(sandbox, folder, o.signal);
+      // The stop can come once it has ended. Nobody asks for it any more then, and nothing is noted of it.
+      if (o.signal.aborted) throw stopped();
       try {
         return { tag, size, ...said(result, this.#limits()), used: result.used };
       } catch (e) {
@@ -209,7 +211,7 @@ export class ParserProcess {
     );
     const scratch = join(folder, 'tmp');
     const input = join(folder, INPUT);
-    return sandbox.run(
+    const run = sandbox.run(
       {
         ...{ folder, commandFile, cwd: folder, env: { ...ENV, HOME: scratch, TMPDIR: `${scratch}/` } },
         reach: {
@@ -230,6 +232,10 @@ export class ParserProcess {
       },
       signal,
     );
+    // It only reads, so it does not matter that it had begun.
+    return run.catch((e: unknown) => {
+      throw e instanceof XinuError && e.code === 'outcome_unknown' ? unavailable() : e;
+    });
   }
 }
 

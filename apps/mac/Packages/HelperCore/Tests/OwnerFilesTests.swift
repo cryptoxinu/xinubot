@@ -154,6 +154,17 @@ private let nowhere = OwnerFiles.Cloud(isCopied: false, isShared: false)
     }
   }
 
+  @Test("a file that may not be deleted stays as it is, and the one beside it can go")
+  func kept() throws {
+    let s = try Scratch()
+    let (a, new) = (try s.put("a.txt", "old"), try s.put(".a.new", "new"))
+    try run("/bin/chmod", "+a", "group:everyone deny delete", a)
+    #expect(code { try publish(s) } == .permissionMissing)
+    #expect(s.text("a.txt") == "old" && s.text(".a.new") == "new")
+    #expect(unlink(new) == 0)
+    #expect(try run("/bin/ls", "-le", a).contains("deny delete"), "its own rule stays")
+  }
+
   @Test("a new file takes no name that something has")
   func taken() throws {
     let s = try Scratch()

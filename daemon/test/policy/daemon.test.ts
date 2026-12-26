@@ -58,11 +58,10 @@ async function onThisMac(t: TestContext) {
     return d;
   };
   await start();
-  const phone = await new ScriptedClients(t, { port, clock: systemClock })
-    .device('phone')
-    .pair(await d.pair());
+  const clients = new ScriptedClients(t, { port, clock: systemClock });
+  const phone = await clients.device('phone').pair(await d.pair());
   return {
-    ...{ root, phone, start, daemon: () => d },
+    ...{ root, clients, phone, start, daemon: () => d },
     async kill(): Promise<void> {
       d.process.kill('SIGKILL');
       await d.ended;
@@ -170,6 +169,32 @@ test('policy.started: what was closed without a signature, or beside a silent Xi
   await x.start();
   assert.deepEqual(await verdictOf(x.phone, key), ['block', false, 'not_the_newest']);
   assert.equal((await itemOf(x.phone, local))?.value, true);
+});
+
+test('policy.started: with "approve on this Mac" switched off the key of that Mac goes, and signing still works', async (t) => {
+  const x = await onThisMac(t);
+  const host = 'mac_approval_on_host';
+  await sign(x.phone, host, 'allow');
+  const mac = x.clients.device('mac');
+  mac.daemonPub = x.phone.daemonPub;
+  await x.phone.enrol(mac.offer({ approve: true, hostInstalled: true }));
+  await mac.wait();
+  // Its key counts from its first call.
+  await mac.call('GET', '/devices');
+  // The daemon that runs keeps the database for itself.
+  const signs = async (): Promise<boolean> => {
+    const { devices } = (await x.phone.call('GET', '/devices')) as unknown as { devices: JsonObject[] };
+    return devices.find((d) => d['id'] === mac.id)?.['approvalKeyId'] !== undefined;
+  };
+  assert.equal(await signs(), true);
+  await sign(x.phone, host, null);
+  assert.equal(await signs(), false);
+
+  await x.kill();
+  await x.start();
+  const key = '*/*/web.fetch';
+  await sign(x.phone, key, 'allow');
+  assert.deepEqual(await verdictOf(x.phone, key), ['allow', true, undefined]);
 });
 
 test('policy.started: a bot acts by what the owner signed last, whatever row lies in the database', async (t) => {

@@ -8,6 +8,7 @@ import XinuSync
 struct DevicePage: View {
   let workspace: Workspace
   let stage: Stage
+  let roster: RosterModel
   @Environment(Client.self) private var client: Client?
   @AppStorage(ShowTime.key) private var seconds = VaultDesk.usualTime
 
@@ -30,6 +31,7 @@ struct DevicePage: View {
           ))
         if Compat.isPhone { NoticesCard(workspace: workspace, stage: stage) }
         showTime.padding(.horizontal, Space.page).padding(.top, Space.xl)
+        OtherDevices(workspace: workspace, stage: stage, roster: roster)
       }
     } buttons: {
       if !workspace.canApprove {

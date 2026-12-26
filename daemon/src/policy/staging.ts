@@ -255,10 +255,17 @@ function takenBack(r: Reader, id: string): string {
   return `No longer "Never": ${who} may ask again for ${what} (loosens)`;
 }
 
-export function folderDiff(f: FolderItem): string {
+/** `before`: what the owner had signed for the same folder, which ends with the new signature. */
+export function folderDiff(f: FolderItem, before?: string): string {
   const space = f.space.slice(0, 1).toUpperCase() + f.space.slice(1);
-  const how = f.access === 'read' ? 'to read' : 'to read and to write';
-  return textOf([[`${space} may use the folder ${f.path}, ${how}`, ...placeText(f)]]);
+  const how = (access: string): string => (access === 'read' ? 'to read' : 'to read and to write');
+  return textOf([
+    [
+      `${space} may use the folder ${f.path}, ${how(f.access)}`,
+      ...(before === undefined ? [] : [`Until now: ${how(before)}`]),
+      ...placeText(f),
+    ],
+  ]);
 }
 function placeText({ access, place, copiedBy }: FolderItem): string[] {
   if (access === 'read') return [];

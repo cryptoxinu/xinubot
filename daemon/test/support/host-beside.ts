@@ -1,5 +1,6 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
-import type { JsonObject, PolicyRule } from '@xinu/proto';
+import type { JsonObject, PolicyRule, ToldRule } from '@xinu/proto';
+import { XinuError } from '../../src/errors.ts';
 import type { Host } from '../../src/host.ts';
 import type { PolicyHost } from '../../src/policy/host-rules.ts';
 import { HostMemory } from './host-memory.ts';
@@ -10,14 +11,23 @@ export function hostBeside() {
   const memory = new HostMemory();
   /**
    * `down`: nothing is answered. `once`: only this many of the next calls are not. `late`: what is answered arrives after
-   * this.
+   * this. `lost`: this many are heard, and their answers never come. `spoilt`: a message of many has something in it that nobody can read, so nothing of it is taken.
    */
-  const mac = { down: false, once: 0, asked: 0, late: null as Promise<void> | null };
+  const mac = { down: false, once: 0, lost: 0, asked: 0, late: null as Promise<void> | null, spoilt: false };
   const answer = <T>(give: () => T): Promise<T> => {
     mac.asked += 1;
     if (mac.down || mac.once-- > 0) return Promise.reject(new Error('no answer'));
     mac.once = 0;
-    const said = give();
+    let said: T;
+    try {
+      said = give();
+    } catch (e) {
+      return Promise.reject(e as Error);
+    }
+    if (mac.lost > 0) {
+      mac.lost -= 1;
+      return Promise.reject(new Error('the answer is lost'));
+    }
     return mac.late === null ? Promise.resolve(said) : mac.late.then(() => said);
   };
   const policyHost: PolicyHost = {
@@ -25,6 +35,11 @@ export function hostBeside() {
     // Over the channel it is JSON.
     seen: (rule) => answer(() => memory.seen(JSON.parse(JSON.stringify(rule)) as PolicyRule)),
     closed: (what) => answer(() => memory.closed(what)),
+    told: (all) =>
+      answer(() => {
+        if (mac.spoilt) throw new XinuError('invalid_argument', 'a wrong argument');
+        return memory.told(JSON.parse(JSON.stringify(all)) as ToldRule[]);
+      }),
   };
   return {
     ...{ memory, mac },

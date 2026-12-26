@@ -18,7 +18,7 @@ struct AccessPage: View {
 
   var body: some View {
     SidePage("Full access", id: "access") {
-      AccessContent(bot: bot, roster: roster, go: go, ask: ask)
+      AccessContent(bot: bot, roster: roster, go: go, act: act)
     } buttons: {
       buttons
     }
@@ -64,9 +64,13 @@ struct AccessPage: View {
   }
 
   private func ask(_ change: @escaping @MainActor () async throws -> OwnerBody?) {
+    act { try await change().map(SigningRequest.owner) }
+  }
+
+  private func act(_ change: @escaping @MainActor () async throws -> SigningRequest?) {
     Task {
       do {
-        if let body = try await change() { await stage.perform(.sign(.owner(body)), card: nil) }
+        if let request = try await change() { await stage.perform(.sign(request), card: nil) }
       } catch { stage.problem = error is StillOn ? StillOn.words : Words.problem(error) }
     }
   }
@@ -77,7 +81,7 @@ struct AccessContent: View {
   let bot: Slug?
   let roster: RosterModel
   let go: (Place) -> Void
-  let ask: (@escaping @MainActor () async throws -> OwnerBody?) -> Void
+  let act: (@escaping @MainActor () async throws -> SigningRequest?) -> Void
 
   private var access: AccessModel { roster.access }
   private var face: BotFace? { bot.flatMap { roster.entry($0)?.face } }
@@ -92,9 +96,17 @@ struct AccessContent: View {
         if let bot { follows(bot) }
         if isFull { people } else if access.manifest != nil { offer }
         if bot == nil, !access.own.isEmpty { ownChoices }
+        SharesView(
+          bot: bot, access: access,
+          bots: (roster.pinned + roster.others + roster.hidden).map(\.face),
+          go: go, act: act)
         always
       }
     }
+  }
+
+  private func ask(_ change: @escaping @MainActor () async throws -> OwnerBody?) {
+    act { try await change().map(SigningRequest.owner) }
   }
 
   // MARK: What holds

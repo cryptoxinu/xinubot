@@ -14,9 +14,12 @@ export class NeverBegun extends EffectNotApplied {
 /** The owner stopped it while it ran. */
 export class Stopped extends Error {}
 
-/** Right before a step outside. After a stop nothing new goes out; what threw this has done nothing yet. */
-export function requireGoing({ stopping }: { stopping: AbortSignal }): void {
-  if (stopping.aborted) throw new NeverBegun(null);
+/**
+ * Right before a step outside. After a stop, or once the time of the call is over, nothing new goes out; what threw this
+ * has done nothing yet.
+ */
+export function requireGoing({ stopping, signal }: { stopping: AbortSignal; signal: AbortSignal }): void {
+  if (stopping.aborted || signal.aborted) throw new NeverBegun(null);
 }
 
 /**

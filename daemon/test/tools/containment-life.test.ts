@@ -178,9 +178,9 @@ test('containment.silent_keeper', ON_MAC, async (t) => {
   assert.deepEqual([r.status, r.text], ['exited', 'done\n']);
   assert.deepEqual(pidsIn(join(lab.files, 'pids')).filter(alive), []);
   assert.ok(await lab.sandbox.available());
-  // Nobody can see the job, so it does not go on.
+  // Nobody can see the job, so it does not go on. It had begun, and that is what is said.
   writeFileSync(join(beside, 'bad'), 'look');
-  await assert.rejects(lab.run('sleep 20'), { code: 'sandbox_unavailable' });
+  await assert.rejects(lab.run('sleep 20'), { code: 'outcome_unknown' });
 });
 
 /** An invented name that is no mark of ours and that nobody has. A name of the system must never stand here. */

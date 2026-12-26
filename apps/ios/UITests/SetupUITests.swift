@@ -140,6 +140,20 @@ final class SetupUITests: DemoCase {
     see("welcome.pair")
   }
 
+  /// A lost phone goes from another one, and what it began ends with it (R-578).
+  func testALostPhoneIsRemoved() {
+    start("talks", trouble: "whose")
+    tap("roster.you")
+    tap("you.device")
+    tap("device.other")
+    see("remove.work")
+    tap("remove.lost")
+    picture("remove-device")
+    tap("remove.do")
+    isGone("remove")
+    isGone("device.other")
+  }
+
   private func whose(_ name: String) {
     start("talks", trouble: "whose")
     tap("roster.you")

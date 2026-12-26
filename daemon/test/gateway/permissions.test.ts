@@ -17,10 +17,16 @@ const CLI: RouteId[] = [
     'POST /runs/{id}/steer',
   ] as const),
   ...(['POST /runs/{id}/cancel', 'POST /cards/{id}/seen', 'POST /cards/{id}/answer'] as const),
-  ...(['POST /actions/{id}/decision', 'POST /grants/{id}/revoke', 'POST /pause'] as const),
+  ...([
+    'POST /actions/{id}/decision',
+    'POST /grants/{id}/revoke',
+    'POST /folders/{id}/close',
+    'POST /pause',
+  ] as const),
   ...([
     'POST /accounts/{id}/pause',
     'POST /devices/{id}/revoke',
+    'POST /devices/{id}/stop',
     'POST /devices/{id}/drop-approval',
   ] as const),
   'POST /policy/pending/{id}/decline',

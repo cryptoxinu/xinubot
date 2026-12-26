@@ -367,6 +367,7 @@ test('run.cli', async (t) => {
   await t.test('what a command line began asks, whatever the mode', async (t) => {
     const { p, judge, w } = await table(t);
     const call = send(post(p.slack));
+    p.item('bot_permission', 'primary.mode', EVERY.mode, p.device('The other phone'));
     assert.equal((await judge(call, NO_LABELS, EVERY)).answer, 'allow');
     p.tx((t) => t.prepare("UPDATE devices SET kind = 'cli' WHERE id = ?").run([p.phone.deviceId]));
     const d = await judge(call, NO_LABELS, EVERY);

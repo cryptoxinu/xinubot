@@ -23,6 +23,7 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   'mode.ask': 'Your mode asks before anything has an effect outside.',
   'mode.computer': 'This app could reach somebody, or what the bot read could have steered it.',
   other_space: 'This looks into an account of another space.',
+  device_gone: 'The device that began this was removed, so this asks.',
   unattended_cap: 'Nobody was there, so this asks.',
   ask_first: 'You chose "Ask first", so this asks whatever its mode is.',
   cli_cap: 'A command line had a word in this chat, so everything with an effect outside asks.',

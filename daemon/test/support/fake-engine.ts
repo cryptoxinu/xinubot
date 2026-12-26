@@ -37,6 +37,7 @@ export function fakeEngine(runs: readonly string[] = ['run_1', 'run_2', 'run_3']
     cancel: (runId) => void busy.delete(runId),
     underWay: (runId) => busy.has(runId),
     stopsRun: () => null,
+    stopRunsOf: () => 0,
     async pause(by) {
       if (paused) return;
       turn(true, by);

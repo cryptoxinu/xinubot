@@ -18,6 +18,8 @@ export interface Resolved {
 export interface PathGuard {
   /** Relative paths begin at the run's `files/`. */
   resolve(input: string, runId: string): Resolved;
+  /** Whether the last part of a path as it was given is a link itself. `resolve` has followed it. */
+  isLink(input: string, runId: string): boolean;
   /** The zone of a path that is real already, as one that a listing of a real folder gave. */
   zoneOf(real: string, runId: string): Resolved;
   /** Whether something closed to the run lies inside a real folder, so that no tool may take it as a whole. */
@@ -48,9 +50,17 @@ export class FileGuard implements PathGuard {
   }
 
   resolve(input: string, runId: string): Resolved {
-    const root = realpathSync.native(this.#root);
-    const own = join(root, 'workspaces', runId);
-    return this.zoneOf(realPath(isAbsolute(input) ? input : join(own, 'files', input), input), runId);
+    return this.zoneOf(realPath(this.#whole(input, runId), input), runId);
+  }
+
+  isLink(input: string, runId: string): boolean {
+    const path = withoutEnd(this.#whole(input, runId));
+    return lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true;
+  }
+
+  #whole(input: string, runId: string): string {
+    if (isAbsolute(input)) return input;
+    return join(realpathSync.native(this.#root), 'workspaces', runId, 'files', input);
   }
 
   zoneOf(real: string, runId: string): Resolved {
@@ -81,6 +91,8 @@ export class FileGuard implements PathGuard {
   }
 }
 
+const withoutEnd = (path: string): string => normalize(path).replace(/(.)\/+$/, '$1');
+
 /** The real path of something that may not exist yet: links are followed as far as there is anything. */
 function realPath(path: string, input: string): string {
   if (input === '' || input.includes('\0') || path.length > MAX_PATH)
@@ -90,7 +102,7 @@ function realPath(path: string, input: string): string {
       'invalid_argument',
       '~ and variables are not expanded in a path; write the whole path, or one relative to the workspace',
     );
-  const whole = normalize(path).replace(/(.)\/+$/, '$1');
+  const whole = withoutEnd(path);
   const missing: string[] = [];
   for (let at = whole; ; at = dirname(at)) {
     try {

@@ -298,6 +298,141 @@ test('profile.paths_are_quoted', () => {
   assert.ok(text.includes(String.raw`(subpath "/a/b\") (allow default) (\"")`));
 });
 
+test('profile.closed_in_a_root: what is closed stays closed in a folder of the job, and a deeper one is open again', () => {
+  const layers = ['/me', '/me/papers/theirs', '/other'].map((path) => ({ path, label: path, folder: null }));
+  const [root, deeper] = ['/me/papers', '/me/papers/theirs/mine'];
+  const text = profile(
+    {
+      ...{ readFiles: [], readRoots: [root], writeRoots: [deeper], noStart: [], noRead: [] },
+      owner: { layers, data: '/data' },
+    },
+    { developer: null },
+  );
+  // The last rule that fits wins.
+  const last = (what: string, path: string): number =>
+    Math.max(
+      ...text
+        .split('\n')
+        .flatMap((line, i) =>
+          line.startsWith(`(${what} `) && line.includes(`(subpath "${path}")`) ? [i] : [],
+        ),
+    );
+  assert.ok(last('allow file-read*', root) > last('deny file-read*', '/me'));
+  assert.ok(last('deny file-read*', '/me/papers/theirs') > last('allow file-read*', root));
+  assert.ok(last('allow file-read*', deeper) > last('deny file-read*', '/me/papers/theirs'));
+  assert.ok(last('allow file-write*', deeper) > last('deny file-read*', '/me/papers/theirs'));
+  assert.ok(last('allow process-exec', deeper) > last('deny process-exec', '/me/papers/theirs'));
+  assert.equal(last('deny process-exec', '/other'), -Infinity);
+});
+
+test('profile.data_in_a_root: a folder around the data of the daemon opens none of it but what the job was given', () => {
+  const [root, data, home] = ['/me', '/me/data', '/me/data/jobs/1/home'];
+  const secrets = '/me/data/jobs/1/secrets.cjs';
+  const lines = profile(
+    {
+      ...{ readFiles: [secrets], readRoots: [root], writeRoots: [home], noStart: [], noRead: [] },
+      owner: { layers: [], data },
+    },
+    { developer: null },
+  ).split('\n');
+  const last = (what: string, filter: string): number =>
+    lines.findLastIndex((line) => line.startsWith(`(${what} `) && line.includes(filter));
+  const denied = last('deny file-read* file-write* file-link', `(subpath "${data}")`);
+  assert.ok(denied > last('allow file-read*', `(subpath "${root}")`), 'the root does not open it');
+  assert.ok(last('allow file-write*', `(subpath "${home}")`) > denied);
+  assert.ok(last('allow file-read*', `(literal "${secrets}")`) > denied);
+  assert.ok(last('allow process-exec', `(subpath "${home}")`) > last('deny process-exec', data));
+});
+
+test('profile.closed_in_a_root: no folder around a closed one gets another name', () => {
+  const layers = ['/me/papers/a/theirs', '/other/theirs'].map((path) => ({
+    path,
+    label: path,
+    folder: null,
+  }));
+  const text = profile(
+    {
+      ...{ readFiles: [], readRoots: [], writeRoots: ['/me'], noStart: [], noRead: [] },
+      owner: { layers, data: '/me/data' },
+    },
+    { developer: null },
+  );
+  const lines = text.split('\n');
+  const denied = lines.findLastIndex((line) => line.startsWith('(deny file-write-unlink '));
+  assert.equal(
+    lines[denied],
+    '(deny file-write-unlink (path-ancestors "/me/papers/a/theirs") (path-ancestors "/me/data"))',
+  );
+  assert.ok(denied > lines.findLastIndex((line) => line.startsWith('(allow file-write* ')));
+});
+
+test('sandbox.closed_renamed', ON_MAC, async (t) => {
+  const lab = sandboxLab(t);
+  const [around, free] = [join(lab.mount, 'around'), join(lab.mount, 'free')];
+  const theirs = join(around, 'theirs');
+  for (const at of [theirs, free]) mkdirSync(at, { recursive: true });
+  writeFileSync(join(theirs, 'a.txt'), PLANTED);
+  // `clonefileat`, which takes a folder with all that is in it. No program of the system does that to a folder.
+  const clone = 'syscall(462, -2, $ARGV[0], -2, $ARGV[1], 0) == 0 or die';
+  execFileSync('/usr/bin/perl', ['-e', clone, around, join(lab.outside, 'copy')]);
+  assert.equal(
+    readFileSync(join(lab.outside, 'copy/theirs/a.txt'), 'utf8'),
+    PLANTED,
+    'without a sandbox it does',
+  );
+  const r = await lab.run(
+    `perl -e '${clone}' '${around}' copy; cat copy/theirs/a.txt;
+     mv '${theirs}' '${around}/mine'; mv '${around}' '${lab.mount}/other'; mv '${lab.mount}' gone; ls; echo end
+     cat '${around}/mine/a.txt' '${lab.mount}/other/theirs/a.txt' gone/around/theirs/a.txt
+     mv '${free}' '${lab.mount}/renamed' && echo x > '${around}/new'`,
+    {
+      reach: {
+        writeRoots: [lab.files, lab.tmp, lab.mount],
+        owner: { layers: [{ path: theirs, label: 'Theirs', folder: null }], data: join(lab.root, 'data') },
+      },
+    },
+  );
+  assert.ok(!r.text.includes(PLANTED), r.text);
+  assert.ok(!existsSync(join(lab.files, 'copy')));
+  assert.equal(readFileSync(join(theirs, 'a.txt'), 'utf8'), PLANTED, 'it lies where it was');
+  assert.deepEqual(readdirSync(lab.mount).sort(), ['around', 'renamed'], 'the others may be renamed');
+  assert.deepEqual(readdirSync(around).sort(), ['new', 'theirs']);
+});
+
+test('sandbox.data_in_a_root', ON_MAC, async (t) => {
+  const lab = sandboxLab(t);
+  const data = join(lab.mount, 'data');
+  mkdirSync(data);
+  for (const at of [lab.mount, data]) writeFileSync(join(at, 'a.txt'), `in ${at}\n`);
+  const given = join(data, 'given.txt');
+  writeFileSync(given, 'given\n');
+  const r = await lab.run(`cat '${lab.mount}/a.txt' '${given}' '${data}/a.txt'; echo x > '${data}/b.txt'`, {
+    reach: {
+      readFiles: [given],
+      writeRoots: [lab.files, lab.tmp, lab.mount],
+      owner: { layers: [], data },
+    },
+  });
+  assert.ok(r.text.includes(`in ${lab.mount}\n`) && r.text.includes('given\n'), r.text);
+  assert.ok(!r.text.includes(`in ${data}\n`), r.text);
+  assert.ok(!existsSync(join(data, 'b.txt')));
+});
+
+test('sandbox.closed_in_a_root', ON_MAC, async (t) => {
+  const lab = sandboxLab(t);
+  const [theirs, mine] = [join(lab.mount, 'theirs'), join(lab.mount, 'theirs/mine')];
+  mkdirSync(mine, { recursive: true });
+  for (const at of [lab.mount, theirs, mine]) writeFileSync(join(at, 'a.txt'), `in ${at}\n`);
+  const owner = { layers: [{ path: theirs, label: 'Theirs', folder: null }], data: join(lab.root, 'data') };
+  const r = await lab.run(
+    `for f in '${lab.mount}' '${theirs}' '${mine}'; do cat "$f/a.txt"; done; echo x > '${theirs}/b.txt'`,
+    { reach: { readRoots: [lab.mount, mine], writeRoots: [lab.files, lab.tmp], owner } },
+  );
+  assert.ok(r.text.includes(`in ${lab.mount}\n`) && r.text.includes(`in ${mine}\n`), r.text);
+  assert.ok(!r.text.includes(`in ${theirs}\n`), r.text);
+  assert.ok(!existsSync(join(theirs, 'b.txt')));
+});
+
 test('hard_link.of_the_owner', ON_MAC, async (t) => {
   // Two names of one file, one of them on the list: under that name it is refused.
   const lab = sandboxLab(t);

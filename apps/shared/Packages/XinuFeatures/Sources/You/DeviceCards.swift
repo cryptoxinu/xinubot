@@ -76,7 +76,10 @@ struct NewDeviceCard: View {
         title: Text(MarkedText.attributed("“\(device.name)” can use Xinu Bot now")),
         line: Text(verbatim: "\(came)\(rights)"))
       Pill("This was not me", .danger, id: "newdevice.remove") {
-        act { try await workspace.remove(device: device.id) }
+        act {
+          try await workspace.remove(device: device.id)
+          do { try await workspace.stopWork(of: device.id) } catch { throw StillAtWork() }
+        }
       }
       .disabled(!workspace.link.isLive)
       Pill("It was me", .pale, id: "newdevice.know") { act { try workspace.know(device.id) } }
@@ -98,7 +101,9 @@ struct NewDeviceCard: View {
   private func act(_ work: @escaping @MainActor () async throws -> Void) {
     isBusy = true
     Task {
-      do { try await work() } catch { stage.problem = Words.problem(error) }
+      do { try await work() } catch {
+        stage.problem = error is StillAtWork ? StillAtWork.words : Words.problem(error)
+      }
       isBusy = false
     }
   }

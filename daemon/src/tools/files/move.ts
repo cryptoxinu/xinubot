@@ -1,13 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { constants, lstatSync, readdirSync, renameSync } from 'node:fs';
+import { type BigIntStats, constants, lstatSync, readdirSync, renameSync, unlinkSync } from 'node:fs';
 import { link, lstat, rename, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { defineFaultPoints, faultAt } from '../../engine/fault.ts';
 import { XinuError, diskError } from '../../errors.ts';
 import { openReal, pathError } from '../paths/open.ts';
 import { folded, isSensitive } from '../paths/sensitive.ts';
-import { copyTree, removeTree } from './copy-tree.ts';
-import { syncFolder } from './safe-write.ts';
+import { copyTree, removeTree, requireNoStop } from './copy-tree.ts';
+import { nameBeside, syncFolder } from './safe-write.ts';
 import { digestOf } from './tree.ts';
+
+FAULT: defineFaultPoints('move', ['move_before_name', 'move_after_name']);
 
 const codeOf = (e: unknown): unknown => (e as { code?: unknown }).code;
 const MOST_ENTRIES = 100_000;
@@ -79,6 +82,39 @@ async function nameFile(from: string, to: string): Promise<boolean> {
 }
 
 /**
+ * Takes the first name away, now that the file has its new one at `to`. The owner can have saved another file under it
+ * since, so whatever has it gets a name that nobody knows first, and it goes only when `isMoved` says that it is what was
+ * moved. Anything else goes back. All of that happens in one go, so that a kill leaves no file under the hidden name.
+ */
+async function letGo(from: string, to: string, isMoved: (now: BigIntStats) => boolean): Promise<void> {
+  FAULT: await faultAt('move_after_name');
+  const aside = join(dirname(from), `.${basename(from).slice(0, 60)}.${randomUUID()}.old`);
+  try {
+    renameSync(from, aside);
+  } catch (e) {
+    if (codeOf(e) === 'ENOENT') return;
+    throw e;
+  }
+  if (isMoved(lstatSync(aside, { bigint: true }))) return unlinkSync(aside);
+  let now = from;
+  try {
+    if (await nameFile(aside, from)) await unlink(aside);
+  } catch {
+    now = nameBeside(from, 'saved');
+    renameSync(aside, now);
+  }
+  throw new XinuError(
+    'outcome_unknown',
+    `${to} holds what was moved, and ${now} is another file, which was saved meanwhile. Look at both`,
+  );
+}
+/** Whether it is one more name of the file at `path`. */
+function isNameOf(path: string, now: BigIntStats): boolean {
+  const there = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  return there !== undefined && there.ino === now.ino && there.dev === now.dev;
+}
+
+/**
  * Moves a file or folder to a free name. At no moment is there none, and nothing that stands there is replaced. `stop`
  * ends the copy to another disk; what is done in one step is done.
  */
@@ -98,7 +134,7 @@ export async function moveTo(from: string, to: string, stop?: AbortSignal): Prom
     }
     if (lstatSync(to, { throwIfNoEntry: false }) !== undefined) throw taken(to);
     if (what.isDirectory()) await rename(from, to);
-    else if (await nameFile(from, to)) await unlink(from);
+    else if (await nameFile(from, to)) await letGo(from, to, (now) => isNameOf(to, now));
     await syncFolder(dirname(to));
   } catch (e) {
     if (codeOf(e) === 'EXDEV') return acrossVolumes(from, to, stop);
@@ -116,6 +152,7 @@ export async function acrossVolumes(from: string, to: string, stop?: AbortSignal
     );
   const temporary = join(dirname(to), `.${basename(to).slice(0, 60)}.${randomUUID()}.new`);
   let hasBoth: boolean;
+  let read: BigIntStats;
   try {
     await copyTree(from, temporary, stop);
     const file = await openReal(temporary, constants.O_RDONLY);
@@ -124,8 +161,12 @@ export async function acrossVolumes(from: string, to: string, stop?: AbortSignal
     } finally {
       await file.close();
     }
+    read = await lstat(from, { bigint: true });
     if ((await digestOf(temporary)) !== (await digestOf(from)))
       throw new XinuError('tool_failed', 'the copy is not the same; nothing was moved');
+    FAULT: await faultAt('move_before_name');
+    // To read both can take long.
+    requireNoStop(stop);
     hasBoth = await nameFile(temporary, to);
   } catch (e) {
     await removeTree(temporary);
@@ -134,5 +175,6 @@ export async function acrossVolumes(from: string, to: string, stop?: AbortSignal
   // From here on it is another name of the file that was moved.
   if (hasBoth) await unlink(temporary);
   await syncFolder(dirname(to));
-  await unlink(from);
+  // To read it again would take long, and until then nobody would see it. A save since shows in its time.
+  await letGo(from, to, (now) => now.size === read.size && now.mtimeNs === read.mtimeNs);
 }

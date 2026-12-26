@@ -74,6 +74,8 @@ export interface Change {
   /** What stands there, or null for nothing. */
   old: { data: Uint8Array; sha256: string } | null;
   next: Uint8Array;
+  /** Throws when it is over by now. It is asked right before the file changes, and then nothing does. */
+  mayGo?: () => void;
 }
 /** A move, something that came out of a workspace, or what goes to the Trash. */
 export interface Placing {
@@ -160,6 +162,7 @@ export class KeptFiles {
       await this.#write(c.path, c.next, {
         ...{ old: c.old?.sha256 ?? null, temporary: row.temporary ?? temporaryFor(c.path) },
         ...{ row, isOut: (now: boolean) => void (isOut = now) },
+        ...(c.mayGo && { mayGo: c.mayGo }),
       });
       // The file is written, so nothing here may say that it was not. The next look finds what is missing.
       await this.#look(row);
@@ -186,6 +189,7 @@ export class KeptFiles {
     return this.#write(c.path, c.next, {
       ...{ old: c.old?.sha256 ?? null, temporary: temporaryFor(c.path) },
       ...{ row: c, isOut: () => undefined },
+      ...(c.mayGo && { mayGo: c.mayGo }),
     });
   }
 
@@ -197,6 +201,7 @@ export class KeptFiles {
       old: string | null;
       temporary: string;
       isOut: (now: boolean) => void;
+      mayGo?: () => void;
     },
   ): Promise<void> {
     return replaceOwn(path, next, { ...o, publish: this.#p.publish }).catch((e: unknown) => {

@@ -12,7 +12,7 @@ import {
   type TaskStep,
 } from '../schema/types.ts';
 import { STAND_IN } from '../route/spoken.ts';
-import { checkFor } from './checks.ts';
+import { checkFor, isBounding } from './checks.ts';
 import { isNamed, isRule, leftOut, openerOf, placeOf, refusalAt, sitesSaid, wordsAt } from './evidence.ts';
 import { giveItem, isOfAnother } from './items.ts';
 import type { KeptItem, Said } from './said.ts';
@@ -322,6 +322,10 @@ function provenCheck(
     return undefined;
   }
   const c = v as RuleCheck;
+  // Which way a bound goes, and what it leaves allowed, is read by code: where code is not sure, the words hold.
+  const isOfBound =
+    c.kind === 'limit' || c.kind === 'never_act' || (c.kind === 'leave_out' && /^[gl]t$/.test(c.op));
+  if (isOfBound && isBounding(words)) return undefined;
   const low = words.toLowerCase();
   const known = (field: string): boolean => fields.includes(field) || low.includes(field.toLowerCase());
   const at = (origin: string): boolean =>

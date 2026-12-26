@@ -57,6 +57,8 @@ public struct HelperState: Codable, Sendable, Equatable {
     /// When this Mac heard of it, in milliseconds.
     public var at: Int
     public var value: RefusedForGood?
+    /// Of a folder: where it is, so that it stays closed in an open one also when the daemon has forgotten it.
+    public var path: String?
   }
 
   public var epoch: Int?
