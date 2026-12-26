@@ -157,8 +157,8 @@ public actor NearKeeper: NamespaceHandling {
   /// All of them, with the daemon or because there is none any more. None waits for another one.
   public func stop() async {
     daemon = nil
-    await withTaskGroup { group in
-      for slot in Self.slots { group.addTask { try? await self.stop(slot) } }
+    await withTaskGroup(of: Void.self) { group in
+      for slot in Self.slots { group.addTask { _ = try? await self.stop(slot) } }
     }
   }
 

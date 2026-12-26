@@ -137,7 +137,8 @@ private struct Spy: NamespaceHandling {
     #expect(try await start(4, 65_535) == nil)
     #expect(errorCode(try await wire.call("near.stop", .object(["slot": .number(1)]))) == nil)
     #expect(calls.withLock { $0 } == [.nearStart, .nearStop])
-    for (slot, port) in [(0, 80), (5, 80), (1.5, 80), (1, 0), (1, 65_536), (1, 80.5)] {
+    let wrong: [(Double, Double)] = [(0, 80), (5, 80), (1.5, 80), (1, 0), (1, 65_536), (1, 80.5)]
+    for (slot, port) in wrong {
       #expect(try await start(slot, port) == "invalid_argument", "\(slot) \(port)")
     }
     #expect(try await start(1, 80, word: "w") == "invalid_argument")

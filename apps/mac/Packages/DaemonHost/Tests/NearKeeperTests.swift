@@ -61,7 +61,7 @@ private func waysOut(_ all: [String]?) -> JSONValue {
   .object(["waysOut": all.map { .array($0.map { .string($0) }) } ?? .null])
 }
 private func value(_ line: Data?) throws -> JSONValue {
-  try JSONDecoder().decode(JSONValue.self, from: #require(line))
+  try JSONDecoder().decode(JSONValue.self, from: try #require(line))
 }
 
 @Suite("near.keeper", .timeLimit(.minutes(1))) struct NearKeeperTests {
