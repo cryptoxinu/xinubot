@@ -90,6 +90,8 @@ struct MessageView: View {
   let bot: BotFace
   let stage: Stage
   let quote: (String) -> Void
+  /// Opens a new thread that goes on from here. Nil while the Mac cannot make one.
+  var goOn: (() -> Void)?
 
   var body: some View {
     Group {
@@ -104,6 +106,15 @@ struct MessageView: View {
       Button("Copy", systemImage: "doc.on.doc") { Compat.copy(words) }
       if message.role == .bot {
         Button("Quote", systemImage: "text.quote") { quote(words) }
+      }
+      if [.owner, .bot].contains(message.role) {
+        Button {
+          goOn?()
+        } label: {
+          Label("New thread from here", systemImage: "arrow.triangle.branch")
+          Text("Begins with what was said up to this message.")
+        }
+        .disabled(goOn == nil)
       }
       if message.role == .owner, tap == nil, !words.isEmpty, !holdsSaved {
         Button {
