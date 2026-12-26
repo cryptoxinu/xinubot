@@ -245,7 +245,7 @@ struct DraftTyping: Equatable {
       let parts = raw.split(separator: "@", omittingEmptySubsequences: false)
       guard parts.count == 2,
         String(parts[1]).rangeOfCharacter(from: CharacterSet(charactersIn: "/?#%:\\")) == nil,
-        let host = URL(string: "https://\(parts[1])")?.host()
+        let host = URLComponents(string: "https://\(parts[1])")?.encodedHost
       else { return raw }
       return "\(parts[0])@\(host)".lowercased()
     }.filter { seen.insert($0).inserted }
