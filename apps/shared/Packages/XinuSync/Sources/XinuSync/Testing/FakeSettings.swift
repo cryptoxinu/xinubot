@@ -362,7 +362,10 @@
 
     private var waitingChanges: [[String: Any]] {
       get throws {
-        try settings.waiting.map {
+        // What was asked for over the rules of before has lapsed, so it is on no list any more.
+        try settings.waiting.filter {
+          $0.version ?? settings.policyVersion == settings.policyVersion
+        }.map {
           var row: [String: Any] = [
             "pendingId": $0.id, "diff": $0.diff, "diffDigest": sha256Hex($0.diff),
             "createdAt": now().millis, "fromDisk": false,

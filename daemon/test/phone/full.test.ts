@@ -207,8 +207,8 @@ test('daemon.phone_full: a rule holds only once it is signed, and a signature on
 
   await assert.rejects(confirm(other), refused('conflict'));
   assert.equal(await now('*/*/web.search'), undefined);
-  // The page puts the old one away, and shows the same change over the rules of now.
-  await d.phone.change('POST', `/policy/pending/${other.pendingId}/decline`);
+  // It lapsed with the signature of the first. The page shows the same change over the rules of now.
+  assert.deepEqual((await d.phone.call('GET', '/policy'))['pending'], []);
   await confirm(await stage('*/*/web.search', 'allow'));
   assert.equal(await now('*/*/web.search'), 'allow');
 });
@@ -220,7 +220,7 @@ test('daemon.phone_full: a limit goes up with a signature, a credit is entered, 
       'ceilingMicro'
     ];
   const more = 150_000_000;
-  await assert.rejects(d.phone.change('POST', '/limits/raise', {}), refused('invalid_argument'));
+  await assert.rejects(d.phone.change('POST', '/limits/raise', {}), refused('needs_approval'));
   await d.phone.change('POST', '/limits/raise', {
     authority: d.phone.own({ kind: 'limit', limit: 'day', ceilingMicro: more }) as unknown as JsonObject,
   });
@@ -235,7 +235,7 @@ test('daemon.phone_full: a limit goes up with a signature, a credit is entered, 
   const id = await d.thread();
   assert.deepEqual(await d.phone.change('POST', '/pause'), { paused: true });
   const { runId } = await d.phone.send(id, 'Are you there?');
-  await assert.rejects(d.phone.change('POST', '/resume'), refused('invalid_argument'));
+  await assert.rejects(d.phone.change('POST', '/resume'), refused('needs_approval'));
   assert.deepEqual(d.rows('SELECT state FROM runs WHERE id = ?', runId as string), [{ state: 'queued' }]);
   const authority = d.phone.own({ kind: 'resume' }) as unknown as JsonObject;
   assert.deepEqual(await d.phone.change('POST', '/resume', { authority }), { paused: false });
