@@ -122,7 +122,8 @@ both(
       targets.build(account, to, 'Another subject', threadOf(id, 't-1', 'm-1'), [file]),
     );
     assert.deepEqual(reply, {
-      ...{ channel: 'mail', account: id, to: [DANA], cc: ['kim@other.example'], bcc: [] },
+      ...{ channel: 'mail', account: id, from: { address: sam.email } },
+      ...{ to: [DANA], cc: ['kim@other.example'], bcc: [] },
       ...{ attachments: [file], subject: 'Re: The offer', replyTo: { threadId: 't-1', messageId: 'm-1' } },
     });
     const fresh = await inTime(x, targets.build(account, to.slice(0, 1), 'Lunch\r\nBcc: spy@evil.example'));
@@ -137,6 +138,21 @@ both(
     assert.deepEqual([targets.fits('Dana Reed'), targets.fits(DANA)], [false, true]);
   },
 );
+
+test('mail.from_on_card: two accounts of one service say each its own address', async (t) => {
+  const x = await mailStart(t);
+  x.box(samAtWork).name = 'Sam Doe';
+  const from: unknown[] = [];
+  for (const person of [sam, samAtWork]) {
+    const account = accountOf(x, await x.link('google', person));
+    const made = await inTime(
+      x,
+      x.mailPort.targets.build(account, [{ kind: 'to', handle: DANA }], 'The key'),
+    );
+    from.push(made.channel === 'mail' && made.from);
+  }
+  assert.deepEqual(from, [{ address: sam.email }, { address: samAtWork.email, name: 'Sam Doe' }]);
+});
 
 test('targets.subject: one "Re:", whatever the programs of other countries write', () => {
   for (const s of [

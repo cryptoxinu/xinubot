@@ -96,10 +96,11 @@ const FORMS: readonly Form[] = [
   [
     'amount',
     new RegExp(
-      `(?:${MONEY})\\s?(${NUMBER})${SCALE}?\\b|\\b(${NUMBER})${SCALE}?\\s?(?:${UNIT}\\b|[$€£%]|percent\\b|per cent\\b)`,
+      `(?:${MONEY})\\s?(${NUMBER})${SCALE}?\\b|\\b(${NUMBER})${SCALE}?\\s?(?:${UNIT}\\b(?:${SCALE}\\b)?|[$€£%]|percent\\b|per cent\\b)`,
       'giu',
     ),
-    (m) => [`n:${scaled(m[1] ?? m[3] ?? '', m[2] ?? m[4])}`],
+    // "3.9 EUR m" is how a table says 3.9 million euros.
+    (m) => [`n:${scaled(m[1] ?? m[3] ?? '', m[2] ?? m[4] ?? m[5])}`],
   ],
   [
     'number',

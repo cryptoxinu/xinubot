@@ -120,6 +120,9 @@ export class Telling {
         return { fact: fact.id, said: (said.length === 0 ? [o.parts] : said).map((s) => s.trim()) };
       });
   }
+  /** Whether the one knows anything that the other has not been told. */
+  knowsMore = (r: Reader, from: Who, to: Who): boolean => keptFrom(r, from, to).length > 0;
+
   /** The owner has asked for just this to be passed on as it is. For a fact whose bots they have named that is no yes. */
   asWished(r: Reader, o: Omit<Saying<string>, 'textOf'>): Whole {
     const kept = keptFrom(r, o.from, o.to);
@@ -228,11 +231,11 @@ export class Telling {
   requireStands(r: Reader, stepId: string, { from, to }: Pick<Saying<object>, 'from' | 'to'>): void {
     const yes = r
       .prepare(
-        `SELECT max(p.created_at) AS at FROM actions a JOIN approvals p ON a.authorised_by = 'approval:' || p.id
+        `SELECT max(p.seq) AS seq FROM actions a JOIN approvals p ON a.authorised_by = 'approval:' || p.id
          WHERE a.step_id = ?`,
       )
       .get([stepId]);
-    if (Number(yes?.['at'] ?? 0) > this.#keptSince(r, from.threadId, to)) return;
+    if (Number(yes?.['seq'] ?? -1) >= this.#keptSince(r, from.threadId, to)) return;
     // With its reason, as "it was not done" alone would make the bot try it again.
     throw new NeverBegun(
       new XinuError(

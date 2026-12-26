@@ -10,6 +10,8 @@ const HIDDEN = /[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\p{Zl}\p{Zp}\u2800]
 const NOT_IN_A_NAME = /[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\p{Zl}\p{Zp}\u2800]|(?! )\p{Zs}/gu;
 /** The one selector that keyboards write by themselves: this sign as a picture. */
 const PICTURE = /(?<=\p{Extended_Pictographic})\ufe0f|(?<=[0-9#*])\ufe0f(?=\u20e3)/gu;
+/** Each of these signs but for that selector. */
+const UNSEEN = new RegExp(`(?!${PICTURE.source})${HIDDEN.source}`, 'gu');
 const PLAIN = new Set(['\n', '\r', '\t']);
 const DOMAIN = /[\p{L}\p{N}\p{M}-]+(?:\.[\p{L}\p{N}\p{M}-]+)+/gu;
 const HANDLE = /[^\s@<>()[\]",;:]{1,64}@[^\s@<>()[\]",;:]{1,253}/gu;
@@ -21,6 +23,10 @@ const codeOf = (c: string): string =>
   `U+${(c.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}`;
 const isMixed = (label: string): boolean => SCRIPTS.filter((s) => s.test(label)).length > 1;
 const isPlainText = (s: string): boolean => /^[\x20-\x7e]*$/.test(s);
+
+export const holdsUnseen = (text: string): boolean => text.search(UNSEEN) >= 0;
+/** The text with a space for each character that nobody sees. */
+export const withoutUnseen = (text: string): string => text.replace(UNSEEN, ' ');
 
 /** The text with each such character written out, for words that stand in a sentence of the card. */
 export const visible = (words: string): string => words.replace(NOT_IN_A_NAME, (c) => `<${codeOf(c)}>`);

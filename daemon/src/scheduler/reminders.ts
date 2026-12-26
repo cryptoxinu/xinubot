@@ -1,4 +1,4 @@
-import type { JsonObject, NagWish, ReminderAnswer } from '@xinu/proto';
+import type { JsonObject, NagWish, ReminderAnswer, ReminderOther } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
@@ -23,8 +23,10 @@ import {
   type Extras,
   NAG,
   type ReminderRows,
+  anywayKey,
   conditionWords,
   extrasWords,
+  isAnyway,
   nagIn,
 } from './reminder-form.ts';
 import {
@@ -111,8 +113,8 @@ type Last =
   | { did: 'resumed'; next: { at: number; key: string } | null; waiting: string[] }
   | { did: 'removed'; waiting: string[] };
 
-/** Tells the owner that one was done without them. */
-type Seen = (t: Tx, s: Stored, text: string) => void;
+/** Tells the owner that one was done without them, or did not come. `other`: the one tap that brings it all the same. */
+type Seen = (t: Tx, s: Stored, text: string, other?: ReminderOther & { about: string }) => void;
 
 const refuse = (what: string, field: string): never => {
   throw new XinuError('invalid_argument', what, { field });
@@ -670,21 +672,41 @@ export class Reminders {
   before(t: Tx, o: Occurrence): BeforeReminder | null {
     const { s, a } = this.#read(t, o);
     const { doneWhen, unless } = reminderParams(a.job?.params ?? {});
-    if (this.isTrue(t, s, doneWhen, true) === true) {
+    if (this.isTrue(t, s, doneWhen) === true) {
       this.done(t, s, firingIdOf(s, o.key), null);
       return 'skip';
     }
-    if (this.isTrue(t, s, unless) !== true) return null;
+    if (unless === undefined || isAnyway(rootOf(o.key)) || this.isTrue(t, s, unless) !== true) return null;
     this.#endChain(t, s, o.key, null, 'not_now');
     if (this.nextAt(t, readStored(t, s)) === null) this.#versions.disable(t, s, 'not_now');
+    // Of one that has come once the owner knows, so nothing is said when it is not said again.
+    if (nagIn(o.key) === null)
+      this.#seen(t, s, `“${a.name}” does not come this time: ${conditionWords(unless)}.`, {
+        ...{ label: 'Remind me anyway', change: { anyway: true }, about: firingIdOf(s, o.key) },
+      });
     return 'skip';
   }
-  readonly isTrue = (
-    r: Reader,
-    { bot }: { bot: string },
-    c: Condition | undefined,
-    outside = false,
-  ): boolean | null => (c === undefined ? false : (this.#rows()?.holds(r, bot, c, { outside }) ?? null));
+  /** One that its condition kept away comes now after all, whatever the row says. */
+  anyway(t: Tx, id: AutomationId, firingId: string): ReminderAnswer {
+    const { s } = this.#read(t, id);
+    const key = keyIn(s, firingId);
+    const find = (k: string): Occurrence | undefined =>
+      occurrencesWhere(t, 'bot = ? AND automation = ? AND trigger_key = ?', [s.bot, s.slug, k])[0];
+    const left = key === null ? undefined : find(key);
+    if (key === null || left === undefined)
+      throw new XinuError('not_found', 'no such firing of this reminder');
+    if (left.state !== 'skipped' || left.reason !== 'not_now' || find(anywayKey(key)) !== undefined)
+      return gone('nothing kept this one away, or it has come since');
+    if (this.#last(t, s)?.did === 'removed') return gone('this reminder is done');
+    // The last one of all was over with it.
+    if (!s.enabled) this.#again(t, s);
+    fire(this.#p, t, s, { key: anywayKey(key), dueAt: this.#now(), labels: s.labels });
+    announce(t, id);
+    this.#pulse();
+    return this.answer(t, id);
+  }
+  readonly isTrue = (r: Reader, { bot }: { bot: string }, c: Condition | undefined): boolean | null =>
+    c === undefined ? false : (this.#rows()?.holds(r, bot, c) ?? null);
 
   /** It has come. An older card of the same firing gives way to this one, and the next time to say it again is written. */
   came(t: Tx, o: Occurrence): void {
@@ -711,8 +733,7 @@ export class Reminders {
   /** The condition of one that is done by itself has come true. Null: nothing of it was open. */
   seenDone(t: Tx, id: AutomationId): ReminderAnswer | null {
     const { s, a } = this.#read(t, id);
-    if (!s.enabled || this.isTrue(t, s, reminderParams(a.job?.params ?? {}).doneWhen, true) !== true)
-      return null;
+    if (!s.enabled || this.isTrue(t, s, reminderParams(a.job?.params ?? {}).doneWhen) !== true) return null;
     if (a.trigger.kind === 'once') return this.done(t, s, undefined, null);
     const [open] = this.#open(t, s);
     return open === undefined ? null : this.done(t, s, firingIdOf(s, open.key), null);

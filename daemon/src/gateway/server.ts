@@ -88,6 +88,9 @@ const PAIRING: ReadonlySet<string> = new Set([
   ...['POST /hello', 'POST /pair/successor', 'POST /pair/complete', 'GET /pair/status'],
 ]);
 
+/** Of these only the name is kept, not even a digest that could be tried against guesses (rule 24). */
+const TAKES_A_SECRET: ReadonlySet<string> = new Set(['POST /secrets/{name}']);
+
 /** A request whose signature was checked. */
 export interface Caller {
   device: Device;
@@ -526,8 +529,7 @@ export class GatewayServer {
     if (h === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
     const body = q.body as JsonObject;
     const clientOpId = body['clientOpId'] as string;
-    // Of a secret only the name is kept, not even a digest that could be tried against guesses (rule 24).
-    const content = id === 'POST /secrets/{name}' ? '' : caller.claims.body;
+    const content = TAKES_A_SECRET.has(id) ? '' : caller.claims.body;
     const digest = (of: string): string => hexDigest(`${req.method ?? ''} ${req.url ?? ''}\n${of}`);
     const op = {
       ...{ deviceId: c.deviceId, clientOpId, route: id },

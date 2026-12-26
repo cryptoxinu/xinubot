@@ -1,11 +1,11 @@
-import type { DeviceId, HouseKind, HouseLimits, HouseLink, HouseReach, HouseRoom, PartId } from '@xinu/proto';
+import type { DeviceId, HouseKind, HouseLimits, HouseLink, HouseReach, PartId } from '@xinu/proto';
 import type { Paired, PairedDevice, PairedPart } from '@xinu/proto/house';
 import type { NewId } from '../ids.ts';
 import type { Tx } from '../store/index.ts';
 import type { Thing } from './describe/run.ts';
 import { shownText } from './model.ts';
 import { asWords } from './grammar.ts';
-import { type PartRow, readGroups, readParts, readRooms } from './rows.ts';
+import { OWNER, type PartRow, type RoomRow, readGroups, readParts, readRoomRows, readRooms } from './rows.ts';
 
 export interface Adopted {
   link: { id: HouseLink['id']; kind: HouseLink['kind']; name: string };
@@ -128,6 +128,15 @@ export const noteTried = (t: Tx, account: string, now: number): string[] =>
     )
     .all([account, now])
     .map((r) => String(r['id']));
+/** The way to these things is another one now, so what the owner has tried says nothing of it. */
+export const noteUntried = (t: Tx, driver: string): string[] =>
+  t
+    .prepare(
+      `UPDATE house_parts SET tried_at = NULL WHERE tried_at IS NOT NULL
+         AND device_id IN (SELECT id FROM house_devices WHERE driver = ?) RETURNING id`,
+    )
+    .all([driver])
+    .map((r) => String(r['id']));
 const isLongSilent = (p: PartRow, now: number): boolean =>
   p.reach === 'no_answer' && now - p.since >= MISSED_MS;
 
@@ -147,7 +156,7 @@ function putDevice(t: Tx, d: PairedDevice, from: From, o: { now: number; newId: 
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'ok', ?8, ?8, ?8, ?9, ?10)`,
     ).run([
       ...[d.id, 'link' in from ? from.link : null, from.driver, text(d.maker), text(d.model)],
-      ...[roomFor(t, d, o), d.kind, o.now],
+      ...[roomFor(t, d, { ...o, by: 'link' in from ? from.link : from.account }), d.kind, o.now],
       ...('ref' in from ? [from.account, from.ref] : [null, null]),
     ]);
   for (const p of d.parts) putPart(t, d.id, p, o.now);
@@ -176,23 +185,46 @@ function putPart(t: Tx, device: string, p: PairedPart, now: number): void {
 }
 
 /** The bridge's own room, else one whose name stands in the name of the thing, else none (rule 13). */
-function roomFor(t: Tx, d: PairedDevice, o: { now: number; newId: NewId }): string | null {
+function roomFor(t: Tx, d: PairedDevice, o: Naming): string | null {
   const said = shownText(d.room ?? '');
   if (said !== '') return roomNamed(t, said, o).id;
   const names = d.parts.map((p) => ` ${asWords(p.name)} `);
   const fits = readRooms(t).filter((r) => names.some((n) => n.includes(` ${asWords(r.name)} `)));
   return fits.sort((a, b) => b.name.length - a.name.length)[0]?.id ?? null;
 }
-export function roomNamed(t: Tx, name: string, o: { now: number; newId: NewId }): HouseRoom {
-  const rooms = readRooms(t);
+/** `by`: the owner, or the account or the link whose word it is. */
+interface Naming {
+  now: number;
+  newId: NewId;
+  by: string;
+}
+export function roomNamed(t: Tx, name: string, { by, newId, now }: Naming): RoomRow {
+  const rooms = readRoomRows(t);
   const there = rooms.find((r) => asWords(r.name) === asWords(name));
-  if (there !== undefined) return there;
-  const room = { id: o.newId('rm'), name, order: Math.max(0, ...rooms.map((r) => r.order)) + 1 };
-  t.prepare('INSERT INTO house_rooms (id, name, ord, created_at) VALUES (?, ?, ?, ?)').run([
-    ...[room.id, room.name, room.order, o.now],
+  if (there !== undefined && (by !== OWNER || there.by === OWNER)) return there;
+  if (there !== undefined) {
+    // Once they have said the name it is theirs, as they write it.
+    nameRoom(t, there.id, name);
+    return { ...there, name, by };
+  }
+  const room = { id: newId('rm'), name, order: Math.max(0, ...rooms.map((r) => r.order)) + 1, by };
+  t.prepare('INSERT INTO house_rooms (id, name, ord, created_at, name_by) VALUES (?, ?, ?, ?, ?)').run([
+    ...[room.id, room.name, room.order, now, by],
   ]);
   return room;
 }
+export const nameRoom = (t: Tx, id: string, name: string): void =>
+  void t.prepare('UPDATE house_rooms SET name = ?, name_by = ? WHERE id = ?').run([name, OWNER, id]);
+/** An empty room goes with the account or the link that had named it. One that the owner named stays theirs. */
+const forgetRooms = (t: Tx, ref: string): string[] =>
+  t
+    .prepare(
+      `DELETE FROM house_rooms WHERE name_by <> ?1
+         AND (name_by = ?2 OR name_by NOT IN (SELECT id FROM house_links UNION ALL SELECT id FROM accounts))
+         AND NOT EXISTS (SELECT 1 FROM house_devices d WHERE d.room_id = house_rooms.id) RETURNING id`,
+    )
+    .all([OWNER, ref])
+    .map((r) => String(r['id']));
 
 /** Their states, their log and the names that he gave them go with them. */
 export function forgetParts(t: Tx, ids: readonly string[]): void {
@@ -206,8 +238,8 @@ export function forgetParts(t: Tx, ids: readonly string[]): void {
   }
 }
 
-/** A device, a link or an account with all that hangs on it. Returns the devices that went. */
-export function forget(t: Tx, ref: string): { devices: string[]; parts: string[] } {
+/** A device, a link or an account with all that hangs on it. Returns what went. */
+export function forget(t: Tx, ref: string): { devices: string[]; parts: string[]; rooms: string[] } {
   const devices = t
     .prepare('SELECT id FROM house_devices WHERE id = ?1 OR link_id = ?1 OR account_id = ?1')
     .all([ref])
@@ -220,7 +252,7 @@ export function forget(t: Tx, ref: string): { devices: string[]; parts: string[]
   t.prepare(
     'DELETE FROM house_links WHERE id NOT IN (SELECT link_id FROM house_devices WHERE link_id IS NOT NULL)',
   ).run([]);
-  return { devices, parts };
+  return { devices, parts, rooms: forgetRooms(t, ref) };
 }
 
 /**
