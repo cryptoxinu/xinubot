@@ -346,7 +346,7 @@ import XinuVerify
       case .replayed, .forged, .noBackup: nil
       }
     await new.turn {
-      $0.forgesProofs = which == .forged || which == .replayed
+      $0.falseProof = which == .forged ? .forged : which == .replayed ? .replayed : nil
       if let refused {
         $0.refusals["/pair/successor"] = ErrorBody(code: refused, message: "", retryable: false)
       }

@@ -123,8 +123,9 @@
     private var former: [DeviceId: (signPub: String, secret: String?)] = [:]
     /// Who took the place of one of those and has not called yet.
     private var successors: [DeviceId: DeviceId] = [:]
-    /// The proof is asked for and answered with other bytes.
-    public var forgesProofs = false
+    /// Why the proof that it gives is none: a true one, of another question, or bytes that nobody made from the secret.
+    public enum FalseProof: Sendable { case replayed, forged }
+    public var falseProof: FalseProof?
     public private(set) var rePairs: [RePair] = []
     private var policy = FakePolicy()
     private var prepared: [ActionId: FakePolicy.Offer] = [:]
@@ -450,11 +451,14 @@
     private func prove(_ body: Data) throws -> Data {
       if let refused = refusals["/pair/successor"] { throw Refusal(body: refused) }
       let question = try read(SuccessorRequest.self, body)
-      let nonce = forgesProofs ? Wire.nonce() : question.nonce
+      let nonce = falseProof == .replayed ? Wire.nonce() : question.nonce
+      let secrets = former.values.compactMap(\.secret).compactMap(bytes(ofBase64url:))
       return try json(
         SuccessorAnswer(
-          proofs: former.values.compactMap(\.secret).compactMap(bytes(ofBase64url:)).compactMap {
-            try? successorProof($0, nonce: nonce, daemonKeyHash: Wire.keyHash(publicKey) ?? "")
+          proofs: secrets.compactMap {
+            let secret = falseProof == .forged ? LinkKeys.newSecret() : $0
+            return try? successorProof(
+              secret, nonce: nonce, daemonKeyHash: Wire.keyHash(publicKey) ?? "")
           }))
     }
 
