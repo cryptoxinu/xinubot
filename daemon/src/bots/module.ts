@@ -6,27 +6,39 @@ import { markCancelled } from '../engine/fence.ts';
 import { registerSystemJob } from '../engine/registry.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
+import { findServer, isInForce } from '../mcp/rows.ts';
 import { mountBots } from '../gateway/routes/bots.ts';
 import { mountHome } from '../gateway/routes/home.ts';
 import { mountImports } from '../gateway/routes/imports.ts';
+import { mountNewBots } from '../gateway/routes/new-bot.ts';
 import { mountProposals } from '../gateway/routes/proposals.ts';
 import type { DaemonModule, Host, Try } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import type { DataDir } from '../store/datadir.ts';
 import type { EventRow, Store, Tx } from '../store/index.ts';
+import { BotUpdates, type StarterOf, shippedStarter } from '../shipped/bots.ts';
+import { requireNoValue } from '../vault/file-text.ts';
 import { botAdmin, registerBotAdminFacts } from '../tools/bot-admin/index.ts';
+import { registerFilePreview } from '../tools/files/previews.ts';
 import { readBot } from './bot-file.ts';
 import { applierOfBots } from './bot-proposals.ts';
+import { askForAudiences } from './designer/audience.ts';
+import { type DraftParts, draftPreview } from './designer/draft.ts';
+import { onlyTheNewest } from './designer/newer.ts';
+import { openTalk, tellSilence } from './designer/opening.ts';
+import { takeBackBots } from './disowned.ts';
 import { Edits } from './edits.ts';
 import { Ends } from './ends.ts';
 import { applierOfFiles, lapseStale } from './file-proposals.ts';
+import { homeWords } from './home-words.ts';
 import { type Check, Home, type HomeFile } from './home-repo.ts';
 import { recipeImporter } from './import/recipe.ts';
 import { Imports } from './import/registry.ts';
-import type { Makers } from './new-bot.ts';
+import { type Makers, onBotCreated } from './new-bot.ts';
 import { OutsideEdits } from './outside-edits.ts';
 import { modelsOf, promptParts } from './prompt.ts';
 import { ProposalQueue } from './proposals.ts';
+import { RECIPE_FORM } from './recipe.ts';
 import { RightsChange } from './rights-change.ts';
 import { Roster } from './roster.ts';
 import { seed } from './seed.ts';
@@ -62,6 +74,10 @@ export interface BotsOptions {
   dir: DataDir;
   /** The bytes that are free where a folder is. A test says another number. */
   free?: (folder: string) => number;
+  /** The version of this program, as Xinu Host says it. */
+  version: () => string;
+  /** The starters of this build. A test says others, as if it were a later one. */
+  starterOf?: StarterOf;
 }
 
 /** The bots, the spaces they work in, and `home/`, where the owner reads and changes both. */
@@ -86,13 +102,14 @@ export function botsModule(o: BotsOptions): DaemonModule {
   };
 }
 
-function build(h: Host, { dir, free = freeAt }: BotsOptions) {
+function build(h: Host, { dir, free = freeAt, version, starterOf = shippedStarter }: BotsOptions) {
   const { clock } = h;
   const store = (): Store => h.store;
   const newId = idMaker(clock);
   const log = () => h.log;
   const blobs = () => h.port('blobs');
   const redactor = () => h.port('redactor');
+  const fileWords = () => h.optional('fileWords');
   const root = join(dir.root, 'home');
 
   const home = new Home({ store, clock, newId, root, room: () => free(dir.root) >= FREE_DISK });
@@ -101,22 +118,26 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
   const policy = () => h.port('policyChanges');
   const edits = new Edits({ home: repo, roster, policy });
   const queue = new ProposalQueue({
-    ...{ clock, newId, policy, blobs },
+    ...{ clock, newId, policy, blobs, redactor },
     authority: () => h.port('ownerAuthority'),
+    inForce: (r, path) => home.view(r)?.read(path) ?? null,
   });
   const proposals = () => h.port('proposals');
-  const makers: Makers = { home: repo, roster, clock, newId };
+  const makers: Makers = { home: repo, roster, clock, newId, version };
   const ends = new Ends({
     ...{ home: repo, roster, edits, policy, clock, newId },
     ...{ grants: () => h.port('grants'), lapse: (t, bot) => queue.lapseBot(t, bot) },
   });
   const tools = () => h.port('toolRegistry').all();
   const rights = new RightsChange({
-    ...{ home: repo, roster },
+    ...{ home: repo, roster, clock },
     isDeferred: (name) => tools().some((t) => t.name === name && t.load === 'deferred'),
     endRuns: stopRuns,
   });
-  const outside = new OutsideEdits({ store, home, roster, edits, proposals: queue });
+  const outside = new OutsideEdits({
+    ...{ store, home, roster, edits, proposals: queue, redactor, clock, log },
+    words: fileWords,
+  });
   const imports = new Imports({ store, blobs, redactor, clock, log, newId });
   const models = modelsOf({ store, roster });
   const health = new HealthReports();
@@ -129,11 +150,34 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
   h.provide('spaceContext', new SpaceContexts(store, roster));
   h.provide('proposals', queue);
   h.provide('importers', imports);
+  h.provide(
+    'botUpdates',
+    new BotUpdates({
+      ...{ store, home, roster, edits, proposals: queue, clock, log, version },
+      recipe: starterOf,
+    }),
+  );
 
+  h.provide(
+    'homeWords',
+    homeWords({
+      ...{ store, home, proposals: queue },
+      again: (t, file, kept) => outside.askAgain(t, file, kept),
+    }),
+  );
+
+  home.addCheck('**', (path, text, inForce) => {
+    requireNoValue(redactor(), path, text, inForce);
+    return { ok: true };
+  });
   home.addCheck('bots/*/BOT.yaml', readBy(readBot));
   home.addCheck('spaces/*/sharing.yaml', readBy(readSharing));
   home.addCheck('spaces/*/providers.yaml', readBy(readProviders));
-  h.extend('devices', (d) => d.onRevoked((t) => stopRuns(t)));
+  h.extend('devices', (d) => {
+    d.onRevoked((t) => stopRuns(t));
+    const holds = () => h.port('holds');
+    d.onDisowned((t, gone) => takeBackBots(t, { log, roster, ends, proposals: queue, holds }, gone));
+  });
   home.onChange((t, { proposalId }, { commit, paths }) => {
     const again = (x: Tx, file: HomeFile): void => outside.askAgain(x, file);
     lapseStale(t, { home, proposals: queue, again }, paths, proposalId);
@@ -145,33 +189,84 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
     }
   });
   rights.register();
-  for (const kind of ['soul', 'home_edit', 'skill', 'automation'] as const)
+  for (const kind of ['soul', 'memory_file', 'home_edit'] as const)
     queue.addApplier(applierOfFiles(kind, { home: repo, edits }));
+  const skills = applierOfFiles('skill', { home: repo, edits });
+  queue.addApplier({
+    kind: 'skill',
+    // Whoever keeps the skills looks at the whole of one first, and switches one off without a file.
+    apply: (t, p, accepted) =>
+      h.optional('skillApplier')?.accept(t, p, accepted) ?? skills.apply(t, p, accepted),
+    refused: (t, p) => h.optional('skillApplier')?.refused(t, p),
+  });
+  const files = applierOfFiles('automation', { home: repo, edits });
+  queue.addApplier({
+    kind: 'automation',
+    // A version with its sheet is the scheduler's. Any other brings a file, which stays switched off.
+    apply: (t, p, accepted) =>
+      h.optional('automationApplier')?.accept(t, p, accepted) ?? files.apply(t, p, accepted),
+    refused: (t, p) => h.optional('automationApplier')?.refused(t, p),
+    isCovered: (r, p) => h.optional('automationApplier')?.isCovered(r, p) ?? false,
+  });
   for (const kind of ['bot', 'recipe'] as const) queue.addApplier(applierOfBots(kind, makers));
   imports.register(recipeImporter({ ...makers, store, blobs, repo: home, proposals }));
+  // What the designer writes and shows, and what a new bot does first (L27).
+  const draft: DraftParts = {
+    ...{ repo: home, makers, tools },
+    connects(r, server, space) {
+      const there = findServer(r, server);
+      return there !== null && there.space === space && isInForce(r, there);
+    },
+  };
+  registerFilePreview(RECIPE_FORM, draftPreview({ ...draft, read: (fn) => h.store.readTx(fn) }));
+  onBotCreated((t, e) => {
+    openTalk(t, { ...{ home: repo, roster, clock, newId }, labels: () => h.port('labels') }, e);
+    askForAudiences(
+      t,
+      { ...{ home: repo, roster, proposals }, labels: (id) => h.port('labels').read(id).labels },
+      e,
+    );
+  });
+  tellSilence({ roster });
+  onlyTheNewest({ signals: () => h.port('signals') });
   h.extend('toolRegistry', (r) =>
     r.register(
       botAdmin({
+        draft,
         ...{ ...makers, store, blobs, redactor, repo: home, edits, proposals, policy },
         ...{ labels: () => h.port('labels'), workspace: () => h.port('workspace') },
       }),
     ),
   );
   registerBotAdminFacts();
-  promptParts({ store, home: repo, roster, models, tools, ready: () => h.need('bots') });
-  mountBots({ store, home: repo, roster, edits, ends, models, knowledge: () => h.optional('knowledge') });
-  mountHome({ home: repo, edits, ends });
-  mountProposals({ queue });
+  promptParts({ store, home: repo, roster, models, tools, redactor, ready: () => h.need('bots') });
+  const words = fileWords;
+  mountBots({
+    store,
+    home: repo,
+    roster,
+    edits,
+    ends,
+    models,
+    words,
+    knowledge: () => h.optional('knowledge'),
+  });
+  mountNewBots({ ...makers, repo, queue });
+  mountHome({ home: repo, edits, ends, words });
+  mountProposals({
+    ...{ store, queue, words },
+    heard: async () => h.optional('hostRules')?.heard(),
+  });
   mountImports({ imports });
   registerSystemJob('bots.outside_edits', 'every@1m', () =>
     Promise.try(() => {
-      if ((h.optional('presence')?.active().length ?? 0) > 0) look();
+      if ((h.optional('presence')?.active().length ?? 0) > 0 || outside.isWaiting) return look();
     }),
   );
 
   /** What stands on the disk and is not in force. */
-  function look(): void {
-    outside.scan();
+  async function look(): Promise<void> {
+    await outside.look();
     store().tx((t) => {
       if (home.hasRemote())
         health.report(t, 'home', 'degraded', 'home/ has a git remote. Xinu Bot sends nothing to it.');
@@ -179,17 +274,29 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
     });
   }
 
-  /** The runs that go on for a bot that is not at work any more, or in a space that it has left, and why they end. */
+  /**
+   * The runs that go on for a bot that is not at work any more, or in a space that it has left, and why they end. What such
+   * a bot has asked for or split off ends too, also when the run that did so is over: nobody reads the answer.
+   */
   function runsWithoutRight(r: Reader): { id: string; reason: string }[] {
     const bots = new Map(roster.all(r).map((b) => [b.slug, b]));
+    const lost = (slug: unknown, space: unknown): string | null => {
+      const bot = bots.get(String(slug));
+      if (bot?.state === 'active' && bot.rights.spaces.includes(String(space))) return null;
+      return ENDS_AS[bot?.state ?? 'removed'];
+    };
     return r
-      .prepare("SELECT id, bot, space FROM runs WHERE state IN ('queued', 'running', 'needs_owner')")
+      .prepare(
+        `SELECT r.id, r.bot, r.space, r.link, p.bot AS by_bot, p.space AS by_space FROM runs r
+         LEFT JOIN runs p ON p.id = r.parent_id WHERE r.state IN ('queued', 'running', 'needs_owner')`,
+      )
       .all()
       .flatMap((x) => {
-        const bot = bots.get(String(x['bot']));
-        if (bot?.state === 'active' && bot.rights.spaces.includes(String(x['space']))) return [];
-        const state = bot?.state ?? 'removed';
-        return [{ id: String(x['id']), reason: ENDS_AS[state] }];
+        const isPart = x['link'] === 'consult' || x['link'] === 'spawn';
+        const reason =
+          lost(x['bot'], x['space']) ??
+          (isPart && lost(x['by_bot'], x['by_space']) !== null ? 'parent' : null);
+        return reason === null ? [] : [{ id: String(x['id']), reason }];
       });
   }
   /** Together with the change: none of them starts anything more, whatever happens before `endRuns` has ended them. */
@@ -234,12 +341,12 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
       follows = true;
       home.show();
       s.tx((t: Tx) => {
-        seed(t, home);
+        seed(t, home, version());
         rights.copy(t, system);
         policy().offerAgain(t);
       });
       home.show();
-      look();
+      await look();
       endRuns();
       await imports.resume();
     },

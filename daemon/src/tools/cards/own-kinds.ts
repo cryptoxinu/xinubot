@@ -1,15 +1,18 @@
 import { basename, extname } from 'node:path';
 import type { Json, ProgressStep } from '@xinu/proto';
+import { requireFirstWords } from '../../bots/designer/opening.ts';
 import { XinuError } from '../../errors.ts';
 import type { JSONSchema } from '../../models/types.ts';
 import { placeAttachments } from '../files/attachments.ts';
 import { readWhole, sha256 } from '../files/hash.ts';
 import { pictureType } from '../files/kinds.ts';
 import { isPage, withoutOutward } from '../files/outward.ts';
-import { type FileParts, isFree, knownOf, readable } from '../files/parts.ts';
+import { type FileParts, isFree, knownAt, readable } from '../files/parts.ts';
 import { previewOf } from '../files/previews.ts';
 import { textOf } from '../files/read.ts';
 import { refuseLoads } from '../files/relocate.ts';
+import { findCollection, findRow } from '../../trackers/rows.ts';
+import { requireSight } from '../../trackers/store.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
 import { type DigestArgs, digestCard } from './digest.ts';
 import { made, registerCardKind } from './kinds.ts';
@@ -60,6 +63,7 @@ const SCHEMAS = {
       columns: list(text(200), 1, 12),
       rows: list(list(text(2000, 0), 1, 12), 0, 200),
       tracker: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,63}$' },
+      records: list({ type: 'string', pattern: '^rec_[0-9A-Z]{26}$' }, 0, 200),
     },
     ['columns', 'rows'],
   ),
@@ -89,6 +93,8 @@ const SCHEMAS = {
     ['title', 'range', 'leftOut', 'items'],
   ),
 } satisfies Record<string, JSONSchema>;
+
+type TableArgs = { columns: string[]; rows: string[][]; tracker?: string; records?: string[] };
 
 const TYPES: Readonly<Record<string, string>> = {
   ...{ '.pdf': 'application/pdf', '.json': 'application/json', '.csv': 'text/csv', '.html': 'text/html' },
@@ -124,7 +130,7 @@ export function registerOwnKinds(p: FileParts): void {
     if (!isFree(at))
       throw new XinuError('policy_blocked', `${args.path} is in no folder that the owner has opened to you`);
     const { data } = await readWhole(at.real, MAX_FILE_BYTES);
-    const known = knownOf(p, at, sha256(data), ctx.runId);
+    const known = await knownAt(p, at, sha256(data), ctx.runId);
     const name = basename(args.name ?? at.real);
     let shown: Buffer = data;
     let removed = 0;
@@ -136,7 +142,7 @@ export function registerOwnKinds(p: FileParts): void {
         shown = Buffer.from(cleaned.text);
       } else refuseLoads(at.real, data);
     }
-    const preview = await previewOf(extname(name))?.({ name, data: shown });
+    const preview = await previewOf(name)?.({ name, data: shown, space: ctx.space });
     // eslint-disable-next-line @typescript-eslint/require-await -- the store takes a stream
     const stream = (async function* () {
       yield shown;
@@ -149,7 +155,9 @@ export function registerOwnKinds(p: FileParts): void {
       ...{ maxBytes: MAX_FILE_BYTES, mediaType },
       ...known,
     });
-    const id = ctx.cards.create('file', { blob, name, ...(typeof preview === 'string' ? { preview } : {}) });
+    const body = { blob, name, ...(typeof preview === 'string' ? { preview } : {}) };
+    // The conversation has not read it, so the card alone says what whoever reads it from there is given.
+    const id = ctx.cards.create('file', body, known.labels);
     return made(id, { blob, ...(removed === 0 ? {} : { removed }) });
   }
 
@@ -163,13 +171,30 @@ export function registerOwnKinds(p: FileParts): void {
     return made(id);
   }
 
-  function table(args: { columns: string[]; rows: string[][] }, ctx: ToolContext): ToolResult {
+  /** The rows behind a table, in its order. The owner opens what changed in one, so each must be a row of that tracker. */
+  function requireRecords({ rows, tracker: slug, records }: TableArgs, ctx: ToolContext): void {
+    if (records === undefined) return;
+    if (slug === undefined || records.length !== rows.length)
+      throw new XinuError('invalid_argument', 'records needs the tracker, and one id for each row');
+    p.store().readTx((r) => {
+      const c = requireSight(r, findCollection(r, ctx.space, slug), slug, ctx.bot);
+      const strange = records.find((id) => {
+        const row = findRow(r, id);
+        return row === null || row.space !== c.space || row.collection !== c.slug;
+      });
+      if (strange !== undefined)
+        throw new XinuError('not_found', `${strange} is no row of ${slug}`, { id: strange });
+    });
+  }
+
+  function table(args: TableArgs, ctx: ToolContext): ToolResult {
     const wrong = args.rows.findIndex((r) => r.length !== args.columns.length);
     if (wrong !== -1)
       throw new XinuError(
         'invalid_argument',
         `row ${wrong + 1} has ${args.rows[wrong]?.length} cells for ${args.columns.length} columns`,
       );
+    requireRecords(args, ctx);
     return made(ctx.cards.create('table', args));
   }
 
@@ -194,14 +219,22 @@ export function registerOwnKinds(p: FileParts): void {
 
   registerCardKind<{ markdown: string }>('text', {
     schema: SCHEMAS.text,
-    run: now(({ markdown }, ctx) => made(ctx.cards.create('text', { markdown }))),
+    run: now(({ markdown }, ctx) => {
+      p.store().readTx((r) => {
+        requireFirstWords(r, ctx.runId);
+      });
+      return made(ctx.cards.create('text', { markdown }));
+    }),
   });
   registerCardKind('file', { schema: SCHEMAS.file, run: file });
   registerCardKind('progress', { schema: SCHEMAS.progress, run: now(progress) });
   registerCardKind('table', { schema: SCHEMAS.table, run: now(table) });
   registerCardKind('trip', {
     schema: SCHEMAS.trip,
-    notYet: { kind: 'not_built', what: 'Xinu Bot has no trips yet. A table can show the plan.', lane: 'L24' },
+    notYet: {
+      ...{ kind: 'not_built', what: 'Xinu Bot has no trips yet.', lane: 'L93' },
+      ...{ nearest: 'A table can show the plan.', build: 'system' },
+    },
   });
   registerCardKind('digest', { schema: SCHEMAS.digest, run: digest });
 }

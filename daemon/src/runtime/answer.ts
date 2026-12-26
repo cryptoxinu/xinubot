@@ -1,23 +1,26 @@
 import type { ErrorBody, ErrorCode } from '@xinu/proto';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
-import { type Budget, LeaseLost, type Refusal, type RunContext } from '../engine/types.ts';
-import { XinuError, errorFields } from '../errors.ts';
+import { type Budget, LeaseLost, type RunContext } from '../engine/types.ts';
+import { errorFields } from '../errors.ts';
 import type { Logger } from '../log.ts';
+import type { Lost } from '../models/errors.ts';
 import type {
   AllowedChain,
-  AttemptGate,
-  Bill,
   ContentBlock,
   ModelClient,
   ModelRef,
   ModelRequest,
+  Skipped,
 } from '../models/types.ts';
+import type { Pictures } from '../pictures/types.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { systemTokens, toolTokens } from '../prompt/estimate.ts';
 import type { Tx } from '../store/index.ts';
 import type { LabelStore } from '../tools/types.ts';
-import type { Contexts, EndReason, StoredStep } from './context.ts';
-import { type Entry, bare, callsOf, forModel, labelsOf, part, tokensOf } from './history.ts';
+import type { Contexts, DeclinedBy, EndReason, StoredStep } from './context.ts';
+import { type Entry, bare, callsOf, forModel, has, labelsOf, part, tokensOf } from './history.ts';
+import { BudgetGate } from './budget-gate.ts';
+import { Curtain, type Held, REFUSED, heldStep } from './held.ts';
 import { checked, contextPolicy } from './provider-check.ts';
 import type { RuntimeEvent } from './types.ts';
 
@@ -34,17 +37,23 @@ export interface AnswerParts {
   allowed: () => AllowedChain;
   labels: LabelStore;
   contexts: Contexts;
+  /** L48: counts the pictures of each request that goes out. */
+  pictures?: () => Pick<Pictures, 'sent'> | null;
 }
 
 export interface Question {
   ctx: RunContext;
   chain: ModelRef[];
+  /** What this step has left before, so that no limit is gone around. */
+  left?: readonly ModelRef[];
   /**
    * Runs inside the transaction that keeps the step, before anything leaves: what the blob holds, and the whole of what
    * is sent. Entries alone are taken, so nothing goes to a model that does not say which labels it has.
    */
-  keep(t: Tx): { step: StoredStep; entries: Entry[] };
+  keep(t: Tx, stepId: string): { step: StoredStep; entries: Entry[] };
   request: Pick<ModelRequest, 'tools' | 'system' | 'maxOutputTokens'>;
+  /** How an answer may turn the order down. Then it is held, until the caller has said what it is. */
+  holds?: (output: Entry | null, reason: EndReason) => DeclinedBy | null;
   signal: AbortSignal;
 }
 
@@ -56,6 +65,9 @@ export type Answer =
       output: Entry | null;
       reason: EndReason;
       size?: NonNullable<StoredStep['size']>;
+      /** The entries before it that did not answer. */
+      passed: Skipped[];
+      held?: Held;
     }
   | { kind: 'stopped'; output: Entry | null }
   | {
@@ -65,57 +77,12 @@ export type Answer =
       hadOutput: boolean;
       /** Every entry of the chain was tried or passed over. */
       nobody?: true;
+      /** A request to one of them had left and has no whole answer. */
+      lost?: Lost;
+      /** Those that may bill the request though none of its answer counts. */
+      paid?: ModelRef[];
       estimate: number;
     };
-
-/**
- * Connects the requests of one run to its budget (L04 asks for one object for each run). The last refusal is kept, as an
- * error of the client has no room for it.
- */
-class BudgetGate implements AttemptGate {
-  readonly #budget: Budget;
-  readonly #tickets = new Map<string, { ref: ModelRef; requestBytes: number }>();
-  /** The step that asks now, and why its last request was refused. */
-  step = { runId: '', stepId: '' };
-  refusal: Refusal | null = null;
-
-  constructor(budget: Budget) {
-    this.#budget = budget;
-  }
-
-  ratio(ref: ModelRef): number | null {
-    return this.#budget.ratio(ref.provider, ref.model);
-  }
-  before({ ref, attempt, requestBytes, worstCaseMicro, priceVersion }: Attempt): Promise<string> {
-    const r = this.#budget.reserve({
-      ...{ ...this.step, ...ref, attempt, amountMicro: worstCaseMicro, priceVersion, requestBytes },
-    });
-    if (!r.ok) {
-      this.refusal = r;
-      return Promise.reject(new XinuError('out_of_budget', `the limit "${r.limit}" is reached`));
-    }
-    this.#tickets.set(r.id, { ref, requestBytes });
-    return Promise.resolve(r.id);
-  }
-  // Async, so that what the budget throws reaches the client as a settlement that failed.
-  async after(ticket: string, r: Bill | null): Promise<void> {
-    const t = this.#tickets.get(ticket);
-    this.#tickets.delete(ticket);
-    if (r === null || t === undefined) {
-      this.#budget.settle(ticket, null);
-      return Promise.resolve();
-    }
-    const { input, cachedRead, cacheWrite, output, units } = r.usage;
-    this.#budget.settle(ticket, {
-      ...{ provider: t.ref.provider, model: t.ref.model, requestBytes: t.requestBytes },
-      ...{ input, cachedRead, cacheWrite, output, units: { ...units } },
-      ...{ costMicro: r.costMicro, estimated: r.estimated },
-      ...(r.assumedFreeMicro === undefined ? {} : { assumedFreeMicro: r.assumedFreeMicro }),
-    });
-    return Promise.resolve();
-  }
-}
-type Attempt = Parameters<AttemptGate['before']>[0];
 
 const gates = new WeakMap<Budget, BudgetGate>();
 function gateOf(ctx: RunContext, stepId: string): BudgetGate {
@@ -123,10 +90,12 @@ function gateOf(ctx: RunContext, stepId: string): BudgetGate {
   if (gate === undefined) gates.set(ctx.budget, (gate = new BudgetGate(ctx.budget)));
   gate.step = { runId: ctx.run.id, stepId };
   gate.refusal = null;
+  gate.leaves = null;
   return gate;
 }
 
-const REFUSED = 'The model declined to answer this.';
+/** It was asked to go on once already, so nothing follows, and what stands there must not read as finished. */
+const CUT = '\n\n(Cut off here: the answer reached the longest that this model gives.)';
 
 /** Puts an answer together from its pieces, in the order in which its blocks began. */
 class Pieces {
@@ -174,41 +143,43 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   const { run } = ctx;
   const { id: stepId } = ctx.beginStep({ kind: 'model' });
   let kept: { step: StoredStep; entries: Entry[] } | null = null;
-  let blob = '';
   FAULT: fault('before_ask_commit');
   ctx.commit((t) => {
-    const { step, entries } = q.keep(t);
+    const { step, entries } = q.keep(t, stepId);
     // Whatever goes out has marked the thread and this step before it goes, and what the model says can come from all.
     p.labels.add(t, run.threadId, labelsOf(entries), stepId);
     const { labels } = p.labels.read(run.threadId);
     kept = { step: { ...step, input: step.input.map(bare) }, entries };
-    const first = p.contexts.blob(kept.step, labels);
-    p.contexts.swap(t, stepId, null, first);
+    const first = p.contexts.blob(kept.step, labels, run.threadId);
+    p.contexts.swap(t, stepId, first);
     t.prepare('UPDATE steps SET labels = ?, session_id = ? WHERE id = ?').run([
       ...[JSON.stringify(labels), step.aside === undefined ? step.sessionId : null, stepId],
     ]);
-    blob = first.sha256;
   });
   if (kept === null) throw new LeaseLost();
   FAULT: fault('after_ask_commit');
   const { step, entries } = kept as { step: StoredStep; entries: Entry[] };
   const estimate = toolTokens(q.request.tools) + systemTokens(q.request.system) + tokensOf(entries);
 
-  const close = (status: 'done' | 'failed', more: Partial<StoredStep> = {}): void => {
-    const next = p.contexts.blob({ ...step, ...more }, p.labels.read(run.threadId).labels);
-    const before = blob;
-    ctx.endStep(stepId, { status, resultBlob: before }, (t) => p.contexts.swap(t, stepId, before, next));
-    blob = next.sha256;
+  /** Answers with the blob that the step holds now. */
+  const close = (status: 'done' | 'failed', more: Partial<StoredStep> = {}): string => {
+    const next = p.contexts.blob({ ...step, ...more }, p.labels.read(run.threadId).labels, run.threadId);
+    ctx.endStep(stepId, { status }, (t) => p.contexts.swap(t, stepId, next));
+    return next.sha256;
   };
   const failed = (
     error: ErrorBody,
-    o: { ref?: ModelRef; hadOutput?: boolean; nobody?: true } = {},
+    o: Partial<
+      Pick<Extract<Answer, { kind: 'failed' }>, 'ref' | 'hadOutput' | 'nobody' | 'lost' | 'paid'>
+    > = {},
   ): Answer => {
     close('failed');
     return {
       ...{ kind: 'failed', error, hadOutput: o.hadOutput === true, estimate },
       ...(o.ref === undefined ? {} : { ref: o.ref }),
       ...(o.nobody === undefined ? {} : { nobody: o.nobody }),
+      ...(o.lost === undefined ? {} : { lost: o.lost }),
+      ...(o.paid === undefined ? {} : { paid: o.paid }),
     };
   };
 
@@ -219,15 +190,29 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
 
   const gate = gateOf(ctx, stepId);
   const pieces = new Pieces();
+  const curtain = q.holds === undefined ? null : new Curtain();
   let size: StoredStep['size'];
-  let end: { ref: ModelRef; reason: Extract<Answer, { kind: 'answer' }>['reason'] } | null = null;
+  let end: Pick<Extract<Answer, { kind: 'answer' }>, 'ref' | 'reason' | 'passed'> | null = null;
   try {
     const messages = forModel(entries);
-    const request = { ...q.request, chain, policy, messages, cacheTtl: 'short', attempts: gate } as const;
+    const seen = messages.flatMap((m) => m.content.flatMap((b) => (b.type === 'image' ? [b.blob] : [])));
+    if (seen.length > 0) gate.leaves = () => p.pictures?.()?.sent(run.id, seen);
+    const left = q.left ?? [];
+    const request = {
+      ...q.request,
+      threadId: run.threadId,
+      chain,
+      left,
+      policy,
+      messages,
+      cacheTtl: 'short',
+      attempts: gate,
+    } as const;
     for await (const e of p.client().stream(request, signal)) {
       if (e.type === 'text') {
         pieces.text(e.index, e.text, e.done);
-        yield e;
+        if (curtain === null) yield e;
+        else yield* curtain.pass(e);
       } else if (e.type === 'tool_call') pieces.blocks.push(e);
       else if (e.type === 'opaque') pieces.blocks.push(e.block);
       else if (e.type === 'usage') {
@@ -235,12 +220,17 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
         const reported = usage.input + usage.cachedRead + usage.cacheWrite;
         size = reported > 0 ? { estimate, reported } : undefined;
         yield { type: 'usage', ref, usage, costMicro };
-      } else if (e.type === 'stop') end = { ref: e.ref, reason: e.reason };
+      } else if (e.type === 'stop') end = { ref: e.ref, reason: e.reason, passed: e.skipped ?? [] };
       else {
-        const { code, detail, retryable, hadOutput, ref, skipped } = e;
+        const { code, detail, retryable, hadOutput, ref, skipped, lost, paid } = e;
         const limit = code === 'out_of_budget' ? gate.refusal?.limit : undefined;
         const nobody = skipped === undefined ? {} : { nobody: true as const };
-        const o = { hadOutput, ...(ref === undefined ? {} : { ref }), ...nobody };
+        const o = {
+          ...{ hadOutput, ...nobody },
+          ...(ref === undefined ? {} : { ref }),
+          ...(lost === undefined ? {} : { lost }),
+          ...(paid === undefined ? {} : { paid }),
+        };
         return failed(body(code, detail, retryable, limit), o);
       }
     }
@@ -256,7 +246,7 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   const said = (kinds: readonly ContentBlock['type'][]): Entry | null => {
     const content = pieces.content(kinds);
     if (content === null) return null;
-    const { value, hits } = p.redactor().redactJson(content, 'store');
+    const { value, hits } = p.redactor().redactJson(content, 'store', { thread: run.threadId });
     const clean =
       hits.length === 0
         ? content
@@ -267,9 +257,14 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   };
   if (end === null) {
     if (!signal.aborted) return failed(body('provider_error', 'the answer had no end'), { hadOutput: true });
-    // What was said so far counts; a call that was never made does not.
-    for (const index of pieces.open()) yield { type: 'text', index, text: '', done: true };
-    const output = said(['text']);
+    // What was said so far counts, but not the beginning of a refusal; and a call that was never made does not.
+    const isRefusal = curtain?.isDown() === true;
+    if (isRefusal) yield { type: 'restart' };
+    else {
+      if (curtain !== null) yield* curtain.lift();
+      for (const index of pieces.open()) yield { type: 'text', index, text: '', done: true };
+    }
+    const output = isRefusal ? null : said(['text']);
     try {
       close('done', { output });
     } catch (e) {
@@ -278,9 +273,17 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
     return { kind: 'stopped', output };
   }
   if (end.reason === 'refused') {
-    const index = pieces.next();
+    const [index, told] = [pieces.next(), { type: 'text', text: REFUSED, done: true } as const];
     pieces.text(index, REFUSED, true);
-    yield { type: 'text', index, text: REFUSED, done: true };
+    if (curtain === null) yield { ...told, index };
+    else yield* curtain.pass({ ...told, index });
+  }
+  const asked = entries.findLast((e) => e.role === 'user');
+  const isLast = step.aside === undefined && asked !== undefined && has(asked, 'go_on');
+  if (end.reason === 'length' && isLast && pieces.content(['text']) !== null) {
+    const index = pieces.next();
+    pieces.text(index, CUT, true);
+    yield { type: 'text', index, text: CUT, done: true };
   }
   // A call in an answer that reached its limit may be cut short, so none of that answer is made.
   const kinds =
@@ -289,7 +292,11 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
       : (['text', 'tool_call', 'provider_state'] as const);
   const output = said(kinds);
   FAULT: fault('before_answer_commit');
-  close('done', { ref: end.ref, output, reason: end.reason, ...(size === undefined ? {} : { size }) });
+  const whole = { ref: end.ref, output, reason: end.reason, ...(size === undefined ? {} : { size }) };
+  const by = q.holds?.(output, end.reason) ?? null;
+  const shows = curtain?.lift() ?? [];
+  if (by === null) yield* shows;
+  const blob = close('done', by === null ? whole : {});
   FAULT: fault('after_answer_commit');
   const calls = callsOf(output).length;
   p.log().info('runtime.answer', {
@@ -297,7 +304,8 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
     ...{ estimate, reported: size?.reported, calls, reason: end.reason },
   });
   return {
-    ...{ kind: 'answer', ref: end.ref, output, reason: end.reason },
+    ...{ kind: 'answer', ref: end.ref, output, reason: end.reason, passed: end.passed },
     ...(size === undefined ? {} : { size }),
+    ...(by === null ? {} : { held: heldStep(p, ctx, { by, stepId, shows, blob, step, whole }) }),
   };
 }

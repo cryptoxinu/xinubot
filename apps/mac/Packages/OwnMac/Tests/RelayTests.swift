@@ -1,0 +1,111 @@
+import Darwin
+import Foundation
+import Testing
+
+@testable import OwnMac
+
+/// The socket device of a guest, seen from inside: which ports answer, and a way to call them.
+@MainActor private final class FakePorts: GuestPorts {
+  var doors: [UInt32: @Sendable (Int32) -> Void] = [:]
+  func listen(on port: UInt32, _ take: @escaping @Sendable (Int32) -> Void) { doors[port] = take }
+}
+
+@Suite("relay.only_one_port", .timeLimit(.minutes(2))) struct RelayTests {
+  private let proxy = Listening()
+  private let relay: Relay
+
+  init() {
+    relay = Relay(credential: ProxyCredential(port: proxy.port, username: "u", password: "p"))
+  }
+
+  /// A connection of the guest to the relay.
+  private func call() -> Int32 {
+    let ends = pair()
+    relay.serve(ends.host)
+    return ends.guest
+  }
+
+  @Test @MainActor func oneportOfTheHostAnswersAndLeadsToTheProxy() async throws {
+    let ports = FakePorts()
+    relay.attach(to: ports)
+    #expect(Array(ports.doors.keys) == [3128])
+    let ends = pair()
+    ports.doors[3128]?(ends.host)
+    say("CONNECT example.org:443 HTTP/1.1\r\nHost: example.org:443\r\n\r\nhello", to: ends.guest)
+    let end = try #require(proxy.next())
+    let head = proxy.head(of: end)
+    #expect(head.contains("Proxy-Authorization: Basic dTpw\r\n"))
+    #expect(relay.answered == 0, "nobody has answered yet")
+    say("HTTP/1.1 200 OK\r\n\r\n", to: end)
+    shutdown(end, SHUT_WR)
+    #expect(everything(from: ends.guest) == "HTTP/1.1 200 OK\r\n\r\n")
+    close(ends.guest)
+    #expect(everything(from: end) == "hello", "what came with the first lines is handed on")
+    #expect(relay.answered == 1)
+    close(end)
+  }
+
+  @Test func whatIsNoRequestReachesNobody() throws {
+    for text in [
+      "\0\0\0\u{1}garbage\r\n\r\n", "GET\r\n\r\n", "GET / HTTP/1.1\r\n folded: x\r\n\r\n",
+    ] {
+      let guest = call()
+      say(text, to: guest)
+      #expect(everything(from: guest) == "")
+      close(guest)
+    }
+    #expect(proxy.next(within: 0) == nil)
+  }
+
+  @Test func aPauseEndsWhatIsOpenAndNothingOpensItAgain() throws {
+    let guest = call()
+    say("CONNECT example.org:443 HTTP/1.1\r\n\r\n", to: guest)
+    let end = try #require(proxy.next())
+    _ = proxy.head(of: end)
+    relay.close()
+    #expect(everything(from: end) == "" && everything(from: guest) == "")
+    close(end)
+    close(guest)
+    let later = call()
+    say("CONNECT example.org:443 HTTP/1.1\r\n\r\n", to: later)
+    #expect(everything(from: later) == "")
+    close(later)
+    #expect(proxy.next(within: 0) == nil)
+  }
+}
+
+@Suite("relay.head") struct ProxyHeadTests {
+  private let credential = ProxyCredential(port: 1, username: "u", password: "p")
+
+  private func asked(_ text: String) -> String? {
+    ProxyHead.authorised(Data(text.utf8), by: credential).map {
+      String(decoding: $0, as: UTF8.self)
+    }
+  }
+
+  @Test func theCredentialIsOursAndNeverTheGuests() {
+    let text =
+      "GET http://example.org/ HTTP/1.1\r\nHost: example.org\r\nproxy-AUTHORIZATION: Basic eDp4\r\n"
+      + "Proxy-Connection: keep-alive\r\nConnection: keep-alive\r\nAccept: */*\r\n\r\n"
+    #expect(
+      asked(text) == "GET http://example.org/ HTTP/1.1\r\nHost: example.org\r\nAccept: */*\r\n"
+        + "Proxy-Authorization: Basic dTpw\r\nConnection: close\r\n\r\n")
+  }
+
+  @Test(arguments: [
+    "GET / HTTP/1.1\r\nA: b\nProxy-Authorization: x\r\n\r\n", "GET / HTTP/1.1\r\nA b\r\n\r\n",
+    "GET / HTTP/1.1\r\nProxy-Authorization : x\r\n\r\n", "GET  / HTTP/1.1\r\n\r\n",
+    "GET / HTTP/2\r\n\r\n", "GET / HTTP/1.1\r\n: x\r\n\r\n", "GET / HTTP/1.1\r\n",
+  ])
+  func aLineThatCouldBeReadTwoWaysIsRefused(text: String) { #expect(asked(text) == nil) }
+
+  @Test func theCredentialIsInNoText() {
+    #expect(!"\(credential)".contains("p:") && !"\(credential)".contains("password"))
+    #expect("\(credential)" == "the credential of this start")
+    let order = Order.start(
+      attempt: 1, folder: "/x", size: GuestSize(memoryMb: 1, cpus: 1),
+      proxy: ProxyCredential(port: 1, username: "u", password: "very-secret"))
+    #expect(
+      !"\(order)".contains("very-secret") && !String(reflecting: order).contains("very-secret"))
+  }
+}

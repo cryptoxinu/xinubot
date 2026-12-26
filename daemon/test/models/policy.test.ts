@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { onThisMachine } from '../../src/models/profiles.ts';
 import type { ContextPolicy } from '../../src/models/types.ts';
 import { errorOf, refOf, textOf } from '../support/model-lab.ts';
 import { ONE, TWO, fails, says, settings, twoProviders } from '../support/two-providers.ts';
@@ -43,6 +44,31 @@ test('policy.every_space: one of two spaces forbids the provider, on fail-over t
     ['two', 'two'],
   );
   lab.script.check();
+});
+
+test('policy.open_port: a server on a port of this Mac gets public data only, whatever the owner has signed', async (t) => {
+  const lab = await twoProviders(t, [says('from the port'), says('from a vendor')], {
+    vendorHere: undefined,
+  });
+  await lab.ready();
+  const open: ContextPolicy = { spaces: ['personal'], dataClass: 'public', private: false };
+  assert.equal(textOf(await lab.ask({ chain: [ONE], policy: open })), 'from the port');
+  // Another account can take the port while the server is down, and the key of the owner proves nothing there.
+  for (const policy of [work, secret, { ...open, private: true }]) {
+    const e = errorOf(await lab.ask({ chain: [ONE, TWO], policy }));
+    assert.equal(e?.code, 'provider_not_allowed');
+    assert.match(e.detail, /one listens on a port of this Mac.*two listens on a port of this Mac/);
+    assert.deepEqual(lab.host.port('allowedChain')([ONE, TWO], policy), []);
+  }
+  assert.equal(lab.server.calls().length, 1);
+});
+
+test('policy.this_machine: every way to write an address of this Mac counts', () => {
+  const here = ['127.0.0.1', '127.1', '[::1]', 'localhost', 'LOCALHOST'];
+  const alsoHere = ['localhost.', 'x.localhost', '0.0.0.0', '[::]', '[::ffff:127.0.0.1]', '[::ffff:7f00:1]'];
+  const away = ['models.example', 'localhost.example', '203.0.113.7', '[::ffff:203.0.113.7]', 'notlocalhost'];
+  for (const host of [...here, ...alsoHere]) assert.ok(onThisMachine(`https://${host}:1/v1`), host);
+  for (const host of away) assert.ok(!onThisMachine(`https://${host}:1/v1`), host);
 });
 
 test('policy.changed_midway: a change counts from the next attempt, and also while the cost is being reserved', async (t) => {

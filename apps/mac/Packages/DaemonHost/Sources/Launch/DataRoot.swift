@@ -1,11 +1,16 @@
 import Foundation
+import HelperCore
 
 /// The one data folder of a release. Xinu Host and the Stop tool take it from here; `dataFolder` in the daemon's
 /// `main.ts` names the same one for a start without `--data`, and a test holds the two together.
 public enum DataRoot {
   static let path = ["Library", "Application Support", "XinuBot"]
-  public static var folder: URL {
-    path.reduce(URL.homeDirectory) { $0.appending(path: $1, directoryHint: .isDirectory) }
+  /// Where the setup made a volume for the data of this account, it lies in there, open or not (R-561).
+  public static var folder: URL { folder(DataVolume()) }
+
+  static func folder(_ volume: DataVolume?) -> URL {
+    volume?.place
+      ?? path.reduce(URL.homeDirectory) { $0.appending(path: $1, directoryHint: .isDirectory) }
   }
 
   /// What the daemon and every program it starts take for home, for temporary files and for caches. All of it lies

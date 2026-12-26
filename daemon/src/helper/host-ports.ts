@@ -1,14 +1,25 @@
-import type { HealthComponent, HealthResult, Json } from '@xinu/proto';
+import type { DeviceEnrolParams, HealthComponent, HealthResult, Json } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
+import { HealthReports, isPartOf } from '../engine/health.ts';
 import type { HostProbe } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
-import type { HealthParts, HostStatus, IdentityKey, PairingHost, SecretCarrier } from '../gateway/ports.ts';
+import type {
+  EnrolAsked,
+  HealthParts,
+  HostStatus,
+  IdentityKey,
+  LinkHost,
+  PairingHost,
+  SecretCarrier,
+} from '../gateway/ports.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import type { SecretSource } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import type { Logger } from '../log.ts';
+import type { PolicyHost } from '../policy/host-rules.ts';
 import type { TrustChange } from '../policy/types.ts';
 import type { Health } from '../works.ts';
+import { alarmDevices } from './alarm-devices.ts';
 import { HelperClient } from './client.ts';
 import { DateList, raiseNotices } from './dates.ts';
 import { identityFrom } from './identity.ts';
@@ -21,9 +32,12 @@ export const HOST_MS = 5 * 60 * 1000;
 /** How long an offer is remembered after its end, so that a late answer is still known to be one of an offer. */
 const OFFER_REST_MS = 5 * 60 * 1000;
 
+/** The channel as the modules use it. */
+export type HostClient = Pick<HelperClient, 'call' | 'handle' | 'serve' | 'close'>;
+
 /** What step 2 of a start leaves for the module: the open channel and the key that was read once. */
 export interface HelperLink {
-  client: HelperClient;
+  client: HostClient;
   health: HealthResult;
   identity: IdentityKey;
 }
@@ -57,7 +71,12 @@ function refused(host: Host, e: unknown, event: string, deviceId: string): false
   return false;
 }
 
-const pairingHost = (client: HelperClient, host: Host): PairingHost => ({
+/** Without an approval key the id names the signing key; the helper stores no key then. */
+const enrolParams = ({ deviceId, keyId, owner, offer }: EnrolAsked): DeviceEnrolParams => ({
+  ...{ deviceId, keyId: keyId ?? keyIdOf(offer.signPub), owner, offer },
+});
+
+const pairingHost = (client: HostClient, host: Host): PairingHost => ({
   async confirm({ pairingId, request, deviceId, daemonPub }) {
     // The helper works the digits out itself, so ours are not sent.
     const purpose = { kind: 'pair', pairingId, request, deviceId, daemonPub } as const;
@@ -70,14 +89,12 @@ const pairingHost = (client: HelperClient, host: Host): PairingHost => ({
   async cancel(pairingId) {
     await client.call('system.pairing_cancel', { pairingId });
   },
-  async enrol({ deviceId, keyId, owner, offer }) {
-    // Without an approval key the id names the signing key; the helper stores no key then.
-    const id = keyId ?? keyIdOf(offer.signPub);
+  async enrol(asked) {
     try {
       // The gateway writes the proof with the row of the key, and the trust feed passes it on from there.
-      return (await client.call('system.device_enrol', { deviceId, keyId: id, owner, offer })).stored;
+      return (await client.call('system.device_enrol', enrolParams(asked))).stored;
     } catch (e) {
-      return refused(host, e, 'enrol.refused', deviceId);
+      return refused(host, e, 'enrol.refused', asked.deviceId);
     }
   },
   async forget(deviceId, keyIds) {
@@ -86,8 +103,16 @@ const pairingHost = (client: HelperClient, host: Host): PairingHost => ({
   retire: (keyId, activates) => retire(client, keyId, activates),
 });
 
+/** Xinu Host starts `xinu-link` and tells it who may call. */
+const linkHost = (client: HostClient): LinkHost => ({
+  async admit(list) {
+    await client.call('system.link_admit', list);
+  },
+  dial: (asked) => client.call('system.link_dial', enrolParams(asked)),
+});
+
 /** The old key ends in any case, also where Xinu Host does not know the one that takes its place. */
-async function retire(client: HelperClient, keyId: string, activates?: string): Promise<void> {
+async function retire(client: HostClient, keyId: string, activates?: string): Promise<void> {
   try {
     await client.call('system.key_retired', { keyId, ...(activates === undefined ? {} : { activates }) });
   } catch (e) {
@@ -103,11 +128,13 @@ const REFUSED: ReadonlySet<string | null> = new Set([
 
 /** What the trust feed tells Xinu Host. A refused enrolment is an answer; without one the feed says it all again. */
 const hostTrust =
-  (client: HelperClient, log: () => Logger) =>
+  (client: HostClient, log: () => Logger) =>
   async (c: TrustChange): Promise<void> => {
     if (c.kind === 'key_retired') return retire(client, c.keyId, c.activates);
     if (c.kind === 'device_revoked') {
       await client.call('system.device_revoked', { deviceId: c.deviceId, keyIds: c.keyIds });
+    } else if (c.kind === 'device_vouched') {
+      await client.call('system.device_vouched', { deviceId: c.deviceId });
     } else if (c.kind === 'grant_revoked') {
       await client.call('system.grant_revoked', { grantId: c.grantId });
     } else {
@@ -126,6 +153,7 @@ function hostComponents(health: HealthResult | null): HealthComponent[] {
   if (health === null) return [{ component: 'host', state: 'unknown' }];
   return [
     { component: 'host', state: 'ok' },
+    ...(health.volume === undefined ? [] : [{ component: 'volume', state: health.volume }]),
     ...health.namespaces
       .filter((n) => n.switchOn)
       .map((n) => ({
@@ -152,6 +180,8 @@ export function helperModule(o: {
   shutdown: () => void;
   /** Every part of the daemon and how it is, for the health window of Xinu Host. */
   parts: () => Health[];
+  /** Its small database knows no phone, so what Xinu Host knows of them stays (R-542). */
+  rescues?: boolean;
 }): DaemonModule {
   let dates: DateList;
   let health: HealthResult | null = null;
@@ -159,7 +189,12 @@ export function helperModule(o: {
   let daily: { cancel(): void } | null = null;
   let next: { cancel(): void } | null = null;
   let stopped = false;
-  const refresh = async (client: HelperClient): Promise<HealthResult> => {
+  const others: (() => HealthComponent[])[] = [];
+  const own: string[] = [];
+  /** What any part has reported since the start. */
+  const reported = new HealthReports();
+  let unhear: (() => void) | null = null;
+  const refresh = async (client: HostClient): Promise<HealthResult> => {
     try {
       health = await client.call('system.health', { schemaVersion: o.link().health.schemaVersion });
       return health;
@@ -184,47 +219,88 @@ export function helperModule(o: {
         async put(name, value) {
           await client.call('system.secret_put', { name, value: carried(name, value) });
         },
+        async aside(name, value, by) {
+          await client.call('system.secret_put', { name, value: carried(name, value), by });
+        },
       };
       const secretSource: SecretSource = {
         get: async (name) => (await client.call('system.secret_get', { name })).value,
       };
       const hostProbe: HostProbe = {
         async sample() {
-          const { loadPerCore, freeDiskBytes } = await refresh(client);
+          const { loadPerCore, freeDiskBytes, freeOutsideBytes, memory } = await refresh(client);
           if (typeof loadPerCore !== 'number') throw new XinuError('tool_failed', 'the load is not a number');
-          return { loadPerCore, freeDiskBytes };
+          return {
+            ...{ loadPerCore, freeDiskBytes },
+            ...(freeOutsideBytes === undefined ? {} : { freeOutsideBytes }),
+            ...(memory === undefined ? {} : { memory }),
+          };
         },
       };
       const hostStatus: HostStatus = { serving: (p) => void (port = p), health: () => health };
       const healthParts: HealthParts = {
-        components: () => [
-          ...hostComponents(health),
-          ...dates.read().notKnown.map((name) => ({ component: `dates.${name}`, state: 'not_known' })),
-        ],
+        also(rows, names = []) {
+          others.push(rows);
+          own.push(...names);
+        },
+        components() {
+          const said = [
+            ...others.flatMap((rows) => rows()),
+            ...hostComponents(health),
+            ...dates.read().notKnown.map((name) => ({ component: `dates.${name}`, state: 'not_known' })),
+          ];
+          const isSaid = (c: string): boolean =>
+            own.some((name) => isPartOf(c, name)) || said.some((row) => row.component === c);
+          return [...said, ...reported.faults().filter((row) => !isSaid(row.component))];
+        },
         dates: () => dates.read().rows,
       };
       h.provide('helper', client);
+      h.provide('hostAnswers', client);
       h.provide('identity', identity);
       h.provide('pairingHost', pairingHost(client, h));
+      h.provide('linkHost', linkHost(client));
       h.provide(
         'hostTrust',
         hostTrust(client, () => h.log),
       );
+      const policyHost: PolicyHost = {
+        known: () => client.call('system.policy_known', {}),
+        seen: async (rule) => (await client.call('system.policy_seen', rule)).verdict,
+        closed: async (what) => (await client.call('system.policy_closed', what)).verdict,
+        told: async (all) =>
+          (await client.call('system.policy_told', { told: [...all] })).verdicts.map((v) => v.verdict),
+      };
+      h.provide('policyHost', policyHost);
       h.provide('secretCarrier', secretCarrier);
       h.provide('secretSource', secretSource);
       h.provide('hostProbe', hostProbe);
       h.provide('dates', dates);
       h.provide('hostStatus', hostStatus);
       h.provide('healthParts', healthParts);
-      answer(h, client, { port: () => port, shutdown: o.shutdown, parts: o.parts });
+      answer(h, client, {
+        ...{ port: () => port, shutdown: o.shutdown, parts: o.parts },
+        others: () => others.flatMap((rows) => rows()),
+      });
+    },
+    /** This part comes before every other that reads what the owner has signed, or that reports how it is. */
+    async reconcile(h) {
+      unhear = h.store.onCommit((events) => reported.saw(events));
+      await h.optional('hostRules')?.ask();
     },
     work(h) {
       dates.close();
       const { client } = o.link();
       // Every part has been reconciled, so what the owner does at the Mac finds the state as it is.
       client.serve();
-      const look = async (): Promise<void> => {
+      const alarms = alarmDevices(h, client);
+      const see = async (): Promise<void> => {
         await refresh(client).catch((e: unknown) => h.log.error('helper.health', e));
+        if (!stopped && o.rescues !== true)
+          await alarms().catch((e: unknown) => h.log.error('helper.alarms', e));
+      };
+      const look = async (): Promise<void> => {
+        await see();
         if (stopped) return;
         const raised = raiseNotices({ store: h.store, dates, now: h.clock.now() });
         if (raised > 0) h.log.info('dates.noticed', { raised });
@@ -243,17 +319,14 @@ export function helperModule(o: {
       // Apart from the dates: what another device sees of the Mac. Without an answer it reads "unknown".
       const follow = (): void => {
         if (stopped) return;
-        next = h.clock.setTimer(HOST_MS, () => {
-          void refresh(client)
-            .catch((e: unknown) => h.log.error('helper.health', e))
-            .then(follow);
-        });
+        next = h.clock.setTimer(HOST_MS, () => void see().then(follow));
       };
       follow();
       return Promise.resolve();
     },
     stop() {
       stopped = true;
+      unhear?.();
       daily?.cancel();
       next?.cancel();
       return Promise.resolve();
@@ -261,14 +334,26 @@ export function helperModule(o: {
   };
 }
 
+/** What Xinu Host has a sentence of its own for, or judges. */
+const TO_HOST: ReadonlySet<string> = new Set([
+  ...['disk', 'link', 'update'],
+  ...['backup', 'ledger', 'restore_test', 'restore'],
+]);
+
 /** The calls that Xinu Host makes for what the owner does at the Mac. None carries content of a thread or card. */
 function answer(
   h: Host,
-  client: HelperClient,
-  o: { port: () => number | null; shutdown: () => void; parts: () => Health[] },
+  client: HostClient,
+  o: {
+    port: () => number | null;
+    shutdown: () => void;
+    parts: () => Health[];
+    /** What the parts say of themselves beside whether they run. */
+    others: () => HealthComponent[];
+  },
 ): void {
   const by = 'host';
-  const need = <K extends 'engine' | 'pairing' | 'devices'>(k: K) => {
+  const need = <K extends 'engine' | 'pairing' | 'devices' | 'linkSwitch'>(k: K) => {
     const port = h.optional(k);
     if (port === null) throw new XinuError('unsupported', `this build has no ${k} yet`);
     return port;
@@ -278,17 +363,27 @@ function answer(
     const { epoch } = h.store.head();
     const read = h.store.readTx((r) => ({
       paused: r.prepare("SELECT value FROM meta WHERE key = 'paused'").get()?.['value'] === '1',
-      cards: r.prepare("SELECT kind, count(*) AS n FROM cards WHERE state = 'open' GROUP BY kind").all(),
+      atWork: Number(r.prepare("SELECT count(*) AS n FROM runs WHERE state = 'running'").get()?.['n']),
     }));
-    const counts = Object.fromEntries(read.cards.map((c) => [String(c['kind']), Number(c['n'])]));
+    // What waits for the owner, as `inbox.changed` says it to every client: a notice that only tells counts nowhere.
+    const { counts } = h.store.inbox(null);
     const components = o.parts().map(({ module, state, reason }) => ({
       component: `module.${module}`,
       state: state === 'ready' ? 'ok' : state,
       ...(reason === undefined ? {} : { detail: reason }),
     }));
-    return { serving: port !== null, port: port ?? 0, paused: read.paused, epoch, counts, components };
+    // By the row `update` Xinu Host judges a build that it has just put in place (L86). A full disk stands in its menu.
+    components.push(...o.others().filter(({ component: c }) => TO_HOST.has(c)));
+    const { paused, atWork } = read;
+    return { serving: port !== null, port: port ?? 0, paused, epoch, counts, atWork, components };
   });
-  client.handle('daemon.pairing_begin', () => need('pairing').begin());
+  client.handle('daemon.pairing_begin', async ({ link }) => {
+    const pairing = need('pairing');
+    const begun = pairing.begin(link);
+    // A code that leads nowhere is not shown.
+    if (link !== undefined) await pairing.reachable(begun.pairingId);
+    return begun;
+  });
   client.handle('daemon.pairing_cancel', ({ pairingId }) => {
     need('pairing').cancel(pairingId);
     offers.delete(pairingId);
@@ -302,6 +397,10 @@ function answer(
     for (const [id, until] of offers) if (until + OFFER_REST_MS < now) offers.delete(id);
     offers.set(opened.pairingId, opened.expiresAt);
     return opened;
+  });
+  client.handle('daemon.pairing_answer', ({ answer }) => {
+    need('pairing').answer(answer);
+    return { ok: true };
   });
   client.handle('daemon.pairing_confirm', async ({ pairingId, keyId, hostTag }) => {
     const pairing = need('pairing');
@@ -320,6 +419,8 @@ function answer(
     await need('engine').resume(by);
     return { ok: true };
   });
+  client.handle('daemon.link_seen', (seen) => need('linkSwitch').seen(seen));
+  client.handle('daemon.link_choose', ({ choice, rev }) => need('linkSwitch').choose(choice, rev));
   client.handle('daemon.device_list', () => ({ devices: need('devices').list() }));
   client.handle('daemon.device_revoke', ({ deviceId }) => {
     need('devices').revoke(deviceId, by);

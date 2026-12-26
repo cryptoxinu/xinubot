@@ -10,7 +10,7 @@ import {
 import { wireServer } from '../../../daemon/test/support/scripted-provider/wire-server.ts';
 import { type TraceReport, passedAll, playTrace, table } from '../../live/runtime/trace.ts';
 
-const answer: Turn = { events: [{ text: 'ready' }, { stop: 'end' }] };
+const answer: Turn = { events: [{ text: '1' }, { stop: 'end' }] };
 const call: Turn = {
   events: [{ tool_call: { name: 'look', args: { op: 'read' } } }, { stop: 'tool_calls' }],
 };
@@ -45,6 +45,15 @@ test('cache-share: the ten warm turns pass on a provider that caches, and print 
   assert.equal(report.shares.length, 10);
   assert.equal(report.requests, 31);
   assert.ok(passedAll([report]));
+});
+
+test('cache-share: what the daemon asks about an answer is no request of the talk (R-547)', async (t) => {
+  // This one says nothing of what was wanted, so another model is asked what it is.
+  const idle: Turn = { events: [{ text: 'All of that is behind us.' }, { stop: 'end' }] };
+  const turns = [idle, ...Array.from({ length: 10 }, () => [call, call, idle]).flat()];
+  const { report } = await play(t, { turns });
+  assert.deepEqual([report.verdict, report.trouble], ['pass', undefined]);
+  assert.equal(report.requests, 31 + 11, 'paid for all the same');
 });
 
 test('cache-share: a provider without a cache fails', async (t) => {

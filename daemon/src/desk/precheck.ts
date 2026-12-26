@@ -1,0 +1,168 @@
+import type { ErrorCode } from '@xinu/proto';
+import { GB, roomFor } from './room.ts';
+import { HOST_LEAST_MB, sizeFor } from './size.ts';
+import type { CheckName, MacCheck, MacDisk, MacOp, MacPlace, MacPrecheck, ShareKind } from './types.ts';
+
+/** What is known of the host, the guest and the owner's word before a guest is made or started. */
+export interface MacFacts {
+  /** `hosted`: this installation belongs to another person than the Mac (R-224). */
+  role: 'operator' | 'hosted';
+  /** When the owner confirmed the sentence of Apple's terms (D72). Null: not yet. */
+  licenceAt: number | null;
+  /** The space that asks, and the one of the guest. Null: there is no guest. */
+  space: string;
+  guestSpace: string | null;
+  isAwake: boolean;
+  /** The owner's signed setting `mac:<space>:enabled`. */
+  isEnabled: boolean;
+  hostMemoryMb: number;
+  place: MacPlace;
+  disk: MacDisk;
+  /** As in "27.0". `imageOs`: Apple's restore image. Null: nobody could say. */
+  hostOs: string;
+  imageOs: string | null;
+  guestOs: string | null;
+  /** What the configuration of the guest shares with the host. */
+  shares: readonly ShareKind[];
+}
+
+/** What had to be asked for: a place among the large parts of the host, and the way to the proxy. */
+export interface MacGrants {
+  room: { ok: true } | { ok: false; code: ErrorCode; why: string };
+  link: boolean;
+}
+
+const pass = (name: CheckName): MacCheck => ({ name, ok: true });
+const fail = (name: CheckName, code: ErrorCode, have: string, need: string): MacCheck => ({
+  ...{ name, ok: false, code, have, need },
+});
+const table = (checks: MacCheck[]): MacPrecheck => ({ ok: checks.every((c) => c.ok), checks });
+
+/** All checks that only look. They come first, so that nothing is asked for in vain. */
+export const standingChecks = (op: MacOp, f: MacFacts): MacPrecheck =>
+  table([
+    role(f),
+    licence(op, f),
+    count(op, f),
+    ...(op === 'start' ? [enabled(f)] : []),
+    memory(f),
+    volume(f),
+    disk(op, f),
+    os(op, f),
+    ...(op === 'start' ? [shares(f)] : []),
+  ]);
+
+/** The whole table. Each check stands for itself: one that failed hides no other, and there is no override. */
+export const precheck = (op: MacOp, f: MacFacts, g: MacGrants): MacPrecheck =>
+  table([
+    ...standingChecks(op, f).checks,
+    g.room.ok ? pass('room') : fail('room', g.room.code, g.room.why, 'room for one more large part'),
+    g.link ? pass('link') : fail('link', 'tool_failed', 'no way to the web', 'the filtering proxy'),
+  ]);
+
+const role = (f: MacFacts): MacCheck =>
+  f.role === 'operator'
+    ? pass('role')
+    : fail(
+        'role',
+        'unsupported',
+        "an installation on another person's Mac",
+        "the installation of the Mac's owner",
+      );
+
+function licence(op: MacOp, f: MacFacts): MacCheck {
+  if (f.licenceAt === null)
+    return fail('licence', 'needs_approval', 'not confirmed', "your word on the sentence of Apple's terms");
+  if (op === 'start' && f.guestSpace !== null && f.space !== f.guestSpace)
+    return fail('licence', 'policy_blocked', 'another space', 'the space this Mac was made for');
+  return pass('licence');
+}
+
+function count(op: MacOp, f: MacFacts): MacCheck {
+  if (op === 'create')
+    return f.guestSpace === null ? pass('count') : fail('count', 'conflict', 'one Mac', 'none yet');
+  if (f.guestSpace === null) return fail('count', 'not_found', 'no Mac', 'one, made at the Mac');
+  return f.isAwake ? fail('count', 'conflict', 'one awake', 'none awake') : pass('count');
+}
+
+const enabled = (f: MacFacts): MacCheck =>
+  f.isEnabled ? pass('enabled') : fail('enabled', 'policy_blocked', 'switched off', 'switched on by you');
+
+const memory = (f: MacFacts): MacCheck =>
+  sizeFor(f.hostMemoryMb) === null
+    ? fail(
+        'memory',
+        'unsupported',
+        `${Math.floor(f.hostMemoryMb / 1024)} GB of memory`,
+        `${HOST_LEAST_MB / 1024} GB`,
+      )
+    : pass('memory');
+
+function volume(f: MacFacts): MacCheck {
+  if (f.place === 'closed')
+    return fail('volume', 'unsupported', 'its volume is not open', 'the volume, opened with its key');
+  if (f.place === 'not_made')
+    return fail('volume', 'unsupported', 'no volume yet', 'the setup, run again when there is room');
+  return pass('volume');
+}
+
+const less = (bytes: number): string => `${(Math.floor((bytes / GB) * 10) / 10).toFixed(1)} GB`;
+const more = (bytes: number): string => `${(Math.ceil((bytes / GB) * 10) / 10).toFixed(1)} GB`;
+const PLACES: Readonly<Record<'volume' | 'start_disk', string>> = {
+  volume: 'on its own volume',
+  start_disk: 'on the start disk',
+};
+
+function disk(op: MacOp, f: MacFacts): MacCheck {
+  const size = sizeFor(f.hostMemoryMb);
+  // What a guest of no size needs is not known, and `memory` says why.
+  if (size === null) return pass('disk');
+  const room = roomFor(op, f.disk, size);
+  switch (room.kind) {
+    case 'fits':
+    case 'drop':
+      return pass('disk');
+    case 'full':
+      return room.where === 'copies'
+        ? fail(
+            'disk',
+            'disk_low',
+            `copies of ${more(room.have)}`,
+            `at most ${less(room.need)}; make the Mac anew`,
+          )
+        : fail(
+            'disk',
+            'disk_low',
+            `${less(room.have)} free ${PLACES[room.where]}`,
+            `${more(room.need)} free`,
+          );
+  }
+}
+
+/** Below 0: `a` is older. NaN when one of them is no version, and then no comparison holds. */
+function compareOs(a: string, b: string): number {
+  const parts = (v: string): number[] => (/^\d+(\.\d+){0,2}$/.test(v) ? v.split('.').map(Number) : [NaN]);
+  const [x, y] = [parts(a), parts(b)];
+  for (let i = 0; i < 3; i++) {
+    const by = (x[i] ?? 0) - (y[i] ?? 0);
+    if (by !== 0) return by;
+  }
+  return 0;
+}
+
+/** Apple supports no guest that is newer than its host. */
+function os(op: MacOp, f: MacFacts): MacCheck {
+  const inside = op === 'create' ? f.imageOs : f.guestOs;
+  if (inside !== null && compareOs(inside, f.hostOs) <= 0) return pass('os');
+  return fail(
+    'os',
+    'unsupported',
+    inside === null ? 'a macOS nobody could name' : `macOS ${inside} for the guest`,
+    `at most macOS ${f.hostOs}, as on this Mac`,
+  );
+}
+
+const shares = (f: MacFacts): MacCheck =>
+  f.shares.length === 0
+    ? pass('shares')
+    : fail('shares', 'policy_blocked', `shared: ${f.shares.join(', ')}`, 'nothing shared with this Mac');

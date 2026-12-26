@@ -1,10 +1,11 @@
+import { existsSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { JsonObject, PairStatus } from '@xinu/proto';
 import { keyHashOf, newKey } from '@xinu/proto/keys';
 import { canonicalJson } from '@xinu/proto/signing';
 import { BASE, HEADERS, sixDigits } from '@xinu/proto/wire';
-import { Client, Connection, newNonce, refusal, signedHeaders } from '../client.ts';
+import { Client, Connection, HERE, newNonce, refusal, signedHeaders, socketHere } from '../client.ts';
 import { Failure, failed, usage } from '../failure.ts';
 import { type Output, inputLines } from '../io.ts';
 import type { KeyFile } from '../keys.ts';
@@ -33,16 +34,13 @@ async function answered(lines: AsyncIterator<string>): Promise<boolean> {
   throw usage('answer yes or no');
 }
 
+/** A code that names the link is for a phone. A command line is on the same Mac and takes the shorter way. */
 function codeOf(line: string): { code: string; daemonKeyHash: string; host: string } {
   try {
-    const { v, code, daemonKeyHash, host } = JSON.parse(line) as Record<string, unknown>;
-    if (
-      v === 1 &&
-      typeof code === 'string' &&
-      typeof daemonKeyHash === 'string' &&
-      typeof host === 'string'
-    ) {
-      return { code, daemonKeyHash, host };
+    const { v, code, daemonKeyHash, host, link } = JSON.parse(line) as Record<string, unknown>;
+    if (v === 1 && typeof code === 'string' && typeof daemonKeyHash === 'string') {
+      if (typeof host === 'string' && host !== HERE) return { code, daemonKeyHash, host };
+      if (typeof link === 'object' && link !== null) return { code, daemonKeyHash, host: HERE };
     }
   } catch {
     // Said below, without the code.
@@ -55,6 +53,8 @@ export async function pair(out: Output, file: KeyFile): Promise<void> {
   const lines = inputLines();
   const first = await lines.next();
   const qr = codeOf(first.done === true ? '' : first.value);
+  if (qr.host === HERE && !existsSync(socketHere()))
+    throw failed('Xinu Bot does not run in this account of this computer. Use the command line on its Mac');
   const key = newKey();
   // Until now only the hash of the daemon's key is known, from the screen that showed the code.
   const connection = new Connection(qr.host, (pub) => keyHashOf(pub) === qr.daemonKeyHash);

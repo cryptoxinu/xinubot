@@ -13,6 +13,7 @@ import type {
   ProposalRecord,
 } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import type { BotsOptions } from '../../src/bots/module.ts';
 import type { RunContext } from '../../src/engine/types.ts';
 import { EffectNotApplied } from '../../src/engine/types.ts';
 import { proposalRecord } from '../../src/gateway/records.ts';
@@ -98,12 +99,18 @@ export async function botsStart(
   wire: (h: Host) => void = () => undefined,
   /** The real tools and what else stands on them; `wire` provides the registry and the labels then. */
   tools?: (dir: DataDir) => DaemonModule[],
+  more?: (dir: DataDir) => DaemonModule[],
+  beside?: (dir: DataDir) => DaemonModule[],
+  ships?: Pick<BotsOptions, 'starterOf'> & { version?: () => string },
 ): Promise<BotsTest> {
   const devices = new FakeDevices();
   const p = devices.of(
     await policyStart(t, {
       bots: 'real',
       ...(tools === undefined ? {} : { tools }),
+      ...(more === undefined ? {} : { late: more }),
+      ...(beside === undefined ? {} : { beside }),
+      ...(ships === undefined ? {} : { ships }),
       wire(h) {
         devices.wire(h);
         wire(h);
@@ -130,8 +137,11 @@ export async function botsStart(
     });
   const contextOf = (ctx: RunContext, more: Partial<ToolContext> = {}): ToolContext => ({
     ...{ runId: ctx.run.id, stepId: 'stp_none', threadId: ctx.run.threadId, bot: ctx.run.bot },
-    ...{ space: ctx.run.space, attended: true, signal: ctx.signal, clock: p.clock },
+    ...{ space: ctx.run.space, attended: true, signal: ctx.signal, stopping: ctx.signal, clock: p.clock },
     ...{ cards: cardsOf(ctx), blobs: p.port('blobs'), progress: () => undefined },
+    commit: () => {
+      throw new Error('no step is kept here');
+    },
     ...more,
   });
   const tool = () => {

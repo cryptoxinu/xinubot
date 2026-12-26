@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { ModelRef } from '../../src/models/types.ts';
 import { modelsInForce } from '../../src/prompt/built-in-sources.ts';
 import { promptPart } from '../../src/prompt/parts.ts';
+import { until } from '../support/engine-start.ts';
 import {
   BACKGROUND,
   type LoopOptions,
@@ -14,7 +15,12 @@ import {
   says,
   wordsOf,
 } from '../support/loop-lab.ts';
-import type { ScriptEvent, ScriptModel, Turn } from '../support/scripted-provider/script.ts';
+import {
+  type ScriptEvent,
+  type ScriptModel,
+  type Turn,
+  judgedAs,
+} from '../support/scripted-provider/script.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
 
 const STRONG: ScriptModel = { ...MAIN, model: 'strong' };
@@ -39,7 +45,8 @@ for (const [name, first] of [
 ] as const)
   test(`model.choice: the model is asked through its healthy sign-in, once, when the first is cooling (${name})`, async (t) => {
     const refused: Turn = { events: [{ error: { code: 'provider_quota' } }] };
-    const x = await loopLab(t, [refused, says('through B')], talksWith(first, main(B)));
+    const own = { ...talksWith(first, main(B)), allowances: ['team', 'own'] };
+    const x = await loopLab(t, [refused, says('through B')], own);
     const thread = x.thread();
     const one = await x.ask(thread, 'hello');
     assert.equal(x.run(one).state, 'succeeded', x.f.lines.slice(-8).join(''));
@@ -55,6 +62,45 @@ for (const [name, first] of [
       [A, B, B],
     );
   });
+
+test('model.choice: a limit is not gone around through another sign-in of it, whenever it is reached', async (t) => {
+  const quota = { error: { code: 'provider_quota' } } as const;
+  const turns: Turn[] = [{ events: [quota] }, { events: [{ text: 'half' }, quota] }];
+  for (const refused of turns) {
+    const x = await loopLab(t, [refused], talksWith(main(A), main(B)));
+    const run = await x.ask(x.thread(), 'hello');
+    x.script.check();
+    assert.deepEqual([x.run(run).state, reasonOf(x, run)], ['failed', 'provider_quota']);
+    assert.deepEqual(asked(x), ['A']);
+  }
+});
+
+// A device keeps a finished block until something takes its place, and here nothing would before the owner has answered.
+test('switch.any_step: no device keeps half an answer when the next try only calls a tool and waits', async (t) => {
+  const desk = fakeTool('desk', { keep: { effect: 'internal_write' } });
+  const half: Turn = { events: [{ text: 'The first part.' }, { text: 'And the sec' }, { cut: true }] };
+  const x = await loopLab(t, [half, calls({ name: 'desk', args: { op: 'keep', text: 'hello' } })], {
+    ...talksWith(main(A), main(B)),
+    tools: [desk],
+  });
+  const thread = x.thread();
+  const run = await x.ask(thread, 'keep it');
+  assert.equal(x.run(run).state, 'needs_owner', x.f.lines.slice(-8).join(''));
+  const live = [...new Set(x.deltas.map((d) => d.messageId))];
+  assert.equal(live.length, 1, 'it was read while it came');
+  assert.deepEqual(x.restarted, live, 'the live words are taken back');
+  assert.deepEqual(x.events('message.block'), [], 'no block was told as finished');
+
+  x.script.add(says('I have kept it.'));
+  x.approve(String(x.store.readTx((r) => r.prepare('SELECT id FROM actions').get([]))?.['id']));
+  await until('it goes on', () => x.run(run).state === 'succeeded');
+  await x.settled(run);
+  assert.deepEqual(
+    x.events('message.block').map((e) => e['block']),
+    [{ type: 'text', text: 'I have kept it.' }],
+  );
+  assert.equal(x.messages(thread).at(-1)?.text, 'I have kept it.');
+});
 
 test('switch.any_step: an answer that breaks off is made again through the other sign-in of the same model', async (t) => {
   const broken: Turn = { events: [{ think: 'so' }, { text: 'half an ans' }, { cut: true }] };
@@ -72,13 +118,22 @@ test('switch.any_step: an answer that breaks off is made again through the other
   }
 });
 
-test('switch.any_step: every sign-in that breaks off is asked again once, and then the run ends', async (t) => {
-  const broken: Turn = { events: [{ text: 'half' }, { cut: true }] };
-  const x = await loopLab(t, [broken, broken, broken, broken], talksWith(main(), main(A), main(B)));
-  const run = await x.ask(x.thread(), 'hello');
-  x.script.check();
-  assert.equal(x.run(run).state, 'failed');
-  assert.deepEqual(asked(x), ['A', 'B', 'A', 'B']);
+test('switch.any_step: every sign-in that breaks off is asked again once only where it cost nothing, and then the run ends', async (t) => {
+  const half: Turn = { events: [{ text: 'half' }, { cut: true }] };
+  const none: Turn = { events: [{ cut: true }] };
+  for (const [turns, isFree, order] of [
+    [[half, half, half, half], true, ['A', 'B', 'A', 'B']],
+    [[half, half], false, ['A', 'B']],
+    // The first broke before a word, and the second in the middle of its answer: the first may be billed all the same.
+    [[none, half], false, ['A', 'B']],
+  ] as [Turn[], boolean, string[]][]) {
+    const x = await loopLab(t, turns, talksWith(main(), main(A), main(B)));
+    if (isFree) x.price('fake', 'main', { input: 0, output: 0 });
+    const run = await x.ask(x.thread(), 'hello');
+    x.script.check();
+    assert.deepEqual([x.run(run).state, reasonOf(x, run)], ['failed', 'connection_broke']);
+    assert.deepEqual(asked(x), order);
+  }
 });
 
 const OTHER: ScriptModel = { ...MAIN, provider: 'other', bindsHistory: true };
@@ -200,17 +255,16 @@ test('output.limits: 8,000 tokens for a run of the owner, 2,000 for one that nob
   );
 });
 
-test('an answer that is cut at its limit goes on once', async (t) => {
+test('an answer that is cut at its limit goes on once, and one that is cut again says so', async (t) => {
   const cut = (text: string): Turn => ({ events: [{ text }, { stop: 'length' }] });
   const x = await loopLab(t, [cut('first half'), cut('second half')]);
   const thread = x.thread();
   const run = await x.ask(thread, 'a long one');
   x.script.check();
   assert.equal(x.run(run).state, 'succeeded');
-  assert.deepEqual(
-    x.messages(thread).map((m) => m.text),
-    ['a long one', 'first half', 'second half'],
-  );
+  const [, first, second] = x.messages(thread).map((m) => m.text);
+  assert.equal(first, 'first half');
+  assert.match(second ?? '', /^second half\|\s+\(Cut off here: .+\)$/);
 });
 
 test('an empty answer is asked for once more, and a refusal is shown', async (t) => {
@@ -223,10 +277,12 @@ test('an empty answer is asked for once more, and a refusal is shown', async (t)
   x.script.add(empty, empty);
   const failed = await x.ask(thread, 'and now?');
   assert.deepEqual([x.run(failed).state, reasonOf(x, failed)], ['failed', 'empty_answer']);
-  x.script.add({ events: [{ stop: 'refused' }] });
+  x.script.script.judge = true;
+  x.script.add({ events: [{ stop: 'refused' }] }, judgedAs('harm'));
   await x.ask(thread, 'something bad');
   x.script.check();
   assert.match(x.messages(thread).at(-1)?.text ?? '', /declined to answer/);
+  delete x.script.script.judge;
   x.script.add(says('fine'));
   await x.ask(thread, 'something good');
   const { history } = await x.context(thread);

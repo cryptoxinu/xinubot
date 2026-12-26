@@ -69,21 +69,25 @@ interface SystemBlock { text: string; cacheMark?: true }
 // every space that contributed; the highest class; private: the label of anything in the context, derived text included
 interface ContextPolicy { spaces: string[]; dataClass: DataClass; private: boolean }
 interface ModelRequest {
+  threadId: string;                                     // the conversation: what is withheld there goes out of it (1034)
   chain: ModelRef[];                                    // in order of preference
   policy: ContextPolicy;                                // set by code from labels (L05), never by a model
   tools: ToolSchema[]; system: SystemBlock[]; messages: CanonicalMessage[];
   maxOutputTokens: number; effort?: Effort; cacheTtl: 'short' | 'long';
   output?: JSONSchema;                                  // the answer must be data of this shape, rule 28
   attempts: AttemptGate;
+  repeatsBroken?: () => boolean;                         // once more on the same model after a broken connection (entry 678)
 }
 type ModelEvent =
   | { type: 'text'; index: number; text: string; done: boolean }       // done closes the block at this index
   | { type: 'tool_call'; id: string; name: string; args: Json }        // sent once, when complete
   | { type: 'usage'; ref: ModelRef; usage: TokenUsage; costMicro: number; estimated: boolean }
   | { type: 'opaque'; block: ContentBlock }                             // a provider_state block, in its place
-  | { type: 'stop'; ref: ModelRef; reason: 'end' | 'tool_calls' | 'length' | 'refused' }
+  | { type: 'stop'; ref: ModelRef; reason: 'end' | 'tool_calls' | 'length' | 'refused';
+      skipped?: Skipped[] }                                             // those before it that did not answer
   | { type: 'error'; ref?: ModelRef; code: ErrorCode; retryable: boolean; hadOutput: boolean; detail: string;
-      skipped?: Skipped[] };                                            // contracts section 7; rule 9
+      skipped?: Skipped[];                                              // contracts section 7; rule 9
+      lost?: 'broke' | 'silent'; paid?: ModelRef[] };                   // no whole answer; who may bill for it: rule 8
 type UnitName = 'search_call' | 'x_post' | 'image' | 'second';
 interface TokenUsage { input: number; cachedRead: number; cacheWrite: number; output: number;
   units: Partial<Record<UnitName, number>>;
@@ -115,11 +119,13 @@ run ends with `provider_error`, and nothing else of the daemon stops.
 **Provider configuration** (`config.provider` of an `accounts` row, one for each profile; no secrets): `{ slug, wire, baseUrl, auth: "api_key" | "none", keyName?, models?: [{
 id, contextTokens, maxOutputTokens, capabilities }] }`. `wire` is `anthropic`, `openai`, `google` or
 `openai_compatible`. No other `auth` value exists. `keyName` is a secret name,
-`provider.<slug>.<account id>` when it is not stated.
+`provider.<slug>.<account id>` when it is not stated. `allowance?` names a limit that this sign-in shares with others.
+The owner's plan at a vendor is `{ slug, kind: "plan_login", runtime, models?, allowance? }`, with no address and no key:
+only the vendor's own program uses it (L39).
 
 **Provider policy entry** (`policy_items`, `kind = 'provider_entry'`, `key` = `<space>/<provider>`, `value`): the
 provider entry of contracts section 10 (`slug`, `kind`, `dataClasses[]`, `trains`, `billing?`, `models[]` with `role?`),
-with `retention` and `region` as text for SEC-110. `trains` is `no`, `yes` or `unknown`, and `unknown` when it is not
+with `retention` and `region` as text for SEC-110, and `chosen?` (L40). This lane takes the signed item. `trains` is `no`, `yes` or `unknown`, and `unknown` when it is not
 stated. `no` counts only in an item in force that the owner signed; from a file or an import it is read as `unknown`.
 Only entries of kind `model` count here.
 
@@ -172,7 +178,9 @@ A model with `"bindsHistory": true` refuses a request as row 1 of rule 27 says.
    | From the provider | Code | Then |
    |---|---|---|
    | 429 | `provider_capacity` | cool the profile, next in chain |
-   | 503, 529, "overloaded", no connection | `provider_capacity` | cool the vendor, next in chain |
+   | 503, 529, "overloaded" | `provider_capacity` | cool the vendor, next in chain |
+   | No connection | `provider_capacity` | once more at once; then cool the vendor, for 5 seconds the first time, next in chain |
+   | A connection that broke before a byte of the answer, when the request had left | `provider_error` | once more at once if it cost nothing, else next in chain |
    | 402, credit or quota used up | `provider_quota` | cool the profile for 15 minutes or until the stated time, next in chain, health warning. A code for an empty account or a spending limit counts as this whatever short pause is named with it |
    | 401, 403, Google's 400 `API_KEY_INVALID` | `provider_auth` | next in chain, health warning |
    | Request longer than the window | `context_too_long` | stop; L05 compacts. Rule 9 finds most of them before the send |
@@ -186,10 +194,15 @@ A model with `"bindsHistory": true` refuses a request as row 1 of rule 27 says.
    on. A stated wait is read with its seconds, its fraction rounded up first, and is kept in full, however long, also over
    a restart.
 8. **Moving on** happens inside one `stream()` call only while no text or tool call has been passed to the caller. After
-   that the stream ends with an `error` whose `hadOutput` is true, and L05 decides at the step boundary. The same model
-   is retried once only when the provider gives a wait of 5 seconds or less.
+   that the stream ends with an `error` whose `hadOutput` is true, and L05 decides at the step boundary. The error says
+   whether the connection broke after the request had left, or nothing came in time (`lost`), and who may bill a request without a whole answer
+   (`paid`): none of those is asked again unless the owner says so (L05 rule 12). The same model
+   is retried once only when the provider gives a wait of 5 seconds or less, or when the connection broke as in rule 7;
+   each try has a ticket of its own. When nobody has answered and an entry is back within 5 seconds, that is waited for
+   once, and the entries that were held back have their turn again.
 9. **Cooling.** A capacity error opens a `breakers` row until the provider's stated time, or 60 seconds doubling to 15
-   minutes. It is written before the reader of the stream gets the next event. An outage, a limit, an empty account and
+   minutes; one after which no connection came about has 5 seconds first, and is as any other from the second time on.
+   Requests that find nobody at the same moment are one failure. It is written before the reader of the stream gets the next event. An outage, a limit, an empty account and
    a lost sign-in are four rows with four ends; a later failure never shortens a hold that still runs. A row is for one
    profile or, after an outage, for the vendor's address. An entry whose profile or vendor is cooling is skipped, so the
    same model with another profile can answer. A profile is back when its own row and that of its vendor are over. A
@@ -268,7 +281,8 @@ A model with `"bindsHistory": true` refuses a request as row 1 of rule 27 says.
 22. **Keys only.** A key is read by name from `SecretSource`, passed to the library as an explicit argument and kept in
     memory. The library's environment lookup, its own retries and its subscription-login options are off. A value shaped
     like a subscription token is refused with `invalid_argument` before any request.
-23. **Transport.** `baseUrl` must be `https`, or `http` on loopback. Redirects are not followed.
+23. **Transport.** `baseUrl` must be `https`, or `http` on loopback. Redirects are not followed. To `http` on loopback the
+    caller's side has a port of our own choice (CHANGES 1027).
 24. Logs hold provider, model, token counts, cost, duration, status code. Never request text, response text or headers.
 25. Local model servers run outside the daemon. An unreachable one is `provider_capacity`; the daemon never starts it.
 26. An answer that is refused, cut at `length` or empty is a normal end and is costed. Callers read `stop` first. The

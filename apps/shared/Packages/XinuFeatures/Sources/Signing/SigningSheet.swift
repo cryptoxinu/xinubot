@@ -1,0 +1,649 @@
+import Look
+import SwiftUI
+import XinuCards
+import XinuCompat
+import XinuProtocol
+import XinuSync
+import XinuVerify
+
+/// The only place where the owner signs. It takes no Markdown and no text of a bot as its own words. "Always" is a
+/// second page of the same sheet.
+struct SigningSheet: View {
+  @State private var model: SigningModel
+  private let stage: Stage
+  private let workspace: Workspace
+  private let bots: [BotFace]
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  #if DEBUG
+    @Environment(\.opensAtStart) private var opensAtStart
+  #endif
+
+  init(
+    _ item: SigningItem, stage: Stage, workspace: Workspace, bots: [BotFace],
+    close: @escaping () -> Void
+  ) {
+    _model = State(
+      initialValue: SigningModel(
+        item, workspace: workspace, close: close,
+        readRestore: { PutBackSurface.open(stage) }))
+    self.stage = stage
+    self.workspace = workspace
+    self.bots = bots
+  }
+
+  var body: some View {
+    page
+      .id(model.choice)
+      .transition(
+        reduceMotion ? .opacity : .push(from: model.choice == .once ? .leading : .trailing)
+      )
+      .tint(Tint.ink)
+      .interactiveDismissDisabled(model.isSigning)
+      .task { await model.run() }
+      .task(id: workspace.link.isLive) { await model.linkChanged() }
+      .task(id: model.answered != nil) { await model.watchAnswer() }
+      #if DEBUG
+        .onChange(of: model.approval != nil, initial: true) { _, isThere in
+          guard isThere, opensAtStart?.hasSuffix(".always") == true else { return }
+          if model.choice == .once { turn(to: .always) }
+        }
+      #endif
+  }
+
+  @ViewBuilder private var page: some View {
+    if model.isStopped {
+      let warning = LookAlikeSheet(model.strange) {
+        Task { await model.putAway() }
+      } insist: {
+        model.insist()
+      }
+      if Compat.isPhone { warning } else { MacStopped(warning) { model.dismiss() } }
+    } else if Compat.isPhone {
+      phone
+    } else {
+      mac
+    }
+  }
+
+  private var phone: some View {
+    let reading = model.reading
+    let onEnd = { model.end(of: reading, isVisible: $0) }
+    return FittedSheet(id: "signing.sheet", end: model.end, onEnd: onEnd) {
+      SealLine(words: "Xinu Bot", until: model.approval?.expiresAt, now: workspace.now)
+      SigningPage(model: model, stage: stage, workspace: workspace, bots: bots)
+    } foot: { toEnd in
+      SigningFoot(model: model, isLive: workspace.link.isLive, turn: turn, toEnd: toEnd)
+    }
+  }
+
+  private var mac: some View {
+    MacSigning(model: model, isLive: workspace.link.isLive, now: workspace.now, turn: turn) {
+      SigningPage(model: model, stage: stage, workspace: workspace, bots: bots)
+    }
+  }
+
+  /// Each page has to be read to its own end.
+  private func turn(to choice: ApprovalDecision) {
+    withAnimation(Motion.unless(reduceMotion, Motion.settle)) {
+      model.choice = choice
+    }
+  }
+
+}
+
+/// What the sheet says over its buttons. Everything on it is read before it can be signed.
+struct SigningPage: View {
+  let model: SigningModel
+  let stage: Stage
+  let workspace: Workspace
+  let bots: [BotFace]
+
+  var body: some View {
+    switch model.content {
+    case .loading:
+      SheetQuestion(question: "One moment")
+      Text("Checking what will be sent").font(Letters.second).foregroundStyle(Tint.text2)
+        .padding(.top, Space.xs)
+    case .refused(let why):
+      SheetQuestion(question: "This cannot be signed")
+      Text(why).exactly().font(Letters.second).foregroundStyle(Tint.text2).padding(.top, Space.xs)
+    case .keys(let keys): HookKeyPage(keys: keys)
+    case .decision(let approval, let differences):
+      let bot = bots.first { $0.slug == approval.content.bot }
+      if let grant = model.grant {
+        GrantPage(model: model, approval: approval, grant: grant, bot: bot, now: workspace.now())
+      } else {
+        ActPage(
+          model: model, approval: approval, differences: differences, stage: stage, bot: bot,
+          now: workspace.now)
+      }
+      if model.handsOver, let handOver = model.handOver {
+        ApproveOn(model: handOver, isLive: workspace.link.isLive)
+      }
+    case .renewal(let grants, let leftOut):
+      RenewalPage(grants: grants, leftOut: leftOut, bots: bots, now: workspace.now())
+    case .limits(let limits): LimitsToSign(limits: limits)
+    case .owner(let body, let change, let words, let connector):
+      StrangeWarnings(strange: model.strange)
+      if let bot = model.newBot, let change {
+        NewBotToSign(bot: bot, change: change)
+      } else {
+        OwnerPage(
+          request: body, change: change, words: words, connector: connector,
+          warning: OwnerWords.warning(body, now: workspace.now()))
+      }
+    case .mandate(let sheets, let leftOut):
+      MandatePage(
+        model: model, sheets: sheets, leftOut: leftOut, bots: bots, now: workspace.now())
+    }
+  }
+}
+
+/// What will happen, to whom, with which words, and why it is asked: in this order.
+private struct ActPage: View {
+  let model: SigningModel
+  let approval: VerifiedApproval
+  let differences: [DraftDifference]
+  let stage: Stage
+  let bot: BotFace?
+  let now: @Sendable () -> Date
+
+  var body: some View {
+    let content = approval.content
+    let place = ActionWords.place(content.target)
+    SheetQuestion(question: ActionWords.question(content), place: place?.words)
+    ForEach(Array(differences.enumerated()), id: \.offset) { _, difference in
+      SheetWarning(Self.words(difference))
+    }
+    if !approval.earlier.isEmpty { earlier }
+    StrangeWarnings(strange: model.strange)
+    Facts {
+      if let text = ShortText.of(approval.payloadText) {
+        SignedFact(content.tool == "sign_in" ? "Login" : "What", text)
+          .accessibilityIdentifier("signing.payload")
+      }
+      if let account = ActionWords.account(content.target) {
+        SignedFact(content.tool == "draft_message" ? "From" : "Account", account)
+      }
+      ForEach(ActionWords.fields(content).filter { $0.id != place?.key }) { SignedFact($0) }
+      SignedFact(
+        "Asked by",
+        "\(bot?.name ?? content.bot), in \(Words.space(content.space)), on \(ActionWords.machine(content.machine))",
+        bot: bot)
+      if !approval.rule.isEmpty { SignedFact("Your rule", approval.rule) }
+      if let source = approval.taintSource { SignedFact("It had read", source) }
+      if let disclosure = approval.disclosure { SignedFact("Would leave", disclosure) }
+    }
+    .padding(.top, Space.l)
+    payload
+    let files = ActionWords.attachments(content.target)
+    ForEach(Array(files.enumerated()), id: \.offset) { _, file in
+      FileRow(file: ShownFile(file), stage: stage).padding(.top, Space.m)
+    }
+    if let sheet = approval.selection, !approval.choices.contains(.always) { full(sheet) }
+  }
+
+  /// Why "Always" is not offered, and what helps.
+  private func full(_ sheet: VerifiedOffer) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Text(
+        MarkedText.attributed(
+          sheet.sheet.everyday
+            ? "The list of what \(bot?.name ?? approval.content.bot) may do without asking is full."
+            : "The sheet of this work is full.")
+      )
+      .exactly().font(Letters.small).foregroundStyle(Tint.text2)
+      QuietAction(to: Text("Take something off"), id: "signing.mandates") {
+        model.dismiss()
+        Task { await stage.perform(.open(surface: MandatesSurface.id, [:]), card: nil) }
+      }
+      .frame(minHeight: Size.touch)
+    }
+    .padding(.top, Space.l)
+  }
+
+  @ViewBuilder private var payload: some View {
+    if let text = approval.payloadText {
+      if !text.isEmpty, ShortText.of(text) == nil {
+        Group {
+          if text.hasPrefix("--- ") || text.hasPrefix("@@") {
+            DiffView(diff: text)
+          } else {
+            Text(MarkedText.attributed(text)).font(Letters.message).exactly()
+              .textSelection(.enabled)
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .padding(.horizontal, Space.l).padding(.vertical, Space.card)
+              .ground(.bubble)
+              .accessibilityIdentifier("signing.payload")
+          }
+        }
+        .padding(.top, Space.tight)
+      }
+    } else {
+      SheetWarning("The content is not text and cannot be shown in full. It cannot be signed.")
+    }
+  }
+
+  @ViewBuilder private var earlier: some View {
+    SheetWarning("An earlier copy may have gone. Signing sends it anyway.")
+    HStack(spacing: Space.l) {
+      Text(
+        approval.earlier.map { Words.moment(Date(millis: $0.at), now: now()) }
+          .joined(separator: ", ")
+      )
+      .font(Letters.small).foregroundStyle(Tint.text2)
+      Spacer(minLength: 0)
+      if let card = model.item.card {
+        WordButton("Check again", .ink, id: "signing.check_again") {
+          model.dismiss()
+          Task {
+            await stage.perform(.answer(CardAnswerBody(action: "check_again")), card: card)
+          }
+        }
+      }
+    }
+    .padding(.top, Space.m)
+  }
+
+  private static func words(_ difference: DraftDifference) -> LocalizedStringResource {
+    switch difference {
+    case .account: "The account is not the one you saw in the draft."
+    case .recipients: "The recipients are not the ones you saw in the draft."
+    case .copies: "The copies are not the ones you saw in the draft."
+    case .subject: "The subject is not the one you saw in the draft."
+    case .attachments: "The attachments are not the ones you saw in the draft."
+    case .conversation: "The conversation is not the one you saw in the draft."
+    case .other(let name): "“\(name)” is not what you saw in the draft."
+    }
+  }
+}
+
+/// A few words fit beside their name. Anything longer gets a block of its own.
+enum ShortText {
+  static func of(_ text: String?) -> String? {
+    guard let text, !text.isEmpty, text.count <= 120, !text.contains("\n\n"),
+      text.split(separator: "\n", omittingEmptySubsequences: false).count <= 3
+    else { return nil }
+    return text
+  }
+}
+
+/// The act once more, and then exactly what would be allowed from now on. One Face ID signs both.
+private struct GrantPage: View {
+  let model: SigningModel
+  let approval: VerifiedApproval
+  let grant: GrantBody
+  let bot: BotFace?
+  let now: Date
+
+  var body: some View {
+    let act = ActionWords.title(approval.content)
+    SheetQuestion(question: question)
+    Facts {
+      SignedFact(
+        "Now",
+        [act, ActionWords.place(approval.content.target)?.words]
+          .compactMap(\.self).joined(separator: ", ")
+          + (ActionWords.excerpt(approval.payloadText).map { "\n" + $0 } ?? ""))
+      ForEach(
+        GrantWords.fields(
+          grant, target: approval.content.target, bot: bot?.name, now: now,
+          saysCovers: !model.changesLimits)
+      ) { field in
+        if field.id == GrantWords.often, let term, sheet?.takesNumber(on: term) == true {
+          MostADay(term: term, model: model)
+        } else {
+          SignedFact(field.name, field.value, bot: field.id == "Who" ? bot : nil)
+        }
+      }
+      if model.changesLimits { ForEach(CoverSwitch.all, id: \.self) { covers($0) } }
+    }
+    .padding(.top, Space.l)
+    // The usual permission keeps both limits. To widen it is a step of its own.
+    if !model.changesLimits, CoverSwitch.all.contains(where: model.isOffered) {
+      QuietAction(to: Text("Change the limits"), id: "signing.limits") { model.changeLimits() }
+        .frame(minHeight: Size.touch)
+    }
+    if let sheet {
+      SheetHeading(MandateWords.place(sheet, bot: name))
+      MandateContent(sheet: sheet, bot: name, now: now, shownAbove: term?.grant.grantId)
+    }
+  }
+
+  private var name: String { bot?.name ?? approval.content.bot }
+  /// What "Always" adds to, and the term that it adds.
+  private var sheet: VerifiedOffer? { model.choice == .always ? approval.selection : nil }
+  private var term: MandateTerm? { model.choice == .always ? approval.term : nil }
+
+  private var question: String {
+    if model.choice == .task { return "Allow this for the rest of the task?" }
+    if let sheet, sheet.offer.why == .number {
+      return MandateWords.title(sheet.offer, bot: name, now: now) + "?"
+    }
+    return GrantWords.question(approval.content, grant)
+  }
+
+  private func covers(_ kind: GrantSwitch) -> some View {
+    CoverSwitch(
+      kind: kind, isOffered: model.isOffered(kind), id: "signing.covers.\(kind.rawValue)",
+      isOn: Binding(get: { model.covering.contains(kind) }, set: { model.set(kind, $0) }))
+  }
+}
+
+/// One thing that a permission leaves out, and that the owner may let in.
+struct CoverSwitch: View {
+  static let all: [GrantSwitch] = [.tainted, .disclosure]
+
+  let kind: GrantSwitch
+  let isOffered: Bool
+  let id: String
+  let isOn: Binding<Bool>
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.xs) {
+      Toggle(GrantWords.sentence(kind), isOn: isOn).disabled(!isOffered)
+        .accessibilityIdentifier(id)
+      if !isOffered {
+        Text("Your rules do not offer this here.").font(Letters.small).foregroundStyle(Tint.text2)
+      }
+    }
+    .font(Letters.second).padding(.vertical, Space.ten)
+  }
+}
+
+/// What the owner was stopped for stays on the sheet that they went on to.
+private struct StrangeWarnings: View {
+  let strange: [StrangeAddress]
+
+  var body: some View {
+    ForEach(strange) { SheetWarning("\($0.legible): \($0.why)") }
+  }
+}
+
+private struct RenewalPage: View {
+  let grants: [GrantRenewal]
+  let leftOut: Int
+  let bots: [BotFace]
+  let now: Date
+
+  var body: some View {
+    SheetQuestion(
+      question: grants.count == 1
+        ? "Renew a permission?" : "Renew \(grants.count) permissions?")
+    Text("One signature renews all of them. Anything not listed here ends on its date.")
+      .font(Letters.second).foregroundStyle(Tint.text2).padding(.top, Space.xs)
+    if leftOut > 0 {
+      SheetWarning(
+        leftOut == 1
+          ? "1 permission is left out, because its address has letters that can pass for others."
+          : "\(leftOut) permissions are left out, because their addresses have letters that can pass for others."
+      )
+    }
+    ForEach(Array(grants.enumerated()), id: \.offset) { index, grant in
+      let bot = bots.first { $0.slug == grant.body.bot }
+      if index > 0 { Hairline().padding(.vertical, Space.m) }
+      Facts {
+        ForEach(GrantWords.fields(grant.body, bot: bot?.name, now: now, saysCovers: true)) {
+          SignedFact($0.name, $0.value, bot: $0.id == "Who" ? bot : nil)
+        }
+      }
+      .padding(.top, Space.s)
+    }
+  }
+}
+
+/// Several amounts at once. Each is a request of its own, and one Face ID signs all of them.
+private struct LimitsToSign: View {
+  let limits: [OwnerLimit]
+
+  var body: some View {
+    SheetQuestion(question: "Allow these amounts?")
+    Text("Your bots stop when one of them is reached.")
+      .font(Letters.second).foregroundStyle(Tint.text2).padding(.top, Space.xs)
+    Facts {
+      ForEach(limits, id: \.limit) { limit in
+        SignedFact(
+          SpendingLimit(key: limit.limit).title(Words.space), Money.words(limit.ceilingMicro))
+      }
+    }
+    .padding(.top, Space.l)
+  }
+}
+
+struct OwnerPage: View {
+  let request: OwnerBody
+  let change: String?
+  var words: [String] = []
+  var connector: ChangeText?
+  /// What it costs.
+  let warning: String?
+
+  var body: some View {
+    if let connector {
+      ConnectorPage(text: connector)
+    } else {
+      SheetQuestion(question: OwnerWords.title(request, change) + "?")
+    }
+    if words.isEmpty {
+      Facts { ForEach(OwnerWords.fields(request)) { SignedFact($0) } }.padding(.top, Space.s)
+    } else {
+      VStack(alignment: .leading, spacing: Space.s) {
+        ForEach(words, id: \.self) { line in
+          Text(MarkedText.attributed(line)).exactly().font(Letters.message)
+            .foregroundStyle(Tint.ink)
+        }
+      }
+      .padding(.top, Space.s)
+    }
+    if let warning { SheetWarning("\(warning)") }
+    // The words above it are the daemon's and are not signed. This is, so it always stands here whole.
+    if connector == nil, let change {
+      if !words.isEmpty, ChangeWords.isDiff(change) {
+        ChangeWords.theSame.padding(.top, Space.card)
+      }
+      WholeChange(text: change).padding(.top, Space.s)
+    }
+    if case .proposal = request, change == nil {
+      SheetWarning("The text of this suggestion is not the one that would be signed.")
+    }
+    ForEach(Array(OwnerWords.automations(request).enumerated()), id: \.offset) { _, item in
+      VStack(alignment: .leading, spacing: Space.hair) {
+        Text(MarkedText.attributed(item.slug)).exactly().font(Letters.message.medium)
+        Text(MarkedText.attributed("\(item.bot), version \(item.version)")).exactly()
+          .font(Letters.second)
+        Text("The number of exactly this version:").font(Letters.small).foregroundStyle(Tint.text2)
+        Text(verbatim: item.digest).exactly().font(Letters.codeSmall).foregroundStyle(Tint.text2)
+      }
+      .padding(.top, Space.card)
+      .accessibilityElement(children: .combine)
+    }
+  }
+}
+
+/// One black pill that names the act, below it "Always" and "Not now". The pill is grey until the end of the page was
+/// on screen.
+struct SigningFoot: View {
+  let model: SigningModel
+  let isLive: Bool
+  let turn: (ApprovalDecision) -> Void
+  let toEnd: () -> Void
+
+  var body: some View {
+    VStack(spacing: Space.tight) {
+      SigningNotes(model: model, toEnd: toEnd)
+      if let note = model.note {
+        Text(verbatim: note).font(Letters.message).foregroundStyle(Tint.ink)
+          .multilineTextAlignment(.center).padding(.bottom, Space.s)
+          .accessibilityIdentifier("signing.note")
+        Pill("Done", size: .large, id: "signing.done") { model.dismiss() }
+      } else if case .keys = model.content {
+        Pill("Done", size: .large, id: "signing.done") { model.dismiss() }
+      } else if case .refused = model.content {
+        Pill("Close", size: .large, id: "signing.not_now") { model.dismiss() }
+        StopRun(model: model)
+      } else {
+        SignPill(model: model, turn: turn)
+        VStack(spacing: 0) { words }.disabled(model.isSigning)
+      }
+    }
+    .padding(.top, Corner.menu)
+    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+  }
+
+  @ViewBuilder private var words: some View {
+    if let approval = model.approval {
+      if model.handsOver {
+        SheetWord("Not now", id: "signing.deny") { Task { await model.deny() } }
+      } else if model.choice == .once {
+        StandingChoices(model: model, approval: approval, height: Size.touch, turn: turn)
+        pair {
+          SheetWord("Not now", id: "signing.deny") { Task { await model.deny() } }
+          if approval.choices.contains(.never) {
+            // A rule for the time to come, which is signed like any other.
+            SheetWord("Never allow this", .danger, id: "signing.never") {
+              Task { await model.never() }
+            }
+            .disabled(!isLive || !model.wasReadToTheEnd)
+          }
+        }
+      } else {
+        SheetWord("Back", id: "signing.back") { turn(.once) }
+      }
+    } else {
+      pair {
+        // Sheets of what a bot does alone go on waiting. Only on their card does "Not now" end them.
+        SheetWord(model.isMandate ? "Back" : "Not now", id: "signing.not_now") { model.dismiss() }
+        if model.change != nil {
+          SheetWord("Decline", .danger, id: "signing.drop") { Task { await model.decline() } }
+        }
+      }
+    }
+  }
+
+  /// Two words side by side, or below each other when the letters are large.
+  private func pair(@ViewBuilder _ words: () -> some View) -> some View {
+    let words = words()
+    return ViewThatFits(in: .horizontal) {
+      HStack(spacing: Space.xxl) { words }
+      VStack(spacing: 0) { words }
+    }
+  }
+}
+
+/// Why the last try failed, or why the pill is grey. Without `toEnd` the way to the end stands elsewhere.
+struct SigningNotes: View {
+  let model: SigningModel
+  let toEnd: (() -> Void)?
+
+  var body: some View {
+    if let problem = model.problem {
+      Text(problem).font(Letters.small).foregroundStyle(Tint.danger)
+        .multilineTextAlignment(.center).accessibilityIdentifier("signing.problem")
+    }
+    if let hint = model.hint {
+      if model.wasReadToTheEnd || model.handsOver {
+        Text(hint).font(Letters.small).foregroundStyle(Tint.text2)
+          .multilineTextAlignment(.center)
+      } else if let toEnd {
+        QuietAction(to: Text(hint), id: "signing.scroll", action: toEnd)
+      }
+    }
+  }
+}
+
+/// Another device was first. The owner may have meant to say no.
+struct StopRun: View {
+  let model: SigningModel
+
+  var body: some View {
+    if model.canStop {
+      SheetWord("Stop the run", .danger, id: "signing.stop_run") {
+        Task { await model.stopRun() }
+      }
+      .disabled(model.isStopping)
+    }
+  }
+}
+
+/// The one black pill, with the act on it.
+struct SignPill: View {
+  let model: SigningModel
+  let turn: (ApprovalDecision) -> Void
+
+  var body: some View {
+    if model.handsOver, let handOver = model.handOver {
+      SendAgainPill(model: handOver)
+    } else {
+      toSign
+    }
+  }
+
+  private var toSign: some View {
+    Group {
+      if model.isTaskFirst {
+        // The whole act is read here, and what is allowed for the task on the page after it.
+        Pill("Allow for this task", size: .large, id: "signing.choice.task") { turn(.task) }
+      } else {
+        Pill(size: .large, id: "signing.approve") {
+          Task { await model.sign() }
+        } words: {
+          PillWords(
+            title: Text(MarkedText.attributed(title)).exactly(),
+            symbol: Compat.isPhone ? "faceid" : "touchid")
+        }
+      }
+    }
+    .disabled(!model.canSign)
+  }
+
+  private var title: String {
+    if model.isSigning { return "Signing" }
+    switch model.content {
+    case .decision(let approval, _):
+      let act =
+        approval.earlier.isEmpty ? ActionWords.act(approval.content) : "Send anyway"
+      return model.choice == .once ? act : "Allow, and \(ActionWords.inSentence(act))"
+    case .renewal: return "Renew"
+    case .mandate(let sheets, _): return MandateWords.act(sheets.map(\.offer))
+    case .limits: return "Allow these amounts"
+    case .owner(let body, let change, _, _):
+      return model.newBot == nil ? OwnerWords.act(body, change) : NewBotWords.button
+    case .loading, .keys, .refused: return "One moment"
+    }
+  }
+}
+
+/// What leads to a permission that outlasts this act, a line for each. The whole act has to be read before anything is
+/// allowed on top of it.
+struct StandingChoices: View {
+  let model: SigningModel
+  let approval: VerifiedApproval
+  let height: CGFloat
+  let turn: (ApprovalDecision) -> Void
+
+  var body: some View {
+    if model.isTaskFirst {
+      QuietAction(to: Text("Only this once"), id: "signing.approve") {
+        Task { await model.sign() }
+      }
+      .frame(minHeight: height).disabled(!model.canSign)
+    }
+    ForEach(model.isTaskFirst ? [.always] : model.standingChoices, id: \.self) { choice in
+      if choice != .once, let grant = approval.grant(for: choice, covering: []) {
+        QuietAction(
+          to: Text(
+            MarkedText.attributed(
+              choice == .task
+                ? "For the rest of this task"
+                : approval.selection?.offer.why == .number
+                  ? "Change the number"
+                  : GrantWords.always(grant, target: approval.content.target))
+          ).exactly(),
+          id: "signing.choice.\(choice.rawValue)"
+        ) { turn(choice) }
+        .frame(minHeight: height)
+      }
+    }
+    .disabled(!model.wasReadToTheEnd)
+  }
+}

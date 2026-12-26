@@ -1,3 +1,4 @@
+import AppKit
 import CoreImage
 import DaemonHost
 import Foundation
@@ -6,6 +7,14 @@ import HelperTestSupport
 import Testing
 
 @testable import XinuHost
+
+/// The build writes these names only when it found the pictures.
+@Test func theBuiltAppHoldsItsIcon() throws {
+  #expect(Bundle.main.infoDictionary?["CFBundleIconName"] as? String == "AppIcon")
+  let file = try #require(Bundle.main.url(forResource: "AppIcon", withExtension: "icns"))
+  let icon = try #require(NSImage(contentsOf: file))
+  #expect(icon.representations.contains { $0.pixelsWide >= 256 })
+}
 
 @Suite("start-gate") struct StartGateTests {
   let ours = FakeCode(signed: [HostConfig.hostPath: testConfig.host])
@@ -60,7 +69,7 @@ import Testing
   }
 
   @Test func aLinkIsKnownAsOne() throws {
-    let link = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let link = URL.forTests.appending(path: UUID().uuidString)
     try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "/usr")
     defer { try? FileManager.default.removeItem(at: link) }
     #expect(fileFacts(link.path)?.isLink == true)
@@ -75,6 +84,15 @@ import Testing
 }
 
 @Suite("start-hold") struct StartHoldTests {
+  /// The menu says which it is, and no window has to be answered before the start goes on.
+  @Test func theMenuSaysHowTheVolumeIs() {
+    let states: [DataVolume.State] = [.locked, .missing, .wrong]
+    let holds = states.map { StartHold(StartHold.NoVolume(state: $0)) }
+    #expect(holds == states.map { .volume($0) } && holds.allSatisfy(\.isQuiet))
+    #expect(holds.map(\.sentence) == states.map(\.sentence))
+    #expect(Set(holds.map(\.sentence)).count == 3)
+  }
+
   @Test func aLockedKeychainIsNotADamagedOne() throws {
     #expect(StartHold(HelperFailure(.hostLocked, "no")) == .locked)
     #expect(StartHold(HelperFailure(.toolFailed, "no")) == .other)
@@ -119,15 +137,48 @@ import Testing
     tool.waitUntilExit()
     #expect(tool.terminationStatus == 2)
   }
+
+  @Test func theToolForFilesIsInsideAndRefusesWhatItDoesNotKnow() throws {
+    let tool = Process()
+    tool.executableURL = contents.appending(path: "MacOS/xinu-docs")
+    tool.arguments = ["--help"]
+    try tool.run()
+    tool.waitUntilExit()
+    #expect(tool.terminationStatus == 2)
+  }
+
+  @Test func theMediaToolIsInsideAndRefusesWhatItDoesNotKnow() throws {
+    let tool = Process()
+    tool.executableURL = contents.appending(path: "MacOS/xinu-media")
+    tool.arguments = ["--help"]
+    tool.standardInput = FileHandle.nullDevice
+    tool.standardOutput = FileHandle.nullDevice
+    tool.standardError = FileHandle.nullDevice
+    try tool.run()
+    tool.waitUntilExit()
+    #expect(tool.terminationStatus != 0)
+  }
 }
 
 @Suite("app") @MainActor struct AppTests {
+  @Test func eachQuestionToTheOwnerFinishesItsSentence() {
+    let day = Date(timeIntervalSince1970: 0)
+    for question in [
+      OwnerQuestion.restore(day), .restoreWithout(files: 1, day), .acceptRestore, .keepBackup(day),
+      .deleteBackup(day),
+    ] {
+      // macOS puts "Xinu Host is trying to" before it, and the full stop after it.
+      #expect(question.reason.first?.isLowercase == true && question.reason.last != ".")
+    }
+  }
+
   /// The whole app from its real parts; only the Keychain, the commands and the data folder are the test's.
   @Test func theAppHoldsBackADaemonThatIsNotOurs() async throws {
-    let data = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let data = URL.forTests.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: data) }
     var outside = Assembly.Outside(vault: MemoryVault(), storage: MemoryStorage())
     (outside.data, outside.commands, outside.launchd) = (data, NoCommands(), NoLaunchd())
+    outside.place = NoPlace()
     let assembly = try Assembly(config: testConfig, outside: outside)
     let model = assembly.model
     // Nothing was looked at yet, so nothing is good and no step is counted.
@@ -155,7 +206,16 @@ import Testing
     await model.resume()
     #expect(model.fault == "Xinu Bot is not running.")
     #expect(told.last == "Xinu Bot is not running.")
-    #expect(model.available.isEmpty)
+    // Nothing was read before the window opens.
+    #expect(assembly.guide.lines.isEmpty)
+    // The vault, the reading of pictures and the work on files are built and have no switch. Of those with a switch only
+    // the backup is built yet, so there are its row and those that the app itself needs. Opening reads their states and
+    // asks nothing.
+    await assembly.guide.open()
+    #expect(assembly.guide.lines.map(\.id) == ["notifications", "login", "backup"])
+    #expect(assembly.guide.lines.last?.isOn == false)
+    assembly.guide.close()
+    #expect(!model.backup.isAsking)
     await model.core.end()
   }
 }
@@ -173,6 +233,48 @@ import Testing
     #expect(form.value.isEmpty)
     #expect(form.saved == "provider.main")
     #expect(vault.items.withLock { $0.keys.sorted() } == ["provider.main"])
+  }
+
+  /// A key at the Mac is no yes: the window names the page on the phone where it is given.
+  @Test func aKeyOfACompanySaysWhatIsLeft() throws {
+    let form = SecretForm(clock: clock)
+    form.name = try #require(SecretForm.companies.first).name
+    form.value = "abc"
+    try form.save(to: Secrets(vault: vault))
+    #expect(form.nextStep?.contains("“Sign-ins”") == true)
+    #expect(form.nextStep?.contains("iPhone") == true)
+    form.name = "company.acc_1"
+    form.value = "abc"
+    try form.save(to: Secrets(vault: vault))
+    #expect(form.nextStep?.contains("iPhone") == false, "its sign-in was made there already")
+  }
+
+  @Test func onlyKeysThatASignInHasAreOfferedBesideTheCompanies() throws {
+    let secrets = Secrets(vault: vault)
+    for name in ["provider.openai", "provider.gateway.acc_1", "mcp.a"] {
+      try secrets.put(name, .string("abc"))
+    }
+    #expect(SecretForm.others(try secrets.list()) == ["gateway.acc_1"])
+    let form = SecretForm(clock: clock)
+    form.name = "openai"
+    form.kind = .hook
+    #expect(form.name.isEmpty)
+  }
+
+  /// A name as Apple gives them.
+  private func tenOf(_ letter: Character) -> String { String(repeating: letter, count: 10) }
+
+  /// The daemon reads one text with the key and its two names.
+  @Test func thePushKeyIsStoredWithItsNames() throws {
+    let form = SecretForm(clock: clock)
+    form.kind = .push
+    (form.keyId, form.teamId) = (tenOf("K"), tenOf("T"))
+    try form.save("the text\nof a file", to: Secrets(vault: vault))
+    #expect(form.nextStep == nil, "only a model has a sign-in on the phone")
+    let stored = try #require(vault.items.withLock { $0["push.apns"] })
+    #expect(
+      try JSONDecoder().decode([String: String].self, from: stored)
+        == ["keyId": tenOf("K"), "teamId": tenOf("T"), "key": "the text\nof a file"])
   }
 
   @Test func aRefusedValueLeavesTheWindowToo() {
@@ -214,6 +316,10 @@ import Testing
       #expect(!form.isComplete)
     }
     form.kind = .push
+    #expect(!form.isComplete)
+    (form.keyId, form.teamId) = (tenOf("K"), "short")
+    #expect(!form.isComplete)
+    form.teamId = tenOf("T")
     #expect(form.isComplete)
     form.kind = .connector
     form.name = "mail"
@@ -231,6 +337,30 @@ import Testing
     let reader = CIDetector(ofType: CIDetectorTypeQRCode, context: nil)
     let found = reader?.features(in: big).compactMap { ($0 as? CIQRCodeFeature)?.messageString }
     #expect(found == [text])
+  }
+
+  @Test func withoutACodeTheWindowSaysWhatWasInTheWay() {
+    let failure = HelperFailure(.conflict, "This Mac looks for a relay.")
+    #expect(PairingWindow.words(failure) == "This Mac looks for a relay.")
+    #expect(PairingWindow.words(HelperFailure(.hostLocked, "x")) == "The Mac was locked.")
+    #expect(PairingWindow.words(CancellationError()) == "Xinu Bot could not make a code.")
+    #expect(PairingWindow.words(HelperFailure.signingKeyUnreadable).contains("A new key helps"))
+  }
+
+  /// The window itself: the no of the phone reaches it as the end of its task.
+  @Test @MainActor func theWindowForANewDeviceClosesWithItsQuestion() async throws {
+    let question = OwnerQuestion.pair(
+      name: "A phone", kind: "phone", digits: "123456", canApprove: true)
+    let title = try #require(NewDevice(question)).title
+    func isOpen() -> Bool {
+      NSApplication.shared.windows.contains { $0.title == title && $0.isVisible }
+    }
+    let asked = Task { try await OwnerWindow().confirm(question) }
+    for _ in 0..<1000 where !isOpen() { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(isOpen())
+    asked.cancel()
+    await #expect(throws: CancellationError.self) { try await asked.value }
+    #expect(!isOpen())
   }
 
   @Test func onlyANewDeviceShowsDigits() {

@@ -1,7 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { randomBytes } from 'node:crypto';
-import type { DeviceChanged } from '@xinu/proto';
+import type { DeviceChanged, RouteId } from '@xinu/proto';
 import { verifySignature } from '@xinu/proto/signing';
 import { validateStreamHello } from '@xinu/proto/validators';
 import { HEADERS, streamText } from '@xinu/proto/wire';
@@ -11,6 +11,7 @@ import type { Host } from '../host.ts';
 import { httpError } from './errors.ts';
 import { hexDigest, signAnswer } from './identity.ts';
 import type { Serving } from './parts.ts';
+import type { Device } from './devices.ts';
 import { type SocketRoute, sockets } from './ports.ts';
 import type { Caller } from './server.ts';
 import { CLOSE, DEAD_MS, PING_MS, textOf } from './stream.ts';
@@ -29,11 +30,12 @@ export class Upgrades {
   readonly #h: Host;
   readonly #small: WebSocketServer;
   readonly #large: WebSocketServer;
-  readonly #open = new Map<WebSocket, string>();
+  readonly #open = new Map<WebSocket, { deviceId: string; route: RouteId }>();
   readonly #signatures = new WeakMap<IncomingMessage, string>();
   readonly #undo: () => void;
 
-  constructor(o: { parts: Serving }) {
+  /** `ended`: what else is open of a device whose trust has ended. */
+  constructor(o: { parts: Serving; ended: (deviceId: string) => void }) {
     this.#p = o.parts;
     this.#h = o.parts.host();
     const made = (maxPayload: number): WebSocketServer => {
@@ -55,7 +57,10 @@ export class Upgrades {
       for (const e of rows) {
         if (e.type !== 'device.changed') continue;
         const { change, device } = e.payload as unknown as DeviceChanged;
-        if (change === 'revoked') this.#end(device.id, CLOSE.revoked);
+        if (change === 'revoked') {
+          this.#end(device.id, CLOSE.revoked);
+          o.ended(device.id);
+        }
         this.#p.devices.sendHostCalls();
       }
     });
@@ -83,7 +88,7 @@ export class Upgrades {
   #challenge(ws: WebSocket, caller: Caller): void {
     const { device } = caller;
     const { clock } = this.#h;
-    this.#open.set(ws, device.id);
+    this.#open.set(ws, { deviceId: device.id, route: caller.match.id });
     this.#watch(ws);
     const challenge = randomBytes(16).toString('base64url');
     const late = clock.setTimer(HELLO_MS, () => this.#close(ws, CLOSE.refused));
@@ -168,7 +173,21 @@ export class Upgrades {
   }
 
   #end(deviceId: string, code: number): void {
-    for (const [ws, id] of this.#open) if (id === deviceId) this.#close(ws, code);
+    for (const [ws, of] of this.#open) if (of.deviceId === deviceId) this.#close(ws, code);
+  }
+
+  /** Ends each socket for which `ask` throws. */
+  askAgain(ask: (route: RouteId, device: Device | null) => void): void {
+    for (const [ws, { deviceId, route }] of this.#open) {
+      try {
+        ask(
+          route,
+          this.#h.store.readTx((r) => this.#p.devices.find(r, deviceId)),
+        );
+      } catch {
+        this.#close(ws, CLOSE.refused);
+      }
+    }
   }
 
   /** Ends each socket with 1001 and waits for the ends that come at once. */

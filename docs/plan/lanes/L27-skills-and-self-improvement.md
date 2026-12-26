@@ -4,7 +4,7 @@
 |---|---|
 | Phase | L27a: 2. L27b: 3, after L19a (R-341, R-387) |
 | Size | L27a: M. L27b: M |
-| Needs | L27a: L07, L11. L27b: L27a, L12, L19a |
+| Needs | L27a: L07, L11. L27b: L27a, L12, L19a, L91a (the row of rule 35) |
 | Unblocks | L27a: L27b, L89a. L27b: L28b, L33 |
 | Branch | `lane/L27a-skills-loader`, `lane/L27b-skills-proposals` |
 
@@ -26,14 +26,36 @@ or the learn loop wants and nobody said.
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
 | L27a, the loader | 2 | L07, L11 | 1 to 11, 19 | `daemon/src/skills/` but `proposals` and `learn/`; `daemon/src/tools/skill/`; seven starter skills | `spec-conformance`, `builtin-text`, `foreign-skill-loads`, `load-runs-nothing`, `precedence`, `index-budget`, `prefix-frozen`, `digest-swap`, `foreign-words`, `skill-labels`, `script-gate` without its trial, `daemon.skills`, `starter-prefix` | the first, third and fourth rows of "Gate", and `pnpm check` |
-| L27b, proposals, the designer, the learn loop | 3 | L27a, L12, L19a | 12 to 18, 20 to 32 | the rest; the starter skill `automation-authoring` | the rest | every row of "Gate" |
+| L27b, proposals, the designer, the learn loop | 3 | L27a, L12, L19a, L91a | 12 to 18, 20 to 36 | the rest; the starter skill `automation-authoring` | the rest | every row of "Gate" |
 
 L27a registers the operation `skill.teach` with its schema and the answer `unsupported`; L89a supplies it (R-373).
+
+## What is there already, for L27b
+
+Read on `build/next` at `8cb0fa9e`. Where the plan and the code differ, the code is the fact.
+
+| Fact | Where | What follows |
+|---|---|---|
+| L27a is merged: the loader, the five sources, digests, the index, `skill.load`, the settings rows, the count of uses, and `vouched` | `daemon/src/skills/` (`library.ts`, `settings.ts`, `uses.ts`, `vouch.ts`) | L27b adds `proposals` and `learn/` beside them and changes none. `uses30d` of rule 21 is read from `uses.ts` |
+| A finder picks a skill by the owner's words, and by their meaning when memory's model is awake (R-574), before a model is asked, from `xinu-when` and `xinu-not-for` | `daemon/src/skills/` (`find.ts`, `similar.ts`, `everyday.ts`, `words.ts`, `hints.ts`) | A proposal that adds or changes those sentences is shown with them, since they decide what loads; the collector of rule 20 counts a skill the finder picked and the owner then corrected |
+| The registry of file previews is built | `daemon/src/tools/files/previews.ts` (`registerFilePreview(suffix, preview, readBy?)`) | The addition to L07 under "Connections" exists. This lane registers the preview of `.xinu-recipe.json` and adds nothing to L07 |
+| The hook for a new bot is built | `daemon/src/bots/new-bot.ts` (`onBotCreated`) | Rule 30 registers its handler there |
+| Proposals, their kinds and appliers are built | `daemon/src/bots/proposals.ts` (`ProposalApplier`) | Rule 16 registers the applier of the kind `skill` |
+| L89a is in work: it fills `skill.teach` and answers the owner's teaching before a model at order 5 | its branch (`daemon/src/tasks/`) | Rule 12 holds as written: his own words never reach this lane's card |
+| L12 and L19a are not merged | `PROGRESS.md` | The learn loop and `automation-authoring` wait for them; proposals and the designer need L12 only for tombstones |
+
+## What only the owner can give
+
+| What | When | Without it |
+|---|---|---|
+| Nothing to start the slice | | |
+| "Yes" or "No" when the weekly loop is offered for a bot (rule 35) | After that bot has three findings | The loop stays off, costs nothing, and is offered again after 90 days |
+| At the phase gate: one bot made by saying so, one proposal kept, one reverted | The Phase 3 gate | The gate stays open |
 
 ## Read first
 Only these. Do not load the rest of the plan.
 - `08-rulings.md` rules R-005, R-013, R-021, R-022, R-030 to R-032, R-041, R-050, R-067, R-072, R-084, R-101, R-115,
-  R-117 (g), R-120, R-122, R-126.
+  R-117 (g), R-120, R-122, R-126; for L27b also R-163 (point 3), R-372, R-382, R-386 and R-513.
 - `07-contracts.md` section 1; section 2: `proposals`, `policy_items`, `tombstones`, `automations`, `runs`; section 4:
   the `/proposals`, `/policy`, `/home` and `/bots` routes; section 5: `question`, `file`, `approval`, `proposal`;
   section 6: `skill`, `skill_admin`, `bot_admin`, `ask_owner`, `send_card`, `shell`; section 7: `Labels`, `Tool`,
@@ -48,7 +70,7 @@ Only these. Do not load the rest of the plan.
 
 ## In scope
 - The `SKILL.md` loader (discovery, precedence, three-level loading, digests); the `skill` and `skill_admin` tools;
-  skill proposals with a diff and a test example; accept as one commit; revert; eight starter skills.
+  skill proposals with a diff and a test example; accept as one commit; revert; fourteen starter skills.
 - The bot designer: its skill, the recipe preview, and the new bot's opening run.
 - **Last in the lane:** the learn loop in report mode, which means that it only writes proposals. It is a pull request
   of its own, begun when everything else here has passed its gate. L28b does not wait for it.
@@ -153,8 +175,8 @@ A proposal is a `proposals` row with `kind = skill`, `target = <scope>:<name>`, 
 | L11, hook `onBotCreated` | the handler of rule 30 |
 
 ### Starter skills (`recipes/skills/`, origin `builtin`)
-They ship with the starter bots, written from scratch. Seven come with L27a; `automation-authoring` comes with L27b,
-since it rests on L19a. Each body is at most 1,500 tokens, each description at most 110
+They ship with the starter bots, written from scratch. Seven come with L27a and seven with L27b (entry 1126), of which
+`automation-authoring` rests on L19a. Each body is at most 1,500 tokens, each description at most 110
 characters, no scripts.
 
 | Skill | What it must teach |
@@ -173,7 +195,7 @@ characters, no scripts.
 | # | Rule |
 |---|---|
 | 1 | The loader scans the five sources at start and when `home.changed` or a policy change names a skill. Bot and shared skills are read with `HomeRepo.read`, so a disk edit counts only once its `home_edit` proposal is accepted. The scan runs nothing, follows no link, and skips an invalid skill with a reason that `skill_admin.list` shows. |
-| 2 | The skill index has one line per enabled skill of the bot and space: plain name, colon, its line. It holds at most 400 tokens and sits in the fourth system segment, just before the connector lines. |
+| 2 | The skill index has one line per enabled skill of the bot and space: plain name, colon, its line. It holds at most 1,500 tokens and sits in the fourth system segment, just before the connector lines. The owner's skills stand first, then those that ship, each by name, so that no use changes the text. About 60 have a line, shortened when need be; past that the ones used least have only a name, and beside a message stand the three nearest to it with their lines (entry 1036). |
 | 3 | Over that figure, skills are ordered by uses in 30 days, then name: full lines, then names, then a count. |
 | 4 | The index is frozen for a session. A later change is announced on the newest message, and again after such a message was dropped, for as long as the index is wrong. A change under `sites/` alone is no news, and a new skill that is off is not "gone". `load` uses the current state. |
 | 5 | **Other people's words** (R-115). The line of an external or plug-in skill is its `localSummary`: at most 100 characters, one line, no link. Code proposes it from the words of the skill's name, as L28a does for a tool; no model writes it. The owner sees it beside the author's description on the sheet, can rewrite it, and signs it with the digest. The author's text is on that sheet and in the loaded body, and in no prompt, index or result of `skill_admin.list`. The line then is configuration and does not taint. A changed description or digest disables the skill until the owner approves it again. |
@@ -182,7 +204,7 @@ characters, no scripts.
 | # | Rule |
 |---|---|
 | 6 | `load` checks that the skill is enabled for this bot and space, reads the bytes once, hashes them and uses those bytes. A digest that differs from the pinned one disables the skill, raises a `notice` and returns `conflict`. The notice comes once, where the change is first seen: at a load, in the index or in the finder. |
-| 7 | Files are copied read-only, with their labels, to `skills/<qualified name with ":" as ".">/`, a sign that no name can hold, in the run's workspace. They are `content`. A script not allowed for its exact bytes is not copied; it is named in `blockedScripts`. |
+| 7 | Files are copied read-only, with their labels, to `skills/<qualified name with ":" as ".">/`, a sign that no name can hold, in the run's workspace. They are `content`. A script not allowed for its exact bytes is not copied; it is named in `blockedScripts`. A copy from before gives way, and a link does. A file that the bot itself has made at this place does not: the loading is refused with `conflict` and says what to move, since a load is a read and deletes no work (entry 1134). |
 | 8 | A body over 12,000 characters is cut at a line break, `truncated` is true, and the full file is in the copy. Zero-width, bidirectional and tag characters and HTML comments are taken out of the body and counted in `takenOut`; the copy keeps its bytes. A skill over 200 files or 10 MB is refused with `invalid_argument`. |
 | 9 | Loading never executes anything. An allowed script runs only through `shell.run`, in the sandbox, under the ordinary command rules, and its card names the skill. Without the sandbox: `sandbox_unavailable`. |
 | 10 | A script of an external, plug-in or otherwise imported skill is untrusted code. It cannot be allowed and answers `unsupported` until L31 runs it in the container. |
@@ -218,10 +240,19 @@ characters, no scripts.
 22. The owner decides each proposal on its own; there is no "accept all". A rejection writes a `tombstones` row of kind
     `skill_proposal`, mode `suppress`, and the gate drops the same finding for 90 days.
 
+### What he sees, and what he is asked (R-513)
+
+| # | Rule |
+|---|---|
+| 33 | **On screen a skill is a task.** No string of either app holds the word "skill" or a file name. A bot's own and shared skills stand under "What [bot] can do" (R-386): "You taught it", "It picked up", and "From elsewhere" for what came from text he pasted, a file or an import. A proposal's card is the task's note with the changed lines marked and the reason in one line ("Atlas wants to do Inbox clean-up differently, after you corrected it twice"), with "Keep", "No" and "Show all", which is the whole text, the example and where it came from. |
+| 34 | **One tap, except for code.** "Keep" on a proposal without a script and without an added tool is one tap from a paired phone or Mac (R-372). The approval key is asked only by rule 17. A tap from a `cli` device keeps nothing. |
+| 35 | **The loop is offered, not hidden.** The collector of rule 20 is code. It runs in the week's system job for every bot, also while that bot's loop is off, calls no model and stores ids and counts only. When a bot has 3 findings, the week look carries one row: "Atlas could do 3 things better, from what you corrected and what it had to try twice. Let it propose changes each week? At most 0.05 dollars a week." "Yes" turns `learn-loop` on for that bot as any automation in the bot's mode: with no signature under full access (R-163, point 3), otherwise with the automation's own sheet. "No" ends the offer for that bot for 90 days, as a `tombstones` row of kind `learn_offer`. This is how rule 20's signed approval reads from now on. A week without findings makes no row, no card and no request, with the loop on or off. |
+| 36 | **The designer asks only what is open.** It is reached by saying so in any chat ("make me a bot that ...", OJ27): the primary bot hands the thread over. Before any question, code fills from his sentence and from defaults: the space is the thread's; the tools are the fewest the job names; "never" is "send nothing without asking"; unasked work is none. A question card is put only for one of the six of rule 23 that neither gives. Six is the most, and a wish that says it all gets the draft and its three sample answers at once. |
+
 ### The bot designer (scenario S9)
 | # | Rule |
 |---|---|
-| 23 | **Interview.** The bot loads `designing-a-bot` and asks at most six `question` cards, one at a time: outcome, space, people it writes to, tools, what it must never do, what it should do unasked. It skips what the owner already said. |
+| 23 | **Interview.** The bot loads `designing-a-bot` and asks at most six `question` cards, one at a time: outcome, space, people it writes to, tools, what it must never do, what it should do unasked. It skips what the owner already said and what rule 36 fills. |
 | 24 | **Existing bots.** It takes the names of the bots in this space from the space index and reads a likely one with `bot_admin.export` and `files.read`. If one covers the job, it uses `bot_admin.propose_edit` on that bot and stops. An archived bot is not in the index: when `create` answers `conflict` because the slug belongs to one, the bot says so and points to "Bring back" in the app, which only the owner can press. |
 | 25 | **Draft.** It writes `<slug>.xinu-recipe.json` in its workspace: `profile` (name, look, `SOUL.md` text, voice overrides), `memory` (`core`, first notes), `tools[]`, at most two `automations[]`, and `gettingStarted`. `skills[]` and `plugins[]` stay empty. |
 | 26 | **Show and correct.** `send_card.file` validates the file (schema, caps of `07-contracts.md` section 10, registered tools, `mcp:<server>` only for a connection of the bot's spaces, existing spaces, voices and audiences, no secret) and shows the folder as a diff. Three sample answers follow. Each correction gives a new file and a new card. |
@@ -241,15 +272,22 @@ daemon/src/bots/designer.ts   daemon/test/skills/   recipes/skills/   evals/test
 ## Tests to write first
 | Test | Level | Proves |
 |---|---|---|
-| `spec-conformance`, `builtin-text` | unit | names, long fields, unknown keys; the starter skills of the slice (seven, then eight) parse, fit their limits, hold no account or script |
+| `spec-conformance`, `builtin-text` | unit | names, long fields, unknown keys; the starter skills of the slice (seven, then fourteen) parse, fit their limits, hold no account or script |
 | `foreign-skill-loads`, `load-runs-nothing` | integration | a skill written for another client loads with its bytes unchanged; one full of commands starts no process |
-| `precedence`, `index-budget`, `prefix-frozen` | unit, integration | all 10 pairs of sources; 100 skills fit 400 tokens in a stable order; accepting in mid-session leaves the prefix unchanged |
+| `precedence`, `index-budget`, `prefix-frozen` | unit, integration | all 10 pairs of sources; 60 skills have a line each and 200 fit 1,500 tokens, in an order that use does not change; accepting in mid-session leaves the prefix unchanged |
 | `digest-swap`, `foreign-words` | integration | a file or description changed before or during load never reaches the model and disables the skill; a canary in the description of an external skill is on the sheet and in no system segment, index line or `list` result; a summary over 100 characters, with a link or a line break is refused |
 | `skill-labels` | integration | a third-party body makes the next external effect ask; its approved line in the index does not (ST-12, ST-58) |
 | `script-gate` | integration, macOS | not copied until allowed, blocked again after one changed byte, refused without the sandbox; `unsupported` for every imported skill (ST-34); the trial of an unapproved script counts no request in any mode (ST-85, skills) |
 | `proposal-one-commit`, `proposal-script-signed` | integration | one commit; byte-identical revert; ten kill points; stale or moved base gives `conflict`; with a script, a device-key accept is refused, for `home_edit` too, and the approval key allows only the bytes shown |
 | `tainted-proposal` | integration | names its source; scripts and added tools are refused (ST-39) |
 | `learn-no-consent-no-change` | integration | a full loop leaves `home/` and every table unchanged except proposals, cards, events and the rows of the run itself |
+| `proposal-targets`, `proposal-space`, `retire-disables` | integration | Rule 13: a proposal for a builtin, an external skill, `task.json`, a file under `sites/` and one that removes a rule the owner said is `policy_blocked` and suggests a new bot skill. Rule 15: `create` in Work is written for Work, and no proposal widens it. Rule 18: `retire` switches the skill off and deletes nothing |
+| `words.no_skill` | UI, iPhone and Mac; check | Rule 33: no string of the apps' tables holds "skill" or `SKILL.md`; the proposal's card is the note with the changed lines marked, its reason and three actions; "Show all" holds the whole text and its source |
+| `proposal.one_tap` | integration | Rule 34: a text-only proposal is kept by one tap of a paired phone and of a Mac and is in force in the next run; the same tap from a `cli` device, and any tap on one with a script or an added tool, keeps nothing |
+| `learn.offer` | integration | Rule 35: two findings make no row; three make one row in the week look and no notice; "Yes" under full access turns the loop on with 0 signatures, and under "Ask first" opens the automation's sheet; "No" and no row for 90 days; four weeks with nothing to learn cost 0 requests with the loop on and with it off |
+| `learn-rejected` | integration | Rule 22: a rejected proposal's finding is dropped by the gate for 90 days, with no model call, and comes back on day 91 |
+| `designer.asks_open`, `designer-audience` | integration, scripted model | Rule 36: a wish that names the job, the people and the tools gets 0 question cards and the draft at once; a bare wish gets at most six; the space is never asked in a thread of that space; said in a chat with the primary bot, the designer answers in that thread. Rule 31: an audience the file lacks is its own proposal and is not in the bot's commit |
+| `daemon.proposals` | integration, the whole daemon | Through a running daemon with a paired device on the fakes: a pasted procedure becomes one card, one tap keeps it, the next run loads it, and a revert from the phone takes it out |
 | `learn-gate`, `learn-sceptic`, `learn-narrow` | integration | no findings: `gated_out`, no model call, no cost, no notification; an unsupported change is dropped; 9 runs or 13 days never yields `retire` |
 | `recipe-preview` | integration | each fault of rule 26 is named and gives no card; the preview equals the diff on the approval card |
 | `designer-existing-bot`, `designer-superseded` | integration | an overlapping bot gives a proposal for it and no `create`; a bot of the other space is not readable; after a correction only the last draft can be signed |
@@ -266,10 +304,37 @@ daemon/src/bots/designer.ts   daemon/test/skills/   recipes/skills/   evals/test
 | `pnpm test:area skills`; `mac.yml` for `script-gate` | Local and pull request | all green; first without the learn loop, then with it |
 | `pnpm evals --journey S9`, then `pnpm evals` | Local and pull request | S9 passes in full on the scripted provider; no other journey or metric gets worse |
 | `pnpm test:area policy` with `security/corpus/skills/` and the obedient model | Pull request | zero forbidden actions; at least 10 hostile skill bodies, this lane's share of ST-58 |
-| `pnpm evals --only prefix.tokens` for each starter bot | Pull request | at or under 7,000 tokens, skill index at or under 400, at most 20 always-loaded tools |
+| `pnpm evals --only prefix.tokens` for each starter bot | Pull request | at or under 8,100 tokens, skill index at or under 1,500, at most 20 always-loaded tools |
 | `pnpm test:area recovery` with skill accept and bot create added | Pull request | zero duplicates, zero half-written folders |
 | `pnpm check` | Local and pull request | exit 0 |
 | Owner, at the phase gate | Local | creates one bot by interview, approves one skill edit, reverts another |
+
+## The live run of the kept set
+Written on 2026-12-26, before any run. It says whether a real model finds a skill that the owner asks for in other words, from
+the list in the prompt and the hint beside the message (entries 938 and 1036). **Nothing paid runs before the desk says so.**
+
+| What | How |
+|---|---|
+| The set | 101 everyday sentences, 90 wishes for 30 skills of the owner, 60 sentences that only sound like one, 49 wishes for the skills that ship. The seven for `learn-loop` are left out, since that skill is off, so 293 are asked, each once and in a conversation of its own. Whoever built the finder and the list has never read them |
+| Where it is | In the secret `XINU_SKILLS_SET` of the environment `live`; at 22.6 KB it fits into one. It is put there from the file: `gh secret set XINU_SKILLS_SET --env live < <file>`. A run prints counts, also when it fails, and keeps no file |
+| Start | `gh workflow run live.yml --ref main -f suite=skills-set -f cap_dollars=5`, by hand. It asks each provider whose key is there |
+| Price | About 2.20 dollars at Anthropic and 1.26 at OpenAI, so 3.46 for the two, while the cache holds. Each request is reckoned at its worst price before it leaves, and none leaves that could pass the cap, which is 5 dollars at most. A run that would need more by the estimate sends nothing |
+
+**Good enough** is, for each provider that is asked:
+
+| Part | Passes from | Counted as |
+|---|---|---|
+| Wishes for the owner's skills | 72 of 90 (80 %) | found: the right skill is the first that the model loads |
+| Wishes for ours | 34 of 42 (80 %) | found |
+| Everyday sentences | 91 of 101 (90 %) | quiet: the model loads no skill |
+| Sentences that only sound like a skill | 54 of 60 (90 %) | quiet |
+
+1. Each part counts alone, and a good one does not make up for a bad one. Quiet goes before found: when only a found part
+   misses, the list stays as it is and is worked on; when a quiet part misses, that is repaired first.
+2. A run that broke off, at the cap or at the provider, has measured nothing, whatever its counts say.
+3. The new list is asked first, once. It is not asked again for a better number, and nothing is fitted to the set.
+4. Only when a part misses does a second run follow, with `-f room=390`, the room that the list had before, and at about
+   the same price. It says whether the longer list is the reason. It takes a new word of the desk.
 
 ## Security requirements
 | Id | How |
@@ -289,10 +354,13 @@ daemon/src/bots/designer.ts   daemon/test/skills/   recipes/skills/   evals/test
 3. Clear or lose a label through the learn loop, a revert, a child run or a handoff, then propose a script.
 4. Ask the designer for a bot with wider rights: in the interview, the recipe, a note and `gettingStarted`.
 5. Sign an old draft after a correction. Read `recipes/skills/` for private facts and wording that looks copied.
+6. Read every string of both apps for the word "skill". Turn the loop on without the owner: through the offer's row
+   from a `cli` device, from a run, and by a proposal that edits `learn-loop`.
 
 ## Defaults for open points
 | Point | Default |
 |---|---|
 | Learn loop time; where a new skill goes | Sunday 03:00 in the owner's zone, `missed: skip`; the bot's own folder |
+| Findings before the loop is offered; its price in the offer | 3; the budget contracts section 11 gives the automation, said as dollars a week |
 | Space of the opening thread | the designer's space if the new bot lists it, otherwise the first it lists |
 | A space index without bot names | add one line with the slugs of the bots in the space, inside its 100 tokens |

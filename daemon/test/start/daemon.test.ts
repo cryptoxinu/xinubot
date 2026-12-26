@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline';
 import type { Duplex, Readable } from 'node:stream';
 import { type TestContext, test } from 'node:test';
 import { FakeHelper } from '../support/fake-helper.ts';
+import { killOnEnd } from '../support/on-end.ts';
 import { freePort } from '../support/program.ts';
 import { tempRoot } from '../support/temp-store.ts';
 
@@ -45,7 +46,7 @@ async function daemon(t: TestContext, root: string, ...flags: string[]): Promise
     stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
   });
   new FakeHelper({ fixtures: {}, stream: p.stdio[3] as Duplex });
-  t.after(() => p.kill('SIGKILL'));
+  killOnEnd(t, p);
   const lines: string[] = [];
   const waiting = new Map(STEPS.map((s) => [s, Promise.withResolvers<void>()]));
   createInterface(p.stderr as Readable).on('line', (l) => {

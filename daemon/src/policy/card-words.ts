@@ -1,11 +1,18 @@
-import type { JsonObject } from '@xinu/proto';
-import type { Reader } from '../engine/rows.ts';
+import type { JsonObject, Labels } from '@xinu/proto';
+import { SPACE_NAMES } from '../bots/names.ts';
+import { depthOf } from '../engine/links.ts';
+import { type Reader, findRun } from '../engine/rows.ts';
 import type { Action } from '../engine/types.ts';
 import { handleOf, recipientsOf, sendTargetOf } from './case.ts';
-import { isFirstContact } from './contacts-sent.ts';
+import { isFirstContact } from './correspondents.ts';
 import type { DuplicateRule } from './duplicates.ts';
 import { floorSentence } from './floor.data.ts';
+import { toldServer } from './grants.ts';
 import { oddCharacters, visible } from './odd-characters.ts';
+import { OUTSIDE } from '../tools/labels.ts';
+import { WORK } from './asks.ts';
+import { serverToolsRule, workRules } from './registries.ts';
+import { mcpServer } from './settings.ts';
 import type { LabelStore, StoredFacts } from './types.ts';
 
 /** Words of a tool, a server or a sender are cut here in a sentence of the card. */
@@ -17,9 +24,27 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   'mode.ask': 'Your mode asks before anything has an effect outside.',
   'mode.computer': 'This app could reach somebody, or what the bot read could have steered it.',
   other_space: 'This looks into an account of another space.',
+  device_gone: 'The device that began this was removed, so this asks.',
   unattended_cap: 'Nobody was there, so this asks.',
+  ask_first: 'You chose "Ask first", so this asks whatever its mode is.',
   cli_cap: 'A command line had a word in this chat, so everything with an effect outside asks.',
+  'mandate.sheet': 'The mandate of this work does not say that it may do this.',
+  'full_access.show.kind.known': 'You want to see messages to people you have written to first.',
+  'full_access.show.kind.wrote_first': 'You want to see messages to people who wrote to you first.',
+  'full_access.show.kind.new': 'This goes to somebody new, and you want to see that first.',
+  'full_access.show.kind.group': 'This goes to a group, and you want to see that first.',
+  'full_access.show.kind.public': 'This is public, and you want to see that first.',
+  'full_access.show.kind.site': 'This goes to a site, and you want to see that first.',
+  'full_access.asks.not_kept': 'This cannot be undone.',
+  'full_access.asks.starts': 'Something could start this file by itself.',
+  'full_access.asks.sends': 'Opened in its app, this file hands values to a service.',
+  'full_access.asks.new': 'This is new since you turned on full access.',
+  'full_access.show.draft': 'The draft did not pass every check, so you see it first.',
+  'full_access.show.text': 'You have not signed for texts to this person, so this asks.',
+  device_cap:
+    'A device that you have not called yours had a word in this chat, so what goes outside or is kept for later asks.',
   'grant.limit': 'A grant fits, but its limit is reached.',
+  'errand.site': 'You did not name this site, so this asks once before anything is looked up there.',
   'tight.untrusted': 'This run has read something from outside that you did not write.',
   'tight.typed': 'This is more text than a bot may write to a site that you did not name.',
   'tight.disclosure': 'This could tell others something private.',
@@ -34,6 +59,7 @@ export interface Said {
   disclosure?: string;
 }
 
+const whole = (words: string): string => `"${visible(words).replaceAll('"', "'")}"`;
 /** Somebody else's words in a sentence of ours: marked as such, on one line, and never long enough to push it away. */
 export function quoted(words: string): string {
   const one = visible(words).replaceAll('"', "'");
@@ -42,16 +68,38 @@ export function quoted(words: string): string {
 /** A name that code gave needs no marks. */
 const nameOf = (words: string): string => (/^[\w:./-]{1,80}$/.test(words) ? words : quoted(words));
 
+/** A server by what the owner knows of it, or null for what is none or is gone. */
+function serverIn(r: Reader, ref: string): string | null {
+  const s = serverToolsRule()?.wordsOf(r, ref) ?? null;
+  if (s === null) return null;
+  const as = s.signedInAs === undefined ? '' : `, signed in as ${quoted(s.signedInAs)}`;
+  return `${quoted(s.label)} (${visible(s.host)}${as})`;
+}
+/** A tool of a server is named with the server; its own name comes from a stranger. */
+function toolIn(r: Reader, tool: string): string {
+  const server = mcpServer(tool) === null ? null : serverIn(r, tool);
+  return server === null ? nameOf(tool) : `${nameOf(tool.split(':').slice(2).join(':'))} of ${server}`;
+}
+
+/** What a file would do that no word given before answers. The card says that, and what the run has read beside it. */
+const OF_THE_FILE = new Set(['full_access.asks.starts', 'full_access.asks.sends']);
+
 /** Every condition that asks for a signature on this exact action, an earlier copy first; else the one rule that asked. */
 export function askedBy(rules: Rules, copies: readonly DuplicateRule[]): string[] {
+  // That others can read the place is never left out, whatever else asks.
+  const shared = rules.flatMap((r) => (r.ruleId.startsWith('store.') ? [r.ruleId] : []));
   const floor = new Set([...copies, ...rules.filter((r) => r.step === 4).map((r) => r.ruleId)]);
   if (floor.size > 0)
-    return [...floor].sort((a, b) => Number(b.startsWith('dup.')) - Number(a.startsWith('dup.')));
+    return [
+      ...[...floor].sort((a, b) => Number(b.startsWith('dup.')) - Number(a.startsWith('dup.'))),
+      ...shared,
+    ];
   const first =
+    rules.find((r) => OF_THE_FILE.has(r.ruleId)) ??
     rules.find((r) => r.step === 7) ??
     rules.find((r) => r.ruleId === 'grant.limit') ??
     rules.find((r) => r.step === 5);
-  return first === undefined ? [] : [first.ruleId];
+  return first === undefined ? [] : [...new Set([first.ruleId, ...shared])];
 }
 
 interface Receiver {
@@ -103,9 +151,15 @@ const sizeOf = (text: string): string => {
 export function wordsFor(
   r: Reader,
   a: Action,
-  o: { text: string | null; asked: readonly string[]; sources: ReturnType<LabelStore['read']>['sources'] },
+  o: {
+    text: string | null;
+    asked: readonly string[];
+    sources: ReturnType<LabelStore['read']>['sources'];
+    /** As the owner calls it. */
+    botName: string;
+  },
 ): Said {
-  const source = o.sources.find((s) => s.label === 'untrusted');
+  const source = broughtBy(o.sources);
   const others = [
     ...[a.tool, a.operation, a.facts.typed?.origin ?? '', a.facts.sink?.names ?? ''],
     ...[...a.labels.privateSources, source?.tool ?? '', source?.stepId ?? ''],
@@ -115,41 +169,111 @@ export function wordsFor(
   const sentence = (ruleId: string): string => {
     if (ruleId === 'floor.first_contact' && strangers.length > 0)
       return `Nothing was ever sent to ${strangers.map(shown).join(', ')} before.`;
+    const place = a.facts.store?.ref ?? '';
+    const name = place === '' ? 'this place' : quoted(place);
+    if (ruleId === 'store.shared') return `Others can read ${name}, so this asks.`;
+    if (ruleId === 'store.unknown') return `Nobody could tell who else can read ${name}, so this asks.`;
     return OTHER_RULES[ruleId] ?? floorSentence(ruleId);
   };
+  // The owner's own words say which rule it is. One rule can ask for the act and for the place.
+  const ofWork = o.asked
+    .filter((id) => id.startsWith(WORK))
+    .map((id) => {
+      const said = workRules()?.wordsOf(r, id) ?? null;
+      // Never cut: what a rule makes an exception of can stand at its end.
+      return said === null
+        ? 'You gave a rule for this work that asks first.'
+        : 'sentence' in said
+          ? `For ${quoted(said.work)}: ${said.sentence}.`
+          : `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`;
+    });
+  const { subject } = a.facts;
+  const isErrand = o.asked[0] === 'errand.site' && subject?.kind === 'site';
+  const site = isErrand ? (URL.parse(subject.origin)?.host ?? subject.origin) : '';
   return {
     summary: [
-      `${nameOf(a.tool)}: ${nameOf(a.operation)}.`,
+      // A tool of a server has the one operation `call`, which says nothing.
+      isErrand
+        ? `Let ${nameOf(o.botName)} search on ${nameOf(site)}? This covers searching, filters and results there. Booking, paying and sending still ask.`
+        : a.operation === 'call' && mcpServer(a.tool) !== null
+          ? `${toolIn(r, a.tool)}.`
+          : `${toolIn(r, a.tool)}: ${nameOf(a.operation)}.`,
+      ...givenBy(r, a),
+      ...crossingOf(a.target),
+      ...tellingOf(a.target),
       ...peopleIn(receivers),
-      ...(o.text === null ? [] : [sizeOf(o.text)]),
+      ...(o.text === null || isErrand ? [] : [sizeOf(o.text)]),
       ...oddCharacters(o.text ?? '', { target: a.target, words: others }),
     ].join(' '),
     rule: [
-      ...o.asked.map((id) => `${sentence(id)} (${id})`),
+      ...new Set(ofWork),
+      ...o.asked.filter((id) => !id.startsWith(WORK)).map((id) => `${sentence(id)} (${id})`),
       ...(o.text === null ? ['It cannot be shown whole, so it can only be refused.'] : []),
     ].join(' '),
-    ...(a.labels.untrusted
-      ? {
-          taintSource:
-            source === undefined
-              ? 'Something read earlier in this chat'
-              : `${nameOf(source.tool)} (${nameOf(source.stepId)})`,
-        }
-      : {}),
-    ...disclosureOf(a),
+    ...taintIn(r, a.labels, o.sources),
+    ...disclosureOf(r, a),
   };
 }
 
-function disclosureOf(a: Action): { disclosure?: string } {
+/** What brought text from outside, before what was only read in the owner's own folders. */
+const broughtBy = <S extends { label: string }>(sources: readonly S[]): S | undefined =>
+  sources.find((s) => s.label === OUTSIDE) ?? sources.find((s) => s.label === 'untrusted');
+/** Of an action that a run below another one wants: who acts, for whom, and where the work began (L14, rule 9). */
+function givenBy(r: Reader, a: Action): string[] {
+  const run = findRun(r, a.runId);
+  if (run === null || depthOf(run) === 0) return [];
+  const above = run.parentId === undefined ? null : findRun(r, run.parentId);
+  const by = above === null ? '' : `, for ${nameOf(above.bot)} (${above.id})`;
+  return [`Asked by ${nameOf(run.bot)} (${run.id})${by}. The work began with ${run.rootId}.`];
+}
+/** Of what goes to a bot in the other space: from where to where. */
+function crossingOf(target: JsonObject): string[] {
+  const { fromSpace, space, bot } = target;
+  if (target['crosses'] !== true || typeof fromSpace !== 'string' || typeof space !== 'string') return [];
+  const named = (s: string): string => SPACE_NAMES[s] ?? nameOf(s);
+  const to = typeof bot === 'string' ? ` to ${nameOf(bot)}` : '';
+  return [`This goes from ${named(fromSpace)}${to} in ${named(space)}.`];
+}
+
+/** Of words for a bot that hold something it may not know yet (R-526). */
+const tellingOf = ({ tells, bot }: JsonObject): string[] =>
+  tells === true && typeof bot === 'string'
+    ? [`This tells ${nameOf(bot)} something sensitive that it has not been told.`]
+    : [];
+
+/** What a run has read from outside, for every card that asks the owner for a yes. Empty when there is nothing. */
+export function taintIn(
+  r: Reader,
+  labels: Pick<Labels, 'untrusted'>,
+  sources: ReturnType<LabelStore['read']>['sources'],
+): { taintSource?: string } {
+  if (!labels.untrusted) return {};
+  const source = broughtBy(sources);
+  return {
+    taintSource:
+      source === undefined
+        ? 'Something read earlier in this chat'
+        : `${toolIn(r, source.tool)} (${nameOf(source.stepId)})`,
+  };
+}
+
+function disclosureOf(r: Reader, a: Action): { disclosure?: string } {
   const asks = (id: string): boolean => a.decision.rules.some((r) => r.ruleId === id);
   if (asks('tight.typed') && a.facts.typed !== undefined)
     return {
       disclosure: `Use this site for this task: ${quoted(a.facts.typed.origin)}. The bot may then write to it without asking again.`,
     };
   if (!asks('tight.disclosure')) return {};
-  const from = firstOf(a.labels.privateSources.map(quoted)) || 'something private';
-  const to = a.facts.sink?.names ?? a.tool;
-  return { disclosure: `What was read from ${from} could go to ${to === '' ? 'the receiver' : quoted(to)}.` };
+  const from =
+    firstOf([...new Set(a.labels.privateSources.map((s) => serverIn(r, s) ?? quoted(s)))]) ||
+    'something private';
+  const names = a.facts.sink?.names ?? a.tool;
+  const to = serverIn(r, a.tool) ?? (names === '' ? 'the receiver' : quoted(names));
+  const server = toldServer(a);
+  const always = server === null ? '' : ` "Always" means: let ${a.bot} send what it has read to ${to}.`;
+  return {
+    disclosure: `What was read from ${from} could go to ${to}.${always}`,
+  };
 }
 
 /** Where an earlier copy went, for the card that warns of it. Undefined when its content was deleted. */

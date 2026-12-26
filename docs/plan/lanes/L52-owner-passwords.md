@@ -34,7 +34,7 @@ Only these. Do not load the rest of the plan.
 - `04-security.md` section 3.4, SEC-046 to SEC-056, SEC-239 to SEC-243; ST-124 to ST-126; accepted risks 14 and 30
 - `07-contracts.md` section 13 (the names of L18 and of this lane)
 - `06-verification.md` section 4.7 ("Credentials") and journey S21
-- "Interfaces" of L18 as amended at the head of its brief (`cred.stage_*`, `site_fill`, the fill, the
+- "Interfaces" of L18, revised as a whole under R-490 to R-493 (`cred.stage_*`, `site_fill`, the fill, the
   hold), L17 (the `sign_in` card), L54 (the cover of a tab), L09b and L08 (secure entry), L35a
 - `spike-results/E12.md`
 
@@ -48,7 +48,8 @@ Only these. Do not load the rest of the plan.
 
 | Do not add | Owner |
 |---|---|
-| Staging in the helper, the release against a signature, the fill into the page, the hold | L18a and L18b, as amended |
+| Staging in the helper, the release of a stage against a signature, the fill into the page, the hold, a typed code | L18a |
+| The use of a kept login under the owner's choice | L82a |
 | Keeping anything: kinds of items, how they get in, encryption, which bot may use one, showing one after Face ID, any limit on number or kind | The vault (R-310 onward, lanes L80 to L84). This lane has no store |
 | Any reading of Apple Passwords, a keychain or another app's store; a script; a private call; an exported file | nobody |
 | Apple's extension in the bot's Chrome; a shared group with a second Apple Account | nobody (D61) |
@@ -75,7 +76,9 @@ and the helper's token, and whether to keep. Keeping needs no signature of its o
 ## Behaviour
 
 ### L52a: the fill
-1. The `sign_in` card of L17 offers "Fill from Passwords" beside the view. It opens `LoginSheet` for that account.
+1. The `sign_in` card of L17, the button "Sign in" on a line of a run card and the step `sign_in` of an errand
+   open `LoginSheet` for that account: one door (R-499). Under its fields one line, "Sign in on the page instead",
+   opens the view at that tab. The card has no second button.
 2. Before the sheet takes a key, the daemon holds the tab (`hold fill`) and the helper opens a stage for this device,
    account, space, address and attempt. With no stage the sheet does not open.
 3. The fields are native fields of our app. The system's picker fills them after its own authentication; the app
@@ -141,6 +144,7 @@ apps/shared/Packages/XinuFeatures/Tests/PasswordsTests/
 | Test | Level | Proves |
 |---|---|---|
 | `sheet.fields_only` | UI, iPhone and Mac | The fields have the system's content types; the app holds no call to a credential store; a canary typed there is in no message, event, outbox row, log or file of the app (ST-124) |
+| `sheet.one_door` | UI and integration | The card, the line of a run card and an errand's step open the same sheet for the same account and tab; "Sign in on the page instead" opens the view there; a first sign-in costs one Face ID on the sheet and two on the page, never a third (R-499) |
 | `sheet.stage_first` | integration | No key is taken before the hold and the stage exist; a field sent to a durable name is refused |
 | `once.dropped` | integration | Without "Keep it" the helper holds nothing after `ok`, `rejected`, `unconfirmed`, a cancel and a crash |
 | `keep.on_by_itself` | UI and integration | Ticked at every opening; a fill that works puts the login into the vault at "Ask me"; unticked, the helper holds nothing afterwards |
@@ -184,7 +188,7 @@ apps/shared/Packages/XinuFeatures/Tests/PasswordsTests/
 | SEC-240 | Rules 5, 7 and 12; `once.dropped`, `keep.all_or_nothing`. |
 | SEC-241 | Rules 9 to 11 and 20 to 25; `keep.on_by_itself`, `keep.any_login`, `bring.*`. |
 | SEC-242 | Rule 16. |
-| SEC-243 | Rule 17; L18b's tests of R-195. |
+| SEC-243 | Rule 17; `origin.*` of L18a and `always.origin` of L82a. |
 
 ## Audit notes
 

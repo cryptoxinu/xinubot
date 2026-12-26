@@ -5,18 +5,31 @@ import {
   request as httpRequest,
 } from 'node:http';
 import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
-import type { Socket } from 'node:net';
+import { type Socket, connect } from 'node:net';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
-import type { ErrorBody, HelloAnswer, Json, JsonObject, Snapshot } from '@xinu/proto';
+import {
+  type ErrorBody,
+  type HelloAnswer,
+  type Json,
+  type JsonObject,
+  ROUTES,
+  type Snapshot,
+} from '@xinu/proto';
 import { type SigningKey, keyHashOf } from '@xinu/proto/keys';
 import { sha256Hex, verifySignature } from '@xinu/proto/signing';
+import { ADDITIONS } from '@xinu/proto/additions';
+import { type Addition, NotYetThere, asOf, routeOf } from '@xinu/proto/since';
 import { BASE, HEADERS, PROTOCOL, answerText, helloText, requestText } from '@xinu/proto/wire';
 import { EXIT, Failure, failed, isUnreachable, unreachable } from './failure.ts';
 import type { Pairing } from './keys.ts';
 
 const ANSWER_MS = 30_000;
 const AGAIN_MS = [500, 1000, 2000];
+/** The system takes no longer name for a socket, in bytes, on a Mac. */
+const MAX_SOCKET_PATH = 103;
 const LOOPBACK = /^(127\.0\.0\.1|localhost)(:\d+)?$/;
 
 export interface Answer {
@@ -28,10 +41,19 @@ interface Received extends Answer {
   digest: string;
 }
 
+/** The name of the daemon of this Mac, which its programs reach over its socket (R-351). No code can name it. */
+export const HERE = 'xinu';
+
+/** A development daemon has its data where it was told, and so is the command line that talks to it. */
+export function socketHere(): string {
+  const data = process.env['XINU_DATA'] ?? join(homedir(), 'Library', 'Application Support', 'XinuBot');
+  return join(data, 'run', 'gateway.sock');
+}
+
 /** Where the daemon is. In the clear only on this computer. */
 export function addressOf(host: string): URL {
   if (!/^[a-z0-9.-]+(:\d{1,5})?$/i.test(host)) throw failed('the code holds no address');
-  return new URL(`${LOOPBACK.test(host) ? 'http' : 'https'}://${host}`);
+  return new URL(`${host === HERE || LOOPBACK.test(host) ? 'http' : 'https'}://${host}`);
 }
 
 export const newNonce = (): string => randomBytes(16).toString('base64url');
@@ -41,13 +63,17 @@ const notOurs = (): Failure =>
 /** The connection to one daemon. On each new one the daemon proves its key before anything else is sent. */
 export class Connection {
   readonly url: URL;
+  /** Null for a daemon that is reached through a port. */
+  readonly socketPath: string | null;
   readonly #isTheDaemon: (publicKey: string) => boolean;
   readonly #agent: HttpAgent;
   #greeted: Socket | null = null;
   #daemonPub = '';
+  #max: number = PROTOCOL.max;
 
   constructor(host: string, isTheDaemon: (publicKey: string) => boolean) {
     this.url = addressOf(host);
+    this.socketPath = host === HERE ? socketHere() : null;
     this.#isTheDaemon = isTheDaemon;
     const o = { keepAlive: true, maxSockets: 1 };
     this.#agent = this.url.protocol === 'https:' ? new HttpsAgent(o) : new HttpAgent(o);
@@ -58,6 +84,11 @@ export class Connection {
   }
 
   async hello(): Promise<void> {
+    if (this.socketPath !== null && Buffer.byteLength(this.socketPath) > MAX_SOCKET_PATH)
+      throw new Failure(
+        EXIT.unreachable,
+        'the path of the folder with the data of Xinu Bot is too long, so this command cannot reach it',
+      );
     const nonce = newNonce();
     const body = JSON.stringify({ nonce, protocol: PROTOCOL });
     let socket: Socket | null = null;
@@ -76,7 +107,18 @@ export class Connection {
     )
       throw notOurs();
     this.#daemonPub = daemonPub;
+    this.#max = said.protocol.max;
     this.#greeted = socket;
+  }
+
+  /** The newest protocol that the daemon speaks. It can be older than this program. */
+  async speaks(): Promise<number> {
+    if (!this.#isGreeted()) await this.hello();
+    return this.#max;
+  }
+
+  #isGreeted(): boolean {
+    return this.#greeted !== null && !this.#greeted.destroyed;
   }
 
   /**
@@ -91,7 +133,7 @@ export class Connection {
     stranger = false,
   ): Promise<Answer> {
     for (let i = 0; i < 3; i++) {
-      if (this.#greeted === null || this.#greeted.destroyed) await this.hello();
+      if (!this.#isGreeted()) await this.hello();
       const got = await this.#exchange(method, path, body, headers, (s) => s === this.#greeted);
       if (got === null) {
         this.#greeted = null;
@@ -117,6 +159,7 @@ export class Connection {
     return new Promise((resolve, reject) => {
       const req: ClientRequest = make(new URL(path, this.url), {
         ...{ method, agent: this.#agent, timeout: ANSWER_MS },
+        ...(this.socketPath === null ? {} : { socketPath: this.socketPath }),
         headers: {
           ...headers,
           ...(body === ''
@@ -145,6 +188,12 @@ export class Connection {
         });
       });
     });
+  }
+
+  /** A connection for a stream, where `ws` cannot make one from the address. */
+  dial(): { createConnection?: () => Socket } {
+    const path = this.socketPath;
+    return path === null ? {} : { createConnection: () => connect({ path }) };
   }
 
   close(): void {
@@ -212,14 +261,19 @@ export class Client {
   readonly #keep: (p: Pairing | null) => void;
   /** What this program asks for was meant for the past that it began in. A newer one is for the next program. */
   readonly #epoch: number;
+  readonly #additions: readonly Addition[];
 
-  /** `keep` stores a new epoch, or forgets the pairing when the daemon says that it was revoked. */
-  constructor(pairing: Pairing, keep: (p: Pairing | null) => void) {
+  /**
+   * `keep` stores a new epoch, or forgets the pairing when the daemon says that it was revoked. `additions`: what an older
+   * daemon does not know.
+   */
+  constructor(pairing: Pairing, keep: (p: Pairing | null) => void, additions = ADDITIONS) {
     this.pairing = pairing;
     this.#epoch = pairing.epoch;
     const hash = keyHashOf(pairing.daemonPub);
     this.connection = new Connection(pairing.host, (pub) => keyHashOf(pub) === hash);
     this.#keep = keep;
+    this.#additions = additions;
   }
 
   /** The parts of one snapshot, in their order. Whoever has enough of it can stop. */
@@ -234,6 +288,11 @@ export class Client {
 
   get<T = JsonObject>(path: string): Promise<T> {
     return this.#call('GET', path) as Promise<T>;
+  }
+
+  /** A POST without a body, for the few routes that take none and change nothing that a repeat would do twice. */
+  post<T = JsonObject>(path: string): Promise<T> {
+    return this.#call('POST', path) as Promise<T>;
   }
 
   /** Sent again with the same id while the connection fails, so it is done once whatever happens. */
@@ -256,7 +315,8 @@ export class Client {
 
   async #call(method: string, path: string, body?: JsonObject): Promise<JsonObject> {
     const full = `${BASE}${path}`;
-    const text = body === undefined ? '' : JSON.stringify(body);
+    const known = body && (await this.#known(method, path, body));
+    const text = known === undefined ? '' : JSON.stringify(known);
     const answer = await this.connection.send(
       method,
       full,
@@ -278,6 +338,17 @@ export class Client {
       this.epochIs(e.details['epoch']);
     }
     throw e;
+  }
+
+  /** Without the fields that this daemon does not know yet. */
+  async #known(method: string, path: string, body: JsonObject): Promise<JsonObject> {
+    const route = routeOf(method, path, Object.keys(ROUTES)) ?? '';
+    try {
+      return asOf(await this.connection.speaks(), route, body, this.#additions);
+    } catch (e) {
+      if (e instanceof NotYetThere) throw failed('update Xinu Bot on your Mac first. Nothing was done');
+      throw e;
+    }
   }
 
   /**

@@ -41,17 +41,14 @@ test('state.rules: only the same text with the same ranges is a repeat', async (
   await assert.rejects(phone.putState(key, quoted, 0), { code: 'conflict' });
   assert.equal((await mac.putState(key, unsent(text), 0))['rev'], 1, 'a true repeat');
 
-  // The redactor takes a key out and moves the range behind it. The same text once more is still a repeat.
+  // A text with a key stays on its device (SEC-322): the same text once more is still a repeat.
   const other = `unsent:${g.thread()}`;
-  const secret = `sk-ant-${'api03-'}${'aB3'.repeat(20)}`;
-  const words = `${secret} and [a quote]`;
-  const start = words.indexOf('[');
-  const sent = { text: words, ranges: [{ start, end: words.length, kind: 'quoted' }], attachments: [] };
-  const stored = await phone.putState(other, sent, 0);
-  assert.ok(!JSON.stringify(stored).includes(secret), 'it was redacted');
-  assert.deepEqual(await phone.putState(other, sent, 0), stored);
-  const moved = { ...sent, ranges: [{ start: start + 1, end: words.length, kind: 'quoted' }] };
-  await assert.rejects(phone.putState(other, moved, 0), { code: 'conflict' });
+  await phone.putState(other, unsent('a first half'), 0);
+  const secret = unsent(`sk-ant-${'api03-'}${'aB3'.repeat(20)}`);
+  const stored = await phone.putState(other, secret, 1);
+  assert.deepEqual([stored['rev'], stored['value'], stored['localOnly']], [2, null, true]);
+  assert.deepEqual(await phone.putState(other, secret, 1), stored);
+  await assert.rejects(phone.putState(other, unsent('a first half'), 1), { code: 'conflict' });
 });
 
 test('state.rules: a read mark only rises, and names nothing that is still to come', async (t) => {
@@ -208,7 +205,8 @@ test('presence.memory_only: active until idle or the last socket ends, and nowhe
   await phone.connect();
   await until(() => phone.cursor > 0);
   assert.equal(await shown(), 'idle');
-  phone.presence('active', 'Asia/Tokyo');
+  // An app says with which kit it draws, too.
+  phone.presence('active', 'Asia/Tokyo', 1);
   await until(() => active().length === 1);
   assert.deepEqual(active(), [`${phone.id} true`]);
   assert.equal(await shown(), 'active');
@@ -253,4 +251,17 @@ test('presence.memory_only: the owner acts by a message or an answer, not by rea
   await g.clock.advance(1000);
   await phone.send(thread, 'hello');
   assert.equal(acted(), g.clock.now());
+});
+
+test('state.wake: the owner writes a message, and what reads its meaning is awake before it comes', async (t) => {
+  let woken = 0;
+  // One that cannot start writes that down in a transaction of its own.
+  const wake = (): void => g.host.store.tx(() => void woken++);
+  const embedder = { model: 1, embed: () => Promise.resolve([]), wake };
+  const { g, phone } = await paired(t, { wire: (h) => h.provide('embedder', embedder) });
+  const thread = g.thread();
+  await phone.putState(`read:${thread}`, { seq: 1 });
+  assert.equal(woken, 0, 'who only reads asks nothing');
+  await phone.putState(`unsent:${thread}`, unsent('Where is'), 0);
+  assert.equal(woken, 1);
 });

@@ -58,8 +58,9 @@ export class Roster implements BotList {
     const file = this.#files(this.#home().view(r)).get(slug);
     if (file === undefined) return null;
     const rights = rightsOf(r, slug);
-    const state =
-      file === null || rights.spaces.length === 0 ? 'invalid' : file.archived ? 'archived' : 'active';
+    if (file === null) return { slug, file, rights, state: 'invalid' };
+    // One that was put away says so also when nothing that was signed for it counts any more.
+    const state = file.archived ? 'archived' : rights.spaces.length === 0 ? 'invalid' : 'active';
     return { slug, file, rights, state };
   }
   /** The primary one first, the others by name. */

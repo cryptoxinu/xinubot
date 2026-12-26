@@ -8,7 +8,7 @@ import { HOST_MS, type HelperLink, connectHelper, helperModule } from '../../src
 import { type DaemonModule, type Host, type Running, start } from '../../src/host.ts';
 import { FakeHelper, type FakeHelperOptions, type PermissionMap } from '../support/fake-helper.ts';
 import { settle } from '../support/fake-clock.ts';
-import { codeIs, fake, tempStore } from '../support/temp-store.ts';
+import { NO_LABELS, codeIs, fake, tempStore } from '../support/temp-store.ts';
 
 const DEVICE = 'dev_01JZ0000000000000000000000';
 const DAY = 24 * 60 * 60 * 1000;
@@ -260,6 +260,7 @@ void test('what the owner does at the Mac reaches the gateway and the engine', a
   let shown = 0;
   const pairing: PairingService = {
     begin: () => ({ pairingId: 'code-1', code: 'c', qr: 'q', expiresAt: 5 }),
+    reachable: () => Promise.resolve(),
     cancel: (id) => void done.push(`cancel ${id}`),
     openOffer: () => {
       const pairingId = `offer-${String(++shown)}`;
@@ -269,6 +270,7 @@ void test('what the owner does at the Mac reaches the gateway and the engine', a
       done.push(`yes ${id} ${key ?? '-'}`);
       return Promise.resolve('active');
     },
+    answer: ({ signature }) => void done.push(`answer ${signature}`),
     confirmOffer: (id, tag) => {
       done.push(`offer ${id} ${tag ?? 'declined'}`);
       return Promise.resolve(tag === null ? 'declined' : 'active');
@@ -279,7 +281,7 @@ void test('what the owner does at the Mac reaches the gateway and the engine', a
     wire: (h) => {
       h.provide('pairing', pairing);
       h.provide('engine', {
-        ...{ notify: no, steer: no, cancel: no, stopsRun: no },
+        ...{ notify: no, steer: no, cancel: no, underWay: no, stopsRun: no, stopRunsOf: no },
         pause: (by, back) => Promise.resolve(void done.push(`pause ${by} ${back ?? '-'}`)),
         resume: (by) => Promise.resolve(void done.push(`resume ${by}`)),
       });
@@ -294,6 +296,7 @@ void test('what the owner does at the Mac reaches the gateway and the engine', a
   });
   for (let i = 0; i < 3; i++) await helper.call('daemon.pairing_offer', { offer: OFFER });
   await helper.call('daemon.pairing_cancel', { pairingId: 'offer-1' });
+  await helper.call('daemon.pairing_answer', { answer: { body: '{}', signature: 'app' } });
   await helper.call('daemon.pairing_confirm', { pairingId: 'offer-2', hostTag: 'tag' });
   await helper.call('daemon.pairing_confirm', { pairingId: 'offer-3' });
   await helper.call('daemon.pairing_cancel', { pairingId: 'code-1' });
@@ -301,7 +304,7 @@ void test('what the owner does at the Mac reaches the gateway and the engine', a
   await helper.call('daemon.pause', { expectedBackAt: 1000 });
   await helper.call('daemon.resume', {});
   assert.deepEqual(done, [
-    ...['yes code-1 k', 'cancel offer-1', 'offer offer-2 tag', 'offer offer-3 declined'],
+    ...['yes code-1 k', 'cancel offer-1', 'answer app', 'offer offer-2 tag', 'offer offer-3 declined'],
     ...['cancel code-1', 'pause host -', 'pause host 1000', 'resume host'],
   ]);
   await assert.rejects(helper.call('daemon.device_list', {}), codeIs('unsupported'));
@@ -311,7 +314,7 @@ void test('what the owner does at the Mac reaches the gateway and the engine', a
 void test('the status says what is served, whether it is paused, and what waits', async (t) => {
   const d = await daemon(t);
   assert.deepEqual(await d.helper.call('daemon.status', {}), {
-    ...{ serving: false, port: 0, paused: false, epoch: 1, counts: {} },
+    ...{ serving: false, port: 0, paused: false, epoch: 1, counts: {}, atWork: 0 },
     components: [
       { component: 'module.helper', state: 'ok' },
       { component: 'module.probe', state: 'ok' },
@@ -324,6 +327,58 @@ void test('the status says what is served, whether it is paused, and what waits'
   assert.deepEqual(await d.helper.call('daemon.shutdown', {}), { ok: true });
   await d.clock.advance(1);
   assert.equal(d.shutdowns(), 1);
+});
+
+void test('status.backup: Xinu Host hears how the backups, the ledger and a restore are, and no row twice', async (t) => {
+  const backups: DaemonModule = {
+    ...{ name: 'backup', core: true, requires: [] },
+    wire: (h) =>
+      h.extend('healthParts', (parts) =>
+        parts.also(() => [
+          { component: 'backup', state: 'destination_full' },
+          { component: 'ledger', state: 'corrupt' },
+          { component: 'restore_test', state: 'never' },
+          { component: 'restore', state: 'begun' },
+        ]),
+      ),
+  };
+  const d = await daemon(t, { modules: [backups] });
+  const { components = [] } = await d.helper.call('daemon.status', {});
+  assert.deepEqual(
+    components.filter((c) => !c.component.startsWith('module.')).map((c) => `${c.component} ${c.state}`),
+    ['backup destination_full', 'ledger corrupt', 'restore_test never', 'restore begun'],
+  );
+});
+
+void test('status.waiting: Xinu Host counts what waits for the owner, as every other client does', async (t) => {
+  const d = await daemon(t);
+  const threadId = d.thread();
+  const about = { threadId, createdBy: 'engine', labels: NO_LABELS } as const;
+  const waits = async (): Promise<number> =>
+    Object.values((await d.helper.call('daemon.status', {})).counts).reduce<number>(
+      (all, n) => all + Number(n),
+      0,
+    );
+  d.store.tx((tx) =>
+    tx.putCard({
+      ...about,
+      ...{ kind: 'notice', body: { code: 'files_changed', text: 'A file was changed.', actions: ['undo'] } },
+    }),
+  );
+  assert.equal(await waits(), 0, 'what can be taken back asks for nothing');
+  d.store.tx((tx) =>
+    tx.putCard({ ...about, kind: 'question', body: { prompt: 'Which one?', allowFreeText: true } }),
+  );
+  assert.equal(await waits(), 1);
+  d.store.tx((tx) =>
+    tx
+      .prepare(
+        `INSERT INTO proposals (id, kind, target, diff, origin, source, tainted, wanted_count, state, created_at)
+         VALUES (?, 'home_edit', 'a file', 'd', 'agent', '{}', 0, 1, 'open', 0)`,
+      )
+      .run([d.newId('prp')]),
+  );
+  assert.equal(await waits(), 2, 'no chat shows this one');
 });
 
 void test('GET /health gets what only Xinu Host knows', async (t) => {
@@ -342,6 +397,63 @@ void test('GET /health gets what only Xinu Host knows', async (t) => {
     { component: 'dates.broken', state: 'not_known' },
   ]);
   assert.deepEqual(parts.dates(), []);
+});
+
+void test('how the volume of the data is reaches the phone as Xinu Host says it', async (t) => {
+  const d = await daemon(t);
+  const rows = () => d.host.port('healthParts').components();
+  await settle();
+  assert.ok(!rows().some((c) => c.component === 'volume'));
+  for (const state of ['open', 'locked', 'missing', 'wrong'] as const) {
+    d.helper.volume = state;
+    await d.clock.advance(HOST_MS);
+    for (let i = 0; i < 5; i++) await settle();
+    assert.deepEqual(
+      rows().filter((c) => c.component === 'volume'),
+      [{ component: 'volume', state }],
+    );
+  }
+});
+
+void test('health.reported: what any part reports has a row from the first moment, and only its owner says how it is', async (t) => {
+  const say = (h: Host, component: string, state: string): void => {
+    h.store.tx((tx) => tx.append({ type: 'health.changed', payload: { component, state } }));
+  };
+  const early: DaemonModule = {
+    ...{ name: 'early', core: true, requires: [] },
+    wire(h) {
+      h.extend('healthParts', (parts) => {
+        parts.also(() => [{ component: 'live', state: 'critical' }], ['live']);
+        parts.also(() => [], ['many']);
+        parts.also(() => [{ component: 'both', title: 'Both', state: 'degraded' }]);
+      });
+    },
+    reconcile(h) {
+      say(h, 'at-start', 'broken');
+      return Promise.resolve();
+    },
+  };
+  const d = await daemon(t, { modules: [early] });
+  const rows = (): string[] =>
+    d.host
+      .port('healthParts')
+      .components()
+      .filter((c) => c.component !== 'host')
+      .map((c) => `${c.title ?? c.component} ${c.state}`);
+  assert.deepEqual(rows(), ['live critical', 'Both degraded', 'at-start broken']);
+  for (const [name, state] of [
+    ['live', 'degraded'],
+    ['many/one', 'degraded'],
+    ['manyfold', 'degraded'],
+    ['both', 'failed'],
+    // The worse of two that speak of one thing.
+    ['at-start', 'critical'],
+    ['at-start', 'ok'],
+  ] as const)
+    say(d.host, name, state);
+  assert.deepEqual(rows(), ['live critical', 'Both degraded', 'at-start broken', 'manyfold degraded']);
+  say(d.host, 'manyfold', 'ok');
+  assert.deepEqual(rows(), ['live critical', 'Both degraded', 'at-start broken']);
 });
 
 void test('another device sees a change of the Mac within minutes, and an unanswered look as unknown', async (t) => {
@@ -363,6 +475,48 @@ void test('another device sees a change of the Mac within minutes, and an unansw
   await pass();
   await pass();
   assert.deepEqual(parts.components()[0], { component: 'host', state: 'unknown' });
+});
+
+void test('alarm.devices: Xinu Host knows which phones to wake: at the start, and after each change', async (t) => {
+  const d = await daemon(t);
+  assert.deepEqual(d.helper.alarms, []);
+  const enrol = (state: string): void =>
+    d.store.tx((tx) => {
+      tx.prepare(
+        `INSERT INTO devices (id, name, kind, host_installed, state, sign_pub, sign_key_id, namespaces, capabilities, last_seen_at, created_at)
+         VALUES (?, 'p', 'phone', 0, 'enrolled', 'p', 'k', '[]', '[]', 1, 1)
+         ON CONFLICT (id) DO UPDATE SET state = ?`,
+      ).run([DEVICE, state]);
+      const add = tx.prepare(
+        `INSERT OR IGNORE INTO push_tokens (device_id, kind, token, environment, topic, push_key, created_at)
+         VALUES (?, ?, ?, 'production', 'app', 'k', 1)`,
+      );
+      add.run([DEVICE, 'alert', 'aa']);
+      // Of a picture on the lock screen: no way to say something new.
+      add.run([DEVICE, 'live_activity', 'bb']);
+    });
+  const pass = async (): Promise<void> => {
+    await d.clock.advance(HOST_MS);
+    for (let i = 0; i < 5; i++) await settle();
+  };
+  enrol('enrolled');
+  await pass();
+  assert.deepEqual(d.helper.alarms, [{ token: 'aa', environment: 'production', topic: 'app' }]);
+  const told = d.helper.calls.filter((c) => c.method === 'system.alarm_devices').length;
+  await pass();
+  assert.equal(d.helper.calls.filter((c) => c.method === 'system.alarm_devices').length, told);
+  // Another device let it in, and the owner has not said yet that it is theirs.
+  const letInBy = (by: string | null): void =>
+    d.store.tx((tx) => void tx.prepare('UPDATE devices SET let_in_by = ? WHERE id = ?').run([by, DEVICE]));
+  letInBy(DEVICE);
+  await pass();
+  assert.deepEqual(d.helper.alarms, []);
+  letInBy(null);
+  await pass();
+  assert.equal(d.helper.alarms.length, 1);
+  enrol('revoked');
+  await pass();
+  assert.deepEqual(d.helper.alarms, []);
 });
 
 void test('the dates of all sources stand in their order', async (t) => {
@@ -387,6 +541,8 @@ void test('dates: one notice 14 days ahead for each date, again when it moves, a
     wire: (h) =>
       h.extend('dates', (dates) => {
         dates.register('works', () => rows);
+        const own = { kind: 'connection', name: 'Has a card of its own', at: 1, action: 'Sign in.' };
+        dates.register('quiet', () => [own], { announce: false });
         dates.register('broken', () => {
           throw new Error('no');
         });
@@ -418,6 +574,6 @@ void test('dates: one notice 14 days ahead for each date, again when it moves, a
   await pass(3);
   assert.equal(texts().length, 2);
   const read = d.host.port('dates').read();
-  assert.deepEqual([read.rows.length, read.notKnown], [1, ['broken']]);
+  assert.deepEqual([read.rows.map((r) => r.kind), read.notKnown], [['connection', 'build'], ['broken']]);
   assert.throws(() => d.host.port('dates').register('late', () => []), codeIs('conflict'));
 });

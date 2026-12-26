@@ -3,6 +3,8 @@ import { type TestContext, test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
 import type { ModelRef } from '../../src/models/types.ts';
 import { promptPart } from '../../src/prompt/parts.ts';
+import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
+import { noteReader } from '../../src/runtime/pictures.ts';
 import { until } from '../support/engine-start.ts';
 import { BACKGROUND, type LoopTest, MAIN, calls, loopLab, says, textOf } from '../support/loop-lab.ts';
 import type { ScriptEvent, ScriptModel, Seen, Turn } from '../support/scripted-provider/script.ts';
@@ -34,10 +36,9 @@ async function lab(t: TestContext, o: { models?: ScriptModel[]; notes?: boolean 
     wire_: 'anthropic',
     models: [...models, { ...BACKGROUND, provider: 'notes' }],
     tools: [camera],
-    extend(h) {
+    ...(o.notes === true && { pictures: { attachmentNote: (blob) => notes.get(blob) ?? '' } }),
+    extend() {
       promptPart('bot', () => Promise.resolve({ model }), ['model']);
-      if (o.notes === true)
-        h.provide('pictures', { attachmentNote: (blob: string) => notes.get(blob) ?? '' });
     },
   });
   x.policy.allow('camera.read', 'camera.look');
@@ -187,7 +188,7 @@ for (const [name, breaks] of [
 ] as [string, Turn][])
   test(`pictures.once: a switch ${name} to a model without vision goes on from the line`, async (t) => {
     const { x, thread, blob, file, send } = await lab(t, { models: [SEES, BLIND] });
-    x.script.add(breaks, says('I cannot see it, but I have the file', [think]));
+    x.script.add(breaks, says('It is a file with the name board.png', [think]));
     await send(thread, 'what is this?', file);
     assert.deepEqual(
       x.script.seen.map((s) => s.provider),
@@ -280,4 +281,18 @@ test('pictures.once: a crash before the answer shows it again, and only then', a
   x.script.check();
   assert.equal(x.run(run).state, 'succeeded', x.f.lines.slice(-8).join(''));
   assert.deepEqual(shows(x), [1, 1, 0]);
+});
+
+test('pictures.of_a_talk: a word taken out of this conversation does not come back with the note of a picture', () => {
+  const redactor = new PatternRedactor();
+  // An ordinary word: nothing but the conversation says that it is the value.
+  const swaps = [{ words: 'summer', standIn: '[vault: Know]', item: 'itm_1' }];
+  redactor.withhold({ threads: ['thr_a'], swaps });
+  const noteOf = noteReader({
+    log: () => assert.fail('nothing goes wrong'),
+    redactor: () => redactor,
+    pictures: () => ({ attachmentNote: () => '[Picture board.png: "a house for the summer"]' }),
+  });
+  assert.equal(noteOf('b', 'thr_a'), '[Picture board.png: "a house for the [vault: Know]"]');
+  assert.equal(noteOf('b', 'thr_b'), '[Picture board.png: "a house for the summer"]');
 });

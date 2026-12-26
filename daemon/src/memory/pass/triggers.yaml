@@ -1,0 +1,261 @@
+# Phrases of the owner that say how a clause may be meant. They are hints: none of them alone deletes a thing, shares it
+# or lets it reach further; the reading of the turn has to say the same. Nothing has to be said for a thing to be kept.
+# `*` stands for one to six words. `after_bot`: only at the start of a message that answers the bot. `newer`: words of a
+# correction that are also common words, so they count only for a row that says the same kind of thing. `instead`: one thing
+# is said to take the place of another. `adds`: words by which a thing stands beside another and takes the place of none.
+# `part`: it is said of a part of something. `paid`: a debt or a task is settled. `off`: it does not take place. `stopped`:
+# somebody does it no more. `gone`: the thing in the place of the `*` is there no more. `share`: of money: a part of the sum,
+# or money that moves. `$` ends a phrase that counts only at the end of its part of a sentence.
+fact:
+  [
+    remember that,
+    remember this,
+    please remember,
+    'remember:',
+    don't forget,
+    do not forget,
+    don't ever forget,
+    never forget,
+    don't let me forget,
+    keep in mind,
+    note that,
+    for future reference,
+  ]
+correction:
+  [
+    changed to,
+    'changed it to',
+    'changed * to',
+    is no longer,
+    "it's * now",
+    'is * now',
+    not * but,
+    no longer true,
+    switched to,
+    'switched * to',
+    raised to,
+    lowered to,
+    increased to,
+    reduced to,
+    went up to,
+    went down to,
+  ]
+instead:
+  - instead of
+  - rather than
+  - in place of
+  - replaced
+  - replaces
+  - 'changed * to'
+  - changed to
+  - 'switched * to'
+  - 'swapped * for'
+  - statt
+  - anstatt
+  - anstelle
+  - ersetzt
+  - 'umgestellt'
+  - en vez de
+  - en lugar de
+  - au lieu de
+  - à la place de
+  - remplace
+  - invece di
+  - al posto di
+  - in plaats van
+  - em vez de
+  - zamiast
+  - вместо
+  - 代替
+newer:
+  - instead
+  - now
+  - nowadays
+  - these days
+  - from today
+  - after all
+  - new dose
+  - stattdessen
+  - jetzt
+  - inzwischen
+  - ahora
+  - maintenant
+  - désormais
+  - invece
+  - adesso
+  - agora
+  - teraz
+  - теперь
+  - 现在
+  - 今は
+adds:
+  - not only
+  - not just
+  - nicht nur
+  - no solo
+  - pas seulement
+  - non solo
+  - also
+  - too$
+  - as well
+  - another
+  - additionally
+  - in addition
+  - on top
+  - besides
+  - plus
+  - a second
+  - an extra
+  - auch
+  - ebenfalls
+  - außerdem
+  - zusätzlich
+  - noch ein
+  - noch eine
+  - noch einen
+  - también
+  - además
+  - otro
+  - otra
+  - aussi
+  - également
+  - en plus
+  - un autre
+  - une autre
+  - anche
+  - inoltre
+  - un altro
+  - un'altra
+  - também
+  - além disso
+  - outro
+  - outra
+  - ook
+  - daarnaast
+  - nog een
+  - też
+  - także
+  - również
+  - också
+  - også
+  - även
+  - ayrıca
+  - также
+  - тоже
+  - ещё
+  - 也
+  - 还
+  - 另外
+  - また
+  - 또한
+part:
+  - more
+  - extra
+  - additional
+  - half
+  - part of
+  - some of
+  - partly
+  - mehr
+  - weitere
+  - noch mal
+  - Hälfte
+  - einen Teil
+  - teilweise
+  - más
+  - la mitad
+  - parte de
+  - de plus
+  - la moitié
+  - une partie
+  - di più
+  - la metà
+  - una parte
+paid:
+  [paid back, paid * back, pays * back, gave back, gave * back, given back, given * back, sent * back, got * back,
+    received * back, repaid, refunded, paid off, paid * off, paid in full, is paid, are paid, was paid, all paid, is settled,
+    are settled, was settled, settled$, is done, are done, "that's done", all done, even$, even now, even again, even with,
+    square$, quits$, owe nothing, owe * nothing, owes me nothing, "don't owe * any more", "don't owe * anymore",
+    "don't owe", no longer owe, no longer owes, returned the money, returned * money, zurückgezahlt, zurückbezahlt,
+    zurückgegeben, zurückbekommen, beglichen, abbezahlt, bezahlt, erledigt, quitt, schulde * nichts, schulde * nichts mehr, schulde nichts,
+    schulde nichts mehr,
+    schuldet mir nichts, geld wieder, geld * wieder, geld zurück, geld * zurück, en paz, devuelto, devolví, pagado, pagada,
+    saldado, saldada, quittes, remboursé, remboursée, réglé, réglée, siamo pari, rimborsato, pagato, pagata, saldato]
+off:
+  [cancelled, canceled, called off, called * off, is off$, "'s off$", are off$, was off$, is over$, was over$, "'s over$",
+    abgesagt, storniert, fällt aus, cancelado, cancelada, annulé, annulée, annullato, annullata, geannuleerd, afgezegd]
+stopped:
+  [stopped, quit, left, gave up, given up, no longer, not * any more, not * anymore, "*n't * any more", "*n't * anymore",
+    "won't * after all", not * after all, "'s out$", is out$, are out$, is out of the, stepped down, resigned, dropped out,
+    pulled out, backed out, moved out, no longer true, not true, nicht mehr, kein * mehr, keine * mehr, keinen * mehr,
+    aufgehört, hört auf, aufgegeben, verlassen, gekündigt, abgesetzt, ausgestiegen, ausgetreten, zurückgetreten, ist raus$,
+    doch nicht, ya no, dejó, dejé, dejado, dejamos, renunció, abandonó, ne * plus, "n'* plus", arrêté, quitté, démissionné,
+    non * più, ha smesso, ho smesso, ha lasciato, ho lasciato, si è dimessa, si è dimesso, já não, deixou, deixei, parou de,
+    desistiu, niet meer, geen * meer, gestopt, opgegeven, verlaten]
+gone:
+  [sold *, gave away *, got rid of *, scrapped *, "* is sold", "* was sold", "* has been sold", "the * is gone",
+    haben * verkauft, habe * verkauft, "* ist verkauft", "* wurde verkauft", das * ist weg, vendimos *, vendí *,
+    hemos vendido *, he vendido *, avons vendu *, ai vendu *, abbiamo venduto *, ho venduto *, vendemos *, vendi *,
+    hebben * verkocht, heb * verkocht, "* is verkocht"]
+share:
+  [of the, of it, into, out of, from my, raise of, a raise, bonus, instalment, installment, instalments, took, transferred,
+    moved, more, less, extra, Rate, davon, aus meinem, eingezahlt, abgehoben, überwiesen, mehr, weniger, más, menos, de plus,
+    di più]
+after_bot: [no, that's wrong, that is wrong, that's not right, actually, I meant, I said]
+standing: [from now on, going forward, always, never, stop doing, every time you, by default]
+task:
+  - whenever I ask
+  - when I ask you to
+  - when I say
+  - every time I want
+  - this is how I
+  - the way I do
+  - do it like that next time
+  - save what you just did
+  - learn this
+forget:
+  [forget that, forget about, forget what I said, remove that from your memory, delete that from your memory]
+only_you:
+  [
+    only you,
+    just between us,
+    between you and me,
+    stays between us,
+    keep this to yourself,
+    keep that to yourself,
+    that is only for you,
+    that's only for you,
+    don't tell anyone,
+    don't tell anybody,
+    tell no one,
+    tell nobody,
+    unter uns gesagt,
+    unter uns,
+    nur für dich,
+    nur unter uns,
+    behalt das für dich,
+    behalte das für dich,
+    behalt es für dich,
+    sag das keinem,
+    sag es keinem,
+    sag das niemandem,
+    sag es niemandem,
+    erzähl das keinem,
+    erzähl das niemandem,
+    entre nosotros,
+    solo para ti,
+    no se lo digas a nadie,
+    entre nous,
+    juste pour toi,
+    ne le dis à personne,
+    tra noi,
+    tra me e te,
+    solo per te,
+    non dirlo a nessuno,
+    onder ons,
+    entre nós,
+    między nami,
+    между нами,
+  ]
+everyone: [tell everyone, all of you should know, tell the others, everyone should know, "why doesn't * know"]
+both_spaces: [in both spaces, in every space]

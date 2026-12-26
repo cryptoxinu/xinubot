@@ -2,19 +2,18 @@ import type { ErrorCode } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, RedactHit, Redactor } from '../ports.ts';
-import type { BlobStore } from '../store/index.ts';
 import { type Breakers, profileKey } from './breakers.ts';
 import type { Catalogue, Denial } from './catalogue.ts';
 import { type Chain, type Target, effortFor } from './chain.ts';
-import { type Failure, classify, movesOn, retryable } from './errors.ts';
+import { type Failure, type Lost, classify, movesOn, retryable } from './errors.ts';
 import type { Health } from './health.ts';
 import { type Clean, placeMarks, redactRequest, sealState, targetOf, toWire } from './outbound.ts';
 import { IMAGE_TOKENS, PLAIN_RATIO, type PriceBook } from './prices.ts';
-import type { Profile } from './profiles.ts';
+import type { EndpointProfile, Profile } from './profiles.ts';
 import { quietLog } from './quiet-log.ts';
 import { type ShapeCheck, isPlain, shapeCheck } from './schema.ts';
 import { Changed, type Made, Passed, type Ticket, TicketDesk, Unsettled } from './ticket.ts';
-import { Transport, quotaIn } from './transport.ts';
+import { Transport, connectionCode, quotaIn } from './transport.ts';
 import type {
   Bill,
   ChainOrder,
@@ -34,6 +33,8 @@ import type { AdapterLoader, WireCall, WireEvent } from './wire.ts';
 
 /** A wait this short is worth it: the same model is asked once more. */
 const SHORT_WAIT_MS = 5_000;
+/** A timer can end a moment before the clock says so. */
+const EARLY_MS = 50;
 /** Settings or a price that change this often while one request waits for its budget are not to be built on. */
 const BUILDS = 3;
 const UNSETTLED = 'What a request cost could not be written down, so this run asks no model again.';
@@ -50,7 +51,9 @@ type Outcome =
   | { kind: 'unsettled'; hadOutput: boolean }
   /** The answer had not the shape that was asked for. */
   | { kind: 'shape'; detail: string }
-  | { kind: 'failed'; failure: Failure; hadOutput: boolean };
+  /** Its connection broke before any answer, and it is asked once more. */
+  | { kind: 'again' }
+  | { kind: 'failed'; failure: Failure; hadOutput: boolean; isPaid: boolean };
 type Finish = Extract<WireEvent, { type: 'finish' }>;
 
 /** What stays the same for every attempt of one request. */
@@ -59,7 +62,7 @@ interface Job {
   clean: Clean;
   /** Null when no shape was asked for. */
   check: ShapeCheck | null;
-  pictures: Map<string, Uint8Array>;
+  pictures: Map<string, { bytes: Uint8Array; mediaType: string }>;
   signal: AbortSignal;
 }
 
@@ -76,7 +79,8 @@ interface FallbackClientOptions {
   clock: Clock;
   log: () => Logger;
   redactor: () => Redactor;
-  blobs: () => Pick<BlobStore, 'open'>;
+  /** The one place that gives the bytes of a picture: a copy made for models, never what came (L48, rule 14). */
+  picture: (blob: string) => Promise<{ bytes: Uint8Array; mediaType: string }>;
   breakers: Breakers;
   prices: PriceBook;
   catalogue: Catalogue;
@@ -148,8 +152,10 @@ export class FallbackClient implements ModelClient {
     const failed = (
       code: ErrorCode,
       detail: string,
-      o: { ref?: ModelRef; hadOutput?: boolean; skipped?: Skipped[] } = {},
+      o: { ref?: ModelRef; hadOutput?: boolean; skipped?: Skipped[]; lost?: Lost; paid?: ModelRef[] } = {},
     ): ModelEvent => ({ type: 'error', code, retryable: retryable(code), hadOutput: false, detail, ...o });
+    /** What the failures on the way mean for whoever would ask again. */
+    const marks: { lost?: Lost; paid?: ModelRef[] } = {};
     let clean: Clean;
     try {
       clean = redactRequest(this.#o.redactor(), req);
@@ -170,11 +176,18 @@ export class FallbackClient implements ModelClient {
     const job: Job = { req, clean, check, pictures: new Map(), signal };
     const { refs, left } = this.#ordered(req);
     const passed: Skipped[] = [];
+    /** Those that were left because a limit was reached, before this request and in it. */
+    const limits = () =>
+      this.#o.chain.limited([...(req.left ?? []), ...[...left, ...passed].map((s) => s.ref)]);
+    let limited = limits();
     const codes = new Map<Skipped, ErrorCode>();
     const asked = new Set<string>();
     let attempt = 0;
-    for (const entry of refs) {
+    let hasWaited = false;
+    const turns = [...refs];
+    for (let entry = turns.shift(); entry !== undefined; entry = turns.shift()) {
       let waited = false;
+      let repeated = false;
       let misshapen = false;
       let builds = 0;
       let wanted = entry;
@@ -201,12 +214,21 @@ export class FallbackClient implements ModelClient {
           passed.push(target);
           break;
         }
+        const barred = first ? this.#o.chain.barred(limited, target) : null;
+        if (barred !== null) {
+          passed.push(barred);
+          break;
+        }
         const { ref, profile } = target;
         wanted = ref;
-        const out = yield* this.#attempt(target, job, attempt + 1);
+        const out = yield* this.#attempt(target, job, attempt + 1, { passed, mayRepeat: !repeated });
         if (out.kind === 'changed' && ++builds < BUILDS) continue;
         attempt += 1;
         if (out.kind === 'done' || out.kind === 'gone') return;
+        if (out.kind === 'again') {
+          repeated = true;
+          continue;
+        }
         if (out.kind === 'unsettled') {
           yield failed('accounting_failed', UNSETTLED, { ref, hadOutput: out.hadOutput });
           return;
@@ -229,8 +251,10 @@ export class FallbackClient implements ModelClient {
           continue;
         }
         const { failure, hadOutput } = out;
-        if (hadOutput || !movesOn(failure.code)) {
-          yield failed(failure.code, `${ref.provider}: ${failure.detail}`, { ref, hadOutput });
+        if (failure.lost !== undefined) marks.lost = failure.lost;
+        if (out.isPaid) marks.paid = [...(marks.paid ?? []), ref];
+        if (hadOutput || !(movesOn(failure.code) || failure.misplaced === true)) {
+          yield failed(failure.code, `${ref.provider}: ${failure.detail}`, { ref, hadOutput, ...marks });
           return;
         }
         const wait = (failure.until ?? Infinity) - this.#o.clock.now();
@@ -239,12 +263,25 @@ export class FallbackClient implements ModelClient {
           break;
         }
         waited = true;
+        hasWaited = true;
         this.#o.log().info('models.wait', { provider: ref.provider, profile: profile.profile, ms: wait });
         await this.#pause(wait, signal);
       }
+      limited.push(...this.#o.chain.limited(passed.slice(-1).map((s) => s.ref)));
+      if (turns.length > 0 || hasWaited) continue;
+      // Nobody has answered, and some are back in a moment: that is waited for once, and they have their turn again.
+      const back = this.#o.chain.soon(passed, SHORT_WAIT_MS);
+      if (back.skips.length === 0) continue;
+      hasWaited = true;
+      this.#o.log().info('models.wait', { entries: back.skips.length, ms: back.ms });
+      await this.#pause(back.ms + EARLY_MS, signal);
+      for (const s of back.skips) passed.splice(passed.indexOf(s), 1);
+      turns.push(...back.skips.map((s) => s.ref));
+      asked.clear();
+      limited = limits();
     }
     const { code, detail, ...rest } = this.#o.chain.exhausted([...passed, ...left], codes, req);
-    yield failed(code, detail, rest);
+    yield failed(code, detail, { ...rest, ...marks });
   }
 
   #pause(ms: number, signal: AbortSignal): Promise<void> {
@@ -262,9 +299,7 @@ export class FallbackClient implements ModelClient {
   async #call(t: Target, { req, clean, pictures }: Job, transport: Transport) {
     for (const blob of clean.messages.flatMap((m) => images(m.content))) {
       if (pictures.has(blob)) continue;
-      const chunks: Uint8Array[] = [];
-      for await (const c of this.#o.blobs().open(blob)) chunks.push(c);
-      pictures.set(blob, Buffer.concat(chunks));
+      pictures.set(blob, await this.#o.picture(blob));
     }
     const { profile, entry, key } = t;
     const to = targetOf(profile, entry.model, key);
@@ -293,7 +328,10 @@ export class FallbackClient implements ModelClient {
     maxOutputTokens: number,
   ): Made['size'] {
     const shown = clean.messages.flatMap((m) => images(m.content));
-    const pictureBytes = shown.reduce((n, b) => n + Math.ceil((pictures.get(b)?.length ?? 0) / 3) * 4, 0);
+    const pictureBytes = shown.reduce(
+      (n, b) => n + Math.ceil((pictures.get(b)?.bytes.length ?? 0) / 3) * 4,
+      0,
+    );
     const requestBytes = Math.max(0, bytes - pictureBytes);
     // The plain estimate, not the cautious one of the hold: that would send back requests that fit.
     const tokens = Math.ceil(requestBytes * PLAIN_RATIO) + shown.length * IMAGE_TOKENS;
@@ -305,7 +343,7 @@ export class FallbackClient implements ModelClient {
   }
 
   /** What was sent counts in full, unless its cost is known, or its end is free or taken to be. */
-  #bill(p: Profile, transport: Transport, finish: Finish | null, { quote, held }: Ticket): Bill {
+  #bill(p: EndpointProfile, transport: Transport, finish: Finish | null, { quote, held }: Ticket): Bill {
     const usage = finish?.usage ?? NOTHING;
     const end = {
       ...{ status: transport.failure?.status ?? null },
@@ -325,7 +363,12 @@ export class FallbackClient implements ModelClient {
   }
 
   /** One request to one model. Whatever happens, its ticket is settled once and its connection is closed. */
-  async *#attempt(t: Target, job: Job, attempt: number): AsyncGenerator<ModelEvent, Outcome> {
+  async *#attempt(
+    t: Target,
+    job: Job,
+    attempt: number,
+    { passed, mayRepeat }: { passed: readonly Skipped[]; mayRepeat: boolean },
+  ): AsyncGenerator<ModelEvent, Outcome> {
     const { clock, breakers, catalogue } = this.#o;
     const { req, check, signal } = job;
     const { ref, profile, entry } = t;
@@ -336,6 +379,7 @@ export class FallbackClient implements ModelClient {
     let finish: Finish | null = null;
     const transport: Transport = new Transport({
       ...{ clock, baseUrl: profile.baseUrl, signal },
+      ...(profile.socket === undefined ? {} : { socket: profile.socket }),
       gate: async (bytes) => {
         const size = this.#size(t, job, bytes, call?.maxOutputTokens ?? 0);
         const cacheTtl = call?.longCache === true ? 'long' : 'short';
@@ -418,12 +462,18 @@ export class FallbackClient implements ModelClient {
       });
       // What was learned is written down before the reader gets a word of it: it may never read on.
       if (failure === null) this.#recovered(profile, ref.model, before);
-      else this.#note(profile, ref, failure);
+      else if (!transport.broken) this.#note(profile, ref, failure);
       if (!(await settle())) return { kind: 'unsettled', hadOutput };
-      if (signal.aborted) return { kind: 'gone' };
       const bill = (ticket as Ticket | null)?.bill ?? null;
+      // A connection that broke once says nothing yet about the provider. What cost nothing is asked once more at once;
+      // where the provider may have had the request and may bill it, only when the caller wants that.
+      const isFree = (bill?.costMicro ?? 0) === 0;
+      const repeats = transport.broken && (req.repeatsBroken?.() ?? (mayRepeat && isFree));
+      if (failure !== null && transport.broken && !repeats) this.#note(profile, ref, failure);
+      if (signal.aborted) return { kind: 'gone' };
       if (bill !== null) yield { type: 'usage', ref, ...bill };
-      if (failure !== null) return { kind: 'failed', failure, hadOutput };
+      if (failure !== null && repeats) return { kind: 'again' };
+      if (failure !== null) return { kind: 'failed', failure, hadOutput, isPaid: !isFree };
       const reason = finish?.reason;
       if (check !== null && reason !== 'tool_calls') {
         const text = unfenced(answer);
@@ -433,7 +483,10 @@ export class FallbackClient implements ModelClient {
         held.push({ type: 'text', index: 0, text, done: true });
       }
       yield* held;
-      yield { type: 'stop', ref, reason: reason as 'end' | 'tool_calls' | 'length' | 'refused' };
+      yield {
+        ...{ type: 'stop', ref, reason: reason as 'end' | 'tool_calls' | 'length' | 'refused' },
+        ...(passed.length === 0 ? {} : { skipped: this.#o.chain.explained(passed) }),
+      };
       return { kind: 'done' };
     } finally {
       watching.abort();
@@ -460,11 +513,12 @@ export class FallbackClient implements ModelClient {
     before: { heard: ReturnType<Breakers['heard']>; denial: Denial | null },
   ) {
     const { breakers, catalogue, health } = this.#o;
-    if (breakers.clear(p, before.heard)) health.set(profileKey(p), 'ok', '');
+    if (breakers.clear(p, before.heard) || (p.kind === 'endpoint' && p.socket !== undefined))
+      health.set(profileKey(p), 'ok', '');
     catalogue.confirm(p, model, before.denial);
   }
 
-  #failureOf(transport: Transport, e: unknown, p: Profile): Failure {
+  #failureOf(transport: Transport, e: unknown, p: EndpointProfile): Failure {
     if (transport.refused !== null) {
       const { refused } = transport;
       if (!(refused instanceof XinuError)) this.#o.log().error('models.gate', refused);
@@ -472,20 +526,28 @@ export class FallbackClient implements ModelClient {
       const detail = refused instanceof XinuError ? refused.message : 'the cost could not be reserved';
       return { code, cools: null, detail };
     }
-    if (transport.timedOut) return { code: 'timeout', cools: null, detail: 'it stopped answering' };
+    if (transport.timedOut)
+      return { code: 'timeout', cools: null, lost: 'silent', detail: 'it stopped answering' };
     if (transport.failure !== null) return classify(transport.failure, this.#o.clock.now());
-    if (transport.unreachable)
+    if (transport.misplaced !== null) {
+      const { code, message } = transport.misplaced;
+      return { code, cools: null, detail: message, misplaced: true };
+    }
+    if (transport.unreachable) {
+      this.#o.log().info('models.unreached', { provider: p.provider, code: connectionCode(e) });
       return {
         code: 'provider_capacity',
         cools: 'vendor',
-        detail: `${new URL(p.baseUrl).host} cannot be reached`,
+        unreached: true,
+        detail: `${p.socket ?? new URL(p.baseUrl).host} cannot be reached`,
       };
-    // The message of a library can quote the request, so only the kind is logged.
-    this.#o
-      .log()
-      .info('models.stream_error', { provider: p.provider, kind: e instanceof Error ? e.name : 'unknown' });
-    const detail = transport.sent ? 'the stream broke' : 'the request could not be written for it';
-    return { code: 'provider_error', cools: null, detail };
+    }
+    // The message of a library can quote the request, so only the kind and the code are logged.
+    const kind = e instanceof Error ? e.name : 'unknown';
+    this.#o.log().info('models.stream_error', { provider: p.provider, kind, code: connectionCode(e) });
+    return transport.sent
+      ? { code: 'provider_error', cools: null, lost: 'broke', detail: 'the stream broke' }
+      : { code: 'provider_error', cools: null, detail: 'the request could not be written for it' };
   }
 
   /** What a failure means for the next requests, from this chain and from others. */
@@ -496,9 +558,10 @@ export class FallbackClient implements ModelClient {
       breakers.trip(p, 'quota', 'quota', f.until);
       health.set(profileKey(p), 'quota', `The credit or quota of this profile is used up (${f.detail}).`);
     } else if (f.cools !== null) {
-      breakers.trip(p, f.cools === 'vendor' ? 'vendor' : 'limit', f.code, f.until);
+      breakers.trip(p, f.cools === 'vendor' ? 'vendor' : 'limit', f.code, f.until, f.unreached);
     }
     if (f.modelMissing === true) catalogue.deny(p, ref.model);
+    if (f.misplaced === true) health.set(profileKey(p), 'misconfigured', `${f.detail}.`);
     if (f.nothingThere === true)
       health.set(profileKey(p), 'misconfigured', `There is nothing at its address (${f.detail}).`);
   }
@@ -511,7 +574,8 @@ const livesLong = (wire: Wire, m: ReturnType<typeof placeMarks>): boolean =>
 /** An end that is no answer: the stream broke, or reasoning is seen to have used up the room. */
 function brokenBy(f: Finish | null, o: { shaped: boolean; hadOutput: boolean }): Failure | null {
   const broken = (detail: string): Failure => ({ code: 'provider_error', cools: null, detail });
-  if (f === null || f.reason === 'broken') return broken('the stream ended before the answer did');
+  if (f === null || f.reason === 'broken')
+    return { ...broken('the stream ended before the answer did'), lost: 'broke' };
   if (f.reason === 'bad_shape' && !o.shaped) return broken('it could not keep to the shape of a tool');
   if (f.reason === 'length' && !o.hadOutput && f.reasoned === true)
     return broken('reasoning used up the output limit, so there is no answer');

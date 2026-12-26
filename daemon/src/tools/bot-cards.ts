@@ -1,9 +1,10 @@
-import type { CardKind, Json, Labels } from '@xinu/proto';
+import type { CardKind, Json, Labels, TableCard } from '@xinu/proto';
 import * as validators from '@xinu/proto/validators';
 import { XinuError } from '../errors.ts';
 import { Registry } from '../registry.ts';
-import type { CardContent, NewCard, Tx } from '../store/index.ts';
-import type { BotCards } from './types.ts';
+import { type CardContent, type NewCard, type Tx, isMaker } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
+import type { BotCards, CardBody, MadeBody } from './types.ts';
 
 type Check = (body: unknown) => boolean;
 
@@ -17,9 +18,12 @@ const CHECKS: Partial<Record<CardKind, Check | null>> = {
   trip: validators.validateTripCard,
   digest: validators.validateDigestCard,
   ...{ draft: null, approval: null, challenge: null, sign_in: null },
-  ...{ proposal: null, grant_renewal: null, notice: null },
+  ...{ proposal: null, grant_renewal: null, notice: null, mandate: null, reminder: null },
 };
 const later = new Registry<CardKind, Check>('card of a bot');
+
+const inWords = ({ fallback }: MadeBody): { fallback?: string } =>
+  fallback === undefined ? {} : { fallback };
 
 /** In `wire`. A new kind that tools may make, with the check of its body. */
 export function registerBotCard(kind: CardKind, check: Check): void {
@@ -27,42 +31,64 @@ export function registerBotCard(kind: CardKind, check: Check): void {
   later.add(kind, check);
 }
 
-/** The cards of one tool call: made by the bot, in its own thread and with the labels of its context (rule 25). */
+/**
+ * The cards of one tool call: made by the bot, in its own thread and with the labels of its context (rules 25 and 27). A
+ * kind of the engine that a module has registered is the engine's here as well: a tool of ours has written all of its body.
+ */
 export function botCards(o: {
   runId: string;
   threadId: string;
   labels: () => Labels;
   commit: (fn: (t: Tx) => void) => void;
   made?: (id: string) => void;
+  /** Puts links in the place of the marks of sources. */
+  cite?: (text: string) => string;
 }): BotCards {
   const checked = (kind: CardKind, body: Json): CardContent => {
     const check = Object.hasOwn(CHECKS, kind) ? CHECKS[kind] : later.get(kind);
     if (!check) throw new XinuError('invalid_argument', 'a tool makes no card of this kind');
     if (!check(body)) throw new XinuError('invalid_argument', `this is not the body of a ${kind} card`);
-    return { kind, body } as unknown as CardContent;
+    return {
+      kind,
+      body: kind === 'table' ? cited(body as unknown as TableCard) : body,
+    } as unknown as CardContent;
   };
+  const made = (t: Tx, body: CardBody, labels: Labels): MadeBody =>
+    typeof body === 'function' ? body(t, labels) : { body };
+  const cited = (t: TableCard): TableCard =>
+    o.cite === undefined ? t : { ...t, rows: t.rows.map((row) => row.map(o.cite ?? String)) };
+  const labelled = (also: Labels | undefined): Labels =>
+    also === undefined ? o.labels() : unionLabels(o.labels(), also);
   return {
-    create(kind, body) {
-      const content = checked(kind, body);
+    create(kind, body, also) {
+      // Whatever can be refused without a transaction is.
+      if (typeof body !== 'function') checked(kind, body);
       let id = '';
       o.commit((t) => {
+        const labels = labelled(also);
+        const m = made(t, body, labels);
         const card = {
-          ...{ threadId: o.threadId, runId: o.runId, createdBy: 'bot', labels: o.labels() },
-          ...content,
+          ...{ threadId: o.threadId, runId: o.runId, labels, ...inWords(m) },
+          ...checked(kind, m.body),
+          createdBy: isMaker('bot', kind) ? 'bot' : 'engine',
         } as NewCard;
         id = t.putCard(card);
+        m.then?.(id);
       });
       o.made?.(id);
       return id;
     },
-    update(id, body) {
+    update(id, body, also) {
       o.commit((t) => {
         const row = t.prepare('SELECT kind, thread_id, created_by FROM cards WHERE id = ?').get([id]);
         // The card of another thread, or of the engine, is as good as none.
         if (row === undefined || row['thread_id'] !== o.threadId || row['created_by'] !== 'bot')
           throw new XinuError('not_found', 'this thread has no such card');
-        const content = checked(row['kind'] as CardKind, body);
-        t.updateCard(id, { body: content.body, labels: o.labels() });
+        const labels = labelled(also);
+        const m = made(t, body, labels);
+        const { body: next } = checked(row['kind'] as CardKind, m.body);
+        t.updateCard(id, { body: next, labels, ...inWords(m) });
+        m.then?.(id);
       });
     },
   };

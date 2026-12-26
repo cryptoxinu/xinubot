@@ -1,34 +1,40 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { createInterface } from 'node:readline';
+import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import type { Duplex, Readable } from 'node:stream';
 import type { TestContext } from 'node:test';
 import { StoredAuditLog } from '../../../src/audit/log.ts';
+import { type KeyBundle, deriveBundle } from '../../../src/backup/recovery-key.ts';
 import { systemClock } from '../../../src/clock.ts';
 import { createLogger } from '../../../src/log.ts';
 import { NO_PRICE, PriceBook } from '../../../src/models/prices.ts';
 import { PatternRedactor } from '../../../src/redact/pattern-redactor.ts';
 import { type DataDir, dataDir, openDataDir } from '../../../src/store/datadir.ts';
-import { signed } from '../../support/engine-start.ts';
+import { owner, signed } from '../../support/engine-start.ts';
+import { copyDatabase } from '../../support/database-copy.ts';
 import { FakeClock } from '../../support/fake-clock.ts';
 import { FakeHelper } from '../../support/fake-helper.ts';
+import { HostMemory } from '../../support/host-memory.ts';
+import { PUBLIC } from '../../support/fake-network.ts';
+import { FakePush, PUSH_SECRET, PhoneBox } from '../../support/fake-push.ts';
+import { type FixtureWeb, startFixtureWeb } from '../../support/fixture-web.ts';
 import { freePort } from '../../support/program.ts';
 import { quickStore } from '../../support/quick-store.ts';
 import { ScriptedClients, type ScriptedDevice } from '../../support/scripted-client.ts';
-import { ScriptedProvider, type Turn } from '../../support/scripted-provider/script.ts';
+import { ScriptedProvider, nothingToKeep, type Turn } from '../../support/scripted-provider/script.ts';
 import { type WireServer, wireServer } from '../../support/scripted-provider/wire-server.ts';
 import { type Mark, formOf, newMark } from './marks.ts';
-import type { Place } from './places.ts';
+import { ACCOUNT, type Place } from './places.ts';
 import type { PlantName } from './plants.ts';
 import { seedRows } from './seed.ts';
 
 const ROOT = realpathSync(join(import.meta.dirname, '../../../..'));
 const MAIN = join(ROOT, 'daemon/src/main.ts');
-export const ACCOUNT = `acc_${'0'.repeat(26)}`;
 const KEY = 'provider.fake';
 /** Only for something that never comes: the answers themselves are not timed. */
 const LONGEST_MS = 60_000;
@@ -41,6 +47,28 @@ export interface StartOptions {
   plant?: PlantName;
 }
 
+/**
+ * A zone in which it is two in the afternoon. The daemon clears away what is old at half past three at night and later, up
+ * to nine in the morning, and what the seeder writes is as old as can be: a test that ran just then found it changed.
+ */
+function afternoonZone(): string {
+  const ahead = 14 - (Math.floor(systemClock.now() / 3_600_000) % 24);
+  // The names of these zones have the sign the other way round.
+  return `Etc/GMT${ahead > 0 ? '-' : '+'}${Math.abs(ahead)}`;
+}
+
+/** `/private/var/folders/<2>/<30>/T/` of an account on a Mac, and the folder that the runner of the tests makes there. */
+const LONGEST_TMP = 67;
+/** The longest name of a socket in the data folder, and all that a Mac takes. */
+const [SOCKET, MAX_PATH] = ['run/pairing.sock', 103];
+
+/** Says on every machine what would only fail on a Mac whose temporary folder is far down. */
+function roomForSockets(dataRoot: string): void {
+  const path = relative(realpathSync(tmpdir()), join(dataRoot, SOCKET));
+  if (LONGEST_TMP + Buffer.byteLength(path) > MAX_PATH)
+    throw new Error(`a daemon cannot listen here on a Mac, the names are too long: ${path}`);
+}
+
 /** Everything that one person's daemon has of its own, and what the test sees of it from outside. */
 export class Installation {
   readonly id: Mark['id'];
@@ -50,26 +78,39 @@ export class Installation {
   readonly dir: DataDir;
   /** A folder that belongs to nobody, as `/tmp` does. Only a planted fault knows of it. */
   readonly shared: string;
+  /** The disk that the owner chose for the backups. Whoever is at the Mac can read it, so only the seal protects it. */
+  readonly disk: string;
+  backupKey!: KeyBundle;
   port = 0;
   /** Where the program lies. An update puts another one in its place. */
   main = MAIN;
   model!: { script: ScriptedProvider; server: WireServer; clock: FakeClock };
+  /** All of the internet that this daemon can reach. It writes down what it is asked. */
+  web!: FixtureWeb;
+  /** Its push service, and what its phone opens a push with. */
+  apple!: FakePush;
+  readonly box = new PhoneBox();
   phone!: ScriptedDevice;
   helper!: FakeHelper;
   process: ChildProcess | null = null;
   ended: Promise<number | null> = Promise.resolve(null);
   /** All starts together. */
   readonly lines: string[] = [];
+  /** Where the lines of the start begin that is at work now. */
+  #since = 0;
   /** Every path beyond its own folders that the daemon touched. */
   readonly outside: { permission: string; resource: string }[] = [];
   readonly #t: TestContext;
   readonly #waiting = new Set<() => void>();
+  /** The same for each start, as a Mac stays where it is. */
+  readonly #zone = afternoonZone();
   /** The helper keeps its secrets when the daemon goes, and so do its calls stay readable here. */
   #secrets: Record<string, string> = {};
+  readonly #memory = new HostMemory();
   /** Where its own mark was found after it had been planted. */
   readonly seeded: Place[] = [];
   /** The things of this owner that the other one asks for by name. */
-  ids = { threadId: '', sha: '', runId: '', cardId: '', deviceId: '' };
+  ids = { threadId: '', sha: '', runId: '', cardId: '', deviceId: '', taskId: '' };
   readonly helperCalls: FakeHelper['calls'][] = [];
 
   constructor(t: TestContext, parent: string, id: Mark['id']) {
@@ -78,7 +119,10 @@ export class Installation {
     this.mark = newMark(id);
     this.folder = join(parent, id);
     this.shared = join(parent, 'shared');
+    this.disk = join(parent, `disk-${id}`);
+    mkdirSync(this.disk);
     this.dir = dataDir(join(this.folder, 'data'));
+    roomForSockets(this.dir.root);
     for (const name of ['', 'home', 'tmp', 'cache']) mkdirSync(join(this.folder, name), { mode: 0o755 });
   }
 
@@ -87,11 +131,19 @@ export class Installation {
     this.port = await freePort();
     const main = { model: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 };
     const models = [{ provider: 'fake', ...main, capabilities: ['cache' as const] }];
-    const script = new ScriptedProvider({ models, turns: [] }, systemClock);
+    const script = new ScriptedProvider({ models, turns: [], answer: nothingToKeep }, systemClock);
     const clock = new FakeClock();
     const server = await wireServer(this.#t, { script, clock, provider: { anthropic: 'fake' } });
     this.model = { script, server, clock };
-    this.#secrets = { [KEY]: `the-key-of-${this.id}` };
+    this.web = await startFixtureWeb(this.#t);
+    this.apple = await new FakePush().open(this.#t);
+    writeFileSync(this.#authority, this.web.ca);
+    this.backupKey = await deriveBundle(randomBytes(32));
+    this.#secrets = {
+      [KEY]: `the-key-of-${this.id}`,
+      'backup.key': JSON.stringify(this.backupKey),
+      'push.apns': PUSH_SECRET,
+    };
 
     openDataDir(this.dir.root);
     const redactor = new PatternRedactor();
@@ -136,7 +188,13 @@ export class Installation {
     } finally {
       store.close();
     }
+    this.#memory.trust(owner);
     seedRows(this);
+  }
+
+  /** Who signed the certificate of its site. */
+  get #authority(): string {
+    return join(this.folder, 'authority.pem');
   }
 
   /** Starts the daemon as Xinu Host does, with folders of its own, and waits until it works or has ended. */
@@ -153,17 +211,41 @@ export class Installation {
     return this;
   }
 
+  /**
+   * Until the shell of this start has tried its sandbox and has cleared away what it tried with. The daemon does that by
+   * itself, some ten seconds after its start: whoever looks at what it touched would see all of it, a part or nothing,
+   * as fast as this Mac is.
+   */
+  async selfChecked(): Promise<void> {
+    if (process.platform !== 'darwin' || !this.running) return;
+    await this.says('"module":"core-shell"', this.#since);
+    const tried = join(this.dir.root, 'workspaces', '.canary', 'jobs', 'one');
+    for (const end = performance.now() + LONGEST_MS; existsSync(tried);) {
+      if (performance.now() > end) throw new Error(`the self-check of ${this.id} left its folder`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+
   /** The same without waiting, for a start that is to fail. */
-  async launch(o: StartOptions & { data?: string; port?: number } = {}): Promise<void> {
+  async launch(o: StartOptions & { data?: string; port?: number; disk?: string } = {}): Promise<void> {
+    this.#since = this.lines.length;
     const own = [this.folder, ...(this.main === MAIN ? [] : [join(this.main, '..')])];
     const plant = new URL('./plant.ts', import.meta.url);
     if (o.plant !== undefined)
       plant.search = new URLSearchParams({ name: o.plant, shared: this.shared }).toString();
+    const way = new URL('./way.ts', import.meta.url);
+    const site = String(this.web.net.places.get(PUBLIC.a));
+    way.search = new URLSearchParams({
+      ...{ port: site, address: PUBLIC.a },
+      apple: String(this.apple.port),
+    }).toString();
     const args = [
       ...['--permission-audit', '--allow-child-process', '--allow-net', '--allow-worker', '--no-warnings'],
       ...[ROOT, ...own].map((path) => `--allow-fs-read=${path}`),
       `--allow-fs-write=${this.folder}`,
       ...['--import', new URL('./watch.ts', import.meta.url).href],
+      ...['--import', way.href],
+      ...['--import', new URL('../../support/vendor-here.ts', import.meta.url).href],
       ...(o.plant === undefined ? [] : ['--import', plant.href]),
       ...(o.flags ?? []),
       ...[this.main, '--data', o.data ?? this.dir.root, '--port', String(o.port ?? this.port)],
@@ -174,11 +256,15 @@ export class Installation {
       env: {
         ...{ HOME: join(this.folder, 'home'), TMPDIR: join(this.folder, 'tmp') },
         ...{ XDG_CACHE_HOME: join(this.folder, 'cache'), PATH: '/usr/bin:/bin' },
+        TZ: this.#zone,
+        NODE_EXTRA_CA_CERTS: this.#authority,
       },
     });
     const helper = new FakeHelper({
       ...{ fixtures: {}, stream: p.stdio[3] as Duplex },
+      backup: { root: o.disk ?? this.disk, data: this.dir.root },
       secrets: { ...this.#secrets, ...Object.fromEntries(this.helper?.secrets ?? []) },
+      memory: this.#memory,
     });
     this.helperCalls.push(helper.calls);
     createInterface(p.stdout as Readable).on('line', (l) => {
@@ -213,6 +299,23 @@ export class Installation {
     });
   }
 
+  /**
+   * Waits until every module has begun or is off. They begin spread over the first minute, so without this a sweep sees
+   * what one touches as it begins, or does not, as it happens.
+   */
+  async allBegun(): Promise<void> {
+    const end = performance.now() + 2 * LONGEST_MS;
+    for (;;) {
+      const { components } = (await this.phone.call('GET', '/health')) as {
+        components: { component: string; state: string }[];
+      };
+      const waits = components.filter((c) => c.state === 'starting').map((c) => c.component);
+      if (waits.length === 0) return;
+      if (performance.now() > end) throw new Error(`${this.id} never began ${waits.join(', ')}`);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+
   get running(): boolean {
     return this.process !== null && this.process.exitCode === null && this.process.signalCode === null;
   }
@@ -233,14 +336,16 @@ export class Installation {
   async pair(): Promise<void> {
     this.phone = this.clients().device('phone');
     await this.phone.pair((await this.helper.call('daemon.pairing_begin', {})).qr);
+    const address = { kind: 'alert', environment: 'production', topic: 'bot.xinu.test' };
+    const { pushKey } = this.box;
+    await this.phone.change('POST', '/push/register', { ...address, token: `push-${this.id}`, pushKey });
   }
 
   /** What the disk holds, read from a copy: the daemon lets nobody else open its database. */
   read<T>(fn: (db: DatabaseSync) => T): T {
     const copy = mkdtempSync(join(tmpdir(), 'xinu-copy-'));
     try {
-      for (const end of ['', '-wal'])
-        if (existsSync(this.dir.database + end)) cpSync(this.dir.database + end, join(copy, `copy.db${end}`));
+      copyDatabase(this.dir.database, join(copy, 'copy.db'));
       const db = new DatabaseSync(join(copy, 'copy.db'));
       try {
         return fn(db);
@@ -253,6 +358,15 @@ export class Installation {
   }
   rows(sql: string, ...params: (string | number)[]): Row[] {
     return this.read((db) => db.prepare(sql).all(...params) as Row[]);
+  }
+
+  /** Waits until memory has read all that the owner said, which it does behind the answers. */
+  async allRead(): Promise<void> {
+    const end = performance.now() + LONGEST_MS;
+    while (this.rows('SELECT 1 FROM memory_due WHERE read = 0').length > 0) {
+      if (performance.now() > end) throw new Error(`memory of ${this.id} did not read what was said`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
   }
 
   async thread(title = 'A thread'): Promise<string> {
@@ -301,7 +415,7 @@ export async function twoInstallations(
   t: TestContext,
   o: { plant?: PlantName; wrongModel?: true; idle?: true } = {},
 ): Promise<Pair> {
-  const parent = realpathSync(mkdtempSync(join(tmpdir(), 'xinu-two-')));
+  const parent = realpathSync(mkdtempSync(join(tmpdir(), 'x2-')));
   mkdirSync(join(parent, 'shared'));
   const a = new Installation(t, parent, 'A');
   const b = new Installation(t, parent, 'B');

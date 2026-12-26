@@ -1,0 +1,524 @@
+import Look
+import SwiftUI
+import XinuCards
+import XinuCompat
+import XinuProtocol
+import XinuStore
+import XinuSync
+
+/// One thread with one bot.
+public struct ThreadScreen: View {
+  @State private var model: ThreadModel
+  private let bot: BotFace
+  private let state: AvatarState
+  private let threads: [ThreadSummary]
+  private let stage: Stage
+  private let workspace: Workspace
+  /// The Mac is not ready, so there is nothing to write yet.
+  private let isBlocked: Bool
+  private let openThread: (ThreadId) -> Void
+  private let go: (Place) -> Void
+  private let openBot: () -> Void
+  @State private var isAtEnd = true
+  /// The end stays in view while the thread grows. Only the owner's own finger stops that.
+  @State private var end: KeptEnd
+  @State private var scroll = ScrollPhase.idle
+  @State private var place = KeptPlace()
+  @State private var macEnd = MacEnd()
+  @State private var kept: CGFloat = 0
+  /// Which model answers here, as the Mac said it last.
+  @State private var models: ModelPickerAnswer?
+  @State private var position: ScrollPosition
+  /// Where the owner was reading, until the talk stands there again.
+  @State private var wanted: ReadingPlace?
+  @State private var inView = RowsInView()
+  @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.dismiss) private var dismiss
+  /// The window of the Mac.
+  @Environment(Desk.self) private var desk: Desk?
+  @State private var dropped: [URL] = []
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  init(
+    _ id: ThreadId, bot: BotFace, state: AvatarState, threads: [ThreadSummary], stage: Stage,
+    workspace: Workspace, isBlocked: Bool = false, reading: ReadingPlace? = nil,
+    openThread: @escaping (ThreadId) -> Void, go: @escaping (Place) -> Void = { _ in },
+    openBot: @escaping () -> Void
+  ) {
+    _model = State(
+      initialValue: ThreadModel(
+        id, workspace: workspace, catalog: stage.catalog, reach: reading?.reach ?? 0))
+    _wanted = State(initialValue: reading)
+    _end = State(initialValue: KeptEnd(follows: reading == nil))
+    _position = State(
+      initialValue: reading == nil
+        ? ScrollPosition(edge: .bottom) : ScrollPosition(idType: String.self))
+    self.bot = bot
+    self.state = state
+    self.openBot = openBot
+    self.threads = threads
+    self.stage = stage
+    self.workspace = workspace
+    self.isBlocked = isBlocked
+    self.openThread = openThread
+    self.go = go
+  }
+
+  public var body: some View {
+    timeline
+      .overlay(alignment: .bottom) { if !isAtEnd { toTheEnd } }
+      .overlay { if isEmpty { empty } }
+      .safeAreaBar(edge: .top, spacing: 0) {
+        VStack(spacing: Space.ten) {
+          header
+          LinkBanner(workspace: workspace, stage: stage)
+          if !isBlocked { modelPill }
+        }
+        .padding(.bottom, Space.s)
+      }
+      // Not `safeAreaBar`: that one belongs to the scroll view, and while the talk scrolls by itself the system drops
+      // every touch on it. One tap on Send in four did nothing while the banner came and went.
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        VStack(spacing: Space.s) {
+          if let line = stage.done { DoneBanner(stage: stage, line: line) }
+          if isBlocked {
+            Pill("Finish setting up", size: .large, id: "thread.setup") { go(.setUp) }
+              .frame(maxWidth: Compat.isPhone ? nil : Size.Mac.computer)
+              .padding(.horizontal, Space.composer).padding(.bottom, Compat.isPhone ? 0 : Space.l)
+          } else {
+            Composer(
+              model: model, composer: model.composer, botName: bot.name, dropped: $dropped,
+              kept: kept, openThread: openThread
+            ) { toEnd() }
+          }
+        }
+        .background { fade }
+      }
+      .background(Tint.canvas)
+      .dropDestination(for: URL.self) { urls, _ in
+        dropped = urls.filter(\.isFileURL)
+      }
+      .onGeometryChange(for: CGFloat.self, of: \.safeAreaInsets.bottom) { kept = $0 }
+      .readsModels(
+        for: .thread(model.id), workspace, stage, news: model.modelNews, into: $models
+      )
+      .task { await model.follow() }
+      .staysOpen(workspace, while: model.isAnswering)
+      .task(id: model.lacksEarlier) { await model.bringEarlier() }
+      .onChange(of: stage.wish, initial: true) { _, wish in
+        guard let wish, wish.bot == bot.slug else { return }
+        stage.wish = nil
+        model.take(wish)
+      }
+      .task(id: ReadKey(seq: model.content.lastSeq, isAtEnd: isAtEnd, phase: scenePhase)) {
+        guard isAtEnd, scenePhase == .active else { return }
+        try? await Task.sleep(for: .seconds(1))
+        if !Task.isCancelled { await model.readToTheEnd() }
+      }
+  }
+
+  private struct ReadKey: Equatable {
+    let seq: Int?
+    let isAtEnd: Bool
+    let phase: ScenePhase
+  }
+
+  private var live: LiveText? { workspace.live.byThread[model.id] }
+
+  // MARK: The timeline
+
+  private var timeline: some View {
+    ScrollViewReader { scroll in
+      rows.task(id: model.isLoaded) { await bringBack(scroll) }
+    }
+    // It goes there in a step or two, which nobody has to see.
+    .opacity(wanted == nil ? 1 : 0)
+    .onDisappear { inView.end() }
+  }
+
+  private var rows: some View {
+    ScrollView {
+      LazyVStack(alignment: .leading, spacing: 0) {
+        ForEach(model.items) { item in
+          TimelineRowView(
+            item: item, model: model, bot: bot, stage: stage, live: item.own(live), goOn: goOn
+          )
+          .told(as: item.id, to: desk == nil ? nil : inView)
+          .padding(.top, item.space)
+          .transition(.arriving(reduceMotion))
+        }
+        // Words without a stored message yet. When it comes, its row takes over.
+        if let live, !model.stored.contains(live.id) {
+          LiveWords(live: live, bot: bot).padding(.top, space(.bot)).id(live.id)
+        }
+        if model.isRunning, !showsSteps, let run = model.content.run, live == nil {
+          WorkingLine(bot: bot, run: run).padding(.top, Space.turn).id("working")
+            .transition(.opacity)
+        }
+        if model.stopWaits {
+          EventLine(Text("Stops as soon as there is a connection"))
+            .padding(.top, space(.app)).id("stop waits")
+            .accessibilityIdentifier("thread.stop_waits")
+        }
+        if model.hidKey {
+          EventLine(Text("What looked like a key was taken out before a bot read it."))
+            .padding(.top, space(.app)).id("hid key")
+          Pill("Hand the key to my Mac", .pale, id: "thread.key") {
+            go(.surface(SignInsSurface.list))
+          }
+          .frame(maxWidth: .infinity).padding(.top, Space.s)
+        }
+        if model.goesOn {
+          EventLine(
+            Text("It goes on with what you asked since then. Tap Stop again to end that too.")
+          )
+          .padding(.top, space(.app)).id("goes on")
+          .accessibilityIdentifier("thread.goes_on")
+        }
+      }
+      .font(Letters.message)
+      .padding(.horizontal, Compat.isPhone ? Space.chatSide : Space.xl)
+      .padding(.top, Compat.isPhone ? Size.headerFade : Size.Mac.talkTop)
+      .padding(.bottom, Space.turn)
+      // Over the rows and not among them, so that it moves none.
+      .overlay(alignment: .top) { if model.isLoadingOlder { ProgressView().controlSize(.small) } }
+      .frame(maxWidth: Size.column + (Compat.isPhone ? Space.xxl : 2 * Space.xl))
+      .frame(maxWidth: .infinity)
+    }
+    .scrollPosition($position)
+    // On the Mac the system leaves out changes that come in one frame, and with them a step to the end. So this looks again.
+    .task(id: follows && !isAtEnd) {
+      guard !Compat.isPhone, follows, !isAtEnd else { return }
+      if macEnd.isPulledAway() { end.moved(isAtEnd: false) }
+      while follows, !isAtEnd {
+        try? await Task.sleep(for: .milliseconds(50))
+        guard !Task.isCancelled else { return }
+        if !macEnd.isGliding { position.scrollTo(edge: .bottom) }
+      }
+    }
+    .onChange(of: Compat.growth) { macEnd.grows() }
+    .defaultScrollAnchor(.bottom)
+    // A short talk starts at the top.
+    .defaultScrollAnchor(.top, for: .alignment)
+    // New words push the text up only while the end is in view. Whoever reads further up is left alone.
+    .defaultScrollAnchor(follows ? .bottom : .top, for: .sizeChanges)
+    .onScrollPhaseChange { _, phase, context in
+      scroll = phase
+      if phase == .idle, wanted == nil, end.rests(isAtEnd: isAtEnd) { toEnd() }
+      loadOlder(near: context.geometry.contentOffset.y)
+    }
+    .scrollDismissesKeyboard(.interactively)
+    .onScrollGeometryChange(for: Edges.self) { geometry in
+      Edges(
+        isAtEnd: geometry.visibleRect.maxY >= geometry.contentSize.height - Size.touch,
+        room: geometry.containerSize.height - geometry.contentInsets.bottom,
+        length: geometry.contentSize.height, y: geometry.contentOffset.y,
+        top: geometry.contentInsets.top)
+    } action: { old, edges in
+      keepPlace(old, edges)
+      isAtEnd = edges.isAtEnd
+      inView.offset = edges.y + edges.top
+      guard wanted == nil else { return }
+      if isMoved || macEnd.isOwnMove(old.y, edges.y, room: edges.room, length: edges.length) {
+        end.moved(isAtEnd: edges.isAtEnd)
+      } else if follows, old.room != edges.room {
+        // The keyboard comes, and the talk goes up together with it.
+        end.go()
+        withAnimation(Compat.isPhone ? Motion.keyboard : nil) { position.scrollTo(edge: .bottom) }
+      } else if follows, old.length != edges.length {
+        position.scrollTo(edge: .bottom)
+      }
+      loadOlder(near: edges.y)
+      if desk != nil { inView.settle { remember() } }
+    }
+    .environment(
+      \.openURL,
+      OpenURLAction { url in
+        stage.follow(url)
+        return .handled
+      }
+    )
+    .accessibilityIdentifier("thread")
+  }
+
+  private struct Edges: Equatable {
+    let isAtEnd: Bool
+    let room: CGFloat
+    let length: CGFloat
+    let y: CGFloat
+    let top: CGFloat
+  }
+
+  private func keepPlace(_ old: Edges, _ edges: Edges) {
+    let next = place.move(
+      KeptPlace.Look(y: old.y, length: old.length),
+      KeptPlace.Look(y: edges.y, length: edges.length),
+      oldest: model.content.all.first?.id, isAtEnd: follows)
+    guard let next else { return }
+    var transaction = Transaction()
+    transaction.scrollPositionUpdatePreservesVelocity = true
+    withTransaction(transaction) { position.scrollTo(y: next + edges.top) }
+  }
+
+  private var follows: Bool { end.follows }
+  /// The owner moves the talk, or it still runs on from that.
+  private var isMoved: Bool { isHeld || scroll == .decelerating }
+  /// A finger that is down holds the rows it touches, so nothing comes in above them until it lifts.
+  private var isHeld: Bool { scroll == .tracking || scroll == .interacting }
+
+  private func loadOlder(near y: CGFloat) {
+    guard y < Size.column, wanted == nil, !follows, !isHeld, place.owed == 0 else { return }
+    Task { await model.loadOlder() }
+  }
+
+  private func remember() {
+    desk?.reading[model.id] = follows ? nil : inView.place(in: model.items)
+  }
+
+  /// Puts the row that was read back where it stood. When it is no longer here, or too much was said since, the talk
+  /// shows its end.
+  private func bringBack(_ scroll: ScrollViewProxy) async {
+    guard let wanted, model.isLoaded else { return }
+    defer { self.wanted = nil }
+    guard model.items.contains(where: { $0.id == wanted.row }) else {
+      end.moved(isAtEnd: true)
+      return position.scrollTo(edge: .bottom)
+    }
+    scroll.scrollTo(wanted.row, anchor: .top)
+    // Rows that were not drawn yet have a guessed height, so one step seldom gets there.
+    for _ in 0..<6 {
+      try? await Task.sleep(for: .milliseconds(50))
+      guard !Task.isCancelled, !isMoved else { return }
+      guard let span = inView.spans[wanted.row] else {
+        scroll.scrollTo(wanted.row, anchor: .top)
+        continue
+      }
+      let off = span.top - wanted.top
+      if abs(off) < 1 { break }
+      position.scrollTo(y: inView.offset + off)
+    }
+    end.moved(isAtEnd: isAtEnd)
+  }
+
+  private func toEnd() {
+    end.go()
+    macEnd.reachesFor()
+    withAnimation(Motion.unless(reduceMotion, Motion.settle)) { position.scrollTo(edge: .bottom) }
+  }
+
+  /// A card at the end of the talk names every step already.
+  private var showsSteps: Bool {
+    guard case .card(let card) = model.items.last?.row, card.state == .open else { return false }
+    if case .progress = card.body { return true } else { return false }
+  }
+
+  /// Above words that no stored row stands for yet.
+  private func space(_ side: Timeline.Side) -> CGFloat {
+    model.items.last.map { Timeline.space(after: Timeline.side($0.row), before: side) } ?? 0
+  }
+
+  /// The words go out of sight below the field, as they do below the header.
+  private var fade: some View {
+    LinearGradient(
+      colors: [Tint.canvas.opacity(0), Tint.canvas], startPoint: .top, endPoint: .center
+    )
+    .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+  }
+
+  private var toTheEnd: some View {
+    RoundButton("Go to the end", "chevron.down", id: "thread.to_end", action: toEnd)
+      .padding(.bottom, Space.s)
+      .transition(.opacity)
+  }
+
+  /// A thread that was only just made is on its way here, and it may begin with what was said in another one.
+  private var isEmpty: Bool {
+    model.isLoaded && model.content.thread != nil && model.items.isEmpty && live == nil
+  }
+
+  private var empty: some View {
+    Hero(
+      bot, state: state, title: Text(verbatim: bot.name),
+      line: Text("Write a message to begin."))
+  }
+
+  // MARK: The header
+
+  private var header: some View {
+    HeaderBar {
+      if Compat.isPhone {
+        RoundButton("Back", "chevron.left", id: "header.back") { dismiss() }
+      }
+    } middle: {
+      NamePill(bot, state: state, line: task, id: "thread.title", action: openBot)
+    } trailing: {
+      if let desk, desk.hasScreen(Desk.computer) {
+        ComputerButton(bot: bot, isOpen: desk.panel?.surface == Desk.computer) {
+          desk.togglePanel(Desk.computer)
+        }
+      }
+      Menu {
+        Button("New thread", systemImage: "square.and.pencil") { startThread() }
+          .disabled(!workspace.link.isLive)
+        Button(TaskWords.title(bot.name), systemImage: "list.bullet.rectangle") {
+          if let desk, desk.hasScreen(Desk.canDo) {
+            desk.showAbilities(of: bot.slug)
+          } else {
+            Task { await stage.perform(CanDoSurface.open(bot), card: nil) }
+          }
+        }
+        .accessibilityIdentifier("thread.can_do")
+        if threads.count > 1 {
+          Section("Threads") {
+            ForEach(threads) { summary in
+              Button {
+                openThread(summary.id)
+              } label: {
+                Label(
+                  summary.thread.title.isEmpty ? "No title" : summary.thread.title,
+                  systemImage: summary.id == model.id ? "checkmark" : "bubble")
+              }
+            }
+          }
+        }
+        let labels = Words.labels(model.content.thread?.labels)
+        if !labels.isEmpty { Section { Text(verbatim: labels.joined(separator: " · ")) } }
+      } label: {
+        RoundLabel("More", "ellipsis")
+      }
+      .menuIndicator(.hidden).buttonStyle(.plain).help("More")
+      .accessibilityIdentifier("thread.menu")
+    }
+  }
+
+  private var modelPill: some View {
+    let name = PickerWords.short(models)
+    return Pill(.pale, size: .small, id: "thread.model") {
+      let opens = PickerSurface.route(thread: model.id, bot: bot.slug)
+      Task { await stage.perform(.open(surface: opens.surface, opens.parameters), card: nil) }
+    } words: {
+      Text(verbatim: name).exactly()
+    }
+    .accessibilityLabel(Text("Model: \(name)"))
+    .accessibilityHint("Opens the choice of the model")
+  }
+
+  /// What the bot works on, while it does. The line of progress names the step.
+  private var task: String? {
+    guard model.isRunning, model.content.run?.state != .queued else { return nil }
+    let title = model.content.thread?.title ?? ""
+    return title.isEmpty ? "Working" : title
+  }
+
+  private func goOn(from message: MessageId) {
+    Task { if let new = await model.goOn(from: message) { openThread(new) } }
+  }
+
+  private func startThread() {
+    guard let thread = model.content.thread else { return }
+    Task {
+      do {
+        openThread(try await workspace.newThread(bot: thread.bot, space: thread.space).id)
+      } catch { stage.problem = Words.problem(error) }
+    }
+  }
+}
+
+private struct TimelineRowView: View {
+  let item: TimelineItem
+  let model: ThreadModel
+  let bot: BotFace
+  let stage: Stage
+  /// The words that come in for this very row. The other rows are not drawn anew for them.
+  let live: LiveText?
+  let goOn: (MessageId) -> Void
+
+  var body: some View {
+    switch item.row {
+    case .moment(let at):
+      EventLine(Text(verbatim: Words.stamp(Date(millis: at), now: model.workspace.now())))
+        .accessibilityAddTraits(.isHeader)
+    case .goesOn:
+      if let earlier = model.earlier {
+        GoesOnLine(earlier: earlier) { Task { await model.bringEarlier() } }
+      }
+    case .message(let message):
+      if let live {
+        LiveWords(live: live, bot: bot)
+      } else {
+        MessageView(
+          message: message, bot: bot, stage: stage, quote: model.composer.quote,
+          goOn: model.workspace.link.isLive ? { goOn(message.id) } : nil,
+          isEarlier: model.isEarlier(message))
+      }
+    case .line(_, _, let line): QuietLine(line: line, isOwners: item.isOwners, stage: stage)
+    case .answered(_, let answered):
+      AnsweredLine(
+        answered: answered, opens: PickerSurface.route(thread: model.id, bot: bot.slug),
+        stage: stage)
+    case .card(let card):
+      TalkSide(isOwner: false, isCard: true) {
+        ThreadCard(card: card, model: model, bot: bot, stage: stage)
+          .frame(maxWidth: Compat.isPhone ? nil : Size.macCard, alignment: .leading)
+      }
+    case .work(let work): LongWorkRow(work: work, model: model)
+    case .pictures(let cards):
+      TalkSide(isOwner: false) {
+        PictureStrip(files: cards.compactMap(Self.file), stage: stage)
+      }
+      .modifier(Seen(cards: cards, model: model))
+    case .waiting(let item):
+      WaitingMessage(
+        item: item, stage: stage, outbox: model.workspace.outbox,
+        isLive: model.workspace.link.isLive, shares: model.workspace.shares
+      ) { Task { await model.composer.takeBack(item) } }
+    case .ended(let run): EventLine(Text(WorkingLine.ending(run)))
+    }
+  }
+
+  private static func file(_ card: CardRecord) -> ShownFile? {
+    if case .file(let file) = card.body { ShownFile(file) } else { nil }
+  }
+}
+
+/// A card in a thread.
+private struct ThreadCard: View {
+  let card: CardRecord
+  let model: ThreadModel
+  let bot: BotFace
+  let stage: Stage
+
+  var body: some View {
+    TimelineView(.periodic(from: .now, by: 30)) { _ in
+      CardFrame(
+        card: card, status: model.status(of: card, now: model.workspace.now()), bot: bot,
+        stage: stage, labels: model.content.thread?.labels, thisDevice: model.workspace.deviceId)
+    }
+    .modifier(Seen(cards: [card], model: model))
+  }
+}
+
+/// A card counts as seen after a second on the screen, or when the Mac can be told of it again.
+struct Seen: ViewModifier {
+  let cards: [CardRecord]
+  let model: ThreadModel
+  /// It has the screen for itself and can be longer than that, so no part of it is asked for.
+  var isWhole = false
+  @State private var isVisible = false
+  @Environment(\.scenePhase) private var scenePhase
+
+  func body(content: Content) -> some View {
+    content
+      .onScrollVisibilityChange(threshold: 0.5) { isVisible = $0 }
+      .task(id: isInFront) {
+        guard isInFront else { return }
+        try? await Task.sleep(for: .seconds(1))
+        guard !Task.isCancelled else { return }
+        for card in cards { await model.saw(card) }
+      }
+  }
+
+  private var isInFront: Bool {
+    (isWhole || isVisible) && scenePhase == .active && model.workspace.link.isLive
+  }
+}

@@ -12,6 +12,8 @@ import { type Inventory, type Place, inventory, pathOf } from './places.ts';
  * seeded row is a thing of the past. A lane whose table the general rule below cannot fill adds its line here.
  */
 const SETTLED: Record<string, Record<string, string | number | null>> = {
+  // A talk that began by itself: the first one has no other to point to.
+  threads: { forked_from: null },
   runs: { state: 'succeeded', mode: 'ask', step_limit: 50, inputs: '[]', recoveries: 0, budget_micro: 0 },
   cards: { state: 'open', kind: 'text' },
   steps: { leg: 1, status: 'done' },
@@ -20,25 +22,44 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   actions: { state: 'confirmed', expires_at: 8e15 },
   grants: { state: 'revoked' },
   policy_items: { state: 'pending', kind: 'text_rule' },
+  rule_changes: { kind: 'text_rule' },
   outward_text: { how: 'learned' },
   facts: { scope: 'owner' },
   // Text is kept of what was said, and a file of what was added: each has a row.
   wiki_sources: { kind: 'said', blob: null },
   tasks: { state: 'done' },
+  // The scheduler would end one that is due and has no automation, whenever its next look comes.
+  occurrences: { state: 'done' },
+  taught: { state: 'left' },
   cache: { ttl: 8e14 },
   accounts: { kind: 'mail' },
+  // One that is still open would be looked up at the start, and be gone.
+  kept_files: { state: 'undone', not_after: 8e15 },
+  model_changes: { state: 'undone' },
+  doc_edits: { state: 'undone', not_after: 8e15 },
+  // One that is still open would be ended at the start.
+  file_jobs: { state: 'done', ended_at: 8e15 },
+  // A file that was handed over long ago.
+  find_picks: { used_at: 1, is_no: 0 },
+  // The ledger is made from them at the start, so they name something as every real one does.
+  tombstones: { kind: 'item', mode: 'suppress', match: '{"refs":["none"]}' },
+  // One row for an installation; a name belongs to a part or to a group; and without a home nothing is within reach.
+  house: { id: 1 },
+  house_names: { group_id: null },
+  house_links: { reach: 'away' },
+  house_devices: { reach: 'away' },
 };
-/** The one column that is marked as content and holds none: 16 random bytes that `audit_log` itself makes. */
-const RANDOM = ['audit_log.salt'];
+/** Marked as content, and no mark fits in: 16 random bytes that `audit_log` itself makes, and numbers of the house. */
+const UNMARKED = ['audit_log.salt', 'house.lat_tenths', 'house.lon_tenths', 'house_days.meter_sum'];
 /** Filled by the daemon's own code: the log through its chain, the rest by what the owner does (`seedRoutes`). */
-const BY_PRODUCT = ['audit_log', 'events', 'messages', 'client_ops', 'owner_state'];
+const BY_PRODUCT = ['audit_log', 'events', 'messages', 'client_ops', 'owner_state', 'collections'];
 
 export const seedable = (i: Inventory): Inventory => ({
   ...i,
   tables: Object.fromEntries(
     Object.entries(i.tables).map(([t, columns]) => [
       t,
-      Object.fromEntries(Object.entries(columns).filter(([c]) => !RANDOM.includes(`${t}.${c}`))),
+      Object.fromEntries(Object.entries(columns).filter(([c]) => !UNMARKED.includes(`${t}.${c}`))),
     ]),
   ),
 });
@@ -80,22 +101,31 @@ export function fill(db: DatabaseSync, mark: Mark, inv: Inventory): void {
     const sql = String(
       (db.prepare('SELECT sql FROM sqlite_schema WHERE name = ?').get(table) as { sql: string }).sql,
     );
+    // What the store works out itself takes no value.
+    const derived = db.prepare('SELECT name FROM pragma_table_xinfo(?) WHERE hidden > 1').all(table);
     const refs = db.prepare(`PRAGMA foreign_key_list("${table}")`).all() as unknown as Reference[];
     const row: Record<string, Cell> = Object.fromEntries(
       Object.entries(columns).flatMap(([name, c]) => {
+        if (derived.some((d) => d['name'] === name)) return [];
         const set = more[name] ?? SETTLED[table]?.[name];
         if (set !== undefined || Object.hasOwn(more, name)) return [[name, set ?? null]];
         const ref = refs.find((r) => r.from === name);
         if (ref !== undefined) return [[name, pointedAt(ref)]];
+        if (UNMARKED.includes(`${table}.${name}`) && c.type === 'integer') return [[name, n++]];
         const text = formOf(mark, n++);
-        if (c.type === 'blob') return [[name, Buffer.from(text)]];
+        if (c.type === 'blob') {
+          // A column that takes one size alone gets the mark, and nothing behind it.
+          const size = new RegExp(`length ?\\(${name}\\) = (\\d+)`).exec(sql)?.[1];
+          return [[name, Buffer.from(size === undefined ? text : text.padEnd(Number(size), '\0'))]];
+        }
         if (c.mark === 'content')
           return [[name, c.type === 'json' ? JSON.stringify({ first: text, then: halves(mark) }) : text]];
         if (c.optional === true) return [];
         if (c.values !== undefined) return [[name, c.values[0] ?? null]];
         if (name === 'id' && c.type === 'text') {
           const kind = /id GLOB '(\w+)_\*'/.exec(sql)?.[1] ?? table;
-          return [[name, `${kind}_${String(n).padStart(26, '0')}`]];
+          // Each owner has things of their own, so that one is never found under the name of the other's.
+          return [[name, `${kind}_${String(n).padStart(25, '0')}${mark.id}`]];
         }
         if (name === 'labels')
           return [[name, '{"spaces":[],"private":false,"untrusted":false,"privateSources":[]}']];
@@ -117,9 +147,9 @@ export function fill(db: DatabaseSync, mark: Mark, inv: Inventory): void {
     if (holds && there.has(table) && !BY_PRODUCT.includes(table) && !first.has(table)) add(table);
   }
   add('wiki_sources', { kind: 'added', text: null, blob: formOf(mark, 0) });
-  // No code writes these mirrors yet, except the one of the messages.
+  // The mirror of the messages is written by code, one of several tables by their triggers. No code writes the rest yet.
   for (const [mirror, { source, columns }] of Object.entries(inv.mirrors)) {
-    if (mirror === 'messages_fts' || !there.has(mirror)) continue;
+    if (mirror === 'messages_fts' || typeof source !== 'string' || !there.has(mirror)) continue;
     db.exec(
       `INSERT INTO "${mirror}" (rowid, ${columns.join(', ')}) SELECT rowid, ${columns.join(', ')} FROM "${source}"`,
     );
@@ -158,9 +188,28 @@ export async function seedRoutes(i: Installation): Promise<void> {
   const unsent = { text: formOf(mark, 0), ranges: [], attachments: [] };
   await phone.putState(`unsent:${threadId}`, unsent);
   await phone.change('POST', '/secrets/provider.other', { value: `${mark.text}` });
-  i.ids = { threadId, sha: sha256 as string, runId: runId as string, cardId: '', deviceId: phone.id };
+  // A tracker is what its file says, and a row of one without a file goes at the next start.
+  const said = JSON.stringify(formOf(mark, 1));
+  await phone.change('POST', '/home/file', {
+    ...{ path: 'spaces/personal/trackers/seeded.yaml', baseCommit: '' },
+    text: [
+      `fields: [{ name: topic, type: select, options: [${said}] }]`,
+      'key: [topic]',
+      `views: [{ name: all, columns: [topic], where: [{ field: topic, op: eq, value: ${said} }] }]`,
+      'writers: [primary]\n',
+    ].join('\n'),
+  });
+  i.ids = {
+    threadId,
+    sha: sha256 as string,
+    runId: runId as string,
+    cardId: '',
+    deviceId: phone.id,
+    taskId: '',
+  };
   const [card] = i.rows("SELECT id FROM cards WHERE state = 'open' LIMIT 1");
   i.ids.cardId = String(card?.['id']);
+  i.ids.taskId = String(i.rows('SELECT id FROM tasks LIMIT 1')[0]?.['id']);
   i.seeded.push(...found(i, mark).values());
 }
 
@@ -169,6 +218,33 @@ export function filesIn(folder: string): string[] {
   return readdirSync(folder, { recursive: true, withFileTypes: true })
     .filter((f) => !f.isDirectory())
     .map((f) => join(f.parentPath, f.name));
+}
+
+/** Null for what went between the list and the look: the daemon is at work meanwhile. Any other fault is one. */
+export function ifThere<T>(look: () => T): T | null {
+  try {
+    return look();
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw e;
+  }
+}
+
+/**
+ * Every file below a folder with what it holds; a link and a socket hold nothing. When one went meanwhile the folder is
+ * listed again, for it may only have got another name, and a mark in it must not be missed.
+ */
+export function heldIn(folder: string): Map<string, Buffer> {
+  const held = new Map<string, Buffer>();
+  for (let isWhole = false; !isWhole;) {
+    isWhole = true;
+    for (const path of filesIn(folder).filter((p) => !held.has(p))) {
+      const bytes = ifThere(() => (lstatSync(path).isFile() ? readFileSync(path) : Buffer.alloc(0)));
+      if (bytes === null) isWhole = false;
+      else held.set(path, bytes);
+    }
+  }
+  return held;
 }
 
 /** Where a mark really is: read from the disk, so that no list of what was meant to be seeded can be wrong. */
@@ -186,10 +262,9 @@ export function found(
     for (const [column, n] of Object.entries(row.in)) add('table', `${row.table}.${column}`, n);
     if (Object.hasOwn(inv.mirrors, row.table)) add('table', row.table, 1);
   }
-  for (const path of filesIn(i.dir.root)) {
+  for (const [path, held] of heldIn(i.dir.root)) {
     const name = relative(i.dir.root, path);
     const place = Object.keys(inv.paths).find((p) => name === pathOf(p) || name.startsWith(`${pathOf(p)}/`));
-    const held = lstatSync(path).isFile() ? readFileSync(path) : '';
     const marks = count(held, mark) + count(name, mark);
     if (marks > 0) add('file', place ?? name, marks);
   }

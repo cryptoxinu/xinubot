@@ -11,22 +11,26 @@ import {
   unionMembers,
   unionTag,
 } from './schema.ts';
+import { FIRST_WORDS } from './additions.ts';
+import { PROTOCOL } from './wire.ts';
 
 export interface Problem {
   rule: string;
   at: string;
 }
 
-const ANNOTATIONS = ['description', 'examples', 'x-nullable'];
+const ANNOTATIONS = ['description', 'examples', 'x-nullable', 'x-since'];
 const KEYWORDS: Record<string, readonly string[]> = {
   ref: ['$ref', 'x-maxSize'],
   const: ['const'],
   union: ['oneOf'],
+  either: ['anyOf'],
   json: ['x-json', 'type', 'x-maxSize'],
   object: ['type', 'additionalProperties', 'required', 'properties', 'x-exactlyOne'],
   array: ['type', 'items', 'maxItems'],
-  string: ['type', 'enum', 'pattern', 'maxLength'],
+  string: ['type', 'enum', 'pattern', 'maxLength', 'x-valuesSince'],
   integer: ['type', 'minimum', 'maximum'],
+  number: ['type', 'minimum', 'maximum'],
   boolean: ['type'],
 };
 
@@ -34,21 +38,41 @@ function shapeOf(n: Node): string {
   if (n.$ref !== undefined) return 'ref';
   if (n.const !== undefined) return 'const';
   if (n.oneOf !== undefined) return 'union';
+  if (n.anyOf !== undefined) return 'either';
   if (n['x-json'] !== undefined) return 'json';
   return n.type ?? 'nothing';
 }
 
 const FILE_KEYS = ['$schema', '$id', '$defs', 'x-closed', 'events', 'cards', 'routes', 'methods'];
-const ROUTE = /^(GET|POST|PUT|DELETE|WS) (\/([a-z-]+|\{[A-Za-z]+\}))+$/;
+const ROUTE = /^(GET|POST|PUT|PATCH|DELETE|WS) (\/([a-z-]+|\{[A-Za-z]+\}))+$/;
 
-/** Checks the files against the allowed subset of JSON Schema and the rules of this protocol. */
-export function lintSchema(raw: RawSchema): Problem[] {
+/** Checks the files against the allowed subset of JSON Schema and the rules of this protocol, whose newest is `max`. */
+export function lintSchema(raw: RawSchema, max = PROTOCOL.max): Problem[] {
   const found: Problem[] = [];
   const say = (rule: string, at: string): number => found.push({ rule, at });
   const schema = buildSchema(raw);
   const isType = (n: string): boolean => schema.defs.has(n) || schema.envelopes.has(n);
 
-  const checkNode = (n: Node, at: string, file: string, top: boolean, closed: boolean): void => {
+  /** The first protocol brought nothing: all was new. `may`: a field, a member of a union, or a route. */
+  const checkSince = (since: unknown, at: string, may: boolean): void => {
+    if (since === undefined) return;
+    if (!may) say('since-place', at);
+    if (typeof since !== 'number' || !Number.isInteger(since) || since < 2 || since > max)
+      say('since-value', at);
+  };
+
+  /** `isPart`: a field or a member of a union, which can be new. */
+  const checkNode = (
+    n: Node,
+    at: string,
+    file: string,
+    top: boolean,
+    closed: boolean,
+    isPart = false,
+  ): void => {
+    checkSince(n['x-since'], at, isPart);
+    for (const [value, since] of Object.entries(n['x-valuesSince'] ?? {}))
+      checkSince(since, `${at} ${value}`, !closed && n.enum?.includes(value) === true);
     const shape = shapeOf(n);
     const allowed = KEYWORDS[shape];
     if (allowed === undefined) return void say('type-refused', at);
@@ -70,6 +94,9 @@ export function lintSchema(raw: RawSchema): Problem[] {
     if (shape === 'array' && n.items === undefined) say('array-without-items', at);
     if (shape === 'string') checkString(n, at, closed);
     if (shape === 'union') checkUnion(n, at, file, closed);
+    if (shape === 'either') checkEither(n, at, file, top, closed);
+    // What is signed is canonical JSON, which has whole numbers only.
+    if (shape === 'number' && closed) say('closed-has-fraction', at);
     if (shape === 'object') checkObject(n, at, file, top, closed);
   };
 
@@ -102,11 +129,23 @@ export function lintSchema(raw: RawSchema): Problem[] {
   };
 
   const checkUnion = (n: Node, at: string, file: string, closed: boolean): void => {
-    for (const [i, m] of (n.oneOf ?? []).entries()) checkNode(m, `${at}|${i}`, file, false, closed);
+    for (const [i, m] of (n.oneOf ?? []).entries()) checkNode(m, `${at}|${i}`, file, false, closed, true);
     if ((n.oneOf ?? []).some((m) => m.$ref === undefined)) return void say('union-inline', at);
     if (unionTag(schema, n) === null) return void say('union-tag', at);
     const tags = unionMembers(schema, n).map(([tag]) => tag);
     if (new Set(tags).size !== tags.length) say('union-tag', at);
+  };
+
+  /** A reader tells the members apart by their JSON type alone. */
+  const checkEither = (n: Node, at: string, file: string, top: boolean, closed: boolean): void => {
+    const members = n.anyOf ?? [];
+    if (!top || closed) say('either-place', at);
+    for (const [i, m] of members.entries()) checkNode(m, `${at}|${i}`, file, false, closed);
+    const kinds = members.map((m) =>
+      m.$ref === undefined ? shapeOf(m) : shapeOf(schema.defs.get(refName(m.$ref))?.node ?? {}),
+    );
+    const known = kinds.every((k) => ['string', 'number', 'boolean', 'object'].includes(k));
+    if (!known || kinds.length < 2 || new Set(kinds).size !== kinds.length) say('either-members', at);
   };
 
   const checkObject = (n: Node, at: string, file: string, top: boolean, closed: boolean): void => {
@@ -119,7 +158,9 @@ export function lintSchema(raw: RawSchema): Problem[] {
     if (choice !== undefined && (new Set(choice).size < 2 || !choice.every(optional))) say('choice', at);
     for (const [name, p] of Object.entries(properties)) {
       if (!/^[a-z][A-Za-z0-9]*$/.test(name)) say('field-name', `${at}.${name}`);
-      checkNode(p, `${at}.${name}`, file, false, closed);
+      // What is signed has one form. A new one is a new kind of body, or a break (R-566).
+      const canBeNew = !closed && n.required?.includes(name) !== true && !FIRST_WORDS.includes(at);
+      checkNode(p, `${at}.${name}`, file, false, closed, canBeNew);
     }
   };
 
@@ -139,6 +180,7 @@ export function lintSchema(raw: RawSchema): Problem[] {
     ...(n.$ref === undefined ? [] : [refName(n.$ref)]),
     ...(n.items === undefined ? [] : refs(n.items)),
     ...(n.oneOf ?? []).flatMap(refs),
+    ...(n.anyOf ?? []).flatMap(refs),
     ...Object.values(n.properties ?? {}).flatMap(refs),
   ];
   const uses = (name: string): string[] => {
@@ -167,6 +209,7 @@ export function lintSchema(raw: RawSchema): Problem[] {
     const free = shape === 'json' || refName(n.$ref ?? '') === 'JsonObject';
     if (free && !closed && n['x-maxSize'] === undefined) say('request-unbounded', at);
     if (n.items !== undefined) needBounds(n.items, `${at}[]`, closed);
+    for (const m of n.anyOf ?? []) needBounds(m, at, closed);
     for (const [name, p] of Object.entries(n.properties ?? {})) needBounds(p, `${at}.${name}`, closed);
     for (const name of refs(n)) {
       if (bounded.has(name) || name === 'JsonObject' || !schema.defs.has(name)) continue;
@@ -205,6 +248,7 @@ export function lintSchema(raw: RawSchema): Problem[] {
     for (const n of [...(r.clientFrames ?? []), ...(r.serverFrames ?? [])]) use(n, `${id} frame`, 'routes');
     for (const n of [r.request, r.query, ...(r.clientFrames ?? [])])
       if (n !== undefined) needBounds(n, id, false);
+    checkSince(r['x-since'], id, true);
     checkRoute(id, r, say, carriesOp(refName(r.request?.$ref ?? '')));
   }
   for (const [id, m] of Object.entries(schema.methods)) {
@@ -241,10 +285,11 @@ function checkRoute(
 
 const SIGNED_KINDS = [
   ...['approval', 'grant', 'policy', 'limit', 'proposal', 'automation', 'purge', 'resume', 'folder'],
-  ...['resolve', 'release', 'device'],
+  ...['resolve', 'release', 'rollback', 'device', 'mandate', 'house_remove', 'house_no_heat', 'link_relay'],
+  ...['site_fill'],
 ] as const;
 
-const COLUMN_TYPES = ['text', 'integer', 'real', 'json', 'flag'];
+const COLUMN_TYPES = ['text', 'integer', 'real', 'json', 'flag', 'blob'];
 const SQL_NAME = /^[a-z][a-z0-9_]*$/;
 
 export function lintStore(store: StoreSchema): Problem[] {
@@ -272,8 +317,10 @@ export function lintStore(store: StoreSchema): Problem[] {
     }
   }
   for (const [name, f] of Object.entries(store.fts)) {
-    const source = store.tables[f.source];
-    if (source === undefined || f.columns.some((c) => !(c in source.columns))) say('fts-source', name);
+    const sources = [f.source].flat().map((s) => store.tables[s]);
+    const lacks = (s: (typeof sources)[number]): boolean =>
+      s === undefined || (!Array.isArray(f.source) && f.columns.some((c) => !(c in s.columns)));
+    if (sources.some(lacks)) say('fts-source', name);
   }
   for (const [path, p] of Object.entries(store.paths)) {
     if (!['content', 'metadata', 'by_column'].includes(p.mark)) say('mark-missing', path);

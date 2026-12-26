@@ -14,10 +14,13 @@ If the menu does not open, or the Mac is out of reach but you can sign in to **t
 "/Applications/Xinu Host.app/Contents/MacOS/xinu-stop"
 ```
 
-If Xinu Host lies in a folder of its own in the Applications folder, put the name of that folder into the path.
+If Xinu Host lies in a folder of its own in the Applications folder, put the name of that folder into the path. `xinu
+stop` finds the copy that runs by itself, wherever it lies.
 
 It ends the daemon, its browser, its containers and its jobs, also when the daemon hangs, and it turns the start at login
-off. It says "Stopped" and answers 0 only when it saw that nothing runs any more.
+off. It says "Stopped" and answers 0 only when it saw that nothing runs any more. It ends only what Xinu Bot wrote down
+as its own. When another copy of Xinu Host runs that is not written down, it leaves that one alone, says which folder it
+runs from, and does not say "Stopped": stop that one in its own menu.
 
 **If the menu says "Stop incomplete", or the command says anything else,** something may still run, and nothing here is
 certain. Read what it names, then run the command once more. If it still does not say "Stopped", restart the Mac and
@@ -33,10 +36,12 @@ may have taken effect.
 
 ## 2. Isolate
 
-1. In the console of your private network, remove the server Mac or turn its access off. Your phone and the other Macs then
-   no longer reach it. On the Mac itself you can also quit the private-network app.
-2. If only one device is in doubt, remove that device in the same console.
-3. If the Mac itself is in doubt, turn off its Wi-Fi and unplug its network cable.
+1. Choose **Isolate** in the menu of Xinu Host. Your phone and the other Macs are cut off at once, and they stay so, also
+   after a restart of the Mac, until you choose **Connect Again** there. Work on the Mac goes on, so stop it first.
+2. If the menu has no such line, your devices come over your private network. In its console, remove the server Mac or turn
+   its access off. On the Mac itself you can also quit the private-network app.
+3. If only one device is in doubt, revoke it (section 3). Over a private network, remove it in that console too.
+4. If the Mac itself is in doubt, turn off its Wi-Fi and unplug its network cable.
 
 ## 3. Take rights away
 
@@ -44,7 +49,7 @@ These steps need no running daemon unless it is said.
 
 - **A lost phone or Mac:** open Xinu Host, start it, and choose **Health… > Paired Devices > Revoke…**. The device cannot
   approve from then on, and it can no longer read or write once Xinu Bot has taken the revocation over. Until then the
-  list says **Revocation pending**. Leave Xinu Bot running, or cut the device off by step 2 until the words are gone.
+  list says **Revocation pending**. Leave Xinu Bot running, or cut the device off by section 2 until the words are gone.
 - **An account:** change its password, or withdraw the access of Xinu Bot, at the service itself.
 - **A model key:** revoke it at the provider, then enter a new one under **Keys and Passwords…**.
 - **An app on the Mac:** turn the right off under **System Settings > Privacy & Security**.
@@ -52,4 +57,5 @@ These steps need no running daemon unless it is said.
 ## 4. Start again
 
 Choose **Start…** in Xinu Host and confirm with Touch ID or your password. Xinu Bot comes back **paused**. Look at the
-list of what may have taken effect and at the open approvals, then choose **Resume…**. Turn the private network on last.
+list of what may have taken effect and at the open approvals, then choose **Resume…**. Choose **Connect Again**, or turn
+the private network on, last.

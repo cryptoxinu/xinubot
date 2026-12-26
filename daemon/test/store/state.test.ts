@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Json } from '@xinu/proto';
-import type { EventRow, OwnerStateRow } from '../../src/store/index.ts';
+import { CREATORS } from '../../src/store/cards.ts';
+import type { CardContent, EventRow, OwnerStateRow } from '../../src/store/index.ts';
+import { cardFor } from '../support/fake-gate.ts';
+import { sample } from '../support/routes.ts';
 import { DEVICE, NO_LABELS, codeIs, fake, tempStore, typed } from '../support/temp-store.ts';
 
 test('owner_state.store: revisions rise, a cleared value stays listed, listeners hear after the commit', (t) => {
@@ -107,7 +112,7 @@ test('owner_state.store: a file in unsent text is held until the text goes', asy
   assert.equal(refs(), 0);
 });
 
-test('inbox.badge: it follows a card, a new message and a read mark, and is told only when it changes', (t) => {
+test('inbox.badge: it counts what waits for the owner, no unread answer, and is told only when it changes', (t) => {
   const s = tempStore(t);
   const threadId = s.thread();
   const heard: Json[] = [];
@@ -131,8 +136,6 @@ test('inbox.badge: it follows a card, a new message and a read mark, and is told
   s.store.tx((tx) => tx.updateCard(card, { state: 'resolved', resolvedBy: DEVICE }));
   assert.deepEqual(heard, [
     { counts: { question: 1 }, badge: 1 },
-    { counts: { question: 1 }, badge: 2 },
-    { counts: { question: 1 }, badge: 1 },
     { counts: {}, badge: 0 },
   ]);
   assert.throws(
@@ -145,7 +148,10 @@ test('inbox.badge: a thread that is archived no longer counts', (t) => {
   const s = tempStore(t);
   const threadId = s.thread();
   s.store.tx((tx) =>
-    tx.putMessage({ threadId, role: 'bot', source: 'bot', origin: 'agent', blocks: typed('done') }),
+    tx.putCard({
+      ...{ threadId, createdBy: 'bot', labels: NO_LABELS },
+      ...{ kind: 'question', body: { prompt: 'Which one?', allowFreeText: true } },
+    }),
   );
   const archivedAt = s.clock.now();
   const id = { id: threadId, bot: 'main', space: 'work', title: 'A thread', sessionNo: 1 };
@@ -158,9 +164,37 @@ test('inbox.badge: a thread that is archived no longer counts', (t) => {
   assert.deepEqual([last?.type, last?.payload], ['inbox.changed', { counts: {}, badge: 0 }]);
 });
 
-test('cards: a bot cannot make a card that belongs to the engine', (t) => {
+test('inbox.quiet: what was changed and can be taken back counts nowhere, and any other notice does', (t) => {
   const s = tempStore(t);
   const threadId = s.thread();
-  const card = { threadId, createdBy: 'bot', labels: NO_LABELS, kind: 'approval', body: {} };
-  assert.throws(() => s.store.tx((tx) => tx.putCard(card as never)), codeIs('invalid_argument'));
+  const quiet = ['files_changed', 'reminder_made', 'reminder_changed', 'daypart_changed'];
+  for (const code of [...quiet, 'attention_less', 'attention_held', 'files_put_back'])
+    s.store.tx((tx) =>
+      tx.putCard({
+        ...{ kind: 'notice', threadId, createdBy: 'engine', labels: NO_LABELS },
+        body: { code, text: 'x', actions: ['ack'] },
+      }),
+    );
+  const told = s.store.readEvents({ after: 0, limit: 100 }).filter((e) => e.type === 'inbox.changed');
+  assert.deepEqual(
+    told.map((e) => e.payload),
+    [{ counts: { notice: 1 }, badge: 1 }],
+  );
+});
+
+test('cards.makers: only its makers make a card, and the apps know the same ones', (t) => {
+  const file = join(import.meta.dirname, '../../../proto/fixtures/card-creators.json');
+  assert.deepEqual(CREATORS, JSON.parse(readFileSync(file, 'utf8')) as Record<string, string[]>);
+  const s = tempStore(t);
+  const threadId = s.thread();
+  const put = (createdBy: 'bot' | 'engine', card: CardContent): string =>
+    s.store.tx((tx) => tx.putCard({ threadId, createdBy, labels: NO_LABELS, ...card }));
+  const approval: CardContent = { kind: 'approval', body: cardFor(`act_${'0'.repeat(26)}`) };
+  assert.throws(() => put('bot', approval), /only the engine makes a card of kind approval/);
+  assert.match(put('engine', approval), /^crd_/);
+  const progress: CardContent = { kind: 'progress', body: sample('ProgressCard') };
+  assert.throws(() => put('engine', progress), /only the bot makes a card of kind progress/);
+  assert.match(put('bot', progress), /^crd_/);
+  const text: CardContent = { kind: 'text', body: { markdown: 'It rains.' } };
+  for (const by of ['bot', 'engine'] as const) assert.match(put(by, text), /^crd_/);
 });

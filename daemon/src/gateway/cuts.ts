@@ -16,7 +16,7 @@ export function fittingBots(bots: Snapshot['bots']): Snapshot['bots'] {
 }
 
 /** In the order in which a client gets them: first what was purged, last what is largest. */
-export const LISTS = ['missed', 'threads', 'bots', 'cards', 'state', 'messages'] as const;
+export const LISTS = ['missed', 'threads', 'bots', 'cards', 'runs', 'state', 'messages'] as const;
 type ListName = (typeof LISTS)[number];
 
 /**
@@ -44,12 +44,12 @@ export interface Cut {
   /** The ledger line that the client has. */
   ledger: number;
   /** The newest row of each table at that moment. */
-  newest: { threads: number; cards: number; messages: number };
+  newest: { threads: number; cards: number; runs: number; messages: number };
 }
 
 /** As many entries as fit into `maxBytes`, at least one, and the place behind them; null when there are no more. */
 export function partOf(entries: Iterable<Entry>, maxBytes: number): Omit<Snapshot, keyof Cut['numbers']> {
-  const lists = { missed: [], threads: [], bots: [], cards: [], state: [], messages: [] };
+  const lists = { missed: [], threads: [], bots: [], cards: [], runs: [], state: [], messages: [] };
   let size = 0;
   let next = START;
   for (const e of entries) {

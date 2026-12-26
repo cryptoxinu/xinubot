@@ -2,6 +2,8 @@ import type { BotRecipe, Json, JsonObject, RecipeFile } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Redactor } from '../ports.ts';
+import { REMOVED } from '../vault/chip.ts';
+import { STAND_INS } from '../vault/file-text.ts';
 import { frontOf, withFront } from './front-matter.ts';
 import { originsOf } from './home-log.ts';
 import { type HomeKind, kindOf } from './home-paths.ts';
@@ -39,7 +41,8 @@ export function recipeOf(
   const texts = new Map<string, string>();
   for (const path of view.list(root)) {
     const kind = kindOf(path);
-    const text = view.read(path);
+    // What the vault holds of the owner is not even named to others.
+    const text = view.read(path)?.replace(STAND_INS, REMOVED) ?? null;
     if (kind === null || text === null || kind === 'bot') continue;
     if (kind === 'skill') {
       const main = mainFileOf(path);
@@ -78,6 +81,7 @@ export function recipeOf(
   }));
   const automations = folders('automations').flatMap(([job, files]) => {
     const made = jobFrom(files.find((f) => f.path === 'automation.json')?.text, job, space);
+    if (made === null) return [];
     if (typeof made === 'string') {
       leave(made);
       return [];
@@ -105,7 +109,7 @@ export function recipeOf(
     ...{ skills, automations, plugins: [], gettingStarted: '' },
     ...(allow.length === 0 ? {} : { tools: allow }),
   };
-  const { value, hits } = o.redactor.redactJson(whole as unknown as Json, 'provider');
+  const { value, hits } = o.redactor.redactJson(whole as unknown as Json, 'provider', { thread: null });
   for (const h of hits) leave('secret', h.count);
   return {
     recipe: value as unknown as BotRecipe,
@@ -130,7 +134,7 @@ function skillPlain(text: string): string {
 }
 
 /** The job, or why it stays. */
-function jobFrom(text: string | undefined, slug: string, space: string): JsonObject | string {
+function jobFrom(text: string | undefined, slug: string, space: string): JsonObject | string | null {
   let job: Json;
   try {
     job = JSON.parse(text ?? '') as Json;
@@ -138,6 +142,8 @@ function jobFrom(text: string | undefined, slug: string, space: string): JsonObj
     return 'unreadable';
   }
   if (typeof job !== 'object' || job === null || Array.isArray(job)) return 'unreadable';
+  // Code has made it for something of this installation, so it is nothing of the bot.
+  if (job['provenance'] === 'system') return null;
   const spaces = spacesIn(job);
   return spaces.every((s) => s === space) ? (plainJob({ ...job, slug }, space) as JsonObject) : 'other_space';
 }

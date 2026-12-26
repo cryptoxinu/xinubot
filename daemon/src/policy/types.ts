@@ -8,6 +8,7 @@ import type {
   GrantSwitch,
   JsonObject,
   Labels,
+  MandateOffer,
   Mode,
   OwnerBody,
   OwnerSigned,
@@ -18,25 +19,43 @@ import type {
 import { XinuError } from '../errors.ts';
 import type { AuditSink, CallContext } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
+import type { EffectFacts, StoreAccess } from './facts.ts';
 
-export type { SignedAuthority };
+export type { EffectFacts, SignedAuthority, StoreAccess };
 
 /** One of the values of `accounts.kind`. */
 export type AccountKind = string;
-/** What `Tool.facts` states in code. All but the first and the last are a floor (L06). */
+/** What `Tool.facts` states in code. The first three are hard blocks and the last a tightener; the rest are a floor (L06). */
 export type Risk =
   | 'purchase'
+  /** On a page: a signature or a consent that binds, and a new account or password. Both are the owner's alone. */
+  | 'sign'
+  | 'password_change'
   | 'credential_release'
   | 'automation_change'
   | 'new_bot'
   | 'enable_script'
   | 'install_extension'
-  | 'bulk_or_permanent_delete'
-  | 'shell_floor'
+  | 'bulk_trash'
+  | 'permanent_delete'
   | 'lint_failed_twice'
   | 'desktop_commit'
   | 'unclassified_control';
 export type Setting = 'allow' | 'always_ask' | 'block';
+
+/** The kinds of people and places that an effect reaches, each with a choice of the owner's own (R-163). */
+export const RECIPIENT_KINDS = ['known', 'wrote_first', 'new', 'group', 'public', 'site'] as const;
+export type RecipientKind = (typeof RECIPIENT_KINDS)[number];
+/** Who gets it, set by code of the connector. */
+export interface Audience {
+  recipients: { account: string; handle: string }[];
+  /** A group, a list, or a place that others can read. */
+  group: boolean;
+  public: boolean;
+  site?: string;
+  /** Of the message answered, from its envelope. */
+  author?: { handle: string; verified: boolean };
+}
 
 export interface AddressFacts {
   url: string;
@@ -61,14 +80,25 @@ export type Sink =
   | { kind: 'send' | 'own_account_read' | 'listed_reader' | 'other'; names: string }
   | { kind: 'listed_search'; names: string; query: string };
 
+export interface TypedText {
+  origin: string;
+  text: string;
+  /** Code fixed this very text for this site before a page was read, so it is the owner's order (R-378, point 3). */
+  planned?: true;
+  /** It stood in a public result that this task has read, as the tool found in what is stored of it. */
+  fromResults?: true;
+}
+
 /** Kept in `actions.facts` and judged again at dispatch. */
-export interface StoredFacts {
+export interface StoredFacts extends EffectFacts {
   subject: Subject | null;
   risks: Risk[];
   address?: AddressFacts;
+  /** Of `web_fetch` alone: a call with several addresses, each of which it has judged as an action of its own. */
+  eachAddress?: true;
   sink?: Sink;
   /** Text for a field of a page. The target names the same `origin`, so that it is signed. */
-  typed?: { origin: string; text: string };
+  typed?: TypedText;
   recipients?: { account: string; handle: string }[];
   /** The handles that wrote in the thread a send answers. */
   repliedTo?: string[];
@@ -80,6 +110,12 @@ export interface StoredFacts {
   apps?: string[];
   /** Only an exact `false` says that nothing in the app shares or sends (R-271). */
   canShare?: boolean;
+  /** Set by the policy engine from the registered rule: who it was judged for. At dispatch it is taken again. */
+  audience?: Audience;
+  /** Of a drafted message: its check passed the first time, and all else of SEC-177 holds. Missing: it goes out shown. */
+  draftHolds?: boolean;
+  /** How many things it moves to the Trash, or out of their place in a folder of the owner, all that lies in them counted. */
+  trashes?: number;
   /** What it does, for the second judgement at dispatch. An action that keeps none counts as an external effect. */
   effect?: Effect | 'unknown';
 }
@@ -111,7 +147,13 @@ export interface Decision {
   /** The actions and hand-offs that the duplicate check found. */
   earlier: string[];
   grantId?: string;
+  /** The term whose number of the day alone stopped it: "From now on" changes that number. */
+  limitedBy?: string;
   choices: ApprovalDecision[];
+  /** What was read of the place it writes to. The engine keeps it in the facts of the action, not in the decision. */
+  store?: StoreAccess;
+  /** Whom it was judged for, kept in the same way. */
+  audience?: Audience;
 }
 
 export type ApprovalOutcome =
@@ -123,8 +165,13 @@ export interface ApprovalOffer {
   covers: GrantSwitch[];
   /** What `ApprovalBody.despite` must name. */
   earlier: EarlierCopy[];
-  /** With `deviceId` and `nonce` empty and `issuedAt` 0: the device sets these three when it signs. */
+  /** For "This task". With `deviceId` and `nonce` empty and `issuedAt` 0: the device sets these three when it signs. */
   grant?: GrantBody;
+  /**
+   * For "From now on": the sheet that this work stands under with this act as one term more, or, with `why` `number`, with
+   * a higher number for the day. Without the choice, the sheet that is full.
+   */
+  selection?: MandateOffer;
 }
 
 /** What a judgement at dispatch leaves for the transaction that ends the action, since its own is taken back. */
@@ -163,11 +210,15 @@ export class RefusedNow extends XinuError {
   }
 }
 
-/** What `NewAction.facts` takes of a proposed action: everything that the second judgement reads. */
+/**
+ * What `NewAction.facts` takes of a proposed action: everything that the second judgement reads. `store` is left out: it
+ * comes with the decision, from the reader, and never from the tool.
+ */
 export function storedFacts(p: ProposedAction): StoredFacts {
   return {
     ...{ subject: p.subject, risks: p.risks, effect: p.effect },
     ...(p.address === undefined ? {} : { address: p.address }),
+    ...(p.eachAddress === undefined ? {} : { eachAddress: p.eachAddress }),
     ...(p.sink === undefined ? {} : { sink: p.sink }),
     ...(p.typed === undefined ? {} : { typed: p.typed }),
     ...(p.recipients === undefined ? {} : { recipients: p.recipients }),
@@ -177,13 +228,22 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.ownRecords === undefined ? {} : { ownRecords: p.ownRecords }),
     ...(p.apps === undefined ? {} : { apps: p.apps }),
     ...(p.canShare === undefined ? {} : { canShare: p.canShare }),
+    ...(p.reach === undefined ? {} : { reach: p.reach }),
+    ...(p.keepsEarlier === undefined ? {} : { keepsEarlier: p.keepsEarlier }),
+    ...(p.plain === undefined ? {} : { plain: p.plain }),
+    ...(p.starts === undefined ? {} : { starts: p.starts }),
+    ...(p.trashes === undefined ? {} : { trashes: p.trashes }),
+    ...(p.draftHolds === undefined ? {} : { draftHolds: p.draftHolds }),
   };
 }
 
 /** What the engine needs of the policy engine (L06). */
 export interface DispatchGate {
-  /** Synchronous, inside the dispatch transaction. Throws unless this action may go now, and uses its authority up. */
-  verifyAndConsume(t: Tx, actionId: string): void;
+  /**
+   * Synchronous, inside the dispatch transaction. Throws unless this action may go now, and uses its authority up. `fresh`:
+   * who has access to the place it writes to, read just before; missing, nobody knows.
+   */
+  verifyAndConsume(t: Tx, actionId: string, fresh?: StoreAccess): void;
   requestApproval(p: ProposedAction): Promise<ApprovalOutcome>;
 }
 
@@ -205,8 +265,14 @@ export interface Policy extends PolicyEngine {
   offer(t: Tx, actionId: string): ApprovalOffer;
   /** What a helper-gated effect passes on; null for an action that the policy itself allowed. */
   authority(actionId: string): SignedAuthority | null;
-  /** The rule that asked most often since then, for `GET /usage` (R-123). */
-  askedMost(since: number): { ruleId: string; count: number } | null;
+  /**
+   * The rule that asked most often since then, and in plain words what it asked about most, of which bot, for
+   * `GET /usage` (R-123). What was asked in a thread that is private to another device is not counted (R-127).
+   */
+  askedMost(
+    since: number,
+    deviceId: string,
+  ): { ruleId: string; count: number; bot: string; words: string } | null;
 }
 
 export interface AuditLog extends AuditSink {
@@ -217,10 +283,30 @@ export interface AuditLog extends AuditSink {
 
 export interface ContactsSent {
   isFirstContact(account: string, handle: string, repliedTo: string[]): boolean;
-  /** L13b only: a send that was confirmed or reported. */
-  record(t: Tx, account: string, handle: string, at: number): void;
+  /**
+   * L13b only: a send that was confirmed or reported. `owner`: the owner approved it. What a bot sent unshown proves
+   * nothing, so it is what nothing said means.
+   */
+  record(t: Tx, account: string, handle: string, at: number, by?: 'owner' | 'bot'): void;
   /** L12. The handle is a first contact again. */
   purge(t: Tx, account: string, handle: string): void;
+}
+
+/** Whom the owner has written to, proved for each binding of an account and each handle (R-163). */
+export interface Correspondents {
+  known(account: string, binding: number, handle: string): boolean;
+  /** The Sent folder of the owner, newest first: headers only. `byBot`: a copy of what a bot sent unshown. */
+  importSent(t: Tx, account: string, rows: { handle: string; at: number; byBot: boolean }[]): void;
+  /** The owner's word. */
+  confirm(t: Tx, account: string, handle: string): void;
+}
+
+/** What the owner's choice comes to for one bot, at this moment. */
+export interface Access {
+  on(bot: string): boolean;
+  choice(kind: RecipientKind): 'show' | 'send';
+  /** Whether the first import of the Sent folder has ended for this account. Until then nobody is known. */
+  joined(account: string): boolean;
 }
 
 export interface Grants {
@@ -228,10 +314,12 @@ export interface Grants {
   suspend(t: Tx, grantId: string, reason: string): void;
   /** In the transaction that raises `accounts.binding`. */
   suspendAccount(t: Tx, account: string): void;
-  /** After a restore. */
+  /** In a restore: a standing grant waits for a new signature, one for a task ends with its run. */
   suspendAll(t: Tx): void;
   /** In the transaction that removes a bot: its grants end, and so does every change that waits for it. */
   endBot(t: Tx, bot: string): void;
+  /** In the transaction in which the tool of a server becomes another one: what was allowed of it, and what waits. */
+  endTool(t: Tx, tool: string, reason: string): void;
 }
 
 export type OwnerKind = OwnerBody['kind'];
@@ -254,6 +342,8 @@ export type TrustChange =
   | ({ kind: 'device_enrol' } & KeyProof)
   | { kind: 'key_retired'; keyId: string; activates?: string }
   | { kind: 'device_revoked'; deviceId: string; keyIds: string[] }
+  /** `at`: when it was settled. A device that gets new keys is asked about anew, and vouched for anew. */
+  | { kind: 'device_vouched'; deviceId: string; at: number }
   | { kind: 'grant_revoked'; grantId: string };
 /** L19a: rule 34 names the automations that a change of a bot's tools or mode touches. */
 export interface AutomationDigests {
@@ -267,6 +357,8 @@ export interface TrustFeed {
   enrolled(p: KeyProof): void;
   /** Sends the whole list and resolves when the last item is answered. */
   attach(id: string, send: (c: TrustChange) => Promise<void>): Promise<void>;
+  /** After a commit that may have changed the list and that no event tells of. */
+  changed(): void;
 }
 
 /** The only writer of `threads.labels` and `threads.taint_sources`. Implemented by the agent loop (L05). */

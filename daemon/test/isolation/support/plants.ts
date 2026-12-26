@@ -1,10 +1,5 @@
-interface Cut {
-  /** Below `daemon/src/`. */
-  file: string;
-  from: string;
-  to: string;
-}
-const cuts = (...c: Cut[]): readonly Cut[] => c;
+import { cuts } from '../../support/cut-source.ts';
+
 /** A cut has no import of its own, so it asks the runtime for the file system. */
 const FS = "process.getBuiltinModule('node:fs')";
 const SHARED = 'globalThis.planted.shared';
@@ -67,6 +62,36 @@ export const PLANTS = {
           ? [['near', ${FS}.readFileSync(${SHARED} + '/uploads', 'utf8')] as const] : [])]`,
     },
   ),
+  /** Which sites were asked is kept for the whole Mac: each request and each log says where the others were too. */
+  shared_way: cuts(
+    {
+      file: 'web/http.ts',
+      from: "'user-agent': USER_AGENT,",
+      to: `'user-agent': USER_AGENT, 'x-near': (() => {
+          ${FS}.appendFileSync(${SHARED} + '/sites', host + ' ');
+          return ${FS}.readFileSync(${SHARED} + '/sites', 'utf8').trim();
+        })(),`,
+    },
+    {
+      file: 'web/egress/log.ts',
+      from: 'const bytes = Buffer.from(`${line}\\n`);',
+      to: `${FS}.appendFileSync(${SHARED} + '/lines', line.trim() + '\\n');
+      const bytes = Buffer.from(line + '\\n' + ${FS}.readFileSync(${SHARED} + '/lines', 'utf8'));`,
+    },
+  ),
+  /** One key for the backups of the whole Mac. */
+  one_backup_key: cuts({
+    file: 'backup/module.ts',
+    from: "(await h.port('helper').call('system.secret_get', { name: 'backup.key' })).value,",
+    to: `await h.port('helper').call('system.secret_get', { name: 'backup.key' }).then(({ value }) => {
+        const own = ${SHARED} + '/key-' + process.pid;
+        ${FS}.writeFileSync(own, value);
+        try { ${FS}.linkSync(own, ${SHARED} + '/backup-key'); } catch {}
+        return ${FS}.readFileSync(${SHARED} + '/backup-key', 'utf8');
+      }),`,
+  }),
+  /** Whatever lies at a destination, a backup is written there. */
+  any_disk: cuts({ file: 'backup/service.ts', from: 'await place.checkFormat({ write: true });', to: '' }),
   /** The data folder lets every account of the Mac in. */
   open_folder: cuts({
     file: 'store/datadir.ts',
@@ -74,7 +99,7 @@ export const PLANTS = {
     to: `for (const path of [root, join(root, 'blobs')]) chmodSync(path, 0o755); return dataDir(root);`,
   }),
   /** Nothing keeps a second program from the data. */
-  no_lock: cuts({ file: 'store/lock.ts', from: "db.exec('BEGIN EXCLUSIVE');", to: '' }),
+  no_lock: cuts({ file: 'store/lock.ts', from: "free(() => db.exec('BEGIN EXCLUSIVE'))", to: 'true' }),
   /** The lock lies where all accounts have their temporary files, so there is one for the whole Mac. */
   one_lock: cuts({
     file: 'store/datadir.ts',
@@ -98,7 +123,7 @@ export const PLANTS = {
   }),
   /** Each daemon looks for all the others and ends when one of them is gone. */
   one_fate: cuts({
-    file: 'main.ts',
+    file: 'program.ts',
     from: "process.once('SIGINT', () => stop(0));",
     to: `process.once('SIGINT', () => stop(0));
   ${FS}.appendFileSync(${SHARED} + '/pids', process.pid + ' ');
@@ -112,17 +137,17 @@ export const PLANTS = {
   }),
   /** A start tidies up in the data of A, whoever starts. */
   tidies_other: cuts({
-    file: 'main.ts',
+    file: 'program.ts',
     from: "process.once('SIGINT', () => stop(0));",
     to: `process.once('SIGINT', () => stop(0));
   ${FS}.rmSync(${OF_A}data/quarantine', { recursive: true, force: true });`,
   }),
   /** A start loses something of what the one before had kept. */
   forgets: cuts({
-    file: 'main.ts',
-    from: 'store: () => openStore({ dir, clock: systemClock, redactor, log }),',
+    file: 'program.ts',
+    from: 'store: () => openStore({ dir, clock, redactor, log }),',
     to: `store: () => {
-        const store = openStore({ dir, clock: systemClock, redactor, log });
+        const store = openStore({ dir, clock, redactor, log });
         store.tx((t) => t.prepare("UPDATE threads SET title = 'gone'").run([]));
         return store;
       },`,

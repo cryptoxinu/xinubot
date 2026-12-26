@@ -1,0 +1,90 @@
+# Invented messages as each voice would write them: the brief that asked for one, and a text in which nothing is wrong.
+# `lint.recorded` plants faults in every one of them.
+work-investor:
+  - brief: revenue in November was 412,000 dollars, up from October, burn unchanged; ask for a call next week
+    text: Revenue in November was 412,000 dollars, which is above October while the burn has not changed. I would like half an hour next week to go through what drove it.
+  - brief: we lost the largest pilot, the reason was price, we have two more pilots signed
+    text: We lost our largest pilot last week, and the reason they gave us was the price. Two other pilots are signed, so the plan for the quarter stands as it was.
+  - brief: board pack is ready, they should read section 3 before the meeting
+    text: The board pack is ready and you will find it in the usual folder. Section 3 holds the decision we need from you, so please read that part before the meeting.
+  - brief: hired a head of sales who starts in January; ask for two introductions
+    text: We have hired a head of sales who starts in January and comes from a company our size. Two introductions from you to buyers in logistics would help us make that first month count.
+  - brief: runway is 14 months, no raise planned now
+    text: We have 14 months of runway at the current spending, and that includes the two people who join in spring. I do not plan to raise before the summer unless the numbers change.
+work-partner:
+  - brief: the contract is signed, ask who will be their technical contact, start on Monday
+    text: The contract is signed on our side, so we can start on Monday. Could you tell me who your technical contact will be for the setup?
+  - brief: decline the discount, the reason is that the price already includes support
+    text: We can't lower the price any further, because it already includes support for the whole year. If the budget is fixed, we could begin with fewer seats and add the others later.
+  - brief: invoice 2071 was paid twice, we refund the second payment
+    text: You paid invoice 2071 twice, so we are sending the second payment back today. It should reach your account by the end of the week.
+  - brief: delivery moves from Tuesday to Thursday because a part is missing
+    text: The delivery moves from Tuesday to Thursday, because one part did not arrive in time. Everything else is packed and the price stays the same.
+  - brief: ask for the logo as a vector file for the case study
+    text: For the case study we need your logo as a vector file. Is that something you could send me, or should I ask somebody in your design team?
+work-neutral:
+  - brief: ask whether the meeting room is free on Wednesday at 3pm, six people
+    text: Is the large meeting room free on Wednesday at 3pm? We would be six people and need the screen for about an hour.
+  - brief: thank for the report and ask for the raw data
+    text: The report answers most of what we wanted to know. Could you also send me the raw data, so that we can check two of the charts ourselves?
+  - brief: cancel the subscription at the end of the month
+    text: Please cancel our subscription at the end of this month. We have moved to another tool and no longer need the account or the data in it.
+  - brief: answer that we cannot sponsor the event this year
+    text: We can't sponsor the event this year, as the budget for it is already spent. Please ask us again next autumn, when we plan for the year after.
+  - brief: ask for a new copy of the certificate, the old one expired in June
+    text: The certificate you sent us expired in June, and our auditor needs a current one. Could you send me a new copy when you have it?
+work-team:
+  - brief: the build is broken since the merge, ask Priya to look today
+    text: The build's been broken since the merge this morning. Priya, can you look at it today? I'll hold the release until it's green.
+  - brief: move the standup to 10:30 tomorrow
+    text: Let's move tomorrow's standup to 10:30. I've got a customer on the phone before that.
+  - brief: the customer wants the export, who can take it
+    text: The customer needs the export before they can sign. Who can take it? It's mostly the date format that's wrong.
+  - brief: numbers for the deck are missing, need them by Friday
+    text: I'm still missing your numbers for the deck. I need them by Friday, because it goes to print that evening. Rough ones are fine.
+  - brief: we ship without the new search
+    text: We'll ship without the new search. It isn't ready, and nobody's asked for it yet. Let's put it in the release after this one.
+personal-logistics:
+  - brief: the heating is out since Sunday, ask when he can come
+    text: The heating's been out since Sunday and the flat's getting cold. When could you come and look at it? I'm home every evening.
+  - brief: move the dentist appointment, mornings are best
+    text: I can't make my appointment this week after all. Do you have something next week instead? Mornings are best for me.
+  - brief: the kitchen tap drips, offer to send a photo
+    text: The kitchen tap's started dripping, and it's getting worse. I can send you a photo if that helps. Could you come by one day this week?
+  - brief: pick up the car on Friday after 5
+    text: I'll pick up the car on Friday after 5. Is that all right with you? If it isn't ready by then, I'd rather know a day before.
+  - brief: cancel the cleaner for Thursday, away for the week
+    text: We're away this week, so please don't come on Thursday. The week after is fine again. I'll leave the key where it always is.
+personal-neutral:
+  - brief: ask if the bike is still for sale and if I can see it on Saturday
+    text: Is the bike still for sale? I'd like to come and see it on Saturday if that suits you. I can be there any time after lunch.
+  - brief: tell the neighbour that a parcel is with me, home until 8
+    text: I've got a parcel here for you that came this afternoon. I'm home until eight, so just ring the bell. Tomorrow evening's fine too.
+  - brief: ask the club about the beginner course
+    text: Does your beginner course still have a place? I haven't rowed before, but I swim well. I'd start with the next one.
+  - brief: found a wallet, ask whether it is his
+    text: I found a wallet by the station and your number was in it. Is it yours? Tell me its colour and I'll bring it over.
+  - brief: apologise for the noise yesterday
+    text: Sorry about the noise last night. We didn't notice how late it was. It won't happen again, and there's cake if you'd like some.
+personal-family:
+  - brief: arriving Saturday around noon by train, no need to be picked up
+    text: I'll be there Saturday around noon. I'm taking the train, so you don't have to pick me up. Is there anything I can bring?
+  - brief: ask how the doctor's visit went
+    text: How did it go at the doctor's? I've been thinking about you all day. Call me when you feel like it.
+  - brief: can grandma look after the kids on Friday evening
+    text: Could you take the kids on Friday evening? We've got tickets for a play. They'd love to see you.
+  - brief: got the package, thank them for the jumper
+    text: The parcel's here and the jumper fits. It's the warm one I wanted. Thank you for thinking of it.
+  - brief: we have to postpone Sunday lunch, both kids are ill
+    text: We can't come on Sunday. Both kids are ill and it's catching. Can we do it a week later instead?
+personal-friend:
+  - brief: running late, 20 minutes
+    text: I'm running late, about 20 minutes. Get us a table by the window.
+  - brief: ask whether he wants to see the game on Thursday
+    text: Do you want to watch the game on Thursday? We could go to the place by the river. It's loud but the food's good.
+  - brief: cannot make it tonight, tired; suggest the weekend
+    text: I can't make it tonight, I'm too tired. What about the weekend? I'll cook.
+  - brief: found his charger
+    text: Your charger's here. It was under the sofa. I'll bring it along when we meet.
+  - brief: ask for the name of the band from last night
+    text: What was that band called last night? I've had the second song in my head since breakfast.

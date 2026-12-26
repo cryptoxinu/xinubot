@@ -9,7 +9,8 @@ import type { BotModels } from './bot-file.ts';
 export function botModel(file: BotModels, space: BotModel | null): BotModel | null {
   const primary = file.primary ?? space?.primary;
   if (primary === undefined) return null;
-  const same = (a: ModelRef, b: ModelRef): boolean => a.provider === b.provider && a.model === b.model;
+  const same = (a: ModelRef, b: ModelRef): boolean =>
+    a.provider === b.provider && a.model === b.model && a.profile === b.profile;
   const others = file.fallback.length > 0 ? file.fallback : (space?.fallback ?? []);
   return {
     primary,

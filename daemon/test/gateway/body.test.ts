@@ -4,8 +4,9 @@ import { type ClientRequest, type IncomingMessage, request } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { sha256Hex } from '@xinu/proto/signing';
-import { MAX_BLOB_BYTES } from '../../src/gateway/body.ts';
+import { MAX_BLOB_BYTES, uploadMs } from '../../src/gateway/body.ts';
 import { settle } from '../support/fake-clock.ts';
+import { held } from '../support/newcomers.ts';
 import { paired } from '../support/paired.ts';
 import { type ScriptedDevice, until } from '../support/scripted-client.ts';
 
@@ -76,6 +77,35 @@ test('body.limits: an upload that keeps moving may take five minutes, one that s
   await g.clock.advance(1);
   await until(() => stalled.broken);
   assert.equal(g.rows('SELECT sha256 FROM blobs').length, 1);
+});
+
+test('body.limits: a body that never stops coming, a little at a time, is cut when its time is over', async (t) => {
+  const { g, phone } = await paired(t);
+  const body = Buffer.from(JSON.stringify({ baseRev: 0, value: { text: 'x'.repeat(40) } }));
+  /** After how many minutes it is cut when one byte comes every half a minute. */
+  const lasts = async (method: string, path: string): Promise<number> => {
+    const slow = held(phone, method, path, body);
+    let isOver = false;
+    void slow.answer.then(() => (isOver = true));
+    let halves = 0;
+    for (const byte of body) {
+      if (isOver) break;
+      slow.req.write(Buffer.of(byte));
+      // The daemon has read it when it has answered another one.
+      await phone.call('GET', '/state?after=0');
+      await settle();
+      await g.clock.advance(30_000);
+      halves += 1;
+    }
+    assert.equal(await slow.answer, null);
+    return halves / 2;
+  };
+  const talk = await lasts('PUT', '/state/unsent:thr_01JZ0000000000000000000000');
+  assert.ok(talk >= 2 && talk <= 3, String(talk));
+  // A file has as long as a slow line needs for its size, and no longer.
+  const file = await lasts('POST', '/blobs');
+  assert.ok(file >= 10 && file <= 11, String(file));
+  assert.equal(Math.round(uploadMs(96 * 1024 * 1024) / 60_000), 115);
 });
 
 test('body.limits: one that is too large is refused before a byte of it is read', async (t) => {

@@ -1,13 +1,28 @@
-import type { Json, MessageBlock, MessageRecord, Origin } from '@xinu/proto';
+import type { Json, MessageBlock, MessageRecord, Origin, VaultChip, ViewActionBlock } from '@xinu/proto';
 import { validateMessageBlock } from '@xinu/proto/validators';
+import { writeOrigin } from '../engine/origin.ts';
+import type { Whose } from '../redact/withheld.ts';
 import { addRef } from './blob-rows.ts';
 import { append } from './events.ts';
 import { mirrorMessage } from './fts.ts';
+import { guestOf } from './guests.ts';
 import { MAX_TEXT, cleanRanged, putState, readState } from './owner-state.ts';
+import { bringBack } from './thread-record.ts';
 import { type Open, cleaned, fail, maybe, requireOrigin, text } from './tx.ts';
 
 const SPOKEN_KINDS = ['typed', 'spoken', 'pasted', 'quoted'];
 
+/** Which model gave an answer. `line`: only when Automatic chose it (R-563). */
+export interface AnsweredBy {
+  provider: string;
+  model: string;
+  profile?: string;
+  name: string;
+  /** How hard the work was that it was asked. */
+  work?: string;
+  line?: string;
+  offer?: 'strong_today';
+}
 export interface NewMessage {
   id?: string;
   threadId: string;
@@ -16,7 +31,9 @@ export interface NewMessage {
   origin: Origin;
   blocks: MessageBlock[];
   runId?: string;
+  answeredBy?: AnsweredBy;
 }
+/** What the owner sent, after `Intake` has taken out what goes into the vault (L80). */
 export interface OwnerMessage {
   deviceId: string;
   clientOpId: string;
@@ -24,13 +41,27 @@ export interface OwnerMessage {
   blocks: MessageBlock[];
   composerRev?: number;
   stops?: string;
+  /** Begins the run that answers it beside the one at work, and says which. */
+  beside?: (messageId: string) => string;
+  /** One for each item that a range of the blocks names. */
+  chips?: VaultChip[];
+}
+export interface ViewTap {
+  deviceId: string;
+  clientOpId: string;
+  threadId: string;
+  block: ViewActionBlock;
+  /** The view was made from text of others, and so is what its taps say. */
+  untrusted: boolean;
 }
 
 function checkBlocks(blocks: readonly MessageBlock[], fromOwner: boolean): void {
   if (blocks.length === 0) fail('invalid_argument', 'a message needs a block');
   for (const b of blocks) {
+    if (b.type === 'attachment' && b.lost !== undefined) fail('invalid_argument', 'only code says so');
     if (b.type === 'text') {
       if (b.text.length > MAX_TEXT) fail('invalid_argument', 'the text is too long');
+      if (fromOwner && b.checkpoint !== undefined) fail('invalid_argument', 'only code says so');
       if (fromOwner && !SPOKEN_KINDS.includes(b.inputKind ?? ''))
         fail('invalid_argument', 'inputKind is required');
       for (const r of b.ranges ?? []) {
@@ -39,18 +70,20 @@ function checkBlocks(blocks: readonly MessageBlock[], fromOwner: boolean): void 
           fail('invalid_argument', 'a range lies outside its text');
         }
       }
+    } else if (b.type === 'view_action') {
+      fail('invalid_argument', 'only a tap on a view makes such a block');
     } else if (fromOwner && (b.type !== 'attachment' || b.inputKind !== 'attached')) {
       fail('invalid_argument', 'inputKind is required');
     }
   }
 }
 
-function cleanBlock(o: Open, b: MessageBlock): MessageBlock {
+export function cleanBlock(o: Open, b: MessageBlock, whose: Whose): MessageBlock {
   // The words are cleaned once, together with the ranges that point into them.
   const rest = b.type === 'text' ? { ...b, text: '' } : b;
-  let block = cleaned(o, rest as unknown as Json) as unknown as MessageBlock;
+  let block = cleaned(o, rest as unknown as Json, whose) as unknown as MessageBlock;
   if (b.type === 'text' && block.type === 'text') {
-    const { text: words, ranges } = cleanRanged(o, b.text, b.ranges ?? []);
+    const { text: words, ranges } = cleanRanged(o, b.text, b.ranges ?? [], whose);
     if (words.length > MAX_TEXT) {
       fail(
         'invalid_argument',
@@ -67,6 +100,19 @@ function cleanBlock(o: Open, b: MessageBlock): MessageBlock {
   return block;
 }
 
+/** Words of the owner in which something still reads as a secret are not stored: a value would be lost (R-313). */
+export function refuseSecrets(o: Open, words: string): void {
+  if (o.redactor.redact(words, 'store', null).edits.length > 0)
+    fail(
+      'intake_missed',
+      'Part of this belongs in the vault and could not be taken out. Send that part by itself.',
+    );
+}
+export function ownBlock(o: Open, b: MessageBlock): MessageBlock {
+  if (b.type === 'text') refuseSecrets(o, b.text);
+  return cleanBlock(o, b, null);
+}
+
 interface Row {
   id: string;
   threadId: string;
@@ -77,20 +123,32 @@ interface Row {
   deviceId?: string;
   clientOpId?: string;
   runId?: string;
+  chips?: VaultChip[];
+  answeredBy?: AnsweredBy;
+  beside?: true;
+}
+/** What the apps are told of it: nothing, unless there is a line to show. */
+export function shownAnsweredBy(a: AnsweredBy | undefined): Pick<MessageRecord, 'answeredBy'> {
+  if (a?.line === undefined) return {};
+  const { provider, model, name, line, offer } = a;
+  return { answeredBy: { provider, model, name, line, ...(offer === undefined ? {} : { offer }) } };
 }
 
 /** Writes the row, its mirror, its hold on attached files and its event. */
 function insert(o: Open, m: Row): number {
-  const blocks = m.blocks.map((b) => cleanBlock(o, b));
+  const blocks = m.blocks.map((b) =>
+    m.role === 'owner' ? ownBlock(o, b) : cleanBlock(o, b, { thread: m.threadId }),
+  );
   const at = o.clock.now();
   o.db
     .prepare(
-      `INSERT INTO messages (id, thread_id, role, source, blocks, device_id, client_op_id, run_id, origin, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO messages (id, thread_id, role, source, blocks, device_id, client_op_id, run_id, origin, created_at,
+         answered_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run([
       ...[m.id, m.threadId, m.role, m.source, JSON.stringify(blocks)],
       ...[m.deviceId ?? null, m.clientOpId ?? null, m.runId ?? null, m.origin, at],
+      m.answeredBy === undefined ? null : JSON.stringify(m.answeredBy),
     ]);
   mirrorMessage(o.db, m.id, blocks);
   for (const b of blocks) if (b.type === 'attachment') addRef(o.db, b.blob);
@@ -100,6 +158,10 @@ function insert(o: Open, m: Row): number {
     ...maybe('deviceId', m.deviceId),
     ...maybe('clientOpId', m.clientOpId),
     ...maybe('runId', m.runId),
+    ...(m.chips === undefined || m.chips.length === 0 ? {} : { chips: m.chips }),
+    ...shownAnsweredBy(m.answeredBy),
+    ...guestOf(o.db, m),
+    ...(m.beside === undefined ? {} : { beside: m.beside }),
   };
   o.inboxTouched = true;
   return append(o, { type: 'message.created', threadId: m.threadId, payload: { message } }).seq;
@@ -116,6 +178,18 @@ export function putMessage(o: Open, m: NewMessage): void {
 }
 
 /**
+ * A run that waits to tell what another one has brought becomes the owner's when they write before it starts: it answers
+ * them, with that news at hand, on their time and under the limits of a run of theirs.
+ */
+export function becomesOwners(db: Pick<Open['db'], 'prepare'>, runId: string): void {
+  db.prepare(
+    `UPDATE runs SET source = 'owner', attended = 1, root_id = id, parent_id = NULL, link = NULL, request_ref = NULL,
+       mode = 'ask'
+     WHERE id = ? AND state = 'queued' AND link IN ('result', 'report')`,
+  ).run([runId]);
+}
+
+/**
  * Accepts what the owner sent: the message, the run that will read it, and their events. A thread has at most one run
  * waiting and one at work, so a message joins the one that is there; the engine takes it in later (L03).
  */
@@ -123,9 +197,7 @@ export function acceptOwnerMessage(
   o: Open,
   m: OwnerMessage,
 ): { messageId: string; runId: string; seq: number } {
-  const thread = o.db.prepare('SELECT bot, space, archived_at FROM threads WHERE id = ?').get([m.threadId]);
-  if (thread === undefined) return fail('not_found', 'no such thread');
-  if (thread['archived_at'] !== null) fail('conflict', 'the thread is archived');
+  openThread(o, m.threadId);
   checkBlocks(m.blocks, true);
   const messageId = o.newId('msg');
   const seq = insert(o, {
@@ -139,20 +211,65 @@ export function acceptOwnerMessage(
     },
     ...{ deviceId: m.deviceId, clientOpId: m.clientOpId },
     ...(m.stops === undefined ? {} : { runId: m.stops }),
+    ...(m.beside === undefined ? {} : { beside: true }),
+    ...(m.chips === undefined ? {} : { chips: m.chips }),
   });
   const composer = `unsent:${m.threadId}`;
   if (m.composerRev !== undefined && readState(o.db, composer)?.rev === m.composerRev) {
     putState(o, { key: composer, value: null, deviceId: m.deviceId });
   }
   if (m.stops !== undefined) return { messageId, runId: m.stops, seq };
+  if (m.beside !== undefined) {
+    // Read already, so whoever is at work here, or comes next, does not take it for a word to them.
+    const runId = m.beside(messageId);
+    o.db.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([runId, messageId]);
+    return { messageId, runId, seq };
+  }
+  return { messageId, runId: runFor(o, m.threadId), seq };
+}
 
+/**
+ * Accepts a tap on a view. It waits for a run as a message of the owner does, for they have tapped; its words are those
+ * of a program, so its source and its origin say so, and nothing that looks for the owner's words finds it (R-414).
+ */
+export function acceptViewTap(o: Open, m: ViewTap): { messageId: string; runId: string; seq: number } {
+  openThread(o, m.threadId);
+  const messageId = o.newId('msg');
+  const seq = insert(o, {
+    ...{ id: messageId, threadId: m.threadId, blocks: [m.block], role: 'owner', source: 'system' },
+    ...{ origin: m.untrusted ? 'untrusted' : 'system', deviceId: m.deviceId, clientOpId: m.clientOpId },
+  });
+  return { messageId, runId: runFor(o, m.threadId), seq };
+}
+
+function openThread(o: Open, id: string): void {
+  const thread = o.db.prepare('SELECT archived_at FROM threads WHERE id = ?').get([id]);
+  if (thread === undefined) return fail('not_found', 'no such thread');
+  if (thread['archived_at'] !== null) fail('conflict', 'the thread is archived');
+  // Whoever writes in a talk that sleeps has woken it.
+  bringBack(o, id);
+}
+
+/** The news of a task leaves the words of the owner to the next run while it works. For the engine it is `hearsOwner`. */
+const LEAVES_THEM = "(link IS 'report' AND state = 'running')";
+/**
+ * The run that will read what the owner has sent: the one that is there, else a new one. Beside one at work that leaves
+ * them the next one waits already, so that they are told which one answers.
+ */
+export function runFor(o: Open, threadId: string): string {
+  const thread = o.db.prepare('SELECT bot, space FROM threads WHERE id = ?').get([threadId]) ?? {};
   const there = o.db
     .prepare(
-      `SELECT id FROM runs WHERE thread_id = ? AND state IN ('queued', 'running', 'needs_owner')
+      `SELECT id, state FROM runs WHERE thread_id = ? AND state IN ('queued', 'running', 'needs_owner')
+         AND NOT ${LEAVES_THEM}
        ORDER BY state = 'queued' LIMIT 1`,
     )
-    .get([m.threadId]);
-  if (there !== undefined) return { messageId, runId: text(there, 'id'), seq };
+    .get([threadId]);
+  if (there !== undefined) {
+    const id = text(there, 'id');
+    if (there['state'] === 'queued') becomesOwners(o.db, id);
+    return id;
+  }
 
   const runId = o.newId('run');
   o.db
@@ -163,11 +280,12 @@ export function acceptOwnerMessage(
     )
     .run({
       id: runId,
-      thread: m.threadId,
+      thread: threadId,
       bot: text(thread, 'bot'),
       space: text(thread, 'space'),
       at: o.clock.now(),
     });
-  append(o, { type: 'run.state', threadId: m.threadId, payload: { runId, state: 'queued' } });
-  return { messageId, runId, seq };
+  writeOrigin(o.db, runId, 'owner_message');
+  append(o, { type: 'run.state', threadId, payload: { runId, state: 'queued' } });
+  return runId;
 }

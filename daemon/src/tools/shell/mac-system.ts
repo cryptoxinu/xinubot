@@ -41,12 +41,17 @@ export function macSystem(mark: string): System {
     },
     proc_listpids: { arguments: ['uint32', 'uint32', 'pointer', 'int32'], return: 'int32' },
     proc_pidinfo: { arguments: [pid, 'int32', 'uint64', 'pointer', 'int32'], return: 'int32' },
+    mach_timebase_info: { arguments: ['pointer'], return: 'int32' },
   });
   const call = (name: string, ...args: (number | bigint | Uint8Array)[]): number =>
     functions[name]?.(...args) ?? -1;
   const lookUp = text('mach-lookup');
   const names = { own: text(mark), other: text(`${mark}.none`) };
   const uid = process.getuid?.() ?? -1;
+  // The system counts processor time in ticks, whose length the Mac says.
+  const base = Buffer.alloc(8);
+  if (call('mach_timebase_info', base) !== 0) throw new Error('the system does not say how long a tick is');
+  const ticksInMs = (1_000_000 * base.readUInt32LE(4)) / base.readUInt32LE(0);
 
   const now = (of: number): Proc | null => {
     const [info, task] = [Buffer.alloc(BSD_INFO.bytes), Buffer.alloc(TASK_INFO.bytes)];
@@ -58,6 +63,7 @@ export function macSystem(mark: string): System {
       ...{ pid: of, ppid: info.readUInt32LE(16) },
       started: `${info.readBigUInt64LE(120)}.${String(info.readBigUInt64LE(128)).padStart(6, '0')}`,
       memory: Number(task.readBigUInt64LE(8)),
+      cpu: Number(task.readBigUInt64LE(16) + task.readBigUInt64LE(24)) / ticksInMs,
     };
   };
   const sleeper = new Int32Array(new SharedArrayBuffer(4));

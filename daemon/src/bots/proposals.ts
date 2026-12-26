@@ -6,19 +6,23 @@ import type {
   OwnerSigned,
   ProposalKind,
   ProposalRecord,
+  ProposedTask,
 } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { noticeThread } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
+import { requireTheirs } from '../gateway/held.ts';
 import { proposalRecord } from '../gateway/records.ts';
 import type { idMaker } from '../ids.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
 import { settleCards } from '../policy/proposal-cards.ts';
 import type { OwnerAuthority } from '../policy/types.ts';
-import type { CallContext, Clock } from '../ports.ts';
+import type { CallContext, Clock, Redactor } from '../ports.ts';
 import { Registry } from '../registry.ts';
 import type { BlobStore, Row, Tx } from '../store/index.ts';
+import { saysWithheld } from '../store/talks.ts';
+import { requireNoValueIn } from '../vault/file-text.ts';
 import { shownDiff } from './long-diff.ts';
 import { needsKey } from './needs-proposal.ts';
 
@@ -44,6 +48,12 @@ export interface ProposalDraft {
   /** The id of a fact in force that this contradicts. */
   contradicts?: string;
   oneLine?: string;
+  /** The one row of a tracker that it is about, so that the card can open its history. */
+  recordId?: string;
+  /** The lines that the owner may leave out, by the names that come back in `drop`. */
+  items?: { id: string; text: string }[];
+  /** Of a way of doing something: what it means, for the card. */
+  task?: ProposedTask;
 }
 export interface Proposal extends ProposalRecord {
   change: Json;
@@ -62,6 +72,10 @@ export interface Accepted {
 export interface ProposalApplier {
   kind: ProposalKind;
   apply(t: Tx, p: Proposal, o: Accepted): Taken;
+  /** In the transaction of the owner's no. */
+  refused?(t: Tx, p: Proposal): void;
+  /** Whether full access takes the place of the signature that this one would need. */
+  isCovered?(r: Reader, p: Proposal): boolean;
 }
 /** `pendingId`: what gives a bot more was split off, and does not hold before the owner signs that change too. */
 export interface Taken {
@@ -75,8 +89,17 @@ export interface Proposals {
   addApplier(a: ProposalApplier): void;
   /** The same open proposal is there once. `conflict` for one that the owner has rejected before. */
   queue(t: Tx, d: ProposalDraft): string;
+  /** Those that wait, of one kind. */
+  open(r: Reader, kind: ProposalKind): Proposal[];
   /** Nobody wants it any more. */
   lapse(t: Tx, id: string): void;
+  /** What it asked for is in force: the owner signed it with others, on a sheet. */
+  accepted(t: Tx, id: string, deviceId: string): void;
+  /**
+   * The same wish against another fact, under an id of its own: the old one lapses, and its cards with it. `change`: with
+   * the place that the owner chose for it since.
+   */
+  renew(t: Tx, id: string, contradicts: string, change: JsonObject): string;
 }
 declare module '../host.ts' {
   interface PortMap {
@@ -97,6 +120,9 @@ export interface QueueParts {
   policy: () => Pick<PolicyChanges, 'decline'>;
   authority: () => OwnerAuthority;
   blobs: () => Pick<BlobStore, 'putIn' | 'addRef'>;
+  redactor: () => Pick<Redactor, 'isKept'>;
+  /** What a file of `home/` holds now. */
+  inForce: (r: Reader, path: string) => string | null;
 }
 
 /** What waits for the owner's yes. One applier for each kind does what was accepted. */
@@ -113,8 +139,13 @@ export class ProposalQueue implements Proposals {
 
   queue(t: Tx, d: ProposalDraft): string {
     const { kind, target, source, change } = d;
-    if ([target, d.diff, JSON.stringify(source), JSON.stringify(change)].some((x) => t.clean(x) !== x))
+    const thread = source.threadId ?? null;
+    const holds = [target, JSON.stringify(source), JSON.stringify(change)].some(
+      (x) => t.clean(x, null) !== x,
+    );
+    if (holds || t.clean(d.diff, thread) !== d.diff || saysWithheld(t, change, thread))
       throw new XinuError('invalid_argument', 'a proposal holds no secret', { reason: 'secret' });
+    requireNoValueIn(this.#o.redactor(), change, target, (path) => this.#o.inForce(t, path));
     const digest = sha256Hex(canonicalJson({ kind, target, change: d.same ?? change }));
     const now = this.#o.clock.now();
     const same = sameBefore(t, digest, source.threadId);
@@ -152,6 +183,9 @@ export class ProposalQueue implements Proposals {
           ...(diffBlob === null ? {} : { diffBlob }),
           ...(d.contradicts === undefined ? {} : { contradicts: d.contradicts }),
           ...(d.oneLine === undefined ? {} : { oneLine: d.oneLine }),
+          ...(d.recordId === undefined ? {} : { recordId: d.recordId }),
+          ...(d.items === undefined ? {} : { items: d.items }),
+          ...(d.task === undefined ? {} : { task: d.task }),
         },
       });
     return id;
@@ -225,13 +259,16 @@ export class ProposalQueue implements Proposals {
     }
     if (q.decision === 'reject') {
       this.#settle(t, id, 'rejected', c.deviceId);
+      appliers.get(p.kind)?.refused?.(t, p);
       return { proposal: this.#record(t, id) };
     }
+    requireTheirs(t, { id: c.deviceId, kind: c.kind });
     const applier = appliers.get(p.kind);
     if (applier === undefined) throw new XinuError('unsupported', 'no part of this version takes this yet');
     const { decision, authority, ...rest } = q;
     void decision;
-    if (needsKey(p.kind, p.change)) {
+    const isCovered = authority === undefined && applier.isCovered?.(t, p) === true;
+    if (needsKey(p.kind, p.change) && !isCovered) {
       const { automations = [] } = this.#o.authority().require(c, 'proposal', {
         ...{ proposalId: id, diffDigest: sha256Hex(p.diff), confirmReplace: q.confirmReplace ?? false },
       });
@@ -250,6 +287,27 @@ export class ProposalQueue implements Proposals {
 
   lapse(t: Tx, id: string): void {
     if (this.find(t, id)?.state === 'open') this.#settle(t, id, 'lapsed', null);
+  }
+  accepted(t: Tx, id: string, deviceId: string): void {
+    if (this.find(t, id)?.state === 'open') this.#settle(t, id, 'accepted', deviceId);
+  }
+  /**
+   * A yes is for the pair that the owner was shown. When another fact holds now, the wish goes on as a new proposal, so
+   * that no tap on the old card can mean the new pair. It keeps its day, its digest and how often it was wanted.
+   */
+  renew(t: Tx, id: string, contradicts: string, change: JsonObject): string {
+    const next = this.#o.newId('prp');
+    this.lapse(t, id);
+    t.prepare(
+      `INSERT INTO proposals (id, kind, target, diff, diff_blob, origin, source, tainted, contradicts, wanted_count,
+         last_wanted_at, state, change, digest, created_at)
+       SELECT ?, kind, target, diff, diff_blob, origin, source, tainted, ?, wanted_count, last_wanted_at, 'open',
+         ?, digest, created_at FROM proposals WHERE id = ?`,
+    ).run([next, contradicts, JSON.stringify(change), id]);
+    const { diffBlob } = this.#record(t, next);
+    if (diffBlob !== undefined) this.#o.blobs().addRef(t, diffBlob);
+    tell(t, 'proposal.created', next);
+    return next;
   }
   /** What was proposed to a bot, or by it, when it is gone. */
   lapseBot(t: Tx, bot: string): void {

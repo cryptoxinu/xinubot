@@ -19,18 +19,53 @@ test('joined.order: who uses a part comes after it', async (t) => {
   const { g } = await paired(t);
   const names = shipped({ dir: g.dir, redactor: g.f.redactor }).map((m) => m.module.name);
   assert.deepEqual(names, [
+    ...['store', 'up', 'restore', 'helper', 'models', 'model-control', 'agent-loop', 'claude-plan'],
+    ...['codex-plan', 'bots'],
     ...[
-      'store',
-      'helper',
-      'models',
-      'agent-loop',
-      'bots',
       'core-tools',
       'core-shell',
+      'house',
       'skills',
+      'documents',
+      'file-jobs',
+      'pictures',
+      'trackers',
+      'money',
+      'capture',
+      'sheet-links',
+      'tasks',
+      'web',
+      'browser',
+      'credentials',
+      'voices',
+      'outbound',
+      'connections',
+      'cloud-files',
+      'mcp',
+      'mail',
+      'lookups',
       'policy',
+      'access',
+      'silence',
       'engine',
+      'ledger',
+      'purge',
+      'memory',
+      'find',
+      'delegation',
+      'backup',
+      'mac',
+      'scheduler',
+      'triggers',
+      'attention',
+      'vault',
+      'views',
+      'retention',
+      'update',
+      'shipped',
+      'features',
       'gateway',
+      'push',
     ],
   ]);
 });
@@ -43,6 +78,7 @@ test('joined.flood: a tap on the summary shows what waited behind it', async (t)
       h.provide('identity', identity);
       h.provide('pairingHost', new FakePairingHost(() => h));
     },
+    signed: 'by the gateway',
     more: [gatewayModule({ listener, release: false })],
   });
   const stop = await p.port('gateway').listen();
@@ -56,8 +92,10 @@ test('joined.flood: a tap on the summary shows what waited behind it', async (t)
     for (let i = 0; i < 12; i++)
       asks.push(await p.propose(w.ctx, send(reply(p.mail, `thread-${i}`), `Text ${i}`)));
     assert.equal(p.cards('approval').length, 10);
-    const [notice] = p.cards('notice');
-    assert.equal(notice?.body['code'], 'approval_flood');
+    const flood = (): ReturnType<typeof p.cards>[number] | undefined =>
+      p.cards('notice').find((c) => c.body['code'] === 'approval_flood');
+    const notice = flood();
+    assert.ok(notice !== undefined);
     await w.end({
       ...{ state: 'needs_owner', needs: 'approval', ref: asks[10]?.action?.id ?? '' },
       until: p.clock.now() + 60_000,
@@ -65,7 +103,7 @@ test('joined.flood: a tap on the summary shows what waited behind it', async (t)
 
     await phone.answer(notice.id, { action: 'ack' });
     await rest();
-    assert.equal(p.cards('notice')[0]?.state, 'resolved');
+    assert.equal(flood()?.state, 'resolved');
     assert.deepEqual(
       p.cards('approval').map((c) => c.body['actionId']),
       asks.map((a) => a.action?.id),

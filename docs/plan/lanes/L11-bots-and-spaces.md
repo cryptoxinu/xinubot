@@ -105,7 +105,7 @@ interface SpaceContext {
   providers(kind: 'model' | 'search' | 'reader'): ProviderEntry[];
   scopes(): { scope: string; reads: ('fact' | 'note' | 'journal')[] }[];   // L12 reads only through this
 }
-function providerAllowed(spaces: string[], provider: string, model: string, cls: DataClass): boolean;  // in every space
+// Which models may see a context: the port `allowedChain` of the model layer, asked with every space (CHANGES 583)
 ```
 
 `scopes()` returns `owner`, `space:<space>`, `bot:<bot>@<space>` and `thread:<id>` with all three kinds, and
@@ -174,6 +174,7 @@ its history is `content`, `meta.home_commit` is `metadata`. App surfaces: none.
 | 2 | `commit` writes objects from memory, moves the branch, records the commit in `meta.home_commit`, then updates the files on disk. A crash between two steps is finished or undone at next start, never reported as an outside edit. |
 | 3 | Commits are serialised by one queue. Two changes never share a commit, and one accepted proposal is one commit. |
 | 4 | **Reads use the commit in `meta.home_commit`, never the working files.** At start, and at most once a minute while a client is connected, code compares files and branch with it. Each difference becomes one open proposal of kind `home_edit`, origin `untrusted`, shown as a card with a diff, because any program of this user can edit a file. Accepting commits it with origin `owner`; rejecting restores the file. A commit made by hand is kept under `refs/xinu/kept/<commit>` before the branch moves, whoever moves it, and goes from there when each of its changes is a proposal. The branch moves under git's own lock (`refs/heads/main.lock`), so that no commit falls into the gap; while git holds it the branch waits for the next look, and a lock that is not ours is never removed. What we wrote into a file ourselves since is not asked for, though an amended commit takes it along. A rewrite of the history takes it along. A removal of `SOUL.md`, `BOT.yaml` or a voice's `CARD.md` takes a signature. The card and the notice stand in a chat of the space whose lines and names they show; a chat of the other space is told only that something there was changed. |
+| 4a | **A text with a value for the vault** (R-311, point 7) is refused by `commitIn`, in the queue and when a bot is made. The owner's own edits are sealed before the write by the port `fileWords`; an edit by hand waits for that at the look, unseen by the queue. |
 | 5 | A file that does not parse, breaks a cap or is a link is refused with `invalid_argument` and the field name. When the bad file came from disk, the last good version stays in force and one `notice` card says so. |
 | 6 | Caps are those of `07-contracts.md`, section 10, counted in Unicode code points. Longer text is refused, never cut. |
 | 7 | All text passes the L01 `Redactor`, then every check added with `addCheck`, before it is committed. **Held for L89 (R-388):** a commit under `skills/` with the actor `owner` and no `proposalId` is valid, which is how what the owner said is saved at once; `addCheck` takes a glob that names a JSON file inside a skill folder (`**/skills/*/task.json`, `**/skills/*/sites/*.json`). |
@@ -205,7 +206,7 @@ its history is `content`, `meta.home_commit` is `metadata`. App surfaces: none.
     run takes its space from its thread or trigger. The primary bot serves both spaces with one thread in each.
 24. Accounts, providers, scopes and trackers come only through `SpaceContext`; an id of the other space is `not_found`.
 25. A prefix holds the `MEMORY.md` of the run's space only. A lost space's folder stays, unread; a new one is empty.
-26. `providerAllowed` answers true only when every space given has an entry for that provider, model and data class.
+26. `allowedChain` keeps a model only when every space given has an entry for that provider, model and data class.
     With no provider left, L05 stops the run with `provider_not_allowed`.
 ### Recipes
 27. Export takes the memory of the run's own space only, so one file never mixes Work and Personal. It leaves out
@@ -232,8 +233,8 @@ differ.
 
 | # | Rule |
 |---|---|
-| S1 | **Provider entries by space (R-262, SEC-110).** An entry whose `trains` is not a signed `no` may list the class `public` alone; `providerAllowed` answers false for it with `personal` or `work`, whatever the flags of the context. An entry carries `checkedAt`; one older than 12 months is a date in health and stays in use. |
-| S2 | **"This Mac only" (R-266).** The space screen has one switch. On: the policy item `local_only.<space>` is in force without a signature, and `providerAllowed` answers true only for a local model of that space. Off again: a signed policy change. |
+| S1 | **Provider entries by space (R-262, SEC-110).** An entry whose `trains` is not a signed `no` may list the class `public` alone; `allowedChain` leaves it out with `personal` or `work`, whatever the flags of the context. An entry carries `checkedAt`; one older than 12 months is a date in health and stays in use. |
+| S2 | **"This Mac only" (R-266).** The space screen has one switch. On: the policy item `local_only.<space>` is in force without a signature, and `allowedChain` keeps only a local model of that space. Off again: a signed policy change. |
 | S3 | **Signed settings (R-265, SEC-293).** A bot's mode and the spaces it has joined are stored with the signed body that widened them. This lane writes the body with the row; L06 checks it at every use. |
 | S4 | **What the memory design asks of this lane (R-291 to R-294).** `spaces/<space>/sharing.yaml` is a home file like any other: the owner's own, under git, changed by an accepted `home_edit` proposal or an owner edit, and absent means that a sensitive thing stays with the bot that was told. The space index carries each bot's `role` line beside its slug, inside its 100 tokens. `SpaceContext` gives L12 the bot of the run and, for a run another bot started, that bot too. Removing a bot with `keepKnowledge` calls L12's `share`, which now only widens who knows the rows that bot alone knew, the sensitive ones excepted. Tests: `space.sharing_file`, `space.index_roles`. |
 | S5 | **What L06 waits for (CHANGES 59).** The port `botList`, which lists every bot with its state and its spaces: L06 takes a grant only for an active bot of that space, and until this port exists only for the first bot. In the commit that removes a bot, `grants.endBot(t, bot)`: it revokes the bot's grants and puts away every change that waits for it. The bot's signed settings stay in force until this lane ends them there. |
@@ -285,7 +286,7 @@ daemon/test/bots/**                     fixtures: a valid bot, one broken bot pe
 | SEC-086, SEC-092 | Import copies text and runs nothing; export filter; rules 27 to 29 |
 | SEC-091, SEC-098 | A bot's edit is a proposal with a diff and its source; always-loaded files take owner text and accepted proposals only; rules 4, 12, 15 |
 | SEC-100 | Redactor before commit and on export; rules 7, 27 |
-| SEC-110, SEC-112 | `providerAllowed` over every contributing space; rule 26 |
+| SEC-110, SEC-112 | `allowedChain` over every contributing space; rule 26 |
 | SEC-146 | Rules 18 to 20 |
 ## Audit notes
 1. Get text into a prompt without an owner decision: disk edit, hand-made commit, revert, import, a crash mid-commit.

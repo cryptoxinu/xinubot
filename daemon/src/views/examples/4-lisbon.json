@@ -1,0 +1,136 @@
+{
+  "wish": "How does Lisbon look?",
+  "words": [
+    "trip",
+    "travel",
+    "holiday",
+    "flight",
+    "hotel",
+    "journey",
+    "route",
+    "itinerary",
+    "route",
+    "steps",
+    "order",
+    "costs",
+    "budget",
+    "booking",
+    "city",
+    "delivery"
+  ],
+  "view": {
+    "title": "Lisbon",
+    "aside": "12 to 19 March",
+    "lead": "plan",
+    "blocks": [
+      {
+        "type": "tabs",
+        "id": "parts",
+        "tabs": [
+          { "id": "days", "title": "Plan", "blocks": ["plan", "stops"] },
+          { "id": "costs", "title": "Costs", "blocks": ["paid", "where"] }
+        ]
+      },
+      {
+        "type": "timeline",
+        "id": "plan",
+        "events": [
+          {
+            "id": "e1",
+            "at": "2027-03-12T07:10",
+            "title": "Larkwing LW 482 to Lisbon",
+            "detail": "Seat 4C",
+            "state": "done"
+          },
+          {
+            "id": "e2",
+            "at": "2027-03-12T09:40",
+            "title": "Rondo desk, terminal 1",
+            "detail": "Your compact car. Show the licence.",
+            "state": "now",
+            "leg": "25 minutes by car"
+          },
+          {
+            "id": "e3",
+            "at": "2027-03-12T11:00",
+            "title": "Casa do Largo",
+            "detail": "Bags only. The room is ready at 15:00.",
+            "state": "next"
+          },
+          {
+            "id": "e4",
+            "at": "2027-03-14",
+            "title": "No room for Sunday night",
+            "detail": "Sintra",
+            "state": "problem",
+            "keep": true,
+            "action": "find"
+          }
+        ]
+      },
+      {
+        "type": "map",
+        "id": "stops",
+        "route": true,
+        "stops": [
+          { "title": "Airport", "lat": 38.774, "lon": -9.134, "state": "done" },
+          { "title": "Rondo", "lat": 38.768, "lon": -9.128, "state": "now" },
+          { "title": "Casa do Largo", "lat": 38.713, "lon": -9.128 }
+        ]
+      },
+      {
+        "type": "stat",
+        "id": "paid",
+        "label": "Paid so far",
+        "value": {
+          "rule": "sum",
+          "of": { "block": "where", "field": "cost" },
+          "where": { "field": "paid", "is": true }
+        },
+        "unit": "EUR",
+        "goal": { "rule": "sum", "of": { "block": "where", "field": "cost" } }
+      },
+      {
+        "type": "list",
+        "id": "where",
+        "title": "Where it goes",
+        "lead": "emoji",
+        "unit": "EUR",
+        "rows": [
+          {
+            "id": "c1",
+            "emoji": "✈️",
+            "title": "Flights",
+            "end": 96,
+            "endNote": "Paid",
+            "cells": { "cost": 96, "paid": true }
+          },
+          {
+            "id": "c2",
+            "emoji": "🚗",
+            "title": "Rondo, 7 days",
+            "end": 212,
+            "endNote": "Paid today",
+            "cells": { "cost": 212, "paid": true }
+          },
+          {
+            "id": "c3",
+            "emoji": "🛏️",
+            "title": "Casa do Largo, 6 nights",
+            "end": 648,
+            "endNote": "Pay there",
+            "cells": { "cost": 648, "paid": false }
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "find",
+        "label": "Find one",
+        "role": "soft",
+        "does": { "ask": "Find a room for Sunday night in Sintra." }
+      }
+    ]
+  }
+}

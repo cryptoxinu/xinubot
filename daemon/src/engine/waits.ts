@@ -1,7 +1,9 @@
 import type { CardKind, Needs } from '@xinu/proto';
 import type { Tx } from '../store/index.ts';
+import { GO_ON, goOnEnd, isAskedToGoOn } from './after-break.ts';
 import type { Engine } from './engine.ts';
-import { ACTIVE } from './rows.ts';
+import { begunBy } from './links.ts';
+import { ACTIVE, isActive } from './rows.ts';
 import { storedInputs } from './run-states.ts';
 import type { ResumedBy, Run } from './types.ts';
 
@@ -20,6 +22,7 @@ export function waitEnd(e: Engine, t: Pick<Tx, 'prepare'>, run: Run, w: Wait): R
   // While the owner has the computer nothing else counts: not a message, not a card, not a time.
   if (w.needs === 'owner_takeover')
     return storedInputs(t, run.id).some((i) => i.kind === 'handed_back') ? 'answer' : null;
+  if (isAskedToGoOn(t, w)) return goOnEnd(t, run);
   const unread = t
     .prepare("SELECT 1 AS n FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL LIMIT 1")
     .get([run.threadId]);
@@ -41,6 +44,8 @@ function answered(
     case 'approval':
       return decisionOn(t, run, ref);
     case 'child': {
+      const child = begunBy(t, ref);
+      if (child !== null) return isActive(child.state) ? null : 'child';
       if (inputs.some((i) => i.kind === 'child')) return 'child';
       const working = t
         .prepare(
@@ -55,13 +60,23 @@ function answered(
       const refused = inputs.findLast((i) => i.kind === 'limit');
       return refused === undefined || e.budget.hasRoom(t, run.id, refused.amountMicro) ? 'limit' : null;
     }
-    case 'question':
-    case 'challenge':
     case 'sign_in':
+      return ref.startsWith('acc_') ? signedIn(t, ref) : cardAnswer(t, run, [needs]);
+    case 'question':
+      return cardAnswer(t, run, ['question', 'files']);
+    case 'challenge':
       return cardAnswer(t, run, [needs]);
     case 'unlock':
       return cardAnswer(t, run, ['notice']);
   }
+}
+
+/** One that waits for an account goes on when that works again, whichever card or device brought it back. */
+function signedIn(t: Pick<Tx, 'prepare'>, account: string): ResumedBy | null {
+  const row = t.prepare('SELECT state, paused FROM accounts WHERE id = ?').get([account]);
+  // Nothing brings an account back that was removed, so the run hears it and says so.
+  if (row === undefined || row['state'] === 'removing') return 'expired';
+  return row['state'] === 'ok' && row['paused'] === 0 ? 'answer' : null;
 }
 
 /** The actions of the waiting step: a second asking has the same one, so it is the last that counts. */
@@ -79,14 +94,21 @@ function draftEnd(t: Pick<Tx, 'prepare'>, run: Run, draftId: string): ResumedBy 
   return ['sent', 'discarded', 'expired'].includes(String(draft?.['state'])) ? 'draft' : null;
 }
 
-/** A card of this run that somebody settled since the run last looked. */
+/**
+ * A card of this run that somebody settled since the run last looked. By `seq` and not by the thread (`+`), so that the age
+ * of the thread does not matter. A card with found files counts only when the run asked for one of
+ * them, and the one that asks whether to go on is no part of it.
+ */
 function cardAnswer(t: Pick<Tx, 'prepare'>, run: Run, kinds: readonly CardKind[]): ResumedBy | null {
   const row = t
     .prepare(
       `SELECT json_extract(payload, '$.card.state') AS state FROM events
-       WHERE thread_id = ? AND seq > ? AND type = 'card.updated' AND json_extract(payload, '$.card.runId') = ?
+       WHERE +thread_id = ? AND seq > ? AND type = 'card.updated' AND json_extract(payload, '$.card.runId') = ?
          AND json_extract(payload, '$.card.kind') IN (SELECT value FROM json_each(?))
          AND json_extract(payload, '$.card.state') <> 'open'
+         AND (json_extract(payload, '$.card.kind') <> 'files' OR json_extract(payload, '$.card.body.waits') IS 1)
+         AND NOT (json_extract(payload, '$.card.createdBy') = 'engine'
+           AND ifnull(json_extract(payload, '$.card.body.options[0]'), '') = '${GO_ON}')
        ORDER BY seq DESC LIMIT 1`,
     )
     .get([run.threadId, run.inputSeq, run.id, JSON.stringify(kinds)]);

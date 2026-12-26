@@ -84,6 +84,13 @@ public func sha256Hex(_ data: some DataProtocol) -> String {
 
 public func sha256Hex(_ text: String) -> String { sha256Hex(Data(text.utf8)) }
 
+/// Whether the digests on a sheet name each term that is signed with it, and none twice. The others on it are of terms
+/// that stay as they were signed.
+public func namesItsTerms(_ digests: [String], _ terms: [String]) -> Bool {
+  let (named, signed) = (Set(digests), Set(terms.map { sha256Hex($0) }))
+  return named.count == digests.count && signed.count == terms.count && signed.isSubset(of: named)
+}
+
 /// The value of `actions.digest`.
 public func actionDigest(_ content: ActionContent) throws -> String {
   sha256Hex(try canonicalJson(content))
@@ -125,8 +132,16 @@ public func offerProofText(_ offer: PairingOffer) throws -> String {
 
 /// HMAC-SHA256 as base64url.
 public func hostTag(_ secret: Data, _ daemonKeyHash: String, _ offerId: String) throws -> String {
-  let text = try canonicalJson(
-    .object(["daemonKeyHash": .string(daemonKeyHash), "offerId": .string(offerId)]))
+  try tag(secret, over: ["daemonKeyHash": .string(daemonKeyHash), "offerId": .string(offerId)])
+}
+
+/// What a daemon that came back from a backup answers for a device whose secret it holds.
+public func successorProof(_ secret: Data, nonce: String, daemonKeyHash: String) throws -> String {
+  try tag(secret, over: ["daemonKeyHash": .string(daemonKeyHash), "nonce": .string(nonce)])
+}
+
+private func tag(_ secret: Data, over fields: JSONObject) throws -> String {
+  let text = try canonicalJson(.object(fields))
   let code = HMAC<SHA256>.authenticationCode(
     for: Data(text.utf8), using: SymmetricKey(data: secret))
   return base64url(Data(code))
@@ -140,7 +155,11 @@ public enum SignedBody: Sendable, Equatable {
 
 public enum SignedKind: String, Sendable, CaseIterable {
   case approval, grant, policy, limit, proposal, automation, purge, resume, folder, resolve
-  case release, device
+  case release, rollback, device, mandate
+  case houseRemove = "house_remove"
+  case houseNoHeat = "house_no_heat"
+  case linkRelay = "link_relay"
+  case siteFill = "site_fill"
 }
 
 /// Throws for text that is not its own canonical form, an unknown field, and a kind that is not in `expected`.

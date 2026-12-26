@@ -1,5 +1,6 @@
 import type { Effect } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { refusedTo } from '../bots/delegation/rights.ts';
 import { byOwner, sentByEngine } from '../engine/registry.ts';
 import { actionsWhere, epochOf, readAction } from '../engine/rows.ts';
 import {
@@ -10,39 +11,44 @@ import {
   type RunContext,
 } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
+import { isOn, offText } from '../features/switches.ts';
+import type { IdPrefix } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { type Decision, type Policy, type ProposedAction, storedFacts } from '../policy/types.ts';
-import type { BlobStore, Store } from '../store/index.ts';
+import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { botCards } from './bot-cards.ts';
 import { TOOL_CALL } from './call.ts';
 import { NONE } from './labels.ts';
 import { Lane } from './lane.ts';
 import { CallLimits, NeverBegun, Stopped } from './limits.ts';
+import { canBuild, kindOf, wordsFor } from './not-yet.ts';
 import {
   type Outcome,
   brokenOff,
+  CannotDo,
   called,
   cannot,
   fieldsOf,
   neverRan,
-  outcomeOf,
   refOf,
   refused,
   said,
   sendsItself,
+  standing,
   stopped,
   targetOf,
   told,
   waiting,
+  wayless,
   withoutWait,
 } from './outcome.ts';
 import { type At, StepRecords } from './record.ts';
 import { type Tools, TOOL_MS } from './registry.ts';
 import { argsFault, argsText } from './schema.ts';
 import { TOOL_SEARCH } from './search.ts';
-import { type StoredCall, readBlob, readJson } from './stored.ts';
+import { type StoredCall, heldBy, readBlob, readJson } from './stored.ts';
 import type {
   BotCards,
   Called,
@@ -56,11 +62,13 @@ import type {
   ToolWait,
   WaitEnd,
 } from './types.ts';
+import { askedOf, isAskedAgain } from './wish/rows.ts';
 
 const HOUR_MS = 60 * 60_000;
 const CREDENTIAL_MS = 5 * 60_000;
 const MAX_LINE = 200;
-const SAFE_NAME = /^[\w.:-]{1,64}$/;
+/** Long enough for `mcp:<server>:<tool>`. */
+const SAFE_NAME = /^[\w.:-]{1,200}$/;
 
 /** What the executor needs of the policy engine. */
 export type Judge = Pick<Policy, 'evaluate' | 'refusalCode' | 'refusalText' | 'requestApproval'>;
@@ -74,11 +82,14 @@ export interface ExecutorParts {
   policy: () => Judge;
   tools: Tools;
   labels: LabelStore;
+  newId: (p: IdPrefix) => string;
   /** Starts a module, and tells why one is off. */
   need: (module: string) => Promise<'ready' | 'off'>;
   whyOff: (module: string) => string | undefined;
   /** What the run was asked to do. */
   intent: (runId: string) => string;
+  /** Puts links in the place of the marks of sources that this run found. */
+  cite?: (runId: string, text: string) => string;
 }
 /** How one turn uses the executor. */
 export interface ExecutorView {
@@ -112,6 +123,11 @@ export class Executor implements ToolExecutor {
     this.#view = view;
   }
 
+  /** In the transaction in which a run ends: its calls that waited keep nothing that their tools forget. */
+  endOf(t: Tx, runId: string): void {
+    this.#steps.endOf(t, runId);
+  }
+
   /** The same executor for one turn. */
   as(view: ExecutorView): Executor {
     return new Executor(this.#p, view);
@@ -129,6 +145,11 @@ export class Executor implements ToolExecutor {
     }
     return `Using ${tool.name}`;
   }
+  reads({ name, args }: Pick<ToolCall, 'name' | 'args'>): boolean {
+    const target = targetOf(name, args);
+    const tool = this.#p.tools.all().find((t) => t.name === target.name);
+    return tool?.operations[target.operation]?.effect === 'read';
+  }
 
   async call(c: ToolCall, ctx: RunContext): Promise<Called> {
     const lane = this.#lane(ctx);
@@ -136,7 +157,7 @@ export class Executor implements ToolExecutor {
     try {
       const halted = (): Outcome | null =>
         lane.waiting
-          ? said('not started: an earlier call waits for the owner')
+          ? said('not started: an earlier call still waits')
           : ctx.signal.aborted
             ? stopped()
             : null;
@@ -149,6 +170,19 @@ export class Executor implements ToolExecutor {
       if (ready.effect !== 'read') await at.limits.outside(() => lane.quiet());
       const before = halted();
       if (before !== null) return this.#settle(at, null, before);
+      // The call before this one may have put a part of it into the vault.
+      const given = at.args;
+      at.args = this.#p
+        .redactor()
+        .withoutWithheld(given, { thread: ctx.run.threadId, inMemory: true }, 'args');
+      // Where the tool takes a number there is a word now, with which it cannot work.
+      const fault = at.args === given ? null : argsFault(ready.op.schema, at.args);
+      if (fault !== null)
+        return this.#settle(
+          at,
+          ready.op,
+          refused('invalid_argument', `a part of it is in the vault: ${fault}`),
+        );
       const judged = await this.#judge(at, ready);
       if (!('decision' in judged)) return this.#settle(at, ready.op, judged);
 
@@ -174,11 +208,34 @@ export class Executor implements ToolExecutor {
   }
 
   /** The end of every call, new or resumed: what waits is parked and holds back the ones after it, the rest is closed. */
-  #settle(at: At, op: Operation | null, out: Outcome): Called {
+  #settle(at: At, op: Operation | null, given: Outcome): Called {
+    const out = this.#withKind(at, given);
     if (out.wait === undefined) return this.#steps.close(at, op, out);
     // The model has gone on without a late one already.
     if (at.late === undefined) this.#lane(at.ctx).waiting = true;
     return this.#steps.park(at, op, out, out.wait);
+  }
+
+  /**
+   * Whatever cannot be done leaves here with a kind that code has set and with the words of a table (L87, rules 11 and
+   * 12): also what a part below a tool has thrown, and what was refused before the tool was called.
+   */
+  #withKind(at: At, out: Outcome): Outcome {
+    if (out.code !== 'unsupported' && out.unsupported === undefined) return out;
+    const all = this.#p.tools.all();
+    const tool = all.find((t) => t.name === at.name);
+    const why = out.unsupported ?? kindOf(tool, out.thrown?.row);
+    const asked = askedOf(all, at.name, at.operation);
+    const offers =
+      why.build !== undefined &&
+      canBuild(why.build) &&
+      !this.#p.store().readTx((r) => isAskedAgain(r, at.ctx.run.threadId, asked));
+    const text = wordsFor(why, { offers, ...(out.thrown === undefined ? {} : { said: out.thrown.message }) });
+    const content: Outcome['content'] = [
+      ...(why.kind === 'no_route' && out.code === undefined ? out.content : []),
+      { type: 'text', text },
+    ];
+    return { ...out, content, unsupported: why };
   }
 
   // -- A call, step by step
@@ -187,17 +244,19 @@ export class Executor implements ToolExecutor {
     const { name, operation, args } = targetOf(c.name, c.args);
     // A copy, so that what is judged is what runs.
     const kept = structuredClone(args);
+    // A short value could be found from the digest.
+    const holdsValue = this.#p.tools.all().find((t) => t.name === name)?.operations[operation]?.holdsValue;
     const step = ctx.beginStep({
       kind: 'tool',
       // A model can write anything in place of a name.
       tool: SAFE_NAME.test(name) ? name : 'unknown',
       operation: SAFE_NAME.test(operation) ? operation : 'unknown',
       // The engine counts equal calls in a row by it, and one that never starts is none of them.
-      ...(starts ? { argsDigest: sha256Hex(argsText(kept)) } : {}),
+      ...(starts && !holdsValue ? { argsDigest: sha256Hex(argsText(kept)) } : {}),
     });
     return {
       ...{ ctx, callId: c.id, stepId: step.id, name, operation, args: kept },
-      ...{ blob: null, old: false, limits: new CallLimits(this.#p.clock, ctx.signal, TOOL_MS) },
+      ...{ old: false, limits: new CallLimits(this.#p.clock, ctx.signal, TOOL_MS) },
     };
   }
 
@@ -221,7 +280,9 @@ export class Executor implements ToolExecutor {
       return refused('policy_blocked', 'only notes can be saved now');
     const fault = argsFault(op.schema, args);
     if (fault !== null) return refused('invalid_argument', `${tool.name}.${operation}: ${fault}`);
-    return { tool, op, effect: this.#effectOf(at, op) };
+    const effect = this.#effectOf(at, op);
+    const beyond = refusedTo(at.ctx.run, { tool: tool.name, operation, effect });
+    return beyond === null ? { tool, op, effect } : refused('policy_blocked', beyond.text);
   }
 
   async #find(at: At): Promise<{ tool: Tool; op: Operation } | Outcome> {
@@ -234,6 +295,9 @@ export class Executor implements ToolExecutor {
         return refused('tool_failed', whyOff(module) ?? `${module} is switched off.`);
       const tool = await at.limits.run((signal) => tools.find(at.name, this.#context(at, signal)));
       if (tool === null) return unknown;
+      const { feature } = tool;
+      if (feature !== undefined && !this.#p.store().readTx((r) => isOn(r, feature, at.ctx.run.bot)))
+        return refused('policy_blocked', offText(feature));
       const op = Object.hasOwn(tool.operations, at.operation) ? tool.operations[at.operation] : undefined;
       if (op === undefined || op.engineOnly === true)
         return refused('invalid_argument', `${tool.name} has no such operation`);
@@ -302,7 +366,9 @@ export class Executor implements ToolExecutor {
       };
       const intentId = p.intentId ?? this.#intent(run.id);
       if (intentId !== undefined) p = { ...p, intentId };
+      at.judged = p;
     } catch (e) {
+      if (e instanceof CannotDo) return cannot(tool, e.row);
       return this.#unprepared(at, e, 'tools.facts');
     }
     let decision: Decision;
@@ -342,6 +408,8 @@ export class Executor implements ToolExecutor {
     if (decision.answer === 'allow' && ready.effect !== 'external_effect') return this.#attempt(at, ready);
     if (decision.answer === 'ask' && this.#view.flush === true)
       return refused('policy_blocked', 'nothing can be asked now');
+    // What came of a read says its result; an effect has a row that does.
+    if (ready.effect !== 'read') delete at.judged;
     this.#steps.pend(at);
     let action: Action;
     try {
@@ -408,8 +476,10 @@ export class Executor implements ToolExecutor {
     const outside = ready.effect === 'external_effect';
     let ran: Outcome | null = null;
     try {
-      const a = await at.ctx.effects.dispatch(actionId, async (key, signal, { target }, payload) => {
-        const effect = outside ? { key, approved: { target, payload } } : {};
+      const a = await at.ctx.effects.dispatch(actionId, async (key, given, { target }, payload) => {
+        const effect = { approved: { target, payload }, ...(outside ? { key } : {}) };
+        // The signal of the engine leaves what goes outside the time to end. The rest hears of a stop at once.
+        const signal = outside ? given : AbortSignal.any([given, at.ctx.signal]);
         ran = await this.#attempt(at, ready, { signal, effect });
         this.#parkEarly(at, ready.op, ran);
         if (ran.receipt !== undefined) return ran.receipt;
@@ -418,22 +488,26 @@ export class Executor implements ToolExecutor {
             level: outside ? ('submitted' as const) : ('read_back' as const),
             ...{ ref: { stepId: at.stepId }, at: clock.now() },
           };
-        // A read that fails has changed nothing. Of anything else only a proof says that.
-        if (ready.effect === 'read') ran = { ...ran, applied: false };
+        // A read that fails has changed nothing, unless what it carries may have arrived. Of anything else only a proof
+        // says that.
+        if (ready.effect === 'read' && ran.unclear !== true) ran = { ...ran, applied: false };
         if (ran.applied === false) throw new EffectNotApplied();
-        throw new XinuError(ran.code ?? 'tool_failed', 'it ended in an error');
+        const { because } = ran;
+        const details = because === undefined ? undefined : { because };
+        throw new XinuError(ran.code ?? 'tool_failed', 'it ended in an error', details);
       });
-      return told(a, ran);
+      return told(a, ran, this.#standing(a));
     } catch (e) {
       if (e instanceof LeaseLost) throw e;
       const next = e instanceof XinuError ? e.details?.['actionId'] : undefined;
       // The same content was asked for again, so the call waits for that action (rule 17).
       if (typeof next === 'string') return waiting(row(next).expiresAt);
       const a = row(actionId);
-      if (SENT.has(a.state)) return told(a, ran);
+      if (SENT.has(a.state)) return told(a, ran, this.#standing(a));
       if (!(e instanceof XinuError) || e.code !== 'conflict') return neverRan(e);
       // Somebody else has the action: the engine, or whoever was first. Its row says how it stands.
-      return a.state === 'approved' && byOwner(a) && sentByEngine(a) ? sendsItself() : told(a, ran);
+      if (a.state === 'approved' && byOwner(a) && sentByEngine(a)) return sendsItself();
+      return told(a, ran, this.#standing(a));
     }
   }
 
@@ -461,12 +535,13 @@ export class Executor implements ToolExecutor {
       const out: Outcome = await at.limits.run(
         async (signal) =>
           await tool.run(at.operation, structuredClone(at.args), {
-            ...this.#context(at, signal),
+            ...this.#context(at, signal, op),
             ...o.effect,
           }),
         o.signal,
       );
       if (out.notYet !== undefined) return cannot(tool, out.notYet);
+      if (out.noRoute !== undefined) return wayless(tool, out, out.noRoute);
       const alone = effect !== 'read' || op.waits === true;
       if (out.wait === undefined || (alone && this.#view.flush !== true)) return out;
       this.#p.log().info('tools.wait', { step: at.stepId, tool: tool.name, operation: at.operation });
@@ -479,18 +554,41 @@ export class Executor implements ToolExecutor {
     }
   }
 
-  #context(at: At, signal: AbortSignal = at.ctx.signal): ToolContext {
+  /** `op`: for the call itself. Whatever only looks at a call writes nothing. */
+  #context(at: At, signal: AbortSignal = at.ctx.signal, op?: Operation): ToolContext {
     const { clock, blobs, labels } = this.#p;
     const { run } = at.ctx;
+    // A call that nobody waits for any more has its result already, and writes nothing beside it.
+    const requireTime = (): void => {
+      if (!signal.aborted) return;
+      if (at.ctx.signal.aborted) throw new LeaseLost();
+      throw new XinuError('timeout', 'this call is over, so it writes nothing more');
+    };
+    const inTime =
+      <T>(fn: (t: Tx) => T) =>
+      (t: Tx): T => {
+        requireTime();
+        return fn(t);
+      };
     const cards = botCards({
-      ...{ runId: run.id, threadId: run.threadId, commit: (fn) => at.ctx.commit(fn) },
+      ...{ runId: run.id, threadId: run.threadId },
+      commit(fn) {
+        requireTime();
+        at.ctx.commit(inTime(fn));
+      },
       labels: () => labels.read(run.threadId).labels,
+      cite: (text) => this.#p.cite?.(run.id, text) ?? text,
     });
     return {
       ...{ runId: run.id, stepId: at.stepId, threadId: run.threadId, bot: run.bot, space: run.space },
-      ...{ attended: run.attended, signal, clock, blobs: blobs() },
+      ...{ attended: run.attended, signal, stopping: at.ctx.signal, clock, blobs: blobs() },
       cards: this.#view.flush === true ? withoutQuestions(cards) : cards,
       progress: (line) => this.#view.progress(line.slice(0, MAX_LINE)),
+      commit: (fn) => {
+        if (op === undefined) throw new XinuError('conflict', 'only a call writes');
+        requireTime();
+        return this.#steps.together(at, op, inTime(fn));
+      },
     };
   }
 
@@ -515,7 +613,7 @@ export class Executor implements ToolExecutor {
       const { name, operation, args } = stored.call;
       const at: At = {
         ...{ ctx, callId: stored.callId, stepId: String(row['id']), name, operation, args },
-        ...{ blob, old: true, limits: new CallLimits(this.#p.clock, ctx.signal, TOOL_MS) },
+        ...{ old: true, limits: new CallLimits(this.#p.clock, ctx.signal, TOOL_MS) },
       };
       const result = await this.#ended(at, stored, o.ending === true);
       if (result !== null) all.push(this.#resumed(at, stored, result));
@@ -530,8 +628,13 @@ export class Executor implements ToolExecutor {
       told: (t) => {
         if (!late || result.wait !== undefined) return;
         const { code, isError = false, content, origin, labels = NONE } = result;
-        const kept = { content, isError, origin, labels, ...(code === undefined ? {} : { code }) };
-        this.#steps.replace(t, at, { ...this.#steps.of(at), result: kept }, labels);
+        const holds = at.holds ?? (stored.result === undefined ? [] : heldBy(stored));
+        const kept = {
+          ...{ content, isError, origin, labels },
+          ...(code === undefined ? {} : { code }),
+          ...(holds.length === 0 ? {} : { holds }),
+        };
+        this.#steps.replace(t, at, { ...this.#steps.over(at), result: kept }, labels);
       },
     };
   }
@@ -539,10 +642,12 @@ export class Executor implements ToolExecutor {
   /** How a call that waited stands now. Null: it still waits, and nobody has to know yet. */
   async #ended(at: At, stored: StoredCall, ending: boolean): Promise<Called | null> {
     const late = stored.late !== undefined;
-    const action = this.#p
+    let action = this.#p
       .store()
       .readTx((r) => actionsWhere(r, 'step_id = ?', [at.stepId]))
       .at(-1);
+    // A crash cut it off. The first look mostly finds out, so the model need not be told that it is not known yet.
+    if (action?.state === 'unconfirmed' && stored.late !== 'over') action = await this.#lookedUp(at, action);
     // The wait of an effect is noted before its receipt. Without one the row says what became of it.
     if (stored.wait !== undefined && (action === undefined || action.state === 'confirmed')) {
       if (late) at.late = 'over';
@@ -557,7 +662,7 @@ export class Executor implements ToolExecutor {
     }
     if (stored.late === 'over' && stored.result !== undefined) return called(at.stepId, stored.result);
     if (late) at.late = 'over';
-    if (action.state !== 'approved') return this.#settle(at, null, outcomeOf(action));
+    if (action.state !== 'approved') return this.#settle(at, null, this.#standing(action, stored.wait));
 
     const found = await this.#find(at);
     if (!('tool' in found)) {
@@ -565,7 +670,26 @@ export class Executor implements ToolExecutor {
       return this.#settle(at, null, found);
     }
     const ready = { ...found, effect: this.#effectOf(at, found.op) };
+    if (ready.effect === 'read') {
+      const { runId, stepId, tool, operation, target, machine, account = null } = action;
+      const given = { runId, stepId, tool, operation, target, machine, account };
+      at.judged = { ...action.facts, ...given, effect: 'read', payload: new Uint8Array() };
+    }
     return this.#settle(at, ready.op, await this.#dispatch(at, ready, action.id));
+  }
+
+  async #lookedUp(at: At, a: Action): Promise<Action> {
+    try {
+      return await at.limits.run(() => at.ctx.effects.reconcile(a.id));
+    } catch (e) {
+      if (e instanceof LeaseLost) throw e;
+      // Its row says that it is looked up, and the engine goes on with that by itself.
+      return a;
+    }
+  }
+
+  #standing(a: Action, wait?: ToolWait): Outcome {
+    return this.#p.store().readTx((r) => standing(r, a, wait));
   }
 
   /** The model goes on with the owner's message; the action stays open. */
@@ -606,7 +730,7 @@ export class Executor implements ToolExecutor {
     if (!('tool' in found)) return this.#settle(at, null, found);
     const waiter = found.tool;
     if (waiter.resume === undefined) return this.#settle(at, null, this.#howItEnded(at, wait, by));
-    const end = { stepId: at.stepId, by };
+    const end = { stepId: at.stepId, by, wait };
     const goOn: Tool['run'] = (op, args, ctx) =>
       waiter.resume?.(op, args, ctx, end) ?? Promise.reject(new XinuError('unsupported', 'it cannot go on'));
     const ready = { ...found, tool: { ...waiter, run: goOn }, effect: this.#effectOf(at, found.op) };
@@ -615,14 +739,15 @@ export class Executor implements ToolExecutor {
 
   #howItEnded(at: At, wait: ToolWait, by: WaitEnd['by']): Outcome {
     const plain = (text: string): Outcome => ({ ...said(text), isError: false });
-    if (by === 'owner_message') return plain('the owner has written a message in place of an answer');
+    if (by === 'owner_message')
+      return plain('there was no answer: the owner did something else, which follows');
     if (by === 'expired') return plain('the time for an answer has passed');
     if (wait.needs === 'question' && by === 'answer') {
       const card = this.#p.store().readTx((r) =>
         r
           .prepare(
             `SELECT state, json_extract(body, '$.answer') AS answer FROM cards
-             WHERE run_id = ? AND kind = 'question' ORDER BY id DESC LIMIT 1`,
+             WHERE run_id = ? AND kind = 'question' AND created_by = 'bot' ORDER BY rowid DESC LIMIT 1`,
           )
           .get([at.ctx.run.id]),
       );
@@ -635,9 +760,9 @@ export class Executor implements ToolExecutor {
 /** Before a compaction nobody waits for an answer, so nothing is asked. */
 const withoutQuestions = (cards: BotCards): BotCards => ({
   ...cards,
-  create(kind, body) {
+  create(kind, body, also) {
     if (kind === 'question') throw new XinuError('policy_blocked', 'nothing can be asked now');
-    return cards.create(kind, body);
+    return cards.create(kind, body, also);
   },
 });
 

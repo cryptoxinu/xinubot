@@ -17,12 +17,16 @@ public enum HostState: Sendable, Equatable {
   /// A Stop was asked for, and something may still run.
   case stopIncomplete
   case starting
+  /// It puts a backup in place, which takes as long as it takes.
+  case restoring
   case serving
   /// It runs, and does not answer.
   case silent
   case retrying
   case busy(HeldBy)
   case down(String)
+  /// A restore stands still until its owner has said how it goes on.
+  case waitsForOwner(String)
   case notOurs
 }
 
@@ -44,6 +48,8 @@ public struct HostView: Sendable {
   public var state: HostState
   /// The answer of the daemon that runs now. Nil when it gave none.
   public var status: DaemonStatus?
+  /// The daemon that runs now answered at least once.
+  public var hasAnswered = false
   public var inputs: HealthInputs
   /// Revoked here, and the daemon has not said that it knows. It is told apart from this look.
   public var pendingRevocations: Set<String> = []
@@ -68,12 +74,36 @@ public final class HostCore: Sendable {
     public var notices: any Notifying
     /// The jobs of launchd that a Stop turned off.
     public var labels: [String]
+    public var restore: Restoring
+
+    /// A restore that the daemon carries through, as its notes on the disk say.
+    public struct Restoring: Sendable {
+      var isUnderWay: @Sendable () -> Bool
+      /// No version may be judged or changed. The way back of an update is a restore too, and is part of that.
+      var holdsBuild: @Sendable () -> Bool
+      var staysDown: @Sendable () -> String?
+      var beforeStart: @Sendable () -> String?
+      public init(
+        isUnderWay: @escaping @Sendable () -> Bool = { false },
+        holdsBuild: (@Sendable () -> Bool)? = nil,
+        staysDown: @escaping @Sendable () -> String? = { nil },
+        beforeStart: @escaping @Sendable () -> String? = { nil }
+      ) {
+        self.isUnderWay = isUnderWay
+        self.holdsBuild = holdsBuild ?? isUnderWay
+        self.staysDown = staysDown
+        self.beforeStart = beforeStart
+      }
+    }
+    /// The way in for the owner's devices.
+    public var link: LinkKeeper?
 
     public init(
       service: HelperService, monitor: HealthMonitor, state: StateBox, clock: any HostClock,
       run: RunFolder, table: any ProcessTable, launchd: any Launchd,
       launcher: any DaemonLaunching, isOurs: @escaping @Sendable () -> Bool,
-      notices: any Notifying, labels: [String]
+      notices: any Notifying, labels: [String], restore: Restoring = .init(),
+      link: LinkKeeper? = nil
     ) {
       self.service = service
       self.monitor = monitor
@@ -86,6 +116,8 @@ public final class HostCore: Sendable {
       self.isOurs = isOurs
       self.notices = notices
       self.labels = labels
+      self.restore = restore
+      self.link = link
     }
   }
 
@@ -117,6 +149,7 @@ public final class HostCore: Sendable {
   public init(_ parts: Parts) {
     self.parts = parts
     let (line, service, notices, clock) = (line, parts.service, parts.notices, parts.clock)
+    let (mac, restore) = (service.mac, parts.restore)
     supervisor = Supervisor(
       .init(
         isOurs: parts.isOurs, launcher: parts.launcher,
@@ -133,8 +166,10 @@ public final class HostCore: Sendable {
           let _: Done? = try? await peer.call(.daemonShutdown, Nothing())
         },
         notify: { code, text in _ = await notices.show(title: noticeTitle(code), text: text) },
-        isRecorded: { Self.writeDown(parts) }, run: parts.run, table: parts.table,
-        clock: parts.clock))
+        isRecorded: { Self.writeDown(parts) }, staysDown: restore.staysDown,
+        // The daemon may have ended because its volume went away.
+        beforeStart: { mac.closedVolume?.sentence ?? restore.beforeStart() }, run: parts.run,
+        table: parts.table, clock: parts.clock))
   }
 
   /// This process, so that Stop finds it.
@@ -153,13 +188,38 @@ public final class HostCore: Sendable {
     _ = Self.writeDown(parts)
     // Before the daemon can ask for a credential, every protection was looked at.
     await parts.monitor.check()
+    await parts.link?.look()
+    let line = line
+    await parts.link?.tells { seen in
+      guard let peer = line.peer else {
+        throw HelperFailure(.toolFailed, "Xinu Bot is not running")
+      }
+      return try await peer.call(.daemonLinkSeen, seen)
+    }
     await supervisor.start()
   }
 
   /// The orderly end of the app: the daemon ends first.
   public func end() async {
+    await parts.link?.stop()
     await supervisor.stop()
     parts.run.remove(pid: getpid())
+  }
+
+  /// False from the moment a Stop is asked for.
+  public var mayStartAnew: Bool { !isStopped && !line.isStopping.withLock { $0 } }
+
+  /// The orderly end of the daemon before the app itself starts anew, as macOS wants after some permissions. What runs
+  /// waits in the store. False when a Stop is there or came meanwhile, when the daemon did not end, or while the build of
+  /// this app changes: then the app must not end in the way that launchd answers with a start. Its record stays, so that Stop finds the app to the last.
+  public func endForNewStart() async -> Bool {
+    guard mayStartAnew, await !supervisor.isHeld else { return false }
+    // It comes back with the daemon, which says who may call.
+    await parts.link?.stop()
+    await supervisor.stop()
+    let isOver = await supervisor.condition == .stopped
+    let isHeld = await supervisor.isHeld
+    return isOver && !isHeld && mayStartAnew
   }
 
   public var stopMark: StopMark {
@@ -175,10 +235,12 @@ public final class HostCore: Sendable {
     guard let tool = try? start() else {
       line.stopFailed.withLock { $0 = true }
       try? parts.run.markStopped(.incomplete)
+      await parts.link?.stop()
       return await supervisor.stop()
     }
     await tool.noted()
     let ending = Task {
+      await parts.link?.stop()
       await supervisor.stop()
       tool.goOn()
     }
@@ -199,6 +261,61 @@ public final class HostCore: Sendable {
     line.stopFailed.withLock { $0 = false }
     await supervisor.start()
     return true
+  }
+
+  /// False from the first file of a restore to its last. An older version may not read what is being put in place, and how
+  /// a restore goes says nothing about a version (L86).
+  public var mayChangeBuild: Bool { !parts.restore.holdsBuild() }
+
+  /// Does this while no daemon runs. `xinu-link` ends after it and comes back with the daemon's list: a restore takes away
+  /// the key that it runs with, and a code for a phone must name the new one.
+  public func whileStopped(_ work: @Sendable () throws -> Void) async throws -> Bool {
+    do {
+      guard try await supervisor.whileStopped(work) else { return false }
+    } catch {
+      await parts.link?.stop()
+      throw error
+    }
+    await parts.link?.stop()
+    return true
+  }
+
+  /// Why the daemon does not run and will not by itself. Nil while it runs or is about to.
+  public func standsStill() async -> String? {
+    if isStopped { return "You stopped Xinu Bot. Start it from the menu." }
+    return switch await supervisor.condition {
+    case .down(let why), .waitsForOwner(let why): why
+    case .busy(let what): what.sentence
+    case .notOurs: "A part of Xinu Bot does not match its signature, so it was not started."
+    case .stopped, .starting, .greeted, .retrying: nil
+    }
+  }
+
+  /// Cuts this Mac off from every device, and keeps it so until `rejoin` (SEC-129). What runs goes on.
+  public func isolate() async throws { try await parts.link?.isolate() }
+  public func rejoin() async throws { try await parts.link?.rejoin() }
+
+  /// The owner's choice at this Mac. A relay is tried first, and one that does not lead here changes nothing (rule 17).
+  public func connect(by choice: LinkChoice) async throws {
+    guard let link = parts.link, let view = link.view else {
+      throw HelperFailure(.conflict, "Xinu Bot has not said yet how your devices reach it")
+    }
+    let kind: LinkRelay.Kind? =
+      switch choice {
+      case .free: .free
+      case .own: .own
+      default: nil
+      }
+    if let kind, await !link.leads(over: kind) {
+      let why =
+        kind == .free
+        ? "iroh's free relay does not answer"
+        : view.spent ? "our relay has used its share for this month" : "our relay does not answer"
+      throw HelperFailure(.conflict, "\(why). Nothing was changed")
+    }
+    let params = LinkChooseParams(choice: choice, rev: view.rev)
+    let new: LinkView = try await daemon().call(.daemonLinkChoose, params)
+    await link.took(new)
   }
 
   /// The daemon, while it can be asked.
@@ -243,9 +360,12 @@ public final class HostCore: Sendable {
     case .retrying: return .retrying
     case .busy(let why): return .busy(why)
     case .down(let why): return .down(why)
+    case .waitsForOwner(let why): return .waitsForOwner(why)
     case .notOurs: return .notOurs
     case .greeted:
-      if let status { return status.serving ? .serving : .starting }
+      if let status, status.serving { return .serving }
+      if parts.restore.isUnderWay() { return .restoring }
+      if status != nil { return .starting }
       let isNew = line.now.withLock { now in
         guard let now else { return true }
         return !now.hasAnswered
@@ -267,16 +387,21 @@ public final class HostCore: Sendable {
       case .stopped: .stopped
       case .stopIncomplete: .stopIncomplete
       case .starting: .starting
+      case .restoring: .restoring
       case .serving: .running
       case .silent: .silent
       case .retrying: .retrying
       case .busy(let what): .down(what.sentence)
       case .down(let why): .down(why)
+      case .waitsForOwner(let why): .restoreWaits(why)
       case .notOurs: .down("Xinu Bot was not started.")
       }
     inputs.signatureFault = state == .notOurs
+    inputs.link = parts.link?.health
+    inputs.relays = parts.link?.view
     return HostView(
-      state: state, status: status, inputs: inputs,
+      state: state, status: status,
+      hasAnswered: line.now.withLock { $0?.hasAnswered == true }, inputs: inputs,
       pendingRevocations: service.enrolment.pendingRevocations)
   }
 
@@ -300,6 +425,10 @@ public final class HostCore: Sendable {
   public func resume() async throws -> Bool {
     let daemon = try daemon()
     guard try await service.confirm(.resume) else { return false }
+    // What the owner has read here after a restore. The daemon may have been away then, and refuses until it knows.
+    if let epoch = service.acceptedRestore {
+      let _: Done? = try? await daemon.call(.daemonRestoreSeen, RestoreSeenParams(epoch: epoch))
+    }
     do {
       let done: Done = try await daemon.call(.daemonResume, Nothing())
       return done.ok
@@ -361,6 +490,12 @@ public final class HostCore: Sendable {
       return
     }
     try? service.enrolment.revocationArrived(id)
+  }
+
+  /// What the owner has to end when this Mac is lost, by name and in this order.
+  public func losses() async throws -> [LossItem] {
+    let list: LossList = try await daemon().call(.daemonLossList, Nothing())
+    return list.items
   }
 
   public func devices() async -> HostDevices {

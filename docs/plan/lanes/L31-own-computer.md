@@ -22,8 +22,11 @@ The row stays `todo` until this is recorded (R-126):
 | Step | Who | What |
 |---|---|---|
 | 1 | the owner | Names a real task that failed, not a wish: a run that ended in `unsupported` or `sandbox_unavailable` |
-| 2 | the designer | Writes run id, date, error code and why no other way served into the git-ignored `docs/build/on-demand.md` |
+| 2 | the designer | Writes run id, date, error code and why no other way served into a list outside the repository |
 | 3 | the designer | Puts one neutral sentence and the date in the note of the row in the public `PROGRESS.md`, with no name, account or content, and opens it |
+
+Where a bot's Mac is always ready, foreign code runs in it from L60c on, and this lane is not opened for that host (R-586, point
+13). L60c takes over its rules on labels, asking, digests and "never anywhere else".
 
 A row with no such task at the Phase 6 gate becomes `dropped`. L33 and the soak never wait for it.
 

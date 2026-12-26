@@ -2,6 +2,8 @@ import { type Objects, damaged } from './objects.ts';
 
 const FILE = '100644';
 const FOLDER = '40000';
+/** A repository of its own inside this one: its name is a commit there, and no object of ours. */
+export const LINK = '160000';
 interface Entry {
   mode: string;
   oid: string;
@@ -66,6 +68,29 @@ function changed(objects: Objects, oid: string | null, changes: TreeChange): str
   return tree.size === 0 ? null : writeTree(objects, tree);
 }
 
+/**
+ * A tree of another repository written here, with every file passed through `blobFor` and all else as it is. Null leaves
+ * a file out.
+ */
+export function movedTree(
+  from: Objects,
+  to: Objects,
+  root: string,
+  blobFor: (path: string, oid: string) => string | null,
+): string {
+  const move = (oid: string, at: string): string => {
+    const tree: Tree = new Map();
+    for (const [name, e] of readTree(from, oid)) {
+      const path = at === '' ? name : `${at}/${name}`;
+      const isFile = /^(?:100|120)/.test(e.mode);
+      const made = e.mode === FOLDER ? move(e.oid, path) : isFile ? blobFor(path, e.oid) : e.oid;
+      if (made !== null) tree.set(name, { mode: e.mode, oid: made });
+    }
+    return writeTree(to, tree);
+  };
+  return move(root, '');
+}
+
 /** The blob of a file, or null when there is no such file. */
 export function blobAt(objects: Objects, root: string, path: string): string | null {
   const cut = path.lastIndexOf('/');
@@ -90,7 +115,7 @@ export function filesUnder(objects: Objects, root: string, prefix = ''): Map<str
     for (const [name, e] of readTree(objects, oid)) {
       const path = at === '' ? name : `${at}/${name}`;
       if (e.mode === FOLDER) walk(e.oid, path);
-      else files.set(path, e.oid);
+      else if (e.mode !== LINK) files.set(path, e.oid);
     }
   };
   const start = prefix === '' ? root : folderAt(objects, root, prefix);
@@ -116,7 +141,7 @@ export function treeDiff(
       const path = at === '' ? name : `${at}/${name}`;
       const folder = (e: Entry | undefined): string | null => (e?.mode === FOLDER ? e.oid : null);
       const file = (e: Entry | undefined): string | null =>
-        e === undefined || e.mode === FOLDER ? null : e.oid;
+        e === undefined || e.mode === FOLDER || e.mode === LINK ? null : e.oid;
       if (folder(x) !== null || folder(y) !== null) walk(folder(x), folder(y), path);
       if (file(x) !== file(y)) found.set(path, { before: file(x), after: file(y) });
     }

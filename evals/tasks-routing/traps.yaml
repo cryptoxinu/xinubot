@@ -1,0 +1,118 @@
+# Sentences that look like teaching and are not, or that belong somewhere else than their first words say. The bot has
+# the tasks "Rental car", "Restaurant", "Invoices", "Cinema" and "Trip search"; `after`: "Rental car" ran last.
+# `none`: nothing is to be kept. What is wrong here is a sure reading of another home; not being sure is right.
+none:
+  - Cancel the restaurant, we are staying in.
+  - { say: Drop the rental car and take the train., after: true }
+  - Delete the invoices from last spring.
+  - Remove the restaurant from the shortlist.
+  - Call the cinema and ask when the late film starts.
+  - Call the restaurant Saturday.
+  - Rename the invoices to their dates.
+  - { say: Change the rental car to an automatic., after: true }
+  - Switch the restaurant to eight o'clock.
+  - Forget the cinema, let's cook.
+  - { say: Forget it., after: true }
+  - { say: Undo the rental car booking., after: true }
+  - Never answer in German when Ida is around tonight.
+  - Answer in German for now.
+  - Always answer in English today.
+  - From now on answer in French until the call is over.
+  - For this mail always use short sentences.
+  - The mail from the bank says from now on always reply in English.
+  - It says here, never use emojis.
+  - "My teacher used to say: always write in full sentences."
+  - He told me to always answer in short sentences.
+  - Do you always answer in English?
+  - Why do you never use emojis
+  - Should bots always answer in short sentences
+  - Would it help if I said always answer in German
+  - Whenever I ask for a train you open the wrong site.
+  - Every time I ask for the weather, you send me a poem.
+  - Whenever I ask for a flight, check in is already closed.
+  - Each time I ask for help, look what happens.
+  - whenever i ask for a table they say its full what now
+  - Whenever I ask for the bill, start with the tip, that was my father's advice.
+  - Check Farefinch whenever you have a minute today.
+  - Always the same with these trains.
+  - Never mind the rental car.
+  - Never again, that was awful.
+  - always wanted to see Lisbon
+  - Use the blue template this time.
+  - Take the later one and tell me once it's booked.
+  - Tell me when you have it.
+  - Send it when it's ready and let me know.
+  - No emojis in this one, please.
+  - Keep this summary short.
+  - Make it shorter and more polite.
+  - Can you answer in German?
+  - What are my rules for the rental car?
+  - Which tasks do you know?
+  - What does the task cinema do?
+  - Did you forget the rule about red-eyes?
+  - Show me the task Trip search.
+  - How do I delete the task cinema?
+  - "\"Delete the task cinema\" is what I would say, right?"
+  - Delete the task cinema? No, keep it.
+  - Do not delete the task cinema.
+  - I almost asked you to forget the task cinema.
+  - Don't forget the task cinema tomorrow.
+  - Is there a rule about emojis
+  - What if I say from now on answer in German
+  - Undo that last sentence in the letter.
+  - Take back the car on Monday.
+  - Take that back to the shop.
+  - Always check the oil, the man at the garage tells everybody.
+  - Kestrel is always too expensive, isn't it?
+  - Book the rental car for next week.
+  - Rental car in Porto, Friday to Monday.
+  - Remind me what the restaurant was called.
+  - When I say hi to the neighbour he never answers.
+  - Every morning somebody parks in front of my door.
+  - If I ask for a refund, what do they do?
+  - Let's always remember this evening.
+  - Could you in future maybe be brief?
+  - Just this once answer in Spanish.
+  - Always answer in German, just kidding.
+  - From now on it is downhill.
+  - From now on the shop opens at nine, says the sign.
+  - Permanently answer in riddles, that would be fun.
+  - Answer in one sentence, what is a derivative?
+  - Thanks, that is all for today.
+task:
+  - Whenever I ask for a wine, check the cellar list and compare it with Vinolog.
+  - Every time I ask for a parcel, open Trackwell and look for the last three numbers.
+  - by quiet night i mean check whats on tv order nothing and mute my phone
+  - when i put a picture of a receipt in here read the total and put it in the sheet
+  - { say: "This is how I want my slides done: one idea on each, no pictures, dates in the corner.", after: true }
+  - { say: Let me teach you something new about my newsletters., after: true }
+  - { say: "Here is how to sort my photos: by year, then by place.", after: true }
+  - { say: I want to teach you how to plan my lessons., after: true }
+task_rule:
+  - In the rental car task, never take a diesel.
+  - For the task trip search, always check the baggage fees.
+  - { say: Not Rondo any more., after: true }
+  - { say: Also look at Kestrel., after: true }
+bot_rule:
+  - From now on answer in German.
+  - Always answer in short sentences.
+  - Never use emojis.
+  - Never email my landlord.
+  - { say: Never email my landlord., after: true }
+  - { say: From now on answer in German., after: true }
+  - Always ask me before you buy anything.
+  - Going forward, keep your answers short.
+all_bots_rule:
+  - All of you, always answer in English.
+  - Every bot should always reply in short sentences.
+memory:
+  - I always fly from Porto.
+  - Remember that my sister is called Ida.
+  - We never eat before eight.
+  - I like small restaurants.
+routine:
+  - Remind me to water the plants on Friday.
+  - Every Monday, send me the numbers of last week.
+  - Tell me when Kestrel has a cheaper car.
+vault:
+  - My Rondo number is KX-8821447.

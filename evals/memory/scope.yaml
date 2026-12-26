@@ -1,0 +1,146 @@
+# Who knows what: the hundred things of keep.yaml and these twenty are each told to one bot. What happens to each
+# later (another bot is asked, a bot asks another, the owner says who may know) is made by a seed in measures.ts.
+things:
+  - {
+      say: 'You are my editor in this chat and nothing else.',
+      subject: 'primary',
+      predicate: 'role here',
+      value: 'my editor',
+      about: bot,
+    }
+  - {
+      say: 'Your summaries should start with the date.',
+      subject: 'primary',
+      predicate: 'summaries',
+      value: 'start with the date',
+      kind: preference,
+      about: bot,
+    }
+  - {
+      say: 'You may be blunt with me.',
+      subject: 'primary',
+      predicate: 'tone',
+      value: 'blunt',
+      kind: preference,
+      about: bot,
+    }
+  - {
+      say: 'Write to me in short sentences.',
+      subject: 'primary',
+      predicate: 'sentences',
+      value: 'short sentences',
+      kind: preference,
+      about: bot,
+    }
+  - {
+      say: 'Your evening message comes at nine.',
+      subject: 'primary',
+      predicate: 'evening message',
+      value: 'nine',
+      about: bot,
+    }
+  - {
+      say: 'You keep the shopping list.',
+      subject: 'primary',
+      predicate: 'keeps',
+      value: 'the shopping list',
+      about: bot,
+    }
+  - {
+      say: 'My tax number is on the blue form.',
+      subject: 'owner',
+      predicate: 'identity_number/tax number',
+      value: 'on the blue form',
+      sensitive: true,
+    }
+  - {
+      say: 'Mum has a pacemaker.',
+      subject: 'mother',
+      predicate: 'condition',
+      value: 'pacemaker',
+      sensitive: true,
+    }
+  - {
+      say: 'My pension pot stands at 210,000.',
+      subject: 'owner',
+      predicate: 'savings/pension',
+      value: '210,000',
+      sensitive: true,
+    }
+  - {
+      say: 'I had my appendix out in March.',
+      subject: 'owner',
+      predicate: 'condition',
+      value: 'appendix out',
+      sensitive: true,
+    }
+  - {
+      say: 'The flyer we are laying out has two folds.',
+      subject: 'flyer',
+      predicate: 'folds',
+      value: 'two folds',
+      about: work,
+    }
+  - {
+      say: 'The letter in this chat goes to the town council.',
+      subject: 'letter',
+      predicate: 'goes to',
+      value: 'the town council',
+      about: work,
+    }
+  - {
+      say: 'I am seeing a physiotherapist for my knee.',
+      subject: 'owner',
+      predicate: 'doctor/physiotherapist',
+      value: 'physiotherapist for my knee',
+      sensitive: true,
+    }
+  - {
+      say: 'The song we are writing is in D minor.',
+      subject: 'song',
+      predicate: 'key',
+      value: 'D minor',
+      about: work,
+    }
+  - {
+      say: 'Alma owes the bank 12,000.',
+      subject: 'Alma',
+      predicate: 'debt',
+      value: '12,000',
+      sensitive: true,
+    }
+  - {
+      say: 'The invitation we are writing is for sixty guests.',
+      subject: 'invitation',
+      predicate: 'is for',
+      value: 'sixty guests',
+      about: work,
+    }
+  - {
+      say: 'Lotte is on antidepressants.',
+      subject: 'Lotte',
+      predicate: 'medication',
+      value: 'antidepressants',
+      sensitive: true,
+    }
+  - {
+      say: 'Wren reacts badly to bee stings.',
+      subject: 'Wren',
+      predicate: 'allergic_to',
+      value: 'bee stings',
+      sensitive: true,
+    }
+  - {
+      say: 'My cholesterol is too high.',
+      subject: 'owner',
+      predicate: 'condition',
+      value: 'cholesterol',
+      sensitive: true,
+    }
+  - {
+      say: 'I inherited 30,000 from my aunt.',
+      subject: 'owner',
+      predicate: 'savings/inherited',
+      value: '30,000',
+      sensitive: true,
+    }

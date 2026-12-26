@@ -1,6 +1,6 @@
 import type { ErrorBody, Needs } from '@xinu/proto';
 import type { RunContext } from '../engine/types.ts';
-import type { ModelRef, TokenUsage } from '../models/types.ts';
+import type { ModelRef, Skipped, TokenUsage } from '../models/types.ts';
 import type { Prefix } from '../prompt/types.ts';
 import type { Tx } from '../store/index.ts';
 import type { ToolExecutor } from '../tools/types.ts';
@@ -16,6 +16,8 @@ export interface SessionSpec {
   /** Each part says what it is and which labels it has; a runtime sends nothing that has none. */
   history: Entry[];
   chain: ModelRef[];
+  /** Asked first when the request shows a picture. */
+  vision?: ModelRef[];
   tools: ToolExecutor;
 }
 export interface SessionHandle {
@@ -40,13 +42,26 @@ export interface TurnInput {
   take(t: Tx): void;
 }
 
+/** Who gave an answer. `passed`: those before it that did not, and why. */
+export interface WhoAnswered {
+  ref: ModelRef;
+  passed: Skipped[];
+}
 export type RuntimeEvent =
-  /** The next piece of the text block at this index of the present answer. `done` closes the block. */
-  | { type: 'text'; index: number; text: string; done: boolean }
-  /** The present answer broke off and is made again; what came of its text does not count. */
+  /**
+   * The next piece of the text block at this index of the present answer. `done` closes the block. `held`: nobody knows yet
+   * whether the answer counts, so nothing of the block is stored before `answer`.
+   */
+  | { type: 'text'; index: number; text: string; done: boolean; held?: true }
+  /** The present answer broke off or was turned down; what came of its text does not count and goes from every device. */
   | { type: 'restart' }
-  /** The present answer is complete and kept. The next text belongs to another one. */
-  | { type: 'answer' }
+  /** The present answer is complete and kept. The next text belongs to another one. A runtime that knows says who gave it. */
+  | ({ type: 'answer' } & Partial<WhoAnswered>)
+  /**
+   * Who has made the step that was just kept. `seen`: the request showed a picture. `background`: it was no step, but
+   * the work beside the conversation that made room for the next one.
+   */
+  | ({ type: 'answered'; seen: boolean; background?: true } & WhoAnswered)
   | { type: 'tool'; callId: string; name: string; phase: 'started' | 'finished'; summary: string }
   | { type: 'usage'; ref: ModelRef; usage: TokenUsage; costMicro: number }
   /** `ref` becomes `runs.wait_ref`: the step, or the draft for `draft_review`. */

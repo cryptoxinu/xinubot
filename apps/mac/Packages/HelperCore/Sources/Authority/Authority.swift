@@ -167,12 +167,25 @@ public final class AuthorityVerifier: AuthorityVerifying {
   private func mismatch(_ why: String) -> HelperFailure { HelperFailure(.approvalMismatch, why) }
 
   private func switchedOn(_ op: ExpectedOperation, _ state: HelperState) throws {
-    guard state.switches.contains(op.namespace) else { throw switchedOff(op.namespace) }
+    guard op.namespace == "cred" || state.switches.contains(op.namespace) else {
+      throw switchedOff(op.namespace)
+    }
+  }
+
+  /// The key, when it signs for the owner: it is active, and its device is here and theirs (R-541).
+  @discardableResult
+  static func key(_ id: String, _ state: HelperState) throws -> HelperState.ApprovalKey {
+    let key = try known(id, state)
+    guard state.devices[key.deviceId]?.asked != true else {
+      throw HelperFailure(
+        .policyBlocked, "the owner has not said yet that this device is theirs",
+        details: ["reason": .string("not_yours_yet")])
+    }
+    return key
   }
 
   /// The key, when it is active and its device is still here.
-  @discardableResult
-  static func key(_ id: String, _ state: HelperState) throws -> HelperState.ApprovalKey {
+  static func known(_ id: String, _ state: HelperState) throws -> HelperState.ApprovalKey {
     guard let key = state.keys[id], key.state != .pending else {
       throw HelperFailure(.badSignature, "the key is not one that was enrolled here")
     }

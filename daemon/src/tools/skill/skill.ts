@@ -1,11 +1,16 @@
+import type { JsonObject, Labels } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import { LEARN_LOOP } from '../../scheduler/offer.ts';
 import { hidesNothing } from '../../skills/hidden.ts';
+import { loopRunOf } from '../../skills/learn/limits.ts';
 import { type Library, SkillChanged, isCalled } from '../../skills/library.ts';
 import type { Lacking } from '../../skills/tools-here.ts';
-import type { ListedSkill } from '../../skills/types.ts';
+import { type ListedSkill, NONE } from '../../skills/types.ts';
 import type { Reader } from '../../engine/rows.ts';
 import type { Store } from '../../store/index.ts';
+import { unionLabels } from '../../store/tx.ts';
 import { facts } from '../files/parts.ts';
+import { TEACH_AS, type TeachAsk } from '../../tasks/teach/kinds.ts';
 import type { Tool, ToolContext, ToolResult } from '../types.ts';
 
 export interface SkillToolParts {
@@ -13,6 +18,18 @@ export interface SkillToolParts {
   store: () => Store;
   /** Which of these tools the run lacks. */
   lacking: (names: readonly string[], ctx: ToolContext) => Promise<Lacking>;
+  /** The lane of what the owner teaches (L89a). Null while it is switched off: then a task is an ordinary skill. */
+  tasks: () => TaskPort | null;
+}
+/** What `tasks` does for this tool. */
+export interface TaskPort {
+  /** Keeps what the owner said in these messages of theirs. It takes ids, a kind and a number, and no word (R-372). */
+  teach(ctx: ToolContext, ask: TeachAsk): Promise<{ task?: string; messageId: string; said: string[] }>;
+  /** A task was loaded: its inputs as code found them, and the line that names it. Null for any other skill. */
+  loaded(
+    ctx: ToolContext,
+    name: string,
+  ): { head: string; inputs: JsonObject; missing: string[]; labels: Labels } | null;
 }
 /** More names than these say nothing to a model; the folder can be listed. */
 const MOST_FILES = 50;
@@ -30,7 +47,10 @@ export function skillTool(o: SkillToolParts): Tool {
         ctx.runId,
       );
       const { missing, notAllowed } = await o.lacking(ref.declaredTools, ctx);
-      const { trusted, labels } = ref;
+      const task = ref.origin === 'bot' ? (o.tasks()?.loaded(ctx, ref.name) ?? null) : null;
+      if (task !== null) ctx.progress(task.head);
+      const { trusted } = ref;
+      const labels = task === null ? ref.labels : unionLabels(ref.labels, task.labels);
       return {
         ...{ origin: trusted ? 'system' : 'untrusted', labels },
         content: facts(
@@ -44,6 +64,7 @@ export function skillTool(o: SkillToolParts): Tool {
             // Said, so that nobody takes the body for the whole of the file.
             ...(hidesNothing(hidden) ? {} : { takenOut: { ...hidden } }),
             ...(trusted ? {} : { note: FOREIGN }),
+            ...(task === null ? {} : { inputs: task.inputs, missing: task.missing }),
           },
           body,
         ),
@@ -54,9 +75,22 @@ export function skillTool(o: SkillToolParts): Tool {
     }
   }
 
-  /** A skill that only the owner calls is loaded when their last message says so. */
+  async function teach(a: TeachAsk, ctx: ToolContext): Promise<ToolResult> {
+    const tasks = o.tasks();
+    if (tasks === null) throw new XinuError('unsupported', 'Not learnt: tasks are off', { notYet: 'tasks' });
+    const { said, ...done } = await tasks.teach(ctx, a);
+    const note =
+      said.length === 0
+        ? 'Nothing was kept or changed: it is kept already, or the words do not say it of a task or a rule. If they ask for something to be done now, do that.'
+        : 'The owner has read this answer already. Do not say it again.';
+    return { origin: 'system', labels: NONE, content: facts({ ...done, answered: said, note }) };
+  }
+
+  /** A skill that only the owner calls is loaded when their last message says so, and ours by the work it is made for. */
   function requireCalled(ref: ListedSkill, ctx: ToolContext): void {
     if (ref.onlyByName !== true) return;
+    const isOurs = ref.origin === 'builtin' && ref.name === LEARN_LOOP;
+    if (isOurs && o.store().readTx((r) => loopRunOf(r, ctx.runId)) !== null) return;
     if (
       !isCalled(
         o.store().readTx((r) => lastWords(r, ctx.threadId)),
@@ -70,6 +104,13 @@ export function skillTool(o: SkillToolParts): Tool {
     name: 'skill',
     description: 'Load a skill: a written way to do a task, by its name. Then follow it.',
     load: 'deferred',
+    notYet: {
+      tasks: {
+        kind: 'needs_you',
+        what: 'Learning tasks is switched off on this Mac. It can be switched on in Settings.',
+        nearest: 'It follows a skill that is there already.',
+      },
+    },
     operations: {
       load: {
         effect: 'read',
@@ -84,7 +125,6 @@ export function skillTool(o: SkillToolParts): Tool {
       teach: {
         effect: 'internal_write',
         labels: 'per_result',
-        notYet: 'teach',
         schema: {
           type: 'object',
           properties: {
@@ -94,20 +134,29 @@ export function skillTool(o: SkillToolParts): Tool {
               description: 'Ids of messages of the owner in this conversation, and no text',
             },
             task: { type: 'string', minLength: 1, maxLength: 64 },
+            as: {
+              ...{ type: 'string', enum: [...TEACH_AS] },
+              description:
+                'What the owner wants kept or changed. Never for something that they want done now',
+            },
+            sentence: {
+              ...{ type: 'integer', minimum: 1, maximum: 200 },
+              description: 'Only this sentence of the message, counted from 1',
+            },
+            change: {
+              ...{ type: 'integer', minimum: 1, maximum: 20 },
+              description: 'With "undo": which of the last changes, by its number in the note',
+            },
           },
           required: ['messageIds'],
           additionalProperties: false,
         },
       },
     },
-    notYet: {
-      teach: {
-        kind: 'not_built',
-        what: 'Xinu Bot cannot keep a task that you teach it in a conversation yet. It can do it now, as you say it.',
-        lane: 'L89a',
-      },
-    },
-    run: (_, args, ctx) => load((args as { name: string }).name, ctx),
+    run: (op, args, ctx) =>
+      op === 'teach'
+        ? teach(args as TeachAsk, ctx)
+        : load((args as Record<string, string>)['name'] ?? '', ctx),
     summary: (op) => (op === 'load' ? 'Reading how this is done' : 'Learning a task'),
   };
 }
@@ -121,6 +170,7 @@ function lastWords(r: Reader, threadId: string): string {
     .prepare(
       `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
        WHERE m.thread_id = ? AND m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli'
+         AND d.is_owners = 1
        ORDER BY m.rowid DESC LIMIT 1`,
     )
     .get([threadId]);

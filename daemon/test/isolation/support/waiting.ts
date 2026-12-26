@@ -8,7 +8,7 @@ import type { Kind } from './places.ts';
 export interface Waiting {
   test: string;
   case: string;
-  lane: 'L09b' | 'L16' | 'L17' | 'L20' | 'L34' | 'L70a' | 'L70b' | 'L70c' | 'host';
+  lane: 'L70a' | 'L70b' | 'L70c' | 'host';
   /** Empty for the host part, which a person runs with a second real account: no file can say that it was done. */
   until: readonly string[];
   /** The places that nothing of the suite reaches before then. */
@@ -20,45 +20,17 @@ const WARDEN = 'apps/mac/Tools/xinu-warden';
 const HOSTED = 'daemon/src/installation';
 const NOTICE = 'daemon/src/installation/notice.ts';
 const RETIRE = 'daemon/src/installation/retire.ts';
-const BACKUP = 'daemon/src/backup';
-const PUSH = 'daemon/src/gateway/push';
+const RELAY = 'daemon/src/installation/relay.ts';
 const RELEASE = 'apps/mac/Packages/Installations/Sources/Release';
 
 export const WAITING: readonly Waiting[] = [
   // Places of ST-160 that do not exist yet.
   {
     test: 'ST-160',
-    lane: 'L34',
-    until: [BACKUP],
-    kinds: ['backup', 'relay', 'staging'],
-    case: 'a set, the relay, the staging folder and a carried copy, opened with the key of each side',
-  },
-  {
-    test: 'ST-160',
-    lane: 'L09b',
-    until: [PUSH],
-    kinds: ['push'],
-    case: 'pushes, as the app of each side decodes them',
-  },
-  {
-    test: 'ST-160',
-    lane: 'L16',
-    until: ['daemon/src/web/egress'],
-    kinds: ['egress'],
-    case: 'what each side sends out and writes into its log of that',
-  },
-  {
-    test: 'ST-160',
-    lane: 'L20',
-    until: ['daemon/src/connectors'],
-    kinds: ['connector'],
-    case: 'requests of the connectors',
-  },
-  {
-    test: 'ST-160',
-    lane: 'L17',
-    until: ['daemon/src/browser'],
-    case: 'the browser profile and what a page keeps in it',
+    lane: 'L70b',
+    until: [RELAY],
+    kinds: ['relay'],
+    case: 'the relay and a carried copy, opened with the key of each side',
   },
   {
     test: 'ST-160',
@@ -101,7 +73,12 @@ export const WAITING: readonly Waiting[] = [
     case: 'no field, column or type for an owner or a tenant',
   },
   // Cases of L70b.
-  { test: 'ST-162', lane: 'L70b', until: [BACKUP, RETIRE], case: 'a restore of the one into the other' },
+  {
+    test: 'ST-162',
+    lane: 'L70b',
+    until: [RETIRE, NOTICE],
+    case: 'a restore of the one into the other, after its owner has named the first as the source',
+  },
   {
     test: 'ST-166',
     lane: 'L70b',
@@ -111,7 +88,7 @@ export const WAITING: readonly Waiting[] = [
   {
     test: 'ST-167',
     lane: 'L70b',
-    until: [PUSH, NOTICE],
+    until: [NOTICE],
     case: 'a late push after a phone has moved to the other one',
   },
   {
@@ -126,7 +103,7 @@ export const WAITING: readonly Waiting[] = [
     until: [NOTICE],
     case: 'one pairing in the client, broken off at each step',
   },
-  { test: 'ST-175', lane: 'L70b', until: [BACKUP, NOTICE], case: 'recovery by the person alone' },
+  { test: 'ST-175', lane: 'L70b', until: [NOTICE], case: 'recovery by the person alone' },
   {
     test: 'ST-177',
     lane: 'L70b',

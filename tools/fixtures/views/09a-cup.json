@@ -1,0 +1,115 @@
+{
+  "example": 9,
+  "name": "A tournament",
+  "wish": "Draw our table-tennis cup.",
+  "bot": "post",
+  "now": "2027-03-11T11:40",
+  "view": {
+    "v": 1,
+    "id": "vw_01JZ0000000000000000000009",
+    "rev": 1,
+    "title": "Table-tennis cup",
+    "asOf": 1804765200000,
+    "lead": "next",
+    "blocks": [
+      {
+        "type": "stat",
+        "id": "next",
+        "label": "Next match",
+        "value": "Rui against Ilse",
+        "note": "Today at 12:30, table 2"
+      },
+      {
+        "type": "tree",
+        "id": "cup",
+        "kind": "cup",
+        "nodes": [
+          {
+            "id": "q1",
+            "round": "Quarter-finals",
+            "to": "s1",
+            "sides": [
+              { "title": "Kim", "score": 3, "won": true },
+              { "title": "Tam", "score": 1 }
+            ],
+            "done": true
+          },
+          {
+            "id": "q2",
+            "round": "Quarter-finals",
+            "to": "s1",
+            "sides": [
+              { "title": "Noor", "score": 2 },
+              { "title": "Ade", "score": 3, "won": true }
+            ],
+            "done": true
+          },
+          {
+            "id": "q3",
+            "round": "Quarter-finals",
+            "to": "s2",
+            "sides": [
+              { "title": "Rui", "score": 3, "won": true },
+              { "title": "Bea", "score": 0 }
+            ],
+            "done": true
+          },
+          {
+            "id": "q4",
+            "round": "Quarter-finals",
+            "to": "s2",
+            "sides": [
+              { "title": "Ilse", "score": 3, "won": true },
+              { "title": "Lio", "score": 2 }
+            ],
+            "done": true
+          },
+          {
+            "id": "s1",
+            "round": "Semi-finals",
+            "to": "f",
+            "sides": [
+              { "title": "Kim", "score": 3, "won": true },
+              { "title": "Ade", "score": 2 }
+            ],
+            "done": true
+          },
+          {
+            "id": "s2",
+            "round": "Semi-finals",
+            "to": "f",
+            "sides": [{ "title": "Rui" }, { "title": "Ilse" }],
+            "detail": "Today at 12:30",
+            "pick": true
+          },
+          {
+            "id": "f",
+            "round": "Final",
+            "sides": [{ "title": "Kim" }, { "title": "Rui or Ilse" }],
+            "detail": "Friday"
+          }
+        ],
+        "means": "The next match"
+      },
+      {
+        "type": "list",
+        "id": "games",
+        "title": "Games won",
+        "aside": "after 5 matches",
+        "lead": "number",
+        "unit": "games",
+        "sort": "-end",
+        "rows": [
+          { "id": "p1", "title": "Kim", "detail": "2 wins", "end": 6 },
+          { "id": "p2", "title": "Ade", "detail": "1 win", "end": 5 },
+          { "id": "p3", "title": "Rui", "detail": "1 win", "end": 3 },
+          { "id": "p4", "title": "Ilse", "detail": "1 win", "end": 3 },
+          { "id": "p5", "title": "Noor", "detail": "no win", "end": 2 },
+          { "id": "p6", "title": "Lio", "detail": "no win", "end": 2 },
+          { "id": "p7", "title": "Tam", "detail": "no win", "end": 1 },
+          { "id": "p8", "title": "Bea", "detail": "no win", "end": 0 }
+        ]
+      }
+    ]
+  }
+}

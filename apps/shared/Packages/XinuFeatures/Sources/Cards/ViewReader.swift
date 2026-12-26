@@ -1,0 +1,229 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import Look
+import Observation
+import SwiftUI
+import XinuCards
+import XinuCompat
+import XinuKit
+import XinuProtocol
+import XinuStore
+import XinuSync
+
+/// Brings a view to the screen and its taps to the daemon. What is on this device is shown at once, whatever the
+/// connection does.
+@MainActor @Observable
+final class ViewReader {
+  private(set) var model: KitModel
+  /// Why neither the daemon nor this device gives it.
+  private(set) var missing: KitFreshness.Why?
+  var isMissing: Bool { missing != nil }
+
+  @ObservationIgnored private let id: ViewId
+  @ObservationIgnored private let card: CardRecord
+  @ObservationIgnored private let stage: Stage
+  /// The newest revision that anybody told of.
+  @ObservationIgnored private var wanted: Int
+  @ObservationIgnored private var shown = 0
+  @ObservationIgnored private var images: [Sha256: CGImage] = [:]
+  @ObservationIgnored private var saving: Task<Void, Never>?
+  @ObservationIgnored private var loading: Task<Void, Never>?
+
+  /// A tap that waits longer is not sent any more, and the card says so (R-416).
+  private static let tapTime: Millis = 24 * 60 * 60 * 1000
+  /// How long the offer to undo a change stands (rule 20).
+  @ObservationIgnored var undoTime: Duration = .seconds(30)
+
+  /// The card and the page of a view have one reader.
+  static func of(_ body: ViewCard, _ context: CardContext) -> ViewReader {
+    context.stage.one("view.\(body.viewId)") { ViewReader(body, context) }
+  }
+
+  init(_ body: ViewCard, _ context: CardContext) {
+    id = body.viewId
+    wanted = body.rev
+    card = context.card
+    stage = context.stage
+    model = Self.empty(body.viewId)
+  }
+
+  private static func empty(_ id: ViewId) -> KitModel {
+    let model = KitModel(KitView(id: id, rev: 0, title: "", blocks: []))
+    model.freshness = .waiting(nil)
+    return model
+  }
+
+  /// Shows the copy of this device, then every newer revision, as long as somebody looks.
+  func follow(_ rev: Int) async {
+    wanted = max(wanted, rev)
+    if shown == 0, let kept = await stage.host.keptView(id), shown == 0 {
+      model = KitModel(kept.view, state: kept.state)
+      shown = kept.view.rev
+      if shown < wanted { model.freshness = .old(.notRefreshed) }
+    }
+    await load()
+    for await latest in stage.host.revisions(of: id) {
+      guard let latest else {
+        // Words went out of it that may stand here, or the Mac came back from a backup with another one under this
+        // revision. So nothing of it stays on the screen until it is read again.
+        guard shown > 0 else { continue }
+        (model, shown, wanted) = (Self.empty(id), 0, 0)
+        await load(again: true)
+        continue
+      }
+      guard latest > shown else { continue }
+      wanted = max(wanted, latest)
+      await load()
+    }
+  }
+
+  func read() { Task { await load(again: true) } }
+
+  /// One after the other. The card and the page ask for the same revision, and one answer is enough for both.
+  private func load(again: Bool = false) async {
+    let task = Task { [before = loading] in
+      await before?.value
+      if again || shown < wanted { await fetch() }
+    }
+    loading = task
+    await task.value
+  }
+
+  /// Always the newest one: this device may not have heard of it yet, and an old one would stand there as fresh.
+  private func fetch() async {
+    do {
+      let answer = try await stage.host.view(id, rev: nil, in: card.threadId)
+      missing = nil
+      model.said = nil
+      if shown == 0 {
+        model = KitModel(answer.view, state: Self.object(answer.state))
+      } else {
+        // What the owner holds or types stays: only what changed moves.
+        model.take(answer.view)
+      }
+      shown = answer.view.rev
+      model.freshness = .fresh
+      offerUndo(answer.changed)
+    } catch is CancellationError {} catch {
+      if shown == 0 { missing = Self.why(error) } else { model.freshness = .old(Self.why(error)) }
+    }
+  }
+
+  /// A Mac that answers can be reached, whatever it says.
+  private static func why(_ error: any Error) -> KitFreshness.Why {
+    switch error {
+    case DaemonError.refused, DaemonError.notVerified, DaemonError.tooOld:
+      .because(Words.problem(error))
+    case is TransportError, is DaemonError: .cannotReach
+    default: .because(String(localized: "This could not be read."))
+    }
+  }
+
+  private static func object(_ value: JSONValue?) -> JSONObject {
+    if case .object(let fields)? = value { fields } else { [:] }
+  }
+
+  private func offerUndo(_ change: ViewLastChange?) {
+    guard let change else {
+      model.changed = nil
+      return
+    }
+    let left = undoTime - .milliseconds(max(0, Date.now.millis - change.at))
+    guard left > .zero else { return }
+    model.changed = change.line
+    Task {
+      try? await Task.sleep(for: left)
+      if model.changed == change.line { model.changed = nil }
+    }
+  }
+
+  // MARK: Taps
+
+  func take(_ outgoing: KitOutgoing) {
+    switch outgoing {
+    // The place that shows the view does these.
+    case .open, .picture: break
+    case .copy(let words): Compat.copy(words)
+    case .retry: read()
+    case .undo:
+      model.changed = nil
+      perform(card.answer("undo_change", ["rev": .integer(Int64(shown))]))
+    case .ask(let act), .step(let act): Task { await send(act) }
+    // The rows of other lanes take changes from L90b on.
+    case .record: stage.problem = Words.refusal(.unsupported)
+    }
+  }
+
+  private func perform(_ effect: ActionEffect) {
+    Task { await stage.perform(effect, card: card) }
+  }
+
+  /// Now, where the daemon listens, so that the card can say that the bot is still at the last tap. Else it waits in
+  /// the outbox like everything the owner does.
+  private func send(_ act: KitAct) async {
+    var body: JSONObject = [
+      "rev": .integer(Int64(act.rev)), "action": .string(act.action),
+      "values": .object(act.values),
+    ]
+    // Many rows may have one act. The bot is told which of them was tapped.
+    body["row"] = act.row.map { .string($0) }
+    let tap = Mutation(
+      kind: .other, route: "POST /views/\(id)/act", body: body,
+      expiresAt: Date.now.millis + Self.tapTime, threadId: card.threadId, cardId: card.id)
+    do {
+      guard stage.host.link.isLive else {
+        try await stage.host.queue(tap)
+        // The frame of the card says that it waits.
+        model.said = nil
+        return
+      }
+      let answer = try await stage.host.now(tap)
+      let taken = try JSONDecoder().decode(ViewActAnswer.self, from: JSONEncoder().encode(answer))
+      model.said = taken.held.map { Words.held($0.why) }
+    } catch DaemonError.refused(let body) where body.code == .conflict {
+      // The view changed under the finger. The new one is shown, and nothing was asked. Where it is still the same one
+      // it was refused for another reason, and what did not happen is not said.
+      if let newest = body.details?["rev"]?.double.flatMap(Int.init(exactly:)) {
+        wanted = max(wanted, newest)
+      }
+      await load(again: true)
+      stage.problem = Words.refusal(max(shown, wanted) > act.rev ? .conflict : .unknown(""))
+    } catch is CancellationError {} catch { stage.problem = Words.problem(error) }
+  }
+
+  /// The place of every control is kept on this device, a moment after the last move.
+  func keep(_ state: JSONObject) {
+    saving?.cancel()
+    saving = Task { [id, stage] in
+      try? await Task.sleep(for: .milliseconds(400))
+      if !Task.isCancelled { await stage.host.keep(state: state, of: id) }
+    }
+  }
+
+  // MARK: Pictures
+
+  var pictures: KitPictures {
+    KitPictures { [weak self] in
+      self?.images[$0]
+    } find: { [weak self] sha in
+      guard let self, let data = try? await stage.host.blob(sha) else { return nil }
+      let image = await Self.decode(data)
+      images[sha] = image
+      return image
+    }
+  }
+
+  private nonisolated static let largestSide = 1600
+
+  /// Small enough for the widest place, whatever a camera made.
+  private nonisolated static func decode(_ data: Data) async -> CGImage? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: largestSide,
+    ]
+    return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+  }
+}

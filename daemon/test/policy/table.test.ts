@@ -131,7 +131,7 @@ test('policy.table', async (t) => {
       'an earlier epoch': { ...call, subject, epoch: 0 },
       'its time is over': { ...call, subject, notAfter: at },
       'signed in the future': { ...call, subject, issuedAt: at + 120_000 },
-      'too old': { ...call, subject, issuedAt: at - 91 * 24 * 3_600_000 },
+      'too old': { ...call, subject, issuedAt: at - 366 * 24 * 3_600_000 },
       'another binding': { ...call, subject, binding: 2 },
       'another run': { ...call, subject, scope: 'task', runId: p.newId('run') },
       'used up': { ...call, subject, maxUses: 0 },

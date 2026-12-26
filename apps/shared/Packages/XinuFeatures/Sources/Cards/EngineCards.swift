@@ -1,0 +1,436 @@
+import Look
+import SwiftUI
+import XinuCards
+import XinuCompat
+import XinuProtocol
+import XinuSigning
+import XinuStore
+import XinuSync
+
+/// A website wants to know that a person is there. The bot does not go on by itself.
+public enum ChallengeModule: CardModule {
+  public static let kind = CardKind.challenge
+
+  public static func model(_ card: CardRecord) throws -> ChallengeCard {
+    guard case .challenge(let body) = card.body else { throw WrongBody() }
+    return body
+  }
+
+  public static func actions(_ model: ChallengeCard, _ status: CardStatus) -> [CardAction] {
+    [
+      CardAction(
+        id: "done", title: "Done at the Mac", style: .main,
+        effect: .answer(CardAnswerBody(action: "done_at_mac"))),
+      CardAction(
+        id: "give_up", title: "Give up", style: .destructive,
+        effect: .answer(CardAnswerBody(action: "give_up"))),
+    ]
+  }
+
+  public static func row(_ model: ChallengeCard, _ context: CardContext) -> some View {
+    AtTheMac(
+      symbol: "hand.raised",
+      what: Text("A check on \(Text(MarkedText.attributed(model.site)).exactly())"),
+      why: Text(MarkedText.attributed(model.reason)))
+  }
+
+  public static func detail(_ model: ChallengeCard, _ context: CardContext) -> some View {
+    row(model, context)
+  }
+}
+
+public enum SignInModule: CardModule {
+  public static let kind = CardKind.signIn
+
+  public static func model(_ card: CardRecord) throws -> SignInCard {
+    guard case .signIn(let body) = card.body else { throw WrongBody() }
+    return body
+  }
+
+  /// A connection is signed in from here (`SignInPart`). One without a name is the plan of a company of models, whose
+  /// sheet does all of it.
+  public static func actions(_ model: SignInCard, _ status: CardStatus) -> [CardAction] {
+    let sheet = SignInsSurface.route(to: model.accountId)
+    let again = CardAction(
+      id: "sign_in", title: "Sign in again", style: .main,
+      effect: .open(surface: sheet.surface, sheet.parameters))
+    let later = CardAction(
+      id: "give_up", title: "Not now", effect: .answer(CardAnswerBody(action: "give_up")))
+    return model.name == nil ? [again, later] : [later]
+  }
+
+  @ViewBuilder public static func row(_ model: SignInCard, _ context: CardContext) -> some View {
+    if let name = model.name {
+      HStack(alignment: .top, spacing: Space.m) {
+        VaultFace(service: name)
+        VStack(alignment: .leading, spacing: Space.hair) {
+          Text(MarkedText.attributed(name)).exactly().font(Letters.message.medium)
+            .foregroundStyle(Tint.ink)
+          Text(MarkedText.attributed(ConnectionWords.card(model, name))).exactly()
+            .font(Letters.second).foregroundStyle(Tint.text2)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .accessibilityElement(children: .combine)
+    } else {
+      ModelSignInRow(id: model.accountId, why: words(model.reason), stage: context.stage)
+    }
+  }
+
+  public static func detail(_ model: SignInCard, _ context: CardContext) -> some View {
+    row(model, context)
+  }
+
+  static func words(_ reason: String) -> String {
+    switch reason {
+    case "expired": "The sign-in expired."
+    case "revoked": "The access was taken back at the service."
+    case "denied_by_owner": "The access was refused in the last try."
+    case "more_access_needed": "The bot needs one more permission for this."
+    case "client_not_accepted", "issuer_changed": "The service does not accept this connection."
+    case "server_unreachable": "The service cannot be reached."
+    case "turned_away": "The service lets nobody in for now."
+    case "key_missing", "key_rejected": "The key for this account is missing or not accepted."
+    case "admin_must_approve": "An administrator has to allow this first."
+    case "setup_incomplete": "The set-up of this account is not finished."
+    case "host_permission": "Your Mac has to give a permission first."
+    default: "This account needs a new sign-in."
+    }
+  }
+}
+
+/// The card has nothing but the id of this sign-in, which says nothing to the owner, so the Mac is asked for its name.
+private struct ModelSignInRow: View {
+  let id: AccountId
+  let why: String
+  let stage: Stage
+  @State private var name: String?
+
+  var body: some View {
+    TileRow(
+      "person.badge.key",
+      title: name.map { Text(verbatim: $0).exactly() } ?? Text("The sign-in of a model"),
+      line: Text(why)
+    )
+    .task {
+      // Without an answer the words above stay, which are true of each of them.
+      let doors = try? await (stage.host as? any PickerHost)?.modelDoors()
+      name = doors?.signIns.first { $0.id == id }?.label
+    }
+  }
+}
+
+private struct AtTheMac: View {
+  let symbol: String
+  let what: Text
+  let why: Text
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.s) {
+      TileRow(symbol, title: what, line: why.exactly())
+      NoteLine(symbol: "desktopcomputer", text: Text("Finish this at your Mac"))
+    }
+  }
+}
+
+/// Something a bot would like to keep: a fact, a rule, a change of its own files.
+public enum ProposalModule: CardModule {
+  public static let kind = CardKind.proposal
+
+  public static func model(_ card: CardRecord) throws -> ProposalCard {
+    guard case .proposal(let body) = card.body else { throw WrongBody() }
+    return body
+  }
+
+  public static func actions(_ model: ProposalCard, _ status: CardStatus) -> [CardAction] {
+    // Values of the owner's own tables, each of which stays as it is unless it is taken. No signature is asked for.
+    if model.items != nil {
+      return [
+        CardAction(id: "take_all", title: "Take all", style: .main, effect: take(model, but: [])),
+        CardAction(
+          id: "take_none", title: "Take none",
+          effect: .now(
+            Mutation(
+              kind: .other, route: "POST /proposals/\(model.proposalId)/resolve",
+              body: ["decision": .string("reject")]))),
+      ]
+    }
+    func decide(_ decision: String, _ more: JSONObject = [:]) -> ActionEffect {
+      .now(
+        Mutation(
+          kind: .other, route: "POST /proposals/\(model.proposalId)/resolve",
+          body: more.merging(["decision": .string(decision)]) { $1 }),
+        orSign: decision == "accept"
+          ? .owner(
+            .proposal(
+              OwnerProposal(
+                expiresAt: 0, epoch: 0, deviceId: "", nonce: "", proposalId: model.proposalId,
+                diffDigest: sha256Hex(model.diff), confirmReplace: model.contradicts != nil)))
+          : nil)
+    }
+    // The daemon says so, and no text that a bot wrote.
+    if model.fullAccess == true {
+      return [
+        CardAction(id: "keep", title: "Turn on", style: .main, effect: decide("accept")),
+        CardAction(id: "drop", title: "Not now", effect: decide("reject")),
+      ]
+    }
+    if let task = model.task {
+      return [
+        CardAction(
+          id: "keep", title: task.becomes == .off ? "Stop using it" : "Keep", style: .main,
+          effect: decide("accept")),
+        CardAction(id: "drop", title: "No", effect: decide("reject")),
+      ]
+    }
+    let drop = CardAction(id: "drop", title: "Decline", effect: decide("reject"))
+    guard model.contradicts != nil else {
+      let title: LocalizedStringResource = NewBotText.begins(model.diff) ? "Make it" : "Keep"
+      return [CardAction(id: "keep", title: title, style: .main, effect: decide("accept")), drop]
+    }
+    // Replacing something that is believed today is a step of its own.
+    return [
+      CardAction(
+        id: "replace", title: "Replace", style: .main,
+        effect: decide("accept", ["confirmReplace": .bool(true)]),
+        confirm: "Replace what is believed now?"),
+      drop,
+    ]
+  }
+
+  /// Takes what is offered without the lines of these ids.
+  static func take(_ model: ProposalCard, but left: Set<String>) -> ActionEffect {
+    let drop = (model.items ?? []).map(\.id).filter(left.contains)
+    var body: JSONObject = ["decision": .string("accept")]
+    if !drop.isEmpty { body["drop"] = .array(drop.map { .string($0) }) }
+    return .now(
+      Mutation(
+        kind: .other, route: "POST /proposals/\(model.proposalId)/resolve", body: body))
+  }
+
+  public static func row(_ model: ProposalCard, _ context: CardContext) -> some View {
+    VStack(alignment: .leading, spacing: Space.m) {
+      if let line = model.oneLine, !line.isEmpty {
+        Text(MarkedText.attributed(line))
+      } else if model.task == nil {
+        content(model)
+      }
+      if let task = model.task {
+        ProposedTaskNote(task: task, diff: model.diff, isWhole: false)
+        if ProposedTaskWords.hasMore(task) {
+          QuietAction(to: Text("Show all"), id: "proposal.all", action: context.open)
+        }
+      }
+      if let items = model.items {
+        ProposalTicks(model: model, items: items, limit: ticksInThread, context: context)
+      }
+      changes(model, context)
+      if let old = model.known {
+        NoteLine(symbol: "arrow.triangle.swap", text: Text("Now believed: \(old)"))
+      }
+    }
+  }
+
+  public static func detail(_ model: ProposalCard, _ context: CardContext) -> some View {
+    VStack(alignment: .leading, spacing: Space.m) {
+      if let line = model.oneLine, !line.isEmpty { Text(MarkedText.attributed(line)) }
+      if let items = model.items {
+        ProposalTicks(model: model, items: items, limit: nil, context: context)
+      } else {
+        content(model)
+      }
+      changes(model, context)
+      if let old = model.known { FieldLine("Now believed", old) }
+    }
+  }
+
+  @MainActor @ViewBuilder
+  private static func content(_ model: ProposalCard) -> some View {
+    if let task = model.task {
+      ProposedTaskNote(task: task, diff: model.diff)
+    } else {
+      ProposalText(model.diff)
+    }
+  }
+
+  private static let ticksInThread = 5
+
+  /// The way to what was changed in the row that it is about.
+  @MainActor @ViewBuilder
+  private static func changes(_ model: ProposalCard, _ context: CardContext) -> some View {
+    if let record = model.recordId, context.stage.catalog.hasSurface(RecordChangesSurface.id) {
+      QuietAction(to: Text(RecordWords.title), id: "proposal.changes") {
+        context.perform(RecordChangesSurface.open([(record, "")]))
+      }
+    }
+  }
+}
+
+/// The lines that the owner may leave out. Once one is, a button takes the others.
+private struct ProposalTicks: View {
+  let model: ProposalCard
+  let items: [ProposalItem]
+  /// More than this are chosen on the full screen, where all of them stand.
+  let limit: Int?
+  let context: CardContext
+  @State private var left: Set<String> = []
+
+  private var isWhole: Bool { items.count <= limit ?? items.count }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      ForEach(items.prefix(limit ?? items.count), id: \.id) { item in
+        if isWhole, context.isOpen {
+          AnswerRow(
+            Text(MarkedText.attributed(item.text)).exactly(), isPicked: !left.contains(item.id),
+            id: "tick.\(item.id)"
+          ) {
+            if left.remove(item.id) == nil { left.insert(item.id) }
+          }
+        } else {
+          Text(MarkedText.attributed(item.text)).exactly().font(Letters.second)
+            .padding(.vertical, Space.tight)
+        }
+      }
+      if !isWhole {
+        QuietAction(
+          to: Text("All \(items.count) changes"), id: "proposal.all", action: context.open)
+      } else if context.isOpen, !left.isEmpty, left.count < items.count {
+        Pill("Take \(items.count - left.count) of \(items.count)", .pale, id: "proposal.take") {
+          context.perform(ProposalModule.take(model, but: left))
+        }
+        .padding(.top, Space.s)
+      }
+    }
+  }
+}
+
+public enum NoticeModule: CardModule {
+  public static let kind = CardKind.notice
+  /// The answer to the notice of a new device (R-333).
+  static let notMe = NoticeAction.notMe.rawValue
+  /// Files of the owner that a bot changed. They can be put back for as long as the daemon keeps the buttons, also after
+  /// the OK.
+  static let filesChanged = "files_changed"
+  /// Long work that does not go on by itself.
+  static let longWork = "long_work_waits"
+  /// The connection to the model broke before the answer was complete. The tap sends the same order again.
+  static let connectionBroke = "connection_broke"
+  /// Notices about accounts. "Open" leads to the page where each of them can be repaired.
+  static let ofConnections: Set<String> = ["connections_need_you", "connection_moved"]
+
+  public static func model(_ card: CardRecord) throws -> NoticeCard {
+    guard case .notice(let body) = card.body else { throw WrongBody() }
+    return body
+  }
+
+  public static func actions(_ model: NoticeCard, _ status: CardStatus) -> [CardAction] {
+    let main = [NoticeAction.runNow, .answerNow, .goOn, .ack].first(where: model.actions.contains)
+    return model.actions.compactMap { action in
+      // One tap, for it may be urgent. The daemon knows which device the card is about and revokes it.
+      if action.rawValue == notMe {
+        return CardAction(
+          id: "not_me", title: "This was not me", style: .destructive,
+          effect: .answer(CardAnswerBody(action: notMe)))
+      }
+      if action == .open, let place = model.opens {
+        return Self.way(to: place).map {
+          CardAction(id: action.rawValue, title: "Open", style: .main, effect: $0)
+        }
+      }
+      if action == .open, ofConnections.contains(model.code) {
+        return CardAction(
+          id: action.rawValue, title: "Open", style: .main,
+          effect: .open(surface: ConnectionsSurface.id, [:]))
+      }
+      // More money is given with a signature and in no other way.
+      if action == .raise, let raise = model.raise {
+        return CardAction(
+          id: action.rawValue, title: "Raise to \(OwnerWords.money(raise.ceilingMicro))",
+          style: .main,
+          effect: .sign(
+            .owner(
+              .limit(
+                OwnerLimit(
+                  expiresAt: 0, epoch: 0, deviceId: "", nonce: "", limit: raise.limit.rawValue,
+                  runId: raise.runId, ceilingMicro: raise.ceilingMicro)))))
+      }
+      let title: LocalizedStringResource? =
+        switch action {
+        case .ack: "OK"
+        case .undo: "Undo"
+        case .undoAll: "Undo all"
+        case .keep: "Keep"
+        case .raise: "Raise"
+        case .open: "Open"
+        case .answerNow: "Answer now"
+        case .goOn: model.code == connectionBroke ? "Try again" : "Go on"
+        case .stopHere: "Stop here"
+        case .runNow: "Run it now"
+        case .other: model.other.map { "\($0.label)" }
+        case .follow: "Keep in step"
+        case .unfollow: "Stop following"
+        case .useNow: "Use the sheet as it is now"
+        case .notMe, .unknown: nil
+        }
+      return title.map {
+        CardAction(
+          id: action.rawValue, title: $0,
+          style: action == main && !ofConnections.contains(model.code) ? .main : .plain,
+          effect: .answer(CardAnswerBody(action: action.rawValue)),
+          afterAnswer: model.code == filesChanged && [.undo, .undoAll].contains(action))
+      }
+    }
+  }
+
+  /// What the button of a notice opens. Nil for a place that this version does not know: then there is no button.
+  static func way(to place: NoticePlace) -> ActionEffect? {
+    switch place.place {
+    case .connectionSheet:
+      guard case .string(let service)? = place.values?["service"] else { return nil }
+      var parameters = ["service": service]
+      if case .string(let space)? = place.values?["space"] { parameters["space"] = space }
+      return .open(surface: ConnectionsSurface.id, parameters)
+    case .unknown: return nil
+    }
+  }
+  /// It says so where the button would stand.
+  static func isUnknown(_ model: NoticeCard) -> Bool {
+    model.opens.map { way(to: $0) == nil } ?? false
+  }
+
+  public static func row(_ model: NoticeCard, _ context: CardContext) -> some View {
+    let look = look(model.code)
+    return VStack(alignment: .leading, spacing: Space.ten) {
+      HStack(alignment: .firstTextBaseline, spacing: Space.ten) {
+        Image(systemName: look.symbol).foregroundStyle(look.isUrgent ? Tint.danger : Tint.text2)
+          .accessibilityHidden(true)
+        Text(MarkedText.attributed(model.text)).fixedSize(horizontal: false, vertical: true)
+      }
+      if let chips = model.chips, !chips.isEmpty { SavedFromFile(chips: chips, context: context) }
+      if isUnknown(model), context.isOpen {
+        Text("This version of the app cannot open it. Update Xinu Bot on this device.")
+          .font(Letters.second).foregroundStyle(Tint.text2)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+    }
+  }
+
+  public static func detail(_ model: NoticeCard, _ context: CardContext) -> some View {
+    row(model, context)
+  }
+
+  private static func look(_ code: String) -> (symbol: String, isUrgent: Bool) {
+    if code.contains("audit") || code.contains("security") || code.contains("signature") {
+      return ("exclamationmark.triangle", true)
+    }
+    if code == longWork { return ("pause.circle", false) }
+    if code.hasPrefix("vault_") { return ("lock", false) }
+    if code.contains("device") { return ("key", true) }
+    if code.contains("budget") || code.contains("limit") || code.contains("flood") {
+      return ("gauge.with.dots.needle.67percent", true)
+    }
+    return ("info.circle", false)
+  }
+}

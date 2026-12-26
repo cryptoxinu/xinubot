@@ -1,0 +1,261 @@
+import type { Labels } from '@xinu/proto';
+import { ENTRY } from '../capture/mark.ts';
+import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
+import { onNoticeAction } from '../gateway/mount.ts';
+import type { DaemonModule, Host } from '../host.ts';
+import { idMaker } from '../ids.ts';
+import { onSent } from '../outbound/senders.ts';
+import { registerFacts } from '../policy/index.ts';
+import { switchedOff } from '../routes.ts';
+import type { EventRow, Tx } from '../store/index.ts';
+import { FILLED, trackerTool } from '../tools/tracker/index.ts';
+import { type Answers, answersOf } from './answers.ts';
+import { metricClaimsOf } from './claims.ts';
+import { PIPELINE, settleContacts } from './contact.ts';
+import { takeBackRows } from './disowned.ts';
+import { TrackerFiles } from './files.ts';
+import { type Keeper, Keepers } from './keeper.ts';
+import { applierOfFields, askOwner } from './proposals.ts';
+import { query, viewIn } from './query.ts';
+import { collectionsIn, findCollection } from './rows.ts';
+import { mountTrackers } from './routes.ts';
+import { givenOn, saidOn } from './said.ts';
+import { readSchema } from './schema.ts';
+import { type SheetWriter, sheetWriter } from './sheet.ts';
+import { RecordStore, requireSight } from './store.ts';
+import { shippedTemplates } from './templates.ts';
+import type { Condition, RowOf, SortBy, Template, WriteRequest, WriteResult } from './types.ts';
+import { Undo, type UndoneChange } from './undo.ts';
+
+/** The rows of the trackers for the other parts of the daemon. */
+export interface Trackers {
+  /** The only way to write a row. It throws `policy_blocked` for whoever may not. */
+  writeRecord(t: Tx, w: WriteRequest): WriteResult;
+  /** Takes back all that one change wrote. Only a hand on a device of the owner does. */
+  undoChange(t: Tx, changeId: string, deviceId: string): UndoneChange;
+  /** One id for all that one change writes. */
+  newChange(): string;
+  /** Lets a change go by the name of the card that offers its Undo. */
+  rename(t: Tx, from: string, to: string): void;
+  /** Those that ship and are made with their first row. */
+  templates(): readonly Template[];
+  /** Told in the transaction that has taken back all that one change wrote. */
+  onUndone(fn: (t: Tx, changeId: string) => void): void;
+  /** For the part that keeps trackers in step with sheets of the owner (L94), and the one that joins two rows of a payment. */
+  sheet: SheetWriter;
+  /** Another part of the daemon checks the rows of the trackers whose template names it. */
+  keep(name: string, keeper: Keeper): void;
+  /**
+   * The rows as they are now, for a trigger, a view or a card. `bot`: for whom, as a private tracker is `not_found` for
+   * most. What was missed since the last time is in them, since a row is there or is not.
+   */
+  rows(
+    r: Reader,
+    q: {
+      space: string;
+      collection: string;
+      bot: string;
+      view?: string;
+      where?: Condition[];
+      sort?: SortBy[];
+      limit: number;
+      after?: string;
+      /** For whoever adds the rows up: an amount that another row may have already is not there. */
+      forSums?: true;
+    },
+  ): { rows: RowOf[]; total: number; next?: string; labels: Labels };
+}
+declare module '../host.ts' {
+  interface PortMap {
+    trackers: Trackers;
+    answers: Answers;
+  }
+}
+
+export interface TrackersOptions {
+  /** For tests: the templates of another lane. */
+  templates?: readonly Template[];
+}
+
+/** Typed tables that the owner sees, corrects and undoes (L24). */
+export function trackersModule(o: TrackersOptions = {}): DaemonModule {
+  let parts: { begin: () => void; stop: () => void } | null = null;
+  return {
+    name: 'trackers',
+    core: false,
+    requires: ['toolRegistry', 'homeRepo', 'roster', 'proposals', 'labels', 'blobs'],
+    wire(h) {
+      parts = build(h, o.templates ?? shippedTemplates());
+    },
+    work() {
+      parts?.begin();
+      return Promise.resolve();
+    },
+    stop() {
+      parts?.stop();
+      return Promise.resolve();
+    },
+  };
+}
+
+function build(h: Host, templates: readonly Template[]): { begin: () => void; stop: () => void } {
+  const { clock } = h;
+  const [home, proposals] = [() => h.port('homeRepo'), () => h.port('proposals')];
+  const files = new TrackerFiles({ home, clock, log: () => h.log, templates });
+  const keepers = new Keepers((slug) => files.template(slug)?.keptBy);
+  const store: RecordStore = new RecordStore({
+    ...{ clock, newId: idMaker(clock), saidOn, givenOn, keeperOf: (slug, by) => keepers.of(slug, by) },
+    fromTemplate(t, { space, slug, changeId, runId, deviceId }) {
+      const bot = runId === undefined ? null : botOf(t, runId);
+      const schema = files.schemaFrom(t, slug, bot);
+      if (schema === null) return null;
+      files.put(t, {
+        ...{ space, slug, schema, origin: 'system', madeBy: changeId },
+        actor:
+          deviceId !== undefined
+            ? { kind: 'owner', deviceId }
+            : bot !== null && runId !== undefined
+              ? { kind: 'bot', bot, runId }
+              : { kind: 'system', job: 'trackers' },
+      });
+      return findCollection(t, space, slug);
+    },
+    ask: (t, c, asks, from) => askOwner(t, proposals(), c, asks, from),
+  });
+  const undo = new Undo(store, (t, { space, slug }, { deviceId }) =>
+    files.put(t, {
+      ...{ space, slug, schema: null, origin: 'owner' },
+      actor: deviceId === undefined ? { kind: 'system', job: 'trackers' } : { kind: 'owner', deviceId },
+    }),
+  );
+
+  h.provide('trackers', {
+    writeRecord: (t, w) => store.write(t, w),
+    undoChange: (t, changeId, deviceId) => undo.change(t, changeId, deviceId),
+    newChange: () => store.newChange(),
+    rename: (t, from, to) => store.rename(t, from, to),
+    templates: () => templates,
+    onUndone: (fn) => undo.onChange(fn),
+    sheet: sheetWriter(() => store),
+    keep: (name, keeper) => keepers.add(name, keeper),
+    rows(r, { space, collection, bot, view: name, where = [], sort, limit, after, forSums }) {
+      const c = requireSight(r, findCollection(r, space, collection), collection, bot);
+      const view = viewIn(c, name);
+      const got = query(r, c, {
+        ...{ where: [...(view?.where ?? []), ...where], sort: sort ?? view?.sort ?? [], limit },
+        ...{ includeDraft: true, ...(after === undefined ? {} : { after }) },
+      });
+      const keeper = forSums === true ? keepers.ifThere(collection) : null;
+      const rows = keeper === null ? got.rows : got.rows.map((x) => ({ ...x, data: keeper.counted(x.data) }));
+      return {
+        ...{ rows, total: got.total, labels: got.labels },
+        ...(got.next === undefined ? {} : { next: got.next }),
+      };
+    },
+  });
+  h.provide('answers', answersOf({ store, clock }));
+  h.provide('metricClaims', metricClaimsOf({ read: (fn) => h.store.readTx(fn), log: () => h.log }));
+
+  const settle = (t: Tx, space: string): void => settleContacts(t, { store, now: clock.now() }, space);
+  onSent((t, d) => settle(t, d.space));
+  /** A contact that is written down later has the messages that went to them before. */
+  const contacts = (): void =>
+    h.store.tx((t) => {
+      for (const c of collectionsIn(t)) if (c.slug === PIPELINE) settle(t, c.space);
+    });
+  const saw = (events: readonly EventRow[]): void => {
+    if (!events.some(isOfContacts)) return;
+    try {
+      contacts();
+    } catch (e) {
+      h.log.error('trackers.contacts', e);
+    }
+  };
+  let unfollow: (() => void) | null = null;
+
+  h.extend('homeRepo', (repo) => {
+    repo.addCheck('spaces/*/trackers/*.yaml', (_, text) => {
+      try {
+        readSchema(text);
+        return { ok: true };
+      } catch (e) {
+        if (e instanceof XinuError) return { ok: false, reason: e.message };
+        throw e;
+      }
+    });
+    repo.onChange((t, c, { paths }) => files.changed(t, paths, c.origin));
+  });
+  h.extend('proposals', (q) =>
+    q.addApplier(
+      applierOfFields(
+        () => store,
+        () => clock.now(),
+      ),
+    ),
+  );
+  h.extend('devices', (d) => d.onDisowned(takeBackRows));
+  // The words of a file may have gone with a purge, so what stands in it now is read again.
+  h.extend('purger', (p) => p.onDone((t) => files.loadAll(t)));
+
+  h.extend('toolRegistry', (r) =>
+    r.register(
+      trackerTool({
+        ...{ files, home, proposals, clock, roster: () => h.port('roster') },
+        ...{ store: () => h.store, records: () => store, blobs: () => h.port('blobs') },
+        labels: () => h.port('labels'),
+        keepers,
+        links: () => h.optional('sheetLinks'),
+        pictures: () => h.optional('pictures'),
+        // The rows need no reader of files. Without one, a list from a file has to wait.
+        workbooks: async () => {
+          if ((await h.need('documents')) === 'off') throw switchedOff('documents');
+          return h.port('workbooks');
+        },
+      }),
+    ),
+  );
+  registerFacts('tracker', '*', []);
+  mountTrackers({ store: () => store, undo: () => undo, clock });
+  onNoticeAction(FILLED, (t, card, action, c) => {
+    if (action === 'follow') {
+      const links = h.optional('sheetLinks');
+      if (links === null) throw switchedOff('sheet-links');
+      links.followFill(t, card.id, c.deviceId);
+      return 'stays';
+    }
+    if (action !== 'undo') throw new XinuError('unsupported', 'this notice has no such button');
+    undo.change(t, card.id, c.deviceId);
+    return 'final';
+  });
+  onNoticeAction(
+    ENTRY,
+    (t, card, action, c) => {
+      if (action !== 'undo') throw new XinuError('unsupported', 'this notice has no such button');
+      undo.change(t, card.id, c.deviceId);
+      return 'final';
+    },
+    { alsoSettled: true },
+  );
+  return {
+    begin() {
+      h.store.tx((t) => files.loadAll(t));
+      unfollow ??= h.store.onCommit(saw);
+      contacts();
+    },
+    stop() {
+      unfollow?.();
+      unfollow = null;
+    },
+  };
+}
+/** What can change who was written to last: a row of the pipeline, or a send of which the outcome is known now. */
+const isOfContacts = ({ type, payload }: EventRow): boolean => {
+  const { collection, state } = payload as { collection?: string; state?: string };
+  return type === 'action.state' ? state === 'failed' : type === 'record.changed' && collection === PIPELINE;
+};
+
+const botOf = (r: Reader, runId: string): string | null => {
+  const row = r.prepare('SELECT bot FROM runs WHERE id = ?').get([runId]);
+  return row === undefined ? null : String(row['bot']);
+};

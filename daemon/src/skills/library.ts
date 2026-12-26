@@ -10,9 +10,10 @@ import { headOf } from '../tools/cut.ts';
 import { sha256 } from '../tools/files/hash.ts';
 import { copySkill, rootOf } from './copy.ts';
 import type { DiskSkills } from './disk-source.ts';
-import { type Finding, findSkills, isMisspelt, plain } from './find.ts';
+import { type Findable, type Finding, closest, findSkills, isMisspelt, plain } from './find.ts';
 import type { Hidden } from './hidden.ts';
 import { SKILL_FILE, digestOf, readSkill, requireSize, scriptsIn } from './folder.ts';
+import { allowedScripts, scriptIn } from './scripts.ts';
 import { HomeSkills, isBroken } from './home-source.ts';
 import { entryOf, indexText } from './index-text.ts';
 import { hidesNothing } from './hidden.ts';
@@ -30,7 +31,8 @@ import {
   settingsOf,
   whyOff,
 } from './settings.ts';
-import { type Similar, nearness } from './similar.ts';
+import { EVERYDAY } from './everyday.ts';
+import { type Similar, nearness, textsOf } from './similar.ts';
 import type { BrokenSkill, ListedSkill, SkillFiles, SkillOrigin, SkillRef, SkillSource } from './types.ts';
 import { noteUse, usesOf } from './uses.ts';
 
@@ -38,6 +40,8 @@ import { noteUse, usesOf } from './uses.ts';
 export const MAX_BODY = 12_000;
 /** Of the skills of one bot's own, those that are on (rule 19). */
 export const MAX_OWN = 40;
+/** So many that the index has no line for are named beside a message with theirs. */
+const MOST_OTHERS = 3;
 
 export interface Loaded {
   body: string;
@@ -111,6 +115,8 @@ export interface LibraryParts {
   /** Tells the owner, once for each skill and digest. False: there is no chat that may show it. */
   tell: (t: Tx, ref: ListedSkill, runId: string | null) => boolean;
   similar: () => Similar | null;
+  /** The bots that are at work. */
+  bots: () => readonly string[];
   failed: (e: unknown) => void;
 }
 interface Seen {
@@ -207,15 +213,54 @@ export class Library implements SkillLibrary {
   }
 
   async find(bot: string, space: string, said: string): Promise<Finding[]> {
-    if (said.trim() === '') return [];
+    return (await this.hear(bot, space, said, () => false)).found;
+  }
+
+  /** What the words of the owner ask for, and with their lines the nearest of those that `lack` one in the index. */
+  async hear(
+    bot: string,
+    space: string,
+    said: string,
+    lack: (name: string) => boolean,
+  ): Promise<{ found: Finding[]; others: { name: string; line: string }[] }> {
+    if (said.trim() === '') return { found: [], others: [] };
     const { skills, settings } = await this.#on(bot, space);
     const free = skills.filter((s) => s.onlyByName !== true || isCalled(said, s.name));
-    // The owner's own line for a skill of somebody else is as good as a description.
-    const all = free.map((s) =>
-      s.trusted ? s : { name: s.name, about: { ...s.about, description: lineOf(s, settings) } },
-    );
+    const all = free.map((s) => findable(s, settings));
     const { similar, clock, failed } = this.#o;
-    return findSkills(said, all, await nearness({ similar: similar(), clock, failed }, said, all));
+    const near = await nearness({ similar: similar(), clock, failed }, said, all);
+    const found = findSkills(said, all, near);
+    const lines = new Map(
+      free
+        .filter((s) => s.onlyByName !== true && lack(s.name) && !found.some((f) => f.name === s.name))
+        .map((s) => [s.name, lineOf(s, settings)]),
+    );
+    const others =
+      lines.size === 0 || found.some((f) => f.named)
+        ? []
+        : closest(said, all, near, all.length)
+            .flatMap((name) => {
+              const line = lines.get(name);
+              return line === undefined ? [] : [{ name, line }];
+            })
+            .slice(0, MOST_OTHERS);
+    return { found, others };
+  }
+
+  /**
+   * Hands over what the skills of all bots say, so that it is known before somebody asks. `soon`: one was just saved or
+   * switched on. One that is off is not found, so it is left out.
+   */
+  async learn(o: { soon: boolean }): Promise<void> {
+    const similar = this.#o.similar();
+    if (similar === null) return;
+    const settings = this.settings();
+    const bots = this.#o.bots();
+    const lists = await Promise.all(
+      this.#sources.flatMap((s) => (s === this.own ? bots : bots.slice(0, 1)).map((bot) => s.list(bot))),
+    );
+    const on = lists.flat().filter((s) => s.onlyByName !== true && this.#why(s, settings) === null);
+    similar.know(textsOf(on.map((s) => findable(s, settings))), { ...o, talk: EVERYDAY });
   }
 
   async resolve(bot: string, space: string, name: string): Promise<ListedSkill> {
@@ -269,9 +314,9 @@ export class Library implements SkillLibrary {
   }
 
   async #take(skill: ListedSkill, files: SkillFiles, runId: string): Promise<Loaded> {
-    const settings = this.settings();
+    const allowed = this.#o.store().readTx((r) => ({ settings: settingsOf(r), scripts: allowedScripts(r) }));
     const blocked = scriptsIn(files).filter(
-      (path) => !mayCopy(skill, settings, path, sha256(files.get(path) ?? new Uint8Array())),
+      (path) => !mayCopy(skill, allowed, path, sha256(files.get(path) ?? new Uint8Array())),
     );
     const copied = new Map([...files].filter(([path]) => !blocked.includes(path)));
     const root = rootOf(skill.qualifiedName);
@@ -279,7 +324,14 @@ export class Library implements SkillLibrary {
       ...{ root, files: copied, labels: skill.labels },
       origin: skill.trusted ? (skill.origin === 'builtin' ? 'system' : 'owner') : 'untrusted',
     });
-    this.#o.store().tx((t) => noteUse(t, skill.key, this.#o.clock.now()));
+    this.#o.store().tx((t) => {
+      const now = this.#o.clock.now();
+      noteUse(t, skill.key, now);
+      // What was loaded and then corrected is found by it (L27b).
+      t.prepare('INSERT OR IGNORE INTO skill_loads (run_id, skill, created_at) VALUES (?, ?, ?)').run([
+        ...[runId, skill.key, now],
+      ]);
+    });
     const { body, hidden } = readSkill(new TextDecoder().decode(files.get(SKILL_FILE)));
     return {
       ...{ body: cutBody(body), root, blockedScripts: blocked, truncated: body.length > MAX_BODY, hidden },
@@ -357,6 +409,11 @@ export class Library implements SkillLibrary {
     const bot = /^skill:bot\/([^:]+):/.exec(key)?.[1];
     const own = bot !== undefined || key.startsWith('skill:shared:');
     if (!own) return;
+    const script = scriptIn(key);
+    if (script !== null) {
+      if (value !== null) this.#requirePresent(t, script);
+      return;
+    }
     const before = settingsOf(t);
     const after = new Map(before);
     for (const i of all)
@@ -378,6 +435,31 @@ export class Library implements SkillLibrary {
         { field: 'vouched' },
       );
   }
+  /** The owner allows the bytes that are there, and none that somebody puts there later. */
+  #requirePresent(t: Tx, { skill, path, digest }: { skill: string; path: string; digest: string }): void {
+    const [, bot, name = ''] = /^skill:(?:bot\/([^:]+)|shared):(.+)$/.exec(skill) ?? [];
+    const root = bot === undefined ? 'skills' : `bots/${bot}/skills`;
+    const text = this.#o.home().view(t)?.read(`${root}/${name}/${path}`) ?? null;
+    if (text === null || sha256(Buffer.from(text)) !== digest)
+      throw new XinuError('conflict', 'the script is not the one that was on the sheet', { field: 'key' });
+  }
+  /** Throws when a bot has as many skills of its own on as it may. */
+  requireSpare(r: Reader, bot: string, view: HomeView | null): void {
+    const settings = settingsOf(r);
+    const on = this.ownOn(r, bot, view, settings);
+    if (on.length >= MAX_OWN) throw this.#tooMany(r, bot, on);
+  }
+  #tooMany(r: Reader, bot: string, among: readonly ListedSkill[]): XinuError {
+    const uses = usesOf(r, this.#o.clock.now());
+    const [least] = [...among].sort(
+      (a, b) => (uses.get(a.key)?.count ?? 0) - (uses.get(b.key)?.count ?? 0) || (a.name < b.name ? -1 : 1),
+    );
+    return new XinuError(
+      'invalid_argument',
+      `${bot} has ${MAX_OWN} skills of its own that are on, and more would not be found. Switch one off first` +
+        (least === undefined ? '.' : `, such as ${least.name}, which was used least.`),
+    );
+  }
   /** Throws when a bot would have more skills of its own on than it may, and more than it had. */
   requireRoom(
     t: Tx,
@@ -386,28 +468,29 @@ export class Library implements SkillLibrary {
   ): void {
     const on = this.ownOn(t, bot, o.is, o.after);
     if (on.length <= MAX_OWN || on.length <= this.ownOn(t, bot, o.was, o.before).length) return;
-    const uses = usesOf(t, this.#o.clock.now());
     const had = new Set(this.ownOn(t, bot, o.was, o.before).map((s) => s.name));
-    const [least] = on
-      .filter((s) => had.has(s.name))
-      .sort(
-        (a, b) => (uses.get(a.key)?.count ?? 0) - (uses.get(b.key)?.count ?? 0) || (a.name < b.name ? -1 : 1),
-      );
-    throw new XinuError(
-      'invalid_argument',
-      `${bot} has ${MAX_OWN} skills of its own that are on, and more would not be found. Switch one off first` +
-        (least === undefined ? '.' : `, such as ${least.name}, which was used least.`),
+    throw this.#tooMany(
+      t,
+      bot,
+      on.filter((s) => had.has(s.name)),
     );
   }
 
   /** The skills of its own that a bot has on, in one state of `home/` and with these settings. */
-  ownOn(t: Tx, bot: string, view: HomeView | null, settings = settingsOf(t)): ListedSkill[] {
-    return this.own.in(t, bot, view, settings).flatMap((s) => {
+  ownOn(r: Reader, bot: string, view: HomeView | null, settings = settingsOf(r)): ListedSkill[] {
+    return this.own.in(r, bot, view, settings).flatMap((s) => {
       return !isBroken(s) && isOnFor(s, bot, settings) && whyOff(s, settings) === null ? [s] : [];
     });
   }
 }
 
+/** The owner's own line for a skill of somebody else is as good as a description. */
+function findable(s: ListedSkill, settings: SkillSettings): Findable {
+  if (s.trusted) return s;
+  const line = lineOf(s, settings);
+  const about = { ...s.about, description: line };
+  return { name: s.name, about, ownersLine: line === s.line ? '' : line };
+}
 const isNamed = ({ skill, whole }: Seen, wanted: string): boolean =>
   skill.qualifiedName === wanted || (!whole && skill.name === wanted);
 const isFor = (s: ListedSkill, o: { bot: string; space: string; settings: SkillSettings }): boolean =>

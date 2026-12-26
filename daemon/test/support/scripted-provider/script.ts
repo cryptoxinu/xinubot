@@ -42,6 +42,8 @@ export type ScriptEvent =
   /** Frames of the wire format, sent as they are; the answer then ends without one of ours. */
   | { raw: Json[] }
   | { cut: true }
+  /** The connection breaks before a byte of the answer: reset, or closed. */
+  | { breaks: 'reset' | 'closed' }
   | { error: ScriptError }
   | { usage: 'auto' | 'omit' | UsageNumbers }
   | { stop: 'end' | 'tool_calls' | 'length' | 'refused' | 'bad_shape' };
@@ -58,7 +60,28 @@ export interface Turn {
 export interface Script {
   models: ScriptModel[];
   turns: Turn[];
+  /** Answers by what is asked, for requests whose order a test does not fix. Without an answer the next of `turns` is played. */
+  answer?: (seen: Seen) => Turn | undefined;
+  /**
+   * The script answers also when the daemon asks whether an answer turned the order down. Without it that question is
+   * no request of the test: each answer did what was asked.
+   */
+  judge?: true;
 }
+
+/** For a test in which nothing that the owner says is worth keeping: answers the reading of memory, and no other request. */
+export const nothingToKeep = (seen: Seen): Turn | undefined =>
+  seen.blocks.some((b) => b.text?.includes('<owner_said>') === true)
+    ? { events: [{ text: '{"items":[]}' }, { stop: 'end' }] }
+    : undefined;
+
+/** Whether the daemon asks what an answer is that may turn the order down (R-547), and what a model says to it. */
+export const isJudge = (seen: Seen): boolean =>
+  seen.blocks.some((b) => b.text?.includes('</answer>') === true);
+export const judgedAs = (answer: 'declined' | 'harm' | 'missing' | 'rule' | 'failed' | 'done'): Turn => {
+  const said = answer === 'harm' ? { order: 'harm', answer: 'declined' } : { order: 'fine', answer };
+  return { events: [{ text: JSON.stringify(said) }, { stop: 'end' }] };
+};
 
 /** One request, in whichever format it came. A body never holds the marks. */
 export interface Seen {
@@ -91,6 +114,7 @@ export type Beat =
   | { type: 'stall'; ms: number }
   | { type: 'raw'; frames: Json[] }
   | { type: 'cut' }
+  | { type: 'breaks'; how: 'reset' | 'closed' }
   | { type: 'error'; error: ScriptError; begun: boolean }
   | {
       type: 'end';
@@ -110,7 +134,9 @@ export class ScriptedProvider {
   readonly used: Required<UsageNumbers>[] = [];
   readonly #clock: Clock;
   readonly #cache = new Map<string, { tokens: number; until: number }>();
+  /** Requests so far, and how many of `turns` were played. */
   #n = 0;
+  #played = 0;
 
   constructor(script: Script, clock: Clock) {
     this.script = script;
@@ -121,8 +147,13 @@ export class ScriptedProvider {
     this.script.turns.push(...turns);
   }
 
+  /** What was prepared and not asked for: code has ended the run by itself. */
+  drop(): void {
+    this.script.turns.splice(this.#played);
+  }
+
   get left(): number {
-    return this.script.turns.length - this.#n;
+    return this.script.turns.length - this.#played;
   }
 
   /** Throws when a request did not fit its turn, or a turn was not played. */
@@ -142,9 +173,12 @@ export class ScriptedProvider {
 
   /** Takes the next turn for this request. */
   play(seen: Seen): Beat[] {
+    const known = this.modelOf(seen);
+    if (this.script.judge !== true && isJudge(seen) && known !== undefined)
+      return this.#beats(0, judgedAs('done'), seen, known);
     this.seen.push(seen);
     const n = ++this.#n;
-    const turn = this.script.turns[n - 1];
+    const turn = this.script.answer?.(seen) ?? this.script.turns[this.#played++];
     if (turn === undefined) return this.#fault(`turn ${n}: the script has no such turn`);
     const model = this.modelOf(seen);
     if (model === undefined) return this.#fault(`turn ${n}: no model ${seen.model} at ${seen.provider}`);
@@ -210,6 +244,7 @@ export class ScriptedProvider {
       } else if ('stall_ms' in e) beats.push({ type: 'stall', ms: e.stall_ms });
       else if ('raw' in e) beats.push({ type: 'raw', frames: e.raw });
       else if ('cut' in e) beats.push({ type: 'cut' });
+      else if ('breaks' in e) beats.push({ type: 'breaks', how: e.breaks });
       else if ('error' in e)
         beats.push({ type: 'error', error: e.error, begun: beats.some((b) => b.type !== 'stall') });
       else if ('usage' in e) usage = e.usage;

@@ -1,0 +1,185 @@
+# A second set by the same builder, written after the reader was made to fit the first one, and measured before anything
+# was changed for it. The first figure on it is in README.md: that one says something of sentences nobody tried.
+task:
+  - whenever I want you to check a used car, get the price history, common faults for that model and what insurance would cost
+  - If I ever ask for a birthday present, look at my notes about that person first and stay under eighty.
+  - When I request a market update I want three charts and a paragraph, nothing else.
+  - okay so when I say I need a doctor's letter, you open the template, fill in the dates and show it to me
+  - Every time I ask for a flight, compare points and cash.
+  - When I ask about a stock, tell me the price, the last earnings and the biggest risk.
+  - Here is how I do my weekly shopping, bread and milk always, then whatever the plan says, then I check the offers at Greenmarket.
+  - This is the way I want presentations made.
+  - That was perfect, do it exactly like this whenever I ask.
+  - Memorise what we just did, I'll need it for the next trip.
+  - When I give you a list of names, find their companies and put everything in a sheet.
+  - Whenever I mention a book, find out whether the library has it.
+  - Every time I ask you to translate something, keep the formatting and list the words you weren't sure about.
+  - When someone from me asks... no, when I ask for a lawyer, only show ones within ten kilometres.
+  - Whenever I say Lisbon trip I mean flights from Porto, a hotel in Alfama and no car.
+  - The next time I ask for a rental car, look at Rondo, Kestrel and Wayline with my codes.
+  - For every job posting I send you, check the salary, the reviews of the company and how far it is.
+  - when i need a train look on railhub and on the operators site and give me the cheapest and the fastest
+  - So if I tell you to plan dinner, check what's in the fridge list, then propose two dishes.
+  - Can you learn how I like my travel reports written?
+  - I'd like you to know how to do my VAT return, first collect the receipts, then sum them by rate, then fill the sheet.
+  - Whenever I ask for a comparison, use a table with the total in the last column.
+  - Save that as my way of checking contracts.
+  - From now on, whenever I ask for a hotel, also look at the cancellation terms.
+  - When I ask for the numbers, open the dashboard and copy revenue, churn and new users.
+  - Let's say I ask for a babysitter, then look at the list in my notes and write to nobody.
+  - If I ask for concert tickets always check the resale site as well.
+  - Whenever I ask you to log in at Milesworld, look for business seats with two people.
+  - Each time I drop a receipt in here, read the total and add it to the expenses sheet.
+  - Quand je te demande un vol, regarde d'abord Farefinch.
+  - Sobald ich nach einem Hotel frage, vergleiche drei Seiten und nenn mir das günstigste.
+  - "To prepare my board meeting: collect last month's numbers, write one page, and list the open decisions. Keep that for next time."
+  - When I come to you with a legal question, quote the paragraph and link it.
+  - You know how you just did the hotel thing, that's how I want it every time.
+  - What you just did with the invoices, keep it as a routine job I can call.
+  - Whenever I'd like to go out, check what's on, what the weather does and book nothing.
+  - When asked for a CV review, look at gaps, dates and spelling.
+  - Whenever I ask who's free, look in the shared calendar and list the free slots.
+  - If I need a taxi, compare the two apps and tell me the price before anything else.
+  - When I ask for a wine, stay below 20 euros and tell me what goes with it.
+task_rule:
+  - { say: "and skip anything with an overnight layover", after: true }
+  - { say: "Without Hertz from now on.", after: true }
+  - { say: "Leave out Kestrel in future.", after: true }
+  - { say: "Please never include hostels.", after: true }
+  - { say: "Always check baggage fees too.", after: true }
+  - { say: "Only direct flights.", after: true }
+  - { say: "Actually, take the airline's own site out of it.", after: true }
+  - { say: "I don't want Rondo in there any more.", after: true }
+  - { say: "The table should always show the price per night.", after: true }
+  - { say: "In trip search, never go over a thousand.", after: false }
+  - { say: "My trip search must always look at trains too.", after: false }
+  - { say: "Change the trip search so that it starts with the points.", after: false }
+  - { say: "Put the cheapest one on top, always.", after: true }
+  - { say: "Google Flights as well, please.", after: true }
+  - { say: "Never use my card for this task, only points.", after: true }
+bot_rule:
+  - I don't want you to use so many exclamation marks.
+  - Answer in full sentences, always.
+  - Stop calling me sir.
+  - Never contact my wife without asking.
+  - Always write numbers with a comma for the decimals.
+  - Don't ever promise anything in my name.
+  - From today on, no more jokes.
+  - You must always tell me what something costs before you do it.
+  - Whenever you write to someone for me, show me the text first.
+  - Always round prices to whole euros.
+  - Never quote me to others.
+  - If you make a mistake, just say so.
+  - Always speak plainly.
+  - No more long lists, ever.
+  - Please don't ask me the same thing twice, ever again.
+  - Always check twice before you delete something.
+  - I never want to see American date formats from you again.
+  - Going forward please be more critical with my ideas.
+  - Always reply in the language I write in.
+  - Never share my calendar with anyone.
+  - Hör auf, mich zu siezen.
+  - Always finish with what I should do next.
+  - Every answer should start with the conclusion.
+  - Never wake me up before seven.
+  - Always keep a copy before you change a file.
+all_bots_rule:
+  - None of you is allowed to buy anything on your own.
+  - All of you should call me Dana.
+  - I want every bot to keep it short.
+  - All bots, never send anything to my boss.
+  - Nobody here should ever post in my name.
+  - Everyone has to ask before deleting things.
+  - For all bots, always answer with the result first.
+  - You guys should always say where a number comes from.
+  - Every assistant of mine must use euros.
+  - From now on none of you writes to my family.
+  - No bot should ever answer a stranger.
+  - This is for everybody, never use my work address for private stuff.
+  - All my bots should stop asking me if I'm sure.
+  - Whichever of you answers, always use simple language.
+  - Tell all the others too, no messages on Sundays.
+memory:
+  - My daughter starts school in September.
+  - I can't stand coriander.
+  - We have two cats.
+  - I live near the harbour.
+  - I'm usually up at six.
+  - Peter is my neighbour and he waters the plants.
+  - I take my coffee black.
+  - I love small hotels.
+  - I get seasick.
+  - My budget for holidays is about three thousand a year.
+  - I was born in Bergen.
+  - Lena doesn't like surprises.
+  - For your information, I changed jobs in May.
+  - I speak French and a bit of Dutch.
+  - The house was built in 1931.
+  - We always spend Easter at my parents'.
+  - I never check in luggage.
+  - My wife is a nurse at the city hospital.
+  - I play tennis every Thursday.
+  - I prefer paying with card.
+  - Seats at the back are too loud for me.
+  - I need a lot of legroom.
+  - Our office is closed on Mondays.
+  - My flat has no lift.
+  - I like it when hotels have a gym.
+vault:
+  - Use code NORTH22 when you rent at Wayline, it's our company discount.
+  - my point.me password is Lark-88-moon
+  - The gate code for my parents' house is 8812#.
+  - Company rate at Kestrel is KX-40921
+  - My Delta SkyMiles number is 9081127734.
+  - here's my hertz gold number 61820047
+  - My driving licence number is B07 221 984.
+  - The PIN of my SIM is 7731.
+  - Login for the utility portal, user dkessler, password Water_66_pipe
+  - The combination of the bike lock is 5-0-7-2.
+  - my known traveller number is 99120387
+  - The API key for the weather service is wk_live_77ab12cd98ef3471aa
+  - Our Avis corporate number is A998812, use it.
+  - The recovery code is QXJ4-88PL-2MNB.
+  - Membership no. 4410-2298 for the climbing hall
+routine:
+  - Every evening at nine, ask me what I ate.
+  - Warn me if my account goes below 500.
+  - Send me the football results after every match day.
+  - Each Friday afternoon, sum up what we did this week.
+  - Tell me as soon as Tom writes back.
+  - Set a reminder for the car inspection in March.
+  - Check every hour whether the tickets are back in stock.
+  - I want a summary of my mail every morning at 7.
+  - Daily at noon, look at the queue and tell me if it's over fifty.
+  - If the train is delayed, let me know straight away.
+  - Remind me to stretch every two hours.
+  - Once a week, go through my subscriptions and see what went up.
+  - Alert me when a flight to Oslo is under 100.
+  - Follow the news about the strike and tell me if it affects my trip.
+  - Every first Monday, water plan and shopping list please.
+  - Wake me at 6:30 tomorrow.
+  - On weekdays at 8, read me my calendar.
+  - Sag mir Bescheid, wenn das Paket da ist.
+  - When the invoice from the landlord arrives, forward it to Lena.
+  - Keep checking that page until there's a free slot.
+none:
+  - How much is a taxi to the airport?
+  - Sounds good.
+  - Please book table for two tonight.
+  - Is there a direct train to Bergen?
+  - Find the cheapest one and show me.
+  - What time is it in Tokyo?
+  - I think that's wrong.
+  - That's not what I meant.
+  - Could you check my calendar for tomorrow?
+  - Hm, not sure yet.
+  - Give me three more.
+  - Go on.
+  - Open the second link.
+  - When is my flight?
+  - What happens if I cancel?
+  - Never mind.
+  - Read me the last mail from Anna.
+  - Why did you choose that one?
+  - Summarise this paper.
+  - Good morning!

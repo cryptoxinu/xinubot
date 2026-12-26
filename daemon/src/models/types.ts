@@ -1,4 +1,5 @@
 import type { ErrorCode, Json, JsonObject } from '@xinu/proto';
+import type { Lost } from './errors.ts';
 
 export type JSONSchema = JsonObject;
 export type Wire = 'anthropic' | 'openai' | 'google' | 'openai_compatible';
@@ -20,10 +21,32 @@ export interface ConfiguredProvider {
   slug: string;
   wire: Wire;
   baseUrl?: string;
+  /**
+   * In place of an address: the whole path of the socket at which a model on this Mac answers, in the compatible format
+   * under `/v1`. The socket and its folder belong to the account of this installation, and nobody else gets in. A
+   * server that can only listen on a port, as Ollama and LM Studio do, has an address and gets public data only.
+   */
+  socket?: string;
   auth?: 'api_key' | 'none';
   keyName?: string;
   models?: ConfiguredModel[];
+  /** A name of the owner's for the limit that this sign-in draws on. Two with one name share it. */
+  allowance?: string;
 }
+/**
+ * The same for the owner's plan at a vendor, which only the vendor's own program uses. It holds no key, no token and no
+ * path to a login: that program has its sign-in, and nothing here reads it.
+ */
+export interface ConfiguredPlan {
+  slug: string;
+  kind: 'plan_login';
+  runtime: PlanRuntime;
+  models: ConfiguredModel[];
+  allowance?: string;
+}
+/** The programs of vendors that this daemon can drive on the owner's plan. */
+export const PLAN_RUNTIMES = ['claude', 'codex'] as const;
+export type PlanRuntime = (typeof PLAN_RUNTIMES)[number];
 export interface ConfiguredModel {
   id: string;
   contextTokens: number;
@@ -43,6 +66,10 @@ export interface ModelInfo {
   priced: boolean;
   /** The levels of effort that the model really has, in rising order. Empty without `reasoning`. */
   efforts: Effort[];
+  /** Which of these numbers nobody has told: they are our own cautious ones. */
+  assumed?: ('contextTokens' | 'maxOutputTokens')[];
+  /** The vendor has refused it to the plan of this sign-in. */
+  notInPlan?: true;
 }
 export interface ModelEntry extends ModelInfo {
   verified: boolean;
@@ -124,8 +151,9 @@ export interface Skipped {
   /** With its profile, when there is one. */
   ref: ModelRef;
   /**
-   * `limit` and `left_out` come from the part that orders the chain; `too_long` is a request that does not fit into the
-   * window of this model; `failed` is a request that went wrong.
+   * `limit` is one that would go around the limit of an entry before it (R-148); `left_out` comes from the part that
+   * orders the chain; `too_long` is a request that does not fit into the
+   * window of this model; `failed` is a request that went wrong; `declined` is one that has turned the order down.
    */
   why:
     | 'policy'
@@ -139,14 +167,19 @@ export interface Skipped {
     | 'unsupported'
     | 'too_long'
     | 'model'
-    | 'failed';
+    | 'failed'
+    | 'declined';
   detail: string;
   /** When it may be asked again. */
   until?: number;
 }
 
 export interface ModelRequest {
+  /** The conversation that it is of, for what must not go out in it (`Redactor.withhold`). No request goes without. */
+  threadId: string;
   chain: ModelRef[];
+  /** What this step has left before this request. A limit of one of them is not gone around either (R-148). */
+  left?: readonly ModelRef[];
   policy: ContextPolicy;
   tools: ToolSchema[];
   system: SystemBlock[];
@@ -156,6 +189,12 @@ export interface ModelRequest {
   cacheTtl: 'short' | 'long';
   output?: JSONSchema;
   attempts: AttemptGate;
+  /**
+   * Whether the same model is asked once more, now that the connection broke before a byte of the answer came. Asked each
+   * time that happens. Without it that is done once, and only when the broken request cost nothing; else the next entry of
+   * the chain has its turn. The repeat has a ticket of its own.
+   */
+  repeatsBroken?: () => boolean;
 }
 
 export type ModelEvent =
@@ -164,7 +203,13 @@ export type ModelEvent =
   | { type: 'tool_call'; id: string; name: string; args: Json }
   | ({ type: 'usage'; ref: ModelRef } & Bill)
   | { type: 'opaque'; block: ContentBlock }
-  | { type: 'stop'; ref: ModelRef; reason: 'end' | 'tool_calls' | 'length' | 'refused' }
+  | {
+      type: 'stop';
+      ref: ModelRef;
+      reason: 'end' | 'tool_calls' | 'length' | 'refused';
+      /** The entries before this one that did not answer, in order. Missing when it was the first. */
+      skipped?: Skipped[];
+    }
   | {
       type: 'error';
       ref?: ModelRef;
@@ -174,6 +219,10 @@ export type ModelEvent =
       detail: string;
       /** When no entry of the chain answered: those that were tried or passed over, in order, then those left out. */
       skipped?: Skipped[];
+      /** A request to one of them had left and has no whole answer; of several, the last. */
+      lost?: Lost;
+      /** Those that got the request, gave no whole answer, and may bill it. None is asked again without the owner. */
+      paid?: ModelRef[];
     };
 
 export interface ModelClient {
@@ -216,6 +265,8 @@ export interface QuotaSeen {
 }
 export interface QuotaCount {
   left: number;
+  /** The whole of the limit, where the provider says it. */
+  of?: number;
   resetsAt?: number;
   /** Set when the provider named no time of reset: it was so at `seenAt`, and nothing says until when. */
   snapshot?: true;
@@ -223,6 +274,11 @@ export interface QuotaCount {
 export interface ProfileState {
   provider: string;
   profile: string;
+  kind: 'endpoint' | 'plan_login';
+  /** The program that uses a plan sign-in. */
+  runtime?: PlanRuntime;
+  /** The name that the owner gave to the limit it draws on. */
+  allowance?: string;
   /** The first of these that is true; `cooling` is also said when the vendor as a whole is out. */
   state: 'ok' | 'cooling' | 'quota' | 'sign_in_lost' | 'paused';
   /** When the last hold ends, whatever the state. */
@@ -231,10 +287,12 @@ export interface ProfileState {
   usable: boolean;
   /** Each count is gone once its own time of reset has passed. What a provider said, and no budget. */
   quota?: QuotaSeen;
-  /** What is left of the credit that the owner entered for this profile. */
+  /** What is left of the credit that the owner entered for this profile, and how much it was. */
   creditLeftMicro?: number;
+  creditMicro?: number;
   /** The same for credit entered for the provider as a whole, which all its profiles use. */
   sharedCreditLeftMicro?: number;
+  sharedCreditMicro?: number;
 }
 export interface ModelHealth {
   component: string;
@@ -262,6 +320,8 @@ export interface ModelControl {
   profiles(): ProfileState[];
   /** What one profile offers. Two of one provider can differ. */
   models(profile: string): ModelInfo[];
+  /** The program that has to run a turn on this entry, or null for a request of the daemon's own. */
+  runtimeOf(ref: ModelRef): PlanRuntime | null;
   /** The chain with its profiles written out: an entry without one stands for each of its provider's, in order. */
   choices(chain: readonly ModelRef[], policy: ContextPolicy): Choice[];
   health(): ModelHealth[];

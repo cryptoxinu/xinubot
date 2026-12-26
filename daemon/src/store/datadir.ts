@@ -1,5 +1,14 @@
-import { spawnSync } from 'node:child_process';
-import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync } from 'node:fs';
+import { execFile, spawnSync } from 'node:child_process';
+import {
+  type Dirent,
+  chmodSync,
+  closeSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { XinuError } from '../errors.ts';
 
@@ -8,8 +17,10 @@ const FOLDERS = [
   ...[
     'blobs',
     'home',
+    'house',
     'workspaces',
     'quarantine',
+    'kept',
     'extensions',
     'ledger',
     'profiles',
@@ -17,7 +28,7 @@ const FOLDERS = [
     'vm',
     'run',
   ],
-  ...['previous', 'backup', 'restore', 'logs'],
+  ...['previous', 'backup', 'restore', 'update', 'logs', 'tmp'],
 ] as const;
 
 /**
@@ -33,6 +44,8 @@ export interface DataDir {
   /** Xinu Host leaves this file when the owner starts everything again after a Stop. */
   startPaused: string;
   blobs: string;
+  /** For what is only needed for a moment. It is emptied at every start. */
+  temp: string;
 }
 
 export const dataDir = (root: string): DataDir => ({
@@ -41,6 +54,7 @@ export const dataDir = (root: string): DataDir => ({
   lock: join(root, 'run', 'writer.lock'),
   startPaused: join(root, 'run', 'start-paused'),
   blobs: join(root, 'blobs'),
+  temp: join(root, 'tmp'),
 });
 
 /** The folders that Xinu Host gave this process, so that a program it starts writes nothing outside the data folder. */
@@ -54,28 +68,47 @@ const BATCH = 1000;
 /** What `ls` ends with when a path that it was given is not there. */
 const GONE = process.platform === 'darwin' ? 1 : 2;
 
-/** The first of the paths that carries extra access-control entries. */
-export function withExtraEntries(paths: readonly string[]): string | undefined {
-  // -d: the folders themselves. -n: no look-up of names. -e (macOS): one line for each entry, after its file.
-  const flags = process.platform === 'darwin' ? '-lden' : '-ldn';
-  for (let at = 0; at < paths.length; at += BATCH) {
-    const { stdout, status, error } = spawnSync('/bin/ls', [flags, '--', ...paths.slice(at, at + BATCH)], {
-      encoding: 'utf8',
-      env: { ...ownFolders(), LC_ALL: 'C' },
-      maxBuffer: 64 * 1024 * 1024,
-    });
-    // A file went while the others were listed, as when another daemon is at work here: 1 on a Mac, 2 on Linux.
-    if (error !== undefined || (status !== 0 && status !== GONE)) {
-      throw new XinuError('tool_failed', 'the access-control entries of the data folder could not be read');
-    }
-    let path = '';
-    for (const line of stdout.split('\n')) {
-      if (/^ \d+: /.test(line)) return path;
-      path = line.slice(line.indexOf('/'));
-      if (/^\S{10}\+/.test(line)) return path;
-    }
+// -d: the folders themselves. -n: no look-up of names. -e (macOS): one line for each entry, after its file.
+const asked = (paths: readonly string[]): [string, string[]] => [
+  '/bin/ls',
+  [process.platform === 'darwin' ? '-lden' : '-ldn', '--', ...paths],
+];
+const listing = () => ({
+  ...{ encoding: 'utf8' as const, maxBuffer: 64 * 1024 * 1024 },
+  env: { ...ownFolders(), LC_ALL: 'C' },
+});
+/** The first path of a listing with extra entries. */
+function firstOf(stdout: string, status: unknown): string | undefined {
+  // A file went while the others were listed, as when another daemon is at work here: 1 on a Mac, 2 on Linux.
+  if (status !== 0 && status !== GONE)
+    throw new XinuError('tool_failed', 'the access-control entries of the data folder could not be read');
+  let path = '';
+  for (const line of stdout.split('\n')) {
+    if (/^ \d+: /.test(line)) return path;
+    path = line.slice(line.indexOf('/'));
+    if (/^\S{10}\+/.test(line)) return path;
   }
   return undefined;
+}
+
+/** The first of the paths that carries extra access-control entries. */
+export function withExtraEntries(paths: readonly string[]): string | undefined {
+  for (let at = 0; at < paths.length; at += BATCH) {
+    const { stdout, status, error } = spawnSync(...asked(paths.slice(at, at + BATCH)), listing());
+    const extra = firstOf(stdout, error === undefined ? status : error);
+    if (extra !== undefined) return extra;
+  }
+  return undefined;
+}
+
+/** The same for a few paths while the daemon is at work, which goes on meanwhile. */
+export async function extraEntriesOf(paths: readonly string[]): Promise<string | undefined> {
+  const { stdout, status } = await new Promise<{ stdout: string; status: unknown }>((resolve) => {
+    execFile(...asked(paths), listing(), (e, out) =>
+      resolve({ stdout: out, status: e === null ? 0 : e.code }),
+    );
+  });
+  return firstOf(stdout, status);
 }
 
 function refuse(path: string, why: string): never {
@@ -135,7 +168,47 @@ export function openDataDir(root: string): DataDir {
   return dataDir(root);
 }
 
+/** What was there a moment ago is gone: whoever made it has taken it away again. */
+export const isAway = (e: unknown): boolean =>
+  ['ENOENT', 'ENOTDIR'].includes(String((e as NodeJS.ErrnoException).code));
+
+interface OnFolder {
+  cannot: ((folder: string, error: unknown) => void) | undefined;
+  enter: ((folder: string) => void) | undefined;
+}
+/**
+ * Everything in a folder that is no folder, at every depth. A link is named and never followed: what it leads to is not
+ * ours. The recursive listing of Node goes into linked folders. A folder that is gone by then is empty. `cannot` is told of
+ * one that cannot be read, and without it the first one ends the listing. `enter` comes before a folder is read.
+ */
+export function filesBelow(
+  folder: string,
+  { cannot, enter }: Partial<OnFolder> = {},
+): { path: string; isFile: boolean }[] {
+  let entries: Dirent[];
+  enter?.(folder);
+  try {
+    entries = readdirSync(folder, { withFileTypes: true });
+  } catch (e) {
+    if (isAway(e)) return [];
+    if (cannot === undefined) throw e;
+    cannot(folder, e);
+    return [];
+  }
+  return entries.flatMap((e) => {
+    const path = join(folder, e.name);
+    return e.isDirectory() ? filesBelow(path, { cannot, enter }) : [{ path, isFile: e.isFile() }];
+  });
+}
+
 /** Makes an empty file that only the owner can read, unless it exists. */
 export function touchPrivate(path: string): void {
   closeSync(openSync(path, 'a', 0o600));
+}
+
+/** Who has no right to look into a folder can delete nothing in it: a job can take it away, and copies have none to write. */
+export function unlock(folder: string): void {
+  chmodSync(folder, 0o700);
+  for (const e of readdirSync(folder, { withFileTypes: true }))
+    if (e.isDirectory()) unlock(join(folder, e.name));
 }

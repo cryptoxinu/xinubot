@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { createInflate, deflateSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { createInflate, deflate } from 'node:zlib';
 import { XinuError } from '../../errors.ts';
 import { type GitObject, MAX_OBJECT_BYTES, damaged } from './objects.ts';
 import { PACK_TYPES, entryHead } from './packs.ts';
@@ -7,17 +8,28 @@ import { PACK_TYPES, entryHead } from './packs.ts';
 const HEAD_BYTES = 12;
 const SUM_BYTES = 20;
 const VERSION = 2;
+const packed = promisify<Uint8Array, Buffer>(deflate);
 
-/** A pack that git reads too. Every object is whole in it, so that reading one needs no other. */
-export function writePack(objects: readonly GitObject[]): Uint8Array {
+/**
+ * A pack that git reads too. Every object is whole in it, so that reading one needs no other. A long history takes a
+ * while, so each object is packed on another thread, and other work of the daemon has its turn meanwhile.
+ */
+export async function writePack(
+  objects: AsyncIterable<GitObject> | Iterable<GitObject>,
+): Promise<Uint8Array> {
   const head = Buffer.alloc(HEAD_BYTES);
   head.write('PACK', 'latin1');
   head.writeUInt32BE(VERSION, 4);
-  head.writeUInt32BE(objects.length, 8);
   const parts: Buffer[] = [head];
-  for (const { type, body } of objects) parts.push(sizeOf(type, body.length), deflateSync(body));
-  const all = Buffer.concat(parts);
-  return Buffer.concat([all, createHash('sha1').update(all).digest()]);
+  let count = 0;
+  for await (const { type, body } of objects) {
+    count += 1;
+    parts.push(sizeOf(type, body.length), await packed(body));
+  }
+  head.writeUInt32BE(count, 8);
+  const sum = createHash('sha1');
+  for (const part of parts) sum.update(part);
+  return Buffer.concat([...parts, sum.digest()]);
 }
 
 function sizeOf(type: GitObject['type'], size: number): Buffer {

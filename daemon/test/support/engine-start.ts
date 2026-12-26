@@ -12,8 +12,10 @@ import {
   registerEffect,
 } from '../../src/engine/module.ts';
 import { epochOf, findRun, readAction, runsWhere } from '../../src/engine/rows.ts';
-import type { HostProbe } from '../../src/engine/types.ts';
+import type { HostProbe, HostSample } from '../../src/engine/types.ts';
 import type { DaemonModule, Host, ModuleEntry, Running } from '../../src/host.ts';
+import { hostRule } from '../../src/policy/host-view.ts';
+import { noteSigned } from '../../src/policy/signed-items.ts';
 import type { OpenedStore, Tx } from '../../src/store/index.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
 import { Counting } from './counting.ts';
@@ -39,8 +41,8 @@ export function fixtureEffects(
   const common = {
     tool: 'fixture',
     timeoutMs: o.timeoutMs ?? 20_000,
-    run: (_: Action, key: string, __: AbortSignal, payload: Uint8Array) =>
-      service.effect(key, decoder.decode(payload), now()),
+    run: (_: Action, key: string, signal: AbortSignal, payload: Uint8Array) =>
+      service.effect(key, decoder.decode(payload), now(), signal),
     lookup: (a: Action) => service.look(a.id),
     precheck: (a: Action) => o.precheck?.(a) ?? Promise.resolve(),
   };
@@ -59,7 +61,7 @@ export interface EngineTest {
   audit: DevAuditSink;
   worker: ScriptedWorker;
   service: Counting;
-  host: { loadPerCore: number; freeDiskBytes: number };
+  host: HostSample;
   /** Answers what the host has free: `host`, unless the test says otherwise. */
   sample: HostProbe['sample'];
   cost: number;
@@ -94,10 +96,10 @@ export interface EngineTest {
 const SOON_MS = 60_000;
 
 /** Waits, without a timer, until something is so. */
-export async function until(what: string, fn: () => boolean): Promise<void> {
+export async function until(what: string, fn: () => boolean, most = 10_000): Promise<void> {
   const began = performance.now();
   while (!fn()) {
-    if (performance.now() - began > 10_000) throw new Error(`it never happened: ${what}`);
+    if (performance.now() - began > most) throw new Error(`it never happened: ${what}`);
     await new Promise((resolve) => setImmediate(resolve));
   }
 }
@@ -105,7 +107,12 @@ export async function until(what: string, fn: () => boolean): Promise<void> {
  * Lets time go on in small steps until something is so. The steps are not counted: how many it takes depends on what works
  * outside the thread meanwhile.
  */
-export async function soon(x: EngineTest, what: string, fn: () => boolean, step = 100): Promise<void> {
+export async function soon(
+  x: Pick<EngineTest, 'f' | 'clock'>,
+  what: string,
+  fn: () => boolean,
+  step = 100,
+): Promise<void> {
   const began = performance.now();
   while (!fn()) {
     if (performance.now() - began > SOON_MS)
@@ -413,18 +420,25 @@ export function setPolicy(x: EngineTest, key: string, value: unknown): void {
   x.tx((t) => signed(t, { kind: 'thing_setting', key, value: value as Json, at: 0 }));
 }
 /** A policy item in force as the owner confirmed it: their signature on exactly this. A limit is signed by itself. */
-export function signed(t: Tx, item: { kind: string; key: string; value: Json; at: number }): void {
+/** `version`: of a thing that was signed before, more than that one had; else it is not the newer one. */
+export function signed(
+  t: Tx,
+  item: { kind: string; key: string; value: Json; at: number; version?: number },
+  by: Signer = ownerOf(t),
+): void {
   const { kind, key, value, at } = item;
   const epoch = epochOf(t);
   const signature =
     kind === 'limit'
-      ? signLimit(ownerOf(t), { key, ...(value as { ceilingMicro: number }), epoch, at })
-      : signItem(ownerOf(t), { ...item, epoch });
+      ? signLimit(by, { key, ...(value as { ceilingMicro: number }), epoch, at })
+      : // One that takes the place of another is newer than it, as when the owner signs again.
+        signItem(by, { ...item, epoch, version: hostRule(t, kind, key)?.revision ?? 0 });
   putItem(t, { ...item, signature });
+  noteSigned(t, item, JSON.parse(signature) as { body: string });
 }
 
 /** The device that signs what the owner sets, and that the database has enrolled. */
-const owner = newSigner('dev_00000000000000000000000000');
+export const owner = newSigner('dev_00000000000000000000000000');
 export function ownerOf(t: Tx): Signer {
   const there = t.prepare('SELECT 1 AS n FROM approval_keys WHERE key_id = ?').get([owner.keyId]);
   if (there === undefined) enrol(t, owner, { at: 0 });
@@ -432,7 +446,7 @@ export function ownerOf(t: Tx): Signer {
 }
 
 /** The owner's phone, whose time zone days and months follow. The device that signed the limits stays. */
-export function phone(x: EngineTest, zone: string): void {
+export function phone(x: { tx(work: (t: Tx) => void): void }, zone: string): void {
   x.tx((t) => {
     t.prepare("DELETE FROM devices WHERE kind = 'phone'").run();
     t.prepare(
@@ -449,6 +463,8 @@ interface NewRun {
   automation?: string;
   attended?: boolean;
   source?: string;
+  /** Of the thread; `work` if it is not said. */
+  space?: string;
 }
 /** A run that no message of the owner made. */
 export function queueRun(x: EngineTest, o: NewRun): string {
@@ -457,9 +473,17 @@ export function queueRun(x: EngineTest, o: NewRun): string {
     t.prepare(
       `INSERT INTO runs (id, root_id, parent_id, thread_id, bot, space, source, automation, occurrence_id, mode, attended,
          state, model, lane, budget_micro, spent_micro, generation, created_at)
-       VALUES (?, ?, ?, ?, 'primary', 'work', ?, ?, ?, 'ask', ?, 'queued', '', 'native', 0, 0, 0, ?)`,
+       VALUES (?, ?, ?, ?, 'primary', ?, ?, ?, ?, 'ask', ?, 'queued', '', 'native', 0, 0, 0, ?)`,
     ).run([
-      ...[id, o.parent ?? id, o.parent ?? null, o.thread, o.source ?? 'automation', o.automation ?? null],
+      ...[
+        id,
+        o.parent ?? id,
+        o.parent ?? null,
+        o.thread,
+        o.space ?? 'work',
+        o.source ?? 'automation',
+        o.automation ?? null,
+      ],
       ...[o.automation === undefined ? null : `occ-${id}`, o.attended === true ? 1 : 0, x.clock.now()],
     ]);
     t.append({ type: 'run.state', threadId: o.thread, payload: { runId: id, state: 'queued' } });

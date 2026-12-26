@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import HelperTestSupport
 import Synchronization
@@ -29,18 +30,25 @@ final class OpenQuestion: Sendable {
   }
 }
 
+/// What a daemon gives for one pairing: 16 bytes.
+private let oneTime = base64url(Data(repeating: 7, count: 16))
+
 struct PairingCase {
   let host: TestHost
   let phone = TestDevice("0")
 
-  init(wantsEnclave: Bool = true) throws {
-    host = try TestHost(wantsEnclave: wantsEnclave)
+  init(
+    wantsEnclave: Bool = true, place: @escaping @Sendable () throws -> LinkPlace? = { nil },
+    signer: (any HostSigning)? = nil, qr: String = #"{"host":"mac.example.net"}"#,
+    code: String = oneTime
+  ) throws {
+    host = try TestHost(wantsEnclave: wantsEnclave, place: place, signer: signer)
     let (clock, count) = (host.clock, Counter())
     host.daemon.on(.daemonPairingBegin) { _ in
       // Each attempt has a name of its own; the code is the same here, so that only the name tells them apart.
       try jsonValue(
         PairingBegun(
-          pairingId: "attempt-\(count.next())", code: "one-time", qr: "qr",
+          pairingId: "attempt-\(count.next())", code: code, qr: qr,
           expiresAt: clock.millis() + 120_000))
     }
     try host.daemon.on(.daemonPairingConfirm, PairingConfirmed(state: .active))
@@ -54,7 +62,7 @@ struct PairingCase {
 
   func body(_ change: (inout JSONObject) -> Void = { _ in }) throws -> SignedPairing {
     var body: JSONObject = [
-      "v": .integer(1), "kind": .string("pairing"), "code": .string("one-time"),
+      "v": .integer(1), "kind": .string("pairing"), "code": .string(oneTime),
       "daemonKeyHash": .string(daemonKeyHash(of: try host.ownPub)), "name": .string("Phone"),
       "deviceKind": .string("phone"), "signPub": .string(phone.signPub),
       "approvePub": .string(phone.approvePub), "approveKeyKind": .string("enclave"),
@@ -96,6 +104,131 @@ struct PairingCase {
       c.host.prompts.asked.withLock { $0 } == [
         .pair(name: "Phone", kind: "phone", digits: digits, canApprove: true)
       ])
+  }
+
+  /// Where this Mac is found goes into the code. While that is not known there is none, and the attempt before stays.
+  @Test func theCodeSaysHowThisMacIsFound() async throws {
+    let place = LinkPlace(
+      id: String(repeating: "0a", count: 32),
+      relays: [LinkRelay(kind: .free, url: "https://relay.example.net")])
+    let known = Mutex(true)
+    let c = try PairingCase(place: {
+      guard known.withLock({ $0 }) else { throw HelperFailure(.toolFailed, "not yet") }
+      return place
+    })
+    _ = try await c.host.service.pairing.open(c.host.daemon)
+    #expect(
+      c.host.daemon.params(.daemonPairingBegin) == [["link": try jsonValue(place)]])
+    known.withLock { $0 = false }
+    #expect(await lateCode { try await c.host.service.pairing.open(c.host.daemon) } == .toolFailed)
+    #expect(c.host.daemon.params(.daemonPairingBegin).count == 1)
+  }
+
+  /// The keys in the code are the ones that the phone trusts. A daemon that was taken over names others, and more.
+  @Test func theDaemonHasNoSayInTheCode() async throws {
+    let place = LinkPlace(
+      id: String(repeating: "0a", count: 32),
+      relays: [LinkRelay(kind: .free, url: "https://relay.example.net")])
+    let signer = SoftwareHostSigner()
+    let forged =
+      #"{"code":"other","daemonKeyHash":"other","host":"evil.example.net","hostSign":"other","more":1}"#
+    let c = try PairingCase(place: { place }, signer: signer, qr: forged)
+    let begun = try await c.host.service.pairing.open(c.host.daemon)
+    let key = base64url(try signer.publicKey().compressedRepresentation)
+    #expect(key.count == 44)
+    let own: JSONObject = [
+      "v": .integer(1), "link": try jsonValue(place), "code": .string(oneTime),
+      "daemonKeyHash": .string(try daemonKeyHash(of: c.host.ownPub)),
+      "hostSign": .string(key),
+    ]
+    #expect(begun.qr == (try canonicalJson(.object(own))))
+    #expect(await c.host.service.pairing.look() == .code(begun))
+    // Without the link only the daemon knows the name of this Mac.
+    let named = try PairingCase(signer: signer, qr: forged)
+    var withName = own
+    withName["link"] = nil
+    withName["host"] = .string("evil.example.net")
+    withName["daemonKeyHash"] = .string(try daemonKeyHash(of: named.host.ownPub))
+    #expect(
+      try await named.host.service.pairing.open(named.host.daemon).qr
+        == (try canonicalJson(.object(withName))))
+  }
+
+  /// A Mac that has no Enclave still pairs, and says so by its silence. Any other fault shows no code.
+  @Test func withoutAnEnclaveTheCodeNamesNoKey() async throws {
+    struct Broken: HostSigning {
+      let code: ErrorCode
+      func publicKey() throws -> P256.Signing.PublicKey { throw HelperFailure(code, "none") }
+      func sign(_ text: String) throws -> String { throw HelperFailure(code, "none") }
+    }
+    let c = try PairingCase(signer: Broken(code: .vaultUnavailable))
+    #expect(try await !c.host.service.pairing.open(c.host.daemon).qr.contains("hostSign"))
+    let broken = try PairingCase(signer: Broken(code: .toolFailed))
+    #expect(
+      await lateCode { try await broken.host.service.pairing.open(broken.host.daemon) }
+        == .toolFailed)
+    #expect(broken.host.daemon.params(.daemonPairingCancel).count == 1)
+    #expect(await broken.host.service.pairing.look() == .ended("The code could not be made."))
+  }
+
+  @Test(.enabled(if: SecureEnclave.isAvailable)) func theSigningKeyStays() throws {
+    let vault = MemoryVault()
+    let key = try EnclaveHostSigner(vault: vault).publicKey()
+    let again = EnclaveHostSigner(vault: vault)
+    let signed = try again.sign("a text")
+    #expect(try again.publicKey().rawRepresentation == key.rawRepresentation)
+    #expect(verifySignature("a text", signed, base64url(key.x963Representation)))
+    #expect(!verifySignature("another", signed, base64url(key.x963Representation)))
+    #expect(try Secrets(vault: vault).list().isEmpty, "it is no secret that anybody can ask for")
+    #expect(code { try Secrets(vault: vault).get("host.sign") } == .policyBlocked)
+    try again.replaceUnreadable()
+    #expect(try again.publicKey().rawRepresentation == key.rawRepresentation, "it can be read")
+    try vault.write("host.sign", Data("broken".utf8))
+    let broken = EnclaveHostSigner(vault: vault)
+    #expect(throws: HelperFailure.signingKeyUnreadable) { try broken.publicKey() }
+    try broken.replaceUnreadable()
+    let new = try broken.publicKey().rawRepresentation
+    #expect(new != key.rawRepresentation)
+    #expect(try EnclaveHostSigner(vault: vault).publicKey().rawRepresentation == new)
+  }
+
+  /// The owner gets out of it at the window. Nothing else makes a new key, and a locked Mac makes none.
+  @Test func aSigningKeyThatCannotBeReadIsReplacedOnlyByTheOwner() async throws {
+    final class Broken: HostSigning {
+      let new = Mutex<SoftwareHostSigner?>(nil)
+      func publicKey() throws -> P256.Signing.PublicKey {
+        guard let key = new.withLock({ $0 }) else { throw HelperFailure.signingKeyUnreadable }
+        return try key.publicKey()
+      }
+      func sign(_ text: String) throws -> String { throw HelperFailure.signingKeyUnreadable }
+      func replaceUnreadable() throws { new.withLock { $0 = SoftwareHostSigner() } }
+    }
+    let signer = Broken()
+    let c = try PairingCase(signer: signer)
+    let desk = c.host.service.pairing
+    for _ in 0..<2 {
+      await #expect(throws: HelperFailure.signingKeyUnreadable) {
+        try await desk.open(c.host.daemon)
+      }
+    }
+    c.host.mac.lock()
+    #expect(await lateCode { try await desk.replaceSigningKey() } == .hostLocked)
+    #expect(signer.new.withLock { $0 == nil })
+    c.host.mac.lock(false)
+    try await desk.replaceSigningKey()
+    #expect(try await desk.open(c.host.daemon).qr.contains("hostSign"))
+  }
+
+  /// Without a way to this Mac, or without its 16 bytes, the text is no code for any phone, so none is shown.
+  @Test(arguments: [
+    (#"{"v":1}"#, oneTime), (#"{"host":null}"#, oneTime), ("no text", oneTime),
+    (#"{"host":"mac.example.net"}"#, "one-time"), (#"{"host":"mac.example.net"}"#, ""),
+  ]) func aCodeThatNoPhoneTakesIsNotShown(qr: String, given: String) async throws {
+    let c = try PairingCase(qr: qr, code: given)
+    let desk = c.host.service.pairing
+    #expect(await lateCode { try await desk.open(c.host.daemon) } == .toolFailed)
+    #expect(await desk.look() == .ended("The code could not be made."))
+    #expect(c.host.daemon.params(.daemonPairingCancel) == [["pairingId": .string("attempt-1")]])
   }
 
   @Test func aNoOnEitherSideLeavesNothing() async throws {
@@ -346,7 +479,7 @@ struct PairingCase {
     let mac = c.host.mac
     let begun = try jsonValue(
       PairingBegun(
-        pairingId: "late", code: "one-time", qr: "qr", expiresAt: c.host.clock.millis() + 120_000))
+        pairingId: "late", code: oneTime, qr: "qr", expiresAt: c.host.clock.millis() + 120_000))
     c.host.daemon.on(.daemonPairingBegin) { _ in
       mac.lock()
       return begun
@@ -440,13 +573,24 @@ struct PairingCase {
   }
 }
 
+/// What the app heard while its window was open.
+private final class Heard: Sendable {
+  private let all = Mutex<[PairingOpened]>([])
+  var digits: [String] { all.withLock { $0.map(\.sixDigits) } }
+  func hear(_ opened: PairingOpened) { all.withLock { $0.append(opened) } }
+}
+
 private struct OfferCase {
   let host: TestHost
   let app = TestDevice("5")
   let secret = Data((0..<32).map { UInt8($0) })
+  static let place = LinkPlace(
+    id: String(repeating: "0a", count: 32),
+    relays: [LinkRelay(kind: .free, url: "https://relay.example.net")])
+  let heard = Heard()
 
-  init() throws {
-    host = try TestHost()
+  init(place: LinkPlace? = Self.place) throws {
+    host = try TestHost(place: { place })
     let (id, own, clock, count) = (app.id, try host.ownPub, host.clock, Counter())
     let digits = sixDigits(daemonPub: own, signPub: app.signPub)!
     host.daemon.on(.daemonPairingOffer) { _ in
@@ -474,23 +618,32 @@ private struct OfferCase {
   }
 
   func take(_ offer: PairingOffer) async -> OfferAnswer {
-    await host.service.offers.take(offer, secret: secret, daemon: host.daemon)
+    await host.service.offers.take(offer, secret: secret, daemon: host.daemon) {
+      heard.hear($0)
+    }
+  }
+  func status(_ offer: PairingOffer) throws -> PairStatus {
+    let own = try host.ownPub
+    return PairStatus(
+      deviceId: app.id, epoch: 3, daemonPub: own,
+      hostTag: try hostTag(secret, daemonKeyHash(of: own), offer.offerId), link: Self.place)
   }
   var questions: Int { host.prompts.asked.withLock { $0.count } }
   /// What the daemon was told: true with the tag.
-  var told: [Bool] { host.daemon.params(.daemonPairingConfirm).map { $0["hostTag"] != nil } }
+  var answers: [Bool] { host.daemon.params(.daemonPairingConfirm).map { $0["hostTag"] != nil } }
 }
 
 @Suite("pairing-offer") struct PairingOfferTests {
   @Test func aConfirmedOfferGivesTheTagAndNoApprovalKey() async throws {
     let c = try OfferCase()
     let offer = try c.offer()
-    let tag = try hostTag(c.secret, daemonKeyHash(of: c.host.ownPub), offer.offerId)
-    #expect(await c.take(offer) == .confirmed(hostTag: tag))
+    #expect(await c.take(offer) == .confirmed(try c.status(offer)))
+    let digits = sixDigits(daemonPub: try c.host.ownPub, signPub: c.app.signPub)!
+    #expect(c.heard.digits == [digits])
     #expect(c.host.state.now.devices[c.app.id]?.kind == "mac")
     #expect(c.host.state.now.keys.isEmpty)
     #expect(c.host.state.now.epoch == 3)
-    #expect(c.told == [true])
+    #expect(c.answers == [true])
     // Used before.
     #expect(await c.take(offer) == .refused)
     #expect(c.questions == 1)
@@ -540,8 +693,35 @@ private struct OfferCase {
         pairingId: "offer", deviceId: c.app.id, daemonPub: c.app.approvePub, sixDigits: digits,
         expiresAt: c.host.clock.millis() + 1000))
     #expect(await c.take(try c.offer()) == .refused)
-    #expect(c.questions == 0)
-    #expect(c.told == [false])
+    #expect(c.questions == 0 && c.heard.digits.isEmpty)
+    #expect(c.answers == [false])
+  }
+
+  /// The app could never call a host that has no place on the link.
+  @Test func aHostWithoutAPlaceOpensNoWindow() async throws {
+    let c = try OfferCase(place: nil)
+    #expect(await c.take(try c.offer()) == .refused)
+    #expect(c.questions == 0 && c.host.daemon.params(.daemonPairingOffer).isEmpty)
+  }
+
+  /// What the owner said in the app goes to the daemon as it was signed, and only while a window is open.
+  @Test func theAnswerOfTheAppGoesOn() async throws {
+    let c = try OfferCase()
+    let clock = c.host.clock
+    try c.host.daemon.on(.daemonPairingAnswer, Done(ok: true))
+    let answer = SignedPairing(body: "{}", signature: "s")
+    await c.host.service.offers.answered(answer)
+    #expect(c.host.daemon.params(.daemonPairingAnswer).isEmpty)
+    let question = OpenQuestion()
+    c.host.prompts.says { try await question.ask(clock) }
+    let offer = try c.offer()
+    let waiting = Task { await c.take(offer) }
+    await until { clock.waits(100_000) }
+    await c.host.service.offers.answered(answer)
+    #expect(
+      c.host.daemon.params(.daemonPairingAnswer) == [["answer": try jsonValue(answer)]])
+    waiting.cancel()
+    #expect(await waiting.value == .refused)
   }
 
   @Test func everyOtherEndIsARefusal() async throws {
@@ -571,7 +751,7 @@ private struct OfferCase {
     #expect(await c.take(try c.offer(of: TestDevice("6"))) == .refused)
     clock.advance(120)
     #expect(await answer == .refused)
-    #expect(c.told == [false, false, false, false])
+    #expect(c.answers == [false, false, false, false])
     #expect(c.host.state.now.devices.isEmpty)
   }
 
@@ -584,14 +764,13 @@ private struct OfferCase {
     async let answer = c.take(old)
     await until { clock.sleepers == 3 }
     c.host.prompts.says { true }
-    let tag = try hostTag(c.secret, daemonKeyHash(of: c.host.ownPub), new.offerId)
-    #expect(await c.take(new) == .confirmed(hostTag: tag))
+    #expect(await c.take(new) == .confirmed(try c.status(new)))
     #expect(await answer == .refused)
     #expect(question.isClosed.withLock { $0 })
     // Both have the same device id, so only the name of the attempt says which one was declined.
     let told = c.host.daemon.params(.daemonPairingConfirm)
     #expect(told.map { $0["pairingId"] } == [.string("offer-1"), .string("offer-2")])
-    #expect(c.told == [false, true])
+    #expect(c.answers == [false, true])
   }
 
   @Test func anOfferThatEndsAfterTheYesIsCancelled() async throws {
@@ -607,7 +786,7 @@ private struct OfferCase {
     await c.host.service.offers.lost(c.host.daemon)
     #expect(await answer == .refused)
     // A second answer would be the first one's to the daemon, and the new device's yes would let it in.
-    #expect(c.told == [true])
+    #expect(c.answers == [true])
     #expect(c.host.daemon.params(.daemonPairingCancel) == [["pairingId": .string("offer-1")]])
     #expect(c.host.state.now.devices.isEmpty)
   }
@@ -625,7 +804,7 @@ private struct OfferCase {
     mac.lock()
     clock.advance(1)
     #expect(await answer == .refused)
-    #expect(c.told == [true])
+    #expect(c.answers == [true])
     #expect(c.host.daemon.params(.daemonPairingCancel) == [["pairingId": .string("offer-1")]])
     #expect(c.host.state.now.devices.isEmpty && c.host.state.now.epoch == nil)
   }
@@ -642,7 +821,7 @@ private struct OfferCase {
     waiting.cancel()
     #expect(await waiting.value == .refused)
     #expect(question.isClosed.withLock { $0 })
-    #expect(c.told == [false])
+    #expect(c.answers == [false])
     // After the yes as well.
     c.host.prompts.says { true }
     c.host.daemon.on(.daemonPairingConfirm) { _ in
@@ -674,11 +853,34 @@ private struct OfferCase {
     #expect(c.host.state.now.devices.isEmpty)
   }
 
+  /// The no of the new device can overtake the answer that names the attempt.
+  @Test func aCancelBeforeTheOfferHasItsNameOpensNoWindow() async throws {
+    let c = try OfferCase()
+    let (offers, id, own) = (c.host.service.offers, c.app.id, try c.host.ownPub)
+    let (clock, digits) = (
+      c.host.clock, sixDigits(daemonPub: own, signPub: c.app.signPub)!
+    )
+    c.host.daemon.on(.daemonPairingOffer) { _ in
+      await offers.cancelled("another")
+      await offers.cancelled("offer-1")
+      return try jsonValue(
+        PairingOpened(
+          pairingId: "offer-1", deviceId: id, daemonPub: own, sixDigits: digits,
+          expiresAt: clock.millis() + 120_000))
+    }
+    #expect(await c.take(try c.offer()) == .refused)
+    #expect(c.questions == 0)
+    #expect(c.host.state.now.devices.isEmpty)
+  }
+
   /// Once the daemon has written the device, both hold it, whatever happens to the one who waits.
   @Test func whatTheDaemonHasWrittenIsWrittenHere() async throws {
     let c = try OfferCase()
     let mac = c.host.mac
     let active = try jsonValue(PairingConfirmed(state: .active))
+    // The lock is seen before or after the answer. A daemon that lives always answers a cancel; only one that is gone
+    // does not, and then nobody waits for its last word either.
+    try c.host.daemon.on(.daemonPairingCancel, Done(ok: true))
     c.host.daemon.on(.daemonPairingConfirm) { _ in
       mac.lock()
       return active
@@ -687,6 +889,29 @@ private struct OfferCase {
       Issue.record("the daemon has a device that this Mac does not know")
       return
     }
+    #expect(c.host.state.now.devices[c.app.id] != nil)
+  }
+
+  /// The Mac locks while the answer is under way, so the daemon hears the end of an attempt that it has written.
+  @Test func anAnswerThatCrossesTheCancelStillCounts() async throws {
+    let c = try OfferCase()
+    let (mac, clock) = (c.host.mac, c.host.clock)
+    let active = try jsonValue(PairingConfirmed(state: .active))
+    try c.host.daemon.on(.daemonPairingCancel, Done(ok: true))
+    c.host.daemon.on(.daemonPairingConfirm) { [daemon = c.host.daemon] _ in
+      // The yes is here, so from now on only the lock can end it. It is looked at once a second.
+      mac.lock()
+      for _ in 0..<10_000 where daemon.params(.daemonPairingCancel).isEmpty {
+        if clock.waits(1) { clock.advance(1) }
+        try await Task.sleep(for: .milliseconds(1))
+      }
+      return active
+    }
+    guard case .confirmed = await c.take(try c.offer()) else {
+      Issue.record("the daemon has a device that this Mac does not know")
+      return
+    }
+    #expect(c.host.daemon.params(.daemonPairingCancel).count == 1)
     #expect(c.host.state.now.devices[c.app.id] != nil)
   }
 

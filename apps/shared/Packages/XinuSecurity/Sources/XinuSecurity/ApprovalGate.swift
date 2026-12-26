@@ -1,0 +1,162 @@
+import Foundation
+import XinuPlatform
+import XinuProtocol
+import XinuSigning
+import XinuVerify
+
+public enum GateError: Error, Equatable {
+  case expired
+  /// The card was made before a restore.
+  case otherEpoch
+  case notOffered
+  case noApprovalKey
+}
+
+/// The only caller of the approval key.
+public struct ApprovalGate: Sendable {
+  private let signer: (any ApprovalSigner)?
+  private let deviceId: DeviceId
+  private let epoch: Int
+  private let now: @Sendable () -> Date
+
+  public init(
+    signer: (any ApprovalSigner)?, deviceId: DeviceId, epoch: Int,
+    now: @escaping @Sendable () -> Date = { Date() }
+  ) {
+    self.signer = signer
+    self.deviceId = deviceId
+    self.epoch = epoch
+    self.now = now
+  }
+
+  public var canSign: Bool { signer != nil }
+
+  public struct Decided: Sendable {
+    public let authority: SignedAuthority
+    /// Of "for this task".
+    public var grant: SignedAuthority?
+    /// Of "from now on": the sheet with its new terms.
+    public var selection: MandateSelection?
+  }
+
+  /// Signs one decision and, under the same Face ID, the grant or the sheet that was shown with it.
+  public func decide(
+    _ approval: VerifiedApproval, _ decision: ApprovalDecision, covering: Set<GrantSwitch>,
+    despite: Bool, reason: String
+  ) async throws -> Decided {
+    guard let kind = ApprovalBody.Decision(rawValue: decision.rawValue),
+      approval.choices.contains(decision), covering.isSubset(of: approval.switches(for: decision))
+    else { throw GateError.notOffered }
+    guard approval.epoch == epoch else { throw GateError.otherEpoch }
+    guard approval.expiresAt > now() else { throw GateError.expired }
+    let body = ApprovalBody(
+      actionId: approval.actionId, digest: approval.digest, decision: kind,
+      expiresAt: approval.expiresAt.millis, epoch: epoch, policyVersion: approval.policyVersion,
+      deviceId: deviceId, nonce: Wire.nonce(),
+      despite: despite && !approval.earlier.isEmpty ? approval.earlier.map(\.id) : nil)
+    switch decision {
+    case .task:
+      guard let grant = approval.grant(for: .task, covering: covering) else {
+        throw GateError.notOffered
+      }
+      let signed = try await sign([.approval(body), .grant(filled(grant))], reason: reason)
+      return Decided(authority: signed[0], grant: signed[1])
+    case .always:
+      guard let sheet = approval.selection, let term = approval.term else {
+        throw GateError.notOffered
+      }
+      var covers = sheet.covered
+      covers[term.grant.grantId] = covering
+      let bodies = try bodies(of: sheet, covering: covers)
+      let signed = try await sign([.approval(body)] + bodies, reason: reason)
+      return Decided(
+        authority: signed[0], selection: Self.selection(of: sheet, signed.dropFirst()))
+    default: return Decided(authority: try await sign([.approval(body)], reason: reason)[0])
+    }
+  }
+
+  /// Signs every sheet of a card, each with its new terms, under one Face ID (L42c, rule 19).
+  public func select(
+    _ sheets: [VerifiedOffer], covering: [String: Set<GrantSwitch>], reason: String
+  ) async throws -> [MandateSelection] {
+    guard !sheets.isEmpty else { throw GateError.notOffered }
+    let bodies = try sheets.map { try self.bodies(of: $0, covering: covering) }
+    var signed = try await sign(bodies.flatMap(\.self), reason: reason)[...]
+    return zip(sheets, bodies).map { sheet, own in
+      defer { signed = signed.dropFirst(own.count) }
+      return Self.selection(of: sheet, signed.prefix(own.count))
+    }
+  }
+
+  /// The new terms and then the sheet, which names every term by its digest, in the order in which they were shown.
+  private func bodies(
+    of offer: VerifiedOffer, covering: [String: Set<GrantSwitch>]
+  ) throws -> [SignedBody] {
+    guard offer.sheet.epoch == epoch else { throw GateError.otherEpoch }
+    var terms: [GrantBody] = []
+    var sheet = offer.sheet
+    sheet.grants = try offer.offer.terms.map { term in
+      if let digest = term.digest { return digest }
+      let covers = covering[term.grant.grantId] ?? term.covered
+      guard let grant = term.grant(covering: covers) else { throw GateError.notOffered }
+      let body = filled(grant)
+      terms.append(body)
+      return sha256Hex(try canonicalJson(body))
+    }
+    sheet.deviceId = deviceId
+    sheet.nonce = Wire.nonce()
+    sheet.expiresAt = now().addingTimeInterval(Self.sheetCounts).millis
+    return terms.map { .grant($0) } + [.owner(.mandate(sheet))]
+  }
+
+  /// How long a signed sheet may take to the Mac.
+  private static let sheetCounts: TimeInterval = 300
+
+  private static func selection(
+    of offer: VerifiedOffer, _ signed: ArraySlice<SignedAuthority>
+  ) -> MandateSelection {
+    let sheet = signed[signed.index(before: signed.endIndex)]
+    return MandateSelection(
+      pendingId: offer.id,
+      sheet: OwnerSigned(body: sheet.body, keyId: sheet.keyId, signature: sheet.signature),
+      terms: Array(signed.dropLast()))
+  }
+
+  /// Renews every grant of a renewal card under one Face ID.
+  public func renew(_ grants: [GrantBody], reason: String) async throws -> [SignedAuthority] {
+    guard !grants.isEmpty else { throw GateError.notOffered }
+    guard grants.allSatisfy({ $0.epoch == epoch }) else { throw GateError.otherEpoch }
+    return try await sign(grants.map { .grant(filled($0)) }, reason: reason)
+  }
+
+  public func sign(_ body: OwnerBody, reason: String) async throws -> OwnerSigned {
+    try await sign([body], reason: reason)[0]
+  }
+
+  /// One prompt for all of them.
+  public func sign(_ bodies: [OwnerBody], reason: String) async throws -> [OwnerSigned] {
+    try await sign(bodies.map(SignedBody.owner), reason: reason).map {
+      OwnerSigned(body: $0.body, keyId: $0.keyId, signature: $0.signature)
+    }
+  }
+
+  /// The device fills in who signs and when. The rest stays as the daemon made it.
+  private func filled(_ grant: GrantBody) -> GrantBody {
+    var grant = grant
+    grant.deviceId = deviceId
+    grant.nonce = Wire.nonce()
+    grant.issuedAt = now().millis
+    return grant
+  }
+
+  private func sign(_ bodies: [SignedBody], reason: String) async throws -> [SignedAuthority] {
+    guard let signer else { throw GateError.noApprovalKey }
+    let signatures = try await signer.sign(bodies, reason: reason)
+    guard signatures.count == bodies.count else { throw GateError.noApprovalKey }
+    return try zip(bodies, signatures).map { body, signature in
+      let kind: SignedAuthority.Kind = if case .grant = body { .grant } else { .approval }
+      return SignedAuthority(
+        kind: kind, body: try body.canonicalText(), keyId: signer.keyId, signature: signature)
+    }
+  }
+}

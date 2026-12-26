@@ -27,7 +27,7 @@ test('folders.retired_key', async (t) => {
   await add(make('one'));
   await add(make('two'), 'read', { by: second });
   assert.equal(folders.list().length, 2);
-  devices.dropApproval(second.deviceId, second.keyId);
+  devices.dropApproval(second.deviceId, second.keyId, second.deviceId);
   assert.deepEqual(
     folders.list().map((f) => f.path.split('/').at(-1)),
     ['one'],

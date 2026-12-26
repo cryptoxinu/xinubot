@@ -16,9 +16,15 @@ public enum CardKind: OpenEnum {
   case proposal
   case grantRenewal
   case notice
+  case modelPicker
+  case mandate
+  case house
+  case view
+  case reminder
+  case files
   case unknown(String)
 
-  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice]
+  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .mandate, .house, .view, .reminder, .files]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -36,6 +42,12 @@ public enum CardKind: OpenEnum {
     case "proposal": self = .proposal
     case "grant_renewal": self = .grantRenewal
     case "notice": self = .notice
+    case "model_picker": self = .modelPicker
+    case "mandate": self = .mandate
+    case "house": self = .house
+    case "view": self = .view
+    case "reminder": self = .reminder
+    case "files": self = .files
     default: self = .unknown(rawValue)
     }
   }
@@ -56,6 +68,12 @@ public enum CardKind: OpenEnum {
     case .proposal: "proposal"
     case .grantRenewal: "grant_renewal"
     case .notice: "notice"
+    case .modelPicker: "model_picker"
+    case .mandate: "mandate"
+    case .house: "house"
+    case .view: "view"
+    case .reminder: "reminder"
+    case .files: "files"
     case .unknown(let value): value
     }
   }
@@ -105,8 +123,9 @@ public struct CardFields: Codable, Sendable, Equatable {
   public var createdBy: CreatedBy
   public var resolvedBy: DeviceId?
   public var resolvedAt: Millis?
+  public var fallback: String?
 
-  public init(id: CardId, threadId: ThreadId, runId: RunId? = nil, state: CardState, createdBy: CreatedBy, resolvedBy: DeviceId? = nil, resolvedAt: Millis? = nil) {
+  public init(id: CardId, threadId: ThreadId, runId: RunId? = nil, state: CardState, createdBy: CreatedBy, resolvedBy: DeviceId? = nil, resolvedAt: Millis? = nil, fallback: String? = nil) {
     self.id = id
     self.threadId = threadId
     self.runId = runId
@@ -114,6 +133,7 @@ public struct CardFields: Codable, Sendable, Equatable {
     self.createdBy = createdBy
     self.resolvedBy = resolvedBy
     self.resolvedAt = resolvedAt
+    self.fallback = fallback
   }
 
   public enum CreatedBy: OpenEnum {
@@ -155,13 +175,15 @@ public struct QuestionCard: Codable, Sendable, Equatable {
   public var allowFreeText: Bool
   public var missing: [MissingThing]?
   public var answer: String?
+  public var answerRanges: [TextRange]?
 
-  public init(prompt: String, options: [String]? = nil, allowFreeText: Bool, missing: [MissingThing]? = nil, answer: String? = nil) {
+  public init(prompt: String, options: [String]? = nil, allowFreeText: Bool, missing: [MissingThing]? = nil, answer: String? = nil, answerRanges: [TextRange]? = nil) {
     self.prompt = prompt
     self.options = options
     self.allowFreeText = allowFreeText
     self.missing = missing
     self.answer = answer
+    self.answerRanges = answerRanges
   }
 }
 
@@ -229,9 +251,12 @@ public enum DraftFlag: OpenEnum {
   case youReplied
   case threadMoved
   case otherDraft
+  case rough
+  case answersElsewhere
+  case fromOutside
   case unknown(String)
 
-  public static let known: [Self] = [.firstContact, .tainted, .unknownAudience, .crossSpace, .otherLanguage, .samePerson, .claimOpen, .youReplied, .threadMoved, .otherDraft]
+  public static let known: [Self] = [.firstContact, .tainted, .unknownAudience, .crossSpace, .otherLanguage, .samePerson, .claimOpen, .youReplied, .threadMoved, .otherDraft, .rough, .answersElsewhere, .fromOutside]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -245,6 +270,9 @@ public enum DraftFlag: OpenEnum {
     case "you_replied": self = .youReplied
     case "thread_moved": self = .threadMoved
     case "other_draft": self = .otherDraft
+    case "rough": self = .rough
+    case "answers_elsewhere": self = .answersElsewhere
+    case "from_outside": self = .fromOutside
     default: self = .unknown(rawValue)
     }
   }
@@ -261,6 +289,9 @@ public enum DraftFlag: OpenEnum {
     case .youReplied: "you_replied"
     case .threadMoved: "thread_moved"
     case .otherDraft: "other_draft"
+    case .rough: "rough"
+    case .answersElsewhere: "answers_elsewhere"
+    case .fromOutside: "from_outside"
     case .unknown(let value): value
     }
   }
@@ -302,6 +333,120 @@ public struct Settles: Codable, Sendable, Equatable {
   }
 }
 
+/// Why nothing but the owner's own Send may send it (R-119).
+public enum NoGrant: OpenEnum {
+  case lint
+  case exemplars
+  case language
+  case claim
+  case samePerson
+  case otherDraft
+  case answersElsewhere
+  case fromOutside
+  case mayHaveGone
+  case unknown(String)
+
+  public static let known: [Self] = [.lint, .exemplars, .language, .claim, .samePerson, .otherDraft, .answersElsewhere, .fromOutside, .mayHaveGone]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "lint": self = .lint
+    case "exemplars": self = .exemplars
+    case "language": self = .language
+    case "claim": self = .claim
+    case "same_person": self = .samePerson
+    case "other_draft": self = .otherDraft
+    case "answers_elsewhere": self = .answersElsewhere
+    case "from_outside": self = .fromOutside
+    case "may_have_gone": self = .mayHaveGone
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .lint: "lint"
+    case .exemplars: "exemplars"
+    case .language: "language"
+    case .claim: "claim"
+    case .samePerson: "same_person"
+    case .otherDraft: "other_draft"
+    case .answersElsewhere: "answers_elsewhere"
+    case .fromOutside: "from_outside"
+    case .mayHaveGone: "may_have_gone"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service.
+public enum ByHand: OpenEnum {
+  case messages
+  case copy
+  case unknown(String)
+
+  public static let known: [Self] = [.messages, .copy]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "messages": self = .messages
+    case "copy": self = .copy
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .messages: "messages"
+    case .copy: "copy"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// One line for the owner about a flag, with the time, the bot or the figure it is about.
+public struct DraftNote: Codable, Sendable, Equatable {
+  public var flag: DraftFlag
+  public var text: String
+
+  public init(flag: DraftFlag, text: String) {
+    self.flag = flag
+    self.text = text
+  }
+}
+
+/// Who the first person is whose audience the owner has not confirmed: what code took them for, and what else they can be. An answer names `entity`, or `handle` where there is none.
+public struct DraftAudience: Codable, Sendable, Equatable {
+  public var handle: String
+  public var entity: String?
+  public var name: String?
+  public var taken: String?
+  public var choices: [String]
+
+  public init(handle: String, entity: String? = nil, name: String? = nil, taken: String? = nil, choices: [String]) {
+    self.handle = handle
+    self.entity = entity
+    self.name = name
+    self.taken = taken
+    self.choices = choices
+  }
+}
+
+/// "Same person as {name}, {known}?" Only the answer `join` joins them.
+public struct SamePerson: Codable, Sendable, Equatable {
+  public var handle: String
+  public var entity: String
+  public var name: String
+  public var known: String
+
+  public init(handle: String, entity: String, name: String, known: String) {
+    self.handle = handle
+    self.entity = entity
+    self.name = name
+    self.known = known
+  }
+}
+
 public struct DraftCard: Codable, Sendable, Equatable {
   public var draftId: DraftId
   public var rev: Int
@@ -324,9 +469,18 @@ public struct DraftCard: Codable, Sendable, Equatable {
   public var handoff: Handoff?
   public var settles: Settles?
   public var canSend: CanSend?
+  public var notSent: String?
+  public var mayHaveGone: String?
+  public var warnings: [String]?
+  public var accountName: String?
+  public var byHand: ByHand?
+  public var noGrant: NoGrant?
+  public var notes: [DraftNote]?
+  public var audience: DraftAudience?
+  public var samePerson: SamePerson?
   public var earlier: [EarlierCopy]
 
-  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, earlier: [EarlierCopy]) {
+  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, notSent: String? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil, accountName: String? = nil, byHand: ByHand? = nil, noGrant: NoGrant? = nil, notes: [DraftNote]? = nil, audience: DraftAudience? = nil, samePerson: SamePerson? = nil, earlier: [EarlierCopy]) {
     self.draftId = draftId
     self.rev = rev
     self.state = state
@@ -348,6 +502,15 @@ public struct DraftCard: Codable, Sendable, Equatable {
     self.handoff = handoff
     self.settles = settles
     self.canSend = canSend
+    self.notSent = notSent
+    self.mayHaveGone = mayHaveGone
+    self.warnings = warnings
+    self.accountName = accountName
+    self.byHand = byHand
+    self.noGrant = noGrant
+    self.notes = notes
+    self.audience = audience
+    self.samePerson = samePerson
     self.earlier = earlier
   }
 }
@@ -372,8 +535,9 @@ public struct ApprovalCard: Codable, Sendable, Equatable {
   public var choices: [ApprovalDecision]
   public var grant: GrantBody?
   public var covers: [GrantSwitch]
+  public var selection: MandateOffer?
 
-  public init(actionId: ActionId, summary: String, target: JSONObject, account: AccountId? = nil, machine: String, payload: String, digestInput: String, expiresAt: Millis, epoch: Int, policyVersion: Int, rule: String, floor: Bool, taintSource: String? = nil, disclosure: String? = nil, earlier: [EarlierCopy], choices: [ApprovalDecision], grant: GrantBody? = nil, covers: [GrantSwitch]) {
+  public init(actionId: ActionId, summary: String, target: JSONObject, account: AccountId? = nil, machine: String, payload: String, digestInput: String, expiresAt: Millis, epoch: Int, policyVersion: Int, rule: String, floor: Bool, taintSource: String? = nil, disclosure: String? = nil, earlier: [EarlierCopy], choices: [ApprovalDecision], grant: GrantBody? = nil, covers: [GrantSwitch], selection: MandateOffer? = nil) {
     self.actionId = actionId
     self.summary = summary
     self.target = target
@@ -392,6 +556,7 @@ public struct ApprovalCard: Codable, Sendable, Equatable {
     self.choices = choices
     self.grant = grant
     self.covers = covers
+    self.selection = selection
   }
 }
 
@@ -423,11 +588,13 @@ public struct FileCard: Codable, Sendable, Equatable {
   public var blob: Sha256
   public var name: String
   public var preview: String?
+  public var lost: Bool?
 
-  public init(blob: Sha256, name: String, preview: String? = nil) {
+  public init(blob: Sha256, name: String, preview: String? = nil, lost: Bool? = nil) {
     self.blob = blob
     self.name = name
     self.preview = preview
+    self.lost = lost
   }
 }
 
@@ -534,12 +701,14 @@ public struct TableCard: Codable, Sendable, Equatable {
   public var columns: [String]
   public var rows: [[String]]
   public var tracker: Slug?
+  public var records: [RecordId]?
 
-  public init(title: String? = nil, columns: [String], rows: [[String]], tracker: Slug? = nil) {
+  public init(title: String? = nil, columns: [String], rows: [[String]], tracker: Slug? = nil, records: [RecordId]? = nil) {
     self.title = title
     self.columns = columns
     self.rows = rows
     self.tracker = tracker
+    self.records = records
   }
 }
 
@@ -682,23 +851,30 @@ public struct DigestSource: Codable, Sendable, Equatable {
   }
 }
 
+/// sender, link (https, where the service itself opens it) and done are said by code alone, never by a model.
 public struct DigestItem: Codable, Sendable, Equatable {
   public var id: String
   public var title: String
   public var summary: String
   public var source: DigestSource
   public var section: String?
+  public var sender: String?
+  public var link: String?
   public var asksOwner: Bool
   public var actions: [DigestAction]
+  public var done: Bool?
 
-  public init(id: String, title: String, summary: String, source: DigestSource, section: String? = nil, asksOwner: Bool, actions: [DigestAction]) {
+  public init(id: String, title: String, summary: String, source: DigestSource, section: String? = nil, sender: String? = nil, link: String? = nil, asksOwner: Bool, actions: [DigestAction], done: Bool? = nil) {
     self.id = id
     self.title = title
     self.summary = summary
     self.source = source
     self.section = section
+    self.sender = sender
+    self.link = link
     self.asksOwner = asksOwner
     self.actions = actions
+    self.done = done
   }
 }
 
@@ -761,10 +937,14 @@ public struct ChallengeCard: Codable, Sendable, Equatable {
 public struct SignInCard: Codable, Sendable, Equatable {
   public var accountId: AccountId
   public var reason: String
+  public var name: String?
+  public var ahead: Millis?
 
-  public init(accountId: AccountId, reason: String) {
+  public init(accountId: AccountId, reason: String, name: String? = nil, ahead: Millis? = nil) {
     self.accountId = accountId
     self.reason = reason
+    self.name = name
+    self.ahead = ahead
   }
 }
 
@@ -773,14 +953,201 @@ public struct ProposalCard: Codable, Sendable, Equatable {
   public var diff: String
   public var diffBlob: Sha256?
   public var contradicts: String?
+  public var known: String?
   public var oneLine: String?
+  public var recordId: RecordId?
+  public var items: [ProposalItem]?
+  public var fullAccess: Bool?
+  public var task: ProposedTask?
 
-  public init(proposalId: ProposalId, diff: String, diffBlob: Sha256? = nil, contradicts: String? = nil, oneLine: String? = nil) {
+  public init(proposalId: ProposalId, diff: String, diffBlob: Sha256? = nil, contradicts: String? = nil, known: String? = nil, oneLine: String? = nil, recordId: RecordId? = nil, items: [ProposalItem]? = nil, fullAccess: Bool? = nil, task: ProposedTask? = nil) {
     self.proposalId = proposalId
     self.diff = diff
     self.diffBlob = diffBlob
     self.contradicts = contradicts
+    self.known = known
     self.oneLine = oneLine
+    self.recordId = recordId
+    self.items = items
+    self.fullAccess = fullAccess
+    self.task = task
+  }
+}
+
+/// What a proposed way of doing something means for the owner, made by code out of the files that diff holds. pasted: whose words it is made of, when they are not the bot's own. sharedBy: it would hold for all bots, or for the one that asks.
+public struct ProposedTask: Codable, Sendable, Equatable {
+  public var title: String
+  public var becomes: Becomes
+  public var sharedBy: SharedBy
+  public var text: [ProposedLine]
+  public var isCut: Bool?
+  public var pasted: [String]?
+  public var programs: [ProposedProgram]?
+  public var wants: [String]?
+  public var example: ProposedExample?
+
+  public init(title: String, becomes: Becomes, sharedBy: SharedBy, text: [ProposedLine], isCut: Bool? = nil, pasted: [String]? = nil, programs: [ProposedProgram]? = nil, wants: [String]? = nil, example: ProposedExample? = nil) {
+    self.title = title
+    self.becomes = becomes
+    self.sharedBy = sharedBy
+    self.text = text
+    self.isCut = isCut
+    self.pasted = pasted
+    self.programs = programs
+    self.wants = wants
+    self.example = example
+  }
+
+  public enum Becomes: OpenEnum {
+    case new
+    case changed
+    case off
+    case unknown(String)
+
+    public static let known: [Self] = [.new, .changed, .off]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "new": self = .new
+      case "changed": self = .changed
+      case "off": self = .off
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .new: "new"
+      case .changed: "changed"
+      case .off: "off"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum SharedBy: OpenEnum {
+    case bot
+    case all
+    case unknown(String)
+
+    public static let known: [Self] = [.bot, .all]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "bot": self = .bot
+      case "all": self = .all
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .bot: "bot"
+      case .all: "all"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// A line without a mark stays as it was.
+public struct ProposedLine: Codable, Sendable, Equatable {
+  public var text: String
+  public var mark: Mark?
+
+  public init(text: String, mark: Mark? = nil) {
+    self.text = text
+    self.mark = mark
+  }
+
+  public enum Mark: OpenEnum {
+    case added
+    case gone
+    case unknown(String)
+
+    public static let known: [Self] = [.added, .gone]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "added": self = .added
+      case "gone": self = .gone
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .added: "added"
+      case .gone: "gone"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// A file that may be run after a signature, and how the one trial of it ended, which had no network. A program that was not tried has no exitCode.
+public struct ProposedProgram: Codable, Sendable, Equatable {
+  public var path: String
+  public var trial: Trial
+  public var exitCode: Int?
+  public var wrote: String?
+
+  public init(path: String, trial: Trial, exitCode: Int? = nil, wrote: String? = nil) {
+    self.path = path
+    self.trial = trial
+    self.exitCode = exitCode
+    self.wrote = wrote
+  }
+
+  public enum Trial: OpenEnum {
+    case ended
+    case stopped
+    case noSandbox
+    case notRunnable
+    case unknown(String)
+
+    public static let known: [Self] = [.ended, .stopped, .noSandbox, .notRunnable]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "ended": self = .ended
+      case "stopped": self = .stopped
+      case "no_sandbox": self = .noSandbox
+      case "not_runnable": self = .notRunnable
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .ended: "ended"
+      case .stopped: "stopped"
+      case .noSandbox: "no_sandbox"
+      case .notRunnable: "not_runnable"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct ProposedExample: Codable, Sendable, Equatable {
+  public var given: String
+  public var expected: String
+
+  public init(given: String, expected: String) {
+    self.given = given
+    self.expected = expected
+  }
+}
+
+/// One line that the owner may leave out: its id goes into drop.
+public struct ProposalItem: Codable, Sendable, Equatable {
+  public var id: String
+  public var text: String
+
+  public init(id: String, text: String) {
+    self.id = id
+    self.text = text
   }
 }
 
@@ -808,20 +1175,40 @@ public struct GrantRenewalCard: Codable, Sendable, Equatable {
 public enum NoticeAction: OpenEnum {
   case ack
   case undo
+  case undoAll
   case keep
   case raise
   case open
+  case answerNow
+  case notMe
+  case goOn
+  case stopHere
+  case runNow
+  case other
+  case follow
+  case unfollow
+  case useNow
   case unknown(String)
 
-  public static let known: [Self] = [.ack, .undo, .keep, .raise, .open]
+  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open, .answerNow, .notMe, .goOn, .stopHere, .runNow, .other, .follow, .unfollow, .useNow]
 
   public init(rawValue: String) {
     switch rawValue {
     case "ack": self = .ack
     case "undo": self = .undo
+    case "undo_all": self = .undoAll
     case "keep": self = .keep
     case "raise": self = .raise
     case "open": self = .open
+    case "answer_now": self = .answerNow
+    case "not_me": self = .notMe
+    case "go_on": self = .goOn
+    case "stop_here": self = .stopHere
+    case "run_now": self = .runNow
+    case "other": self = .other
+    case "follow": self = .follow
+    case "unfollow": self = .unfollow
+    case "use_now": self = .useNow
     default: self = .unknown(rawValue)
     }
   }
@@ -830,9 +1217,19 @@ public enum NoticeAction: OpenEnum {
     switch self {
     case .ack: "ack"
     case .undo: "undo"
+    case .undoAll: "undo_all"
     case .keep: "keep"
     case .raise: "raise"
     case .open: "open"
+    case .answerNow: "answer_now"
+    case .notMe: "not_me"
+    case .goOn: "go_on"
+    case .stopHere: "stop_here"
+    case .runNow: "run_now"
+    case .other: "other"
+    case .follow: "follow"
+    case .unfollow: "unfollow"
+    case .useNow: "use_now"
     case .unknown(let value): value
     }
   }
@@ -842,11 +1239,823 @@ public struct NoticeCard: Codable, Sendable, Equatable {
   public var code: String
   public var text: String
   public var actions: [NoticeAction]
+  public var device: NoticeDevice?
+  public var raise: NoticeRaise?
+  public var opens: NoticePlace?
+  public var other: NoticeOther?
+  public var chips: [VaultChip]?
 
-  public init(code: String, text: String, actions: [NoticeAction]) {
+  public init(code: String, text: String, actions: [NoticeAction], device: NoticeDevice? = nil, raise: NoticeRaise? = nil, opens: NoticePlace? = nil, other: NoticeOther? = nil, chips: [VaultChip]? = nil) {
     self.code = code
     self.text = text
     self.actions = actions
+    self.device = device
+    self.raise = raise
+    self.opens = opens
+    self.other = other
+    self.chips = chips
+  }
+}
+
+/// The button `other`: what may have been meant instead. The tap does it at once, and Undo takes it back.
+public struct NoticeOther: Codable, Sendable, Equatable {
+  public var label: String
+
+  public init(label: String) {
+    self.label = label
+  }
+}
+
+/// The limit that `raise` signs, through `POST /limits/raise` and in no other way.
+public struct NoticeRaise: Codable, Sendable, Equatable {
+  public var limit: Limit
+  public var runId: RunId?
+  public var ceilingMicro: Int
+
+  public init(limit: Limit, runId: RunId? = nil, ceilingMicro: Int) {
+    self.limit = limit
+    self.runId = runId
+    self.ceilingMicro = ceilingMicro
+  }
+
+  public enum Limit: OpenEnum {
+    case run
+    case day
+    case month
+    case unknown(String)
+
+    public static let known: [Self] = [.run, .day, .month]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "run": self = .run
+      case "day": self = .day
+      case "month": self = .month
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .run: "run"
+      case .day: "day"
+      case .month: "month"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58).
+public struct NoticePlace: Codable, Sendable, Equatable {
+  public var place: Place
+  public var id: String?
+  public var values: JSONObject?
+
+  public init(place: Place, id: String? = nil, values: JSONObject? = nil) {
+    self.place = place
+    self.id = id
+    self.values = values
+  }
+
+  public enum Place: OpenEnum {
+    case connectionSheet
+    case unknown(String)
+
+    public static let known: [Self] = [.connectionSheet]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "connection_sheet": self = .connectionSheet
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .connectionSheet: "connection_sheet"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// The device that a notice is about. Only those in `shownTo` get the notice, and answer it. `letInBy`, when a device let it in: while another app is asked too, an `ack` from that one is refused, so it is offered none.
+public struct NoticeDevice: Codable, Sendable, Equatable {
+  public var id: DeviceId
+  public var shownTo: [DeviceId]
+  public var letInBy: DeviceId?
+
+  public init(id: DeviceId, shownTo: [DeviceId], letInBy: DeviceId? = nil) {
+    self.id = id
+    self.shownTo = shownTo
+    self.letInBy = letInBy
+  }
+}
+
+public struct ModelRef: Codable, Sendable, Equatable {
+  public var provider: String
+  public var model: String
+  public var profile: String?
+
+  public init(provider: String, model: String, profile: String? = nil) {
+    self.provider = provider
+    self.model = model
+    self.profile = profile
+  }
+}
+
+public struct PickerOption: Codable, Sendable, Equatable {
+  public var ref: ModelRef
+  public var label: String
+
+  public init(ref: ModelRef, label: String) {
+    self.ref = ref
+    self.label = label
+  }
+}
+
+public enum ModelPickerAction: OpenEnum {
+  case set
+  case changeForEveryone
+  case automatic
+  case unknown(String)
+
+  public static let known: [Self] = [.set, .changeForEveryone, .automatic]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "set": self = .set
+    case "change_for_everyone": self = .changeForEveryone
+    case "automatic": self = .automatic
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .set: "set"
+    case .changeForEveryone: "change_for_everyone"
+    case .automatic: "automatic"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// A change for everyone that waits for a yes: its preview, and what it changes, a line for each bot.
+public struct ModelPickerChange: Codable, Sendable, Equatable {
+  public var id: String
+  public var digest: Sha256
+  public var lines: [String]
+
+  public init(id: String, digest: Sha256, lines: [String]) {
+    self.id = id
+    self.digest = digest
+    self.lines = lines
+  }
+}
+
+public struct ModelPickerCard: Codable, Sendable, Equatable {
+  public var role: Role
+  public var scope: Scope
+  public var title: String
+  public var current: String
+  public var options: [PickerOption]
+  public var actions: [ModelPickerAction]
+  public var wish: ModelRef?
+  public var change: ModelPickerChange?
+
+  public init(role: Role, scope: Scope, title: String, current: String, options: [PickerOption], actions: [ModelPickerAction], wish: ModelRef? = nil, change: ModelPickerChange? = nil) {
+    self.role = role
+    self.scope = scope
+    self.title = title
+    self.current = current
+    self.options = options
+    self.actions = actions
+    self.wish = wish
+    self.change = change
+  }
+
+  public enum Role: OpenEnum {
+    case talk
+    case writeOut
+    case background
+    case vision
+    case unknown(String)
+
+    public static let known: [Self] = [.talk, .writeOut, .background, .vision]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "talk": self = .talk
+      case "write_out": self = .writeOut
+      case "background": self = .background
+      case "vision": self = .vision
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .talk: "talk"
+      case .writeOut: "write_out"
+      case .background: "background"
+      case .vision: "vision"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Scope: OpenEnum {
+    case message
+    case thread
+    case automation
+    case bot
+    case space
+    case everyone
+    case unknown(String)
+
+    public static let known: [Self] = [.message, .thread, .automation, .bot, .space, .everyone]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "message": self = .message
+      case "thread": self = .thread
+      case "automation": self = .automation
+      case "bot": self = .bot
+      case "space": self = .space
+      case "everyone": self = .everyone
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .message: "message"
+      case .thread: "thread"
+      case .automation: "automation"
+      case .bot: "bot"
+      case .space: "space"
+      case .everyone: "everyone"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// Worked out by code from the two sheets. from is null for what is new, to for what goes.
+public struct MandateChange: Codable, Sendable, Equatable {
+  public var field: String
+  public var from: JSONValue
+  public var to: JSONValue
+
+  public init(field: String, from: JSONValue, to: JSONValue) {
+    self.field = field
+    self.from = from
+    self.to = to
+  }
+}
+
+/// digest: of a term that stays and is not signed again. replaces: the grant that ends when this one is signed.
+public struct MandateTerm: Codable, Sendable, Equatable {
+  public var grant: GrantBody
+  public var digest: String?
+  public var switches: [GrantSwitch]?
+  public var replaces: String?
+  public var usedToday: Int?
+  public var helperChecks: Bool?
+
+  public init(grant: GrantBody, digest: String? = nil, switches: [GrantSwitch]? = nil, replaces: String? = nil, usedToday: Int? = nil, helperChecks: Bool? = nil) {
+    self.grant = grant
+    self.digest = digest
+    self.switches = switches
+    self.replaces = replaces
+    self.usedToday = usedToday
+    self.helperChecks = helperChecks
+  }
+}
+
+/// What counts when another limit is tighter than a number on the sheet.
+public struct MandateBound: Codable, Sendable, Equatable {
+  public var field: String
+  public var value: Int
+  public var limit: String
+
+  public init(field: String, value: Int, limit: String) {
+    self.field = field
+    self.value = value
+    self.limit = limit
+  }
+}
+
+/// A selection as it is offered. The device adds itself, a nonce and the times, signs the terms without a digest, and puts all digests in order into the sheet. Its balance says nothing for an everyday sheet. why number: only the number of the day stopped the act on whose card this is. why signer: the device that signed it was removed.
+public struct MandateOffer: Codable, Sendable, Equatable {
+  public var pendingId: String
+  public var why: Why
+  public var baseRevision: Int
+  public var sheet: MandateBody
+  public var terms: [MandateTerm]
+  public var changes: [MandateChange]
+  public var bounds: [MandateBound]
+  public var source: String?
+  public var untrusted: Bool?
+  public var signer: GoneSigner?
+  public var warnings: [String]?
+
+  public init(pendingId: String, why: Why, baseRevision: Int, sheet: MandateBody, terms: [MandateTerm], changes: [MandateChange], bounds: [MandateBound], source: String? = nil, untrusted: Bool? = nil, signer: GoneSigner? = nil, warnings: [String]? = nil) {
+    self.pendingId = pendingId
+    self.why = why
+    self.baseRevision = baseRevision
+    self.sheet = sheet
+    self.terms = terms
+    self.changes = changes
+    self.bounds = bounds
+    self.source = source
+    self.untrusted = untrusted
+    self.signer = signer
+    self.warnings = warnings
+  }
+
+  public enum Why: OpenEnum {
+    case new
+    case fromNowOn
+    case more
+    case renewal
+    case adoption
+    case restore
+    case number
+    case signer
+    case unknown(String)
+
+    public static let known: [Self] = [.new, .fromNowOn, .more, .renewal, .adoption, .restore, .number, .signer]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "new": self = .new
+      case "from_now_on": self = .fromNowOn
+      case "more": self = .more
+      case "renewal": self = .renewal
+      case "adoption": self = .adoption
+      case "restore": self = .restore
+      case "number": self = .number
+      case "signer": self = .signer
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .new: "new"
+      case .fromNowOn: "from_now_on"
+      case .more: "more"
+      case .renewal: "renewal"
+      case .adoption: "adoption"
+      case .restore: "restore"
+      case .number: "number"
+      case .signer: "signer"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct GoneSigner: Codable, Sendable, Equatable {
+  public var device: String
+  public var removedAt: Millis
+
+  public init(device: String, removedAt: Millis) {
+    self.device = device
+    self.removedAt = removedAt
+  }
+}
+
+public struct MandateCard: Codable, Sendable, Equatable {
+  public var offers: [MandateOffer]
+  public var dueAt: Millis?
+
+  public init(offers: [MandateOffer], dueAt: Millis? = nil) {
+    self.offers = offers
+    self.dueAt = dueAt
+  }
+}
+
+/// state is what it was when the card was written, with its time and who said so. How it is now stands in the house, not here.
+public struct HouseCardPart: Codable, Sendable, Equatable {
+  public var id: PartId
+  public var name: String
+  public var kind: HouseKind
+  public var icon: String
+  public var room: String?
+  public var state: HouseSetting?
+  public var at: Millis?
+  public var source: Source?
+
+  public init(id: PartId, name: String, kind: HouseKind, icon: String, room: String? = nil, state: HouseSetting? = nil, at: Millis? = nil, source: Source? = nil) {
+    self.id = id
+    self.name = name
+    self.kind = kind
+    self.icon = icon
+    self.room = room
+    self.state = state
+    self.at = at
+    self.source = source
+  }
+
+  public enum Source: OpenEnum {
+    case told
+    case read
+    case set
+    case assumed
+    case unknown(String)
+
+    public static let known: [Self] = [.told, .read, .set, .assumed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "told": self = .told
+      case "read": self = .read
+      case "set": self = .set
+      case "assumed": self = .assumed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .told: "told"
+      case .read: "read"
+      case .set: "set"
+      case .assumed: "assumed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct HouseUndo: Codable, Sendable, Equatable {
+  public var until: Millis
+  public var before: [HouseBefore]
+
+  public init(until: Millis, before: [HouseBefore]) {
+    self.until = until
+    self.before = before
+  }
+}
+
+/// at: when the thing last said so, only of a value that was old already when the act began.
+public struct HouseBefore: Codable, Sendable, Equatable {
+  public var part: PartId
+  public var ability: HouseAbility
+  public var value: JSONValue
+  public var at: Millis?
+
+  public init(part: PartId, ability: HouseAbility, value: JSONValue, at: Millis? = nil) {
+    self.part = part
+    self.ability = ability
+    self.value = value
+    self.at = at
+  }
+}
+
+/// which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. steps, when it is more than one thing: what is done, in this order, instead of set.
+public struct HouseAsk: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var parts: [PartId]
+  public var set: [HouseSetting]
+  public var words: String?
+  public var steps: [HouseAskStep]?
+
+  public init(kind: Kind, parts: [PartId], set: [HouseSetting], words: String? = nil, steps: [HouseAskStep]? = nil) {
+    self.kind = kind
+    self.parts = parts
+    self.set = set
+    self.words = words
+    self.steps = steps
+  }
+
+  public enum Kind: OpenEnum {
+    case which
+    case `do`
+    case unknown(String)
+
+    public static let known: [Self] = [.which, .`do`]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "which": self = .which
+      case "do": self = .`do`
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .which: "which"
+      case .`do`: "do"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// A scene, or its parts and what each of them is put to.
+public struct HouseAskStep: Codable, Sendable, Equatable {
+  public var scene: HouseGroupId?
+  public var parts: [PartId]
+  public var set: [HouseSetting]
+
+  public init(scene: HouseGroupId? = nil, parts: [PartId], set: [HouseSetting]) {
+    self.scene = scene
+    self.parts = parts
+    self.set = set
+  }
+}
+
+/// Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}.
+public struct HouseCard: Codable, Sendable, Equatable {
+  public var line: String
+  public var parts: [HouseCardPart]
+  public var more: Int?
+  public var undo: HouseUndo?
+  public var ask: HouseAsk?
+  public var taintSource: String?
+
+  public init(line: String, parts: [HouseCardPart], more: Int? = nil, undo: HouseUndo? = nil, ask: HouseAsk? = nil, taintSource: String? = nil) {
+    self.line = line
+    self.parts = parts
+    self.more = more
+    self.undo = undo
+    self.ask = ask
+    self.taintSource = taintSource
+  }
+}
+
+/// A view that a bot made (R-401). The view itself is read with GET /views/{id}.
+public struct ViewCard: Codable, Sendable, Equatable {
+  public var viewId: ViewId
+  public var rev: Int
+  public var page: Bool?
+
+  public init(viewId: ViewId, rev: Int, page: Bool? = nil) {
+    self.viewId = viewId
+    self.rev = rev
+    self.page = page
+  }
+}
+
+/// A reminder that is due. Done, snooze and edit go to POST /reminders/{bot}/{slug}/state with its firingId.
+public struct ReminderCard: Codable, Sendable, Equatable {
+  public var bot: Slug
+  public var slug: Slug
+  public var firingId: String
+  public var text: String
+  public var dueAt: Millis
+  public var late: Bool?
+  public var every: String?
+  public var source: String?
+
+  public init(bot: Slug, slug: Slug, firingId: String, text: String, dueAt: Millis, late: Bool? = nil, every: String? = nil, source: String? = nil) {
+    self.bot = bot
+    self.slug = slug
+    self.firingId = firingId
+    self.text = text
+    self.dueAt = dueAt
+    self.late = late
+    self.every = every
+    self.source = source
+  }
+}
+
+/// Why a file was meant. `picked_before`: the owner chose it for words like these.
+public enum FileWhy: OpenEnum {
+  case name
+  case content
+  case kind
+  case date
+  case who
+  case pickedBefore
+  case usedBefore
+  case unknown(String)
+
+  public static let known: [Self] = [.name, .content, .kind, .date, .who, .pickedBefore, .usedBefore]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "name": self = .name
+    case "content": self = .content
+    case "kind": self = .kind
+    case "date": self = .date
+    case "who": self = .who
+    case "picked_before": self = .pickedBefore
+    case "used_before": self = .usedBefore
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .name: "name"
+    case .content: "content"
+    case .kind: "kind"
+    case .date: "date"
+    case .who: "who"
+    case .pickedBefore: "picked_before"
+    case .usedBefore: "used_before"
+    case .unknown(let value): value
+    }
+  }
+}
+
+public struct FileVersion: Codable, Sendable, Equatable {
+  public var id: String
+  public var name: String
+  public var changedAt: Millis
+  public var size: Int
+  public var place: String
+
+  public init(id: String, name: String, changedAt: Millis, size: Int, place: String) {
+    self.id = id
+    self.name = name
+    self.changedAt = changedAt
+    self.size = size
+    self.place = place
+  }
+}
+
+public struct FileCandidate: Codable, Sendable, Equatable {
+  public var id: String
+  public var name: String
+  public var kind: Kind
+  public var changedAt: Millis
+  public var size: Int
+  public var place: String
+  public var why: [FileWhy]
+  public var chosenAt: Millis?
+  public var sharedBy: String?
+  public var notDownloaded: Bool?
+  public var versions: [FileVersion]
+
+  public init(id: String, name: String, kind: Kind, changedAt: Millis, size: Int, place: String, why: [FileWhy], chosenAt: Millis? = nil, sharedBy: String? = nil, notDownloaded: Bool? = nil, versions: [FileVersion]) {
+    self.id = id
+    self.name = name
+    self.kind = kind
+    self.changedAt = changedAt
+    self.size = size
+    self.place = place
+    self.why = why
+    self.chosenAt = chosenAt
+    self.sharedBy = sharedBy
+    self.notDownloaded = notDownloaded
+    self.versions = versions
+  }
+
+  public enum Kind: OpenEnum {
+    case pdf
+    case document
+    case sheet
+    case slides
+    case picture
+    case scan
+    case archive
+    case other
+    case unknown(String)
+
+    public static let known: [Self] = [.pdf, .document, .sheet, .slides, .picture, .scan, .archive, .other]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "pdf": self = .pdf
+      case "document": self = .document
+      case "sheet": self = .sheet
+      case "slides": self = .slides
+      case "picture": self = .picture
+      case "scan": self = .scan
+      case "archive": self = .archive
+      case "other": self = .other
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .pdf: "pdf"
+      case .document: "document"
+      case .sheet: "sheet"
+      case .slides: "slides"
+      case .picture: "picture"
+      case .scan: "scan"
+      case .archive: "archive"
+      case .other: "other"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct LookedPlace: Codable, Sendable, Equatable {
+  public var label: String
+  public var state: State
+  public var found: Int
+  public var namesOnly: Bool?
+  public var cut: Bool?
+
+  public init(label: String, state: State, found: Int, namesOnly: Bool? = nil, cut: Bool? = nil) {
+    self.label = label
+    self.state = state
+    self.found = found
+    self.namesOnly = namesOnly
+    self.cut = cut
+  }
+
+  public enum State: OpenEnum {
+    case searched
+    case offline
+    case noPermission
+    case needsSignIn
+    case notCovered
+    case timedOut
+    case otherSpace
+    case unknown(String)
+
+    public static let known: [Self] = [.searched, .offline, .noPermission, .needsSignIn, .notCovered, .timedOut, .otherSpace]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "searched": self = .searched
+      case "offline": self = .offline
+      case "no_permission": self = .noPermission
+      case "needs_sign_in": self = .needsSignIn
+      case "not_covered": self = .notCovered
+      case "timed_out": self = .timedOut
+      case "other_space": self = .otherSpace
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .searched: "searched"
+      case .offline: "offline"
+      case .noPermission: "no_permission"
+      case .needsSignIn: "needs_sign_in"
+      case .notCovered: "not_covered"
+      case .timedOut: "timed_out"
+      case .otherSpace: "other_space"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// What a search for a file has found, and where it looked. The owner's answers: `{ action: 'pick', candidate }` with the id of a candidate or a version, `{ action: 'more' }`, `{ action: 'none' }`.
+public struct FilesCard: Codable, Sendable, Equatable {
+  public var findId: FindId
+  public var request: String
+  public var `for`: For
+  public var candidates: [FileCandidate]
+  public var more: Int
+  public var looked: [LookedPlace]
+  public var waits: Bool?
+  public var chosen: String?
+  public var problem: String?
+
+  public init(findId: FindId, request: String, `for`: For, candidates: [FileCandidate], more: Int, looked: [LookedPlace], waits: Bool? = nil, chosen: String? = nil, problem: String? = nil) {
+    self.findId = findId
+    self.request = request
+    self.`for` = `for`
+    self.candidates = candidates
+    self.more = more
+    self.looked = looked
+    self.waits = waits
+    self.chosen = chosen
+    self.problem = problem
+  }
+
+  public enum For: OpenEnum {
+    case chat
+    case work
+    case draft
+    case unknown(String)
+
+    public static let known: [Self] = [.chat, .work, .draft]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "chat": self = .chat
+      case "work": self = .work
+      case "draft": self = .draft
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .chat: "chat"
+      case .work: "work"
+      case .draft: "draft"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -858,6 +2067,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
   public var createdBy: CardFields.CreatedBy
   public var resolvedBy: DeviceId?
   public var resolvedAt: Millis?
+  public var fallback: String?
   public var body: Body
 
   /// What `kind` says on the wire.
@@ -878,6 +2088,12 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case proposal(ProposalCard)
     case grantRenewal(GrantRenewalCard)
     case notice(NoticeCard)
+    case modelPicker(ModelPickerCard)
+    case mandate(MandateCard)
+    case house(HouseCard)
+    case view(ViewCard)
+    case reminder(ReminderCard)
+    case files(FilesCard)
     case unknown(String, JSONValue)
 
     public var tag: String {
@@ -896,12 +2112,18 @@ public struct CardRecord: Codable, Sendable, Equatable {
       case .proposal: "proposal"
       case .grantRenewal: "grant_renewal"
       case .notice: "notice"
+      case .modelPicker: "model_picker"
+      case .mandate: "mandate"
+      case .house: "house"
+      case .view: "view"
+      case .reminder: "reminder"
+      case .files: "files"
       case .unknown(let tag, _): tag
       }
     }
   }
 
-  public init(id: CardId, threadId: ThreadId, runId: RunId? = nil, state: CardState, createdBy: CardFields.CreatedBy, resolvedBy: DeviceId? = nil, resolvedAt: Millis? = nil, body: Body) {
+  public init(id: CardId, threadId: ThreadId, runId: RunId? = nil, state: CardState, createdBy: CardFields.CreatedBy, resolvedBy: DeviceId? = nil, resolvedAt: Millis? = nil, fallback: String? = nil, body: Body) {
     self.id = id
     self.threadId = threadId
     self.runId = runId
@@ -909,11 +2131,12 @@ public struct CardRecord: Codable, Sendable, Equatable {
     self.createdBy = createdBy
     self.resolvedBy = resolvedBy
     self.resolvedAt = resolvedAt
+    self.fallback = fallback
     self.body = body
   }
 
   private enum CodingKeys: String, CodingKey {
-    case id, threadId, runId, state, createdBy, resolvedBy, resolvedAt, kind, body
+    case id, threadId, runId, state, createdBy, resolvedBy, resolvedAt, fallback, kind, body
   }
 
   public init(from decoder: any Decoder) throws {
@@ -925,6 +2148,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     self.createdBy = try values.decode(CardFields.CreatedBy.self, forKey: .createdBy)
     self.resolvedBy = try values.decodeIfPresent(DeviceId.self, forKey: .resolvedBy)
     self.resolvedAt = try values.decodeIfPresent(Millis.self, forKey: .resolvedAt)
+    self.fallback = try values.decodeIfPresent(String.self, forKey: .fallback)
     let tag = try values.decode(String.self, forKey: .kind)
     switch tag {
     case "text": self.body = .text(try values.decode(TextCard.self, forKey: .body))
@@ -941,6 +2165,12 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case "proposal": self.body = .proposal(try values.decode(ProposalCard.self, forKey: .body))
     case "grant_renewal": self.body = .grantRenewal(try values.decode(GrantRenewalCard.self, forKey: .body))
     case "notice": self.body = .notice(try values.decode(NoticeCard.self, forKey: .body))
+    case "model_picker": self.body = .modelPicker(try values.decode(ModelPickerCard.self, forKey: .body))
+    case "mandate": self.body = .mandate(try values.decode(MandateCard.self, forKey: .body))
+    case "house": self.body = .house(try values.decode(HouseCard.self, forKey: .body))
+    case "view": self.body = .view(try values.decode(ViewCard.self, forKey: .body))
+    case "reminder": self.body = .reminder(try values.decode(ReminderCard.self, forKey: .body))
+    case "files": self.body = .files(try values.decode(FilesCard.self, forKey: .body))
     default: self.body = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .body) ?? .null)
     }
   }
@@ -954,6 +2184,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     try values.encode(createdBy, forKey: .createdBy)
     try values.encodeIfPresent(resolvedBy, forKey: .resolvedBy)
     try values.encodeIfPresent(resolvedAt, forKey: .resolvedAt)
+    try values.encodeIfPresent(fallback, forKey: .fallback)
     try values.encode(kind, forKey: .kind)
     switch body {
     case .text(let value): try values.encode(value, forKey: .body)
@@ -970,6 +2201,12 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case .proposal(let value): try values.encode(value, forKey: .body)
     case .grantRenewal(let value): try values.encode(value, forKey: .body)
     case .notice(let value): try values.encode(value, forKey: .body)
+    case .modelPicker(let value): try values.encode(value, forKey: .body)
+    case .mandate(let value): try values.encode(value, forKey: .body)
+    case .house(let value): try values.encode(value, forKey: .body)
+    case .view(let value): try values.encode(value, forKey: .body)
+    case .reminder(let value): try values.encode(value, forKey: .body)
+    case .files(let value): try values.encode(value, forKey: .body)
     case .unknown(_, let value): try values.encode(value, forKey: .body)
     }
   }

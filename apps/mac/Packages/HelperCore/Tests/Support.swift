@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import HelperTestSupport
 import Synchronization
+import Testing
 import XinuProtocol
 import XinuSigning
 
@@ -16,6 +17,8 @@ func repoFile(_ path: String) throws -> Data {
 final class MemoryVault: SecretVault {
   let items = Mutex<[String: Data]>([:])
   let isLocked = Mutex(false)
+  /// The name that it does not write.
+  let refuses = Mutex<String?>(nil)
   private func open() throws {
     if isLocked.withLock({ $0 }) { throw HelperFailure(.hostLocked, "not unlocked yet") }
   }
@@ -25,6 +28,10 @@ final class MemoryVault: SecretVault {
   }
   func write(_ name: String, _ value: Data) throws {
     try open()
+    if refuses.withLock({ $0 }) == name { throw HelperFailure(.toolFailed, "not written") }
+    if !name.hasPrefix(Secrets.aside), AtRestore(name) == nil {
+      Issue.record("say in AtRestore what a restore does with \(name)")
+    }
     items.withLock { $0[name] = value }
   }
   func delete(_ name: String) throws {
@@ -39,11 +46,13 @@ final class MemoryVault: SecretVault {
 
 final class MemoryStorage: StateStorage {
   let data = Mutex<Data?>(nil)
+  let writes = Mutex(0)
   let fails = Mutex(false)
   func load() throws -> Data? { data.withLock { $0 } }
   func save(_ new: Data) throws {
     if fails.withLock({ $0 }) { throw HelperFailure(.toolFailed, "the Keychain said no") }
     data.withLock { $0 = new }
+    writes.withLock { $0 += 1 }
   }
 }
 
@@ -57,6 +66,12 @@ final class FakeMac: MacFacts {
   func macosBuild() -> String { "test" }
   func loadPerCore() -> Double { 0.25 }
   func freeDiskBytes() -> Int { 100_000_000_000 }
+  func freeOutsideBytes() -> Int? { nil }
+  let dataVolume = Mutex<DataVolume.State?>(nil)
+  func volume() -> DataVolume.State? { dataVolume.withLock { $0 } }
+  let free = Mutex<HostMemory?>(
+    HostMemory(freeBytes: 20_000_000_000, pressure: 1, swappedOutBytes: 0))
+  func memory() -> HostMemory? { free.withLock { $0 } }
 }
 
 final class FakeSleepBlock: SleepBlocking {
@@ -160,14 +175,21 @@ struct TestHost {
 
   init(
     wantsEnclave: Bool = true, posture: [PostureCheck] = [],
-    handlers: [String: any NamespaceHandling] = [:]
+    handlers: [String: any NamespaceHandling] = [:],
+    admit: @escaping @Sendable (LinkAdmitParams) async -> Void = { _ in },
+    place: @escaping @Sendable () throws -> LinkPlace? = { nil },
+    dial: @escaping @Sendable (OfferedLink) async throws -> LinkPlace? = { _ in nil },
+    signer: (any HostSigning)? = nil,
+    search: FileSearch = FileSearch(ask: { _, _, _, _ in .init(rows: []) })
   ) throws {
     state = try StateBox(storage: storage)
     service = HelperService(
       .init(
         state: state, secrets: Secrets(vault: vault), mac: mac, sleep: sleep, notices: notices,
         prompts: prompts, permissions: permissions, clock: clock, appVersion: "1.0",
-        posture: { posture }, dates: { [] }, wantsEnclave: wantsEnclave, handlers: handlers))
+        posture: { posture }, dates: { [] }, wantsEnclave: wantsEnclave, handlers: handlers,
+        files: OwnerFiles(accounts: { [] }), search: search, admit: admit, place: place,
+        dial: dial, signer: signer))
   }
 
   var secrets: Secrets { service.parts.secrets }

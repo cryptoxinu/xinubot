@@ -1,11 +1,13 @@
 import { Agent, type IncomingHttpHeaders, request } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { TestContext } from 'node:test';
 import type {
   DeviceKind,
   EventFrame,
   Json,
   JsonObject,
+  LinkPlace,
+  OfferedLink,
   OwnerBody,
   OwnerSigned,
   OwnerStateEntry,
@@ -65,7 +67,8 @@ export class Refused extends Error {
 }
 
 export interface World {
-  daemon: () => { port: number; host?: string };
+  /** `named`: the name in `Host`, where the port is not that of the daemon itself. */
+  daemon: () => { port: number; named?: string };
   clock: Clock;
   random: (below: number) => number;
 }
@@ -81,6 +84,8 @@ export class ScriptedDevice {
   epoch = 0;
   daemonPub = '';
   hostTag: string | undefined;
+  /** Where the host is, for one that was dialled. */
+  link: LinkPlace | undefined;
   cursor = 0;
   stateSeq = 0;
   /** Every event that was applied, in the order it came. */
@@ -88,6 +93,7 @@ export class ScriptedDevice {
   readonly #frames: { at: number; frame: JsonObject }[] = [];
   readonly #states = new Map<string, OwnerStateEntry>();
   readonly #outbox = new Map<string, { path: string; body: JsonObject; epoch: number }>();
+  readonly #own = randomUUID();
   readonly faults: string[] = [];
   snapshots: Snapshot[] = [];
   ws: WebSocket | null = null;
@@ -105,9 +111,20 @@ export class ScriptedDevice {
     return this.#w.daemon().port;
   }
 
+  #named(): Record<string, string> {
+    const { named } = this.#w.daemon();
+    return named === undefined ? {} : { host: named };
+  }
+
   nonce(): string {
     const bytes = Buffer.from(Array.from({ length: 16 }, () => this.#w.random(256)));
-    return bytes.toString('base64url');
+    // A phone that goes on beside a second daemon has the seed of the first, and must not say a number twice.
+    return createHash('sha256')
+      .update(this.#own)
+      .update(bytes)
+      .digest()
+      .subarray(0, 16)
+      .toString('base64url');
   }
 
   headers(method: string, path: string, body: string | Uint8Array, f: Forged = {}): Record<string, string> {
@@ -139,7 +156,7 @@ export class ScriptedDevice {
       const req = request(
         {
           ...{ host: '127.0.0.1', port: this.port, method, path: full, agent: this.#agent, timeout: 20_000 },
-          headers: { ...(f.endless === true ? {} : length), ...headers },
+          headers: { ...(f.endless === true ? {} : length), ...this.#named(), ...headers },
         },
         (res) => {
           const parts: Buffer[] = [];
@@ -161,7 +178,11 @@ export class ScriptedDevice {
           });
         },
       );
-      req.on('error', reject);
+      req.on('error', (e) => {
+        // Alone it says neither what was asked nor whether the connection had carried a request before.
+        e.message += ` (${method} ${path}${req.reusedSocket ? ', on a connection that was open' : ''})`;
+        reject(e);
+      });
       req.on('timeout', () => req.destroy(new Error('no answer')));
       if (f.endless === true) {
         req.write('{"');
@@ -240,6 +261,7 @@ export class ScriptedDevice {
         this.id = s.body['deviceId'] as string;
         this.epoch = Number(s.body['epoch']);
         this.hostTag = s.body['hostTag'] as string | undefined;
+        this.link = s.body['link'] as unknown as LinkPlace | undefined;
         return;
       }
       if (s.body['code'] !== 'pairing_pending') throw new Refused(s);
@@ -252,9 +274,11 @@ export class ScriptedDevice {
     o: {
       approve?: boolean;
       hostInstalled?: boolean;
+      link?: OfferedLink;
       issuedAt?: number;
       life?: number;
       offerId?: string;
+      name?: string;
     } = {},
   ): PairingOffer {
     if (o.approve === true) this.approve = newKey();
@@ -263,11 +287,12 @@ export class ScriptedDevice {
       ...{
         v: 1,
         offerId: o.offerId ?? this.nonce(),
-        name: this.kind === 'phone' ? 'A phone' : 'A Mac',
+        name: o.name ?? (this.kind === 'phone' ? 'A phone' : 'A Mac'),
         kind: this.kind === 'phone' ? 'phone' : 'mac',
         signPub: this.sign.publicKey,
       },
       ...(o.approve === true && this.approve !== null ? { approvePub: this.approve.publicKey } : {}),
+      ...(o.link === undefined ? {} : { link: o.link }),
       ...{
         hostInstalled: o.hostInstalled ?? false,
         issuedAt,
@@ -294,6 +319,7 @@ export class ScriptedDevice {
       ...{ kind: 'device', offerId: o.offerId, offerIssuedAt: o.issuedAt, offerExpiresAt: o.expiresAt },
       ...{ name: o.name, deviceKind: o.kind, signPub: o.signPub, hostInstalled: o.hostInstalled },
       ...(o.approvePub === undefined ? {} : { approvePub: o.approvePub }),
+      ...(o.link === undefined ? {} : { link: o.link as unknown as JsonObject }),
       ...change,
     });
   }
@@ -406,6 +432,7 @@ export class ScriptedDevice {
       s.threads.push(...p.threads);
       s.bots.push(...p.bots);
       s.cards.push(...p.cards);
+      s.runs.push(...p.runs);
       s.state.push(...p.state);
       s.messages.push(...p.messages);
       s.next = p.next;
@@ -439,7 +466,9 @@ export class ScriptedDevice {
   ): Promise<void> {
     const path = `/v1${o.path ?? '/stream'}`;
     const headers = this.headers('GET', path, '', { epoch: null, ...o.forged });
-    const ws = new WebSocket(`ws://127.0.0.1:${this.port}${path}`, { headers, perMessageDeflate: false });
+    const ws = new WebSocket(`ws://127.0.0.1:${this.port}${path}`, {
+      ...{ headers: { ...this.#named(), ...headers }, perMessageDeflate: false },
+    });
     this.ws = ws;
     this.closed = null;
     ws.on('close', (code) => {
@@ -486,8 +515,9 @@ export class ScriptedDevice {
     });
   }
 
-  presence(presence: 'active' | 'idle', timeZone = 'Europe/Lisbon'): void {
-    this.ws?.send(JSON.stringify({ presence, timeZone }));
+  /** `kit`: of an app that says with which kit it draws. */
+  presence(presence: 'active' | 'idle', timeZone = 'Europe/Lisbon', kit?: number): void {
+    this.ws?.send(JSON.stringify({ presence, timeZone, kit }));
   }
 
   /** Ends the connection without a word, as a lost network does. */
@@ -517,7 +547,7 @@ export class ScriptedClients {
   readonly #all: ScriptedDevice[] = [];
   readonly seed: number;
 
-  constructor(t: TestContext, daemon: { port: number; clock: Clock }, seed = 1) {
+  constructor(t: TestContext, daemon: { port: number; clock: Clock; named?: string }, seed = 1) {
     this.seed = seed;
     this.#world = { daemon: () => daemon, clock: daemon.clock, random: randomFrom(seed) };
     t.after(() => {

@@ -12,6 +12,7 @@ import type { LabelStore } from '../tools/types.ts';
 import {
   type Entry,
   type Part,
+  type PartKind,
   bare,
   callsOf,
   fromOwner,
@@ -46,7 +47,7 @@ export interface OpeningParts {
 }
 
 /**
- * The newest runs that the owner has written to, oldest first: what the owner sent, and the whole of the bot's last
+ * The newest runs that the owner has written to or tapped, oldest first: what the owner sent, and the whole of the bot's last
  * answer, however many parts it has. No call, result or thought goes with them.
  */
 export function lastExchanges(entries: readonly Entry[]): Entry[] {
@@ -60,12 +61,10 @@ export function lastExchanges(entries: readonly Entry[]): Entry[] {
   const texts = (e: Entry): Part[] =>
     e.parts.filter((p) => p.kind === 'bot' && p.block.type === 'text' && p.block.text.trim() !== '');
   return [...runs.values()]
-    .filter((of) => of.some(fromOwner))
+    .filter((of) => of.some((e) => fromOwner(e) || has(e, 'tapped')))
     .slice(-EXCHANGES)
     .flatMap((of): Entry[] => {
-      const asked = of.flatMap((e) =>
-        e.parts.filter((p) => isOwners(p) || p.kind === 'stopped' || p.kind === 'answered'),
-      );
+      const asked = of.flatMap((e) => e.parts.filter((p) => isOwners(p) || BESIDE.has(p.kind)));
       const said = of.filter((e) => e.role === 'assistant');
       const last = said.slice(said.findLastIndex((e) => callsOf(e).length > 0) + 1).flatMap(texts);
       const answer = last.length > 0 ? last : said.map(texts).findLast((t) => t.length > 0);
@@ -91,6 +90,9 @@ const lastEnd = (r: Reader, threadId: string, but: string): number =>
       .get([threadId, but])?.['tseq'] ?? -1,
   );
 
+/** What code told in the place of the owner's words, or about them. */
+const BESIDE: ReadonlySet<PartKind> = new Set(['tapped', 'stopped', 'answered']);
+
 /**
  * What a session starts with after a quiet time or a purge (rule 35): a digest, and the last two exchanges word for
  * word. `entries`: the conversation before it. `earlier`: with what that one had begun; null when a purge has taken a
@@ -108,7 +110,9 @@ export async function openingAfter(
 ): Promise<Opening> {
   const { clock, store } = p;
   const { threadId } = o;
-  const entries = o.entries.filter((e) => !has(e, 'notes')).map((e) => asText(e, p.noteOf));
+  const entries = o.entries
+    .filter((e) => !has(e, 'notes'))
+    .map((e) => asText(e, (blob) => p.noteOf(blob, threadId)));
   const { end, zone } = store().readTx((r) => ({ end: lastEnd(r, threadId, o.runId), zone: ownerZone(r) }));
   const kept = await keptRows(p, threadId, DIGEST_TOKENS);
   const room = DIGEST_TOKENS - textTokens(kept.text);
@@ -144,7 +148,7 @@ async function digestOf(
   try {
     const late = (): Error => new XinuError('timeout', 'the digest took too long');
     const got = await withDeadline(p.clock, DIGEST_MS, p.sources().opening(threadId), late);
-    return { ...got, text: p.redactor().redact(got.text, 'store').text };
+    return { ...got, text: p.redactor().redact(got.text, 'store', { thread: threadId }).text };
   } catch (e) {
     p.log().error('runtime.opening', e, { thread: threadId });
     return null;

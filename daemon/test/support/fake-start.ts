@@ -17,7 +17,9 @@ import { type OpenedStore, openStore } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
 import { storeModule } from '../../src/store/module.ts';
 import { FakeClock } from './fake-clock.ts';
+import { onEnd } from './on-end.ts';
 import { tempRoot } from './temp-store.ts';
+import { withoutHost } from './without-host.ts';
 
 /** A module that does nothing but what a test gives it. */
 export const fakeModule = (name: string, o: Partial<DaemonModule> = {}): DaemonModule => ({
@@ -40,6 +42,8 @@ export interface FakeStart {
   store: OpenedStore | null;
   /** The last daemon is gone as after a kill: its database is closed, its lock is free and nobody stops it. */
   abandon(): void;
+  /** Stops it as the system does. The end of a test does it too. */
+  stop(): Promise<void>;
   start(
     modules: readonly (DaemonModule | ModuleEntry)[],
     o?: { steps?: Partial<Steps>; buildKind?: StartOptions['buildKind']; clock?: Clock },
@@ -61,6 +65,13 @@ export function fakeStart(t: TestContext, dir = dataDir(tempRoot(t))): FakeStart
       unlock();
       running.pop();
     },
+    async stop() {
+      for (const daemon of running.splice(0)) {
+        const stopped = daemon.stop();
+        await clock.advance(10_000);
+        await stopped;
+      }
+    },
     async start(modules, o = {}) {
       const steps: Steps = {
         guard: () => {
@@ -80,7 +91,7 @@ export function fakeStart(t: TestContext, dir = dataDir(tempRoot(t))): FakeStart
             f.told.push('open');
             return openDatabase(...a);
           };
-          f.store = openStore({ dir, clock, redactor, log, openDriver });
+          f.store = withoutHost(openStore({ dir, clock, redactor, log, openDriver }));
           return f.store;
         },
         serve: (host) => {
@@ -105,12 +116,6 @@ export function fakeStart(t: TestContext, dir = dataDir(tempRoot(t))): FakeStart
       return daemon;
     },
   };
-  t.after(async () => {
-    for (const daemon of running) {
-      const stopped = daemon.stop();
-      await clock.advance(10_000);
-      await stopped;
-    }
-  });
+  onEnd(t, () => f.stop());
   return f;
 }

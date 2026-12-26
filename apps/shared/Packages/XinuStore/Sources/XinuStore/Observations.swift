@@ -1,0 +1,568 @@
+import Foundation
+import GRDB
+import SQLite3
+import Synchronization
+import XinuProtocol
+
+/// The work a bot is doing in a thread, or did last.
+public struct RunStatus: Sendable, Equatable {
+  public let id: RunId
+  public let state: RunState
+  public let needs: Needs?
+  public let reason: String?
+  public let progress: String?
+  /// When it goes on by itself, of a wait that ends so.
+  public let until: Millis?
+  public let startedAt: Millis
+
+  init(_ row: Row) {
+    id = row["id"]
+    state = RunState(rawValue: row["state"])
+    needs = (row["needs"] as String?).map(Needs.init(rawValue:))
+    reason = row["reason"]
+    progress = row["progress"]
+    until = row["until_at"]
+    startedAt = row["started_at"]
+  }
+
+  public var isActive: Bool { state == .queued || state == .running || state == .needsOwner }
+}
+
+/// One thread as the roster shows it.
+public struct ThreadSummary: Sendable, Equatable, Identifiable {
+  public let thread: ThreadRecord
+  public let last: MessageRecord?
+  public let run: RunStatus?
+  public let unread: Bool
+  /// Open cards that need an answer.
+  public let waiting: Int
+  public var id: ThreadId { thread.id }
+}
+
+public struct RosterContent: Sendable, Equatable {
+  public var bots: [BotRecord] = []
+  public var threads: [ThreadSummary] = []
+  public var roster = Roster(sections: [], pinned: [], hidden: [])
+  public var rosterRev = 0
+  /// Open cards that need an answer, the oldest first.
+  public var waiting: [CardRecord] = []
+  /// Cards of the same kinds that were answered or ran out, the newest first.
+  public var earlier: [CardRecord] = []
+  /// The mirror was read from the daemon. Before that an empty list says nothing.
+  public var isRead = false
+
+  public init() {}
+}
+
+public struct ThreadContent: Sendable, Equatable {
+  public var thread: ThreadRecord?
+  public var messages: [MessageRecord] = []
+  /// Of a thread that goes on from another one: what was said there up to that point, oldest first. It is there when
+  /// all of the thread's own messages are, and it holds what was said in the threads before that one too.
+  public var earlier: [MessageRecord] = []
+  public var cards: [CardRecord] = []
+  public var drafts: [DraftChanged] = []
+  public var actions: [ActionId: ActionState] = [:]
+  public var outbox: [OutboxItem] = []
+  public var run: RunStatus?
+  /// The events of the types that were asked for, oldest first. Each says something about one message.
+  public var notes: [EventFrame] = []
+  /// A `run.leg` for each part of long work that is over, oldest first.
+  public var legs: [EventFrame] = []
+  /// The last event of this thread, which a read mark names.
+  public var lastSeq: Int?
+  /// There is more in the mirror than was asked for.
+  public var more = false
+  /// The thread whose older events only the daemon has: this one, or one that it goes on from. Nil when all is here.
+  public var older: ThreadId?
+
+  public init() {}
+
+  /// All that is shown, oldest first.
+  public var all: [MessageRecord] { earlier + messages }
+}
+
+extension Store {
+  public func observeLink() -> AsyncStream<Link> { stream { try XinuStore.link($0) } }
+
+  public func observeOutbox() -> AsyncStream<[OutboxItem]> { stream { try XinuStore.outbox($0) } }
+
+  /// The newest of these in the outbox, and nil when there is none, for then it has been taken.
+  public func observeWaiting(_ mutation: Mutation) -> AsyncStream<OutboxItem?> {
+    stream {
+      try XinuStore.outbox($0, where: "opened(route) = ?", [mutation.route]).last {
+        $0.isOne(of: mutation)
+      }
+    }
+  }
+
+  /// The devices that a card asks about, with what became of that card.
+  public func observeAskedDevices() -> AsyncStream<[DeviceId: CardState]> {
+    stream { db in
+      let rows: [CardRecord] = try rows(
+        db,
+        """
+        SELECT opened(json) FROM cards WHERE kind = 'notice' AND instr(opened(json), 'shownTo')
+        ORDER BY id
+        """)
+      return rows.reduce(into: [:]) { all, card in
+        if case .notice(let notice) = card.body, let device = notice.device {
+          all[device.id] = card.state
+        }
+      }
+    }
+  }
+
+  public func observeInbox() -> AsyncStream<InboxChanged?> {
+    stream { db in
+      try String.fetchOne(db, sql: "SELECT opened(inbox) FROM link").map {
+        try decoded(InboxChanged.self, $0)
+      }
+    }
+  }
+
+  public func observeComposer(_ thread: ThreadId) -> AsyncStream<ComposerText> {
+    stream { db in
+      try XinuStore.composer(thread, db)
+    }
+  }
+
+  public func observeRoster() -> AsyncStream<RosterContent> {
+    stream { db in
+      var content = RosterContent()
+      // Only this column: the row also has the time of the last ping, and the list would be made anew with each.
+      content.isRead = try Bool.fetchOne(db, sql: "SELECT needs_snapshot FROM link") == false
+      content.bots = try rows(db, "SELECT opened(json) FROM bots ORDER BY position")
+      if let entry = try XinuStore.state(db, "roster") {
+        content.rosterRev = entry.rev
+        content.roster =
+          (try? decoded(Roster.self, encoded(entry.value))) ?? content.roster
+      }
+      let threads: [ThreadRecord] = try rows(db, "SELECT opened(json) FROM threads")
+      content.threads = try threads.filter { $0.archivedAt == nil }
+        .map { try summary($0, db) }
+        .sorted { order($0) > order($1) }
+      // An archived thread asks for nothing.
+      let shown = Set(content.threads.map(\.id))
+      content.waiting = try rows(
+        db, "SELECT opened(json) FROM cards WHERE state = 'open' AND \(waits) ORDER BY id"
+      )
+      .filter { (card: CardRecord) in shown.contains(card.threadId) }
+      content.earlier = try rows(
+        db,
+        """
+        SELECT opened(json) FROM cards WHERE state IN ('resolved', 'expired', 'dismissed')
+        AND \(asked) ORDER BY id DESC LIMIT 20
+        """
+      ).filter { (card: CardRecord) in shown.contains(card.threadId) }
+      return content
+    }
+  }
+
+  /// The newest messages of a thread. A cache that goes from one page to the next keeps a long thread from being
+  /// decoded again with every change.
+  public func observeThread(
+    _ id: ThreadId, limit: Int, card: CardId? = nil, notes: Set<String> = [],
+    cache: ThreadCache = ThreadCache()
+  ) -> AsyncStream<ThreadContent> {
+    stream { try content(id, limit: limit, card: card, notes: notes, $0, cache) }
+  }
+
+  /// Nil when the card is gone.
+  public func observeCard(_ id: CardId) -> AsyncStream<CardRecord?> {
+    stream { db in try rows(db, "SELECT opened(json) FROM cards WHERE id = ?", [id]).first }
+  }
+
+  /// Whether a run is still at work and this action of it has not left for the world.
+  public func observeStop(of action: ActionId, run: RunId) -> AsyncStream<Bool> {
+    stream { db in
+      try Bool.fetchOne(
+        db,
+        sql: """
+          SELECT EXISTS (SELECT 1 FROM runs WHERE id = ? AND state IN ('queued', 'running', 'needs_owner'))
+            AND NOT EXISTS (SELECT 1 FROM actions WHERE id = ? AND state NOT IN ('proposed', 'approved'))
+          """, arguments: [run, action]) ?? false
+    }
+  }
+
+  public func thread(_ id: ThreadId, limit: Int = 200) async throws -> ThreadContent {
+    try await db.read { try content(id, limit: limit, $0) }
+  }
+
+  public func card(_ id: CardId) async throws -> CardRecord? {
+    try await db.read { db in
+      try rows(db, "SELECT opened(json) FROM cards WHERE id = ?", [id]).first
+    }
+  }
+
+  /// The oldest event of a thread that this device has read. History goes on from there.
+  public func firstSeq(of thread: ThreadId) async throws -> Int? {
+    try await db.read { db in
+      try Int.fetchOne(
+        db,
+        sql: """
+          SELECT min(s) FROM (SELECT min(seq) s FROM events WHERE thread_id = ?1
+            UNION ALL SELECT first_seq FROM history WHERE thread_id = ?1)
+          """, arguments: [thread])
+    }
+  }
+
+  /// Ids whose event number a snapshot did not give.
+  public func threadsWithoutSeq(
+    limit: Int, except known: Set<ThreadId> = []
+  ) async throws -> [ThreadId] {
+    try await db.read { db in
+      try String.fetchAll(
+        db,
+        sql: """
+          SELECT thread_id FROM messages WHERE thread_id NOT IN (SELECT value FROM json_each(?))
+          GROUP BY thread_id HAVING max(seq) IS NULL ORDER BY max(position) DESC LIMIT ?
+          """, arguments: [try encoded(known), limit])
+    }
+  }
+
+  /// The talks that these messages and runs belong to. `isWhole` is false when one of them is not here, so that nobody
+  /// knows which talk it is.
+  public func talks(of refs: [String]) async throws -> (found: [ThreadId], isWhole: Bool) {
+    let ids = refs.filter { $0.hasPrefix("msg_") || $0.hasPrefix("run_") }
+    guard !ids.isEmpty else { return ([], true) }
+    return try await db.read { db in
+      let known = try Row.fetchAll(
+        db,
+        sql: """
+          WITH ids AS (SELECT value FROM json_each(?))
+          SELECT id AS ref, thread_id FROM messages WHERE id IN ids
+          UNION SELECT run_id, thread_id FROM messages WHERE run_id IN ids
+          UNION SELECT id, thread_id FROM runs WHERE id IN ids
+          """, arguments: [try encoded(ids)])
+      let refs = Set(known.map { $0["ref"] as String })
+      return (Set(known.map { $0["thread_id"] as String }).sorted(), refs.isSuperset(of: ids))
+    }
+  }
+
+  /// Of these talks, those in which the owner has read the last answer, or the end of the last run when that said
+  /// nothing. One of which nobody knows that is left out, as when the number of its last message is missing.
+  public func read(among talks: [ThreadId]) async throws -> [ThreadId] {
+    try await db.read { db in
+      try talks.filter { talk in
+        guard let mark = try readUpTo(talk, db) else { return false }
+        let newest = try Row.fetchOne(
+          db,
+          sql: """
+            SELECT seq FROM messages WHERE thread_id = ? AND role != 'owner' AND \(isSaid)
+            ORDER BY position DESC LIMIT 1
+            """, arguments: [talk])
+        if let newest {
+          guard let seq = newest["seq"] as Int?, seq <= mark else { return false }
+        } else if try silentEnd(in: talk, after: 0, db) == nil {
+          return false
+        }
+        return try silentEnd(in: talk, after: mark, db) == nil
+      }
+    }
+  }
+
+  /// Every text cell of every table, for the test that looks for a purged word.
+  func everyText() async throws -> String {
+    try await db.read { db in
+      let tables = try String.fetchAll(
+        db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%'")
+      return try tables.flatMap { try Row.fetchAll(db, sql: "SELECT * FROM \($0)") }
+        .map { "\($0)" }.joined(separator: "\n")
+    }
+  }
+
+  /// Counts from now on what SQLite does, for the test of a long thread.
+  func countSteps() async throws -> StepCount {
+    let count = StepCount()
+    try await db.read { db in
+      sqlite3_progress_handler(
+        db.sqliteConnection, StepCount.each,
+        { count in
+          Unmanaged<StepCount>.fromOpaque(count!).takeUnretainedValue().add()
+          return 0
+        }, Unmanaged.passRetained(count).toOpaque())
+    }
+    return count
+  }
+
+  /// Ends quietly when the store closes, as it does when the phone locks.
+  func stream<T: Sendable & Equatable>(
+    _ fetch: @escaping @Sendable (Database) throws -> T
+  ) -> AsyncStream<T> {
+    let (stream, continuation) = AsyncStream.makeStream(
+      of: T.self, bufferingPolicy: .bufferingNewest(1))
+    let observation = ValueObservation.tracking(fetch).removeDuplicates()
+    let task = Task { [db] in
+      do {
+        for try await value in observation.values(in: db) { continuation.yield(value) }
+      } catch {}
+      continuation.finish()
+    }
+    continuation.onTermination = { _ in task.cancel() }
+    return stream
+  }
+}
+
+/// The steps of SQLite's machine. They are the same on every computer, however busy it is. Each statement counts by whole
+/// hundreds.
+final class StepCount: Sendable {
+  static let each: Int32 = 100
+  private let steps = Mutex(0)
+
+  fileprivate func add() { steps.withLock { $0 += Int(Self.each) } }
+
+  /// Those since the last look.
+  func take() -> Int {
+    steps.withLock {
+      defer { $0 = 0 }
+      return $0
+    }
+  }
+}
+
+/// What an open thread has decoded already. A row is decoded again only when its text changed.
+public final class ThreadCache: Sendable {
+  private struct Kept: Sendable {
+    let json: String
+    let record: any Sendable
+  }
+  private let kept = Mutex<[String: Kept]>([:])
+  /// How many rows were decoded, for the test that counts them.
+  let decodes = Mutex(0)
+
+  public init() {}
+
+  func record<T: Decodable & Sendable>(_ id: String, _ json: String) throws -> T {
+    if let kept = kept.withLock({ $0[id] }), kept.json == json, let record = kept.record as? T {
+      return record
+    }
+    let record = try decoded(T.self, json)
+    decodes.withLock { $0 += 1 }
+    kept.withLock { $0[id] = Kept(json: json, record: record) }
+    return record
+  }
+}
+
+private func content(
+  _ id: ThreadId, limit: Int, card: CardId? = nil, notes: Set<String> = [], _ db: Database,
+  _ cache: ThreadCache = ThreadCache()
+) throws -> ThreadContent {
+  func rows<T: Decodable & Sendable>(_ sql: String, _ arguments: StatementArguments) throws -> [T] {
+    try Row.fetchAll(db, sql: sql, arguments: arguments)
+      .map { try cache.record($0["id"], $0["json"]) }
+  }
+  var content = ThreadContent()
+  content.thread = try rows("SELECT id, opened(json) AS json FROM threads WHERE id = ?", [id]).first
+  let messages: [MessageRecord] = try rows(
+    """
+    SELECT id, opened(json) AS json FROM messages WHERE thread_id = ? ORDER BY position DESC LIMIT ?
+    """,
+    [id, limit + 1])
+  content.more = messages.count > limit
+  content.messages = messages.prefix(limit).reversed()
+  let from = content.more ? content.messages.first.map { position($0.id) } ?? "" : ""
+  let onPage = "thread_id = ? AND position >= ?" + (card == nil ? "" : " OR id = ?")
+  var page: StatementArguments = [id, from]
+  if let card { page += [card] }
+  content.cards = try rows(
+    "SELECT id, opened(json) AS json FROM cards WHERE \(onPage) ORDER BY position", page)
+  content.drafts = try rows(
+    """
+    SELECT id, opened(json) AS json FROM drafts
+    WHERE card_id IN (SELECT id FROM cards WHERE \(onPage))
+    """, page)
+  let named = content.cards.compactMap(actionId) + content.drafts.compactMap(\.actionId)
+  for row in try Row.fetchAll(
+    db, sql: "SELECT id, state FROM actions WHERE id IN (SELECT value FROM json_each(?))",
+    arguments: [encoded(named)])
+  {
+    content.actions[row["id"]] = ActionState(rawValue: row["state"])
+  }
+  content.outbox = try XinuStore.outbox(db, where: "thread_id = ?", [id])
+  content.run = try run(id, db)
+  let legs: [EventFrame] = try rows(
+    """
+    SELECT 'event ' || seq AS id, opened(json) AS json FROM events
+    WHERE thread_id = ? AND type = 'run.leg' AND json IS NOT NULL ORDER BY seq DESC LIMIT \(mostLegs)
+    """, [id])
+  content.legs = legs.reversed()
+  if !notes.isEmpty {
+    content.notes = try rows(
+      """
+      SELECT 'event ' || seq AS id, opened(json) AS json FROM events
+      WHERE thread_id = ? AND json IS NOT NULL AND type IN (SELECT value FROM json_each(?))
+        AND opened(json) ->> '$.payload.messageId' IN (SELECT value FROM json_each(?)) ORDER BY seq
+      """, [id, encoded(notes.sorted()), encoded(content.messages.map(\.id))])
+  }
+  content.lastSeq = try lastSeq(id, db)
+  try goOn(&content, id, room: limit - content.messages.count, db, cache)
+  return content
+}
+
+/// Work of a day has a few dozen parts.
+private let mostLegs = 200
+
+/// Puts before a thread what was said in those that it goes on from, as far as there is room and as this device has it.
+/// One before another is looked at only when nothing between the two is missing.
+private func goOn(
+  _ content: inout ThreadContent, _ id: ThreadId, room: Int, _ db: Database, _ cache: ThreadCache
+) throws {
+  var room = room
+  var seen: Set<ThreadId> = [id]
+  var (last, fork) = (id, content.thread?.forkedFrom)
+  while !content.more {
+    guard try isWhole(last, db) else {
+      content.older = last
+      return
+    }
+    guard let from = fork, seen.insert(from.threadId).inserted else { return }
+    let page: [MessageRecord] = try Row.fetchAll(
+      db,
+      sql: """
+        SELECT id, opened(json) AS json FROM messages WHERE thread_id = ? AND position <= ?
+        ORDER BY position DESC LIMIT ?
+        """, arguments: [from.threadId, position(from.messageId), room + 1]
+    ).map { try cache.record($0["id"], $0["json"]) }
+    content.more = page.count > room
+    content.earlier = Array(page.prefix(room).reversed()) + content.earlier
+    room -= min(room, page.count)
+    last = from.threadId
+    let before: [ThreadRecord] = try rows(
+      db, "SELECT opened(json) FROM threads WHERE id = ?", [last])
+    fork = before.first?.forkedFrom
+  }
+}
+
+/// Whether this device has a thread from its first event on: it saw it begin, or it has read back to the start.
+private func isWhole(_ thread: ThreadId, _ db: Database) throws -> Bool {
+  try Bool.fetchOne(
+    db,
+    sql: "SELECT EXISTS (SELECT 1 FROM history WHERE thread_id = ? AND is_whole)",
+    arguments: [thread]) ?? false
+}
+
+/// What the owner is asked. A list of what was asked before has these.
+private let asked =
+  """
+  kind IN ('approval', 'question', 'draft', 'challenge', 'sign_in', 'proposal', 'grant_renewal', 'mandate',
+    'reminder')
+  """
+/// Open cards of these wait for the owner. The daemon counts the same ones (`daemon/src/store/inbox.ts`): no notice of
+/// what was done and can be taken back, a digest only while something in it asks, and found files only when a run
+/// waits for the choice.
+private let waits = """
+  (\(asked) OR (kind = 'notice' AND opened(json) ->> '$.body.code' NOT IN ('files_changed', 'reminder_made',
+      'reminder_changed', 'daypart_changed', 'attention_less', 'attention_held'))
+    OR (kind = 'files' AND opened(json) ->> '$.body.waits' = 1)
+    OR (kind = 'digest' AND EXISTS (
+      SELECT 1 FROM json_each(opened(cards.json), '$.body.items')
+      WHERE value ->> '$.asksOwner' AND value ->> '$.done' IS NOT 1)))
+  """
+
+private func actionId(_ card: CardRecord) -> ActionId? {
+  switch card.body {
+  case .approval(let body): body.actionId
+  case .draft(let body): body.actionId
+  default: nil
+  }
+}
+
+/// Not what long work wrote down for itself between two parts.
+private let isSaid = "opened(json) ->> '$.blocks[#-1].checkpoint' IS NOT 1"
+
+/// How far the owner has read, on any device.
+private func readUpTo(_ thread: ThreadId, _ db: Database) throws -> Int? {
+  try XinuStore.state(db, "read:\(thread)").flatMap {
+    try? decoded(ReadMark.self, encoded($0.value)).seq
+  }
+}
+
+private func summary(_ thread: ThreadRecord, _ db: Database) throws -> ThreadSummary {
+  let last: MessageRecord? = try rows(
+    db,
+    """
+    SELECT opened(json) FROM messages WHERE thread_id = ? AND \(isSaid)
+      ORDER BY position DESC LIMIT 1
+    """, [thread.id]
+  ).first
+  let mark = try readUpTo(thread.id, db)
+  let isUnread = try Bool.fetchOne(
+    db,
+    sql: """
+      SELECT EXISTS (SELECT 1 FROM messages WHERE thread_id = ? AND role != 'owner' AND seq > ?
+        AND \(isSaid))
+      """, arguments: [thread.id, mark ?? 0])
+  let waiting = try Int.fetchOne(
+    db,
+    sql: """
+      SELECT count(*) FROM cards WHERE thread_id = ? AND state = 'open'
+        AND \(waits)
+      """, arguments: [thread.id])
+  return ThreadSummary(
+    thread: thread, last: last, run: try run(thread.id, db),
+    unread: isUnread ?? false, waiting: waiting ?? 0)
+}
+
+/// The run at work, else the one that waits, else the last one. Stop means this one.
+private func run(_ thread: ThreadId, _ db: Database) throws -> RunStatus? {
+  try Row.fetchOne(
+    db,
+    sql: """
+      SELECT id, state, needs, opened(reason) AS reason, opened(progress) AS progress, until_at,
+        started_at
+      FROM runs
+      WHERE thread_id = ?
+      ORDER BY state IN ('running', 'needs_owner') DESC, state = 'queued' DESC, seq DESC LIMIT 1
+      """, arguments: [thread]
+  ).map(RunStatus.init)
+}
+
+private func lastSeq(_ thread: ThreadId, _ db: Database) throws -> Int? {
+  let shown = try Int.fetchOne(
+    db,
+    sql: """
+      SELECT max(s) FROM (SELECT max(seq) s FROM messages WHERE thread_id = ?1
+        UNION ALL SELECT max(seq) FROM cards WHERE thread_id = ?1)
+      """, arguments: [thread])
+  if shown == nil {
+    // The numbers of these are asked for, and one of them can be higher.
+    let hasMessages = try Bool.fetchOne(
+      db, sql: "SELECT EXISTS (SELECT 1 FROM messages WHERE thread_id = ?)", arguments: [thread])
+    if hasMessages == true { return nil }
+  }
+  return try silentEnd(in: thread, after: shown ?? 0, db) ?? shown
+}
+
+/// The number of the last run after this one that ended without a word of the bot. Its end is what the owner is told, and
+/// so it is read with the talk. The daemon goes by the same number (`isAfter` in `daemon/src/gateway/push/sender.ts`).
+private func silentEnd(in thread: ThreadId, after seq: Int, _ db: Database) throws -> Int? {
+  let ended = try Row.fetchAll(
+    db,
+    sql: """
+      SELECT id, seq FROM runs WHERE thread_id = ? AND seq > ?
+        AND state IN ('succeeded', 'failed', 'out_of_budget', 'outcome_unknown') ORDER BY seq DESC
+      """, arguments: [thread, seq])
+  for run in ended {
+    let id: String = run["id"]
+    // The newest first, for there its words stand.
+    let words = try Int.fetchOne(
+      db,
+      sql: """
+        SELECT 1 FROM messages WHERE thread_id = ? AND role = 'bot' AND run_id = ?
+        ORDER BY position DESC LIMIT 1
+        """, arguments: [thread, id])
+    if words == nil { return run["seq"] }
+  }
+  return nil
+}
+
+private func order(_ summary: ThreadSummary) -> String {
+  position(summary.last?.id ?? summary.thread.id)
+}
+
+private func rows<T: Decodable>(
+  _ db: Database, _ sql: String, _ arguments: StatementArguments = []
+) throws -> [T] {
+  try String.fetchAll(db, sql: sql, arguments: arguments).map { try decoded(T.self, $0) }
+}

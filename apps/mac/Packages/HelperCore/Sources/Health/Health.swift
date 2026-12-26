@@ -11,6 +11,8 @@ public struct HealthRow: Sendable, Equatable, Identifiable {
   public let sentence: String
   public let weight: Weight
   public let id: String
+  /// macOS does not give what the owner switched on.
+  public var isPermission: Bool { component.hasPrefix("permission.") }
   /// `key` tells apart rows of one component.
   public init(
     _ component: String, _ state: String, _ sentence: String, _ weight: Weight, key: String = "",
@@ -28,13 +30,15 @@ public struct HealthRow: Sendable, Equatable, Identifiable {
 public enum DaemonCondition: Sendable, Equatable {
   /// It just said that it serves.
   case running
-  case starting, retrying, stopping, stopped
+  case starting, restoring, retrying, stopping, stopped
   /// It runs and does not answer.
   case silent
   /// A Stop was asked for, and something may still run.
   case stopIncomplete
   /// Why, in one sentence.
   case down(String)
+  /// Why a restore stands still. The window "Backup" has what to do.
+  case restoreWaits(String)
 }
 
 /// What texting is on this host. Spike E6 has not measured it, so the careful form is shown.
@@ -70,6 +74,16 @@ public struct HealthInputs: Sendable {
   public var address = HostAddress()
   /// The address the running daemon was told.
   public var startedWith: HostAddress?
+  /// Addresses on which the daemon or the link takes calls from other computers.
+  public var openPorts: [String] = []
+  /// Nil when the data has no volume of its own.
+  public var volume: DataVolume.State?
+  /// Nil when the Mac did not say.
+  public var memory: HostMemory?
+  /// Nil in a build without the link, whose devices come over the private network.
+  public var link: LinkHealth?
+  /// The choice of the relay and how it stands with each, as the daemon said it last.
+  public var relays: LinkView?
   public var now = Date()
   /// The rows the daemon knows: its modules, the disk, the audit chain, jobs, accounts.
   public var reported: [HealthComponent] = []
@@ -77,12 +91,17 @@ public struct HealthInputs: Sendable {
 }
 
 public func healthRows(_ i: HealthInputs) -> [HealthRow] {
-  var rows: [HealthRow] = []
+  // Without room on the disk little else works, so it stands before all the rest.
+  var rows = i.reported.filter { $0.component == diskComponent }.map { reportedRow($0, key: "") }
   if i.signatureFault {
     rows.append(
       .init(
         "helper_signature", "mismatch",
         "A part of Xinu Bot does not match its signature. Actions on your Mac are off.", .critical))
+  }
+  if let volume = i.volume {
+    let weight: HealthRow.Weight = volume == .open ? .fine : .critical
+    rows.append(.init("volume", volume.rawValue, volume.sentence, weight))
   }
   rows.append(daemonRow(i.daemon))
   if let daemon = i.daemonEpoch, let own = i.epoch, daemon != own {
@@ -94,6 +113,20 @@ public func healthRows(_ i: HealthInputs) -> [HealthRow] {
   }
   if i.restarted {
     rows.append(.init("host", "restarted", "This Mac restarted.", .notice))
+  }
+  if let memory = i.memory, memory.isShort {
+    rows.append(
+      .init(
+        "memory", "short",
+        "This Mac is short of memory. Xinu Bot answers; large parts such as the browser wait.",
+        .notice))
+  }
+  if !i.openPorts.isEmpty {
+    rows.append(
+      .init(
+        "ports", "open",
+        "A part of Xinu Bot takes calls from other computers at \(i.openPorts.joined(separator: ", ")). "
+          + "It should not. Stop Xinu Bot and report this.", .critical))
   }
   if i.locked {
     rows.append(
@@ -120,14 +153,40 @@ public func healthRows(_ i: HealthInputs) -> [HealthRow] {
   }
   rows += i.dates.notKnown.map { .init("dates.\($0)", "not_known", "\($0): not known.", .notice) }
   // Several may have one name, or that of a row above.
-  rows += i.reported.enumerated().map { reportedRow($1, key: "reported \($0)") }
+  // Where Xinu Host keeps the link, its own row says it.
+  let reported = i.reported.filter {
+    $0.component != diskComponent && ($0.component != "link" || i.link == nil)
+  }
+  // While a restore is under way both say so, and one sentence is enough.
+  let daemon = daemonRow(i.daemon).sentence
+  rows += reported.enumerated().map { reportedRow($1, key: "reported \($0)") }
+    .filter { $0.component != "restore" || $0.sentence != daemon }
   return rows
+}
+
+private let diskComponent = "disk"
+
+/// The one line of the menu while the disk has no room to spare.
+public func diskLine(_ rows: [HealthRow]) -> String? {
+  guard let row = rows.first(where: { $0.component == diskComponent }), row.weight != .fine else {
+    return nil
+  }
+  return row.weight == .critical
+    ? "The disk of this Mac is full. Health says more."
+    : "The disk of this Mac is nearly full. Health says more."
+}
+
+extension HostMemory {
+  /// The mark at which the daemon begins to give up its large parts (R-560).
+  var isShort: Bool { pressure != 1 || freeBytes < 7 * 1024 * 1024 * 1024 }
 }
 
 func daemonRow(_ daemon: DaemonCondition) -> HealthRow {
   switch daemon {
   case .running: return .init("daemon", "ok", "Xinu Bot is running.", .fine)
   case .starting: return .init("daemon", "starting", "Xinu Bot is starting.", .notice)
+  case .restoring:
+    return .init("daemon", "restoring", "Xinu Bot is being brought back from a backup.", .notice)
   case .retrying:
     return .init("daemon", "retrying", "Xinu Bot ended and starts again soon.", .fault)
   case .silent:
@@ -143,6 +202,8 @@ func daemonRow(_ daemon: DaemonCondition) -> HealthRow {
   case .stopped:
     return .init("daemon", "stopped", "You stopped Xinu Bot. Start it from the menu.", .notice)
   case .down(let why): return .init("daemon", "down", why, .critical)
+  case .restoreWaits(let why):
+    return .init("daemon", "restore_waits", "\(why) Backup says what to do.", .critical)
   }
 }
 
@@ -155,19 +216,34 @@ private func permissionRow(_ row: HelperNamespace, _ i: HealthInputs) -> HealthR
   // Nothing is missing for a feature that the owner has not turned on.
   guard row.switchOn else { return nil }
   if row.permission == .ok || row.permission == .notNeeded {
-    return .init(component, "ok", "\(name) works.", .fine)
+    // Whether there is a folder, and a backup in it, only the daemon knows. It has a row of its own for that.
+    let sentence =
+      row.name == "backup" ? "Xinu Bot may use the backup folder." : "\(name) works."
+    return .init(component, "ok", sentence, .fine)
   }
   if let last = i.lastGood[row.name], last != i.version {
     return .init(
       component, "lost_after_update",
-      "\(name) lost its permission with the update. Needs you at the Mac: click Grant.", .fault)
+      "\(name) lost its permission with the update. Needs you at the Mac: open Permissions in Xinu Host.",
+      .fault)
   }
   return .init(
     component, "missing",
-    "\(name) is off, because macOS does not allow it. Needs you at the Mac: click Grant.", .fault)
+    "\(name) is off, because macOS does not allow it. Needs you at the Mac: open Permissions in Xinu Host.",
+    .fault)
 }
 
 func addressRow(_ i: HealthInputs) -> HealthRow {
+  if let link = i.link { return link.row }
+  if i.address.isPublic {
+    // Without a port in its name it stands at the usual one of the web.
+    let port = i.address.name?.split(separator: ":").dropFirst().first ?? "443"
+    return .init(
+      "address", "public",
+      "Anybody on the internet can reach Xinu Bot's port on this Mac. Your devices need only your private "
+        + "network. Run this in Terminal, in the account that runs it: \(Posture.network) funnel --https=\(port) off",
+      .critical)
+  }
   if let name = i.address.name, let told = i.startedWith, told.name != name {
     return .init(
       "address", "changed",
@@ -182,12 +258,10 @@ func addressRow(_ i: HealthInputs) -> HealthRow {
       .fine)
   case .notPublished:
     guard let command = i.address.command else {
-      let all = HostAddress.webPorts.map(String.init).formatted(
-        .list(type: .and).locale(.init(identifier: "en_GB")))
       return .init(
         "address", "no_port",
-        "Your phone cannot reach this Mac yet. The ports of your private network that could lead here, "
-          + "\(all), are all used by other programs. Free one of them, then check again.", .fault)
+        "Your phone cannot reach this Mac yet. Another program uses the port \(i.address.port) of your "
+          + "private network. Free it, then check again.", .fault)
     }
     return .init(
       "address", "not_published",
@@ -221,24 +295,70 @@ private func reportedRow(_ row: HealthComponent, key: String) -> HealthRow {
   let title = row.title.map { plainText($0).trimmingCharacters(in: .whitespaces) }.flatMap {
     $0.isEmpty ? nil : $0
   }
+  if row.title == nil, row.detail == nil, let known = backupRow(row, key) { return known }
   let state = row.state.replacing("_", with: " ")
   let weight: HealthRow.Weight =
     switch row.state {
     case "ok": .fine
     case "starting", "unknown", "not_known": .notice
-    case "broken": .critical
+    case "broken", "critical": .critical
     default: .fault
     }
   let sentence =
     row.detail
     ?? {
       switch (row.component, row.state) {
-      case ("disk", "low"): "The disk is nearly full. No new work starts."
+      case ("disk", "degraded"): "The disk is nearly full. Xinu Bot answers your questions only."
+      case ("disk", "critical"): "The disk is full. Xinu Bot starts nothing new."
       case ("audit", "broken"): "The record of actions does not check."
       default: title == nil ? "\(row.component): \(state)" : state
       }
     }()
   return .init(row.component, row.state, sentence, weight, key: key, title: title)
+}
+
+/// What the daemon says of the backups in a word, as a sentence. The window "Backup" has what to do.
+private func backupRow(_ row: HealthComponent, _ key: String) -> HealthRow? {
+  let (sentence, weight): (String, HealthRow.Weight)
+  switch (row.component, row.state) {
+  case ("backup", "ok"): (sentence, weight) = ("Backups work.", .fine)
+  case ("backup", "running"): (sentence, weight) = ("A backup is being made.", .fine)
+  case ("backup", "not_configured"):
+    (sentence, weight) = ("There is no backup yet. Choose a place in Backup.", .notice)
+  case ("backup", "late"): (sentence, weight) = ("No backup was made for two nights.", .fault)
+  case ("backup", "destination_missing"):
+    (sentence, weight) = ("The backup disk is not connected.", .fault)
+  case ("backup", "destination_full"): (sentence, weight) = ("The backup disk is full.", .fault)
+  case ("backup", "failed"):
+    (sentence, weight) = ("The last backup did not work. It is tried again by itself.", .fault)
+  case ("backup", "prune_pending"):
+    (sentence, weight) = ("Older backups wait until a new one is good.", .notice)
+  case ("backup", "superseded"):
+    (sentence, weight) = (
+      "Another Mac has taken over from this one. Stop Xinu Bot here.", .critical
+    )
+  case ("ledger", "ok"): (sentence, weight) = ("The list of what you deleted is whole.", .fine)
+  case ("ledger", "behind"):
+    (sentence, weight) = ("The backup disk does not know yet what you deleted last.", .notice)
+  case ("ledger", "corrupt"):
+    (sentence, weight) = ("The list of what you deleted was damaged and is made again.", .critical)
+  case ("restore_test", "ok"): (sentence, weight) = ("The last backup was tried out.", .fine)
+  case ("restore_test", "never"):
+    (sentence, weight) = ("No backup was tried out yet.", .notice)
+  case ("restore_test", "failed"):
+    (sentence, weight) = ("The last backup did not open when it was tried out.", .fault)
+  case ("restore_test", "drill_due"):
+    (sentence, weight) = ("Try your recovery key from paper.", .notice)
+  case ("restore", "none"): (sentence, weight) = ("Nothing is being restored.", .fine)
+  case ("restore", "awaiting_owner"):
+    (sentence, weight) = ("Read what the restore changed, in Backup.", .fault)
+  case ("restore", "failed"):
+    (sentence, weight) = ("The restore has stopped. Backup says why.", .critical)
+  case ("restore", _):
+    (sentence, weight) = ("Xinu Bot is being brought back from a backup.", .notice)
+  default: return nil
+  }
+  return .init(row.component, row.state, sentence, weight, key: key)
 }
 
 public func namespaceTitle(_ name: String) -> String {
@@ -249,7 +369,6 @@ public func namespaceTitle(_ name: String) -> String {
   case "apple.notes": "Notes"
   case "apple.reminders": "Reminders"
   case "backup": "Backup folder"
-  case "cred": "Passwords for websites"
   case "desktop": "Screen and pointer"
   case "files": "Folders you choose"
   case "node": "Other Macs"

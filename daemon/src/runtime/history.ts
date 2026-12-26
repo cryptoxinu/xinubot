@@ -31,6 +31,8 @@ export type PartKind =
   | 'rules'
   /** News from code: a helper that has ended, a call that waited. */
   | 'told'
+  /** What the owner has tapped on a view: code tells of it, and none of its words are theirs. */
+  | 'tapped'
   /** What such a call has brought. */
   | 'brought'
   /** Work that the owner stopped, and its words when no model has read them. */
@@ -213,11 +215,26 @@ export const isOwners = (p: Part): boolean => OWNERS.has(p.kind);
 export const fromOwner = (e: Entry): boolean => e.parts.some(isOwners);
 /** An entry with which a run began, or in which the owner spoke. */
 export const beginsRun = (e: Entry): boolean =>
-  e.role === 'user' && !has(e, 'result') && (fromOwner(e) || has(e, 'task', 'volatile'));
+  e.role === 'user' && !has(e, 'result') && (fromOwner(e) || has(e, 'tapped', 'task', 'volatile'));
+
+const NO_ASK: ReadonlySet<PartKind> = new Set(['result', 'volatile', 'rules']);
+/** An entry that says something new, and not only what calls came to or what stands beside every message. */
+export const isAsk = (e: Entry): boolean => e.role === 'user' && e.parts.some((p) => !NO_ASK.has(p.kind));
 
 /** Kinds that a request too long for every model does not leave behind. What a call came to is no part of a message. */
 const REFUSED: ReadonlySet<PartKind> = new Set([
-  ...(['owner', 'file', 'described', 'answered', 'task', 'volatile', 'rules', 'nudge', 'go_on'] as const),
+  ...([
+    'owner',
+    'file',
+    'described',
+    'tapped',
+    'answered',
+    'task',
+    'volatile',
+    'rules',
+    'nudge',
+    'go_on',
+  ] as const),
 ]);
 /**
  * The conversation without what a run had read when it ended with `context_too_long`: whatever stands behind its last
@@ -240,6 +257,68 @@ const isState = (p: Part): boolean => p.block.type === 'provider_state';
 export const hasState = (e: Entry): boolean => e.parts.some(isState);
 export const withoutState = (e: Entry): Entry =>
   hasState(e) ? { ...e, parts: e.parts.filter((p) => !isState(p)) } : e;
+
+/** The calls of an answer and what they brought, without its words. Null: it has none. */
+export function workIn(answer: Entry | null): Entry | null {
+  const parts = answer?.parts.filter((p) => ['tool_call', 'tool_result'].includes(p.block.type)) ?? [];
+  return answer === null || parts.length === 0 ? null : { ...answer, parts };
+}
+
+/**
+ * The plan lane writes a turn's tool calls and their results into one assistant entry; the native lane keeps a call's
+ * result in a user entry right behind the call that made it. When the native lane takes over a history the plan lane
+ * wrote (a fallback to the next model, LN-29), move each assistant entry's tool results into a user entry right behind
+ * the entry that holds its OWN call — not merely behind the entry the result sat in — so a result that an approved send
+ * recorded in a later turn ("Sent it.") lands directly behind the call it answers, as a vendor requires. A call keeps
+ * exactly one result: a later real result replaces an earlier "still waiting" placeholder, so no call carries two. Only
+ * results the plan lane wrote into assistant entries move; results already in user entries (a native-written history)
+ * are left as they are, so the split is idempotent.
+ */
+export function splitResults(entries: readonly Entry[]): Entry[] {
+  // The first assistant entry that holds each call, so a result lands directly behind its own call.
+  const callAt = new Map<string, number>();
+  entries.forEach((e, i) => {
+    if (e.role !== 'assistant') return;
+    for (const p of e.parts)
+      if (p.block.type === 'tool_call' && !callAt.has(p.block.id)) callAt.set(p.block.id, i);
+  });
+  // Each call's result the plan lane wrote, deduped so a later result (the real one) replaces an earlier "still waiting"
+  // placeholder of the same id. A Map keeps the last seen, which is the real result (LN-29).
+  const kept = new Map<string, { part: Part; from: Entry }>();
+  for (const e of entries) {
+    if (e.role !== 'assistant') continue;
+    for (const p of e.parts)
+      if (p.kind === 'result' && p.block.type === 'tool_result')
+        kept.set(p.block.callId, { part: p, from: e });
+  }
+  if (kept.size === 0) return [...entries];
+  // Which results are emitted right after each original entry index: behind the entry holding the call, or — when no
+  // such call entry is found — behind the entry the result sat in, as the old split did.
+  const after = new Map<number, { part: Part; from: Entry }[]>();
+  for (const [callId, r] of kept) {
+    const at = callAt.get(callId) ?? entries.indexOf(r.from);
+    const here = after.get(at) ?? [];
+    here.push(r);
+    after.set(at, here);
+  }
+  const userBehind = (r: { part: Part; from: Entry }): Entry => ({
+    role: 'user',
+    parts: [r.part],
+    ...(r.from.at === undefined ? {} : { at: r.from.at }),
+    ...(r.from.run === undefined ? {} : { run: r.from.run }),
+  });
+  const out: Entry[] = [];
+  entries.forEach((e, i) => {
+    if (e.role === 'assistant' && has(e, 'result')) {
+      const rest = e.parts.filter((p) => p.kind !== 'result');
+      if (rest.length > 0) out.push({ ...e, parts: rest });
+    } else {
+      out.push(e);
+    }
+    for (const r of after.get(i) ?? []) out.push(userBehind(r));
+  });
+  return out;
+}
 
 /** Puts more of the user's side behind what is there: results and new words go out in one message. */
 export function joined(entries: readonly Entry[], parts: readonly Part[]): Entry[] {

@@ -2,12 +2,14 @@ import { statfs } from 'node:fs/promises';
 import { availableParallelism, loadavg } from 'node:os';
 import type { SendTarget } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
+import { takeBackRuns } from './disowned.ts';
 import type { DaemonModule } from '../host.ts';
 import type { AuditSink, EngineControl } from '../ports.ts';
 import type { DispatchGate } from '../policy/types.ts';
 import { dataDir } from '../store/datadir.ts';
 import type { Tx } from '../store/index.ts';
 import { registerArchive } from './archive.ts';
+import { cancelMandate } from './cancel.ts';
 import { Engine } from './engine.ts';
 import { defineFaultPoints } from './fault.ts';
 import { intentIn } from './intent.ts';
@@ -16,12 +18,14 @@ import { destinationOf, keysFor } from './send-keys.ts';
 import type {
   ActionPurge,
   ActionStates,
+  BigPieces,
   Budget,
   DesktopCommit,
   DesktopDestination,
   Effects,
   EngineSignals,
   HostProbe,
+  LinkedRunsPort,
   PauseSwitch,
   Quotas,
   ResourceLeases,
@@ -32,8 +36,19 @@ import type {
 
 export { actionContent } from './freeze.ts';
 export { expectedBackAt } from './rows.ts';
+export { LONG_WORK } from './go-on.ts';
+export { answerNow } from './word-waits.ts';
 export { onActionState, onArchive, registerDesktopTarget, registerEffect } from './registry.ts';
-export { registerSystemJob, setAutomationGate } from './registry.ts';
+export {
+  type LinkHooks,
+  automationWork,
+  onMandateLimit,
+  registerResumeGuard,
+  registerSpaceGate,
+  registerSystemJob,
+  setAutomationGate,
+  setLinkHooks,
+} from './registry.ts';
 export * from './types.ts';
 
 declare module '../host.ts' {
@@ -45,8 +60,10 @@ declare module '../host.ts' {
     signals: EngineSignals;
     budget: Budget;
     leases: ResourceLeases;
+    linkedRuns: LinkedRunsPort;
     quotas: Quotas;
     actionPurge: ActionPurge;
+    bigPieces: BigPieces;
     /** L06. */
     gate: DispatchGate;
     audit: AuditSink;
@@ -55,6 +72,8 @@ declare module '../host.ts' {
     planner: RunPlanner;
     /** L08. */
     hostProbe: HostProbe;
+    /** What the engine goes by: that of the helper, or its own without one. */
+    hostSample: HostProbe;
   }
 }
 
@@ -62,7 +81,7 @@ FAULT: defineFaultPoints(
   'engine',
   [
     ...['lease', 'wait', 'reserve', 'settle', 'propose', 'approve', 'action_lease', 'dispatch', 'reask'],
-    ...['receipt', 'terminal'],
+    ...['receipt', 'terminal', 'checkpoint', 'leg'],
   ]
     .map((p) => `${p}_commit`)
     .concat('step_begin', 'step_end', 'effect_call')
@@ -114,16 +133,22 @@ export function engineModule(o: { folder: string }): DaemonModule {
       h.provide('actionStates', e.states);
       h.provide('signals', e.signals);
       h.provide('budget', e.budget);
+      h.provide('hostSample', { sample: () => e.probe.sample() });
       h.provide('leases', e.leases);
+      h.provide('linkedRuns', e.linked);
       h.provide('quotas', e.quotas);
+      h.provide('bigPieces', e.pieces);
       h.provide('actionPurge', e.purge);
+      h.extend('healthParts', (parts) => parts.also(() => e.host.health(), ['disk']));
+      h.extend('mandates', (m) => m.onStop((t, id) => void cancelMandate(e, t, id)));
       registerArchive(() => e);
+      h.extend('devices', (d) => d.onDisowned((t, gone) => takeBackRuns(e, t, gone)));
     },
     reconcile() {
       wired().reconcile();
       return Promise.resolve();
     },
-    work: () => wired().work(),
+    work: (_, { signal }) => wired().work(signal),
     stop: () => wired().stop(),
   };
 }

@@ -102,7 +102,8 @@ test('action.transition_table', async (t) => {
   // What the policy keeps on the row (0007): the offer, a decision that was judged again, and the times.
   const policy = ['approvals', 'card-answers', 'trace', 'transitions'].map((f) => `policy/${f}.ts`);
   const written = /UPDATE actions\s+SET (?:offer|decision|dispatched_at|confirmed_at) = /;
-  assert.deepEqual(filesWith(written), policy);
+  // A clock that was set right takes back the times that it had written.
+  assert.deepEqual(filesWith(written), ['engine/periods.ts', ...policy]);
   assert.deepEqual(
     filesWith(/UPDATE actions/).filter((f) => !f.startsWith('engine/')),
     policy,
@@ -445,7 +446,13 @@ test('hooks.isolated', async (t) => {
     x.events('health.changed').map((e) => [e['component'], e['state']]),
     [['engine.hook', 'degraded']],
   );
+  // The next one that comes so far ends it, and its first steps do not.
+  const reports = (): unknown[] => x.events('health.changed').map((e) => e['state']);
   fails = false;
+  const b = await allowed(x, w, { text: 'the next', intentId: 'msg:next' });
+  assert.deepEqual(reports(), ['degraded']);
+  assert.equal((await x.send(w.ctx, b.id)).state, 'confirmed');
+  assert.deepEqual(reports(), ['degraded', 'ok']);
   await w.end();
 });
 

@@ -2,7 +2,7 @@
 // Excel stored, and once for each edit that `corpus.py pick` chose. `corpus.py judge` reads the outcome.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Edit } from './fixtures.ts';
+import type { Edit } from '../../daemon/test/fixtures/workbooks/edits.ts';
 import { apply as library } from './formualizer.ts';
 import { apply as patch } from './patch.ts';
 

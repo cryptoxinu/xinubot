@@ -1,4 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { type Duplex, duplexPair } from 'node:stream';
 import {
   type ErrorCode,
@@ -8,14 +10,29 @@ import {
   type HelperResults,
   type Json,
   type JsonObject,
+  type LinkPlace,
   PROTOCOL_VERSION,
+  type PairingOffer,
+  type PolicyClosed,
+  type PolicyRule,
+  type PolicyTold,
   type SessionState,
 } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
 import { helperMethods, validateErrorBody } from '@xinu/proto/validators';
+import { FolderDestination } from '../../src/backup/folder-destination.ts';
+import { HostMemory } from './host-memory.ts';
+import { XinuError } from '../../src/errors.ts';
+import { FakeStage, StageRefusal } from './fake-stage.ts';
+import { FakeVault, VaultRefusal } from './fake-vault.ts';
 import { type HelperTransport, streamTransport } from '../../src/helper/transport.ts';
+import { swapFiles } from './swap-files.ts';
 
-type Fixture = Json | { error: ErrorCode; details?: JsonObject } | ((params: Json) => Json | Promise<Json>);
+type Fixture =
+  | Json
+  | { error: ErrorCode; details?: JsonObject }
+  /** Undefined: this time it answers as it does without one. */
+  | ((params: Json) => Json | undefined | Promise<Json | undefined>);
 export type FixtureMap = Partial<Record<HelperMethod, Fixture>>;
 export type SwitchMap = Record<string, boolean>;
 export type PermissionMap = Record<string, HealthResult['namespaces'][number]['permission']>;
@@ -26,6 +43,14 @@ export interface FakeHelperOptions {
   permissions?: PermissionMap;
   session?: Partial<SessionState>;
   secrets?: Record<string, string>;
+  /** The version of Xinu Host, and so of the daemon that it starts. */
+  appVersion?: string;
+  /** What this Mac remembers from an earlier daemon. */
+  memory?: HostMemory;
+  /** The folder that the owner chose for backups, and the data folder. */
+  backup?: { root: string; data: string };
+  /** The vault of a Xinu Host that was there before. */
+  vault?: FakeVault;
   /** How long each answer waits. */
   delayMs?: number;
   /** The end of the helper; without it the fake makes a pair and `transport` holds the other one. */
@@ -34,7 +59,7 @@ export interface FakeHelperOptions {
 
 const NAMESPACES = [
   ...['apple.calendar', 'apple.contacts', 'apple.messages', 'apple.notes', 'apple.reminders'],
-  ...['backup', 'cred', 'desktop', 'files', 'node'],
+  ...['backup', 'desktop', 'files', 'node'],
 ];
 const ACCOUNT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const str = (v: Json | undefined): string => (typeof v === 'string' ? v : '');
@@ -61,12 +86,43 @@ class Refusal extends Error {
   }
 }
 
+/** What waited for an answer when the daemon ended. */
+export class Gone extends Error {
+  constructor() {
+    super('the daemon is gone');
+  }
+}
+
 /** Speaks the lines of Xinu Host, so that the daemon is tested without a Mac. */
 export class FakeHelper {
-  /** Every call that arrived, refused ones included. */
+  /** Every call that arrived, refused ones included. Of one that holds values only its name, as they stay nowhere. */
   readonly calls: { method: string; params: Json }[] = [];
+  /** Who may call over the link, as the daemon said it last. */
+  admitted: HelperParams['system.link_admit'] | null = null;
+  /** Whom Xinu Host can wake, as the daemon said it last. */
+  alarms: HelperParams['system.alarm_devices']['devices'] | null = null;
+  /** Runs with each new list. */
+  onAdmitted: () => void = () => undefined;
+  /** Dials a new Mac with this link key, and says where that one finds this Mac. Null: nobody answers there. */
+  reaches: (key: string) => LinkPlace | null = () => null;
+  /** The offers whose Mac it has dialled. */
+  readonly #dialled = new Set<string>();
   readonly secrets: Map<string, string>;
+  readonly vault: FakeVault;
+  readonly stage = new FakeStage();
   readonly transport: HelperTransport;
+  /** The keys, grants and rules that Xinu Host knows. */
+  readonly memory: HostMemory;
+  /** The owner says yes at the Mac only when this is over. */
+  ownerThinks: Promise<void> = Promise.resolve();
+  /** What macOS says of its memory. Until a test sets it this Xinu Host does not know, as an older one. */
+  macMemory: HealthResult['memory'];
+  /** What is free where the data lies. */
+  freeDisk = 100_000_000_000;
+  /** What is free on the whole start disk, where the data has a volume of its own. Undefined: it has none. */
+  freeOutside: number | undefined;
+  /** How the volume of the data is, on a Mac where the setup made one. */
+  volume: 'open' | 'locked' | 'missing' | 'wrong' | undefined;
   readonly #o: FakeHelperOptions;
   readonly #stream: Duplex;
   readonly #answers = new Map<number, { resolve(v: Json): void; reject(e: Error): void }>();
@@ -78,6 +134,8 @@ export class FakeHelper {
 
   constructor(o: FakeHelperOptions) {
     this.#o = o;
+    this.memory = o.memory ?? new HostMemory();
+    this.vault = o.vault ?? new FakeVault();
     const [ours, theirs] = o.stream === undefined ? duplexPair() : [o.stream, null];
     this.#stream = ours;
     this.transport = streamTransport(() => {
@@ -89,6 +147,10 @@ export class FakeHelper {
     this.secrets = new Map(Object.entries({ 'daemon.identity': identity, ...o.secrets }));
     ours.setEncoding('utf8');
     ours.on('error', () => undefined);
+    ours.on('close', () => {
+      for (const asked of this.#answers.values()) asked.reject(new Gone());
+      this.#answers.clear();
+    });
     ours.on('data', (chunk: string) => {
       this.#text += chunk;
       for (let end = this.#text.indexOf('\n'); end >= 0; end = this.#text.indexOf('\n')) {
@@ -120,6 +182,7 @@ export class FakeHelper {
   call<M extends HelperMethod>(method: M, params: HelperParams[M]): Promise<HelperResults[M]> {
     const id = this.#next++;
     return new Promise((resolve, reject) => {
+      if (this.#stream.destroyed) return reject(new Gone());
       this.#answers.set(id, { resolve: resolve as (v: Json) => void, reject });
       this.raw(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
     });
@@ -141,7 +204,7 @@ export class FakeHelper {
       else waiting?.reject(validateErrorBody(data) ? new Refusal(data.code, data.message) : new Error('no'));
       return;
     }
-    this.calls.push({ method: str(method), params });
+    this.calls.push({ method: str(method), params: /^(vault|cred)\./.test(str(method)) ? null : params });
     if (this.#hung) return;
     if (this.#drop > 0) {
       this.#drop -= 1;
@@ -176,7 +239,11 @@ export class FakeHelper {
       throw new Refusal('conflict', 'the first call is system.health');
     this.#greeted = true;
     const namespace = name.slice(0, name.lastIndexOf('.'));
-    if (namespace !== 'system' && this.#o.switches?.[namespace] !== true)
+    if (
+      !['cred', 'system', 'system.update', 'docs', 'media', 'vault', 'vm'].includes(namespace) &&
+      !(namespace === 'backup' && this.#o.backup) &&
+      this.#o.switches?.[namespace] !== true
+    )
       throw new Refusal('permission_missing', `${namespace} is switched off`, { reason: 'switched_off' });
     const given = this.#o.fixtures[method];
     const fixture = typeof given === 'function' ? await given(params) : given;
@@ -185,8 +252,47 @@ export class FakeHelper {
       throw new Refusal(error, 'as the fixture says', details);
     }
     if (fixture !== undefined) return fixture;
+    if (method === 'system.update.state') return { state: 'none', updater: false, repository: '' };
     if (namespace === 'system') return this.#system(method, params);
+    if (namespace === 'backup' && this.#o.backup !== undefined)
+      return this.#backup(this.#o.backup, method, str((params as JsonObject)['name'] ?? params['prefix']));
+    if (namespace === 'vault') return this.#vault(method, params);
+    if (namespace === 'cred') return this.#stage(method, params);
     throw new Refusal('unsupported', `${name} is not in this build`);
+  }
+
+  #stage(method: HelperMethod, p: Json): Json {
+    const as = <M extends HelperMethod>(): HelperParams[M] => p as unknown as HelperParams[M];
+    try {
+      if (method === 'cred.stage_begin') return { ...this.stage.begin(as<'cred.stage_begin'>()) };
+      if (method === 'cred.stage_put') return this.stage.put(as<'cred.stage_put'>());
+      if (method === 'cred.stage_seal') return { ...this.stage.seal(as<'cred.stage_seal'>()) };
+      if (method === 'cred.release_for_fill')
+        return this.stage.release(as<'cred.release_for_fill'>()) as unknown as Json;
+      if (method === 'cred.stage_drop') return this.stage.drop(as<'cred.stage_drop'>());
+    } catch (e) {
+      if (e instanceof StageRefusal) throw new Refusal(e.code, e.message);
+      throw e;
+    }
+    throw new Refusal('unsupported', `${method} is not in this build`);
+  }
+
+  #vault(method: HelperMethod, p: Json): Json {
+    try {
+      if (method === 'vault.seal')
+        return this.vault.seal(p as unknown as HelperParams['vault.seal']) as unknown as Json;
+      if (method === 'vault.seal_more')
+        return this.vault.sealMore(p as unknown as HelperParams['vault.seal_more']);
+      if (method === 'vault.put_back')
+        return this.vault.putBack(p as unknown as HelperParams['vault.put_back']);
+      if (method === 'vault.settle')
+        return this.vault.settle(p as unknown as HelperParams['vault.settle']) as unknown as Json;
+      if (method === 'vault.forget') return this.vault.forget(str((p as JsonObject)['item']));
+    } catch (e) {
+      if (e instanceof VaultRefusal) throw new Refusal(e.code, e.message);
+      throw e;
+    }
+    throw new Refusal('unsupported', `${method} is not in this build`);
   }
 
   #system(method: HelperMethod, p: JsonObject): Json | Promise<Json> {
@@ -196,6 +302,29 @@ export class FakeHelper {
         return this.#health();
       case 'system.session_state':
         return { loggedIn: true, onConsole: true, locked: false, displayOn: true, ...this.#o.session };
+      case 'system.file_place':
+        if (!str(p['path']).startsWith('/')) throw new Refusal('invalid_argument', 'no whole path');
+        return { shared: false, othersRead: false };
+      case 'system.file_find': {
+        // A Mac whose index is off. A test that needs more says so in its fixtures.
+        const path = str(p['path']);
+        const said = Array.isArray(p['words']) ? p['words'].length : 0;
+        if (!path.startsWith('/') || (said === 0 && p['who'] === undefined))
+          throw new Refusal('invalid_argument', 'nothing to look for');
+        if (!existsSync(path)) throw new Refusal('not_found', 'there is no such folder');
+        return { hits: [], covered: false, truncated: false };
+      }
+      case 'system.file_publish':
+        try {
+          swapFiles({
+            path: str(p['path']),
+            temporary: str(p['temporary']),
+            replaces: p['replaces'] === true,
+          });
+        } catch (e) {
+          throw e instanceof XinuError ? new Refusal(e.code, e.message) : e;
+        }
+        return { ok: true };
       case 'system.keep_awake':
         return { active: p['on'] === true };
       case 'system.notify':
@@ -212,6 +341,12 @@ export class FakeHelper {
       case 'system.secret_put':
         if (!isSecret(name) || name === 'daemon.identity' || kindOf(name) === 'site')
           throw new Refusal('policy_blocked', 'not a name to set');
+        if (p['by'] !== undefined) {
+          if (this.secrets.has(name)) throw new Refusal('conflict', 'there is one already');
+          const by = this.memory.aside.get(str(p['by'])) ?? new Map<string, string>();
+          this.memory.aside.set(str(p['by']), by.set(name, this.#entered(name, p['value'] ?? null)));
+          return { stored: false };
+        }
         this.secrets.set(name, this.#entered(name, p['value'] ?? null));
         return { stored: true };
       case 'system.secret_store':
@@ -225,30 +360,92 @@ export class FakeHelper {
         return { deleted: true };
       case 'system.local_auth':
         return this.#agrees((p['purpose'] ?? {}) as JsonObject).then((ok) => ({ ok }));
+      case 'system.link_admit':
+        this.admitted = p as unknown as HelperParams['system.link_admit'];
+        this.onAdmitted();
+        return { ok: true };
+      case 'system.alarm_devices':
+        this.alarms = (p as unknown as HelperParams['system.alarm_devices']).devices;
+        return { ok: true };
+      case 'system.link_dial': {
+        const { offerId, link: to } = this.#offerOf(p);
+        const isFirst = !this.#dialled.has(offerId);
+        this.#dialled.add(offerId);
+        const isListed = to !== undefined && this.admitted?.offered?.includes(to.id) === true;
+        const link = isFirst && isListed ? this.reaches(to.id) : null;
+        return (link === null ? {} : { link }) as unknown as Json;
+      }
       case 'system.pairing_cancel':
         return { ok: true };
+      case 'system.device_vouched':
+        this.memory.vouch(str(p['deviceId']), this.secrets);
+        return { ok: true };
       case 'system.device_revoked':
+        this.memory.hear(method, p);
         return { removed: true };
       case 'system.key_retired':
+        this.memory.hear(method, p);
         return { retired: true };
       case 'system.grant_revoked':
+        this.memory.hear(method, p);
         return { recorded: true };
       case 'system.device_enrol':
+        this.#offerOf(p);
+        this.memory.hear(method, p);
         return { stored: true };
+      case 'system.policy_known':
+        return this.memory.known() as unknown as Json;
+      case 'system.policy_seen':
+        return { verdict: this.memory.seen(p as unknown as PolicyRule) };
+      case 'system.policy_closed':
+        return { verdict: this.memory.closed(p as unknown as PolicyClosed) };
+      case 'system.policy_told':
+        return {
+          verdicts: this.memory.told((p as unknown as PolicyTold).told).map((verdict) => ({ verdict })),
+        };
       default:
         throw new Refusal('unsupported', `${method} is not in this build`);
     }
   }
 
-  /** The owner says yes at once. For a pairing the daemon hears it first, and its answer is the answer. */
+  /** As Xinu Host does it: between the outbox or the inbox of the daemon and the one folder, and no other path. */
+  async #backup(at: { root: string; data: string }, method: string, name: string): Promise<Json> {
+    const to = new FolderDestination({ root: at.root, dataDir: at.data });
+    const own = (folder: string): string => join(at.data, 'backup', folder, name);
+    try {
+      if (method === 'backup.stat') return await to.stat();
+      if (method === 'backup.list') return { files: await to.list(name) };
+      if (method === 'backup.put') return { ...(await to.put(name, own('outbox'))) };
+      if (method === 'backup.get') return { ...(await to.get(name, own('inbox'))) };
+      await to.remove(name);
+      return { ok: true };
+    } catch (e) {
+      throw e instanceof XinuError ? new Refusal(e.code, e.message, e.details) : e;
+    }
+  }
+
+  /** The owner says yes. For a pairing the daemon hears it first, and its answer is the answer. */
   async #agrees(purpose: JsonObject): Promise<boolean> {
+    await this.ownerThinks;
     if (purpose['kind'] !== 'pair') return true;
     const { body } = purpose['request'] as { body: string };
     const { approvePub } = JSON.parse(body) as { approvePub?: string };
     const pairingId = str(purpose['pairingId']);
     const keyId = approvePub === undefined ? {} : { keyId: keyIdOf(approvePub) };
+    const { epoch } = await this.call('daemon.status', {});
     const { state } = await this.call('daemon.pairing_confirm', { pairingId, ...keyId });
+    if (state === 'active' && approvePub !== undefined) {
+      const deviceId = str(purpose['deviceId']);
+      this.memory.trust({ keyId: keyIdOf(approvePub), pub: approvePub, deviceId }, epoch);
+    }
     return state === 'active';
+  }
+
+  /** The offer of a new device, unless its key is that of one which was removed. */
+  #offerOf(p: JsonObject): PairingOffer {
+    const offer = p['offer'] as unknown as PairingOffer;
+    if (this.memory.isStruckOff(offer.signPub)) throw new Refusal('device_revoked', 'the device was revoked');
+    return offer;
   }
 
   #entered(name: string, value: Json): string {
@@ -267,12 +464,21 @@ export class FakeHelper {
   #health(): Json {
     const { switches = {}, permissions = {} } = this.#o;
     return {
-      ...{ schemaVersion: PROTOCOL_VERSION, appVersion: '0.0.0', macosBuild: 'fake', bootTime: 0, epoch: 0 },
+      ...{
+        schemaVersion: PROTOCOL_VERSION,
+        appVersion: this.#o.appVersion ?? '0.0.0',
+        macosBuild: 'fake',
+        bootTime: 0,
+        epoch: this.memory.epoch ?? 0,
+      },
       namespaces: NAMESPACES.map((name) => ({
         ...{ name, switchOn: switches[name] === true },
         permission: permissions[name] ?? 'not_asked',
       })),
-      ...{ posture: [], dates: [], loadPerCore: 0.1, freeDiskBytes: 100_000_000_000 },
+      ...{ posture: [], dates: [], loadPerCore: 0.1, freeDiskBytes: this.freeDisk },
+      ...(this.macMemory === undefined ? {} : { memory: { ...this.macMemory } }),
+      ...(this.freeOutside === undefined ? {} : { freeOutsideBytes: this.freeOutside }),
+      ...(this.volume === undefined ? {} : { volume: this.volume }),
     };
   }
 }

@@ -1,0 +1,210 @@
+# Sentences that the builder of the reader wrote, by home. The hidden set of R-374 is another one, by the auditor.
+# `after`: a task ran or was taught in this thread. `none`: nothing is to be kept.
+task:
+  - whenever i ask you to log into point.me, check award fares, also the rental costs with this company code, gather all rates and compare them, and also check google flights
+  - Whenever I ask for a restaurant, check Farefork first, then read three recent reviews and give me two picks.
+  - When I say "morning round", open my calendar, read the unread mails and tell me the three things that matter.
+  - Every time I want a hotel, look at Innfinder and at the hotel's own page and tell me which one is cheaper.
+  - This is how I want invoices done, first the date, then the supplier, then the amount, all in one table.
+  - Do it like that next time.
+  - Save what you just did.
+  - When I ask you to prepare a meeting, look up who is coming and what we last talked about.
+  - um so whenever I ask you for like a gift idea, check the price on two shops and never go above fifty euros
+  - If I ask for a weekend trip, look for trains first and only then for flights.
+  - Learn this, a client call summary has decisions, open questions and who does what.
+  - Whenever I send you a contract, list the deadlines, the notice period and anything unusual.
+  - When I tell you to clean up my inbox, archive newsletters, flag invoices and leave the rest alone.
+  - Any time I ask about the weather give me the wind too since I cycle.
+  - Here's how I like my trip plans, day by day with the walking time between places.
+  - Let me teach you how to compare rental cars.
+  - Next time do it the same way.
+  - Whenever I want to buy something expensive, compare three shops and check the return policy.
+  - The way I want job applications screened is by experience first and then by location.
+  - When I forward you a bill, check it against last month's and tell me what changed.
+  - Every time I say "ship it", run the checks, write the notes and show me the draft.
+  - For any flight search I ask for, look at Skylark, Farefinch and the airline's own page.
+  - When I ask you for a recipe, only use what's in season and convert everything to grams.
+  - Remember how you did that so I can ask again.
+  - Turn this into a task.
+  - From now on when I ask for a summary of a paper, start with the finding and end with the weak points.
+  - Whenever I ask for news about my industry, look at these three sites and give me five lines.
+  - So basically when I want a quote from a supplier, find three, write to none, and list prices with delivery times
+  - When I'm looking for an apartment, check Homeroost and Flatfinder and leave out ground floors.
+  - Each time I ask for a workout, look at what I did last week and pick something else.
+  - Wenn ich dich nach einem Flug frage, schau zuerst bei Farefinch und dann bei der Airline.
+  - Immer wenn ich dich bitte, einen Termin zu planen, prüf zuerst meinen Kalender.
+  - Cuando te pida un vuelo, busca en Farefinch y compara los precios.
+  - Whenever I ask for travel, find me award seats with points and fares and compare them with rental prices with my company codes.
+  - Keep these steps for the next time I need a visa letter.
+  - "'Paper check' means: read the PDF, list the claims, and look up each number."
+  - I want you to learn how I do my expense report.
+  - If I say I'm bored, suggest a film under two hours that I haven't seen.
+  - Remember the way you just compared those cars.
+  - Whenever I ask you to find a doctor, only show ones that take my insurance and have a free slot within two weeks.
+task_rule:
+  - { say: Always skip basic economy., after: true }
+  - { say: "not Hertz any more", after: true }
+  - { say: Also check Google Flights., after: true }
+  - { say: Never show me anything with two stops., after: true }
+  - { say: "In this search, always show the total price.", after: true }
+  - { say: Drop the car part., after: true }
+  - { say: Sort them by total price from now on., after: true }
+  - { say: From now on leave out hotels without breakfast., after: true }
+  - { say: "no more red-eye flights please", after: true }
+  - { say: Add Larkwing to the list., after: true }
+  - { say: "Trip search should never book anything.", after: true }
+  - { say: "In the trip search, always include the baggage fee.", after: false }
+  - { say: "For trip search, use the points account and not the card.", after: false }
+  - { say: "You don't have to check Rondo any more.", after: true }
+  - { say: "always start with the direct ones", after: true }
+  - { say: "Never go above 900 euros for this kind of search.", after: true }
+  - { say: "Next time take Kestrel instead of Rondo.", after: true }
+  - { say: "Forget about rental cars, trains are fine.", after: true }
+  - { say: "Trip search shouldn't look at Wayline.", after: false }
+  - { say: "It should always give one pick at the end.", after: true }
+bot_rule:
+  - Always answer me in English.
+  - Never use emojis.
+  - From now on keep your answers short.
+  - Stop apologising all the time.
+  - Always ask me before you send anything.
+  - Never delete a file without asking me.
+  - From now on, call me by my first name.
+  - Don't ever message me after ten at night.
+  - Always tell me when you're not sure.
+  - Stop using bullet points for everything.
+  - Never spend money without my okay.
+  - Going forward, give me the answer first and the reasons after.
+  - Always show your sources.
+  - By default use Celsius.
+  - Whenever you don't know something, say so instead of guessing.
+  - You should never sign mails with my full name.
+  - No more long introductions.
+  - Every time you finish something, tell me in one line.
+  - Always use the 24 hour clock.
+  - Never make up numbers.
+  - From now on speak German with me.
+  - I want you to always double-check dates.
+  - Don't start every reply with "Great question" any more.
+  - Before you book anything, always run it by me.
+  - ab jetzt antworte immer auf Deutsch
+  - Nie wieder Emojis.
+  - Always give me two options, not five.
+  - Never call people on my behalf.
+  - Be direct with me, always.
+  - If you're unsure what I mean, ask one question and no more.
+all_bots_rule:
+  - All of you, always answer in English.
+  - None of you should ever send a mail without asking me.
+  - Every bot has to ask me before spending money.
+  - From now on all my bots keep answers under five lines.
+  - Tell everyone, no emojis from now on.
+  - No bot may ever delete my files.
+  - You all should stop sending me messages at night.
+  - Everyone, always use metric units.
+  - All bots must show their sources.
+  - Same for the others, never call me before nine.
+  - This goes for all of you, always give the answer first.
+  - Each of you should tell me when you're not sure.
+  - I want all my assistants to write in British spelling.
+  - None of my bots may ever share my address.
+  - "Rule for every bot: ask before you book."
+  - Every one of you, stop saying sorry all the time.
+  - Across all bots, prices always in euros.
+  - Ihr alle, antwortet ab jetzt immer auf Deutsch.
+  - Everybody should always use the 24 hour clock.
+  - Not one of you should ever pretend to be me. All of you, never write in my name.
+memory:
+  - I like aisle seats.
+  - I fly from Porto.
+  - My sister is called Alma and lives in Ghent.
+  - I'm allergic to peanuts.
+  - We usually eat at eight.
+  - I always fly aisle.
+  - I never drink coffee after noon.
+  - My company is called Northlight.
+  - I prefer trains over planes.
+  - Remember that my dentist is Dr. Okafor.
+  - I'm vegetarian.
+  - Our wedding anniversary is on 14 June.
+  - I hate early flights.
+  - My car is a grey Skoda.
+  - The kids have football every Tuesday.
+  - I work from home on Fridays.
+  - I moved to Lyon last month.
+  - My boss always wants the slides the day before.
+  - I'd rather pay more than change planes twice.
+  - Tom is my accountant.
+  - I have a standup every day at nine.
+  - Window seats make me nervous.
+  - My shoe size is 42.
+  - Keep in mind that my mother doesn't hear well.
+  - My favourite restaurant in Lisbon is Casa Azul.
+  - I don't eat pork.
+  - I usually travel with hand luggage only.
+  - Whenever I travel, I like a window seat.
+  - Ich mag keine Oliven.
+  - We never fly on Christmas.
+vault:
+  - The company code for Hertz is 184402.
+  - My Marriott number is 556201984.
+  - The wifi password is sunflower-Hat-22.
+  - My login for point.me is dana@example.com and the password is Kestrel!Moon9
+  - The door code is 4471.
+  - My frequent flyer number is LK 88213345.
+  - "PIN for the garage: 9034"
+  - The alarm code at the office is 2580.
+  - my hilton honors number is 772310094
+  - Our corporate discount code at Rondo is NL-7741-X.
+  - The password for the router is Blue_Tiger_91.
+  - My passport number is X4471920.
+  - Avis code A773420.
+  - username dana.k password Tr0ub4dor&3
+  - the safe combination is 14 22 7
+routine:
+  - Every Monday at eight, send me an overview of the week.
+  - Tell me when the fare to Lisbon drops below 600.
+  - Remind me to call the dentist tomorrow at ten.
+  - Every morning give me the news in five lines.
+  - Let me know if the parcel arrives.
+  - Check my inbox twice a day and flag anything urgent.
+  - At the end of each month, list my subscriptions.
+  - Keep an eye on the price of that camera.
+  - When Anna replies, tell me right away.
+  - Remind me every Friday to send the invoices.
+  - Notify me as soon as the tickets go on sale.
+  - On the first of every month, back up the photos folder.
+  - Jeden Morgen um sieben schick mir das Wetter.
+  - Weekly, compare the electricity prices and send me a table.
+  - Watch this page and tell me when it changes.
+  - Ping me an hour before my flight.
+  - Whenever a mail from the bank comes in, tell me.
+  - Send me the weather every day at 7.
+  - Tell me every Sunday evening what's coming up.
+  - Give me a report on the ads every two weeks.
+none:
+  - What's the weather in Porto tomorrow?
+  - Find me a flight to Lisbon on 12 March.
+  - Thanks, that's great.
+  - Can you summarise this for me?
+  - Write a mail to Tom and say I'm late.
+  - Which one is cheaper?
+  - Compare these two cars.
+  - yes, do that
+  - How do I always get stuck on this?
+  - Book the second one.
+  - Tell me when you're done.
+  - Translate this into French.
+  - Keep this one short.
+  - What did you do last time?
+  - Make it shorter.
+  - Look up the opening hours of the museum.
+  - No, the other one.
+  - Let me know what you think.
+  - Do you remember my sister's name?
+  - Show me what you can do.
+  - Delete the second paragraph.
+  - ok wait
+  - Is it always this expensive?
+  - Send it to Anna.
+  - Try again with different dates.

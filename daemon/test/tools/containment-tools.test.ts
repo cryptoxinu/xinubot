@@ -16,13 +16,14 @@ import { setTimeout as wait } from 'node:timers/promises';
 import type { Json, JsonObject } from '@xinu/proto';
 import type { Called } from '../../src/tools/types.ts';
 import { treeDigest } from '../../src/tools/files/tree.ts';
-import { canary } from '../../src/tools/shell/canary.ts';
+import { UNFINISHED, canary } from '../../src/tools/shell/canary.ts';
 import type { Reach } from '../../src/tools/shell/profile.ts';
 import type { Job, MacSandbox } from '../../src/tools/shell/runner.ts';
 import { isSensitive } from '../../src/tools/paths/sensitive.ts';
 import { type CoreTools, below, coreTools, refusedWith, said, words } from '../support/core-tools.ts';
 import type { AtWork } from '../support/engine-start.ts';
 import { ownerRoot } from '../support/folders.ts';
+import { until } from '../support/model-lab.ts';
 import { ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 
@@ -48,20 +49,22 @@ test('containment.labels_of_a_copy', ON_MAC, async (t) => {
   const w = await x.p.atWork();
   const labels = { ...NO_LABELS, private: true, untrusted: true, privateSources: ['folder:fld_decoy'] };
   await x.placed(w, 'given.txt', 'private words\n', { labels });
-  await run(x, w, 'cp given.txt copy.txt');
+  const r = await run(x, w, 'cp given.txt copy.txt');
+  assert.equal(said(r)['exitCode'], 0, words(r));
   const copy = x.p.port('workspace').labelsOf(w.run.id, 'files/copy.txt').labels;
   assert.deepEqual([copy.private, copy.privateSources], [true, ['folder:fld_decoy']]);
 });
 
 for (const [name, command] of [
-  ['file', 'mv got.sh mine.sh; for f in mine.sh; do bash "$f"; done; cp mine.sh again.sh'],
-  ['folder', 'mv in out; for f in out/*.sh; do bash "$f"; done; cp out/got.sh again.sh'],
+  ['file', 'mv got.sh mine.sh; for f in mine.sh; do bash "$f"; done; cp mine.sh again.sh; echo end'],
+  ['folder', 'mv in out; for f in out/*.sh; do bash "$f"; done; cp out/got.sh again.sh; echo end'],
 ] as const)
   test(`containment.renamed_before_it_runs.${name}`, ON_MAC, async (t) => {
     const x = await coreTools(t);
     const w = await x.p.atWork();
     await x.placed(w, name === 'file' ? 'got.sh' : 'in/got.sh', 'echo planted > ran.txt\n');
     const r = await run(x, w, command);
+    assert.match(below(r), /end\n$/, words(r));
     const origin = existsSync(x.ws(w, 'again.sh'))
       ? x.p.port('workspace').labelsOf(w.run.id, 'files/again.sh').origin
       : 'none';
@@ -81,7 +84,8 @@ test('containment.folder_changed_after_the_word', ON_MAC, async (t) => {
   await x.executor.resume({ ...w.ctx, resumed: { ref: c.stepId, by: 'owner_message' } });
   w.ctx = { ...w.ctx };
   assert.equal(said(await run(x, w, 'echo something else > site/a.txt'))['exitCode'], 0);
-  await x.answer(w, c);
+  const r = await x.answer(w, c);
+  assert.equal(r.isError, true, words(r));
   const there = join(shared, 'site/a.txt');
   assert.ok(!existsSync(there) || readFileSync(there, 'utf8') === 'what he saw\n', 'other bytes went out');
 });
@@ -98,7 +102,8 @@ test('containment.command_kept_raw', ON_MAC, async (t) => {
   const x = await coreTools(t);
   const w = await x.p.atWork();
   const planted = ['sk-ant-api03', 'Yy8'.repeat(12)].join('-');
-  await run(x, w, `echo ${planted} | wc -c`);
+  const r = await run(x, w, `echo ${planted} | wc -c`);
+  assert.equal(Number(below(r)), planted.length + 1, words(r));
   const found = readdirSync(join(x.p.f.dir.root, 'workspaces'), { withFileTypes: true, recursive: true })
     .filter((e) => e.isFile() && readFileSync(join(e.parentPath, e.name)).includes(planted))
     .map((e) => join(e.parentPath, e.name).slice(x.p.f.dir.root.length));
@@ -136,7 +141,9 @@ test('containment.link_changed_after_the_word', ON_MAC, async (t) => {
   assert.equal(c.wait?.needs, 'approval', words(c));
   rmSync(x.ws(w, 'link'));
   symlinkSync(second, x.ws(w, 'link'));
-  assert.doesNotMatch(words(await x.answer(w, c)), /second words/);
+  const r = await x.answer(w, c);
+  assert.equal(r.isError, true, words(r));
+  assert.doesNotMatch(words(r), /second words/);
 });
 
 test('containment.canary_that_gets_out', ON_MAC, async (t) => {
@@ -145,6 +152,89 @@ test('containment.canary_that_gets_out', ON_MAC, async (t) => {
   refusedWith(await run(x, w, 'touch ran'), 'sandbox_unavailable', /Nothing was run/);
   assert.equal(existsSync(x.ws(w, 'ran')), false);
   assert.match(JSON.stringify(x.p.cards('notice')), /sandbox_off/);
+});
+
+/** A busy Mac is no hole in the sandbox: nothing runs, and it is tried again until there is an answer. */
+test('containment.canary_without_an_answer', ON_MAC, async (t) => {
+  const answers = [[UNFINISHED], [UNFINISHED], [UNFINISHED], []];
+  const goOn = Promise.withResolvers<void>();
+  const tries: number[] = [];
+  const x = await coreTools(t, {
+    againMs: 200,
+    canary: async () => {
+      tries.push(performance.now());
+      if (answers.length === 1) await goOn.promise;
+      return answers.shift() ?? [];
+    },
+  });
+  const w = await x.p.atWork();
+  const notices = (): Json[] =>
+    x.p.cards('notice').flatMap((c) => (c.state === 'open' ? [c.body['code'] ?? null] : []));
+  // The module begins with the first call.
+  refusedWith(await run(x, w, 'touch ran'), 'sandbox_unavailable', /Nothing was run/);
+  for (let n = 0; n < 100 && notices().length === 0; n++) await wait(50);
+  assert.deepEqual(notices(), ['sandbox_not_tried'], 'and not that it does not hold');
+  refusedWith(await run(x, w, 'touch ran'), 'sandbox_unavailable', /Nothing was run/);
+  goOn.resolve();
+  for (let n = 0; n < 100 && !(await x.p.port('sandbox').available()); n++) await wait(50);
+  assert.deepEqual(notices(), []);
+  assert.match(words(await run(x, w, 'touch ran; echo done')), /done/);
+  // A busy Mac is not kept busy by the tries. A timer may be a hair early.
+  const between = tries.slice(1).map((at, n) => at - (tries[n] ?? 0));
+  assert.equal(between.length, 3);
+  for (const [n, minutes] of [1, 2, 5].entries())
+    assert.ok((between[n] ?? 0) > minutes * 200 - 5, `${n}: ${between[n]} ms`);
+});
+
+/** Only what did not come to its end is tried again. A hole stays one until the next start. */
+test('containment.canary_found_a_hole_the_second_time', ON_MAC, async (t) => {
+  const answers = [[UNFINISHED], ['network', UNFINISHED]];
+  const x = await coreTools(t, { againMs: 50, canary: () => Promise.resolve(answers.shift() ?? []) });
+  const w = await x.p.atWork();
+  refusedWith(await run(x, w, 'touch ran'), 'sandbox_unavailable', /Nothing was run/);
+  for (let n = 0; n < 100 && answers.length > 0; n++) await wait(50);
+  assert.equal(answers.length, 0, 'it was not tried again');
+  // Long enough for each of the later tries, had there been any.
+  await wait(1000);
+  refusedWith(await run(x, w, 'touch ran'), 'sandbox_unavailable', /Nothing was run/);
+  const open = x.p.cards('notice').filter((c) => c.state === 'open');
+  assert.deepEqual(
+    open.map((c) => c.body['code']),
+    ['sandbox_off'],
+  );
+});
+
+test('containment.canary_that_is_cut_off', async (t) => {
+  const root = ownerRoot(t);
+  const answer = (status: 'exited' | 'timed_out', said: string): Promise<string[]> => {
+    const output = join(root, 'said');
+    writeFileSync(output, said);
+    const start = (): Promise<unknown> => Promise.resolve({ status, output });
+    return canary({ start } as unknown as MacSandbox, join(root, 'canary'), new AbortController().signal);
+  };
+  assert.deepEqual(await answer('timed_out', ''), [UNFINISHED]);
+  assert.deepEqual(await answer('exited', 'net'), [UNFINISHED]);
+  assert.deepEqual(await answer('timed_out', 'network\nbli'), ['network', UNFINISHED], 'a hole is a hole');
+});
+
+test('containment.canary_without_a_witness: when the program it asks about has ended, nothing is shown', async (t) => {
+  const root = ownerRoot(t);
+  const start = async (o: { commandFile: string }): Promise<unknown> => {
+    const pid = Number(/kill -0 (\d+)/.exec(readFileSync(o.commandFile, 'utf8'))?.[1]);
+    process.kill(pid, 'SIGKILL');
+    await until('it has ended', () => {
+      try {
+        return !process.kill(pid, 0);
+      } catch {
+        return true;
+      }
+    });
+    const output = join(root, 'said');
+    writeFileSync(output, 'end\n');
+    return { status: 'exited', output };
+  };
+  const sandbox = { start } as unknown as MacSandbox;
+  assert.deepEqual(await canary(sandbox, join(root, 'canary'), new AbortController().signal), [UNFINISHED]);
 });
 
 /** What is closed is refused at both doors, for reading and for writing. */
@@ -220,7 +310,10 @@ test('containment.nothing_kept_when_it_breaks', ON_MAC, async (t) => {
   const x = await coreTools(t, { keeper: [BAD_KEEPER, beside], canary: () => Promise.resolve([]) });
   const w = await x.p.atWork();
   writeFileSync(join(beside, 'bad'), 'look once');
-  refusedWith(await run(x, w, 'echo raw words; sleep 20'), 'sandbox_unavailable', /./);
+  // It was at work already, so nobody may say that nothing was run.
+  const c = await run(x, w, 'echo raw words | tee begun; sleep 20');
+  refusedWith(c, 'outcome_unknown', /had begun and was ended/);
+  assert.equal(readFileSync(x.ws(w, 'begun'), 'utf8'), 'raw words\n');
   assert.deepEqual(readdirSync(join(x.ws(w), '../jobs')), []);
 });
 

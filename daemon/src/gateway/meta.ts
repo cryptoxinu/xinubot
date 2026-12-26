@@ -9,7 +9,15 @@ export type MetaKey =
   | 'spent_offers'
   | 'enrol_notes'
   | 'host_calls'
+  | 'push_seen'
+  | `push_again:${string}`
+  | `notices_heard:${string}`
+  | 'device_notices'
+  | 'link'
+  | 'successors'
   | `digest_done:${string}`
+  | `house_step:${string}`
+  | `house_connector:${string}`
   | `card_notify:${string}`
   | `card_notify_op:${string}`
   | `blob_upload:${string}`;

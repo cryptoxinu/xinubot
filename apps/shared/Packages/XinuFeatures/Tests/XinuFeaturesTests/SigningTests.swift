@@ -1,0 +1,690 @@
+import Foundation
+import Look
+import Synchronization
+import Testing
+import XinuDemo
+import XinuProtocol
+import XinuSecurity
+import XinuSigning
+import XinuSync
+import XinuVerify
+
+@testable import XinuCards
+@testable import XinuFeatures
+
+@MainActor @Suite struct SigningTests {
+  /// An approval that the daemon holds, and the sheet for it.
+  private func sheet(_ make: (Samples) -> CardRecord.Body) async throws -> (
+    demo: Demo, model: SigningModel, isClosed: () -> Bool
+  ) {
+    let (demo, workspace) = try await open(.empty)
+    let card = Samples().card(make(Samples()))
+    await demo.daemon.add(card: card)
+    await demo.daemon.run(Samples.run, .needsOwner, needs: .approval, in: card.threadId)
+    try await eventually("the card is here") { try await workspace.store.card(card.id) != nil }
+    final class Closed { var value = false }
+    let closed = Closed()
+    let model = SigningModel(
+      SigningItem(request: .decision(try verify(card), .once), card: card), workspace: workspace
+    ) { closed.value = true }
+    await model.load()
+    return (demo, model, { closed.value })
+  }
+
+  private func decisions(_ demo: Demo) async throws -> [DecisionRequest] {
+    try await demo.daemon.seen.filter { $0.path.hasSuffix("/decision") }
+      .map { try JSONDecoder().decode(DecisionRequest.self, from: $0.body) }
+  }
+
+  @Test func approveWaitsForTheEnd() async throws {
+    let (demo, model, isClosed) = try await sheet { $0.floorApproval() }
+    #expect(!model.canSign)
+    await model.sign()
+    #expect(try await decisions(demo).isEmpty)
+    model.end(of: model.reading, isVisible: true)
+    #expect(model.canSign)
+    await model.sign()
+    #expect(isClosed())
+    try await eventually("one decision") { try await decisions(demo).count == 1 }
+    let sent = try await decisions(demo)[0]
+    #expect(sent.decision == .once)
+    #expect(sent.grant == nil)
+    #expect(demo.vault.state.withLock { $0.prompts } == ["Send a mail: mara@pension-alder.example"])
+  }
+
+  /// The Mac whose code was scanned is let in with one look at the face, and only by a page that was read (L35, rule 3).
+  @Test func aMacIsLetInOnce() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let code = try #require(OfferCode(scanned: Demo.macCode()))
+    let request = SigningItem(request: .device(code), card: nil)
+    let model = SigningModel(request, workspace: workspace) {}
+    await model.load()
+    guard case .owner(let body, _, _, _) = model.content else {
+      Issue.record("\(model.content)")
+      return
+    }
+    #expect(OwnerWords.title(body) == "Let “Desk Mac” use Xinu Bot")
+    #expect(
+      OwnerWords.fields(body).map(\.value) == ["Desk Mac", "Mac", "Yes, with its own Touch ID"])
+    #expect(!model.canSign)
+    model.end(of: model.reading, isVisible: true)
+    await model.sign()
+    #expect(model.isDone && model.problem == nil)
+    #expect(demo.vault.state.withLock { $0.prompts } == ["Let “Desk Mac” use Xinu Bot"])
+    #expect(await demo.daemon.seen.count { $0.path == "/devices/enrol" } == 1)
+    #expect(workspace.newDevices.isEmpty)
+
+    let again = SigningModel(request, workspace: workspace) {}
+    await again.load()
+    again.end(of: again.reading, isVisible: true)
+    await again.sign()
+    #expect(again.problem == "That code no longer counts. Show a new one on the Mac and scan it.")
+  }
+
+  /// What is refused about another Mac is never told as if it were about this device.
+  @Test func aRefusedMacIsNotThisDevice() throws {
+    func words(_ code: ErrorCode, _ reason: String? = nil) -> String {
+      AddMac.problem(
+        DaemonError.refused(
+          ErrorBody(
+            code: code, message: "", retryable: false,
+            details: reason.map { ["reason": .string($0)] })))
+    }
+    #expect(words(.deviceRevoked).hasPrefix("That Mac was removed before."))
+    #expect(words(.approvalExpired) == words(.conflict))
+    #expect(words(.conflict, "link_off") != words(.conflict))
+    #expect(words(.unreachable) == Words.refusal(.unreachable))
+    let code = try #require(OfferCode(scanned: Demo.macCode(hostInstalled: true)))
+    #expect(
+      OwnerWords.warning(code.asked, now: .now)?.contains("Xinu Host runs on that Mac") == true)
+    #expect(OwnerWords.fields(code.asked).last?.value == "No")
+  }
+
+  /// The end of an empty sheet is not the end of what will stand on it.
+  @Test func whatWasNotThereYetWasNotRead() async throws {
+    let (_, workspace) = try await open(.empty)
+    let card = Samples().card(Samples().floorApproval())
+    let model = SigningModel(
+      SigningItem(request: .decision(try verify(card), .once), card: card), workspace: workspace
+    ) {}
+    model.end(of: model.reading, isVisible: true)
+    await model.load()
+    #expect(!model.wasReadToTheEnd && !model.canSign)
+    model.end(of: model.reading, isVisible: true)
+    #expect(model.canSign)
+  }
+
+  /// A rule for the time to come is read before it is signed, also one that only refuses. "Not now" needs nothing.
+  @Test func neverWaitsForTheEnd() async throws {
+    let (demo, model, isClosed) = try await sheet { $0.approval(covers: [.tainted]) }
+    #expect(model.approval?.choices.contains(.never) == true)
+    await model.never()
+    #expect(demo.vault.state.withLock { $0.prompts }.isEmpty && !isClosed())
+    model.end(of: model.reading, isVisible: true)
+    await model.never()
+    #expect(demo.vault.state.withLock { $0.prompts } == ["Never allow this"])
+    try await eventually("one decision") { try await decisions(demo).map(\.decision) == [.never] }
+  }
+
+  @Test func aFloorCardOffersNoStandingPermission() async throws {
+    let (_, model, _) = try await sheet { $0.floorApproval() }
+    #expect(model.standingChoices == [.once])
+    model.choice = .always
+    #expect(model.grant == nil)
+    model.end(of: model.reading, isVisible: true)
+    #expect(!model.canSign)
+  }
+
+  @Test func alwaysSignsBothWithOneFace() async throws {
+    let (demo, model, _) = try await sheet { $0.approval(covers: [.tainted]) }
+    model.end(of: model.reading, isVisible: true)
+    let once = model.reading
+    model.choice = .always
+    #expect(!model.canSign, "there is more to read now")
+    model.end(of: once, isVisible: true)
+    #expect(!model.canSign, "the end of the smaller sheet is not the end of this one")
+    #expect(model.covering.isEmpty)
+    model.end(of: model.reading, isVisible: true)
+    model.changeLimits()
+    #expect(!model.canSign, "the switches are to be read too")
+    model.set(.disclosure, true)
+    #expect(model.covering.isEmpty, "it was not offered")
+    model.set(.tainted, true)
+    model.end(of: model.reading, isVisible: true)
+    await model.sign()
+    #expect(model.problem == nil)
+    try await eventually("one decision") { try await decisions(demo).count == 1 }
+    let sent = try await decisions(demo)[0]
+    #expect(sent.grant == nil)
+    let selection = try #require(sent.selection)
+    #expect(selection.terms.count == 1)
+    guard case .grant(let body) = try parseSignedBody(selection.terms[0].body, expected: [.grant])
+    else {
+      Issue.record("no grant")
+      return
+    }
+    #expect(body.coversTainted)
+    #expect(!body.coversDisclosure)
+    #expect(body.scope == .standing)
+    #expect(demo.vault.state.withLock { $0.prompts.count } == 1)
+    // The daemon took the sheet, with what was on it before.
+    #expect(await demo.daemon.mandates.first?.terms.count == 2)
+  }
+
+  @Test func forThisTaskNamesTheTask() async throws {
+    let (demo, model, isClosed) = try await sheet { $0.approval() }
+    model.choice = .task
+    let shown = try #require(model.grant)
+    #expect(shown.scope == .task && shown.runId == Samples.run)
+    #expect(
+      GrantWords.fields(shown, bot: nil, now: Date(), saysCovers: false).contains {
+        $0.value.hasPrefix("For this task only")
+      })
+    model.end(of: model.reading, isVisible: true)
+    await model.sign()
+    #expect(model.problem == nil && isClosed())
+    try await eventually("one decision") { try await decisions(demo).count == 1 }
+    let sent = try await decisions(demo)[0]
+    #expect(sent.decision == .task)
+    guard
+      case .grant(let body)? = try sent.grant.map({
+        try parseSignedBody($0.body, expected: [.grant])
+      })
+    else {
+      Issue.record("no grant")
+      return
+    }
+    #expect(body.scope == .task && body.runId == Samples.run)
+  }
+
+  /// "Always" was said already and does not reach a chat that has read something, so one answer counts for the task.
+  @Test func theTaskComesFirstWhereAlwaysIsNotEnough() async throws {
+    let (demo, model, _) = try await sheet {
+      guard case .approval(var body) = $0.approval(covers: [.tainted]) else { return $0.approval() }
+      body.choices = [.task, .once, .always, .never, .deny]
+      return .approval(body)
+    }
+    #expect(model.standingChoices == [.task, .once, .always] && model.startsWithTask)
+    #expect(model.choice == .once && model.covering.isEmpty, "the whole act is read first")
+    model.choice = .always
+    #expect(model.covering.isEmpty)
+    model.choice = .task
+    #expect(model.covering == [.tainted])
+    let shown = try #require(model.grant)
+    #expect(
+      GrantWords.fields(shown, bot: nil, now: Date(), saysCovers: true).contains {
+        $0.value == GrantWords.sentence(.tainted)
+      }, "the page says what it lets in")
+    model.end(of: model.reading, isVisible: true)
+    await model.sign()
+    try await eventually("one decision") { try await decisions(demo).count == 1 }
+    let grant = try #require(try await decisions(demo)[0].grant)
+    guard case .grant(let body) = try parseSignedBody(grant.body, expected: [.grant]) else {
+      Issue.record("no grant")
+      return
+    }
+    #expect(body.scope == .task && body.coversTainted && !body.coversDisclosure)
+  }
+
+  // MARK: What happens to the card while the sheet is open
+
+  private func follow(_ model: SigningModel, _ demo: Demo) async throws -> Task<Void, Never> {
+    guard case .open(let workspace) = demo.client.phase, let id = model.item.card?.id else {
+      throw CancellationError()
+    }
+    try await eventually("the card is here") {
+      for await card in workspace.store.observeCard(id) { return card != nil }
+      return false
+    }
+    return Task { await model.run() }
+  }
+
+  @Test func theSheetEndsWithItsCard() async throws {
+    let (demo, model, isClosed) = try await sheet { $0.approval() }
+    let task = try await follow(model, demo)
+    defer { task.cancel() }
+    model.end(of: model.reading, isVisible: true)
+    #expect(model.canSign)
+    await demo.daemon.update(model.item.card!.id) { $0.state = .resolved }
+    try await eventually("it says so") {
+      if case .refused = model.content { true } else { false }
+    }
+    #expect(!model.canSign && !isClosed())
+    await model.sign()
+    #expect(try await decisions(demo).isEmpty)
+    #expect(demo.vault.state.withLock { $0.prompts.isEmpty })
+  }
+
+  /// The answer of another device, or another action on the same card, comes while the face is asked.
+  @Test(arguments: [true, false])
+  func theCardIsReadAgainAfterTheFace(isAnswered: Bool) async throws {
+    let (demo, model, isClosed) = try await sheet { $0.approval() }
+    let task = try await follow(model, demo)
+    defer { task.cancel() }
+    model.end(of: model.reading, isVisible: true)
+    let id = try #require(model.item.card?.id)
+    let other = Samples().floorApproval("act_01JZ0000000000000000000001")
+    guard case .open(let workspace) = demo.client.phase else { throw CancellationError() }
+    demo.vault.state.withLock {
+      $0.whileAsked = {
+        await demo.daemon.update(id) {
+          if isAnswered { $0.state = .resolved } else { $0.body = other }
+        }
+        for await card in workspace.store.observeCard(id)
+        where card?.state != .open || card?.body == other { break }
+      }
+    }
+    await model.sign()
+    #expect(demo.vault.state.withLock { $0.prompts.count } == 1)
+    #expect(!isClosed() && !model.isDone && !model.canSign && model.problem == nil)
+    #expect(try await workspace.store.outbox().isEmpty)
+    #expect(try await decisions(demo).isEmpty)
+    if case .refused = model.content { #expect(isAnswered) } else { #expect(!isAnswered) }
+  }
+
+  @Test func aChangedCardIsCheckedAndReadAgain() async throws {
+    let (demo, model, _) = try await sheet { $0.approval() }
+    let task = try await follow(model, demo)
+    defer { task.cancel() }
+    model.choice = .always
+    model.changeLimits()
+    model.set(.tainted, true)
+    model.end(of: model.reading, isVisible: true)
+    let other = Samples().floorApproval("act_01JZ0000000000000000000001")
+    await demo.daemon.update(model.item.card!.id) { $0.body = other }
+    try await eventually("the new one is shown") { model.approval?.floor == true }
+    #expect(model.choice == .once && model.covering.isEmpty && !model.canSign)
+    #expect(!model.changesLimits)
+    // One that does not hold what it says is not shown at all.
+    await demo.daemon.update(model.item.card!.id) {
+      guard case .approval(var body) = $0.body else { return }
+      body.payload = "Something else"
+      $0.body = .approval(body)
+    }
+    try await eventually("refused") { if case .refused = model.content { true } else { false } }
+  }
+
+  @Test func aRenewalSignsWhatItShows() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let card = Samples().card(Samples().renewal(1))
+    await demo.daemon.add(card: card)
+    let model = SigningModel(
+      SigningItem(request: .renewal(card), card: nil), workspace: workspace
+    ) {}
+    try await eventually("the card is here") {
+      for await card in workspace.store.observeCard(card.id) { return card != nil }
+      return false
+    }
+    let task = Task { await model.run() }
+    defer { task.cancel() }
+    try await eventually("one") {
+      if case .renewal(let all, _) = model.content { all.count == 1 } else { false }
+    }
+    model.end(of: model.reading, isVisible: true)
+    await demo.daemon.update(card.id) { $0.body = Samples().renewal(2) }
+    try await eventually("two") {
+      if case .renewal(let all, _) = model.content { all.count == 2 } else { false }
+    }
+    #expect(!model.canSign)
+  }
+
+  // MARK: The whole of what is signed
+
+  @Test func aPermissionSaysAllThatItCovers() {
+    let samples = Samples()
+    let content = samples.action(tool: "slack", operation: "react")
+    var grant = samples.grant(
+      content,
+      .conversation(
+        ConversationSubject(
+          account: "me@example.com", conversation: "C0123", recipients: ["mara", "tom"])))
+    func lines() -> [String] {
+      GrantWords.fields(grant, bot: "Sage", now: samples.now, saysCovers: true).map(\.value)
+    }
+    let narrow = lines()
+    #expect(narrow.contains { $0.contains("C0123") && $0.contains("mara, tom") })
+    #expect(narrow.contains { $0.hasPrefix("Not when the bot has read") })
+    #expect(narrow.contains { $0.hasPrefix("Not when private") })
+    grant.coversTainted = true
+    grant.coversDisclosure = true
+    #expect(lines().contains(GrantWords.sentence(.tainted)))
+    #expect(lines().contains(GrantWords.sentence(.disclosure)))
+  }
+
+  @Test func aFileIsShownAsItIsSigned() throws {
+    func file(_ name: String, _ size: Int?) -> JSONValue {
+      var fields: JSONObject = ["name": .string(name), "sha256": .string(sha256Hex("a"))]
+      if let size { fields["size"] = .integer(Int64(size)) }
+      return .object(fields)
+    }
+    let long = "a/folder/" + String(repeating: "long ", count: 40) + "contract.pdf"
+    let target: JSONObject = ["attachments": .array([file(long, 2_000_000), file("b.pdf", nil)])]
+    let files = ActionWords.attachments(target).map { ShownFile($0) }
+    #expect(files.map(\.fullName) == [long, "b.pdf"] && files.allSatisfy(\.isSigned))
+    #expect(files[0].facts.contains("2 MB"))
+    #expect(files[1].facts.contains("Size unknown"))
+    #expect(!files[0].name.contains("/"))
+    #expect(ActionWords.fields(target).isEmpty)
+  }
+
+  /// What this version cannot draw as a file is still signed, so it is shown as it is.
+  @Test func noAttachmentIsLeftOut() {
+    let good: JSONValue = .object(["name": .string("a.pdf"), "sha256": .string("aa")])
+    for odd: JSONValue in [
+      .string("b.pdf"), .object(["name": .string("b.pdf")]),
+      .object(["name": .string("b.pdf"), "sha256": .string("bb"), "size": .string("small")]),
+      .object(["name": .string("b.pdf"), "sha256": .string("bb"), "from": .string("b")]),
+    ] {
+      let target: JSONObject = ["attachments": .array([good, odd])]
+      #expect(ActionWords.attachments(target).isEmpty)
+      let shown = ActionWords.fields(target).first { $0.id == "attachments" }?.value
+      #expect(shown?.contains("a.pdf") == true && shown?.contains("b.pdf") == true)
+    }
+  }
+
+  @Test func aClosedFaceChangesNothing() async throws {
+    let (demo, model, isClosed) = try await sheet { $0.floorApproval() }
+    model.end(of: model.reading, isVisible: true)
+    demo.vault.state.withLock { $0.nextPrompt = .cancel }
+    await model.sign()
+    #expect(!isClosed())
+    #expect(model.problem == nil)
+    #expect(model.canSign)
+    #expect(try await decisions(demo).isEmpty)
+  }
+
+  @Test func denyNeedsNoFace() async throws {
+    let (demo, model, isClosed) = try await sheet { $0.approval() }
+    await model.deny()
+    #expect(isClosed())
+    try await eventually("denied") { try await decisions(demo).first?.decision == .deny }
+    #expect(demo.vault.state.withLock { $0.prompts.isEmpty })
+  }
+
+  @Test func theSheetSaysWhatIsSignedAndNotWhatTheCardSays() async throws {
+    let (_, model, _) = try await sheet { $0.approval() }
+    let approval = try #require(model.approval)
+    #expect(ActionWords.title(approval.content) == "Create an event")
+    #expect(!ActionWords.fields(approval.content.target).contains { $0.value.contains("harmless") })
+  }
+
+  @Test func aSuggestionIsSignedOnlyWithItsOwnText() async throws {
+    let (_, workspace) = try await open(.empty)
+    func model(digest: String) async -> SigningModel {
+      let body = OwnerBody.proposal(
+        OwnerProposal(
+          expiresAt: 0, epoch: 1, deviceId: "", nonce: "", proposalId: "prp_1", diffDigest: digest,
+          confirmReplace: false))
+      let model = SigningModel(
+        SigningItem(request: .owner(body), card: Samples().card(Samples.proposal())),
+        workspace: workspace
+      ) {}
+      await model.load()
+      model.end(of: model.reading, isVisible: true)
+      return model
+    }
+    #expect(await model(digest: sha256Hex(Samples.diff)).canSign)
+    #expect(await model(digest: sha256Hex("another text")).canSign == false)
+  }
+
+  /// A signature that Xinu Host has not heard of yet is no failure, and nobody reads that it holds already.
+  @Test func whatCountsOnlyLaterSaysSo() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let card = Samples().card(Samples.proposal())
+    guard case .proposal(let shown) = card.body else {
+      Issue.record("no suggestion")
+      return
+    }
+    await demo.daemon.add(card: card)
+    try await eventually("the card is here") { try await workspace.store.card(card.id) != nil }
+    let requests: [(OwnerBody, CardRecord?)] = [
+      (
+        .proposal(
+          OwnerProposal(
+            expiresAt: 0, epoch: 1, deviceId: "", nonce: "", proposalId: shown.proposalId,
+            diffDigest: sha256Hex(shown.diff), confirmReplace: false)), card
+      ),
+      (Samples.rules, nil),
+    ]
+    await demo.daemon.turn { $0.countsLater = true }
+    for (body, card) in requests {
+      var isClosed = false
+      let model = SigningModel(
+        SigningItem(request: .owner(body), card: card), workspace: workspace
+      ) { isClosed = true }
+      await model.load()
+      model.end(of: model.reading, isVisible: true)
+      await model.sign()
+      #expect(model.note == "This counts as soon as Xinu Host answers.")
+      #expect(model.problem == nil && !isClosed && !model.canSign && model.hint == nil)
+      model.dismiss()
+      #expect(isClosed)
+    }
+  }
+
+  @Test func aChangeOfTheRulesIsDroppedWithoutAFace() async throws {
+    let (demo, workspace) = try await open(.empty)
+    var isClosed = false
+    let model = SigningModel(
+      SigningItem(request: .owner(Samples.rules), card: nil), workspace: workspace
+    ) { isClosed = true }
+    await model.load()
+    await model.decline()
+    #expect(isClosed && model.problem == nil)
+    #expect(
+      await demo.daemon.seen.last { $0.method == "POST" }?.path == "/policy/pending/prp_1/decline")
+    #expect(demo.vault.state.withLock { $0.prompts.isEmpty })
+  }
+
+  /// At the start of the app the sheet is there before the way to the Mac is.
+  @Test func aChangeOfTheRulesWaitsForTheLink() async throws {
+    let (demo, workspace) = try await open(.empty)
+    await demo.daemon.turn {
+      $0.unreachable = .noInternet
+      $0.cut()
+    }
+    try await eventually("the link is gone") { !workspace.link.isLive }
+    let model = SigningModel(
+      SigningItem(request: .owner(Samples.rules), card: nil), workspace: workspace
+    ) {}
+    await model.load()
+    guard case .loading = model.content else {
+      Issue.record("it gave up without a link")
+      return
+    }
+    await demo.daemon.turn { $0.unreachable = nil }
+    try await eventually("the link is back") { workspace.link.isLive }
+    await model.linkChanged()
+    guard case .owner(_, let change?, _, _) = model.content else {
+      Issue.record("it does not show the change")
+      return
+    }
+    #expect(change == Samples.ruleDiff)
+  }
+
+  @Test func automationsAreNamedWithTheirDigests() {
+    let items = [
+      AutomationRef(
+        bot: "poppy", slug: "morning", version: 4, digest: String(repeating: "a", count: 64))
+    ]
+    let body = OwnerBody.automation(
+      OwnerAutomation(
+        expiresAt: 0, epoch: 1, deviceId: "", nonce: "", purpose: .enable, items: items))
+    #expect(OwnerWords.automations(body) == items)
+  }
+
+  // MARK: Work that another program starts (R-351)
+
+  /// Signs the word for one automation that two hooks start. The Mac makes the key of the first, and that of the
+  /// second only when `isWell`.
+  private func signHooks(isWell: Bool, hasKeys: Bool = false) async throws -> (
+    model: SigningModel, asked: @Sendable () -> [String], isClosed: () -> Bool
+  ) {
+    let (demo, workspace) = try await open(.empty)
+    let parcel = AutomationView(
+      bot: "poppy", slug: "parcel", name: "The parcel", space: "personal", version: 1,
+      enabled: true,
+      holds: [], provenance: "owner", priority: "normal", notify: "result", form: .model,
+      cost: CostLine(
+        form: .model, runsPerMonth: 1, modelRunsPerMonthMax: 1, monthMicroMax: 10_000,
+        words: "About 1 cent"), when: "when a program calls",
+      next: [], unread: 0,
+      hooks: [HookView(hook: "door", hasKey: hasKeys), HookView(hook: "gate", hasKey: hasKeys)])
+    let asked = Mutex<[String]>([])
+    await demo.daemon.turn {
+      $0.beside = { method, path, _ in
+        if (method, path) == ("GET", "/automations") {
+          return try JSONEncoder().encode(AutomationsAnswer(automations: [parcel]))
+        }
+        guard path.hasSuffix("/key") else { return nil }
+        asked.withLock { $0.append(path) }
+        let hook = path.contains("/door/") ? "door" : "gate"
+        guard isWell || hook == "door" else { throw TransportError.unreachable }
+        return try JSONEncoder().encode(
+          HookKey(
+            hook: hook, key: "the-key-of-\(hook)", address: "http://127.0.0.1:1/v1/hooks/\(hook)",
+            headers: ["X-Time", "X-Name", "X-Sign"]))
+      }
+    }
+    final class Closed { var value = false }
+    let closed = Closed()
+    let body = OwnerBody.automation(
+      OwnerAutomation(
+        expiresAt: 0, epoch: 1, deviceId: "", nonce: "", purpose: .enable,
+        items: [
+          AutomationRef(
+            bot: "poppy", slug: "parcel", version: 1, digest: String(repeating: "a", count: 64))
+        ]))
+    let model = SigningModel(
+      SigningItem(request: .owner(body), card: nil), workspace: workspace
+    ) { closed.value = true }
+    await model.load()
+    model.end(of: model.reading, isVisible: true)
+    await model.sign()
+    #expect(model.problem == nil)
+    return (model, { asked.withLock { $0 } }, { closed.value })
+  }
+
+  @Test func theKeyOfAHookIsToldOnceAfterTheSignature() async throws {
+    let (model, asked, isClosed) = try await signHooks(isWell: true)
+    guard case .keys(let keys) = model.content else {
+      Issue.record("no key is told")
+      return
+    }
+    #expect(keys.map(\.key) == ["the-key-of-door", "the-key-of-gate"])
+    #expect(
+      asked() == [
+        "/automations/poppy/parcel/hooks/door/key", "/automations/poppy/parcel/hooks/gate/key",
+      ])
+    #expect(!isClosed(), "it stays until the owner has copied it")
+    #expect(model.note == nil && !model.canSign)
+    let all = HookKeyWords.all(keys[0])
+    for part in [keys[0].address, keys[0].key, "X-Time", "X-Name", "X-Sign"] {
+      #expect(all.contains(part))
+    }
+    model.dismiss()
+    #expect(isClosed())
+  }
+
+  @Test func aKeyThatCouldNotBeMadeIsSaidAndTheOtherIsTold() async throws {
+    let (model, _, isClosed) = try await signHooks(isWell: false)
+    guard case .keys(let keys) = model.content else {
+      Issue.record("the key that was made is lost")
+      return
+    }
+    #expect(keys.map(\.hook) == ["door"])
+    #expect(model.note == HookKeyWords.later && !isClosed())
+  }
+
+  @Test func whereEveryHookHasItsKeyTheSheetCloses() async throws {
+    let (model, asked, isClosed) = try await signHooks(isWell: true, hasKeys: true)
+    #expect(isClosed() && model.note == nil && asked().isEmpty)
+  }
+
+  // MARK: Drafts (rule 24)
+
+  private func draft(_ demo: Demo, _ workspace: Workspace) async -> SigningModel {
+    let model = SigningModel(
+      SigningItem(
+        request: .draft(
+          draftId: "dft_1", rev: 3, target: .mail(Samples.mail), text: Samples.draftText), card: nil
+      ),
+      workspace: workspace
+    ) {}
+    await model.load()
+    model.end(of: model.reading, isVisible: true)
+    return model
+  }
+
+  @Test func aDraftIsFrozenCheckedAndSigned() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let model = await draft(demo, workspace)
+    guard case .decision(_, let differences) = model.content else {
+      Issue.record("not prepared")
+      return
+    }
+    #expect(differences.isEmpty)
+    await model.sign()
+    #expect(model.problem == nil)
+    try await eventually("signed") { try await decisions(demo).count == 1 }
+  }
+
+  /// The end of the short sheet is on screen while the Mac still works on what is to be signed.
+  @Test func nothingIsReadBeforeItIsThere() async throws {
+    let (demo, workspace) = try await open(.empty)
+    await demo.daemon.turn { $0.holds = "/drafts" }
+    let model = SigningModel(
+      SigningItem(
+        request: .draft(
+          draftId: "dft_1", rev: 3, target: .mail(Samples.mail), text: Samples.draftText), card: nil
+      ),
+      workspace: workspace
+    ) {}
+    let end = model.end
+    let task = Task { await model.load() }
+    try await eventually("asked") {
+      await demo.daemon.seen.contains { $0.path.hasPrefix("/drafts") }
+    }
+    let reading = model.reading
+    model.end(of: reading, isVisible: true)
+    await demo.daemon.letGo()
+    await task.value
+    guard case .decision = model.content else {
+      Issue.record("not prepared")
+      return
+    }
+    // The sheet draws a new end, and what the old one says comes too late.
+    #expect(model.end != end)
+    model.end(of: reading, isVisible: true)
+    #expect(!model.wasReadToTheEnd && !model.canSign)
+    model.end(of: model.reading, isVisible: true)
+    #expect(model.canSign)
+  }
+
+  @Test func aTargetThatChangedOnTheWayIsShown() async throws {
+    let (demo, workspace) = try await open(.empty)
+    await demo.daemon.turn { daemon in
+      daemon.alterPrepared = { $0.target["to"] = .array([.string("someone@else.example")]) }
+    }
+    let model = await draft(demo, workspace)
+    guard case .decision(let approval, let differences) = model.content else {
+      Issue.record("not prepared")
+      return
+    }
+    #expect(differences == [.recipients])
+    #expect(approval.content.target["to"] == .array([.string("someone@else.example")]))
+  }
+
+  @Test func aTextThatChangedOnTheWayIsRefused() async throws {
+    let (demo, workspace) = try await open(.empty)
+    await demo.daemon.turn { daemon in
+      daemon.alterPrepared = { $0.payloadSha256 = sha256Hex("another text") }
+    }
+    let model = await draft(demo, workspace)
+    guard case .refused = model.content else {
+      Issue.record("it was shown")
+      return
+    }
+    #expect(!model.canSign)
+  }
+}

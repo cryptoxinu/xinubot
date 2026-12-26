@@ -75,8 +75,8 @@ test('finding: what a skill is not for weighs as much as what it is for', () => 
   const find = (say: string, notFor: string[]): string[] =>
     findSkills(say, [{ name: 'award-flights', about: { ...about, notFor } }, ...shipped]).map((f) => f.name);
   const not = ['when I only ask when a flight leaves or lands'];
-  assert.deepEqual(find('my flight leaves from gate nine', []), ['award-flights']);
-  assert.deepEqual(find('my flight leaves from gate nine', not), []);
+  assert.deepEqual(find('my flight leaves from pier nine', []), ['award-flights']);
+  assert.deepEqual(find('my flight leaves from pier nine', not), []);
   assert.deepEqual(find('look for a flight on points to rome', not), ['award-flights']);
   for (const say of [
     'is my account overdrawn',
@@ -85,6 +85,12 @@ test('finding: what a skill is not for weighs as much as what it is for', () => 
     'connect me with a plumber',
   ])
     assert.deepEqual(find(say, not), [], say);
+});
+
+test('finding: a sentence that a skill gives for itself is not held against it for one word of what it is not for', () => {
+  for (const say of ['connect an account', 'connect my google account'])
+    assert.equal(findSkills(say, shipped)[0]?.name, 'adding-a-connector', say);
+  assert.deepEqual(findSkills('how much is on my bank account', shipped), []);
 });
 
 test('finding: a huge or hostile text of a skill costs little, and only its beginning is searched', () => {

@@ -21,7 +21,7 @@ export interface Pairing {
   deviceId: string;
   /** The key that every answer must be signed with. */
   daemonPub: string;
-  /** Where the daemon is, from the QR code. */
+  /** Where the daemon is, from the QR code. `xinu` is the one of this Mac, over its socket. */
   host: string;
   epoch: number;
 }

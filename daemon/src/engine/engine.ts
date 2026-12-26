@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, rmSync } from 'node:fs';
 import type { MessageBlock } from '@xinu/proto';
 import type { Host } from '../host.ts';
-import { type IdPrefix, idMaker } from '../ids.ts';
+import { type IdPrefix, idMaker, timeOfId } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import type { AuditSink, Clock, EngineControl } from '../ports.ts';
 import type { DispatchGate } from '../policy/types.ts';
@@ -12,6 +12,8 @@ import { Admission } from './admission.ts';
 import { AuditTrail } from './audit-trail.ts';
 import { Budgets } from './budget.ts';
 import { cancelRun } from './cancel.ts';
+import { HostPieces } from './big-pieces.ts';
+import { stopRunsOf } from './disowned.ts';
 import { HostRoom } from './disk.ts';
 import { StoredEffects } from './effects.ts';
 import { fault } from './fault.ts';
@@ -19,6 +21,8 @@ import { Fence } from './fence.ts';
 import { HealthReports } from './health.ts';
 import { SystemJobs } from './jobs.ts';
 import { Workers } from './lease.ts';
+import { LinkedRuns } from './linked-runs.ts';
+import { isUnderWay } from './links.ts';
 import { OwnerDispatch } from './owner-dispatch.ts';
 import { PauseSwitch } from './pause.ts';
 import { Planning } from './planner.ts';
@@ -57,7 +61,9 @@ export class Engine implements EngineControl {
   readonly signals: Signals;
   readonly workers: Workers;
   readonly queue: Queue;
+  readonly linked: LinkedRuns;
   readonly host: HostRoom;
+  readonly pieces: HostPieces;
   readonly admission: Admission;
   readonly planner: Planning;
   readonly ownerDispatch: OwnerDispatch;
@@ -65,6 +71,8 @@ export class Engine implements EngineControl {
   readonly pauseSwitch: PauseSwitch;
   readonly #ownProbe: HostProbe;
   readonly #pausedMark: string;
+  /** Where the ids of this process begin, also when the clock was put back since the last one: a session is read by them. */
+  #idsFrom = 0;
   /** Set before a pause is written, so that not even a dispatch that has just committed goes out. */
   paused = false;
   stopping = false;
@@ -75,7 +83,7 @@ export class Engine implements EngineControl {
     this.clock = h.clock;
     this.log = h.log;
     this.#ownProbe = probe;
-    this.newId = idMaker(h.clock);
+    this.newId = idMaker({ now: () => Math.max(h.clock.now(), this.#idsFrom) });
     this.wakes = new Wakes(h.clock, h.log);
     this.trail = new AuditTrail(this);
     this.fence = new Fence(this);
@@ -89,7 +97,9 @@ export class Engine implements EngineControl {
     this.signals = new Signals(this);
     this.workers = new Workers(this);
     this.queue = new Queue(this);
+    this.linked = new LinkedRuns(this);
     this.host = new HostRoom(this);
+    this.pieces = new HostPieces(this);
     this.admission = new Admission(this);
     this.planner = new Planning(this);
     this.ownerDispatch = new OwnerDispatch(this);
@@ -154,8 +164,14 @@ export class Engine implements EngineControl {
     ended.catch((error: unknown) => this.log.error('engine.cancel', error, { run: runId }));
     this.queue.pulse();
   }
+  underWay(runId: string): boolean {
+    return this.store.readTx((r) => isUnderWay(r, runId));
+  }
   stopsRun(threadId: string, blocks: MessageBlock[]): string | null {
     return this.store.readTx((r) => runStoppedBy(r, threadId, blocks));
+  }
+  stopRunsOf(t: Tx, o: Parameters<typeof stopRunsOf>[2]): number {
+    return stopRunsOf(this, t, o).stopped.length;
   }
   pause(by: string, expectedBackAt?: number): Promise<void> {
     return this.pauseSwitch.set(true, by, expectedBackAt);
@@ -166,6 +182,8 @@ export class Engine implements EngineControl {
 
   /** Step `reconcile` of a start: local rows only. */
   reconcile(): void {
+    const newest = this.store.readTx((r) => r.prepare('SELECT max(id) AS id FROM steps').get())?.['id'];
+    if (typeof newest === 'string') this.#idsFrom = timeOfId(newest) + 1;
     const marked = existsSync(this.#pausedMark);
     const { runs, unconfirmed } = this.store.tx((t) => {
       // In one transaction with the recovery, so that no run goes on and nothing is sent in between.
@@ -201,18 +219,29 @@ export class Engine implements EngineControl {
     if (events.some((e) => WAKING.has(e.type))) this.queue.pulse();
   }
 
-  async work(): Promise<void> {
+  /** `signal`: of this try. Once the engine works, only a stop of the daemon fires it, before any part has its turn. */
+  async work(signal: AbortSignal): Promise<void> {
     await this.host.read();
+    if (signal.aborted) return;
     this.queue.begin();
     this.jobs.begin();
     this.leases.begin();
+    signal.addEventListener('abort', () => this.close(), { once: true });
   }
 
-  /** Starts nothing more, tells what is under way and waits for its receipts. Whatever is left is recovery's. */
-  async stop(): Promise<void> {
+  /**
+   * From here on nothing begins and nothing goes out, however long the gateway still has with a request. Every run hears of
+   * it in the same moment: one that went on would read that Xinu Bot is paused, and say so to the owner.
+   */
+  close(): void {
     this.stopping = true;
     this.queue.close();
     this.workers.abortAll();
+  }
+
+  /** Waits for the receipts of what is under way. Whatever is left is recovery's. */
+  async stop(): Promise<void> {
+    this.close();
     await this.effects.waitForAll();
     this.wakes.close();
   }
@@ -220,4 +249,6 @@ export class Engine implements EngineControl {
 
 const WAKING: ReadonlySet<string> = new Set([
   ...['run.state', 'action.state', 'message.created', 'card.updated', 'draft.changed', 'system.resumed'],
+  // Long work may wait for its standing order.
+  ...['mandate.changed', 'automation.changed'],
 ]);

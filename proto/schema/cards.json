@@ -18,7 +18,13 @@
         "sign_in",
         "proposal",
         "grant_renewal",
-        "notice"
+        "notice",
+        "model_picker",
+        "mandate",
+        "house",
+        "view",
+        "reminder",
+        "files"
       ]
     },
     "CardState": {
@@ -36,7 +42,11 @@
         "state": { "$ref": "#/$defs/CardState" },
         "createdBy": { "type": "string", "enum": ["bot", "engine"] },
         "resolvedBy": { "$ref": "common.json#/$defs/DeviceId" },
-        "resolvedAt": { "$ref": "common.json#/$defs/Millis" }
+        "resolvedAt": { "$ref": "common.json#/$defs/Millis" },
+        "fallback": {
+          "type": "string",
+          "description": "Plain text that code made from the body, for an app that does not know the kind yet. Never needed to understand a kind it knows."
+        }
       }
     },
     "TextCard": {
@@ -57,6 +67,11 @@
         "answer": {
           "description": "What the owner answered, once resolved: the text of the option or their own words.",
           "type": "string"
+        },
+        "answerRanges": {
+          "description": "The parts of the answer that stand for an item of the vault, or that the owner put back.",
+          "type": "array",
+          "items": { "$ref": "entities.json#/$defs/TextRange" }
         }
       }
     },
@@ -85,7 +100,10 @@
         "claim_open",
         "you_replied",
         "thread_moved",
-        "other_draft"
+        "other_draft",
+        "rough",
+        "answers_elsewhere",
+        "from_outside"
       ]
     },
     "RecipientName": {
@@ -116,6 +134,58 @@
       "properties": {
         "handoffId": { "type": "string" },
         "actionId": { "$ref": "common.json#/$defs/ActionId" }
+      }
+    },
+    "NoGrant": {
+      "description": "Why nothing but the owner's own Send may send it (R-119).",
+      "type": "string",
+      "enum": [
+        "lint",
+        "exemplars",
+        "language",
+        "claim",
+        "same_person",
+        "other_draft",
+        "answers_elsewhere",
+        "from_outside",
+        "may_have_gone"
+      ]
+    },
+    "ByHand": {
+      "description": "How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service.",
+      "type": "string",
+      "enum": ["messages", "copy"]
+    },
+    "DraftNote": {
+      "description": "One line for the owner about a flag, with the time, the bot or the figure it is about.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["flag", "text"],
+      "properties": { "flag": { "$ref": "#/$defs/DraftFlag" }, "text": { "type": "string" } }
+    },
+    "DraftAudience": {
+      "description": "Who the first person is whose audience the owner has not confirmed: what code took them for, and what else they can be. An answer names `entity`, or `handle` where there is none.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["handle", "choices"],
+      "properties": {
+        "handle": { "type": "string" },
+        "entity": { "type": "string" },
+        "name": { "type": "string" },
+        "taken": { "type": "string" },
+        "choices": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "SamePerson": {
+      "description": "\"Same person as {name}, {known}?\" Only the answer `join` joins them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["handle", "entity", "name", "known"],
+      "properties": {
+        "handle": { "type": "string" },
+        "entity": { "type": "string" },
+        "name": { "type": "string" },
+        "known": { "type": "string" }
       }
     },
     "DraftCard": {
@@ -161,6 +231,28 @@
         "handoff": { "$ref": "entities.json#/$defs/Handoff" },
         "settles": { "$ref": "#/$defs/Settles" },
         "canSend": { "$ref": "entities.json#/$defs/CanSend" },
+        "notSent": {
+          "description": "Why the owner's last Send did not go out, in words for them.",
+          "type": "string"
+        },
+        "mayHaveGone": {
+          "description": "Of a draft that waited in the backup which Xinu Bot was restored from: that it may have gone since, in words for the owner. It stays through reopening and every change, until the draft goes. An app never says of such a card that nothing was sent.",
+          "type": "string"
+        },
+        "warnings": {
+          "description": "One line for each kind of sign in it that is not seen for what it is (SEC-038).",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "accountName": {
+          "description": "The account it goes out from, as the owner calls it.",
+          "type": "string"
+        },
+        "byHand": { "$ref": "#/$defs/ByHand" },
+        "noGrant": { "$ref": "#/$defs/NoGrant" },
+        "notes": { "type": "array", "items": { "$ref": "#/$defs/DraftNote" } },
+        "audience": { "$ref": "#/$defs/DraftAudience" },
+        "samePerson": { "$ref": "#/$defs/SamePerson" },
         "earlier": { "type": "array", "items": { "$ref": "#/$defs/EarlierCopy" } }
       }
     },
@@ -202,7 +294,8 @@
         "earlier": { "type": "array", "items": { "$ref": "#/$defs/EarlierCopy" } },
         "choices": { "type": "array", "items": { "$ref": "entities.json#/$defs/ApprovalDecision" } },
         "grant": { "$ref": "signing.json#/$defs/GrantBody" },
-        "covers": { "type": "array", "items": { "$ref": "#/$defs/GrantSwitch" } }
+        "covers": { "type": "array", "items": { "$ref": "#/$defs/GrantSwitch" } },
+        "selection": { "$ref": "#/$defs/MandateOffer" }
       }
     },
     "GrantSwitch": { "type": "string", "enum": ["tainted", "disclosure"] },
@@ -213,7 +306,8 @@
       "properties": {
         "blob": { "$ref": "common.json#/$defs/Sha256" },
         "name": { "type": "string" },
-        "preview": { "type": "string" }
+        "preview": { "type": "string" },
+        "lost": { "type": "boolean", "description": "As in AttachmentBlock." }
       }
     },
     "ProgressStep": {
@@ -254,7 +348,12 @@
         "title": { "type": "string" },
         "columns": { "type": "array", "items": { "type": "string" } },
         "rows": { "type": "array", "items": { "type": "array", "items": { "type": "string" } } },
-        "tracker": { "$ref": "common.json#/$defs/Slug" }
+        "tracker": { "$ref": "common.json#/$defs/Slug" },
+        "records": {
+          "description": "The row of the tracker behind each row here, so that what was changed in it can be opened.",
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/RecordId" }
+        }
       }
     },
     "TripSegment": {
@@ -328,6 +427,7 @@
       "properties": { "kind": { "type": "string" }, "ref": { "type": "string" } }
     },
     "DigestItem": {
+      "description": "sender, link (https, where the service itself opens it) and done are said by code alone, never by a model.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "title", "summary", "source", "asksOwner", "actions"],
@@ -337,8 +437,11 @@
         "summary": { "type": "string" },
         "source": { "$ref": "#/$defs/DigestSource" },
         "section": { "type": "string" },
+        "sender": { "type": "string" },
+        "link": { "type": "string" },
         "asksOwner": { "type": "boolean" },
-        "actions": { "type": "array", "items": { "$ref": "#/$defs/DigestAction" } }
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/DigestAction" } },
+        "done": { "type": "boolean" }
       }
     },
     "DigestAction": { "type": "string", "enum": ["draft_reply", "open", "dismiss"] },
@@ -371,7 +474,15 @@
       "required": ["accountId", "reason"],
       "properties": {
         "accountId": { "$ref": "common.json#/$defs/AccountId" },
-        "reason": { "type": "string" }
+        "reason": { "type": "string" },
+        "name": {
+          "description": "The service of a connection, as its descriptor names it. With it the card opens that connection in the app.",
+          "type": "string"
+        },
+        "ahead": {
+          "description": "It still works, and ends at this time.",
+          "$ref": "common.json#/$defs/Millis"
+        }
       }
     },
     "ProposalCard": {
@@ -383,8 +494,79 @@
         "diff": { "type": "string" },
         "diffBlob": { "$ref": "common.json#/$defs/Sha256" },
         "contradicts": { "type": "string" },
-        "oneLine": { "type": "string" }
+        "known": {
+          "description": "What the fact says that contradicts names, for the owner to read.",
+          "type": "string"
+        },
+        "oneLine": { "type": "string" },
+        "recordId": { "$ref": "common.json#/$defs/RecordId" },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/ProposalItem" }, "maxItems": 100 },
+        "fullAccess": {
+          "description": "Set by the daemon alone, on the card that asks for what is new in full access. No text makes a card one of these.",
+          "type": "boolean"
+        },
+        "task": { "$ref": "#/$defs/ProposedTask" }
       }
+    },
+    "ProposedTask": {
+      "description": "What a proposed way of doing something means for the owner, made by code out of the files that diff holds. pasted: whose words it is made of, when they are not the bot's own. sharedBy: it would hold for all bots, or for the one that asks.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "becomes", "sharedBy", "text"],
+      "properties": {
+        "title": { "type": "string", "maxLength": 200 },
+        "becomes": { "type": "string", "enum": ["new", "changed", "off"] },
+        "sharedBy": { "type": "string", "enum": ["bot", "all"] },
+        "text": { "type": "array", "items": { "$ref": "#/$defs/ProposedLine" }, "maxItems": 200 },
+        "isCut": { "description": "Not all of its lines stand here.", "type": "boolean" },
+        "pasted": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 20 },
+        "programs": { "type": "array", "items": { "$ref": "#/$defs/ProposedProgram" }, "maxItems": 20 },
+        "wants": {
+          "description": "The names of tools that it asks for anew. None of them is given by a yes.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 200 },
+          "maxItems": 50
+        },
+        "example": { "$ref": "#/$defs/ProposedExample" }
+      }
+    },
+    "ProposedLine": {
+      "description": "A line without a mark stays as it was.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 1000 },
+        "mark": { "type": "string", "enum": ["added", "gone"] }
+      }
+    },
+    "ProposedProgram": {
+      "description": "A file that may be run after a signature, and how the one trial of it ended, which had no network. A program that was not tried has no exitCode.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "trial"],
+      "properties": {
+        "path": { "type": "string", "maxLength": 300 },
+        "trial": { "type": "string", "enum": ["ended", "stopped", "no_sandbox", "not_runnable"] },
+        "exitCode": { "type": "integer" },
+        "wrote": { "type": "string", "maxLength": 2000 }
+      }
+    },
+    "ProposedExample": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["given", "expected"],
+      "properties": {
+        "given": { "type": "string", "maxLength": 2000 },
+        "expected": { "type": "string", "maxLength": 2000 }
+      }
+    },
+    "ProposalItem": {
+      "description": "One line that the owner may leave out: its id goes into drop.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "text"],
+      "properties": { "id": { "type": "string", "maxLength": 128 }, "text": { "type": "string" } }
     },
     "GrantRenewal": {
       "description": "replaces is the id of the grant that ends.",
@@ -405,7 +587,26 @@
         "dueAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
-    "NoticeAction": { "type": "string", "enum": ["ack", "undo", "keep", "raise", "open"] },
+    "NoticeAction": {
+      "type": "string",
+      "enum": [
+        "ack",
+        "undo",
+        "undo_all",
+        "keep",
+        "raise",
+        "open",
+        "answer_now",
+        "not_me",
+        "go_on",
+        "stop_here",
+        "run_now",
+        "other",
+        "follow",
+        "unfollow",
+        "use_now"
+      ]
+    },
     "NoticeCard": {
       "type": "object",
       "additionalProperties": false,
@@ -413,7 +614,413 @@
       "properties": {
         "code": { "type": "string" },
         "text": { "type": "string" },
-        "actions": { "type": "array", "items": { "$ref": "#/$defs/NoticeAction" } }
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/NoticeAction" } },
+        "device": { "$ref": "#/$defs/NoticeDevice" },
+        "raise": { "$ref": "#/$defs/NoticeRaise" },
+        "opens": { "$ref": "#/$defs/NoticePlace" },
+        "other": { "$ref": "#/$defs/NoticeOther" },
+        "chips": {
+          "description": "What was moved into the vault. Undo is `POST /vault/items/{id}/put-back` with the id of this card.",
+          "type": "array",
+          "items": { "$ref": "entities.json#/$defs/VaultChip" },
+          "maxItems": 200
+        }
+      }
+    },
+    "NoticeOther": {
+      "description": "The button `other`: what may have been meant instead. The tap does it at once, and Undo takes it back.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label"],
+      "properties": { "label": { "type": "string", "maxLength": 80 } }
+    },
+    "NoticeRaise": {
+      "description": "The limit that `raise` signs, through `POST /limits/raise` and in no other way.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["limit", "ceilingMicro"],
+      "properties": {
+        "limit": { "type": "string", "enum": ["run", "day", "month"] },
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "ceilingMicro": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "NoticePlace": {
+      "description": "Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["place"],
+      "properties": {
+        "place": { "type": "string", "enum": ["connection_sheet"] },
+        "id": { "type": "string" },
+        "values": { "$ref": "common.json#/$defs/JsonObject" }
+      }
+    },
+    "NoticeDevice": {
+      "description": "The device that a notice is about. Only those in `shownTo` get the notice, and answer it. `letInBy`, when a device let it in: while another app is asked too, an `ack` from that one is refused, so it is offered none.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "shownTo"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/DeviceId" },
+        "shownTo": { "type": "array", "items": { "$ref": "common.json#/$defs/DeviceId" } },
+        "letInBy": { "$ref": "common.json#/$defs/DeviceId" }
+      }
+    },
+    "ModelRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "model"],
+      "properties": {
+        "provider": { "type": "string", "maxLength": 64 },
+        "model": { "type": "string", "maxLength": 128 },
+        "profile": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "PickerOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "label"],
+      "properties": {
+        "ref": { "$ref": "#/$defs/ModelRef" },
+        "label": { "type": "string" }
+      }
+    },
+    "ModelPickerAction": { "type": "string", "enum": ["set", "change_for_everyone", "automatic"] },
+    "ModelPickerChange": {
+      "description": "A change for everyone that waits for a yes: its preview, and what it changes, a line for each bot.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "digest", "lines"],
+      "properties": {
+        "id": { "type": "string" },
+        "digest": { "$ref": "common.json#/$defs/Sha256" },
+        "lines": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "ModelPickerCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "scope", "title", "current", "options", "actions"],
+      "properties": {
+        "role": { "type": "string", "enum": ["talk", "write_out", "background", "vision"] },
+        "scope": {
+          "type": "string",
+          "enum": ["message", "thread", "automation", "bot", "space", "everyone"]
+        },
+        "title": { "type": "string" },
+        "current": { "type": "string" },
+        "options": { "type": "array", "items": { "$ref": "#/$defs/PickerOption" } },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/ModelPickerAction" } },
+        "wish": {
+          "description": "The one of the options that the owner has named, shown as chosen. Nothing holds before their tap.",
+          "$ref": "#/$defs/ModelRef"
+        },
+        "change": { "$ref": "#/$defs/ModelPickerChange" }
+      }
+    },
+    "MandateChange": {
+      "description": "Worked out by code from the two sheets. from is null for what is new, to for what goes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "from", "to"],
+      "properties": {
+        "field": { "type": "string", "maxLength": 300 },
+        "from": { "x-json": true },
+        "to": { "x-json": true }
+      }
+    },
+    "MandateTerm": {
+      "description": "digest: of a term that stays and is not signed again. replaces: the grant that ends when this one is signed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["grant"],
+      "properties": {
+        "grant": { "$ref": "signing.json#/$defs/GrantBody" },
+        "digest": { "type": "string", "maxLength": 64 },
+        "switches": { "type": "array", "items": { "$ref": "#/$defs/GrantSwitch" }, "maxItems": 2 },
+        "replaces": { "type": "string", "maxLength": 128 },
+        "usedToday": { "type": "integer", "minimum": 0 },
+        "helperChecks": { "type": "boolean" }
+      }
+    },
+    "MandateBound": {
+      "description": "What counts when another limit is tighter than a number on the sheet.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "value", "limit"],
+      "properties": {
+        "field": { "type": "string", "maxLength": 300 },
+        "value": { "type": "integer", "minimum": 0 },
+        "limit": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "MandateOffer": {
+      "description": "A selection as it is offered. The device adds itself, a nonce and the times, signs the terms without a digest, and puts all digests in order into the sheet. Its balance says nothing for an everyday sheet. why number: only the number of the day stopped the act on whose card this is. why signer: the device that signed it was removed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pendingId", "why", "baseRevision", "sheet", "terms", "changes", "bounds"],
+      "properties": {
+        "pendingId": { "type": "string", "maxLength": 128 },
+        "why": {
+          "type": "string",
+          "enum": ["new", "from_now_on", "more", "renewal", "adoption", "restore", "number", "signer"]
+        },
+        "baseRevision": { "type": "integer", "minimum": 0 },
+        "sheet": { "$ref": "signing.json#/$defs/MandateBody" },
+        "terms": { "type": "array", "items": { "$ref": "#/$defs/MandateTerm" }, "maxItems": 40 },
+        "changes": { "type": "array", "items": { "$ref": "#/$defs/MandateChange" }, "maxItems": 400 },
+        "bounds": { "type": "array", "items": { "$ref": "#/$defs/MandateBound" }, "maxItems": 100 },
+        "source": { "type": "string", "maxLength": 300 },
+        "untrusted": { "type": "boolean" },
+        "signer": {
+          "description": "The device whose signature this takes the place of, and when it was removed. Such a sheet is signed alone.",
+          "$ref": "#/$defs/GoneSigner"
+        },
+        "warnings": {
+          "description": "Names on it whose letters look like others, one line for each kind.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 2000 },
+          "maxItems": 10
+        }
+      }
+    },
+    "GoneSigner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["device", "removedAt"],
+      "properties": {
+        "device": { "type": "string", "maxLength": 200 },
+        "removedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "MandateCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["offers"],
+      "properties": {
+        "offers": { "type": "array", "items": { "$ref": "#/$defs/MandateOffer" }, "maxItems": 50 },
+        "dueAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "HouseCardPart": {
+      "description": "state is what it was when the card was written, with its time and who said so. How it is now stands in the house, not here.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "icon"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/PartId" },
+        "name": { "type": "string", "maxLength": 64 },
+        "kind": { "$ref": "entities.json#/$defs/HouseKind" },
+        "icon": { "type": "string", "maxLength": 40 },
+        "room": { "type": "string", "maxLength": 64 },
+        "state": { "$ref": "entities.json#/$defs/HouseSetting" },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "source": { "type": "string", "enum": ["told", "read", "set", "assumed"] }
+      }
+    },
+    "HouseUndo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["until", "before"],
+      "properties": {
+        "until": { "$ref": "common.json#/$defs/Millis" },
+        "before": { "type": "array", "items": { "$ref": "#/$defs/HouseBefore" }, "maxItems": 2000 }
+      }
+    },
+    "HouseBefore": {
+      "description": "at: when the thing last said so, only of a value that was old already when the act began.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["part", "ability", "value"],
+      "properties": {
+        "part": { "$ref": "common.json#/$defs/PartId" },
+        "ability": { "$ref": "entities.json#/$defs/HouseAbility" },
+        "value": { "x-json": true, "x-maxSize": 500 },
+        "at": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "HouseAsk": {
+      "description": "which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. steps, when it is more than one thing: what is done, in this order, instead of set.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "parts", "set"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["which", "do"] },
+        "parts": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 2000 },
+        "set": { "type": "array", "items": { "$ref": "entities.json#/$defs/HouseSetting" }, "maxItems": 13 },
+        "words": { "type": "string", "maxLength": 40 },
+        "steps": { "type": "array", "items": { "$ref": "#/$defs/HouseAskStep" }, "maxItems": 20 }
+      }
+    },
+    "HouseAskStep": {
+      "description": "A scene, or its parts and what each of them is put to.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parts", "set"],
+      "properties": {
+        "scene": { "$ref": "common.json#/$defs/HouseGroupId" },
+        "parts": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 2000 },
+        "set": { "type": "array", "items": { "$ref": "entities.json#/$defs/HouseSetting" }, "maxItems": 13 }
+      }
+    },
+    "HouseCard": {
+      "description": "Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["line", "parts"],
+      "properties": {
+        "line": { "type": "string", "maxLength": 1000 },
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/HouseCardPart" }, "maxItems": 6 },
+        "more": { "type": "integer", "minimum": 1 },
+        "undo": { "$ref": "#/$defs/HouseUndo" },
+        "ask": { "$ref": "#/$defs/HouseAsk" },
+        "taintSource": { "type": "string" }
+      }
+    },
+    "ViewCard": {
+      "description": "A view that a bot made (R-401). The view itself is read with GET /views/{id}.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["viewId", "rev"],
+      "properties": {
+        "viewId": { "$ref": "common.json#/$defs/ViewId" },
+        "rev": { "type": "integer", "minimum": 1 },
+        "page": { "description": "There is more behind the card than it shows.", "type": "boolean" }
+      }
+    },
+    "ReminderCard": {
+      "description": "A reminder that is due. Done, snooze and edit go to POST /reminders/{bot}/{slug}/state with its firingId.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "slug", "firingId", "text", "dueAt"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "firingId": { "description": "rem:<bot>/<slug>:<trigger key>", "type": "string", "maxLength": 300 },
+        "text": { "type": "string", "maxLength": 500 },
+        "dueAt": { "$ref": "common.json#/$defs/Millis" },
+        "late": { "description": "It comes later than it was due.", "type": "boolean" },
+        "every": { "description": "How often it comes, in words.", "type": "string", "maxLength": 200 },
+        "source": {
+          "description": "What was being read when a bot made it.",
+          "type": "string",
+          "maxLength": 300
+        }
+      }
+    },
+    "FileWhy": {
+      "description": "Why a file was meant. `picked_before`: the owner chose it for words like these.",
+      "type": "string",
+      "enum": ["name", "content", "kind", "date", "who", "picked_before", "used_before"]
+    },
+    "FileVersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "changedAt", "size", "place"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 20 },
+        "name": { "type": "string", "maxLength": 255 },
+        "changedAt": { "$ref": "common.json#/$defs/Millis" },
+        "size": { "type": "integer", "minimum": 0 },
+        "place": { "type": "string", "maxLength": 600 }
+      }
+    },
+    "FileCandidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "changedAt", "size", "place", "why", "versions"],
+      "properties": {
+        "id": {
+          "description": "Of this card alone, and of no other list that it has shown.",
+          "type": "string",
+          "maxLength": 20
+        },
+        "name": { "type": "string", "maxLength": 255 },
+        "kind": {
+          "type": "string",
+          "enum": ["pdf", "document", "sheet", "slides", "picture", "scan", "archive", "other"]
+        },
+        "changedAt": {
+          "description": "The newest day that its place knows of it. 0: it knows none.",
+          "$ref": "common.json#/$defs/Millis"
+        },
+        "size": { "description": "Bytes. 0: its place does not say.", "type": "integer", "minimum": 0 },
+        "place": { "description": "Where it lies, in words.", "type": "string", "maxLength": 600 },
+        "why": { "type": "array", "items": { "$ref": "#/$defs/FileWhy" }, "maxItems": 8 },
+        "chosenAt": {
+          "description": "When the owner chose this very file for words like these.",
+          "$ref": "common.json#/$defs/Millis"
+        },
+        "sharedBy": {
+          "description": "Somebody else's file that was shared with the owner.",
+          "type": "string",
+          "maxLength": 255
+        },
+        "notDownloaded": { "description": "It is brought here only after the tap.", "type": "boolean" },
+        "versions": {
+          "description": "Other versions and copies of the same paper. Each is a file of its own to choose.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/FileVersion" },
+          "maxItems": 5
+        }
+      }
+    },
+    "LookedPlace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "state", "found"],
+      "properties": {
+        "label": { "type": "string", "maxLength": 300 },
+        "state": {
+          "description": "`other_space`: it belongs to the other space of the owner, and nothing is said of it.",
+          "type": "string",
+          "enum": [
+            "searched",
+            "offline",
+            "no_permission",
+            "needs_sign_in",
+            "not_covered",
+            "timed_out",
+            "other_space"
+          ]
+        },
+        "found": { "type": "integer", "minimum": 0 },
+        "namesOnly": { "description": "It was searched by the names alone.", "type": "boolean" },
+        "cut": { "description": "It had more than it gave.", "type": "boolean" }
+      }
+    },
+    "FilesCard": {
+      "description": "What a search for a file has found, and where it looked. The owner's answers: `{ action: 'pick', candidate }` with the id of a candidate or a version, `{ action: 'more' }`, `{ action: 'none' }`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["findId", "request", "for", "candidates", "more", "looked"],
+      "properties": {
+        "findId": { "$ref": "common.json#/$defs/FindId" },
+        "request": { "description": "What was looked for, in words.", "type": "string", "maxLength": 300 },
+        "for": {
+          "description": "Where a chosen file goes: into this chat, to the work of the run, which waits for it, or into a draft.",
+          "type": "string",
+          "enum": ["chat", "work", "draft"]
+        },
+        "candidates": {
+          "description": "The best first. Empty: nothing was found.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/FileCandidate" },
+          "maxItems": 8
+        },
+        "more": { "description": "How many others `more` shows.", "type": "integer", "minimum": 0 },
+        "looked": { "type": "array", "items": { "$ref": "#/$defs/LookedPlace" }, "maxItems": 100 },
+        "waits": {
+          "description": "The run goes on only with an answer. Without it nothing waits for the owner.",
+          "type": "boolean"
+        },
+        "chosen": { "description": "The id that the owner has tapped.", "type": "string", "maxLength": 20 },
+        "problem": {
+          "description": "Why the file that was tapped could not be had. The card takes another tap.",
+          "type": "string",
+          "maxLength": 300
+        }
       }
     }
   },
@@ -431,6 +1038,12 @@
     "sign_in": { "$ref": "#/$defs/SignInCard" },
     "proposal": { "$ref": "#/$defs/ProposalCard" },
     "grant_renewal": { "$ref": "#/$defs/GrantRenewalCard" },
-    "notice": { "$ref": "#/$defs/NoticeCard" }
+    "notice": { "$ref": "#/$defs/NoticeCard" },
+    "model_picker": { "$ref": "#/$defs/ModelPickerCard" },
+    "mandate": { "$ref": "#/$defs/MandateCard" },
+    "house": { "$ref": "#/$defs/HouseCard" },
+    "view": { "$ref": "#/$defs/ViewCard" },
+    "reminder": { "$ref": "#/$defs/ReminderCard" },
+    "files": { "$ref": "#/$defs/FilesCard" }
   }
 }

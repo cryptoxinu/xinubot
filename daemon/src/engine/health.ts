@@ -1,17 +1,22 @@
-import type { NoticeAction } from '@xinu/proto';
+import type { NoticeAction, NoticeCard } from '@xinu/proto';
 import { primaryOf } from '../policy/settings.ts';
 import type { EventRow, Tx } from '../store/index.ts';
-import { actionsWhere } from './rows.ts';
+import { findSpec } from './registry.ts';
+import { actionsWhere, isBlanked } from './rows.ts';
 import type { Action, Labels } from './types.ts';
 
 const NO_LABELS: Labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
 
-/** What the engine reports of itself: `health.changed`, once for each change. */
+/** Whether a component is this one or a part of it: `job.backup` of `job`, `models/order` of `models`. */
+export const isPartOf = (component: string, of: string): boolean =>
+  component === of || (component.startsWith(of) && /[./:#]/.test(component[of.length] ?? ''));
+
+/** What a part reports of itself: `health.changed`, once for each change. */
 export class HealthReports {
-  readonly #last = new Map<string, string>();
+  readonly #last = new Map<string, { state: string; detail?: string }>();
 
   report(t: Tx, component: string, state: 'ok' | 'degraded' | 'critical', detail?: string): void {
-    if ((this.#last.get(component) ?? 'ok') === state) return;
+    if ((this.#last.get(component)?.state ?? 'ok') === state) return;
     t.append({
       type: 'health.changed',
       payload: { component, state, ...(detail === undefined ? {} : { detail }) },
@@ -22,8 +27,10 @@ export class HealthReports {
   saw(events: readonly EventRow[]): void {
     for (const e of events) {
       if (e.type !== 'health.changed') continue;
-      const { component, state } = e.payload as { component: string; state: string };
-      this.#last.set(component, state);
+      const { component, state, detail } = e.payload as { component: string; state: string; detail?: string };
+      // Two parts speak of the record of actions. One that was changed stays so, however well the next entry is written.
+      if (this.is(component, 'broken')) continue;
+      this.#last.set(component, { state, ...(detail === undefined ? {} : { detail }) });
     }
   }
 
@@ -31,7 +38,13 @@ export class HealthReports {
     return this.is(component, 'ok');
   }
   is(component: string, state: string): boolean {
-    return (this.#last.get(component) ?? 'ok') === state;
+    return (this.#last.get(component)?.state ?? 'ok') === state;
+  }
+  /** What is not well now, whoever reported it, for `GET /health`. The event alone reaches no window. */
+  faults(): { component: string; state: string; detail?: string }[] {
+    return [...this.#last]
+      .filter(([, { state }]) => state !== 'ok')
+      .map(([component, said]) => ({ component, ...said }));
   }
 }
 
@@ -57,18 +70,29 @@ export function putNotice(
     code: string;
     text: string;
     actions?: NoticeAction[];
+    /** What `raise` would sign. */
+    raise?: NoticeCard['raise'];
     threadId?: string;
     runId?: string;
     actionId?: string;
     /** Of a text with something of one space in it. */
     labels?: Labels;
+    /** What `open` leads to in the app. */
+    opens?: NoticeCard['opens'];
+    /** With the action `other`: what the second button says. */
+    other?: NoticeCard['other'];
   },
 ): string | null {
   const threadId = n.threadId ?? noticeThread(t);
   if (threadId === null) return null;
   return t.putCard({
     ...{ kind: 'notice', threadId, createdBy: 'engine', labels: n.labels ?? NO_LABELS },
-    body: { code: n.code, text: n.text, actions: n.actions ?? ['ack'] },
+    body: {
+      ...{ code: n.code, text: n.text, actions: n.actions ?? ['ack'] },
+      ...(n.raise === undefined ? {} : { raise: n.raise }),
+      ...(n.opens === undefined ? {} : { opens: n.opens }),
+      ...(n.other === undefined ? {} : { other: n.other }),
+    },
     ...(n.runId === undefined ? {} : { runId: n.runId }),
     ...(n.actionId === undefined ? {} : { actionId: n.actionId }),
   });
@@ -116,6 +140,18 @@ export function dropUnknown(t: Tx, actionId: string): void {
     .prepare("SELECT id FROM cards WHERE action_id = ? AND kind = 'notice' AND state = 'open'")
     .all([actionId]);
   for (const c of open) t.updateCard(String(c['id']), { state: 'resolved', resolvedBy: null });
+}
+/** Whether it is still being found out what came of it. Once that was tried in vain, a card says so. */
+export function isLookedUp(r: Pick<Tx, 'prepare'>, a: Action): boolean {
+  if (a.state !== 'unconfirmed' || isBlanked(a) || findSpec(a.tool, a.operation)?.lookup === undefined)
+    return false;
+  const inVain = r
+    .prepare(
+      `SELECT 1 AS n FROM cards
+       WHERE action_id = ? AND kind = 'notice' AND json_extract(body, '$.code') = 'outcome_unknown' LIMIT 1`,
+    )
+    .get([a.id]);
+  return inVain === undefined;
 }
 /** Unknown results that are still to be looked up. The card of a purged one is its purger's. */
 export const unknownActions = (t: Pick<Tx, 'prepare'>): Action[] =>

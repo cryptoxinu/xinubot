@@ -3,7 +3,8 @@ import type { idMaker } from '../ids.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import { Registry } from '../registry.ts';
-import { dropBotItems, putBotItems } from '../policy/bot-items.ts';
+import { putBotItems } from '../policy/bot-items.ts';
+import { closeBot } from '../policy/closed.ts';
 import { type KeptSignature, itemLine, newBotLine } from '../policy/signed-items.ts';
 import type { Tx } from '../store/index.ts';
 import { readBot } from './bot-file.ts';
@@ -15,6 +16,7 @@ import { requireOwnName, requireOwnSlug } from './like-names.ts';
 import type { Actor, CommitInfo, HomeFile, HomeRepo } from './home-repo.ts';
 import { type Rights, rightKey } from './rights.ts';
 import { type Roster, recordOf } from './roster.ts';
+import { type FromStarter, recordGiven } from './shipped.ts';
 
 /** A bot that is not there yet: its folder, whose `BOT.yaml` says what it may do. */
 export interface NewBot {
@@ -66,6 +68,8 @@ export interface BotCreated {
   actionId?: string;
   /** Of a bot from a recipe. */
   recipeBlob?: string;
+  /** Of a bot that ships with this program. */
+  starter?: FromStarter;
 }
 const listeners = new Registry<string, (t: Tx, e: BotCreated) => void>('listener for new bots');
 /** In `wire` (L27). A listener that throws takes the bot back. */
@@ -78,6 +82,8 @@ export interface Makers {
   roster: Roster;
   clock: Clock;
   newId: ReturnType<typeof idMaker>;
+  /** The version of this program. */
+  version: () => string;
 }
 
 /** Refuses a bot that cannot be made, before the owner is asked and again when it is. */
@@ -112,9 +118,9 @@ export function makeBot(
     signed: Omit<KeptSignature, 'diff'> & { diff?: string };
     deviceId: string;
     actor: Actor;
-    origin: 'agent' | 'imported' | 'untrusted';
+    origin: 'owner' | 'agent' | 'imported' | 'untrusted';
     proposalId?: string;
-    told?: Pick<BotCreated, 'actionId' | 'recipeBlob'>;
+    told?: Pick<BotCreated, 'actionId' | 'recipeBlob' | 'starter'>;
   },
 ): CommitInfo & { slug: string } {
   const bot = newFrom(m.text);
@@ -122,7 +128,7 @@ export function makeBot(
   const { slug, files } = bot;
   const { says } = readBot(files.find((f) => f.path === `bots/${slug}/BOT.yaml`)?.text ?? '');
   // Of a bot that had this name before nothing is left to this one.
-  dropBotItems(t, slug);
+  closeBot(t, slug);
   putBotItems(t, itemsOf(slug, says), {
     ...{ newId: () => o.newId('prp'), at: o.clock.now(), deviceId: m.deviceId },
     signed: { diff: m.text, ...m.signed },
@@ -131,6 +137,8 @@ export function makeBot(
     ...{ verb: 'create', files, actor: m.actor, origin: m.origin },
     ...(m.proposalId === undefined ? {} : { proposalId: m.proposalId }),
   });
+  const starter = m.told?.starter;
+  if (starter !== undefined) recordGiven(t, { bot: slug, starter, files, made: info });
   for (const k of listeners.keys()) listeners.get(k)?.(t, { ...m.told, slug, spaces: says.spaces });
   return { ...info, slug };
 }

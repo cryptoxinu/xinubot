@@ -13,13 +13,32 @@ import {
   until,
 } from '../support/engine-start.ts';
 import { startService } from '../support/counting-service.ts';
-import { type KillCase, inLanes, killAndCheck, runDaemon } from '../support/fault-harness.ts';
+import {
+  type KillCase,
+  inLanes,
+  killAndCheck,
+  left,
+  notReadAsSaid,
+  runDaemon,
+} from '../support/fault-harness.ts';
 import { at } from '../support/race.ts';
+import { sayMetric } from '../../../evals/src/say.ts';
 import { codeIs, randomFrom, tempRoot } from '../support/temp-store.ts';
 
 /** The daemons mostly wait, so there may be more of them than processors are free. */
 const LANES = 12;
 const RANDOM_KILLS = 100;
+
+test('recovery.checker: a message that another run has read counts as lost', () => {
+  const said = ['points 3', 'accepted one run_1', 'accepted two run_2', 'accepted one run_1'];
+  const read = (one: string | null, two: string | null) => [
+    { client_op_id: 'one', run_id: one },
+    { client_op_id: 'two', run_id: two },
+  ];
+  assert.deepEqual(notReadAsSaid(read('run_1', 'run_2'), said), []);
+  assert.deepEqual(notReadAsSaid(read('run_2', 'run_1'), said), ['one', 'two']);
+  assert.deepEqual(notReadAsSaid(read('run_1', null), said), ['two']);
+});
 
 test('recovery.kill_matrix', async (t) => {
   const parent = dirname(tempRoot(t));
@@ -28,7 +47,8 @@ test('recovery.kill_matrix', async (t) => {
   const at = { root: `${parent}/first/data`, port, client: 'first', began: Date.now() };
   mkdirSync(`${parent}/first`);
   const listed = await runDaemon({ ...at, list: true });
-  const points = (listed.said[0] ?? '').split(' ');
+  // This daemon has no work in legs: `legs/kills.test.ts` kills one at the points between two of them.
+  const points = (listed.said[0] ?? '').split(' ').filter((p) => !/_(checkpoint|leg)_commit$/.test(p));
   assert.ok(points.length >= 30, listed.errors);
   const whole = await runDaemon(at);
   const met = Number(whole.said.find((l) => l.startsWith('points '))?.split(' ')[1]);
@@ -63,6 +83,8 @@ test('recovery.kill_matrix', async (t) => {
     t.diagnostic(`${kills} kills`);
     assert.ok(kills >= RANDOM_KILLS * 0.7, `only ${kills} kills`);
   });
+  sayMetric(t, 'recovery.double_effects', left.doubled, left.cases);
+  sayMetric(t, 'recovery.lost_messages', left.lost, left.cases);
 });
 
 test('recovery.accept_atomic', async (t) => {

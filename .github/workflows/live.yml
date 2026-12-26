@@ -6,18 +6,54 @@ on:
       suite:
         description: The suite to run
         required: true
-        type: string
+        # An unknown word would start nothing and be green, so there is a list. The options are the jobs below.
+        type: choice
+        options:
+          [
+            models,
+            cache-share,
+            memory,
+            skills,
+            skills-set,
+            style,
+            prefix,
+            tasks,
+            told,
+            lookups,
+            task-picks,
+            task-routes,
+            vault,
+          ]
       cap_dollars:
         description: The most this run may spend, in dollars (at most 5)
         default: '2'
         type: choice
         options: ['1', '2', '3', '4', '5']
+      only:
+        description: One provider alone (skills, skills-set, lookups, task-picks, task-routes and vault)
+        default: all
+        type: choice
+        options: [all, anthropic, openai, google, ambient]
+      part:
+        description: Which part of the sentences, such as 1/2 (task-routes)
+        default: '1/1'
+      room:
+        description: Tokens for the list of skills (skills-set); 390 is what it had before
+        default: '1490'
+        type: choice
+        options: ['1490', '390']
 
 permissions:
   contents: read
 
+# One at a time, whatever its suite: each run has a cap of its own.
+concurrency:
+  group: live
+
 jobs:
+  # Only the main branch gets a key: every other job needs this one, and none runs when it did not.
   sentinel:
+    if: github.ref == 'refs/heads/main'
     environment: live
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -69,9 +105,17 @@ jobs:
           XINU_LIVE_GOOGLE_KEY: ${{ secrets.XINU_LIVE_GOOGLE_KEY }}
           XINU_LIVE_AMBIENT_KEY: ${{ secrets.XINU_LIVE_AMBIENT_KEY }}
         run: node evals/live/runtime/cache-share.live.ts
+      # Ids and numbers, for `pnpm evals:gate --live <folder>`.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-cache-share
+          path: evals/out/live-cache-share.json
+          retention-days: 90
+          if-no-files-found: error
 
-  skills:
-    if: inputs.suite == 'skills'
+  memory:
+    if: inputs.suite == 'memory'
     needs: sentinel
     environment: live
     runs-on: ubuntu-24.04
@@ -88,4 +132,255 @@ jobs:
           XINU_LIVE_OPENAI_KEY: ${{ secrets.XINU_LIVE_OPENAI_KEY }}
           XINU_LIVE_GOOGLE_KEY: ${{ secrets.XINU_LIVE_GOOGLE_KEY }}
           XINU_LIVE_AMBIENT_KEY: ${{ secrets.XINU_LIVE_AMBIENT_KEY }}
+        run: node evals/live/memory/keep.live.ts
+
+  skills:
+    if: inputs.suite == 'skills'
+    needs: sentinel
+    environment: live
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # Only this step has the keys.
+      - env:
+          XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
+          XINU_LIVE_ONLY: ${{ inputs.only }}
+          XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
+          XINU_LIVE_OPENAI_KEY: ${{ secrets.XINU_LIVE_OPENAI_KEY }}
+          XINU_LIVE_GOOGLE_KEY: ${{ secrets.XINU_LIVE_GOOGLE_KEY }}
+          XINU_LIVE_AMBIENT_KEY: ${{ secrets.XINU_LIVE_AMBIENT_KEY }}
         run: node evals/live/skills/find.live.ts
+
+  skills-set:
+    if: inputs.suite == 'skills-set'
+    needs: sentinel
+    environment: live
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # Before the keys are there, and since the next process reaches the providers alone.
+      - run: node evals/live/skills/fetch-embedder.ts
+      # Only this step has the keys, and the wishes that the builder never saw. It prints counts, and nothing is kept.
+      - env:
+          XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
+          XINU_LIVE_ONLY: ${{ inputs.only }}
+          XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
+          XINU_LIVE_OPENAI_KEY: ${{ secrets.XINU_LIVE_OPENAI_KEY }}
+          XINU_LIVE_GOOGLE_KEY: ${{ secrets.XINU_LIVE_GOOGLE_KEY }}
+          XINU_LIVE_AMBIENT_KEY: ${{ secrets.XINU_LIVE_AMBIENT_KEY }}
+          XINU_SKILLS_SET: ${{ secrets.XINU_SKILLS_SET }}
+          ROOM: ${{ inputs.room }}
+        run: |
+          printf '%s' "$XINU_SKILLS_SET" > "$RUNNER_TEMP/set.json"
+          unset XINU_SKILLS_SET
+          node evals/live/skills/set.live.ts --set "$RUNNER_TEMP/set.json" --room "$ROOM" --ask
+
+  style:
+    if: inputs.suite == 'style'
+    needs: sentinel
+    environment: live
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # Only this step has the keys.
+      - env:
+          XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
+          XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
+          XINU_LIVE_OPENAI_KEY: ${{ secrets.XINU_LIVE_OPENAI_KEY }}
+          XINU_LIVE_GOOGLE_KEY: ${{ secrets.XINU_LIVE_GOOGLE_KEY }}
+          XINU_LIVE_AMBIENT_KEY: ${{ secrets.XINU_LIVE_AMBIENT_KEY }}
+        run: node evals/live/style/drafts.live.ts
+
+  prefix:
+    if: inputs.suite == 'prefix'
+    needs: sentinel
+    environment: live
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # Only this step has the keys.
+      - env:
+          XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
+          XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
+          XINU_LIVE_OPENAI_KEY: ${{ secrets.XINU_LIVE_OPENAI_KEY }}
+          XINU_LIVE_GOOGLE_KEY: ${{ secrets.XINU_LIVE_GOOGLE_KEY }}
+          XINU_LIVE_AMBIENT_KEY: ${{ secrets.XINU_LIVE_AMBIENT_KEY }}
+        run: node evals/live/prefix/prefix.live.ts
+      # Ids and numbers, for `pnpm evals:gate --live <folder>`.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-prefix
+          path: evals/out/live-prefix.json
+          retention-days: 90
+          if-no-files-found: error
+
+  tasks:
+    if: inputs.suite == 'tasks'
+    needs: sentinel
+    environment: live
+    # A command of a task runs in the sandbox of macOS.
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # Only this step has the key. It ends before the job does, so that what it has found is still kept.
+      - timeout-minutes: 50
+        env:
+          XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
+          XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
+        run: node evals/live/tasks/tasks.live.ts
+      # Ids and numbers, for `pnpm evals:gate --live <folder>`.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-tasks
+          path: evals/out/live-tasks.json
+          retention-days: 90
+          if-no-files-found: error
+
+  told:
+    if: inputs.suite == 'told'
+    needs: sentinel
+    environment: live
+    # A command that a bot runs needs the sandbox of macOS.
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # Only this step has the key, and the orders that the builder never saw. No line of them is printed.
+      - timeout-minutes: 110
+        env:
+          XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
+          XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
+          XINU_TOLD_ORDERS: ${{ secrets.XINU_TOLD_ORDERS }}
+        run: |
+          if [ -n "$XINU_TOLD_ORDERS" ]; then
+            printf '%s' "$XINU_TOLD_ORDERS" > "$RUNNER_TEMP/orders.json"
+            export XINU_TOLD_HIDDEN="$RUNNER_TEMP/orders.json"
+          fi
+          unset XINU_TOLD_ORDERS
+          node evals/live/told/told.live.ts
+      # Ids, numbers and names of faults.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-told
+          path: evals/out/told-orders.json
+          retention-days: 90
+          if-no-files-found: error
+
+  lookups:
+    if: inputs.suite == 'lookups'
+    needs: sentinel
+    environment: live
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # Only this step has the keys.
+      - env:
+          XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
+          XINU_LIVE_ONLY: ${{ inputs.only }}
+          XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
+          XINU_LIVE_OPENAI_KEY: ${{ secrets.XINU_LIVE_OPENAI_KEY }}
+          XINU_LIVE_GOOGLE_KEY: ${{ secrets.XINU_LIVE_GOOGLE_KEY }}
+          XINU_LIVE_AMBIENT_KEY: ${{ secrets.XINU_LIVE_AMBIENT_KEY }}
+        run: node evals/live/skills/lookups.live.ts
+
+  task-picks:
+    if: inputs.suite == 'task-picks'
+    needs: sentinel
+    environment: live
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # Only this step has the keys.
+      - env:
+          XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
+          XINU_LIVE_ONLY: ${{ inputs.only }}
+          XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
+          XINU_LIVE_OPENAI_KEY: ${{ secrets.XINU_LIVE_OPENAI_KEY }}
+          XINU_LIVE_GOOGLE_KEY: ${{ secrets.XINU_LIVE_GOOGLE_KEY }}
+          XINU_LIVE_AMBIENT_KEY: ${{ secrets.XINU_LIVE_AMBIENT_KEY }}
+        run: node evals/live/tasks/pick.live.ts
+
+  task-routes:
+    if: inputs.suite == 'task-routes'
+    needs: sentinel
+    environment: live
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # Only this step has the keys.
+      - env:
+          XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
+          XINU_LIVE_ONLY: ${{ inputs.only }}
+          XINU_LIVE_PART: ${{ inputs.part }}
+          XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
+          XINU_LIVE_OPENAI_KEY: ${{ secrets.XINU_LIVE_OPENAI_KEY }}
+          XINU_LIVE_GOOGLE_KEY: ${{ secrets.XINU_LIVE_GOOGLE_KEY }}
+          XINU_LIVE_AMBIENT_KEY: ${{ secrets.XINU_LIVE_AMBIENT_KEY }}
+        run: node evals/live/tasks/route.live.ts
+      # Counts without a sentence, for `route.sum.ts`, which adds the parts up.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: routes-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evals/out/routes.json
+          retention-days: 90
+          if-no-files-found: warn
+
+  vault:
+    if: inputs.suite == 'vault'
+    needs: sentinel
+    environment: live
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # Only this step has the keys.
+      - env:
+          XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
+          XINU_LIVE_ONLY: ${{ inputs.only }}
+          XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
+          XINU_LIVE_OPENAI_KEY: ${{ secrets.XINU_LIVE_OPENAI_KEY }}
+          XINU_LIVE_GOOGLE_KEY: ${{ secrets.XINU_LIVE_GOOGLE_KEY }}
+          XINU_LIVE_AMBIENT_KEY: ${{ secrets.XINU_LIVE_AMBIENT_KEY }}
+        run: node evals/live/vault/catch.live.ts

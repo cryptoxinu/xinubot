@@ -57,10 +57,25 @@ test('home.git_reads_what_we_write', (t) => {
   assert.deepEqual([...filesUnder(packed, tree ?? '').keys()].sort(), [...files.keys()].sort());
 });
 
+test('home.pack_is_a_pack: a long history lets other work have its turn', async () => {
+  const bodies = Array.from({ length: 1500 }, (_, n) => ({
+    type: 'blob' as const,
+    body: Buffer.from(`${n} a line of a note\n`.repeat(200)),
+  }));
+  let turns = 0;
+  const other = setInterval(() => (turns += 1), 1);
+  try {
+    await writePack(bodies);
+  } finally {
+    clearInterval(other);
+  }
+  assert.ok(turns > 1, 'nothing else ran meanwhile');
+});
+
 test('home.pack_is_a_pack', async (t) => {
   const { dir, objects } = repository(t);
   const bodies = [0, 1, 15, 16, 2047, 2048, 300_000].map((n) => Buffer.alloc(n, 'abcdefg '));
-  const pack = writePack(bodies.map((body) => ({ type: 'blob', body })));
+  const pack = await writePack(bodies.map((body) => ({ type: 'blob', body })));
   writeFileSync(join(dir, 'p.pack'), pack);
   gitIn(dir, 'index-pack', '--strict', 'p.pack');
   const back: Buffer[] = [];

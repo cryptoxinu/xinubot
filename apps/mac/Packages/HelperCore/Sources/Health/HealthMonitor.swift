@@ -58,6 +58,7 @@ public final class HealthMonitor: Sendable {
     // A record that cannot be written is written at the next check.
     try? state.change { state in for name in good { state.lastGood[name] = version } }
     try? AuthorityVerifier(state: state).prune(now: clock.now())
+    try? PolicyRules(state: state).prune(now: clock.now())
     last.withLock { last in
       last.isChecked = true
       last.posture = reading.findings
@@ -80,6 +81,9 @@ public final class HealthMonitor: Sendable {
     }
   }
 
+  /// What the daemon and the link hold open for others now. Nil when nobody knows.
+  public func saw(openPorts: [String]?) { last.withLock { $0.openPorts = openPorts ?? [] } }
+
   /// For `system.health`. The app makes the first check before it starts the daemon.
   public func postureRows() -> [PostureCheck] { last.withLock { $0.posture.map(\.row) } }
   public func dateRows() -> [DateRow] { last.withLock { $0.dates.rows } }
@@ -95,6 +99,8 @@ public final class HealthMonitor: Sendable {
     inputs.lastGood = now.lastGood
     inputs.version = version
     inputs.now = clock.now()
+    inputs.memory = mac.memory()
+    inputs.volume = mac.volume()
     inputs.permissions = Switches.namespaces.map { name in
       HelperNamespace(
         name: name, switchOn: now.switches.contains(name),

@@ -1,0 +1,61 @@
+import Foundation
+import Observation
+import XinuCards
+import XinuProtocol
+import XinuSync
+
+/// Another device of the owner on its way out, and what it leaves at work (R-578).
+@MainActor @Observable
+final class DeviceRemoval: Identifiable {
+  enum Why { case lost, unused }
+
+  let device: DeviceRecord
+  private(set) var isOver = false
+  /// Nil until the Mac has said it.
+  private(set) var work: [DeviceWork]?
+  private(set) var why: Why?
+  private(set) var stopsWork = false
+  private(set) var isBusy = false
+  private(set) var problem: String?
+  private let workspace: Workspace
+
+  init(_ device: DeviceRecord, workspace: Workspace) {
+    self.device = device
+    self.workspace = workspace
+  }
+
+  nonisolated var id: DeviceId { device.id }
+  var canRemove: Bool { why != nil && !isBusy && workspace.link.isLive }
+  /// Also when nothing was seen of it: until it is out it can begin something.
+  var asksOfWork: Bool { why != nil }
+
+  func load() async {
+    // What it leaves is not needed to take its trust: without the answer the page says that it does not know.
+    let answer: DeviceWorkAnswer? = try? await workspace.load("/devices/\(device.id)/work")
+    if let answer { work = answer.work }
+  }
+
+  /// Whoever holds a lost device may have begun it, so then it ends unless the owner says otherwise.
+  func say(_ why: Why) {
+    guard !isBusy else { return }
+    self.why = why
+    stopsWork = why == .lost
+  }
+
+  /// What is on its way to the Mac is what the page shows, so nothing changes until the answer is there.
+  func toggleWork() {
+    guard !isBusy else { return }
+    stopsWork.toggle()
+  }
+
+  func remove() async {
+    guard !isBusy, !isOver, why != nil else { return }
+    isBusy = true
+    defer { isBusy = false }
+    problem = nil
+    do {
+      try await workspace.remove(device: device.id, stopping: stopsWork)
+      isOver = true
+    } catch { problem = Words.problem(error) }
+  }
+}

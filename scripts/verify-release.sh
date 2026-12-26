@@ -4,12 +4,16 @@
 #
 #   scripts/verify-release.sh <disk image> [release.json]
 #
-# Without a second path, release.json lies beside the image. The names of the builder come from
+# Without a second path, release.json lies beside the image. So does <disk image>.sigstore.json, the proof of where it was
+# built; without that file GitHub is asked, and somebody has to be logged in to it. The names of the builder come from
 # apps/mac/Config/Identity.local.xcconfig: XINU_TEAM, XINU_PREFIX and XINU_REPOSITORY (owner/name).
 set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 CODESIGN=/usr/bin/codesign
 GH=/opt/homebrew/bin/gh
+# The kit for the install brings its own.
+KIT_GH="$(cd "$(dirname "$0")/.." && pwd)/bin/gh"
+if [ -x "$KIT_GH" ]; then GH=$KIT_GH; fi
 IDENTITY="$(cd "$(dirname "$0")/.." && pwd)/apps/mac/Config/Identity.local.xcconfig"
 
 fail() {
@@ -50,7 +54,9 @@ esac
 
 commit=$(entry "$app" commit)
 [[ $commit =~ ^[0-9a-f]{40}$ ]] || fail provenance "release.json names no commit"
-"$GH" attestation verify "$image" --repo "$repository" --source-digest "$commit" \
+proof=()
+[ ! -f "$image.sigstore.json" ] || proof=(--bundle "$image.sigstore.json")
+"$GH" attestation verify "$image" ${proof[@]+"${proof[@]}"} --repo "$repository" --source-digest "$commit" \
   --signer-workflow "$repository/.github/workflows/release-mac.yml" >/dev/null 2>&1 ||
   fail provenance "the image was not built by the release workflow from that commit"
 

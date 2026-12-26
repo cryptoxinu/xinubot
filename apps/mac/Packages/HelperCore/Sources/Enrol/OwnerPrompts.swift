@@ -8,6 +8,20 @@ public enum OwnerQuestion: Sendable, Equatable {
   case start
   case switchOn(namespace: String)
   case administrators(Set<String>)
+  /// From the backup of this moment.
+  case restore(Date)
+  /// The same backup without so many files, which the window names.
+  case restoreWithout(files: Int, Date)
+  case acceptRestore
+  /// Back to what was here before the restore.
+  case giveUpRestore
+  /// Copies go to this folder. With a new key it comes on the screen after this (R-546).
+  case backUp(to: String, newKey: Bool)
+  case stopBackups
+  /// What a restore had put aside at this moment.
+  case deleteAside(Date)
+  case keepBackup(Date)
+  case deleteBackup(Date)
 }
 
 /// A window that needs "Confirm" and then Touch ID, Apple Watch or the account password.
@@ -48,14 +62,19 @@ struct UnlockedPrompts: OwnerPrompts {
   }
 }
 
-/// A name that another device gave itself: one line, no marks that turn or hide text.
-public func shownName(_ name: String) -> String {
-  let plain = name.unicodeScalars.filter {
+/// One line of text from elsewhere, without marks that turn or hide text.
+public func plainLine(_ text: String) -> String {
+  let plain = text.unicodeScalars.filter {
     switch $0.properties.generalCategory {
     case .control, .format, .lineSeparator, .paragraphSeparator, .privateUse, .surrogate: false
     default: true
     }
   }
-  let text = String(String.UnicodeScalarView(plain)).trimmingCharacters(in: .whitespaces)
+  return String(String.UnicodeScalarView(plain)).trimmingCharacters(in: .whitespaces)
+}
+
+/// A name that another device gave itself.
+public func shownName(_ name: String) -> String {
+  let text = plainLine(name)
   return text.isEmpty ? "A device without a name" : String(text.prefix(64))
 }

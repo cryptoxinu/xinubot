@@ -1,6 +1,7 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { Ajv, type ErrorObject, type ValidateFunction } from 'ajv';
+import { Ajv2020 } from 'ajv/dist/2020.js';
 import type { JSONSchema, ToolSchema } from '../models/types.ts';
 import type { Tool } from './types.ts';
 
@@ -118,7 +119,13 @@ export function modelSchema(tool: Tool): ToolSchema {
   };
 }
 
-const ajv = new Ajv({ strict: false, logger: false, allErrors: true });
+const RULES = { strict: false, logger: false, allErrors: true } as const;
+const ajv = new Ajv(RULES);
+/** For schemas that say so, which are those of servers (L28a). */
+export const DIALECT_2020 = 'https://json-schema.org/draft/2020-12/schema';
+let newer: Ajv2020 | null = null;
+const ajvOf = (schema: JSONSchema): Pick<Ajv, 'compile'> =>
+  schema['$schema'] === DIALECT_2020 ? (newer ??= new Ajv2020(RULES)) : ajv;
 const checks = new WeakMap<JSONSchema, ValidateFunction>();
 
 /** An object that says nothing about other fields takes none: what the owner approves is what the tool gets. */
@@ -141,7 +148,7 @@ export function argsFault(schema: JSONSchema, args: unknown): string | null {
   let check = checks.get(schema);
   if (check === undefined) {
     try {
-      check = ajv.compile(closed(schema));
+      check = ajvOf(schema).compile(closed(schema));
     } catch {
       return 'the schema of this tool cannot be read, so it cannot be called';
     }

@@ -1,28 +1,36 @@
 import { join } from 'node:path';
-import type { RunState } from '@xinu/proto';
+import type { CardRecord, Labels, RunState } from '@xinu/proto';
 import { CHECKED_AT_START, type Checked } from '../audit/chain.ts';
 import { StoredAuditLog } from '../audit/log.ts';
 import { HealthReports, putNotice } from '../engine/health.ts';
-import { registerSystemJob } from '../engine/registry.ts';
-import { isActive } from '../engine/rows.ts';
+import { onMandateLimit, registerSystemJob } from '../engine/registry.ts';
+import { isActive, readRun } from '../engine/rows.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import type { DataDir } from '../store/datadir.ts';
-import type { EventRow, Tx } from '../store/index.ts';
+import { type EventRow, type Tx, openOf } from '../store/index.ts';
 import { Approvals } from './approvals.ts';
 import { Bots } from './bots.ts';
 import { CardAnswers } from './card-answers.ts';
 import { PolicyChanges } from './changes.ts';
-import { StoredContactsSent } from './contacts-sent.ts';
+import { StoredAccess } from './access.ts';
+import { StoredCorrespondents } from './correspondents.ts';
 import { dropCounts } from './composed.ts';
 import { Decisions } from './decision.ts';
+import { takeBackRules } from './disowned.ts';
 import { StoredPolicy } from './engine.ts';
 import { CODE as FLOOD, release } from './flood.ts';
 import { acknowledged, cardAnswers } from '../gateway/ports.ts';
 import { StoredGrants } from './grants.ts';
+import { HostRules, requireCounts } from './host-rules.ts';
+import { isUntold } from './host-view.ts';
+import { StoredMandates } from './mandates/index.ts';
+import { mandateLine } from './mandates/lines.ts';
+import { STOPPED_THINGS } from './mandates/restored.ts';
+import { mountMandates } from './mandates/routes.ts';
+import { promptPart } from '../prompt/parts.ts';
 import { registerFacts } from './registries.ts';
 import { SignedByOwner } from './owner-authority.ts';
-import { Renewal } from './renewal.ts';
 import { mountPolicy } from './routes.ts';
 import { RulesFiles } from './rules-files.ts';
 import { brokenItems, hostMayApprove } from './signed-items.ts';
@@ -33,8 +41,22 @@ import { verifier } from './verify.ts';
 export * from './index.ts';
 
 const TRUST_EVENTS: ReadonlySet<string> = new Set(['device.changed', 'grant.changed']);
+/** The answer to a card about a device can make its word count. */
+const isAnswered = (e: { type: string; payload: unknown }): boolean =>
+  e.type === 'card.updated' && (e.payload as { card: CardRecord }).card.kind === 'notice';
 
+/** After these something may have to be signed again. */
+const MAY_END: ReadonlySet<string> = new Set(['grant.changed', 'mandate.changed']);
+const isChoice = ({ type, payload }: EventRow): boolean => {
+  if (type !== 'card.updated') return false;
+  const { card } = payload as unknown as { card: CardRecord };
+  return card.kind === 'question' && card.state !== 'open';
+};
+
+const NO_LABELS: Labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
 const MOST_NAMED = 5;
+/** When a Xinu Host that did not take the list of ended trust gets it again. */
+const HOST_AGAIN_MS = 30_000;
 /** Of a right of a bot the bot, as it has several and all of them end together. */
 const nameOf = (key: string): string => {
   const bot = /^([\w-]+)\.(?:spaces|primary|mode|tools\.\w+|peers_readable)$/.exec(key)?.[1];
@@ -60,6 +82,8 @@ export function policyModule(o: { dir: DataDir }): DaemonModule {
       await p.whenBroken(p.auditLog.verifyLast(CHECKED_AT_START));
       h.store.tx((t) => {
         for (const run of endedRuns(t)) p.grants.endRun(t, run);
+        p.changes.dropOlder(t);
+        p.mandates.settleChoices(t);
         // An acknowledged summary whose requests a crash held back.
         release(t, (t, id) => p.approvals.requestIn(t, id));
       });
@@ -69,10 +93,13 @@ export function policyModule(o: { dir: DataDir }): DaemonModule {
       const p = built();
       p.upkeep();
       await p.whenBroken(p.auditLog.verify());
-      await p.attachHost();
+      // One that hangs would use up the whole time that this module has to start, and leave the policy off.
+      void p.attachHost();
     },
     stop() {
       parts?.trust.close();
+      parts?.hostRules.stop();
+      parts?.leaveHost();
       return Promise.resolve();
     },
   };
@@ -88,38 +115,63 @@ function build(h: Host, dir: DataDir) {
 
   const auditLog = new StoredAuditLog({ store, clock });
   const audit = auditLog;
-  const approvals = new Approvals({ store, clock, audit, labels, newId, blobs: dir.blobs });
+  const bots = new Bots(() => h.optional('botList'));
+  const approvals: Approvals = new Approvals({
+    ...{ store, clock, audit, labels, newId, blobs: dir.blobs },
+    botName: (t, bot) => bots.nameOf(t, bot),
+    mandates: () => mandates,
+  });
   const checks = { clock, audit, log, labels, ...where };
   const policy = new StoredPolicy({
     ...{ store, clock, log, audit, labels, approvals, dataRoot: dir.root, verify: verifier(checks) },
   });
-  const bots = new Bots(() => h.optional('botList'));
-  const grants: StoredGrants = new StoredGrants({ audit, now: () => clock.now(), waiting: () => changes });
-  const renewal = new Renewal({ clock, audit, grants, bots, newId });
+  const grants: StoredGrants = new StoredGrants({
+    ...{ audit, now: () => clock.now(), waiting: () => changes, mandates: () => mandates },
+  });
+  const mandates: StoredMandates = new StoredMandates({
+    ...{ clock, audit, bots, newId, store, states, grants: () => grants },
+    owner: () => h.optional('ownerSigned'),
+    ledger: () => h.optional('revocationLedger'),
+    redrawAction: (t, actionId) => approvals.redrawOpen(t, actionId),
+  });
   const changes: PolicyChanges = new PolicyChanges({
     ...{ clock, audit, newId, bots, grants: () => grants },
     digests: () => h.optional('automationDigests'),
     ledger: () => h.optional('ledgerPort'),
   });
   const health = new HealthReports();
+  let hostAgain: ReturnType<typeof clock.setTimer> | null = null;
+  let hasStopped = false;
   const authority = new SignedByOwner(() => h.optional('ownerSigned'));
-  const trust = new StoredTrustFeed({ store, clock, log });
+  // A key that Xinu Host has learned of may be the one of a signature that it refused before.
+  const trust = new StoredTrustFeed({ store, clock, log, onKeys: () => void hostRules.ask() });
+  const hostRules: HostRules = new HostRules({
+    ...{ store, clock, log, audit, changes: () => changes, grants: () => grants },
+    ...{ host: () => h.optional('policyHost'), devices: () => h.optional('devices') },
+    foldersChanged: () => h.optional('folders')?.changed(),
+    answered: () => h.port('signals').limitChanged(),
+  });
   const answers = new CardAnswers({ ...checks, store, approvals, effects: () => h.port('effects'), states });
   const files = new RulesFiles({
-    ...{ store, clock, log, changes, bots, newId, folder: join(dir.root, 'home', 'rules') },
+    ...{ store, clock, log, changes, folder: join(dir.root, 'home', 'rules') },
   });
 
   h.provide('gate', policy);
   h.provide('policy', policy);
   h.provide('audit', auditLog);
   h.provide('auditLog', auditLog);
-  h.provide('decision', new Decisions({ clock, audit, states, newId }));
+  h.provide('decision', new Decisions({ clock, audit, states, newId, mandates }));
   h.provide('hostApproval', { allowed: () => store().readTx(hostMayApprove) });
   h.provide('ownerAuthority', authority);
   h.provide('grants', grants);
+  h.provide('mandates', mandates);
   h.provide('policyChanges', changes);
-  h.provide('contactsSent', new StoredContactsSent(store));
+  const correspondents = new StoredCorrespondents(store, clock);
+  h.provide('contactsSent', correspondents);
+  h.provide('correspondents', correspondents);
+  h.provide('access', new StoredAccess(store));
   h.provide('trust', trust);
+  h.provide('hostRules', hostRules);
 
   /** The keys of a Mac beside Xinu Host stop counting with the item, and then they go (rule 28). */
   function dropHostKeys(): void {
@@ -135,29 +187,58 @@ function build(h: Host, dir: DataDir) {
             )
             .all(),
     );
-    for (const k of keys) devices.dropApproval(String(k['device_id']), String(k['key_id']), 'policy', true);
+    for (const k of keys) devices.dropApproval(String(k['device_id']), String(k['key_id']), 'policy');
   }
 
   followActions({ clock, audit });
   // A server's tool is judged as "any other place" by its name alone, so it has nothing to state.
   registerFacts('mcp:*', '*', []);
-  h.extend('devices', (d) => d.onRevoked((t, _, { keyIds }) => keysGone(t, keyIds)));
+  h.extend('revocationLedger', (l) => {
+    for (const thing of STOPPED_THINGS) l.onStopped(thing, (t, line) => mandates.replay(t, thing, line));
+  });
+  h.extend('devices', (d) => {
+    d.onRevoked((t, _, { keyIds }) => keysGone(t, keyIds));
+    d.onDisowned((t, gone) => {
+      openOf(t).afterCommit.push(upkeep);
+      return takeBackRules(t, { audit, grants, changes, mandates }, gone);
+    });
+  });
   cardAnswers.add('approval', (t, card, answer) => answers.approval(t, card, answer));
-  cardAnswers.add('grant_renewal', (_, __, answer) => answers.renewal(answer));
+  cardAnswers.add('grant_renewal', (_, __, answer) => answers.dismissed(answer));
+  cardAnswers.add('mandate', (t, card, answer, c) => {
+    const outcome = answers.dismissed(answer);
+    mandates.putAway(t, card.id, c.deviceId);
+    return outcome;
+  });
+  onMandateLimit((t, id, limit) => mandates.offerMore(t, id, limit));
   acknowledged.add(FLOOD, (t) => release(t, (t, id) => approvals.requestIn(t, id)));
   mountPolicy({
-    ...{ clock, audit, auditLog, authority, changes, grants, renewal, states },
+    ...{ clock, log, audit, auditLog, authority, changes, grants, states },
     signals: () => h.port('signals'),
-    confirmed() {
-      dropHostKeys();
-      files.sync();
-      checkItems();
+    async confirmed() {
+      await hostRules.heard();
+      upkeep();
     },
+    counts: (rules) => store().readTx((r) => requireCounts(r, rules)),
   });
+  promptPart(
+    'volatile',
+    ({ runId }) => {
+      const line = store().readTx((r) => {
+        const id = readRun(r, runId).mandate;
+        const mine = id === undefined ? undefined : mandates.view(r).find((m) => m.mandateId === id);
+        return mine === undefined ? '' : mandateLine(mine);
+      });
+      // Words of ours, and names that the owner signed.
+      return Promise.resolve({ mandate: line, labels: NO_LABELS });
+    },
+    ['mandate'],
+  );
+  mountMandates({ mandates, now: () => h.clock.now(), confirmed: () => files.sync() });
   registerSystemJob('policy.renewal', 'daily@09:00', () =>
     Promise.try(() =>
       store().tx((t) => {
-        renewal.refresh(t);
+        mandates.refresh(t);
         changes.sweep(t);
         dropCounts(t);
       }),
@@ -184,10 +265,23 @@ function build(h: Host, dir: DataDir) {
     }
   }
 
+  /** What follows from the rules as they are now. One part that fails stops neither the others nor a start. */
   function upkeep(): void {
-    files.sync();
-    dropHostKeys();
-    checkItems();
+    safely('policy.mandates', () => {
+      store().tx((t) => mandates.upkeep(t));
+    });
+    safely('policy.files', () => {
+      files.sync();
+    });
+    safely('policy.host_keys', dropHostKeys);
+    safely('policy.items', checkItems);
+  }
+  function safely(what: string, fn: () => void): void {
+    try {
+      fn();
+    } catch (e) {
+      log.error(what, e);
+    }
   }
 
   /** An item without a good signature is as if it were not there, and the owner hears of it (SH-14). */
@@ -195,7 +289,7 @@ function build(h: Host, dir: DataDir) {
     store().tx((t) => {
       const broken = [...new Set(brokenItems(t).map(nameOf))];
       const more = broken.length > MOST_NAMED ? ` and ${broken.length - MOST_NAMED} more` : '';
-      const detail = `not signed as they stand, so they do not count: ${broken.slice(0, MOST_NAMED).join(', ')}${more}`;
+      const detail = `These do not count, as they are not signed as they stand or a newer change was signed: ${broken.slice(0, MOST_NAMED).join(', ')}${more}.`;
       if (broken.length === 0) health.report(t, 'policy', 'ok');
       else health.report(t, 'policy', 'degraded', detail);
     });
@@ -206,9 +300,23 @@ function build(h: Host, dir: DataDir) {
     store().tx((t) => changes.offerAgain(t));
   }
 
+  /** A silent Xinu Host hears of it later: the owner's own answers do not wait for it. */
   async function attachHost(): Promise<void> {
     const send = h.optional('hostTrust');
-    if (send !== null && !trust.isAttached('host')) await trust.attach('host', send);
+    if (send === null || trust.isAttached('host')) return;
+    try {
+      await trust.attach('host', send);
+    } catch (e) {
+      if (hasStopped) return;
+      log.error('policy.trust', e, { receiver: 'host' });
+      hostAgain?.cancel();
+      hostAgain = clock.setTimer(HOST_AGAIN_MS, () => void attachHost());
+    }
+  }
+
+  function leaveHost(): void {
+    hasStopped = true;
+    hostAgain?.cancel();
   }
 
   /** Rule 22: a log that is not whole stops everything until the owner has seen it. */
@@ -236,7 +344,11 @@ function build(h: Host, dir: DataDir) {
       for (const id of open('audit_broken')) t.updateCard(id, { state: 'superseded' });
       t.append({
         type: 'health.changed',
-        payload: { component: 'audit', state: 'broken', detail: 'the audit log is not whole' },
+        payload: {
+          component: 'audit',
+          state: 'broken',
+          detail: 'The record of what Xinu Bot did was changed after it was written.',
+        },
       });
       if (open('audit_changed').length > 0) return;
       putNotice(t, {
@@ -250,13 +362,6 @@ function build(h: Host, dir: DataDir) {
   function saw(events: readonly EventRow[]): void {
     health.saw(events);
     const has = (fn: (e: EventRow) => boolean): boolean => events.some(fn);
-    const safely = (what: string, fn: () => void): void => {
-      try {
-        fn();
-      } catch (e) {
-        log.error(what, e);
-      }
-    };
     for (const e of events)
       if (e.type === 'approval.resolved')
         safely('policy.decided', () =>
@@ -268,12 +373,18 @@ function build(h: Host, dir: DataDir) {
           for (const run of endedRuns(t)) grants.endRun(t, run);
         }),
       );
-    if (has((e) => e.type === 'grant.changed' && (e.payload as { state: string }).state !== 'in_force'))
-      safely('policy.renewal', () => store().tx((t) => renewal.refresh(t)));
+    if (has((e) => MAY_END.has(e.type) && (e.payload as { state: string }).state !== 'in_force'))
+      safely('policy.renewal', () => store().tx((t) => mandates.refresh(t)));
+    if (has(isChoice))
+      safely('policy.mandate_choice', () => store().tx((t) => void mandates.settleChoices(t)));
     if (has((e) => e.type === 'grant.changed')) files.sync();
-    if (has((e) => TRUST_EVENTS.has(e.type))) trust.changed();
+    if (has((e) => TRUST_EVENTS.has(e.type) || isAnswered(e))) trust.changed();
+    if (store().readTx(isUntold)) hostRules.tell();
     if (has((e) => e.type === 'device.changed')) safely('policy.offer_again', offerAgain);
   }
 
-  return { auditLog, approvals, grants, trust, saw, upkeep, attachHost, whenBroken };
+  return {
+    ...{ auditLog, approvals, changes, grants, mandates, trust, hostRules },
+    ...{ saw, upkeep, attachHost, leaveHost, whenBroken },
+  };
 }

@@ -28,7 +28,7 @@ import type { ContextLimits } from './limits.ts';
 import { type Notes, lineCount, notesOf, parseNotes, shortened, showNotes, withAdded } from './log.ts';
 import { bothEnds, clipped, firstLines, ownWords, plainNotes, wordsLine } from './notes.ts';
 import type { OwnWords, Session } from './session.ts';
-import type { RuntimeEvent } from './types.ts';
+import type { RuntimeEvent, WhoAnswered } from './types.ts';
 
 const LOG_MS = 120_000;
 /** The rows to keep are read from the store. */
@@ -72,6 +72,7 @@ export interface LogOrder {
   limits: ContextLimits;
   /** Who may write it; null when no model may see this context. */
   background: { chain: ModelRef[]; info: ModelInfo } | null;
+  answered: (a: WhoAnswered) => void;
 }
 export interface Written {
   /** What stands in the conversation; null when there is nothing to say. It has the labels of all it was made from. */
@@ -141,7 +142,7 @@ export async function keptRows(
     const late = (): Error => new XinuError('timeout', 'the rows to keep took too long');
     const { text, labels } = await withDeadline(p.clock, KEPT_MS, p.sources().kept(threadId), late);
     if (text.trim() === '') return { text: '', labels: NONE };
-    const clean = p.redactor().redact(text.trim(), 'store').text;
+    const clean = p.redactor().redact(text.trim(), 'store', { thread: threadId }).text;
     return { text: firstLines(clean, Math.floor(tokens / 2)), labels };
   } catch (e) {
     p.log().error('runtime.kept', e, { thread: threadId });
@@ -233,10 +234,8 @@ async function byModel(p: LogWriterParts, o: LogOrder, earlier: string): Promise
       }),
     );
     if (answer.kind !== 'answer') return null;
-    const lines = plainText(answer.output?.parts.map((x) => x.block) ?? []);
-    // The last line of an answer that reached its limit is cut in the middle.
-    const whole = answer.reason === 'length' ? lines.slice(0, Math.max(0, lines.lastIndexOf('\n'))) : lines;
-    const notes = parseNotes(whole);
+    o.answered(answer);
+    const notes = parseNotes(wholeLines(answer));
     return lineCount(notes) === 0 ? null : notes;
   } catch (e) {
     if (e instanceof LegEnded) throw e;
@@ -245,6 +244,12 @@ async function byModel(p: LogWriterParts, o: LogOrder, earlier: string): Promise
   } finally {
     end();
   }
+}
+
+/** What an answer says, without its last line when that is cut in the middle because the answer reached its limit. */
+export function wholeLines({ output, reason }: { output: Entry | null; reason: string }): string {
+  const lines = plainText(output?.parts.map((x) => x.block) ?? []);
+  return reason === 'length' ? lines.slice(0, Math.max(0, lines.lastIndexOf('\n'))) : lines;
 }
 
 /** The signal of a run that also ends after a while. */
@@ -258,6 +263,6 @@ export function deadline(
   return { signal: AbortSignal.any([ctx.signal, late.signal]), end: () => timer.cancel() };
 }
 
-export const aside = (sessionId: string, what: 'flush' | 'log'): StoredStep => ({
+export const aside = (sessionId: string, what: NonNullable<StoredStep['aside']>): StoredStep => ({
   ...{ v: 2, sessionId, ref: null, input: [], through: 0, output: null, aside: what },
 });

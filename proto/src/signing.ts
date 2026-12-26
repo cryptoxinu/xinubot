@@ -48,6 +48,16 @@ export function sha256Hex(data: string | Uint8Array): string {
   return createHash('sha256').update(data).digest('hex');
 }
 
+/**
+ * Whether the digests on a sheet name each term that is signed with it, and none twice. The others on it are of terms
+ * that stay as they were signed.
+ */
+export function namesItsTerms(digests: readonly string[], terms: readonly string[]): boolean {
+  const named = new Set(digests);
+  const signed = new Set(terms.map(sha256Hex));
+  return named.size === digests.length && signed.size === terms.length && signed.isSubsetOf(named);
+}
+
 /** The value of `actions.digest`. */
 export function actionDigest(c: ActionContent): string {
   return sha256Hex(canonicalJson(c as unknown as JsonObject));
@@ -76,14 +86,20 @@ export function verifySignature(body: string, signature: string, publicKey: stri
 
 /** What `proof` signs: every other field of the offer. */
 export function offerProofText(o: PairingOffer): string {
-  const signed: JsonObject = { ...o };
-  delete signed['proof'];
-  return canonicalJson(signed);
+  const signed: Partial<PairingOffer> = { ...o };
+  delete signed.proof;
+  return canonicalJson(signed as unknown as JsonObject);
 }
 
 /** HMAC-SHA256 as base64url. */
 export function hostTag(secret: Uint8Array, daemonKeyHash: string, offerId: string): string {
   return createHmac('sha256', secret).update(canonicalJson({ daemonKeyHash, offerId })).digest('base64url');
+}
+
+/** What a restored daemon answers for a device whose secret it holds: HMAC-SHA256 as base64url. */
+export function successorProof(secret: Uint8Array, o: { nonce: string; daemonKeyHash: string }): string {
+  const { nonce, daemonKeyHash } = o;
+  return createHmac('sha256', secret).update(canonicalJson({ daemonKeyHash, nonce })).digest('base64url');
 }
 
 function parseCanonical(body: string): Json {

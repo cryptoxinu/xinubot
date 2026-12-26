@@ -311,7 +311,7 @@ private func findings(
   }
 
   @Test func realFilesAreRead() throws {
-    let path = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let path = URL.forTests.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(
       at: path, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     defer {
@@ -340,10 +340,10 @@ private func findings(
 
   @Test func aCriticalFaultHoldsCredentialsBack() async throws {
     let host = try TestHost(posture: [.init(check: "sip", state: .fault, critical: true)])
-    try host.state.change { $0.switches = ["cred"] }
     let wire = Wire(host.service)
     try await wire.greet()
-    let answer = try await wire.call("cred.account_list", .object([:]))
+    let answer = try await wire.call(
+      "cred.stage_drop", .object(["stageId": .string(String(repeating: "A", count: 22))]))
     #expect(answer.object("error").object("data")["code"] == .string("policy_blocked"))
     await wire.close()
   }
@@ -351,7 +351,7 @@ private func findings(
 
 @Suite("commands") struct CommandTests {
   @Test func aToolThatWillNotEndIsUnknownInTimeAndEndedByForce() async throws {
-    let mark = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString).path()
+    let mark = URL.forTests.appending(path: UUID().uuidString).path()
     defer { try? FileManager.default.removeItem(atPath: mark) }
     let began = ContinuousClock.now
     let script = "trap '' TERM; echo $$ > '\(mark)'; echo status: enabled; while :; do :; done"
@@ -399,19 +399,52 @@ private func findings(
   }
 
   @Test func theCommandReplacesNobodysRoute() {
+    // Another program has the usual port. Ours is never one that the client can open to the internet.
     let other = site("mac.example.net:443", "/", "http://127.0.0.1:80")
     let address = HostAddress.read(.init(status: 0, output: other), port: 47616)
-    #expect(address.command?.hasSuffix("serve --bg --https=8443 47616") == true)
+    #expect(address.command?.hasSuffix("serve --bg --https=47616 47616") == true)
     // A port taken without a website is taken as well.
-    let plain = #"{"TCP":{"443":{"TCPForward":"127.0.0.1:22"},"8443":{"HTTPS":true}}}"#
-    let third = HostAddress.read(.init(status: 0, output: plain), port: 47616)
-    #expect(third.command?.contains("--https=10000 ") == true)
-    let all = #"{"TCP":{"443":{},"8443":{},"10000":{}}}"#
+    let plain = #"{"TCP":{"47616":{"TCPForward":"127.0.0.1:22"}}}"#
     var inputs = HealthInputs()
-    inputs.address = HostAddress.read(.init(status: 0, output: all), port: 47616)
+    inputs.address = HostAddress.read(.init(status: 0, output: plain), port: 47616)
     #expect(inputs.address.command == nil)
     let row = healthRows(inputs).first { $0.component == "address" }
     #expect(row?.state == "no_port" && row?.sentence.contains("serve") == false)
+  }
+
+  /// `open.internet`: only our own address counts here. Another program's is a finding of the posture.
+  @Test func anAddressOpenToTheInternetIsRed() {
+    let ours = "http://127.0.0.1:47615"
+    let paths = #""Handlers":{"/":{"Proxy":"\#(ours)"}}"#
+    for (open, isPublic) in [
+      (#"{"mac.example.net:47615":true}"#, true), (#"{"mac.example.net:443":true}"#, false),
+      (#"{"mac.example.net:47615":false}"#, false),
+    ] {
+      let output = #"{"Web":{"mac.example.net:47615":{\#(paths)}},"AllowFunnel":\#(open)}"#
+      var inputs = HealthInputs()
+      inputs.address = HostAddress.read(.init(status: 0, output: output), port: 47615)
+      let row = healthRows(inputs).first { $0.component == "address" }
+      #expect(row?.state == (isPublic ? "public" : "ok"))
+      #expect(row?.weight == (isPublic ? .critical : .fine))
+    }
+  }
+
+  @Test func aPortOpenToOthersIsRed() {
+    var inputs = HealthInputs()
+    #expect(!healthRows(inputs).contains { $0.component == "ports" })
+    inputs.openPorts = ["*:47615"]
+    let row = healthRows(inputs).first { $0.component == "ports" }
+    #expect(row?.weight == .critical && row?.sentence.contains("*:47615") == true)
+  }
+
+  @Test func shortMemoryIsARow() {
+    let gigabyte = 1024 * 1024 * 1024
+    for (free, pressure, isThere) in [(7, 1, false), (6, 1, true), (20, 2, true)] {
+      var inputs = HealthInputs()
+      inputs.memory = HostMemory(
+        freeBytes: free * gigabyte, pressure: pressure, swappedOutBytes: 0)
+      #expect(healthRows(inputs).contains { $0.component == "memory" } == isThere)
+    }
   }
 
   @Test func aNameTheOwnerEnteredServesWhereTheClientBelongsToAnotherAccount() {
@@ -435,16 +468,145 @@ private func findings(
     let row = { (inputs: HealthInputs) in healthRows(inputs).first { $0.component == "address" } }
     #expect(row(inputs)?.weight == .notice)
     inputs.address.route = .notPublished
-    #expect(row(inputs)?.sentence.hasSuffix("serve --bg 47615") == true)
+    #expect(row(inputs)?.sentence.hasSuffix("serve --bg --https=47615 47615") == true)
     inputs.startedWith = inputs.address
     inputs.address.route = .published("mac.example.net")
     #expect(row(inputs)?.state == "changed")
     inputs.startedWith = inputs.address
     #expect(row(inputs)?.state == "ok")
   }
+
+  /// A Mac whose only addresses are of IPv6 has internet and direct ways, and reaches no relay (change 1184).
+  @Test func withoutARelayTheDirectWayIsNamed() {
+    let sentence = LinkHealth.noRelay.sentence
+    #expect(sentence.hasPrefix("No relay can be reached from this Mac now"))
+    #expect(sentence.contains("a direct way leads here"))
+    #expect(!sentence.contains("internet"))
+  }
+
+  /// With the link there is nothing for the owner to set up, and no text names a private network.
+  @Test func theLinkTakesThePlaceOfTheAddress() {
+    var inputs = HealthInputs()
+    inputs.address.route = .notPublished
+    let states: [(LinkHealth, String, HealthRow.Weight)] = [
+      (.waiting, "waiting", .notice), (.starting, "starting", .notice), (.on, "ok", .fine),
+      (.noRelay, "no_relay", .fault), (.down, "down", .fault), (.blocked, "blocked", .fault),
+      (.isolated, "isolated", .notice), (.off("The path is too long."), "off", .fault),
+    ]
+    for (link, state, weight) in states {
+      inputs.link = link
+      let row = healthRows(inputs).first { $0.component == "address" }
+      #expect(row?.state == state && row?.weight == weight)
+      let step = setupSteps(inputs, startsAtLogin: true).first { $0.id == "address" }
+      #expect(step?.isDone == (link == .on))
+      for text in [row?.sentence, step?.title, step?.sentence] {
+        #expect(text?.lowercased().contains("private network") == false)
+        #expect(text?.contains("serve") == false)
+      }
+    }
+  }
 }
 
 @Suite("health-states") struct HealthStateTests {
+  /// Every word of the daemon about its backups. The lists are those of `backup-runs`, the ledger and the restore.
+  @Test(arguments: [
+    (
+      "backup",
+      [
+        "ok": HealthRow.Weight.fine, "running": .fine, "not_configured": .notice,
+        "prune_pending": .notice, "late": .fault, "destination_missing": .fault,
+        "destination_full": .fault, "failed": .fault, "superseded": .critical,
+      ]
+    ),
+    ("ledger", ["ok": .fine, "behind": .notice, "corrupt": .critical]),
+    ("restore_test", ["ok": .fine, "never": .notice, "drill_due": .notice, "failed": .fault]),
+    (
+      "restore",
+      [
+        "none": .fine, "begun": .notice, "claimed": .notice, "awaiting_owner": .fault,
+        "failed": .critical,
+      ]
+    ),
+  ])
+  func theBackupsSpeakInSentences(component: String, states: [String: HealthRow.Weight]) {
+    for (state, weight) in states {
+      let row = row(component) { $0.reported = [.init(component: component, state: state)] }
+      #expect(row?.weight == weight && row?.state == state)
+      #expect(row?.sentence.hasSuffix(".") == true && row?.sentence.contains("_") == false)
+    }
+    // A word that this app does not know is not called fine.
+    let other = row(component) { $0.reported = [.init(component: component, state: "new_word")] }
+    #expect(component == "restore" ? other?.weight == .notice : other?.weight == .fault)
+  }
+
+  /// GA-18 and AP-30: what `daemon.status` says of a full backup disk, a damaged ledger and a restore, once each. The words
+  /// are those of `status.backup` in `daemon/test/helper/module.test.ts`.
+  @Test func whatTheDaemonSaysOfItsBackupsIsThereOnce() throws {
+    let json = """
+      {"serving":true,"port":1,"paused":false,"epoch":1,"counts":{},"components":[
+      {"component":"backup","state":"destination_full"},{"component":"ledger","state":"corrupt"},
+      {"component":"restore_test","state":"never"},{"component":"restore","state":"begun"}]}
+      """
+    let status = try JSONDecoder().decode(DaemonStatus.self, from: Data(json.utf8))
+    var inputs = HealthInputs()
+    inputs.daemon = .running
+    inputs.reported = try #require(status.components)
+    let returns = "Xinu Bot is being brought back from a backup."
+    let sentences = { healthRows(inputs).map(\.sentence) }
+    for sentence in [
+      "The backup disk is full.", "The list of what you deleted was damaged and is made again.",
+      "No backup was tried out yet.", returns,
+    ] {
+      #expect(sentences().filter { $0 == sentence }.count == 1, "\(sentence)")
+    }
+    // The row of the daemon says it already.
+    inputs.daemon = .restoring
+    #expect(sentences().filter { $0 == returns }.count == 1)
+  }
+
+  /// AP-30: macOS allows the folder, and none was chosen.
+  @Test func thatTheFolderMayBeUsedIsNoBackup() {
+    var inputs = HealthInputs()
+    inputs.permissions = [namespace(.ok, name: "backup")]
+    inputs.reported = [.init(component: "backup", state: "not_configured")]
+    let rows = healthRows(inputs).filter { $0.component.hasSuffix("backup") }
+    #expect(
+      rows.map(\.sentence) == [
+        "Xinu Bot may use the backup folder.",
+        "There is no backup yet. Choose a place in Backup.",
+      ])
+    #expect(rows.map(\.weight) == [.fine, .notice])
+  }
+
+  /// Beside the link, whose own row says it, and alone in a build without one.
+  @Test func whatTheDaemonSaysOfTheLinkIsThereOnce() {
+    var inputs = HealthInputs()
+    inputs.reported = [.init(component: "link", state: "off", detail: "The path is too long.")]
+    let said = { (i: HealthInputs) in
+      healthRows(i).filter { $0.sentence == "The path is too long." }.map(\.component)
+    }
+    #expect(said(inputs) == ["link"])
+    inputs.link = .off("The path is too long.")
+    #expect(said(inputs) == ["address"])
+  }
+
+  /// It is the first thing to read, and the menu names it.
+  @Test func aFullDiskStandsFirst() {
+    var inputs = HealthInputs()
+    #expect(diskLine(healthRows(inputs)) == nil)
+    let update = HealthComponent(component: "update", state: "ok")
+    for (state, weight, word) in [
+      ("degraded", HealthRow.Weight.fault, "nearly full"), ("critical", .critical, "is full"),
+    ] {
+      inputs.reported = [update, .init(component: "disk", state: state, detail: "No room.")]
+      let rows = healthRows(inputs)
+      #expect(rows.first?.component == "disk" && rows.first?.sentence == "No room.")
+      #expect(rows.first?.weight == weight)
+      #expect(rows.filter { $0.component == "disk" }.count == 1)
+      #expect(diskLine(rows)?.contains(word) == true)
+    }
+  }
+
   private func row(_ component: String, _ change: (inout HealthInputs) -> Void) -> HealthRow? {
     var inputs = HealthInputs()
     change(&inputs)
@@ -479,7 +641,8 @@ private func findings(
     let unknown = PostureFinding(check: "sip", state: .unknown, critical: true, sentence: "?")
     #expect(row("posture.sip") { $0.posture = [unknown] }?.weight == .notice)
     for (name, state) in [
-      ("module.engine", "starting"), ("module.engine", "degraded"), ("disk", "low"),
+      ("module.engine", "starting"), ("module.engine", "degraded"), ("disk", "degraded"),
+      ("disk", "critical"),
       ("audit", "broken"), ("job.backup", "failing"), ("accounts", "needs_sign_in"),
     ] {
       let row = row(name) { $0.reported = [.init(component: name, state: state)] }
@@ -605,14 +768,26 @@ private func findings(
     host.permissions.grants.withLock { $0 = false }
     #expect(try await switches.turnOn("apple.contacts") == false)
     #expect(host.state.now.switches == ["apple.calendar"])
-    try switches.turnOff("apple.calendar")
+    #expect(try await switches.turnOff("apple.calendar"))
     #expect(host.state.now.switches.isEmpty)
     #expect(host.prompts.asked.withLock { $0.isEmpty })
     #expect(await lateCode { try await switches.turnOn("system") } == .notFound)
   }
 
-  @Test(arguments: ["cred", Switches.textGrants])
-  func someAskForLocalAuthentication(name: String) async throws {
+  /// R-546: without backups the next loss is for good.
+  @Test func theBackupsAreTurnedOffByTheOwnerAlone() async throws {
+    let host = try TestHost()
+    let switches = host.service.switches
+    try switches.turnOnBackup()
+    host.prompts.says { false }
+    #expect(try await !switches.turnOff("backup") && switches.isOn("backup"))
+    host.prompts.says { true }
+    #expect(try await switches.turnOff("backup") && !switches.isOn("backup"))
+    #expect(host.prompts.asked.withLock { $0 } == [.stopBackups, .stopBackups])
+  }
+
+  @Test func textsWithoutAskingNeedLocalAuthentication() async throws {
+    let name = Switches.textGrants
     let host = try TestHost()
     host.prompts.says { false }
     #expect(try await host.service.switches.turnOn(name) == false)

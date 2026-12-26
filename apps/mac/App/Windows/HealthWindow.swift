@@ -10,6 +10,7 @@ struct HealthWindow: View {
   @State private var revoking: HostDevices.Device?
   @State private var membership = Date()
   @State private var isChecking = false
+  @Environment(\.openWindow) private var openWindow
 
   private func rows(_ weights: HealthRow.Weight...) -> [HealthRow] {
     weights.flatMap { weight in model.rows.filter { $0.weight == weight } }
@@ -21,6 +22,9 @@ struct HealthWindow: View {
         let trouble = rows(.critical, .fault)
         if trouble.isEmpty { Label("Nothing right now.", systemImage: "checkmark.circle") }
         ForEach(trouble) { HealthLine(row: $0) }
+        if trouble.contains(where: \.isPermission) {
+          Button("Open Permissions…") { openWindow(id: HostWindow.permissions.rawValue) }
+        }
       }
       if !rows(.notice).isEmpty {
         Section("Good to Know") { ForEach(rows(.notice)) { HealthLine(row: $0) } }
@@ -68,11 +72,6 @@ struct HealthWindow: View {
           }
         }
       }
-      Section {
-        Button("Allow Notices…") { Task { _ = await SystemNotices.ask() } }
-      } footer: {
-        Text("Xinu Host tells you when Xinu Bot stays down or a date is near.")
-      }
     }
     .formStyle(.grouped)
     .frame(minWidth: 460, minHeight: 420)
@@ -94,7 +93,9 @@ struct HealthWindow: View {
       Button("Revoke", role: .destructive) { Task { await revoke(device) } }
       Button("Cancel", role: .cancel) { revoking = nil }
     } message: { _ in
-      Text("It can no longer read, write or approve. To use it again you pair it anew.")
+      Text(
+        "It can no longer read, write or approve. To use it again you pair it anew. What it began goes on, but asks you first from now on, also where you gave full access. To stop that too, open the talk in Xinu Bot."
+      )
     }
   }
 

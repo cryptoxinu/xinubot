@@ -5,7 +5,7 @@ import normalDay from '../../../evals/prices/normal-day.json' with { type: 'json
 import { epochOf } from '../../src/engine/rows.ts';
 import type { DaemonModule, Host, Running } from '../../src/host.ts';
 import { idMaker } from '../../src/ids.ts';
-import { modelsModule } from '../../src/models/module.ts';
+import { type ModelsOptions, modelsModule } from '../../src/models/module.ts';
 import { PriceBook, type PriceSet, NO_PRICE } from '../../src/models/prices.ts';
 import type {
   AttemptGate,
@@ -24,18 +24,20 @@ import { DevAuditSink } from './dev-audit.ts';
 import { ownerOf } from './engine-start.ts';
 import type { FakeClock } from './fake-clock.ts';
 import { type FakeStart, fakeModule, fakeStart } from './fake-start.ts';
+import { openEyes } from './open-eyes.ts';
 import { type Script, ScriptedProvider } from './scripted-provider/script.ts';
 import { type WireServer, wireServer } from './scripted-provider/wire-server.ts';
 import { putItem, signItem } from './signer.ts';
 import { fake } from './temp-store.ts';
+import { STANDS_FOR_VENDORS } from './stands-for-vendors.ts';
 
 export const WIRES: readonly Wire[] = ['anthropic', 'openai', 'google', 'openai_compatible'];
 const NO_VENDORS: VendorList = { vendors: [] };
 const PUBLIC: ContextPolicy = { spaces: ['personal'], dataClass: 'personal', private: false };
 
 /** Waits for work that crosses a real socket; the fake clock does not move. */
-export async function until(what: string, done: () => boolean): Promise<void> {
-  const limit = performance.now() + 15_000;
+export async function until(what: string, done: () => boolean, ms = 15_000): Promise<void> {
+  const limit = performance.now() + ms;
   while (!done()) {
     if (performance.now() > limit) assert.fail(`waited in vain for ${what}`);
     await new Promise((resolve) => setImmediate(resolve));
@@ -106,6 +108,8 @@ interface Entry {
   trains: string;
   /** The day the owner read the terms. */
   checkedAt?: string;
+  /** The socket of a model on this Mac. */
+  socket?: string;
   signed: boolean;
   kind: string;
   /** When it was signed. */
@@ -139,6 +143,8 @@ export async function modelLab(
     wires?: readonly Wire[];
     load?: AdapterLoader;
     withoutAudit?: true;
+    /** Undefined: the server is what it is, a port of this Mac. Else it stands for one of a vendor. */
+    vendorHere?: ModelsOptions['vendorHere'];
     modules?: DaemonModule[];
   } = {},
 ): Promise<Lab> {
@@ -164,10 +170,12 @@ export async function modelLab(
         },
       });
       if (o.withoutAudit !== true) h.provide('audit', audit);
+      h.provide('pictures', openEyes(h));
     },
   });
   const models = modelsModule({
     list: o.list ?? NO_VENDORS,
+    ...('vendorHere' in o ? {} : STANDS_FOR_VENDORS),
     ...(o.load === undefined ? {} : { load: o.load }),
     ...(o.wires === undefined ? {} : { wires: o.wires }),
   });
@@ -189,7 +197,8 @@ export async function modelLab(
       keyOf.set(id, value);
       slugOf.set(id, slug);
       if (config.auth !== 'none') secrets.set(`provider.${slug}.${id}`, value);
-      const provider = { slug, wire, baseUrl: server.baseUrl(wire), ...config };
+      const at = config.socket === undefined ? { baseUrl: server.baseUrl(wire) } : {};
+      const provider = { slug, wire, ...at, ...config };
       store.tx((tx) =>
         tx
           .prepare(
@@ -209,6 +218,7 @@ export async function modelLab(
         dataClasses = ['public', 'personal', 'work'],
         models = script.models.map((m) => m.model),
         checkedAt,
+        socket,
         profiles = Object.fromEntries([...slugOf].filter(([, s]) => s === slug).map(([id]) => [id, true])),
       } = e;
       store.tx((tx) => {
@@ -216,6 +226,7 @@ export async function modelLab(
           ...{ slug, kind, dataClasses, trains, profiles },
           models: models.map((model) => ({ model, role: 'primary' })),
           ...(checkedAt === undefined ? {} : { checkedAt }),
+          ...(socket === undefined ? {} : { socket }),
         };
         const item = { kind: 'provider_entry', key: `${space}/${slug}`, value, at };
         const signature = signed ? signItem(ownerOf(tx), { ...item, epoch: epochOf(tx) }) : null;
@@ -236,7 +247,7 @@ export async function modelLab(
       );
     },
     request: (r) => ({
-      ...{ chain: [], policy: PUBLIC, tools: [], system: [], messages: [user('hello')] },
+      ...{ threadId: 'thr_lab', chain: [], policy: PUBLIC, tools: [], system: [], messages: [user('hello')] },
       ...{ maxOutputTokens: 1000, cacheTtl: 'short', attempts: gate },
       ...r,
     }),
@@ -247,8 +258,11 @@ export async function modelLab(
       for await (const e of lab.stream(r, signal)) events.push(e);
       return events;
     },
-    async route(id, q) {
-      const h = routes.get(id) as RouteHandler<JsonObject, JsonObject> | undefined;
+    async route(id, given) {
+      // Where the gateway puts it.
+      const read = id.startsWith('GET ');
+      const q = { params: {}, query: read ? given : {}, body: read ? null : given };
+      const h = routes.get(id) as RouteHandler<unknown, JsonObject> | undefined;
       assert.ok(h !== undefined, id);
       const c = { deviceId: 'dev_1', kind: 'mac', epoch: 1 } as const;
       const prepared = await h.prepare?.(q, c);

@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util';
 import { generateHelperSchema } from './gen-helper-schema.ts';
 import { compareWithContracts, generateInventory } from './gen-inventory.ts';
 import { generateSwift, generateSwiftTypeList } from './gen-swift.ts';
-import { generateIndex, generateReceived } from './gen-ts.ts';
+import { generateAdditions, generateIndex, generateReceived } from './gen-ts.ts';
 import { generateChecks, generateValidators } from './gen-validators.ts';
 import { type Problem, lintSchema } from './lint.ts';
 import { generateFixtures } from './samples.ts';
@@ -25,6 +25,7 @@ function generate(root: string): Map<string, string> {
   return new Map([
     [`${TS}/index.ts`, generateIndex(schema)],
     [`${TS}/received.ts`, generateReceived(schema)],
+    [`${TS}/additions.ts`, generateAdditions(schema)],
     [`${TS}/validators.ts`, generateValidators(schema)],
     [`${TS}/checks.ts`, generateChecks(schema)],
     ['proto/INVENTORY.md', generateInventory(schema)],

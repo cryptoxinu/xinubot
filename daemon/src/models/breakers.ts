@@ -1,8 +1,10 @@
 import type { Clock } from '../ports.ts';
-import type { Store } from '../store/index.ts';
+import type { Store, Tx } from '../store/index.ts';
 import type { Profile } from './profiles.ts';
 
 const FIRST_MS = 60_000;
+/** The first rest after no connection came about: a hiccup of the network is over by then. */
+const UNREACHED_MS = 5_000;
 const LONGEST_MS = 15 * 60_000;
 export const QUOTA_MS = 15 * 60_000;
 
@@ -20,7 +22,8 @@ const STATES: Record<Cause, BreakerState> = {
 export const profileKey = (p: Pick<Profile, 'provider' | 'profile'>): string => `${p.provider}/${p.profile}`;
 /** An outage belongs to the address, so that two servers under one slug do not cool each other. */
 const keyOf = (p: Profile, cause: Cause): string => {
-  if (cause === 'vendor') return `${p.provider}@${new URL(p.baseUrl).host}`;
+  if (cause === 'vendor')
+    return `${p.provider}@${p.kind === 'plan_login' ? p.runtime : new URL(p.baseUrl).host}`;
   return cause === 'limit' ? profileKey(p) : `${profileKey(p)}#${cause}`;
 };
 const HOLDS = ['vendor', 'limit', 'quota'] as const;
@@ -45,9 +48,28 @@ export class Breakers {
     return r === undefined ? null : { until: Number(r['until']), opened: Number(r['created_at']) };
   }
 
+  /** Everything that one sign-in is held back by, under whatever name it was billed. The vendor's outage is not its own. */
+  forget(profile: string): void {
+    const own = OWN.map((cause) => (cause === 'limit' ? profile : `${profile}#${cause}`));
+    this.#store().tx((t) => {
+      const drop = t.prepare("DELETE FROM breakers WHERE substr(provider, instr(provider, '/') + 1) = ?");
+      for (const key of own) drop.run([key]);
+    });
+  }
+
+  /** The vendor takes the key that this sign-in has now, so what was said of the one before does not hold. */
+  accepted(t: Tx, profile: string): void {
+    t.prepare("DELETE FROM breakers WHERE substr(provider, instr(provider, '/') + 1) = ?").run([
+      `${profile}#sign_in`,
+    ]);
+  }
+
   /** It is shown and holds nothing back: the next good answer ends it. */
   signInLost(p: Profile): boolean {
-    return this.#row(keyOf(p, 'sign_in')) !== null;
+    return this.signInLostSince(p) !== null;
+  }
+  signInLostSince(p: Profile): number | null {
+    return this.#row(keyOf(p, 'sign_in'))?.opened ?? null;
   }
 
   /** What holds a profile back now; of several the one that ends last, with its own cause. */
@@ -57,6 +79,13 @@ export class Breakers {
       const until = this.#row(keyOf(p, cause))?.until ?? 0;
       return until > now ? [{ cause, until }] : [];
     }).reduce<Hold | null>((last, h) => (last === null || h.until > last.until ? h : last), null);
+  }
+
+  /** Until when a limit of the profile itself holds it back, whatever else does. Null: none does. */
+  limited(p: Profile): number | null {
+    const now = this.#clock.now();
+    const until = Math.max(...(['limit', 'quota'] as const).map((c) => this.#row(keyOf(p, c))?.until ?? 0));
+    return until > now ? until : null;
   }
 
   /** Whether nothing stands against the profile itself. */
@@ -71,19 +100,20 @@ export class Breakers {
 
   /**
    * Opens it until the time the provider named, however far that is, or for a minute, doubled at each failure in a row up to 15. What is
-   * heard later never shortens it: that can be the answer to an older request.
+   * heard later never shortens it: that can be the answer to an older request. `unreached`: the first rest is short, and
+   * those that found nobody at the same moment are one failure and not several in a row.
    */
-  trip(p: Profile, cause: Cause, reason: string, stated?: number): void {
+  trip(p: Profile, cause: Cause, reason: string, stated?: number, unreached = false): void {
     const key = keyOf(p, cause);
     this.#heard.set(key, (this.#heard.get(key) ?? 0) + 1);
     const now = this.#clock.now();
     const before = this.#row(key);
-    let wait = cause === 'quota' ? QUOTA_MS : FIRST_MS;
+    let wait = cause === 'quota' ? QUOTA_MS : unreached ? UNREACHED_MS : FIRST_MS;
     if (cause !== 'quota' && before !== null)
       wait = Math.min(LONGEST_MS, Math.max(FIRST_MS, 2 * (before.until - before.opened)));
     let until = stated === undefined ? now + wait : stated;
     if (cause === 'sign_in') until = now;
-    else if (before !== null && before.until > now && before.until >= until) return;
+    else if (before !== null && before.until > now && (unreached || before.until >= until)) return;
     this.#store().tx((t) =>
       t
         .prepare(

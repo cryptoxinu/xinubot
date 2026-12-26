@@ -1,12 +1,21 @@
+import AppKit
+import Backup
 import DaemonHost
+import Docs
 import Foundation
 import HelperCore
+import PermissionGuide
+import Placer
+import ServiceManagement
 
 /// Puts the app together from its real parts. A lane that owns a namespace adds its handler here.
 struct Assembly {
   let model: HostModel
+  let guide: GuideModel
   /// Held for as long as the app runs.
   let offers: OfferService?
+  /// Changes the build, and judges one that was just put in place.
+  let builds: BuildSwitch
   let config: HostConfig
 
   /// What lies outside the app: the Keychain, the data folder and the Mac.
@@ -14,10 +23,16 @@ struct Assembly {
     var vault: any SecretVault
     var storage: any StateStorage
     var data = DataRoot.folder
+    var place: any PlaceMemory = PlaceSetting()
     var commands: any CommandRunner = SystemCommands()
     var launchd: any Launchd = SystemLaunchd()
     /// Nil for a service without a name.
     var offerService: String?
+    var placer: any Placing = NoPlacer()
+    /// Whether macOS starts this app at login: the login item is allowed, and launchd has its job.
+    var startsAtLogin: @Sendable () async -> Bool = { false }
+    /// Ends this app, whose build is about to be another one.
+    var leave: @Sendable () async -> Void = {}
 
     init(vault: any SecretVault, storage: any StateStorage) {
       self.vault = vault
@@ -28,6 +43,18 @@ struct Assembly {
         vault: KeychainVault(service: config.hostId),
         storage: KeychainVault(service: "\(config.hostId).state"))
       offerService = config.offerService
+      placer =
+        PlacerClient(
+          service: config.placeService, requirement: config.place.requirement, clock: SystemClock())
+        ?? NoPlacer()
+      startsAtLogin = { [launchd] in
+        guard SMAppService.agent(plistName: HostConfig.agentFile).status == .enabled else {
+          return false
+        }
+        // Launchd that does not answer now is asked again by the one who puts the build in place.
+        return await launchd.isLoaded(config.agentLabel) != false
+      }
+      leave = { await MainActor.run { NSApp.terminate(nil) } }
     }
   }
 
@@ -35,10 +62,10 @@ struct Assembly {
   init(config: HostConfig, bundle: Bundle = .main, outside: Outside) throws {
     self.config = config
     let state = try StateBox(storage: outside.storage)
-    let mac = ThisMac(dataFolder: .homeDirectory)
     let (clock, commands, code) = (SystemClock(), outside.commands, SystemCodeCheck())
     let (permissions, notices) = (SystemPermissions(), SystemNotices())
     let data = outside.data
+    let mac = ThisMac(dataFolder: data)
     let files = DaemonFiles(folder: bundle.resourceURL!.appending(path: "daemon"))
     let path = { @Sendable (url: URL) in url.path(percentEncoded: false) }
     let posture = Posture(
@@ -55,34 +82,108 @@ struct Assembly {
       clock: clock, version: config.version, port: config.port,
       enteredName: { HostConfig.enteredName },
       profile: { try? Data(contentsOf: profile) })
-    let handlers: [String: any NamespaceHandling] = [:]
+    let vault = VaultSealer(
+      host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, clock: clock)
+    let handlers: [String: any NamespaceHandling] = [
+      "backup": BackupNamespace(memory: outside.place, data: data),
+      "docs": DocsDesk(
+        data: data, tool: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-docs")),
+        clock: clock),
+      "media": MediaDesk(
+        data: data, tool: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-media"))),
+      "vault": vault, "cred": LoginDesk(state: state, vault: vault, clock: clock),
+    ]
+    let (secrets, run) = (Secrets(vault: outside.vault), RunFolder(data: data))
+    let link = LinkKeeper(
+      .init(
+        program: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-link")), data: data,
+        isOurs: { code.isSigned(path(bundle.bundleURL), by: config.host) }, state: state,
+        secrets: secrets, commands: commands, run: run, table: SystemProcesses(), clock: clock))
+    let desk = UpdateDesk(
+      .init(
+        state: state, placer: outside.placer, clock: clock, version: config.version,
+        bundleId: config.hostId, repository: config.repository,
+        staging: data.appending(path: "update/staging"),
+        startsAtLogin: outside.startsAtLogin))
     let service = HelperService(
       .init(
-        state: state, secrets: Secrets(vault: outside.vault), mac: mac, sleep: SystemSleepBlock(),
+        state: state, secrets: secrets, mac: mac, sleep: SystemSleepBlock(),
         notices: notices, prompts: OwnerWindow(), permissions: permissions, clock: clock,
         appVersion: config.version, posture: { monitor.postureRows() },
-        dates: { monitor.dateRows() }, wantsEnclave: true, handlers: handlers))
+        dates: { monitor.dateRows() }, wantsEnclave: true, handlers: handlers,
+        updates: desk, admit: { await link.admit($0) }, place: { try link.place() },
+        dial: { try await link.dial($0) },
+        signer: EnclaveHostSigner(vault: outside.vault)))
     let log = DaemonLog(folder: data.appending(path: "logs"))
-    let plan = { @Sendable in
+    let plan = { @Sendable rescues in
       LaunchPlan(
-        files: files, data: data, address: monitor.addressForStart())
+        files: files, data: data,
+        // With the link in the build no port of this Mac is open any more (R-351).
+        address: link.isBuilt ? nil : monitor.addressForStart(), rescues: rescues)
     }
+    let restore = RestoreFiles(data: data)
+    let aside = Aside(data: data, service: service, memory: outside.place)
+    // What does not work now is tried again at the next start of the app.
+    try? service.tidyKeys()
     let core = HostCore(
       .init(
-        service: service, monitor: monitor, state: state, clock: clock, run: RunFolder(data: data),
+        service: service, monitor: monitor, state: state, clock: clock, run: run,
         table: SystemProcesses(), launchd: outside.launchd,
         launcher: Launcher(plan: plan, log: { log.write($0) }),
         isOurs: {
           StartGate.isDaemonOurs(
             path: path(bundle.bundleURL), files: files, config: config, code: code)
-        }, notices: notices, labels: [config.agentLabel]))
-    model = HostModel(core: core, available: Set(handlers.keys))
+        }, notices: notices, labels: [config.agentLabel],
+        restore: .init(
+          isUnderWay: { restore.isUnderWay }, holdsBuild: { restore.holdsBuild },
+          staysDown: { restore.reasonToStay() }, beforeStart: { aside.reasonNotToStart() }),
+        link: link))
+    builds = BuildSwitch(
+      core: core, placer: outside.placer, clock: clock, version: config.version,
+      wayBack: { [kept = data.appending(path: "update/kept.json")] in .init(kept) },
+      leave: outside.leave)
+    let builds = builds
+    desk.changes { change in Task { await builds.make(change) } }
+    let watch = DaemonWatch(
+      .init(
+        core: core, bell: AlarmBell(state: state, secrets: secrets, clock: clock),
+        notes: WatchNotes(logs: data.appending(path: "logs"), commands: commands),
+        ports: OpenPorts(run: run, commands: commands), notices: notices, clock: clock))
+    let backup = BackupModel(
+      .init(
+        service: service, memory: outside.place, control: CoreControl(core: core), clock: clock,
+        data: data))
+    let model = HostModel(core: core, watch: watch, backup: backup)
+    self.model = model
+    var installed = Set(handlers.keys)
+    if installed.contains("apple.messages") { installed.insert(Switches.textGrants) }
+    let switches = service.switches
+    let isJob = ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == config.agentLabel
+    guide = GuideModel(
+      .standard(agentFile: HostConfig.agentFile, permissions: permissions), installed: installed,
+      .init(
+        load: { HostConfig.guideMemory }, save: { HostConfig.guideMemory = $0 },
+        isOn: switches.isOn, turnOn: switches.turnOn,
+        turnOff: { [weak model] in try await model?.turnOff($0) ?? false }, clock: clock,
+        comesBack: { isJob }, restart: { [weak model] in await model?.leaveForNewStart() }))
     offers = OfferService(
       service: outside.offerService, peer: config.client.requirement,
       client: HostConfig.clientPath(beside: bundle.bundlePath),
-      take: { offer, secret in
+      take: { offer, secret, tell in
         guard let daemon = try? core.daemon() else { return .refused }
-        return await service.offers.take(offer, secret: secret, daemon: daemon)
-      })
+        return await service.offers.take(offer, secret: secret, daemon: daemon, tell: tell)
+      }, answered: { await service.offers.answered($0) })
   }
+}
+
+/// The daemon in the hands of a restore.
+struct CoreControl: DaemonControl {
+  let core: HostCore
+
+  func whileStopped(_ work: @escaping @Sendable () throws -> Void) async throws -> Bool {
+    try await core.whileStopped(work)
+  }
+  func standsStill() async -> String? { await core.standsStill() }
+  func start() async { await core.supervisor.start() }
+  func daemon() throws -> any DaemonCalling { try core.daemon() }
 }

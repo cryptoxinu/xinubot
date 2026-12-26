@@ -7,6 +7,8 @@ const NO_CLOCK = [
   { selector: "CallExpression[callee.name='Date']", message: 'Use the Clock.' },
 ];
 const TIMERS = ['timers', 'timers/promises', 'node:timers', 'node:timers/promises'];
+/** Only the gateway hands the owner's words to the one module that holds a value on its way into the vault (L80). */
+const INTAKE = { regex: '(^|/)intake\\.ts$', message: 'Only the gateway uses the intake of the vault.' };
 /** What the owner has typed and not sent reaches no model (R-096). */
 const NO_OWNER_STATE = [
   'MemberExpression[property.name=/^(ownerState|onState)$/]',
@@ -52,13 +54,17 @@ export default tseslint.config(
         { object: 'AbortSignal', property: 'timeout', message: 'Use the Clock.' },
       ],
       'no-restricted-syntax': ['error', ...NO_CLOCK],
-      'no-restricted-imports': ['error', { paths: [...TIMERS, 'sqlite', 'node:sqlite'] }],
+      'no-restricted-imports': ['error', { paths: [...TIMERS, 'sqlite', 'node:sqlite'], patterns: [INTAKE] }],
     },
+  },
+  {
+    files: ['daemon/src/gateway/**/*.ts'],
+    rules: { 'no-restricted-imports': ['error', { paths: [...TIMERS, 'sqlite', 'node:sqlite'] }] },
   },
   // The one file that knows the SQLite binding.
   {
     files: ['daemon/src/store/driver-node-sqlite.ts'],
-    rules: { 'no-restricted-imports': ['error', { paths: TIMERS }] },
+    rules: { 'no-restricted-imports': ['error', { paths: TIMERS, patterns: [INTAKE] }] },
   },
   {
     files: ['daemon/src/{prompt,memory,runtime}/**/*.ts'],

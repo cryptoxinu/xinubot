@@ -1,4 +1,5 @@
 import { XinuError } from '../../errors.ts';
+import { MAX_READ_BYTES } from './hash.ts';
 
 export interface Edit {
   find: string;
@@ -6,8 +7,15 @@ export interface Edit {
   all?: boolean;
 }
 
-/** Every edit or none (rule 10). Each `find` stands there exactly once, unless `all` is set. */
-export function applyEdits(text: string, edits: readonly Edit[]): { text: string; replacements: number } {
+/**
+ * Every edit or none (rule 10). Each `find` stands there exactly once, unless `all` is set. What would come to more than
+ * `max` bytes is refused before it is put together, for no tool could read it again.
+ */
+export function applyEdits(
+  text: string,
+  edits: readonly Edit[],
+  max = MAX_READ_BYTES,
+): { text: string; replacements: number } {
   let now = text;
   let replacements = 0;
   for (const [n, { find, replace, all = false }] of edits.entries()) {
@@ -23,6 +31,12 @@ export function applyEdits(text: string, edits: readonly Edit[]): { text: string
       throw new XinuError(
         'invalid_argument',
         `${which} is there ${count} times; take more of the lines around it, or set all. Nothing was changed`,
+      );
+    const size = Buffer.byteLength(now) + count * (Buffer.byteLength(replace) - Buffer.byteLength(find));
+    if (size > max)
+      throw new XinuError(
+        'invalid_argument',
+        `with ${which} replaced the file would have ${size} bytes, and at most ${max} are written. Nothing was changed`,
       );
     now = parts.join(replace);
     replacements += count;

@@ -1,0 +1,200 @@
+Year,Industry_aggregation_NZSIOC,Industry_code_NZSIOC,Industry_name_NZSIOC,Units,Variable_code,Variable_name,Variable_category,Value,Industry_code_ANZSIC06
+2021,Level 1,99999,All industries,Dollars (millions),H01,Total income,Financial performance,"757,504","ANZSIC06 divisions A-S (excluding classes K6330, L6711, O7552, O760, O771, O772, S9540, S9601, S9602, and S9603)"
+2021,Level 1,AA,"Agriculture, Forestry and Fishing",Dollars (millions),H01,Total income,Financial performance,"48,731",ANZSIC06 division A
+2021,Level 3,AA11,Horticulture and Fruit Growing,Dollars (millions),H01,Total income,Financial performance,"5,394","ANZSIC06 groups A011, A012, and A013"
+2021,Level 3,AA12,"Sheep, Beef Cattle and Grain Farming",Dollars (millions),H01,Total income,Financial performance,"11,690",ANZSIC06 groups A014 and A015
+2021,Level 3,AA13,Dairy Cattle Farming,Dollars (millions),H01,Total income,Financial performance,"15,740",ANZSIC06 group A016
+2021,Level 3,AA14,"Poultry, Deer and Other Livestock Farming",Dollars (millions),H01,Total income,Financial performance,"2,251","ANZSIC06 groups A017, A018, and A019"
+2021,Level 3,AA21,Forestry and Logging,Dollars (millions),H01,Total income,Financial performance,"6,471",ANZSIC06 group A030
+2021,Level 3,AA31,Fishing and Aquaculture,Dollars (millions),H01,Total income,Financial performance,"1,535",ANZSIC06 groups A020 and A041
+2021,Level 3,AA32,"Agriculture, Forestry and Fishing Support Services and Hunting",Dollars (millions),H01,Total income,Financial performance,"5,650","ANZSIC06 groups A042, A051, and A052"
+2021,Level 1,BB,Mining,Dollars (millions),H01,Total income,Financial performance,"4,687",ANZSIC06 division B
+2021,Level 1,CC,Manufacturing,Dollars (millions),H01,Total income,Financial performance,"117,404",ANZSIC06 division C
+2021,Level 3,CC15,Beverage and Tobacco Product Manufacturing,Dollars (millions),H01,Total income,Financial performance,"6,374",ANZSIC06 groups C121 and C122
+2021,Level 3,CC21,"Textile, Leather, Clothing and Footwear Manufacturing",Dollars (millions),H01,Total income,Financial performance,"1,916","ANZSIC06 groups C131, C132, C133, C134, and C135"
+2021,Level 3,CC31,Wood Product Manufacturing,Dollars (millions),H01,Total income,Financial performance,"6,189",ANZSIC06 groups C141 and C149
+2021,Level 3,CC32,"Pulp, Paper and Converted Paper Product Manufacturing",Dollars (millions),H01,Total income,Financial performance,"3,309",ANZSIC06 groups C151 and C152
+2021,Level 3,CC41,Printing,Dollars (millions),H01,Total income,Financial performance,"1,371",ANZSIC06 groups C161 and C162
+2021,Level 3,CC51,Petroleum and Coal Product Manufacturing,Dollars (millions),H01,Total income,Financial performance,"9,525",ANZSIC06 group C170
+2021,Level 3,CC52,Basic Chemical and Chemical Product Manufacturing,Dollars (millions),H01,Total income,Financial performance,"5,755","ANZSIC06 groups C181, C182, C183, C184, C185, and C189"
+2021,Level 3,CC53,Polymer Product and Rubber Product Manufacturing,Dollars (millions),H01,Total income,Financial performance,"4,059",ANZSIC06 groups C191 and C192
+2021,Level 3,CC61,Non-Metallic Mineral Product Manufacturing,Dollars (millions),H01,Total income,Financial performance,"4,047","ANZSIC06 groups C201, C202, C203, and C209"
+2021,Level 3,CC71,Primary Metal and Metal Product Manufacturing,Dollars (millions),H01,Total income,Financial performance,"3,823","ANZSIC06 groups C211, C212, C213, and C214"
+2021,Level 3,CC72,Fabricated Metal Product Manufacturing,Dollars (millions),H01,Total income,Financial performance,"7,076","ANZSIC06 groups C221, C222, C223, C224, and C229"
+2021,Level 3,CC81,Transport Equipment Manufacturing,Dollars (millions),H01,Total income,Financial performance,"3,613",ANZSIC06 groups C231 and C239
+2021,Level 3,CC82,Machinery and Other Equipment Manufacturing,Dollars (millions),H01,Total income,Financial performance,"10,094","ANZSIC06 groups C241, C242, C243, C244, C245, C246, and C249"
+2021,Level 3,CC91,Furniture and Other Manufacturing,Dollars (millions),H01,Total income,Financial performance,"2,412",ANZSIC06 groups C251 and C259
+2021,Level 1,DD,"Electricity, Gas, Water and Waste Services",Dollars (millions),H01,Total income,Financial performance,"24,936",ANZSIC06 division D
+2021,Level 3,DD11,Electricity and Gas Supply,Dollars (millions),H01,Total income,Financial performance,"20,693","ANZSIC06 groups D261, D262, D263, D264, and D270"
+2021,Level 3,DD12,"Water, Sewerage, Drainage and Waste Services",Dollars (millions),H01,Total income,Financial performance,"4,242","ANZSIC06 groups D281, D291, and D292"
+2021,Level 1,EE,Construction,Dollars (millions),H01,Total income,Financial performance,"75,961",ANZSIC06 division E
+2021,Level 3,EE11,Building Construction,Dollars (millions),H01,Total income,Financial performance,"30,314",ANZSIC06 groups E301 and E302
+2021,Level 3,EE12,Heavy and Civil Engineering Construction,Dollars (millions),H01,Total income,Financial performance,"14,014",ANZSIC06 group E310
+2021,Level 3,EE13,Construction Services,Dollars (millions),H01,Total income,Financial performance,"31,634","ANZSIC06 groups E321, E322, E323, E324, and E329"
+2021,Level 1,FF,Wholesale Trade,Dollars (millions),H01,Total income,Financial performance,"117,396",ANZSIC06 division F
+2021,Level 1,GH,Retail Trade and Accommodation,Dollars (millions),H01,Total income,Financial performance,"99,926",ANZSIC06 divisions G and H
+2021,Level 3,GH11,Motor Vehicle and Motor Vehicle Parts and Fuel Retailing,Dollars (millions),H01,Total income,Financial performance,"18,906","ANZSIC06 groups G391, G392, and G400"
+2021,Level 3,GH12,"Supermarket, Grocery Stores and Specialised Food Retailing",Dollars (millions),H01,Total income,Financial performance,"26,676",ANZSIC06 groups G411 and G412
+2021,Level 3,GH13,Other Store-Based Retailing and Non Store Retailing,Dollars (millions),H01,Total income,Financial performance,"38,283","ANZSIC06 groups G421, G422, G423, G424, G425, G426, G427, G431, and G432"
+2021,Level 3,GH21,Accommodation and Food Services,Dollars (millions),H01,Total income,Financial performance,"16,060","ANZSIC06 groups H440, H451, H452, and H453"
+2021,Level 1,II,"Transport, Postal and Warehousing",Dollars (millions),H01,Total income,Financial performance,"25,392",ANZSIC06 division I
+2021,Level 3,II11,Road Transport,Dollars (millions),H01,Total income,Financial performance,"9,936",ANZSIC06 groups I461 and I462
+2021,Level 3,II12,"Rail, Water, Air and Other Transport",Dollars (millions),H01,Total income,Financial performance,"5,302","ANZSIC06 groups I471, I472, I481, I482, I490, I501, and I502"
+2021,Level 3,II13,"Postal, Courier, Transport Support, and Warehousing Services",Dollars (millions),H01,Total income,Financial performance,"10,154","ANZSIC06 groups I510, I521, I522, I529, and I530"
+2021,Level 1,JJ,Information Media and Telecommunications,Dollars (millions),H01,Total income,Financial performance,"14,118",ANZSIC06 division J
+2021,Level 3,JJ11,Information Media Services,Dollars (millions),H01,Total income,Financial performance,"5,113","ANZSIC06 groups J541, J542, J551, J552, J561, J562, and J570"
+2021,Level 3,JJ12,"Telecommunications, Internet and Library Services",Dollars (millions),H01,Total income,Financial performance,"9,005","ANZSIC06 groups J580, J591, J592, J601, and J602"
+2021,Level 1,KK,Financial and Insurance Services,Dollars (millions),H01,Total income,Financial performance,"77,676",ANZSIC06 division K
+2021,Level 3,KK11,Finance,Dollars (millions),H01,Total income,Financial performance,"58,216","ANZSIC06 groups K621, K622, K623, and K624"
+2021,Level 3,KK12,Insurance,Dollars (millions),H01,Total income,Financial performance,"11,179",ANZSIC06 groups K631 and K632
+2021,Level 3,KK13,Auxiliary Finance and Insurance Services,Dollars (millions),H01,Total income,Financial performance,"8,281",ANZSIC06 groups K641 and K642
+2021,Level 1,LL,"Rental, Hiring and Real Estate Services",Dollars (millions),H01,Total income,Financial performance,"40,096",ANZSIC06 division L
+2021,Level 3,LL11,Rental and Hiring Services (except Real Estate),Dollars (millions),H01,Total income,Financial performance,"6,911","ANZSIC06 groups L661, L662, L663, and L664"
+2021,Level 3,LL12,Property Operators and Real Estate Services,Dollars (millions),H01,Total income,Financial performance,"33,184","ANZSIC06 groups L671 (excluding class L6711), and L672"
+2021,Level 1,MN,"Professional, Scientific, Technical, Administrative and Support Services",Dollars (millions),H01,Total income,Financial performance,"58,903",ANZSIC06 divisions M and N
+2021,Level 3,MN11,"Professional, Scientific and Technical Services",Dollars (millions),H01,Total income,Financial performance,"46,297",ANZSIC06 division M
+2021,Level 3,MN21,Administrative and Support Services,Dollars (millions),H01,Total income,Financial performance,"12,606",ANZSIC06 division N
+2021,Level 1,OO,"Public Order, Safety and Regulatory Services",Dollars (millions),H01,Total income,Financial performance,"1,796","ANZSIC06 division O (excluding classes O751, O752, O753, O754, O755, O760, and O7711)"
+2021,Level 3,OO21,"Public Order, Safety and Regulatory Services",Dollars (millions),H01,Total income,Financial performance,"1,796",ANZSIC06 groups O771 and O772 (excluding class O7711)
+2021,Level 1,PP,Education and Training,Dollars (millions),H01,Total income,Financial performance,"5,042",ANZSIC06 division P
+2021,Level 1,QQ,Health Care and Social Assistance,Dollars (millions),H01,Total income,Financial performance,"22,801",ANZSIC06 division Q
+2021,Level 1,RS,"Arts, Recreation and Other Services",Dollars (millions),H01,Total income,Financial performance,"22,640",ANZSIC06 divisions R and S
+2021,Level 3,RS11,Arts and Recreation Services,Dollars (millions),H01,Total income,Financial performance,"8,953",ANZSIC06 division R
+2021,Level 3,RS21,Other Services,Dollars (millions),H01,Total income,Financial performance,"13,687","ANZSIC06 division S (excluding classes S9540, S9601, S9602, and S9603)"
+2021,Level 3,ZZ11,Food Product Manufacturing,Dollars (millions),H01,Total income,Financial performance,"47,840","ANZSIC06 groups C111, C112, C113, C114, C115, C116, C117, C118, and C119"
+2020,Level 1,99999,All industries,Dollars (millions),H01,Total income,Financial performance,"732,181","ANZSIC06 divisions A-S (excluding classes K6330, L6711, O7552, O760, O771, O772, S9540, S9601, S9602, and S9603)"
+2020,Level 1,AA,"Agriculture, Forestry and Fishing",Dollars (millions),H01,Total income,Financial performance,"47,220",ANZSIC06 division A
+2020,Level 1,BB,Mining,Dollars (millions),H01,Total income,Financial performance,"5,255",ANZSIC06 division B
+2020,Level 1,CC,Manufacturing,Dollars (millions),H01,Total income,Financial performance,"120,400",ANZSIC06 division C
+2020,Level 1,DD,"Electricity, Gas, Water and Waste Services",Dollars (millions),H01,Total income,Financial performance,"20,576",ANZSIC06 division D
+2020,Level 1,EE,Construction,Dollars (millions),H01,Total income,Financial performance,"71,627",ANZSIC06 division E
+2020,Level 1,FF,Wholesale Trade,Dollars (millions),H01,Total income,Financial performance,"112,619",ANZSIC06 division F
+2020,Level 1,GH,Retail Trade and Accommodation,Dollars (millions),H01,Total income,Financial performance,"96,247",ANZSIC06 divisions G and H
+2020,Level 1,II,"Transport, Postal and Warehousing",Dollars (millions),H01,Total income,Financial performance,"27,359",ANZSIC06 division I
+2020,Level 1,JJ,Information Media and Telecommunications,Dollars (millions),H01,Total income,Financial performance,"14,138",ANZSIC06 division J
+2020,Level 1,KK,Financial and Insurance Services,Dollars (millions),H01,Total income,Financial performance,"72,830",ANZSIC06 division K
+2020,Level 1,LL,"Rental, Hiring and Real Estate Services",Dollars (millions),H01,Total income,Financial performance,"35,866",ANZSIC06 division L
+2020,Level 1,MN,"Professional, Scientific, Technical, Administrative and Support Services",Dollars (millions),H01,Total income,Financial performance,"60,036",ANZSIC06 divisions M and N
+2020,Level 1,OO,"Public Order, Safety and Regulatory Services",Dollars (millions),H01,Total income,Financial performance,"1,709","ANZSIC06 division O (excluding classes O751, O752, O753, O754, O755, O760, and O7711)"
+2020,Level 1,PP,Education and Training,Dollars (millions),H01,Total income,Financial performance,"4,958",ANZSIC06 division P
+2020,Level 1,QQ,Health Care and Social Assistance,Dollars (millions),H01,Total income,Financial performance,"20,478",ANZSIC06 division Q
+2020,Level 1,RS,"Arts, Recreation and Other Services",Dollars (millions),H01,Total income,Financial performance,"20,863",ANZSIC06 divisions R and S
+2019,Level 1,99999,All industries,Dollars (millions),H01,Total income,Financial performance,"728,225","ANZSIC06 divisions A-S (excluding classes K6330, L6711, O7552, O760, O771, O772, S9540, S9601, S9602, and S9603)"
+2019,Level 1,AA,"Agriculture, Forestry and Fishing",Dollars (millions),H01,Total income,Financial performance,"45,683",ANZSIC06 division A
+2019,Level 1,BB,Mining,Dollars (millions),H01,Total income,Financial performance,"6,319",ANZSIC06 division B
+2019,Level 1,CC,Manufacturing,Dollars (millions),H01,Total income,Financial performance,"118,243",ANZSIC06 division C
+2019,Level 1,DD,"Electricity, Gas, Water and Waste Services",Dollars (millions),H01,Total income,Financial performance,"21,325",ANZSIC06 division D
+2019,Level 1,EE,Construction,Dollars (millions),H01,Total income,Financial performance,"67,315",ANZSIC06 division E
+2019,Level 1,FF,Wholesale Trade,Dollars (millions),H01,Total income,Financial performance,"110,143",ANZSIC06 division F
+2019,Level 1,GH,Retail Trade and Accommodation,Dollars (millions),H01,Total income,Financial performance,"93,571",ANZSIC06 divisions G and H
+2019,Level 1,II,"Transport, Postal and Warehousing",Dollars (millions),H01,Total income,Financial performance,"28,345",ANZSIC06 division I
+2019,Level 1,JJ,Information Media and Telecommunications,Dollars (millions),H01,Total income,Financial performance,"14,249",ANZSIC06 division J
+2019,Level 1,KK,Financial and Insurance Services,Dollars (millions),H01,Total income,Financial performance,"85,342",ANZSIC06 division K
+2019,Level 1,LL,"Rental, Hiring and Real Estate Services",Dollars (millions),H01,Total income,Financial performance,"35,227",ANZSIC06 division L
+2019,Level 1,MN,"Professional, Scientific, Technical, Administrative and Support Services",Dollars (millions),H01,Total income,Financial performance,"56,690",ANZSIC06 divisions M and N
+2019,Level 1,OO,"Public Order, Safety and Regulatory Services",Dollars (millions),H01,Total income,Financial performance,"1,570","ANZSIC06 division O (excluding classes O751, O752, O753, O754, O755, O760, and O7711)"
+2019,Level 1,PP,Education and Training,Dollars (millions),H01,Total income,Financial performance,"4,860",ANZSIC06 division P
+2019,Level 1,QQ,Health Care and Social Assistance,Dollars (millions),H01,Total income,Financial performance,"18,920",ANZSIC06 division Q
+2019,Level 1,RS,"Arts, Recreation and Other Services",Dollars (millions),H01,Total income,Financial performance,"20,425",ANZSIC06 divisions R and S
+2018,Level 1,99999,All industries,Dollars (millions),H01,Total income,Financial performance,"692,535","ANZSIC06 divisions A-S (excluding classes K6330, L6711, O7552, O760, O771, O772, S9540, S9601, S9602, and S9603)"
+2018,Level 1,AA,"Agriculture, Forestry and Fishing",Dollars (millions),H01,Total income,Financial performance,"44,901",ANZSIC06 division A
+2018,Level 1,BB,Mining,Dollars (millions),H01,Total income,Financial performance,"7,282",ANZSIC06 division B
+2018,Level 1,CC,Manufacturing,Dollars (millions),H01,Total income,Financial performance,"111,761",ANZSIC06 division C
+2018,Level 1,DD,"Electricity, Gas, Water and Waste Services",Dollars (millions),H01,Total income,Financial performance,"20,276",ANZSIC06 division D
+2018,Level 1,EE,Construction,Dollars (millions),H01,Total income,Financial performance,"62,381",ANZSIC06 division E
+2018,Level 1,FF,Wholesale Trade,Dollars (millions),H01,Total income,Financial performance,"104,593",ANZSIC06 division F
+2018,Level 1,GH,Retail Trade and Accommodation,Dollars (millions),H01,Total income,Financial performance,"89,598",ANZSIC06 divisions G and H
+2018,Level 1,II,"Transport, Postal and Warehousing",Dollars (millions),H01,Total income,Financial performance,"26,332",ANZSIC06 division I
+2018,Level 1,JJ,Information Media and Telecommunications,Dollars (millions),H01,Total income,Financial performance,"14,269",ANZSIC06 division J
+2018,Level 1,KK,Financial and Insurance Services,Dollars (millions),H01,Total income,Financial performance,"84,152",ANZSIC06 division K
+2018,Level 1,LL,"Rental, Hiring and Real Estate Services",Dollars (millions),H01,Total income,Financial performance,"32,731",ANZSIC06 division L
+2018,Level 1,MN,"Professional, Scientific, Technical, Administrative and Support Services",Dollars (millions),H01,Total income,Financial performance,"50,990",ANZSIC06 divisions M and N
+2018,Level 1,OO,"Public Order, Safety and Regulatory Services",Dollars (millions),H01,Total income,Financial performance,"1,450","ANZSIC06 division O (excluding classes O751, O752, O753, O754, O755, O760, and O7711)"
+2018,Level 1,PP,Education and Training,Dollars (millions),H01,Total income,Financial performance,"4,600",ANZSIC06 division P
+2018,Level 1,QQ,Health Care and Social Assistance,Dollars (millions),H01,Total income,Financial performance,"17,652",ANZSIC06 division Q
+2018,Level 1,RS,"Arts, Recreation and Other Services",Dollars (millions),H01,Total income,Financial performance,"19,565",ANZSIC06 divisions R and S
+2017,Level 1,99999,All industries,Dollars (millions),H01,Total income,Financial performance,"646,185","ANZSIC06 divisions A-S (excluding classes K6330, L6711, O7552, O760, O771, O772, S9540, S9601, S9602, and S9603)"
+2017,Level 1,AA,"Agriculture, Forestry and Fishing",Dollars (millions),H01,Total income,Financial performance,"40,278",ANZSIC06 division A
+2017,Level 1,BB,Mining,Dollars (millions),H01,Total income,Financial performance,"5,529",ANZSIC06 division B
+2017,Level 1,CC,Manufacturing,Dollars (millions),H01,Total income,Financial performance,"104,892",ANZSIC06 division C
+2017,Level 1,DD,"Electricity, Gas, Water and Waste Services",Dollars (millions),H01,Total income,Financial performance,"19,123",ANZSIC06 division D
+2017,Level 1,EE,Construction,Dollars (millions),H01,Total income,Financial performance,"56,467",ANZSIC06 division E
+2017,Level 1,FF,Wholesale Trade,Dollars (millions),H01,Total income,Financial performance,"97,833",ANZSIC06 division F
+2017,Level 1,GH,Retail Trade and Accommodation,Dollars (millions),H01,Total income,Financial performance,"85,025",ANZSIC06 divisions G and H
+2017,Level 1,II,"Transport, Postal and Warehousing",Dollars (millions),H01,Total income,Financial performance,"24,555",ANZSIC06 division I
+2017,Level 1,JJ,Information Media and Telecommunications,Dollars (millions),H01,Total income,Financial performance,"14,191",ANZSIC06 division J
+2017,Level 1,KK,Financial and Insurance Services,Dollars (millions),H01,Total income,Financial performance,"73,900",ANZSIC06 division K
+2017,Level 1,LL,"Rental, Hiring and Real Estate Services",Dollars (millions),H01,Total income,Financial performance,"31,914",ANZSIC06 division L
+2017,Level 1,MN,"Professional, Scientific, Technical, Administrative and Support Services",Dollars (millions),H01,Total income,Financial performance,"51,407",ANZSIC06 divisions M and N
+2017,Level 1,OO,"Public Order, Safety and Regulatory Services",Dollars (millions),H01,Total income,Financial performance,"1,350","ANZSIC06 division O (excluding classes O751, O752, O753, O754, O755, O760, and O7711)"
+2017,Level 1,PP,Education and Training,Dollars (millions),H01,Total income,Financial performance,"4,430",ANZSIC06 division P
+2017,Level 1,QQ,Health Care and Social Assistance,Dollars (millions),H01,Total income,Financial performance,"16,508",ANZSIC06 division Q
+2017,Level 1,RS,"Arts, Recreation and Other Services",Dollars (millions),H01,Total income,Financial performance,"18,783",ANZSIC06 divisions R and S
+2016,Level 1,99999,All industries,Dollars (millions),H01,Total income,Financial performance,"606,511","ANZSIC06 divisions A-S (excluding classes K6330, L6711, O7552, O760, O771, O772, S9540, S9601, S9602, and S9603)"
+2016,Level 1,AA,"Agriculture, Forestry and Fishing",Dollars (millions),H01,Total income,Financial performance,"35,954",ANZSIC06 division A
+2016,Level 1,BB,Mining,Dollars (millions),H01,Total income,Financial performance,"6,389",ANZSIC06 division B
+2016,Level 1,CC,Manufacturing,Dollars (millions),H01,Total income,Financial performance,"101,337",ANZSIC06 division C
+2016,Level 1,DD,"Electricity, Gas, Water and Waste Services",Dollars (millions),H01,Total income,Financial performance,"17,662",ANZSIC06 division D
+2016,Level 1,EE,Construction,Dollars (millions),H01,Total income,Financial performance,"49,861",ANZSIC06 division E
+2016,Level 1,FF,Wholesale Trade,Dollars (millions),H01,Total income,Financial performance,"92,193",ANZSIC06 division F
+2016,Level 1,GH,Retail Trade and Accommodation,Dollars (millions),H01,Total income,Financial performance,"79,880",ANZSIC06 divisions G and H
+2016,Level 1,II,"Transport, Postal and Warehousing",Dollars (millions),H01,Total income,Financial performance,"23,965",ANZSIC06 division I
+2016,Level 1,JJ,Information Media and Telecommunications,Dollars (millions),H01,Total income,Financial performance,"13,939",ANZSIC06 division J
+2016,Level 1,KK,Financial and Insurance Services,Dollars (millions),H01,Total income,Financial performance,"72,936",ANZSIC06 division K
+2016,Level 1,LL,"Rental, Hiring and Real Estate Services",Dollars (millions),H01,Total income,Financial performance,"29,310",ANZSIC06 division L
+2016,Level 1,MN,"Professional, Scientific, Technical, Administrative and Support Services",Dollars (millions),H01,Total income,Financial performance,"44,150",ANZSIC06 divisions M and N
+2016,Level 1,OO,"Public Order, Safety and Regulatory Services",Dollars (millions),H01,Total income,Financial performance,"1,270","ANZSIC06 division O (excluding classes O751, O752, O753, O754, O755, O760, and O7711)"
+2016,Level 1,PP,Education and Training,Dollars (millions),H01,Total income,Financial performance,"4,211",ANZSIC06 division P
+2016,Level 1,QQ,Health Care and Social Assistance,Dollars (millions),H01,Total income,Financial performance,"15,674",ANZSIC06 division Q
+2016,Level 1,RS,"Arts, Recreation and Other Services",Dollars (millions),H01,Total income,Financial performance,"17,779",ANZSIC06 divisions R and S
+2015,Level 1,99999,All industries,Dollars (millions),H01,Total income,Financial performance,"591,538","ANZSIC06 divisions A-S (excluding classes K6330, L6711, O7552, O760, O771, O772, S9540, S9601, S9602, and S9603)"
+2015,Level 1,AA,"Agriculture, Forestry and Fishing",Dollars (millions),H01,Total income,Financial performance,"38,444",ANZSIC06 division A
+2015,Level 1,BB,Mining,Dollars (millions),H01,Total income,Financial performance,"7,744",ANZSIC06 division B
+2015,Level 1,CC,Manufacturing,Dollars (millions),H01,Total income,Financial performance,"101,590",ANZSIC06 division C
+2015,Level 1,DD,"Electricity, Gas, Water and Waste Services",Dollars (millions),H01,Total income,Financial performance,"18,211",ANZSIC06 division D
+2015,Level 1,EE,Construction,Dollars (millions),H01,Total income,Financial performance,"45,508",ANZSIC06 division E
+2015,Level 1,FF,Wholesale Trade,Dollars (millions),H01,Total income,Financial performance,"90,505",ANZSIC06 division F
+2015,Level 1,GH,Retail Trade and Accommodation,Dollars (millions),H01,Total income,Financial performance,"75,095",ANZSIC06 divisions G and H
+2015,Level 1,II,"Transport, Postal and Warehousing",Dollars (millions),H01,Total income,Financial performance,"23,544",ANZSIC06 division I
+2015,Level 1,JJ,Information Media and Telecommunications,Dollars (millions),H01,Total income,Financial performance,"13,582",ANZSIC06 division J
+2015,Level 1,KK,Financial and Insurance Services,Dollars (millions),H01,Total income,Financial performance,"72,111",ANZSIC06 division K
+2015,Level 1,LL,"Rental, Hiring and Real Estate Services",Dollars (millions),H01,Total income,Financial performance,"26,562",ANZSIC06 division L
+2015,Level 1,MN,"Professional, Scientific, Technical, Administrative and Support Services",Dollars (millions),H01,Total income,Financial performance,"41,700",ANZSIC06 divisions M and N
+2015,Level 1,OO,"Public Order, Safety and Regulatory Services",Dollars (millions),H01,Total income,Financial performance,"1,222","ANZSIC06 division O (excluding classes O751, O752, O753, O754, O755, O760, and O7711)"
+2015,Level 1,PP,Education and Training,Dollars (millions),H01,Total income,Financial performance,"3,871",ANZSIC06 division P
+2015,Level 1,QQ,Health Care and Social Assistance,Dollars (millions),H01,Total income,Financial performance,"15,193",ANZSIC06 division Q
+2015,Level 1,RS,"Arts, Recreation and Other Services",Dollars (millions),H01,Total income,Financial performance,"16,656",ANZSIC06 divisions R and S
+2014,Level 1,99999,All industries,Dollars (millions),H01,Total income,Financial performance,"573,570","ANZSIC06 divisions A-S (excluding classes K6330, L6711, O7552, O760, O771, O772, S9540, S9601, S9602, and S9603)"
+2014,Level 1,AA,"Agriculture, Forestry and Fishing",Dollars (millions),H01,Total income,Financial performance,"38,899",ANZSIC06 division A
+2014,Level 1,BB,Mining,Dollars (millions),H01,Total income,Financial performance,"7,661",ANZSIC06 division B
+2014,Level 1,CC,Manufacturing,Dollars (millions),H01,Total income,Financial performance,"104,233",ANZSIC06 division C
+2014,Level 1,DD,"Electricity, Gas, Water and Waste Services",Dollars (millions),H01,Total income,Financial performance,"17,284",ANZSIC06 division D
+2014,Level 1,EE,Construction,Dollars (millions),H01,Total income,Financial performance,"41,430",ANZSIC06 division E
+2014,Level 1,FF,Wholesale Trade,Dollars (millions),H01,Total income,Financial performance,"88,109",ANZSIC06 division F
+2014,Level 1,GH,Retail Trade and Accommodation,Dollars (millions),H01,Total income,Financial performance,"71,528",ANZSIC06 divisions G and H
+2014,Level 1,II,"Transport, Postal and Warehousing",Dollars (millions),H01,Total income,Financial performance,"22,755",ANZSIC06 division I
+2014,Level 1,JJ,Information Media and Telecommunications,Dollars (millions),H01,Total income,Financial performance,"13,663",ANZSIC06 division J
+2014,Level 1,KK,Financial and Insurance Services,Dollars (millions),H01,Total income,Financial performance,"70,404",ANZSIC06 division K
+2014,Level 1,LL,"Rental, Hiring and Real Estate Services",Dollars (millions),H01,Total income,Financial performance,"23,795",ANZSIC06 division L
+2014,Level 1,MN,"Professional, Scientific, Technical, Administrative and Support Services",Dollars (millions),H01,Total income,Financial performance,"39,733",ANZSIC06 divisions M and N
+2014,Level 1,OO,"Public Order, Safety and Regulatory Services",Dollars (millions),H01,Total income,Financial performance,"1,047","ANZSIC06 division O (excluding classes O751, O752, O753, O754, O755, O760, and O7711)"
+2014,Level 1,PP,Education and Training,Dollars (millions),H01,Total income,Financial performance,"3,524",ANZSIC06 division P
+2014,Level 1,QQ,Health Care and Social Assistance,Dollars (millions),H01,Total income,Financial performance,"13,954",ANZSIC06 division Q
+2014,Level 1,RS,"Arts, Recreation and Other Services",Dollars (millions),H01,Total income,Financial performance,"15,550",ANZSIC06 divisions R and S
+2013,Level 1,99999,All industries,Dollars (millions),H01,Total income,Financial performance,"541,042","ANZSIC06 divisions A-S (excluding classes K6330, L6711, O7552, O760, O771, O772, S9540, S9601, S9602, and S9603)"
+2013,Level 1,AA,"Agriculture, Forestry and Fishing",Dollars (millions),H01,Total income,Financial performance,"34,476",ANZSIC06 division A
+2013,Level 1,BB,Mining,Dollars (millions),H01,Total income,Financial performance,"8,065",ANZSIC06 division B
+2013,Level 1,CC,Manufacturing,Dollars (millions),H01,Total income,Financial performance,"96,770",ANZSIC06 division C
+2013,Level 1,DD,"Electricity, Gas, Water and Waste Services",Dollars (millions),H01,Total income,Financial performance,"18,414",ANZSIC06 division D
+2013,Level 1,EE,Construction,Dollars (millions),H01,Total income,Financial performance,"36,877",ANZSIC06 division E
+2013,Level 1,FF,Wholesale Trade,Dollars (millions),H01,Total income,Financial performance,"83,024",ANZSIC06 division F
+2013,Level 1,GH,Retail Trade and Accommodation,Dollars (millions),H01,Total income,Financial performance,"69,082",ANZSIC06 divisions G and H
+2013,Level 1,II,"Transport, Postal and Warehousing",Dollars (millions),H01,Total income,Financial performance,"21,445",ANZSIC06 division I
+2013,Level 1,JJ,Information Media and Telecommunications,Dollars (millions),H01,Total income,Financial performance,"13,700",ANZSIC06 division J
+2013,Level 1,KK,Financial and Insurance Services,Dollars (millions),H01,Total income,Financial performance,"64,471",ANZSIC06 division K
+2013,Level 1,LL,"Rental, Hiring and Real Estate Services",Dollars (millions),H01,Total income,Financial performance,"22,634",ANZSIC06 division L
+2013,Level 1,MN,"Professional, Scientific, Technical, Administrative and Support Services",Dollars (millions),H01,Total income,Financial performance,"38,960",ANZSIC06 divisions M and N
+2013,Level 1,OO,"Public order, safety and regulatory services",Dollars (millions),H01,Total income,Financial performance,"1,042","ANZSIC06 division O (excluding classes O753, O751, O752, O754, O755, O760, and O7711)"
+2013,Level 1,PP,Education and Training,Dollars (millions),H01,Total income,Financial performance,"3,402",ANZSIC06 division P
+2013,Level 1,QQ,Health Care and Social Assistance,Dollars (millions),H01,Total income,Financial performance,"13,520",ANZSIC06 division Q
+2013,Level 1,RS,"Arts, Recreation and Other Services",Dollars (millions),H01,Total income,Financial performance,"15,160",ANZSIC06 divisions R and S

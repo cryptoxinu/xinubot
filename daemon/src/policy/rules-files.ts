@@ -16,11 +16,9 @@ import { stringify } from 'yaml';
 import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import type { idMaker } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
-import type { Bots } from './bots.ts';
 import { sameJson } from './case.ts';
 import type { PolicyChanges } from './changes.ts';
 import {
@@ -35,7 +33,7 @@ import {
 } from './file-state.ts';
 import { type Entry, GRANT_FIELDS, LIST, Unusable, entriesIn, entry, onLine } from './rules-text.ts';
 import { itemsInForce } from './signed-items.ts';
-import { FILE_KINDS, mintFrom, settingItem, wholeEntry } from './staging.ts';
+import { FILE_KINDS, settingItem, wholeEntry } from './staging.ts';
 import type { FileLine } from './waiting.ts';
 
 const HEAD =
@@ -48,8 +46,6 @@ export interface RulesFileParts {
   clock: Clock;
   log: Logger;
   changes: PolicyChanges;
-  bots: Bots;
-  newId: ReturnType<typeof idMaker>;
   /** `home/rules` in the data folder. */
   folder: string;
 }
@@ -129,7 +125,7 @@ export class RulesFiles {
       if (!isOpen(e.key, e.digest) || current?.digest === e.digest) continue;
       const isItem = file === 'rules.yaml';
       const line = onLine(isItem ? e.valueLine : e.line, () =>
-        isItem ? this.#itemLine(t, e, base, current) : this.#grantLine(t, e, base, current),
+        isItem ? this.#itemLine(t, e, base, current) : this.#grantLine(e, base, current),
       );
       if (line !== null) lines.push(line);
     }
@@ -157,21 +153,14 @@ export class RulesFiles {
     return { key: e.key, digest: e.digest, item: whole };
   }
 
-  #grantLine(t: Tx, e: Entry, base: Written['entries'], current: Entry | undefined): FileLine | null {
+  #grantLine(e: Entry, base: Written['entries'], current: Entry | undefined): null {
     const wanted = pick(e.content, GRANT_FIELDS);
-    if (current !== undefined && digestOf(pick(current.content, GRANT_FIELDS)) === digestOf(wanted)) {
-      if (base[e.key] === undefined) return null;
-      throw new Unusable('the state and the end of a grant are changed in the app');
-    }
-    const { newId, clock, bots } = this.#o;
-    const { item, body } = mintFrom(t, [{ kind: 'grant', ...wanted }], {
-      ...{ grantId: newId('grt'), now: clock.now(), bots },
-    });
-    const switches = { tainted: item.coversTainted === true, disclosure: item.coversDisclosure === true };
-    return {
-      ...{ key: e.key, digest: e.digest, grant: { body, switches } },
-      ...(current === undefined ? {} : { ends: e.key }),
-    };
+    const isSame =
+      current !== undefined && digestOf(pick(current.content, GRANT_FIELDS)) === digestOf(wanted);
+    if (isSame && base[e.key] === undefined) return null;
+    throw new Unusable(
+      'what a bot may do without asking is a term of a mandate, which is changed in the app',
+    );
   }
 
   /** The file stays as it is, and the owner hears of it once. */

@@ -1,6 +1,7 @@
 import DaemonHost
 import Foundation
 import HelperCore
+import PermissionGuide
 
 /// The names of this build, from the Info.plist that its signature seals.
 struct HostConfig: Sendable, Equatable {
@@ -27,6 +28,9 @@ struct HostConfig: Sendable, Equatable {
   let clientId: String
   let agentLabel: String
   let offerService: String
+  /// The program of root that puts a new build in place, and where releases lie (L86).
+  let placeId: String
+  let repository: String
   let version: String
 
   /// Another port, for a Mac on which the usual one is taken: `defaults write <id of the app> Port -int <number>`.
@@ -41,6 +45,17 @@ struct HostConfig: Sendable, Equatable {
     set { UserDefaults.standard.set(newValue, forKey: "Name") }
   }
 
+  /// What the window "Permissions" asked for, over a new start of the app. It gives nobody a right.
+  static var guideMemory: GuideMemory {
+    get {
+      UserDefaults.standard.data(forKey: "PermissionGuide")
+        .flatMap { try? JSONDecoder().decode(GuideMemory.self, from: $0) } ?? .init()
+    }
+    set {
+      UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "PermissionGuide")
+    }
+  }
+
   init?(_ info: [String: Any]) {
     let text = { (key: String) in info[key] as? String ?? "" }
     team = text("XinuTeam")
@@ -49,12 +64,19 @@ struct HostConfig: Sendable, Equatable {
     clientId = text("XinuClientId")
     agentLabel = text("XinuAgentLabel")
     offerService = text("XinuOfferService")
+    placeId = text("XinuPlaceId")
+    repository = text("XinuRepository")
     version = text("CFBundleShortVersionString")
-    guard ![hostId, daemonId, clientId, agentLabel, offerService].contains("") else { return nil }
+    guard ![hostId, daemonId, clientId, agentLabel, offerService, placeId].contains("") else {
+      return nil
+    }
   }
 
   var host: SigningIdentity { .init(team: team, identifier: hostId) }
   var daemon: SigningIdentity { .init(team: team, identifier: daemonId) }
+  var place: SigningIdentity { .init(team: team, identifier: placeId) }
+  /// One for each installation, so that two on one Mac never share a journal.
+  var placeService: String { "\(placeId).\(getuid())" }
   var client: SigningIdentity { .init(team: team, identifier: clientId) }
 }
 
@@ -107,20 +129,34 @@ enum StartGate {
 enum StartHold: Equatable {
   /// The Mac was not unlocked since its start.
   case locked
+  /// The volume with the data is not open. After a start of the Mac this can take a minute.
+  case volume(DataVolume.State)
   case damaged
   case other
 
+  struct NoVolume: Error { let state: DataVolume.State }
+
   init(_ error: any Error) {
     switch error {
+    case let error as NoVolume: self = .volume(error.state)
     case let failure as HelperFailure where failure.code == .hostLocked: self = .locked
     case let failure as HelperFailure where failure == StateBox.damaged: self = .damaged
     default: self = .other
     }
   }
 
+  /// It can end while nobody is at this Mac.
+  var isQuiet: Bool {
+    switch self {
+    case .locked, .volume: true
+    case .damaged, .other: false
+    }
+  }
+
   var sentence: String {
     switch self {
     case .locked: "Xinu Host waits until this Mac is unlocked."
+    case .volume(let state): state.sentence
     case .damaged:
       "The list of your devices and permissions in the Keychain is damaged. Xinu Bot was not started, because an "
         + "empty list would forget which devices you revoked."

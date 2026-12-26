@@ -1,0 +1,196 @@
+import type { Json, JsonObject, Labels } from '@xinu/proto';
+import { type FiredBy, type RunCause, causeOfJob, firedBy } from '../engine/origin.ts';
+import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
+import { Registry } from '../registry.ts';
+import type { EngineContent, Tx } from '../store/index.ts';
+import type { Automation, AutomationId, Trigger, TriggerKind } from './automation.ts';
+import type { Occurrence, Stored } from './rows.ts';
+
+/** What a check, a script and a job are given. */
+export interface GateInput {
+  v: 1;
+  bot: string;
+  automation: string;
+  occurrenceId: string;
+  dueAt: number;
+  now: number;
+  /** What it saved the last time. */
+  state: Json;
+  events: JsonObject[];
+  /** Only in a test: pages that this run has read already. */
+  recorded?: { url: string; blob: string }[];
+}
+export interface GateOutput {
+  wake: boolean;
+  /** At most 8,000 characters. */
+  context?: string;
+  /** At most 64 KB. */
+  state?: Json;
+  /** Of what it has read. Without them a check of ours counts as untrusted; one that reads nothing from outside says so. */
+  labels?: Labels;
+}
+export interface JobInput extends GateInput {
+  /** The firings that it stands for beside its own. */
+  missed: number;
+  /** What fired it. */
+  key: string;
+}
+export interface JobOutput {
+  result: 'nothing' | 'report';
+  text?: string;
+  card?: EngineContent;
+  /** Several, for a job with more than one result. */
+  cards?: EngineContent[];
+  state?: Json;
+  /** One run of a model, inside the budget of the automation (rule 16). */
+  wake?: { context: string };
+  /** Of what it has read beside its input. */
+  labels?: Labels;
+}
+/** Of a sentence that says what a job does: words of ours, and names and values as they are. */
+export type Span = { text: string } | { name: string };
+export interface JobParts {
+  /** Throws `invalid_argument` for parameters it cannot work with. */
+  check?(params: JsonObject): void;
+  /**
+   * `free`: it calls no model, reads and writes nothing of the owner's, tells only them and needs no network (rule 60).
+   * Whoever says nothing is not free.
+   */
+  effectOf?(params: JsonObject): 'free' | 'asks';
+  /** What it does, for the sheet that the owner signs. */
+  describe?(params: JsonObject): Span[];
+  /** Throws when work with these labels may not propose it, before any card is made. */
+  mayPropose?(params: JsonObject, labels: Labels): void;
+  /** In the transaction that would tell the owner. One that is moved comes again then, with the same key. */
+  before?(t: Tx, o: Occurrence, params: JsonObject): 'fire' | 'skip' | { moveTo: number };
+  /** In the transaction that ends the firing, with its card if it has one. */
+  ended?(t: Tx, o: Occurrence, params: JsonObject, cardId: string | null): void;
+  /** The owner asked for this time and no other, so nothing makes it wait: no start-up pause and no busy host. */
+  onTime?: true;
+  /**
+   * Of a job of which only code makes an automation: the one that it would make now for what the parameters name. Null: the
+   * owner has not asked for that, or it has ended. The right to run comes from here and from nothing in the file.
+   */
+  made?(r: Reader, params: JsonObject): Automation | null;
+  /** It says itself when it is over. Any other that a time starts once is over after that. */
+  endsItself?: true;
+}
+export type JobRunner = (i: JobInput, params: JsonObject, signal: AbortSignal) => Promise<JobOutput>;
+export interface Job extends JobParts {
+  run: JobRunner;
+}
+type Gate = (i: GateInput, params: JsonObject) => Promise<GateOutput>;
+
+/** What still holds of what fired it. */
+export interface StillTrue {
+  /** The keys of which the events go on as they are. */
+  keys: readonly string[];
+  /** What is handed over in the place of the others, as it is now. */
+  events?: JsonObject[];
+  /** Of these events. */
+  labels?: Labels;
+}
+/** A kind of trigger that a lane brings. `cron` and `once` are those of the clock. */
+export interface TriggerParts {
+  /** Throws for one that cannot be armed here. */
+  check(trigger: Trigger, id: AutomationId, at: { r: Reader; a: Automation }): void;
+  /** In the transaction that puts a version in force, and in the one that takes it out. It begins with what comes now. */
+  arm(t: Tx, s: Stored, trigger: Trigger, a: Automation): void;
+  disarm(t: Tx, s: Stored, trigger: Trigger): void;
+  /** `r`: for the names of what it speaks of. */
+  describe(trigger: Trigger, at: { owner: string; r?: Reader }): string;
+  /** Right before the work, and again before its result goes out. Without it all of them hold. */
+  recheck?(
+    r: Reader,
+    id: AutomationId,
+    a: Automation,
+    keys: readonly string[],
+    when: 'start' | 'delivery',
+  ): StillTrue;
+  /** The same of those who have to ask somebody: before the work, outside any transaction. It throws when nobody knows. */
+  confirm?(id: AutomationId, a: Automation, keys: readonly string[], signal: AbortSignal): Promise<StillTrue>;
+  /** Who fires it (R-491). A mail, a message or a call is somebody else's word, whatever stands here. */
+  firedBy: FiredBy;
+  /** It starts right after the commit that fired it, and folds nothing. */
+  immediate?: true;
+  /** Whoever fired it was told that it will be done, so it never comes too late for that. */
+  keeps?: true;
+}
+
+const gates = new Registry<string, Gate>('gate of an automation');
+const jobs = new Registry<string, Job>('job of an automation');
+const triggers = new Registry<TriggerKind, TriggerParts>('trigger');
+
+const notBuilt = (what: string, field: string, lane?: string): never => {
+  throw new XinuError('unsupported', what, {
+    kind: 'not_built',
+    field,
+    ...(lane === undefined ? {} : { lane }),
+  });
+};
+
+/** In `wire`. Code of ours that says whether a prompt is needed. */
+export const registerGate = (name: string, fn: Gate): void => gates.add(name, fn);
+/** In `wire`. Code of ours that an automation runs. It makes no model call. */
+export const registerJob = (name: string, run: JobRunner, parts: JobParts = {}): void =>
+  jobs.add(name, { ...parts, run });
+/** In `wire`. */
+export const registerTrigger = (kind: TriggerKind, parts: TriggerParts): void => triggers.add(kind, parts);
+
+export const gateOf = (name: string): Gate =>
+  gates.get(name) ?? notBuilt(`there is no check "${name}"`, 'gate');
+export const jobOf = (name: string): Job => jobs.get(name) ?? notBuilt(`there is no job "${name}"`, 'job');
+export const jobNames = (): string[] => jobs.keys();
+export const findJob = (name: string): Job | null => jobs.get(name) ?? null;
+/** The owner chose the time of this one, so nothing makes it wait and nothing counts against it. */
+export const isOnTime = (a: Pick<Automation, 'job'>): boolean =>
+  findJob(a.job?.runner ?? '')?.onTime === true;
+export const isImmediate = (t: Trigger): boolean => triggers.get(t.kind)?.immediate === true;
+const firedByOf = (t: Trigger): FiredBy[] =>
+  t.kind === 'group'
+    ? t.any.flatMap(firedByOf)
+    : // What a lane has registered as a source may be anybody's word.
+      [
+        t.kind === 'event_source' && t.source.type === 'registered'
+          ? 'others'
+          : firedBy(t.kind, triggers.get(t.kind)?.firedBy),
+      ];
+/** What a run of an automation with this trigger names as its cause. */
+export const causeOf = (t: Trigger): RunCause => causeOfJob(firedByOf(t));
+export const isKept = (t: Trigger): boolean => triggers.get(t.kind)?.keeps === true;
+export const findTrigger = (kind: TriggerKind): TriggerParts | null => triggers.get(kind) ?? null;
+export const triggerOf = (kind: TriggerKind): TriggerParts =>
+  triggers.get(kind) ?? notBuilt(`nothing starts an automation by "${kind}" yet`, 'trigger', 'L19b');
+/** `n:` is the owner's or the bot's own "now", which speaks of nothing that can have changed. */
+export const isByHand = (key: string): boolean => key.startsWith('n:');
+const isNothing = (s: StillTrue): boolean => s.keys.length + (s.events?.length ?? 0) === 0;
+/** What the service behind it says of these firings now. */
+export async function confirm(
+  id: AutomationId,
+  a: Automation,
+  keys: readonly string[],
+  signal: AbortSignal,
+): Promise<StillTrue & { isGone: boolean }> {
+  const parts = triggers.get(a.trigger.kind);
+  const [own, fired] = [keys.filter(isByHand), keys.filter((k) => !isByHand(k))];
+  if (parts?.confirm === undefined || fired.length === 0) return { keys, isGone: false };
+  const now = await parts.confirm(id, a, fired, signal);
+  const still = { ...now, keys: [...own, ...now.keys] };
+  return { ...still, isGone: isNothing(still) };
+}
+/** What still holds of these firings; `isGone`: nothing does, so there is nothing to do or to say. */
+export function recheck(
+  r: Reader,
+  id: AutomationId,
+  a: Automation,
+  keys: readonly string[],
+  when: 'start' | 'delivery',
+): StillTrue & { isGone: boolean } {
+  const parts = triggers.get(a.trigger.kind);
+  const [own, fired] = [keys.filter(isByHand), keys.filter((k) => !isByHand(k))];
+  if (parts?.recheck === undefined || fired.length === 0) return { keys, isGone: false };
+  const now = parts.recheck(r, id, a, fired, when);
+  const still = { ...now, keys: [...own, ...now.keys] };
+  return { ...still, isGone: isNothing(still) };
+}

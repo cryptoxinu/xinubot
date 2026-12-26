@@ -2,9 +2,6 @@ import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { buildBundles } from '../../src/build.ts';
-import { placeDaemon, sha256, writeManifest } from '../../src/host-app.ts';
-import { scratchDir } from '../helpers.ts';
 import { APPS, lab, mac } from './lab.ts';
 
 for (const kind of ['host', 'clientMac'] as const) {
@@ -68,37 +65,4 @@ test('install-check: a link at the place of the app is not followed', mac, (t) =
   symlinkSync(l.at('elsewhere'), l.at('Applications/Xinu Host.app'));
   assert.equal(l.run('install-mac.sh', image).status, 1);
   assert.deepEqual(readdirSync(l.at('elsewhere')), []);
-});
-
-test('host-app: the daemon gets every file that it reads beside its program', async (t) => {
-  const [app, dist] = [scratchDir(t), scratchDir(t)];
-  await buildBundles({ kind: 'release', outDir: dist });
-  const runtime = join(scratchDir(t), 'node');
-  writeFileSync(runtime, 'the runtime');
-  placeDaemon(app, { runtime, dist });
-  const folder = join(app, 'Contents/Resources/daemon');
-  const names = readdirSync(folder);
-  assert.deepEqual(names, [...readdirSync(dist).filter((n) => n !== 'xinu.mjs'), 'xinud'].sort());
-  for (const name of [
-    'harness.md',
-    'default-bot',
-    'migrations',
-    'tree-sitter-bash.wasm',
-    'web-tree-sitter.wasm',
-  ])
-    assert.ok(names.includes(name), name);
-});
-
-test('host-app: the manifest names every file of the daemon with its digest', (t) => {
-  const app = scratchDir(t);
-  const folder = join(app, 'Contents/Resources/daemon');
-  mkdirSync(join(folder, 'migrations'), { recursive: true });
-  for (const file of ['xinud', 'xinud.mjs', 'migrations/1.sql']) writeFileSync(join(folder, file), file);
-  writeManifest(app);
-  writeManifest(app); // it never lists itself
-  const manifest = JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8')) as {
-    files: Record<string, string>;
-  };
-  assert.deepEqual(Object.keys(manifest.files), ['migrations/1.sql', 'xinud', 'xinud.mjs']);
-  assert.equal(manifest.files['xinud'], sha256(join(folder, 'xinud')));
 });

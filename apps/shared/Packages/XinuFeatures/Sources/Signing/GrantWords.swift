@@ -1,0 +1,189 @@
+import Foundation
+import XinuCards
+import XinuProtocol
+import XinuVerify
+
+/// A standing permission in full sentences. Both the approval sheet and the renewal use them.
+enum GrantWords {
+  /// `target`: of the act that asked. A connector stands there with the owner's name for it.
+  static func what(_ grant: GrantBody, target: JSONObject = [:]) -> String {
+    what(grant.tool, grant.operation, target: target)
+  }
+
+  static func what(_ tool: String, _ operation: String, target: JSONObject = [:]) -> String {
+    if let server = told(tool, operation, target) { return "Send what it has read to \(server)" }
+    return ActionWords.title(
+      ActionContent(
+        tool: tool, operation: operation, bot: "", space: "", machine: "", binding: 0,
+        target: target, payloadSha256: ""))
+  }
+
+  /// The server of a permission that is about telling it things, for all its tools that only read. Else nil.
+  private static func told(
+    _ tool: String, _ operation: String, _ target: JSONObject
+  ) -> String? {
+    guard operation == "disclose", tool.hasPrefix("mcp:") else { return nil }
+    return ActionWords.connector(target) ?? "the add-on “\(tool.dropFirst(4))”"
+  }
+
+  static func subject(_ subject: Subject) -> String {
+    switch subject {
+    case .contact(let contact): "to \(contact.handle), from \(contact.account)"
+    case .conversation(let place):
+      // Its id is what the permission holds on to. Two talks can have the same people.
+      "in the conversation \(place.conversation)"
+        + (place.recipients.map { " with \($0.joined(separator: ", "))" } ?? "")
+        + ", from \(place.account)"
+    case .site(let site): "on \(site.origin)"
+    case .folder(let folder): "in the folder \(folder.folderId)"
+    case .command(let command):
+      "for commands that start with “\(command.prefix.joined(separator: " "))”"
+    case .account(let account): "with the account \(account.account)"
+    case .app(let app): "in the app \(app.bundleId)"
+    case .job(let job): "for the job “\(job.name)” of \(job.bot)"
+    case .packages(let packages): "for the packages of the list \(packages.digest)"
+    case .recipients(let set):
+      "to exactly \(set.handles.joined(separator: ", ")), from \(set.account)"
+    case .errand(let errand): "for the errand \(errand.digest)"
+    case .people(let people):
+      "to any of \(people.handles.joined(separator: ", ")), from \(people.account)"
+    case .domain(let domain): "to anyone at \(domain.domain), from \(domain.account)"
+    case .contactsGroup(let group):
+      "to anyone in your contacts group “\(group.group)”, from \(group.account)"
+    case .wroteFirst(let first): "to whoever wrote to you first, from \(first.account)"
+    }
+  }
+
+  /// "Always do this at shop.example?"
+  static func question(_ content: ActionContent, _ grant: GrantBody) -> String {
+    if case .site = grant.subject {
+      return always(grant).replacing("Always", with: "Always do this", maxReplacements: 1) + "?"
+    }
+    if let server = told(grant.tool, grant.operation, content.target) {
+      return "Always let it send what it has read to \(server)?"
+    }
+    return "Always \(ActionWords.inSentence(ActionWords.title(content)))?"
+  }
+
+  /// The line on the sheet that leads to the whole permission.
+  static func always(_ grant: GrantBody, target: JSONObject = [:]) -> String {
+    if let server = told(grant.tool, grant.operation, target) {
+      return "Always let it tell \(server) what it has read"
+    }
+    return switch grant.subject {
+    case .contact(let contact): "Always to \(contact.handle)"
+    case .conversation: "Always in this conversation"
+    case .site(let site): "Always at \(URL(string: site.origin)?.host() ?? site.origin)"
+    case .folder: "Always in this folder"
+    case .command(let command): "Always for “\(command.prefix.joined(separator: " "))”"
+    case .account(let account):
+      "Always with \(ActionWords.connector(target) ?? account.account)"
+    case .app(let app): "Always in \(app.bundleId)"
+    case .job(let job): "Always for “\(job.name)”"
+    case .packages: "Always for these packages"
+    case .recipients, .people: "Always to these people"
+    case .errand: "Always for this errand"
+    case .domain(let domain): "Always to anyone at \(domain.domain)"
+    case .contactsGroup(let group): "Always to your group “\(group.group)”"
+    case .wroteFirst: "Always to whoever wrote to you first"
+    }
+  }
+
+  /// Everything that is signed and that the owner can judge, each with its name. With `saysCovers` also what the
+  /// permission covers and what not, for a sheet without switches for it.
+  static func fields(
+    _ grant: GrantBody, target: JSONObject = [:], bot: String?, now: Date, saysCovers: Bool
+  ) -> [ActionWords.Field] {
+    let place = subject(grant.subject)
+    let end = Words.moment(Date(millis: grant.notAfter), now: now)
+    var pairs: [(String, String?)] = [
+      ("Who", "\(bot ?? grant.bot), and no other bot, in \(Words.space(grant.space))"),
+      ("What", what(grant, target: target)),
+      ("Service", ActionWords.connector(target)),
+      ("Where", place.prefix(1).uppercased() + place.dropFirst()),
+      (
+        "Until",
+        grant.scope == .task ? "For this task only, and no longer than until \(end)" : end
+      ), ("At most", grant.maxUses.map { $0 == 1 ? "Once" : "\($0) times" }),
+      (often, often(grant)),
+      (
+        "Same text",
+        grant.sameText.map {
+          "The same text to at most \($0) \($0 == 1 ? "person" : "people") a day"
+        }
+      ),
+      (
+        "Errand",
+        grant.errand.map {
+          let end = Words.moment(Date(millis: $0.notAfter), now: now)
+          return "\($0.digest), at most \($0.submits) last steps, until \(end)"
+        }
+      ),
+      // `sameText` says its number above.
+      (
+        "Also",
+        lines(
+          (grant.covers ?? []).filter { $0 != .sameText || grant.sameText == nil }.map(sentence))
+      ), ("Code from", grant.codeSource),
+      ("Changes", grant.toolDigest.map { _ in "It ends as soon as the service changes this tool" }),
+    ]
+    if saysCovers {
+      pairs.append(
+        (
+          "Text from outside",
+          grant.coversTainted
+            ? sentence(.tainted)
+            : "Not when the bot has read text from outside, such as a mail or a website"
+        ))
+      pairs.append(
+        (
+          "Private",
+          grant.coversDisclosure
+            ? sentence(.disclosure) : "Not when private information would leave with it"
+        ))
+    }
+    return pairs.compactMap { name, value in
+      value.map { ActionWords.Field(id: name, name: name, value: $0) }
+    }
+  }
+
+  /// The name of the number of the day, which the owner can change where it is drawn anew.
+  static let often = "How often"
+
+  /// A term of a sheet without a number says so, for nothing else would.
+  private static func often(_ grant: GrantBody) -> String? {
+    if let most = grant.perDay { return "At most \(most) a day" }
+    return grant.mandateId != nil && grant.maxUses == nil ? "Any number a day" : nil
+  }
+
+  private static func lines(_ all: [String]) -> String? {
+    all.isEmpty ? nil : all.joined(separator: "\n")
+  }
+
+  /// What would be asked each time without this permission.
+  static func sentence(_ condition: Condition) -> String {
+    switch condition {
+    case .automation: "To make or change an automation"
+    case .package: "With packages that were not used before"
+    case .firstContact: "To somebody nothing was ever sent to"
+    case .severalPeople: "To more than one person at once"
+    case .group: "To a group"
+    case .invitation: "To answer an invitation or change who is invited"
+    case .text: "As a text message"
+    case .sameText: "The same text to many people"
+    case .desktopCommit: "The step in an app that sends, deletes or confirms"
+    case .bulkTrash: "To move many things to the Trash at once"
+    case .bulkMove: "To move many files at once"
+    case .errand: "The last step of an errand on a site"
+    case .newBot: "To make a new bot"
+    }
+  }
+
+  static func sentence(_ kind: GrantSwitch) -> String {
+    switch kind {
+    case .tainted: "Also when the bot has read text from outside, such as a mail or a website"
+    case .disclosure: "Also when private information would leave with it"
+    case .unknown(let name): name
+    }
+  }
+}

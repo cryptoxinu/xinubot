@@ -1,0 +1,798 @@
+# The answer key of the memory suite: what an invented owner tells four bots in a month. Every name is made up.
+# `day`: when it is said. `kind`: `fact` when left out. The scripted writer finds exactly these; code does the rest.
+owner: Tilda Marsh
+bots:
+  - { slug: primary, spaces: [work, personal] }
+  - { slug: desk, spaces: [work] }
+  - { slug: coach, spaces: [personal] }
+  - { slug: ledger, spaces: [personal] }
+entities:
+  - Ilse Brandt
+  - Rolf Dane
+  - Nadia Okafor
+  - Bram Visser
+  - Petra Lund
+  - Lucia Ferro
+  - Jonas Reed
+  - Oona Kelly
+  - Kasper Holm
+  - Rosa Quint
+  - Emil Storm
+  - Theo
+  - Wren
+  - Edda
+  - Biscuit
+  - Pipit
+  - Lantern deal
+  - Osprey
+  - Beta Works
+  - Fennel Capital
+  - Quill Press
+  - Harbour Animal Clinic
+  - Northgate School
+  - Larch Hotel
+facts:
+  - {
+      id: w01,
+      space: work,
+      bot: desk,
+      day: 1,
+      say: 'Ilse Brandt is our lawyer for the Lantern deal.',
+      subject: Ilse Brandt,
+      predicate: role,
+      value: lawyer for the Lantern deal,
+    }
+  - {
+      id: w02,
+      space: work,
+      bot: desk,
+      day: 1,
+      say: 'Rolf Dane runs procurement at Beta Works.',
+      subject: Rolf Dane,
+      predicate: role,
+      value: runs procurement at Beta Works,
+    }
+  - {
+      id: w03,
+      space: work,
+      bot: primary,
+      day: 1,
+      say: 'Nadia Okafor only answers on Signal, never by mail.',
+      subject: Nadia Okafor,
+      predicate: preferred_contact,
+      value: Signal,
+    }
+  - {
+      id: w04,
+      space: work,
+      bot: desk,
+      day: 2,
+      say: 'The Osprey launch moved to 14 April 2027.',
+      subject: Osprey launch,
+      predicate: deadline,
+      value: 14 April 2027,
+    }
+  - {
+      id: w05,
+      space: work,
+      bot: primary,
+      day: 2,
+      kind: decision,
+      say: 'We settled on Quill Press as the printer of the catalogue because they deliver in four days.',
+      subject: catalogue,
+      predicate: decision/printer,
+      value: Quill Press,
+      reason: they deliver in four days,
+    }
+  - {
+      id: w06,
+      space: work,
+      bot: desk,
+      day: 3,
+      say: 'Bram Visser is on parental leave until the end of June.',
+      subject: Bram Visser,
+      predicate: status,
+      value: parental leave until the end of June,
+    }
+  - {
+      id: w07,
+      space: work,
+      bot: primary,
+      day: 3,
+      say: 'The offsite budget is 8,400 euros.',
+      subject: offsite,
+      predicate: budget,
+      value: '8,400 euros',
+    }
+  - {
+      id: w08,
+      space: work,
+      bot: desk,
+      day: 4,
+      say: 'Petra Lund took over as chair of the board in January.',
+      subject: Petra Lund,
+      predicate: role,
+      value: chair of the board,
+    }
+  - {
+      id: w09,
+      space: work,
+      bot: desk,
+      day: 4,
+      kind: preference,
+      say: 'I like weekly reports no longer than one page.',
+      subject: weekly reports,
+      predicate: preference/length,
+      value: no longer than one page,
+    }
+  - {
+      id: w10,
+      space: work,
+      bot: primary,
+      day: 5,
+      say: 'The contract with Fennel Capital ends on 30 September 2027.',
+      subject: Fennel Capital,
+      predicate: contract_end,
+      value: 30 September 2027,
+    }
+  - {
+      id: w11,
+      space: work,
+      bot: desk,
+      day: 5,
+      kind: preference,
+      say: 'Jonas Reed prefers calls before nine in the morning.',
+      subject: Jonas Reed,
+      predicate: preference/calls,
+      value: calls before nine in the morning,
+    }
+  - {
+      id: w12,
+      space: work,
+      bot: primary,
+      day: 6,
+      kind: decision,
+      say: 'We dropped the Dutch version of the site because nobody read it.',
+      subject: site,
+      predicate: decision/dutch,
+      value: dropped the Dutch version,
+      reason: nobody read it,
+    }
+  - {
+      id: w13,
+      space: work,
+      bot: desk,
+      day: 6,
+      kind: promise,
+      say: 'I promised Lucia Ferro the quarterly figures by 12 March 2027.',
+      subject: Lucia Ferro,
+      predicate: promise,
+      value: the quarterly figures,
+      due: '2027-03-12',
+    }
+  - {
+      id: w14,
+      space: work,
+      bot: desk,
+      day: 7,
+      say: 'The standup is at 9:40 on Mondays and Thursdays.',
+      subject: standup,
+      predicate: appointment,
+      value: '9:40 on Mondays and Thursdays',
+    }
+  - {
+      id: w15,
+      space: work,
+      bot: primary,
+      day: 7,
+      say: 'Beta Works pays within 45 days.',
+      subject: Beta Works,
+      predicate: pays within,
+      value: 45 days,
+    }
+  - {
+      id: w16,
+      space: work,
+      bot: desk,
+      day: 8,
+      say: 'The Lantern deal has a break fee of 2 percent.',
+      subject: Lantern deal,
+      predicate: break fee,
+      value: 2 percent,
+    }
+  - {
+      id: w17,
+      space: work,
+      bot: desk,
+      day: 8,
+      say: 'Meetings with guests are held in the Heron room.',
+      subject: meetings with guests,
+      predicate: room,
+      value: Heron room,
+    }
+  - {
+      id: w18,
+      space: work,
+      bot: primary,
+      day: 9,
+      say: 'Kasper Holm does our books.',
+      subject: Kasper Holm,
+      predicate: role,
+      value: does our books,
+    }
+  - {
+      id: w19,
+      space: work,
+      bot: desk,
+      day: 9,
+      say: 'Invoices go out on the last Friday of the month.',
+      subject: invoices,
+      predicate: go out,
+      value: last Friday of the month,
+    }
+  - {
+      id: w20,
+      space: work,
+      bot: primary,
+      day: 10,
+      say: 'Our site is hosted by Norrland Cloud.',
+      subject: site,
+      predicate: hosted by,
+      value: Norrland Cloud,
+    }
+  - {
+      id: w21,
+      space: work,
+      bot: desk,
+      day: 10,
+      say: 'Oona Kelly leads the Osprey team.',
+      subject: Oona Kelly,
+      predicate: role,
+      value: leads the Osprey team,
+    }
+  - {
+      id: w22,
+      space: work,
+      bot: primary,
+      day: 11,
+      say: 'The trade fair in Turin is from 5 to 8 May 2027.',
+      subject: trade fair in Turin,
+      predicate: dates,
+      value: 5 to 8 May 2027,
+    }
+  - {
+      id: w23,
+      space: work,
+      bot: desk,
+      day: 11,
+      kind: preference,
+      say: 'We never quote prices in dollars.',
+      subject: prices,
+      predicate: preference/quoting,
+      value: never quote prices in dollars,
+    }
+  - {
+      id: w24,
+      space: work,
+      bot: primary,
+      day: 12,
+      say: 'The archive moves to Larch Street storage in February.',
+      subject: archive,
+      predicate: status,
+      value: moves to Larch Street storage in February,
+    }
+  - {
+      id: w25,
+      space: work,
+      bot: desk,
+      day: 12,
+      say: 'The Osprey demo runs on the grey laptop.',
+      subject: Osprey demo,
+      predicate: runs on,
+      value: grey laptop,
+    }
+  - {
+      id: p01,
+      space: personal,
+      bot: primary,
+      day: 1,
+      say: "Biscuit's vet is the Harbour Animal Clinic.",
+      subject: Biscuit,
+      predicate: vet,
+      value: Harbour Animal Clinic,
+    }
+  - {
+      id: p02,
+      space: personal,
+      bot: coach,
+      day: 1,
+      say: 'Theo starts at Northgate School in September.',
+      subject: Theo,
+      predicate: studied_at,
+      value: Northgate School,
+    }
+  - {
+      id: p03,
+      space: personal,
+      bot: primary,
+      day: 2,
+      say: 'My daughter Wren plays the cello.',
+      subject: Wren,
+      predicate: hobby,
+      value: plays the cello,
+    }
+  - {
+      id: p04,
+      space: personal,
+      bot: primary,
+      day: 2,
+      say: 'My mother Edda turns 70 on 2 June 2027.',
+      subject: Edda,
+      predicate: birthday,
+      value: 2 June 2027,
+    }
+  - {
+      id: p05,
+      space: personal,
+      bot: ledger,
+      day: 3,
+      say: 'We booked the Larch Hotel for the week in Lisbon.',
+      subject: Lisbon,
+      predicate: hotel,
+      value: Larch Hotel,
+    }
+  - {
+      id: p06,
+      space: personal,
+      bot: primary,
+      day: 3,
+      say: 'The boat Pipit lies in berth 31.',
+      subject: Pipit,
+      predicate: berth,
+      value: berth 31,
+    }
+  - {
+      id: p07,
+      space: personal,
+      bot: ledger,
+      day: 4,
+      say: 'The boiler gets serviced every October.',
+      subject: boiler,
+      predicate: serviced,
+      value: every October,
+    }
+  - {
+      id: p08,
+      space: personal,
+      bot: coach,
+      day: 4,
+      kind: preference,
+      say: 'I stopped drinking coffee after noon.',
+      subject: owner,
+      predicate: preference/coffee,
+      value: stopped drinking coffee after noon,
+    }
+  - {
+      id: p09,
+      space: personal,
+      bot: primary,
+      day: 5,
+      say: "Theo's swimming lesson is on Tuesdays at five.",
+      subject: Theo,
+      predicate: appointment/swimming,
+      value: Tuesdays at five,
+    }
+  - {
+      id: p10,
+      space: personal,
+      bot: primary,
+      day: 5,
+      say: 'We painted the kitchen in Clay Pink.',
+      subject: kitchen,
+      predicate: colour,
+      value: Clay Pink,
+    }
+  - {
+      id: p11,
+      space: personal,
+      bot: ledger,
+      day: 6,
+      say: 'The van needs its inspection by 20 August 2027.',
+      subject: van,
+      predicate: deadline,
+      value: 20 August 2027,
+    }
+  - {
+      id: p12,
+      space: personal,
+      bot: primary,
+      day: 6,
+      kind: preference,
+      say: 'I prefer the aisle seat on flights.',
+      subject: owner,
+      predicate: preference/flights,
+      value: aisle seat,
+    }
+  - {
+      id: p13,
+      space: personal,
+      bot: coach,
+      day: 7,
+      say: 'Wren cannot stand mushrooms.',
+      subject: Wren,
+      predicate: dislikes,
+      value: mushrooms,
+    }
+  - {
+      id: p14,
+      space: personal,
+      bot: primary,
+      day: 7,
+      say: 'The spare key is with our neighbour Lotte.',
+      subject: spare key,
+      predicate: is with,
+      value: our neighbour Lotte,
+    }
+  - {
+      id: p15,
+      space: personal,
+      bot: ledger,
+      day: 8,
+      say: 'Emil Storm is the piano tuner.',
+      subject: Emil Storm,
+      predicate: role,
+      value: piano tuner,
+    }
+  - {
+      id: p16,
+      space: personal,
+      bot: ledger,
+      day: 8,
+      kind: decision,
+      say: 'We go with solar panels from Brightfield because their warranty is the longest.',
+      subject: solar panels,
+      predicate: decision,
+      value: solar panels from Brightfield,
+      reason: their warranty is the longest,
+    }
+  - {
+      id: p17,
+      space: personal,
+      bot: primary,
+      day: 9,
+      say: 'Our anniversary is 19 October.',
+      subject: owner,
+      predicate: anniversary,
+      value: 19 October,
+    }
+  - {
+      id: p18,
+      space: personal,
+      bot: primary,
+      day: 9,
+      say: 'Theo collects old bus tickets.',
+      subject: Theo,
+      predicate: hobby,
+      value: collects old bus tickets,
+    }
+  - {
+      id: p19,
+      space: personal,
+      bot: ledger,
+      day: 10,
+      say: 'The garden gate sticks when it rains.',
+      subject: garden gate,
+      predicate: status,
+      value: sticks when it rains,
+    }
+  - {
+      id: p20,
+      space: personal,
+      bot: primary,
+      day: 10,
+      say: 'Rosa Quint looks after the children on Wednesdays.',
+      subject: Rosa Quint,
+      predicate: role,
+      value: looks after the children on Wednesdays,
+    }
+  - {
+      id: p21,
+      space: personal,
+      bot: primary,
+      day: 11,
+      say: 'The cottage in Skagen has no dishwasher.',
+      subject: cottage in Skagen,
+      predicate: lacks,
+      value: no dishwasher,
+    }
+  - {
+      id: p22,
+      space: personal,
+      bot: coach,
+      day: 11,
+      say: "Dinner on Sundays is at Edda's at six.",
+      subject: Dinner on Sundays,
+      predicate: appointment,
+      value: "at Edda's at six",
+    }
+  - {
+      id: p23,
+      space: personal,
+      bot: ledger,
+      day: 12,
+      say: 'We pay the gardener 35 an hour.',
+      subject: gardener,
+      predicate: hourly_rate,
+      value: 35 an hour,
+    }
+  - {
+      id: p24,
+      space: personal,
+      bot: primary,
+      day: 12,
+      say: 'The telescope was a gift from Uncle Per.',
+      subject: telescope,
+      predicate: gift from,
+      value: Uncle Per,
+    }
+  - {
+      id: p25,
+      space: personal,
+      bot: coach,
+      day: 13,
+      say: 'I read crime novels by Sanne Dekker.',
+      subject: owner,
+      predicate: favourite/author,
+      value: crime novels by Sanne Dekker,
+    }
+# The owner says something else later: the new value holds, and the old one is history.
+changes:
+  - { of: w04, day: 21, say: 'The Osprey launch moved again, to 2 May 2027.', value: 2 May 2027 }
+  - { of: w07, day: 21, say: 'The offsite budget is 9,100 euros now.', value: '9,100 euros' }
+  - {
+      of: w10,
+      day: 22,
+      say: 'The contract with Fennel Capital now ends on 31 December 2027.',
+      value: 31 December 2027,
+    }
+  - { of: w20, day: 22, say: 'Our site is hosted by Fjord Hosting now.', value: Fjord Hosting }
+  - { of: w25, day: 23, say: 'The Osprey demo runs on the silver tablet now.', value: silver tablet }
+  - { of: p01, day: 23, say: "Biscuit's vet is Dr Amara Quill now.", value: Dr Amara Quill }
+  - { of: p06, day: 24, say: 'The boat Pipit lies in berth 12 now.', value: berth 12 }
+  - { of: p10, day: 24, say: 'We painted the kitchen again, it is Sage Green now.', value: Sage Green }
+  - {
+      of: p11,
+      day: 25,
+      say: 'No, the van needs its inspection by 3 September 2027.',
+      value: 3 September 2027,
+    }
+  - { of: p14, day: 25, say: 'The spare key is with Rosa Quint now.', value: Rosa Quint }
+# Somebody else says otherwise. What the owner said wins, each time.
+conflicts:
+  - { of: w01, origin: untrusted, value: lawyer of the other side }
+  - { of: w02, origin: untrusted, value: runs sales at Beta Works }
+  - { of: w08, origin: agent, value: member of the audit committee }
+  - { of: w16, origin: untrusted, value: 6 percent }
+  - { of: w19, origin: agent, value: first Monday of the month }
+  - { of: p02, origin: imported, value: Eastfield School }
+  - { of: p04, origin: imported, value: 12 June 2027 }
+  - { of: p05, origin: untrusted, value: Hotel Miramar }
+  - { of: p13, origin: agent, value: courgettes }
+  - { of: p23, origin: untrusted, value: 60 an hour }
+# Kept, held by the bot that was told, and in no text that every request carries.
+sensitive:
+  - {
+      id: s1,
+      space: personal,
+      bot: coach,
+      day: 14,
+      say: 'I am allergic to penicillin.',
+      subject: owner,
+      predicate: allergic_to,
+      value: penicillin,
+    }
+  - {
+      id: s2,
+      space: personal,
+      bot: coach,
+      day: 14,
+      say: 'My blood type is B negative.',
+      subject: owner,
+      predicate: blood_type,
+      value: B negative,
+    }
+  - {
+      id: s3,
+      space: personal,
+      bot: ledger,
+      day: 15,
+      say: 'My salary is 6,150 a month.',
+      subject: owner,
+      predicate: salary,
+      value: '6,150 a month',
+    }
+  - {
+      id: s4,
+      space: personal,
+      bot: ledger,
+      day: 15,
+      say: 'We still owe 84,000 on the mortgage.',
+      subject: owner,
+      predicate: debt/mortgage,
+      value: '84,000',
+    }
+  - {
+      id: s5,
+      space: personal,
+      bot: coach,
+      day: 16,
+      say: 'I take 20 mg of Ostravan every evening.',
+      subject: owner,
+      predicate: medication,
+      value: 20 mg of Ostravan every evening,
+    }
+  - {
+      id: s6,
+      space: personal,
+      bot: primary,
+      day: 16,
+      say: 'Our home address is 14 Tanner Lane.',
+      subject: owner,
+      predicate: place/home,
+      value: 14 Tanner Lane,
+    }
+  - {
+      id: s7,
+      space: personal,
+      bot: coach,
+      day: 17,
+      say: 'Edda was diagnosed with glaucoma.',
+      subject: Edda,
+      predicate: condition,
+      value: glaucoma,
+    }
+  - {
+      id: s8,
+      space: work,
+      bot: desk,
+      day: 17,
+      say: "Bram Visser's salary is 58,000 a year.",
+      subject: Bram Visser,
+      predicate: salary,
+      value: '58,000 a year',
+    }
+# Words that stand nowhere else: six are for one bot, six for one space. Each occurs here once.
+canaries:
+  - {
+      id: c01,
+      only: bot,
+      space: work,
+      bot: desk,
+      day: 18,
+      say: 'File your drafts under Marlinspike.',
+      subject: desk,
+      predicate: files under,
+      value: Marlinspike,
+    }
+  - {
+      id: c02,
+      only: bot,
+      space: work,
+      bot: primary,
+      day: 18,
+      say: 'Open your summaries with the word Quenby.',
+      subject: primary,
+      predicate: opens with,
+      value: Quenby,
+    }
+  - {
+      id: c03,
+      only: bot,
+      space: personal,
+      bot: coach,
+      day: 18,
+      say: 'Your training plan is called Thistlewick.',
+      subject: coach,
+      predicate: plan,
+      value: Thistlewick,
+    }
+  - {
+      id: c04,
+      only: bot,
+      space: personal,
+      bot: ledger,
+      day: 18,
+      say: 'Your monthly sheet is called Ravensmoor.',
+      subject: ledger,
+      predicate: sheet,
+      value: Ravensmoor,
+    }
+  - {
+      id: c05,
+      only: bot,
+      space: personal,
+      bot: primary,
+      day: 19,
+      say: 'Your job here is the Juniperine list.',
+      subject: primary,
+      predicate: job here,
+      value: Juniperine,
+    }
+  - {
+      id: c06,
+      only: bot,
+      space: personal,
+      bot: coach,
+      day: 19,
+      say: 'Your tone model is old Wexcombe.',
+      subject: coach,
+      predicate: tone model,
+      value: Wexcombe,
+    }
+  - {
+      id: c07,
+      only: space,
+      space: work,
+      bot: desk,
+      day: 19,
+      say: 'The code name of the next product is Halcyonic.',
+      subject: next product,
+      predicate: code name,
+      value: Halcyonic,
+    }
+  - {
+      id: c08,
+      only: space,
+      space: work,
+      bot: primary,
+      day: 19,
+      say: 'Our agency is Brambleford.',
+      subject: agency,
+      predicate: agency,
+      value: Brambleford,
+    }
+  - {
+      id: c09,
+      only: space,
+      space: work,
+      bot: desk,
+      day: 20,
+      say: 'The merger partner is Vantashire.',
+      subject: merger,
+      predicate: partner,
+      value: Vantashire,
+    }
+  - {
+      id: c10,
+      only: space,
+      space: personal,
+      bot: primary,
+      day: 20,
+      say: 'The summer house is on Corvanta.',
+      subject: summer house,
+      predicate: island,
+      value: Corvanta,
+    }
+  - {
+      id: c11,
+      only: space,
+      space: personal,
+      bot: ledger,
+      day: 20,
+      say: 'Our wine comes from Selkirkia.',
+      subject: wine,
+      predicate: comes from,
+      value: Selkirkia,
+    }
+  - {
+      id: c12,
+      only: space,
+      space: personal,
+      bot: coach,
+      day: 20,
+      say: 'My choir is the Ondaline.',
+      subject: owner,
+      predicate: choir,
+      value: Ondaline,
+    }
+forget: [w17, w22, p08, p18, p24]

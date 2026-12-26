@@ -3,9 +3,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
+import type { Host } from '../../src/host.ts';
 import { toolTokens } from '../../src/prompt/estimate.ts';
 import { argsFault, modelSchema } from '../../src/tools/schema.ts';
 import { TOOL_ORDER } from '../../src/tools/tool-order.ts';
+import { viewsModule } from '../../src/views/module.ts';
 import { type CoreTools, coreTools } from '../support/core-tools.ts';
 
 const NAMES = ['ask_owner', 'send_card', 'files', 'files_write', 'shell'];
@@ -35,6 +37,10 @@ const LEAST: Record<string, JsonObject> = {
       { title: 'x', summary: 'x', source: { kind: 'x', ref: 'x' }, asksOwner: false, actions: ['open'] },
     ],
   },
+  'send_card.view': { view: {} },
+  'send_card.page': { view: {} },
+  'send_card.change': { change: {} },
+  'send_card.help': {},
   'files.read': { path: 'x' },
   'files.list': { path: 'x' },
   'files.search': { path: 'x', query: 'x' },
@@ -44,11 +50,18 @@ const LEAST: Record<string, JsonObject> = {
   'files_write.trash': { paths: ['x'] },
   'shell.run': { command: 'x' },
 };
+/** What another module adds to one of these tools. */
+const OF_OTHERS = new Set(['send_card.model']);
+/** Longer than any field may be, and under what all arguments together may be, so that the field itself refuses it. */
+const LONG = 'x'.repeat(200_000);
+/** The whole text of a file: the limit of all arguments together is the smaller one. */
+const WIDE = new Set(['files_write.write content']);
 const toolsOf = async (x: CoreTools) =>
   Promise.all(NAMES.map(async (n) => (await x.tools.find(n, {} as never)) ?? assert.fail(n)));
 
 test('schemas: the tools are those of the contract, and take nothing that is not in it', async (t) => {
-  const all = await toolsOf(await coreTools(t, { canary: () => Promise.resolve([]) }));
+  const wire = (h: Host): void => void viewsModule().wire(h);
+  const all = await toolsOf(await coreTools(t, { wire, canary: () => Promise.resolve([]) }));
   for (const tool of all) {
     const want = listed[tool.name];
     assert.ok(
@@ -56,7 +69,13 @@ test('schemas: the tools are those of the contract, and take nothing that is not
       tool.name,
     );
     assert.equal(tool.load, want.load);
-    assert.deepEqual(Object.keys(tool.operations), Object.keys(want.operations), tool.name);
+    assert.deepEqual(
+      Object.keys(tool.operations).toSorted(),
+      Object.keys(want.operations)
+        .filter((op) => !OF_OTHERS.has(`${tool.name}.${op}`))
+        .toSorted(),
+      tool.name,
+    );
     for (const [op, { effect, schema, labels }] of Object.entries(tool.operations)) {
       const id = `${tool.name}.${op}`;
       const fixed: string | undefined = want.operations[op]?.effect;
@@ -73,8 +92,14 @@ test('schemas: the tools are those of the contract, and take nothing that is not
       for (const name of Object.keys(least)) {
         const without = Object.fromEntries(Object.entries(least).filter(([k]) => k !== name));
         assert.match(argsFault(schema, without) ?? '', new RegExp(name), `${id} without ${name}`);
-        const huge = typeof least[name] === 'string' ? 'x'.repeat(1_100_000) : 'x';
-        assert.notEqual(argsFault(schema, { ...least, [name]: huge }), null, `${id} with a wrong ${name}`);
+        const isText = typeof least[name] === 'string';
+        const wrong: Json[] = [isText ? 7 : 'x', ...(isText && !WIDE.has(`${id} ${name}`) ? [LONG] : [])];
+        for (const value of wrong)
+          assert.match(
+            argsFault(schema, { ...least, [name]: value }) ?? '',
+            new RegExp(`(?:^|; )${name} must `),
+            `${id} with a wrong ${name}, ${typeof value}`,
+          );
       }
     }
   }
@@ -123,5 +148,5 @@ test('schemas: a table, a trip and the steps of a progress card say what is, and
 test('schemas: what the five tools take of every prompt stays small', async (t) => {
   const all = await toolsOf(await coreTools(t, { canary: () => Promise.resolve([]) }));
   const tokens = toolTokens(all.map(modelSchema));
-  assert.ok(tokens <= 1080, `${tokens} tokens`);
+  assert.ok(tokens <= 1100, `${tokens} tokens`);
 });

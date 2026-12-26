@@ -80,6 +80,12 @@
       "maxLength": 30,
       "examples": ["ent_01JZ0000000000000000000000"]
     },
+    "ViewId": {
+      "type": "string",
+      "pattern": "^vw_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 29,
+      "examples": ["vw_01JZ0000000000000000000000"]
+    },
     "ProposalId": {
       "type": "string",
       "pattern": "^prp_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -103,6 +109,18 @@
       "pattern": "^tsk_[0-9A-HJKMNP-TV-Z]{26}$",
       "maxLength": 30,
       "examples": ["tsk_01JZ0000000000000000000000"]
+    },
+    "TaskRunId": {
+      "type": "string",
+      "pattern": "^trn_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["trn_01JZ0000000000000000000000"]
+    },
+    "WishId": {
+      "type": "string",
+      "pattern": "^wsh_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["wsh_01JZ0000000000000000000000"]
     },
     "RecordId": {
       "type": "string",
@@ -140,6 +158,12 @@
       "maxLength": 30,
       "examples": ["grt_01JZ0000000000000000000000"]
     },
+    "MandateId": {
+      "type": "string",
+      "pattern": "^mnd_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["mnd_01JZ0000000000000000000000"]
+    },
     "AccountId": {
       "type": "string",
       "pattern": "^acc_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -152,12 +176,80 @@
       "maxLength": 30,
       "examples": ["fld_01JZ0000000000000000000000"]
     },
+    "DocFileId": {
+      "type": "string",
+      "pattern": "^dfl_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["dfl_01JZ0000000000000000000000"]
+    },
+    "PictureId": {
+      "type": "string",
+      "pattern": "^pic_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["pic_01JZ0000000000000000000000"]
+    },
+    "DocEditId": {
+      "type": "string",
+      "pattern": "^dce_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["dce_01JZ0000000000000000000000"]
+    },
+    "FileJobId": {
+      "type": "string",
+      "pattern": "^fjb_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["fjb_01JZ0000000000000000000000"]
+    },
+    "FindId": {
+      "type": "string",
+      "pattern": "^fpk_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["fpk_01JZ0000000000000000000000"]
+    },
+    "RoomId": {
+      "type": "string",
+      "pattern": "^rm_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 29,
+      "examples": ["rm_01JZ0000000000000000000000"]
+    },
+    "HouseLinkId": {
+      "type": "string",
+      "pattern": "^hl_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 29,
+      "examples": ["hl_01JZ0000000000000000000000"]
+    },
+    "PartId": {
+      "type": "string",
+      "pattern": "^prt_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["prt_01JZ0000000000000000000000"]
+    },
+    "HouseGroupId": {
+      "type": "string",
+      "pattern": "^grp_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["grp_01JZ0000000000000000000000"]
+    },
+    "ItemId": {
+      "description": "One thing in the vault.",
+      "type": "string",
+      "pattern": "^itm_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["itm_01JZ0000000000000000000000"]
+    },
     "Slug": {
       "description": "A bot, space, voice, automation, skill or tracker.",
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
       "maxLength": 64,
       "examples": ["primary"]
+    },
+    "Base64Url32": {
+      "description": "32 bytes: a secret, or a proof under one.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$",
+      "maxLength": 43,
+      "examples": ["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"]
     },
     "Sha256": {
       "type": "string",
@@ -188,7 +280,15 @@
         "spaces": { "type": "array", "items": { "$ref": "#/$defs/Slug" }, "maxItems": 64 },
         "private": { "type": "boolean" },
         "untrusted": { "type": "boolean" },
-        "privateSources": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 1000 }
+        "privateSources": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 512 },
+          "maxItems": 1000
+        },
+        "ownFiles": {
+          "description": "Everything `untrusted` in it was read in folders that the owner opened, or came out of commands of the bot without a network (R-535). Missing: something came from outside.",
+          "type": "boolean"
+        }
       }
     },
     "Attachment": {
@@ -254,10 +354,24 @@
         "voice_not_qualified",
         "paused",
         "disk_low",
+        "host_busy",
         "sandbox_unavailable",
         "unsupported",
+        "invalid_file",
+        "too_large",
+        "needs_app",
+        "route_unavailable",
         "client_too_old",
-        "daemon_too_old"
+        "daemon_too_old",
+        "house_away",
+        "house_no_answer",
+        "house_refused",
+        "house_not_home",
+        "house_too_late",
+        "unreachable",
+        "vault_unavailable",
+        "intake_missed",
+        "needs_device"
       ]
     },
     "ErrorBody": {
@@ -269,6 +383,66 @@
         "message": { "type": "string" },
         "retryable": { "type": "boolean" },
         "details": { "$ref": "#/$defs/JsonObject" }
+      }
+    },
+    "Month": {
+      "description": "A month of UTC, as a platform bills it.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+      "maxLength": 7,
+      "examples": ["2026-12"]
+    },
+    "LinkRelay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "url"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["own", "free"] },
+        "url": { "type": "string", "maxLength": 256 }
+      }
+    },
+    "LinkChoice": {
+      "description": "What carries content when no direct way exists: the free relay and else ours, ours alone, or the free one alone (R-353).",
+      "type": "string",
+      "enum": ["auto", "own", "free"]
+    },
+    "LinkSpend": {
+      "description": "This month at our relay. bytes went out of it, limit is where the way over it ends, most is the relay's own limit. cents is what the month will cost at this pace, moreCents what the next share of the limit costs.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["month", "bytes", "limit", "most", "cents", "moreCents"],
+      "properties": {
+        "month": { "$ref": "#/$defs/Month" },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "limit": { "type": "integer", "minimum": 0 },
+        "most": { "type": "integer", "minimum": 0 },
+        "cents": { "type": "integer", "minimum": 0 },
+        "moreCents": {
+          "description": "0 when the relay's own limit leaves no more.",
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "LinkView": {
+      "description": "The page Connection. relays holds every relay on which this Mac is. ownOn and spend are there with a relay of one's own only; spent says that its month is used up.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["choice", "rev", "relays", "freeOn", "spent"],
+      "properties": {
+        "choice": { "$ref": "#/$defs/LinkChoice" },
+        "rev": { "type": "integer", "minimum": 0 },
+        "relays": { "type": "array", "maxItems": 4, "items": { "$ref": "#/$defs/LinkRelay" } },
+        "freeOn": { "type": "boolean" },
+        "ownOn": { "type": "boolean" },
+        "ownRefused": { "type": "boolean" },
+        "clockOff": {
+          "description": "With ownRefused: our relay refuses this Mac because its clock is wrong.",
+          "type": "boolean"
+        },
+        "spent": { "type": "boolean" },
+        "spend": { "$ref": "#/$defs/LinkSpend" },
+        "billDay": { "type": "integer", "minimum": 1, "maximum": 31 }
       }
     },
     "DateRow": {

@@ -8,6 +8,7 @@ import { createInterface } from 'node:readline';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { takeWriterLock } from '../../src/store/lock.ts';
+import { killOnEnd } from '../support/on-end.ts';
 import { DEVICE, type TempStore, codeIs, randomFrom, tempStore } from '../support/temp-store.ts';
 
 const CHILD = join(import.meta.dirname, '..', 'support', 'child.ts');
@@ -22,7 +23,7 @@ function child(t: TestContext, s: TempStore, ...args: string[]): Child {
   const env = { ...process.env };
   delete env['NODE_TEST_CONTEXT'];
   const p = spawn(process.execPath, [CHILD, s.dir.root, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-  t.after(() => p.kill('SIGKILL'));
+  killOnEnd(t, p);
   const said: string[] = [];
   createInterface(p.stdout).on('line', (l) => said.push(l));
   let errors = '';
@@ -160,10 +161,13 @@ test('store.second_writer: a second process is refused until the first one has g
   const s = prepared(t);
   const first = child(t, s, 'hold');
   await firstLine(first);
-  const began = process.hrtime.bigint();
-  assert.throws(() => takeWriterLock(s.dir), codeIs('conflict'));
-  const ms = Number(process.hrtime.bigint() - began) / 1e6;
-  assert.ok(ms < 1000, `it took ${ms} ms to be refused`);
+  // Nobody may wait for the lock. A wait is in every try, and a slow machine only in some, so the quickest one tells.
+  const tries = Array.from({ length: 10 }, () => {
+    const began = process.hrtime.bigint();
+    assert.throws(() => takeWriterLock(s.dir), codeIs('conflict'));
+    return Number(process.hrtime.bigint() - began) / 1e6;
+  });
+  assert.ok(Math.min(...tries) < 50, `it took ${tries.join(', ')} ms to be refused`);
   const { code, errors } = await child(t, s, 'accept', 'never').ended;
   assert.notEqual(code, 0);
   assert.match(errors, /another process holds the database/);

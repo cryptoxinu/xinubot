@@ -1,0 +1,37 @@
+# Sentences that take away, rename or take back what is there. They go to the home of what they touch.
+# `after`: the task "Trip search" ran or was taught last. The task is there in every case.
+task:
+  - Forget the trip search.
+  - You can delete the trip search, I don't need it any more.
+  - Please drop the whole trip search.
+  - Rename the trip search to Travel.
+  - Call the trip search Travel from now on.
+  - { say: Call it Travel., after: true }
+  - { say: Actually call that one Journeys., after: true }
+  - { say: Undo that., after: true }
+  - { say: Take that back., after: true }
+  - { say: 'No, change it back.', after: true }
+  - { say: Undo the last change., after: true }
+  - Undo the last change to the trip search.
+  - { say: Forget that task., after: true }
+  - Forget the task about travel.
+  - Change the name of the trip search to Holidays.
+task_rule:
+  - In the trip search, drop the rule about basic economy.
+  - { say: Forget the rule about red-eyes., after: true }
+  - { say: 'Remove that rule about the prices, please.', after: true }
+bot_rule:
+  - Forget the rule about short answers.
+  - Drop the rule that you write in German.
+all_bots_rule:
+  - Forget the rule for all bots about emojis.
+none:
+  - Delete the second paragraph.
+  - Rename the file to report-final.
+  - Undo the last edit in the document.
+  - Call the dentist and move my appointment.
+  - Call me a taxi.
+  - Remove the first column from the table.
+  - Cancel my order at Bookery.
+  - Undo that.
+  - Drop me a line when you are done.

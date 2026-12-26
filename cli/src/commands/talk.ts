@@ -20,6 +20,12 @@ export const wordsOf = (blocks: readonly MessageBlock[]): string =>
     .map((b) => {
       if (b.type === 'text') return b.text;
       if (b.type === 'attachment') return `[${b.name}]`;
+      if (b.type === 'view_action') return `[tapped: ${b.label}]`;
+      if (b.type === 'receipt')
+        return [
+          `[${b.title ?? 'a rule'}: ${b.change.replace('_', ' ')}]`,
+          ...b.lines.map((l) => l.text),
+        ].join('\n');
       return `[card ${b.cardId}]`;
     })
     .join('\n');

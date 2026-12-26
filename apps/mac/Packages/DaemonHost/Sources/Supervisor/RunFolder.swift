@@ -6,7 +6,7 @@ public struct ProcessRecord: Codable, Sendable, Equatable {
   public var pid: Int32
   /// Unix seconds.
   public var startedAt: Int
-  /// `host`, `daemon`, `browser`, `container` or `job`.
+  /// `host`, `daemon`, `link`, `browser`, `container` or `job`.
   public var role: String
   /// It leads a group of its own, which ends with it.
   public var group: Bool
@@ -75,6 +75,16 @@ public struct RunFolder: Sendable {
   private static func isMissing(_ file: URL) -> Bool {
     var info = stat()
     return lstat(file.path(percentEncoded: false), &info) != 0 && errno == ENOENT
+  }
+
+  /// The file of the lock of the one that writes here, made as the daemon makes it.
+  func lockFile() throws -> String {
+    try make(folder)
+    let path = folder.appending(path: "writer.lock").path(percentEncoded: false)
+    let file = open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0o600)
+    guard file >= 0 else { throw CocoaError(.fileWriteUnknown) }
+    close(file)
+    return path
   }
 
   public var mark: StopMark {

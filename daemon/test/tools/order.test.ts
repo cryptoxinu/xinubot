@@ -98,6 +98,35 @@ test('executor.limits: a slow tool is cut off, a stop ends it, a long result is 
   await w.end();
 });
 
+test('executor.stop: what goes outside has two seconds to end after a stop, and everything else hears it at once', async (t) => {
+  for (const [effect, ms] of [
+    ['external_effect', 2000],
+    ['internal_write', 0],
+  ] as const) {
+    let signal: AbortSignal | null = null;
+    const does = (_: unknown, ctx: { signal: AbortSignal }): Promise<never> => {
+      signal = ctx.signal;
+      return new Promise(() => undefined);
+    };
+    const x = await toolStart(t, [fakeTool('t', { go: { effect, does } })]);
+    x.policy.usual = decision('allow');
+    const w = await atWork(x);
+    // The run may be over before the tool, and then nobody takes its result.
+    const cut = x.call(w.ctx, 't', { op: 'go' }).catch(() => null);
+    await until('the tool runs', () => signal !== null);
+    x.e.cancel(w.run.id, 'owner');
+    await rest();
+    if (ms > 0) {
+      await x.clock.advance(ms - 1);
+      assert.equal((signal as AbortSignal | null)?.aborted, false);
+      await x.clock.advance(1);
+    }
+    assert.equal((signal as AbortSignal | null)?.aborted, true);
+    await cut;
+    await w.end();
+  }
+});
+
 test('executor.module_off: a tool of a part that is off says why, and one that has not begun is started first', async (t) => {
   let works = false;
   const tool = fakeTool('late_tool', { get: {} });
@@ -115,5 +144,51 @@ test('executor.module_off: a tool of a part that is off says why, and one that h
   works = true;
   await x.clock.advance(60_000);
   assert.equal(textIn(await x.call(w.ctx, 'late_tool', { op: 'get' })), 'late_tool.get did it');
+  await w.end();
+});
+
+test('order.late_write: a call that is over writes nothing more, in its step or beside it', async (t) => {
+  const go = Promise.withResolvers<void>();
+  const late: { code?: string; wrote: number; card?: string } = { wrote: 0 };
+  const code = (e: unknown): string => String((e as { code?: string }).code);
+  const x = await toolStart(t, [
+    fakeTool('t', {
+      write: {
+        effect: 'internal_write',
+        async does(_, ctx) {
+          await go.promise;
+          try {
+            ctx.commit(() => {
+              late.wrote += 1;
+              return words('it is done');
+            });
+          } catch (e) {
+            late.code = code(e);
+          }
+          try {
+            ctx.cards.create('text', { markdown: 'It is done.' });
+          } catch (e) {
+            late.card = code(e);
+          }
+          return words('it is done');
+        },
+      },
+    }),
+  ]);
+  x.policy.usual = decision('allow');
+  const w = await atWork(x);
+  const r = x.call(w.ctx, 't', { op: 'write' });
+  await x.clock.advance(61_000);
+  const told = await r;
+  const before = x.steps(w.run.id).at(-1);
+  go.resolve();
+  await rest();
+  assert.deepEqual(late, { wrote: 0, code: 'timeout', card: 'timeout' });
+  const after = x.steps(w.run.id).at(-1);
+  assert.deepEqual(after, before, 'the record says what the model was told');
+  const { result } = await x.stored(after?.blob ?? '');
+  assert.equal(result?.isError, true);
+  assert.equal(result.code, told.code);
+  assert.equal(x.cards('text').length, 0);
   await w.end();
 });

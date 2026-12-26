@@ -1,5 +1,8 @@
-import { fault } from '../engine/fault.ts';
+import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { NoPlainFile, type WorkFiles } from './work-files.ts';
+
+// Named where it is used: a restore makes `home/` in a thread that loads none of the other files with points.
+FAULT: defineFaultPoints('home-disk', ['home_file']);
 
 /**
  * Makes the changes of a commit in the working files. A file that holds neither the old nor the new version was edited

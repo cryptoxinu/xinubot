@@ -92,7 +92,7 @@ test('labels.new_session: what is carried keeps its source, and a reset leaves n
   const { labels, sources } = x.labels.read(threadId);
   assert.deepEqual(
     [labels.private, labels.untrusted, sources.map((s) => s.label)],
-    [false, true, ['untrusted']],
+    [false, true, ['untrusted', 'outside']],
   );
   x.tx((tx) => x.labels.startSession(tx, threadId, NONE));
   assert.deepEqual(x.labels.read(threadId), { labels: NONE, sources: [] });

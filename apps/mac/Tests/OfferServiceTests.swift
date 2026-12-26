@@ -20,15 +20,21 @@ import XinuProtocol
     let offers = Mutex<[PairingOffer]>([])
   }
 
+  static let opened = PairingOpened(
+    pairingId: "one", deviceId: "dev", daemonPub: "pub", sixDigits: "012345", expiresAt: 9)
+  static let status = PairStatus(
+    deviceId: "dev", epoch: 3, daemonPub: "pub", hostTag: "tag",
+    link: LinkPlace(id: "id", relays: []))
+
   func service(
     _ seen: Seen, requirement: String = anyone, client: String = Bundle.main.bundlePath
   ) throws -> OfferService {
     let service = OfferService(
       service: nil, peer: requirement, client: client,
-      take: { offer, secret in
+      take: { offer, secret, _ in
         seen.offers.withLock { $0.append(offer) }
-        return secret == Data([1, 2]) ? .confirmed(hostTag: "tag") : .refused
-      })
+        return secret == Data([1, 2]) ? .confirmed(Self.status) : .refused
+      }, answered: { _ in })
     return try #require(service)
   }
 
@@ -49,13 +55,62 @@ import XinuProtocol
           return done.resume(returning: ["error": "dropped"])
         }
         var answer: [String: String] = [:]
-        if let tag = xpc_dictionary_get_string(reply, "hostTag") {
-          answer["hostTag"] = String(cString: tag)
+        if let status: PairStatus = Self.value(reply, "status") {
+          answer["hostTag"] = status == Self.status ? status.hostTag : "another status"
         }
         if xpc_dictionary_get_bool(reply, "refused") { answer["refused"] = "true" }
         done.resume(returning: answer)
       }
     }
+  }
+
+  static func value<T: Decodable>(_ message: xpc_object_t, _ key: String) -> T? {
+    var length = 0
+    guard let bytes = xpc_dictionary_get_data(message, key, &length) else { return nil }
+    return try? JSONDecoder().decode(T.self, from: Data(bytes: bytes, count: length))
+  }
+
+  /// The app hears its digits while the window is open, and what it says to them goes on. Before that nothing does.
+  @Test func theAppHearsItsDigitsAndAnswersThem() async throws {
+    let (answers, say) = AsyncStream.makeStream(of: SignedPairing.self)
+    let (ends, end) = AsyncStream.makeStream(of: Void.self)
+    let made = OfferService(
+      service: nil, peer: Self.anyone, client: Bundle.main.bundlePath,
+      take: { _, _, tell in
+        tell(Self.opened)
+        for await _ in ends { break }
+        return .refused
+      }, answered: { say.yield($0) })
+    let service = try #require(made)
+    let connection = xpc_connection_create_from_endpoint(service.endpoint)
+    let send = { (parts: [String: Data]) in
+      let message = xpc_dictionary_create_empty()
+      for (key, data) in parts {
+        data.withUnsafeBytes { xpc_dictionary_set_data(message, key, $0.baseAddress!, $0.count) }
+      }
+      xpc_connection_send_message(connection, message)
+    }
+    let (heard, hear) = AsyncStream.makeStream(of: PairingOpened?.self)
+    xpc_connection_set_event_handler(connection) { event in
+      guard xpc_get_type(event) == XPC_TYPE_DICTIONARY else { return }
+      hear.yield(Self.value(event, "opened"))
+    }
+    xpc_connection_activate(connection)
+    defer { xpc_connection_cancel(connection) }
+    let answer = { try JSONEncoder().encode(SignedPairing(body: $0, signature: "s")) }
+    // Too early: this one has no window yet.
+    send(["answer": try answer("early")])
+    send(["offer": try JSONEncoder().encode(offer), "secret": Data([1, 2])])
+    for await opened in heard {
+      #expect(opened == Self.opened)
+      break
+    }
+    send(["answer": try answer("yes")])
+    for await said in answers {
+      #expect(said.body == "yes")
+      break
+    }
+    end.yield()
   }
 
   @Test func theAnswerCarriesTheTagOrNothingButNo() async throws {
@@ -94,12 +149,12 @@ import XinuProtocol
     let (over, isOver) = AsyncStream.makeStream(of: Void.self)
     let made = OfferService(
       service: nil, peer: Self.anyone, client: Bundle.main.bundlePath,
-      take: { _, _ in
+      take: { _, _, _ in
         isAsked.yield()
         while !Task.isCancelled { await Task.yield() }
         isOver.yield()
         return .refused
-      })
+      }, answered: { _ in })
     let service = try #require(made)
     let connection = xpc_connection_create_from_endpoint(service.endpoint)
     xpc_connection_set_event_handler(connection) { _ in }

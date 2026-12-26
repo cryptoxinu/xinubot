@@ -32,7 +32,8 @@ private struct StopBench {
   func command() async -> StopCommand.Answer {
     let command = StopCommand(
       run: run, labels: ["our.job"], app: "/A.app", launchd: launchd, table: table, clock: clock,
-      name: { $0 == getuid() ? "bot" : "other" })
+      name: { $0 == getuid() ? "bot" : "other" },
+      label: { $0 == "/Applications/Second/Xinu Host.app" ? "their.job" : nil })
     return await finish(clock) { await command() }
   }
   func add(_ pid: Int32, _ start: Int, _ role: String = "daemon", group: Bool = true) throws {
@@ -273,10 +274,55 @@ private struct StopBench {
   @Test func theProgramsOfEveryAccountAreSeen() throws {
     let table = SystemProcesses()
     // It belongs to root, so this looks past our own account.
-    let found = try #require(table.programs(under: "/sbin/launchd"))
+    let found = try #require(table.programs { $0 == "/sbin/launchd" })
     #expect(found.contains { $0.account == 0 && $0.pid == 1 })
-    #expect(table.programs(under: "/sbin")?.contains { $0.pid == 1 } == true)
-    #expect(table.programs(under: "/sbin/launch")?.isEmpty == true)
+    #expect(table.programs(ofHostAt: "/sbin")?.contains { $0.pid == 1 } == true)
+    #expect(table.programs(ofHostAt: "/sbin/launch")?.contains { $0.pid == 1 } == false)
+  }
+}
+
+@Suite("stop-elsewhere") struct StopElsewhereTests {
+  private let second = "/Applications/Second/Xinu Host.app"
+
+  @Test func aCopyInAnotherFolderEndsAsItIsRecorded() async throws {
+    let b = try StopBench([
+      10: .init(start: 5, group: 10, obeys: all, program: "\(second)/Contents/MacOS/Xinu Host"),
+      11: .init(start: 6, group: 11, obeys: all, program: "\(second)/Contents/Helpers/xinud"),
+    ])
+    try b.add(10, 5, "host", group: false)
+    try b.add(11, 6)
+    let answer = await b.command()
+    #expect(answer.code == 0 && answer.warning.isEmpty)
+    #expect(b.living.isEmpty)
+    // The job that would start that copy again at login is off too.
+    let calls = b.launchd.calls.withLock { $0 }
+    #expect(calls.prefix(2) == ["disable our.job", "disable their.job"])
+    #expect(calls.contains("unload their.job"))
+  }
+
+  /// It may be called as ours is and still be somebody else's.
+  @Test func aCopyWithoutARecordIsNamedAndNeverSignalled() async throws {
+    let b = try StopBench([
+      10: .init(start: 5, group: 10, obeys: all, program: "\(second)/Contents/MacOS/Xinu Host"),
+      // The number was recorded for a process that has ended since.
+      11: .init(start: 90, group: 11, obeys: all, program: "\(second)/Contents/Helpers/xinud"),
+    ])
+    try b.add(11, 6)
+    let answer = await b.command()
+    #expect(answer.code == 1 && answer.done.isEmpty)
+    #expect(answer.warning.contains("still runs, from \(second)."))
+    #expect(b.signalled.isEmpty)
+    #expect(b.living == [10, 11])
+    #expect(b.run.mark == .incomplete)
+    // Nor is the job touched that its folder names.
+    #expect(!b.launchd.calls.withLock { $0.contains { $0.hasSuffix("their.job") } })
+  }
+
+  @Test func onlyAWholeNameIsACopy() {
+    #expect(HostCopy.folder(of: "\(second)/Contents/MacOS/x") == second)
+    for path in ["/A/Not Xinu Host.app/x", "/A/Xinu Host.app", "/A/Xinu Host.app.old/x", ""] {
+      #expect(HostCopy.folder(of: path) == nil, "\(path)")
+    }
   }
 }
 

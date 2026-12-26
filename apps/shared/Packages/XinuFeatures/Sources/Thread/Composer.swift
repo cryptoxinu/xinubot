@@ -1,0 +1,219 @@
+import Look
+import SwiftUI
+import UniformTypeIdentifiers
+import XinuCards
+import XinuCompat
+import XinuProtocol
+import XinuSync
+
+/// Where the owner writes. The field, the files that go with it, and one button that sends or stops.
+struct Composer: View {
+  let model: ThreadModel
+  @Bindable var composer: ComposerState
+  let botName: String
+  /// Files that fell onto the talk.
+  @Binding var dropped: [URL]
+  /// How much of the screen the system keeps at the bottom: the home bar, or the keyboard. The screen measures it: from
+  /// here it would depend on the very gap that is made of it.
+  let kept: CGFloat
+  let openThread: (ThreadId) -> Void
+  let didSend: () -> Void
+  @State private var sent = 0
+  @State private var isUnderDrop = false
+  @Environment(\.dynamicTypeSize) private var textSize
+  @Environment(Desk.self) private var desk: Desk?
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.s) {
+      if let other = composer.other { offer(other) }
+      TimelineView(.periodic(from: .now, by: 5)) { context in
+        if model.offersNewThread(at: context.date) { newThread }
+      }
+      .fixedSize(horizontal: false, vertical: true)
+      if let about = composer.about { subject(about) }
+      if let problem = composer.problem {
+        Text(problem).font(Letters.small).foregroundStyle(Tint.danger)
+          .accessibilityIdentifier("composer.problem")
+      }
+      if composer.lost > 0 { note(Self.lost(composer.lost), id: "composer.lost") }
+      if let leftOut = composer.leftOut { note(Text(leftOut), id: "composer.left_out") }
+      if let place = composer.placeNote {
+        note(Text(place), id: "composer.place")
+      } else if composer.attachments.indices.contains(where: composer.goesWithNotes) {
+        note(Text(AttachmentTile.withNotes), id: "composer.notes")
+      }
+      if let late = composer.readings.first(where: { $0.state == .late }) {
+        note(Self.late(isPhoto: late.isPhoto), id: "composer.late_note")
+      }
+      GlassEffectContainer(spacing: Space.s) {
+        HStack(alignment: .bottom, spacing: Space.s) {
+          AddMenu(composer: composer)
+          field
+        }
+      }
+    }
+    .padding(.horizontal, Compat.isPhone ? Space.composer : Space.xl)
+    .padding(.top, Space.s)
+    .padding(.bottom, gap)
+    .frame(maxWidth: Size.column + 2 * Space.xl)
+    .frame(maxWidth: .infinity)
+    .onDrop(of: [.item], isTargeted: $isUnderDrop) { dropped in
+      let files = dropped.filter(\.isFile)
+      take(files)
+      return !files.isEmpty
+    }
+    .sensoryFeedback(.impact(weight: .light), trigger: sent)
+    .onChange(of: dropped) { _, urls in
+      guard !urls.isEmpty else { return }
+      dropped = []
+      take(urls.map { PickedItem(url: $0) })
+    }
+  }
+
+  /// The bar stands as far from the lower edge as from the sides, so it reaches into the part of the home bar. Over
+  /// the keyboard it stands close.
+  private var gap: CGFloat {
+    guard Compat.isPhone else { return Space.l }
+    return kept > Size.keyboard ? Space.s : Space.composer - kept
+  }
+
+  // MARK: Parts
+
+  /// Something about the files that the owner should know before Send.
+  private func note(_ words: Text, id: String) -> some View {
+    words.font(Letters.small).foregroundStyle(Tint.text2).accessibilityIdentifier(id)
+  }
+
+  static func lost(_ count: Int) -> Text {
+    count == 1
+      ? Text("1 file was not added. Pick it again.")
+      : Text("\(count) files were not added. Pick them again.")
+  }
+
+  private static func late(isPhoto: Bool) -> Text {
+    isPhoto
+      ? Text("A photo is not here yet. It may still be in iCloud. You can send without it.")
+      : Text("A file is not here yet. You can send without it.")
+  }
+
+  private var field: some View {
+    VStack(alignment: .leading, spacing: Space.s) {
+      if !composer.attachments.isEmpty || !composer.readings.isEmpty {
+        AttachmentRow(composer: composer)
+      }
+      HStack(alignment: .bottom, spacing: Space.xs) {
+        EntryView(
+          text: $composer.text, label: String(localized: "Ask \(botName)"),
+          maxLines: Size.fieldLines, focus: desk?.writes, calls: model.calls,
+          onChange: composer.edited, onSubmit: send, onFiles: take
+        )
+        .disabled(desk?.isSigning == true)
+        .overlay(alignment: .topLeading) {
+          if composer.text.isEmpty {
+            Text(exactly: "Ask \(botName)").font(Letters.entry).foregroundStyle(Tint.text2)
+              .allowsHitTesting(false).accessibilityHidden(true).nameLines()
+          }
+        }
+        .padding(.vertical, Compat.isPhone ? Space.ten : Space.s)
+        .frame(minHeight: textSize.isAccessibilitySize ? Size.fieldLargest : Size.field)
+        actions
+      }
+    }
+    .padding(.leading, Compat.isPhone ? Corner.menu : Space.card)
+    .padding(.trailing, rim)
+    .floating(.field)
+    .outlined(.field, isUnderDrop)
+  }
+
+  /// Between the round buttons and the edge of the field.
+  private var rim: CGFloat {
+    textSize.isAccessibilitySize
+      ? (Size.fieldLargest - Size.fieldButtonLargest) / 2 : (Size.field - Size.fieldButton) / 2
+  }
+
+  /// While a run goes on Stop is always there: alone, or beside Send as soon as there is something to send.
+  private var actions: some View {
+    // The circles are smaller than what a finger hits, and that must not touch either.
+    HStack(spacing: Space.m + 2 * rim) {
+      if model.canStop {
+        button(.stop, "Stop", id: "composer.stop", isReady: !model.isStopping) {
+          Task { await model.stop() }
+        }
+        .keyboardShortcut(".", modifiers: .command).help("Stop")
+      }
+      if model.offersSend {
+        button(.send, "Send", id: "composer.send", isReady: composer.canSend, act: send)
+      }
+    }
+    .padding(.bottom, rim)
+  }
+
+  private func button(
+    _ kind: ComposerButton.Act, _ name: LocalizedStringKey, id: String, isReady: Bool = true,
+    act: @escaping () -> Void
+  ) -> some View {
+    Button(action: act) { ComposerButton(kind, isReady: isReady).accessibilityLabel(name) }
+      .buttonStyle(.plain)
+      .disabled(!isReady)
+      .accessibilityIdentifier(id)
+  }
+
+  private var newThread: some View {
+    Button {
+      Task { if let new = await model.askInNewThread() { openThread(new) } }
+    } label: {
+      Banner(Text("Ask in a new thread"), symbol: "plus.bubble").contentShape(.capsule)
+    }
+    .buttonStyle(RowStyle())
+    .frame(maxWidth: .infinity)
+    .accessibilityIdentifier("composer.new_thread")
+  }
+
+  /// The task that the next words change, with a way out.
+  private func subject(_ title: String) -> some View {
+    HStack(spacing: Space.xs) {
+      Text(TaskWords.changes(title)).font(Letters.second.medium).foregroundStyle(Tint.ink)
+        .lineLimit(1)
+        .accessibilityIdentifier("composer.about")
+      Button("Leave it as it is", systemImage: "xmark.circle.fill") { composer.dropAbout() }
+        .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Tint.text2)
+        .frame(minWidth: Size.target, minHeight: Size.target)
+        .accessibilityIdentifier("composer.about.drop")
+    }
+    .padding(.leading, Space.m).padding(.trailing, Space.xs)
+    .floating(.pill)
+  }
+
+  private func offer(_ other: UnsentText) -> some View {
+    VStack(alignment: .leading, spacing: Space.s) {
+      Text("You also wrote this on another device").font(Letters.small).foregroundStyle(Tint.text2)
+      Text(Composition.offered(other)).font(Letters.second).lineLimit(3)
+      HStack(spacing: Space.s) {
+        WordButton("Use this", .ink, id: "composer.other.use") { composer.settle(useOther: true) }
+        WordButton("Keep mine", id: "composer.other.keep") {
+          composer.settle(useOther: false)
+        }
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(Space.m)
+    .ground(.card)
+  }
+
+  // MARK: Acting
+
+  private func send() {
+    guard composer.canSend else { return }
+    sent += 1
+    didSend()
+    Task { await composer.send() }
+  }
+
+  /// Pasted or dropped.
+  private func take(_ providers: [NSItemProvider]) { take(providers.map { PickedItem($0) }) }
+
+  private func take(_ items: [PickedItem]) {
+    guard !items.isEmpty else { return }
+    Task { await composer.take(items) }
+  }
+}

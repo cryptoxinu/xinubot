@@ -19,11 +19,13 @@ private struct EnrolCase {
   var keys: [String: HelperState.ApprovalKey] { host.state.now.keys }
 
   func params(
-    signer: TestDevice? = nil, key: P256.Signing.PrivateKey? = nil, approve: String? = nil,
+    of device: TestDevice? = nil, signer: TestDevice? = nil,
+    key: P256.Signing.PrivateKey? = nil, approve: String? = nil,
     bare: Bool = false, offerId: String = "o1", kind: PairingOffer.Kind = .mac,
     onHost: Bool = true, change: (inout OwnerDevice) -> Void = { _ in },
     spoil: (inout DeviceEnrolParams) -> Void = { _ in }
   ) throws -> DeviceEnrolParams {
+    let mac = device ?? mac
     let signer = signer ?? phone
     let approvePub = bare ? nil : approve ?? mac.approvePub
     var offer = PairingOffer(
@@ -84,6 +86,12 @@ private struct EnrolCase {
       (.approvalMismatch, try c.params(change: { $0.signPub = stranger.signPub })),
       (.approvalMismatch, try c.params(change: { $0.approvePub = stranger.approvePub })),
       (.approvalMismatch, try c.params(change: { $0.hostInstalled = false })),
+      // The key of the link is one of the things that the owner signed.
+      (
+        .approvalMismatch,
+        try c.params(change: { $0.link = .init(id: String(repeating: "0a", count: 32), relays: []) }
+        )
+      ),
       (.approvalMismatch, try c.params(change: { $0.offerExpiresAt = 2001 })),
       (.approvalMismatch, try c.params(change: { $0.deviceId = other })),
       (.approvalMismatch, try c.params(kind: .phone)),
@@ -126,6 +134,22 @@ private struct EnrolCase {
     #expect(c.refused(fresh) == .deviceRevoked)
   }
 
+  /// Its answer was lost, so the Mac shows a second code before it has ever called.
+  @Test func aFirstKeyThatIsReplacedBeforeItsUseGivesWayAtTheFirstCall() throws {
+    let c = try EnrolCase()
+    let next = TestDevice("7")
+    #expect(c.refused(try c.params()) == nil)
+    #expect(c.refused(try c.params(approve: next.approvePub, offerId: "o2")) == nil)
+    try c.enrolment.keyRetired(c.mac.approveId, activates: nil)
+    #expect(c.keys[next.approveId]?.state == .pending)
+    // With the first call, and once more at the next start.
+    for _ in 0..<2 {
+      try c.enrolment.keyRetired(c.mac.approveId, activates: next.approveId)
+      #expect(c.keys[next.approveId]?.state == .active)
+    }
+    #expect(c.keys[c.mac.approveId]?.state == .retired)
+  }
+
   @Test func anOfferWithoutAnApprovalKeyAddsNone() throws {
     let c = try EnrolCase()
     let p = try c.params(bare: true)
@@ -133,6 +157,39 @@ private struct EnrolCase {
     #expect(c.refused(p) == nil)
     #expect(c.host.state.now.devices[c.mac.id] != nil)
     #expect(c.keys.count == 1)
+  }
+
+  @Test func aDeviceThatTheOwnerIsAskedAboutSignsNothingForThem() throws {
+    let c = try EnrolCase()
+    let third = TestDevice("6")
+    func signs(_ device: TestDevice, _ state: HelperState) -> ErrorCode? {
+      code { try AuthorityVerifier.key(device.approveId, state) }
+    }
+    #expect(signs(c.phone, c.host.state.now) == nil)
+    let first = try c.params()
+    #expect(c.refused(first) == nil)
+    #expect(signs(c.mac, c.host.state.now) == .policyBlocked)
+    // Over a restart of the helper too.
+    #expect(signs(c.mac, try StateBox(storage: c.host.storage).now) == .policyBlocked)
+    // It may let in another one, about which the owner is asked as well.
+    #expect(c.refused(try c.params(of: third, signer: c.mac, offerId: "o2")) == nil)
+    #expect(signs(third, c.host.state.now) == .policyBlocked)
+
+    try c.enrolment.deviceVouched(c.mac.id)
+    #expect(signs(c.mac, c.host.state.now) == nil)
+    #expect(signs(third, c.host.state.now) == .policyBlocked)
+    // The same enrolment said again asks nothing anew, and one with another key does.
+    #expect(c.refused(first) == nil)
+    #expect(signs(c.mac, c.host.state.now) == nil)
+    #expect(c.refused(try c.params(approve: TestDevice("7").approvePub, offerId: "o3")) == nil)
+    #expect(signs(c.mac, c.host.state.now) == .policyBlocked)
+
+    // One that is not known, or was revoked, gets nothing by it.
+    try c.enrolment.deviceRevoked(third.id, keyIds: [])
+    try c.enrolment.deviceVouched(third.id)
+    try c.enrolment.deviceVouched("dev_unknown")
+    #expect(signs(third, c.host.state.now) == .deviceRevoked)
+    #expect(c.host.state.now.devices["dev_unknown"] == nil)
   }
 
   @Test func aDeviceRevokedBeforeItWasEnrolledIsRefused() throws {

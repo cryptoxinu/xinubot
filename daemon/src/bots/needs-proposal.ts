@@ -1,4 +1,4 @@
-import type { Json, Origin, ProposalKind } from '@xinu/proto';
+import type { Json, JsonObject, Origin, ProposalKind } from '@xinu/proto';
 import type { HomeKind } from './home-paths.ts';
 import { kindOf } from './home-paths.ts';
 
@@ -13,6 +13,8 @@ export interface Wish {
   forOthers: boolean;
   /** Something from outside was read before. */
   tainted: boolean;
+  /** Of a bot: it writes down something for itself with `memory.save`, and changes nothing that stands there. */
+  saves?: true;
 }
 export type Way = 'direct' | 'proposal' | 'refused';
 
@@ -30,6 +32,7 @@ export function wayOf(w: Wish): Way {
   if (w.by === 'owner') return 'direct';
   if (w.by === 'disk') return 'proposal';
   if (!OF_A_BOT.includes(w.kind) || (w.kind === 'bot' && w.tainted)) return 'refused';
+  if (w.saves === true && w.own && w.kind === 'note' && !w.tainted) return 'direct';
   return w.own || w.forOthers ? 'proposal' : 'refused';
 }
 
@@ -44,6 +47,8 @@ const READ_ONLY = /\.(?:md|txt|json|ya?ml|csv)$/i;
 export function needsKey(kind: ProposalKind, change: Json): boolean {
   if (SIGNED.includes(kind)) return true;
   if (kind !== 'skill' && kind !== 'home_edit') return false;
+  // Code has found a script in it, or a tool that it asks for anew.
+  if (isObject(change) && change['asks'] !== undefined) return true;
   return filesIn(change).some(({ path, isGone }) => {
     const of = kindOf(path);
     if (of === null || of === 'automation' || (of === 'skill' && isScript(path))) return true;
@@ -52,9 +57,9 @@ export function needsKey(kind: ProposalKind, change: Json): boolean {
 }
 /** Whether a file of a skill is one that could be run. */
 export const isScript = (path: string): boolean => /\/scripts\//.test(path) || !READ_ONLY.test(path);
+const isObject = (v: Json): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 function filesIn(change: Json): { path: string; isGone: boolean }[] {
-  const files =
-    typeof change === 'object' && change !== null && !Array.isArray(change) ? change['files'] : null;
+  const files = isObject(change) ? change['files'] : null;
   // A change that names no file is one of which we know nothing.
   if (!Array.isArray(files)) return [{ path: '', isGone: false }];
   return files.map((f) =>

@@ -1,7 +1,7 @@
 // Candidate 1: Formualizer's preserving path. The package is found through E20_PACKAGES, never through the workspace.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Edit, Value } from './fixtures.ts';
+import type { Edit, Value } from '../../daemon/test/fixtures/workbooks/edits.ts';
 
 const column = (letters: string) => [...letters].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
 const plain = (v: Value) => (v !== null && typeof v === 'object' ? Number(v.n) : v);

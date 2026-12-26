@@ -18,6 +18,12 @@ export interface SendId extends SendKeys {
 }
 
 /**
+ * It had its yes when a backup was made, and a restore has ended it: it can have gone after that backup (R-102). Nobody
+ * ever settles it, so it counts for the same message alone.
+ */
+const MAY_HAVE_GONE = "state = 'expired' AND state_reason = 'restore' AND authorised_by LIKE 'approval:%'";
+
+/**
  * Other sends of the same thing, whatever run, bot or draft made them (R-102): of the same intent, or to the same
  * place. A hand-off to the owner's own Messages counts by its state (R-130).
  */
@@ -30,6 +36,7 @@ export function earlierCopies(r: Reader, s: SendId, now: number): Copy[] {
        FROM actions
        WHERE (target_key = :target OR intent_id = :intent) AND target_key IS NOT NULL AND id <> :self
          AND (state IN ('dispatched', 'unconfirmed')
+           OR (${MAY_HAVE_GONE} AND (intent_id = :intent OR text_digest = :text))
            OR (state = 'confirmed' AND ifnull(confirmed_at, created_at) > :since))
        UNION ALL
        SELECT id, state, target_key, text_digest, intent_id, state IN ('reported', 'seen') AS done,
@@ -39,7 +46,10 @@ export function earlierCopies(r: Reader, s: SendId, now: number): Copy[] {
          AND (state IN ('open', 'unknown') OR (state IN ('reported', 'seen') AND ifnull(ended_at, at) > :since))
        ORDER BY at, id`,
     )
-    .all({ target: s.targetKey, intent: s.intentId, self: s.actionId ?? '', since });
+    .all({
+      ...{ target: s.targetKey, intent: s.intentId, text: s.textDigest },
+      ...{ self: s.actionId ?? '', since },
+    });
   return rows.flatMap((row) => {
     const same = row['intent_id'] === s.intentId || row['text_digest'] === s.textDigest;
     const rule = ruleOf(row['target_key'] === s.targetKey, same, row['done'] === 1);
@@ -55,13 +65,16 @@ function ruleOf(sameTarget: boolean, sameThing: boolean, done: boolean): Duplica
   return sameThing ? 'dup.unresolved' : 'dup.other_text';
 }
 
-/** Whether this text would reach the fifth person within a day. Counted from what was sent, never from a counter. */
-export function reachesTooMany(
+/** Whether this text would reach the fifth person within a day. */
+export const reachesTooMany = (...of: Parameters<typeof peopleReached>): boolean =>
+  peopleReached(...of) >= SAME_TEXT_PEOPLE;
+/** How many people this text would have reached within a day. Counted from what was sent, never from a counter. */
+export function peopleReached(
   r: Reader,
   s: SendId,
   mine: readonly { account: string; handle: string }[],
   now: number,
-): boolean {
+): number {
   const rows = r
     .prepare(
       `SELECT target, target_key, facts FROM actions
@@ -79,5 +92,5 @@ export function reachesTooMany(
     if (reached.length === 0) people.add(String(row['target_key']));
     for (const p of reached) people.add(JSON.stringify([p.account, p.handle]));
   }
-  return people.size >= SAME_TEXT_PEOPLE;
+  return people.size;
 }

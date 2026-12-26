@@ -19,17 +19,23 @@ export interface VolatileText {
 export function volatileTexts(o: {
   now: string;
   task: string;
+  mandate?: string;
   skills?: string;
   recall: string;
   openLoops: string;
+  capture?: string;
+  house?: string;
 }): VolatileText[] {
   const part = (title: string, text: string): string[] =>
     text.trim() === '' ? [] : ['', `${title}:`, text.trim()];
   const head = `${NOTES}, for this message only.`;
   const more = [
+    ...part('Your mandate', o.mandate ?? ''),
     ...part('Your skills', o.skills ?? ''),
     ...part('Remembered, and perhaps of use', o.recall),
     ...part('Still open', o.openLoops),
+    ...part('Writing down what they tell of', o.capture ?? ''),
+    ...part('About the things of this maker', o.house ?? ''),
   ];
   const task = o.task.trim();
   if (task === '') return [{ kind: 'volatile', text: [head, o.now, ...more].join('\n') }];

@@ -1,0 +1,194 @@
+import type { Account, Credentials } from '../../connections/types.ts';
+import type { Handle } from '../shared/handles.ts';
+
+/** How one mail is named, everywhere: the ids of a service are unique in one account only (rule 1). */
+export interface MailRef {
+  account: string;
+  threadId: string;
+  messageId: string;
+}
+/** A `MailRef` as the `thread` of a draft takes it. */
+export type MailThreadRef = { channel: 'mail' } & MailRef;
+
+export interface MailQuery {
+  text?: string;
+  from?: string;
+  to?: string;
+  subject?: string;
+  /** `YYYY-MM-DD`: from this day on. */
+  after?: string;
+  /** `YYYY-MM-DD`: before this day. */
+  before?: string;
+  hasAttachment?: boolean;
+  label?: string;
+}
+export interface MailSummary {
+  ref: MailThreadRef;
+  from: string;
+  to: string[];
+  date: number;
+  subject: string;
+  snippet: string;
+  hasAttachment: boolean;
+  /** The provider holds it as sent from this account, whatever its From line says. */
+  sent: boolean;
+}
+export type Proof = 'pass' | 'fail' | 'none';
+export interface MailAttachment {
+  id: string;
+  name: string;
+  mediaType: string;
+  size: number;
+}
+export interface MailMessage extends MailSummary {
+  cc: string[];
+  replyTo?: string;
+  /** The same as addresses alone: what stands beside them in `replyTo` is a stranger's, and could hide one. */
+  answersTo?: string[];
+  text: string;
+  quoted: string | null;
+  attachments: MailAttachment[];
+  notes: { hiddenTextRemoved: number; remoteImages: number; masked: number; authenticated: Proof };
+}
+export interface SampleItem {
+  text: string;
+  at: number;
+  conversation: string;
+  recipients: Handle[];
+  reply: boolean;
+}
+
+/** An address with the name that stood before it. */
+export interface Named {
+  handle: Handle;
+  name: string | null;
+}
+/** The lines of a mail that code reads, as its provider gave them, with every encoding undone. */
+export interface Head {
+  id: string;
+  threadId: string;
+  date: number;
+  from: Named | null;
+  /** What stood in From when it is no address, for the owner to read. */
+  fromText: string;
+  to: Named[];
+  cc: Named[];
+  replyTo: Named[];
+  subject: string;
+  snippet: string;
+  hasAttachment: boolean;
+  sent: boolean;
+  draft: boolean;
+  /** In the bin or among what the provider holds to be spam. */
+  away: boolean;
+  /** As the provider names them. */
+  labels: string[];
+  /** Written by a program: a list, an answer of an absence, a report. */
+  automatic: boolean;
+  authenticated: Proof;
+  /**
+   * Of a provider whose ids do not last: what tells the same mail from another one when all have new ids. It names nothing
+   * else, as a sender chooses the first word of it.
+   */
+  sameAs?: string;
+}
+export interface Body {
+  html: string | null;
+  text: string | null;
+  /** Something was too large to be read, so that this is not all of it. */
+  cut: boolean;
+}
+export interface Whole extends Head {
+  body: Body;
+  attachments: MailAttachment[];
+  /** Where the provider itself shows it, when it says so. */
+  link?: string;
+}
+
+/** A mail with the facts of its files, for whoever looks for a file. No text of it was read. */
+export interface Filed extends Head {
+  attachments: MailAttachment[];
+}
+
+/** What a provider says of the mailbox itself. */
+export interface Profile {
+  address: string;
+  /** Every address from which the owner sends there, that one included. */
+  own: string[];
+  /** The name of the owner that it keeps for what they send. */
+  name?: string;
+}
+/** How a mail is called by the mails that answer it, without the brackets. */
+export interface Linked {
+  id: string | null;
+  /** Those before it in its thread, the first one first. */
+  references: string[];
+}
+/** Where one mail lies now, for whoever is to move it or to set its labels. */
+export interface Standing extends Pick<Head, 'from' | 'subject' | 'threadId' | 'draft'> {
+  /** `archive`: out of the inbox and kept. `elsewhere`: in another folder, in the bin or among spam. */
+  place: 'inbox' | 'archive' | 'elsewhere';
+  /** The owner's own, by their names. */
+  labels: string[];
+  /** Of the state that was read, for a provider that takes a change only while it still holds. */
+  tag?: string;
+}
+/** What came since a position. `lost`: the provider does not know the position any more. */
+export type Changes = { lost: true } | { lost: false; ids: string[]; position: string };
+
+/**
+ * One provider, read only. Each call gets the credentials of one piece of work and keeps nothing of them. There is no
+ * method here that changes anything at a provider: what sends stands in `post/`, and what moves a mail in `change/`.
+ */
+export interface MailBackend {
+  id: 'gmail' | 'graph' | 'imap';
+  profile(c: Credentials): Promise<Profile>;
+  /** The newest that match, newest first. */
+  search(c: Credentials, q: MailQuery, limit: number): Promise<Head[]>;
+  /** The newest with a file that match, with what is known of their files. Neither a text nor a file is read. */
+  files(c: Credentials, q: MailQuery, limit: number): Promise<Filed[]>;
+  /** The same of one mail. `not_found` as for `message`. */
+  filed(c: Credentials, id: string): Promise<Filed>;
+  /** `not_found` for an id that this mailbox does not hold. */
+  message(c: Credentials, id: string): Promise<Whole>;
+  /** All of a thread, oldest first, but for drafts; at most `limit` of the newest. */
+  thread(c: Credentials, id: string, limit: number): Promise<Whole[]>;
+  attachment(c: Credentials, messageId: string, attachmentId: string, maxBytes: number): Promise<Uint8Array>;
+  /** Sent mails since then, newest first, page by page. Headers alone. */
+  sentHeads(c: Credentials, since: number, limit: number): AsyncIterable<Head>;
+  /** What was sent to this address since then, whoever else got it, newest first. Headers alone. */
+  sentTo(c: Credentials, address: string, since: number, limit: number): Promise<Head[]>;
+  /** How many mails were sent since then, counted to `most` and no further. No header is read. */
+  sentCount(c: Credentials, since: number, most: number): Promise<number>;
+  /** `not_found` for an id that this mailbox does not hold. */
+  standing(c: Credentials, id: string): Promise<Standing>;
+  /** The lines of a mail that an answer to it needs. */
+  linked(c: Credentials, id: string): Promise<Linked>;
+  /** The one among what was sent since then that has this mark of ours, or null. A mail that is only like it is none. */
+  sentBy(c: Credentials, mark: string, since: number): Promise<Pick<Head, 'id' | 'threadId'> | null>;
+  /** The newest that this address wrote to the account. */
+  newestFrom(c: Credentials, address: string, since: number): Promise<Head | null>;
+  /** The newest subject in the inbox, for the proof of a connection. */
+  newestInInbox(c: Credentials): Promise<Head | null>;
+  /** The block that the provider keeps for this account, as HTML, or null when it keeps none that a program may read. */
+  signature(c: Credentials, address: string): Promise<string | null>;
+  /** The position of now, from which `changes` begins. */
+  position(c: Credentials): Promise<string>;
+  changes(c: Credentials, position: string): Promise<Changes>;
+  /** The ids of what came into the inbox since then, for a position that is lost. */
+  inboxSince(c: Credentials, since: number, limit: number): Promise<{ ids: string[]; all: boolean }>;
+}
+
+/** `accounts.config` of a mail account, beside `connection`. */
+export interface MailConfig {
+  backend: MailBackend['id'];
+  address?: string;
+  ownAddresses?: string[];
+  /** As the provider writes it before the address of what the owner sends. */
+  name?: string;
+  /** `accounts.binding` when these three were read. After another sign-in, or without it, they may be somebody else's. */
+  readUnder?: number;
+  use: 'read';
+  pollSeconds: number;
+}
+export type MailAccount = Account & { mail: MailConfig };

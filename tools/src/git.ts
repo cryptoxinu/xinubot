@@ -129,11 +129,39 @@ export function versions(repo: string, revs: readonly string[]): Version[] {
   return found;
 }
 
-/** Reads many blobs with one process. A submodule entry, which is no blob, reads as empty. */
-export function readBlobs(repo: string, ids: readonly string[]): Map<string, Buffer> {
+/** How much one answer of git may hold. The history as a whole has no limit: it only ever grows. */
+const PART = 256 * 1024 * 1024;
+
+/** The ids in parts whose contents together stay within `most`. A larger content is a part of its own. */
+function parts(repo: string, ids: readonly string[], most: number): string[][] {
+  const sizes = git(repo, ['cat-file', '--batch-check=%(objectsize)'], ids.join('\n') + '\n').split('\n');
+  const found: string[][] = [];
+  let part: string[] = [];
+  let held = 0;
+  for (const [i, id] of ids.entries()) {
+    // An object that is not here answers with words in place of a size, and takes no room.
+    const size = Number(sizes[i]) || 0;
+    if (part.length > 0 && held + size > most) {
+      found.push(part);
+      part = [];
+      held = 0;
+    }
+    part.push(id);
+    held += size;
+  }
+  return part.length === 0 ? found : [...found, part];
+}
+
+/** Reads many blobs with few processes. A submodule entry, which is no blob, reads as empty. */
+export function readBlobs(repo: string, ids: readonly string[], most = PART): Map<string, Buffer> {
   const blobs = new Map<string, Buffer>();
   const wanted = [...new Set(ids)];
   if (wanted.length === 0) return blobs;
+  for (const part of parts(repo, wanted, most)) readPart(repo, part, blobs);
+  return blobs;
+}
+
+function readPart(repo: string, wanted: readonly string[], blobs: Map<string, Buffer>): void {
   const out = gitBytes(repo, ['cat-file', '--batch'], wanted.join('\n') + '\n');
   let at = 0;
   for (const id of wanted) {
@@ -148,7 +176,6 @@ export function readBlobs(repo: string, ids: readonly string[]): Map<string, Buf
     blobs.set(id, type === 'blob' ? out.subarray(at, at + length) : Buffer.alloc(0));
     at += length + 1;
   }
-  return blobs;
 }
 
 /** Tracked files and new files that git does not ignore. */

@@ -1,5 +1,6 @@
 import Foundation
 import HelperCore
+import Synchronization
 import Testing
 
 @testable import DaemonHost
@@ -51,25 +52,43 @@ import Testing
     #expect(await daemon.ended().code == 0)
   }
 
-  @Test func theArgumentsAreFixed() throws {
-    let files = DaemonFiles(folder: URL(filePath: "/a"))
-    let data = URL(filePath: "/v/a b/", directoryHint: .isDirectory)
-    let plain = LaunchPlan(files: files, data: data, address: HostAddress())
-    #expect(plain.arguments.suffix(4) == ["--port", "47615", "--data", "/v/a b"])
-    let address = HostAddress(port: 1025, route: .published("mac.example.net"))
-    let release = LaunchPlan(files: files, data: data, address: address)
-    #expect(release.program == "/a/xinud")
-    #expect(
-      release.arguments == [
-        "--disable-sigusr1", "/a/xinud.mjs", "--port", "1025", "--name", "mac.example.net",
-        "--data", "/v/a b",
-      ])
-    // The daemon refuses any other option, so both sides must agree.
+  /// Both sides read one list: what this gives, a release of the daemon takes (`process.test.ts`).
+  @Test func theArgumentsAreThoseTheDaemonTakes() throws {
+    struct Shared: Decodable {
+      struct Case: Decodable {
+        let name: String
+        let port: Int?
+        let host: String?
+        let rescues: Bool
+        let arguments: [String]
+      }
+      let folder: String
+      let data: String
+      let program: String
+      let runtime: [String]
+      let environment: [String]
+      let cases: [Case]
+    }
     var root = URL(filePath: #filePath)
     for _ in 0..<6 { root.deleteLastPathComponent() }
-    let text = try String(
-      contentsOf: root.appending(path: "daemon/src/runtime-check.ts"), encoding: .utf8)
-    #expect(text.contains("= ['\(LaunchPlan.runtimeOptions.joined(separator: "', '"))']"))
+    let shared = try JSONDecoder().decode(
+      Shared.self,
+      from: Data(contentsOf: root.appending(path: "daemon/test/helper/start-arguments.json")))
+    #expect(LaunchPlan.runtimeOptions == shared.runtime)
+    #expect(shared.cases.count == 6)
+    for one in shared.cases {
+      let address = one.port.map { port in
+        one.host.map { HostAddress(port: port, route: .published($0)) } ?? HostAddress(port: port)
+      }
+      let plan = LaunchPlan(
+        files: DaemonFiles(folder: URL(filePath: shared.folder)),
+        data: URL(filePath: shared.data, directoryHint: .isDirectory), address: address,
+        rescues: one.rescues)
+      #expect(plan.program == shared.program, "\(one.name)")
+      #expect(plan.arguments == one.arguments, "\(one.name)")
+      #expect(plan.environment.keys.sorted() == shared.environment, "\(one.name)")
+    }
+    #expect(HostAddress().port == 47615)
   }
 
   @Test func everythingTheDaemonIsGivenLiesUnderTheDataFolder() async throws {
@@ -80,7 +99,7 @@ import Testing
       /bin/sh -c 'for d in "$HOME" "$TMPDIR" "$XDG_CACHE_HOME"; do echo x > "$d/mark" && cd "$d" && /bin/pwd -P; done' >&2
       """
     let plan = LaunchPlan(program: "/bin/sh", arguments: ["-c", script], data: scratch.url)
-    let daemon = try Launcher(plan: { plan }, log: { log.add($0) }).launch()
+    let daemon = try Launcher(plan: { _ in plan }, log: { log.add($0) }).launch()
     #expect(await daemon.ended() == DaemonExit(code: 0))
     let root = scratch.url.resolvingSymlinksInPath().path(percentEncoded: false)
     let places = log.text.split(separator: "\n").map(String.init)
@@ -97,11 +116,26 @@ import Testing
     var root = URL(filePath: #filePath)
     for _ in 0..<6 { root.deleteLastPathComponent() }
     let daemon = try String(contentsOf: root.appending(path: "daemon/src/main.ts"), encoding: .utf8)
-    #expect(
-      daemon.contains("join(userInfo().homedir, '\(DataRoot.path.joined(separator: "', '"))')"))
+    #expect(daemon.contains("join(homedir, '\(DataRoot.path.joined(separator: "', '"))')"))
+    #expect(daemon.contains("join('\(DataVolume.base)', username, 'data')"))
+    #expect(daemon.contains("existsSync(dirname(own))"))
     let tool = try String(
       contentsOf: root.appending(path: "apps/mac/StopTool/main.swift"), encoding: .utf8)
     #expect(tool.contains("RunFolder(data: DataRoot.folder)"))
+  }
+
+  /// Also when its place in there is gone: beginning anew in the home folder would look like a bot that forgot everything.
+  @Test func theDataLiesInItsVolumeWhereThereIsOne() throws {
+    let base = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: base) }
+    #expect(DataVolume(base: base) == nil)
+    #expect(DataRoot.folder(nil).path().hasSuffix("/XinuBot/"))
+    let own = base.appending(path: NSUserName())
+    try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
+    let found = DataRoot.folder(try #require(DataVolume(base: base)))
+    #expect(
+      found.path(percentEncoded: false) == own.appending(path: "data").path(percentEncoded: false)
+        + "/")
   }
 
   @Test func aSignalEndsTheWholeGroup() async throws {
@@ -124,7 +158,7 @@ import Testing
   @Test func whatIsNotThereIsNotStarted() throws {
     let scratch = try Scratch()
     let plan = LaunchPlan(program: "/no/such/program", arguments: [], data: scratch.url)
-    #expect(throws: LaunchFault.self) { try Launcher(plan: { plan }, log: { _ in }).launch() }
+    #expect(throws: LaunchFault.self) { try Launcher(plan: { _ in plan }, log: { _ in }).launch() }
   }
 }
 
@@ -210,5 +244,29 @@ import Testing
     #expect(try read("daemon.log") == "third\n")
     #expect(try read("daemon.1.log") == "second\n")
     #expect(fileFacts(scratch.url.appending(path: "daemon.log").path())?.mode == 0o600)
+  }
+
+  @Test func aNewOneBeginsAfterThreeDays() throws {
+    let scratch = try Scratch()
+    let now = Mutex(Date())
+    let later = { (days: Double) in now.withLock { $0 += days * 24 * 60 * 60 } }
+    let begin = { DaemonLog(folder: scratch.url, now: { now.withLock { $0 } }) }
+    let read = { (name: String) in
+      try String(contentsOf: scratch.url.appending(path: name), encoding: .utf8)
+    }
+    let log = begin()
+    log.write(Data("first\n".utf8))
+    later(2)
+    log.write(Data("second\n".utf8))
+    #expect(try read("daemon.log") == "first\nsecond\n")
+    later(2)
+    log.write(Data("third\n".utf8))
+    #expect(try read("daemon.log") == "third\n")
+    #expect(try read("daemon.1.log") == "first\nsecond\n")
+    // A host that starts again goes by the age of the file.
+    later(4)
+    begin().write(Data("fourth\n".utf8))
+    #expect(try read("daemon.log") == "fourth\n")
+    #expect(try read("daemon.1.log") == "third\n")
   }
 }

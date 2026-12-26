@@ -1,0 +1,81 @@
+{
+  "wish": "Which heat pump should we take?",
+  "words": [
+    "compare",
+    "comparison",
+    "choose",
+    "decide",
+    "decision",
+    "options",
+    "offers",
+    "buy",
+    "price",
+    "versus",
+    "better",
+    "weigh",
+    "products",
+    "which"
+  ],
+  "view": {
+    "title": "Heat pumps",
+    "lead": "best",
+    "blocks": [
+      {
+        "type": "stat",
+        "id": "best",
+        "label": "Fits what matters to you best",
+        "value": { "rule": "max", "of": { "block": "pumps", "field": "fit" }, "show": "name" },
+        "note": { "rule": "max", "of": { "block": "pumps", "field": "fit" }, "unit": "of 100" }
+      },
+      {
+        "type": "table",
+        "id": "pumps",
+        "title": "In this order",
+        "sort": "-fit",
+        "columns": [
+          { "key": "name", "title": "Pump" },
+          { "key": "price", "title": "Price", "kind": "money", "unit": "EUR" },
+          { "key": "noise", "title": "Noise", "kind": "number", "unit": "dB" },
+          { "key": "run", "title": "A year", "kind": "money", "unit": "EUR", "decides": true },
+          {
+            "key": "fit",
+            "title": "Fit",
+            "kind": "score",
+            "parts": [
+              { "field": "price", "control": "w_price", "good": "low" },
+              { "field": "noise", "control": "w_quiet", "good": "low" },
+              { "field": "run", "control": "w_run", "good": "low" }
+            ]
+          }
+        ],
+        "rows": [
+          { "id": "nordwind", "cells": { "name": "Nordwind 8", "price": 9400, "noise": 38, "run": 610 } },
+          { "id": "brisa", "cells": { "name": "Brisa 6", "price": 8100, "noise": 44, "run": 700 } },
+          { "id": "tarn", "cells": { "name": "Tarn Eco", "price": 11200, "noise": 35, "run": 560 } }
+        ]
+      },
+      {
+        "type": "section",
+        "id": "matters",
+        "title": "What matters",
+        "blocks": ["w_price", "w_quiet", "w_run"]
+      },
+      { "type": "slider", "id": "w_price", "label": "Price", "min": 0, "max": 100, "value": 78 },
+      { "type": "slider", "id": "w_quiet", "label": "Quiet", "min": 0, "max": 100, "value": 55 },
+      { "type": "slider", "id": "w_run", "label": "Cost to run", "min": 0, "max": 100, "value": 92 },
+      {
+        "type": "text",
+        "id": "facts",
+        "text": "Prices in EUR with fitting, from offers read on 11 March 2027. Noise at one metre."
+      }
+    ],
+    "actions": [
+      {
+        "id": "date",
+        "label": "Ask Nordwind for a date",
+        "role": "soft",
+        "does": { "ask": "Ask Nordwind when they could fit it." }
+      }
+    ]
+  }
+}

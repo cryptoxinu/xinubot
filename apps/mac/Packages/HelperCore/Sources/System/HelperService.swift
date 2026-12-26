@@ -5,6 +5,11 @@ import XinuProtocol
 /// The operations of one namespace. The lane that owns it registers one.
 public protocol NamespaceHandling: Sendable {
   func handle(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue
+  /// The channel has ended, and with it whatever was held for the daemon at its other end.
+  func ended()
+}
+extension NamespaceHandling {
+  public func ended() {}
 }
 
 /// Everything the helper is made of. The app makes one; each channel gets a session of it.
@@ -24,13 +29,29 @@ public final class HelperService: Sendable {
     public var dates: @Sendable () -> [DateRow]
     public var wantsEnclave: Bool
     public var handlers: [String: any NamespaceHandling]
+    /// Nil in a build that cannot be updated from elsewhere.
+    public var updates: UpdateDesk?
+    public var files: OwnerFiles
+    public var search: FileSearch
+    /// The link of this Mac: who may call, and what a code says of the way here.
+    public var admit: @Sendable (LinkAdmitParams) async -> Void
+    public var place: @Sendable () throws -> LinkPlace?
+    /// Calls a new Mac there, and says where that one finds this Mac. Nil when nobody answers.
+    public var dial: @Sendable (OfferedLink) async throws -> LinkPlace?
+    public var signer: (any HostSigning)?
 
     public init(
       state: StateBox, secrets: Secrets, mac: any MacFacts, sleep: any SleepBlocking,
       notices: any Notifying, prompts: any OwnerPrompts, permissions: any Permissions,
       clock: any HostClock, appVersion: String, posture: @escaping @Sendable () -> [PostureCheck],
       dates: @escaping @Sendable () -> [DateRow], wantsEnclave: Bool,
-      handlers: [String: any NamespaceHandling] = [:]
+      handlers: [String: any NamespaceHandling] = [:], files: OwnerFiles = OwnerFiles(),
+      search: FileSearch = FileSearch(),
+      updates: UpdateDesk? = nil,
+      admit: @escaping @Sendable (LinkAdmitParams) async -> Void = { _ in },
+      place: @escaping @Sendable () throws -> LinkPlace? = { nil },
+      dial: @escaping @Sendable (OfferedLink) async throws -> LinkPlace? = { _ in nil },
+      signer: (any HostSigning)? = nil
     ) {
       self.state = state
       self.secrets = secrets
@@ -45,6 +66,13 @@ public final class HelperService: Sendable {
       self.dates = dates
       self.wantsEnclave = wantsEnclave
       self.handlers = handlers
+      self.updates = updates
+      self.files = files
+      self.search = search
+      self.admit = admit
+      self.place = place
+      self.dial = dial
+      self.signer = signer
     }
   }
 
@@ -55,10 +83,13 @@ public final class HelperService: Sendable {
   /// The epoch that the daemon which runs now has named. Nil before that.
   private let namedEpoch = Mutex<Int?>(nil)
   public var secrets: Secrets { parts.secrets }
+  public var mac: any MacFacts { parts.mac }
   public let switches: Switches
   public let pairing: PairingDesk
   public let offers: OfferDesk
   public let enrolment: Enrolment
+  let offered = OfferedWays()
+  public let policy: PolicyRules
 
   public init(_ given: Parts) {
     let mac = given.mac
@@ -69,16 +100,25 @@ public final class HelperService: Sendable {
     switches = Switches(
       state: parts.state, permissions: parts.permissions, prompts: parts.prompts)
     enrolment = Enrolment(state: parts.state)
+    policy = PolicyRules(state: parts.state)
     pairing = PairingDesk(
       state: parts.state, secrets: parts.secrets, prompts: parts.prompts, clock: parts.clock,
-      wantsEnclave: parts.wantsEnclave, isLocked: isLocked)
+      wantsEnclave: parts.wantsEnclave, place: parts.place, signer: parts.signer,
+      isLocked: isLocked)
     offers = OfferDesk(
       state: parts.state, secrets: parts.secrets, prompts: parts.prompts, clock: parts.clock,
-      isLocked: isLocked)
+      isLocked: isLocked, place: parts.place)
   }
 
-  /// What the daemon says its epoch is. It never changes the one that is stored here.
-  public func noteEpoch(_ epoch: Int?) { namedEpoch.withLock { $0 = epoch } }
+  /// What the daemon says its epoch is. It changes the one that is stored here only after a way back to earlier data that
+  /// the owner has signed, and then once.
+  public func noteEpoch(_ epoch: Int?) {
+    namedEpoch.withLock { $0 = epoch }
+    guard let epoch, parts.state.now.returnsUntil != nil else { return }
+    let now = parts.clock.millis()
+    // When it cannot be stored the daemon stays foreign, and the next answer tries again.
+    try? parts.state.change { $0.takeReturn(epoch, now: now) }
+  }
 
   /// The daemon has named another epoch than the one this Mac holds, and Health says so. Before the first pairing this Mac
   /// holds none, which is no fault, but no signed action runs then either.
@@ -115,6 +155,7 @@ public final class HelperService: Sendable {
     noteEpoch(nil)
     let end = await peer.run()
     session.end()
+    for handler in parts.handlers.values { handler.ended() }
     noteEpoch(nil)
     await pairing.lost(peer)
     await offers.lost(peer)
@@ -162,7 +203,19 @@ final class HelperSession: Sendable {
     let name = method.rawValue
     let namespace = String(name[..<(name.lastIndex(of: ".") ?? name.endIndex)])
     if namespace == "system" { return try await system(method, params) }
-    guard service.switches.isOn(namespace) else { throw switchedOff(namespace) }
+    // No switch turns off the way back.
+    if namespace == "system.update" {
+      guard let desk = service.parts.updates else { throw PlaceFault.updaterMissing.failure }
+      return try await desk.answer(method, params)
+    }
+    // The vault takes in what the owner gives from the first start, and so does the stage of a sign-in; the media tool reads
+    // nothing but files that the daemon has already, and the work on files only what the daemon has put into the folder of
+    // a job, so there is no right that the owner could withhold.
+    guard
+      ["cred", "docs", "media", "vault"].contains(namespace) || service.switches.isOn(namespace)
+    else {
+      throw switchedOff(namespace)
+    }
     if namespace == "cred", hasCriticalFault() {
       throw HelperFailure(.policyBlocked, "a protection of this Mac is off")
     }
@@ -199,13 +252,24 @@ final class HelperSession: Sendable {
         macosBuild: parts.mac.macosBuild(), bootTime: parts.mac.bootTime(),
         epoch: parts.state.now.epoch ?? 0, namespaces: service.switches.rows(),
         posture: parts.posture(), dates: parts.dates(),
-        loadPerCore: .number(parts.mac.loadPerCore()), freeDiskBytes: parts.mac.freeDiskBytes()))
+        loadPerCore: .number(parts.mac.loadPerCore()), freeDiskBytes: parts.mac.freeDiskBytes(),
+        freeOutsideBytes: parts.mac.freeOutsideBytes(), volume: parts.mac.volume(),
+        memory: parts.mac.memory()))
   }
 
   private func system(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
     let parts = service.parts
     switch method {
     case .systemSessionState: return try jsonValue(parts.mac.session())
+    case .systemFilePlace:
+      let p = try fromJSON(FilePlaceParams.self, params)
+      return try jsonValue(try await parts.files.answer { try $0.place(p.path) })
+    case .systemFileFind:
+      return try jsonValue(try await parts.search.answer(fromJSON(FileFindParams.self, params)))
+    case .systemFilePublish:
+      let p = try fromJSON(FilePublishParams.self, params)
+      try await parts.files.answer { try $0.publish(p) }
+      return .object(["ok": .bool(true)])
     case .systemKeepAwake:
       let p = try fromJSON(KeepAwakeParams.self, params)
       return .object([
@@ -220,8 +284,14 @@ final class HelperSession: Sendable {
     case .systemSecretGet:
       return .object(["value": .string(try parts.secrets.get(params.fields["name"]?.text ?? ""))])
     case .systemSecretPut:
-      try parts.secrets.put(params.fields["name"]?.text ?? "", params.fields["value"] ?? .null)
-      return .object(["stored": .bool(true)])
+      let (name, value) = (params.fields["name"]?.text ?? "", params.fields["value"] ?? .null)
+      let by = params.fields["by"]?.text
+      if let by {
+        try parts.secrets.putAside(name, value, by: by)
+      } else {
+        try parts.secrets.put(name, value)
+      }
+      return .object(["stored": .bool(by == nil)])
     case .systemSecretStore:
       try parts.secrets.store(
         params.fields["name"]?.text ?? "", params.fields["value"]?.text ?? "")
@@ -237,10 +307,32 @@ final class HelperSession: Sendable {
       await service.pairing.cancelled(id)
       await service.offers.cancelled(id)
       return .object(["ok": .bool(true)])
+    case .systemDeviceVouched:
+      let id = try fromJSON(DeviceVouchedParams.self, params).deviceId
+      // First, so that a stop in between has it done again: the daemon says it at each start.
+      try parts.secrets.releaseAside(of: id)
+      try service.enrolment.deviceVouched(id)
+      return .object(["ok": .bool(true)])
     case .systemDeviceRevoked:
       let p = try fromJSON(DeviceRevokedParams.self, params)
       try service.enrolment.deviceRevoked(p.deviceId, keyIds: p.keyIds)
+      try parts.secrets.dropAside(of: p.deviceId)
       return .object(["removed": .bool(true)])
+    case .systemLinkAdmit:
+      await parts.admit(try fromJSON(LinkAdmitParams.self, params))
+      return .object(["ok": .bool(true)])
+    case .systemAlarmDevices:
+      let list = try fromJSON(AlarmDevicesParams.self, params).devices
+      try parts.state.change { $0.alarmDevices = list }
+      return .object(["ok": .bool(true)])
+    case .systemLinkDial:
+      let p = try fromJSON(DeviceEnrolParams.self, params)
+      // Kept only once the Mac has answered: a device that is stored and then taken back counts as revoked for good.
+      try service.enrolment.check(p)
+      guard let to = service.offered.take(p.offer, now: parts.clock.millis()) else {
+        return .object([:])
+      }
+      return try jsonValue(LinkDialed(link: try await parts.dial(to)))
     case .systemKeyRetired:
       let p = try fromJSON(KeyRetiredParams.self, params)
       try service.enrolment.keyRetired(p.keyId, activates: p.activates)
@@ -251,6 +343,19 @@ final class HelperSession: Sendable {
     case .systemDeviceEnrol:
       try service.enrolment.enrol(try fromJSON(DeviceEnrolParams.self, params))
       return .object(["stored": .bool(true)])
+    case .systemPolicyKnown: return try jsonValue(service.policy.known)
+    case .systemPolicySeen:
+      let rule = try fromJSON(PolicyRule.self, params)
+      return try jsonValue(
+        PolicyVerdict(verdict: try service.policy.seen(rule, now: parts.clock.now())))
+    case .systemPolicyClosed:
+      let closed = try fromJSON(PolicyClosed.self, params)
+      return try jsonValue(
+        PolicyVerdict(verdict: try service.policy.closed(closed, now: parts.clock.now())))
+    case .systemPolicyTold:
+      let told = try fromJSON(PolicyTold.self, params).told
+      let verdicts = try service.policy.told(told, now: parts.clock.now())
+      return try jsonValue(PolicyVerdicts(verdicts: verdicts.map { PolicyVerdict(verdict: $0) }))
     default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
     }
   }
@@ -288,6 +393,13 @@ extension HelperService {
   }
   public func setMembershipEnd(_ date: Date) throws {
     try parts.state.change { $0.membershipEnds = date.millis }
+  }
+
+  public var lossPagePrinted: Date? {
+    parts.state.now.lossPagePrinted.map { Date(timeIntervalSince1970: Double($0) / 1000) }
+  }
+  public func lossPageWasPrinted(_ date: Date) throws {
+    try parts.state.change { $0.lossPagePrinted = date.millis }
   }
 
   /// Keeps the list the owner was shown, not what the Mac says by the time of the answer.

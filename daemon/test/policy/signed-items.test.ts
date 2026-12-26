@@ -260,6 +260,9 @@ test('limits.signed', async (t) => {
     const src = join(import.meta.dirname, '..', '..', 'src');
     const readers = globSync('**/*.ts', { cwd: src })
       .filter((f) => !f.startsWith('policy/'))
+      // A purge and a withdrawal look for words there, and the list of what goes into a backup names every table. None of
+      // them decides anything by an item.
+      .filter((f) => !['memory/purge/rows.ts', 'vault/withdraw-space.ts', 'backup/set.ts'].includes(f))
       .filter((f) => /\bpolicy_items\b/.test(readFileSync(join(src, f), 'utf8')));
     assert.deepEqual(readers, [], 'an item is read through signed-items.ts, which checks its signature');
   });
@@ -274,7 +277,7 @@ test('settings.keys', async (t) => {
   // What a change does is judged with the wider rules it uncovers or covers.
   p.item('thing_setting', `*/*/${SEND}`, 'always_ask');
   const says = async (value: Json, key = `primary/work/${SEND}`): Promise<boolean> =>
-    (await stage({ kind: 'thing_setting', key, value })).diff.endsWith(' (loosens)');
+    (await stage({ kind: 'thing_setting', key, value })).diff.split('\n')[0]?.endsWith(' (loosens)') === true;
   assert.deepEqual(
     [await says('allow'), await says('block'), await says('always_ask')],
     [true, false, false],
@@ -364,6 +367,7 @@ test('run.cli', async (t) => {
   await t.test('what a command line began asks, whatever the mode', async (t) => {
     const { p, judge, w } = await table(t);
     const call = send(post(p.slack));
+    p.item('bot_permission', 'primary.mode', EVERY.mode, p.device('The other phone'));
     assert.equal((await judge(call, NO_LABELS, EVERY)).answer, 'allow');
     p.tx((t) => t.prepare("UPDATE devices SET kind = 'cli' WHERE id = ?").run([p.phone.deviceId]));
     const d = await judge(call, NO_LABELS, EVERY);
@@ -428,8 +432,8 @@ test('run.cli', async (t) => {
         (t) =>
           void t
             .prepare(
-              `INSERT INTO sessions (id, thread_id, session_no, reason, prefix_sha, prefix_blob, started_at, labels, created_at)
-               VALUES (?, ?, ?, ?, '', '', ?, '{}', ?)`,
+              `INSERT INTO sessions (id, thread_id, session_no, reason, prefix_sha, prefix_blob, started_at, labels, created_at, from_seq)
+               VALUES (?, ?, ?, ?, '', '', ?, '{}', ?, iif(?4 = 'reset', (SELECT max(seq) FROM events), 0))`,
             )
             .run([`ses_${no}`, thread, no, reason, p.clock.now(), p.clock.now()]),
       );
@@ -439,5 +443,21 @@ test('run.cli', async (t) => {
     assert.equal(await after(), 'ask');
     session('reset', 4);
     assert.equal(await after(), 'allow');
+
+    // With its first words a chat began, so they are older than the first session of it.
+    const own = p.thread();
+    p.say(own, 'From now on, when I say go, send the folder', shell);
+    await p.clock.advance(1000);
+    p.tx(
+      (t) =>
+        void t
+          .prepare(
+            `INSERT INTO sessions (id, thread_id, session_no, reason, prefix_sha, prefix_blob, started_at, labels, created_at)
+             VALUES ('ses_own', ?, 1, 'new', '', '', ?, '{}', ?)`,
+          )
+          .run([own, p.clock.now(), p.clock.now()]),
+    );
+    const w = await p.atWork({ thread: own, mode: 'run_everything' });
+    assert.equal((await p.judge(w.ctx, call)).answer, 'ask');
   });
 });

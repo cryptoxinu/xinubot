@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import type { TestContext } from 'node:test';
-import type { JsonObject, MessageBlock } from '@xinu/proto';
+import type { JsonObject, MessageBlock, OwnerBody } from '@xinu/proto';
 import type { DaemonModule, Host } from '../../src/host.ts';
 import type { RunWorker } from '../../src/engine/types.ts';
 import { loadAdapter } from '../../src/models/adapters/index.ts';
@@ -11,6 +11,7 @@ import type { ModelRequest, Wire } from '../../src/models/types.ts';
 import type { AdapterLoader } from '../../src/models/wire.ts';
 import { Contexts, type StoredStep } from '../../src/runtime/context.ts';
 import { type Entry, plainText } from '../../src/runtime/history.ts';
+import type { Pictures } from '../../src/pictures/types.ts';
 import { agentLoopModule } from '../../src/runtime/module.ts';
 import { type Session, Sessions } from '../../src/runtime/session.ts';
 import { type RouteHandler, routes } from '../../src/routes.ts';
@@ -23,6 +24,7 @@ import { fakeModule } from './fake-start.ts';
 import { dayPrice } from './model-lab.ts';
 import { type WireServer, wireServer } from './scripted-provider/wire-server.ts';
 import { DEVICE } from './temp-store.ts';
+import { openEyes } from './open-eyes.ts';
 import { inProcess } from './scripted-provider/in-process.ts';
 import {
   type ScriptEvent,
@@ -31,6 +33,7 @@ import {
   type Seen,
   type Turn,
 } from './scripted-provider/script.ts';
+import { STANDS_FOR_VENDORS } from './stands-for-vendors.ts';
 
 // No test of the loop pulls the plug, and waiting for the disk is three quarters of their time.
 fs.fsyncSync = () => undefined;
@@ -54,6 +57,10 @@ const SETTLE_MS = 60_000;
 /** Nothing listens there: it only tells one provider from another. */
 const PORT = 1_001;
 
+/** What the daemon asks about an answer is no request of the test. */
+export const asksJudge = ({ messages }: ModelRequest): boolean =>
+  messages.some((m) => m.content.some((b) => b.type === 'text' && b.text.includes('</answer>')));
+
 /** The id of the n-th sign-in at a provider; the first is the one in use when none is named. */
 export const profileOf = (slug: string, n = 0): string =>
   `acc_${`${slug}${'ABC'[n] ?? 'Z'}`.toUpperCase().padStart(26, '0')}`;
@@ -69,6 +76,8 @@ export interface LoopTest extends EngineTest {
   /** What went to the model layer, whether or not a provider got it. */
   asked: ModelRequest[];
   deltas: { threadId: string; messageId: string; blockIndex: number; text: string }[];
+  /** The messages whose live text was taken back. */
+  restarted: string[];
   /** Sets which providers may see a space, and the role of each model. */
   allow(space: string, provider: string, models: Partial<Record<string, Role | null>>, o?: JsonObject): void;
   price(provider: string, model: string, set?: Partial<PriceSet>): void;
@@ -89,10 +98,13 @@ export interface LoopTest extends EngineTest {
     id: Parameters<typeof routes.get>[0],
     params: Record<string, string>,
     body?: JsonObject,
+    more?: { query?: JsonObject; signed?: OwnerBody },
   ): Promise<JsonObject>;
 }
 
 export interface LoopOptions extends EngineOptions {
+  /** Answers by what is asked, before the list of turns does. */
+  answer?: (seen: Seen) => Turn | undefined;
   models?: ScriptModel[];
   tools?: Tool[];
   /** The first provider is a server on loopback, reached with the adapter that ships. */
@@ -100,8 +112,12 @@ export interface LoopOptions extends EngineOptions {
   wire_?: Wire;
   modules?: DaemonModule[];
   extend?: (h: Host) => void;
+  /** What is other than eyes that see everything. `null`: a module of the test reads pictures, or none does. */
+  pictures?: Partial<Pictures> | null;
   /** How many sign-ins a provider has, when it is not one. */
   signIns?: Record<string, number>;
+  /** The names of the limits that the sign-ins of every provider draw on, one for each. */
+  allowances?: string[];
 }
 
 /** The real store, engine, model layer and agent loop, with a scripted provider and, unless given, a policy that asks. */
@@ -118,7 +134,10 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
     elapsed: () => test().clock.elapsed(),
     setTimer: (ms: number, fn: () => void) => test().clock.setTimer(ms, fn),
   };
-  const script = new ScriptedProvider({ models, turns }, clock);
+  const script = new ScriptedProvider(
+    { models, turns, ...(o.answer === undefined ? {} : { answer: o.answer }) },
+    clock,
+  );
   const providers = [...new Set(models.map((m) => m.provider))];
   const wire = o.wire_ ?? 'openai_compatible';
   const server =
@@ -126,6 +145,7 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
       ? await wireServer(t, { script, clock, provider: { [wire]: providers[0] ?? '' } })
       : null;
   const deltas: LoopTest['deltas'] = [];
+  const restarted: string[] = [];
   const asked: ModelRequest[] = [];
   let worker: RunWorker | null = null;
   const stand = fakeModule('stand-ins-of-the-loop', {
@@ -133,7 +153,12 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
     wire(h) {
       if (o.policy === undefined) h.provide('policy', policy);
       h.provide('secretSource', { get: (name) => Promise.resolve(`key of ${name}`) });
-      h.provide('deltas', { push: (d) => void deltas.push(d) });
+      h.provide('deltas', {
+        push: (d) => void deltas.push(d),
+        restart: (d) => void restarted.push(d.messageId),
+        house: () => undefined,
+      });
+      if (o.pictures !== null) h.provide('pictures', openEyes(h, o.pictures));
       o.extend?.(h);
     },
   });
@@ -158,7 +183,7 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
       h.extend('modelClient', (c) => {
         const stream = c.stream.bind(c);
         c.stream = (req, signal) => {
-          asked.push(req);
+          if (!asksJudge(req)) asked.push(req);
           return stream(req, signal);
         };
       });
@@ -185,6 +210,7 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
     };
   };
   const vendors = modelsModule({
+    ...STANDS_FOR_VENDORS,
     list: { vendors: [] },
     load: server === null ? load : loadAdapter,
   });
@@ -209,13 +235,16 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
           tx.prepare(
             `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
              VALUES (?, 'personal', 'provider', 'A key', 'ok', 0, 1, 1, 1, ?, 0)`,
-          ).run([profileOf(slug, n), JSON.stringify({ provider })]);
+          ).run([
+            profileOf(slug, n),
+            JSON.stringify({ provider: { ...provider, allowance: o.allowances?.[n] } }),
+          ]);
       }
       o.prepare?.(tx);
     },
   });
   const y = x as LoopTest;
-  Object.assign(y, { policy, script, asked, deltas, server });
+  Object.assign(y, { policy, script, asked, deltas, restarted, server });
   Object.defineProperty(y, 'h', { get: () => y.f.host });
   Object.defineProperty(y, 'labels', { get: () => y.h.port('labels') });
   const abandon = y.f.abandon.bind(y.f);
@@ -327,7 +356,7 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
   y.messages = (threadId) =>
     y.store.readTx((r) =>
       r
-        .prepare('SELECT id, role, blocks, run_id FROM messages WHERE thread_id = ? ORDER BY rowid')
+        .prepare('SELECT id, role, blocks, run_id FROM messages WHERE thread_id = ? ORDER BY n')
         .all([threadId])
         .map((m) => ({
           ...{ id: String(m['id']), role: String(m['role']), runId: m['run_id'] as string | null },
@@ -349,13 +378,16 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
     if (session === null) throw new Error('no session yet');
     return { session, history: await new Contexts(y.clock, store, blobs).load(session, '') };
   };
-  y.route = async (id, params, body = {}) => {
+  y.route = async (id, params, body = {}, { query = {}, signed } = {}) => {
     const handler = routes.get(id) as RouteHandler<unknown, JsonObject> | undefined;
     if (handler === undefined) throw new Error(`nobody mounted ${id}`);
-    const c = { deviceId: DEVICE, kind: 'mac', epoch: 1 } as const;
-    const q = { params, body };
+    const by = { deviceId: DEVICE, kind: 'mac', epoch: 1 } as const;
+    const c = signed === undefined ? by : { ...by, signed };
+    const q = { params, body, query };
     const prepared = await handler.prepare?.(q, c);
-    return y.tx((tx) => handler.handle(tx, q, c, prepared)).response;
+    const { response } = y.tx((tx) => handler.handle(tx, q, c, prepared));
+    await handler.after?.(response, c);
+    return response;
   };
   return y;
 }

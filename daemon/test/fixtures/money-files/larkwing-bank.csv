@@ -1,0 +1,13 @@
+Larkwing Bank
+Account number,Current 4411
+Statement date,2024-03-31
+Currency,GBP
+Opening balance,"1,000.00"
+
+Date,Description,Money out,Money in,Balance
+2024-03-02,Rent,850.00,,150.00
+2024-03-15,Salary,,"2,400.00","2,550.00"
+2024-03-20,Coffee,3.50,,"2,546.50"
+2024-03-20,Coffee,3.50,,"2,543.00"
+
+Closing balance,"2,543.00"

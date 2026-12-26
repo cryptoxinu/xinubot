@@ -273,7 +273,7 @@ test('prices.published: the dated list prices the models at the vendor itself, f
   const at = (wire: 'google' | 'anthropic', baseUrl: string) =>
     publishedPrices(SHIPPED, {
       ...{ provider: 'v', profile: 'p', wire, baseUrl, auth: 'api_key', keyName: 'k', models: [] },
-      ...{ paused: false, signInLost: false, rev: 1, binding: 1 },
+      ...{ kind: 'endpoint', allowance: null, paused: false, signInLost: false, rev: 1, binding: 1 },
     });
   assert.equal(at('anthropic', 'https://proxy.example.com/v1').length, 0);
   assert.ok(at('anthropic', 'https://api.anthropic.com/v1').length > 5);
@@ -510,6 +510,6 @@ test('models.suggested: the dearest writes, the cheapest works in the background
   assert.equal(allowed(), 1);
 
   lab.server.catalogue = 401;
-  await assert.rejects(ask(), codeIs('provider_error'));
+  await assert.rejects(ask(), codeIs('provider_auth'));
   await assert.rejects(lab.route('GET /models', { provider: 'nobody', spaces: 'work' }), codeIs('not_found'));
 });

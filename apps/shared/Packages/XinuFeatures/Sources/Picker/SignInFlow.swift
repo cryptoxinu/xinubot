@@ -1,0 +1,357 @@
+import Foundation
+import Observation
+import XinuCards
+import XinuProtocol
+import XinuStore
+import XinuSync
+
+/// The sign-ins at the companies of the models, as the Mac has them now. The app keeps none of it.
+@MainActor @Observable
+final class SignInsModel {
+  @ObservationIgnored let host: any PickerHost
+  private(set) var answer: ModelDoorsAnswer?
+  private(set) var problem: String?
+
+  init(host: any PickerHost) { self.host = host }
+
+  func load() async {
+    do {
+      answer = try await host.modelDoors()
+      problem = nil
+    } catch is CancellationError {} catch { problem = Words.problem(error) }
+  }
+
+  func signIn(_ id: AccountId?) -> ModelSignIn? { answer?.signIns.first { $0.id == id } }
+  func door(_ id: String?) -> ModelDoor? { answer?.doors.first { $0.id == id } }
+
+  /// What an act of a sign-in answered, before the next look.
+  func take(_ signIn: ModelSignIn) {
+    guard var answer else { return }
+    if let at = answer.signIns.firstIndex(where: { $0.id == signIn.id }) {
+      answer.signIns[at] = signIn
+    } else {
+      answer.signIns.append(signIn)
+    }
+    self.answer = answer
+  }
+}
+
+/// One sign-in, from its door to its end: what the sheet shows now, and what a tap on it does. A key or a code of the
+/// company stands here only while it is typed, and goes to the Mac alone.
+@MainActor @Observable
+final class SignInFlow {
+  enum Page: Equatable {
+    /// How it stands, or the door when there is no sign-in yet.
+    case start
+    /// Another key for one that is there.
+    case key
+    /// What the owner has read at the company, and for which spaces it is.
+    case allow
+    case removal
+    /// The Mac has the key and keeps it aside.
+    case aside
+  }
+
+  let model: SignInsModel
+  @ObservationIgnored private let stage: Stage
+  @ObservationIgnored private let pace: Duration
+  @ObservationIgnored private let forget: Duration
+  @ObservationIgnored private var forgetting: Task<Void, Never>?
+  let doorId: String?
+  private(set) var id: AccountId?
+  private(set) var page = Page.start
+  private(set) var isBusy = false
+  private(set) var isDone = false
+  private(set) var problem: String?
+  @ObservationIgnored private var after: ActionEffect?
+  /// What was in force when the picks below were set. What differs from it now is what the owner has changed.
+  private(set) var signed: Signed?
+
+  // What is typed and picked.
+  var key = "" { didSet { if key != oldValue { typed() } } }
+  /// What the page of a plan shows once, for the program on the Mac that waits for it.
+  var code = "" { didSet { if code != oldValue { typed() } } }
+  var address = ""
+  var name = ""
+  var hasKey = true
+  var spaces: Set<Slug> = ["personal"]
+  var doesNotTrain = false
+  var hasNoExtraUse = false
+
+  /// `pace` is the time between two looks at a sign-in that somebody finishes elsewhere, and `forget` the time that an
+  /// untouched key or code stays in the field.
+  init(
+    _ id: AccountId? = nil, door: String? = nil, model: SignInsModel, stage: Stage,
+    pace: Duration = .seconds(2), forget: Duration = .seconds(120)
+  ) {
+    (self.id, doorId, self.model, self.stage) = (id, door, model, stage)
+    (self.pace, self.forget) = (pace, forget)
+  }
+
+  private var host: any PickerHost { model.host }
+  var isLive: Bool { host.link.isLive }
+  var signIn: ModelSignIn? { model.signIn(id) }
+  var door: ModelDoor? { model.door(doorId) }
+  /// The Mac has answered, and knows nothing of what this sheet was opened for: it was taken away elsewhere.
+  var isGone: Bool { model.answer != nil && signIn == nil && door == nil }
+  /// Those that everybody has, in the order in which a page asks about them.
+  static let usualSpaces: [Slug] = ["personal", "work"]
+  /// Those that the page asks about: the usual ones, and any other that may use it already.
+  var allSpaces: [Slug] {
+    let usual = Self.usualSpaces
+    return usual + (signed?.spaces ?? []).filter { !usual.contains($0) }
+  }
+
+  /// What the owner has signed for a sign-in.
+  struct Signed: Equatable {
+    let spaces: [Slug]
+    let trainsNot: Bool
+    let noExtraUse: Bool
+
+    init(_ signIn: ModelSignIn) {
+      spaces = signIn.spaces ?? []
+      (trainsNot, noExtraUse) = (signIn.trainsNot == true, signIn.noExtraUse == true)
+    }
+  }
+
+  /// The picks begin with what is in force. They stay as the owner left them until that changes.
+  private func learn() {
+    guard let now = signIn.map(Signed.init), now != signed else { return }
+    signed = now
+    spaces = now.spaces.isEmpty ? ["personal"] : Set(now.spaces)
+    (doesNotTrain, hasNoExtraUse) = (now.trainsNot, now.noExtraUse)
+  }
+
+  // MARK: Reading
+
+  /// Runs while the sheet is there. A sign-in that is finished in a browser, or a program that is being put in place,
+  /// says nothing to the app, so it looks again.
+  func follow() async {
+    await look()
+    if address.isEmpty { address = door?.address ?? "" }
+    while !Task.isCancelled, isLive {
+      do { try await Task.sleep(for: pace) } catch { return }
+      guard !isBusy, signIn?.state == .waiting || signIn?.state == .gettingReady else { continue }
+      await look()
+    }
+  }
+
+  private func look() async {
+    let before = signIn?.state
+    await model.load()
+    learn()
+    // The program looks at a code, or finds that somebody is signed in already, without waiting for the owner.
+    if before == .waiting || before == .gettingReady, signIn?.state == .works { goOn() }
+  }
+
+  /// After the sign-in comes the question what may use it. Where that is signed already, for this account, it is done.
+  private func goOn() {
+    guard let signIn else { return }
+    learn()
+    page = signIn.mayBeUsed ? .start : .allow
+  }
+
+  /// Something was wrong with it, and the owner may have put it right.
+  func again() async { await work { await self.look() } }
+
+  // MARK: Taps
+
+  func show(_ page: Page) {
+    problem = nil
+    drop()
+    if page == .allow { learn() }
+    self.page = page
+  }
+  func close() { isDone = true }
+
+  private func typed() {
+    problem = nil
+    forgetting?.cancel()
+    guard !key.isEmpty || !code.isEmpty else { return }
+    forgetting = Task { [weak self, forget] in
+      try? await Task.sleep(for: forget)
+      if !Task.isCancelled { self?.drop() }
+    }
+  }
+
+  /// The app is no longer in front.
+  func drop() { (key, code) = ("", "") }
+
+  var canOpen: Bool {
+    guard let door, isLive, !isBusy else { return false }
+    let needsKey = door.asks.contains(.key) && hasKey
+    return (!needsKey || !key.trimmed.isEmpty)
+      && (!door.asks.contains(.address) || !address.trimmed.isEmpty)
+      && (!door.asks.contains(.name) || !name.trimmed.isEmpty)
+  }
+  /// Only another address may do without a key.
+  var mayHaveNoKey: Bool { door?.asks.contains(.name) == true }
+
+  /// Goes through the door: the sign-in is made, and its key handed over or its page opened.
+  func open() async {
+    guard let door, canOpen else { return }
+    await work {
+      var body: JSONObject = [:]
+      if door.asks.contains(.name) { body["label"] = .string(self.name.trimmed) }
+      if door.asks.contains(.address), self.address.trimmed != door.address {
+        body["address"] = .string(self.address.trimmed)
+      }
+      if self.mayHaveNoKey, !self.hasKey { body["withoutKey"] = .bool(true) }
+      let made = try await self.host.now(
+        Mutation(kind: .other, route: "POST /models/doors/\(door.id)", body: body)
+      ).read(ModelSignInAnswer.self).signIn
+      // From here on it is there, and another try is one with this sign-in.
+      self.id = made.id
+      self.model.take(made)
+      if made.paid == .plan {
+        // It can be one that was begun before and came to nothing.
+        if made.state == .signedOut || made.state == .failed { try await self.act("start") }
+      } else if self.hasKey {
+        try await self.handOver(made)
+      } else {
+        await self.model.load()
+        self.goOn()
+      }
+    }
+  }
+
+  func handOver() async {
+    guard let signIn, !key.trimmed.isEmpty else { return }
+    await work { try await self.handOver(signIn) }
+  }
+
+  private func handOver(_ signIn: ModelSignIn) async throws {
+    guard let place = signIn.keyName else { return }
+    do {
+      let counts = try await host.keep(secret: key.trimmed, as: .signIn(place))
+      key = ""
+      guard counts else {
+        page = .aside
+        return
+      }
+    } catch DaemonError.refused(let body) where body.code == .providerAuth {
+      // The same key again would bring the same answer.
+      show(.key)
+      problem =
+        "\(signIn.vendorName) did not take this key. Look whether all of it was copied, and that it is still valid."
+      return
+    } catch DaemonError.refused(let body) where body.code == .providerError {
+      // It stays in the field, because a company shows a key only once.
+      page = .key
+      problem =
+        "\(signIn.vendorName) did not answer, so this key was not tried and the one before stays. Try again in a moment."
+      return
+    }
+    // The Mac looks whether the company takes it.
+    await model.load()
+    if self.signIn?.state == .works { goOn() } else { page = .start }
+  }
+
+  func start() async { await work { try await self.act("start") } }
+  func giveUp() async { await work { try await self.act("cancel") } }
+
+  /// The page shows its code once. It stays in the field only when it did not reach the Mac.
+  func handIn() async {
+    guard signIn?.takesCode == true, !code.trimmed.isEmpty else { return }
+    await work {
+      try await self.act("code", ["code": .string(self.code.trimmed)])
+      self.code = ""
+    }
+  }
+
+  private func act(_ act: String, _ more: JSONObject = [:]) async throws {
+    guard let id else { return }
+    // Another account may come in, and what was picked and not signed was picked for the one before.
+    if act == "start" { signed = nil }
+    var body = more
+    body["act"] = .string(act)
+    let answer = try await host.now(
+      Mutation(kind: .other, route: "POST /models/sign-ins/\(id)", body: body)
+    ).read(ModelSignInAnswer.self)
+    model.take(answer.signIn)
+    // A good code can be answered with a sign-in that works, and then nothing waits that would be looked at again.
+    if answer.signIn.state == .works { goOn() } else { page = .start }
+  }
+
+  func browse() async {
+    guard let url = signIn?.verificationUrl.flatMap(URL.init(string:)), url.scheme == "https"
+    else { return }
+    _ = await host.browse(url)
+  }
+
+  /// No space is left of those that may use it now.
+  var turnsOff: Bool { spaces.isEmpty && signed?.spaces.isEmpty == false }
+
+  /// A plan answers nothing before both of its questions have a yes. With a key only public things go there without one.
+  /// To turn it off asks nothing.
+  var canAllow: Bool {
+    guard let signIn, isLive, !isBusy else { return false }
+    guard !spaces.isEmpty else { return turnsOff }
+    return signIn.paid != .plan || (doesNotTrain && hasNoExtraUse)
+  }
+
+  /// One signature for all of it, those models that come later too.
+  func allow() async {
+    guard let signIn, canAllow else { return }
+    var allow = ModelAllow(profile: signIn.id, spaces: allSpaces.filter(spaces.contains))
+    allow.without = (signed?.spaces ?? []).filter { !spaces.contains($0) }
+    if !turnsOff {
+      allow.every = true
+      // A yes that was taken back is said too. One that never was is left out.
+      allow.trainsNot = doesNotTrain ? true : signed?.trainsNot == true ? false : nil
+      allow.noExtraUse = signIn.paid == .plan && hasNoExtraUse && signed?.noExtraUse != true
+    }
+    await work {
+      if let effect = try await allow.staged(at: self.host) { self.after = effect }
+      self.isDone = true
+    }
+  }
+
+  func remove() async {
+    guard let id else { return }
+    await work {
+      _ = try await self.host.now(
+        Mutation(kind: .other, route: "DELETE /models/sign-ins/\(id)"))
+      await self.model.load()
+      self.isDone = true
+    }
+  }
+
+  // MARK: Helpers
+
+  private func work(_ steps: () async throws -> Void) async {
+    guard !isBusy else { return }
+    isBusy = true
+    problem = nil
+    defer { isBusy = false }
+    do { try await steps() } catch is CancellationError {} catch { problem = Self.words(error) }
+  }
+
+  private static func words(_ error: any Error) -> String {
+    if case DaemonError.refused(let body) = error, body.code == .invalidArgument {
+      return "Your Mac did not take this: \(body.message)."
+    }
+    return Words.problem(error)
+  }
+
+  /// The sheet is gone.
+  func closed() {
+    drop()
+    let stage = stage
+    let after = after
+    self.after = nil
+    if let after { Task { await stage.perform(after, card: nil) } }
+  }
+}
+
+extension ModelSignIn {
+  /// All that the owner has to sign for it is signed. Of a plan that is also what was said of its account, which another
+  /// account begins without.
+  var mayBeUsed: Bool {
+    spaces?.isEmpty == false && (paid != .plan || (trainsNot == true && noExtraUse == true))
+  }
+}
+
+extension String {
+  fileprivate var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+}

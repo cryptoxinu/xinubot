@@ -1,5 +1,6 @@
 import type {
   ActionState,
+  CardRecord,
   Json,
   JsonObject,
   Labels,
@@ -10,9 +11,12 @@ import type {
   Receipt,
   RunState,
   SendTarget,
+  UsageQuery,
 } from '@xinu/proto';
+import { XinuError, errorFields } from '../errors.ts';
 import type { AccountKind, Decision, DispatchGate, StoredFacts } from '../policy/types.ts';
 import type { Tx } from '../store/index.ts';
+import type { RunOrigin } from './origin.ts';
 
 export type { DispatchGate };
 
@@ -25,6 +29,8 @@ export interface Run {
   bot: string;
   space: string;
   source: string;
+  /** Where it comes from (R-491), fixed when it was made. */
+  origin: RunOrigin;
   automation?: string;
   occurrenceId?: string;
   mode: Mode;
@@ -37,6 +43,8 @@ export interface Run {
   model: string;
   lane: 'native' | 'runtime';
   deadlineAt?: number;
+  /** The hour that the owner named for its end. No wait moves it. */
+  untilAt?: number;
   budgetMicro: number;
   spentMicro: number;
   generation: number;
@@ -47,7 +55,38 @@ export interface Run {
   leg?: number;
   inputSeq: number;
   createdAt: number;
+  /** The mandate it works for (R-153): its terms and its balance alone count. */
+  mandate?: string;
+  /** How it came from another run (L14). Absent: the owner, an automation or a trigger began it. */
+  link?: Link;
+  /** The step that began it. */
+  linkStep?: string;
+  /** The tools that it may use, as `<tool>.<operation>`, fixed when it was made. Absent: those of its bot. */
+  linkTools?: string[];
+  /** Which model of its bot it uses; `primary` when absent. */
+  tier?: Tier;
+  /** That the bot asked for a strong model for this part of the work. It counts only with Automatic, inside its bounds. */
+  strength?: 'strong';
+  /** What the owner asked for, as every send for it names it. */
+  requestRef?: string;
+  /** Of a run below another one: the call that waits for it reads how it ended, or an input tells it. */
+  answers?: 'call' | 'input';
 }
+
+/** What the version in force of an automation gives its runs (L19, rules 19 to 22). */
+export interface AutomationWork {
+  /** `<tool>`, `<tool>.<operation>` or `mcp:<server>`. Its runs have no others, beside those that tell the owner. */
+  tools: string[];
+  perRunMicro: number;
+  model: 'background' | 'primary';
+  /** Its own choice of models, in their order. Empty: that of its bot. */
+  models: { provider: string; model: string; profile?: string }[];
+  /** What a run begins with, since its session knows nothing of the one before. */
+  labels: Labels;
+}
+/** `result`: the news of a child that ended after its parent. `report`: the same of a task that was handed on. */
+export type Link = 'consult' | 'spawn' | 'handoff' | 'result' | 'report';
+export type Tier = 'background' | 'primary';
 
 /** A row of `steps`. */
 export interface Step {
@@ -92,6 +131,17 @@ export interface Action {
   expiresAt: number;
   createdAt: number;
 }
+
+/** Before a sentence of ours in `stateReason`, where else there is a code. */
+const SAID = 'said:';
+/** Why nobody knows what came of an effect: what the tool says of it in words of ours, else the code of the error. */
+export function unknownBy(e: unknown): string {
+  const because = e instanceof XinuError ? e.details?.['because'] : undefined;
+  return typeof because === 'string' ? `${SAID}${because}` : errorFields(e).error;
+}
+/** The sentence of the tool that stands in the row, if there is one. */
+export const saidOf = ({ stateReason }: Pick<Action, 'stateReason'>): string | undefined =>
+  stateReason?.startsWith(SAID) === true ? stateReason.slice(SAID.length) : undefined;
 
 export interface NewAction {
   runId: string;
@@ -161,14 +211,16 @@ export class LeaseLost extends Error {
 }
 
 export type StepLimit = 'step_limit' | 'repeated_call' | 'failure_limit';
+/** Why a leg of long work was over. */
+export type LegEnd = StepLimit | 'deadline';
 /**
  * From `beginStep` of a run that works in legs: this one is over, and no step begins before `EngineSignals.nextLeg`. The
- * run is still its worker's. Out of the worker it ends the run `failed` with this reason.
+ * run is still its worker's. Out of the worker it lets the run wait for the owner (R-338).
  */
 export class LegEnded extends Error {
-  readonly by: StepLimit;
+  readonly by: LegEnd;
 
-  constructor(by: StepLimit) {
+  constructor(by: LegEnd) {
     super('this leg of the run is over');
     this.name = 'LegEnded';
     this.by = by;
@@ -210,7 +262,7 @@ export interface ActionStates {
 
 export interface ActionPurge {
   /** Works in every state and does not wait for the outside. `unresolved`: the action may have taken effect. */
-  blank(t: Tx, actionId: string, tombstoneId: string): { unresolved: boolean };
+  blank(t: Tx, actionId: string, tombstoneId: string, o?: { digest: true }): { unresolved: boolean };
 }
 
 export interface ReviewEnd {
@@ -224,12 +276,19 @@ export interface ReviewEnd {
 export interface EngineSignals {
   /** After the commit of a decision. */
   decided(actionId: string): void;
-  /** For "Send now": an approved send that is held. Throws for any other. */
-  sendNow(actionId: string): void;
+  /** For "Send now", in the transaction of that answer: an approved send that is held. Throws for any other. */
+  sendNow(t: Tx, actionId: string): void;
   /** In the transaction that ends the draft. */
   reviewEnded(t: Tx, e: ReviewEnd): void;
   /** In the transaction that raises `accounts.binding`. */
   bindingChanged(t: Tx, account: string): void;
+  /**
+   * In the transaction that pauses an account. A send of it that the owner has approved goes no more by itself, also not
+   * when the pause ends before its undo time does: it waits for "Send now", as after a pause of everything.
+   */
+  accountPaused(t: Tx, account: string): void;
+  /** In the transaction that asks for something newer in its place: nobody has answered this one, and nobody can now. */
+  replaced(t: Tx, actionId: string): void;
   /** After the commit of a changed limit. */
   limitChanged(): void;
   /**
@@ -239,10 +298,62 @@ export interface EngineSignals {
   handedBack(t: Tx, runId: string): void;
   /**
    * In the transaction that decides that long work goes on: the next leg of the same run, whose number it answers. The
-   * counters of its steps and its recoveries start afresh; budget, deadline and generation stay. Throws `paused` during a
+   * present one is closed if it was not, and the counters of its steps and its recoveries start afresh; budget, deadline and generation stay. Throws `paused` during a
    * pause, and `conflict` for a run that works in no legs, is being cancelled or has ended.
    */
   nextLeg(t: Tx, runId: string): number;
+  /** In the transaction in which the owner answers the card with which long work waits. `by`: their device. */
+  answerHold(t: Tx, card: CardRecord, action: 'go_on' | 'stop_here', by: string): void;
+  /** In the transaction that changes what a stored message says: long work is named by its first words. */
+  reworded(t: Tx, messageId: string): void;
+  /**
+   * In the transaction in which the owner wants an order done that was turned down: a new run takes it up under the root
+   * of that one, without a second message and with all that was done for it. It does nothing once the talk has gone on.
+   */
+  takeUp(t: Tx, runId: string): TakenUp;
+}
+/**
+ * `gone_on`: another run has read the talk since, or the order is gone. `unknown`: a step of it has no clear result.
+ * `routine`, `not_owners`: it was not the owner who gave the order in this talk, but a routine or something else.
+ */
+export type TakenUp = { runId: string } | { not: 'gone_on' | 'unknown' | 'routine' | 'not_owners' };
+
+/** A run that another one begins. Everything in it is written by code; no argument of a tool can name any of it. */
+export interface NewLinkedRun {
+  link: 'consult' | 'spawn' | 'handoff';
+  /** The run that begins it, and its step, which begins at most one. */
+  from: string;
+  stepId: string;
+  /** Its own thread, there already. */
+  threadId: string;
+  bot: string;
+  space: string;
+  mode: Mode;
+  attended: boolean;
+  /** 0, for a hand-off and what stands `beside`: what its bot has for any run. */
+  budgetMicro: number;
+  /** A question that hangs on no work of the run it comes from: a root of its own, with money and an end of its own. */
+  beside?: true;
+  deadlineAt?: number;
+  tools?: string[];
+  tier?: Tier;
+  strength?: 'strong';
+  requestRef?: string;
+  answers?: 'call' | 'input';
+}
+/** Runs that begin others, for the bots that work together (L14). */
+export interface LinkedRunsPort {
+  begin(t: Tx, n: NewLinkedRun): string;
+  /** What the root of this run may still give away: its limit, less what is spent and what its children may still spend. */
+  left(r: Pick<Tx, 'prepare'>, runId: string): number;
+  /** News for whoever works in the thread of that run; when nobody does, for a run of its own. */
+  tell(t: Tx, runId: string, input: Extract<InputEvent, { kind: 'child' | 'task' | 'peer' }>): void;
+  /** The call that waited for this run goes on without it: its end comes as an input. */
+  answerLater(t: Tx, runId: string): void;
+  /** In the caller's transaction: the run and all below it start nothing more. `EngineControl.cancel` has to follow. */
+  cancelIn(t: Tx, runId: string, by: string): void;
+  /** Resolves when all of that root have ended, within two seconds. */
+  cancelTree(rootId: string, by: string): Promise<{ runs: number }>;
 }
 
 export interface RunPlan {
@@ -257,11 +368,38 @@ export interface RunPlan {
 }
 export interface RunPlanner {
   plan(run: Run): RunPlan;
+  /**
+   * What the owner typed or spoke in this message, on a phone or a Mac of theirs, without any word of another hand in it;
+   * null when there is none. Only from here comes a limit that the owner named (rule 15 of L87).
+   */
+  words?(r: Pick<Tx, 'prepare'>, messageId: string): { text: string; at: number } | null;
+}
+
+/** As what a run in legs waits with `needs: limit`. `provider`: no model answers now, and it goes on by itself. */
+export type HoldReason = 'budget' | 'deadline' | 'no_progress' | 'paused' | 'mandate';
+export const PROVIDER = 'provider';
+/** The way of a run in legs from one leg to the next, for its worker. Each part stands after a crash. */
+export interface Legs {
+  /** The leg that is over while the next one is not open. Null: the present one goes on. */
+  closed(): { leg: number; by: LegEnd; digest?: string } | null;
+  /** The same hold on the run for the few steps of a checkpoint, which begin only while the leg is over. */
+  readonly aside: RunContext;
+  /** Writes the checkpoint of the leg that is over, once, in one transaction with its line for the owner. */
+  checkpoint(c: { digest: string; line: string }, fn: (t: Tx) => void): void;
+  /**
+   * Decides in one transaction whether the work goes on, and opens the next leg with what `fn` writes. Null: it is open.
+   * Else what the worker returns: the run waits for the owner.
+   */
+  next(fn: (t: Tx, leg: number) => void): RunOutcome | null;
 }
 
 export type InputEvent =
   | { kind: 'owner_message'; messageId: string }
   | { kind: 'child'; runId: string; state: RunState }
+  /** A task that this run or one before it in the thread handed on has ended. */
+  | { kind: 'task'; taskId: string }
+  /** A word of the run above to its child. */
+  | { kind: 'peer'; messageId: string }
   | { kind: 'decision'; actionId: string; result: string }
   | { kind: 'action_result'; actionId: string; state: string }
   | ({ kind: 'draft' } & ReviewEnd);
@@ -269,7 +407,10 @@ export type InputEvent =
 export type RunOutcome =
   | { state: 'succeeded' | 'nothing_to_do' }
   | { state: 'failed'; reason: string }
-  /** `until: null`: no time ends the wait. That is always so for `owner_takeover`. */
+  /**
+   * `until: null`: no time ends the wait. That is always so for `owner_takeover`. Of a run in legs that waits for the
+   * provider it means that nobody knows, and the engine tries again after a while.
+   */
   | { state: 'needs_owner'; needs: Needs; ref: string; until: number | null }
   | { state: 'out_of_budget'; limit: LimitName };
 
@@ -289,6 +430,8 @@ export interface RunContext {
   /** Marks them read. Call it inside `commit`. */
   takeInputs(t: Tx): InputEvent[];
   onSteer(fn: () => void): void;
+  /** Of a run that works in legs. */
+  legs?: Legs;
   beginStep(s: { kind: 'model' | 'tool'; tool?: string; operation?: string; argsDigest?: string }): Step;
   endStep(id: string, r: { status: 'done' | 'failed'; resultBlob?: string }, also?: (t: Tx) => void): void;
   /** Throws LeaseLost when the run went on without this worker. */
@@ -306,7 +449,15 @@ export interface RunWorker {
 }
 
 export type LimitName =
-  'run' | 'automation' | 'bot_day' | 'day' | 'month' | 'unattended_day' | 'unattended_month';
+  | 'run'
+  | 'automation'
+  | 'mandate_day'
+  | 'mandate_month'
+  | 'bot_day'
+  | 'day'
+  | 'month'
+  | 'unattended_day'
+  | 'unattended_month';
 
 export interface NewUsage {
   provider: string;
@@ -356,13 +507,18 @@ export interface Budget {
    * without it, and it takes back what the engine had to count in full by then.
    */
   settle(id: string, usage: NewUsage | null): void;
+  /**
+   * For work that code does behind an answer, such as keeping what the owner said. It names the run it is about, which may
+   * have ended, counts as unattended money and not under the limit of that run, and never asks the owner to raise one.
+   */
+  quiet(): Pick<Budget, 'reserve' | 'settle' | 'ratio'>;
   /** The highest number of input tokens for each byte of a request seen for this model; null with no history. */
   ratio(provider: string, model: string): number | null;
   /**
    * What `GET /usage` answers. For a device, the lines by bot, automation and provider leave out the threads that are
    * private to another one (R-127); the days, the limits and the credits stay the owner's whole spending.
    */
-  report(deviceId?: string): UsageReport;
+  report(deviceId?: string, asked?: UsageQuery): UsageReport;
 }
 
 export interface UsageReport {
@@ -390,6 +546,22 @@ export interface UsageReport {
   assumedFree: { count: number; wouldCostMicro: number };
   /** By how much the calls in flight can pass their reservations. */
   possibleOverrunMicro: number;
+  /**
+   * What was asked for, in the stretch [from, to): each request at the time at which it was made (R-157). Without the threads
+   * that are private to another device.
+   */
+  selection: UsageSelection;
+}
+export interface UsageSelection {
+  from: number;
+  to: number;
+  settledMicro: number;
+  /** Reserved for requests that no answer has settled yet. */
+  heldMicro: number;
+  /** `unknown`: rows from before this was kept, whose run is gone. */
+  byAttended: { attended: 'yes' | 'no' | 'unknown'; settledMicro: number; heldMicro: number }[];
+  /** Work under no mandate has none of these lines. */
+  byMandate: { mandateId: string; settledMicro: number; heldMicro: number }[];
 }
 
 /**
@@ -420,12 +592,56 @@ export interface ResourceLeases {
   touch(id: string): void;
   /** Keeps it until then, whatever becomes of its run. */
   pin(id: string, untilMs: number): void;
+  /** It ends with its run again, and `ttlMs` from now at the latest unless somebody touches it. */
+  unpin(id: string, ttlMs: number): void;
+  /** What the thing is now, and while it waits for room its place in the line (null: it is there). */
+  note(id: string, o: { resource?: string; place?: number | null }): void;
   release(id: string): void;
   onExpire(kind: LeaseKind, fn: (l: Lease) => Promise<void>): void;
 }
 
+/** What the Mac has free now. */
 export interface HostProbe {
-  sample(): Promise<{ loadPerCore: number; freeDiskBytes: number }>;
+  sample(): Promise<HostSample>;
+}
+/**
+ * `freeDiskBytes`: where the data lies, within the limit of its volume. `freeOutsideBytes`: what the whole start disk has
+ * free, when the data shares it from a volume of its own.
+ */
+export interface HostSample {
+  loadPerCore: number;
+  freeDiskBytes: number;
+  freeOutsideBytes?: number;
+  memory?: HostMemory;
+}
+/** `freeBytes`: free pages with the file cache. `pressure`: the system's own sign; 1 is normal. `swappedOutBytes`: since its start. */
+export interface HostMemory {
+  freeBytes: number;
+  pressure: number;
+  swappedOutBytes: number;
+}
+/** `tight`: the first to go goes, and nothing large starts. `short`: every large part goes. */
+export type MemoryLevel = 'calm' | 'tight' | 'short';
+/** `machine`: a bot's own Mac. `reader`: a local model that reads. */
+export type Piece = 'machine' | 'browser' | 'reader' | 'embedder';
+/** `volumeFreeBytes`: what is free where the files of the part lie, when they have a volume of their own (R-561). */
+export interface Need {
+  memoryBytes: number;
+  diskBytes?: number;
+  volumeFreeBytes?: number;
+}
+export interface BigPieces {
+  readonly level: MemoryLevel;
+  /**
+   * Before a large part starts, with the most it may hold and what its files may still grow by. Throws `host_busy` or
+   * `disk_low`, and then nothing may be started. What it returns is called once, when the part has ended.
+   */
+  take(piece: Piece, need: Need): Promise<() => void>;
+  /**
+   * In `wire`: how the part ends when memory is short. A machine is told at each level, the others at `short`. A machine
+   * also hears `tight` when others need the disk.
+   */
+  onShort(piece: Piece, giveUp: (level: MemoryLevel) => void | Promise<void>): void;
 }
 /** `engine`: step results and prefixes. `files`: other blobs. */
 export type RoomKind = 'engine' | 'files' | 'browser' | 'logs';

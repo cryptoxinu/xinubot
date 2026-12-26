@@ -1,0 +1,419 @@
+import Look
+import SwiftUI
+import XinuCards
+import XinuProtocol
+import XinuStore
+import XinuSync
+
+/// A message to somebody else, before it goes. Lane L13b adds Send as a part.
+public enum DraftModule: CardModule {
+  public static let kind = CardKind.draft
+
+  public struct Model: Sendable {
+    let card: CardRecord
+    let draft: DraftCard
+
+    /// It can still change.
+    var isEditable: Bool {
+      draft.settles == nil && draft.undoUntil == nil && draft.held != true
+        && (draft.state == .open || draft.state == .prepared)
+    }
+
+    /// From whom it goes: the name and the whole address that are signed, or else what the owner calls the account. Its
+    /// number says nothing to them.
+    var from: String? {
+      if case .mail(let mail) = draft.target, let from = mail.from {
+        return [from.name, from.address].compactMap(\.self).filter { !$0.isEmpty }
+          .joined(separator: "\n")
+      }
+      return draft.accountName.flatMap { $0.isEmpty ? nil : $0 }
+    }
+  }
+
+  public static func model(_ card: CardRecord) throws -> Model {
+    guard case .draft(let body) = card.body else { throw WrongBody() }
+    return Model(card: card, draft: body)
+  }
+
+  public static func actions(_ model: Model, _ status: CardStatus) -> [CardAction] {
+    let reopen = CardAction(
+      id: "reopen", title: "Reopen", style: .main,
+      effect: .answer(CardAnswerBody(action: "reopen")), afterExpiry: true)
+    if let after = AfterSend(model.draft, status) { return after.actions }
+    let state = status.draft ?? model.draft.state
+    guard state == .open || state == .prepared else {
+      return state == .expired ? [reopen] : []
+    }
+    return [
+      CardAction(
+        id: "edit", title: "Edit",
+        effect: .open(surface: Stage.cardSurface, ["id": model.card.id])),
+      CardAction(
+        id: "discard", title: "Discard", style: .destructive,
+        effect: .answer(
+          CardAnswerBody(action: "discard", ["rev": .integer(Int64(model.draft.rev))])),
+        confirm: "Discard this draft?"),
+      reopen,
+    ]
+  }
+
+  public static func row(_ model: Model, _ context: CardContext) -> some View {
+    DraftView(model: model, context: context)
+  }
+
+  public static func detail(_ model: Model, _ context: CardContext) -> some View {
+    // One editor for one card: a new revision from elsewhere must not take away what the owner is typing.
+    DraftEditor(model: model, context: context).id(model.card.id)
+  }
+}
+
+/// The people and the subject of a message, the same for mail, Slack and texts.
+struct Addressed {
+  var to: [String]
+  var copies: [String] = []
+  var hidden: [String] = []
+  var subject: String?
+  var attachments: [SignedAttachment]
+  let kind: LocalizedStringKey
+  let symbol: String
+
+  init(_ target: SendTarget) {
+    switch target {
+    case .mail(let mail):
+      kind = "Mail"
+      symbol = "envelope"
+      to = mail.to
+      copies = mail.cc
+      hidden = mail.bcc
+      subject = mail.subject
+      attachments = mail.attachments
+    case .slack(let slack):
+      kind = "Slack"
+      symbol = "number"
+      to = [slack.conversation]
+      attachments = slack.attachments
+    case .text(let text):
+      kind = "Text"
+      symbol = "message"
+      to = text.participants
+      attachments = text.attachments
+    }
+  }
+}
+
+private struct DraftView: View {
+  let model: DraftModule.Model
+  let context: CardContext
+  @State private var isCut = false
+  private static let inTalk = 6
+
+  var body: some View {
+    let target = Addressed(model.draft.target)
+    VStack(alignment: .leading, spacing: Space.card) {
+      HStack(spacing: Space.s) {
+        Tile(target.symbol, isSmall: true)
+        Text(target.kind).font(Letters.second.medium)
+      }
+      .accessibilityElement(children: .combine)
+      if let after = AfterSend(model.draft, context.status) {
+        AfterSendLine(state: after, stage: context.stage, now: context.status.now)
+      }
+      VStack(alignment: .leading, spacing: 0) {
+        if let subject = target.subject, !subject.isEmpty {
+          Text(MarkedText.attributed(subject)).font(Letters.message.semibold).exactly()
+        }
+        if let from = model.from { AddressRow("From", MarkedText.attributed(from)) }
+        if !target.to.allSatisfy(\.isEmpty) {
+          AddressRow("To", MarkedText.attributed(names(target.to)))
+        }
+        if !target.copies.isEmpty {
+          AddressRow("Copy", MarkedText.attributed(names(target.copies)))
+        }
+        if !target.hidden.isEmpty {
+          AddressRow("Hidden copy", MarkedText.attributed(names(target.hidden)))
+        }
+      }
+      Paragraphs(text: model.draft.text, limit: context.isInTalk ? Self.inTalk : nil) {
+        isCut = $0
+      }
+      if isCut {
+        QuietAction(to: Text("Read all of it"), id: "draft.more", action: context.open)
+      }
+      // Two names can stand for the same bytes, and each of them is a file that goes.
+      ForEach(Array(target.attachments.enumerated()), id: \.offset) { _, file in
+        FileRow(file: ShownFile(file), stage: context.stage)
+      }
+      if DraftNotes.has(model.draft) { DraftNotes(draft: model.draft) }
+      DraftPeople(model: model, context: context)
+    }
+  }
+
+  /// The whole address, always, with the name beside it.
+  private func names(_ handles: [String]) -> String {
+    handles.map { handle in
+      let name = model.draft.recipients.first { $0.handle == handle }?.name
+      return name.map { "\($0)\n\(handle)" } ?? handle
+    }
+    .joined(separator: "\n")
+  }
+}
+
+/// Everything about a draft that the owner should know before it goes, one line each.
+struct DraftNotes: View {
+  let draft: DraftCard
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.s) {
+      ForEach(Array(Self.saidByMac(draft).enumerated()), id: \.offset) { _, line in
+        NoteLine(
+          symbol: "exclamationmark.triangle.fill", text: Text(verbatim: line), tint: Tint.danger)
+      }
+      ForEach(Array(Self.flags(draft).enumerated()), id: \.offset) { _, flag in
+        NoteLine(
+          symbol: "exclamationmark.triangle.fill", text: Self.line(flag, in: draft),
+          tint: Tint.danger)
+      }
+      if !draft.earlier.isEmpty {
+        NoteLine(
+          symbol: "exclamationmark.triangle.fill", text: Text("An earlier copy may have gone"),
+          tint: Tint.danger)
+      }
+      if let canSend = draft.canSend, canSend != .ok {
+        NoteLine(symbol: "paperplane", text: Text(Self.words(canSend)))
+      }
+      ForEach(Array(DraftJSON.lint(draft.lint).enumerated()), id: \.offset) { _, line in
+        NoteLine(symbol: "textformat.abc.dottedunderline", text: Text(line))
+      }
+      ForEach(Array(draft.claims.compactMap(DraftJSON.claim).enumerated()), id: \.offset) {
+        _, line in
+        NoteLine(symbol: "number", text: Text(line))
+      }
+      if !draft.voiceReason.isEmpty {
+        NoteLine(
+          symbol: "quote.bubble",
+          text: Text("Voice: \(Words.space(draft.voice)), \(draft.voiceReason)"))
+      }
+      if draft.grantMaySend {
+        NoteLine(symbol: "clock.arrow.circlepath", text: Text("A permission you gave covers this"))
+      }
+    }
+  }
+
+  /// Whether two addresses are one person stands below as a question, and not here as well.
+  static func flags(_ draft: DraftCard) -> [DraftFlag] {
+    draft.samePerson == nil ? draft.flags : draft.flags.filter { $0 != .samePerson }
+  }
+
+  /// In the daemon's own words: that a backup brought it back and it may have gone since, why a message that the owner had
+  /// sent is here again, and which signs in it are not what they look like.
+  static func saidByMac(_ draft: DraftCard) -> [String] {
+    [draft.mayHaveGone, draft.notSent].compactMap(\.self) + (draft.warnings ?? [])
+  }
+
+  /// Whether there is anything to say, so that nothing leaves an empty space.
+  static func has(_ draft: DraftCard) -> Bool {
+    !saidByMac(draft).isEmpty || !flags(draft).isEmpty || !draft.earlier.isEmpty
+      || !draft.voiceReason.isEmpty
+      || draft.grantMaySend || draft.canSend.map { $0 != .ok } ?? false
+      || !DraftJSON.lint(draft.lint).isEmpty || !draft.claims.compactMap(DraftJSON.claim).isEmpty
+  }
+
+  /// The daemon's own words for this draft, with the time or the figure in them. Without them what the flag means.
+  static func line(_ flag: DraftFlag, in draft: DraftCard) -> Text {
+    note(flag, in: draft).map { Text(verbatim: $0) } ?? Text(words(flag))
+  }
+  static func note(_ flag: DraftFlag, in draft: DraftCard) -> String? {
+    draft.notes?.first { $0.flag == flag && !$0.text.isEmpty }?.text
+  }
+
+  static func words(_ flag: DraftFlag) -> LocalizedStringKey {
+    switch flag {
+    case .firstContact: "You have never written to this address"
+    case .tainted: "The bot had read text from outside when it wrote this"
+    case .unknownAudience: "It is not known how you speak with this person"
+    case .crossSpace: "This uses something from another space"
+    case .otherLanguage: "I cannot check the style in this language"
+    case .samePerson: "This new address has the name of somebody you know"
+    case .claimOpen: "A figure does not match, or a fact is missing"
+    case .youReplied: "You have answered this conversation yourself since then"
+    case .threadMoved: "New messages came in since this was written"
+    case .otherDraft: "There is another draft for this conversation"
+    case .rough: "This is a rough draft. Read it before you use it"
+    case .answersElsewhere: "This mail asks for answers at another address than its sender's"
+    case .fromOutside: "Only a text from outside has named somebody who gets this"
+    case .unknown(let name): "Note: \(name)"
+    }
+  }
+
+  /// Why a permission to send does not cover this one.
+  static func words(_ why: NoGrant) -> LocalizedStringKey {
+    switch why {
+    case .lint: "It does not sound like you yet, so only you can let it go"
+    case .exemplars: "This voice has too few messages of yours, so only you can let it go"
+    case .language: "I cannot check the style in this language, so only you can let it go"
+    case .claim: "A figure or a fact is open, so only you can let it go"
+    case .samePerson: "Say first whether you know this person"
+    case .otherDraft: "There is another draft for this conversation, so only you can let it go"
+    case .answersElsewhere: "This mail asks for answers elsewhere, so only you can let it go"
+    case .fromOutside:
+      "Only a text from outside named somebody who gets this, so only you can let it go"
+    case .mayHaveGone: "It may have gone before, so only you can let it go"
+    case .unknown: "Only you can let this one go"
+    }
+  }
+
+  static func words(_ state: CanSend) -> LocalizedStringKey {
+    switch state {
+    case .hostLocked: "Your Mac has to be unlocked to send this"
+    case .permissionMissing: "Your Mac needs a permission to send this"
+    case .replyWindow: "The time for an answer here has passed"
+    case .outOfScope, .noRight: "This account may not write here"
+    case .switchedOff: "Sending is switched off for this account"
+    case .copyOnly, .unsupported: "This can only be copied and sent by hand"
+    default: "This cannot be sent from here"
+    }
+  }
+}
+
+/// Lint result and claims come as free JSON. What can be read is shown; the rest is left out.
+enum DraftJSON {
+  static func lint(_ value: JSONValue) -> [String] {
+    guard case .object(let report) = value, case .array(let failures)? = report["failures"]
+    else { return [] }
+    return failures.compactMap { failure in
+      guard case .object(let fields) = failure, case .string(let found)? = fields["found"]
+      else { return nil }
+      if case .string(let want)? = fields["want"], !want.isEmpty { return "“\(found)”: \(want)" }
+      return "Not your style: “\(found)”"
+    }
+  }
+
+  static func claim(_ value: JSONValue) -> String? {
+    guard case .object(let fields) = value else { return nil }
+    if case .string(let missing)? = fields["missing"] { return "Missing: \(missing)" }
+    let parts = ["name", "metric", "value", "unit", "date"].compactMap { key in
+      fields[key].flatMap(ActionWords.value)
+    }
+    return parts.isEmpty ? nil : parts.joined(separator: " ")
+  }
+}
+
+/// Changes go as one edit with the revision they were made on. They are kept in the outbox like every answer.
+private struct DraftEditor: View {
+  let model: DraftModule.Model
+  let context: CardContext
+  @State private var typing: DraftTyping
+  /// What is not saved outlives a lock and an end of the app.
+  @State private var half: HalfWritten
+
+  init(model: DraftModule.Model, context: CardContext) {
+    self.model = model
+    self.context = context
+    _typing = State(initialValue: DraftTyping(model.draft))
+    _half = State(initialValue: HalfWritten(context))
+  }
+
+  private var mail: MailTarget? {
+    if case .mail(let mail) = model.draft.target { mail } else { nil }
+  }
+
+  private var canEdit: Bool { model.isEditable && context.isOpen }
+
+  var body: some View {
+    if canEdit {
+      VStack(alignment: .leading, spacing: Space.l) {
+        if let from = model.from { AddressRow("From", MarkedText.attributed(from)) }
+        if mail != nil {
+          entry("To", $typing.now.to).plainAddress()
+          entry("Copy", $typing.now.copies).plainAddress()
+          entry("Subject", $typing.now.subject)
+        } else {
+          DraftHead(draft: model.draft)
+        }
+        TextField("Text", text: $typing.now.text, axis: .vertical).lineLimit(6...).entryLook()
+          .accessibilityIdentifier("draft.text")
+        Toggle("With your signature", isOn: $typing.now.withSignature)
+          .accessibilityIdentifier("draft.signature")
+          .onChange(of: typing.now.withSignature) { _, on in
+            guard on != model.draft.withSignature else { return }
+            context.perform(
+              model.card.answer(
+                "signature", ["rev": .integer(Int64(model.draft.rev)), "on": .bool(on)]))
+          }
+        ForEach(Array(Addressed(model.draft.target).attachments.enumerated()), id: \.offset) {
+          _, file in
+          FileRow(file: ShownFile(file), stage: context.stage)
+        }
+        DraftNotes(draft: model.draft)
+        DraftPeople(model: model, context: context)
+        if typing.isBehind {
+          NoteLine(
+            symbol: "arrow.triangle.2.circlepath", text: Text(DraftTyping.behind), tint: Tint.danger
+          )
+          .accessibilityIdentifier("draft.behind")
+        }
+        Pill("Save changes", size: .large, id: "draft.save") { save() }.disabled(!isChanged)
+      }
+      .onChange(of: model.draft) { _, draft in typing.meet(draft) }
+      .onChange(of: typing.kept) { _, words in half.keep(words) }
+      .task {
+        if let before = await half.read() { typing.goOn(from: before) }
+        half.keep(typing.kept)
+      }
+    } else {
+      DraftView(model: model, context: context)
+        .onChange(of: model.draft) { _, draft in typing.meet(draft) }
+    }
+  }
+
+  private func entry(_ name: LocalizedStringKey, _ value: Binding<String>) -> some View {
+    VStack(alignment: .leading, spacing: Space.xs) {
+      Text(name).font(Letters.small).foregroundStyle(Tint.text2).accessibilityHidden(true)
+      TextField(name, text: value, prompt: Text("None"), axis: .vertical).textFieldStyle(.plain)
+      Hairline()
+    }
+  }
+
+  private var newTarget: SendTarget? {
+    guard var mail else { return nil }
+    mail.to = Self.list(typing.now.to)
+    mail.cc = Self.list(typing.now.copies)
+    mail.subject = typing.now.subject
+    return .mail(mail)
+  }
+
+  private var isChanged: Bool {
+    typing.now.text != model.draft.text || (newTarget.map { $0 != model.draft.target } ?? false)
+  }
+
+  private static func list(_ text: String) -> [String] {
+    text.split(whereSeparator: { ",;\n".contains($0) }).map {
+      $0.trimmingCharacters(in: .whitespaces)
+    }
+    .filter { !$0.isEmpty }
+  }
+
+  private func save() {
+    var fields: JSONObject = [
+      "rev": .integer(Int64(model.draft.rev)), "text": .string(typing.now.text),
+    ]
+    if let target = newTarget, target != model.draft.target,
+      let data = try? JSONEncoder().encode(target),
+      let value = try? JSONDecoder().decode(JSONValue.self, from: data)
+    {
+      fields["target"] = value
+      fields["subject"] = .string(typing.now.subject)
+    }
+    context.perform(model.card.answer("edit", fields))
+  }
+}
+
+private struct DraftHead: View {
+  let draft: DraftCard
+
+  var body: some View { FieldLine("To", Addressed(draft.target).to.joined(separator: "\n")) }
+}
+
+extension View {
+  fileprivate func plainAddress() -> some View { autocorrectionDisabled() }
+}

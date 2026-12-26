@@ -1,0 +1,239 @@
+import Testing
+import XinuCards
+import XinuProtocol
+
+@testable import XinuFeatures
+
+/// What the owner can say about a draft, and what becomes of their words when the bot changes it meanwhile.
+@MainActor @Suite struct DraftTests {
+  private let samples = Samples()
+
+  private func draft(_ text: String = Samples.draftText, rev: Int = 3) -> DraftCard {
+    guard case .draft(let body) = Samples.draft(text, rev: rev) else {
+      preconditionFailure("no draft")
+    }
+    return body
+  }
+  private func model(_ body: DraftCard) throws -> DraftModule.Model {
+    try DraftModule.model(samples.card(.draft(body)))
+  }
+
+  @Test func aGuessedReaderIsCorrectedWithOneTap() throws {
+    var body = draft()
+    #expect(try model(body).reader == nil)
+    body.audience = DraftAudience(
+      handle: "mara@pension-alder.example", entity: "ent_1", name: "Mara Lind", taken: "logistics",
+      choices: ["logistics", "close_friend"])
+    let reader = try #require(try model(body).reader)
+    #expect(reader.who == "Mara Lind")
+    #expect(reader.kinds.map(\.isTaken) == [true, false])
+    #expect(reader.kinds.map(\.title).allSatisfy { !$0.contains("_") })
+    #expect(
+      reader.answer("close_friend", for: .person)
+        == CardAnswerBody(
+          action: "audience",
+          [
+            "audience": .string("close_friend"), "scope": .string("person"),
+            "entity": .string("ent_1"),
+          ]))
+    #expect(
+      reader.answer("close_friend", for: .thread)
+        == CardAnswerBody(
+          action: "audience", ["audience": .string("close_friend"), "scope": .string("thread")]))
+    // Nobody has a row for this one yet, so the address names them.
+    body.audience?.entity = nil
+    body.audience?.name = nil
+    let unknown = try #require(try model(body).reader)
+    #expect(unknown.who == "mara@pension-alder.example")
+    #expect(
+      unknown.answer("logistics", for: .person)
+        == CardAnswerBody(
+          action: "audience",
+          [
+            "audience": .string("logistics"), "scope": .string("person"),
+            "handle": .string("mara@pension-alder.example"),
+          ]))
+    body.state = .discarded
+    #expect(try model(body).reader == nil)
+  }
+
+  @Test func onlyTheOwnerJoinsTwoAddresses() throws {
+    var body = draft()
+    #expect(try model(body).twin == nil)
+    body.samePerson = SamePerson(
+      handle: "mara@post.example", entity: "ent_1", name: "Mara Lind", known: "mara@lind.example")
+    let twin = try #require(try model(body).twin)
+    #expect(
+      twin.question == "Is mara@post.example the same person as Mara Lind, mara@lind.example?")
+    #expect(
+      twin.answer
+        == CardAnswerBody(
+          action: "join",
+          ["handle": .string("mara@post.example"), "entity": .string("ent_1")]))
+    body.samePerson?.known = ""
+    #expect(try model(body).twin?.question == "Is mara@post.example the Mara Lind you know?")
+  }
+
+  /// The question about two addresses stands on the card once.
+  @Test func aQuestionIsNoNoteAsWell() {
+    var body = draft()
+    body.flags = [.firstContact, .samePerson]
+    #expect(DraftNotes.flags(body) == [.firstContact, .samePerson])
+    body.samePerson = SamePerson(
+      handle: "mara@post.example", entity: "ent_1", name: "Mara Lind", known: "")
+    #expect(DraftNotes.flags(body) == [.firstContact])
+  }
+
+  @Test func theWordsOfTheDaemonStandBeforeTheGeneralOnes() {
+    var body = draft()
+    body.flags = [.claimOpen, .otherLanguage]
+    body.notes = [DraftNote(flag: .claimOpen, text: "Not known: the time")]
+    #expect(DraftNotes.note(.claimOpen, in: body) == "Not known: the time")
+    #expect(DraftNotes.note(.otherLanguage, in: body) == nil)
+    #expect(DraftNotes.words(.otherLanguage) == "I cannot check the style in this language")
+    #expect(DraftNotes.words(NoGrant.language) != DraftNotes.words(NoGrant.unknown("x")))
+  }
+
+  @Test func whatTheOwnerTypesOutlivesARewrite() {
+    var typing = DraftTyping(draft("Friday works.", rev: 3))
+    typing.meet(draft("Friday works for us.", rev: 4))
+    // Nothing was typed yet, so the editor shows the new words.
+    #expect(typing.now.text == "Friday works for us.")
+    #expect(!typing.isBehind)
+
+    typing.now.text = "Friday is fine, at noon?"
+    typing.meet(draft("Friday works for us. Is noon good?", rev: 5))
+    #expect(typing.now.text == "Friday is fine, at noon?")
+    #expect(typing.isBehind)
+    // What they left alone goes on following the card.
+    var other = draft("Friday works for us. Is noon good?", rev: 6)
+    other.withSignature = false
+    typing.meet(other)
+    #expect(typing.now.text == "Friday is fine, at noon?")
+    #expect(!typing.now.withSignature)
+    #expect(typing.isBehind)
+
+    // Their own words come back with the next revision, once they are saved.
+    var saved = other
+    saved.text = typing.now.text
+    saved.rev = 7
+    typing.meet(saved)
+    #expect(!typing.isBehind)
+    #expect(typing.now == typing.card)
+  }
+
+  @Test func aNewRevisionWithTheSameWordsIsNoConflict() {
+    var typing = DraftTyping(draft("Friday works.", rev: 3))
+    typing.now.text = "Friday is fine."
+    typing.meet(draft("Friday works.", rev: 4))
+    #expect(typing.now.text == "Friday is fine.")
+    #expect(!typing.isBehind)
+  }
+
+  // MARK: By hand
+
+  private func byHand(_ body: CardRecord.Body, _ status: CardStatus = CardStatus()) -> [CardAction]
+  {
+    DraftByHand.actions(samples.card(body), status)
+  }
+
+  @Test func onlyATextOfMessagesOpensThere() throws {
+    let open = try #require(byHand(Samples.textMessage()).first)
+    guard case .openInMessages(let rev) = open.effect else {
+      Issue.record("it does something else")
+      return
+    }
+    #expect(rev == 3 && open.style == .plain && open.confirm == nil)
+    #expect(String(localized: open.title) == "Open in Messages")
+    let copies = byHand(Samples.textMessage(), CardStatus(fillsInMessages: false))
+    #expect(copies.map { String(localized: $0.title) } == ["Copy and open Messages"])
+    // Files stay behind, and the owner hears that before it opens.
+    let file = SignedAttachment(name: "plan.pdf", sha256: String(repeating: "a", count: 64))
+    #expect(byHand(Samples.textMessage(attachments: [file])).first?.confirm != nil)
+    // A mail, and a text of a daemon that does not say which service it is.
+    #expect(byHand(Samples.draft()).isEmpty && byHand(Samples.textMessage(byHand: nil)).isEmpty)
+  }
+
+  /// The other services have no hand-off: the words go along, with their signature, and the draft stays as it is.
+  @Test func whatCannotBeOpenedIsCopied() throws {
+    let copied = { (body: CardRecord.Body) -> String? in
+      guard case .copy(let words)? = byHand(body).first?.effect else { return nil }
+      return words
+    }
+    #expect(copied(Samples.textMessage(byHand: .copy)) == "Running ten minutes late, sorry.")
+    for why in [CanSend.copyOnly, .unsupported, .replyWindow, .outOfScope, .noRight, .switchedOff] {
+      #expect(copied(Samples.draft("Hello.", canSend: why)) == "Hello.", "\(why)")
+      #expect(byHand(Samples.draft(canSend: why)).first?.style == .main)
+    }
+    for later in [CanSend.ok, .hostLocked, .permissionMissing] {
+      #expect(byHand(Samples.draft(canSend: later)).isEmpty, "\(later)")
+    }
+    var signed = draft("Hello.")
+    signed.canSend = .copyOnly
+    signed.lint = .object(["signature": .string("Robin Vale")])
+    #expect(copied(.draft(signed)) == "Hello.\n\nRobin Vale")
+    signed.withSignature = false
+    #expect(copied(.draft(signed)) == "Hello.")
+  }
+
+  /// While it is open in Messages only the two answers are there, and after it went nothing.
+  @Test func nothingOpensASecondTime() throws {
+    let handoff = Handoff(id: "hnd_1", deviceId: "dev_2", state: .open, at: 1)
+    let catalog = Catalog(registrations)
+    let ids = { (body: CardRecord.Body, status: CardStatus) in
+      catalog.actions(samples.card(body), status).map(\.id)
+    }
+    #expect(
+      ids(Samples.textMessage(state: .handedOff, handoff: handoff), CardStatus())
+        == ["reported_sent", "not_sent"])
+    #expect(ids(Samples.textMessage(), CardStatus()).contains("handoff"))
+    #expect(!ids(Samples.textMessage(), CardStatus(state: .resolved)).contains("handoff"))
+    #expect(!ids(Samples.textMessage(), CardStatus(outbox: .queued)).contains("handoff"))
+    for state in [DraftState.sending, .sent, .discarded, .expired] {
+      #expect(byHand(Samples.textMessage(), CardStatus(draft: state)).isEmpty, "\(state)")
+    }
+  }
+
+  /// Two accounts of one service look the same by their name, and a number says nothing.
+  @Test func aMailShowsTheAddressItGoesFrom() throws {
+    var body = draft()
+    body.accountName = "Gmail"
+    #expect(try model(body).from == "me@example.com")
+    var mail = Samples.mail
+    mail.from = MailFrom(address: "sam@acorn.example", name: "Sam Acorn")
+    body.target = .mail(mail)
+    #expect(try model(body).from == "Sam Acorn\nsam@acorn.example")
+    // One from before the Mac wrote it down.
+    mail.from = nil
+    body.target = .mail(mail)
+    #expect(try model(body).from == "Gmail")
+    body.accountName = nil
+    #expect(try model(body).from == nil)
+  }
+
+  @Test func whatIsSignedNamesTheAddressToo() {
+    var target = Samples.object(Samples.mail)
+    #expect(ActionWords.account(target) == "me@example.com")
+    #expect(ActionWords.fields(target).map(\.id).contains("from") == false)
+    target["from"] = .object(["address": .string("a@acorn.example"), "more": .bool(true)])
+    #expect(ActionWords.account(target) == Samples.mail.account)
+    #expect(ActionWords.fields(target).map(\.id).contains("from"), "nothing of it is left out")
+  }
+
+  @Test func aDraftThatDidNotGoSaysWhy() {
+    let said = { (body: CardRecord.Body) -> [String] in
+      guard case .draft(let draft) = body else { return [] }
+      #expect(DraftNotes.has(draft))
+      return DraftNotes.saidByMac(draft)
+    }
+    let why = "It was not sent. The Mac was locked."
+    let sign = "It holds characters that nobody can see (U+200B)."
+    #expect(said(Samples.draft(flags: [], notSent: why, warnings: [sign])) == [why, sign])
+    // One that a backup brought back may have gone, and says so also when its time is over.
+    let gone = "It may have gone after the backup was made."
+    #expect(said(Samples.draft(state: .expired, flags: [], mayHaveGone: gone)) == [gone])
+    #expect(said(Samples.draft()).isEmpty)
+    let unknown = DraftNotes.words(DraftFlag.unknown("from_outside"))
+    #expect(DraftNotes.words(DraftFlag.fromOutside) != unknown)
+  }
+}

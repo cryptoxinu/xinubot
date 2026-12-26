@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validateEventFrame } from '@xinu/proto/validators';
 import { XinuError } from '../../src/errors.ts';
-import type { EventRow, NewEvent } from '../../src/store/index.ts';
+import { type EventRow, type NewEvent, openOf } from '../../src/store/index.ts';
 import { codeIs, randomFrom, tempStore, typed } from '../support/temp-store.ts';
 
 const paused: NewEvent = { type: 'system.paused', payload: { by: 'owner' } };
@@ -82,6 +82,25 @@ test('events.commit_order: listeners hear committed events only, once, in order,
   assert.ok(s.lines.some((l) => l.includes('store.listener') && l.includes('a listener failed')));
 });
 
+test('events.commit_order: what a hook of a commit writes is told behind that commit', (t) => {
+  const s = tempStore(t);
+  const heard: number[][] = [];
+  s.store.onCommit((events) => heard.push(events.map((e) => e.seq)));
+  let before: number | null = null;
+  s.store.tx((tx) => {
+    tx.append(paused);
+    openOf(tx).afterCommit.push(() => {
+      s.store.tx((t2) => {
+        t2.append(paused);
+        openOf(t2).afterCommit.push(() => s.store.tx((t3) => t3.append(paused)));
+      });
+      // The files of the commit are settled before anybody hears of it.
+      before = heard.length;
+    });
+  });
+  assert.deepEqual([heard, before], [[[1], [2], [3]], 0]);
+});
+
 test('events.append_only: the database refuses a delete and every update but that of the payload', (t) => {
   const s = tempStore(t);
   s.store.tx((tx) => tx.append(paused));
@@ -143,7 +162,7 @@ test('events: a live event is refused, and what is stored has the form that clie
   const events = s.store.readEvents({ after: 0, limit: 100 });
   assert.deepEqual(
     events.map((e) => e.type),
-    ['message.created', 'run.state', 'message.created', 'card.created', 'card.updated', 'inbox.changed'],
+    ['message.created', 'run.state', 'message.created', 'card.created', 'card.updated'],
   );
   for (const e of events)
     assert.ok(validateEventFrame(e), `${e.type}: ${JSON.stringify(validateEventFrame.faults)}`);

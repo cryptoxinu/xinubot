@@ -9,7 +9,9 @@ import Synchronization
 final class Scratch: Sendable {
   let url: URL
   init() throws {
-    let made = FileManager.default.temporaryDirectory.appending(path: "xinu-\(UUID().uuidString)")
+    // Short, as the path of a socket has room for 103 bytes.
+    let made = URL.forTests.appending(
+      path: "xt-\(UUID().uuidString.suffix(12))")
     try FileManager.default.createDirectory(at: made, withIntermediateDirectories: true)
     url = made.resolvingSymlinksInPath()
   }
@@ -19,6 +21,33 @@ final class Scratch: Sendable {
     try FileManager.default.createDirectory(
       at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
     try Data(text.utf8).write(to: file)
+  }
+}
+
+/// Another process that writes to a data folder, as a daemon does that outlived its Xinu Host.
+final class OtherWriter {
+  private let process = Process()
+  private let input = Pipe()
+  init(in data: URL) async throws {
+    let run = data.appending(path: "run")
+    try FileManager.default.createDirectory(at: run, withIntermediateDirectories: true)
+    let sign = data.appending(path: "it-has-the-lock").path
+    try? FileManager.default.removeItem(atPath: sign)
+    process.executableURL = URL(filePath: "/usr/bin/sqlite3")
+    process.arguments = ["-batch", "-bail", run.appending(path: "writer.lock").path]
+    process.standardInput = input
+    process.standardOutput = FileHandle.nullDevice
+    try process.run()
+    let orders = "BEGIN EXCLUSIVE;\nSELECT writefile('\(sign)', 'x');\n"
+    try input.fileHandleForWriting.write(contentsOf: Data(orders.utf8))
+    while !FileManager.default.fileExists(atPath: sign) {
+      guard process.isRunning else { throw CocoaError(.executableRuntimeMismatch) }
+      try await Task.sleep(for: .milliseconds(5))
+    }
+  }
+  func end() {
+    process.terminate()
+    process.waitUntilExit()
   }
 }
 
@@ -32,7 +61,7 @@ func shell(_ script: String, log: Lines = Lines()) throws -> Launcher {
   // It lives as long as the launcher does.
   let scratch = try Scratch()
   return Launcher(
-    plan: { LaunchPlan(program: "/bin/sh", arguments: ["-c", script], data: scratch.url) },
+    plan: { _ in LaunchPlan(program: "/bin/sh", arguments: ["-c", script], data: scratch.url) },
     log: { log.add($0) })
 }
 
@@ -45,7 +74,8 @@ final class StubDaemon: RunningDaemon {
   }
   let pid: Int32
   let channel: LineChannel
-  private let far: LineChannel
+  /// The end that the process holds.
+  let far: LineChannel
   private let obeys: Set<Int32>
   private let state = Mutex(Now())
   private let atEnd: @Sendable () -> Void
@@ -97,8 +127,11 @@ final class StubLauncher: DaemonLaunching {
   init(obeys: Set<Int32> = [SIGTERM, SIGKILL]) { self.obeys = obeys }
   var count: Int { made.withLock { $0.count } }
   var last: StubDaemon { made.withLock { $0.last! } }
-  func launch() throws -> any RunningDaemon {
-    made.withLock { all in
+  /// Which of its daemons were started only to say what is wrong.
+  let rescues = Mutex<[Bool]>([])
+  func launch(rescues: Bool) throws -> any RunningDaemon {
+    self.rescues.withLock { $0.append(rescues) }
+    return made.withLock { all in
       let (pid, table) = (Int32(100_000 + all.count), table)
       table.rows.withLock { $0[pid] = .init(start: 1, group: pid, obeys: []) }
       let one = StubDaemon(pid: pid, obeys: obeys) { table.rows.withLock { $0[pid] = nil } }
@@ -143,10 +176,10 @@ final class StubTable: ProcessTable {
     if blind.withLock({ $0.groups }) { return nil }
     return rows.withLock { $0.filter { $0.value.group == group }.mapValues(facts) }
   }
-  func programs(under path: String) -> [RunningProgram]? {
+  func programs(where isWanted: (String) -> Bool) -> [RunningProgram]? {
     if blind.withLock({ $0.programs }) { return nil }
     return rows.withLock { rows in
-      rows.filter { $0.value.program.hasPrefix(path + "/") }.map {
+      rows.filter { isWanted($0.value.program) }.map {
         .init(pid: $0.key, account: $0.value.account, path: $0.value.program)
       }
     }

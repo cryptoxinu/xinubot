@@ -1,0 +1,159 @@
+import type { Reader } from '../engine/rows.ts';
+import { signedItem } from '../policy/signed-items.ts';
+import { untyped } from './bundle.ts';
+import type { Parts } from './parts.ts';
+import { descriptorOf, guideOf } from './registry.ts';
+import { type Access, draftOf } from './renewal.ts';
+import { changeRow, findRow, rowOf, stateOf } from './rows.ts';
+import type { Account, GuideAnswer, SetupGuide, SetupStep } from './types.ts';
+
+/** Both entries that the client file of Google holds. The app reads the file and shows neither. */
+const FROM_FILE = ['client_id', 'client_secret'] as const;
+
+/** The guide that is open on this row, or null. */
+export function openGuide(a: Account): { guide: SetupGuide; at: number } | null {
+  const c = stateOf(a);
+  const guide = guideOf(c.guide);
+  return guide === undefined ? null : { guide, at: Math.min(c.setupStep ?? 0, guide.steps.length - 1) };
+}
+const entriesOf = (s: Extract<SetupStep, { kind: 'enter' }>): readonly string[] =>
+  s.fromFile === undefined ? [s.entry] : FROM_FILE;
+
+/** The set-up that is done once for a service (rules 13 and 14). Where it stands is in the row, for every device. */
+export class Guides {
+  readonly #p: Parts;
+  readonly #access: Access;
+
+  constructor(p: Parts, access: Access) {
+    this.#p = p;
+    this.#access = access;
+  }
+
+  /** Opens it where it was left. */
+  begin(rootId: string, id: string): void {
+    this.#p.store().tx((t) => {
+      const a = findRow(t, rootId);
+      if (a === null || a.state === 'removing' || stateOf(a).guide === id) return;
+      changeRow(t, this.#p.clock, rootId, { connection: { guide: id, setupStep: 0 } });
+    });
+  }
+
+  /** Another account of the same service was set up meanwhile. A guide that repairs something stays. */
+  drop(rootId: string): void {
+    this.#p.store().tx((t) => {
+      const a = findRow(t, rootId);
+      if (a === null || openGuide(a) === null || stateOf(a).reason !== undefined) return;
+      changeRow(t, this.#p.clock, rootId, { connection: { guide: undefined, setupStep: undefined } });
+    });
+  }
+
+  /**
+   * The owner says that the step before them is done. Steps that need nobody run by themselves then, and the answer is
+   * where the guide stands.
+   */
+  async advance(rootId: string): Promise<GuideAnswer> {
+    const p = this.#p;
+    const row = (): Account => p.store().readTx((r) => rowOf(r, rootId));
+    const open = openGuide(row());
+    if (open === null) return { status: 'ready' };
+    const { guide } = open;
+    let { at } = open;
+    let missing: string | null = null;
+    // The owner has been at the page of the first step; what follows it is looked at.
+    for (let isFirst = true; at < guide.steps.length; isFirst = false) {
+      const step = guide.steps[at];
+      if (step === undefined) break;
+      const met = await this.#look(row(), guide, step, { at, isFirst });
+      if (met === 'waits') break;
+      if (met !== 'done') {
+        missing = met.missing;
+        at = met.at;
+        break;
+      }
+      at += 1;
+    }
+    const isDone = at >= guide.steps.length;
+    p.store().tx((t) => {
+      const now = findRow(t, rootId);
+      if (now === null || stateOf(now).guide !== guide.id) return;
+      const next = isDone ? { guide: undefined, setupStep: undefined, reason: undefined } : { setupStep: at };
+      if (isDone || stateOf(now).setupStep !== at) changeRow(t, p.clock, rootId, { connection: next });
+    });
+    if (isDone) return { status: 'ready' };
+    const own = await this.#ownPage(row(), guide.steps[at], at);
+    return {
+      ...{ status: 'step', step: { guide: guide.id, n: at + 1, of: guide.steps.length } },
+      ...(missing === null ? {} : { missing }),
+      ...(own === undefined ? {} : { url: own }),
+    };
+  }
+
+  async #look(
+    a: Account,
+    guide: SetupGuide,
+    step: SetupStep,
+    { at, isFirst }: { at: number; isFirst: boolean },
+  ): Promise<'done' | 'waits' | { missing: string; at: number }> {
+    switch (step.kind) {
+      case 'open':
+      case 'copy':
+      case 'admin':
+        return isFirst ? 'done' : 'waits';
+      case 'sign':
+        return this.#p.store().readTx((r: Reader) => signedItem(r, 'thing_setting', step.key)) === undefined
+          ? 'waits'
+          : 'done';
+      case 'enter': {
+        const { entered = {} } = await this.#p.bundles.read(a.id);
+        if (entriesOf(step).every((x) => (entered[x] ?? '') !== '')) return 'done';
+        return isFirst ? { missing: 'Nothing was pasted yet.', at } : 'waits';
+      }
+      case 'check':
+        return step.run === 'registration'
+          ? this.#tryRegistration(a, guide, at)
+          : this.#ownCheck(a, step, at);
+    }
+  }
+
+  /** What was entered becomes the registration of this account once the service knows it. Else it is asked for again. */
+  async #tryRegistration(
+    a: Account,
+    guide: SetupGuide,
+    at: number,
+  ): Promise<'done' | { missing: string; at: number }> {
+    const { entered = {} } = await this.#p.bundles.read(a.id);
+    const wrong = (await guide.check?.(entered, this.#p.tokens)) ?? null;
+    if (wrong === null) {
+      await this.#p.bundles.change(a.id, ({ entered: typed = {}, ...b }) => ({ ...b, registration: typed }));
+      return 'done';
+    }
+    await this.#p.bundles.change(a.id, untyped);
+    const first = guide.steps.findIndex((s) => s.kind === 'enter');
+    return { missing: wrong, at: first < 0 ? at : first };
+  }
+
+  async #ownCheck(
+    a: Account,
+    step: Extract<SetupStep, { kind: 'check' }>,
+    at: number,
+  ): Promise<'done' | { missing: string; at: number }> {
+    const d = await descriptorOf(a);
+    if (d === null) return { missing: 'This part of Xinu Bot is not there any more.', at };
+    const { entered = {} } = await this.#p.bundles.read(a.id);
+    const c =
+      stateOf(a).inForce > 0 ? await this.#access.credentials(a.id, true) : draftOf({ entries: entered });
+    if (step.run === 'own') {
+      const { missing } = (await d.ownStep?.(a, c, at)) ?? {};
+      return missing === undefined ? 'done' : { missing, at };
+    }
+    return (await d.health(a, c)) === null ? 'done' : { missing: `${d.name} did not answer.`, at };
+  }
+
+  /** A page that the service makes for this one set-up. */
+  async #ownPage(a: Account, step: SetupStep | undefined, at: number): Promise<string | undefined> {
+    if (step?.kind !== 'open' || step.run !== 'own') return undefined;
+    const d = await descriptorOf(a);
+    const { entered = {} } = await this.#p.bundles.read(a.id);
+    return (await d?.ownStep?.(a, draftOf({ entries: entered }), at))?.url;
+  }
+}

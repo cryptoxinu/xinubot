@@ -18,20 +18,29 @@ export function resultLabels(
   const unknown =
     (r.origin as string | undefined) === undefined || (o.labels === 'per_result' && r.labels === undefined);
   const declared = o.labels === 'per_result' ? { readsPrivate: false, returnsUntrusted: false } : o.labels;
+  // What the tool found of its text is said of the same text that it declares.
+  const isOwn = !unknown && r.labels?.untrusted === true && r.labels.ownFiles === true;
   const l = unionLabels(r.labels ?? NONE, {
     ...NONE,
     private: unknown || declared.readsPrivate,
     untrusted: unknown || declared.returnsUntrusted || r.origin === 'untrusted',
+    ...(isOwn ? { ownFiles: true } : {}),
   });
   // Private content of no named source must not pass for the owner's own record (R-023).
   return l.private && l.privateSources.length === 0 ? { ...l, privateSources: [`tool:${tool}`] } : l;
 }
+
+/** Among the sources: the step that brought text from outside, and not only from the owner's own folders. */
+export const OUTSIDE = 'outside';
+/** Whether any of it was written elsewhere, as far as acts on files in the owner's opened folders go (R-535). */
+export const isFromOutside = (l: Labels): boolean => l.untrusted && l.ownFiles !== true;
 
 type Source = { stepId: string; tool: string; label: string };
 
 const partsOf = (l: Labels): string[] => [
   ...(l.private ? ['private'] : []),
   ...(l.untrusted ? ['untrusted'] : []),
+  ...(isFromOutside(l) ? [OUTSIDE] : []),
   ...l.spaces.map((s) => `space:${s}`),
   ...l.privateSources.map((s) => `source:${s}`),
 ];

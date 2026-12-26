@@ -1,9 +1,10 @@
-import type { OwnerBody, OwnerSigned } from '@xinu/proto';
+import type { DeviceKind, OwnerBody, OwnerSigned } from '@xinu/proto';
 import { parseSignedBody, verifySignature } from '@xinu/proto/signing';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { epochOf, readMeta, writeMeta } from './meta.ts';
+import { requireTheirs } from './held.ts';
 import type { HostApproval, OwnerSignedCheck } from './ports.ts';
 
 type Kind = OwnerBody['kind'];
@@ -42,7 +43,7 @@ export class OwnerSignedBodies implements OwnerSignedCheck {
   ): Extract<OwnerBody, { kind: K }> {
     const row = t
       .prepare(
-        `SELECT k.pub, k.state, d.id, d.state AS device_state, d.host_installed FROM approval_keys k
+        `SELECT k.pub, k.state, d.id, d.kind, d.state AS device_state, d.host_installed FROM approval_keys k
          JOIN devices d ON d.id = k.device_id WHERE k.key_id = ?`,
       )
       .get([s.keyId]);
@@ -54,6 +55,8 @@ export class OwnerSignedBodies implements OwnerSignedCheck {
     if (!verifySignature(s.body, s.signature, String(row['pub']))) {
       throw new XinuError('bad_signature', 'the signature does not fit the body');
     }
+    // One device lets in another as before: that one is asked about too, and goes with it.
+    if (body.kind !== 'device') requireTheirs(t, { id: String(row['id']), kind: row['kind'] as DeviceKind });
     if (row['host_installed'] === 1 && this.#host()?.allowed() !== true) {
       throw new XinuError('policy_blocked', 'approving on the Mac that runs Xinu Host is switched off');
     }

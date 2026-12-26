@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { registerFloor } from '../../src/policy/index.ts';
-import { FLOOR_CONDITIONS, signedAheadCovers } from '../../src/policy/floor.data.ts';
+import { askOf } from '../../src/policy/asks.ts';
+import { type Ask, registerFloor, term } from '../../src/policy/index.ts';
 import { listFacts, listFloors, registerFacts } from '../../src/policy/registries.ts';
 import type { ProposedAction, Risk } from '../../src/policy/types.ts';
 import { type Call, mail, mcp, open, post, read, reply, send } from '../fakes/fixture-tools.ts';
@@ -28,8 +28,8 @@ test('policy.floor', async (t) => {
     ['new_bot', 'floor.new_bot'],
     ['enable_script', 'floor.enable_script'],
     ['install_extension', 'floor.install_extension'],
-    ['bulk_or_permanent_delete', 'floor.bulk_or_permanent_delete'],
-    ['shell_floor', 'floor.shell_floor'],
+    ['bulk_trash', 'floor.bulk_trash'],
+    ['permanent_delete', 'floor.permanent_delete'],
     ['lint_failed_twice', 'floor.lint_failed_twice'],
     ['desktop_commit', 'floor.desktop_commit'],
   ];
@@ -63,15 +63,18 @@ test('policy.floor', async (t) => {
       const w = await p.atWork({ thread, mode: 'run_everything' });
       const { decision, action } = await p.propose(w.ctx, call);
       assert.equal(p.run(w.run.id).mode, 'run_everything');
-      assert.deepEqual([decision.answer, decision.floor], ['ask', true]);
+      // The grant that fits otherwise names no reason, so it answers none. Another one could, where code can match it.
+      const isExact = askOf(rule).list === 'signature';
+      const choices = rule === 'floor.first_contact' ? ['once', 'always', 'deny'] : ['once', 'deny'];
+      assert.deepEqual([decision.answer, decision.floor], ['ask', isExact]);
       assert.ok(ruleIds(decision).includes(rule), ruleIds(decision).join());
-      assert.deepEqual([decision.choices, decision.covers], [['once', 'deny'], []]);
+      assert.deepEqual([decision.choices, decision.covers], [choices, []]);
       const id = action?.id ?? '';
       const { body } = p.card(id);
-      assert.deepEqual([body.floor, body.choices, body.grant], [true, ['once', 'deny'], undefined]);
+      assert.deepEqual([body.floor, body.choices, body.grant], [isExact, choices, undefined]);
       assert.ok(body.rule.includes(rule));
       // A wider answer than the card offers is no answer.
-      for (const wide of ['task', 'always', 'never'] as const)
+      for (const wide of (['task', 'always', 'never'] as const).filter((x) => !choices.includes(x)))
         assert.throws(() => p.decide(id, wide), { code: 'approval_mismatch' });
       p.decide(id, 'once');
       assert.equal((await p.send(w.ctx, id)).state, 'confirmed');
@@ -96,13 +99,14 @@ test('policy.floor', async (t) => {
 
   await t.test('it holds for actions that are no message', async (t) => {
     const { judge } = await table(t);
-    for (const call of [write({ risks: ['bulk_or_permanent_delete'] }), other({ risks: ['shell_floor'] })])
-      assert.deepEqual((await judge(call, NO_LABELS, EVERYTHING)).floor, true);
-  });
-
-  await t.test('nothing signed beforehand covers a condition', () => {
-    for (const id of [...Object.keys(FLOOR_CONDITIONS), 'floor.group_text', ''])
-      assert.equal(signedAheadCovers(id), false, id);
+    const cases: [Call, boolean][] = [
+      [write({ risks: ['bulk_trash'] }), false],
+      [other({ risks: ['permanent_delete'] }), true],
+    ];
+    for (const [call, isExact] of cases) {
+      const d = await judge(call, NO_LABELS, EVERYTHING);
+      assert.deepEqual([d.answer, d.floor], ['ask', isExact]);
+    }
   });
 });
 
@@ -112,9 +116,9 @@ test('contacts.first_and_fifth', async (t) => {
     const isFirst = async (call: Call, more: Partial<ProposedAction> = {}): Promise<boolean> =>
       ruleIds(await judge(call, NO_LABELS, EVERYTHING, more)).includes('floor.first_contact');
     assert.equal(await isFirst(send(mail(p.mail))), false);
-    // The domain is written in any case; the part before the sign is not ours to read.
+    // Nobody is somebody else for being written in capitals (R-536).
     assert.equal(await isFirst(send(mail(p.mail, { to: [' sam@KNOWN.example '] }))), false);
-    assert.equal(await isFirst(send(mail(p.mail, { to: ['Sam@known.example'] }))), true);
+    assert.equal(await isFirst(send(mail(p.mail, { to: ['Sam@known.example'] }))), false);
     for (const field of ['to', 'cc', 'bcc'] as const) {
       const added = { ...reply(p.mail), [field]: ['sam@known.example', 'new@else.example'] };
       assert.equal(await isFirst(send(added)), true, field);
@@ -149,7 +153,7 @@ test('contacts.first_and_fifth', async (t) => {
       ids.push(action?.id ?? '');
     }
     const fifth = await p.judge(w.ctx, to(4));
-    assert.deepEqual([fifth.answer, fifth.floor], ['ask', true]);
+    assert.deepEqual([fifth.answer, fifth.floor], ['ask', false]);
     assert.ok(ruleIds(fifth).includes('floor.same_text'));
     assert.equal((await p.judge(w.ctx, to(4, 'Other words'))).answer, 'allow');
     // One mail to five people is the same.
@@ -170,16 +174,16 @@ test('contacts.first_and_fifth', async (t) => {
 });
 
 test('floor.registered', async (t) => {
-  const state = { reason: null as string | null, throws: false, saw: [] as ProposedAction[] };
+  const state = { asks: [] as readonly Ask[], throws: false, saw: [] as ProposedAction[] };
   const wire = (): void => {
     registerFloor('fixture_send', 'send', 'slack', (a) => {
       state.saw.push(a);
       if (state.throws) throw new Error('no answer');
       // What a rule does to its copy reaches nobody.
       a.payload.fill(0);
-      return state.reason;
+      return state.asks;
     });
-    registerFloor('mcp:*', '*', null, () => state.reason);
+    registerFloor('mcp:*', '*', null, () => state.asks);
   };
 
   await t.test('in every mode, attended or not, under a grant for exactly that', async (t) => {
@@ -187,13 +191,15 @@ test('floor.registered', async (t) => {
     const call = send(post(p.slack));
     grantFor(p, call);
     grantFor(p, mcp(p.server));
-    state.reason = 'group_text';
+    state.asks = [term('group')];
     for (const mode of ['ask', 'run_everything'])
       for (const attended of [0, 1])
         for (const c of [call, mcp(p.server)]) {
           const d = await judge(c, NO_LABELS, { mode, attended });
-          assert.deepEqual([d.answer, d.floor, d.choices], ['ask', true, ['once', 'deny']]);
-          assert.ok(ruleIds(d).includes('floor.group_text'));
+          // The place in Slack can be named by a term that answers this; a server's tool cannot.
+          const choices = c === call ? ['once', 'always', 'deny'] : ['once', 'deny'];
+          assert.deepEqual([d.answer, d.floor, d.choices], ['ask', false, choices]);
+          assert.ok(ruleIds(d).includes('floor.group'));
         }
     assert.deepEqual(state.saw.at(-1)?.run, {
       ...{ bot: 'primary', space: 'work', source: 'owner', attended: true, mode: 'run_everything' },
@@ -205,10 +211,10 @@ test('floor.registered', async (t) => {
     assert.ok(ruleIds(await judge(call)).includes('floor.error'));
     state.throws = false;
     for (const odd of ['Words from a page', '', 'x'.repeat(100)]) {
-      state.reason = odd;
+      state.asks = [{ list: 'term', condition: odd } as unknown as Ask];
       assert.ok(ruleIds(await judge(call)).includes('floor.error'), odd);
     }
-    state.reason = null;
+    state.asks = [];
     assert.equal((await judge(call)).answer, 'allow');
   });
 
@@ -218,15 +224,15 @@ test('floor.registered', async (t) => {
     const w = await p.atWork();
     const call = send(post(p.slack));
     const grant = grantFor(p, call);
-    state.reason = null;
+    state.asks = [];
     const { action, decision } = await p.propose(w.ctx, call);
     assert.equal(decision.grantId, grant);
-    state.reason = 'group_text';
+    state.asks = [term('group')];
     assert.equal(reasonOf(await settled(() => p.send(w.ctx, action?.id ?? ''))), 'needs_approval');
     assert.deepEqual([p.service.done, p.grantRow(grant).uses], [[], 0]);
     const [card] = p.cards('approval');
-    assert.deepEqual([card?.body['floor'], card?.body['choices']], [true, ['once', 'deny']]);
-    state.reason = null;
+    assert.deepEqual([card?.body['floor'], card?.body['choices']], [false, ['once', 'always', 'deny']]);
+    state.asks = [];
   });
 });
 
@@ -236,7 +242,7 @@ test('registry.list', async (t) => {
   assert.deepEqual(listFloors(), []);
   await t.test('names each with its module', async (t) => {
     await policyStart(t, {
-      wire: () => registerFloor('draft_message', 'send', 'telegram', () => 'telegram'),
+      wire: () => registerFloor('draft_message', 'send', 'telegram', () => [term('text')]),
     });
     assert.deepEqual(listFloors(), [
       { tool: 'draft_message', operation: 'send', kind: 'telegram', module: 'fakes' },
@@ -260,7 +266,7 @@ test('registry.closed', async (t) => {
   const { registerSubjectRule, setUnattendedGate } = await import('../../src/policy/registries.ts');
   const { cardAnswers } = await import('../../src/gateway/ports.ts');
   const late: Record<string, () => void> = {
-    floor: () => registerFloor('x', 'y', null, () => null),
+    floor: () => registerFloor('x', 'y', null, () => []),
     subject: () => registerSubjectRule('x', 'y', null, () => []),
     gated: () => registerHelperGated('x', 'y', null),
     limit: () => registerGrantLimit('x', 'y', () => null),
@@ -314,5 +320,5 @@ test('policy.log', async (t) => {
       ['mode.ask', 'ask'],
     ],
   );
-  assert.equal(p.port('policy').askedMost(0), null, 'nobody was asked');
+  assert.equal(p.port('policy').askedMost(0, p.phone.deviceId), null, 'nobody was asked');
 });

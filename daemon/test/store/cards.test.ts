@@ -4,7 +4,7 @@ import type { Labels } from '@xinu/proto';
 import { validateEventFrame } from '@xinu/proto/validators';
 import { SWEEP_AGE_MS } from '../../src/store/blobs.ts';
 import type { CardContent } from '../../src/store/index.ts';
-import { NO_LABELS, type TempStore, codeIs, tempStore } from '../support/temp-store.ts';
+import { NO_LABELS, type TempStore, codeIs, fake, tempStore } from '../support/temp-store.ts';
 
 const upload = async (s: TempStore, words: string, labels = NO_LABELS): Promise<string> =>
   (
@@ -101,4 +101,31 @@ test('cards.body: a body that does not belong to the kind is refused and changes
   const frames = s.store.readEvents({ after: 0, limit: 10 }).filter((e) => e.type.startsWith('card.'));
   assert.equal(frames.length, 2);
   for (const e of frames) assert.ok(validateEventFrame(e), JSON.stringify(validateEventFrame.faults));
+});
+
+test('cards.fallback: the words of a card go with its body, without secrets', (t) => {
+  const s = tempStore(t);
+  const threadId = s.thread();
+  const key = fake('sk-ant-api03-', 90);
+  const id = s.store.tx((tx) =>
+    tx.putCard({
+      ...{ threadId, createdBy: 'bot', labels: NO_LABELS, fallback: `The bill: 40 EUR ${key}` },
+      ...{ kind: 'text', body: { markdown: 'one' } },
+    }),
+  );
+  const told = (): unknown => {
+    const last = s.store.readTx((r) => r.prepare('SELECT payload FROM events ORDER BY seq DESC').get([]));
+    const { card } = JSON.parse(String(last?.['payload'])) as { card: { fallback?: string } };
+    assert.equal(card.fallback ?? null, row(s, id)['fallback']);
+    return card.fallback;
+  };
+  assert.match(String(told()), /^The bill: 40 EUR /);
+  assert.ok(!s.everything().includes(key));
+  s.store.tx((tx) => tx.updateCard(id, { state: 'expired' }));
+  assert.match(String(told()), /^The bill: 40 EUR /);
+  s.store.tx((tx) => tx.updateCard(id, { body: { markdown: 'two' }, fallback: 'The bill: 12 EUR' }));
+  assert.equal(told(), 'The bill: 12 EUR');
+  // Words that nobody made anew would say what the card no longer does.
+  s.store.tx((tx) => tx.updateCard(id, { body: { markdown: 'three' } }));
+  assert.equal(told(), undefined);
 });

@@ -1,0 +1,172 @@
+import { gunzipSync, inflateSync } from 'node:zlib';
+import { longValuesIn } from './long-values.ts';
+import { type KeptFile, readKeep } from './xkeep.ts';
+import { membersOf } from './zip.ts';
+
+/** The shortest run of letters that counts as words. An address of a computer or a person is not shorter. */
+const RUN = 6;
+const NOT_WORDS = /[^\t\n\r\x20-\x7e]+/;
+/**
+ * One of our ids with the next column right behind it, as a database lays them. Read as one word, an id that ends in SK
+ * and a digest are a key of Twilio.
+ */
+const ID_BEFORE_MORE = /01[0-9A-HJKMNP-TV-Z]{24}(?=[0-9a-f])/g;
+/**
+ * An address for examples with the next column right behind it, as the label of an account and its state. Nothing on the
+ * internet ends in a word that only begins with `example`, so no real address is cut in two here.
+ */
+const EXAMPLE_BEFORE_MORE = /@[\w.-]+\.example(?=[a-z]+(?![\w.-]))/gi;
+/** One of our ids, and a word that may be the end of one. */
+const ID = /01[0-9A-HJKMNP-TV-Z]{24}/g;
+const END_OF_ID = /(?<!\w)[0-9A-Z]{8,26}(?!\w)/g;
+/** One packed thing lies in another at most, as a pack of git in a set. */
+const DEEP = 2;
+/** What a data folder holds beside texts, by how it begins: the database with its logs, and the lists and packs of git. */
+const KINDS = [
+  ...['SQLite format 3\0', '\x37\x7f\x06\x82', '\x37\x7f\x06\x83', '\xd9\xd5\x05\xf9'],
+  ...['DIRC', 'PACK', '\xfftOc', 'RIDX'],
+].map((head) => Buffer.from(head, 'latin1'));
+/** Only the backup is sealed: its key is worked out from a word that everybody may read, and no check opens it. */
+const SEALED = /^disk\/.+\.age$/;
+const AGE = Buffer.from('age-encryption.org/v1\n');
+
+/** A picture that a test has made up: how a real one begins, and nothing but words behind it. */
+const PICTURES = ['\x89PNG\r\n\x1a\n', '\xff\xd8\xff\xe0'].map((head) => Buffer.from(head, 'latin1'));
+const ONLY_WORDS = /^[\t\n\r\x20-\x7e]+$/;
+/** The head of a PDF, and the line behind it that says to other programs that the file is no text. */
+const PDF_HEAD = /^(%PDF-\d\.\d\r?\n)%[\x80-\xff]+(?=\r?\n)/;
+const PDF_STREAM = /(?<=\bstream\r?\n)[^]*?(?=endstream\b)/g;
+
+/** `isRead`: all of it was understood. What was not may hold anything, whatever words were found in it. */
+export interface Words {
+  texts: string[];
+  isRead: boolean;
+}
+
+/**
+ * What SQLite leaves of a change that a cut of the power ended before it wrote a row: a head without its first word, four
+ * numbers, and nothing. One of them says how long the head is.
+ */
+const isBareJournal = (b: Buffer): boolean =>
+  b.length >= 512 &&
+  b.length === b.readUInt32BE(20) &&
+  [b.subarray(0, 12), b.subarray(28)].every((part) => part.every((x) => x === 0));
+
+function runsIn(b: Buffer): string {
+  const runs = b.toString('latin1').split(NOT_WORDS);
+  const words = runs.filter((r) => r.length >= RUN).join('\n');
+  return words.replace(ID_BEFORE_MORE, '$&\n').replace(EXAMPLE_BEFORE_MORE, '$&\n');
+}
+
+/** The text of what git and gzip have made small, wherever it begins in the file. */
+function* streamsIn(b: Buffer): Generator<Buffer> {
+  for (let at = 0; at + 2 < b.length; at++) {
+    const [first, second = 0] = [b[at], b[at + 1]];
+    const isZlib = first === 0x78 && (0x7800 + second) % 31 === 0;
+    const isGzip = first === 0x1f && second === 0x8b;
+    if (!isZlib && !isGzip) continue;
+    try {
+      yield (isZlib ? inflateSync : gunzipSync)(b.subarray(at));
+    } catch {
+      // It only looked like one.
+    }
+  }
+}
+
+/** An object of git by itself in its file, or null. */
+function objectIn(b: Buffer): { isFile: boolean; body: Buffer } | null {
+  if (b[0] !== 0x78) return null;
+  try {
+    const all = inflateSync(b);
+    const [head, kind] = /^(blob|tree|commit|tag) \d+\0/.exec(all.toString('latin1', 0, 32)) ?? [];
+    return head === undefined ? null : { isFile: kind === 'blob', body: all.subarray(head.length) };
+  } catch {
+    return null;
+  }
+}
+
+/** A PDF of words and of streams that hold words, or null. One with a picture or a font of its own is not read. */
+function pdfIn(b: Buffer): string[] | null {
+  const all = b.toString('latin1');
+  if (!PDF_HEAD.test(all)) return null;
+  const inside: string[] = [];
+  const rest = all.replace(PDF_HEAD, '$1').replaceAll(PDF_STREAM, (stream) => {
+    if (stream === '' || ONLY_WORDS.test(stream)) return stream;
+    try {
+      inside.push(inflateSync(Buffer.from(stream, 'latin1')).toString('latin1'));
+      return '';
+    } catch {
+      return stream;
+    }
+  });
+  const texts = [rest, ...inside.filter((text) => text !== '')];
+  return texts.every((text) => ONLY_WORDS.test(text)) ? texts : null;
+}
+
+const joined = (all: readonly Words[]): Words => ({
+  texts: all.flatMap((w) => w.texts),
+  isRead: all.every((w) => w.isRead),
+});
+
+/** Every text that lies in these bytes: the whole of a text, and of any other file its runs of letters. */
+export function wordsIn(content: Buffer, deep = DEEP): Words {
+  if (!content.includes(0)) {
+    const text = content.toString('utf8');
+    if (Buffer.from(text).equals(content)) return { texts: [text], isRead: true };
+  }
+  const head = PICTURES.find((p) => content.subarray(0, p.length).equals(p));
+  const behind = content.toString('latin1', head?.length);
+  if (head !== undefined && ONLY_WORDS.test(behind)) return { texts: [behind], isRead: true };
+  const pdf = pdfIn(content);
+  if (pdf !== null) return { texts: pdf, isRead: true };
+  if (deep > 0) {
+    const object = objectIn(content);
+    if (object?.isFile === true) return wordsIn(object.body, deep - 1);
+    if (object !== null) return { texts: [runsIn(object.body)], isRead: true };
+    const zip = membersOf(content);
+    if (zip !== null)
+      return joined([
+        { texts: [runsIn(zip.list)], isRead: true },
+        ...zip.members.map((m) => wordsIn(m, deep - 1)),
+      ]);
+  }
+  const { rest, values } = longValuesIn(content);
+  const parts = [rest, ...values];
+  const inside =
+    deep === 0 ? [] : parts.flatMap((p) => [...streamsIn(p)].flatMap((s) => wordsIn(s, deep - 1).texts));
+  const isKnown = KINDS.some((k) => content.subarray(0, k.length).equals(k));
+  return {
+    texts: [...parts.map(runsIn), ...inside],
+    isRead: isKnown || isBareJournal(content) || content.every((x) => x === 0),
+  };
+}
+
+/** Of a sealed file only its head can be read. What stands behind that by chance is nobody's. */
+function wordsAt({ path, content }: KeptFile): Words {
+  if (!SEALED.test(path) || !content.subarray(0, AGE.length).equals(AGE)) return wordsIn(content);
+  const end = content.indexOf('\n---');
+  return { texts: [content.toString('latin1', 0, end < 0 ? AGE.length : end)], isRead: true };
+}
+
+/** The files of a kept installation as texts that a check can read, or null when it is not whole. */
+export function textsOfKeep(packed: Buffer): { path: string; text: string; isRead: boolean }[] | null {
+  let files: KeptFile[];
+  try {
+    files = readKeep(packed);
+  } catch {
+    return null;
+  }
+  const all = files.map((f) => ({ path: f.path, ...wordsAt(f) }));
+  const ids = [...new Set(all.flatMap((f) => f.texts.flatMap((text) => text.match(ID) ?? [])))];
+  // The log of a database holds a page of a long value also when the pages before it stand elsewhere or are gone. An id
+  // that is cut by that is still ours when it stands whole somewhere: only its very end is taken out. The page begins with
+  // the number of the next one, and its last byte can be a sign or a letter, which then stands right before the end.
+  const isEnd = (word: string): boolean => ids.some((id) => id.endsWith(word) || id.endsWith(word.slice(1)));
+  const withoutEnds = (text: string): string => text.replace(END_OF_ID, (word) => (isEnd(word) ? '' : word));
+  return all.map(({ path, texts, isRead }) => ({
+    path,
+    // Its folders one a line: `data/home/bots` is no folder of somebody's machine.
+    text: [path.replaceAll('/', '\n'), ...texts.map(withoutEnds)].join('\n'),
+    isRead,
+  }));
+}

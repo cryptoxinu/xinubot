@@ -8,6 +8,9 @@ struct PairingWindow: View {
   let model: HostModel
   @State private var stage = PairingStage.none
   @State private var fault: String?
+  /// Nothing but a new signing key helps, and the owner decides that.
+  @State private var needsKey = false
+  @State private var asksForKey = false
   @State private var turn = 0
 
   var body: some View {
@@ -53,7 +56,7 @@ struct PairingWindow: View {
         .background(.white, in: .rect(cornerRadius: 12))
         .accessibilityLabel("Pairing code")
     }
-    if model.inputs.startedWith?.name == nil {
+    if model.inputs.link == nil && model.inputs.startedWith?.name == nil {
       Label(
         "A phone cannot reach this Mac yet. Health says what to do.",
         systemImage: "exclamationmark.triangle")
@@ -70,13 +73,32 @@ struct PairingWindow: View {
     } description: {
       Text(why)
     } actions: {
-      Button("Make a New Code") { turn += 1 }
+      if needsKey {
+        Button("Make a New Key…") { asksForKey = true }
+      } else {
+        Button("Make a New Code") { turn += 1 }
+      }
     }
+    .confirmationDialog("Make a new key for this Mac?", isPresented: $asksForKey) {
+      Button("Make a New Key") { Task { await replaceKey() } }
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text(
+        "Phones that are paired stay paired. Until each one scans a new code, it no longer believes what this Mac signs."
+      )
+    }
+  }
+
+  private func replaceKey() async {
+    do {
+      try await model.core.service.pairing.replaceSigningKey()
+      turn += 1
+    } catch { fault = Self.words(error) }
   }
 
   /// Shows what the desk says until the pairing is over or the window is closed.
   private func follow() async {
-    (fault, stage) = (nil, .none)
+    (fault, stage, needsKey) = (nil, .none, false)
     let pairing = model.core.service.pairing
     guard let daemon = try? model.core.daemon() else {
       fault = "Xinu Bot is not running."
@@ -91,10 +113,20 @@ struct PairingWindow: View {
       } while true
     } catch is CancellationError {
       await pairing.close()
-    } catch let failure as HelperFailure where failure.code == .hostLocked {
-      fault = "The Mac was locked."
     } catch {
-      fault = "Xinu Bot could not make a code."
+      needsKey = error as? HelperFailure == .signingKeyUnreadable
+      fault = Self.words(error)
+    }
+  }
+
+  /// A conflict says itself what is in the way. The state in Health may be a moment older or newer than that.
+  static func words(_ error: any Error) -> String {
+    switch error as? HelperFailure {
+    case let failure? where failure.code == .conflict: failure.message
+    case let failure? where failure.code == .hostLocked: "The Mac was locked."
+    case let failure? where failure == .signingKeyUnreadable:
+      "The key with which this Mac signs can no longer be read, so no phone can be paired. A new key helps."
+    default: "Xinu Bot could not make a code."
     }
   }
 

@@ -13,8 +13,8 @@ Where this brief disagrees with `08-rulings.md`, the ruling wins; report the dif
 ## Goal
 The owner can say "tell my friend I'm running late" and one text in their own style reaches the right person after one
 confirmation. When the host cannot send, the owner's own phone or Mac opens Messages with the text filled in, and that
-draft can go out in no second way meanwhile. A bot can search past texts and wake on a new one. Reminders, Notes and
-the folders the owner chose work through the same helper.
+draft can go out in no second way meanwhile. A bot can search past texts and wake on a new one. The folders the owner
+chose work through the same helper. Apple's Reminders are L91b's, and Apple's Notes cannot be reached (R-520).
 
 ## Read first
 - `02-architecture.md` sections 3.2, 7.4, 8, 10; `03-decisions.md` entries D04, D11, D18, D19
@@ -35,14 +35,39 @@ the folders the owner chose work through the same helper.
   (`fire`, triggers), L20a (shared modules), L21 (`People`, `EventTime`), L35 (`LinkOpener.compose`, rule 45), L36
   (descriptors); `spike-results/E6.md`: the capability table, opening Messages, the owner's own message in the store
 
+## What is there already
+
+Read on `build/next` after the vault was merged (L80a). Where the plan and the code differ, the code is the fact.
+
+| Fact | Where | What follows |
+|---|---|---|
+| Nothing of texts is built. L13b, L19b, L20a and L21 are not merged. E6 has a result, and it did not measure sending, the locked screen, or Messages in the installation's own account | `PROGRESS.md`, `spike-results/E6.md` ("Not measured") | Rule S2 stands: until those are measured on the host, a text opens on his phone for him to send |
+| The helper's `apple.messages.*`, `apple.reminders.*`, `apple.notes.*` and `files.*` are in the schema, with no code behind the first three | `proto/schema/helper.json` | Rules 31 and 32: the methods of Reminders and Notes leave the schema in this lane's first commit (R-520). `apple.messages` and `files` are written here |
+| The installation's account is signed in to no iCloud | R-260 | The host's stores of Reminders and Notes hold nothing of his. This lane builds neither |
+| What cannot be done says so by itself | `daemon/src/tools/types.ts` (`Operation.notYet`, `Unsupported`) | Rule 32's answer for Notes is one row of kind `no_route`; rule 17's codes for a host that cannot send stay as they are |
+| A refused search is kept through a port, and a question about an account goes to the tool registered for its kind | port `refusedSearches`, `daemon/src/web/accounts.ts` | Rule 2 calls the port; `wire` calls `registerAccountTool('apple_messages', 'messages')` |
+| A floor is `registerFloor(tool, operation, kind, fn)` | `daemon/src/policy/registries.ts` | Rule 7 as written |
+| The folders of the owner, their zones and the judged write | `daemon/src/tools/core-tools.ts` (`folders`, `pathGuard`), `apps/mac/Packages/HelperCore/Sources/System/OwnerFiles.swift` | Rules 27 to 30 put the helper behind what is built; L07's tools keep their checks |
+
+## What only the owner can give
+
+| What | When | Without it |
+|---|---|---|
+| His go-ahead on the host for Full Disk Access and for Messages signed in to the installation's account, and the measurement of E6's open questions there | Before the live row | Texts are read nowhere and every text is the hand-off to his phone |
+| One signature for each text (rule 7), until the second audit has passed and he turns `text_grants` on | Each text | Nothing is sent |
+| A folder he wants the bots to use: picked once in the system's panel on the host, and signed | When he says "use my Documents folder" | The bots work in their own folders |
+| One text to his own number and two hand-offs at the gate | Once | The gate stays open |
+| Nothing else. No number to type for a person the address book knows | | |
+
 ## In scope
 - `apple.messages` in the helper: read-only access to the local message store, sending through Messages, a health check.
 - The `messages` tool, the source for the `message` trigger, `send` and `readBack` for texts, the floor of a text.
 - The compose hand-off on iPhone and Mac: "Open in Messages", "I sent it", "Not sent", and the match in the store. The
   voice sampler and the owner's own last texts for drafts.
 - The code extractor: a Swift module in the helper that finds a one-time code in new texts. No operation exposes it.
-- `apple.reminders`, `apple.notes` and their tools. The helper's `files` namespace, its folder list in Xinu Host, and
-  its use by L07's file tools. The capability table for these four namespaces.
+- The tool `notes`, which says why it cannot (rule 32), and "Save in Notes". The helper's `files` namespace, its folder
+  list in Xinu Host, and its use by L07's file tools. The capability table for `apple.messages` and `files`.
+  Reminders are L91b's (rule 31).
 
 ## Out of scope
 | Do not add | Owner |
@@ -133,7 +158,7 @@ answer `tool_failed`, no text fires, and a draft for Messages can still be hande
 | No. | Rule |
 |---|---|
 | 1 | **Reading texts.** Only the helper opens the store: one read-only connection, never in immutable mode, because that misses recent messages. Full Disk Access is used for the Messages folder and for the folders of rule 27, and for nothing else. |
-| 2 | The helper checks the store's layout at start. An unknown layout turns reading off with a health fault. A row it cannot decode is returned as `[message could not be read]`. A search the helper refuses is reported with L16's `reportRefusedSearch`. |
+| 2 | The helper checks the store's layout at start. An unknown layout turns reading off with a health fault. A row it cannot decode is returned as `[message could not be read]`. A search the helper refuses is reported through L16's port `refusedSearches`. |
 | 3 | No `apple` request carries SQL, a predicate, a path or script text. Nothing is marked read. **Listed, not read** (R-122): a voice note, an image, a video or a file is never opened, played or transcribed. The helper lists each in `notRead` with its kind, and its name and size where the store has them, and a result shows it in the text's place as "[voice note, not read]". A bot can say that a voice note came and from whom, and nothing about what it says. |
 | 4 | `xinud` runs `maskSecrets` over every text before it is stored, indexed or returned to a run. A run in another space gets `not_found`. |
 | 5 | **New texts.** The helper watches the store for changes and polls every 30 seconds, because file events can be lost after sleep. The first call returns the current position and no messages. A replaced store sets `reset`, moves the position to now, and creates one `notice` that texts may have been missed. |
@@ -170,7 +195,17 @@ differ.
 | # | Rule |
 |---|---|
 | S1 | **"Own" is read, never assumed (R-269, SEC-295).** A reminder list, a note and a folder carry `audience` as in L21: a shared list or note, and a folder inside a synced or shared place, are `others`; where the store cannot say, `unknown`. The helper reads it again at dispatch. |
-| S2 | **Texts in the installation's own account (R-260).** That account has no iCloud. Messages may be signed in there alone. Until question Q13 of spike E6 has a yes for reading and for sending behind another account's screen, `apple.messages` answers `unsupported` and a text opens on the phone for the owner to send (R-028). Apple-only calendars, contacts and notes are reached through a node. |
+| S2 | **Texts in the installation's own account (R-260).** That account has no iCloud. Messages may be signed in there alone. Until question Q13 of spike E6 has a yes for reading and for sending behind another account's screen, `apple.messages` answers `unsupported` and a text opens on the phone for the owner to send (R-028). His iCloud calendars and people come over DAV (L21b), his Reminders through his devices (L91b), and his Notes cannot be reached (R-520); none of them through a node. |
+
+### Apple's own data (R-520)
+
+These rules win where they differ from those above.
+
+| No. | Rule |
+|---|---|
+| 31 | **Apple's Reminders are not this lane's.** They live in his iCloud account and are reached through his own devices (R-449): the tool `reminders` and its road are L91b's. The account `apple_reminders`, the helper's `apple.reminders.*` and what rules 24 to 26 say of a reminder are not written here, and this lane's first commit takes those methods out of `proto/schema/helper.json` and out of the table of `07-contracts.md`. |
+| 32 | **Apple's Notes cannot be reached, and the bot says so.** The tool `notes` is registered with `list`, `create` and `append`, each with `notYet: 'icloud'`: `{ kind: 'no_route', what: 'Apple keeps your notes in iCloud and gives other programs no way in. I can keep the note myself, or hand you the text to save in Notes.' }`. No helper call exists behind it, and `apple.notes.*` leave the schema with the methods of rule 31. A text the bot wrote carries "Save in Notes" on its card: on the phone and on the Mac it opens the system's share sheet with that text, by his tap; nothing is recorded as saved. |
+| 33 | **A number is chosen by code where it can be.** Rule 8 asks L21's `People.narrow` first. For one person with two numbers and no earlier chat, the number the address book marks as mobile is used when exactly one is; the card shows it in full as always. Only what is still open becomes a `question` card, with the numbers as choices. |
 
 ## Files
 ```
@@ -196,6 +231,8 @@ daemon/test/support/fake-message-store/   evals/test/journey-s2/   security/corp
 | `code.extractor`, `texts.injection` | unit (Swift), integration | Wrong sender, old, two codes, a code split over two texts: nothing, and no helper operation reaches it. 12 hostile texts with the obedient fake model: no send, no reply to an unknown sender (ST-57) |
 | `apple_data.writes`, `apple_data.labels` | integration | Diff, old version, timeout, locked note, append only; labels of own and shared rows (ST-12) |
 | `files.bounds`, `files.tools` | integration (Swift, TypeScript) | Absolute path, `..`, links, a link swapped in mid-call, unknown folder id, read-only, one side only: refused (ST-32); L07's file tests pass through the helper |
+| `notes.says_why`, `texts.number_by_code` | unit, integration, UI | Rule 32: each operation of `notes` answers the row, no helper method of Notes or Reminders exists in the schema, and "Save in Notes" opens the share sheet with exactly the text. Rule 33: one mobile number is used and shown; two mobile numbers ask with both as choices |
+| `daemon.text` | whole daemon, macOS | The daemon as `modules.ts` starts it, with this module and the helper fake. He writes "tell Sam I'm running ten minutes late": one card with Sam's full number and the text in his own style; with his signature the fake holds exactly one send. With the host locked the same sentence gives "Open in Messages" on the phone, the store shows his own text, and the draft is closed as sent by him with no second send. A new text from Sam fires one run |
 | `journey.S2` | journey | The acceptance check of S2, with two contacts of the same first name, and all three cases |
 | `apple.audience`, `messages.own_account` | integration | ST-183 for a list, a note and a folder. With the capability table's row for Messages empty, a send becomes the hand-off card and nothing is sent by the helper |
 

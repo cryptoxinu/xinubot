@@ -179,7 +179,217 @@ public struct AppSubject: Codable, Sendable, Equatable {
   }
 }
 
-public enum Subject: Codable, Sendable, Equatable {
+/// An automation or a system, by bot and name.
+public struct JobSubject: Codable, Sendable, Equatable {
+  public let kind: String
+  public var bot: String
+  public var name: String
+
+  public init(bot: String, name: String) {
+    self.kind = "job"
+    self.bot = bot
+    self.name = name
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, bot, name
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["kind", "bot", "name"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "job", "kind")
+    self.bot = try values.decode(String.self, forKey: .bot)
+    try decoder.require(self.bot.utf16.count <= 64, "bot")
+    self.name = try values.decode(String.self, forKey: .name)
+    try decoder.require(self.name.utf16.count <= 128, "name")
+  }
+}
+
+public struct PackagesSubject: Codable, Sendable, Equatable {
+  public let kind: String
+  public var digest: String
+
+  public init(digest: String) {
+    self.kind = "packages"
+    self.digest = digest
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, digest
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["kind", "digest"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "packages", "kind")
+    self.digest = try values.decode(String.self, forKey: .digest)
+    try decoder.require(self.digest.utf16.count <= 64, "digest")
+  }
+}
+
+/// The exact set of people.
+public struct RecipientsSubject: Codable, Sendable, Equatable {
+  public let kind: String
+  public var account: String
+  public var handles: [String]
+
+  public init(account: String, handles: [String]) {
+    self.kind = "recipients"
+    self.account = account
+    self.handles = handles
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, account, handles
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["kind", "account", "handles"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "recipients", "kind")
+    self.account = try values.decode(String.self, forKey: .account)
+    try decoder.require(self.account.utf16.count <= 128, "account")
+    self.handles = try values.decode([String].self, forKey: .handles)
+    try decoder.require(self.handles.count <= 200 && self.handles.allSatisfy { $0.utf16.count <= 512 }, "handles")
+  }
+}
+
+/// One errand record.
+public struct ErrandSubject: Codable, Sendable, Equatable {
+  public let kind: String
+  public var digest: String
+
+  public init(digest: String) {
+    self.kind = "errand"
+    self.digest = digest
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, digest
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["kind", "digest"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "errand", "kind")
+    self.digest = try values.decode(String.self, forKey: .digest)
+    try decoder.require(self.digest.utf16.count <= 64, "digest")
+  }
+}
+
+/// Any one of these people.
+public struct PeopleClass: Codable, Sendable, Equatable {
+  public let kind: String
+  public var account: String
+  public var handles: [String]
+
+  public init(account: String, handles: [String]) {
+    self.kind = "people"
+    self.account = account
+    self.handles = handles
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, account, handles
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["kind", "account", "handles"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "people", "kind")
+    self.account = try values.decode(String.self, forKey: .account)
+    try decoder.require(self.account.utf16.count <= 128, "account")
+    self.handles = try values.decode([String].self, forKey: .handles)
+    try decoder.require(self.handles.count <= 200 && self.handles.allSatisfy { $0.utf16.count <= 512 }, "handles")
+  }
+}
+
+public struct DomainClass: Codable, Sendable, Equatable {
+  public let kind: String
+  public var account: String
+  public var domain: String
+
+  public init(account: String, domain: String) {
+    self.kind = "domain"
+    self.account = account
+    self.domain = domain
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, account, domain
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["kind", "account", "domain"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "domain", "kind")
+    self.account = try values.decode(String.self, forKey: .account)
+    try decoder.require(self.account.utf16.count <= 128, "account")
+    self.domain = try values.decode(String.self, forKey: .domain)
+    try decoder.require(self.domain.utf16.count <= 253, "domain")
+  }
+}
+
+public struct ContactsGroupClass: Codable, Sendable, Equatable {
+  public let kind: String
+  public var account: String
+  public var group: String
+
+  public init(account: String, group: String) {
+    self.kind = "contacts_group"
+    self.account = account
+    self.group = group
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, account, group
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["kind", "account", "group"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "contacts_group", "kind")
+    self.account = try values.decode(String.self, forKey: .account)
+    try decoder.require(self.account.utf16.count <= 128, "account")
+    self.group = try values.decode(String.self, forKey: .group)
+    try decoder.require(self.group.utf16.count <= 255, "group")
+  }
+}
+
+/// The verified author of the message that is answered.
+public struct WroteFirstClass: Codable, Sendable, Equatable {
+  public let kind: String
+  public var account: String
+
+  public init(account: String) {
+    self.kind = "wrote_first"
+    self.account = account
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, account
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["kind", "account"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "wrote_first", "kind")
+    self.account = try values.decode(String.self, forKey: .account)
+    try decoder.require(self.account.utf16.count <= 128, "account")
+  }
+}
+
+/// The last four are classes: only a grant names one, never an action.
+public indirect enum Subject: Codable, Sendable, Equatable {
   case contact(ContactSubject)
   case conversation(ConversationSubject)
   case site(SiteSubject)
@@ -187,6 +397,14 @@ public enum Subject: Codable, Sendable, Equatable {
   case command(CommandSubject)
   case account(AccountSubject)
   case app(AppSubject)
+  case job(JobSubject)
+  case packages(PackagesSubject)
+  case recipients(RecipientsSubject)
+  case errand(ErrandSubject)
+  case people(PeopleClass)
+  case domain(DomainClass)
+  case contactsGroup(ContactsGroupClass)
+  case wroteFirst(WroteFirstClass)
 
   public init(from decoder: any Decoder) throws {
     let tag = try decoder.tag("kind")
@@ -198,6 +416,14 @@ public enum Subject: Codable, Sendable, Equatable {
     case "command": self = .command(try CommandSubject(from: decoder))
     case "account": self = .account(try AccountSubject(from: decoder))
     case "app": self = .app(try AppSubject(from: decoder))
+    case "job": self = .job(try JobSubject(from: decoder))
+    case "packages": self = .packages(try PackagesSubject(from: decoder))
+    case "recipients": self = .recipients(try RecipientsSubject(from: decoder))
+    case "errand": self = .errand(try ErrandSubject(from: decoder))
+    case "people": self = .people(try PeopleClass(from: decoder))
+    case "domain": self = .domain(try DomainClass(from: decoder))
+    case "contacts_group": self = .contactsGroup(try ContactsGroupClass(from: decoder))
+    case "wrote_first": self = .wroteFirst(try WroteFirstClass(from: decoder))
     default: throw decoder.fault("a kind that is not known")
     }
   }
@@ -211,30 +437,86 @@ public enum Subject: Codable, Sendable, Equatable {
     case .command(let value): try value.encode(to: encoder)
     case .account(let value): try value.encode(to: encoder)
     case .app(let value): try value.encode(to: encoder)
+    case .job(let value): try value.encode(to: encoder)
+    case .packages(let value): try value.encode(to: encoder)
+    case .recipients(let value): try value.encode(to: encoder)
+    case .errand(let value): try value.encode(to: encoder)
+    case .people(let value): try value.encode(to: encoder)
+    case .domain(let value): try value.encode(to: encoder)
+    case .contactsGroup(let value): try value.encode(to: encoder)
+    case .wroteFirst(let value): try value.encode(to: encoder)
     }
+  }
+}
+
+/// A reason to ask that a term of a mandate may cover (R-154).
+public enum Condition: String, Codable, Sendable, CaseIterable {
+  case automation = "automation"
+  case package = "package"
+  case firstContact = "first_contact"
+  case severalPeople = "several_people"
+  case group = "group"
+  case invitation = "invitation"
+  case text = "text"
+  case sameText = "same_text"
+  case desktopCommit = "desktop_commit"
+  case bulkTrash = "bulk_trash"
+  case bulkMove = "bulk_move"
+  case errand = "errand"
+  case newBot = "new_bot"
+}
+
+public struct GrantErrand: Codable, Sendable, Equatable {
+  public var digest: String
+  public var notAfter: Int
+  public var submits: Int
+
+  public init(digest: String, notAfter: Int, submits: Int) {
+    self.digest = digest
+    self.notAfter = notAfter
+    self.submits = submits
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case digest, notAfter, submits
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["digest", "notAfter", "submits"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.digest = try values.decode(String.self, forKey: .digest)
+    try decoder.require(self.digest.utf16.count <= 64, "digest")
+    self.notAfter = try values.decode(Int.self, forKey: .notAfter)
+    try decoder.require((0...9007199254740991).contains(self.notAfter), "notAfter")
+    self.submits = try values.decode(Int.self, forKey: .submits)
+    try decoder.require((0...1).contains(self.submits), "submits")
   }
 }
 
 public struct SignedAttachment: Codable, Sendable, Equatable {
   public var name: String
   public var sha256: String
+  public var size: Int?
 
-  public init(name: String, sha256: String) {
+  public init(name: String, sha256: String, size: Int? = nil) {
     self.name = name
     self.sha256 = sha256
+    self.size = size
   }
 
   private enum CodingKeys: String, CodingKey {
-    case name, sha256
+    case name, sha256, size
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["name", "sha256"])
+    try decoder.allowOnly(["name", "sha256", "size"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.name = try values.decode(String.self, forKey: .name)
     try decoder.require(self.name.utf16.count <= 255, "name")
     self.sha256 = try values.decode(String.self, forKey: .sha256)
     try decoder.require(self.sha256.utf16.count <= 64, "sha256")
+    self.size = try values.decodeIfPresent(Int.self, forKey: .size)
+    try decoder.require(self.size == nil || ((0...9007199254740991).contains(self.size!)), "size")
   }
 }
 
@@ -261,9 +543,34 @@ public struct MailReplyTo: Codable, Sendable, Equatable {
   }
 }
 
+/// Whose mail it is, as the service of the account says it: what the readers see as the sender.
+public struct MailFrom: Codable, Sendable, Equatable {
+  public var address: String
+  public var name: String?
+
+  public init(address: String, name: String? = nil) {
+    self.address = address
+    self.name = name
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case address, name
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["address", "name"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.address = try values.decode(String.self, forKey: .address)
+    try decoder.require(self.address.utf16.count <= 512, "address")
+    self.name = try values.decodeIfPresent(String.self, forKey: .name)
+    try decoder.require(self.name == nil || (self.name!.utf16.count <= 512), "name")
+  }
+}
+
 public struct MailTarget: Codable, Sendable, Equatable {
   public let channel: String
   public var account: String
+  public var from: MailFrom?
   public var to: [String]
   public var cc: [String]
   public var bcc: [String]
@@ -271,9 +578,10 @@ public struct MailTarget: Codable, Sendable, Equatable {
   public var replyTo: MailReplyTo?
   public var attachments: [SignedAttachment]
 
-  public init(account: String, to: [String], cc: [String], bcc: [String], subject: String, replyTo: MailReplyTo? = nil, attachments: [SignedAttachment]) {
+  public init(account: String, from: MailFrom? = nil, to: [String], cc: [String], bcc: [String], subject: String, replyTo: MailReplyTo? = nil, attachments: [SignedAttachment]) {
     self.channel = "mail"
     self.account = account
+    self.from = from
     self.to = to
     self.cc = cc
     self.bcc = bcc
@@ -283,16 +591,17 @@ public struct MailTarget: Codable, Sendable, Equatable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case channel, account, to, cc, bcc, subject, replyTo, attachments
+    case channel, account, from, to, cc, bcc, subject, replyTo, attachments
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["channel", "account", "to", "cc", "bcc", "subject", "replyTo", "attachments"])
+    try decoder.allowOnly(["channel", "account", "from", "to", "cc", "bcc", "subject", "replyTo", "attachments"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.channel = try values.decode(String.self, forKey: .channel)
     try decoder.require(self.channel == "mail", "channel")
     self.account = try values.decode(String.self, forKey: .account)
     try decoder.require(self.account.utf16.count <= 128, "account")
+    self.from = try values.decodeIfPresent(MailFrom.self, forKey: .from)
     self.to = try values.decode([String].self, forKey: .to)
     try decoder.require(self.to.count <= 500 && self.to.allSatisfy { $0.utf16.count <= 512 }, "to")
     self.cc = try values.decode([String].self, forKey: .cc)
@@ -385,7 +694,7 @@ public struct TextTarget: Codable, Sendable, Equatable {
   }
 }
 
-public enum SendTarget: Codable, Sendable, Equatable {
+public indirect enum SendTarget: Codable, Sendable, Equatable {
   case mail(MailTarget)
   case slack(SlackTarget)
   case text(TextTarget)
@@ -559,6 +868,7 @@ public struct ApprovalBody: Codable, Sendable, Equatable {
   }
 }
 
+/// A term of a mandate has mandateId. The fields that came with it are optional, so an older body keeps its bytes.
 public struct GrantBody: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
@@ -577,11 +887,17 @@ public struct GrantBody: Codable, Sendable, Equatable {
   public var issuedAt: Int
   public var notAfter: Int
   public var epoch: Int
+  public var toolDigest: String?
   public var codeSource: String?
+  public var mandateId: String?
+  public var covers: [Condition]?
+  public var perDay: Int?
+  public var sameText: Int?
+  public var errand: GrantErrand?
   public var deviceId: String
   public var nonce: String
 
-  public init(grantId: String, tool: String, operation: String, subject: Subject, binding: Int, bot: String, space: String, coversTainted: Bool, coversDisclosure: Bool, scope: Scope, runId: String? = nil, maxUses: Int? = nil, issuedAt: Int, notAfter: Int, epoch: Int, codeSource: String? = nil, deviceId: String, nonce: String) {
+  public init(grantId: String, tool: String, operation: String, subject: Subject, binding: Int, bot: String, space: String, coversTainted: Bool, coversDisclosure: Bool, scope: Scope, runId: String? = nil, maxUses: Int? = nil, issuedAt: Int, notAfter: Int, epoch: Int, toolDigest: String? = nil, codeSource: String? = nil, mandateId: String? = nil, covers: [Condition]? = nil, perDay: Int? = nil, sameText: Int? = nil, errand: GrantErrand? = nil, deviceId: String, nonce: String) {
     self.v = 1
     self.kind = "grant"
     self.grantId = grantId
@@ -599,17 +915,23 @@ public struct GrantBody: Codable, Sendable, Equatable {
     self.issuedAt = issuedAt
     self.notAfter = notAfter
     self.epoch = epoch
+    self.toolDigest = toolDigest
     self.codeSource = codeSource
+    self.mandateId = mandateId
+    self.covers = covers
+    self.perDay = perDay
+    self.sameText = sameText
+    self.errand = errand
     self.deviceId = deviceId
     self.nonce = nonce
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, grantId, tool, operation, subject, binding, bot, space, coversTainted, coversDisclosure, scope, runId, maxUses, issuedAt, notAfter, epoch, codeSource, deviceId, nonce
+    case v, kind, grantId, tool, operation, subject, binding, bot, space, coversTainted, coversDisclosure, scope, runId, maxUses, issuedAt, notAfter, epoch, toolDigest, codeSource, mandateId, covers, perDay, sameText, errand, deviceId, nonce
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "grantId", "tool", "operation", "subject", "binding", "bot", "space", "coversTainted", "coversDisclosure", "scope", "runId", "maxUses", "issuedAt", "notAfter", "epoch", "codeSource", "deviceId", "nonce"])
+    try decoder.allowOnly(["v", "kind", "grantId", "tool", "operation", "subject", "binding", "bot", "space", "coversTainted", "coversDisclosure", "scope", "runId", "maxUses", "issuedAt", "notAfter", "epoch", "toolDigest", "codeSource", "mandateId", "covers", "perDay", "sameText", "errand", "deviceId", "nonce"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -641,8 +963,19 @@ public struct GrantBody: Codable, Sendable, Equatable {
     try decoder.require((0...9007199254740991).contains(self.notAfter), "notAfter")
     self.epoch = try values.decode(Int.self, forKey: .epoch)
     try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.toolDigest = try values.decodeIfPresent(String.self, forKey: .toolDigest)
+    try decoder.require(self.toolDigest == nil || (self.toolDigest!.utf16.count <= 64), "toolDigest")
     self.codeSource = try values.decodeIfPresent(String.self, forKey: .codeSource)
     try decoder.require(self.codeSource == nil || (self.codeSource!.utf16.count <= 128), "codeSource")
+    self.mandateId = try values.decodeIfPresent(String.self, forKey: .mandateId)
+    try decoder.require(self.mandateId == nil || (self.mandateId!.utf16.count <= 128), "mandateId")
+    self.covers = try values.decodeIfPresent([Condition].self, forKey: .covers)
+    try decoder.require(self.covers == nil || (self.covers!.count <= 12), "covers")
+    self.perDay = try values.decodeIfPresent(Int.self, forKey: .perDay)
+    try decoder.require(self.perDay == nil || ((1...1000).contains(self.perDay!)), "perDay")
+    self.sameText = try values.decodeIfPresent(Int.self, forKey: .sameText)
+    try decoder.require(self.sameText == nil || ((5...200).contains(self.sameText!)), "sameText")
+    self.errand = try values.decodeIfPresent(GrantErrand.self, forKey: .errand)
     self.deviceId = try values.decode(String.self, forKey: .deviceId)
     try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
     self.nonce = try values.decode(String.self, forKey: .nonce)
@@ -967,6 +1300,200 @@ public struct OwnerPurge: Codable, Sendable, Equatable {
   }
 }
 
+public struct OwnerHouseRemove: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String) {
+    self.v = 1
+    self.kind = "house_remove"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "house_remove", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+  }
+}
+
+/// What the thing runs does not heat, so it goes on without a signature again. name is what the owner read: the daemon refuses it when the thing has another name by then.
+public struct OwnerHouseNoHeat: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var part: String
+  public var name: String
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, part: String, name: String) {
+    self.v = 1
+    self.kind = "house_no_heat"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.part = part
+    self.name = name
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, part, name
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "part", "name"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "house_no_heat", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.part = try values.decode(String.self, forKey: .part)
+    try decoder.require(self.part.utf16.count <= 128, "part")
+    self.name = try values.decode(String.self, forKey: .name)
+    try decoder.require(self.name.utf16.count <= 64, "name")
+  }
+}
+
+/// One login into one page, given by the owner: the helper gives out the stage that `token` belongs to, once, for this account, address and attempt. keep: when the sign-in worked, the login goes into the vault.
+public struct OwnerSiteFill: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var account: String
+  public var address: String
+  public var attempt: String
+  public var token: String
+  public var keep: Bool
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, account: String, address: String, attempt: String, token: String, keep: Bool) {
+    self.v = 1
+    self.kind = "site_fill"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.account = account
+    self.address = address
+    self.attempt = attempt
+    self.token = token
+    self.keep = keep
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, account, address, attempt, token, keep
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "account", "address", "attempt", "token", "keep"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "site_fill", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.account = try values.decode(String.self, forKey: .account)
+    try decoder.require(self.account.utf16.count <= 128, "account")
+    self.address = try values.decode(String.self, forKey: .address)
+    try decoder.require(self.address.utf16.count <= 2048, "address")
+    self.attempt = try values.decode(String.self, forKey: .attempt)
+    try decoder.require(self.attempt.utf16.count <= 128, "attempt")
+    self.token = try values.decode(String.self, forKey: .token)
+    try decoder.require(self.token.utf16.count <= 64, "token")
+    self.keep = try values.decode(Bool.self, forKey: .keep)
+  }
+}
+
+/// A relay of one's own, which learns who connects and when (R-353, point 4). Without url there is none any more. billDay is the day of the month on which its platform bills.
+public struct OwnerLinkRelay: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var url: String?
+  public var billDay: Int?
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, url: String? = nil, billDay: Int? = nil) {
+    self.v = 1
+    self.kind = "link_relay"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.url = url
+    self.billDay = billDay
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, url, billDay
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "url", "billDay"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "link_relay", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.url = try values.decodeIfPresent(String.self, forKey: .url)
+    try decoder.require(self.url == nil || (self.url!.utf16.count <= 256), "url")
+    self.billDay = try values.decodeIfPresent(Int.self, forKey: .billDay)
+    try decoder.require(self.billDay == nil || ((1...31).contains(self.billDay!)), "billDay")
+  }
+}
+
 public struct OwnerResume: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
@@ -1006,6 +1533,7 @@ public struct OwnerResume: Codable, Sendable, Equatable {
   }
 }
 
+/// copiedBy: the service that copies the folder, as the daemon found it. editsCopied: bots may edit there without asking, although it does. index: false when nothing in it may go into the search; without it, it may.
 public struct OwnerFolder: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
@@ -1017,8 +1545,11 @@ public struct OwnerFolder: Codable, Sendable, Equatable {
   public var path: String
   public var access: Access
   public var space: String
+  public var copiedBy: String?
+  public var editsCopied: Bool?
+  public var index: Bool?
 
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, folderId: String, path: String, access: Access, space: String) {
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, folderId: String, path: String, access: Access, space: String, copiedBy: String? = nil, editsCopied: Bool? = nil, index: Bool? = nil) {
     self.v = 1
     self.kind = "folder"
     self.expiresAt = expiresAt
@@ -1029,14 +1560,17 @@ public struct OwnerFolder: Codable, Sendable, Equatable {
     self.path = path
     self.access = access
     self.space = space
+    self.copiedBy = copiedBy
+    self.editsCopied = editsCopied
+    self.index = index
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce, folderId, path, access, space
+    case v, kind, expiresAt, epoch, deviceId, nonce, folderId, path, access, space, copiedBy, editsCopied, index
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "folderId", "path", "access", "space"])
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "folderId", "path", "access", "space", "copiedBy", "editsCopied", "index"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -1057,6 +1591,10 @@ public struct OwnerFolder: Codable, Sendable, Equatable {
     self.access = try values.decode(Access.self, forKey: .access)
     self.space = try values.decode(String.self, forKey: .space)
     try decoder.require(self.space.utf16.count <= 64, "space")
+    self.copiedBy = try values.decodeIfPresent(String.self, forKey: .copiedBy)
+    try decoder.require(self.copiedBy == nil || (self.copiedBy!.utf16.count <= 64), "copiedBy")
+    self.editsCopied = try values.decodeIfPresent(Bool.self, forKey: .editsCopied)
+    self.index = try values.decodeIfPresent(Bool.self, forKey: .index)
   }
 
   public enum Access: String, Codable, Sendable, CaseIterable {
@@ -1167,6 +1705,54 @@ public struct OwnerRelease: Codable, Sendable, Equatable {
   }
 }
 
+/// Back to the kept build before. dataFrom: what came after that time is lost with it, as the owner was shown.
+public struct OwnerRollback: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var version: String
+  public var dataFrom: Int?
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, version: String, dataFrom: Int? = nil) {
+    self.v = 1
+    self.kind = "rollback"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.version = version
+    self.dataFrom = dataFrom
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, version, dataFrom
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "version", "dataFrom"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "rollback", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.version = try values.decode(String.self, forKey: .version)
+    try decoder.require(self.version.utf16.count <= 64, "version")
+    self.dataFrom = try values.decodeIfPresent(Int.self, forKey: .dataFrom)
+    try decoder.require(self.dataFrom == nil || ((0...9007199254740991).contains(self.dataFrom!)), "dataFrom")
+  }
+}
+
 public struct OwnerDevice: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
@@ -1181,9 +1767,10 @@ public struct OwnerDevice: Codable, Sendable, Equatable {
   public var deviceKind: DeviceKind
   public var signPub: String
   public var approvePub: String?
+  public var link: OfferedLink?
   public var hostInstalled: Bool
 
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, offerId: String, offerIssuedAt: Int, offerExpiresAt: Int, name: String, deviceKind: DeviceKind, signPub: String, approvePub: String? = nil, hostInstalled: Bool) {
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, offerId: String, offerIssuedAt: Int, offerExpiresAt: Int, name: String, deviceKind: DeviceKind, signPub: String, approvePub: String? = nil, link: OfferedLink? = nil, hostInstalled: Bool) {
     self.v = 1
     self.kind = "device"
     self.expiresAt = expiresAt
@@ -1197,15 +1784,16 @@ public struct OwnerDevice: Codable, Sendable, Equatable {
     self.deviceKind = deviceKind
     self.signPub = signPub
     self.approvePub = approvePub
+    self.link = link
     self.hostInstalled = hostInstalled
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce, offerId, offerIssuedAt, offerExpiresAt, name, deviceKind, signPub, approvePub, hostInstalled
+    case v, kind, expiresAt, epoch, deviceId, nonce, offerId, offerIssuedAt, offerExpiresAt, name, deviceKind, signPub, approvePub, link, hostInstalled
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "offerId", "offerIssuedAt", "offerExpiresAt", "name", "deviceKind", "signPub", "approvePub", "hostInstalled"])
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "offerId", "offerIssuedAt", "offerExpiresAt", "name", "deviceKind", "signPub", "approvePub", "link", "hostInstalled"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -1232,6 +1820,7 @@ public struct OwnerDevice: Codable, Sendable, Equatable {
     try decoder.require(self.signPub.utf16.count <= 128, "signPub")
     self.approvePub = try values.decodeIfPresent(String.self, forKey: .approvePub)
     try decoder.require(self.approvePub == nil || (self.approvePub!.utf16.count <= 128), "approvePub")
+    self.link = try values.decodeIfPresent(OfferedLink.self, forKey: .link)
     self.hostInstalled = try values.decode(Bool.self, forKey: .hostInstalled)
   }
 
@@ -1241,7 +1830,261 @@ public struct OwnerDevice: Codable, Sendable, Equatable {
   }
 }
 
-public enum OwnerBody: Codable, Sendable, Equatable {
+public struct UseOperation: Codable, Sendable, Equatable {
+  public let method: String
+  public var pathPrefix: String
+
+  public init(pathPrefix: String) {
+    self.method = "GET"
+    self.pathPrefix = pathPrefix
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case method, pathPrefix
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["method", "pathPrefix"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.method = try values.decode(String.self, forKey: .method)
+    try decoder.require(self.method == "GET", "method")
+    self.pathPrefix = try values.decode(String.self, forKey: .pathPrefix)
+    try decoder.require(self.pathPrefix.utf16.count <= 2048, "pathPrefix")
+  }
+}
+
+/// secret: a name in the Keychain, never a value.
+public struct UseCredential: Codable, Sendable, Equatable {
+  public var secret: String
+  public var place: String
+
+  public init(secret: String, place: String) {
+    self.secret = secret
+    self.place = place
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case secret, place
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["secret", "place"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.secret = try values.decode(String.self, forKey: .secret)
+    try decoder.require(self.secret.utf16.count <= 256, "secret")
+    self.place = try values.decode(String.self, forKey: .place)
+    try decoder.require(self.place.utf16.count <= 128, "place")
+  }
+}
+
+/// One use of the network, as one line of the sheet.
+public struct Use: Codable, Sendable, Equatable {
+  public var name: String
+  public var origin: String
+  public var operation: UseOperation
+  public var credential: UseCredential?
+
+  public init(name: String, origin: String, operation: UseOperation, credential: UseCredential? = nil) {
+    self.name = name
+    self.origin = origin
+    self.operation = operation
+    self.credential = credential
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case name, origin, operation, credential
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["name", "origin", "operation", "credential"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.name = try values.decode(String.self, forKey: .name)
+    try decoder.require(self.name.utf16.count <= 64, "name")
+    self.origin = try values.decode(String.self, forKey: .origin)
+    try decoder.require(self.origin.utf16.count <= 2048, "origin")
+    self.operation = try values.decode(UseOperation.self, forKey: .operation)
+    self.credential = try values.decodeIfPresent(UseCredential.self, forKey: .credential)
+  }
+}
+
+public struct MandateReach: Codable, Sendable, Equatable {
+  public var uses: [Use]
+  public var packages: String?
+  public var reads: [String]
+  public var writes: [String]
+  public var tools: [String]
+  public var forms: [String]
+  public var diskMb: Int
+
+  public init(uses: [Use], packages: String? = nil, reads: [String], writes: [String], tools: [String], forms: [String], diskMb: Int) {
+    self.uses = uses
+    self.packages = packages
+    self.reads = reads
+    self.writes = writes
+    self.tools = tools
+    self.forms = forms
+    self.diskMb = diskMb
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case uses, packages, reads, writes, tools, forms, diskMb
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["uses", "packages", "reads", "writes", "tools", "forms", "diskMb"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.uses = try values.decode([Use].self, forKey: .uses)
+    try decoder.require(self.uses.count <= 64, "uses")
+    self.packages = try values.decodeIfPresent(String.self, forKey: .packages)
+    try decoder.require(self.packages == nil || (self.packages!.utf16.count <= 64), "packages")
+    self.reads = try values.decode([String].self, forKey: .reads)
+    try decoder.require(self.reads.count <= 64 && self.reads.allSatisfy { $0.utf16.count <= 512 }, "reads")
+    self.writes = try values.decode([String].self, forKey: .writes)
+    try decoder.require(self.writes.count <= 64 && self.writes.allSatisfy { $0.utf16.count <= 512 }, "writes")
+    self.tools = try values.decode([String].self, forKey: .tools)
+    try decoder.require(self.tools.count <= 64 && self.tools.allSatisfy { $0.utf16.count <= 256 }, "tools")
+    self.forms = try values.decode([String].self, forKey: .forms)
+    try decoder.require(self.forms.count <= 64 && self.forms.allSatisfy { $0.utf16.count <= 2048 }, "forms")
+    self.diskMb = try values.decode(Int.self, forKey: .diskMb)
+    try decoder.require((0...9007199254740991).contains(self.diskMb), "diskMb")
+  }
+}
+
+public struct MandateBalance: Codable, Sendable, Equatable {
+  public var modelDayMicro: Int
+  public var modelMonthMicro: Int
+
+  public init(modelDayMicro: Int, modelMonthMicro: Int) {
+    self.modelDayMicro = modelDayMicro
+    self.modelMonthMicro = modelMonthMicro
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case modelDayMicro, modelMonthMicro
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["modelDayMicro", "modelMonthMicro"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.modelDayMicro = try values.decode(Int.self, forKey: .modelDayMicro)
+    try decoder.require((0...9007199254740991).contains(self.modelDayMicro), "modelDayMicro")
+    self.modelMonthMicro = try values.decode(Int.self, forKey: .modelMonthMicro)
+    try decoder.require((0...9007199254740991).contains(self.modelMonthMicro), "modelMonthMicro")
+  }
+}
+
+/// The complete sheet that results. grants: the SHA-256 of the signed body of each of its terms, in order.
+public struct MandateBody: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var pendingId: String
+  public var mandateId: String
+  public var version: Int
+  public var baseRevision: Int
+  public var bot: String
+  public var space: String
+  public var everyday: Bool
+  public var purpose: String
+  public var purposeBy: PurposeBy
+  public var source: String?
+  public var grants: [String]
+  public var reach: MandateReach
+  public var balance: MandateBalance
+  public var report: Report
+  public var awayDays: Int
+  public var notAfter: Int
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, pendingId: String, mandateId: String, version: Int, baseRevision: Int, bot: String, space: String, everyday: Bool, purpose: String, purposeBy: PurposeBy, source: String? = nil, grants: [String], reach: MandateReach, balance: MandateBalance, report: Report, awayDays: Int, notAfter: Int) {
+    self.v = 1
+    self.kind = "mandate"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.pendingId = pendingId
+    self.mandateId = mandateId
+    self.version = version
+    self.baseRevision = baseRevision
+    self.bot = bot
+    self.space = space
+    self.everyday = everyday
+    self.purpose = purpose
+    self.purposeBy = purposeBy
+    self.source = source
+    self.grants = grants
+    self.reach = reach
+    self.balance = balance
+    self.report = report
+    self.awayDays = awayDays
+    self.notAfter = notAfter
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, pendingId, mandateId, version, baseRevision, bot, space, everyday, purpose, purposeBy, source, grants, reach, balance, report, awayDays, notAfter
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "pendingId", "mandateId", "version", "baseRevision", "bot", "space", "everyday", "purpose", "purposeBy", "source", "grants", "reach", "balance", "report", "awayDays", "notAfter"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "mandate", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.pendingId = try values.decode(String.self, forKey: .pendingId)
+    try decoder.require(self.pendingId.utf16.count <= 128, "pendingId")
+    self.mandateId = try values.decode(String.self, forKey: .mandateId)
+    try decoder.require(self.mandateId.utf16.count <= 128, "mandateId")
+    self.version = try values.decode(Int.self, forKey: .version)
+    try decoder.require((1...9007199254740991).contains(self.version), "version")
+    self.baseRevision = try values.decode(Int.self, forKey: .baseRevision)
+    try decoder.require((0...9007199254740991).contains(self.baseRevision), "baseRevision")
+    self.bot = try values.decode(String.self, forKey: .bot)
+    try decoder.require(self.bot.utf16.count <= 64, "bot")
+    self.space = try values.decode(String.self, forKey: .space)
+    try decoder.require(self.space.utf16.count <= 64, "space")
+    self.everyday = try values.decode(Bool.self, forKey: .everyday)
+    self.purpose = try values.decode(String.self, forKey: .purpose)
+    try decoder.require(self.purpose.utf16.count <= 200, "purpose")
+    self.purposeBy = try values.decode(PurposeBy.self, forKey: .purposeBy)
+    self.source = try values.decodeIfPresent(String.self, forKey: .source)
+    try decoder.require(self.source == nil || (self.source!.utf16.count <= 300), "source")
+    self.grants = try values.decode([String].self, forKey: .grants)
+    try decoder.require(self.grants.count <= 40 && self.grants.allSatisfy { $0.utf16.count <= 64 }, "grants")
+    self.reach = try values.decode(MandateReach.self, forKey: .reach)
+    self.balance = try values.decode(MandateBalance.self, forKey: .balance)
+    self.report = try values.decode(Report.self, forKey: .report)
+    self.awayDays = try values.decode(Int.self, forKey: .awayDays)
+    try decoder.require((1...365).contains(self.awayDays), "awayDays")
+    self.notAfter = try values.decode(Int.self, forKey: .notAfter)
+    try decoder.require((0...9007199254740991).contains(self.notAfter), "notAfter")
+  }
+
+  public enum PurposeBy: String, Codable, Sendable, CaseIterable {
+    case owner = "owner"
+    case bot = "bot"
+  }
+
+  public enum Report: String, Codable, Sendable, CaseIterable {
+    case each = "each"
+    case brief = "brief"
+    case weekly = "weekly"
+    case failures = "failures"
+  }
+}
+
+public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case policy(OwnerPolicy)
   case limit(OwnerLimit)
   case proposal(OwnerProposal)
@@ -1251,7 +2094,13 @@ public enum OwnerBody: Codable, Sendable, Equatable {
   case folder(OwnerFolder)
   case resolve(OwnerResolve)
   case release(OwnerRelease)
+  case rollback(OwnerRollback)
   case device(OwnerDevice)
+  case mandate(MandateBody)
+  case houseRemove(OwnerHouseRemove)
+  case houseNoHeat(OwnerHouseNoHeat)
+  case linkRelay(OwnerLinkRelay)
+  case siteFill(OwnerSiteFill)
 
   public init(from decoder: any Decoder) throws {
     let tag = try decoder.tag("kind")
@@ -1265,7 +2114,13 @@ public enum OwnerBody: Codable, Sendable, Equatable {
     case "folder": self = .folder(try OwnerFolder(from: decoder))
     case "resolve": self = .resolve(try OwnerResolve(from: decoder))
     case "release": self = .release(try OwnerRelease(from: decoder))
+    case "rollback": self = .rollback(try OwnerRollback(from: decoder))
     case "device": self = .device(try OwnerDevice(from: decoder))
+    case "mandate": self = .mandate(try MandateBody(from: decoder))
+    case "house_remove": self = .houseRemove(try OwnerHouseRemove(from: decoder))
+    case "house_no_heat": self = .houseNoHeat(try OwnerHouseNoHeat(from: decoder))
+    case "link_relay": self = .linkRelay(try OwnerLinkRelay(from: decoder))
+    case "site_fill": self = .siteFill(try OwnerSiteFill(from: decoder))
     default: throw decoder.fault("a kind that is not known")
     }
   }
@@ -1281,8 +2136,66 @@ public enum OwnerBody: Codable, Sendable, Equatable {
     case .folder(let value): try value.encode(to: encoder)
     case .resolve(let value): try value.encode(to: encoder)
     case .release(let value): try value.encode(to: encoder)
+    case .rollback(let value): try value.encode(to: encoder)
     case .device(let value): try value.encode(to: encoder)
+    case .mandate(let value): try value.encode(to: encoder)
+    case .houseRemove(let value): try value.encode(to: encoder)
+    case .houseNoHeat(let value): try value.encode(to: encoder)
+    case .linkRelay(let value): try value.encode(to: encoder)
+    case .siteFill(let value): try value.encode(to: encoder)
     }
+  }
+}
+
+/// A `LinkRelay` inside a signed body, which knows no other kinds and no other fields.
+public struct OfferedRelay: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var url: String
+
+  public init(kind: Kind, url: String) {
+    self.kind = kind
+    self.url = url
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, url
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["kind", "url"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(Kind.self, forKey: .kind)
+    self.url = try values.decode(String.self, forKey: .url)
+    try decoder.require(self.url.utf16.count <= 256, "url")
+  }
+
+  public enum Kind: String, Codable, Sendable, CaseIterable {
+    case own = "own"
+    case free = "free"
+  }
+}
+
+/// The link key of a new device that shows its offer, and the relays on which it can be dialled (R-519).
+public struct OfferedLink: Codable, Sendable, Equatable {
+  public var id: String
+  public var relays: [OfferedRelay]
+
+  public init(id: String, relays: [OfferedRelay]) {
+    self.id = id
+    self.relays = relays
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id, relays
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["id", "relays"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try values.decode(String.self, forKey: .id)
+    try decoder.require(self.id.utf16.count <= 64, "id")
+    self.relays = try values.decode([OfferedRelay].self, forKey: .relays)
+    try decoder.require(self.relays.count <= 4, "relays")
   }
 }
 
@@ -1293,18 +2206,20 @@ public struct PairingOffer: Codable, Sendable, Equatable {
   public var kind: Kind
   public var signPub: String
   public var approvePub: String?
+  public var link: OfferedLink?
   public var hostInstalled: Bool
   public var issuedAt: Int
   public var expiresAt: Int
   public var proof: String
 
-  public init(offerId: String, name: String, kind: Kind, signPub: String, approvePub: String? = nil, hostInstalled: Bool, issuedAt: Int, expiresAt: Int, proof: String) {
+  public init(offerId: String, name: String, kind: Kind, signPub: String, approvePub: String? = nil, link: OfferedLink? = nil, hostInstalled: Bool, issuedAt: Int, expiresAt: Int, proof: String) {
     self.v = 1
     self.offerId = offerId
     self.name = name
     self.kind = kind
     self.signPub = signPub
     self.approvePub = approvePub
+    self.link = link
     self.hostInstalled = hostInstalled
     self.issuedAt = issuedAt
     self.expiresAt = expiresAt
@@ -1312,11 +2227,11 @@ public struct PairingOffer: Codable, Sendable, Equatable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, offerId, name, kind, signPub, approvePub, hostInstalled, issuedAt, expiresAt, proof
+    case v, offerId, name, kind, signPub, approvePub, link, hostInstalled, issuedAt, expiresAt, proof
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "offerId", "name", "kind", "signPub", "approvePub", "hostInstalled", "issuedAt", "expiresAt", "proof"])
+    try decoder.allowOnly(["v", "offerId", "name", "kind", "signPub", "approvePub", "link", "hostInstalled", "issuedAt", "expiresAt", "proof"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -1329,6 +2244,7 @@ public struct PairingOffer: Codable, Sendable, Equatable {
     try decoder.require(self.signPub.utf16.count <= 128, "signPub")
     self.approvePub = try values.decodeIfPresent(String.self, forKey: .approvePub)
     try decoder.require(self.approvePub == nil || (self.approvePub!.utf16.count <= 128), "approvePub")
+    self.link = try values.decodeIfPresent(OfferedLink.self, forKey: .link)
     self.hostInstalled = try values.decode(Bool.self, forKey: .hostInstalled)
     self.issuedAt = try values.decode(Int.self, forKey: .issuedAt)
     try decoder.require((0...9007199254740991).contains(self.issuedAt), "issuedAt")
@@ -1378,10 +2294,11 @@ public struct PairingBody: Codable, Sendable, Equatable {
   public var deviceKind: DeviceKind
   public var signPub: String
   public var approvePub: String?
+  public var linkPub: String?
   public var approveKeyKind: ApproveKeyKind?
   public var rePair: RePair?
 
-  public init(code: String, daemonKeyHash: String, name: String, deviceKind: DeviceKind, signPub: String, approvePub: String? = nil, approveKeyKind: ApproveKeyKind? = nil, rePair: RePair? = nil) {
+  public init(code: String, daemonKeyHash: String, name: String, deviceKind: DeviceKind, signPub: String, approvePub: String? = nil, linkPub: String? = nil, approveKeyKind: ApproveKeyKind? = nil, rePair: RePair? = nil) {
     self.v = 1
     self.kind = "pairing"
     self.code = code
@@ -1390,16 +2307,17 @@ public struct PairingBody: Codable, Sendable, Equatable {
     self.deviceKind = deviceKind
     self.signPub = signPub
     self.approvePub = approvePub
+    self.linkPub = linkPub
     self.approveKeyKind = approveKeyKind
     self.rePair = rePair
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, code, daemonKeyHash, name, deviceKind, signPub, approvePub, approveKeyKind, rePair
+    case v, kind, code, daemonKeyHash, name, deviceKind, signPub, approvePub, linkPub, approveKeyKind, rePair
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "code", "daemonKeyHash", "name", "deviceKind", "signPub", "approvePub", "approveKeyKind", "rePair"])
+    try decoder.allowOnly(["v", "kind", "code", "daemonKeyHash", "name", "deviceKind", "signPub", "approvePub", "linkPub", "approveKeyKind", "rePair"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -1416,6 +2334,8 @@ public struct PairingBody: Codable, Sendable, Equatable {
     try decoder.require(self.signPub.utf16.count <= 128, "signPub")
     self.approvePub = try values.decodeIfPresent(String.self, forKey: .approvePub)
     try decoder.require(self.approvePub == nil || (self.approvePub!.utf16.count <= 128), "approvePub")
+    self.linkPub = try values.decodeIfPresent(String.self, forKey: .linkPub)
+    try decoder.require(self.linkPub == nil || (self.linkPub!.utf16.count <= 64), "linkPub")
     self.approveKeyKind = try values.decodeIfPresent(ApproveKeyKind.self, forKey: .approveKeyKind)
     self.rePair = try values.decodeIfPresent(RePair.self, forKey: .rePair)
   }
@@ -1559,5 +2479,158 @@ public struct ClientEntry: Codable, Sendable, Equatable {
     case purge = "purge"
     case device = "device"
     case key = "key"
+  }
+}
+
+/// What one gesture signs: the sheet that results, and only those terms that are new or signed again.
+public struct MandateSelection: Codable, Sendable, Equatable {
+  public var pendingId: String
+  public var sheet: OwnerSigned
+  public var terms: [SignedAuthority]
+  public var access: OwnerSigned?
+
+  public init(pendingId: String, sheet: OwnerSigned, terms: [SignedAuthority], access: OwnerSigned? = nil) {
+    self.pendingId = pendingId
+    self.sheet = sheet
+    self.terms = terms
+    self.access = access
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case pendingId, sheet, terms, access
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["pendingId", "sheet", "terms", "access"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.pendingId = try values.decode(String.self, forKey: .pendingId)
+    try decoder.require(self.pendingId.utf16.count <= 128, "pendingId")
+    self.sheet = try values.decode(OwnerSigned.self, forKey: .sheet)
+    self.terms = try values.decode([SignedAuthority].self, forKey: .terms)
+    try decoder.require(self.terms.count <= 40, "terms")
+    self.access = try values.decodeIfPresent(OwnerSigned.self, forKey: .access)
+  }
+}
+
+/// A term as it is asked for. The daemon makes the grant.
+public struct TermDraft: Codable, Sendable, Equatable {
+  public var tool: String
+  public var operation: String
+  public var subject: Subject
+  public var covers: [Condition]?
+  public var perDay: Int?
+  public var sameText: Int?
+  public var errand: GrantErrand?
+  public var coversTainted: Bool?
+  public var coversDisclosure: Bool?
+  public var codeSource: String?
+
+  public init(tool: String, operation: String, subject: Subject, covers: [Condition]? = nil, perDay: Int? = nil, sameText: Int? = nil, errand: GrantErrand? = nil, coversTainted: Bool? = nil, coversDisclosure: Bool? = nil, codeSource: String? = nil) {
+    self.tool = tool
+    self.operation = operation
+    self.subject = subject
+    self.covers = covers
+    self.perDay = perDay
+    self.sameText = sameText
+    self.errand = errand
+    self.coversTainted = coversTainted
+    self.coversDisclosure = coversDisclosure
+    self.codeSource = codeSource
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case tool, operation, subject, covers, perDay, sameText, errand, coversTainted, coversDisclosure, codeSource
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["tool", "operation", "subject", "covers", "perDay", "sameText", "errand", "coversTainted", "coversDisclosure", "codeSource"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.tool = try values.decode(String.self, forKey: .tool)
+    try decoder.require(self.tool.utf16.count <= 256, "tool")
+    self.operation = try values.decode(String.self, forKey: .operation)
+    try decoder.require(self.operation.utf16.count <= 128, "operation")
+    self.subject = try values.decode(Subject.self, forKey: .subject)
+    self.covers = try values.decodeIfPresent([Condition].self, forKey: .covers)
+    try decoder.require(self.covers == nil || (self.covers!.count <= 12), "covers")
+    self.perDay = try values.decodeIfPresent(Int.self, forKey: .perDay)
+    try decoder.require(self.perDay == nil || ((1...1000).contains(self.perDay!)), "perDay")
+    self.sameText = try values.decodeIfPresent(Int.self, forKey: .sameText)
+    try decoder.require(self.sameText == nil || ((5...200).contains(self.sameText!)), "sameText")
+    self.errand = try values.decodeIfPresent(GrantErrand.self, forKey: .errand)
+    self.coversTainted = try values.decodeIfPresent(Bool.self, forKey: .coversTainted)
+    self.coversDisclosure = try values.decodeIfPresent(Bool.self, forKey: .coversDisclosure)
+    self.codeSource = try values.decodeIfPresent(String.self, forKey: .codeSource)
+    try decoder.require(self.codeSource == nil || (self.codeSource!.utf16.count <= 128), "codeSource")
+  }
+}
+
+/// What a sheet is to be. mandateId: of one that is there; what is left out stays. pendingId: of a draft that is edited.
+public struct MandateDraft: Codable, Sendable, Equatable {
+  public var pendingId: String?
+  public var mandateId: String?
+  public var bot: String
+  public var space: String
+  public var everyday: Bool?
+  public var purpose: String?
+  public var add: [TermDraft]?
+  public var remove: [String]?
+  public var reach: MandateReach?
+  public var balance: MandateBalance?
+  public var report: Report?
+  public var awayDays: Int?
+  public var notAfter: Int?
+
+  public init(pendingId: String? = nil, mandateId: String? = nil, bot: String, space: String, everyday: Bool? = nil, purpose: String? = nil, add: [TermDraft]? = nil, remove: [String]? = nil, reach: MandateReach? = nil, balance: MandateBalance? = nil, report: Report? = nil, awayDays: Int? = nil, notAfter: Int? = nil) {
+    self.pendingId = pendingId
+    self.mandateId = mandateId
+    self.bot = bot
+    self.space = space
+    self.everyday = everyday
+    self.purpose = purpose
+    self.add = add
+    self.remove = remove
+    self.reach = reach
+    self.balance = balance
+    self.report = report
+    self.awayDays = awayDays
+    self.notAfter = notAfter
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case pendingId, mandateId, bot, space, everyday, purpose, add, remove, reach, balance, report, awayDays, notAfter
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["pendingId", "mandateId", "bot", "space", "everyday", "purpose", "add", "remove", "reach", "balance", "report", "awayDays", "notAfter"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.pendingId = try values.decodeIfPresent(String.self, forKey: .pendingId)
+    try decoder.require(self.pendingId == nil || (self.pendingId!.utf16.count <= 128), "pendingId")
+    self.mandateId = try values.decodeIfPresent(String.self, forKey: .mandateId)
+    try decoder.require(self.mandateId == nil || (self.mandateId!.utf16.count <= 128), "mandateId")
+    self.bot = try values.decode(String.self, forKey: .bot)
+    try decoder.require(self.bot.utf16.count <= 64, "bot")
+    self.space = try values.decode(String.self, forKey: .space)
+    try decoder.require(self.space.utf16.count <= 64, "space")
+    self.everyday = try values.decodeIfPresent(Bool.self, forKey: .everyday)
+    self.purpose = try values.decodeIfPresent(String.self, forKey: .purpose)
+    try decoder.require(self.purpose == nil || (self.purpose!.utf16.count <= 200), "purpose")
+    self.add = try values.decodeIfPresent([TermDraft].self, forKey: .add)
+    try decoder.require(self.add == nil || (self.add!.count <= 40), "add")
+    self.remove = try values.decodeIfPresent([String].self, forKey: .remove)
+    try decoder.require(self.remove == nil || (self.remove!.count <= 40 && self.remove!.allSatisfy { $0.utf16.count <= 128 }), "remove")
+    self.reach = try values.decodeIfPresent(MandateReach.self, forKey: .reach)
+    self.balance = try values.decodeIfPresent(MandateBalance.self, forKey: .balance)
+    self.report = try values.decodeIfPresent(Report.self, forKey: .report)
+    self.awayDays = try values.decodeIfPresent(Int.self, forKey: .awayDays)
+    try decoder.require(self.awayDays == nil || ((1...365).contains(self.awayDays!)), "awayDays")
+    self.notAfter = try values.decodeIfPresent(Int.self, forKey: .notAfter)
+    try decoder.require(self.notAfter == nil || ((0...9007199254740991).contains(self.notAfter!)), "notAfter")
+  }
+
+  public enum Report: String, Codable, Sendable, CaseIterable {
+    case each = "each"
+    case brief = "brief"
+    case weekly = "weekly"
+    case failures = "failures"
   }
 }

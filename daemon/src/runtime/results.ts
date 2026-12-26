@@ -1,7 +1,7 @@
 import { actionsWhere } from '../engine/rows.ts';
 import type { Store } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
-import { outcomeOf } from '../tools/outcome.ts';
+import { standing } from '../tools/outcome.ts';
 import type { Resumed, ToolCall, ToolResult } from '../tools/types.ts';
 import type { Tail, ToolStep } from './context.ts';
 import { type Part, UNKNOWN, noted, part, resultPart } from './history.ts';
@@ -24,8 +24,11 @@ export function resultsFor(
     const ended = o.resumed.find((r) => r.result.stepId === step.id);
     if (ended !== undefined) return ended.result;
     if (step.stored?.result !== undefined) return step.stored.result;
-    const action = store.readTx((r) => actionsWhere(r, 'step_id = ?', [step.id])).at(-1);
-    if (action !== undefined) return { ...outcomeOf(action), labels: NONE };
+    const stands = store.readTx((r) => {
+      const action = actionsWhere(r, 'step_id = ?', [step.id]).at(-1);
+      return action === undefined ? null : standing(r, action, step.stored?.wait);
+    });
+    if (stands !== null) return { ...stands, labels: NONE };
     return error(step.stored?.wait === undefined ? 'interrupted, result unknown' : 'stopped by the owner');
   };
   return o.calls.map((c, i) => resultPart(c.id, became(o.tail?.tools[i])));

@@ -6,6 +6,7 @@ import helper from '../schema/helper.json' with { type: 'json' };
 import recipe from '../schema/recipe.json' with { type: 'json' };
 import routes from '../schema/routes.json' with { type: 'json' };
 import signing from '../schema/signing.json' with { type: 'json' };
+import views from '../schema/views.json' with { type: 'json' };
 import type { Json, JsonObject } from '../gen/ts/index.ts';
 import type { ReceivedTypes } from '../gen/ts/received.ts';
 import {
@@ -19,7 +20,7 @@ import {
 } from './schema.ts';
 import { overLimit } from './validator.ts';
 
-const files = { cards, common, entities, events, helper, recipe, routes, signing };
+const files = { cards, common, entities, events, helper, recipe, routes, signing, views };
 const schema = buildSchema(files as unknown as RawSchema);
 
 export class DecodeError extends Error {}
@@ -52,6 +53,7 @@ function read(n: Node, v: Json, path: string, closed: boolean): Json {
   if (n.const !== undefined) return v === n.const ? v : fail(path);
   if (n['x-json'] === true) return n.type === 'object' && !isObject(v) ? fail(path) : v;
   if (n.oneOf !== undefined) return union(n, v, path, closed);
+  if (n.anyOf !== undefined) return either(n.anyOf, v, path, closed);
   switch (n.type) {
     case 'object':
       return isObject(v) ? fields(n, v, path, closed) : fail(path);
@@ -59,6 +61,8 @@ function read(n: Node, v: Json, path: string, closed: boolean): Json {
       return Array.isArray(v) ? v.map((x, i) => read(n.items ?? {}, x, `${path}/${i}`, closed)) : fail(path);
     case 'integer':
       return Number.isSafeInteger(v) ? v : fail(path);
+    case 'number':
+      return typeof v === 'number' ? v : fail(path);
     case 'boolean':
       return typeof v === 'boolean' ? v : fail(path);
     case 'string':
@@ -69,6 +73,14 @@ function read(n: Node, v: Json, path: string, closed: boolean): Json {
     default:
       return fail(path);
   }
+}
+
+/** Its members are of different JSON types, so at most one of them reads the value. */
+function either(members: readonly Node[], v: Json, path: string, closed: boolean): Json {
+  const typeOf = (m: Node): string | undefined =>
+    m.$ref === undefined ? m.type : schema.defs.get(refName(m.$ref))?.node.type;
+  const member = members.find((m) => typeOf(m) === (isObject(v) ? 'object' : typeof v));
+  return member === undefined ? fail(path) : read(member, v, path, closed);
 }
 
 function fields(n: Node, v: JsonObject, path: string, closed: boolean): JsonObject {

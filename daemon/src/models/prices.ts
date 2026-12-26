@@ -1,4 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
+import { usedSince } from '../engine/usage-months.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Row, Store, Tx } from '../store/index.ts';
@@ -179,6 +180,19 @@ export class PriceBook implements Prices {
     };
   }
 
+  /** The most that a catalogue has ever asked for a million tokens of output of the models that are meant; 0 for none. */
+  highestOutput(provider: string, isMeant: (model: string) => boolean): number {
+    const rows = this.#store().readTx((q) =>
+      q
+        .prepare(
+          `SELECT model, max(output_micro_per_m) AS most FROM prices
+           WHERE provider = ? AND source = 'catalogue' AND output_micro_per_m IS NOT NULL GROUP BY model`,
+        )
+        .all([provider]),
+    );
+    return Math.max(0, ...rows.flatMap((r) => (isMeant(String(r['model'])) ? [Number(r['most'])] : [])));
+  }
+
   priced(ref: ModelRef): boolean {
     const r = this.current(ref);
     return r !== null && r.input !== null && r.output !== null;
@@ -306,15 +320,11 @@ export class PriceBook implements Prices {
            GROUP BY provider, profile ORDER BY provider, profile`,
         )
         .all();
-      const spent = q.prepare(
-        `SELECT ifnull(sum(cost_micro), 0) AS micro FROM usage
-         WHERE provider = ? AND created_at >= ? AND (? IS NULL OR profile = ?)`,
-      );
       return rows.map((r) => {
         const provider = String(r['provider']);
         const profile = r['profile'] === null ? null : String(r['profile']);
         const loadedMicro = Number(r['loaded']);
-        const used = Number(spent.get([provider, Number(r['since']), profile, profile])?.['micro']);
+        const used = usedSince(q, provider, Number(r['since']), profile);
         return { provider, profile, loadedMicro, leftMicro: loadedMicro - used };
       });
     });

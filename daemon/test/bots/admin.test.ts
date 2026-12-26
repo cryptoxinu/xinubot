@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { sentenceOf } from '../../src/redact/kept.ts';
 import { type BotsTest, botsStart } from '../support/bots-start.ts';
 import { TAINTED } from '../support/policy-start.ts';
 import { codeIs } from '../support/temp-store.ts';
@@ -26,7 +27,7 @@ test('bot.create_floor', async (t) => {
       const asked = await b.create(w, ADA, null);
       if (mode === 'read_only') assert.equal(asked.decision.answer, 'block');
       else {
-        assert.deepEqual([asked.decision.answer, asked.decision.floor], ['ask', true]);
+        assert.deepEqual([asked.decision.answer, asked.decision.floor], ['ask', false]);
         assert.deepEqual(asked.decision.choices, ['once', 'deny']);
         assert.match(JSON.stringify(b.card(asked.action?.id ?? '').body), /Ada reads\./);
       }
@@ -91,6 +92,41 @@ test('bot.propose_edit: what a bot may ask for, and what it may not', async (t) 
       assert.equal(b.text(`bots/ada/${path}`), text);
     }
   });
+  await t.test('no text with a value for the vault, and the answer does not repeat it', async () => {
+    const before = b.proposals().length;
+    for (const text of ['The wifi password is Quill#Mast77x\n', '# House\n\nThe alarm code is 447182\n'])
+      await assert.rejects(ask(ada, 'ada', 'SOUL.md', text), (e: Error) => {
+        assert.ok(codeIs('invalid_argument')(e));
+        assert.match(e.message, /put the stand-in of its item there, as \[vault: Wi-Fi\], or ask the owner/);
+        return !/Quill|447182/.test(`${e.message}${JSON.stringify(e)}`);
+      });
+    assert.equal(b.proposals().length, before);
+  });
+  await t.test(
+    'a line with an old value stands in no other line’s way, and the refusal names the line',
+    async () => {
+      // It came into force before the rules knew it, as after an update.
+      const old = 'Ada reads.\nThe alarm code is 447182\nAda sings.\n';
+      const at = old.indexOf('447182');
+      const again = b.port('redactor').keep(sentenceOf('bots/ada/SOUL.md', old, { start: at, end: at + 6 }));
+      await b.edit('bots/ada/SOUL.md', old);
+      again();
+      const { said } = await b.result(ada, 'read', { bot: 'ada', path: 'SOUL.md' });
+      const { text: shown } = said as { text: string };
+      assert.ok(!shown.includes('447182') && shown.includes('The alarm code is a code'), shown);
+      const { proposalId } = await ask(ada, 'ada', 'SOUL.md', `${shown}Two.\n`);
+      await assert.rejects(
+        ask(ada, 'ada', 'SOUL.md', `${shown}Two.\nThe gate code is 5582\n`),
+        (e: Error) => {
+          assert.match(e.message, /^Line 5 of this text holds a password, a code or a number for the vault/);
+          return !e.message.includes('5582');
+        },
+      );
+      await b.accept(proposalId, { plain: true });
+      assert.equal(b.text('bots/ada/SOUL.md'), `${old}Two.\n`);
+      await b.edit('bots/ada/SOUL.md', 'Ada reads less.\n');
+    },
+  );
   await t.test('nothing of another space, another bot or a right', async () => {
     const yaml = b.text('bots/ada/BOT.yaml') ?? '';
     for (const [path, text] of [
@@ -112,7 +148,8 @@ test('bot.propose_edit: what a bot may ask for, and what it may not', async (t) 
     assert.deepEqual(b.proposals(), []);
   });
   await t.test('the primary bot asks for the others, and so may one that the owner named', async () => {
-    await ask(primary, 'cleo', 'SOUL.md', 'Cleo sings.\n');
+    // A stand-in is what the refusal of a value asks for, and it is taken.
+    await ask(primary, 'cleo', 'SOUL.md', 'Cleo sings. The wifi password is [vault: Wi-Fi]\n');
     await b.right('ada.tools.allow', ['bot_admin.propose_edit']);
     await ask(ada, 'cleo', 'SOUL.md', 'Cleo hums.\n');
     assert.equal(b.proposals('soul').length, 2);
@@ -187,13 +224,13 @@ test('recipe.export_filter', async (t) => {
 
   const out = async (includeNotes: boolean) => {
     const said = await b.admin(w, 'export', { bot: 'ada', includeNotes });
-    const text = readFileSync(join(b.f.dir.root, 'workspaces', w.run.id, said.path), 'utf8');
+    const text = readFileSync(join(b.f.dir.root, 'workspaces', w.run.id, 'files', said.path), 'utf8');
     return { said, text };
   };
   const all = await out(true);
-  // It stands where the file tools of the bot find it, with what is known of it.
-  assert.equal(all.said.path, 'files/ada.xinu-recipe.json');
-  const known = b.port('workspace').labelsOf(w.run.id, all.said.path);
+  // It stands where the file tools of the bot find it (`copies.export_read`), with what is known of it.
+  assert.equal(all.said.path, 'ada.xinu-recipe.json');
+  const known = b.port('workspace').labelsOf(w.run.id, `files/${all.said.path}`);
   assert.deepEqual([known.origin, known.labels.spaces, known.labels.untrusted], ['agent', ['work'], true]);
   assert.deepEqual(all.text.match(/CANARY[^\\"]*/g), ['CANARY open']);
   assert.ok(!/canary@|acc_|run_everything|grant/i.test(all.text));

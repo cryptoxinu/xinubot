@@ -18,10 +18,22 @@ import { test } from 'node:test';
 import { openDataDir, withExtraEntries } from '../../src/store/datadir.ts';
 import { openDatabase } from '../../src/store/driver-node-sqlite.ts';
 import type { NewEvent } from '../../src/store/index.ts';
+import { takeWriterLock } from '../../src/store/lock.ts';
 import { fakeStart } from '../support/fake-start.ts';
 import { codeIs, tempRoot, tempStore, typed } from '../support/temp-store.ts';
 
 const paused: NewEvent = { type: 'system.paused', payload: { by: 'owner' } };
+
+test('store.full_at_start: a start on a full disk says so, and any other trouble keeps its own name', (t) => {
+  const dir = openDataDir(tempRoot(t));
+  takeWriterLock(dir, () => 0).release();
+  const first = takeWriterLock(dir);
+  assert.throws(() => takeWriterLock(dir, () => 0), codeIs('conflict'));
+  first.release();
+  writeFileSync(dir.lock, 'this is no database, and it is long enough to be read as one. '.repeat(20));
+  assert.throws(() => takeWriterLock(dir, () => 0), codeIs('disk_low'));
+  assert.throws(() => takeWriterLock(dir, () => 1024 ** 3), codeIs('tool_failed'));
+});
 
 test('store.pragmas: every setting is read back, and one that did not take stops the start', (t) => {
   const s = tempStore(t);
@@ -36,6 +48,13 @@ test('store.pragmas: every setting is read back, and one that did not take stops
   };
   assert.throws(() => tempStore(t, { dir: s.dir, openDriver: deaf }), /setting synchronous/);
   s.reopen();
+});
+
+test('store.pragmas: a commit waits until the disk really has it (R-623)', (t) => {
+  let db: ReturnType<typeof openDatabase> | undefined;
+  tempStore(t, { openDriver: (...a) => (db = openDatabase(...a)) });
+  assert.deepEqual({ ...db?.prepare('PRAGMA fullfsync').get() }, { fullfsync: 1 });
+  assert.deepEqual({ ...db?.prepare('PRAGMA synchronous').get() }, { synchronous: 2 });
 });
 
 test('store.pragmas: no extension loads, and a module cannot leave its transaction or reach the store tables', (t) => {
@@ -122,6 +141,32 @@ test('store: a full disk rolls back, says so, and leaves the store usable', (t) 
   limit(1_000_000);
   send('again');
   assert.ok(s.store.head().seq > before);
+});
+
+test('store: a disk that gets full while a trigger writes ends the whole transaction', (t) => {
+  const dir = tempRoot(t);
+  mkdirSync(dir);
+  const db = openDatabase(join(dir, 'full.db'), { waitMs: 0 });
+  t.after(() => db.close());
+  // SQLite undoes only the one statement here, and leaves the transaction open.
+  db.exec(`CREATE TABLE said (text TEXT NOT NULL) STRICT; CREATE TABLE mirror (text TEXT NOT NULL) STRICT;
+    CREATE TRIGGER said_mirror AFTER INSERT ON said BEGIN INSERT INTO mirror VALUES (NEW.text); END;
+    PRAGMA max_page_count = 30`);
+  const put = db.prepare('INSERT INTO said VALUES (?)');
+  const count = (): unknown => db.prepare('SELECT count(*) AS n FROM said').get()?.['n'];
+  assert.throws(
+    () =>
+      db.transaction(() => {
+        put.run(['before']);
+        assert.throws(() => put.run(['x'.repeat(90_000)]), codeIs('disk_low'));
+        // Whoever swallows the error stores nothing more, neither in this transaction nor beside it.
+        assert.throws(() => put.run(['after']), codeIs('tool_failed'));
+      }),
+    /no transaction is active/,
+  );
+  assert.equal(count(), 0);
+  db.transaction(() => put.run(['small']));
+  assert.equal(count(), 1);
 });
 
 test('store: a damaged database after an unclean stop is refused at every start, and nothing is changed', (t) => {

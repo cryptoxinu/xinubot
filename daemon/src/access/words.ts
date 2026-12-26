@@ -1,0 +1,202 @@
+import type { OnRow } from './manifest.ts';
+
+const TALK = 'Ask you things and show you cards, files and progress in your chats';
+const VIEWS = 'Show you tables, charts and small screens it puts together, and change them';
+const TOOLS = 'Look up its own tools and skills, and use them';
+const FILES = 'Read, list and search the folders you opened';
+const DOCUMENTS =
+  'Read documents and tables you send, or that lie in those folders or in the cloud storage you connected, and work out figures from them';
+const PICTURES = 'Look at pictures and scanned pages you send or that lie in those folders';
+const PAPERS =
+  'Change documents and tables in the folders you opened for writing, and make new ones there. Undo brings the earlier version back';
+const PAGES =
+  'Take pages out of PDFs, put them together, make scans searchable and compare two versions. Your own files stay as they are, and a result is checked before you get it';
+const ONLINE =
+  'Change sheets online that only you can open, and put changed copies beside other files there, in the accounts where you let bots edit. Undo takes the change of a sheet back where that is sure';
+const CHANGE =
+  'Write and change files in the folders you opened for writing, also scripts, a Makefile or a package.json. Undo brings the earlier version back';
+const MOVE =
+  'Rename and move your files there, and put them into the Trash: up to 20 at once and 100 a day in all. Undo brings them back';
+const WEB = 'Search the web and read pages';
+const BROWSE =
+  'Open pages in a browser of its own, read them, and save documents from them into the workspace of the task';
+const LOOKUPS =
+  'Look up the weather, and places with their opening hours, at free public services. Their switches are under Connections';
+const MAIL = 'Search and read the mail of the accounts you connected';
+const FIND =
+  'Look for a file of yours by its name and its facts, in your chats, the folders you opened and the accounts you connected. It opens none before you choose one';
+const MAIL_ORDER = 'Label your mail and put it into the archive. It deletes no mail';
+const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
+const TRACKERS =
+  'Keep tables for you, such as people, trips or payments, and fill, change and correct their rows. One follows a sheet of yours when you say so. A value that you wrote changes only with your yes, and Undo takes a change back';
+const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
+const ACTS = 'Setting lamps, blinds, scenes and other things at home';
+const CONNECTIONS = 'See which services are connected, and offer to connect one that you name';
+const TOGETHER =
+  'Ask your other bots, share work with them and keep a list of tasks. Telling one something sensitive it does not know still asks';
+const BOTS = 'Read and export your bots, and suggest changes to them';
+const PLANS = 'Remind you, show you what is planned, and start or stop work that you allowed';
+const SHEETS = 'See what you signed for it to do alone, and suggest changes that you then sign';
+const PLANNING = 'Planning new work that begins by itself, except a reminder or a check that costs nothing';
+
+/**
+ * What the sheet says of each row, by its `rowId`. A row of a manifest that was shipped keeps its sentence for good.
+ * Rows with one sentence are shown once.
+ */
+const ROWS: Readonly<Record<string, string>> = {
+  'talk.ask': TALK,
+  'talk.card_model': TALK,
+  'talk.card_text': TALK,
+  'talk.card_file': TALK,
+  'talk.card_progress': TALK,
+  'talk.card_table': TALK,
+  'talk.card_digest': TALK,
+  'talk.view': VIEWS,
+  'talk.view_page': VIEWS,
+  'talk.view_change': VIEWS,
+  'talk.view_help': VIEWS,
+  'talk.draft': 'Write mails and messages for you as drafts, the way you write. Drafting sends nothing',
+  'tools.search': TOOLS,
+  'tools.call': TOOLS,
+  'tools.wishes': 'Look up what you asked for that it cannot do yet',
+  'skills.load': TOOLS,
+  'skills.teach':
+    'Keep the tasks and rules you teach it in a chat, and change them or take them back when you say so',
+  'skills.list': TOOLS,
+  'skills.show': TOOLS,
+  'skills.propose':
+    'Show you a better way to do something it does for you, which it keeps only when you say so',
+  'skills.learn':
+    'Offer to look back once a week at what it could do better. Your yes turns that on, for the sum shown there',
+  'files.read': FILES,
+  'files.list': FILES,
+  'files.search': FILES,
+  'docs.read': DOCUMENTS,
+  'sheets.describe': DOCUMENTS,
+  'sheets.sample': DOCUMENTS,
+  'sheets.query': DOCUMENTS,
+  'sheets.find': DOCUMENTS,
+  'pictures.look': PICTURES,
+  'docs.edit_online': ONLINE,
+  'docs.create': PAPERS,
+  'docs.pdf': PAPERS,
+  'sheets.edit_online': ONLINE,
+  'sheets.create': PAPERS,
+  'sheets.undo_online': ONLINE,
+  'filejobs.start': PAGES,
+  'filejobs.status': PAGES,
+  'filejobs.cancel': PAGES,
+  'filejobs.save': PAPERS,
+  'files.write': CHANGE,
+  'files.edit': CHANGE,
+  'files.move': MOVE,
+  'files.trash': MOVE,
+  'shell.run': 'Run commands in a closed workspace of its own. A package it has not used before still asks',
+  'web.search': WEB,
+  'web.x_search': WEB,
+  'web.fetch': WEB,
+  'browse.open': BROWSE,
+  'browse.read': BROWSE,
+  'browse.picture': BROWSE,
+  'browse.save': BROWSE,
+  'browse.close': BROWSE,
+  'weather.forecast': LOOKUPS,
+  'places.find': LOOKUPS,
+  'mail.search': MAIL,
+  'find.search': FIND,
+  'find.hand_over': FIND,
+  'mail.read': MAIL,
+  'mail.thread': MAIL,
+  'mail.label': MAIL_ORDER,
+  'mail.archive': MAIL_ORDER,
+  'bots.read': BOTS,
+  'bots.propose': BOTS,
+  'bots.export': BOTS,
+  'memory.search': MEMORY,
+  'memory.save': MEMORY,
+  'memory.forget': MEMORY,
+  'memory.chats': MEMORY,
+  'memory.chat': MEMORY,
+  'vault.catch':
+    'Put a password or code that you wrote in a chat into your vault, and take it out of the chat',
+  'connections.state': CONNECTIONS,
+  'connections.offer': CONNECTIONS,
+  'bots.ask': TOGETHER,
+  'work.spawn': TOGETHER,
+  'work.check': TOGETHER,
+  'work.message': TOGETHER,
+  'work.stop': TOGETHER,
+  'tasks.list': TOGETHER,
+  'tasks.create': TOGETHER,
+  'tasks.update': TOGETHER,
+  'tasks.hand_on': TOGETHER,
+  'trackers.list': TRACKERS,
+  'trackers.query': TRACKERS,
+  'trackers.upsert': TRACKERS,
+  'trackers.remove': TRACKERS,
+  'trackers.define': TRACKERS,
+  'trackers.fill': TRACKERS,
+  'trackers.link': TRACKERS,
+  'trackers.unlink': TRACKERS,
+  'house.find': HOME,
+  'house.read': HOME,
+  'house.explain': HOME,
+  'house.name': HOME,
+  'house.room': HOME,
+  'house.group': HOME,
+  'house.runs': HOME,
+  'house.save': HOME,
+  'schedule.list': PLANS,
+  'schedule.guide': PLANS,
+  'schedule.try': PLANS,
+  'schedule.remind': PLANS,
+  'schedule.stop': PLANS,
+  'schedule.start': PLANS,
+  'mandate.see': SHEETS,
+  'mandate.propose': SHEETS,
+};
+
+const NEVER: Readonly<Record<string, string>> = {
+  money: 'Spending real money',
+  vault: 'Using a login, card or paper in your vault that is set to "Ask me" or "Never"',
+  backup: 'Choosing where the backups go, showing their key, or turning them off',
+  docs: 'Working on a file with Acrobat, Word or another app on your Mac',
+  media: 'Showing a model a picture in which a password, a card number, a key or a code stands',
+  cred: 'Typing a password or code of yours into a website. You sign for each sign-in on your device',
+  connect: 'Installing something new, or connecting an account',
+  'mcp:*.*':
+    'Using a tool of an outside service that you added. It asks until you choose "Always" on its card',
+  delete_for_good: 'Deleting anything for good, or changing a file so that Undo could not bring it back',
+  starts_itself:
+    'Writing a file that starts by itself, such as a git hook, a task of an editor, a .command file or a login item',
+  other_space: 'Taking something from one space to another',
+  house_guarded: 'Locks, garage doors, alarms, valves and heating at home',
+  'house.act': ACTS,
+  'house.scene': ACTS,
+  'house.describe': 'Taking on a connector that a bot wrote for a maker. You sign its exact text',
+  'browser.act':
+    'Pressing and filling in on websites, except for looking something up where you told it to look',
+  'sign_in.sign_in': 'Signing in to a website. You do that yourself, once for each site',
+  outside_text:
+    'What a bot wants to do after it has read a web page, a mail or a file from outside. Only plain documents, moves and the Trash go on',
+  earlier_copy: 'Sending again when an earlier copy may have gone',
+  failed_check: 'Sending a draft that failed its check twice',
+  authority: 'Giving a bot more rights, or raising a limit',
+  'bot_admin.create': 'Making a new bot. You sign its page once',
+  'schedule.create': PLANNING,
+  'schedule.update': PLANNING,
+  'schedule.enable': PLANNING,
+  command_line: 'Reaching outside from a chat that the command line started',
+  always_ask: 'Anything you set to "Always ask" or "Never"',
+};
+
+/** Undefined for a row that nobody has put into words, which the check refuses. */
+export const wordsOfRow = (rowId: string): string | undefined => ROWS[rowId];
+export const wordsOfNever = (what: string): string | undefined => NEVER[what];
+
+const said = (words: string | undefined, name: string): string => {
+  if (words === undefined) throw new Error(`no words for ${name}`);
+  return words;
+};
+export const rowWords = (row: OnRow): string => said(wordsOfRow(row.rowId), row.rowId);
+export const neverWords = (what: string): string => said(wordsOfNever(what), what);

@@ -1,0 +1,79 @@
+{
+  "wish": "Rank the pizza places we tried this year.",
+  "words": [
+    "ranking",
+    "tier list",
+    "best",
+    "favourite",
+    "sort",
+    "kanban",
+    "restaurants",
+    "films",
+    "games",
+    "top"
+  ],
+  "view": {
+    "title": "Pizza in town",
+    "lead": "tiers",
+    "blocks": [
+      {
+        "type": "board",
+        "id": "tiers",
+        "lanes": [
+          {
+            "id": "s",
+            "title": "S",
+            "letter": "S",
+            "tokens": [
+              { "id": "forno", "title": "Forno Example", "emoji": "🔥", "cells": { "visits": 4 } },
+              { "id": "lupa", "title": "Lupa", "emoji": "🍕", "cells": { "visits": 6 } }
+            ]
+          },
+          {
+            "id": "a",
+            "title": "A",
+            "letter": "A",
+            "tokens": [
+              { "id": "dough", "title": "Dough and Co", "emoji": "🌿", "cells": { "visits": 1 } },
+              { "id": "red", "title": "Red Oven", "emoji": "🧀", "cells": { "visits": 2 } }
+            ]
+          },
+          {
+            "id": "c",
+            "title": "C",
+            "letter": "C",
+            "tokens": [{ "id": "pronto", "title": "Pronto 24", "emoji": "🥫", "cells": { "visits": 5 } }]
+          }
+        ]
+      },
+      { "type": "columns", "id": "sums", "blocks": ["visits", "most"] },
+      {
+        "type": "stat",
+        "id": "visits",
+        "label": "Visits this year",
+        "value": { "rule": "sum", "of": { "block": "tiers", "field": "visits" } }
+      },
+      {
+        "type": "stat",
+        "id": "most",
+        "label": "Most often",
+        "value": { "rule": "max", "of": { "block": "tiers", "field": "visits" }, "show": "title" }
+      },
+      {
+        "type": "list",
+        "id": "said",
+        "title": "What you said",
+        "lead": "emoji",
+        "rows": [
+          { "id": "q1", "emoji": "🔥", "title": "Forno Example", "detail": "“Best crust in town.”" },
+          {
+            "id": "q2",
+            "emoji": "🥫",
+            "title": "Pronto 24",
+            "detail": "“Only when everything else is shut.”"
+          }
+        ]
+      }
+    ]
+  }
+}

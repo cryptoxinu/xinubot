@@ -21,7 +21,13 @@ menu-bar item, a quick question from anywhere, several windows, the keyboard, dr
 | L35a, the Mac app | 2 | L08, L09b | 1 to 31, 43 to 45 | group A | table A | list A |
 | L35b, what a Mac does better | 5 | L25b, L35a | 32 to 42 | group B | table B | list B |
 
+**L35a joins in two pull requests** (R-581). The first holds pairing, the approval key, approve and deny, revoking a device, the
+row `second_device` of "Set up" with the line "Only one device can approve" in Health, and their tests. It comes before the
+first real account (R-333). The second holds the rest.
+
 ## Read first
+- `docs/design/DESIGN.md` sections 2 to 6, 10 and 11, and the Mac windows of `docs/design/screens.html`: the look.
+- `08-rulings.md` R-350 to R-356 (the link) and R-519 (a further Mac finds the host without an address).
 - `08-rulings.md` R-095 to R-098, R-010, R-011, R-016, R-043, R-044, R-080, R-106 to R-109, R-111, R-112, R-118, R-122,
   R-126.
 - `07-contracts.md` section 2 (`devices`, `approval_keys`, `drafts`, `cards`, `owner_state`; "Undo" and "Drafts"),
@@ -45,6 +51,32 @@ menu-bar item, a quick question from anywhere, several windows, the keyboard, dr
 Two later lanes add parts to this app through the shared packages and change no rule here: L47b (the switch "Let my
 bots find files on this Mac" and the answer to a search, R-181) and L48a (pickers, paste, drop and the
 viewer for what a bot sends, R-182).
+
+## What is there already
+
+Read on `build/next` after the vault was merged (L80a). Where the plan and the code differ, the code is the fact.
+
+| Fact | Where | What follows |
+|---|---|---|
+| The eight shared packages are built for both platforms, with the names this brief uses: `MirrorVault`, `KeyVault`, `LinkOpener`, `VerifiedApproval`, `CardPart`, `PairingOffer`, the two-engine test support | `apps/shared/Packages/` (`XinuSync`, `XinuPlatform`, `XinuCards`, `XinuProtocol`, `XinuSecurity`, `XinuStore`, `XinuKit`, `XinuFeatures`) | L35a writes the app target and the macOS side of the seams, and no second copy of anything in them |
+| The Mac app itself is a folder with one sentence | `apps/mac-client/README.md` | Everything of group A is new |
+| The routes of rules 3, 7 and 23 and the policy item of rule 5 are built | `proto/schema/routes.json` (`/devices/enrol`, `/pair/status`, `/sync/ledger`, `/cards/{id}/notify`), `daemon/src/policy/signed-items.ts` (`mac_approval_on_host`) | Used as they are |
+| The built pairing reads a host address out of the scanned code, and `PairingOffer` names no place at all | `XinuSync/Sources/XinuSync/Pairing.swift` (`PairingCode.host`), `XinuProtocol` (`PairingOffer`) | L88a puts `link: { id, relays }` in place of the address (R-352). Rules 2 and 3 are written for that: this app never asks for an address (R-519) |
+| L09b and L88a are not merged | `PROGRESS.md` | L35a opens after both. "Set up", the inbox and the draft card after Send are L09b's views, placed here |
+| The look is drawn and written down, for Mac windows too | `docs/design/DESIGN.md` sections 2 to 6, 10 ("Mac") and 11; `docs/design/screens.html` | Rule 15 says what the window holds; every size, colour and distance is the design file's, and where the two differ in a number the design file is right |
+| For L35b: a `quoted` and an `attached` range are in the protocol, and the daemon keeps what is not the owner's own words out of "remember" and marks it | `proto/schema/common.json` (`InputKind`), `daemon/src/runtime/input.ts` | Rules 36 and 39 send those kinds and add nothing to the daemon |
+| For L35b: a card is denied with the device's key and approved only with a signature | `daemon/src/gateway/`, `daemon/src/policy/routes.ts` | Rule 32 offers Deny in the menu-bar panel and never Approve, and that is the daemon's rule as well as the panel's |
+| For L35b: the screens it places on the Mac (L25a, L25b) and kept views in windows (L90b) are not merged | | L35b opens after L25b, as the build plan says. Its rules 32 to 42 are right as they stand but for the one question of rule 33 |
+
+## What only the owner can give
+
+| What | When | Without it |
+|---|---|---|
+| A real Mac with Touch ID, his phone, and his go-ahead for each step on it | At list A's two rows on a real Mac | Those rows stay open; the hosted runner proves the rest |
+| The signing identity and the notarisation of the release, in the repository's protected secrets | Before `release-mac.yml` runs on a protected tag | No release build; test builds are signed with a throwaway identity |
+| One scan with the phone and "They match" | When he first opens the app on a Mac | The app shows its code and waits |
+| For L35b: an hour at a real Mac with the keyboard alone, and one question from another app | List B | Those rows stay open; the hosted runner proves the rest |
+| Nothing else. No address, no key, no account and no setting is asked for before the first chat | | |
 
 ## In scope
 - **L35a.** The app target and the macOS side of the five seams; pairing; the Touch ID signer; the sealed store, lock
@@ -141,15 +173,15 @@ uses. A lane registers a card, part, screen or command once, for both. On the Ma
 | Device key | P-256 signing, Secure Enclave, this device only | After login |
 | Approval key | P-256 signing, Secure Enclave, `privateKeyUsage` and `biometryCurrentSet`; no password, watch or other fallback | Touch ID for the enrolled fingers of this account |
 | Store key; pinned daemon key, device id, epoch, audit head | Keychain, data protection, this device only, the app's access group | After login |
-| Store | The sandbox container: mirror, `outbox`, `ledger` (ids with their `proof`), `composer`, `link` | While the app is unlocked |
+| Store | The sandbox container: mirror, `outbox`, `ledger` (ids with their `proof`), `composer`, `half_written` (begun on a card and not sent), `link` | While the app is unlocked |
 
 ## Behaviour
 ### L35a: pairing and keys
 | # | Rule |
 |---|---|
 | 1 | The app runs only from `/Applications/Xinu Bot.app` with a valid signature. Elsewhere it explains and quits. |
-| 2 | **Offer.** The app makes its keys, asks for the host's address and shows a `PairingOffer` as a QR code, in a window left out of screen capture. `issuedAt` and `expiresAt`, at most 120 seconds apart, are inside what `proof` signs. When it ends the code is hidden, and "Show a new code" makes a new offer with a new id and secret; a code is good for one use. A clock wrong by more than the daemon allows is shown as the reason. `hostInstalled` is true when Xinu Host is on this Mac. |
-| 3 | **Through a device that can approve.** That device scans the offer, shows name, kind, whether the Mac will approve and the `hostInstalled` warning, signs an `OwnerBody` of kind `device` and posts it with `hostTag` and `proof` to `POST /devices/enrol`. The Mac polls `GET /pair/status` at the address, checks the daemon's signature and pins the key only if `hostTag` matches its secret. Any failure deletes the new keys. Nothing from a link or the clipboard counts. |
+| 2 | **Offer.** The app makes its keys and its link key and shows a `PairingOffer` as a QR code. It asks for no address: the offer carries `link`, the Mac's own link key and where it can be dialled, and the host comes to it (R-519). The code is shown in a window left out of screen capture. `issuedAt` and `expiresAt`, at most 120 seconds apart, are inside what `proof` signs. When it ends the code is hidden, and "Show a new code" makes a new offer with a new id and secret; a code is good for one use. A clock wrong by more than the daemon allows is shown as the reason. `hostInstalled` is true when Xinu Host is on this Mac. |
+| 3 | **Through a device that can approve.** That device scans the offer, shows name, kind, whether the Mac will approve and the `hostInstalled` warning, signs an `OwnerBody` of kind `device` and posts it with `hostTag` and `proof` to `POST /devices/enrol`. The host then dials the Mac's link key (R-519); on that connection the Mac asks `GET /pair/status`, checks the daemon's signature and pins the key only if `hostTag` matches its secret. Any failure deletes the new keys. Nothing from a link or the clipboard counts. |
 | 4 | **At the host, when no device can approve.** "Pair with Xinu Host on this Mac" checks the signature of Xinu Host at its fixed path and hands it the offer, never by a link. Both windows show six digits made from the daemon's key and the offer's device key. The owner answers on both: in Xinu Host with local authentication, and in the app with "They match", which sends the `PairingAnswer`. Only when both are yes is there a device row, an active key and a `hostTag`; the app pins the daemon's key after it has checked that tag. "They differ", a closed window or silence on either side leaves nothing and deletes the new keys. Any other Mac pairs after a phone does. |
 | 5 | When `hostInstalled` is true the offer carries no approval key, unless the policy item `mac_approval_on_host` is in force. Turning it on is signed on another device and states accepted risk 20. The Mac then enrols a key by rule 3. At every start and return to the front the app looks again: if Xinu Host has appeared and the item is not in force, it destroys its approval key and calls `POST /devices/{id}/drop-approval` first. |
 | 6 | If the fingers of the account changed, the approval key is dead. The app says so, still reads, chats, denies and pauses, and offers to enrol a new key, with a new id, by rule 3. The new key signs only once its first signed request was accepted, and the old one is retired in that moment (SEC-172). That is not an unpair: `outbox`, `ledger` and audit head stay. |
@@ -161,15 +193,15 @@ uses. A lane registers a card, part, screen or command once, for both. On the Ma
 | 8 | The store is a database sealed with a 256-bit key that `MirrorVault` keeps in the Keychain. Its folder is left out of backups. The app declares an empty list of programs that may read its container, so Xinu Host and the daemon, which share its team, get no silent access. |
 | 9 | No content is in user defaults, logs, crash text, Spotlight, Handoff, saved window state or the pasteboard, except a copy the owner makes. A `file` card opens from a copy in the container, deleted when its viewer closes. |
 | 10 | On an unencrypted volume `persistent` is false: the mirror lives in memory and Health says so. |
-| 11 | On screen lock, sleep, a switch to another account, or 5 minutes without input, the app covers every window, closes the quick panel and the menu-bar panel, closes the store and drops the key from memory. While locked the menu-bar item shows its mark and count only; opening it, the shortcut, the Services entry or a drop asks for `authenticateOwner` first and keeps what was handed over in memory until then. It opens again after `authenticateOwner`. The signing sheet, the pairing window and the secure form are always left out of screen capture. |
+| 11 | On screen lock, sleep, a switch to another account, or 5 minutes without input (they do not run while a visible window shows a bot that answers, a live picture or a talk by voice), the app covers every window, closes the quick panel and the menu-bar panel, closes the store and drops the key from memory. While locked the menu-bar item shows its mark and count only; opening it, the shortcut, the Services entry or a drop asks for `authenticateOwner` first and keeps what was handed over in memory until then. It asks for `authenticateOwner` once after its start. Coming back on an unlocked Mac asks for nothing more: the first touch opens it at the same place, with the text that was half written. What was sent or typed and has not reached the daemon is kept in the sealed store, and on an unencrypted volume in memory. The signing sheet, the pairing window and the secure form are always left out of screen capture. |
 | 12 | Unpair, or a `device_revoked` answer signed by the pinned key, runs `MirrorVault.destroy` and `KeyVault.destroy`, removes delivered notices, badge, caches and saved state. An unsigned one only stops the link. |
-| 13 | After the device offline limit of contracts section 11 without a verified contact, the app drops its mirror at the next launch and syncs by snapshot. Keys, `outbox`, `ledger` and `composer` stay. |
+| 13 | After the device offline limit of contracts section 11 without a verified contact, the app drops its mirror at the next launch and syncs by snapshot. Keys, `outbox`, `ledger`, `composer` and `half_written` stay. |
 | 14 | A Mac that wakes after days syncs before it draws anything as current. Outbox items past their age are shown and not sent, a decision past its expiry is never sent, a stale read mark changes nothing, and its unsent text is offered beside the newer one. Delivered notices are checked against open cards before a new one is shown. |
 
 ### L35a: window, sidebar and composer
 | # | Rule |
 |---|---|
-| 15 | One main window: the sidebar of bots, the chat, and one panel beside it, with a `Settings` window. The sidebar has the pinned bots, then every other bot in one list with no sections by space, hidden bots last, and at its foot the one count of what waits, as "3 need you". A bot row shows its avatar in its state, name, time and one line; it has no count of its own, and a bot that waits for the owner shows it by a dot and a bold name. The foot shows the link state and the time of the last contact. The panel takes any content of a least width of 520 points: the bot's computer, a card opened whole, and from L90a a page of the kit (`08-rulings.md`, R-404), with the page's title beside the bot's face in the header. |
+| 15 | One main window: the sidebar of bots, the chat, and one panel beside it, with a `Settings` window. The sidebar has the pinned bots, then every other bot in one list with no sections by space, hidden bots last, and at its foot the one count of what waits, as "3 need you". A bot row shows its avatar in its state, name, time and one line; it has no count of its own, and a bot that waits for the owner shows it by a dot and a bold name. The foot shows the link state and the time of the last contact. The panel is 452 points wide for the bot's computer and 600 for a comparison, a card opened whole and, from L90a, a page of the kit (`DESIGN.md`, sections 10 and 15; `08-rulings.md`, R-404), with the page's title beside the bot's face in the header. |
 | 16 | A bot's row opens its chat with the composer; there is no column of threads. Its other talks open from its name and from search, with unread and unsent marks. "Needs you" opens the inbox list and the card beside it. "Set up" is the first item until its rows are done. Usage and Health are in the Settings window, as "Models" and "This Mac"; limits, lock, notices and paired devices are in Settings too. Connections is L36a's item. |
 | 17 | The sidebar draws the `roster` state. Pin and Hide are in a row's menu and write that state with its revision. On `conflict` the app redraws from the stored value and says that the other device changed it. |
 | 18 | Return sends and Shift-Return starts a line; a setting swaps this for Command-Return. Typed, pasted and attached input, unsent text and Stop follow L09a. A file dropped on the composer is `attached`. |
@@ -195,7 +227,7 @@ uses. A lane registers a card, part, screen or command once, for both. On the Ma
 ### L35a: release, budgets and access
 | # | Rule |
 |---|---|
-| 29 | `release-mac.yml` gains two jobs: `mac_client_build` builds from a clean checkout without a secret; `mac_client` signs, notarises, staples and publishes digest and provenance. The release verification script covers it. A release build holds no software signer, test address or scripted data. The build has no expiry; Health shows the end date of the embedded profile. |
+| 29 | `release-mac.yml` gains a job and builds on another: `mac_client_build` builds from a clean checkout without a secret; `host_app` signs, notarises and staples both apps under the owner's one approval, and publishes digest and provenance of both (CHANGES 1023). The release verification script covers it. A release build holds no software signer, test address or scripted data. The build has no expiry; Health shows the end date of the embedded profile. |
 | 30 | No figure for memory, launch or idle use comes from a source. `Tools/measure.sh` records, on the hosted runner and on one real Mac: launch to the first frame with stored data; resident memory after 5 idle minutes, and with 10,000 events mirrored and a thread open; processor time and wake-ups over 10 idle minutes, connected. The designer sets each gate from the first figures. Meanwhile: the app never polls, and while idle sets no timer under 30 seconds. |
 | 31 | VoiceOver reads sidebar, chat and panel in that order and can complete every action. Full Keyboard Access reaches every control. Increase Contrast, Reduce Motion and Reduce Transparency change the tokens. Text has five sizes. Pointer targets are at least 24 by 24 points. A state is never shown by colour alone. |
 
@@ -212,7 +244,10 @@ uses. A lane registers a card, part, screen or command once, for both. On the Ma
     "Ask", Pause, "Open Xinu Bot", Settings and Quit. An item opens its card in the main window. Deny is offered,
     Approve never. Pause is L09b's.
 33. While the item is on, closing the last window leaves the app running. "Open at login" is off until the owner
-    turns it on. Quit ends presence and follows rule 27.
+    turns it on, and he is asked once, at the moment it matters: the first time he closes the last window while the
+    item is on, one line in the item's panel says "Still here in the menu bar. Open me when you log in?" with "Yes"
+    and "No". It is not asked again, and "open at login" or "don't open at login" said to a bot on this Mac raises
+    the same line. Quit ends presence and follows rule 27.
 34. **Quick question.** A global shortcut opens a floating panel on the active screen. It is registered with the
     system hot-key call, which needs no permission. The app uses no event tap and no global monitor. The default is
     Control-Option-Space. The recorder refuses a combination without Command or Control and says when one is taken.
@@ -272,6 +307,7 @@ B  apps/mac-client/{MenuBar/,QuickAsk/,App/Commands/,App/Windows/,App/DragDrop/}
 | Test | Level | Proves |
 |---|---|---|
 | `ParityTests`, `check-parity`, `check-seams` | unit, tool | Rule 19; no exception for "Set up", undo or the hand-off; every one-platform entry has a row and every row is used; the json equals this brief's table; no platform test outside `Compat`; no listener in a shared package but L36a's `Connections/Loopback.swift` |
+| `OfferNoAddress` | unit, UI, integration | R-519: no field, sheet or default of the app takes an address of the host. The offer carries the Mac's link key inside what `proof` signs. Against the scripted host: the Mac is dialled, pins the daemon's key and the host's link key only after `hostTag` matched, and dials that key from then on; a caller with another key, and a status with a wrong `hostTag`, pin nothing. With Xinu Host on the same Mac no relay is used |
 | `OfferTests` | unit, UI | Wrong `hostTag`, wrong daemon key, an offer shown for 121 seconds or stating a longer life, one used before, an offer from a link or the pasteboard, digits confirmed on one side only, in either order: nothing is pinned and the keys are gone. `hostInstalled` without the policy item makes no approval key; Xinu Host installed later ends the key at the next start (ST-68) |
 | `TouchSignerTests` | unit, fake sensor | The access flags; the prompt line; no reuse; changed fingers; lock-out and lid closed lead to rule 23; no path asks for a password |
 | `SheetGuardTests`, `SpoofMacTests` | UI | Return never approves; an early click is ignored; no sheet outside the main window; bot text never looks like the sheet (ST-15); a link, a scripted click and a key press cannot approve. This lane's part of ST-69, Phase 2: with L08's fake of the event layer and a `desktop.*` grant for any app, the chat app and Xinu Host are refused by name and by coordinates before an event is posted; the bundle holds no scripting dictionary and no intent or link that acts. The host with the real driver is L29's part, the node L30's, the release build L33's, and this gate does not count them |
@@ -298,6 +334,8 @@ B  apps/mac-client/{MenuBar/,QuickAsk/,App/Commands/,App/Windows/,App/DragDrop/}
 | `KeyMapTests` | unit, UI | Menus and the help sheet come from one table; every registered command is in it; every action is reachable with the keyboard alone |
 | `DragDropTests` | UI | Each target attaches and sends nothing; 50 MB; a file is written only on drop; a reorder from two devices ends with one order on both and a message on the loser |
 | `ParityTests`, `MeasureTests` again | unit, UI | The screens of L25a and L25b resolve on the Mac; rule 42 |
+| `LoginAskedOnceTests` | UI | Rule 33: the line appears at the first close of the last window and never again after either answer; nothing is registered with the system before "Yes" |
+| `daemon.quick_question` | whole daemon | The daemon as `modules.ts` starts it, with the client package as the caller: a quick question with a selection from another app makes one new thread of the chosen bot in the chosen space, with the selection as `quoted`; "remember that" inside the selection makes no fact; a file dropped on the panel is `attached` and marked; Deny from the panel needs the device's key alone, and no request of the panel can approve |
 
 ## Gate
 **List A, slice L35a**
@@ -307,7 +345,7 @@ B  apps/mac-client/{MenuBar/,QuickAsk/,App/Commands/,App/Windows/,App/DragDrop/}
 | `mac.yml`: `swift test` of every shared package on macOS; the app's unit and UI tests; `pnpm test:area parity` | Green on the hosted runner; table A, and the tests of L09 on macOS; ST-69 recorded as "Phase 2 part"; `CardHarness` for every registered kind and screen |
 | `OneSecond`, three seeds; `TwoClientConverge`, 1,000 drops | 95 in 100 within 1 second; zero lost, zero doubled |
 | `release-mac.yml` on a protected tag, then the verification script | The notarised app installs, and each bad build of ST-56 is refused |
-| On a real Mac with Touch ID and the phone, by the owner, on the home network | Pair through the phone; approve one fixture effect and deny one; undo one send from the other device; add a finger and see the key dead, then enrol again; close the lid and hand an approval to the phone; 20 changes each way, at most one over 1 second (mobile data recorded, not gated) |
+| On a real Mac with Touch ID and the phone, by the owner, on the home network | Pair through the phone, with nothing typed on the Mac, once on the home network and once with the Mac on another network; approve one fixture effect and deny one; undo one send from the other device; add a finger and see the key dead, then enrol again; close the lid and hand an approval to the phone; 20 changes each way, at most one over 1 second (mobile data recorded, not gated) |
 | `Tools/measure.sh` on that Mac; a scan of the container | Figures recorded on the host, pass or fail in `PROGRESS.md`; no canary in clear |
 
 **List B, slice L35b**
@@ -336,11 +374,46 @@ Steps on a real Mac need the owner's go-ahead. CI signs with a throwaway identit
 2. Pair a Mac with a daemon that lies about its key, with a stolen offer, and through Xinu Host with wrong digits.
 3. Race two devices on one card, one draft and one unsent text. Then leave one asleep for a week and restore between.
 4. Find content outside the sealed store, view logic that makes the two apps differ, and any approval without a touch.
+5. The way in before a Mac is paired (rule 4): `daemon.pairing_answer`, `OfferDesk` and `OfferService`.
+   - **Who may call it.** The daemon hears it from Xinu Host only, over the helper channel. Xinu Host hears an answer
+     over its one XPC service only, from the chat app (team, identifier and path, from the audit token) and only on a
+     connection that has an offer open. Neither side believes the caller: the answer counts by its signature.
+   - **What is signed.** A `PairingAnswer`: the device id that the daemon gave this attempt, the hash of the daemon's
+     key, and yes or no. The key is the one of the offer, for which the offer itself holds a proof.
+   - **Wrong, late or second.** Another signature is `bad_signature`, another daemon `unauthenticated`, and neither
+     changes anything. After the end of the attempt, or for an unknown device, it is `not_found`. A second one is
+     `conflict`: the first counts. A no ends the attempt at once and writes nothing. Xinu Host tells the app nothing of
+     a refusal, and the question ends with its time.
+6. The sealed store (rules 8 to 13). Try to read a word from the folder while the app is open, locked and after a crash,
+   the journal and files on their way included; open it with another key or none; exchange, cut and mix the pieces of a
+   file. What lies open by design: ids, numbers, times, kinds, states, and the references and signatures of the ledger.
+7. The lock (rule 11). It trusts the lock of the Mac: another program of the same user could say that the screen was
+   unlocked, and gains nothing by it, for behind a locked screen nobody touches the window. Signing always asks for the
+   finger. Try to read the menus, the window list and the memory of the app while it is closed.
+8. The signing sheet between devices (rules 21 to 24). A click counts only when the window was in front for half a second,
+   and what is new on the sheet has to stand there as long; try it with a window that jumps to the front or lies over it.
+   Without a key the sheet offers no way to sign, only the notice to those that can; the half minute between two is kept
+   in the app and again by the daemon. A signed decision that has not left goes with its card; one that is on its way is
+   refused by the daemon with the name of the first.
+9. The right to approve (rules 5 to 7). A renewal is believed from two sides: the offer is signed with the device key that
+   the daemon knows, and the app takes the new approval key only when the pinned daemon names its id in `GET /devices`.
+   Try to get another key in between, to let a code live on after the app closed, and to bring a Mac to a daemon that
+   only knows the way to it: without the proof of the earlier secret nothing is sent there. The app says `hostInstalled`
+   of itself, so it is no defence against a changed app, only against an owner who does not know what the two together
+   mean.
+10. A device in question (R-541). `sayFirst` and `notByYou` in `GET /devices` only help the owner: the daemon checks each
+   signature and each OK by itself, so an app that leaves them out gains nothing. Try to learn from them of a question
+   that was put to others, and to have an app keep "first say that it is yours" after the owner has answered.
+11. The line of the notices (rules 26 and 27). It is open while the app is locked, with the device key, which the system
+   gives out after the first unlock; the words are in the memory of the app for as long as it takes to hand them to the
+   system, and are left out unless the owner switched them on. Try to keep a notice on the screen after its card was
+   answered, by ending the line at each step; to learn of a talk that is private to a phone; to hold up the notices of a
+   phone with a Mac that never confirms; and to wipe a locked Mac with a word that the daemon did not sign.
 
 ## Defaults for open points
 | Point | Default |
 |---|---|
-| Sealing the store | SQLCipher under GRDB, if its licence and a 7-day-old release pass L00's checks; otherwise the content columns are sealed with AES-GCM and search runs after opening |
+| Sealing the store | SQLCipher under GRDB, if its licence and a 7-day-old release pass L00's checks; otherwise the content columns are sealed with AES-GCM and search runs after opening. **Taken: the second.** GRDB has SQLCipher only for whoever keeps a fork of it (entry 1018) |
 | Reading the offer at the host | L08's XPC service in the shared application group, where each side checks the other's signature. An offer made there never carries an approval key |
 | How the app knows of a newer build | A `client.mac` component in `GET /health`; the owner installs by hand until L33 |
 | Bundle ids and team; hot-key code | A prefix read from an ignored local file, as in L08; a wrapper of our own around the system call, no dependency |

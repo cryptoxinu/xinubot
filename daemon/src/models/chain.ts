@@ -1,12 +1,16 @@
 import type { ErrorCode } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
+import type { Clock } from '../ports.ts';
 import { type Breakers, type Hold, profileKey } from './breakers.ts';
 import type { Catalogue } from './catalogue.ts';
 import type { Health } from './health.ts';
+import { modelName } from './names.ts';
+import { EXTRA_USE_OPEN, NOT_IN_PLAN, planDoors } from './plan-door.ts';
 import type { PolicyFilter } from './policy-filter.ts';
 import type { PriceBook } from './prices.ts';
-import type { Profile, Profiles } from './profiles.ts';
+import type { EndpointProfile, PlanProfile, Profile, Profiles } from './profiles.ts';
 import { isSubscriptionToken } from './secrets.ts';
+import { switchPolicy } from './switch-policy.ts';
 import {
   type Choice,
   type ContentBlock,
@@ -22,9 +26,16 @@ import {
 
 export interface Target {
   ref: ModelRef;
-  profile: Profile;
+  profile: EndpointProfile;
   entry: ModelEntry;
   key: string | null;
+}
+/** An entry that nothing stands against. One of a plan is run by the vendor's own program, and never asked here. */
+type Open<P extends Profile> = Omit<Target, 'key' | 'profile'> & { profile: P };
+/** A sign-in that was left, or would be, because its limit is reached. */
+export interface Limited {
+  profile: Profile;
+  until: number;
 }
 /** The level asked for, or the nearest one below that the model has; without one below, its lowest. */
 export function effortFor(has: readonly Effort[], wanted: Effort): Effort | null {
@@ -37,7 +48,7 @@ const hasImage = (content: ContentBlock[]): boolean =>
   content.some((b) => b.type === 'image' || (b.type === 'tool_result' && hasImage(b.content)));
 
 /** What this request needs and the model does not have; null when nothing. */
-function lacking(p: Profile, entry: ModelEntry, req: ModelRequest): string | null {
+function lacking(p: EndpointProfile, entry: ModelEntry, req: ModelRequest): string | null {
   if (!entry.capabilities.includes('images') && req.messages.some((m) => hasImage(m.content)))
     return `${entry.model} reads no pictures`;
   const vendorTools = req.tools.flatMap((t) => (t.vendorTool === undefined ? [] : [t.vendorTool]));
@@ -53,7 +64,14 @@ const HELD: Record<Hold['cause'], ['quota' | 'cooling', string]> = {
   vendor: ['cooling', 'its vendor is out of capacity'],
 };
 
+/** What the row of a plan says can be from before a restore. Its program knows who is signed in. */
+export function isSignedOut(p: Profile): boolean {
+  const door = p.kind === 'plan_login' ? planDoors.get(p.runtime) : undefined;
+  return door === undefined ? p.signInLost : door.signIn(p.profile).step !== 'signed_in';
+}
+
 interface ChainOptions {
+  clock: Pick<Clock, 'now'>;
   profiles: Profiles;
   breakers: Breakers;
   prices: PriceBook;
@@ -61,6 +79,8 @@ interface ChainOptions {
   filter: PolicyFilter;
   health: Health;
   secrets: () => SecretSource;
+  /** The owner has signed that this plan costs nothing beside its price, and nothing since has shown otherwise. */
+  isPlanOnly: (p: Pick<PlanProfile, 'runtime' | 'profile'>) => boolean;
 }
 
 export class Chain {
@@ -71,7 +91,7 @@ export class Chain {
   }
 
   /** The profile's key, or null for a server without one. */
-  async key(p: Profile): Promise<string | null> {
+  async key(p: EndpointProfile): Promise<string | null> {
     if (p.auth === 'none') return null;
     const key = await this.#o.secrets().get(p.keyName);
     if (isSubscriptionToken(key, p.wire))
@@ -80,7 +100,9 @@ export class Chain {
   }
 
   /** What stands in the way of a request to this entry now; without `req`, whatever the request is. Changes nothing. */
-  look(asked: ModelRef, policy: ContextPolicy, req?: ModelRequest): Omit<Target, 'key'> | Skipped {
+  look(asked: ModelRef, policy: ContextPolicy, req: ModelRequest): Open<EndpointProfile> | Skipped;
+  look(asked: ModelRef, policy: ContextPolicy): Open<Profile> | Skipped;
+  look(asked: ModelRef, policy: ContextPolicy, req?: ModelRequest): Open<Profile> | Skipped {
     const { profiles, breakers, prices, catalogue, filter } = this.#o;
     let ref = asked;
     const skip = (why: Skipped['why'], detail: string, until?: number): Skipped => ({
@@ -96,16 +118,27 @@ export class Chain {
       return skip('auth', fault?.why ?? 'there is no such profile in use');
     }
     if (p.paused) return skip('paused', 'the owner has paused it');
-    if (p.signInLost) return skip('auth', 'it needs a new sign-in');
+    if (isSignedOut(p)) return skip('auth', 'it needs a new sign-in');
+    if (p.kind === 'plan_login' && !this.#o.isPlanOnly(p)) return skip('policy', EXTRA_USE_OPEN);
+    if (req !== undefined && p.kind === 'plan_login') {
+      // A plan is run by the vendor's own program, not asked here — but when its limit has just held it at a breaker,
+      // the owner's next model must say so (the limit and its reset), not the generic "its program runs it" line, which
+      // would read as the wrong reason for the switch (LN-6).
+      const held = breakers.hold(p);
+      if (held !== null) return skip(...HELD[held.cause], held.until);
+      return skip('unsupported', 'a plan is used by the program of its vendor alone');
+    }
     const found = catalogue.lookup(p, ref.model);
     if (found.state === 'retired') return skip('model', found.detail);
     if (found.state === 'unknown') return skip('model', `nothing is known about ${ref.model} there`);
     const { entry } = found;
-    const lacks = req === undefined ? null : lacking(p, entry, req);
+    if (entry.notInPlan === true) return skip('model', NOT_IN_PLAN);
+    const lacks = req === undefined || p.kind === 'plan_login' ? null : lacking(p, entry, req);
     if (lacks !== null) return skip('unsupported', lacks);
     const hold = breakers.hold(p);
     if (hold !== null) return skip(...HELD[hold.cause], hold.until);
-    if (!prices.priced(ref)) return skip('price', `there is no price for ${ref.model}`);
+    if (p.kind === 'endpoint' && !prices.priced(ref))
+      return skip('price', `there is no price for ${ref.model}`);
     return { ref, profile: p, entry };
   }
 
@@ -140,15 +173,35 @@ export class Chain {
     }
   }
 
+  /** Those of these entries whose limit is reached. */
+  limited(refs: readonly ModelRef[]): Limited[] {
+    return refs.flatMap((ref) => {
+      const profile = this.#o.profiles.find(ref);
+      const until = profile === null ? null : this.#o.breakers.limited(profile);
+      return profile === null || until === null ? [] : [{ profile, until }];
+    });
+  }
+  /** Why this entry may not take over from those that have reached their limit (R-148). */
+  barred(limited: readonly Limited[], { ref, profile }: Open<Profile>): Skipped | null {
+    for (const from of limited) {
+      const { policy, reason = '' } = switchPolicy(from.profile, profile, 'limit');
+      if (policy !== 'automatic') return { ref, why: 'limit', detail: reason, until: from.until };
+    }
+    return null;
+  }
+
   /** The chain with every profile written out. */
   choices(chain: readonly ModelRef[], policy: ContextPolicy): Choice[] {
     const all = this.#o.profiles.read().profiles;
+    const limited: Limited[] = [];
     return chain.flatMap((c) => {
       const own = all.filter((p) => c.profile === undefined && p.provider === c.provider);
       const refs = own.length === 0 ? [c] : own.map((p) => ({ ...c, profile: p.profile }));
       return refs.map((asked): Choice => {
         const seen = this.look(asked, policy);
-        return 'why' in seen ? { ref: seen.ref, skipped: seen } : { ref: seen.ref };
+        const skipped = 'why' in seen ? seen : this.barred(limited, seen);
+        limited.push(...this.limited([seen.ref]));
+        return { ref: seen.ref, ...(skipped === null ? {} : { skipped }) };
       });
     });
   }
@@ -159,16 +212,12 @@ export class Chain {
   }
 
   /**
-   * The one error for a chain that gave no answer; `codes` has that of each request that failed. The holds are read as they stand now, so that this answer and the
-   * next one name the same time: that of the entry that is back first.
+   * What stood against these entries, as it is now. The holds are read again, so that this answer and the next one name
+   * the same time.
    */
-  exhausted(
-    skips: readonly Skipped[],
-    codes: ReadonlyMap<Skipped, ErrorCode>,
-    req: ModelRequest,
-  ): { code: ErrorCode; detail: string; ref?: ModelRef; skipped: Skipped[] } {
+  explained(skips: readonly Skipped[]): Skipped[] {
     const { profiles, breakers } = this.#o;
-    const skipped = skips.map((s): Skipped => {
+    return skips.map((s): Skipped => {
       if (!['cooling', 'quota', 'failed'].includes(s.why)) return s;
       const p = profiles.find(s.ref);
       const hold = p === null ? null : breakers.hold(p);
@@ -182,7 +231,38 @@ export class Chain {
         until: hold.until,
       };
     });
+  }
+
+  /** Those that are only held back, and no longer than this; `ms`: until all of them can be asked. */
+  soon(skips: readonly Skipped[], within: number): { skips: Skipped[]; ms: number } {
+    const now = this.#o.clock.now();
+    const waits = skips.flatMap((s) => {
+      const p = ['cooling', 'failed'].includes(s.why) ? this.#o.profiles.find(s.ref) : null;
+      // A plan is not asked here, whatever holds it.
+      const hold = p === null || p.kind === 'plan_login' ? null : this.#o.breakers.hold(p);
+      const ms = (hold?.until ?? Infinity) - now;
+      return ms <= within ? [{ s, ms }] : [];
+    });
+    return { skips: waits.map(({ s }) => s), ms: Math.max(0, ...waits.map(({ ms }) => ms)) };
+  }
+
+  /**
+   * The one error for a chain that gave no answer; `codes` has that of each request that failed. The time it names is
+   * that of the entry that is back first.
+   */
+  exhausted(
+    skips: readonly Skipped[],
+    codes: ReadonlyMap<Skipped, ErrorCode>,
+    req: ModelRequest,
+  ): { code: ErrorCode; detail: string; ref?: ModelRef; skipped: Skipped[] } {
+    const skipped = this.explained(skips);
     const rest = skipped.filter((s) => s.why !== 'policy');
+    // It may see the talk. What is missing is a word of the owner on what it costs, which is no matter of privacy.
+    const unsaid = rest.length === 0 ? skipped.find((s) => s.detail === EXTRA_USE_OPEN) : undefined;
+    if (unsaid !== undefined) {
+      const detail = `${modelName(unsaid.ref.model)} ${EXTRA_USE_OPEN}. You give it with that sign-in, where your models are.`;
+      return { code: 'provider_not_allowed', detail, ref: unsaid.ref, skipped };
+    }
     if (rest.length === 0) {
       const { spaces, dataClass, private: secret } = req.policy;
       const what = `${dataClass} data${secret ? ', private,' : ''} of ${spaces.join(', ') || 'no known space'}`;
@@ -237,5 +317,6 @@ const CODES: Record<Skipped['why'], ErrorCode> = {
     too_long: 'context_too_long',
     model: 'provider_error',
     failed: 'provider_error',
+    declined: 'provider_error',
   },
 };

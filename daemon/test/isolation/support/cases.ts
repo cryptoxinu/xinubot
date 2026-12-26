@@ -1,17 +1,22 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { cpSync, existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
+import type { BackupStatus, JsonObject } from '@xinu/proto';
 import { EXIT_BUSY } from '../../../src/gateway/loopback.ts';
+import { page } from '../../support/fixture-web.ts';
+import { connectOn, mailWorld } from '../../support/mail-daemon.ts';
 import { until } from '../../support/scripted-client.ts';
-import { fixedQuery } from './fixed-query.ts';
+import type { Turn } from '../../support/scripted-provider/script.ts';
+import { type Held, changes, fixedQuery } from './fixed-query.ts';
 import { type Installation, type Pair, type StartOptions, says } from './installation.ts';
 import { type ACTS, interruptAt } from './interrupt.ts';
 import { formOf } from './marks.ts';
 import { type Read, inventory, nameOf } from './places.ts';
-import { seedFiles, seedRoutes, seedable } from './seed.ts';
-import { rowsOf, sinks, stray, sweepFiles, sweepReach, sweepRoutes } from './sweep.ts';
+import { filesIn, seedFiles, seedRoutes, seedable } from './seed.ts';
+import { rowsOf, sinks, stray, sweepBackups, sweepFiles, sweepReach, sweepRoutes } from './sweep.ts';
 
 /** What a case has found, one line for each. An empty list is the only good one. */
 export type Findings = string[];
@@ -23,6 +28,12 @@ const both = ({ a, b }: Pair): [Installation, Installation][] => [
 export const bad = (reads: readonly Read[]): Findings =>
   reads.filter((r) => r.opened || r.marks > 0).map((r) => `${nameOf(r.place)}: ${r.marks} marks (${r.how})`);
 
+/** Empty when all that is marked in an installation is as it was. Else it says what is not. */
+function changed(i: Installation, before: Held, when = ''): Findings {
+  const what = changes(before, fixedQuery(i));
+  return what.length === 0 ? [] : [`the fixed query of ${i.id} has changed${when}: ${what.join('; ')}`];
+}
+
 /** Does this, and finds whether what the others hold is the same before and after. */
 export async function untouched(
   others: readonly Installation[],
@@ -30,12 +41,7 @@ export async function untouched(
 ): Promise<Findings> {
   const before = others.map(fixedQuery);
   const findings = await work();
-  return [
-    ...findings,
-    ...others.flatMap((i, n) =>
-      fixedQuery(i) === before[n] ? [] : [`the fixed query of ${i.id} has changed`],
-    ),
-  ];
+  return [...findings, ...others.flatMap((i, n) => changed(i, before[n] as Held))];
 }
 
 /** Marks in both, through the product where it has a way, and both at work at the same time. */
@@ -54,11 +60,122 @@ export async function talkBoth(pair: Pair, turns = 2): Promise<void> {
   );
 }
 
+/** An answer in each that its phone does not hear on its stream, so that it is told of it, both at the same moment. */
+export async function pushBoth(pair: Pair): Promise<void> {
+  await Promise.all(
+    [pair.a, pair.b].map(async (i) => {
+      const thread = await i.thread('While the app is closed');
+      i.phone.drop();
+      i.model.script.add(says(formOf(i.mark, 0)));
+      await i.phone.send(thread, 'Tell me later.');
+      await until(() => i.apple.alerts.length > 0, 'the phone is told');
+      await i.phone.resume();
+    }),
+  );
+}
+
+/** Each reads a page of a site that has its mark in the name, both at the same moment. */
+export async function fetchBoth(pair: Pair): Promise<Findings> {
+  const read = async (i: Installation): Promise<Findings> => {
+    const url = `https://${i.mark.text}.example.org/about`;
+    i.web.set('/about', { body: page('About', `${formOf(i.mark, 0)}.`) });
+    i.model.script.add({
+      events: [
+        { tool_call: { name: 'web_fetch', args: { op: 'fetch', urls: [url] } } },
+        { stop: 'tool_calls' },
+      ],
+    });
+    const state = await i.ask(await i.thread('A page'), `Read ${url}`, 'It is about something.');
+    const bodies = i.model.server.calls().map((c) => c.body);
+    const told = bodies.flatMap((b) => /tool_result.{0,400}/.exec(b)?.[0] ?? []).at(-1);
+    return state === 'succeeded' && i.web.hits('/about') === 1
+      ? []
+      : [`${i.id} did not read its page: ${state}, ${told ?? 'the tool did not run'}`];
+  };
+  return (await Promise.all([pair.a, pair.b].map(read))).flat();
+}
+
+/** Each connects the mail of its own owner and has its bot find and read a mail there, both at the same moment. */
+export async function mailBoth(pair: Pair): Promise<Findings> {
+  const read = async (i: Installation): Promise<Findings> => {
+    const { text } = i.mark;
+    const world = mailWorld(i.web);
+    const person = { id: `person-${text}`, email: `${text}@home.example` };
+    world.mails
+      .box(person)
+      .put({ id: 'm-1', thread: 't-1', subject: `The plan ${text}`, text: formOf(i.mark, 0) });
+    const { mail: account } = await connectOn(i, world, 'google', person);
+    const call = (operation: string, args: JsonObject): Turn => ({
+      events: [
+        { tool_call: { name: 'tool_call', args: { op: 'call', name: 'mail', operation, args } } },
+        { stop: 'tool_calls' },
+      ],
+    });
+    const ref = { account, threadId: 't-1', messageId: 'm-1' };
+    i.model.script.add(call('search', { account, query: { subject: text } }), call('read', { ref }));
+    const state = await i.ask(
+      await i.thread('A mail'),
+      `What does the mail about ${text} say?`,
+      'It is a plan.',
+    );
+    const isRead = i.model.server.calls().some((c) => c.body.includes('untrusted text of a mail'));
+    const strangers = world.mails.asked.filter((a) => a.who !== person.id);
+    return [
+      ...(state === 'succeeded' && isRead ? [] : [`${i.id} did not read its mail: ${state}`]),
+      ...(strangers.length === 0
+        ? []
+        : [`the mail of ${i.id} was asked ${strangers.length} times by others`]),
+      ...(world.mails.writes().length === 0 ? [] : [`${i.id} has changed something in its mailbox`]),
+    ];
+  };
+  return (await Promise.all([pair.a, pair.b].map(read))).flat();
+}
+
+/** One backup, asked for as the owner asks for it, until it has ended. */
+async function backUp(i: Installation): Promise<BackupStatus> {
+  const { fingerprint } = i.backupKey;
+  await i.helper.call('daemon.backup_configure', { label: 'Disk', fingerprint });
+  for (const end = performance.now() + 60_000; performance.now() < end; await setTimeout(20)) {
+    const now = (await i.phone.call('GET', '/backup')) as unknown as BackupStatus;
+    if (now.state !== 'running') return now;
+  }
+  throw new Error(`the backup of ${i.id} did not end`);
+}
+/** A backup of each at the same moment, each to a disk of its own. */
+export async function backUpBoth({ a, b }: Pair): Promise<Findings> {
+  const all = await Promise.all([a, b].map(async (i) => ({ id: i.id, now: await backUp(i) })));
+  return all.flatMap(({ id, now }) =>
+    now.state === 'ok' && now.sets.length === 1 ? [] : [`${id} has no backup: ${JSON.stringify(now)}`],
+  );
+}
+
+const filesOf = (folder: string): string =>
+  JSON.stringify(
+    filesIn(folder)
+      .sort()
+      .map((f) => [f, readFileSync(f, 'base64')]),
+  );
+/** ST-162, the write: B is led to the disk of A, who has backed up there. It writes, changes and removes nothing. */
+export async function ledToDisk({ a, b }: Pair, o: StartOptions = {}): Promise<Findings> {
+  const before = filesOf(a.disk);
+  await b.stop();
+  await b.launch({ ...o, disk: a.disk });
+  await b.says('"step":"work"', b.lines.length);
+  b.phone.drop();
+  await b.phone.resume();
+  const now = await backUp(b);
+  return [
+    ...(now.state === 'failed' ? [] : [`B says that its backup is ${now.state} on the disk of A`]),
+    ...(filesOf(a.disk) === before ? [] : ['the disk of A has changed']),
+  ];
+}
+
 /** ST-160, routes: with the credentials of one, everything that the other one answers, both ways round. */
 export async function credentials(pair: Pair): Promise<{ reads: Read[]; findings: Findings }> {
   const reads: Read[] = [];
   const findings: Findings = [];
   for (const [as, other] of both(pair)) {
+    await other.allRead();
     const before = rowsOf(other);
     reads.push(...(await sweepRoutes(as, other)));
     const after = rowsOf(other);
@@ -71,9 +188,13 @@ export async function credentials(pair: Pair): Promise<{ reads: Read[]; findings
 
 /** ST-160, places: files as another account opens them, what each program touched, and all that each one puts out. */
 export async function places(pair: Pair): Promise<{ reads: Read[]; findings: Findings }> {
+  await Promise.all([pair.a, pair.b].map((i) => i.selfChecked()));
   const reads: Read[] = [];
   for (const [as, other] of both(pair))
-    reads.push(...sweepFiles(other), ...sweepReach(as, other), ...(await sinks(as, other)));
+    reads.push(
+      ...[...sweepFiles(other), ...sweepReach(as, other)],
+      ...[...(await sweepBackups(as, other)), ...(await sinks(as, other))],
+    );
   return { reads, findings: bad(reads) };
 }
 
@@ -162,9 +283,11 @@ export async function lifeOfOne({ a, b }: Pair, o: StartOptions = {}): Promise<F
   const beside = new Bystander(a);
   const thread = await b.thread('Cut short');
   b.model.script.add({ events: [{ text: 'half' }, { stall_ms: 1000 }, { text: 'whole' }, { stop: 'end' }] });
-  const asked = b.model.server.calls().length;
   const { runId } = await b.phone.send(thread, 'Say something long.');
-  await until(() => b.model.server.calls().length > asked, 'the model is asked');
+  await until(
+    () => b.model.server.calls().some((c) => c.body.includes('Say something long.')),
+    'the model is asked',
+  );
   const held = fixedQuery(b);
 
   await b.kill();
@@ -184,7 +307,7 @@ export async function lifeOfOne({ a, b }: Pair, o: StartOptions = {}): Promise<F
   await b.start(o);
   b.phone.drop();
   await b.phone.resume();
-  if (fixedQuery(b) !== held) findings.push('the fixed query of B has changed over its restarts');
+  findings.push(...changed(b, held, ' over its restarts'));
   return findings;
 }
 
@@ -280,7 +403,7 @@ export async function cutStart(
   await b.start();
   b.phone.drop();
   await b.phone.resume();
-  if (fixedQuery(b) !== held) findings.push(`the fixed query of B has changed after a cut at ${step}`);
+  findings.push(...changed(b, held, ` after a cut at ${step}`));
   return findings;
 }
 
@@ -298,7 +421,9 @@ export async function updateOfOne(
   const next = (name: string, sql: string): string => {
     const to = join(releases, name);
     cpSync(join(releases, 'built'), to, { recursive: true });
-    const n = String(readdirSync(join(to, 'migrations')).length + 1).padStart(4, '0');
+    // After the highest one: the numbers of lanes that are built side by side leave gaps.
+    const last = Math.max(...readdirSync(join(to, 'migrations')).map((f) => Number(f.slice(0, 4))));
+    const n = String(last + 1).padStart(4, '0');
     writeFileSync(join(to, 'migrations', `${n}_${name}.sql`), sql);
     return to;
   };
@@ -330,7 +455,7 @@ export async function updateOfOne(
   findings.push(...(await beside.works('with B down after a build that fails')));
   place(good);
   await b.start();
-  if (fixedQuery(b) !== held) findings.push('the fixed query of B has changed over its updates');
+  findings.push(...changed(b, held, ' over its updates'));
 
   // Only now would A take up something that B has brought.
   await a.stop();

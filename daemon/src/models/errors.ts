@@ -6,16 +6,24 @@ export interface HttpFailure {
   headers: Headers | null;
   body: string;
 }
+/** What became of a request that had left and has no whole answer: its connection broke, or nothing came in time. */
+export type Lost = 'broke' | 'silent';
 export interface Failure {
   code: ErrorCode;
   /** Whose breaker opens: that of the vendor's address, that of the profile, or none. */
   cools: 'vendor' | 'profile' | null;
   /** The time the provider named, in ms since the epoch. */
   until?: number;
+  /** No connection to it came about, which can be over in a moment. */
+  unreached?: true;
+  /** The request had left, and the whole answer never came. */
+  lost?: Lost;
   /** The provider does not know the model. */
   modelMissing?: true;
   /** There is nothing at the address that was asked. */
   nothingThere?: true;
+  /** The model is on a socket that others could answer at. */
+  misplaced?: true;
   /** Our words, with the status and the provider's short code. Never its message, which can quote the request. */
   detail: string;
 }

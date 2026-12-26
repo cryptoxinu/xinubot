@@ -2,11 +2,15 @@ import { extname } from 'node:path';
 import type { AttachmentBlock, MessageBlock } from '@xinu/proto';
 import { type Workspace, safeName } from '../../engine/workspace.ts';
 import { XinuError } from '../../errors.ts';
-import type { Store } from '../../store/index.ts';
+import { linkedInput } from '../../runtime/linked-input.ts';
+import { TALK } from '../../store/forks.ts';
+import { type KnownFile, knownFile } from '../../store/file-records.ts';
+import { isLent } from '../../store/guests.ts';
+import type { Store, Tx } from '../../store/index.ts';
 import { unreadKind } from './kinds.ts';
 import { readerOf } from './previews.ts';
 
-type Attached = Pick<AttachmentBlock, 'blob' | 'name' | 'mediaType'>;
+type Attached = Pick<AttachmentBlock, 'blob' | 'name' | 'mediaType' | 'lost'>;
 /** The newest ones of a thread are at hand; an older file can still be read by its digest. */
 const MOST = 30;
 
@@ -19,34 +23,66 @@ export const placedName = ({ blob, name }: Pick<Attached, 'blob' | 'name'>): str
 
 /** What the model is told of an attachment: where it is and, when nothing here reads it, that nobody has (rule 29). */
 export function whereabouts(b: Attached): string {
+  if (b.lost === true) return 'lost: it was damaged and there is no copy of it';
   const at = `at in/${placedName(b)}`;
-  if (unreadKind(b.name, b.mediaType) === null) return at;
+  const kind = unreadKind(b.name, b.mediaType);
+  if (kind === null) return at;
+  if (kind === 'sound')
+    return `${at}, not read: nothing here can watch a film or listen to a recording yet. Say so, and ask for a still picture of it or for its words`;
   const by = readerOf(extname(b.name));
   return `${at}, not read${by === undefined ? ': no tool here can read this kind yet' : `; ${by} reads it`}`;
 }
 
-/** Puts the attachments of the messages that the runs of this thread have taken in where the tools find them. */
+/**
+ * What a run knows of a file that it names by its digest. What a guest was called with is there for that one run, and
+ * only when it was given to it.
+ */
+export function heldFile(
+  r: Pick<Tx, 'prepare'>,
+  digest: string,
+  { runId, threadId }: { runId?: string; threadId: string },
+): KnownFile | null {
+  const given = runId === undefined ? [] : (linkedInput()?.files(r, runId) ?? []);
+  const isKept = isLent(r, digest, threadId) && !given.some((f) => f.blob === digest);
+  return isKept ? null : knownFile(r, digest, threadId);
+}
+
+/**
+ * Puts the attachments of the messages that the runs of this thread have taken in where the tools find them, with those of
+ * the talk that it goes on from, the files that the owner has chosen on a card of a search (L47), and for a guest those that
+ * it was called with (1182).
+ */
 export async function placeAttachments(
   o: { store: () => Store; workspaces: Workspace },
   run: { runId: string; threadId: string },
 ): Promise<void> {
   await o.workspaces.open(run.runId);
-  const rows = o.store().readTx((r) =>
-    r
+  const { rows, lent, chosen } = o.store().readTx((r) => ({
+    lent: linkedInput()?.files(r, run.runId) ?? [],
+    chosen: r
       .prepare(
-        `SELECT blocks FROM messages WHERE thread_id = ? AND run_id IS NOT NULL AND blocks LIKE '%"attachment"%'
-         ORDER BY id DESC LIMIT ${MOST}`,
+        `SELECT picked ->> 'blob' AS blob, picked ->> 'name' AS name FROM find_picks
+         WHERE thread_id = ? AND used_at IS NOT NULL AND goal ->> 'kind' <> 'draft' ORDER BY used_at DESC LIMIT ${MOST}`,
+      )
+      .all([run.threadId])
+      .map((x) => ({ blob: String(x['blob']), name: String(x['name']) })),
+    rows: r
+      .prepare(
+        `${TALK} SELECT m.blocks FROM talk CROSS JOIN messages m ON m.thread_id = talk.thread AND m.n <= talk.last
+         WHERE m.run_id IS NOT NULL AND m.blocks LIKE '%"attachment"%' ORDER BY m.n DESC LIMIT ${MOST}`,
       )
       .all([run.threadId]),
-  );
-  const files = rows
-    .flatMap((m) => JSON.parse(String(m['blocks'])) as MessageBlock[])
+  }));
+  const files = [...lent, ...rows.flatMap((m) => JSON.parse(String(m['blocks'])) as MessageBlock[])]
     .filter((b) => b.type === 'attachment')
+    .filter((b) => b.lost !== true)
     .slice(0, MOST);
-  for (const f of files)
+  for (const f of [...files, ...chosen])
     // One that the bot has changed, renamed or put away since stays as it is.
-    await o.workspaces.placeOnce(run.runId, { blob: f.blob }, placedName(f)).catch((e: unknown) => {
-      // It was purged. Its message is about to go too.
-      if (!(e instanceof XinuError) || e.code !== 'not_found') throw e;
-    });
+    await o.workspaces
+      .placeOnce(run.runId, { blob: f.blob, threadId: run.threadId }, placedName(f))
+      .catch((e: unknown) => {
+        // It was purged. Its message is about to go too.
+        if (!(e instanceof XinuError) || e.code !== 'not_found') throw e;
+      });
 }

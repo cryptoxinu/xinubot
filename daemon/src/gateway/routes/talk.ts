@@ -1,15 +1,24 @@
-import type { MessageRequest, Operation, SteerRequest, ThreadAnswer, ThreadRequest } from '@xinu/proto';
+import type {
+  CancelAnswer,
+  CancelRequest,
+  MessageRequest,
+  SteerRequest,
+  ThreadAnswer,
+  ThreadRequest,
+} from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
-import { idMaker } from '../../ids.ts';
 import type { CallContext } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { Tx } from '../../store/index.ts';
-import { Files } from '../files.ts';
+import type { Taken } from '../../vault/intake.ts';
+import { type OwnerWords, isBlind } from '../accept.ts';
+import { openThread, originAt } from '../open-thread.ts';
 import type { Parts } from '../parts.ts';
 import { Visibility, hidden } from '../private.ts';
-import { threadRecord } from '../records.ts';
 
 const ACTIVE = ['queued', 'running', 'needs_owner'];
+
+type Again = NonNullable<ReturnType<OwnerWords['retry']>>;
 
 /** What is kept of an accepted message. The client gets the first three. */
 type Accepted = { messageId: string; runId: string; seq: number; threadId: string; stops: boolean };
@@ -28,92 +37,128 @@ function visibleRun(
 
 /** Threads, messages, and what steers or stops a run. */
 export function mountTalk(p: Parts): void {
-  const h = p.host;
+  const { host: h, words } = p;
 
   mount<RouteInput<ThreadRequest>, ThreadAnswer>('POST /threads', {
-    handle(t, { body }) {
-      const { clock } = h();
-      h().optional('roster')?.require(t, body.bot, body.space);
-      const id = idMaker(clock)('thr');
-      const labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
-      t.prepare(
-        `INSERT INTO threads (id, bot, space, title, session_no, labels, taint_sources, created_at)
-         VALUES (?, ?, ?, ?, 1, ?, '[]', ?)`,
-      ).run([id, body.bot, body.space, t.clean(body.title ?? ''), JSON.stringify(labels), clock.now()]);
-      const thread = threadRecord(t.prepare('SELECT * FROM threads WHERE id = ?').get([id]) ?? {});
-      t.append({ type: 'thread.created', threadId: id, payload: { thread } });
-      return { status: 201, response: { thread } };
+    handle(t, { body }, c) {
+      const { bot, space, title, from } = body;
+      const { thread, isCut } = openThread(t, h(), {
+        ...{ bot, space },
+        ...(title === undefined ? {} : { title }),
+        ...(from === undefined ? {} : { from: originAt(t, from, c.deviceId) }),
+      });
+      return { status: 201, response: { thread }, blind: isCut };
     },
   });
 
-  /** A bot that was put away or removed begins nothing new. */
-  function requireBot(t: Tx, threadId: string): void {
-    const row = t.prepare('SELECT bot, space FROM threads WHERE id = ?').get([threadId]);
-    if (row !== undefined) h().optional('roster')?.require(t, String(row['bot']), String(row['space']));
+  /** The thread of a run that this device sees and that still takes something in. */
+  function steered(r: Pick<Tx, 'prepare'>, runId: string, deviceId: string): string {
+    const { threadId, active } = visibleRun(r, runId, deviceId);
+    if (!active) throw new XinuError('conflict', 'the run has ended');
+    return threadId;
   }
 
-  /** Checks what the message names, then stores it (rule 33). */
-  function accept(
-    t: Tx,
-    c: CallContext,
-    m: Parameters<Tx['acceptOwnerMessage']>[0],
-  ): ReturnType<Tx['acceptOwnerMessage']> {
-    const seen = new Visibility(t, c.deviceId);
-    if (!seen.thread(m.threadId)) hidden('thread');
-    const files = new Files({ store: h().store, r: t, deviceId: c.deviceId, now: h().clock.now() });
-    for (const b of m.blocks)
-      if (b.type === 'attachment' && !files.mayName(b.blob, m.threadId)) hidden('file');
-    // A word that stops a run is heard whatever has become of the bot.
-    if (m.stops === undefined) requireBot(t, m.threadId);
-    const accepted = t.acceptOwnerMessage(m);
-    p.devices.ownerActed(t, c.deviceId);
-    return accepted;
+  function said(q: RouteInput<MessageRequest>, c: CallContext, how?: Again, last?: Taken): Promise<Taken> {
+    const { clientOpId: op, blocks } = q.body;
+    const m = { ...{ threadId: q.params['id'] ?? '', op }, blocks };
+    // A word that stops a run waits for no other message.
+    const isInLine = h().port('engine').stopsRun(m.threadId, blocks) === null;
+    return isInLine ? words.takeInOrder(c, m, how, last) : words.take(c, m, how);
   }
-
   mount<RouteInput<MessageRequest>, Accepted>('POST /threads/{id}/messages', {
-    handle(t, { params, body }, c) {
-      const { clientOpId, blocks, composerRev } = body;
+    prepare: (q, c) => said(q, c),
+    undo: (prepared, _, again) => words.undo(prepared as Taken | undefined, again),
+    again(e, q, c, prepared) {
+      const last = prepared as Taken | undefined;
+      const how = words.retry(e, last);
+      return how === null ? null : said(q, c, how, last);
+    },
+    handle(t, { params, body }, c, prepared) {
+      const taken = prepared as Taken;
+      const { clientOpId, composerRev, beside: isBeside = false } = body;
       const threadId = params['id'] ?? '';
-      const stops = h().port('engine').stopsRun(threadId, blocks);
+      const stops = h().port('engine').stopsRun(threadId, taken.blocks);
+      const { blocks } = taken;
+      const beside =
+        stops === null
+          ? h()
+              .optional('delegation')
+              ?.beside(t, { threadId, deviceId: c.deviceId, blocks, beside: isBeside })
+          : null;
       const m = {
-        ...{ deviceId: c.deviceId, clientOpId, threadId, blocks },
+        ...{ clientOpId, threadId },
+        ...(beside == null ? {} : { beside: (messageId: string) => beside(t, messageId) }),
         ...(composerRev === undefined ? {} : { composerRev }),
         ...(stops === null ? {} : { stops }),
       };
-      return { status: 202, response: { ...accept(t, c, m), threadId, stops: stops !== null } };
+      const response = { ...words.accept(t, c, m, taken), threadId, stops: stops !== null };
+      return { status: 202, response, blind: isBlind(taken) };
     },
     after(r, c) {
-      const { store } = h();
       const engine = h().port('engine');
-      if (!r.stops) engine.notify(r.threadId);
-      else if (store.readTx((t) => visibleRun(t, r.runId, c.deviceId)).active)
-        engine.cancel(r.runId, c.deviceId);
+      if (r.stops) engine.cancel(r.runId, c.deviceId);
+      else engine.notify(r.threadId);
     },
     present: (_, { messageId, runId, seq }) => ({ messageId, runId, seq }),
   });
 
+  const steers = (q: RouteInput<SteerRequest>, c: CallContext, how?: Again): Promise<Taken> => {
+    const threadId = h().store.readTx((r) => steered(r, q.params['id'] ?? '', c.deviceId));
+    const m = { threadId, op: q.body.clientOpId, blocks: q.body.blocks };
+    return words.take(c, m, how);
+  };
   mount<RouteInput<SteerRequest>, Accepted>('POST /runs/{id}/steer', {
-    handle(t, { params, body }, c) {
+    prepare: (q, c) => steers(q, c),
+    undo: (prepared) => words.undo(prepared as Taken | undefined),
+    again(e, q, c, prepared) {
+      const how = words.retry(e, prepared as Taken | undefined);
+      return how === null ? null : steers(q, c, how);
+    },
+    handle(t, { params, body }, c, prepared) {
+      const taken = prepared as Taken;
       const runId = params['id'] ?? '';
-      const { threadId, active } = visibleRun(t, runId, c.deviceId);
-      if (!active) throw new XinuError('conflict', 'the run has ended');
-      const m = { deviceId: c.deviceId, clientOpId: body.clientOpId, threadId, blocks: body.blocks };
-      return { status: 202, response: { ...accept(t, c, m), runId, threadId, stops: false } };
+      const threadId = steered(t, runId, c.deviceId);
+      const accepted = words.accept(t, c, { clientOpId: body.clientOpId, threadId }, taken);
+      // One that another run began leaves it to the next run, which the client is then told of.
+      const response = { ...accepted, threadId, stops: false };
+      return { status: 202, response, blind: isBlind(taken) };
     },
     after: (r) => h().port('engine').steer(r.runId, r.messageId),
     present: (_, { messageId, runId, seq }) => ({ messageId, runId, seq }),
   });
 
-  mount<RouteInput<Operation>, { runId: string }>('POST /runs/{id}/cancel', {
-    handle(t, { params }, c) {
+  mount<RouteInput<CancelRequest>, CancelAnswer>('POST /runs/{id}/cancel', {
+    handle(t, { params, body: { knownSeq } }, c) {
       const runId = params['id'] ?? '';
-      visibleRun(t, runId, c.deviceId);
-      return { status: 202, response: { runId } };
+      const { threadId, active } = visibleRun(t, runId, c.deviceId);
+      const isNewer =
+        active &&
+        knownSeq !== undefined &&
+        joinedSince(t, { runId, threadId, seq: knownSeq, but: c.deviceId });
+      // Stored with the answer: a daemon that dies before `after` does not go on with what the owner has stopped.
+      if (!isNewer && h().port('engine').underWay(runId))
+        h().port('linkedRuns').cancelIn(t, runId, c.deviceId);
+      return {
+        status: 202,
+        response: isNewer ? { runId, stopped: false, reason: 'newer_message' } : { runId, stopped: true },
+      };
     },
     after(r, c) {
-      const { store } = h();
-      if (!store.readTx((t) => visibleRun(t, r.runId, c.deviceId)).active) return;
-      h().port('engine').cancel(r.runId, c.deviceId);
+      const engine = h().port('engine');
+      if (r.stopped && engine.underWay(r.runId)) engine.cancel(r.runId, c.deviceId);
     },
   });
 }
+
+/**
+ * Whether the owner asked something more of this run on another device after event `seq` (CHANGES 349). A message joins
+ * the run at work in its thread, and names it only once the engine has taken it in.
+ */
+const joinedSince = (t: Tx, q: { runId: string; threadId: string; seq: number; but: string }): boolean =>
+  t
+    .prepare(
+      `SELECT 1 FROM events e JOIN messages m ON m.id = json_extract(e.payload, '$.message.id')
+       WHERE e.seq > ? AND e.thread_id = ? AND e.type = 'message.created'
+         AND (m.run_id IS NULL OR m.run_id = ?) AND m.role = 'owner' AND m.device_id <> ? LIMIT 1`,
+    )
+    .get([q.seq, q.threadId, q.runId, q.but]) !== undefined;

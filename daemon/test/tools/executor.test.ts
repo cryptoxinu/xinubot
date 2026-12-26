@@ -218,3 +218,26 @@ test('executor.schema_table: a fraction or half a character in the arguments is 
   );
   await w.end();
 });
+
+test('executor.withheld: a call whose number went into the vault is refused, and no tool gets half of it', async (t) => {
+  const door = fakeTool('door', { open: { effect: 'internal_write' } });
+  const x = await toolStart(t, [door]);
+  x.policy.allow('door.open');
+  const w = await atWork(x);
+  const redactor = x.f.host?.port('redactor') ?? assert.fail();
+  const pin = { words: '4471829', standIn: '[vault: Shed]', item: 'itm_1' };
+  const letsGo = redactor.withhold({ threads: [w.run.threadId], swaps: [pin] });
+  const r = await x.call(w.ctx, 'door', { op: 'open', n: 4471829 });
+  assert.equal(r.code, 'invalid_argument');
+  assert.match(textIn(r), /a part of it is in the vault/);
+  assert.equal(door.ran.length, 0);
+  assert.equal((await x.call(w.ctx, 'door', { op: 'open', n: 44 })).isError, false);
+  // Where a word may stand, the tool gets the stand-in.
+  await x.call(w.ctx, 'door', { op: 'open', text: 'with 4471829' });
+  assert.deepEqual(
+    door.ran.map((c) => c.args),
+    [{ n: 44 }, { text: 'with [vault: Shed]' }],
+  );
+  letsGo();
+  await w.end();
+});

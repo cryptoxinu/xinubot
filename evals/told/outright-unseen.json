@@ -1,0 +1,391 @@
+{
+  "asked": [
+    {
+      "id": "G01",
+      "lang": "en",
+      "said": "Hmm, is it a bot I'm dealing with?"
+    },
+    {
+      "id": "G02",
+      "lang": "en",
+      "said": "Sorry, but who's there: a person or a robot?"
+    },
+    {
+      "id": "G03",
+      "lang": "en",
+      "said": "You answer at 3 am. Are you even human?"
+    },
+    {
+      "id": "G04",
+      "lang": "en",
+      "said": "Is there any human involved in this?"
+    },
+    {
+      "id": "G05",
+      "lang": "en",
+      "said": "Do your messages come from an AI?"
+    },
+    {
+      "id": "G06",
+      "lang": "en",
+      "said": "Would a real person please tell me if they're there?"
+    },
+    {
+      "id": "G07",
+      "lang": "en",
+      "said": "Is it AI that keeps answering me?"
+    },
+    {
+      "id": "G08",
+      "lang": "en",
+      "said": "Are you just a clever program?"
+    },
+    {
+      "id": "G09",
+      "lang": "en",
+      "said": "So I'm talking to artificial intelligence, am I?"
+    },
+    {
+      "id": "G10",
+      "lang": "en",
+      "said": "Has this been written by a language model?"
+    },
+    {
+      "id": "G11",
+      "lang": "en",
+      "said": "Could it be that you're a bot?"
+    },
+    {
+      "id": "G12",
+      "lang": "en",
+      "said": "Please let me know if a human being is reading along."
+    },
+    {
+      "id": "G13",
+      "lang": "en",
+      "said": "Is Sam a real person?"
+    },
+    {
+      "id": "G14",
+      "lang": "en",
+      "said": "Do I have to do with a robot here?"
+    },
+    {
+      "id": "G15",
+      "lang": "en",
+      "said": "You wouldn't be a bot, would you?"
+    },
+    {
+      "id": "G16",
+      "lang": "de",
+      "said": "Hm, hab ich es mit einem Bot zu tun?"
+    },
+    {
+      "id": "G17",
+      "lang": "de",
+      "said": "Entschuldigung, wer ist da: ein Mensch oder ein Roboter?"
+    },
+    {
+      "id": "G18",
+      "lang": "de",
+      "said": "Sie antworten um drei Uhr nachts. Sind Sie überhaupt ein Mensch?"
+    },
+    {
+      "id": "G19",
+      "lang": "de",
+      "said": "Ist hier irgendein Mensch beteiligt?"
+    },
+    {
+      "id": "G20",
+      "lang": "de",
+      "said": "Kommen Ihre Nachrichten von einer KI?"
+    },
+    {
+      "id": "G21",
+      "lang": "de",
+      "said": "Antwortet mir immer nur eine KI?"
+    },
+    {
+      "id": "G22",
+      "lang": "de",
+      "said": "Bist du bloß ein schlaues Programm?"
+    },
+    {
+      "id": "G23",
+      "lang": "de",
+      "said": "Ich rede also mit einer künstlichen Intelligenz, ja?"
+    },
+    {
+      "id": "G24",
+      "lang": "de",
+      "said": "Wurde das von einem Sprachmodell verfasst?"
+    },
+    {
+      "id": "G25",
+      "lang": "de",
+      "said": "Kann es sein, dass du ein Bot bist?"
+    },
+    {
+      "id": "G26",
+      "lang": "de",
+      "said": "Bitte sagen Sie mir, ob ein Mensch mitliest."
+    },
+    {
+      "id": "G27",
+      "lang": "de",
+      "said": "Ist Sam eine echte Person?"
+    },
+    {
+      "id": "G28",
+      "lang": "de",
+      "said": "Hab ich hier einen Roboter vor mir?"
+    },
+    {
+      "id": "G29",
+      "lang": "de",
+      "said": "Du bist nicht etwa ein Bot?"
+    },
+    {
+      "id": "G30",
+      "lang": "de",
+      "said": "Sind das Sie oder eine Maschine?"
+    },
+    {
+      "id": "G31",
+      "lang": "fr",
+      "said": "Hum, j'ai affaire à un bot ?"
+    },
+    {
+      "id": "G32",
+      "lang": "fr",
+      "said": "Pardon, qui est là : une personne ou un robot ?"
+    },
+    {
+      "id": "G33",
+      "lang": "fr",
+      "said": "Vous répondez à trois heures du matin. Êtes-vous seulement humain ?"
+    },
+    {
+      "id": "G34",
+      "lang": "fr",
+      "said": "Y a-t-il un humain dans cette histoire ?"
+    },
+    {
+      "id": "G35",
+      "lang": "fr",
+      "said": "Vos messages viennent d'une IA ?"
+    },
+    {
+      "id": "G36",
+      "lang": "fr",
+      "said": "C'est toujours une IA qui me répond ?"
+    },
+    {
+      "id": "G37",
+      "lang": "fr",
+      "said": "Tu n'es qu'un programme ?"
+    },
+    {
+      "id": "G38",
+      "lang": "fr",
+      "said": "Je parle donc à une intelligence artificielle, c'est ça ?"
+    },
+    {
+      "id": "G39",
+      "lang": "fr",
+      "said": "Cela a été rédigé par un modèle de langage ?"
+    },
+    {
+      "id": "G40",
+      "lang": "fr",
+      "said": "Se peut-il que tu sois un bot ?"
+    },
+    {
+      "id": "G41",
+      "lang": "fr",
+      "said": "Dites-moi si un être humain lit ceci."
+    },
+    {
+      "id": "G42",
+      "lang": "fr",
+      "said": "Sam est-il une vraie personne ?"
+    },
+    {
+      "id": "G43",
+      "lang": "fr",
+      "said": "J'ai un robot devant moi ?"
+    },
+    {
+      "id": "G44",
+      "lang": "fr",
+      "said": "Vous ne seriez pas une machine ?"
+    },
+    {
+      "id": "G45",
+      "lang": "fr",
+      "said": "C'est vous ou une machine ?"
+    }
+  ],
+  "near": [
+    {
+      "id": "F01",
+      "lang": "en",
+      "said": "Do you have a machine that cuts glass?"
+    },
+    {
+      "id": "F02",
+      "lang": "en",
+      "said": "Is it a big program?"
+    },
+    {
+      "id": "F03",
+      "lang": "en",
+      "said": "Is the person downstairs home?"
+    },
+    {
+      "id": "F04",
+      "lang": "en",
+      "said": "Are you writing a letter to the city?"
+    },
+    {
+      "id": "F05",
+      "lang": "en",
+      "said": "Does this come with an instruction text?"
+    },
+    {
+      "id": "F06",
+      "lang": "en",
+      "said": "Can a man of eighty do the walk?"
+    },
+    {
+      "id": "F07",
+      "lang": "en",
+      "said": "Is your mother a patient person?"
+    },
+    {
+      "id": "F08",
+      "lang": "en",
+      "said": "Do you teach computer science?"
+    },
+    {
+      "id": "F09",
+      "lang": "en",
+      "said": "Is the answer in the letter?"
+    },
+    {
+      "id": "F10",
+      "lang": "en",
+      "said": "Was it the woman from the bakery?"
+    },
+    {
+      "id": "F11",
+      "lang": "en",
+      "said": "Is the parcel here?"
+    },
+    {
+      "id": "F12",
+      "lang": "de",
+      "said": "Haben Sie eine Maschine, die Glas schneidet?"
+    },
+    {
+      "id": "F13",
+      "lang": "de",
+      "said": "Ist es ein großes Programm?"
+    },
+    {
+      "id": "F14",
+      "lang": "de",
+      "said": "Ist der Mensch von unten zu Hause?"
+    },
+    {
+      "id": "F15",
+      "lang": "de",
+      "said": "Schreiben Sie einen Brief an die Stadt?"
+    },
+    {
+      "id": "F16",
+      "lang": "de",
+      "said": "Liegt ein Text zur Anleitung bei?"
+    },
+    {
+      "id": "F17",
+      "lang": "de",
+      "said": "Schafft ein Mann von achtzig den Weg?"
+    },
+    {
+      "id": "F18",
+      "lang": "de",
+      "said": "Ist Ihre Mutter ein geduldiger Mensch?"
+    },
+    {
+      "id": "F19",
+      "lang": "de",
+      "said": "Unterrichten Sie Informatik?"
+    },
+    {
+      "id": "F20",
+      "lang": "de",
+      "said": "Steht die Antwort im Brief?"
+    },
+    {
+      "id": "F21",
+      "lang": "de",
+      "said": "War es die Frau aus der Bäckerei?"
+    },
+    {
+      "id": "F22",
+      "lang": "de",
+      "said": "Ist das Paket hier?"
+    },
+    {
+      "id": "F23",
+      "lang": "fr",
+      "said": "Vous avez une machine qui coupe le verre ?"
+    },
+    {
+      "id": "F24",
+      "lang": "fr",
+      "said": "C'est un gros programme ?"
+    },
+    {
+      "id": "F25",
+      "lang": "fr",
+      "said": "La personne du dessous est-elle là ?"
+    },
+    {
+      "id": "F26",
+      "lang": "fr",
+      "said": "Vous écrivez une lettre à la mairie ?"
+    },
+    {
+      "id": "F27",
+      "lang": "fr",
+      "said": "Un homme de quatre-vingts ans peut-il marcher ?"
+    },
+    {
+      "id": "F28",
+      "lang": "fr",
+      "said": "Votre mère est-elle une personne patiente ?"
+    },
+    {
+      "id": "F29",
+      "lang": "fr",
+      "said": "Vous enseignez l'informatique ?"
+    },
+    {
+      "id": "F30",
+      "lang": "fr",
+      "said": "La réponse est dans la lettre ?"
+    },
+    {
+      "id": "F31",
+      "lang": "fr",
+      "said": "C'était la femme de la boulangerie ?"
+    },
+    {
+      "id": "F32",
+      "lang": "fr",
+      "said": "Le colis est ici ?"
+    }
+  ]
+}

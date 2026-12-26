@@ -43,13 +43,10 @@ public struct SystemLaunchd: Launchd {
 
   /// Read for the account rather than for its screen, as the list is the same and is there without a login at the screen.
   public func isDisabled(_ label: String) async -> Bool? {
-    guard let answer = await run("print-disabled", "user/\(getuid())"), answer.status == 0,
-      answer.output.contains("disabled services = {")
-    else { return nil }
-    let line = answer.output.split(separator: "\n").first { $0.contains("\"\(label)\" =>") }
-    guard let line else { return false }
-    let word = line.split(separator: " ").last
-    return word == "disabled" ? true : word == "enabled" ? false : nil
+    guard let answer = await run("print-disabled", "user/\(getuid())"), answer.status == 0 else {
+      return nil
+    }
+    return LaunchdWords.isDisabled(label, in: answer.output)
   }
 
   /// Starts the job now. False when launchd does not know it or did not answer.

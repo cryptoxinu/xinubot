@@ -1,14 +1,18 @@
 import type { Labels } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
+import { isOn } from '../features/switches.ts';
 import { modelsInForce } from '../prompt/built-in-sources.ts';
 import { promptPart } from '../prompt/parts.ts';
 import type { BotModels } from '../runtime/planner.ts';
+import type { Redactor } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import type { Tool } from '../tools/types.ts';
+import { masked } from '../vault/file-text.ts';
 import type { HomeRepo } from './home-repo.ts';
 import { botModel } from './models.ts';
 import type { Roster } from './roster.ts';
 import { spaceIndex } from './space-index.ts';
+import { rulesText } from './rules-text.ts';
 import { isFromOutside, labelsOfText } from './text-origin.ts';
 
 export interface PromptParts {
@@ -16,6 +20,7 @@ export interface PromptParts {
   home: () => HomeRepo;
   roster: Roster;
   models: BotModels;
+  redactor: () => Pick<Redactor, 'isKept'>;
   tools: () => Tool[];
   /** Waits until the first commit is there. */
   ready: () => Promise<unknown>;
@@ -37,7 +42,11 @@ export function promptParts(o: PromptParts): void {
       const view = o.home().view(r);
       const texts = paths.map((path) => view?.read(path) ?? '');
       const outside = texts.some((text, i) => isFromOutside(r, o.home(), paths[i] ?? '', text));
-      return { texts, labels: labelsOfText({ outside, ...(space === undefined ? {} : { space }) }) };
+      // What is in force holds no value: this is the last net before a model reads it.
+      return {
+        texts: texts.map((text, i) => masked(o.redactor(), paths[i] ?? '', text)),
+        labels: labelsOfText({ outside, ...(space === undefined ? {} : { space }) }),
+      };
     });
 
   promptPart('owner', async () => {
@@ -56,7 +65,9 @@ export function promptParts(o: PromptParts): void {
       const model = o.models.of(slug, space);
       if (model === null) throw new XinuError('provider_not_allowed', 'no model is set up to talk with');
       const { texts, labels } = read([`bots/${slug}/SOUL.md`]);
-      return { soul: texts[0] ?? '', model, labels };
+      // What the owner told this bot since stands beside its character, and only what they said in this space.
+      const rules = o.store().readTx((r) => rulesText(o.home().view(r), slug, space));
+      return { soul: [texts[0] ?? '', rules].filter((x) => x.trim() !== '').join('\n\n'), model, labels };
     },
     ['soul', 'model', 'labels'],
   );
@@ -72,7 +83,9 @@ export function promptParts(o: PromptParts): void {
     'tools',
     (slug) => {
       const pinned = o.store().readTx((r) => o.roster.find(r, slug)?.rights.pinned) ?? [];
-      const tools = o.tools().filter((t) => t.load === 'deferred');
+      const isOnFor = ({ feature }: Tool): boolean =>
+        feature === undefined || o.store().readTx((r) => isOn(r, feature, slug));
+      const tools = o.tools().filter((t) => t.load === 'deferred' && t.isOffered?.() !== false && isOnFor(t));
       return { pinned: pinned.flatMap((name) => tools.find((t) => t.name === name) ?? []) };
     },
     ['pinned'],

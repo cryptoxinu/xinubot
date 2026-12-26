@@ -80,7 +80,8 @@ function spacesOfPath(
   const bot = botOf(path);
   const works = bot === null ? null : (o.roster.find(r, bot)?.rights.spaces ?? ofNew ?? null);
   if (kindOf(path) === 'skill') return spacesOfSkill(path, both, works);
-  if (bot === null) return null;
+  // The house is in the space that is his own (R-460).
+  if (bot === null) return path.startsWith('house/') ? ['personal'] : null;
   const ofOne = works === null || works.length < 2 ? works : [];
   const kind = kindOf(path);
   if (kind === 'corrections' || kind === 'journal') {

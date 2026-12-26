@@ -1,0 +1,208 @@
+import Foundation
+import XinuCards
+import XinuProtocol
+import XinuSync
+
+/// What the owner's own signed requests do, in full sentences.
+enum OwnerWords {
+  /// `change`: the text that is signed with it, where there is one.
+  static func title(_ body: OwnerBody, _ change: String? = nil) -> String {
+    switch body {
+    case .policy where change.map(ChangeWords.isFullAccess) == true: "Turn on full access"
+    case .policy: "Confirm a change of your rules"
+    case .limit(let limit): SpendingLimit(key: limit.limit).allow(limit.ceilingMicro)
+    case .proposal(let proposal):
+      proposal.confirmReplace ? "Replace what is believed now" : "Keep this suggestion"
+    case .automation(let automation):
+      automation.purpose == .enable ? "Switch on automations" : "Bring automations back"
+    case .purge(let purge):
+      isAllOfAccounts(purge) ? "Forget what a connection read" : "Delete for good"
+    case .resume: "Let Xinu Bot work again"
+    case .houseRemove: "Remove the house, with its devices, rooms and scenes"
+    case .houseNoHeat(let thing): "Let \(thing.name) go on without your signature"
+    case .siteFill(let fill): "Sign in to \(site(fill))"
+    case .linkRelay(let relay):
+      relay.url == nil ? "Stop using your own relay" : "Use your own relay"
+    case .folder(let folder):
+      folder.access == .write
+        ? "Let your bots read and change this folder" : "Let your bots read this folder"
+    case .resolve(let resolve):
+      resolve.outcome == .confirmed ? "Say that this happened" : "Say that this did not happen"
+    case .device(let device): "Let “\(device.name)” use Xinu Bot"
+    case .release(let release): "Install version \(release.version) on your Mac"
+    case .rollback(let rollback): "Go back to version \(rollback.version)"
+    case .mandate(let sheet): "Let \(sheet.bot) work without asking"
+    }
+  }
+
+  /// What stands on the button that signs it.
+  static func act(_ body: OwnerBody, _ change: String? = nil) -> String {
+    switch body {
+    case .policy where change.map(ChangeWords.isFullAccess) == true: "Turn on"
+    case .policy: "Confirm change"
+    case .limit(let limit): "Allow \(Money.words(limit.ceilingMicro))"
+    case .proposal(let proposal): proposal.confirmReplace ? "Replace" : "Keep"
+    case .automation(let automation):
+      automation.purpose == .enable ? "Switch on" : "Bring back"
+    case .purge: "Delete for good"
+    case .resume: "Let it work"
+    case .houseRemove: "Remove the house"
+    case .houseNoHeat: "It doesn't heat anything"
+    case .siteFill: "Sign in"
+    case .linkRelay(let relay): relay.url == nil ? "Stop using it" : "Use this relay"
+    case .folder: "Give access"
+    case .resolve(let resolve): resolve.outcome == .confirmed ? "It happened" : "It did not happen"
+    case .device: "Let it in"
+    case .release: "Install"
+    case .rollback: "Go back"
+    case .mandate: "Let it do this"
+    }
+  }
+
+  private static func site(_ fill: OwnerSiteFill) -> String {
+    URL(string: fill.address)?.host(percentEncoded: false) ?? fill.address
+  }
+
+  static func fields(_ body: OwnerBody) -> [ActionWords.Field] {
+    let pairs: [(String, String?)] =
+      switch body {
+      // Its whole text stands below.
+      case .policy: []
+      case .limit(let limit):
+        [("Counts for", SpendingLimit(key: limit.limit).line), ("Only for the run", limit.runId)]
+      case .proposal: []
+      case .automation: []
+      case .purge(let purge):
+        isAllOfAccounts(purge)
+          ? [
+            ("What goes", "Everything that was read through it, and what your bots made of that"),
+            ("Stays", "What you wrote yourself"), ("Undo", "Not possible"),
+          ] : [("What goes", things(purge.refs.count))]
+      case .resume: []
+      case .houseRemove: []
+      case .houseNoHeat(let thing):
+        [("Thing", thing.name), ("What you say of it", "What it runs does not heat")]
+      case .siteFill(let fill):
+        [
+          ("Page", fill.address),
+          ("Keep it", fill.keep ? "In your vault, if the sign-in works" : "No"),
+        ]
+      case .linkRelay(let relay):
+        [
+          ("Address", relay.url),
+          (
+            "What it learns",
+            relay.url == nil
+              ? nil
+              : "When your devices and your Mac connect, from which internet addresses, and how much they send. No content"
+          ),
+          ("The bill comes on day", relay.billDay.map(String.init)),
+        ]
+      case .folder(let folder):
+        [
+          ("Folder", folder.path),
+          ("Access", folder.access == .write ? "Read and change" : "Read only"),
+          ("Used for", Words.space(folder.space)), ("Copied by", folder.copiedBy),
+          (
+            "Before a change",
+            folder.access == .read
+              ? nil
+              : folder.copiedBy == nil
+                ? "Your bots ask when others can read it too" : "Your bots ask each time"
+          ),
+          ("Folders inside", "One that you took back stays closed until you share it itself"),
+        ]
+      case .resolve(let resolve): [("Action", resolve.actionId)]
+      case .device(let device):
+        [
+          ("Name", device.name), ("Kind", Self.words(device.deviceKind)),
+          (
+            "Can approve",
+            device.approvePub == nil
+              ? "No" : "Yes, with its own \(device.deviceKind == .phone ? "Face ID" : "Touch ID")"
+          ),
+        ]
+      case .release(let release):
+        [("Version", release.version), ("Commit", release.commit), ("Its digest", release.digest)]
+      case .mandate(let sheet): [("What it is for", sheet.purpose)]
+      case .rollback(let rollback): [("Version", rollback.version)]
+      }
+    return pairs.compactMap { name, value in
+      value.map { ActionWords.Field(id: name, name: name, value: $0) }
+    }
+  }
+
+  /// What the owner goes without after it, or what else they have to know before they sign.
+  static func warning(_ body: OwnerBody, now: Date) -> String? {
+    switch body {
+    case .release:
+      "Your bots stop for a few minutes. If the new version does not come up, or falls in its first ten minutes at work, the one before returns."
+    case .rollback(let rollback):
+      if let from = rollback.dataFrom {
+        "Everything that came in after \(Words.moment(Date(millis: from), now: now)) leaves your bots and your chats: messages, drafts and what your bots learned. It is put aside on your Mac until you delete it, and the version before cannot read it. What was already sent stays sent. Bots stay paused until you resume.\n\nEvery “Never”, every device that you removed and everything that you deleted for good stays as you left it. A rule that you changed since then lets nothing through until you sign it again. What you only told a bot to forget or to keep to itself comes back as it was then."
+      } else {
+        "Your data stays as it is. Your bots stop for a few minutes."
+      }
+    case .device(let device):
+      "It will read all your talks and write to your bots as you. Go on only if this is your own Mac and its code is in front of you now."
+        + (device.hostInstalled
+          ? " Xinu Host runs on that Mac too, so it approves nothing. Your other devices keep doing that."
+          : "")
+    default: nil
+    }
+  }
+
+  /// All that came from one account, as an item of a purge.
+  static func readFrom(_ account: AccountId) -> String { all + account }
+  private static let all = "from:"
+  private static func isAllOfAccounts(_ purge: OwnerPurge) -> Bool {
+    !purge.refs.isEmpty && purge.refs.allSatisfy { $0.hasPrefix(all) }
+  }
+
+  private static func words(_ kind: OwnerDevice.DeviceKind) -> String {
+    switch kind {
+    case .phone: "Phone"
+    case .mac: "Mac"
+    }
+  }
+
+  /// Each automation whose digest is signed, by bot, name and version (R-120).
+  static func automations(_ body: OwnerBody) -> [AutomationRef] {
+    switch body {
+    case .policy(let policy): policy.automations ?? []
+    case .proposal(let proposal): proposal.automations ?? []
+    case .automation(let automation): automation.items
+    default: []
+    }
+  }
+
+  static func money(_ micro: Int) -> String {
+    (Double(micro) / 1_000_000).formatted(.currency(code: "USD"))
+  }
+
+  /// Their ids say nothing to anybody. What they are stood on the list that this sheet came from.
+  static func things(_ count: Int) -> String {
+    count == 1
+      ? "The one thing on the list before this"
+      : "The \(count) things you picked on the list before this"
+  }
+
+  /// A change that waits, one sentence for each thing in it. What gets signed is the exact text.
+  static func lines(_ change: WaitingChanges.Change) -> [String] {
+    if let folder = change.folder {
+      let may = folder.access == "write" ? "read and change" : "read"
+      let line = "Your bots may \(may) \(folder.path), for \(Words.space(folder.space))"
+      let others: String? =
+        switch folder.place {
+        case "copied": "\(folder.copiedBy ?? "A service") copies it"
+        case "shared": "Others can read it"
+        case "unknown": "Nobody could tell who else can read it"
+        default: nil
+        }
+      guard folder.access == "write", let others else { return [line] }
+      return [line, "\(others), so they ask before each change"]
+    }
+    if let words = change.words, !words.isEmpty { return words }
+    return change.diff.split(separator: "\n").map(String.init)
+  }
+}

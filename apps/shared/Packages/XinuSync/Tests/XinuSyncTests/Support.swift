@@ -1,0 +1,228 @@
+import Foundation
+import Synchronization
+import Testing
+import XinuPlatform
+import XinuProtocol
+import XinuSecurity
+import XinuStore
+import XinuVerify
+
+@testable import XinuSync
+
+/// Waits for something another task brings about, at most five seconds.
+@MainActor
+func eventually(
+  _ what: Comment, _ location: SourceLocation = #_sourceLocation,
+  _ holds: () async throws -> Bool
+) async throws {
+  for _ in 0..<1000 {
+    if try await holds() { return }
+    try await Task.sleep(for: .milliseconds(5))
+  }
+  Issue.record(what, sourceLocation: location)
+}
+
+/// Sleeps a thousandth of what is asked, so that waits of the engine take no time.
+struct QuickClock: Clock {
+  private let base = ContinuousClock()
+  var now: ContinuousClock.Instant { base.now }
+  var minimumResolution: Duration { base.minimumResolution }
+  func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
+    try await base.sleep(for: base.now.duration(to: deadline) / 1000)
+  }
+}
+
+/// As quick as that, but for one wait of a given length: that lasts until a test lets it go.
+final class HoldingClock: Clock {
+  private let quick = QuickClock()
+  private let next = Mutex<Duration?>(nil)
+  private let held = Mutex(false)
+  var now: ContinuousClock.Instant { quick.now }
+  var minimumResolution: Duration { quick.minimumResolution }
+  var isHolding: Bool { held.withLock { $0 } }
+  func holdsNext(_ time: Duration) { next.withLock { $0 = time } }
+  func letGo() { held.withLock { $0 = false } }
+  func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
+    // Whoever does not wait any more takes the place of nobody.
+    try Task.checkCancellation()
+    let time = now.duration(to: deadline)
+    let isHeld = next.withLock { next in
+      guard let length = next, time <= length, time > length / 2 else { return false }
+      next = nil
+      return true
+    }
+    guard isHeld else { return try await quick.sleep(until: deadline, tolerance: tolerance) }
+    held.withLock { $0 = true }
+    while isHolding { try await Task.sleep(for: .milliseconds(5)) }
+  }
+}
+
+/// Notes how long each wait would be, and waits as little as the quick one. Its time stands still.
+final class NotingClock: Clock {
+  struct Instant: InstantProtocol {
+    var at: Duration
+    func advanced(by duration: Duration) -> Instant { Instant(at: at + duration) }
+    func duration(to other: Instant) -> Duration { other.at - at }
+    static func < (left: Instant, right: Instant) -> Bool { left.at < right.at }
+  }
+  private let noted = Mutex<[Duration]>([])
+  var waits: [Duration] { noted.withLock { $0 } }
+  var now: Instant { Instant(at: .zero) }
+  var minimumResolution: Duration { .zero }
+  func sleep(until deadline: Instant, tolerance: Duration?) async throws {
+    noted.withLock { $0.append(deadline.at) }
+    try await Task.sleep(for: deadline.at / 1000)
+  }
+}
+
+let thread = "thr_01JZ0000000000000000000001"
+
+func plainThread(_ id: ThreadId = thread) -> ThreadRecord {
+  ThreadRecord(
+    id: id, bot: "sage", space: "personal", title: "Plans", sessionNo: 1,
+    labels: Labels(spaces: [], private: false, untrusted: false, privateSources: []), createdAt: 1)
+}
+
+func unsent(_ text: String) -> UnsentText { UnsentText(text: text, ranges: [], attachments: []) }
+
+/// Every sleep lasts until it is cancelled, so the timers that are set can be counted.
+final class StoppedClock: Clock {
+  private let sleeping = Mutex<[Duration]>([])
+  var timers: [Duration] { sleeping.withLock { $0 } }
+  var now: NotingClock.Instant { .init(at: .zero) }
+  var minimumResolution: Duration { .zero }
+  func sleep(until deadline: NotingClock.Instant, tolerance: Duration?) async throws {
+    sleeping.withLock { $0.append(deadline.at) }
+    defer {
+      sleeping.withLock { all in
+        all.firstIndex(of: deadline.at).map { _ = all.remove(at: $0) }
+      }
+    }
+    try await Task.sleep(for: .seconds(3600))
+  }
+}
+
+/// One device that is paired with a fake daemon.
+@MainActor
+struct Device {
+  let vault: SoftwareVault
+  let keys: KeyRef
+  let notifier = TestNotifier()
+  let session = TestSession()
+  let identities: MemoryIdentityStore
+  let mirror: any MirrorVault
+  let client: Client
+  private let daemon: FakeDaemon
+  private let clock: any Clock<Duration>
+  private let now: @Sendable () -> Date
+  private let ways: Ways
+  private let locks: LockRules
+  private let notices: NoticeWay
+
+  init(
+    _ daemon: FakeDaemon, id: DeviceId, mirror: any MirrorVault = MemoryVault(),
+    clock: any Clock<Duration> = QuickClock(), place: HostPlace = .name("mac.example.net"),
+    way: (any Transport)? = nil, ways: Ways? = nil, locks: LockRules = .phone,
+    notices: NoticeWay = .push,
+    now: @escaping @Sendable () -> Date = { Date() }
+  ) async throws {
+    vault = SoftwareVault()
+    keys = KeyRef(with: daemon.publicKey)
+    let signer = vault.makeDeviceKey(keys)
+    let approval = try vault.makeApprovalKey(keys)
+    await daemon.enrol(id, signPub: signer.publicKey, approvePub: approval.publicKey)
+    identities = MemoryIdentityStore(
+      Identity(
+        place: place, daemonPub: daemon.publicKey, deviceId: id, epoch: 1, keys: keys))
+    let one = way ?? daemon.transport
+    self.ways = ways ?? { _, _ in one }
+    self.daemon = daemon
+    self.mirror = mirror
+    self.clock = clock
+    self.now = now
+    self.locks = locks
+    self.notices = notices
+    client = Self.app(
+      self.ways, vault, mirror, notifier, session, identities, locks, notices, clock, now)
+  }
+
+  private init(_ before: Device, _ ways: @escaping Ways) {
+    self.ways = ways
+    (vault, keys, identities) = (before.vault, before.keys, before.identities)
+    (daemon, mirror, clock, now) = (before.daemon, before.mirror, before.clock, before.now)
+    (locks, notices) = (before.locks, before.notices)
+    client = Self.app(
+      ways, vault, mirror, notifier, session, identities, locks, notices, clock, now)
+  }
+
+  /// The app was ended and starts again.
+  func relaunched(way: (any Transport)? = nil) -> Device {
+    guard let way else { return Device(self, ways) }
+    return Device(self) { _, _ in way }
+  }
+
+  private static func app(
+    _ ways: @escaping Ways, _ vault: SoftwareVault, _ mirror: any MirrorVault,
+    _ notifier: TestNotifier, _ session: TestSession, _ identities: MemoryIdentityStore,
+    _ locks: LockRules, _ notices: NoticeWay, _ clock: any Clock<Duration>,
+    _ now: @escaping @Sendable () -> Date
+  ) -> Client {
+    Client(
+      platform: Platform(
+        keys: vault, mirror: mirror, notifier: notifier, links: TestLinks(), session: session),
+      identities: identities, transport: ways, locks: locks, notices: notices, clock: clock,
+      now: now)
+  }
+
+  /// Starts the app and waits until its link is live.
+  func open() async throws -> Workspace {
+    await client.start()
+    let workspace = try opened(client)
+    try await eventually("live") { workspace.link.isLive }
+    return workspace
+  }
+}
+
+/// The open workspace of this app. A test that needs one is red without it, and never just ends.
+@MainActor func opened(_ client: Client) throws -> Workspace {
+  guard case .open(let workspace) = client.phase else { throw NotOpen(phase: "\(client.phase)") }
+  return workspace
+}
+struct NotOpen: Error { let phase: String }
+
+extension Workspace {
+  func texts(
+    _ id: ThreadId = thread, of role: MessageRecord.Role? = nil
+  ) async throws -> [String] {
+    let messages = try await store.thread(id, limit: 10_000).messages
+    return messages.filter { role == nil || $0.role == role }.flatMap(\.blocks).compactMap {
+      if case .text(let block) = $0 { block.text } else { nil }
+    }
+  }
+
+  func say(_ text: String) async throws {
+    try await send(
+      [.text(TextBlock(text: text, inputKind: .typed))], in: thread, typed: unsent(text))
+  }
+}
+
+/// The service of the system that says nothing until it is told to.
+final class SilentNotifier: Notifier {
+  private let (asked, answered) = AsyncStream<Void>.makeStream()
+  private let gone = Mutex<[String]>([])
+  var withdrawn: [String] { gone.withLock { $0 } }
+  func answer() { answered.finish() }
+
+  func register() -> PushRegistration? { nil }
+  func show(_ notice: Notice) {}
+  func schedule(_ notice: Notice, _ time: NoticeTime) {}
+  func withdraw(_ ids: [String]) { gone.withLock { $0 += ids } }
+  func delivered() async -> [String] {
+    for await _ in asked {}
+    return ["old"]
+  }
+  func pending() -> [String] { [] }
+  func setBadge(_ count: Int) {}
+  func set(categories: [NoticeCategory]) {}
+  func replies() -> AsyncStream<NoticeReply> { AsyncStream { $0.finish() } }
+}

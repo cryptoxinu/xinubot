@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readIn } from '../../src/tasks/inputs/values.ts';
+import type { TaskInput } from '../../src/tasks/schema/types.ts';
+
+const input = (name: string, type: TaskInput['type']): TaskInput => ({ name, type, required: true });
+
+test('one-question: where two values could be meant none is taken, and the same one said twice is one', () => {
+  const today = '2026-12-24' as Parameters<typeof readIn>[2];
+  const [people, budget, rooms] = [
+    input('passengers', 'number'),
+    input('budget', 'money'),
+    input('rooms', 'number'),
+  ];
+  for (const [of, words, value, isDoubtful] of [
+    [budget, '900 euros or 1,200 euros', null, true],
+    [budget, 'under 900, at most 700', null, true],
+    [budget, '900 or 1200', null, true],
+    [budget, 'under 900 euros, so 900 euros at most', '900 EUR', false],
+    [budget, '900 euros, that is 900.00 euros', '900 EUR', false],
+    [budget, 'under 900 euros, the last one was 700 euros', '900 EUR', false],
+    [budget, 'Lisbon in spring', null, false],
+    [people, '2 passengers or 3 passengers', null, true],
+    [people, '2 passengers, yes, 2 passengers', '2', false],
+    [people, '2 or 3', null, true],
+    [rooms, 'with 2 friends or 3 colleagues', null, false],
+  ] as const)
+    assert.deepEqual(readIn(of, words, today), { value, isDoubtful }, words);
+});
+
+test('one-question: of two fixed choices none is taken, and what is refused is no choice', () => {
+  const today = '2026-12-24' as Parameters<typeof readIn>[2];
+  const of = (...choices: string[]): Parameters<typeof readIn>[0] => ({
+    ...{ name: 'choice', type: 'choice', choices },
+  });
+  const [company, cabin, way] = [
+    of('Hertz', 'Sixt'),
+    of('economy', 'premium economy', 'business'),
+    of('car', 'train'),
+  ];
+  for (const [input, words, value, isDoubtful] of [
+    [company, 'Hertz or Sixt', null, true],
+    [company, 'sixt and hertz', null, true],
+    [company, 'Hertz, no, Sixt', null, true],
+    [company, 'at Sixt, please', 'Sixt', false],
+    [company, 'Hertz, yes, Hertz', 'Hertz', false],
+    [company, 'Hertz, not Sixt', 'Hertz', false],
+    [company, 'Sixt instead of Hertz', 'Sixt', false],
+    [company, 'not Hertz', null, true],
+    [company, 'not Hertz or Sixt', null, true],
+    [company, 'in Lisbon on Friday', null, false],
+    [cabin, 'premium economy', 'premium economy', false],
+    [cabin, 'economy or premium economy', null, true],
+    [way, 'a carefully chosen train', 'train', false],
+    [way, 'by trains', 'train', false],
+  ] as const)
+    assert.deepEqual(readIn(input, words, today), { value, isDoubtful }, words);
+});

@@ -10,10 +10,12 @@ import { mountTransient } from '../../src/gateway/mount.ts';
 import { routes } from '../../src/routes.ts';
 import { putAction, putCard, question } from '../support/cards.ts';
 import type { FakeGateway } from '../support/fake-gateway.ts';
+import { PhoneBox } from '../support/fake-push.ts';
 import { paired } from '../support/paired.ts';
 import { type ScriptedDevice, until } from '../support/scripted-client.ts';
+import { vaultLab } from '../support/vault-lab.ts';
 
-/** All that a request can change, but the stored answers. */
+/** All that a request can change, but the stored answers, and when a device was last seen: once a minute that is any contact. */
 const effects = (g: FakeGateway): unknown => [
   ...[
     'events',
@@ -25,7 +27,10 @@ const effects = (g: FakeGateway): unknown => [
     'approval_keys',
     'push_tokens',
     'audit_log',
-  ].map((table) => g.rows(`SELECT * FROM ${table}`)),
+    'vault_items',
+    'vault_versions',
+    'vault_takes',
+  ].map((table) => g.rows(`SELECT * FROM ${table}`).map((row) => ({ ...row, last_seen_at: null }))),
   // The engine may be told twice, since only a change in the database makes it do anything.
   [...new Set(g.engine.told)],
   [...g.mac.calls],
@@ -43,22 +48,32 @@ const everything = (g: FakeGateway): string =>
 
 test('ops.idempotent: every mutation, twice at once and again after a restart, has one effect and one answer', async (t) => {
   const secrets: string[] = [];
-  const { g, phone, add } = await paired(t, {
+  const x = await vaultLab(t, {
     wire(h) {
       h.provide('notify', { cardAgain: (id) => Promise.resolve([{ deviceId: id, at: 1 }]) });
-      h.provide('secretCarrier', { put: (name) => (secrets.push(name), Promise.resolve()) });
+      h.provide('secretCarrier', {
+        put: (name) => (secrets.push(name), Promise.resolve()),
+        aside: () => Promise.reject(new Error('every device here is the owner’s')),
+      });
     },
   });
+  const { g, phone, add } = x;
   const mac = await add('mac');
   const thread = g.thread();
   const text = (s: string): JsonObject => ({ blocks: [{ type: 'text', text: s, inputKind: 'typed' }] });
   const run = async (): Promise<string> => (await phone.send(g.thread(), 'go'))['runId'] as string;
-  const own = (d: ScriptedDevice, body: JsonObject & { kind: 'resume' }): JsonObject => ({
+  const own = (d: ScriptedDevice, body: JsonObject & { kind: 'resume' | 'link_relay' }): JsonObject => ({
     authority: d.own(body) as unknown as JsonObject,
   });
+  /** The page "Connection" as it stands, with this Mac on both relays. */
+  const rev = async (): Promise<number> => {
+    g.host.port('linkSwitch').seen({ free: 'https://free.example/', freeOn: true, ownOn: true });
+    return Number((await phone.call('GET', '/link'))['rev']);
+  };
   const cases: Partial<Record<RouteId, () => Promise<[string, JsonObject, ScriptedDevice?]>>> = {
     'POST /threads': () => Promise.resolve(['/threads', { bot: 'primary', space: 'work', title: 'New' }]),
     'POST /threads/{id}/messages': () => Promise.resolve([`/threads/${thread}/messages`, text('hello')]),
+    'PUT /threads/{id}/place': () => Promise.resolve([`/threads/${g.thread()}/place`, { place: 'away' }]),
     'POST /runs/{id}/steer': async () => [`/runs/${await run()}/steer`, text('to the left')],
     'POST /runs/{id}/cancel': async () => [`/runs/${await run()}/cancel`, {}],
     'POST /cards/{id}/answer': () =>
@@ -77,10 +92,24 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
     },
     'POST /pause': () => Promise.resolve(['/pause', {}]),
     'POST /resume': () => Promise.resolve(['/resume', own(phone, { kind: 'resume' })]),
+    'PUT /link/relay': () =>
+      Promise.resolve(['/link/relay', own(phone, { kind: 'link_relay', url: 'https://relay.example/' })]),
+    'PUT /link/choice': async () => ['/link/choice', { choice: 'free', rev: await rev() }],
+    'POST /link/more': async () => {
+      const month = new Date(g.clock.now()).toISOString().slice(0, 7);
+      return ['/link/more', { month, rev: await rev() }];
+    },
+    'POST /devices/continuity': () => Promise.resolve(['/devices/continuity', { secret: 'A'.repeat(43) }]),
     'POST /push/register': () =>
       Promise.resolve([
         '/push/register',
-        { kind: 'alert', token: 'abc', environment: 'sandbox', topic: 'app', pushKey: 'key' },
+        {
+          kind: 'alert',
+          token: 'abc',
+          environment: 'sandbox',
+          topic: 'app',
+          pushKey: new PhoneBox().pushKey,
+        },
       ]),
     'POST /secrets/{name}': () => Promise.resolve(['/secrets/a-key', { value: 'a value' }]),
     'POST /devices/enrol': () => {
@@ -93,6 +122,27 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
       return [`/devices/${other.id}/drop-approval`, { keyId: other.approve?.keyId ?? '' }, other];
     },
     'POST /devices/{id}/revoke': async () => [`/devices/${(await add('cli')).id}/revoke`, {}],
+    'POST /devices/{id}/stop': async () => {
+      const gone = await add('cli');
+      await phone.change('POST', `/devices/${gone.id}/revoke`);
+      return [`/devices/${gone.id}/stop`, {}];
+    },
+    'POST /vault/save': () =>
+      Promise.resolve(['/vault/save', { message: { threadId: g.thread(), ...text('under the blue pot') } }]),
+    'POST /vault/items/{id}/put-back': async () => {
+      const { messageId } = await x.say(g.thread(), 'the door code is 4471');
+      return [`/vault/items/${x.items().find((i) => i.kind === 'code')?.id}/put-back`, { messageId }];
+    },
+    'POST /vault/items/{id}/use': async () => {
+      await x.say(g.thread(), 'my password for https://point.me is marmaladejar7');
+      const { messageId } = await x.say(g.thread(), '> my password for https://point.me is kettledrum55');
+      return [`/vault/items/${x.items().find((i) => i.kind === 'login')?.id}/use`, { messageId }];
+    },
+    'POST /vault/items/{id}/forget': async () => {
+      await x.say(g.thread(), 'the alarm code is 9082');
+      const item = x.items().find((i) => i.kind === 'code' && i.state !== 'removed');
+      return [`/vault/items/${item?.id}/forget`, {}];
+    },
   };
   const mounted = (Object.keys(ROUTES) as RouteId[]).filter(
     (id) => ROUTES[id].mutation && !ROUTES[id].transient && routes.get(id) !== undefined,
@@ -102,17 +152,18 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
   for (const [id, make] of Object.entries(cases)) {
     const [path, body, by = phone] = await make();
     const op = { clientOpId: randomUUID(), ...body };
-    const [a, b] = await Promise.all([by.call('POST', path, op), by.call('POST', path, op)]);
+    const method = id.split(' ')[0] ?? '';
+    const [a, b] = await Promise.all([by.call(method, path, op), by.call(method, path, op)]);
     assert.deepEqual(a, b, id);
     const after = effects(g);
-    assert.deepEqual(await by.call('POST', path, op), a, id);
+    assert.deepEqual(await by.call(method, path, op), a, id);
     assert.deepEqual(effects(g), after, id);
     await g.restart();
     // A Mac shows that it has its new key, and the helper hears again of a key it retired. That is not this request.
     const kept = effects(g);
-    assert.deepEqual(await by.call('POST', path, op), a, id);
+    assert.deepEqual(await by.call(method, path, op), a, id);
     assert.deepEqual(effects(g), kept, id);
-    const other = by.call('POST', path, {
+    const other = by.call(method, path, {
       ...op,
       ...(id === 'POST /threads' ? { title: 'Other' } : { x: 1 }),
     });
@@ -199,6 +250,7 @@ test('secrets.pass_through: the value reaches the carrier and nothing else', asy
           got.push([name, value]);
           return broken ? Promise.reject(new Error(`cannot store ${value}`)) : Promise.resolve();
         },
+        aside: () => Promise.reject(new Error('the phone is the owner’s')),
       }),
   });
   const body = { clientOpId: randomUUID(), value: canary };

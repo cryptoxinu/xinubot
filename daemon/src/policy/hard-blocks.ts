@@ -41,7 +41,9 @@ const PANE_WORDS = new Set([...PANE_KEYS, 'control', 'title']);
 /** The name of the hard block that this action meets, or null. */
 export function hardBlock(c: Case, dataRoot: string): string | null {
   const { a } = c;
-  if (a.risks.includes('purchase')) return 'purchase';
+  if (a.risks.includes('purchase') || a.reach === 'money') return 'purchase';
+  if (a.risks.includes('sign')) return 'sign';
+  if (a.risks.includes('password_change')) return 'password_change';
   const app = appBlock(a.apps ?? []) ?? appBlock(textsAt(a.target, new Set(['app', 'bundleid'])));
   if (app !== null) return app;
   const subject = a.subject?.kind === 'app' ? appBlock([a.subject.bundleId]) : null;
@@ -91,8 +93,9 @@ function namesOpenPane(texts: readonly { key: string; value: string }[]): boolea
   return !isGuarded && texts.some((t) => PANE_KEYS.has(t.key) && t.value.trim() !== '');
 }
 
-const networks = new BlockList();
-for (const [net, prefix, family] of PRIVATE_NETWORKS) networks.addSubnet(net, prefix, family);
+/** One list for each kind of address: in a common one the range of IPv4 inside IPv6 would hold every IPv4 address. */
+const networks = { ipv4: new BlockList(), ipv6: new BlockList() };
+for (const [net, prefix, family] of PRIVATE_NETWORKS) networks[family].addSubnet(net, prefix, family);
 
 export function isPrivateHost(name: string): boolean {
   const host = name
@@ -100,8 +103,10 @@ export function isPrivateHost(name: string): boolean {
     .replace(/^\[|\]$/g, '')
     .replace(/\.$/, '');
   const family = isIP(host);
-  if (family !== 0) return networks.check(host, family === 4 ? 'ipv4' : 'ipv6');
-  return !host.includes('.') || PRIVATE_NAMES.test(host);
+  if (family === 4) return networks.ipv4.check(host, 'ipv4');
+  if (family === 6) return networks.ipv6.check(host, 'ipv6');
+  // A name with an empty part is none of the public ones.
+  return !host.includes('.') || host.split('.').includes('') || PRIVATE_NAMES.test(host);
 }
 
 /** `strict`: this is where the action goes, so an address that cannot be read or is of another kind is blocked too. */
@@ -122,7 +127,7 @@ function addressBlock(text: string, strict: boolean): string | null {
 }
 
 export function isControlSite(url: URL): boolean {
-  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  const host = url.hostname.toLowerCase().replace(/\.+$/, '');
   const path = posix.normalize(decoded(url.pathname)).toLowerCase();
   for (const site of CONTROL_SITES) {
     if (host !== site.host && !host.endsWith(`.${site.host}`)) continue;

@@ -8,7 +8,13 @@ import type { Action, Run } from './types.ts';
 export type Reader = Pick<SqlDriver, 'prepare'> | Pick<Tx, 'prepare'>;
 
 export const ACTIVE: readonly RunState[] = ['queued', 'running', 'needs_owner'];
+/** Before a condition for one of these states: with exactly these words the database takes the index of the active runs. */
+export const OF_ACTIVE = "state IN ('queued', 'running', 'needs_owner') AND";
 export const isActive = (s: RunState): boolean => ACTIVE.includes(s);
+
+/** A turn of the owner's own talk, begun by a message of theirs: nothing that another run or a timer began. */
+export const isOwnersTurn = (r: Run): boolean =>
+  r.source === 'owner' && r.attended && r.parentId === undefined && r.automation === undefined;
 
 /** Only the columns that hold something, under the names of the type. */
 const some = (r: Row, names: Readonly<Record<string, string>>): Record<string, unknown> =>
@@ -22,11 +28,15 @@ export function runOf(r: Row): Run {
     ...(some(r, {
       ...{ parentId: 'parent_id', automation: 'automation', occurrenceId: 'occurrence_id' },
       ...{ stateReason: 'state_reason', waitRef: 'wait_ref', waitUntil: 'wait_until' },
-      ...{ deadlineAt: 'deadline_at', leg: 'leg' },
+      ...{ deadlineAt: 'deadline_at', untilAt: 'until_at', leg: 'leg', mandate: 'mandate' },
+      ...{ link: 'link', linkStep: 'link_step', tier: 'tier', strength: 'strength' },
+      ...{ requestRef: 'request_ref', answers: 'answers' },
     }) as Partial<Run>),
+    ...(r['link_tools'] === null ? {} : { linkTools: parsed<string[]>(r, 'link_tools') }),
     ...(r['needs'] === null ? {} : { needs: r['needs'] as Needs }),
     ...{ id: String(r['id']), rootId: String(r['root_id']), threadId: String(r['thread_id']) },
     ...{ bot: String(r['bot']), space: String(r['space']), source: String(r['source']) },
+    origin: r['origin'] as Run['origin'],
     ...{ mode: r['mode'] as Mode, attended: r['attended'] === 1, state: r['state'] as RunState },
     ...{ model: String(r['model']), lane: r['lane'] as Run['lane'] },
     ...{ budgetMicro: Number(r['budget_micro']), spentMicro: Number(r['spent_micro']) },
@@ -72,16 +82,53 @@ export function readAction(r: Reader, id: string): Action {
 }
 export const actionsWhere = (r: Reader, where: string, p: readonly (string | number)[] = []): Action[] =>
   r.prepare(`SELECT * FROM actions WHERE ${where} ORDER BY id`).all(p).map(actionOf);
+/**
+ * In the order in which they began: by the number of the row, as an id runs backwards after the clock was put back. The
+ * plus keeps the database at the index of the question, where it would go through every run for the order alone.
+ */
 export const runsWhere = (r: Reader, where: string, p: readonly (string | number)[] = []): Run[] =>
-  r.prepare(`SELECT * FROM runs WHERE ${where} ORDER BY id`).all(p).map(runOf);
+  r.prepare(`SELECT * FROM runs WHERE ${where} ORDER BY +rowid`).all(p).map(runOf);
+
+/**
+ * In SQL: the number of the last message that a thread held when it was reset, or 0. What came since has a higher one,
+ * which no time can say: the clock may have been put back in between. `thread` is an expression for its id.
+ */
+export const atReset = (thread: string): string =>
+  `ifnull((SELECT x.n FROM events e JOIN messages x ON x.id = e.payload ->> '$.message.id'
+     WHERE e.thread_id = ${thread} AND e.type = 'message.created'
+       AND e.seq <= (SELECT max(from_seq) FROM sessions WHERE thread_id = ${thread})
+     ORDER BY e.seq DESC LIMIT 1), 0)`;
+
+/**
+ * In SQL: the number of the last event there is. A row keeps it when it is written, so that it is known what came first
+ * whatever the clock showed (CHANGES 1177).
+ */
+export const HEAD = '(SELECT ifnull(max(seq), 0) FROM events)';
+/** In SQL: the number of the event with which a card came, or 0. A message with a higher one came after it. */
+export const shownAt = (thread: string, card: string): string =>
+  `ifnull((SELECT k.seq FROM events k WHERE k.thread_id = ${thread} AND k.type = 'card.created'
+     AND k.payload ->> '$.card.id' = ${card}), 0)`;
+
+/** In SQL: whether this row of `messages` was there before its run began to work, so that all of the run came after it. */
+export const wasThereFirst = (m: string): string =>
+  `NOT EXISTS (SELECT 1 FROM events e JOIN events c ON c.thread_id = e.thread_id AND c.type = 'message.created'
+       AND c.payload ->> '$.message.id' = ${m}.id
+     WHERE e.thread_id = ${m}.thread_id AND e.type = 'run.state' AND e.payload ->> '$.runId' = ${m}.run_id
+       AND e.payload ->> '$.state' = 'running' AND e.seq < c.seq)`;
 
 export const EXPECTED_BACK = 'expected_back_at';
+/** Whose word the present pause is: a device, `host`, or a part of the daemon. */
+export const PAUSED_BY = 'paused_by';
 export function meta(r: Reader, key: string): string | null {
   const row = r.prepare('SELECT value FROM meta WHERE key = ?').get([key]);
   return row === undefined ? null : String(row['value']);
 }
 export const epochOf = (r: Reader): number => Number(meta(r, 'epoch'));
 export const isPaused = (r: Reader): boolean => meta(r, 'paused') !== '0';
+/** Those who pause it to change the build, and let go of it again by themselves. */
+export const OF_AN_UPDATE: ReadonlySet<string> = new Set(['update', 'rollback']);
+export const isPausedForUpdate = (r: Reader): boolean =>
+  isPaused(r) && OF_AN_UPDATE.has(meta(r, PAUSED_BY) ?? '');
 
 /**
  * When the Mac is expected back after the pause that stands: what devices get as `nextExpectedAt` until then (R-332).

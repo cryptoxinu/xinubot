@@ -19,8 +19,10 @@ export function sendCardTool(): Tool {
   ]);
   return {
     name: 'send_card',
-    description:
-      'Show a card in this conversation: a file you made, the progress of long work (give its cardId to update it), and so on.',
+    description: [
+      'Show a card here. A cardId updates a progress card.',
+      ...[...all.values()].flatMap((k) => k.says ?? []),
+    ].join(' '),
     load: 'always',
     operations: Object.fromEntries(operations),
     notYet: Object.fromEntries([...all].flatMap(([op, k]) => ('notYet' in k ? [[op, k.notYet]] : []))),

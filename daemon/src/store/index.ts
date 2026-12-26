@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, rmSync, statSync } from 'node:fs';
-import type { Json } from '@xinu/proto';
+import type { Json, MessageBlock } from '@xinu/proto';
 import { idMaker } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, Redactor } from '../ports.ts';
@@ -9,11 +9,21 @@ import { type DataDir, touchPrivate } from './datadir.ts';
 import type { SqlDriver, Statement } from './driver.ts';
 import { openDatabase } from './driver-node-sqlite.ts';
 import { type EventQuery, type NewEvent, append, readEvents } from './events.ts';
+import { compact } from './fts.ts';
+import { HOST_TABLES } from './host-tables.ts';
 import { type InboxCounts, countInbox, noteInbox } from './inbox.ts';
 export { THREAD_OF_PROPOSAL } from './inbox.ts';
-import { type NewMessage, type OwnerMessage, acceptOwnerMessage, putMessage } from './messages.ts';
+import {
+  type NewMessage,
+  type OwnerMessage,
+  type ViewTap,
+  acceptOwnerMessage,
+  acceptViewTap,
+  putMessage,
+} from './messages.ts';
 import { type Migration, migrate, shippedMigrations } from './migrate.ts';
 import { type ClientOp, type OpAnswer, type TransientOp, claimOp, findOp, setOp, storeOp } from './ops.ts';
+import { forgetBody, readAgain, rewriteEvents, rewriteMessage, rewriteUnsent } from './rewrite.ts';
 import { type StateQuery, asStored, putState, readStates, stateHead, unsentWith } from './owner-state.ts';
 import {
   type EventRow,
@@ -22,6 +32,7 @@ import {
   type OwnerStateRow,
   READ_ONLY,
   bound,
+  cleaned,
   fail,
   text,
   usable,
@@ -29,15 +40,16 @@ import {
 } from './tx.ts';
 
 export type { BlobStore } from './blobs.ts';
-export { cardRecord } from './cards.ts';
+export { cardRecord, isMaker } from './cards.ts';
 export { MAX_ITEM_BYTES, eventRow, fitting } from './events.ts';
 export { cardWaits } from './inbox.ts';
-export type { CardContent, CardPatch, NewCard } from './cards.ts';
+export type { CardContent, CardPatch, EngineContent, NewCard } from './cards.ts';
 export type { DataDir } from './datadir.ts';
 export type { Row, SqlDriver, SqlParams, SqlValue, Statement } from './driver.ts';
 export type { NewEvent } from './events.ts';
 export type { InboxCounts } from './inbox.ts';
-export type { NewMessage, OwnerMessage } from './messages.ts';
+export type { NewMessage, OwnerMessage, ViewTap } from './messages.ts';
+export type { OwnTable } from './purge.ts';
 export type { ClientOp, OpAnswer, TransientOp } from './ops.ts';
 export type { EventRow, OwnerStateRow } from './tx.ts';
 
@@ -45,10 +57,34 @@ export type { EventRow, OwnerStateRow } from './tx.ts';
 export interface Tx {
   /** For the lane that owns a table. The tables of the store itself are refused; text goes through `clean`. */
   prepare(sql: string): Statement;
-  clean(text: string): string;
+  /**
+   * The words of a conversation as they may be stored; null: they are of none. A text that is JSON goes through
+   * `cleanJson`, which leaves what holds a record together.
+   */
+  clean(text: string, thread: string | null): string;
+  cleanJson(value: Json, thread: string | null): Json;
   append(e: NewEvent): EventRow;
   acceptOwnerMessage(m: OwnerMessage): { messageId: string; runId: string; seq: number };
+  /** A tap on a view that asks the bot: the word of a program, and a run that the owner has started. */
+  acceptViewTap(m: ViewTap): { messageId: string; runId: string; seq: number };
   putMessage(m: NewMessage): void;
+  /** Changes what a stored message says, with an event for each block that is another one. */
+  rewriteMessage(id: string, blocks: readonly MessageBlock[]): void;
+  /**
+   * Gives a message of the owner to a run once more, and says which. Null: its thread is archived. `starts: false`: the
+   * next run reads it, and none begins now.
+   */
+  readAgain(id: string, o?: { starts: boolean }): string | null;
+  /** Takes content out of the stored events that hold this text, or of all, and gives their numbers. `threads`: of these alone. */
+  rewriteEvents(
+    holding: string | null,
+    change: (payload: Json, event: Pick<EventRow, 'type' | 'at' | 'threadId'>) => Json,
+    threads?: readonly string[],
+  ): number[];
+  /** Changes what the owner has typed and not sent in these threads. */
+  rewriteUnsent(threads: readonly string[], change: (value: Json, threadId: string) => Json): void;
+  /** Keeps no digest of the request that brought this message or this answer on a card: a value was found in it after all. */
+  forgetBody(id: string): void;
   putCard(c: NewCard): string;
   updateCard(id: string, patch: CardPatch): void;
   putState(s: { key: string; value: Json | null; deviceId: string }): OwnerStateRow;
@@ -67,8 +103,12 @@ export interface Store {
   readTx<T>(fn: (r: Pick<SqlDriver, 'prepare'>) => T): T;
   readEvents(q: EventQuery): EventRow[];
   head(): { epoch: number; seq: number };
-  snapshotInto(path: string): Promise<void>;
-  bumpEpoch(reason: 'restore', atLeast: number): number;
+  /** `goOn` is asked every 256 pages; on a no the copy is given up and its file removed. */
+  snapshotInto(path: string, goOn?: () => boolean): Promise<void>;
+  /** Writes the file anew, without what was deleted from it. For a purge. */
+  compact(): void;
+  /** `also`: what changes with it, in the same transaction. */
+  bumpEpoch(reason: 'restore', atLeast: number, also?: (t: Tx, epoch: number) => void): number;
   onCommit(fn: (events: EventRow[]) => void): () => void;
   ownerState(q: StateQuery): OwnerStateRow[];
   /** Where unsent text has this file attached, and as what. */
@@ -76,8 +116,8 @@ export interface Store {
   /** The newest `stateSeq`. */
   stateHead(): number;
   onState(fn: (rows: OwnerStateRow[]) => void): () => void;
-  /** What waits for the owner, as this device may see it (R-127). */
-  inbox(deviceId: string): InboxCounts;
+  /** What waits for the owner, as this device may see it (R-127). Null: all of it, which names nothing. */
+  inbox(deviceId: string | null): InboxCounts;
 }
 export interface OpenedStore extends Store {
   close(): void;
@@ -100,10 +140,16 @@ const SETTINGS = [
   ['locking_mode', 'EXCLUSIVE', 'exclusive'],
   ['journal_mode', 'WAL', 'wal'],
   ['synchronous', 'FULL', 2],
+  // What counts as done outlives a power cut (R-623). Without it a Mac hands a commit to the disk, which may still hold
+  // it in its own memory. It covers the folding of the log too; other systems take the setting and need nothing.
+  ['fullfsync', 'ON', 1],
   ['foreign_keys', 'ON', 1],
   ['busy_timeout', String(BUSY_MS), BUSY_MS],
   ['trusted_schema', 'OFF', 0],
+  // What a row held before is overwritten, not only given up.
+  ['secure_delete', 'ON', 1],
   ['recursive_triggers', 'ON', 1],
+  ['temp_store', 'MEMORY', 2],
 ] as const;
 
 function applySettings(db: SqlDriver): void {
@@ -147,6 +193,7 @@ export function openStore(o: StoreOptions): OpenedStore {
   try {
     applySettings(db);
     const { from, to } = migrate(db, o.migrations ?? shippedMigrations(), o.clock.now());
+    db.exec(HOST_TABLES);
     db.transaction(() => {
       const first = db.prepare(
         'INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
@@ -191,10 +238,17 @@ function txOf(o: Open): Tx {
     live((_, ...a: A): R => whole(o, () => fn(o, ...a)));
   const t: Tx = {
     prepare: live((_, sql: string) => bound(o, o.db.prepareFor(MODULE_ACCESS, sql))),
-    clean: (words) => o.redactor.redact(words, 'store').text,
+    clean: (words, thread) => o.redactor.redact(words, 'store', { thread }).text,
+    cleanJson: (value, thread) => cleaned(o, value, { thread }),
     append: live(append),
     acceptOwnerMessage: operation(acceptOwnerMessage),
+    acceptViewTap: operation(acceptViewTap),
     putMessage: operation(putMessage),
+    rewriteMessage: operation(rewriteMessage),
+    readAgain: operation(readAgain),
+    rewriteEvents: operation(rewriteEvents),
+    rewriteUnsent: operation(rewriteUnsent),
+    forgetBody: operation(forgetBody),
     putCard: operation(putCard),
     updateCard: operation(updateCard),
     putState: operation(putState),
@@ -219,6 +273,8 @@ class SqliteStore implements OpenedStore {
   readonly #states = new Set<(rows: OwnerStateRow[]) => void>();
   readonly #queue: Pick<Open, 'events' | 'states'>[] = [];
   #telling = false;
+  /** Commits whose hooks run now. What these write is told behind the commit that called them. */
+  #hooking = 0;
   #epoch: string | undefined;
   /** The transaction under way, and the number of reads that are. */
   #open: Open | null = null;
@@ -262,8 +318,14 @@ class SqliteStore implements OpenedStore {
     o.live = false;
     this.#open = null;
     this.#epoch = epoch;
-    this.#each(o.afterCommit, 'store.after_commit');
-    this.#tell(o);
+    if (o.events.length > 0 || o.states.length > 0) this.#queue.push(o);
+    this.#hooking += 1;
+    try {
+      this.#each(o.afterCommit, 'store.after_commit');
+    } finally {
+      this.#hooking -= 1;
+    }
+    this.#tell();
     return result;
   }
 
@@ -278,10 +340,9 @@ class SqliteStore implements OpenedStore {
     }
   }
 
-  /** One commit after another, also when a listener writes and so causes the next one. */
-  #tell(o: Pick<Open, 'events' | 'states'>): void {
-    if (o.events.length > 0 || o.states.length > 0) this.#queue.push(o);
-    if (this.#telling) return;
+  /** One commit after another, also when a hook or a listener writes and so causes the next one. */
+  #tell(): void {
+    if (this.#telling || this.#hooking > 0) return;
     this.#telling = true;
     try {
       for (let next = this.#queue.shift(); next !== undefined; next = this.#queue.shift()) {
@@ -349,25 +410,32 @@ class SqliteStore implements OpenedStore {
     return { epoch: Number(readMeta(this.#db, 'epoch')), seq: Number(row?.['seq']) };
   }
 
-  async snapshotInto(path: string): Promise<void> {
+  async snapshotInto(path: string, goOn?: () => boolean): Promise<void> {
     if (existsSync(path)) fail('invalid_argument', 'a snapshot is never written over a file');
     touchPrivate(path);
     try {
-      await this.#db.copyTo(path, COPY_PAGES);
+      await this.#db.copyTo(path, COPY_PAGES, goOn);
     } catch (e) {
       rmSync(path, { force: true });
+      rmSync(`${path}-journal`, { force: true });
       throw e;
     }
   }
 
-  bumpEpoch(reason: 'restore', atLeast: number): number {
+  compact(): void {
+    if (this.#open !== null || this.#reads > 0) fail('conflict', 'the database is in use');
+    compact(this.#db);
+  }
+
+  bumpEpoch(reason: 'restore', atLeast: number, also?: (t: Tx, epoch: number) => void): number {
     if (!Number.isSafeInteger(atLeast)) fail('invalid_argument', 'an epoch is a whole number');
     const epoch = Math.max(Number(this.#epoch) + 1, atLeast);
     if (!Number.isSafeInteger(epoch)) fail('invalid_argument', 'the epoch cannot rise any further');
-    this.#run((o) => {
+    this.#run((o, t) => {
       const set = o.db.prepare('UPDATE meta SET value = ? WHERE key = ?');
       set.run([String(epoch), 'epoch']);
       set.run(['1', 'paused']);
+      also?.(t, epoch);
     }, String(epoch));
     this.#o.log.info('store.epoch', { reason, epoch });
     return epoch;
@@ -395,7 +463,7 @@ class SqliteStore implements OpenedStore {
     return () => this.#states.delete(fn);
   }
 
-  inbox(deviceId: string): InboxCounts {
+  inbox(deviceId: string | null): InboxCounts {
     return countInbox(this.#db, deviceId);
   }
 

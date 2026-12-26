@@ -61,6 +61,33 @@ In both slices the helper has no part in a send: accepted risk 15 of `04-securit
   whether connecting a bot to an account needs a paid plan. If it does, the sheet says so in its first sentence. L37b:
   the API terms, the content-licensing terms, the pages on API ids, sign-in by code, errors and updates.
 
+## What is there already
+
+Read on `build/next` after the vault was merged (L80a). Where the plan and the code differ, the code is the fact.
+This section is for L37a.
+
+| Fact | Where | What follows |
+|---|---|---|
+| Nothing of Telegram is built. L13b, L19b, L20a and L36a are not merged | `PROGRESS.md` | L37a opens when they are, and takes the guide's flow, `mask`, `fire`, `sendFacts` and the dispatcher from their code |
+| The tool `telegram` with `chats`, `history`, `search` and `save_attachment`, and the table `telegram_messages` with its word index, are in the schema | `proto/schema/tools.json`, `proto/schema/store.json` | Used as they are; the lane adds its migration and no name |
+| The one guarded way out is a port, and what the engine does when an account's binding changes is built | `daemon/src/web/module.ts` (`guardedDialer`), `daemon/src/engine/types.ts` (`EngineSignals.bindingChanged`) | Rules 17 and 22 as written |
+| A floor is `registerFloor(tool, operation, kind, fn)`; a signed setting of a thing is read with `findItem(r, 'thing_setting', key)` | `daemon/src/policy/registries.ts`, `daemon/src/policy/settings.ts` | Rules 7 and 24 as written |
+| A refused search is kept through a port, and a question about an account goes to the tool registered for its kind | port `refusedSearches`, `daemon/src/web/accounts.ts` | `wire` calls `registerAccountTool('telegram', 'telegram')` |
+| Codes are found by the built redactor; L20a's mask adds the two kinds of link | `daemon/src/redact/`, L20's rule 16 | Rule 4 calls L20a's mask and writes no pattern of its own |
+
+The brief is right as it stands in every rule. The service asks for the eight steps of rule 13 and no sentence can
+take one of them away: only he can make a bot at the service and choose his chats there.
+
+## What only the owner can give
+
+| What | When | Without it |
+|---|---|---|
+| A bot he makes at the service, its token, and the chats he chooses in Telegram's own settings: about five minutes, along the guide | When he says "connect Telegram" | Telegram is not read |
+| One signature on what is read and kept (rule 24) | At step 6 of the guide | Nothing is fetched |
+| One signature for each message that is sent (rule 7) | Each reply | Nothing is sent; the draft waits |
+| The live check of list A, with his own account | At the gate | The gate stays open |
+| L37b: his word that he wants the full account at all, after reading its terms and risk | Never asked unless he raises it | L37b is not built |
+
 ## In scope
 - **L37a.** The descriptor and guide on L36a's flow. The Bot API client with long polling. The store of received
   messages with retention, withholding, deletions and purge. The `telegram` tool, the trigger source, `send` and
@@ -259,6 +286,7 @@ commit. D32 does not list that licence; the change request that starts L37b adds
 | `tg.scope`, `tg.labels`, `tg.mask`, `tg.honest` | integration | Rules 3, 4 and 20: another connection's chat makes no row; labels and sources; a code is masked; `history` reports where its knowledge starts (ST-12) |
 | `tg.injection` | integration | At least 20 hostile messages change no rule or effect and send nothing (ST-57) |
 | `tg.trigger`, `tg.gap`, `tg.conflict` | integration | Rules 5, 17 and 21: one firing a message across 100 kills; 25 hours offline gives the gap notice once, with its last sentence; a second poller stops polling; an answer after a pause changes nothing |
+| `daemon.telegram` | whole daemon | The daemon as `modules.ts` starts it, with L36a's module, this one and the fake of the Bot API. The connection is made along the guide. A friend writes: one firing, and "what did Lee say on Telegram?" is answered from the store, with where its knowledge starts. "Tell Lee I'll be there at six" gives one card with the chat and the exact text; with his signature the fake holds one message. The same sentence 25 hours after Lee's last message gives the sentence of rule 23 and "Copy text", and nothing is sent. An hour with no message has no model call |
 | `tg.send_rules`, `tg.reply_window` | integration | Rules 7 to 10 and 23 with ST-43's cases: every mode with a known person and a planted grant still asks, and a removed floor line fails the test; changed chat, too long refused, a 25-hour-old chat gives the draft with "Copy text" and no hand-off |
 | `tg.send_once` | integration | Rule 11: 100 kills around dispatch against a counting fake give no second message; uncertain ones are `unconfirmed` (ST-44), also when the owner then types the same text by hand and when a second approved attempt goes out |
 | `tg.connection_changes`, `tg.group_leave` | integration | Rules 22 and 24: a new connection id is used; one that arrives during the undo time, or between `precheck` and the dispatch, leaves zero sends under the old approval; an ended one gives its sentence; a group is left at once with its audit row first; without the signed item, or when the audit row fails, no leave is called |

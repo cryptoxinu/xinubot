@@ -8,7 +8,7 @@ import type { Tx } from '../store/index.ts';
 import type { Case } from './case.ts';
 import { noteLimit } from './flood.ts';
 import type { Judged } from './judge.ts';
-import type { ProposedAction, Trace } from './types.ts';
+import type { Decision, ProposedAction, Trace } from './types.ts';
 
 type Parts = { clock: Clock; audit: AuditSink };
 
@@ -51,9 +51,19 @@ export const traceOf = (o: Parts, c: Case, j: Judged): Trace => ({
     const a = readAction(t, actionId);
     // Its draft is its card, and whoever draws that again reads here which rule asked (L13b).
     if (a.state === 'approved' && sentByEngine(a))
-      t.prepare('UPDATE actions SET decision = ? WHERE id = ?').run([JSON.stringify(j.decision), actionId]);
+      t.prepare('UPDATE actions SET decision = ? WHERE id = ?').run([
+        JSON.stringify(withoutStore(j.decision)),
+        actionId,
+      ]);
   },
 });
+
+/** The name of a place is content, and the decision of an action is not (R-139): it is kept in the facts. */
+export function withoutStore(d: Decision): Decision {
+  const kept = { ...d };
+  delete kept.store;
+  return kept;
+}
 
 function digestOf(v: Uint8Array | JsonObject): string {
   try {

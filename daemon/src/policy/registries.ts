@@ -1,16 +1,56 @@
-import type { Json, JsonObject, SendTarget, Subject } from '@xinu/proto';
+import type { ErrorCode, Json, JsonObject, SendTarget, Subject } from '@xinu/proto';
+import type { AccessManifest } from '../access/index.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { Registry } from '../registry.ts';
 import type { Tx } from '../store/index.ts';
-import type { AccountKind, NeededFact, ProposedAction } from './types.ts';
+import type { Ask } from './asks.ts';
+import type { StoreAccess } from './facts.ts';
+import type { AccountKind, Audience, NeededFact, ProposedAction, Setting } from './types.ts';
 
 /** What other modules tell the policy engine in `wire`. All of it closes when wiring ends (R-101). */
 
-export type FloorRule = (a: ProposedAction) => string | null;
+export type FloorRule = (a: ProposedAction) => readonly Ask[];
+/** Reads who has access to the place that a target names. */
+export type StoreAccessRule = (target: JsonObject) => Promise<StoreAccess>;
+/** What is found out of a folder before the owner is shown its sheet: who else may have it. */
+export type FolderPlace = (path: string) => Promise<{
+  place: 'own' | 'copied' | 'shared' | 'unknown';
+  copiedBy?: string;
+}>;
+/** Who gets it, from what the connector knows of the target. Called when an action is judged, and again at its dispatch. */
+export type AudienceRule = (target: JsonObject) => Audience;
 export type SubjectRule = (target: JsonObject, payload: Uint8Array) => Subject[];
 export type RepliedToRule = (t: SendTarget) => Promise<string[]>;
 export type GrantLimit = (t: Tx, a: ProposedAction, now: number) => { limit: string; retryAt: number } | null;
+/** How often a day anything of this kind may be done at most, whatever a term says (R-157). */
+export type TermLimit = (
+  r: Reader,
+  of: { bot: string; space: string },
+) => { limit: string; perDay: number } | null;
+/** What the owner's rules for the work of a run say to one action: a rule forbids it, or wants a yes for this very one. */
+export interface WorkSays {
+  answer: 'block' | 'ask';
+  /** Each begins with `work.`; they hold ids and digests only. */
+  ruleIds: string[];
+}
+/** What came of a call. `failed` without a code: its tool says no more than that. */
+export type WorkCame = { is: 'done' } | { is: 'unknown' } | { is: 'failed'; code?: ErrorCode };
+/** The rule in the owner's own words; or, where the order of the work speaks and no rule, a sentence of ours. */
+export type WorkWords = { work: string; rule: string } | { work: string; sentence: string };
+/** The rules that the owner gave for a kind of work, which hold over every mode, grant and setting (R-606). */
+export interface WorkRules {
+  /** Whether the owner gave any rule for what this run works on. */
+  holds(r: Reader, runId: string, now: number): boolean;
+  /** Null when no rule speaks of it. Whoever throws here blocks the action. */
+  of(r: Reader, a: ProposedAction, now: number): WorkSays | null;
+  /** What the work is called, and what holds the call back; null once the rule is gone. */
+  wordsOf(r: Reader, ruleId: string): WorkWords | null;
+  /** Told of a call that is over and was no action, in the transaction that keeps its result. */
+  came(t: Tx, a: ProposedAction, came: WorkCame, now: number): void;
+}
+/** Whether somebody is in a group of the owner's own contacts. */
+export type ContactsGroup = (r: Reader, group: string, who: { account: string; handle: string }) => boolean;
 export type PolicyApplier = (t: Tx, item: Json) => void;
 /** `all`: the items of the whole change, so that a new list of tools and a new mode are seen together. */
 export type BotAfter = (
@@ -25,12 +65,27 @@ export type AppliedKind = 'folder' | 'bot_permission' | 'provider_entry' | 'thin
 export interface ChangeRule {
   /** Refuses an item before the owner is asked, and again before it comes into force. `all`: those of the same change. */
   check?(t: Tx, item: ChangedItem, all: readonly ChangedItem[]): void;
-  /** Once, after all items of the change are in force. */
-  after?(t: Tx, items: readonly ChangedItem[], deviceId: string): void;
+  /**
+   * More that the owner reads and signs of an item, a line each: what it stands for, in the words that the database holds
+   * now. They stand under its line and further in, so none of them can be taken for the line of an item.
+   */
+  words?(r: Reader, item: ChangedItem, all: readonly ChangedItem[]): string[];
+  /**
+   * How the sentences call what the item is about, when its key alone would mislead: a name that somebody gave to an
+   * address looks like that of a company.
+   */
+  called?(r: Reader, key: string): string | undefined;
+  /** Once, after all items of the change are in force. `before`: what each of them said until then, by key. */
+  after?(t: Tx, items: readonly ChangedItem[], deviceId: string, before: ReadonlyMap<string, Json>): void;
 }
 export interface ChangedItem {
   key: string;
   value: Json;
+}
+
+/** A rule of any kind, as it stands after a change. Null: it is not there. */
+export interface RuleItem extends ChangedItem {
+  kind: string;
 }
 
 /** Where a rule holds. Tool and operation may end in `*`; a kind of null means every account. */
@@ -50,11 +105,19 @@ export interface Applier {
 }
 
 const floors = new Registry<string, Rule<FloorRule>>('floor');
+const stores = new Registry<string, StoreAccessRule>('reader of who has access');
+const places = new Registry<'folder', FolderPlace>('reader of the place of a folder');
+const audiences = new Registry<string, Rule<AudienceRule>>('audience of an effect');
+const manifests = new Registry<'manifest', AccessManifest>('manifest of full access');
 const subjects = new Registry<string, Rule<SubjectRule>>('subject rule');
 const gated = new Registry<string, Rule<true>>('helper-gated operation');
 const limits = new Registry<string, Rule<GrantLimit>>('grant limit');
+const termCaps = new Registry<string, Rule<TermLimit>>('limit around a term');
+const groups = new Registry<'group', ContactsGroup>('group of contacts');
 const repliedTo = new Registry<AccountKind, RepliedToRule>('reply rule');
-const unattended = new Registry<'gate', (run: Run) => boolean>('silence gate');
+type UnattendedGate = (run: Run, r: Reader, act: string) => boolean;
+const unattended = new Registry<'gate', UnattendedGate>('silence gate');
+const work = new Registry<'work', WorkRules>('rules of the work');
 const facts = new Registry<string, Rule<ReadonlySet<NeededFact>>>('stated facts');
 const appliers = new Registry<string, Applier>('policy applier');
 const changeRules = new Registry<string, { kind: AppliedKind; keyPrefix: string; rule: ChangeRule }>(
@@ -92,8 +155,9 @@ function matching<F>(r: Registry<string, Rule<F>>, w: Where): Rule<F>[] {
 }
 
 /**
- * States when an operation needs a signature on that exact action, whatever the mode and the grants. `fn` returns the
- * reason, or null for none. Every function that matches is called; one that throws counts as a reason (R-104).
+ * States when an operation needs a signature on that exact action, whatever the mode and the grants. `fn` returns every
+ * reason that applies, each on its list. Every function that matches is called; one that throws counts as the reason
+ * `unknown` (R-104).
  */
 export function registerFloor(
   tool: string,
@@ -138,6 +202,63 @@ export const listFacts = (): { tool: string; operation: string; needs: NeededFac
     },
   }));
 
+/** By what the owner knows a server. */
+export interface ServerWords {
+  /** The owner's name for it. */
+  label: string;
+  /** Of its address; `this Mac` for one that runs here. */
+  host: string;
+  /** The account at the service, when it says which. */
+  signedInAs?: string;
+  /** It is a service of our own list. No name says that, for anybody can call a server so (R-535). */
+  listed?: true;
+}
+/** How the lane of the connectors reads what the owner has signed of the tools of servers (L28a). */
+export interface ServerTools {
+  /** For `mcp:<server>:<tool>`. What nobody has signed is `block`. */
+  settingOf(r: Reader, tool: string): Setting;
+  /**
+   * The digest of this tool as the owner has signed it and as its server offers it now. Null when that is not the same,
+   * or when there is no such tool.
+   */
+  digestOf(r: Reader, tool: string): string | null;
+  /** How `Labels.privateSources` names what this server has told, for its account as it is now. Null when it is unknown. */
+  sourceOf(r: Reader, tool: string): string | null;
+  /** Of `mcp:<server>[:<tool>]`, or of the source that `sourceOf` gave. Null for anything else and for what is gone. */
+  wordsOf(r: Reader, ref: string): ServerWords | null;
+  /** Whether more is allowed with this value of an item `mcp:…` than without it. */
+  loosens(key: string, value: Json): boolean;
+}
+const serverTools = new Registry<'tools', ServerTools>('settings of the tools of servers');
+export const registerServerTools = (s: ServerTools): void => serverTools.add('tools', s);
+/** Null in a daemon without connectors, which has no such tool either. */
+export const serverToolsRule = (): ServerTools | null => serverTools.get('tools') ?? null;
+
+/**
+ * How it is read who has access to a store of this tool (R-269). A tool that calls an effect the owner's own registers
+ * one: without it nobody knows, and the effect asks.
+ */
+export function registerStoreAccess(tool: string, fn: StoreAccessRule): void {
+  stores.add(tool, fn);
+}
+export const storeAccessRule = (tool: string): StoreAccessRule | undefined => stores.get(tool);
+
+/**
+ * Who gets an effect that reaches others (R-163). Without one, a message is judged by the people in its target, and
+ * anything else goes as the mode says.
+ */
+export function registerAudience(tool: string, operation: string, fn: AudienceRule): void {
+  const rule = { tool, operation, kind: null, fn };
+  audiences.add(placeKey(rule), rule);
+}
+export const audienceRule = (w: Where): AudienceRule | undefined => matching(audiences, w)[0]?.fn;
+
+/** L53. Without a manifest there is no full access: it is not offered, and what was signed covers nothing (R-196). */
+export const setAccessManifest = (m: AccessManifest): void => {
+  manifests.add('manifest', m);
+};
+export const accessManifest = (): AccessManifest | undefined => manifests.get('manifest');
+
 /** The handles that wrote in the thread a send answers. One function for each kind of account. */
 export function registerRepliedTo(kind: AccountKind, fn: RepliedToRule): void {
   repliedTo.add(kind, fn);
@@ -163,11 +284,17 @@ export function registerHelperGated(tool: string, operation: string, kind: Accou
 }
 export const isHelperGated = (w: Where): boolean => matching(gated, w).length > 0;
 
-/** Answers false when a run that nobody attends may have no effect outside (R-084). */
-export function setUnattendedGate(fn: (run: Run) => boolean): void {
+/** Answers false when a run that nobody attends may have no effect outside (R-084). `act` is the same for the same act. */
+export function setUnattendedGate(fn: UnattendedGate): void {
   unattended.add('gate', fn);
 }
-export const unattendedGate = (): ((run: Run) => boolean) => unattended.get('gate') ?? (() => true);
+export const unattendedGate = (): UnattendedGate => unattended.get('gate') ?? (() => true);
+
+export const setWorkRules = (rules: WorkRules): void => {
+  work.add('work', rules);
+};
+/** Null in a daemon that is taught no work. */
+export const workRules = (): WorkRules | null => work.get('work') ?? null;
 
 /** How often a grant may be used. A limit that is reached leaves the ask. */
 export function registerGrantLimit(tool: string, operation: string, fn: GrantLimit): void {
@@ -175,6 +302,22 @@ export function registerGrantLimit(tool: string, operation: string, fn: GrantLim
   limits.add(placeKey(rule), rule);
 }
 export const grantLimits = (w: Where): GrantLimit[] => matching(limits, w).map((x) => x.fn);
+
+export function registerTermLimit(tool: string, operation: string, fn: TermLimit): void {
+  const rule = { tool, operation, kind: null, fn };
+  termCaps.add(placeKey(rule), rule);
+}
+export const termLimits = (w: Where): TermLimit[] => matching(termCaps, w).map((x) => x.fn);
+
+export const registerContactsGroup = (fn: ContactsGroup): void => {
+  groups.add('group', fn);
+};
+export const contactsGroup = (): ContactsGroup | undefined => groups.get('group');
+
+export const registerFolderPlace = (fn: FolderPlace): void => {
+  places.add('folder', fn);
+};
+export const folderPlace = (): FolderPlace | undefined => places.get('folder');
 
 /**
  * Carries out a confirmed change in the transaction that puts it in force. `thing_setting` takes only fixed keys.
@@ -198,7 +341,8 @@ export const applierOf = (kind: string, key: string): Applier | undefined =>
 
 /** `keyPrefix`: for the items of this kind whose key begins so, and for no others. */
 export function onPolicyChange(kind: AppliedKind, rule: ChangeRule, keyPrefix = ''): void {
-  changeRules.add(`${kind} ${keyPrefix}`, { kind, keyPrefix, rule });
+  // Several lanes may have a rule for one kind, so the number makes the key.
+  changeRules.add(`${kind} ${keyPrefix} ${changeRules.keys().length}`, { kind, keyPrefix, rule });
 }
 /** Every rule that an item of this kind and key falls under. */
 export const changeRulesOf = (kind: string, key: string): ChangeRule[] =>
@@ -207,3 +351,7 @@ export const changeRulesOf = (kind: string, key: string): ChangeRule[] =>
     .flatMap((k) => changeRules.get(k) ?? [])
     .filter((x) => x.kind === kind && key.startsWith(x.keyPrefix))
     .map((x) => x.rule);
+export const calledIn = (r: Reader, kind: string, key: string): string | undefined =>
+  changeRulesOf(kind, key)
+    .map((rule) => rule.called?.(r, key))
+    .find((name) => name !== undefined);

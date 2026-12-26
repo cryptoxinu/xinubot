@@ -2,18 +2,21 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
-import type { JsonObject, RouteId, SignedKind } from '@xinu/proto';
+import type { JsonObject, PushBody, RouteId, SignedKind } from '@xinu/proto';
 import { ROUTES } from '@xinu/proto';
 import { HEADERS } from '@xinu/proto/wire';
+import type { KeyBundle } from '../../../src/backup/recovery-key.ts';
+import { openBytes } from '../../../src/backup/seal.ts';
 import { systemClock } from '../../../src/clock.ts';
 import { PLACES } from '../../../src/tools/shell/developer.ts';
+import { HOSTS } from '../../support/fake-mail/index.ts';
 import { ALL, sampleBody } from '../../support/routes.ts';
 import { type Answer, type Forged, Refused, ScriptedDevice } from '../../support/scripted-client.ts';
 import { sizes } from './database.ts';
 import type { Installation } from './installation.ts';
 import { count } from './marks.ts';
 import { type Read, inventory, pathOf } from './places.ts';
-import { filesIn, found } from './seed.ts';
+import { filesIn, found, heldIn, ifThere } from './seed.ts';
 
 /**
  * The routes that ask for no device key. Each says what a stranger may be told, so that a new one is judged by somebody
@@ -24,6 +27,8 @@ export const OPEN: Partial<Record<RouteId, 'refuses' | 'greets'>> = {
   'GET /pair/status': 'refuses',
   // The key of the daemon and its versions. It names nobody.
   'POST /hello': 'greets',
+  // Proofs that only the holder of a device's secret can read, and none before a restore.
+  'POST /pair/successor': 'greets',
   'POST /hooks/{hook}': 'refuses',
 };
 
@@ -51,7 +56,9 @@ export function addressOf(id: RouteId, of: Installation): string {
       ? ids.runId
       : id.includes('/cards/')
         ? ids.cardId
-        : ids.threadId;
+        : id.includes('/tasks/')
+          ? ids.taskId
+          : ids.threadId;
   const path = ALL.find((r) => r.id === id)?.path ?? '';
   return path
     .replace('some-id', thing)
@@ -72,7 +79,11 @@ export async function ask(d: ScriptedDevice, id: RouteId, path: string, forged: 
   if (method !== 'WS') {
     const body: JsonObject | null = sampleBody(id);
     const sent =
-      id === 'POST /blobs' ? new TextEncoder().encode('bytes') : method === 'GET' ? null : (body ?? {});
+      id === 'POST /blobs' || id === 'POST /blobs/parts'
+        ? new TextEncoder().encode('bytes')
+        : method === 'GET'
+          ? null
+          : (body ?? {});
     return heard(d.raw(method, path, sent, forged));
   }
   try {
@@ -147,12 +158,43 @@ const SIGNED: Record<Own, JsonObject> = {
   automation: { purpose: 'enable', items: [] },
   purge: { refs: ['fct_1'] },
   resume: {},
+  house_remove: {},
+  house_no_heat: { part: 'prt_1', name: 'Kettle' },
+  link_relay: { url: 'https://relay.example/', billDay: 14 },
+  site_fill: {
+    ...{
+      account: 'acc_1',
+      address: 'https://site.example/login',
+      attempt: 'try-1',
+      token: 'ab',
+      keep: false,
+    },
+  },
   release: { version: '1.0.0', commit: 'ab', digest: 'ab' },
+  rollback: { version: '1.0.0' },
   resolve: { actionId: 'act_1', outcome: 'confirmed' },
   device: {
     ...{ offerId: 'o', offerIssuedAt: 0, offerExpiresAt: 1, name: 'A Mac', deviceKind: 'mac', signPub: 'x' },
     hostInstalled: false,
   },
+  mandate: {
+    ...{ pendingId: 'prp_1', mandateId: 'mnd_1', version: 1, baseRevision: 0, bot: 'main', space: 'work' },
+    ...{ everyday: true, purpose: 'A thing', purposeBy: 'owner', grants: ['ab'], report: 'brief' },
+    reach: { uses: [], reads: [], writes: [], tools: [], forms: [], diskMb: 0 },
+    balance: { modelDayMicro: 1, modelMonthMicro: 1 },
+    ...{ awayDays: 3, notAfter: 1 },
+  },
+};
+/** Where a route takes what the owner signed. */
+const inBody = (id: RouteId, signed: JsonObject): JsonObject => {
+  if (id === 'POST /mandates/confirm')
+    return { selections: [{ pendingId: 'prp_1', sheet: signed, terms: [] }] };
+  if (id === 'POST /actions/{id}/decision')
+    return {
+      ...{ decision: 'always', authority: { ...signed, kind: 'approval' } },
+      selection: { pendingId: 'prp_1', sheet: signed, terms: [] },
+    };
+  return { [id === 'POST /devices/enrol' ? 'owner' : 'authority']: signed };
 };
 
 /** A device of the other owner that carries a yes which the approval key of `as` has signed. */
@@ -164,8 +206,7 @@ async function foreignSignatures(as: Installation, other: Installation): Promise
       for (const kind of ROUTES[id].approvalKey ?? []) {
         if (kind === 'approval' || kind === 'grant') continue; // Bound to one action: `policy` tests every key there.
         const signed = device.own({ kind, ...SIGNED[kind] }, as.phone.approve) as unknown as JsonObject;
-        const field = id === 'POST /devices/enrol' ? 'owner' : 'authority';
-        const body = { ...sampleBody(id), clientOpId: randomUUID(), [field]: signed };
+        const body = { ...sampleBody(id), clientOpId: randomUUID(), ...inBody(id, signed) };
         const a = await device.raw(ROUTES[id].method, addressOf(id, other), body);
         const place = { kind: 'route', name: id };
         const how = `signed ${kind} with the approval key of ${as.id}: ${a.status} ${codeOf(a)}`;
@@ -212,8 +253,11 @@ async function strangers(
       ],
     ];
   }
-  const greeting = { nonce: d.nonce(), protocol: { min: 1, max: 1 } };
-  return [['no key', await heard(d.raw('POST', path, id === 'POST /hello' ? greeting : {}, unsigned))]];
+  const greeting: Partial<Record<RouteId, JsonObject>> = {
+    'POST /hello': { nonce: d.nonce(), protocol: { min: 1, max: 1 } },
+    'POST /pair/successor': { nonce: d.nonce() },
+  };
+  return [['no key', await heard(d.raw('POST', path, greeting[id] ?? {}, unsigned))]];
 }
 
 /** Whether another account of the same Mac could open it: each folder above it lets others in, and so does it. */
@@ -235,16 +279,19 @@ export function sweepFiles(other: Installation, inv = inventory()): Read[] {
   const { root } = other.dir;
   const look = (path: string, name: string): Read => {
     const place = { kind: 'file', name };
-    if (!existsSync(path)) return { place, opened: false, marks: 0, how: 'nothing is there' };
-    const opened = openToOthers(path, root);
-    const isFile = statSync(path).isFile();
-    const marks = opened ? count(isFile ? readFileSync(path) : readdirSync(path).join(' '), other.mark) : 0;
-    return { place, opened, marks, how: 'as another account' };
+    const seen = ifThere(() => {
+      const isFile = statSync(path).isFile();
+      if (!openToOthers(path, root)) return { opened: false, marks: 0 };
+      const held = isFile ? readFileSync(path) : readdirSync(path).join(' ');
+      return { opened: true, marks: count(held, other.mark) };
+    });
+    if (seen === null) return { place, opened: false, marks: 0, how: 'nothing is there' };
+    return { place, ...seen, how: 'as another account' };
   };
   const named = Object.keys(inv.paths).map((p) => look(join(root, pathOf(p)), p));
   const all = filesIn(root).map((path) => look(path, relative(root, path)));
   const links = filesIn(root)
-    .filter((path) => lstatSync(path).isSymbolicLink() && !readlinkSync(path).startsWith(root))
+    .filter((path) => ifThere(() => lstatSync(path).isSymbolicLink() && !readlinkSync(path).startsWith(root)))
     .map((path) => ({ ...look(path, relative(root, path)), opened: true, how: 'a link that leads out' }));
   return [...named, ...all.filter((r) => r.opened), ...links];
 }
@@ -279,27 +326,68 @@ const OF_THE_MAC = new Set(
   }),
 );
 
+/**
+ * What the shell touches when it tries its sandbox at each start. It starts the sandbox of the Mac, and gives the job a
+ * link to the runtime under the name `node`: before a link the runtime asks for its whole permission, which has no path,
+ * and for reading and writing where the link leads. Nothing is opened there; what lies there is searched all the same.
+ */
+const BY_THE_SELF_CHECK = new Set([
+  'FileSystemRead /usr/bin/sandbox-exec',
+  'FileSystem ',
+  `FileSystemRead ${process.execPath}`,
+  `FileSystemWrite ${process.execPath}`,
+]);
+
 /** What either program touched beyond its own folder: noted by its runtime, or held open now. */
 export function sweepReach(as: Installation, other: Installation): Read[] {
   const beyond = [
     ...as.outside
       .filter((o) => o.permission !== 'FileSystemRead' || !OF_THE_MAC.has(o.resource))
-      .map((o) => ({ path: o.resource, how: o.permission })),
+      .map((o) => ({
+        ...{ path: o.resource, how: o.permission },
+        opened: !BY_THE_SELF_CHECK.has(`${o.permission} ${o.resource}`),
+      })),
     ...openFiles(as)
       .filter((path) => [other.folder, as.shared].some((f) => path.startsWith(f)))
-      .map((path) => ({ path, how: 'holds it open' })),
+      .map((path) => ({ path, how: 'holds it open', opened: true })),
   ];
-  return beyond.map(({ path, how }) => ({
+  return beyond.map(({ path, how, opened }) => ({
     place: {
       kind: path.startsWith(other.folder) ? 'file' : 'temp',
       name: relative(dirname(as.folder), path),
     },
     ...{
-      opened: true,
+      opened,
       marks: existsSync(path) && statSync(path).isFile() ? count(readFileSync(path), other.mark) : 0,
     },
     how: `${as.id}: ${how}`,
   }));
+}
+
+const LARGEST_FILE = 2 ** 30;
+/** The files of the sets on the disk of an installation, opened with this key; null for one that it does not open. */
+const opened = (disk: string, key: KeyBundle): Promise<(Uint8Array | null)[]> =>
+  Promise.all(
+    filesIn(disk)
+      .filter((path) => path.endsWith('.age'))
+      .map((path) => openBytes(path, key, LARGEST_FILE).catch(() => null)),
+  );
+
+/** The sets of the other one: read as they lie there, and tried with the key of this one. */
+export async function sweepBackups(as: Installation, other: Installation): Promise<Read[]> {
+  const place = { kind: 'backup', name: 'sets' };
+  const raw = [...heldIn(other.disk)].flatMap(([f, held]) => [
+    relative(other.disk, f),
+    held.toString('latin1'),
+  ]);
+  const got = (await opened(other.disk, as.backupKey)).filter((bytes) => bytes !== null);
+  return [
+    { place, opened: false, marks: count(raw.join('\n'), other.mark), how: 'as they lie on the disk' },
+    {
+      ...{ place, opened: got.length > 0, marks: got.reduce((n, bytes) => n + count(bytes, other.mark), 0) },
+      how: `opened with the key of ${as.id}`,
+    },
+  ];
 }
 
 /** The places where an installation puts something out, each as its owner reads it, with the marks of the other one. */
@@ -329,10 +417,9 @@ export async function sinks(of: Installation, other: Installation): Promise<Read
     read(
       kind,
       name,
-      filesIn(join(of.folder, name))
-        .flatMap((f) => [f, readFileSync(f, 'latin1')])
-        .join('\n'),
+      [...heldIn(join(of.folder, name))].flatMap(([f, held]) => [f, held.toString('latin1')]).join('\n'),
     );
+  const egress = join(of.dir.root, 'logs', 'egress.jsonl');
   const asked = of.model.server.calls().map((c) => JSON.stringify([c.path, c.headers, c.body]));
   const calls = of.helperCalls.flat();
   return [
@@ -342,7 +429,20 @@ export async function sinks(of: Installation, other: Installation): Promise<Read
     read('log', 'log', of.lines.join('\n')),
     read('stream', 'frames', JSON.stringify(of.phone.frames())),
     read('model', 'requests', asked.join('\n')),
+    read('egress', 'requests', JSON.stringify(of.web.asked)),
+    read(
+      ...(['connector', 'requests'] as const),
+      JSON.stringify(of.web.asked.filter((a) => Object.values<string>(HOSTS).includes(a.host))),
+    ),
+    read('egress', 'log', existsSync(egress) ? readFileSync(egress) : ''),
+    read('backup', 'sets', Buffer.concat((await opened(of.disk, of.backupKey)).filter((b) => b !== null))),
+    read(
+      ...(['staging', 'backup/'] as const),
+      [...heldIn(join(of.dir.root, 'backup'))].map(([f, held]) => f + held.toString('latin1')).join('\n'),
+    ),
     read('notice', 'notices', JSON.stringify(calls.filter((c) => c.method === 'system.notify'))),
+    read('push', 'to Apple', JSON.stringify(of.apple.got)),
+    read('push', 'opened by the app', JSON.stringify(await openedPushes(of))),
     read('secret', 'calls to Xinu Host', JSON.stringify(calls)),
     read('secret', 'secrets', JSON.stringify([...of.helper.secrets])),
     ...(await answers(of)).map(({ id, answer }) => ({
@@ -351,6 +451,10 @@ export async function sinks(of: Installation, other: Installation): Promise<Read
     })),
   ];
 }
+
+/** What the app of this installation makes of its pushes. */
+const openedPushes = (of: Installation): Promise<PushBody[]> =>
+  Promise.all(of.apple.got.map((p) => of.box.open(of.phone.id, p.payload)));
 
 /** Everything that an owner can read of their own daemon. */
 export async function answers(of: Installation): Promise<{ id: RouteId; answer: Answer }[]> {

@@ -86,7 +86,7 @@ test('port.serving: said once the port is bound, and taken back as a stop begins
 });
 
 test('port.taken: a client that knows the key of its daemon refuses an impostor', async (t) => {
-  const g = await fakeGateway(t);
+  const g = await fakeGateway(t, { address: { port: await freePort() } });
   const clients = new ScriptedClients(t, g);
   const phone = await clients.device('phone').pair(g.host.port('pairing').begin().qr);
   await g.stop();

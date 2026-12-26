@@ -49,17 +49,29 @@ class Transcript {
     if (f['threadId'] !== this.#threadId) return;
     if (this.#out.json) this.#out.put(f, '');
     if (f['type'] === 'message.delta') {
-      const { messageId, blockIndex, text } = f['payload'] as {
+      const { messageId, blockIndex, text, restart } = f['payload'] as {
         messageId: string;
         blockIndex: number;
         text: string;
+        restart?: boolean;
       };
+      if (restart === true) {
+        this.#takeBack(messageId);
+        return;
+      }
       const key = `${messageId} ${blockIndex}`;
       this.#printed.set(key, (this.#printed.get(key) ?? '') + text);
       this.#out.part(text);
       return;
     }
     this.#event(f as unknown as EventFrame);
+  }
+
+  /** What stands in a terminal stays there, so it is said that it no longer counts. */
+  #takeBack(messageId: string): void {
+    const keys = [...this.#printed.keys()].filter((k) => k.startsWith(`${messageId} `));
+    for (const k of keys) this.#printed.delete(k);
+    if (keys.length > 0) this.#out.part('\n(taken back)\n');
   }
 
   /** Prints what is still missing of a block, once. */

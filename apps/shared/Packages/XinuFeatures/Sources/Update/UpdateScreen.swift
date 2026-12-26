@@ -1,0 +1,217 @@
+import Look
+import Observation
+import SwiftUI
+import XinuCards
+import XinuCompat
+import XinuProtocol
+import XinuStore
+import XinuSync
+
+/// The page about the version at the Mac: what is there, how it goes, and the way back.
+enum UpdateSurface: Surface {
+  static let id = "update"
+  /// `Desk` shows it as the page that it is there.
+  static let place = SurfacePlace.middle
+  static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> some View {
+    UpdateScreen(stage: context.stage, isSheet: true)
+  }
+}
+
+@MainActor @Observable
+final class UpdateModel {
+  private(set) var status: UpdateStatus?
+  private(set) var features: [FeatureState] = []
+  private(set) var problem: String?
+  @ObservationIgnored private let stage: Stage
+
+  init(stage: Stage) { self.stage = stage }
+
+  var look: UpdateLook {
+    .now(status, stage.host.link, releases: Self.releases, isPhone: Compat.deviceWord == "phone")
+  }
+
+  /// While the Mac waits for the owner's word it answers nothing of this.
+  private var isAtWork: Bool { stage.host.link.isLive && !look.isBusy }
+  var bots: [GrowthWords.Bot] { isAtWork ? GrowthWords.bots(status) : [] }
+  var trials: [GrowthWords.Trial] { isAtWork ? GrowthWords.trials(features) : [] }
+  /// What waits has the notes of all that it would bring, so what came before is told only without it.
+  var news: [UpdateNews] {
+    isAtWork && status?.available == nil ? (status?.news ?? []).filter { !$0.notes.isEmpty } : []
+  }
+
+  /// Where the newest Mac app lies. A build that was not told has no button for it.
+  static let releases: URL? = {
+    guard let place = Bundle.main.object(forInfoDictionaryKey: "XinuRepository") as? String,
+      place.wholeMatch(of: /[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+/) != nil
+    else { return nil }
+    return URL(string: "https://github.com/\(place)/releases/latest")
+  }()
+
+  /// What it said last stays while the Mac is away: during an update that is most of the time.
+  func read() async {
+    if let now = try? await stage.host.updateStatus() { status = now }
+    if isAtWork, let now = try? await stage.host.features() { features = now }
+  }
+
+  /// Runs while the page is open.
+  func follow() async {
+    while !Task.isCancelled {
+      await read()
+      try? await Task.sleep(for: .seconds(3))
+    }
+  }
+
+  func take(_ step: UpdateLook.Step) async {
+    switch step {
+    case .install(let offer):
+      await sign(
+        .release(
+          OwnerRelease(
+            expiresAt: 0, epoch: 0, deviceId: "", nonce: "", version: offer.version,
+            commit: offer.commit, digest: offer.digest)))
+    case .back(let previous):
+      await sign(
+        .rollback(
+          OwnerRollback(
+            expiresAt: 0, epoch: 0, deviceId: "", nonce: "", version: previous.version,
+            dataFrom: previous.dataFrom)))
+    case .again: await ask("POST /update/again")
+    case .release(let url): _ = await stage.host.browse(url)
+    }
+  }
+
+  /// The owner has said yes to it. What went wrong is said on the page.
+  func delete(_ aside: UpdateLook.Aside) async { await ask("DELETE /update/aside/\(aside.id)") }
+
+  func compare(_ bot: GrowthWords.Bot) async {
+    await stage.perform(OfferSurface.open(bot), card: nil)
+  }
+
+  func undo(_ version: String, of bot: Slug) async {
+    await ask("POST /bots/\(bot)/shipped/\(version)/undo")
+  }
+
+  /// Without a bot it holds for all of them.
+  func turn(_ feature: String, on: Bool, for bot: Slug?) async {
+    var body: JSONObject = ["on": .bool(on)]
+    if let bot { body["bot"] = .string(bot) }
+    await ask("POST /features/\(feature)", body)
+  }
+
+  private func ask(_ route: String, _ body: JSONObject = [:]) async {
+    problem = nil
+    do {
+      _ = try await stage.host.now(Mutation(kind: .other, route: route, body: body))
+      await read()
+    } catch { problem = Words.problem(error) }
+  }
+
+  private func sign(_ body: OwnerBody) async {
+    await stage.perform(.sign(.owner(body)), card: nil)
+  }
+}
+
+struct UpdateScreen: View {
+  @State private var model: UpdateModel
+  @State private var goes: UpdateLook.Aside?
+  private let isSheet: Bool
+
+  init(stage: Stage, isSheet: Bool = false) {
+    self.isSheet = isSheet
+    _model = State(initialValue: UpdateModel(stage: stage))
+  }
+
+  var body: some View {
+    let look = model.look
+    SidePage("Update", id: "update", isSheet: isSheet) {
+      VStack(spacing: Space.l) {
+        Hero(
+          .app, state: look.isBusy ? .working : Self.state(look.tone),
+          title: Text(verbatim: look.title), line: look.text.map { Text(verbatim: $0) })
+        if let notes = look.notes {
+          UpdateCard(title: "What is new", id: "update.notes") {
+            Text(MarkedText.attributed(notes))
+          }
+        }
+        NewsParts(news: model.news)
+        ForEach(model.bots) { bot in
+          BotPart(bot: bot) {
+            Task { await model.compare(bot) }
+          } undo: { version in
+            Task { await model.undo(version, of: bot.slug) }
+          }
+        }
+        ForEach(model.trials) { trial in
+          TrialPart(trial: trial) { on, bot in
+            Task { await model.turn(trial.id, on: on, for: bot) }
+          }
+        }
+        ForEach(look.asides) { aside in
+          UpdateCard(title: aside.title, id: "update.aside") {
+            Text(verbatim: aside.text)
+            Pill("Delete it", .danger, size: .small, id: "update.aside.delete") { goes = aside }
+              .padding(.top, Space.xs)
+          }
+        }
+        small(look.added, id: "update.added")
+        small(look.foot, id: "update.foot")
+        if let problem = model.problem {
+          Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.danger)
+            .accessibilityIdentifier("update.problem")
+        }
+      }
+      .multilineTextAlignment(.center)
+      .padding(.horizontal, Space.page).padding(.top, Compat.isPhone ? Space.xl : 0)
+      .frame(maxWidth: Size.column).frame(maxWidth: .infinity)
+    } buttons: {
+      if let step = look.step {
+        Pill(size: .large, id: "update.step") {
+          Task { await model.take(step) }
+        } words: {
+          Text(Self.words(step))
+        }
+      }
+      if let other = look.other {
+        Pill(.pale, size: .large, id: "update.back") {
+          Task { await model.take(.back(other)) }
+        } words: {
+          Text("Go back to \(other.version)")
+        }
+      }
+    }
+    .confirmationDialog(
+      "Delete what was put aside?",
+      isPresented: Binding(get: { goes != nil }, set: { if !$0 { goes = nil } }),
+      titleVisibility: .visible, presenting: goes
+    ) { aside in
+      Button("Delete it", role: .destructive) { Task { await model.delete(aside) } }
+    } message: { _ in
+      Text("What came in between the update and your way back is then gone for good.")
+    }
+    .task { await model.follow() }
+  }
+
+  @ViewBuilder private func small(_ words: String?, id: String) -> some View {
+    if let words {
+      Text(verbatim: words).font(Letters.small).foregroundStyle(Tint.text2)
+        .accessibilityIdentifier(id)
+    }
+  }
+
+  private static func state(_ tone: UpdateLook.Tone) -> AvatarState {
+    switch tone {
+    case .quiet: .idle
+    case .good: .done
+    case .warn: .waiting
+    }
+  }
+
+  private static func words(_ step: UpdateLook.Step) -> LocalizedStringKey {
+    switch step {
+    case .install(let offer): "Update to \(offer.version)"
+    case .back(let previous): "Go back to \(previous.version)"
+    case .again(let version): "Try \(version) again"
+    case .release: "Open the download"
+    }
+  }
+}

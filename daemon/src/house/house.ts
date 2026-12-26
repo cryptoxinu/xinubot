@@ -1,0 +1,604 @@
+import type {
+  ErrorCode,
+  HouseActAnswer,
+  HouseActOutcome,
+  HouseCandidatePatch,
+  HouseNow,
+  HousePairAnswer,
+  HousePart,
+  HouseReadAnswer,
+  HouseView,
+  PartId,
+} from '@xinu/proto';
+import type { Described, HouseEvent, PairProof, Paired } from '@xinu/proto/house';
+import { XinuError } from '../errors.ts';
+import type { Reader } from '../engine/rows.ts';
+import { noticeThread } from '../engine/health.ts';
+import type { NewId } from '../ids.ts';
+import type { Logger } from '../log.ts';
+import type { Clock } from '../ports.ts';
+import type { Store, Tx } from '../store/index.ts';
+import type { Connections } from '../connections/service.ts';
+import type { Account } from '../connections/types.ts';
+import { Accounts, driverOf, makerAccounts, whyStopped } from './accounts.ts';
+import { type Cause, Acts, type Started, type Target } from './acts.ts';
+import { type Adopted, adopt, adoptFrom, forget, knowOldRooms, setReach } from './adopting.ts';
+import { houseCard } from './cards.ts';
+import type { Description } from './describe/check.ts';
+import type { Thing } from './describe/run.ts';
+import { mendCards } from './doing.ts';
+import { Edits } from './edits.ts';
+import { HeardThings } from './heard.ts';
+import { Keeper } from './keeper.ts';
+import { HouseFaultError } from './links.ts';
+import { type Ability, type Value, isAct, isOfNow, isOn, isWatched } from './model.ts';
+import type { HostSide } from './ports.ts';
+import {
+  type PartRow,
+  countSpokenTo,
+  hasDevices,
+  readBare,
+  readGroups,
+  readHouse,
+  readLinks,
+  readNames,
+  readPart,
+  readParts,
+  readRooms,
+  shownPart,
+} from './rows.ts';
+import { sentence } from './sentence.ts';
+import { Use } from './use.ts';
+import { changed, isUsable } from './values.ts';
+import * as words from './words.ts';
+
+export const SEARCH_MS = 30_000;
+const FIND_MS = 5_000;
+/** The program gives a device 90 seconds, and says itself how it ended. */
+const PAIR_MS = 95_000;
+const HEARD_MS = 10_000;
+const READ_MS = 6_000;
+const REMOVE_MS = 12_000;
+/** Two networks at most are called home (R-464). */
+const MOST_MARKS = 2;
+
+export interface HouseOptions {
+  host: HostSide;
+  clock: Clock;
+  log: () => Logger;
+  store: () => Store;
+  newId: NewId;
+  /** Called in the transaction in which a room came, went or changed: `home/house/rooms.json` follows. */
+  onRooms?: (t: Tx) => void;
+  /** Who looks at the house now. `make` is called only when somebody does. */
+  live?: (key: string, make: () => HouseNow | null) => void;
+  /** A new thing stands ready to be added. */
+  onReady?: (t: Tx) => void;
+  /** The owner has added one. */
+  onAdded?: (t: Tx) => void;
+  /** The connector that a bot wrote is in force no more: its copy in `home/` goes. */
+  onDropped?: (t: Tx, slug: string) => void;
+  /** Without it no thing is reached through the account of its maker. */
+  connections?: () => Connections;
+}
+
+/** The house as the rest of `xinud` knows it. */
+export class House {
+  readonly acts: Acts;
+  readonly edits: Edits;
+  readonly keeper: Keeper;
+  /** Null where nothing can be connected. */
+  readonly accounts: Accounts | null;
+  readonly #o: HouseOptions;
+  readonly #heard: HeardThings;
+  readonly #use = new Use();
+  /** Parts that are being read, so that two open screens ask a device once. */
+  readonly #reading = new Set<string>();
+  /** What is another than it was, and not told yet to who looks at it. Null: more than the values of parts. */
+  readonly #moved = new Set<string | null>();
+
+  constructor(o: HouseOptions) {
+    this.#o = o;
+    const { clock, log, store } = o;
+    this.#heard = new HeardThings(clock);
+    this.acts = new Acts({
+      ...{ clock, log, store },
+      send: async (m) => {
+        const via = store().readTx((r) => readPart(r, m.part))?.via;
+        if (via === undefined) return this.keeper.client.ask('act', m, m.deadlineMs + 200);
+        return this.#ofMakers.act(via, m);
+      },
+      moved: (part) => this.#say(part),
+    });
+    this.edits = new Edits(o);
+    const { connections } = o;
+    this.accounts =
+      connections === undefined
+        ? null
+        : new Accounts({
+            ...{ connections, clock, log, store },
+            took: (t, a, d, things, began) => this.#took(t, a, d, things, began),
+            silent: (t, account) => this.#silent(t, account),
+            gone: (t, account) => void this.forget(t, account),
+            dropped: (t, slug) => o.onDropped?.(t, slug),
+            other: () => this.#say(null),
+          });
+    this.keeper = new Keeper({
+      ...{ host: o.host, clock, log },
+      marks: () => store().readTx((r) => readHouse(r)?.marks ?? []),
+      hasDevices: () => store().readTx(hasDevices),
+      onUp: (all) => {
+        store().tx((t) => this.#described(t, all));
+        if (all.damaged !== undefined) this.#wasDamaged(all.damaged);
+      },
+      onEvent: (e) => store().tx((t) => this.#event(t, e)),
+      onDown: (why) => store().tx((t) => this.#down(t, why)),
+      onOther: () => this.#say(null),
+    });
+  }
+
+  async begin(): Promise<void> {
+    this.#o.store().tx((t) => {
+      mendCards(t, this.acts.recover(t));
+      knowOldRooms(t);
+    });
+    await this.keeper.begin();
+  }
+  end = (): Promise<void> => {
+    this.#o.store().tx((t) => this.acts.dropAll(t));
+    return this.keeper.end();
+  };
+
+  // What the program tells.
+
+  #described(t: Tx, all: Described): void {
+    for (const p of all.paired) this.#adopted(t, p);
+    const known = new Set(all.reach.map((r) => String(r.device)));
+    for (const r of all.reach) setReach(t, r.device, r.state, r.since);
+    // What the program does not hold cannot be reached: its part of the keys is gone.
+    const now = this.#o.clock.now();
+    for (const p of readParts(t).filter(isHome))
+      if (!known.has(p.device)) setReach(t, p.device, 'no_answer', now);
+    for (const s of all.states) this.acts.told(t, s, undefined, true);
+    this.#say(null);
+  }
+
+  /** A file of the program was cut off, by a loss of power say. It goes on, and the owner is told what that means. */
+  #wasDamaged(how: NonNullable<Described['damaged']>): void {
+    this.#o.log().info('house.file_damaged', { how });
+    this.#o.store().tx((t) => {
+      if (hasDevices(t)) this.#notice(t, words.DAMAGED[how], []);
+    });
+  }
+  #notice(t: Tx, line: string, parts: string[]): void {
+    const threadId = noticeThread(t, ['personal']);
+    if (threadId === null) return;
+    t.putCard({ kind: 'house', threadId, createdBy: 'engine', ...houseCard(t, { line, parts }) });
+  }
+
+  /**
+   * Tells who looks at the house now what is another in it. It goes out when the change has committed, is made only
+   * when somebody looks, and is stored nowhere: who was away reads the house when he is back.
+   */
+  #say(...what: (string | null)[]): void {
+    const { live, store } = this.#o;
+    if (live === undefined) return;
+    if (this.#moved.size === 0)
+      queueMicrotask(() => {
+        const moved = [...this.#moved];
+        this.#moved.clear();
+        for (const part of moved) live(part ?? '', () => store().readTx((r) => this.#nowOf(r, part)));
+      });
+    for (const w of what) this.#moved.add(w);
+  }
+  #nowOf(r: Reader, part: string | null): HouseNow | null {
+    const rows = readParts(r);
+    const parts = this.shown(rows);
+    const on = parts.filter(isOn).length;
+    const line = this.#line(r, rows, parts);
+    if (part === null) return { parts: [], line, on, again: true };
+    const p = parts.find((x) => x.id === part);
+    if (p === undefined) return null;
+    const { id, reach, since, state, asked } = p;
+    return { parts: [{ id, reach, since, state, ...(asked === undefined ? {} : { asked }) }], line, on };
+  }
+
+  #event(t: Tx, e: HouseEvent): void {
+    if (e.event === 'state') this.acts.told(t, e.state, e.by);
+    else if (e.event === 'reach') {
+      const { device, state, since } = e.reach;
+      if (setReach(t, device, state, since)) this.#say(...partsOf(t, device));
+    } else if (e.event === 'paired') this.#adopted(t, e.paired);
+    else if (e.event === 'candidate') {
+      if (this.#heard.took(t, e.candidate, e.gone === true)) {
+        this.#say(null);
+        if (e.candidate.sign === 'matter_new' && e.gone !== true) this.#o.onReady?.(t);
+      }
+    } else if (JSON.stringify(this.#heard.counted) !== JSON.stringify(e.heard)) {
+      this.#heard.counted = e.heard;
+      this.#say(null);
+    }
+  }
+
+  #adopted(t: Tx, p: Paired): Adopted {
+    const rooms = readRooms(t).length;
+    const adopted = adopt(t, p, { now: this.#o.clock.now(), newId: this.#o.newId });
+    this.acts.forget(t, adopted.gone);
+    if (readRooms(t).length !== rooms) this.#o.onRooms?.(t);
+    if (adopted.added.length > 0 || adopted.gone.length > 0) changed(t, { links: [p.link.id] });
+    return adopted;
+  }
+
+  #down(t: Tx, why: 'away' | 'lost'): void {
+    this.acts.dropHome(t);
+    this.#say(null);
+    if (why === 'lost') return;
+    this.#heard.clear();
+    const now = this.#o.clock.now();
+    for (const id of new Set(
+      readParts(t)
+        .filter(isHome)
+        .map((p) => p.device),
+    ))
+      setReach(t, id, 'away', now);
+  }
+
+  // What the accounts of makers tell.
+
+  get #ofMakers(): Accounts {
+    if (this.accounts === null) throw new XinuError('house_away', 'no account of a maker is here');
+    return this.accounts;
+  }
+  #took(t: Tx, a: Account, d: Description, things: readonly Thing[], began: number): void {
+    const now = this.#o.clock.now();
+    const rooms = readRooms(t).length;
+    const tellsOnly = (Object.keys(d.abilities) as Ability[]).filter(
+      (x) => d.abilities[x]?.set === undefined && x !== 'sensor' && x !== 'energy',
+    );
+    const from = {
+      account: a.id,
+      driver: driverOf(d),
+      maker: d.name,
+      kind: d.things.kind,
+      limits: { tellsOnly },
+    };
+    const { parts, added, gone } = adoptFrom(t, from, things, { now, newId: this.#o.newId });
+    this.acts.forget(t, gone);
+    const byRef = new Map(parts.map((p) => [p.via?.ref, p]));
+    for (const thing of things) {
+      const part = byRef.get(thing.ref);
+      if (part === undefined) continue;
+      if (!thing.answers) {
+        setReach(t, part.device, 'no_answer', now);
+        continue;
+      }
+      setReach(t, part.device, 'ok', now);
+      // It answers. What it was before the last tap is no news.
+      if (this.acts.isOvertaken(part.id, began)) continue;
+      for (const s of thing.states)
+        this.acts.told(t, { ...s, part: part.id, at: now, source: 'read' }, 'maker');
+    }
+    if (readRooms(t).length !== rooms) this.#o.onRooms?.(t);
+    if (added.length > 0)
+      this.#notice(
+        t,
+        words.handedOver(d.name, added.length),
+        added.map((p) => p.id),
+      );
+    if (added.length > 0 || gone.length > 0)
+      changed(t, { parts: [...added.map((p) => p.id), ...gone] as PartId[] });
+    this.#say(null);
+  }
+  /** What a maker says of its things counts no more once it does not answer us. */
+  #silent(t: Tx, account: string): void {
+    const now = this.#o.clock.now();
+    for (const p of readParts(t)) if (p.via?.account === account) setReach(t, p.device, 'no_answer', now);
+    this.#say(null);
+  }
+
+  // Where it is.
+
+  /** The network that the server is in is his home from now on. From L92j on only his signature gets here (rule 2). */
+  confirm(t: Tx, mark: string): void {
+    const now = this.#o.clock.now();
+    const marks = [mark, ...(readHouse(t)?.marks ?? []).filter((m) => m !== mark)].slice(0, MOST_MARKS);
+    t.prepare(
+      `INSERT INTO house (id, name, marks, created_at) VALUES (1, 'Home', ?1, ?2)
+       ON CONFLICT (id) DO UPDATE SET marks = excluded.marks`,
+    ).run([JSON.stringify(marks), now]);
+    changed(t, {});
+    queueMicrotask(() => void this.keeper.settle());
+  }
+
+  // What a screen shows.
+
+  view(r: Reader): HouseView {
+    const rows = readParts(r);
+    const parts = this.shown(rows);
+    const candidates = this.#heard.list(r);
+    const on = parts.filter(isOn).length;
+    const { hubs, speakers } = this.#heard.counted;
+    const often = this.#use.often(r, this.#o.clock.now(), new Set(parts.map((p) => p.id)));
+    return {
+      ...{ asOf: this.#o.clock.now(), place: this.keeper.place, parts, candidates },
+      line: this.#line(r, rows, parts),
+      bare: readBare(r),
+      ...(often.length === 0 ? {} : { often }),
+      ...{ rooms: readRooms(r), groups: readGroups(r), links: readLinks(r), names: readNames(r) },
+      counts: {
+        ...{ on, candidates: candidates.length, hubs, speakers },
+        noAnswer: parts.filter((p) => p.reach === 'no_answer').length,
+      },
+    };
+  }
+  /**
+   * For whoever looks, an app or a bot: what a part is by its own word, how sure that is, and what is being asked of it
+   * beside that. All that leaves the module about a part goes through here.
+   */
+  shown(rows: readonly PartRow[]): HousePart[] {
+    return rows.map((row) => {
+      const asked = this.acts.askedOf(row.id);
+      return { ...shownPart(row), ...this.#lostOf(row), ...(asked === undefined ? {} : { asked }) };
+    });
+  }
+  /**
+   * While the program that speaks with the things is not there, nothing is of now (R-537): a way into the house, an
+   * alarm and a contact at once, and the rest when that lasts. Then it is as it was `since`. What goes through the account
+   * of its maker is as it was once that account is paused, or its key counts no more.
+   */
+  #lostOf(row: PartRow): Pick<HousePart, 'reach' | 'since'> | undefined {
+    const last = Math.max(...row.state.map((s) => s.at));
+    if (row.via !== undefined)
+      return whyStopped(row) === null
+        ? undefined
+        : { reach: 'lost', since: row.state.length === 0 ? row.since : last };
+    if (this.keeper.reach !== 'lost' || !isOfNow(row.reach)) return undefined;
+    if (!isWatched(row) && !this.keeper.isReconnecting) return undefined;
+    return { reach: 'lost', since: this.keeper.lastHere ?? (row.state.length === 0 ? row.since : last) };
+  }
+  #line(r: Reader, rows: readonly PartRow[], parts: readonly HousePart[]): string {
+    const isAway = this.keeper.place === 'away';
+    if (parts.length === 0) {
+      const bare = readBare(r).length;
+      if (bare > 0) return words.saysNothingYet(bare);
+      if (isAway) return words.NEVER_HOME;
+      const candidates = this.#heard.list(r).length;
+      return candidates === 0 ? words.NOTHING_YET : words.heard(candidates);
+    }
+    const stopped = [...new Set(rows.flatMap((p) => whyStopped(p) ?? []))];
+    const of = (is: (p: PartRow) => boolean): HousePart[] => parts.filter((_, n) => is(rows[n] as PartRow));
+    const going = of((p) => whyStopped(p) === null);
+    const isOut = isAway || this.keeper.place === 'unknown' || this.keeper.isReconnecting;
+    if (going.length === 0) return stopped.join(' ');
+    // What goes through its maker answers wherever the server stands.
+    const line =
+      isOut && rows.some(isHome)
+        ? [
+            isAway ? words.NOT_HOME : words.RECONNECTING,
+            ...there(of((p) => !isHome(p) && whyStopped(p) === null)),
+          ]
+        : [sentence(going)];
+    return [...line, ...stopped].join(' ');
+  }
+
+  /** Rule 21: for a screen that opens, and for no other reason. */
+  refresh(r: Reader): void {
+    const isOld = (p: PartRow): boolean => p.state.length === 0 || p.state.some((s) => this.acts.isOld(p, s));
+    const old = readParts(r).filter((p) => !p.tells && isOld(p));
+    this.accounts?.refresh(old.flatMap((p) => (p.via?.state === 'ok' ? [p.via.account] : [])));
+    if (this.keeper.reach !== 'here') return;
+    for (const p of old.filter(isHome))
+      if (p.reach !== 'away' && !this.#reading.has(p.id)) void this.read(p.id).catch(() => undefined);
+  }
+
+  /** Asks one part once what it is. */
+  async read(part: string): Promise<HouseReadAnswer> {
+    const { store } = this.#o;
+    const was = store().readTx((r) => readPart(r, part));
+    if (was === null) throw new XinuError('not_found', 'no such part in the house');
+    const stopped = whyStopped(was);
+    if (stopped !== null) throw new XinuError('house_refused', stopped);
+    if (was.via === undefined) this.keeper.needHome();
+    this.#reading.add(part);
+    try {
+      const told = await (was.via === undefined
+        ? this.keeper.client.ask('read', { part }, READ_MS).then((x) => x.states)
+        : this.#ofMakers.read(was.via.account).then(() => []));
+      return store().tx((t) => {
+        for (const s of told) if (isUsable(s)) this.acts.told(t, s);
+        const row = readPart(t, part);
+        if (row === null) throw new XinuError('not_found', 'no such part in the house');
+        const [shown = shownPart(row)] = this.shown([row]);
+        return { part: shown, asOf: this.#o.clock.now() };
+      });
+    } finally {
+      this.#reading.delete(part);
+    }
+  }
+
+  // What is done.
+
+  start(t: Tx, targets: readonly Target[], cause: Cause, tTap?: number): Started {
+    const { reach } = this.keeper;
+    return this.acts.start(t, targets, { cause, reach, ...(tTap === undefined ? {} : { tTap }) });
+  }
+  /** Waits until each is confirmed or given up, or for `ms`: what is under way then is `sent`. */
+  async ended(s: Started, ms?: number): Promise<HouseActOutcome[]> {
+    const ended = await Promise.all(
+      s.rows.map(async ({ id, part }): Promise<HouseActOutcome[]> => {
+        const end = await this.acts.ended(id, ms);
+        if (end !== null) return [end];
+        return this.acts.isUnderWay(id) ? [this.acts.onItsWay(id, part)] : [];
+      }),
+    );
+    return [...s.outcomes, ...ended.flat()];
+  }
+  answerOf(outcomes: HouseActOutcome[]): HouseActAnswer {
+    const [first] = outcomes;
+    if (first === undefined || outcomes.some((o) => isDone(o.result))) return { outcomes };
+    const away: ErrorCode = this.keeper.place === 'here' ? 'house_away' : 'house_not_home';
+    const codes = {
+      refused: 'house_refused',
+      failed: 'house_refused',
+      no_answer: 'house_no_answer',
+      away,
+    } as const;
+    const code = isDone(first.result) ? away : codes[first.result];
+    return { outcomes, code, ...(first.words === undefined ? {} : { words: first.words }) };
+  }
+
+  /** What an act on a group or a scene is, for each of its parts. */
+  targetsOf(r: Reader, group: string, ability?: Ability, value?: Value): Target[] {
+    const g = readGroups(r).find((x) => x.id === group);
+    if (g === undefined) throw new XinuError('invalid_argument', 'no such group in the house');
+    if (g.kind === 'scene')
+      return g.members.flatMap(({ part, set = [] }) =>
+        set.map((s) => ({ part, ability: s.ability, value: s.value })),
+      );
+    if (ability === undefined || value === undefined)
+      throw new XinuError('invalid_argument', 'a group is put to a value');
+    const targets = g.members.flatMap(({ part }) => {
+      const p = readPart(r, part);
+      const can = p?.abilities.includes(ability) === true && isAct(ability, value, p.limits);
+      return can ? [{ part, ability, value }] : [];
+    });
+    if (targets.length === 0) throw new XinuError('invalid_argument', 'nothing in this group can do that');
+    return targets;
+  }
+
+  // Finding, adding, removing.
+
+  async find(): Promise<number> {
+    this.keeper.needHome();
+    const until = this.keeper.search(SEARCH_MS);
+    await this.keeper.using((c) => c.ask('find', { seconds: SEARCH_MS / 1000 }, FIND_MS));
+    return until;
+  }
+
+  /** The code goes to the program and stands nowhere else (rule 10). */
+  async pair(proof: PairProof, candidate?: string): Promise<HousePairAnswer> {
+    this.keeper.needHome();
+    try {
+      return await this.keeper.using(async (c) => {
+        if (candidate !== undefined) await this.#heard.until(candidate, HEARD_MS);
+        const about = candidate === undefined ? {} : { candidate };
+        const paired = await c.ask('pair', { ...about, proof }, PAIR_MS);
+        const all = await c.ask('describe', {}, FIND_MS);
+        return this.#o.store().tx((t) => this.#added(t, paired, all));
+      });
+    } catch (e) {
+      const why = e instanceof HouseFaultError ? e.why : undefined;
+      if (!(e instanceof XinuError)) throw e;
+      const state =
+        why === undefined && e.code === 'house_no_answer' ? ('no_answer' as const) : words.pairingOf(why);
+      return { state, words: words.PAIRING[state] };
+    }
+  }
+
+  #added(t: Tx, paired: Paired, all: Described): HousePairAnswer {
+    const before = countSpokenTo(t);
+    const { added, link } = this.#adopted(t, paired);
+    this.#described(t, all);
+    const n = countSpokenTo(t);
+    const rooms = readRooms(t);
+    const [first] = added;
+    const isOneRoom = added.every((p) => p.room === first?.room);
+    const room = isOneRoom ? rooms.find((r) => r.id === first?.room)?.name : undefined;
+    const names = added.map((p) => p.name);
+    const what =
+      link.kind === 'fabric' ? words.added(names, room ?? null) : words.handedOver(link.name, added.length);
+    // Said once, by the adding that makes them so many.
+    const line = [
+      what,
+      ...(paired.unknownMaker ? [words.UNKNOWN_MAKER] : []),
+      ...(before < words.MANY_DEVICES && n >= words.MANY_DEVICES ? [words.isMany(n)] : []),
+    ].join(' ');
+    this.#notice(
+      t,
+      line,
+      added.map((p) => p.id),
+    );
+    this.#o.onAdded?.(t);
+    return { state: 'added', words: line };
+  }
+
+  /** Takes our controller off a device, or off a bridge with all that is behind it (rule 14). */
+  async leave(ref: string): Promise<{ answered: boolean }> {
+    const { isLink, bridge } = this.#o.store().readTx((r) => {
+      const row = r.prepare('SELECT link_id, account_id, maker FROM house_devices WHERE id = ?').get([ref]);
+      const links = readLinks(r);
+      const own = links.find((l) => l.id === ref);
+      if (row === undefined && own === undefined)
+        throw new XinuError('not_found', 'no such device in the house');
+      // Its account would bring it back at the next look.
+      if (row !== undefined && row['account_id'] !== null)
+        throw new XinuError('conflict', words.ofAccount(String(row['maker'] ?? 'the maker')));
+      return { isLink: own !== undefined, bridge: links.find((l) => l.id === row?.['link_id']) };
+    });
+    if (!isLink && bridge?.kind === 'bridge') throw new XinuError('conflict', words.behind(bridge.name));
+    this.keeper.needHome();
+    try {
+      return await this.keeper.using((c) => c.ask('unpair', { ref }, REMOVE_MS));
+    } catch (e) {
+      // It holds no such thing, so there is nothing left to take off.
+      if (e instanceof HouseFaultError && e.why === 'not_known') return { answered: true };
+      if (e instanceof XinuError && e.code === 'house_no_answer') return { answered: false };
+      throw e;
+    }
+  }
+  /** The rows of what was left. */
+  forget(t: Tx, ref: string): string[] {
+    const { devices, parts, rooms } = forget(t, ref);
+    this.acts.forget(t, parts);
+    if (rooms.length > 0) this.#o.onRooms?.(t);
+    changed(t, { parts, ...(rooms.length === 0 ? {} : { rooms }) });
+    queueMicrotask(() => void this.keeper.settle());
+    return devices;
+  }
+
+  /** "Remove the house" (rule 34): off every device, and then nothing of it is left here. */
+  async removeAll(): Promise<{ unanswered: number }> {
+    const links = this.#o.store().readTx(readLinks);
+    let unanswered = 0;
+    for (const l of links) if (!(await this.leave(l.id)).answered) unanswered += 1;
+    this.#heard.clear();
+    this.#o.store().tx((t) => {
+      for (const l of links) this.forget(t, l.id);
+      // The keys of its makers' accounts are keys of the house.
+      for (const id of makerAccounts(t)) {
+        this.forget(t, id);
+        this.#o.connections?.().remove(t, id);
+      }
+      for (const table of ['house_groups', 'house_rooms', 'house_names', 'house_seen', 'house'])
+        t.prepare(`DELETE FROM ${table}`).run([]);
+      // Those with an account go when its key has gone.
+      this.accounts?.dropUnused(t, Number.MAX_SAFE_INTEGER);
+      this.#o.onRooms?.(t);
+      changed(t, {});
+    });
+    await this.keeper.settle();
+    return { unanswered };
+  }
+
+  // What the owner says of what is only heard. The rest is in `edits`.
+
+  patchCandidate(t: Tx, key: string, { notMine }: Omit<HouseCandidatePatch, 'clientOpId'>): void {
+    this.#heard.notMine(t, key, notMine);
+    changed(t, { candidates: [key] });
+  }
+}
+
+/** Reached by the program in the home, and not through the account of its maker. */
+const isHome = (p: PartRow): boolean => p.via === undefined;
+const there = (parts: readonly HousePart[]): string[] => {
+  const names = parts.filter((p) => isOfNow(p.reach)).map((p) => p.name);
+  return names.length === 0 ? [] : [words.stillAnswer(names)];
+};
+const partsOf = (r: Reader, device: string): PartId[] =>
+  r
+    .prepare('SELECT id FROM house_parts WHERE device_id = ? ORDER BY id')
+    .all([device])
+    .map((row) => String(row['id']));
+/** It is so, or under way, or a newer wish has taken its place: no fault of the house. */
+const isDone = (r: HouseActOutcome['result']): r is 'confirmed' | 'sent' | 'replaced' =>
+  r === 'confirmed' || r === 'sent' || r === 'replaced';

@@ -7,14 +7,14 @@ import { ROOT } from '../helpers.ts';
 type Tree = Record<string, unknown>;
 
 /** The committed schema with one value set, or removed when it is undefined. */
-function withChange(path: readonly string[], value: unknown): string[] {
+function withChange(path: readonly string[], value: unknown, max?: number): string[] {
   const raw = structuredClone(readRaw(ROOT)) as unknown as Tree;
   let at = raw;
   for (const key of path.slice(0, -1)) at = (at[key] ??= {}) as Tree;
   const last = path.at(-1) ?? '';
   if (value === undefined) delete at[last];
   else at[last] = value;
-  return lintSchema(raw as unknown as RawSchema).map((p) => p.rule);
+  return lintSchema(raw as unknown as RawSchema, max).map((p) => p.rule);
 }
 
 const object = (properties: Tree, extra: Tree = {}): Tree => ({
@@ -37,7 +37,11 @@ test('each operation of the helper says whether it changes something', () => {
 
 test('each rule on types refuses its case', () => {
   const cases: [string, string[]][] = [
-    ['type-refused', common({ type: 'number' })],
+    ['type-refused', common({ type: 'null' })],
+    ['either-place', common(object({ a: { anyOf: [{ type: 'string' }, { type: 'number' }] } }))],
+    ['either-members', common({ anyOf: [{ type: 'string' }] })],
+    ['either-members', common({ anyOf: [{ type: 'number' }, { type: 'integer' }] })],
+    ['closed-has-fraction', signing(object({ amount: { type: 'number' } }))],
     ['type-refused', common({ type: ['string', 'null'] })],
     ['keyword-refused', common({ type: 'string', format: 'date' })],
     ['keyword-refused', common({ allOf: [], type: 'string' })],
@@ -99,11 +103,42 @@ test('each rule on routes, cards and tables refuses its case', () => {
     ['route-name', withChange(['routes', 'routes', 'GET snapshot'], { auth: 'device', mutation: false })],
     ['card-kinds-differ', withChange(['cards', 'cards', 'notice'], undefined)],
     ['mark-missing', withChange(['store', 'tables', 'threads', 'columns', 'title', 'mark'], undefined)],
-    ['column-type', withChange(['store', 'tables', 'threads', 'columns', 'title', 'type'], 'blob')],
+    ['column-type', withChange(['store', 'tables', 'threads', 'columns', 'title', 'type'], 'date')],
     ['table-created-at', withChange(['store', 'tables', 'threads', 'columns', 'created_at'], undefined)],
     ['key-column', withChange(['store', 'tables', 'threads', 'primaryKey'], ['gone'])],
-    ['fts-source', withChange(['store', 'fts', 'chunks_fts', 'columns'], ['gone'])],
+    ['fts-source', withChange(['store', 'fts', 'messages_fts', 'columns'], ['gone'])],
     ['path-tools', withChange(['store', 'paths', 'blobs/', 'tools'], 'all')],
   ];
   for (const [rule, found] of cases) assert.ok(found.includes(rule), `${rule}: ${found.join(', ')}`);
+});
+
+test('what is new says since when, and only where an older daemon can do without it', () => {
+  const field = (type: string, node: Tree, max = 2): string[] =>
+    withChange(['routes', '$defs', type, 'properties', 'mood'], { type: 'boolean', ...node }, max);
+  assert.deepEqual(field('ThreadRequest', { 'x-since': 2 }), []);
+  const cases: [string, string[]][] = [
+    ['since-value', field('ThreadRequest', { 'x-since': 1 })],
+    ['since-value', field('ThreadRequest', { 'x-since': 2.5 })],
+    ['since-value', field('ThreadRequest', { 'x-since': 3 })],
+    // It says which versions there are, before anybody knows the other's.
+    ['since-place', field('HelloRequest', { 'x-since': 2 })],
+    ['since-place', withChange(['routes', '$defs', 'ThreadRequest', 'properties', 'bot', 'x-since'], 2, 2)],
+    ['since-place', withChange(['common', '$defs', 'Slug', 'x-since'], 2, 2)],
+    [
+      'since-place',
+      withChange(
+        ['signing', '$defs', 'ApprovalBody', 'properties', 'mood'],
+        { type: 'boolean', 'x-since': 2 },
+        2,
+      ),
+    ],
+    [
+      'since-place',
+      withChange(['common', '$defs', 'Extra'], { type: 'string', enum: ['a'], 'x-valuesSince': { b: 2 } }, 2),
+    ],
+  ];
+  for (const [rule, found] of cases) assert.ok(found.includes(rule), `${rule}: ${found.join(', ')}`);
+  const value = { type: 'string', enum: ['a', 'b'], 'x-valuesSince': { b: 2 } };
+  assert.deepEqual(withChange(['common', '$defs', 'Extra'], value, 2), []);
+  assert.deepEqual(withChange(['routes', 'routes', 'GET /health', 'x-since'], 2, 2), []);
 });

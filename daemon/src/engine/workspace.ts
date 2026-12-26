@@ -1,6 +1,5 @@
 import {
   type BigIntStats,
-  chmodSync,
   closeSync,
   existsSync,
   fsyncSync,
@@ -18,16 +17,23 @@ import { readFile } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 import type { Labels, Origin } from '@xinu/proto';
 import { XinuError, diskError } from '../errors.ts';
+import { unlock } from '../store/datadir.ts';
+import { knownFile } from '../store/file-records.ts';
 import type { BlobStore, Store } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { sha256 } from '../tools/files/hash.ts';
 import { plainName } from '../tools/paths/sensitive.ts';
 
+export { unlock };
+
 /** What is known of one file in a workspace. `relPath` begins with `files/` or `tmp/`. */
 export type FileRecord = { relPath: string; sha256: string; origin: Origin; labels: Labels };
 
-/** Where a file comes from that code puts into a workspace. */
-export type PlacedFrom = { blob: string } | { quarantine: string };
+/** Where a file comes from that code puts into a workspace. A stored one is what this conversation knows it as. */
+export type PlacedFrom =
+  | { blob: string; threadId: string }
+  /** A download. `labels`: what is known of where it came from. It is untrusted, whatever they say. */
+  | { quarantine: string; labels?: Labels };
 
 export interface Workspace {
   /** Makes the workspace of a run unless it is there, and gives its real path. */
@@ -50,6 +56,8 @@ export interface Workspace {
   labelsIn(runId: string): Labels;
   /** The files that came from outside, whatever became of their labels. */
   untrusted(runId: string): string[];
+  /** Remembers which files of the owner a run took a copy of, before the copies stand there. */
+  take(runId: string, files: readonly TakenFile[]): void;
   /** Deletes the workspaces of runs that `keep` no longer names. */
   sweep(keep: (runId: string) => boolean): Promise<void>;
   /** Deletes one. It does nothing when it is gone. */
@@ -64,6 +72,11 @@ export interface Workspace {
 /** The state of each file, by its path. Its change time cannot be set back by a job. */
 export type Look = ReadonlyMap<string, string>;
 
+/** A file of the owner that a run has a copy of: where it was, and its bytes. */
+export type TakenFile = { path: string; sha256: string };
+/** Sees to a copy whose first one may be gone, before the workspace is deleted. It throws when the copy has to stay. */
+export type Rescue = (runId: string, copies: readonly { real: string; from: string }[]) => Promise<void>;
+
 const RUN_ID = /^run_[0-9A-Z]{26}$/;
 const AREAS = ['files', 'tmp'] as const;
 const IN = join('files', 'in');
@@ -71,6 +84,8 @@ const HELD = '.held';
 const RECORD = 'labels.json';
 /** The names under which `placeOnce` has put something into this workspace. */
 const PLACED = 'placed.json';
+/** The files of the owner that the run took a copy of. */
+const TAKEN = 'taken.json';
 /** In bytes, as the disk counts them. It leaves room for a number and for the name of a file that is half written. */
 const MAX_STEM = 120;
 const MAX_END = 20;
@@ -85,14 +100,16 @@ export class RunWorkspaces implements Workspace {
   readonly #quarantine: string;
   readonly #blobs: () => BlobStore;
   readonly #store: () => Store;
+  readonly #rescue: Rescue;
   /** The digest of each file that `untrusted` has read, by run and path, for as long as its state stays the same. */
   readonly #read = new Map<string, Map<string, { state: string; digest: string }>>();
 
-  constructor(o: { dataRoot: string; blobs: () => BlobStore; store: () => Store }) {
+  constructor(o: { dataRoot: string; blobs: () => BlobStore; store: () => Store; rescue?: Rescue }) {
     this.#folder = join(o.dataRoot, 'workspaces');
     this.#quarantine = join(o.dataRoot, 'quarantine');
     this.#blobs = o.blobs;
     this.#store = o.store;
+    this.#rescue = o.rescue ?? (() => Promise.resolve());
   }
 
   #root(runId: string): string {
@@ -129,7 +146,8 @@ export class RunWorkspaces implements Workspace {
   async place(runId: string, from: PlacedFrom, name: string): Promise<string> {
     const { data, ...as } = await this.#take(from);
     const relPath = join(IN, freeName(await this.#in(runId), safeName(name)));
-    await this.write(runId, data, { relPath, ...as });
+    // Two of one name may come here at once. Between the free name and the file nothing else gets a turn.
+    this.#write(runId, data, { relPath, ...as });
     return relPath;
   }
 
@@ -172,19 +190,14 @@ export class RunWorkspaces implements Workspace {
       if (basename(from.quarantine) !== from.quarantine || from.quarantine.startsWith('.'))
         throw new XinuError('invalid_argument', 'this names no download');
       // Whatever the network brought is untrusted. Nothing private is known of it before somebody says so.
-      const labels = { spaces: [], private: false, untrusted: true, privateSources: [] };
+      const known = from.labels ?? { spaces: [], private: false, privateSources: [] };
+      const labels = { ...known, untrusted: true };
       return { data: await readFile(join(this.#quarantine, from.quarantine)), origin: 'untrusted', labels };
     }
-    const row = this.#store().readTx((r) =>
-      r.prepare('SELECT origin, labels FROM blobs WHERE sha256 = ?').get([from.blob]),
-    );
-    if (row === undefined) throw new XinuError('not_found', 'no such file');
+    const known = this.#store().readTx((r) => knownFile(r, from.blob, from.threadId));
+    if (known === null) throw new XinuError('not_found', 'no such file');
     const data = await Array.fromAsync(this.#blobs().open(from.blob));
-    return {
-      data: Buffer.concat(data),
-      origin: row['origin'] as Origin,
-      labels: JSON.parse(String(row['labels'])) as Labels,
-    };
+    return { data: Buffer.concat(data), ...known };
   }
 
   labelsOf(runId: string, relPath: string): FileRecord {
@@ -280,19 +293,41 @@ export class RunWorkspaces implements Workspace {
 
   async sweep(keep: (runId: string) => boolean): Promise<void> {
     for (const name of readdirSync(this.#folder))
-      if (RUN_ID.test(name) && !keep(name)) await this.remove(name);
+      // One that cannot go now must not keep the others.
+      if (RUN_ID.test(name) && !keep(name)) await this.remove(name).catch(() => undefined);
   }
 
-  remove(runId: string): Promise<void> {
+  async remove(runId: string): Promise<void> {
     this.#read.delete(runId);
     // One that is closed goes with a later sweep.
-    if (existsSync(join(this.#folder, `${runId}${HELD}`))) return Promise.resolve();
+    if (existsSync(join(this.#folder, `${runId}${HELD}`))) return;
     const root = this.#root(runId);
-    if (existsSync(root)) {
-      unlock(root);
-      rmSync(root, { recursive: true, force: true });
-    }
-    return Promise.resolve();
+    if (!existsSync(root)) return;
+    unlock(root);
+    // What is rescued is opened by its real path, and the data folder may stand behind a link (see `open`). A link in the
+    // place of the workspace itself is not followed.
+    const copies = this.#copies(runId, join(realpathSync.native(this.#folder), runId));
+    if (copies.length > 0) await this.#rescue(runId, copies);
+    rmSync(root, { recursive: true, force: true });
+  }
+
+  take(runId: string, files: readonly TakenFile[]): void {
+    const all = new Map([...this.#taken(runId), ...files].map((f) => [`${f.sha256} ${f.path}`, f]));
+    writeWhole(join(this.#root(runId), TAKEN), Buffer.from(JSON.stringify([...all.values()])));
+  }
+  #taken(runId: string): TakenFile[] {
+    const path = join(this.#root(runId), TAKEN);
+    return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as TakenFile[]) : [];
+  }
+  /** The files here that still are what the owner had, whatever they are called now, each with where it came from. */
+  #copies(runId: string, root: string): { real: string; from: string }[] {
+    const taken = this.#taken(runId);
+    if (taken.length === 0) return [];
+    const at = new Map(plainFiles(root).map((p) => [sha256(readFileSync(join(root, p))), join(root, p)]));
+    return taken.flatMap(({ path, sha256: digest }) => {
+      const real = at.get(digest);
+      return real === undefined ? [] : [{ real, from: path }];
+    });
   }
 }
 
@@ -329,13 +364,6 @@ function realFolder(path: string): void {
   if (lstatSync(path, { throwIfNoEntry: false }) !== undefined && !isFolder(path))
     renameSync(path, join(dirname(path), freeName(dirname(path), `${basename(path)}-old`)));
   mkdirSync(path, { recursive: true, mode: 0o700 });
-}
-
-/** Who has no right to look into a folder can delete nothing in it: a job can take it away, and copies have none to write. */
-export function unlock(folder: string): void {
-  chmodSync(folder, 0o700);
-  for (const e of readdirSync(folder, { withFileTypes: true }))
-    if (e.isDirectory()) unlock(join(folder, e.name));
 }
 
 /** The old file or the new one, whenever the process is killed. For files of ours alone. */

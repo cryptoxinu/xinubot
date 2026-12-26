@@ -113,7 +113,7 @@ test('headers.forged: what a proxy says, another host and any origin give nothin
   assert.equal((await phone.raw('GET', '/inbox', null, localhost)).status, 200);
 });
 
-test('auth.every_route: an unsigned call of any route is refused, but for the four', async (t) => {
+test('auth.every_route: an unsigned call of any route is refused, but for the five', async (t) => {
   const { g, phone } = await paired(t);
   const before = g.host.store.head().seq;
   const open: string[] = [];
@@ -133,6 +133,7 @@ test('auth.every_route: an unsigned call of any route is refused, but for the fo
     'POST /hello',
     'POST /hooks/{hook}',
     'POST /pair/complete',
+    'POST /pair/successor',
   ]);
   assert.equal(g.host.store.head().seq, before);
 });
@@ -149,6 +150,17 @@ test('auth.hello: signs a nonce, tells nothing else, and at most twenty times a 
   assert.equal((await hello()).status, 429);
   await g.clock.advance(1001);
   assert.equal((await hello()).status, 200);
+});
+
+test('auth.fill: whoever tries a way gets as much back as it sent, up to two full packets', async (t) => {
+  const g = await fakeGateway(t);
+  const client = new ScriptedClients(t, g).device('cli');
+  const back = async (fill: string): Promise<unknown> =>
+    (await client.raw('GET', '/hello', null, { unsigned: true, headers: { [HEADERS.fill]: fill } })).headers[
+      HEADERS.fill
+    ];
+  assert.equal(await back('x'.repeat(2400)), 'x'.repeat(2400));
+  for (const other of ['x'.repeat(2401), 'a word']) assert.equal(await back(other), undefined);
 });
 
 test('auth.slow_stranger: a body that does not come is cut off after ten seconds', async (t) => {

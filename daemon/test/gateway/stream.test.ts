@@ -7,7 +7,8 @@ import type { Device } from '../../src/gateway/devices.ts';
 import { PresenceBook } from '../../src/gateway/presence.ts';
 import { Streams } from '../../src/gateway/stream.ts';
 import { idMaker } from '../../src/ids.ts';
-import { MAX_ITEM_BYTES } from '../../src/store/index.ts';
+import { MAX_ITEM_BYTES, openOf } from '../../src/store/index.ts';
+import { sayMetric } from '../../../evals/src/say.ts';
 import { putCard, question } from '../support/cards.ts';
 import type { FakeGateway } from '../support/fake-gateway.ts';
 import { paired } from '../support/paired.ts';
@@ -53,6 +54,7 @@ test('stream.join_has_no_hole: what is committed during a replay arrives once', 
 test('stream.slow_client: text is dropped first, then the socket closes, and nobody else waits', async (t) => {
   const { g, phone, add } = await paired(t);
   const mac = await add('mac');
+  const asked = g.host.store.head().seq;
   const thread = g.thread();
   await phone.sync();
   await mac.sync();
@@ -88,8 +90,8 @@ test('stream.slow_client: text is dropped first, then the socket closes, and nob
   assert.ok(phone.cursor < mac.cursor);
   await phone.resume();
   await until(() => phone.cursor === mac.cursor);
-  // From the enrolment of the Mac on, of which only the phone is told.
-  const same = (d: typeof phone): unknown[] => d.applied().filter((e) => e.seq > 4);
+  // Of the enrolment of the Mac, and of the question whose it is, only the phone is told.
+  const same = (d: typeof phone): unknown[] => d.applied().filter((e) => e.seq > asked);
   assert.ok(same(phone).length > 300);
   assert.deepEqual(same(phone), same(mac));
 });
@@ -127,6 +129,46 @@ test('stream.deltas: joined for 50 ms or 1 KB, never stored, and gone once the b
   await until(() => phone.cursor === g.host.store.head().seq);
   assert.equal(texts().length, 2);
   assert.ok(!JSON.stringify(g.rows('SELECT payload FROM events')).includes('papaya'));
+});
+
+test('stream.restart: text that does not count any more goes from each device at once, also what still waited', async (t) => {
+  const { g, phone } = await paired(t);
+  const [thread, id] = [g.thread(), idMaker(g.clock)('msg')];
+  await phone.sync();
+  await phone.connect();
+  event(g);
+  await until(() => phone.frames().length > 0);
+  const told = (): unknown[] => phone.frames('message.delta').map(({ frame }) => frame['payload']);
+  delta(g, thread, "I'd rather", id);
+  await g.clock.advance(50);
+  await until(() => told().length === 1);
+  delta(g, thread, ' not', id);
+  g.host.port('deltas').restart({ threadId: thread, messageId: id });
+  await until(() => told().length === 2);
+  assert.deepEqual(told()[1], { messageId: id, blockIndex: 0, text: '', restart: true });
+  await g.clock.advance(100);
+  assert.equal(told().length, 2, 'what had not gone out does not follow it');
+  assert.ok(!JSON.stringify(g.rows('SELECT payload FROM events')).includes('restart'));
+});
+
+test('stream.commit_order: a live stream gets a commit and what a hook of it writes', async (t) => {
+  const { g, phone } = await paired(t);
+  await phone.sync();
+  await phone.connect();
+  await until(() => phone.frames().length > 0);
+  const paused = { type: 'system.paused', payload: { by: 'owner' } } as const;
+  const from = g.host.store.head().seq;
+  g.host.store.tx((tx) => {
+    tx.append(paused);
+    openOf(tx).afterCommit.push(() => g.host.store.tx((t2) => t2.append(paused)));
+  });
+  await g.clock.advance(100);
+  await until(() => phone.cursor >= from + 2);
+  const seqs = phone.frames().map(({ frame }) => Number(frame['seq']));
+  assert.deepEqual(
+    seqs.filter((n) => n > from),
+    [from + 1, from + 2],
+  );
 });
 
 test('stream.first_frame: due in five seconds, signed with the key of the device', async (t) => {
@@ -340,7 +382,9 @@ test('inbox.after_reconnect: right within two seconds, with no push', async (t) 
   await phone.resume();
   await until(() => phone.cursor === g.host.store.head().seq);
   const inbox = await phone.call('GET', '/inbox');
-  assert.ok(performance.now() - began < 2000);
+  const took = performance.now() - began;
+  sayMetric(t, 'inbox.after_reconnect', took);
+  assert.ok(took < 2000);
   assert.deepEqual((inbox['cards'] as { id: string }[]).map((c) => c.id).sort(), [...cards].sort());
   const told = phone
     .applied()

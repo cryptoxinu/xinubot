@@ -43,7 +43,7 @@ function invented(o: { job: number[]; others: number[]; onLook?: (table: Mac['ta
   return { table, sent, system };
 }
 
-const seen = (pid: number, started = `100.${pid}`): Proc => ({ pid, ppid: 1, started, memory: 0 });
+const seen = (pid: number, started = `100.${pid}`): Proc => ({ pid, ppid: 1, started, memory: 0, cpu: 0 });
 
 test('members.only_a_proven_one_is_signalled', () => {
   const { system, sent } = invented({ job: [1, 50], others: [60, 61] });

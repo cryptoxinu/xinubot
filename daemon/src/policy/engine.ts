@@ -3,6 +3,7 @@ import { withDeadline } from '../clock.ts';
 import { destinationOf, keysFor } from '../engine/send-keys.ts';
 import { sentByEngine } from '../engine/registry.ts';
 import { readAction } from '../engine/rows.ts';
+import { shownTo } from '../engine/usage.ts';
 import type { DesktopCommit } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
@@ -12,9 +13,12 @@ import type { Approvals } from './approvals.ts';
 import { type SendKeys, caseOf, findAccount, handleOf, sendTargetOf } from './case.ts';
 import { noteLimit } from './flood.ts';
 import { ADDRESS_REFUSALS, countOutward } from './composed.ts';
+import { ERRAND_REFUSAL } from './errand.ts';
+import { effectWords } from './item-words.ts';
 import { type Judged, blockedBy, judge } from './judge.ts';
 import { joinLabels, labelsAround } from './labels.ts';
-import { repliedToRule } from './registries.ts';
+import { WORK, isTooEarly, workRefusal } from './asks.ts';
+import { repliedToRule, workRules } from './registries.ts';
 import type {
   ApprovalOffer,
   ApprovalOutcome,
@@ -22,7 +26,9 @@ import type {
   LabelStore,
   Policy,
   ProposedAction,
+  StoreAccess,
 } from './types.ts';
+import { readAccess } from './store-access.ts';
 import { record } from './trace.ts';
 import { type Verify, authorityOf } from './verify.ts';
 
@@ -75,7 +81,9 @@ export class StoredPolicy implements Policy {
   }
 
   /** What must be read before the transaction. The send keys are those by which the engine will store the action. */
-  async #prepare(p: ProposedAction): Promise<{ p: ProposedAction; keys: SendKeys | null }> {
+  async #prepare(given: ProposedAction): Promise<{ p: ProposedAction; keys: SendKeys | null }> {
+    const access = await readAccess(this.#o, given);
+    const p = access === undefined ? given : { ...given, store: access };
     const store = this.#o.store();
     const send = sendTargetOf(p.target);
     if (send === null) {
@@ -117,43 +125,65 @@ export class StoredPolicy implements Policy {
     return this.#o.approvals.offer(t, actionId);
   }
 
-  verifyAndConsume(t: Tx, actionId: string): void {
-    this.#o.verify(t, actionId);
+  verifyAndConsume(t: Tx, actionId: string, fresh?: StoreAccess): void {
+    this.#o.verify(t, actionId, fresh);
   }
 
   refusalCode(d: Decision): ErrorCode {
     const has = (id: string): boolean => d.rules.some((r) => r.ruleId === id);
-    if (this.refusalText(d) !== null) return 'use_search';
+    if (addressText(d) !== null) return 'use_search';
     if (has('setting.local_only')) return 'provider_not_allowed';
+    if (d.rules.some((r) => isTooEarly(r.ruleId))) return 'conflict';
     if (has('dup.unresolved')) return 'duplicate_unresolved';
     return has('account.paused') ? 'paused' : 'policy_blocked';
   }
 
   refusalText(d: Decision): string | null {
-    return d.rules.map((r) => ADDRESS_REFUSALS[r.ruleId]).find((x) => x !== undefined) ?? null;
+    const work = d.rules.find((r) => r.ruleId.startsWith(WORK))?.ruleId;
+    if (work === undefined || d.answer !== 'block')
+      return d.rules.some((r) => r.ruleId === 'errand.refused') ? ERRAND_REFUSAL : addressText(d);
+    const said = this.#o.store().readTx((r) => workRules()?.wordsOf(r, work)) ?? null;
+    return workRefusal(said);
   }
 
   authority(actionId: string): SignedAuthority | null {
     return this.#o.store().readTx((r) => authorityOf(r, readAction(r, actionId)));
   }
 
-  askedMost(since: number): { ruleId: string; count: number } | null {
-    const row = this.#o.store().readTx((r) =>
-      r
+  askedMost(since: number, deviceId: string): ReturnType<Policy['askedMost']> {
+    const asked = "json_extract(a.offer, '$.asked.rule')";
+    const seen = shownTo(deviceId);
+    const from = `FROM actions a JOIN runs r ON r.id = a.run_id
+      WHERE json_extract(a.offer, '$.asked.at') >= ? AND ${seen.where}`;
+    return this.#o.store().readTx((r) => {
+      const row = r
         .prepare(
-          `SELECT json_extract(offer, '$.asked.rule') AS rule_id, count(*) AS n FROM actions
-           WHERE json_extract(offer, '$.asked.at') >= ? GROUP BY rule_id ORDER BY n DESC, rule_id LIMIT 1`,
+          `SELECT ${asked} AS rule_id, count(*) AS n ${from} GROUP BY rule_id ORDER BY n DESC, rule_id LIMIT 1`,
         )
-        .get([since]),
-    );
-    return row === undefined ? null : { ruleId: String(row['rule_id']), count: Number(row['n']) };
+        .get([since, ...seen.params]);
+      if (row === undefined) return null;
+      const ruleId = String(row['rule_id']);
+      const most = r
+        .prepare(
+          `SELECT a.bot, a.tool, a.operation ${from} AND ${asked} = ? GROUP BY a.bot, a.tool, a.operation
+           ORDER BY count(*) DESC, a.bot, a.tool, a.operation LIMIT 1`,
+        )
+        .get([since, ...seen.params, ruleId]);
+      const words = effectWords(`${String(most?.['tool'])}.${String(most?.['operation'])}`);
+      return { ruleId, count: Number(row['n']), bot: String(most?.['bot']), words };
+    });
   }
 }
 
-/** What the caller says of the run is left out: it is read from the rows. */
+const addressText = (d: Decision): string | null =>
+  d.rules.map((r) => ADDRESS_REFUSALS[r.ruleId]).find((x) => x !== undefined) ?? null;
+
+/** What the caller says of the run, of who has access and of who gets it is left out: the policy reads each itself. */
 function copyOf(p: ProposedAction): ProposedAction {
   const { payload, ...rest } = p;
   if (!(payload instanceof Uint8Array)) throw new XinuError('invalid_argument', 'an action has a payload');
   delete rest.run;
+  delete rest.store;
+  delete rest.audience;
   return { ...structuredClone(rest), payload: Uint8Array.from(payload) };
 }

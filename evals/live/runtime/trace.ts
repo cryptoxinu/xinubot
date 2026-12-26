@@ -10,7 +10,7 @@ import { OWN_ADDRESS } from '../../../daemon/src/models/profiles.ts';
 import type { ModelInfo, TokenUsage } from '../../../daemon/src/models/types.ts';
 import { bytesFor, systemTokens, toolTokens } from '../../../daemon/src/prompt/estimate.ts';
 import { promptPart } from '../../../daemon/src/prompt/parts.ts';
-import { type RouteHandler, routes } from '../../../daemon/src/routes.ts';
+import { type RouteHandler, type RouteInput, routes } from '../../../daemon/src/routes.ts';
 import { agentLoopModule } from '../../../daemon/src/runtime/module.ts';
 import trace from '../../../daemon/test/scripts/ten-turns.json' with { type: 'json' };
 import { PatternRedactor } from '../../../daemon/src/redact/pattern-redactor.ts';
@@ -23,7 +23,9 @@ import { fakeModule, fakeStart } from '../../../daemon/test/support/fake-start.t
 import { quickStore } from '../../../daemon/test/support/quick-store.ts';
 import { DEVICE, NO_LABELS, typed } from '../../../daemon/test/support/temp-store.ts';
 import { fakeTool, words } from '../../../daemon/test/support/tool-start.ts';
+import { withoutHost } from '../../../daemon/test/support/without-host.ts';
 import { cacheShare } from '../../src/cache-share.ts';
+import { USED } from '../../src/usage.ts';
 import type { ProviderSpec } from '../models/lab.ts';
 import { type Verdict, verdictOf } from '../models/cache.ts';
 
@@ -103,7 +105,9 @@ export async function playTrace(
         const stream = c.stream.bind(c);
         c.stream = async function* (req, signal) {
           for await (const e of stream(req, signal)) {
-            if (e.type === 'usage') counted.set(running.run, [...(counted.get(running.run) ?? []), e.usage]);
+            // One with a form to fill is no request of the talk: the daemon asks what an answer is (R-547).
+            if (e.type === 'usage' && req.output === undefined)
+              counted.set(running.run, [...(counted.get(running.run) ?? []), e.usage]);
             yield e;
           }
         };
@@ -115,12 +119,15 @@ export async function playTrace(
     },
   });
   const engine: ModuleEntry = { module: engineModule({ folder: f.dir.root }), whenPaused: true };
-  const daemon = await f.start([stand, engine, modelsModule(), agentLoopModule(), parts], {
+  // Every word of the trace is made up, so a server on this Mac may have it as well.
+  const models = modelsModule({ vendorHere: () => true });
+  const daemon = await f.start([stand, engine, models, agentLoopModule(), parts], {
     clock,
     steps: {
       // The usual one goes by a clock that stands still. The folder is gone afterwards.
       store: () =>
-        (f.store = store = quickStore({ dir: f.dir, clock, redactor: new PatternRedactor(), log: f.log })),
+        (f.store = store =
+          withoutHost(quickStore({ dir: f.dir, clock, redactor: new PatternRedactor(), log: f.log }))),
     },
   });
   const { host } = f;
@@ -182,12 +189,13 @@ export async function playTrace(
   };
 
   // The prefix is filled up to its size with memory.
-  const before = await ask(first, 'Answer with the word ready.');
+  const before = await ask(first, 'Answer with the number 1.');
   const prefix = JSON.parse(await firstPrefix(host, first)) as { tools: []; system: [] };
   fill = trace.prefix - toolTokens(prefix.tools) - systemTokens(prefix.system) + AROUND;
 
   const calls = trace.requests.length - 1;
-  const order = `Call the tool look with op "read" ${calls} times, each time alone and after the result of the last one. Then answer with the word ready and nothing else.`;
+  // A number is a result that code sees, so that nobody is asked what the answer is.
+  const order = `Call the tool look with op "read" ${calls} times, each time alone and after the result of the last one. Then answer with the number 1 and nothing else.`;
   const shares: (number | null)[] = [];
   let trouble = before.state === 'succeeded' ? undefined : `the first request ended ${before.state}`;
   for (let n = 1; n <= trace.turns && trouble === undefined; n++) {
@@ -202,11 +210,11 @@ export async function playTrace(
     const share = cacheShare(rows.map((u) => ({ ...u, estimated: false })));
     shares.push(silent || share === 'unknown' ? null : share);
   }
-  const used = store.readTx((r) => r.prepare('SELECT cost_micro FROM usage').all([]));
+  const used = store.readTx((r) => r.prepare(USED).get([]));
   return {
-    ...{ provider: slug, model, shares, requests: used.length },
+    ...{ provider: slug, model, shares, requests: Number(used?.['requests']) },
     verdict: trouble === undefined ? verdictOf(shares) : 'incomplete',
-    costMicro: used.reduce((sum, u) => sum + Number(u['cost_micro']), 0),
+    costMicro: Number(used?.['cost_micro']),
     ...(trouble === undefined ? {} : { trouble }),
   };
 }
@@ -214,10 +222,10 @@ export async function playTrace(
 /** The model that the product's own first entry for this provider names for talking. */
 async function suggested(store: OpenedStore, slug: string): Promise<string | undefined> {
   const route = routes.get('GET /models') as RouteHandler<
-    { provider: string; spaces: string },
+    RouteInput<null, { provider: string; spaces: string }>,
     { models: ModelInfo[]; suggested: { entry: { models: { model: string; role?: string }[] } }[] }
   >;
-  const q = { provider: slug, spaces: 'personal' };
+  const q = { params: {}, query: { provider: slug, spaces: 'personal' }, body: null };
   const caller = { deviceId: DEVICE, kind: 'mac', epoch: 1 } as const;
   const prepared = await route.prepare?.(q, caller);
   const { response } = store.tx((tx) => route.handle(tx, q, caller, prepared));

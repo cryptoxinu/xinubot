@@ -12,7 +12,7 @@ grew out of it and lives in `relay/`. L88 takes over `Way`, `Http`, `Iroh` and `
 | `link/Sources/XinuLink/Http.swift` | HTTP/1.1 and WebSocket on such a stream, with signed requests |
 | `link/Sources/XinuLink/Iroh.swift` | Endpoints, the list of keys, and joining a stream to the daemon |
 | `link/Sources/XinuLink/Dual.swift` | Two ways side by side: going over, coming back, the switch |
-| `link/Sources/xlink/` | The command that runs all of it: `host`, `duo` (a host on two relays), `soak`, `once`, `bench`, `idle`, `plant`, `watch`, `flood` |
+| `link/Sources/xlink/` | The command that runs all of it: `host`, `duo` (a host on two relays), `pipe` (a port of this Mac for a client that knows nothing of iroh), `soak`, `once`, `bench`, `idle`, `plant`, `watch`, `flood` |
 
 ## Run it again
 

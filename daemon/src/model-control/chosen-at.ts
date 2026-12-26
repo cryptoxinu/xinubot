@@ -1,0 +1,55 @@
+import type { Reader } from '../engine/rows.ts';
+import type { Run } from '../engine/types.ts';
+import { itemsInForce } from '../policy/signed-items.ts';
+import type { Resolver } from './resolver.ts';
+import { type From, SCOPES } from './types.ts';
+
+/**
+ * When the owner last chose the model that this run begins with, wherever that stands: what they choose after a refusal
+ * counts more than the refusal (L42e, rule 44). A change at a wider place says nothing here when a narrower one is in
+ * force. A choice for the very message of the run is always the last word.
+ */
+export function chosenAt(
+  r: Reader,
+  resolver: Pick<Resolver, 'layers'>,
+  { id, threadId, bot, space }: Pick<Run, 'id' | 'threadId' | 'bot' | 'space'>,
+): number {
+  const width = (from: From): number => (from === 'set_up' ? SCOPES.length : SCOPES.indexOf(from));
+  const from = resolver.layers(r, 'talk', { runId: id, threadId, bot, space })[0]?.from ?? 'set_up';
+  if (from === 'message') return Infinity;
+  const at = (sql: string, ...of: string[]): number => Number(r.prepare(sql).get(of)?.['at'] ?? 0);
+  // Each says also that a choice was taken away, after which something wider is in force again.
+  const changes: Readonly<Record<Exclude<(typeof SCOPES)[number], 'message'>, () => number>> = {
+    thread: () => Math.max(at(CHANGED, 'thread', threadId), at(SWITCHED, threadId)),
+    bot: () => at(BOT_FILE, `bots/${bot}/BOT.yaml`),
+    space: () => signedAt(r, space),
+    everyone: () => at(CHANGED, 'everyone', ''),
+  };
+  return Math.max(
+    ...(['thread', 'bot', 'space', 'everyone'] as const).map((s) =>
+      width(s) <= width(from) ? changes[s]() : 0,
+    ),
+  );
+}
+
+/** Read by path from the whole, as the value of an entry that is a text alone is no json. */
+const CHANGED = `SELECT max(c.updated_at) AS at FROM model_changes c, json_each(c.steps) s
+  WHERE c.state <> 'shown' AND json_extract(c.steps, s.fullkey || '.scope') = ?
+    AND json_extract(c.steps, s.fullkey || '.id') = ? AND json_extract(c.steps, s.fullkey || '.role') = 'talk'`;
+/** To the model for writing and back (`PUT /threads/{id}/model`). */
+const SWITCHED = `SELECT max(created_at) AS at FROM (
+  SELECT created_at, payload ->> '$.thread.modelChoice' IS NOT
+    lag(payload ->> '$.thread.modelChoice') OVER (ORDER BY seq) AS isOther
+  FROM events WHERE thread_id = ? AND type = 'thread.updated') WHERE isOther`;
+/** What the owner wrote in the file of the bot, or accepted. */
+const BOT_FILE = `SELECT max(c.created_at) AS at FROM home_paths p JOIN home_changes c ON c.n = p.n
+  WHERE p.path = ? AND (c.origin = 'owner' OR c.verb = 'accept')`;
+
+/** The choice for a space stands in the entries of its providers, and counts from the signature on. */
+const signedAt = (r: Reader, space: string): number =>
+  Math.max(
+    0,
+    ...itemsInForce(r, 'provider_entry').flatMap(({ key, trust, since }) =>
+      trust === 'in_force' && key.startsWith(`${space}/`) ? [since] : [],
+    ),
+  );

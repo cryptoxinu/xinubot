@@ -32,6 +32,55 @@ export function readCommit(objects: Objects, oid: string): Commit {
   };
 }
 
+/** Every parent: a merge has two, and a stash three. */
+export const parentsOf = (objects: Objects, oid: string): string[] => {
+  const [head = ''] = objects.body(oid, 'commit').toString('latin1').split('\n\n', 1);
+  return [...head.matchAll(/^parent ([0-9a-f]{40})$/gm)].map(([, parent = '']) => parent);
+};
+
+/** The commit that a name stands for, also through a tag. Null for a name of something else. */
+export function commitAt(objects: Objects, oid: string): string | null {
+  for (let at = oid; ;) {
+    const { type, body } = objects.read(at);
+    if (type === 'commit') return at;
+    const to = type === 'tag' ? /^object ([0-9a-f]{40})$/m.exec(body.toString('latin1'))?.[1] : undefined;
+    if (to === undefined) return null;
+    at = to;
+  }
+}
+
+/**
+ * The same commit on another tree and other parents: who made it, when, and every word of it stay. A signature goes,
+ * as it would be wrong.
+ */
+export function moveCommit(
+  from: Objects,
+  to: Objects,
+  oid: string,
+  c: { tree: string; parents: readonly string[]; message: (text: string) => string },
+): string {
+  const body = from.body(oid, 'commit');
+  const cut = body.indexOf('\n\n');
+  const [head, message] = cut < 0 ? [body, Buffer.alloc(0)] : [body.subarray(0, cut), body.subarray(cut + 2)];
+  const rows = head
+    .toString('latin1')
+    .replace(/^(?:gpgsig(?:-sha256)?|mergetag) .*(?:\n .*)*\n?/gm, '')
+    .split('\n')
+    .filter((row) => row !== '' && !/^(?:tree|parent) /.test(row));
+  const said = message.toString('utf8');
+  const says = c.message(said);
+  return to.write(
+    'commit',
+    Buffer.concat([
+      Buffer.from(
+        [`tree ${c.tree}`, ...c.parents.map((p) => `parent ${p}`), ...rows, '', ''].join('\n'),
+        'latin1',
+      ),
+      says === said ? message : Buffer.from(says),
+    ]),
+  );
+}
+
 /** A commit with all before it, the newest first. */
 export function* history(objects: Objects, from: string): Generator<Commit & { oid: string }> {
   for (let oid: string | null = from; oid !== null;) {

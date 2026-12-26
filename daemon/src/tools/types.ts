@@ -10,8 +10,10 @@ import type {
   Receipt,
 } from '@xinu/proto';
 import type { Action, ResumedBy, RunContext } from '../engine/types.ts';
+import type { FeatureId } from '../features/list.ts';
 import type { ContentBlock, JSONSchema } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
+import type { AddressCame } from '../policy/onward.ts';
 import type { LabelStore as PolicyLabels, ProposedAction } from '../policy/types.ts';
 import type { BlobStore, Tx } from '../store/index.ts';
 
@@ -28,11 +30,18 @@ export type ActionFacts = Omit<
 export interface Operation {
   schema: JSONSchema;
   effect: EffectOf;
+  /**
+   * The widest that a call of it reaches, for the manifest of full access (R-196). Without it: `own` for what only reads
+   * or writes in here, else `others`. What a single call reaches is stated by `Tool.facts`.
+   */
+  reach?: 'own' | 'others';
   /** `per_result`: each result states its labels. One that does not gets both flags. */
   labels: DataFlags | 'per_result';
   /** May run in the turn before a compaction. */
   flush?: true;
   timeoutMs?: number;
+  /** How long its result may be before it is cut, when its own limits leave more than `MAX_RESULT_CHARS`. */
+  maxChars?: number;
   /**
    * Of a read: its result may have `wait`, so it runs alone. Any other read runs beside others, which would have begun
    * before it is known to wait; the executor drops its wait. What is no read runs alone anyway and need not say it.
@@ -40,6 +49,8 @@ export interface Operation {
   waits?: true;
   /** Refused to the model. */
   engineOnly?: true;
+  /** Its arguments hold a value for the vault: no digest of them is kept. */
+  holdsValue?: true;
   /** Only these are tried again by a transport; never a send (R-102). */
   idempotent?: true;
   /** It cannot be done in this build at all: the row of `Tool.notYet` that says why. It is never judged and never run. */
@@ -54,24 +65,42 @@ export interface Unsupported {
   what: string;
   /** Of `not_built`: the lane that brings it. */
   lane?: string;
+  /** One sentence for the owner: what comes closest and can be done now. */
+  nearest?: string;
+  /** Of `not_built`: what a bot could make that does it. It is offered once, and only where a bot can build one. */
+  build?: 'system' | 'job' | 'skill';
 }
 
 export interface Tool {
   name: string;
   description: string;
   load: 'always' | 'deferred';
+  /** False: in this build it can do nothing yet, so no bot is told of it. Settled once every module is wired. */
+  isOffered?(): boolean;
+  /** The part on trial that it belongs to: while that is off for a bot, it hears nothing of this tool and cannot use it. */
+  feature?: FeatureId;
   /** At most 100 characters, written here: the only text of an outside tool in the prefix (R-115). */
   localSummary?: string;
   /** The vendor's own form of this tool, for the providers that have one. */
   vendorTool?: { provider: string; type: string };
   operations: Record<string, Operation>;
   run(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult>;
-  /** Subject, target, account, risks. A tool without it cannot have an external effect. */
+  /**
+   * Subject, target, account, risks. A tool without it cannot have an external effect. It throws `CannotDo` for a call that
+   * can never be done, with the row of `notYet` that says why.
+   */
   facts?(op: string, args: unknown, ctx: ToolContext): Promise<ActionFacts>;
+  /**
+   * Arguments that only the call itself needs. They go from its step when it has ended, and from the step of the model once
+   * its session is over; the payload of an action that a card showed stays, as it is what the owner approved.
+   */
+  forgets?: readonly string[];
   /** All that this tool may say of what it cannot do, by a name of its own. */
   notYet?: Readonly<Record<string, Unsupported>>;
   /** A read-only check of the outcome. */
   lookup?(op: string, action: Action): Promise<'applied' | 'not_applied' | 'unknown'>;
+  /** The operations that `lookup` can say something of. Without it: each of them. */
+  looksUp?: readonly string[];
   /** The progress line, written by code. */
   summary?(op: string, args: unknown): string;
   /**
@@ -84,6 +113,8 @@ export interface WaitEnd {
   stepId: string;
   /** Whatever the engine says that it was. A crash ends no wait. */
   by: Exclude<ResumedBy, 'crash'>;
+  /** What it waited for, as the tool said it. */
+  wait: ToolWait;
 }
 
 export interface ToolContext {
@@ -93,19 +124,38 @@ export interface ToolContext {
   bot: string;
   space: string;
   attended: boolean;
+  /** Ends what is on its way. In an external effect it leaves a request that is out two seconds after a stop. */
   signal: AbortSignal;
+  /**
+   * Fires as soon as the owner stops the run, pauses, or the daemon ends. A tool looks at it right before each step
+   * outside, the first one too, so that nothing new begins in those two seconds (`requireGoing`, which looks at `signal` too).
+   */
+  stopping: AbortSignal;
   clock: Clock;
   cards: BotCards;
   blobs: BlobStore;
   /** The id of the action, in an external effect only. */
   key?: string;
-  /** Of an external effect: what was allowed. A tool acts on these, and works out nothing of them again. */
+  /**
+   * Of an action that was allowed one by one: every external effect, and any other that the owner was asked about. A tool
+   * acts on these, and works out nothing of them again.
+   */
   approved?: { target: JsonObject; payload: Uint8Array };
   progress(line: string): void;
+  /**
+   * Writes together with the result that tells of it: after a crash both are there or neither is. `run` returns what this
+   * gives back, unchanged. At most once a call; a result with `wait` is noted as the wait.
+   */
+  commit(fn: (t: Tx) => ToolResult): ToolResult;
 }
 
 export type ToolWait =
-  | { needs: Exclude<Needs, 'draft_review'>; expiresAt: number }
+  | { needs: Exclude<Needs, 'draft_review' | 'sign_in'>; expiresAt: number }
+  /**
+   * With an account the run goes on when that works again, whichever card or device brought it back. `binding`: whose
+   * account it was, for a tool that must not go on with that of somebody else.
+   */
+  | { needs: 'sign_in'; accountId?: string; binding?: number; expiresAt: number }
   | { needs: 'draft_review'; draftId: string; expiresAt: number };
 
 export interface ToolResult {
@@ -123,16 +173,43 @@ export interface ToolResult {
   applied?: false;
   wait?: ToolWait;
   /**
+   * The owner has read all that there is to say, in a line of code, and the call has done all that they asked for. When each
+   * call of an answer says so, the turn ends with no further request.
+   */
+  ends?: true;
+  /**
    * It could not be done, and nothing was: the row of `Tool.notYet` that says why. The executor puts the words of the row
    * in the place of `content`, so neither the model nor an argument has a part in them.
    */
   notYet?: string;
+  /**
+   * Every way that there is was tried and none led there: the row of `Tool.notYet`, of the kind `no_route`, that says so.
+   * `content` tells what was tried and stays; the executor adds the words of the row.
+   */
+  noRoute?: string;
+  /**
+   * What came of each address that the call opened, where the tool says so. One that can still be read another way is left
+   * out.
+   */
+  reached?: AddressCame[];
+  /** The digests of stored files that `content` names in words. The step keeps them, as it does each picture in it. */
+  files?: string[];
 }
 
 /** The cards that a tool may make, in its own thread. A kind of the engine is refused (`bot-cards.ts`). */
 export interface BotCards {
-  create(kind: CardKind, body: Json): string;
-  update(id: string, body: Json): void;
+  /** `also`: what the content of the card brings with it, beside what the conversation has read. */
+  create(kind: CardKind, body: CardBody, also?: Labels): string;
+  update(id: string, body: CardBody, also?: Labels): void;
+}
+/** A body, or what makes one inside the transaction of the card, together with rows of its own. */
+export type CardBody = Json | ((t: Tx, labels: Labels) => MadeBody);
+export interface MadeBody {
+  body: Json;
+  /** The body in words, made by code, for an app that does not know the kind yet. */
+  fallback?: string;
+  /** After the row of the card. When it throws, neither is there. */
+  then?(cardId: string): void;
 }
 
 export interface ToolCall {
@@ -145,7 +222,7 @@ export interface Called extends ToolResult {
   stepId: string;
   /** Set when the tool did not run or failed: `policy_blocked`, `invalid_argument`, `timeout` and so on. */
   code?: ErrorCode;
-  /** With the code `unsupported`, from the table of the tool. */
+  /** With the code `unsupported`, or beside what was tried when no way was left. From the table of the tool. */
   unsupported?: Unsupported;
 }
 export interface Resumed {
@@ -170,6 +247,8 @@ export interface ToolExecutor {
   resume(ctx: RunContext, o?: { ending: true }): Promise<Resumed[]>;
   /** The progress line of a call, written by code and without any of its arguments' text. */
   describe(c: Pick<ToolCall, 'name' | 'args'>): string;
+  /** Whether a call only looks at something, whatever its arguments are. */
+  reads(c: Pick<ToolCall, 'name' | 'args'>): boolean;
 }
 
 export type FoundTool = {
@@ -186,6 +265,13 @@ export interface DeferredSource {
   pattern: string;
   search(q: string, ctx: ToolContext): Promise<FoundTool[]>;
   resolve(name: string, ctx: ToolContext): Promise<Tool | null>;
+  /** The longest that an effect of any of them may take. The operation of a tool says how long it may itself. */
+  timeoutMs?: number;
+  /**
+   * Just before an allowed action goes out: throws `superseded` when what would be done now is not what was signed. It
+   * is then never sent. A place that cannot be reached is no reason to throw.
+   */
+  precheck?(a: Action): Promise<void>;
 }
 /** In `wire` only, through `Host.extend('toolRegistry', …)`. */
 export interface ToolRegistry {

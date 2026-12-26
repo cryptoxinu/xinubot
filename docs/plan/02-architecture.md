@@ -154,7 +154,7 @@ These are the rules every lane is judged against. They come from the failures fo
 - **Tab governor.** A tab is leased to a run. There is a cap per run (3) and a cap in total (8), counted across both
   instances. Pop-ups and new targets count against both, and one over the limit is closed. A lease ends when the run
   ends or after 5 idle minutes, and its tab closes.
-- **Life cycle.** An instance is `active` while it has leases, in `grace` for ten minutes after the last one, and then
+- **Life cycle.** An instance is `active` while it has leases, in `grace` for two minutes after its last use, and then
   `stopped`. A pinned tab keeps its lease. When memory passes a set limit the watchdog stops Chrome at once. After a
   restart all references are stale, a page is reopened only by its address, and no form is submitted again.
 - **Challenge handling.** Bot walls and CAPTCHAs are detected by page signals. The run waits in state `needs_owner`, the
@@ -259,7 +259,7 @@ before the daemon accepts a connection.
 | Runs | `runs`, `steps`, `leases` | One active run per thread. A run has a root id, parent, bot, purpose, state, deadline, budget and a lease generation. An expired worker cannot commit. |
 | Effects | `actions`, `approvals`, `drafts`, `contacts_sent` | An action has an immutable id, a content digest, a target and a state (below). An approval is bound to one digest, single use, with an expiry. A draft becomes an action only when it is prepared. |
 | Cost | `usage`, `reservations`, `prices` | Every attempt at a provider request is a row keyed by bot, run, source (`owner`, `automation`, `bot`) and automation id. Worst-case cost is reserved before dispatch. |
-| Memory | `facts`, `entities`, `chunks`, `vectors`, `chunks_fts`, `messages_fts`, `proposals`, `tombstones`, `memory_audit`, `style_events`, `recall_log` | Every row has an `origin` (`owner`, `agent`, `untrusted`, `imported`, `system`) and labels set by the pipeline, never by a model. No job deletes on its own judgement; only an owner's purge removes content. |
+| Memory | `facts`, `entities`, `chunks`, `vectors`, `recall_fts`, `messages_fts`, `proposals`, `tombstones`, `memory_audit`, `style_events`, `recall_log` | Every row has an `origin` (`owner`, `agent`, `untrusted`, `imported`, `system`) and labels set by the pipeline, never by a model. No job deletes on its own judgement; only an owner's purge removes content. |
 | Channels | `telegram_messages` | Received Telegram text, kept 90 days; a row goes when the message goes at the service. Every other channel is read live. |
 | Work | `tasks`, `automations`, `occurrences`, `deliveries`, `collections`, `records`, `record_history` | An occurrence has a unique id per trigger firing, so a firing runs at most once. A delivery has a unique key, so a result is shown once. |
 | Policy | `grants`, `denials`, `policy_log`, `audit_log` | Standing grants and remembered refusals, keyed by action and subject. `audit_log` is append-only and hash-chained. |
@@ -406,9 +406,11 @@ interface AgentRuntime {
   than hard-coding third-party model ids, and fails over along a per-bot chain on capacity errors.
 - **Capabilities.** Every route must do text, tool calls and streaming. Images, caching, native search and reasoning are
   optional: they are used and tested only where the model advertises them and are otherwise reported as unsupported.
-- **Runtime lane.** Opened only when a real task has failed without it (R-126). One Agent Client Protocol client that
-  runs a vendor's own unmodified runtime as a child process (Claude Code, Codex, Antigravity) on the owner's own
-  subscription login, for owner-initiated interactive turns only. A vendor program is used only if spike E2 shows that
+- **Runtime lane.** Runs a vendor's own unmodified runtime as a child process on the owner's own subscription login, for
+  owner-initiated interactive turns only. Claude Code is driven through its SDK (L39) and Codex through its `app-server`
+  (L32, opened on 2026-12-25 at the owner's request, R-565); both share one engine, one tool gate and one tool executor.
+  Any other vendor (Antigravity) would come over the Agent Client Protocol, and only when a real task has failed without
+  it (R-126). A vendor program is used only if spike E2 shows that
   its tool list can be read or fixed by configuration and that the installed copy can be selected; each vendor's terms
   are read first, and each adapter passes its own gate. The runtime's built-in tools are switched off; it reaches the
   world only through Xinu's MCP server, with a run token that changes every turn, so the same rules and audit apply.
@@ -948,15 +950,15 @@ take over. Both fill the one interface of the view and need no screen of their o
   Virtualization framework, with no third-party tool. It gives what a browser cannot: real Mac apps and their files,
   an app's window worked while the host is locked, a file from outside opened in a real app far from the owner's own,
   sign-ins and settings that last from one task to the next, and a state the owner can set back.
-- **Its life.** The owner creates it once, at the Mac; a bot cannot. It is awake only for a lease or for the owner. It
-  starts in under half a minute, and only while the host's memory pressure is normal and enough memory is free;
+- **Its life.** The owner creates it once, at the Mac; a bot cannot. It is awake only for a lease or for the owner. Kept
+  "always ready" (R-586) it holds its memory, stands still between uses and wakes at once. Otherwise it starts within a minute, and only while the host's memory pressure is normal and enough memory is free;
   otherwise the answer is `host_busy` and nothing starts. It is the host's one heavy job: it does not start, and does
   not stay awake, while a second installation on the host is in use. It shuts down ten minutes after the last use. Asleep it
   costs disk and nothing else.
 - **Its walls.** The guest's one link ends at the filtering proxy. Nothing is shared with the host, no key enters it,
-  files pass as blobs through one folder, and all it returns is `untrusted`. A helper inside it, the same signed app
-  in the role `vm`, gives the picture, takes the input and carries the desktop operations. The judge of control stays
-  on the host.
+  files pass as blobs through one folder, and all it returns is `untrusted`. The host draws the picture
+  and gives the input; a helper inside carries the desktop operations and, in an account without rights, the shell. The judge
+  of control stays on the host.
 - **Count.** Apple's licence allows two guests on a Mac, for personal use and for development. They are counted for
   everybody on the host. An installation hosted for another person has the browser and no guest (D72).
 - **What it cannot do.** Apple offers no App Store, media purchases or Wallet in a guest. Sound is not sent in this
@@ -1085,7 +1087,8 @@ then on.
 - **Other people's descriptions** (R-115). The prefix names a tool or skill from outside by a summary of at most 100
   characters, written on this machine and shown to the owner at approval. The shipped directory carries the project's
   own descriptions, which do not taint. For a server added by address the vendor's text is data: `tool_search` returns
-  it as `untrusted`. The whole schema is pinned by digest, and a change disables the item until the owner approves it
+  it only while it is what the owner signed, and then marks nothing (R-539); what a tool answers is `untrusted`. The
+  whole schema is pinned by digest, and a change disables the item until the owner approves it
   again. The body of a third-party skill is `untrusted` when it is loaded.
 - **The directory** starts with the few services the owner names, each proven by a real sign-in; others are added by
   address (R-124).
@@ -1105,7 +1108,7 @@ then on.
 | The view | zero frames, captures and timers with no viewer; the figures for first picture, delay, input and cost are fixed by spike E16 |
 | Hand-overs | in 100, every accepted input applied once or reported refused; none repeated, none for another holder |
 | Idle model calls and child processes | zero |
-| Fixed prefix (tools + system) | at or under 7,000 tokens; at most 20 always-loaded tools |
+| Fixed prefix (tools + system) | at or under 8,100 tokens; at most 20 always-loaded tools |
 | Cache share of input tokens | at or over 70% from the third turn, where the provider reports it |
 | A ten-turn trace with two 20-minute gaps | at most 1.5 times the cost of the warm one |
 | A scripted normal day | at most 3.25 dollars at the price list in the repository |
@@ -1113,13 +1116,13 @@ then on.
 | Asks, once L42 is merged (R-161) | at most 2 beside the drafts read in week 1 and 6 in week 6; 0, 1, 1 and 1, 1 and 0 on the four days; 0 on the realistic morning |
 | Browser | no process without a lease beyond the grace period; tab caps enforced; stopped at the memory limit |
 | Runtime-lane sessions | at most 2 live; idle ones stopped |
-| The bot's Mac | off: 0 processes and 0 bytes of memory; awake: resident at most its size plus 2 GB, and at most 5 percent of one core when idle; first picture within 30 seconds of the tap; no start while the host's memory pressure is not normal, while another heavy job runs or while a second installation is in use |
+| The bot's Mac | off: 0 processes and 0 bytes of memory; awake: footprint at most its size plus 0.5 GB, and at most 10 percent of one core when idle; first picture within 60 seconds of the tap; no start while the host's memory pressure is not normal, while another heavy job runs or while a second installation is in use |
 | Recovery | kill xinud mid-run 100 times: zero duplicated effects, zero lost accepted messages |
 | Phone | reconnect and gap replay after suspend or network change with no duplicates; inbox right within 2 seconds |
 
 **The prefix budget** is divided so that no lane can grow its part at another's cost: tools 3,200 (pins included),
-harness rules 650, owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index
-400, connector index 150, space index 100. That is 6,600; the other 400 allow only for differences between tokenizers.
+harness rules 840, owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index
+1,500, connector index 150, space index 100. That is 7,890; the other 210 allow only for differences between tokenizers.
 Editors enforce the length limits of section 7, which are sized to fit at four characters a token. The real prefix is
 measured with the primary model's tokenizer: a bot over the cap fails, and a part over its figure is reported.
 
@@ -1157,7 +1160,7 @@ owner interventions.
   no automatic login and other workloads under another account, which may include another installation (section
   16). `xinud` lowers the priority of its own background work
   when the machine is loaded, admits fewer runs, and never assumes it has the machine to itself.
-- **Staying up and coming back** (R-332, D108). The host is a laptop with its lid closed. Xinu Host checks the
+- **Staying up and coming back** (R-332, D108). The host may be a laptop with its lid closed. Xinu Host checks the
   settings that keep it awake and bring it back after a power failure and shows each as a row of Health. On battery
   the daemon goes on, says so under 20 percent and pauses under 10. "Restart the Mac" is the owner's signed act that
   pauses, tells every device when the Mac is expected back, and leaves the restart to the administrator's hand. The
@@ -1242,8 +1245,8 @@ the host
 - **Its own copy of the app.** Each installation runs from its own folder that root owns and moves to a new build by
   itself: its owner agrees on the phone, the helper makes a backup, and only then does the operator place the build.
   Nothing switches two installations at once, and a bad build takes one down (R-254, D88).
-- **The warden and the budget.** The first host was measured: it holds two installations, the operator's own and one
-  hosted, and no third. Each keeps to one budget, which needs a small browser for everybody, one heavy job on the
+- **The warden and the budget.** A host is measured before it hosts. The first delivery allows two installations, the
+  operator's own and one hosted, and no third. Each keeps to one budget, which needs a small browser for everybody, one heavy job on the
   host at a time and no virtual machine out of the reserve. One small root service measures the hosted account and
   the host every few seconds and writes a level: `green`, `amber` or `red`. The hosted installation gives way by
   that level: first background work and heavy jobs, then the browser, never chat. Over its budget the warden stops
@@ -1294,7 +1297,7 @@ Section 29 of the rulings (R-460 to R-489); lane L92; the names in `07-contracts
   devices on the loopback interface before it meets his network (lane L92a, then L92j).
 - **One interface; one driver first.** `HouseDriver` has `matter` (our own controller on the library
   `matter.js`, joined to a device beside Apple Home or the Alexa app as one more controller, by the code that
-  app shows). It is the only driver of the first slice, because that is what his home holds (E24). `hue`,
+  app shows). It is the only driver of the first slice (E24). `hue`,
   `shelly` and `hass`, for a Home Assistant that is already in a house, are built when a house needs them. A
   bridge is a row of the house; where it has a key of its own, the key goes from its button into the helper's
   secret store: no account and no form. A maker without one of these gets a connector described as data, or one

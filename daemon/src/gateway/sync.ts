@@ -1,21 +1,22 @@
 import type {
   EventFrame,
-  Json,
-  JsonObject,
   MissedEntry,
   OwnerStateEntry,
+  PurgeApplied,
   Snapshot,
   StatePage,
   SyncPage,
 } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import { expectedBackAt } from '../engine/module.ts';
+import { ACTIVE } from '../engine/rows.ts';
 import type { Host } from '../host.ts';
 import { type OwnerStateRow, type Row, type Tx, cardRecord } from '../store/index.ts';
 import { type Cut, Cuts, type Entry, LISTS, type Place, START, fittingBots, partOf } from './cuts.ts';
+import { isPaused } from './meta.ts';
 import type { Owners } from './owners.ts';
 import { Visibility, frameFor } from './private.ts';
-import { messageRecord, threadRecord } from './records.ts';
+import { messageRecord, snapshotRun, threadRecord } from './records.ts';
 import { stateEntry } from './state.ts';
 
 /** The most events of a page, and the most bytes. */
@@ -102,7 +103,7 @@ export class Sync {
       log.error('gateway.too_many_bots', new Error('some are left out'), { left: all.length - bots.length });
     const { epoch, seq } = store.head();
     // Rows are numbered in the order they came, and the database is never given a VACUUM, which might change that.
-    const newest = (table: 'threads' | 'cards' | 'messages'): number =>
+    const newest = (table: 'threads' | 'cards' | 'runs' | 'messages'): number =>
       Number(t.prepare(`SELECT ifnull(max(rowid), 0) AS n FROM ${table}`).get()?.['n']);
     const cut: Cut = {
       numbers: {
@@ -112,10 +113,13 @@ export class Sync {
           stateSeq: store.stateHead(),
           ledgerN: this.#h().optional('ledgerPort')?.head() ?? 0,
         },
-        ...{ nextExpectedAt: this.#next(t), inbox: store.inbox(deviceId) },
+        ...{ nextExpectedAt: this.#next(t), paused: isPaused(t), inbox: store.inbox(deviceId) },
       },
       ...{ bots, ledger },
-      newest: { threads: newest('threads'), cards: newest('cards'), messages: newest('messages') },
+      newest: {
+        ...{ threads: newest('threads'), cards: newest('cards') },
+        ...{ runs: newest('runs'), messages: newest('messages') },
+      },
     };
     const part = partOf(this.#entries(t, deviceId, cut, START), PAGE_BYTES);
     // A snapshot that fits into one part leaves nothing behind.
@@ -148,8 +152,8 @@ export class Sync {
 
   /**
    * What the cut holds from a place on, read one by one, so that no more than a part is ever in memory. A row that
-   * changed since the cut comes as it is now, and a card that was settled or a state that has a newer value not at all:
-   * the event or the state after the cut brings each of them (contracts section 4).
+   * changed since the cut comes as it is now, and a card that was settled, a run that ended or a state that has a newer
+   * value not at all: the event or the state after the cut brings each of them (contracts section 4).
    */
   *#entries(t: Tx, deviceId: string, cut: Cut, from: Place): Generator<Entry> {
     const { store } = this.#h();
@@ -178,7 +182,15 @@ export class Sync {
           const open = "SELECT rowid AS n, * FROM cards WHERE state = 'open' AND";
           for (const [n, row] of rows(t, open, after, newest.cards)) {
             const entry = cardRecord(row);
-            if (seen.thread(entry.threadId)) yield { list: 'cards', entry, next: behind(n) };
+            if (seen.card(entry)) yield { list: 'cards', entry, next: behind(n) };
+          }
+          break;
+        }
+        case 'runs': {
+          const active = `SELECT rowid AS n, * FROM runs WHERE state IN (${ACTIVE.map((s) => `'${s}'`).join()}) AND`;
+          for (const [n, row] of rows(t, active, after, newest.runs)) {
+            const entry = snapshotRun(row);
+            if (seen.thread(entry.threadId)) yield { list: 'runs', entry, next: behind(n) };
           }
           break;
         }
@@ -193,7 +205,7 @@ export class Sync {
         case 'messages': {
           // `after` is the thread whose messages are done, `skip` how many of the next one.
           const last = t.prepare(
-            'SELECT rowid AS n FROM messages WHERE thread_id = ? AND rowid <= ? ORDER BY created_at DESC, id DESC LIMIT ?',
+            'SELECT rowid AS n FROM messages WHERE thread_id = ? AND rowid <= ? ORDER BY rowid DESC LIMIT ?',
           );
           const one = t.prepare('SELECT * FROM messages WHERE rowid = ?');
           for (const [n, row] of rows(t, 'SELECT rowid AS n, id FROM threads WHERE', after, newest.threads)) {
@@ -204,7 +216,7 @@ export class Sync {
             for (let i = skip; i < all.length; i++) {
               const message = one.get([Number(all[i]?.['n'])]);
               const next = { list, after, skip: i + 1 };
-              if (message !== undefined) yield { list: 'messages', entry: messageRecord(message), next };
+              if (message !== undefined) yield { list: 'messages', entry: messageRecord(t, message), next };
             }
             [after, skip] = [n, 0];
           }
@@ -223,7 +235,7 @@ function* rows(t: Tx, select: string, after: number, upTo: number): Generator<[n
   }
 }
 
-/** The events that a purge emptied, from its stored event; left out when a restore lost that one. */
+/** The events that a purge emptied and what it reworded, from its stored event; left out when a restore lost that one. */
 function withSeqs(t: Tx, m: MissedEntry): MissedEntry {
   if (m.kind !== 'purge') return m;
   const row = t
@@ -234,6 +246,6 @@ function withSeqs(t: Tx, m: MissedEntry): MissedEntry {
     delete rest.seqs;
     return rest;
   }
-  const { seqs } = JSON.parse(String(row['payload'])) as JsonObject & { seqs: Json };
-  return { ...m, seqs: seqs as number[] };
+  const { seqs, reworded } = JSON.parse(String(row['payload'])) as PurgeApplied;
+  return { ...m, seqs, ...(reworded === undefined ? {} : { reworded }) };
 }

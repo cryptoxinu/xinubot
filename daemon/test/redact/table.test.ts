@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import type { RedactKind } from '../../src/ports.ts';
-import { PatternRedactor, moveOffset } from '../../src/redact/pattern-redactor.ts';
+import { moveOffset } from '../../src/redact/edits.ts';
+import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { fake, randomFrom } from '../support/temp-store.ts';
 import { CODES, LETTERS, NO_CODES, PLACES, SECRETS, placed } from '../support/secrets.ts';
 
@@ -50,6 +51,48 @@ test('redact.table: a random id is no card, also when its first digits would pas
       assert.equal(redactor.redact(digits + rest).text, `[removed: card_number]${rest}`);
     }
   }
+});
+
+test('redact.table: a card is found with its date and its code behind it', () => {
+  const visa = ['4111', '1111', '1111', '1111'];
+  const amex = ['3782', '822463', '10005'];
+  for (const card of [visa.join(' '), visa.join('-'), visa.join(''), amex.join(' '), amex.join('')])
+    for (const rest of [' 12/29 123', ' 123', ' 12 29', '-1229'])
+      assert.equal(redactor.redact(`${card}${rest}`).text, `[removed: card_number]${rest}`, rest);
+  // A number of another kind keeps its digits.
+  const order = 'order 4711 1234 5678 9012 12/29';
+  assert.equal(redactor.redact(order).text, order);
+});
+
+test('redact.table: thirteen digits are a card only beside a word for one', () => {
+  // The form of a barcode that begins with the 4 of Germany, whose digits add up as those of a card would.
+  const thirteen = ['4222', '2222', '2222', '2'].join('');
+  for (const text of [
+    `${thirteen} 12 pieces`,
+    `Barcode ${thirteen}`,
+    `${thirteen}`,
+    `EAN ${thirteen}, 3 left`,
+  ])
+    assert.equal(redactor.redact(text).text, text);
+  for (const word of ['Visa', 'card', 'Kartennummer', 'Kreditkarte:', 'my credit card is'])
+    assert.equal(redactor.redact(`${word} ${thirteen} 12/29`).text, `${word} [removed: card_number] 12/29`);
+  assert.equal(redactor.redact(`${thirteen} is my card`).text, '[removed: card_number] is my card');
+});
+
+test('redact.table: the groups of a card may stand apart by a hard space or a dot', () => {
+  const visa = ['4111', '1111', '1111', '1111'];
+  const amex = ['3782', '822463', '10005'];
+  for (const card of [visa, amex])
+    for (const between of ['\u00a0', '\u202f', '\u2007', '.'])
+      for (const rest of ['', ' 12/29 123', '.', ', thanks'])
+        assert.equal(
+          redactor.redact(`${card.join(between)}${rest}`).text,
+          `[removed: card_number]${rest}`,
+          JSON.stringify(between + rest),
+        );
+  // A number with a point, whose digits would pass.
+  const figure = `${visa.join('').slice(0, 1)}.${visa.join('').slice(1)}`;
+  assert.equal(redactor.redact(`about ${figure} m`).text, `about ${figure} m`);
 });
 
 test('redact.table: field names in every spelling, lists and numbers', () => {
@@ -119,6 +162,8 @@ test('redact.table: ordinary text is left alone', () => {
     'promo code 2024 gives 20% off',
     'the token economy: a history',
     'Password reset is on the settings page',
+    'Reset your password: [reset link hidden]',
+    'Your token: [sign-in link hidden]',
     'my password is weak',
     'The secret: patience',
     'thr_01JABCDEFGHJKMNPQRSTVWXYZ0 and msg_01JABCDEFGHJKMNPQRSTVWXYZ1',

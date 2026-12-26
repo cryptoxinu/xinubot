@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | Phase | 3 |
-| Size | M |
-| Needs | E5, L08, L13a, L19b, L20a |
+| Size | L21: M. L21b: M |
+| Needs | L21: E5, L13a, L19b, L20a. L21b: E5 (Q18), L21 |
 | Unblocks | L23, L24 |
-| Branch | `lane/L21-calendar-and-contacts` |
+| Branch | `lane/L21-calendar-and-contacts`, `lane/L21b-dav` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
@@ -15,6 +15,13 @@ Where this brief disagrees with `08-rulings.md`, the ruling wins; report the dif
 A bot can see the owner's calendars, find free time, and create, change, delete or answer an event after the owner has
 seen exactly what changes. Automations can fire before or after an event. People are known by their addresses and
 numbers, with an audience the owner confirmed, so a message reaches the right person in the right voice.
+
+## Slices
+
+| Slice | Phase | Needs | Behaviour rules | Tests | Gate |
+|---|---|---|---|---|---|
+| L21, provider calendars and people | 3 | E5, L13a, L19b, L20a | 1 to 31, S1 | first table | the rows without "L21b" |
+| L21b, calendars and address books over DAV | 3 | E5 (Q18), L21 | 32 to 38 | the rows `dav.*` | the rows "L21b" |
 
 ## Read first
 
@@ -34,11 +41,35 @@ numbers, with an audience the owner confirmed, so a message reaches the right pe
   (descriptors, `token`, rules 41 to 45)
 - `spike-results/E5.md`; the capability table in `spike-results/E6.md`
 
+## What is there already
+
+Read on `build/next` after the vault was merged (L80a). Where the plan and the code differ, the code is the fact.
+
+| Fact | Where | What follows |
+|---|---|---|
+| Nothing of the calendar or of people is built. L12, L13a, L19b and L20a are not merged; E5 is open | `PROGRESS.md` | The lane opens when they are merged and takes `maskSecrets`, `fire`, `registerBriefSection` and the resolver from their code |
+| The tools `calendar` and `contacts` and the helper's `apple.calendar.*` and `apple.contacts.*` are in the schema. The helper has no code for either store, and the account it runs in is signed in to no iCloud (R-260) | `proto/schema/tools.json`, `proto/schema/helper.json` | Rule 31: the Mac's own store is not built, and the eight methods leave the schema. His iCloud calendar and people come over DAV in L21b (R-520) |
+| What cannot be done says so by itself, for an operation or for one answer of it | `daemon/src/tools/types.ts` (`Operation.notYet`, `ToolResult.notYet`, `Unsupported`) | Rules 8 and 13 answer with a row of `notYet` of kind `no_route`, before any approval is asked. This lane writes no refusal text in a handler |
+| A floor is `registerFloor(tool, operation, kind, fn)`, and several lanes may state one | `daemon/src/policy/registries.ts` | Rules 7 and 10 as written |
+| Who has access to a store is told to the policy by `registerStoreAccess(tool, fn)` (R-269) | `daemon/src/policy/registries.ts` | Rule S1 registers one function for `calendar`; without it every change of the owner's own calendar asks |
+| A proposal is written through the built port, and its kinds are a closed list that has `audience` | `daemon/src/bots/proposals.ts`, `proto/schema/store.json` | Rule 21 uses the port. Rule 30 adds no kind: its question is a card |
+| A tool can wait for the owner's answer to a question, and gets that answer back in code, not through the model | `daemon/src/tools/types.ts` (`ToolResult.wait`, `Tool.resume`, `WaitEnd`) | Rule 30 |
+
+## What only the owner can give
+
+| What | When | Without it |
+|---|---|---|
+| The sign-in to each calendar account (L36a's card). For iCloud (L21b): his account's address and an app-specific password he makes at Apple, once | When he says "connect my calendar" | That calendar is not read; `free_busy` names it under `incomplete` |
+| A signature on each change that reaches other people (rules 7 and 10) | At that change | Nothing is sent to an attendee |
+| "Yes" or "No" on "Same person?", and an audience for a person, each one tap on a card | When it comes up | The neutral voice, and a first contact |
+| For E5 and the live gate: his accounts, and one test event in each | At the gate | The gate stays open |
+| Nothing else. Every calendar of an account is read unless he leaves one out; his region and zone come from the host | | |
+
 ## In scope
 
-- `CalendarConnector` with three back ends: Google Calendar, Microsoft Graph, the Mac calendar store. Read-only
-  `ContactsConnector` with the same three. The provider ones are parts of L36's suites.
-- Helper namespaces `apple.calendar` and `apple.contacts`, and their rows of the capability table.
+- `CalendarConnector` with two back ends in L21, Google Calendar and Microsoft Graph, as parts of L36's suites, and a
+  third in L21b: `dav`, for iCloud and any server that speaks CalDAV and CardDAV. Read-only `ContactsConnector` with
+  the same. The Mac's own store is not built (rule 31, R-520).
 - The `calendar` tool with a before-and-after view on every approval, its floors, the source for the `calendar` trigger,
   and the section "Today" of the morning card.
 - The `contacts` tool, people as `entities`, audience proposals, joining and separating people, "Same person?", the
@@ -113,6 +144,7 @@ each person returned.
 | `search` | `query: string`, `limit?: integer 1..20 (10)` | `Person[]` | read |
 | `get` | `entityId: string` | `Person` | read |
 | `set_audience_proposal` | `entityId: string`, `audience: string`, `reason: string` | `{proposalId}` | internal_write |
+| `same_person` | `a: string`, `b: string` (entity ids) | `{joined: boolean}`, after the owner's answer (rule 30) | internal_write |
 
 **Routes**, owned by this lane. `GET /entities?space=&q=` returns the people of the space as `Person[]`, and its
 organisations and places as `{entityId, kind, name}`. `POST /entities/{id}/merge` takes `{clientOpId, from}`, `/split`
@@ -188,7 +220,7 @@ ports of L06, L08, L12, L13a, L19, L20a and L36a. While it is off both tools ans
 | 20 | If joining rows have different confirmed audiences or pinned voices, the result has neither and one `audience` proposal opens. `/merge` and `/split` do the same by hand, and `memory_audit` keeps the state before each. |
 | 21 | `set_audience_proposal` writes a `proposals` row. Only the owner's acceptance, or a choice on a draft card, sets `audience` and `audience_confirmed`. An unknown slug is `invalid_argument`. A proposal from an untrusted context names its source. Until then drafts use the space's neutral voice. |
 | 22 | `/voice` pins a voice to a person, which wins over the audience map. Only the owner sets it. |
-| 23 | A name with several matches returns `ambiguous_target` with all of them. The caller sends a `question` card. |
+| 23 | **A name with several matches is narrowed by code first.** `People.narrow(matches, { thread?, channel? })` goes through these steps and stops at the first that leaves one person: who takes part in the thread at hand; who has a handle for the channel asked for; whom the owner wrote to from this space in the last 90 days (`contacts_sent`), when that is one of them alone. One left: that person is used, and the card that follows shows name and handle in full as it always does, so a wrong pick is seen before anything leaves. Several left: `ambiguous_target` with those, and the caller's `question` card offers them as one-tap choices, each with its handle; nothing is typed. From this lane on L13a's resolver calls the same function. |
 | 24 | Contact rows of origin `untrusted` make the result `untrusted`. The notes field of an address-book card is never read. |
 
 ### Failures
@@ -204,6 +236,7 @@ ports of L06, L08, L12, L13a, L19, L20a and L36a. While it is off both tools ans
 |---|---|
 | 27 | **"Same person?"** When an unknown handle bears the name of exactly one known person of the space, `sameName` returns that person and the draft card asks "Same person?". Until the owner taps yes the handle is a first contact with the neutral voice. The tap calls `/merge`; "No" is kept and not asked again for that pair. No bot, tool result or message can answer it. |
 | 28 | Each join, by code or by the owner, calls `onJoined` in the same transaction with the handles the person gained, so that L24 can fill in what was sent to them before. |
+| 30 | **Two rows that he says are one person.** `contacts.same_person` (internal_write; `a`, `b`: entity ids of the run's space) raises a `question` card with the words of rule 27, both names with their handles, and "Yes" and "No", and waits on it (`ToolResult.wait`). Its `resume` joins the rows through the code of `/merge` when the wait ended with the owner's "Yes", and only then; the bot's own words never do. From an `untrusted` context the card names its source. "No" is kept for that pair. So "Anna Lee and A. Lee are the same person" is one sentence and one tap, and no screen has to be found. |
 | 29 | **"Today".** `registerBriefSection('Today', …)` returns the space's events of the local day for the morning card: time, title, people and conflicts, at most 12, and the accounts that could not be read. Code writes it, no model. |
 
 ### From the security reviews
@@ -213,6 +246,21 @@ differ.
 | # | Rule |
 |---|---|
 | S1 | **"Own" is read from the service (R-269, SEC-295).** Each calendar and each list the connector returns carries `audience`: `own` when the service reports no other member, no delegate and no link, `others` when it reports one, `unknown` when it cannot say. The connector fills it at every listing and reads it again at dispatch; a change between proposal and dispatch stops the write and asks. Shared and unknown are a group of other people for every rule that frees the owner's own things. |
+
+### Apple's own calendars and contacts (R-520)
+
+These rules win where they differ from those above.
+
+| Rule | |
+|---|---|
+| 31 | **L21. The Mac's own store is not built.** The account of the installation is signed in to no iCloud (R-260), so the Mac's calendar and address book hold nothing of the owner. The back ends `apple_calendar` and `apple_contacts`, their descriptors with `mac_permission`, the helper namespaces `apple.calendar` and `apple.contacts` and their rows of the capability table are not written. What rules 9, 11, 13, 14, 25 and 26 say of the Mac store or of the helper falls away. This lane's first commit takes the eight methods out of `proto/schema/helper.json` and out of the table of `07-contracts.md`. |
+| 32 | **L21b. One back end for both protocols.** `dav` is CalDAV for calendars and CardDAV for address books: for iCloud, and for any other server that speaks them. Its accounts are of kind `calendar` and `contacts` with `config.backend: 'dav'`. The descriptor `dav` is a plain connection with `signIn: 'key'`, as `imap_mail` is: the address of his account and an app-specific password he makes at the service. The server is found from the address by the protocols' own discovery, and for iCloud by the names E5 recorded. The password is in L36's bundle and nowhere else. |
+| 33 | **L21b. Reading.** Events of a range come with the server's own expansion where E5 found that it expands; elsewhere code expands the event's rule inside the range asked for, with `time.ts`, at most two years at a time. `version` is the entity tag. New and changed events come by the collection's sync token, or where there is none by its change tag, in the poll of rule 14. Rules 1 to 5 hold as they stand. |
+| 34 | **L21b. Changing.** `create` uses an id made from the action's key, so a repeat finds the event there (rule 11). `update` and `delete` carry the version: a mismatch is `conflict` and nothing is written (rule 8). Such a server has no way back for a deleted event, so `delete` states the risk `bulk_or_permanent_delete`, as rule 9 says of a store without one. |
+| 35 | **L21b. Nobody else is told from here.** An event with attendees is read with them. `create` and `update` with attendees, and `respond`, answer a `notYet` row of kind `no_route` before any approval is asked, and the bot names a provider calendar of the space if there is one. |
+| 36 | **L21b. Address books are read only:** name, handles and the card's id, by sync token, at connect and at most once a day after. The notes field of a card is never read (rule 24). |
+| 37 | **L21b. "Own"** (rule S1): a calendar or an address book that the server reports as shared with another person is `others`; where the server cannot say, `unknown`. |
+| 38 | **L21b. If iCloud lets no program in** with a password he made (E5, Q18), this slice is built for other servers only, the descriptor says so in one sentence, and that is reported as a change request (R-520, point 6). |
 
 ## Files
 
@@ -241,7 +289,11 @@ daemon/test/{calendar,contacts}/   daemon/test/support/fake-calendar/   security
 | `people.same_person` | integration | A known name on a new address asks once and joins only on the tap; a bot, a message and a card field cannot. `onJoined` gets the handles. `Ana@x.example` and `ana@x.example` stay two handles |
 | `entities.routes` | integration | The four routes, another space's id, a repeated `clientOpId`, a refused `node` device |
 | `AppleCalendarTests`, `AppleContactsTests` | unit (Swift) | Request limits, version guard, one switch a namespace, denied permission, notes never returned, fuzzed requests (ST-32) |
-| `daemon.calendar` | integration, macOS | The built daemon starts, a scripted run lists a fixture event through `calendar`, and `GET /entities` answers |
+| `dav.contract`, `dav.recurrence` | integration | L21b: the read cases of `calendar.contract` on the fake DAV server; daily, weekly and monthly rules, a moved and a cancelled instance, an all-day event, a zone change, with the server's expansion and with our own |
+| `dav.changes`, `dav.no_attendees`, `dav.people` | integration | Rule 34: a repeat creates nothing, an old version is `conflict`, a delete asks as permanent. Rule 35: the `notYet` row before any approval. Rule 36: no write call in the fake's record, the notes field in no result |
+| `dav.password`, `daemon.dav` | integration, whole daemon | The password is in no event, log, prompt or card; a refused one is `needs_sign_in`. The daemon as `modules.ts` starts it with the fake DAV server: "am I free tomorrow at ten?" is answered from an iCloud calendar and a Google one together, and "text Dana" finds her number in the address book |
+| `people.narrow`, `people.same_person` | unit, integration | Rule 23 on a table of 30 cases: the thread decides, the channel decides, the last 90 days decide, and where nothing does the card has only the candidates left, as choices. Rule 30: the card, the join on "Yes" alone, no join from the bot's text or from a forged answer, "No" kept |
+| `daemon.calendar` | whole daemon, macOS | The daemon as `modules.ts` starts it, with this module and the fake calendar. "Am I free Thursday afternoon?" is answered from two accounts, and a third that fails is named and never counted as free. "Move my 3 pm with Dana to tomorrow" gives one card with before, after and who is told; with his signature exactly one change reaches the fake; the same after the event was changed elsewhere writes nothing and says so. An automation set for 10 minutes before an event fires once, and not at all when the event is cancelled. `GET /entities` answers |
 | `calendar.audience` | integration | ST-183 for a calendar: shared, unknown and own on the fake of each provider and of the Mac's store; an own calendar shared between proposal and dispatch stops the write |
 | `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K23. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 
@@ -253,10 +305,10 @@ Local, except `ci.yml` and `mac.yml` (pull request) and the two live rows, by ha
 |---|---|
 | `pnpm test:area calendar`, `pnpm test:area contacts` | All green; every time and recurrence fixture exact |
 | `pnpm test:area policy`, `pnpm test:area scheduler`, `pnpm check` | Green, with the new corpus cases |
-| Hosted `mac.yml` | Helper tests pass on an injected store, not the runner's own calendar |
-| Idle hour with 4 calendars | Zero model calls; helper at or under 60 MB |
+| Idle hour with 4 calendars | Zero model calls |
 | `calendar.floors` | 0 changes with attendees and 0 answers without a signature |
-| Live, on the host | The capability table is filled for `apple.calendar` and `apple.contacts`: unlocked, locked, restarted before login, a refused and a revoked grant |
+| L21b: `pnpm test:area calendar` with the fake DAV server; `daemon.dav` | The read cases of the other back ends pass on it; 0 changes with attendees; a wrong password is one sign-in card and no retry storm |
+| L21b: live, with the owner | His iCloud calendar and address book connect with a password he made; the next seven days equal his phone's; one test event is created, changed and deleted and seen on the phone each time; the count of people equals the phone's |
 | Live, with the owner | One test event per account is created, changed, read back and deleted |
 
 ## Security requirements

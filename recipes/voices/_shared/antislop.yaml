@@ -1,0 +1,217 @@
+# What a person does not write and a machine does. Code compares it with each draft; no model ever sees it, as a list of
+# phrases to avoid plants them. A list without `registers` counts for every voice in its language, so it holds only what
+# nobody writes to a friend either. What a brief says itself is never a fault, whatever list it is in.
+version: 2
+lists:
+  - id: filler_openers
+    lang: en
+    phrases:
+      - i hope this finds you well
+      - i hope this message finds you well
+      - i hope this email finds you well
+      - i wanted to reach out
+      - i'm reaching out
+      - i am reaching out
+      - just reaching out
+      - thanks for reaching out
+      - thank you for reaching out
+      - thank you for your email
+      - i am writing to
+      - i'm writing to
+      - i trust this
+      - just circling back
+      - i wanted to take a moment
+  - id: hedges
+    lang: en
+    phrases:
+      - it's worth noting
+      - it is worth noting
+      - it's important to note
+      - it is important to note
+      - please note that
+      - as you may know
+      - i was wondering if perhaps
+  - id: corporate_filler
+    lang: en
+    phrases:
+      - touch base
+      - circle back
+      - align on
+      - move the needle
+      - low-hanging fruit
+      - deep dive
+      - next steps moving forward
+      - moving forward
+      - with regard to
+      - in regards to
+      - as per my last email
+      - keep you in the loop
+      - loop you in
+      - take this offline
+      - value add
+      - synergy
+      - synergies
+      - bandwidth to
+      - for your convenience
+  - id: stock_words
+    lang: en
+    phrases:
+      - delve
+      - delving
+      - leverage
+      - leveraging
+      - seamless
+      - seamlessly
+      - streamline
+      - streamlined
+      - empower
+      - empowering
+      - holistic
+      - pivotal
+      - utilize
+      - utilizing
+      - facilitate
+      - multifaceted
+      - game-changer
+      - game changer
+      - cutting-edge
+      - testament to
+      - ever-evolving
+      - fostering
+      - furthermore
+      - moreover
+      - additionally
+  - id: eager_closers
+    lang: en
+    phrases:
+      - let me know if you have any questions
+      - feel free to reach out
+      - feel free to contact
+      - do not hesitate to
+      - please don't hesitate
+      - i look forward to hearing from you
+      - looking forward to hearing from you
+      - i'm here if you need
+  - id: forced_warmth
+    lang: en
+    phrases:
+      - i'm delighted
+      - i am delighted
+      - warmest regards
+      - it was truly
+      - i truly appreciate
+      - your continued support
+  # A friend writes these too. To anybody else they are what a machine puts there.
+  - id: worn_at_work
+    lang: en
+    registers: [formal, business, neutral]
+    phrases:
+      - i hope you're doing well
+      - i hope you are doing well
+      - i hope all is well
+      - hope you're well
+      - thank you for your message
+      - thanks for your message
+      - just checking in
+      - i just wanted to
+      - needless to say
+      - as you can imagine
+      - i would like to
+      - if that makes sense
+      - at the end of the day
+      - to be honest
+      - in all honesty
+      - i completely understand
+      - i totally understand
+      - on the same page
+      - in terms of
+      - win-win
+      - robust
+      - elevate
+      - unlock
+      - crucial
+      - tapestry
+      - navigate the
+      - underscore
+      - underscores
+      - let me know if you need anything else
+      - let me know if there's anything else
+      - don't hesitate to
+      - happy to help
+      - i'm happy to help
+      - i'd be happy to
+      - i would be happy to
+      - let me know your thoughts
+      - hope this helps
+      - hope that helps
+      - i'm thrilled
+      - i am thrilled
+      - i'm excited to
+      - i am excited to
+      - absolutely!
+      - what a great
+      - great question
+      - that's a great question
+      - i really appreciate you
+      - means the world
+      - wishing you all the best
+  - id: formal_in_personal
+    lang: en
+    registers: [casual, close]
+    phrases:
+      - at your earliest convenience
+      - please advise
+      - kindly let
+      - kindly confirm
+      - kindly note
+      - kindly advise
+      - could you kindly
+      - kind regards
+      - best regards
+      - warm regards
+      - going forward
+      - per our conversation
+      - as per our
+      - thank you for your patience
+      - thank you for your understanding
+      - i apologize for any inconvenience
+      - sorry for any inconvenience
+      - apologies for the inconvenience
+      - please confirm
+      - to whom it may concern
+      - sincerely
+      - i would appreciate it if
+      - i would appreciate
+      - please find attached
+      - as discussed
+      - follow up on
+      - following up on
+      - regarding
+      - attached please find
+  - id: chatty_in_formal
+    lang: en
+    registers: [formal, business]
+    phrases:
+      - gonna
+      - wanna
+      - gotta
+      - lol
+      - omg
+      - btw
+      - super excited
+      - no worries
+      - haha
+      - yeah
+      - yep
+      - nope
+      - hey there
+      - what's up
+      - cheers mate
+      - ping me
+constructions:
+  - { id: not_only_but, lang: en, max: 0, pattern: '\bnot (?:only|just|merely)\b[^.!?\n]{1,90}\bbut\b' }
+  - { id: not_x_its_y, lang: en, max: 0, pattern: "\\b(?:it|this|that)(?:'s| is) not (?:just |only |about |merely )?[^.!?\\n]{1,70}[.,;:\\u2013\\u2014-]+ ?(?:it|this|that)(?:'s| is)\\b" }
+  - { id: isnt_x_its_y, lang: en, max: 0, pattern: "\\b(?:it|this|that) isn't (?:just |only |about |merely )?[^.!?\\n]{1,70}[.,;:\\u2013\\u2014-]+ ?(?:it|this|that)(?:'s| is)\\b" }
+  - { id: triad, lang: en, max: 1, pattern: "\\b[\\p{L}'-]+, [\\p{L}'-]+,? and [\\p{L}'-]+\\b" }
+  - { id: rhetorical_opener, lang: en, max: 0, pattern: "(?:^|[.!?\\n] ?)(?:the (?:result|best part|catch|kicker|upside)|so what|sound (?:good|familiar)|ready to|want to know (?:more|why|how)|why does (?:this|that|it) matter)[^.!?\\n]{0,40}\\?" }
+  - { id: colon_reveal, lang: en, max: 0, pattern: "\\b(?:here's (?:the thing|why|what)|the (?:truth|reality|bottom line|good news|bad news)(?: is)?|one thing is clear|long story short|simply put|in short) ?:" }

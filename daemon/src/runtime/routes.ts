@@ -3,10 +3,11 @@ import { XinuError } from '../errors.ts';
 import { Visibility, hidden } from '../gateway/private.ts';
 import type { ModelRef, Prices, TokenUsage } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
-import type { BotModel, PromptSources } from '../prompt/types.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { LabelStore } from '../tools/types.ts';
+import { sameModel } from './context.ts';
+import type { PickModels } from './resolve-models.ts';
 import { type BuiltPrefix, type Sessions, threadUpdated } from './session.ts';
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -17,7 +18,7 @@ type Reader = Pick<Tx, 'prepare'>;
 interface Parts {
   clock: Clock;
   store: () => Store;
-  sources: () => PromptSources;
+  pickModels: PickModels;
   prices: () => Prices;
   labels: LabelStore;
   sessions: Sessions;
@@ -62,8 +63,7 @@ function fiveTurns(): TokenUsage {
 }
 
 /** What this thread's requests of the last days would cost more for each day with the writing model. */
-function extraDay(p: Parts, threadId: string, m: BotModel & { writing: ModelRef }): number {
-  const { primary, writing } = m;
+function extraDay(p: Parts, threadId: string, primary: ModelRef, writing: ModelRef): number {
   const dearer = (u: TokenUsage): number =>
     p.prices().exact(writing, u).micro - p.prices().exact(primary, u).micro;
   const rows = p.store().readTx((r) =>
@@ -118,19 +118,26 @@ export function mountRoutes(p: Parts): void {
       async prepare({ params, body }, c) {
         const threadId = params['id'] ?? '';
         const { bot, space } = p.store().readTx((r) => threadOf(r, threadId, c.deviceId));
-        const { model } = await p.sources().bot(bot, space);
-        const { writing } = model;
-        if (writing === undefined) {
+        // As the bot has it here, whatever this thread was switched to before.
+        const [talk, write] = await Promise.all(
+          (['talk', 'write_out'] as const).map((role) => p.pickModels(role, { bot, threadId: '', space })),
+        );
+        const [primary, writing] = [talk?.chain[0], write?.chain[0]];
+        if (primary === undefined || writing === undefined || sameModel(primary, writing)) {
           if (body.choice === null) return 0;
           throw new XinuError('invalid_argument', 'no model is set up for writing');
         }
-        const extra = extraDay(p, threadId, { ...model, writing });
+        const extra = extraDay(p, threadId, primary, writing);
         return body.choice === 'writing' ? extra : -extra;
       },
       handle(t, { params, body: { choice } }, c, prepared) {
         const threadId = params['id'] ?? '';
         threadOf(t, threadId, c.deviceId);
         t.prepare('UPDATE threads SET model_choice = ? WHERE id = ?').run([choice, threadId]);
+        // It takes the place of a model that was chosen for this talk.
+        t.prepare(
+          "DELETE FROM model_choices WHERE scope_kind = 'thread' AND scope_id = ? AND role = 'talk'",
+        ).run([threadId]);
         threadUpdated(t, threadId);
         return { status: 200, response: { choice, extraDayMicro: prepared as number } };
       },

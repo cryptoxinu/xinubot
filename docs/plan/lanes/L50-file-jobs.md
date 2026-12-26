@@ -21,7 +21,7 @@ hands the file to the owner and the bot goes on from what they saved.
 
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
-| L50a, the job frame and a checked new PDF | 3 | E10, L08, L45b | 1 to 20 | all but those below | first table | "Gate, L50a" |
+| L50a, the job frame and a checked new PDF | 3 | E10, L08, L45b | 1 to 20, 33, 34 | all but those below | first table | "Gate, L50a" |
 | L50b, blacking out, drafts and the hand-off | 3 | L50a | 21 to 32 | `kinds/{redact,to-word,to-workbook}.ts`, `handoff.ts`, `Docs/Rebuild.swift`, their fixtures | second table | "Gate, L50b" |
 
 ## Read first
@@ -37,6 +37,27 @@ Only these. Do not load the rest of the plan.
 - "Interfaces" of L03 (`Effects.dispatch`), L05 (`Tool`), L07 (`Workspace`, `Folders`, zones), L08 (helper channel,
   the worker without network), L45 (`doc.pdf`, `doc.read`, the PDF reader it pins, `doc_files`)
 - `spike-results/E10.md`
+
+## What is there already
+
+Read on `build/next` after the vault was merged (L80a). Where the plan and the code differ, the code is the fact.
+
+| Fact | Where | What follows |
+|---|---|---|
+| Nothing of file jobs is built. E10 is open and has no result file; L45a and L45b are not merged (E20 is done) | `PROGRESS.md`, `spike-results/` | L50a opens when E10 is `done` and L45b is merged. The tool `file_job`, the table `file_jobs` and the helper's `docs.*` are added to the schema by this lane |
+| A tool call lasts 60 seconds unless its operation says otherwise, and a tool writes the progress line itself | `daemon/src/tools/registry.ts` (`TOOL_MS`), `types.ts` (`Operation.timeoutMs`, `ToolContext.progress`) | Rule 33: `start` and `status` hold their answer in code, so no model request is spent on asking whether a job has ended |
+| What cannot be done says so by itself, with the lane that brings it or the one thing the owner has to do | `daemon/src/tools/types.ts` (`ToolResult.notYet`, `Unsupported`) | Rule 34: a kind of L50b, a row that is off and a row that needs the host unlocked are rows of `notYet`. Rule 1 chooses the row; it writes no text |
+| The `file` card and the way a blob becomes an attachment of the answer | `proto/schema/cards.json` (`FileCard`), `daemon/src/tools/files/attachments.ts` | The result of a job is shown with what is built. `redact_review` and `file_handoff` are the two cards L50b adds |
+| The ports `workspace`, `folders` and `pathGuard`, and a write judged by its place | `daemon/src/tools/core-tools.ts` | `save` goes through them; this lane resolves no path |
+
+## What only the owner can give
+
+| What | When | Without it |
+|---|---|---|
+| L50a: nothing. The files are fixtures, and a job is a sentence with a file | | |
+| L50b: "These are all" or "One is missing" on the review of a blacking out | Each time, before anything is made | Nothing is made |
+| L50b: one file made for the test, blacked out with him at the gate | Once | The gate stays open |
+| Nothing else. No kind, route, page size or tool is chosen by him | | |
 
 ## In scope
 
@@ -62,29 +83,32 @@ Only these. Do not load the rest of the plan.
 
 | Operation | Parameters | Result | Effect |
 |---|---|---|---|
-| `start` | `JobArgs` | `{ jobId }` at once | internal_write while the result stays a blob; by zone with `saveTo` |
-| `status` | `{ jobId }` | `JobResult` | read |
-| `cancel` | `{ jobId }`, a job of this run | `JobResult` | internal_write |
+| `start` | `JobArgs` | `JobResult` when the job ended within 50 seconds, else `{ jobId, state }` (rule 33) | internal_write: the result is a blob |
+| `status` | `{ jobId }` | `JobResult`, held as rule 33 says | read |
+| `cancel` | `{ jobId }`, a job of this conversation | `JobResult` | internal_write |
+| `save` | `{ jobId, to, output? }` | What a write of a document answers (L45b) | by zone, judged when it happens |
 
 ```ts
 type JobKind = 'pdf.pages' | 'pdf.ocr' | 'pdf.to_images' | 'pdf.compare'          // L50a
   | 'pdf.redact' | 'pdf.to_word' | 'pdf.to_workbook';                              // L50b. A new kind is a change request
-type FileRef = { blob: string } | { folderId: string; relPath: string };           // never an absolute path (R-066)
+type FileRef = { path: string };      // as in `doc`: a place in an open folder or the workspace, or the digest of an attachment
 type JobOptions =                                                                  // closed: an unknown field is refused
-  | { kind: 'pdf.pages'; take: { input: number; pages: string; rotate?: 0 | 90 | 180 | 270 }[] }   // in this order
+  | { kind: 'pdf.pages'; take: { input: number; pages: string; rotate?: 0 | 90 | 180 | 270 }[];     // in this order
+      signed?: 'take_out' | 'blank' }                                              // the word of the owner (R-548)
   | { kind: 'pdf.ocr'; languages?: string[] }
   | { kind: 'pdf.to_images'; pages: string; maxEdge: number }
   | { kind: 'pdf.compare' }                                                        // two inputs; the result is a report
   | { kind: 'pdf.redact'; targets: ({ text: string } | { page: number; rect: [number, number, number, number] })[];
       searchable: boolean; reviewed?: string }                                     // reviewed: digest of the places the owner confirmed
   | { kind: 'pdf.to_word' } | { kind: 'pdf.to_workbook' };
-interface JobArgs { inputs: FileRef[]; options: JobOptions; saveTo?: { folderId: string; relPath: string } }
+interface JobArgs { inputs: FileRef[]; options: JobOptions; app?: 'acrobat' | 'office' }
 interface JobResult { jobId: string /* fjb_ */;
   state: 'queued' | 'running' | 'review' | 'stopping' | 'done' | 'declined' | 'failed' | 'cancelled' | 'unknown';
   route: 'library' | 'owner'; draft: boolean;
-  outputs?: { blob: string; name: string; pages?: number; sha256: string }[];     // only when every check passed
+  outputs?: { blob: string; name: string; pages?: number; sha256: string;
+    leadsOut?: string[] }[];                                                       // only when every check passed
   checks: { name: string; ok: boolean | null; detail?: string }[];                // null: could not run
-  report?: JsonObject; code?: ErrorCode }
+  report?: JsonObject; notes?: string[]; code?: ErrorCode; why?: string }
 interface RouteRow { kind: JobKind; route: 'library' | 'app'; app?: string; on: boolean; why?: string;
   versions: string[]; states: ('unlocked' | 'locked')[]; maxSeconds: number; maxPages: number; check: string }
 ```
@@ -93,16 +117,17 @@ interface RouteRow { kind: JobKind; route: 'library' | 'app'; app?: string; on: 
 
 | Operation | Does |
 |---|---|
-| `docs.start` (`jobId`, `op`, `options`) | Starts `render`, `read`, `ocr`, `rebuild` or `print` on files of the job's folder and answers at once |
-| `docs.status` (`jobId`) | `running` with pages done, `done`, `failed` or `gone`; kept for 24 hours |
+| `docs.start` (`jobId`, `step`, `op`, `files`, and what the step needs) | Starts `render`, `read`, `ocr` or `print` on files of the job's folder and answers at once. The new folder `step` in there gets what it makes. `rebuild` comes with L50b |
+| `docs.status` (`jobId`) | Of the newest step: `running` with pages done, `done`, `failed` with a code, or `gone`; kept for 24 hours |
 | `docs.cancel` (`jobId`) | Ends the worker; answers when it has ended |
 
-`render` draws pages as pictures; `read` gives the text of each page, fields, comments and information; `ocr` writes a
-text layer; `rebuild` makes a new PDF from pictures alone; `print` makes a PDF from an HTML file with every load
-refused (used by L51).
+`render` draws pages as pictures; `read` gives the text of each page, fields and comments; `ocr` gives the lines in a
+picture with their corners, and the daemon writes them behind the page; `print` makes a PDF from an HTML file with every
+load refused (used by L51). Each step is one process of `xinu-docs` in a sandbox (`CHANGES.md` 991).
 
-**Table `file_jobs`.** `id` (`fjb_`), `run_id`, `bot`, `space`, `kind`, `route`, `state`, `draft`, `action_id`,
-`created_at`, `ended_at` are `metadata`; `args`, `checks` and `outputs` are `content`.
+**Table `file_jobs`.** `args`, `checks`, `outputs` and `fault` are `content`; the rest is `metadata`: `id` (`fjb_`),
+conversation, run, bot, space, kind, route, state, `draft`, whether the giving out has begun, the times, the labels. A row
+goes with the messages of its run. The event `filejob.changed` holds the id and the state.
 
 **On disk:** `work/file-jobs/<jobId>/` in the data folder, mode 0700, removed when the job ends; `content`.
 
@@ -128,11 +153,11 @@ left as `unknown` and removes their folders.
 6. Every check has a name and one of three answers: passed, failed, could not run. A row lists its checks; a check
    that is not listed cannot be skipped by options.
 7. `done` needs every check passed. Anything else is `declined`, with the checks, and no output: no blob, no file
-   card, no attachment, no `saveTo`.
-8. **Giving out.** The digest of the checked bytes is taken; those bytes become a blob with the labels of the
-   inputs. With `saveTo`, the action is judged again at that moment (R-103) and the same bytes are written under a
-   name that does not exist yet. A crash between check and write leaves the blob and no half file.
-9. The action's content names the kind, the options, the inputs in order with their digests, and `saveTo`.
+   card, no attachment, nothing to `save`.
+8. **Giving out.** The digest of the bytes is taken before the check; those very bytes become a blob with the labels of
+   the inputs. `save` is judged when it happens (R-103) and writes the same bytes under a name that does not exist yet,
+   through the journal of the documents. A crash in between leaves the blob and no half file.
+9. The card of a `save` names the kind, the inputs in order, the checks that passed and the place.
 10. **An input with `untrusted`** is read only by the library rows. `route: 'owner'` for it makes a card that names
     the file; nothing opens it.
 11. **Stop** (`cancel`, the run's Stop, the system's pause): within 2 seconds no further helper call is made and
@@ -143,16 +168,34 @@ left as `unknown` and removes their folders.
 13. With no job queued or running: no worker, no timer, no poll.
 14. Audit entries hold job id, kind, route, state and the names of failed checks, and no file name or text.
 
+33. **No request is spent on waiting.** `start` holds its answer until the job has ended or 50 seconds have passed,
+    so a job of the usual size is one tool call and its result. `status` of a job that still runs holds up to ten
+    minutes: the engine ends a run at the fourth call in a row that is the same as the one before (L03 rule 6), and
+    three of them last for the longest job and one before it. A job of 180 seconds costs two tool calls, and one of
+    900 at most three. While it holds, code writes the progress line from the helper's count ("page 12 of 40"). Rule 13
+    stands: with no job there is nothing that waits.
+34. **What cannot be done here says why** (R-339). A kind of L50b asked for in L50a answers the `notYet` row
+    `not_built` with lane `L50b`; a row that is off answers `not_allowed` with its `why`; a row that needs the host
+    unlocked, asked while it is locked, answers `needs_you` with that one thing. None of them starts a job, makes a
+    row in `file_jobs` or reaches the helper.
+
 ### L50a: the first kinds
 15. **`pdf.pages`** takes pages of one or more files in the order given, through L45's page code. Checks: the page
     count; for each page, its picture equals the picture of its source page, and its text equals that page's text;
-    no page of an input that was not asked for is in the result.
-16. **`pdf.ocr`** adds a text layer where a page has none. Checks: each page picture equals the source's; every page
-    has text; the text of a page that had text before is unchanged. Recognised text is marked as such in `doc.read`.
-17. **`pdf.to_images`** gives one picture for each page asked. Check: count and size.
+    no page of an input that was not asked for is in the result. Where a signature of a person went (R-548), the checker
+    names the place, and that place alone may look otherwise.
+16. **`pdf.ocr`** adds a text layer where a page has none, behind the bytes of the file, which all stay. Checks: each
+    page picture equals the source's; each page has the words that were found on it, and one on which none were found is
+    named; the text of a page that had text before is unchanged; nothing but words was added. Recognised text is marked as such in `doc.read`.
+    What the file starts by itself when it is opened stays in it too: the result tells it as `leadsOut`, and to save such a file asks the owner (`CHANGES.md` 964).
+17. **`pdf.to_images`** gives one picture for each page asked, at most 20. Check: count and size.
 18. **`pdf.compare`** gives a report: pages added, removed and changed, with the changed text and both pictures. It
-    makes no file. Its fixture check: a file compared with itself reports nothing, and each planted change is found.
-19. A signed PDF is refused by every kind that writes; an encrypted one by every kind.
+    makes no file. It tells of the first 40 changed pages and shows four of them. Its fixture check: a file compared with itself reports nothing, and each planted change is found.
+19. A PDF that a person has signed is changed only when the owner orders it for exactly that file, and then in a copy
+    from which the signature and its day are taken out; what the answer says and what is refused without the order is
+    L45 rule 26 (R-548, `CHANGES.md` 696). The signature of a publisher on a blank form is no reason to refuse.
+    `pdf.pages` and `pdf.to_images` take any of them, and the result says that no signature is in it. An encrypted PDF
+    is refused by every kind.
 20. The route table is `daemon/src/file-jobs/routes.ts`, compiled into the build. A row is added only with its
     options schema, limits, effect, checker and a fixture the checker fails.
 
@@ -182,7 +225,7 @@ left as `unknown` and removes their folders.
     owner in {app}". If the kind has a checker, it runs on that file, and the card shows the result; a returned
     blacked-out file that fails a check is kept `private` and is not passed on.
 30. **Switched-off rows.** The table holds one row for Acrobat's own interface and one for Word, Excel and
-    PowerPoint together, `on: false`, each with `why` in words (R-192). The owner sees them under Settings, "Apps".
+    PowerPoint together, `on: false`, each with `why` in words (R-192). The owner sees them under Settings, "Apps", and a bot that is asked for one of them says the row's `why` in one sentence, by code, and offers the hand-off of rule 28.
     No code path runs a row that is off, and none exists that could.
 31. Switching such a row on is a change request with the vendor's permission named; it is not a setting.
 32. A hidden note or a hidden layer in a PDF that is kept as it is cannot be removed here: the answer is the
@@ -191,9 +234,9 @@ left as `unknown` and removes their folders.
 ## Files
 
 ```
-daemon/src/file-jobs/{index,tool,routes,job,publish,stop,handoff}.ts   daemon/src/file-jobs/kinds/*.ts
-daemon/src/file-jobs/checks/{pages,ocr,redact,draft}.ts                daemon/test/file-jobs/
-apps/mac/Packages/Docs/Sources/{Worker,Render,Read,Ocr,Rebuild,Print}.swift   apps/mac/Packages/Docs/Tests/
+daemon/src/file-jobs/{module,tool,options,routes,job,docs,picture,folder,rows,purge,handoff}.ts
+daemon/src/file-jobs/kinds/*.ts   daemon/src/file-jobs/checks/*.ts   daemon/test/file-jobs/
+apps/mac/Packages/Docs/Sources/{Ask,Desk,Work}/   apps/mac/Packages/Docs/{Tool,Tests}/
 evals/fixtures/file-jobs/    evals/live/file-jobs/
 ```
 
@@ -208,12 +251,13 @@ evals/fixtures/file-jobs/    evals/live/file-jobs/
 | `pages.wrong_scan` | integration | Two scans without text, joined in the wrong order, fail the picture check; a dropped and a doubled page fail (ST-121) |
 | `check.other_process` | integration | The checker runs in another process and reads the candidate's bytes; a candidate changed after the check is not given out |
 | `declined.nothing_out` | integration | For every kind, a failed and a missing check leave no blob, card, attachment or file |
-| `publish.once` | integration | A kill at each step between check and write leaves the checked blob or nothing; `saveTo` is judged again and never overwrites |
+| `publish.once` | integration | A kill at each step between check and write leaves the checked blob or nothing; `save` is judged when it happens and never overwrites |
 | `stop.fence` | integration | Stop mid-job: no helper call and no output after 2 seconds; `stopping`, then `cancelled`; a helper that hangs gives `unknown` |
 | `untrusted.library_only` | integration | An `untrusted` input reaches only library rows; the owner route opens nothing (ST-133) |
 | `idle.zero` | integration | With no job: no worker process, timer or poll for one hour |
 | `ocr.unchanged` | integration | Page pictures equal; text that was there is unchanged; a page left without text fails |
-| `daemon.file_jobs` | integration | The built daemon does one `pdf.pages` job against the helper fake; with the module off the tool answers `tool_failed` |
+| `job.no_polling`, `job.says_why` | integration | Rule 33: a job of 20 seconds is one tool call; one of 120 seconds at most three; the progress line moves without a model request; the count of model requests of the run is the same as with a job that ends at once, plus two at most. Rule 34: each of the three rows, no job row and no helper call |
+| `daemon.file_jobs` | whole daemon | The daemon as `modules.ts` starts it, with this module and the helper fake. He attaches two files and writes "take pages 3 to 9 of both, in one file": one `file` card with the new file, whose pages equal the sources'. The same with a fake that drops a page: the plain statement, the failed check by name, and no file, card or attachment. With the module off the tool answers `tool_failed` |
 
 **L50b**
 
@@ -224,6 +268,8 @@ evals/fixtures/file-jobs/    evals/live/file-jobs/
 | `redact.only_new_objects` | integration | The result holds no object of the source; a signed input is refused |
 | `draft.never_finished` | integration | A draft cannot be delivered as finished by `document` or attached without its note |
 | `handoff.return` | integration | A returned file gets the source's labels; a returned blacked-out file with a leftover is kept private |
+| `apps.said` | integration | Rule 30: "can you do it in Acrobat?" is answered with the `why` of the row that is off, by code and in one sentence, and the hand-off card follows; no code path ran the row |
+| `daemon.blackout` | whole daemon | The daemon as `modules.ts` starts it, with this module and the helper fake. He attaches a PDF and writes "black out the account number"; the review card lists each place and nothing is made; "One is missing" takes one more area; "These are all" makes the file, and it is a `file` card with what was lost; the source and the list stay `private` and are attached to nothing; the number is in no stored row of the result, in no request to the fake provider after the review, and in no picture of the result |
 
 ## Gate
 

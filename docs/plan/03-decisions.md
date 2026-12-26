@@ -44,8 +44,8 @@ no automatic login and other workloads under another account. Where an entry say
 | D25 | Bots are git-versioned folders in open formats | agreed |
 | D26 | Extensions are off until trusted item by item, pinned, sandboxed, never auto-updated | agreed |
 | D27 | Bots consult, hand off and spawn at depth one | agreed |
-| D28 | Clean room; Opus builds, Astra audits, gates are written tests | owner's instruction |
-| D29 | Coexist with an earlier assistant on the same host; import from it; do not touch it | new |
+| D28 | Clean room; Opus builds, Astra audits, gates are written tests | rule of the project |
+| D29 | Coexist with another assistant on the same host; import from it; do not touch it | new |
 | D30 | Optimise by measurement: fixed journeys, an eval suite, one change at a time | owner's instruction |
 | D31 | The agent's own computer is a workspace, then a container, then an optional VM | disagreed |
 | D32 | MIT licence; permissive dependencies only | new |
@@ -105,10 +105,8 @@ From the other: cache discipline with a frozen prefix, a small bounded memory fi
 until a model is needed, the skill-from-experience loop. From the reference product: the bot roster, typed cards,
 automations with a "nothing to do" result, per-tool allow, ask and block, payload-bound approvals, remembered refusals.
 
-**What the study of the reference product shows.** R1 to R4 and A1 record what was observed in a client. A2 records a
-static read of part of a public repository that claims to reconstruct the product. The static read found no malicious
-behaviour in the part that was read. Neither kind of review certifies safety or shows how the vendor's servers behave.
-Statements about the reference product in this file have that limit.
+**What is said of the reference product** in this file is what its client shows. It does not say how the vendor's servers
+behave.
 
 **Rejected.** Track A proposed running a stock copy of one open assistant through the same owner journey before
 committing. Not adopted: the comparison costs days and would not change the reasons above.
@@ -217,6 +215,10 @@ not a general permission: for two of the three vendors the wording on driving it
 unclear and steers automation to API keys. Adapters that speak ACP exist for two vendors and the third speaks it
 natively. One subscription tier includes a monthly API credit, which the native lane can use.
 
+**Opened for Codex (2026-12-25, R-565).** A bot can use OpenAI's models on the owner's own ChatGPT plan. OpenAI's
+terms were read the same day (`spike-results/E2.md`), and OpenAI's own program is driven through its documented
+`app-server`, not over ACP, on the parts that L39 built. Attended turns only. Other vendors stay on demand.
+
 **Revisit when.** The terms or spike E2 make the runtime lane not worth it. Then it is dropped and nothing else changes.
 
 ## D06. A provider library behind our own model interface
@@ -263,6 +265,27 @@ route for local apps that is different from reusing another product's login. The
 **Consequence.** Unattended jobs always run on API keys or local models, so each has a budget (D24). The provider
 library's own option to accept a subscription token is disabled in configuration and covered by a test.
 
+**Amended 2026-12-23 (L39, R-147).** Anthropic's own help article "Use the Claude Agent SDK with your Claude plan"
+(`support.claude.com/en/articles/15036540`, read 2026-12-23, notes dated 2026-10-07 and 2026-06-15) documents that the
+Claude Agent SDK and `claude -p`, signed in with a Claude plan, draw from the plan's subscription limits. This is the
+first-party route the audit position anticipated. The conservative core of D07 stands - **no proxy that imitates the
+API, no rewriting of billing, client-identity or user-agent headers, no reading, copying, storing or refreshing of the
+login token, no direct API call on a subscription login** - but one case is added: **Claude's own unmodified Claude Code,
+driven through the Agent SDK, may be the engine behind a bot in an attended, owner-initiated turn** (lane L39, behind the
+same `AgentRuntime` interface as the run's `runtime` lane, built-ins off, Xinu's tools through an in-process MCP server,
+every call through the policy engine). It draws from the plan and is refused if it would draw from a key (`apiKeySource` other than
+"none"). It is **not** used for unattended work: the Consumer Terms (`anthropic.com/legal/consumer-terms`, eff.
+2025-10-08) still bar automated "bot, script" access outside the explicit carve-out, and nothing read blesses unattended
+agent workloads on a subscription; those stay on API keys or the plan's monthly API credit (D24). This makes L39 a
+Phase-1 native-lane provider, distinct from L32's ACP runtime lane.
+Automatic switching **between two Claude plan logins** is refused (it edges onto the AUP bar on bypassing limits); a
+plan→plan move is a one-tap owner card (R-147, R-148).
+
+**Amended 2026-12-25 (R-565).** OpenAI's own unmodified Codex, signed in by the owner with their ChatGPT plan, is the
+second such engine, under the same fixed limits. The daemon never reads, copies or refreshes its login; the program does
+that in its own folder. "Sign in with ChatGPT", which OpenAI recommends to new applications, is not built; it could
+later replace the sign-in alone (`spike-results/E2.md`).
+
 ## D08. A frozen, cached prompt prefix
 
 **Decision.** The request is laid out as tools, harness rules, owner profile, bot identity and voice card, bot memory,
@@ -275,7 +298,7 @@ silent flush turn, then replaces old turns with a dated observation log.
 appears early in the prompt, which defeats caching (R2). The persona is re-sent on every turn, including scheduled ones,
 because personality drift on scheduled runs is a known failure.
 
-**Gate (amended, R-072, R-073).** The prefix cap is 7,000 tokens and its parts sum to 6,600; the 400 between allow for
+**Gate (amended, R-072, R-073).** The prefix cap is 8,100 tokens and its parts sum to 7,890; the 210 between allow for
 tokenizer differences. Editors enforce character limits: 2,000 for `SOUL.md`, 1,500 for the voice card, 2,200 for
 `MEMORY.md`, 1,500 for the owner profile and 1,000 for the standing rules. The prefix is measured with the primary
 model's tokenizer, and a bot over the cap fails. Cached-read tokens are at least 70 percent of input tokens from the
@@ -459,31 +482,34 @@ that review is partly a model's judgement. Here the model has no authority to lo
 
 ## D14. Real Chrome, visible, one profile per space, driven in process over a pipe
 
-**Decision (amended, R-061 to R-063).** The browser is the installed Google Chrome, started with a visible window and
+**Decision (amended, R-061 to R-063, spike E3).** The browser is the installed Google Chrome with a visible window,
 controlled by the automation library (Playwright) inside `xinud` over a CDP pipe. Pages are read as accessibility
-snapshots with element references produced by our own thin layer. Each space has one persistent profile folder and one
-Chrome instance, both owned by the agent. An instance starts on demand and stops ten minutes after its last lease. The
-tab limits are global across both. At launch a site has one account per space.
+snapshots with element references that our own thin layer checks. One profile folder for each space, owned by the agent,
+and one open Chrome for each installation. It starts on demand and stops two minutes after its last use, which also
+frees what public pages leave behind. The tab limits are global.
 
 **Positions.** Track F (W3): use a separate agent-browser command-line tool for its compact snapshots. Track A and
 lane R3: drive the automation library directly.
 
-**Audit position.** Accepts driving the library directly, on conditions: rendering while the host is locked is still
-E3's to prove, signed-in profiles are kept apart, and only the instances in use stay alive.
+**Audit position.** Accepts driving the library directly, on conditions: rendering while the host is locked was
+E3's to prove, and is proven, signed-in profiles are kept apart, and only the instances in use stay alive.
 
 **Verdict.** Direct, with the audit's conditions built in as above. It needs no extra daemon and no TCP debugging port,
 and a TCP port is unacceptable on a host with other accounts. The compact reference-snapshot idea is kept. A visible
 real browser with a long-lived profile also behaves as an ordinary browser does. It does not promise to get past a site
 that refuses automated access.
 
-**One way out.** Chrome starts with the daemon's filtering proxy as its only route, with QUIC off and WebRTC limited to
-the proxy. Spike E3 and the security tests prove that a page cannot reach the network any other way.
+**One way out.** The daemon's filtering proxy is the only route. The library's defaults do not ensure that: WebRTC, and
+the local names it looks up, went past the proxy until the flags of `spike-results/E3.md` were set. ST-60 runs the
+hostile page against every new version of Chrome or of the library.
 
-**Checked 2026-12-23 (V1).** The automation library drives a persistent Chrome profile over a pipe, and its
-accessibility snapshot gives element references that are valid for that snapshot.
+**Nothing hides the automation.** `navigator.webdriver` stays `true`.
 
-**Revisit when.** Spike E3 shows that the pipe transport, locked rendering or the egress proof does not hold on the
-host. There is no fallback to a TCP debugging port; that case is a change request.
+**Shown by E3 (2026-12-24).** On the host, locked and with its lid closed, pages render, can be driven and can be
+streamed, with no debugging socket. Three tabs stay under 1.2 GB only while advertising hosts are blocked.
+
+**Revisit when** ST-60 finds a route, the pipe is withdrawn, or Chrome in the installation's own account (Q11 of E3)
+behaves otherwise. There is no fallback to a TCP debugging port; that case is a change request.
 
 ## D15. The owner solves challenges
 
@@ -770,16 +796,15 @@ carries only the owner's own message, copied by code, is not a crossing; anythin
 **Decision.** Builders work only from `docs/plan/`. They do not open any proprietary product's code or any
 reconstruction of one. Each lane or slice ends at a gate made of written tests. Opus builds it; Astra audits the diff
 against the lane brief and writes the findings to its own file; findings are fixed before the next lane that depends on
-it starts. The live tracker and the audit files are kept in `docs/build/`, which git ignores. `docs/plan/PROGRESS.md` is
-the public copy and changes with each merged lane (R-093).
+it starts. The live tracker and the audit files are kept outside the repository. `docs/plan/PROGRESS.md` is the public
+copy and changes with each merged lane (R-093).
 
-**Why.** The owner's instruction, and an independent audit is worth more when it does not share the builder's
-assumptions. The public reconstruction of the reference product was reviewed only by the static read described in D01.
-Its code is not used (G1, A2).
+**Why.** An independent audit is worth more when it does not share the builder's assumptions, and code whose origin is clear can
+be published under one licence.
 
-## D29. Coexist with an earlier assistant on the same host
+## D29. Coexist with another assistant on the same host
 
-**Decision.** A host may already run an earlier assistant. Xinu Bot installs beside it, uses different ports, folders
+**Decision.** A host may already run another assistant. Xinu Bot installs beside it, uses different ports, folders
 and browser profiles, and does not change it. On the owner's command an importer reads chosen identity files, memory,
 skills and schedules and copies them into Xinu Bot bots. Imports are data; imported code never runs outside the
 container tier (R-005). Retiring the old system is the owner's call after a soak period.
@@ -1645,15 +1670,17 @@ three files. **Revisit when** a second hosted person is wanted: admission then c
 ## D90. An account and an encrypted volume of its own for each installation
 
 **Decision.** An installation runs under a standard macOS account that runs nothing else, and keeps everything it writes
-on one separate encrypted APFS volume which its signed helper unlocks after that account's sign-in (R-260, SEC-290).
-Spike E14 proves the unlock path first. If it fails, the account stays and the data lies in its home under FileVault.
+on one separate encrypted APFS volume (R-260, SEC-290). A small job of root opens it when the Mac starts, since spike E14
+showed that macOS lets no app of a standard account do that (R-561). Where the setup made no volume, the account stays and
+the data lies in its home under FileVault.
 
 **Why.** The design protected secrets, by the Keychain group, and the helper's channel, by a socket pair without a name.
 It did not protect the data at rest from another program of the same user, and file modes cannot. On a host that is
 shared with other work this is the ordinary state, not an attack. A separate account is enforced by the system, costs no
 daily question, and keeps other work out of the files, the keys and the browser. The volume adds what the account
-cannot: a file copied from a running host's start disk is plain, while the volume is closed whenever the account is
-signed out, and it gives one place to keep out of indexing, system backups and sync.
+cannot: room that is kept free for it, a limit, a copy of the volume that says nothing without its secret, and one place to
+keep out of indexing, system backups and sync. It does not close when the account signs out, and it keeps nothing from
+whoever is root there.
 
 **Rejected.**
 
@@ -1670,7 +1697,7 @@ signed out, and it gives one place to keep out of indexing, system backups and s
 **What it costs.** Two sign-ins after a restart. An administrator's password for each update, which is kept on purpose.
 Apple-only data and texts are not in that account: Messages may be signed in there alone, and until spikes E3 and E6
 show that capture, a visible Chrome, the Keychain and Messages work behind another account's screen, a text opens on the
-phone. **Revisit** when E14, E3 or E6 gives a no.
+phone. **Revisit** when E3 or E6 gives a no, or when Apple lets a standard account open such a volume.
 
 ## D91. No second TLS up to the daemon, for now
 
@@ -1789,10 +1816,10 @@ Drift is repaired and not prevented.
 ## D62. One interface for the view; one holder with a counter; a take is one Face ID
 
 **Decision (R-197 to R-199).** The view of a bot's computer is written against `ComputerSource`, and the browser is its
-one source in this round; the view and the browser are gated together on real Chrome. Control has one holder and a
-counter that the place delivering input judges. A take is one signature, used once, alive while the app is in front.
-A hand-back is checked for what the owner left on the page. No timer gives control to the bot. The stream's figures
-come from a measurement (spike E16).
+one source in this round; the view is gated on real Chrome, after the browser. Control has one holder and a counter
+that the place delivering input judges. A take is one signature, used once, alive while the app is in front. A
+hand-back is checked for what the owner left on the page. No timer gives control to the bot. The stream's figures come
+from a measurement (spike E16).
 
 **What comparable products do** (their public help pages, read 2026-12-23): the view only watches at first; taking over
 stops the agent's own actions; handing back makes the agent take a fresh look before it goes on.
@@ -1846,8 +1873,8 @@ account; a state to go back to when something breaks. The browser gives none of 
 | 11 | It breaks, or a risky step is ahead | Browser: clear the profile, sign-ins are lost. The Mac: a copy taken before each run and "Reset" to the state after set-up |
 | 12 | A friend's bot on the same host | A browser of its own in its own installation (R-224). No guest for it |
 
-**What was compared.** M: measured on the host on 2026-12-23, screen locked, lid closed, load 4 to 16, memory pressure
-normal, from a remote session. A: stated by Apple or the maker. E: an estimate. Raw readings are with the owner (R-092).
+**What was compared.** M: measured on a shared Mac with its screen locked and memory pressure normal, from a remote
+session. A: stated by Apple or the maker. E: an estimate. Raw readings are with the owner (R-092).
 
 | | 1. macOS guest | 2. Linux desktop in a light VM | 3. Container with a screen | 4. Chrome on the host | 5. Second session on the host | 6. A second Mac |
 |---|---|---|---|---|---|---|
@@ -1888,8 +1915,8 @@ normal, from a remote session. A: stated by Apple or the maker. E: an estimate. 
   (R-191), and it is not on the list of a bot's computers.
 
 **If the host's memory decides.** The guest's size follows the host: under 24 GB no guest is offered; from 24 GB a guest
-of 4 GB and 2 cores; from 32 GB one of 8 GB and 4 cores; from 64 GB two may be awake at once. On a host of 48 GB that
-is shared with other work, one guest of 8 GB starts only while the memory pressure is normal.
+of 4 GB and 2 cores; from 32 GB one of 8 GB and 4 cores; from 64 GB two may be awake at once. On a host that is
+shared with other work, a guest starts only while the memory pressure is normal.
 
 **Weak.** Every figure was taken from a remote session, not from the session the app will run in, and with a ready-made
 image, not our own. Saving a guest's state failed there. No picture of a guest reached a phone. Spike E11 repeats all of
@@ -2063,7 +2090,7 @@ change later were judged, each on evidence and none for taste.
 | One daemon, one SQLite writer, one installation for each person (D03, D80, D90) | **Right** | Every fault journey (OJ14, OJ16, OJ18) ends in a rule that already holds because there is one writer and one log. Two people are two daemons in two accounts, so no code path can mix them; the capacity measurement of 2026-12-23 admits two |
 | The event log with a cursor, and a mirror on each device (D03, R-010) | **Right** | It is what makes the first row cheap: sync is by `seq` and `clientOpId` and knows nothing of the carrier, so the way to the host can change under it. OJ19 to OJ21 pass on it as designed |
 | The policy engine as the only door, with the helper checking signatures again (D13, D45) | **Right** | No journey needed a way round it. Where it nagged the owner's own request (a question for each package, a failure at 50 steps) the repair was a wider signed sheet or a limit read by code, never a second door (R-336, R-338) |
-| Our own model interface and loop, vendors' runtimes on demand (D05, D06) | **Right** | OJ15 is answered by the fallback chain alone. The one weakness, that long building work may need a stronger coding loop, has a named trigger already (a system whose build fails twice opens L32) and now a list that records it (R-339) |
+| Our own model interface and loop, vendors' runtimes on demand, Codex opened early (D05, D06, R-565) | **Right** | OJ15 is answered by the fallback chain alone. The one weakness, that long building work may need a stronger coding loop, has a named trigger already (a system whose build fails twice opens L32) and now a list that records it (R-339) |
 
 **What the first row asks of the lanes in work** is one seam and the pinned key in every installation (R-343, point
 1). Nothing else of the five is touched.
@@ -2093,8 +2120,8 @@ profile, and it now says so.
   is built into no screen.
 - **A root service of ours that holds a password and signs accounts in.** It would be the most valuable secret on the
   machine, held by the least reviewed code.
-- **Running the daemon before anybody signed in.** Its secrets are in the account's Keychain and its data on a volume
-  that the account's sign-in opens (R-260); the helper's grants need the account's session.
+- **Running the daemon before anybody signed in.** Its secrets are in the account's Keychain, and the helper's grants need
+  the account's session. Its data volume alone would be open by then (R-561).
 
 **What it costs.** A restart that nobody planned, far from home, ends the service until somebody signs in. The plan
 makes that rare (the battery, restart after a power failure, no automatic macOS installs), short (the door, if L85a

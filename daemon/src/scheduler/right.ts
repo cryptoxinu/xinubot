@@ -1,0 +1,128 @@
+import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
+import { accessCovers } from '../policy/access.ts';
+import { spacesOf } from '../policy/settings.ts';
+import { type Automation, type Trigger, addressesOf, automationText, isTimed } from './automation.ts';
+import { type Rights, digestOf, rightsOf } from './digest.ts';
+import { formOf } from './forms.ts';
+import { LEARNING, LEARN_LOOP } from './offer.ts';
+import type { Parts } from './parts.ts';
+import { findJob } from './registries.ts';
+import type { Authority, Stored } from './rows.ts';
+
+/** Nothing that a bot has decides what a free automation does, so a change of the bot stops none. */
+const NO_RIGHTS: Rights = { tools: [], mode: 'free' };
+/** What the owner signs, or what code kept when nobody had to (rule 4). */
+export const digestFor = (
+  r: Reader,
+  bot: string,
+  a: Automation,
+  by: Authority['by'],
+  rights?: Rights,
+): string => digestOf(r, bot, a, by === 'free' ? NO_RIGHTS : (rights ?? rightsOf(r, bot)));
+
+/** The jobs that ship of which only code makes an automation, for what the owner has asked for elsewhere. */
+const OURS: ReadonlySet<string> = new Set(['follow_sheet']);
+export const isOurs = (a: Pick<Automation, 'job'> | null): boolean =>
+  a?.job !== undefined && OURS.has(a.job.runner);
+/**
+ * R-594, point 10: such a one runs without a signature because of what the owner asked for. So it has to be there still,
+ * and the version has to be the very one that code would make for it now. None of them has money for a model or a tool.
+ */
+export function isWanted(r: Reader, a: Automation): boolean {
+  if (!isOurs(a) || a.job === undefined || a.budget.perRunMicro > 0 || a.tools.length > 0) return false;
+  const now = findJob(a.job.runner)?.made?.(r, a.job.params) ?? null;
+  return now !== null && automationText(now) === automationText(a);
+}
+
+/** A source whose values code compares, without an account behind it. */
+const isPlain = (t: Trigger): boolean =>
+  t.kind === 'group'
+    ? t.any.every(isPlain)
+    : isTimed(t) || (t.kind === 'event_source' && t.source.type === 'web');
+
+/**
+ * Rule 60: it calls no model, has no tool, reads and writes nothing of the owner's and tells only the owner. Whether each
+ * of its addresses was given is asked where it is installed, and `given` holds the answer.
+ */
+export function isFree(a: Automation, bot: string, given: readonly { url: string }[]): boolean {
+  if (a.prompt !== undefined || a.task !== undefined || a.tools.length > 0 || a.budget.perRunMicro > 0)
+    return false;
+  if (formOf(a, bot) !== 'code' || !isPlain(a.trigger)) return false;
+  if (a.job !== undefined && findJob(a.job.runner)?.effectOf?.(a.job.params) !== 'free') return false;
+  return addressesOf(a).every((url) => given.some((g) => g.url === url));
+}
+
+/** Why it may not start now. `archived` and `held` wait; what is `disabled` or over does not come back by itself. */
+export type Refusal =
+  | 'unsigned'
+  | 'disabled'
+  | 'held'
+  | 'archived'
+  | 'digest'
+  | 'mandate'
+  | 'full_access'
+  | 'not_free'
+  | 'unwanted'
+  | 'expired';
+export type Judged = { ok: true; a: Automation } | { ok: false; why: Refusal; digest?: string };
+
+const no = (why: Refusal, digest?: string): Judged => ({
+  ...{ ok: false, why },
+  ...(digest === undefined ? {} : { digest }),
+});
+
+/** Whether its bot works in that space now. */
+export const isBotThere = (p: Pick<Parts, 'roster'>, r: Reader, s: Pick<Stored, 'bot' | 'space'>): boolean =>
+  p.roster().find(r, s.bot)?.state === 'active' && spacesOf(r, s.bot).includes(s.space);
+
+/**
+ * Rules 2 and 4, before every start and again after every wait: the file as it lies on the disk, and its right.
+ * `isExtra`: a firing that no clock made, as one that the owner put off, which comes after the last time, too.
+ */
+export function judge(p: Parts, r: Reader, s: Stored, { isExtra = false } = {}): Judged {
+  if (s.approvedDigest === null || s.authority === null) return no('unsigned');
+  if (!s.enabled) return no('disabled');
+  if (s.holds.length > 0) return no('held');
+  if (!isBotThere(p, r, s)) return no('archived');
+  const a = p.files.read(s);
+  if (a === null) return no('digest', 'unreadable');
+  const digest = digestFor(r, s.bot, a, s.authority.by);
+  if (digest !== s.approvedDigest) return no('digest', digest);
+  if (!isExtra && a.expiresAt !== undefined && a.expiresAt <= p.clock.now()) return no('expired');
+  if (isOurs(a)) return isWanted(r, a) ? { ok: true, a } : no('unwanted');
+  switch (s.authority.by) {
+    case 'free':
+      return stillFree(a, s) ? { ok: true, a } : no('not_free');
+    case 'mandate':
+      return p.mandates().inForce(s.authority.mandateId, r) ? { ok: true, a } : no('mandate');
+    case 'full_access':
+      // Only the weekly look back stands on it, and as long as it is on.
+      return s.slug === LEARN_LOOP && accessCovers(r, s.bot, ...LEARNING)
+        ? { ok: true, a }
+        : no('full_access');
+    case 'signed':
+      return s.mandateId === null || p.mandates().inForce(s.mandateId, r) ? { ok: true, a } : no('mandate');
+  }
+}
+function stillFree(a: Automation, s: Stored): boolean {
+  try {
+    return isFree(a, s.bot, s.addresses);
+  } catch (e) {
+    if (e instanceof XinuError) return false;
+    throw e;
+  }
+}
+
+export const REFUSED: Readonly<Record<Refusal, string>> = {
+  unsigned: 'You have not switched it on yet.',
+  disabled: 'It is switched off.',
+  held: 'It stands still.',
+  archived: 'Its bot is put away, or does not work in this space any more.',
+  digest: 'It is not as you allowed it: its file, the tools or mode of its bot, or a connection has changed.',
+  mandate: 'The mandate that it works under does not count any more.',
+  full_access: 'It ran under full access, which is off.',
+  not_free: 'It does more now than what needs no question.',
+  unwanted: 'What it was made for has ended.',
+  expired: 'Its time is over.',
+};

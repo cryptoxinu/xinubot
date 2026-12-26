@@ -1,50 +1,112 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, globSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { basename, join } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { build } from 'esbuild';
 import type { BuildKind } from '../../daemon/src/build-info.ts';
 import { ROOT, isMain } from './lib.ts';
+import { licenceTexts } from './licence-texts.ts';
 
-const PROGRAMS = [
+interface Program {
+  entry: string;
+  out: string;
+}
+/** What the owner runs. */
+export const PROGRAMS: readonly Program[] = [
   { entry: 'daemon/src/main.ts', out: 'xinud.mjs' },
   { entry: 'daemon/src/tools/shell/keeper.ts', out: 'keeper.mjs' },
+  { entry: 'daemon/src/tools/packages/npm-install.ts', out: 'npm-install.mjs' },
+  { entry: 'daemon/src/documents/parser.ts', out: 'parser.mjs' },
+  { entry: 'daemon/src/backup/worker.ts', out: 'backup-worker.mjs' },
+  { entry: 'daemon/src/restore/rehearsal-worker.ts', out: 'rehearsal.mjs' },
+  { entry: 'daemon/src/house/local/main.ts', out: 'xinu-house.mjs' },
   { entry: 'cli/src/main.ts', out: 'xinu.mjs' },
+  // Reads web pages, away from the daemon.
+  { entry: 'daemon/src/web/fetch/page-reader.ts', out: 'page-reader.mjs' },
 ];
 
-const FILES = [
+/** All of them lie in one folder beside the bundle, so no two may have the same name. */
+export const FILES = [
   ['daemon/src/store', 'migrations'],
+  ['daemon/src/access', 'manifests'],
+  ['daemon/src/memory', 'predicates.yaml'],
+  ['daemon/src/memory/retrieve', 'care.yaml'],
+  ['daemon/src/memory/pass', 'triggers.yaml'],
+  ['daemon/src/memory/pass', 'prompt.md'],
+  ['daemon/src/tasks/teach', 'teach-prompt.md'],
+  ['daemon/src/skills/learn', 'challenge-prompt.md'],
   ['daemon/src/prompt', 'harness.md'],
+  ['daemon/src/voices', 'writing.md'],
   ['daemon/src/prompt', 'default-bot'],
+  ['daemon/src/views', 'guide.md'],
+  ['daemon/src/tools/schedule', 'schedule-guide.md'],
   ['.', 'recipes/bots'],
   ['.', 'recipes/skills'],
+  ['.', 'recipes/trackers'],
+  ['.', 'recipes/voices'],
 ] as const;
+
+/** What each release told the owner. The page of the updates shows it, also of one that they have skipped. */
+const notes = (): string[] => globSync('releases/*/notes.json', { cwd: ROOT }).sort();
 
 /** The grammar of the shell and the program that runs it, out of the packages of the daemon. */
 const fromDaemon = createRequire(join(ROOT, 'daemon/package.json'));
 const WASM = ['web-tree-sitter/web-tree-sitter.wasm', 'tree-sitter-bash/tree-sitter-bash.wasm'].map((path) =>
   fromDaemon.resolve(path),
 );
+/** How PDF files number the letters of some scripts, and the readers of scanned pictures with their licences. */
+const PDFJS = dirname(fromDaemon.resolve('pdfjs-dist/package.json'));
+const OF_SCANS = ['jbig2.wasm', 'openjpeg.wasm', 'LICENSE_JBIG2', 'LICENSE_OPENJPEG'].flatMap((name) =>
+  name.startsWith('LICENSE') ? [name, name.replace('_', '_PDFJS_')] : [name],
+);
+
+/**
+ * The letters of the fonts that every viewer brings, for a picture of a place on a page, with their licence (BSD). The others
+ * beside them are under the GPL and in no release: the letters of the Mac stand for them.
+ */
+const FOXIT = readdirSync(join(PDFJS, 'standard_fonts')).filter((name) =>
+  /^Foxit.*\.pfb$|^LICENSE_FOXIT$/.test(name),
+);
+
+/** What drives Chrome. It finds its own files by their place on the disk, so it stays a package beside the bundle. */
+const PLAYWRIGHT = 'playwright-core';
+const playwright = dirname(fromDaemon.resolve(`${PLAYWRIGHT}/package.json`));
+/** Its installers, its viewer and its types: nobody here uses them. */
+const LEFT_OUT = new Set(['bin', 'cli.js', 'index.d.ts', 'types', 'lib/vite', 'lib/xdg-open']);
 
 /** A package written as CommonJS asks for Node's own modules with `require`, which a module file does not have. */
 const REQUIRE = `import { createRequire as xinuRequire } from 'node:module';
 const require = xinuRequire(import.meta.url);`;
 
+const LANE = '.github/workflows/lane.yml';
+/** A trial on GitHub's machines is a commit with a workflow of its own, and keeps the real one here meanwhile. */
+const KEPT_LANE = '.lane-own.yml';
+
 /** The commit the tree is at, or 'uncommitted' when it holds changes or is no checkout. */
-function currentCommit(): string {
+export function commitAt(root: string): string {
   try {
     const git = (...args: string[]) =>
-      execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    return git('status', '--porcelain') === '' ? git('rev-parse', 'HEAD') : 'uncommitted';
+      execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    // That the trial has put the real workflow back is no change of ours: this very move and nothing beside it.
+    const isPutBack = (): boolean =>
+      git('ls-files', '--others', '--exclude-standard') === '' &&
+      git('diff', '--name-only', 'HEAD') === `${LANE}\n${KEPT_LANE}` &&
+      !existsSync(join(root, KEPT_LANE)) &&
+      git('hash-object', LANE) === git('rev-parse', `HEAD:${KEPT_LANE}`);
+    return git('status', '--porcelain') === '' || isPutBack() ? git('rev-parse', 'HEAD') : 'uncommitted';
   } catch {
     return 'uncommitted';
   }
 }
 
-export async function buildBundles(o: { kind: BuildKind; outDir: string }): Promise<void> {
-  const commit = currentCommit();
-  await Promise.all(
-    PROGRAMS.map(({ entry, out }) =>
+export async function buildBundles(o: {
+  kind: BuildKind;
+  outDir: string;
+  programs?: readonly Program[];
+}): Promise<void> {
+  const commit = commitAt(ROOT);
+  const built = await Promise.all(
+    (o.programs ?? PROGRAMS).map(({ entry, out }) =>
       build({
         entryPoints: [join(ROOT, entry)],
         outfile: join(o.outDir, out),
@@ -53,9 +115,12 @@ export async function buildBundles(o: { kind: BuildKind; outDir: string }): Prom
         format: 'esm',
         target: 'node26',
         logLevel: 'warning',
+        metafile: true,
         banner: { js: REQUIRE },
-        // The named places where a test stops the process are not in what the owner runs.
-        dropLabels: o.kind === 'release' ? ['FAULT'] : [],
+        // The first is only for drawing pages of a PDF, which nobody does here.
+        external: ['@napi-rs/canvas', PLAYWRIGHT],
+        // What the owner runs has no named places where a test stops the process, and no simulated house.
+        dropLabels: o.kind === 'release' ? ['FAULT', 'SIMULATED'] : [],
         define: { __XINU_BUILD_KIND__: JSON.stringify(o.kind), __XINU_COMMIT__: JSON.stringify(commit) },
       }),
     ),
@@ -63,13 +128,28 @@ export async function buildBundles(o: { kind: BuildKind; outDir: string }): Prom
   // The daemon reads these as files, beside the bundle.
   const files = [
     ...FILES.map(([from, name]) => ({ from: join(ROOT, from, name), name })),
+    ...notes().map((name) => ({ from: join(ROOT, name), name })),
     ...WASM.map((from) => ({ from, name: basename(from) })),
+    { from: playwright, name: `node_modules/${PLAYWRIGHT}` },
+    { from: join(PDFJS, 'cmaps'), name: 'cmaps' },
+    ...FOXIT.map((name) => ({
+      from: join(PDFJS, 'standard_fonts', name),
+      name: join('standard_fonts', name),
+    })),
+    ...OF_SCANS.map((name) => ({ from: join(PDFJS, 'wasm', name), name: join('wasm', name) })),
   ];
+  rmSync(join(o.outDir, 'releases'), { recursive: true, force: true });
   for (const { from, name } of files) {
     const to = join(o.outDir, name);
     rmSync(to, { recursive: true, force: true });
-    cpSync(from, to, { recursive: true });
+    cpSync(from, to, { recursive: true, filter: (path) => !LEFT_OUT.has(relative(playwright, path)) });
   }
+  const licences = join(o.outDir, 'licences');
+  rmSync(licences, { recursive: true, force: true });
+  if (o.kind !== 'release') return;
+  mkdirSync(licences, { recursive: true });
+  const used = built.flatMap((b) => Object.keys(b.metafile.inputs));
+  writeFileSync(join(licences, 'packages.txt'), licenceTexts([...used, ...WASM, join(PDFJS, 'LICENSE')]));
 }
 
 if (isMain(import.meta.url)) {
@@ -77,6 +157,9 @@ if (isMain(import.meta.url)) {
   const unknown = args.filter((a) => a !== '--release');
   if (unknown.length > 0) throw new Error(`unknown option: ${unknown.join(' ')}`);
   const kind = args.includes('--release') ? 'release' : 'development';
-  await buildBundles({ kind, outDir: join(ROOT, 'dist') });
+  const outDir = join(ROOT, 'dist');
+  // All that lies there goes into the app, also what an older tree has built.
+  if (kind === 'release') rmSync(outDir, { recursive: true, force: true });
+  await buildBundles({ kind, outDir });
   console.log(`built dist/xinud.mjs and dist/xinu.mjs (${kind})`);
 }
