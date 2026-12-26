@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { PATHS, TABLES_IN, TABLES_OUT, readSetName, setName } from '../../src/backup/set.ts';
@@ -52,6 +52,27 @@ test('set.allowlist: every table and every path of the inventory is in a set or 
   );
   // An index over rows that are left out would still hold their words.
   for (const [index, { source }] of Object.entries(inventory.fts)) assert.ok(!(source in TABLES_OUT), index);
+});
+
+test('set.claude_logins: a plan sign-in folder is never copied into a set (LN-39, L86)', async (t) => {
+  // A login is not ours to carry: `claude/logins/<account>/` stands in PATHS as left out, so a backup never copies it.
+  // After a restore or a way-back the owner signs in again (its account row needs signing in again); a purge takes the
+  // folder with the account. Here we prove the backup half: a token placed in the login folder reaches no set.
+  assert.deepEqual(PATHS['claude/logins/<account>/'], { out: 'plan sign-ins; the owner signs in again' });
+  const lab = await backupLab(t);
+  await lab.say('a message that stays', 5000);
+  const canary = `login-canary-${randomBytes(8).toString('hex')}`;
+  const dir = join(lab.dir.root, 'claude', 'logins', 'acc_00000000000000000000000001');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const token = join(dir, 'credentials.json');
+  writeFileSync(token, canary, { mode: 0o600 });
+
+  const { set } = await lab.runner.run('nightly');
+  const opened = await lab.open(set);
+  assert.ok(!opened.bytes.includes(canary), 'the sign-in token is in the set');
+  assert.ok(!readdirSync(lab.to.root, { recursive: true }).join('\n').includes('credentials.json'));
+  // The live sign-in is left exactly as it was: a backup reads it, it does not move or erase it.
+  assert.equal(readFileSync(token, 'utf8'), canary);
 });
 
 test('the name of a set says when it was taken and how far it goes', () => {

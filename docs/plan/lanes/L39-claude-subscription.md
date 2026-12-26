@@ -355,7 +355,7 @@ removed account's kept identity and lapse time are erased by `forgetAccount` (`b
 answers as a **different** account no longer fails the turn: it lapses the billing, closes the child and hands the turn
 to the owner's next model, leaving the owner's message unconsumed for that model (`runtime.test` LN-4).
 
-**Round-D (third-look) repairs are built and tested** (CHANGES entry 466), each with a test that failed first. The
+**Round-D (third-look) repairs are built and tested** (CHANGES entry 815), each with a test that failed first. The
 hand-over no longer reads finished work as "not started" when a turn moves to the next model: the native lane keeps a
 plan-produced tool result, a failed plan turn keeps its tool parts, and the worker reloads the history and starts the
 fallback lane with `begins: true`, so an approved send with a limit behind it stands once (`handover.test` LN-29, with

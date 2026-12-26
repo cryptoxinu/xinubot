@@ -1876,6 +1876,7 @@
     "extensions/<id>/<digest>/": { "mark": "metadata", "tools": "none" },
     "ledger/revocations.jsonl": { "mark": "metadata", "tools": "none" },
     "profiles/<space>/": { "mark": "content", "tools": "none" },
+    "claude/logins/<account>/": { "mark": "content", "tools": "none" },
     "runtimes/": { "mark": "content", "tools": "none" },
     "vm/": { "mark": "content", "tools": "none" },
     "run/": { "mark": "metadata", "tools": "none" },

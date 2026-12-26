@@ -71,6 +71,10 @@ export const PATHS: Readonly<Record<string, PathUse>> = {
   'quarantine/': { out: 'downloads nobody trusts' },
   'extensions/<id>/<digest>/': { out: 'installed again' },
   'profiles/<space>/': { out: 'live sessions; the owner signs in again' },
+  // A plan sign-in's own folder (the vendor's login state). Never copied: a login is not ours to carry. A restore or a
+  // way-back signs the account out (its row's generation is bumped and it needs signing in again), and a purge takes it
+  // with the account. So after any of the three the owner signs in again, as with `profiles/` (LN-39, L86).
+  'claude/logins/<account>/': { out: 'plan sign-ins; the owner signs in again' },
   'runtimes/': { out: 'installed again' },
   'vm/': { out: 'installed again' },
   'run/': { out: 'belongs to a running process' },

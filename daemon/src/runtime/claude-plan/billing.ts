@@ -13,6 +13,7 @@
  */
 import type { Json } from '@xinu/proto';
 import { itemsInForce } from '../../policy/signed-items.ts';
+import { restoredAt } from '../../restore/restored.ts';
 import type { SqlDriver, Store, Tx } from '../../store/index.ts';
 import type { BillingStatus } from './admission.ts';
 import type { SdkAccount } from './transport.ts';
@@ -150,11 +151,18 @@ export function signedBilling(store: () => Store): (profile: string) => BillingS
       const planOnly =
         billings.some((b) => b.plan === true && b.overage === false && names(b, profile)) && !overageEnabled;
       if (!planOnly) return { planOnly: false, overageEnabled };
-      // A frame that reported paid use lapsed this account's plan-only billing. The pause stands until the owner signs a
-      // plan-only statement anew — no timer clears it — so an unchanged old statement does not quietly let the plan run
-      // again and spend real dollars (LN-23). Survives a restart: the lapse time is kept in `meta`.
-      const lapsed = lapsedAt(r, profile);
-      if (lapsed !== null && !reSignedAfter(r, key, profile, lapsed))
+      // The plan-only answer must stand AFTER the later of two moments, or it is not plan-safe:
+      //  - a frame that reported paid use lapsed this account's plan-only billing (LN-23): the pause stands until the
+      //    owner signs a plan-only statement anew — no timer clears it — so an unchanged old statement does not quietly
+      //    let the plan run again. Survives a restart: the lapse time is kept in `meta`.
+      //  - a restore or a way-back (rollback) brought an older database back into force (L86): its statement, and any
+      //    lapse note, are as old as the state restored, so a newer "paid use ended" note is forgotten. Requiring a
+      //    fresh answer after the restore means one message cannot cost money on a stale plan-only yes. The restore
+      //    transaction writes its time into THIS database (`restored_from`), so a way-back to an older state cannot
+      //    erase it — the note outlives the way-back it records (LN-39).
+      // Both are times the owner must have answered the plan question after; the later one governs.
+      const mustAnswerAfter = Math.max(lapsedAt(r, profile) ?? 0, restoredAt(r));
+      if (mustAnswerAfter > 0 && !reSignedAfter(r, key, profile, mustAnswerAfter))
         return { planOnly: false, overageEnabled };
       return { planOnly: true, overageEnabled };
     });
