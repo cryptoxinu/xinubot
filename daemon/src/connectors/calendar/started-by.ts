@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Reader } from '../../engine/rows.ts';
-import type { Tx } from '../../store/tx.ts';
+import type { Tx } from '../../store/index.ts';
 import type { CalendarEvent, EventChanges } from './index.ts';
 import { isSameTime, localIn } from './time.ts';
 

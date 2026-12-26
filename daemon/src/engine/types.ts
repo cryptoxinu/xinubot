@@ -181,7 +181,7 @@ export interface Applied {
   /** For the receipt, as the tool itself would have written it. */
   ref?: JsonObject;
   /** In the transaction that settles the action, and only when nobody has settled it before. */
-  keep?(t: Tx): void;
+  keep?: (t: Tx) => void;
 }
 /** Nothing of it is there, and what was asked for may still come. Until then nobody knows, and then it is asked again. */
 export interface NotYet {

@@ -72,8 +72,11 @@ const detailsOf = (e: Entry): { from: string[]; had: string[]; isSaid: boolean }
   isSaid: e.said === true || (e.from ?? e.had) === undefined,
 });
 
-export const entriesIn = (json: unknown): Entry[] =>
-  (JSON.parse(String(json)) as Json[]).flatMap((x) => entryIn(x) ?? []);
+/** A row in another form names nobody, and a purge takes it whole. */
+export function entriesIn(json: unknown): Entry[] {
+  const all = JSON.parse(String(json)) as Json;
+  return Array.isArray(all) ? all.flatMap((x) => entryIn(x) ?? []) : [];
+}
 export const textOfEntries = (all: readonly Entry[]): string =>
   JSON.stringify(
     all.map((e) => {

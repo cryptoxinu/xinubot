@@ -4,7 +4,7 @@ import { XinuError } from '../../errors.ts';
 import { Registry } from '../../registry.ts';
 import type { Automation, AutomationId, Trigger } from '../automation.ts';
 import type { Firing } from '../occurrences.ts';
-import type { Tx } from '../../store/tx.ts';
+import type { Tx } from '../../store/index.ts';
 import type { StillTrue } from '../registries.ts';
 
 /**

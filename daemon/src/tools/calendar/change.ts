@@ -379,7 +379,9 @@ export class Planner {
       const aim = x.target as unknown as Partial<Aim>;
       return aim.calendarId === calendarId && same(aim.after, after);
     });
-    return earlier === undefined ? {} : { mark: String(earlier.target['mark'] ?? earlier.id) };
+    return earlier === undefined
+      ? {}
+      : { mark: (earlier.target as unknown as Partial<Aim>).mark ?? earlier.id };
   }
 
   async #update(args: UpdateArgs, a: Account, ctx: ToolContext): Promise<Aim> {

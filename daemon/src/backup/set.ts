@@ -47,6 +47,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   // Without it what the owner wants less of would ring again after a restore.
   'attention_rates',
   ...['watches', 'mandates', 'mandate_drafts', 'periods', 'held_firings'],
+  // Without it the limits of a day for what invitations start would begin anew after a restore.
+  'invited_starts',
   // Which sentences have taught something: without it a restore would teach or ask them again.
   ...['taught', 'task_runs'],
   ...['learn_findings', 'skill_loads'],
