@@ -41,7 +41,10 @@ function lab(t: TestContext, o: { holds?: boolean; ready?: Ready; fails?: boolea
     available: () => Promise.resolve(o.holds !== false),
     run: () => Promise.reject(new Error('it stays')),
     isAlive: (folder) => alive.has(folder),
-    leave: (folder) => void left.push(folder),
+    leave: (folder) => {
+      alive.delete(folder);
+      left.push(folder);
+    },
     serve: (job) => {
       if (o.fails === true) return Promise.reject(new Error('no such luck'));
       jobs.push(job);
@@ -212,6 +215,27 @@ test('codex.process: one that goes by itself, or never comes up, leaves nothing'
   const y = lab(t, { fails: true });
   await assert.rejects(y.put(), /no such luck/);
   assert.deepEqual([readdirSync(y.at), y.revoked], [[], ['pass-1']]);
+});
+
+test('codex.process: callers share a failed kill and can retry it together', async (t) => {
+  const x = lab(t);
+  const up = await x.put();
+  const held = Promise.withResolvers<void>();
+  const kill = up.child.kill.bind(up.child);
+  let attempts = 0;
+  up.child.kill = () => (++attempts === 1 ? held.promise : kill());
+  const first = up.end();
+  assert.equal(up.end(), first);
+  held.reject(new Error('kill failed'));
+  await assert.rejects(first, /kill failed/);
+  assert.equal(readdirSync(x.at).length, 1);
+  const retry = up.end();
+  assert.equal(up.end(), retry);
+  await retry;
+  await up.end();
+  assert.equal(attempts, 2);
+  assert.deepEqual(x.revoked, ['pass-1']);
+  assert.deepEqual(readdirSync(x.at), []);
 });
 
 test('codex.process: the folder of one that may still live stays, as the note by which it is found', async (t) => {

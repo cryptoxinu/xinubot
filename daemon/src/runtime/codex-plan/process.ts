@@ -58,12 +58,17 @@ export function sandboxed(p: ProcessParts): StartProgram {
       );
     const made = await folderAt(join(p.jobs, randomBytes(9).toString('hex')));
     let credential: string | null = null;
+    let handedOff = false;
     const clear = async (): Promise<void> => {
       if (credential !== null) p.proxy().revoke(credential);
       credential = null;
       // While something of it may live, its folder is the note by which it is found, and the sandbox sees to the rest.
-      if (sandbox.isAlive(made)) {
+      // leave removes the job from the sandbox's tracking set. Its absence then proves nothing on retry.
+      if (!handedOff && sandbox.isAlive(made)) {
+        handedOff = true;
         sandbox.leave(made);
+      }
+      if (handedOff) {
         // The keeper takes over at shutdown. This start cannot certify that the login is idle.
         throw new XinuError('provider_error', 'the program of the plan could not be stopped');
       }
@@ -106,7 +111,14 @@ export function sandboxed(p: ProcessParts): StartProgram {
         signal,
       );
       let ending: Promise<void> | null = null;
-      const end = (): Promise<void> => (ending ??= child.kill().then(clear));
+      const end = (): Promise<void> =>
+        (ending ??= child
+          .kill()
+          .then(clear)
+          .catch((e: unknown) => {
+            ending = null;
+            throw e;
+          }));
       // One that went by itself leaves nothing behind either.
       child.exited.then(end, end).catch((e: unknown) => p.log.error('codex_plan.clear', e));
       return { child, cwd, end };

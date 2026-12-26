@@ -318,7 +318,10 @@ class CodexSession implements SubscriptionSession {
       await this.#program?.end();
       // One that is still on its way up ends itself when it is there.
       await this.#up.catch(() => undefined);
-    })();
+    })().catch((e: unknown) => {
+      this.#closing = null;
+      throw e;
+    });
     return this.#closing;
   }
 

@@ -5,6 +5,7 @@ import { XinuError } from '../../../src/errors.ts';
 import { createLogger } from '../../../src/log.ts';
 import { PatternRedactor } from '../../../src/redact/pattern-redactor.ts';
 import type { Room } from '../../../src/runtime/codex-plan/limits.ts';
+import type { StartProgram } from '../../../src/runtime/codex-plan/program.ts';
 import { openSession } from '../../../src/runtime/codex-plan/session.ts';
 import type {
   SdkMessage,
@@ -36,7 +37,7 @@ interface Lab {
 
 function lab(
   o: FakeCodexOptions = {},
-  more: { maxTurns?: number; denies?: string; during?: () => Promise<void> } = {},
+  more: { start?: StartProgram; maxTurns?: number; denies?: string; during?: () => Promise<void> } = {},
 ): Lab {
   const codex = new FakeCodex({ models: [{ id: 'gpt-test', window: 200_000 }], ...o });
   const clock = new FakeClock();
@@ -55,7 +56,7 @@ function lab(
     },
   });
   const session = openSession(
-    { start: codex.start, clock, log, version: VERSION },
+    { start: more.start ?? codex.start, clock, log, version: VERSION },
     {
       ...{ account: 'acc_1', model: 'gpt-test', systemPrompt: 'You are Xinu.', maxTurns: more.maxTurns ?? 5 },
       tools: [tool('desk'), tool('lamp')],
@@ -101,6 +102,26 @@ async function soon(isSo: () => boolean): Promise<boolean> {
 }
 const kinds = (all: SdkMessage[]): string[] =>
   all.filter((m) => !(m.type === 'system' && m.subtype === 'status')).map((m) => m.type);
+
+test('codex.session: a failed program shutdown can be retried through the session', async () => {
+  const program = new FakeCodex({});
+  let attempts = 0;
+  const start: StartProgram = async (options) => {
+    const up = await program.start(options);
+    return {
+      ...up,
+      end: () => (++attempts === 1 ? Promise.reject(new Error('end failed')) : up.end()),
+    };
+  };
+  const { session } = lab({}, { start });
+  await session.initializationResult();
+  const first = session.close();
+  assert.equal(session.close(), first);
+  await assert.rejects(first, /end failed/);
+  await session.close();
+  await session.close();
+  assert.equal(attempts, 2);
+});
 
 test('codex.session: a talk with a tool, in the frames that the plan’s runtime reads', async () => {
   const play: Play = async (t) => {
