@@ -99,7 +99,7 @@ struct TwinQuestion: View {
     VStack(alignment: .leading, spacing: Space.m) {
       Hairline()
       VStack(alignment: .leading, spacing: Space.hair) {
-        Text(MarkedText.attributed(twin.question)).exactly().font(Letters.message.medium)
+        Text(address: MarkedText.attributed(twin.question)).font(Letters.message.medium)
           .accessibilityAddTraits(.isHeader)
         Text("Until you say so, they stay two people.")
           .font(Letters.small).foregroundStyle(Tint.text2)

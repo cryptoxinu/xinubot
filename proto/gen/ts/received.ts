@@ -5683,6 +5683,16 @@ export interface LossList {
   items: LossItem[];
 }
 
+/** name: of a stored key, or `site.<account id>` for every field of that sign-in. label: what the owner calls the sign-in or the connection that it belongs to. Never a value. */
+export interface SecretLabel {
+  name: string;
+  label: string;
+}
+
+export interface SecretLabels {
+  items: SecretLabel[];
+}
+
 export interface BackupConfigureParams {
   label: string;
   fingerprint: string;
@@ -6823,6 +6833,8 @@ export interface ReceivedTypes {
   "RestoreSeenParams": RestoreSeenParams;
   "LossItem": LossItem;
   "LossList": LossList;
+  "SecretLabel": SecretLabel;
+  "SecretLabels": SecretLabels;
   "BackupConfigureParams": BackupConfigureParams;
   "BackupLetGoParams": BackupLetGoParams;
   "RestoreDrillParams": RestoreDrillParams;

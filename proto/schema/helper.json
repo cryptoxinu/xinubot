@@ -1850,6 +1850,19 @@
       "required": ["items"],
       "properties": { "items": { "type": "array", "items": { "$ref": "#/$defs/LossItem" } } }
     },
+    "SecretLabel": {
+      "description": "name: of a stored key, or `site.<account id>` for every field of that sign-in. label: what the owner calls the sign-in or the connection that it belongs to. Never a value.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "label"],
+      "properties": { "name": { "type": "string" }, "label": { "type": "string" } }
+    },
+    "SecretLabels": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items"],
+      "properties": { "items": { "type": "array", "items": { "$ref": "#/$defs/SecretLabel" } } }
+    },
     "BackupConfigureParams": {
       "type": "object",
       "additionalProperties": false,
@@ -2789,6 +2802,12 @@
       "changes": true,
       "params": { "$ref": "#/$defs/SecretName" },
       "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.secret_labels": {
+      "from": "helper",
+      "changes": false,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/SecretLabels" }
     },
     "daemon.shutdown": {
       "from": "helper",

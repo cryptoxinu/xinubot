@@ -41,8 +41,7 @@ public struct LinkCard: View {
             .lineLimit(2, reservesSpace: true).padding(.top, Space.hair)
           HStack(spacing: Space.paragraph) {
             SiteIcon(link.host)
-            Text(verbatim: link.host).font(Letters.small).foregroundStyle(Tint.text2)
-              .lineLimit(1)
+            Text(address: link.host).font(Letters.small).foregroundStyle(Tint.text2)
           }
           .padding(.top, Space.ten)
         }

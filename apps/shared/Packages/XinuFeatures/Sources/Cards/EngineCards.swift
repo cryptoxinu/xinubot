@@ -30,7 +30,7 @@ public enum ChallengeModule: CardModule {
   public static func row(_ model: ChallengeCard, _ context: CardContext) -> some View {
     AtTheMac(
       symbol: "hand.raised",
-      what: Text("A check on \(Text(MarkedText.attributed(model.site)).exactly())"),
+      what: Text(address: MarkedText.attributed("A check on \(model.site)")),
       why: Text(MarkedText.attributed(model.reason)))
   }
 
@@ -64,9 +64,9 @@ public enum SignInModule: CardModule {
       HStack(alignment: .top, spacing: Space.m) {
         VaultFace(service: name)
         VStack(alignment: .leading, spacing: Space.hair) {
-          Text(MarkedText.attributed(name)).exactly().font(Letters.message.medium)
+          Text(address: MarkedText.attributed(name)).font(Letters.message.medium)
             .foregroundStyle(Tint.ink)
-          Text(MarkedText.attributed(ConnectionWords.card(model, name))).exactly()
+          Text(address: MarkedText.attributed(ConnectionWords.card(model, name)))
             .font(Letters.second).foregroundStyle(Tint.text2)
         }
         .fixedSize(horizontal: false, vertical: true)

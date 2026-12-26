@@ -123,6 +123,10 @@ test('daemon.connections: a phone connects two kinds of service, a bot of that s
   const v = await a.view(id);
   assert.deepEqual([v?.words, v?.label, v?.bots], ['working', sam.email, ['primary']]);
   mail = v?.parts?.[0]?.id ?? '';
+  // The window for keys of Xinu Host calls the bundle as the owner does, and the parts have none.
+  const labelled = async () =>
+    (await d.mac.call('daemon.secret_labels', {})).items.filter((x) => !x.name.startsWith('provider.'));
+  assert.deepEqual(await labelled(), [{ name: `connector.${id}`, label: `Google, ${sam.email}` }]);
   await d.phone.call('GET', `/accounts?choices=${mail}`);
 
   // The same for work, where nothing has to be set up any more.

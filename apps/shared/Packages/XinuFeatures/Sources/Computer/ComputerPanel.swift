@@ -58,7 +58,7 @@ public struct ComputerPanel<Picture: View>: View {
       }
     } else {
       SidePanel(
-        bot, state: state, title: Text("\(bot.name)’s computer"), line: Text(verbatim: work.site),
+        bot, state: state, title: Text("\(bot.name)’s computer"), line: Text(address: work.site),
         expand: expand, close: desk.closePanel
       ) {
         ScreenPicture { picture }.padding(.top, Space.m)

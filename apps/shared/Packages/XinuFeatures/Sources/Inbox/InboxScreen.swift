@@ -286,13 +286,12 @@ struct NeedText: View {
   let card: CardRecord
 
   var body: some View {
-    // Where an act would go is never cut, however long the address is.
-    let isWhole = [CardKind.approval, .proposal].map(\.rawValue).contains(card.kind)
+    let isWhole = NeedWords.namesPlace(card) || card.kind == CardKind.proposal.rawValue
     VStack(alignment: .leading, spacing: 0) {
-      Text(MarkedText.attributed(NeedWords.question(card))).exactly().font(Letters.lead)
+      Text(address: MarkedText.attributed(NeedWords.question(card))).font(Letters.lead)
         .foregroundStyle(Tint.ink).lineLimit(isWhole ? nil : 4)
       if let line = NeedWords.line(card) {
-        Text(MarkedText.attributed(line)).exactly().font(Letters.second)
+        Text(address: MarkedText.attributed(line)).font(Letters.second)
           .foregroundStyle(Tint.text2).lineLimit(isWhole ? nil : 2)
       }
       // Nobody says yes to a change that they did not see.
@@ -317,8 +316,8 @@ struct PassedNeed: View {
   var body: some View {
     HStack(spacing: Space.ten) {
       Avatar(bot, state: .waiting, size: Size.Avatar.inbox)
-      Text(exactly: "\(NeedWords.whole(card)) Not now.").font(Letters.message)
-        .foregroundStyle(Tint.text2).lineLimit(1)
+      Text(address: String(localized: "\(NeedWords.whole(card)) Not now.")).font(Letters.message)
+        .foregroundStyle(Tint.text2).lineLimit(NeedWords.namesPlace(card) ? nil : 1)
         .frame(maxWidth: .infinity, alignment: .leading)
       WordButton("Undo", .ink, id: "inbox.undo", action: undo)
     }
@@ -334,7 +333,10 @@ struct EarlierNeed<End: View>: View {
   @ViewBuilder let end: End
 
   var body: some View {
-    ListRow(Text(verbatim: NeedWords.whole(card)).exactly(), line: Text(verbatim: ending)) {
+    ListRow(
+      Text(address: NeedWords.whole(card)), line: Text(verbatim: ending),
+      isWhole: NeedWords.namesPlace(card)
+    ) {
       Avatar(bot, size: Size.Avatar.list)
     } end: {
       end

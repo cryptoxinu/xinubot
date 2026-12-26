@@ -429,7 +429,7 @@ struct OwnerPage: View {
     } else {
       VStack(alignment: .leading, spacing: Space.s) {
         ForEach(words, id: \.self) { line in
-          Text(MarkedText.attributed(line)).exactly().font(Letters.message)
+          Text(address: MarkedText.attributed(line)).font(Letters.message)
             .foregroundStyle(Tint.ink)
         }
       }
@@ -588,7 +588,7 @@ struct SignPill: View {
           Task { await model.sign() }
         } words: {
           PillWords(
-            title: Text(MarkedText.attributed(title)).exactly(),
+            title: Text(address: MarkedText.attributed(title)),
             symbol: Compat.isPhone ? "faceid" : "touchid")
         }
       }

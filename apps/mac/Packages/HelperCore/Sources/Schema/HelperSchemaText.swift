@@ -128,6 +128,7 @@ let helperSchemaText = #"""
   "daemon.mac_stop":{"from":"helper","changes":true,"params":{"$ref":"#/$defs/MacStopParams"},"result":{"$ref":"#/$defs/Done"}},
   "daemon.mac_changed":{"from":"helper","changes":true,"params":{"$ref":"#/$defs/Nothing"},"result":{"$ref":"#/$defs/Done"}},
   "daemon.secret_typed":{"from":"helper","changes":true,"params":{"$ref":"#/$defs/SecretName"},"result":{"$ref":"#/$defs/Done"}},
+  "daemon.secret_labels":{"from":"helper","changes":false,"params":{"$ref":"#/$defs/Nothing"},"result":{"$ref":"#/$defs/SecretLabels"}},
   "daemon.shutdown":{"from":"helper","changes":true,"params":{"$ref":"#/$defs/Nothing"},"result":{"$ref":"#/$defs/Done"}}
   },"$defs":{
   "AccountId":{"type":"string","pattern":"^acc_[0-9A-HJKMNP-TV-Z]{26}$","maxLength":30},
@@ -313,6 +314,8 @@ let helperSchemaText = #"""
   "RestorePurpose":{"type":"object","additionalProperties":false,"required":["kind","set"],"properties":{"kind":{"type":"string","const":"restore"},"set":{"type":"string","maxLength":200}}},
   "RestoreSeenParams":{"type":"object","additionalProperties":false,"required":["epoch"],"properties":{"epoch":{"type":"integer","minimum":1,"maximum":9007199254740991}}},
   "ResumePurpose":{"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"type":"string","const":"resume"}}},
+  "SecretLabel":{"type":"object","additionalProperties":false,"required":["name","label"],"properties":{"name":{"type":"string"},"label":{"type":"string"}}},
+  "SecretLabels":{"type":"object","additionalProperties":false,"required":["items"],"properties":{"items":{"type":"array","items":{"$ref":"#/$defs/SecretLabel"}}}},
   "SecretName":{"type":"object","additionalProperties":false,"required":["name"],"properties":{"name":{"type":"string","maxLength":200}}},
   "SecretPutParams":{"type":"object","additionalProperties":false,"required":["name","value"],"properties":{"name":{"type":"string","maxLength":200},"value":{"maxSize":100000},"by":{"$ref":"#/$defs/DeviceId"}}},
   "SecretStoreParams":{"type":"object","additionalProperties":false,"required":["name","value"],"properties":{"name":{"type":"string","maxLength":200},"value":{"type":"string","maxLength":65536}}},

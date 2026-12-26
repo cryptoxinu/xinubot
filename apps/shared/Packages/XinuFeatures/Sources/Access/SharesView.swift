@@ -56,7 +56,7 @@ struct SharesView: View {
         }
       }
       WordButton("Share a folder", .ink, id: "access.share") { go(.folder) }
-        .padding(.horizontal, Space.page)
+        .padding(.horizontal, Space.page).padding(.vertical, Space.s)
     }
   }
 
@@ -65,8 +65,8 @@ struct SharesView: View {
   private func allowed(_ grant: Rules.Grant, _ body: GrantBody) -> some View {
     let name = bots.first { $0.slug == body.bot }?.name ?? body.bot
     return row(
-      Text(MarkedText.attributed(GrantWords.what(body))),
-      Text(MarkedText.attributed("\(name), \(place(grant, body.subject))")),
+      Text(address: MarkedText.attributed(GrantWords.what(body))),
+      Text(address: MarkedText.attributed("\(name), \(place(grant, body.subject))")),
       id: "access.grant.\(grant.id)"
     ) {
       if grant.counts {
@@ -143,7 +143,7 @@ struct SharesView: View {
       title.exactly().font(Letters.message.medium).foregroundStyle(Tint.ink)
       line.exactly().font(Letters.second).foregroundStyle(Tint.text2)
       Sentence { says }.font(Letters.second).foregroundStyle(Tint.ink)
-      end
+      ActRow { end }.padding(.top, Space.xs)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal, Space.page).padding(.vertical, Space.s)

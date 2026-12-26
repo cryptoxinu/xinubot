@@ -6270,6 +6270,16 @@ export interface LossList {
   items: LossItem[];
 }
 
+/** name: of a stored key, or `site.<account id>` for every field of that sign-in. label: what the owner calls the sign-in or the connection that it belongs to. Never a value. */
+export interface SecretLabel {
+  name: string;
+  label: string;
+}
+
+export interface SecretLabels {
+  items: SecretLabel[];
+}
+
 export interface BackupConfigureParams {
   label: string;
   fingerprint: string;
@@ -6916,6 +6926,7 @@ export interface HelperParams {
   "daemon.mac_stop": MacStopParams;
   "daemon.mac_changed": Nothing;
   "daemon.secret_typed": SecretName;
+  "daemon.secret_labels": Nothing;
   "daemon.shutdown": Nothing;
 }
 
@@ -7045,5 +7056,6 @@ export interface HelperResults {
   "daemon.mac_stop": Done;
   "daemon.mac_changed": Done;
   "daemon.secret_typed": Done;
+  "daemon.secret_labels": SecretLabels;
   "daemon.shutdown": Done;
 }
