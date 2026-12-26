@@ -6,6 +6,7 @@ import { MOST_LINES } from '../verify.ts';
 import type { Book } from '../xlsx/workbook.ts';
 import { countRows, plainHolds } from './append.ts';
 import { cellsBack } from './cells.ts';
+import { backSoFar, downBy, shorterNow } from './half.ts';
 import { hasMarks } from './lost.ts';
 import { isInOrder } from './order.ts';
 import { sendsOf } from './outward.ts';
@@ -104,6 +105,7 @@ export async function planBack(now: Book, all: readonly Watched[]): Promise<Onli
       left.push(`${w.name}: somebody has changed these rows since, or moved them`);
       continue;
     }
+    if (one.steps.length === 0) continue;
     steps.push(...one.steps);
     watched.push(one.watched);
     diff.push(...one.diff);
@@ -210,50 +212,60 @@ const firstRows = (page: Page, { rows: [row] }: Rows): readonly number[] => {
 
 function blockBack(now: Book, pages: Pages, page: Page, w: Block, left: string[]): Back | null {
   const { back, sheetId } = w;
-  if (stateOf(new Map([[sheetId, page]]), w) !== 'after') return null;
   const { runs } = back;
-  if (back.put === 'out')
+  if (back.put === 'out') {
+    if (stateOf(new Map([[sheetId, page]]), w) !== 'after') return null;
     // Somebody may have written into the rows that were empty: their print would say so, and a formula has none.
     return cellsOf(page, runs).length > 0 || runs.some((r) => anyMarks(page, r))
       ? null
       : takenOut(now, pages, page, runs);
+  }
   if (w.gone === undefined)
     throw needsApp('what these rows held was not kept. The history of versions at the service has it');
+  // An undo before this one may have come only so far.
+  const soFar = backSoFar(page, w);
+  if (soFar === null) return null;
+  const { isIn, missing } = soFar;
+  const rest = runs.slice(isIn.length);
   const first = runs[0]?.row ?? 1;
-  let missing = 0;
-  const inserts = runs.map(({ row, count }): Step => {
-    const isLikeAbove = row > 1 && page.print(row - missing) === '';
-    missing += count;
+  let more = 0;
+  const inserts = rest.map(({ row, count }): Step => {
+    const isLikeAbove = row > 1 && page.print(row - more) === '';
+    more += count;
     return { step: 'insert', sheetId, row, count, isLikeAbove };
   });
-  const down = (at: number): number => runs.reduce((n, { row, count }) => (n >= row ? n + count : n), at);
+  const sheets = now.entries.map((e) => e.name.toLowerCase());
   const longer: Step[] = [];
-  const diff: OnlinePlan['diff'] = w.gone.map((c) => ({
+  const diff: OnlinePlan['diff'] = missing.map((c) => ({
     ...{ sheet: page.name, ref: `${letterOf(c.column)}${first + c.row}` },
     ...{ before: '', after: short(c.holds.slice(2), 200) },
   }));
   for (const { name, spot, before, after } of w.shorter ?? []) {
     const on = pages.get(spot.sheetId);
-    const at = rowOf(on, spot);
-    if (on === undefined || at === null || on.at(at, spot.column) !== after) {
+    const { row: at, holds } =
+      on === undefined ? { row: null, holds: '' } : shorterNow(sheets, page, isIn, { on, spot, after });
+    const is = on === undefined || at === null ? null : on.at(at, spot.column);
+    if (is === before && isIn.length > 0) continue;
+    if (on === undefined || at === null || is !== holds) {
       left.push(`${name}: its formula has changed since, so look whether it reads the rows again`);
       continue;
     }
-    const row = on === page ? down(at) : at;
+    const row = on === page ? downBy(rest, at) : at;
     longer.push({ step: 'put', sheetId: spot.sheetId, row, column: spot.column, holds: before });
     diff.push({
       ...{ sheet: on.name, ref: `${letterOf(spot.column)}${row}` },
-      ...{ before: short(after.slice(2), 200), after: short(before.slice(2), 200) },
+      ...{ before: short(holds.slice(2), 200), after: short(before.slice(2), 200) },
     });
   }
   return {
-    steps: [...inserts, ...putsOf(w.gone, sheetId, first), ...longer],
+    steps: [...inserts, ...putsOf(missing, sheetId, first), ...longer],
     watched: {
-      ...{ is: 'block', name: w.name, sheetId, top: w.top, before: w.after, after: w.before },
+      ...{ is: 'block', name: w.name, sheetId, top: w.top, after: w.before },
+      before: printsOf(page, w.top, w.top + w.before.length - more - 1),
       back: { put: 'out', runs },
     },
     diff,
-    guard: ['in', sheetId, w.gone.map((c) => [c.row, c.column, c.holds])],
+    guard: ['in', sheetId, missing.map((c) => [c.row, c.column, c.holds])],
   };
 }
 const anyMarks = (page: Page, { row, count }: Run): boolean =>

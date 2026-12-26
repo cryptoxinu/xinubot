@@ -204,6 +204,31 @@ test('online.excel: rows are put in, taken out and sorted by the service, and un
   assert.deepEqual(x.book.done, ['POST /insert', 'POST /delete', 'POST /delete', 'POST /sort/apply']);
 });
 
+test('online.excel: an undo that put the rows in and not what they held goes on where it stopped', async (t) => {
+  const [data] = STOCK;
+  const sums = [[], [null, null, { f: 'SUM(C2:C3)', v: 13 }], [null, null, { f: 'SUM(C3:C4)', v: 14 }]];
+  const x = await excelLab(t, {
+    sheets: [{ ...STOCK[0], name: 'Data', rows: [...(data?.rows ?? []), ...sums] }],
+  });
+  const gone = await allowed(x, await x.edit(x.w, x.source, structure('delete_rows', '3')));
+  assert.equal(gone['state'], 'done', JSON.stringify(gone));
+  assert.deepEqual([x.book.at('C5'), x.book.at('C6')], ['=SUM(C2:C2)', '=SUM(C3:C3)']);
+  x.excel.refuses = (n) => (n === 2 ? 400 : null);
+  const first = await x.undo(x.w, gone);
+  assert.doesNotMatch(words(first), /"state":"done"/);
+  assert.deepEqual(column(x, 'A', 4), ['Order', 'A-1', null, 'A-3']);
+  x.excel.refuses = () => null;
+  const c = await x.undo(x.w, gone);
+  const again = c.wait === undefined ? done(c) : await allowed(x, c);
+  assert.equal(again['state'], 'done', JSON.stringify(again));
+  assert.deepEqual(column(x, 'A', 5), ['Order', 'A-1', 'A-2', 'A-3', null]);
+  assert.deepEqual(
+    ['C3', 'E3', 'C6', 'C7'].map((ref) => x.book.at(ref)),
+    [10, '=C3*D3', '=SUM(C2:C3)', '=SUM(C3:C4)'],
+  );
+  assert.equal(x.book.done.filter((d) => d === 'POST /insert').length, 1);
+});
+
 test('online.excel: a lost answer is looked up, a part that was not taken is told, and nothing is sent twice', async (t) => {
   await t.test('it was carried out, and the file says so some seconds later', async (t) => {
     const x = await excelLab(t);
@@ -348,6 +373,13 @@ test('online.outward: a name of the workbook that hands values on asks first', a
   const c = await x.edit(x.w, x.source, PIECES);
   assert.match(asked(x, c), /hand values to the outside/);
   assert.equal(x.book.batches, 0);
+  // Undo writes values, too, and rows that come or go move what such a name reads.
+  const back = await x.undo(x.w, await allowed(x, c));
+  assert.match(asked(x, back), /hand values to the outside.*Data!A6 \(WEBSERVICE\)/);
+  assert.equal(x.book.batches, 1);
+  assert.equal((await allowed(x, back))['state'], 'done');
+  const rows = await x.edit(x.w, x.source, structure('insert_rows', '3'));
+  assert.match(asked(x, rows), /hand values to the outside/);
 });
 
 test('online.excel: a shared workbook is changed after a yes, and a wish for a copy is kept', async (t) => {
