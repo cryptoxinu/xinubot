@@ -29,6 +29,8 @@ import type { Redactor } from './ports.ts';
 import { restoreModule } from './restore/module.ts';
 import { agentLoopModule } from './runtime/module.ts';
 import { claudePlanModule } from './runtime/claude-plan/index.ts';
+import { schedulerModule } from './scheduler/module.ts';
+import { silenceModule } from './scheduler/silence-module.ts';
 import { skillsModule } from './skills/module.ts';
 import { type DataDir, dataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
@@ -125,6 +127,7 @@ export const modules = (o: {
     { module: policyModule({ dir: o.dir }), whenPaused: true },
     // What the owner's choice "Full access" turns on (L53).
     { module: accessModule(), whenPaused: true },
+    { module: silenceModule() },
     // A send that is under way has two seconds, and then its receipt is written.
     { module: engineModule({ folder: o.dir.root }), whenPaused: true, stopMs: GRACE_MS + 1000 },
     // The ledger is that of the data folder itself, also while the rest works on a copy of it.
@@ -142,6 +145,8 @@ export const modules = (o: {
           // Bots ask each other, hand work on and split it (L14), above the bots and what they know.
           { module: delegationModule({ dir: o.dir }) },
           { module: backupModule({ dir: o.dir }), whenPaused: true as const },
+          // Nothing begins by itself while a daemon waits.
+          { module: schedulerModule({ dir: o.dir }) },
         ]
       : []),
     // Nothing is read in the copy of a daemon that waits, as nobody says anything there.

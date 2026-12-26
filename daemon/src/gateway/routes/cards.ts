@@ -189,8 +189,8 @@ export function mountCards(p: Parts): void {
         const before = readMeta<Settled>(t, `digest_done:${card.id}`, {})[item];
         if (before !== undefined) refuseSettled({ ...card, resolvedBy: before.by, resolvedAt: before.at });
       }
-      const outcome = fn(t, card, answer, c);
       p.devices.ownerActed(t, c.deviceId);
+      const outcome = fn(t, card, answer, c);
       const isFinal = outcome === 'final' || (typeof outcome === 'object' && 'final' in outcome);
       const ranges = said?.type === 'text' && said.ranges !== undefined ? { answerRanges: said.ranges } : {};
       const patch =
@@ -267,7 +267,8 @@ export function mountCards(p: Parts): void {
       if (row !== undefined && row['state'] === 'resolved') refuseSettled(cardRecord(row));
       const port = h().optional('decision');
       if (port === null) throw new XinuError('unsupported', 'nothing can be decided yet');
-      const { decision, authority, grant } = body;
+      p.devices.ownerActed(t, c.deviceId);
+      const { decision, authority, grant, selection } = body;
       const d = { deviceId: c.deviceId, actionId };
       let decided;
       if (decision === 'deny') decided = port.deny(t, d);
@@ -277,9 +278,12 @@ export function mountCards(p: Parts): void {
         if (signed.actionId !== actionId || signed.decision !== decision) {
           throw new XinuError('approval_mismatch', 'another decision was signed');
         }
-        decided = port.decide(t, { ...d, decision, authority, ...(grant === undefined ? {} : { grant }) });
+        decided = port.decide(t, {
+          ...{ ...d, decision, authority },
+          ...(grant === undefined ? {} : { grant }),
+          ...(selection === undefined ? {} : { selection }),
+        });
       }
-      p.devices.ownerActed(t, c.deviceId);
       const { undoUntil } = decided;
       return {
         status: 200,

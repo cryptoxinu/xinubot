@@ -94,6 +94,7 @@ extension CardRecord {
     case .approval(let body): body.expiresAt
     case .challenge(let body): body.pinnedUntil
     case .grantRenewal(let body): body.dueAt
+    case .mandate(let body): body.dueAt
     default: nil
     }
   }

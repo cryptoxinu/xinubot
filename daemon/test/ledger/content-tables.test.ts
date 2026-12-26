@@ -32,10 +32,20 @@ const GOES: Record<string, Record<string, string>> = {
     ...{ home_paths: 'path', folders: 'label path body', accounts: 'label config' },
   },
   'what was decided (L05 and L06, called by L12)': {
-    ...{ actions: 'target payload_blob facts receipt', grants: 'subject body', denials: 'subject reason' },
+    ...{ actions: 'target payload_blob facts receipt', denials: 'subject reason' },
     ...{ rule_changes: 'before after', devices: 'continuity' },
     ...{ policy_items: 'value signature', outward_text: 'origin learned_from', audit_log: 'body salt' },
   },
+  // A term or a text that names what is forgotten ends with it, and the mandate waits for a new signature.
+  'the mandates and what they allow (L42c, `purgeRow`, `purgeTerm`, `purgeDraft`, called by L12)': {
+    ...{
+      mandates: 'purpose source reach body',
+      mandate_drafts: 'draft source',
+      grants: 'subject body errand',
+    },
+  },
+  // Their words stand in the home, and L12 purges them there.
+  'the automations, after every purge (L19a, `purged`)': { automations: 'addresses' },
   // "Don't keep that" empties an item and its versions in its own transaction, and a line of the ledger does it again.
   'the vault, by its own purge (L80, `forget`)': {
     ...{ vault_items: 'title person places hint plain', vault_takes: 'said' },
