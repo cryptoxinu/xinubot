@@ -81,14 +81,26 @@ struct Assembly {
       clock: clock, version: config.version, port: config.port,
       enteredName: { HostConfig.enteredName },
       profile: { try? Data(contentsOf: profile) })
+    let (secrets, run) = (Secrets(vault: outside.vault), RunFolder(data: data))
+    let log = DaemonLog(folder: data.appending(path: "logs"))
+    let isOurs = { @Sendable in
+      StartGate.isDaemonOurs(path: path(bundle.bundleURL), files: files, config: config, code: code)
+    }
+    // Both wait for what is measured at the server (L92j): the profile, without which the program is never started, and
+    // the way to read the network. Until then this Mac says that it knows no network, so the daemon asks for nothing.
+    let house = HouseKeeper(
+      .init(
+        plan: { nil }, isOurs: isOurs, secrets: secrets, run: run, table: SystemProcesses(),
+        clock: clock, log: { log.write($0) }))
+    let network = NetworkWatch(NoNetwork(), key: { try secrets.networkKey() }, clock: clock)
     let handlers: [String: any NamespaceHandling] = [
+      "house": house,
       "backup": BackupNamespace(memory: outside.place, data: data),
       "media": MediaDesk(
         data: data, tool: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-media"))),
       "vault": VaultSealer(
         host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, clock: clock),
     ]
-    let (secrets, run) = (Secrets(vault: outside.vault), RunFolder(data: data))
     let link = LinkKeeper(
       .init(
         program: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-link")), data: data,
@@ -108,8 +120,7 @@ struct Assembly {
         dates: { monitor.dateRows() }, wantsEnclave: true, handlers: handlers,
         updates: desk, admit: { await link.admit($0) }, place: { try link.place() },
         dial: { try await link.dial($0) },
-        signer: EnclaveHostSigner(vault: outside.vault)))
-    let log = DaemonLog(folder: data.appending(path: "logs"))
+        signer: EnclaveHostSigner(vault: outside.vault), network: { await network.mark() }))
     let plan = { @Sendable rescues in
       LaunchPlan(
         files: files, data: data,
@@ -125,14 +136,11 @@ struct Assembly {
         service: service, monitor: monitor, state: state, clock: clock, run: run,
         table: SystemProcesses(), launchd: outside.launchd,
         launcher: Launcher(plan: plan, log: { log.write($0) }),
-        isOurs: {
-          StartGate.isDaemonOurs(
-            path: path(bundle.bundleURL), files: files, config: config, code: code)
-        }, notices: notices, labels: [config.agentLabel],
+        isOurs: isOurs, notices: notices, labels: [config.agentLabel],
         restore: .init(
           isUnderWay: { restore.isUnderWay }, holdsBuild: { restore.holdsBuild },
           staysDown: { restore.reasonToStay() }, beforeStart: { aside.reasonNotToStart() }),
-        link: link))
+        link: link, house: house, network: network))
     builds = BuildSwitch(
       core: core, placer: outside.placer, clock: clock, version: config.version,
       wayBack: { [kept = data.appending(path: "update/kept.json")] in .init(kept) },

@@ -99,6 +99,8 @@ export class FakeHelper {
   admitted: HelperParams['system.link_admit'] | null = null;
   /** Whom Xinu Host can wake, as the daemon said it last. */
   alarms: HelperParams['system.alarm_devices']['devices'] | null = null;
+  /** The network that this Mac stands in. */
+  network: HelperResults['system.network_mark']['mark'] | null = null;
   /** Runs with each new list. */
   onAdmitted: () => void = () => undefined;
   /** Dials a new Mac with this link key, and says where that one finds this Mac. Null: nobody answers there. */
@@ -333,6 +335,8 @@ export class FakeHelper {
         this.admitted = p as unknown as HelperParams['system.link_admit'];
         this.onAdmitted();
         return { ok: true };
+      case 'system.network_mark':
+        return this.network === null ? {} : { mark: this.network };
       case 'system.alarm_devices':
         this.alarms = (p as unknown as HelperParams['system.alarm_devices']).devices;
         return { ok: true };

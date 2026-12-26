@@ -33,7 +33,7 @@ const ROOMS = 'house/rooms.json';
 
 export interface HouseModuleOptions {
   dir: DataDir;
-  /** In a test. Else a development build has a simulated house, and a release has none until L92j. */
+  /** In a test. Else a development build has a simulated house, and a release asks Xinu Host. */
   host?: HostSide;
 }
 /** What starts the house program, where nothing can: no network is known, so none is ever home. */
@@ -53,7 +53,7 @@ export function houseModule({ dir, host: given }: HouseModuleOptions): DaemonMod
     core: false,
     requires: ['toolRegistry', 'labels', 'connections'],
     wire(h) {
-      let host = given ?? NO_HOST;
+      let host = given ?? h.optional('houseHost') ?? NO_HOST;
       let isSimulated = false;
       SIMULATED: if (given === undefined) {
         const made = simulatedHost({ dir: join(dir.root, 'house'), clock: h.clock, log: () => h.log });

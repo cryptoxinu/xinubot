@@ -177,7 +177,8 @@ struct TestHost {
     admit: @escaping @Sendable (LinkAdmitParams) async -> Void = { _ in },
     place: @escaping @Sendable () throws -> LinkPlace? = { nil },
     dial: @escaping @Sendable (OfferedLink) async throws -> LinkPlace? = { _ in nil },
-    signer: (any HostSigning)? = nil
+    signer: (any HostSigning)? = nil,
+    network: @escaping @Sendable () async -> NetworkMark? = { nil }
   ) throws {
     state = try StateBox(storage: storage)
     service = HelperService(
@@ -186,7 +187,7 @@ struct TestHost {
         prompts: prompts, permissions: permissions, clock: clock, appVersion: "1.0",
         posture: { posture }, dates: { [] }, wantsEnclave: wantsEnclave, handlers: handlers,
         files: OwnerFiles(accounts: { [] }), admit: admit, place: place,
-        dial: dial, signer: signer))
+        dial: dial, signer: signer, network: network))
   }
 
   var secrets: Secrets { service.parts.secrets }

@@ -83,6 +83,30 @@ private struct Spy: NamespaceHandling {
   }
 }
 
+@Suite("house.host") struct HouseHostTests {
+  @Test func theDaemonIsToldOfTheNetworkAndTheHouseNeedsNoSwitch() async throws {
+    let mark = NetworkMark(mark: String(repeating: "m", count: 43), link: .wifi, since: 5)
+    let (calls, now) = (Mutex<[HelperMethod]>([]), Mutex<NetworkMark?>(nil))
+    let host = try TestHost(
+      handlers: ["house": Spy { method, _ in calls.withLock { $0.append(method) } }],
+      network: { now.withLock { $0 } })
+    let wire = Wire(host.service)
+    try await wire.greet()
+    #expect(try await wire.call("system.network_mark", .object([:]))["result"]?.fields == [:])
+    now.withLock { $0 = mark }
+    let answer = try await wire.call("system.network_mark", .object([:]))
+    #expect(answer["result"]?.fields == ["mark": try jsonValue(mark)])
+    let word = JSONValue.object(["word": .string(String(repeating: "w", count: 43))])
+    _ = try await wire.call("house.start", word)
+    #expect(calls.withLock { $0 } == [.houseStart])
+    // A word of another form never reaches it.
+    let wrong = JSONValue.object(["word": .string("w")])
+    #expect(errorCode(try await wire.call("house.start", wrong)) == "invalid_argument")
+    #expect(calls.withLock { $0.count } == 1)
+    await wire.close()
+  }
+}
+
 @Suite("alarm") struct AlarmTests {
   private final class Post: AlarmSending {
     let sent = Mutex<[AlarmRequest]>([])

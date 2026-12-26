@@ -22,6 +22,7 @@ import type { Health } from '../works.ts';
 import { alarmDevices } from './alarm-devices.ts';
 import { HelperClient } from './client.ts';
 import { DateList, raiseNotices } from './dates.ts';
+import { houseHost } from './house-host.ts';
 import { identityFrom } from './identity.ts';
 import type { HelperTransport } from './transport.ts';
 
@@ -179,6 +180,8 @@ export function helperModule(o: {
   shutdown: () => void;
   /** Every part of the daemon and how it is, for the health window of Xinu Host. */
   parts: () => Health[];
+  /** The folder `run` of the data, where Xinu Host brings the program of the house. Without it there is no house. */
+  run?: string;
   /** Its small database knows no phone, so what Xinu Host knows of them stays (R-542). */
   rescues?: boolean;
 }): DaemonModule {
@@ -259,6 +262,7 @@ export function helperModule(o: {
       h.provide('identity', identity);
       h.provide('pairingHost', pairingHost(client, h));
       h.provide('linkHost', linkHost(client));
+      if (o.run !== undefined) h.provide('houseHost', houseHost({ client, run: o.run, log: () => h.log }));
       h.provide(
         'hostTrust',
         hostTrust(client, () => h.log),

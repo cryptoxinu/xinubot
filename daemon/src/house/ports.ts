@@ -31,6 +31,12 @@ export interface HelperPort {
 }
 export type HostSide = Pick<HelperPort, 'mark' | 'onMark' | 'start' | 'stop'>;
 export type SecretSide = Pick<HelperPort, 'secretStore' | 'secretRead'>;
+declare module '../host.ts' {
+  interface PortMap {
+    /** Xinu Host, as the house needs it. */
+    houseHost: HostSide;
+  }
+}
 /** The one secret of L92a: the root key of our fabric and the keys of our controller. */
 export const FABRIC_SECRET = 'house.fabric';
 
