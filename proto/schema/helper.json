@@ -1780,7 +1780,7 @@
     "MacSeen": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["state", "ok", "checks"],
+      "required": ["state", "ok", "checks", "terms", "sizes", "asked"],
       "properties": {
         "state": {
           "type": "string",
@@ -1792,8 +1792,56 @@
           "description": "The size for \"always ready\" that fits this Mac for good, in MB. Absent: none does.",
           "type": "integer",
           "minimum": 1
+        },
+        "terms": {
+          "description": "The sentence of Apple's terms that the owner confirms before a guest is made.",
+          "type": "string"
+        },
+        "sizes": {
+          "description": "What the owner can choose for \"always ready\" on this Mac, and what it then holds of its memory. Both in MB.",
+          "type": "array",
+          "maxItems": 8,
+          "items": { "$ref": "#/$defs/MacSizeRow" }
+        },
+        "ready": {
+          "description": "The size that is kept ready now, as signed, in MB. Absent: it starts when it is needed.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "asked": {
+          "description": "What was chosen at the Mac waits for the owner's signature on a device.",
+          "type": "boolean"
         }
       }
+    },
+    "MacSizeRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["memoryMb", "holdsMb"],
+      "properties": {
+        "memoryMb": { "type": "integer", "minimum": 1 },
+        "holdsMb": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "MacAskParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["space"],
+      "properties": {
+        "space": { "type": "string", "maxLength": 64 },
+        "memoryMb": {
+          "description": "Kept always ready with this much. Absent: it starts when it is needed.",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "MacAsked": {
+      "description": "asked: a card on the owner's devices waits for the signature. nothing: all of it is signed. declined: the owner has said no to exactly this within a day.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state"],
+      "properties": { "state": { "type": "string", "enum": ["asked", "nothing", "declined"] } }
     },
     "MacStopParams": {
       "type": "object",
@@ -2468,6 +2516,12 @@
       "changes": false,
       "params": { "$ref": "#/$defs/MacLookParams" },
       "result": { "$ref": "#/$defs/MacSeen" }
+    },
+    "daemon.mac_ask": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/MacAskParams" },
+      "result": { "$ref": "#/$defs/MacAsked" }
     },
     "daemon.mac_make": {
       "from": "helper",

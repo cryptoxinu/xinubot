@@ -4525,6 +4525,25 @@ export interface MacSeen {
   ok: boolean;
   checks: MacCheckRow[];
   proposes?: number;
+  terms: string;
+  sizes: MacSizeRow[];
+  ready?: number;
+  asked: boolean;
+}
+
+export interface MacSizeRow {
+  memoryMb: number;
+  holdsMb: number;
+}
+
+export interface MacAskParams {
+  space: string;
+  memoryMb?: number;
+}
+
+/** asked: a card on the owner's devices waits for the signature. nothing: all of it is signed. declined: the owner has said no to exactly this within a day. */
+export interface MacAsked {
+  state: "asked" | "nothing" | "declined" | "unknown";
 }
 
 export interface MacStopParams {
@@ -5400,6 +5419,9 @@ export interface ReceivedTypes {
   "MacLookParams": MacLookParams;
   "MacCheckRow": MacCheckRow;
   "MacSeen": MacSeen;
+  "MacSizeRow": MacSizeRow;
+  "MacAskParams": MacAskParams;
+  "MacAsked": MacAsked;
   "MacStopParams": MacStopParams;
   "RecipeVoice": RecipeVoice;
   "RecipeLook": RecipeLook;

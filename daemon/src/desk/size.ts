@@ -21,6 +21,10 @@ export const mostMemory = ({ memoryMb }: Pick<MacSize, 'memoryMb'>): number => (
 /** Of the size that every guest has unless the owner chose another. */
 export const MOST_MEMORY_BYTES = mostMemory(SMALL);
 
+/** Those that a host of this memory may have, the largest first. */
+export const sizesOf = (hostMemoryMb: number): readonly Readonly<MacSize>[] =>
+  SIZES.filter((s) => sizeFor(hostMemoryMb, s.memoryMb)?.memoryMb === s.memoryMb);
+
 /** The size that is wanted, or the largest that a host of this memory may have. Null: it is too small for a guest. */
 export function sizeFor(hostMemoryMb: number, wantedMb = SMALL.memoryMb): MacSize | null {
   if (hostMemoryMb < HOST_LEAST_MB) return null;

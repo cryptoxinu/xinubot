@@ -4925,6 +4925,25 @@ export interface MacSeen {
   ok: boolean;
   checks: MacCheckRow[];
   proposes?: number;
+  terms: string;
+  sizes: MacSizeRow[];
+  ready?: number;
+  asked: boolean;
+}
+
+export interface MacSizeRow {
+  memoryMb: number;
+  holdsMb: number;
+}
+
+export interface MacAskParams {
+  space: string;
+  memoryMb?: number;
+}
+
+/** asked: a card on the owner's devices waits for the signature. nothing: all of it is signed. declined: the owner has said no to exactly this within a day. */
+export interface MacAsked {
+  state: "asked" | "nothing" | "declined";
 }
 
 export interface MacStopParams {
@@ -5414,6 +5433,7 @@ export interface HelperParams {
   "daemon.restore_status": Nothing;
   "daemon.restore_seen": RestoreSeenParams;
   "daemon.mac_look": MacLookParams;
+  "daemon.mac_ask": MacAskParams;
   "daemon.mac_make": VmSpaceParams;
   "daemon.mac_start": VmSpaceParams;
   "daemon.mac_stop": MacStopParams;
@@ -5533,6 +5553,7 @@ export interface HelperResults {
   "daemon.restore_status": Json;
   "daemon.restore_seen": Done;
   "daemon.mac_look": MacSeen;
+  "daemon.mac_ask": MacAsked;
   "daemon.mac_make": VmAttempt;
   "daemon.mac_start": VmAttempt;
   "daemon.mac_stop": Done;

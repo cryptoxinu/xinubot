@@ -3092,12 +3092,20 @@ public struct MacSeen: Codable, Sendable, Equatable {
   public var ok: Bool
   public var checks: [MacCheckRow]
   public var proposes: Int?
+  public var terms: String
+  public var sizes: [MacSizeRow]
+  public var ready: Int?
+  public var asked: Bool
 
-  public init(state: State, ok: Bool, checks: [MacCheckRow], proposes: Int? = nil) {
+  public init(state: State, ok: Bool, checks: [MacCheckRow], proposes: Int? = nil, terms: String, sizes: [MacSizeRow], ready: Int? = nil, asked: Bool) {
     self.state = state
     self.ok = ok
     self.checks = checks
     self.proposes = proposes
+    self.terms = terms
+    self.sizes = sizes
+    self.ready = ready
+    self.asked = asked
   }
 
   public enum State: OpenEnum {
@@ -3134,6 +3142,62 @@ public struct MacSeen: Codable, Sendable, Equatable {
       case .resting: "resting"
       case .stopping: "stopping"
       case .failed: "failed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct MacSizeRow: Codable, Sendable, Equatable {
+  public var memoryMb: Int
+  public var holdsMb: Int
+
+  public init(memoryMb: Int, holdsMb: Int) {
+    self.memoryMb = memoryMb
+    self.holdsMb = holdsMb
+  }
+}
+
+public struct MacAskParams: Codable, Sendable, Equatable {
+  public var space: String
+  public var memoryMb: Int?
+
+  public init(space: String, memoryMb: Int? = nil) {
+    self.space = space
+    self.memoryMb = memoryMb
+  }
+}
+
+/// asked: a card on the owner's devices waits for the signature. nothing: all of it is signed. declined: the owner has said no to exactly this within a day.
+public struct MacAsked: Codable, Sendable, Equatable {
+  public var state: State
+
+  public init(state: State) {
+    self.state = state
+  }
+
+  public enum State: OpenEnum {
+    case asked
+    case nothing
+    case declined
+    case unknown(String)
+
+    public static let known: [Self] = [.asked, .nothing, .declined]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "asked": self = .asked
+      case "nothing": self = .nothing
+      case "declined": self = .declined
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .asked: "asked"
+      case .nothing: "nothing"
+      case .declined: "declined"
       case .unknown(let value): value
       }
     }
@@ -3260,6 +3324,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case daemonRestoreStatus = "daemon.restore_status"
   case daemonRestoreSeen = "daemon.restore_seen"
   case daemonMacLook = "daemon.mac_look"
+  case daemonMacAsk = "daemon.mac_ask"
   case daemonMacMake = "daemon.mac_make"
   case daemonMacStart = "daemon.mac_start"
   case daemonMacStop = "daemon.mac_stop"

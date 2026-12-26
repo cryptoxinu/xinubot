@@ -5,7 +5,7 @@ import { type Socket, connect } from 'node:net';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { HelperParams, HelperResults, Json, JsonObject } from '@xinu/proto';
-import { canonicalJson } from '@xinu/proto/signing';
+import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { macModule } from '../../src/desk/module.ts';
 import { REST_MS } from '../../src/desk/lifecycle.ts';
 import { MOST_MEMORY_BYTES } from '../../src/desk/size.ts';
@@ -110,7 +110,15 @@ async function set(d: WholeDaemon, key: string, value: Json): Promise<string> {
   const asked = await d.phone.change('POST', '/policy/pending', {
     items: [{ kind: 'thing_setting', key, value }],
   });
-  const { pendingId, diffDigest, policyVersion, diff } = asked;
+  await sign(d, asked as unknown as Pending);
+  return asked['diff'] as string;
+}
+interface Pending {
+  pendingId: string;
+  diffDigest: string;
+  policyVersion: number;
+}
+async function sign(d: WholeDaemon, { pendingId, diffDigest, policyVersion }: Pending): Promise<void> {
   const by = d.phone.approve ?? assert.fail('this phone cannot approve');
   const body = canonicalJson({
     ...{ v: 1, kind: 'policy', pendingId, diffDigest, policyVersion },
@@ -120,7 +128,22 @@ async function set(d: WholeDaemon, key: string, value: Json): Promise<string> {
   await d.phone.change('POST', '/policy/confirm', {
     authority: { body, keyId: by.keyId, signature: by.sign(body) },
   });
-  return diff as string;
+}
+/** What was chosen at the Mac and waits on the phone, by its card. */
+function waiting(d: WholeDaemon): (Pending & { diff: string })[] {
+  return d
+    .rows(
+      `SELECT p.id, p.diff, json_extract(p.source, '$.policyVersion') AS version FROM proposals p
+       JOIN cards c ON json_extract(c.body, '$.proposalId') = p.id AND c.kind = 'proposal' AND c.state = 'open'
+       WHERE p.state = 'open' AND json_extract(p.source, '$.about') = 'own_mac'`,
+    )
+    .map((r) => {
+      const diff = String(r['diff']);
+      return {
+        ...{ pendingId: String(r['id']), diff, diffDigest: sha256Hex(diff) },
+        policyVersion: Number(r['version']),
+      };
+    });
 }
 async function allowed(d: WholeDaemon): Promise<void> {
   await set(d, 'mac:licence_confirmed', { at: 1, text: SENTENCE });
@@ -182,6 +205,68 @@ test('daemon.mac: it starts from 12.5 GB free, as its limit is 4.5 GB and 8 stay
   freeMemory(x.d, 12.5 * GIB);
   await awake(x);
   assert.equal(MOST_MEMORY_BYTES + 8 * GIB, 12.5 * GIB);
+});
+
+test('page.one_signature: what is chosen at the Mac is one card, and nothing of it holds before the phone has signed', async (t) => {
+  const { d, vm } = await lab(t);
+  await answers(d);
+  vm.about = { ...EMPTY, imageOs: '27.0' };
+  const look = () => d.mac.call('daemon.mac_look', { space: 'work', op: 'create' });
+  const failed = async () => (await look()).checks.filter((c) => !c.ok).map((c) => c.name);
+
+  const before = await look();
+  assert.match(
+    before.terms,
+    /^… to install, use and run up to two \(2\) additional copies .* non-commercial use\.$/,
+  );
+  assert.deepEqual(before.sizes, [
+    { memoryMb: 8192, holdsMb: 8704 },
+    { memoryMb: 4096, holdsMb: 4608 },
+  ]);
+  assert.deepEqual([before.asked, before.ready, await failed()], [false, undefined, ['licence']]);
+
+  await assert.rejects(
+    d.mac.call('daemon.mac_ask', { space: 'work', memoryMb: 6144 }),
+    refused('invalid_argument'),
+  );
+  await assert.rejects(d.mac.call('daemon.mac_ask', { space: 'elsewhere' }), refused('invalid_argument'));
+  assert.deepEqual(waiting(d), []);
+
+  assert.deepEqual(await d.mac.call('daemon.mac_ask', { space: 'work', memoryMb: 4096 }), { state: 'asked' });
+  const [card, ...more] = waiting(d);
+  assert.ok(card !== undefined && more.length === 0);
+  for (const said of [before.terms.slice(0, 60), 'is switched on', 'always ready with 4 GB. It holds 4.5 GB'])
+    assert.ok(card.diff.includes(said), said);
+  // Pressed again it is the same card. Another choice takes its place.
+  await d.mac.call('daemon.mac_ask', { space: 'work', memoryMb: 4096 });
+  assert.deepEqual(waiting(d), [card]);
+  await d.mac.call('daemon.mac_ask', { space: 'work' });
+  const [spare] = waiting(d);
+  assert.ok(
+    spare !== undefined && spare.pendingId !== card.pendingId && !spare.diff.includes('always ready'),
+  );
+  await d.mac.call('daemon.mac_ask', { space: 'work', memoryMb: 4096 });
+  assert.deepEqual([(await look()).asked, await failed()], [true, ['licence']]);
+
+  const [last, ...others] = waiting(d);
+  assert.ok(last !== undefined && others.length === 0);
+  await sign(d, last);
+  const { asked, ready, ok } = await look();
+  assert.deepEqual([asked, ready, ok], [false, 4096, true]);
+  assert.deepEqual(await d.mac.call('daemon.mac_ask', { space: 'work', memoryMb: 4096 }), {
+    state: 'nothing',
+  });
+  assert.deepEqual(waiting(d), []);
+
+  // Only the size changes, so only that is asked for, and a no is a no.
+  await d.mac.call('daemon.mac_ask', { space: 'work', memoryMb: 8192 });
+  const [larger] = waiting(d);
+  assert.ok(larger?.diff.includes('always ready with 8 GB') === true && !larger.diff.includes('switched on'));
+  await d.phone.change('POST', `/proposals/${larger.pendingId}/resolve`, { decision: 'reject' });
+  assert.deepEqual(await d.mac.call('daemon.mac_ask', { space: 'work', memoryMb: 8192 }), {
+    state: 'declined',
+  });
+  assert.equal((await look()).ready, 4096);
 });
 
 test('daemon.mac: the owner switches it off on the phone, and it goes', async (t) => {

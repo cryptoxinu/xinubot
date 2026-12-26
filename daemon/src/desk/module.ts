@@ -8,13 +8,14 @@ import { XinuError } from '../errors.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
+import { TERMS, ask, isAsked } from './ask.ts';
 import { healthRows, metaOf, putMeta, shortInside } from './health.ts';
 import { HostMac } from './host-mac.ts';
 import { MacLife, type StartAnswer } from './lifecycle.ts';
 import type { MacAdmission, MacKept, MacProxy } from './ports.ts';
 import { MacReady } from './ready.ts';
 import { macWord, readyWord, registerMacSettings } from './settings.ts';
-import { SIZES, mostMemory, sizeFor } from './size.ts';
+import { mostMemory, sizesOf } from './size.ts';
 import { wayOut } from './way-out.ts';
 
 declare module '../host.ts' {
@@ -64,7 +65,7 @@ export function macModule(o: { proxy?: MacProxy } = {}): DaemonModule {
     name: 'mac',
     // Everything else works without it.
     core: false,
-    requires: ['helper', 'hostAnswers', 'bigPieces', 'purger'],
+    requires: ['helper', 'hostAnswers', 'bigPieces', 'purger', 'policyChanges'],
     wire(h) {
       const store = (): Store => h.store;
       life = new MacLife({
@@ -168,11 +169,8 @@ function localTime(at: number, zone: string): { day: string; hour: number } {
 
 /** The largest size that fits this host for good. One that E11 has not measured for a whole day is not offered. */
 const proposed = (life: MacLife, room: BigPieces): number | undefined =>
-  SIZES.find(
-    (s) =>
-      MEASURED_MB.includes(s.memoryMb) &&
-      sizeFor(life.facts?.hostMemoryMb ?? 0, s.memoryMb)?.memoryMb === s.memoryMb &&
-      room.fitsForGood(mostMemory(s)),
+  sizesOf(life.facts?.hostMemoryMb ?? 0).find(
+    (s) => MEASURED_MB.includes(s.memoryMb) && room.fitsForGood(mostMemory(s)),
   )?.memoryMb;
 
 /** What Xinu Host asks for the page at the Mac. */
@@ -194,7 +192,29 @@ function answer(
       const { life } = own();
       const { ok, checks } = await life.precheck(spaceIn(space), op);
       const proposes = proposed(life, h.port('bigPieces'));
-      return { state: life.state, ok, checks, ...(proposes === undefined ? {} : { proposes }) };
+      const hostMemoryMb = life.facts?.hostMemoryMb ?? 0;
+      return {
+        ...{ state: life.state, ok, checks, terms: TERMS },
+        sizes: sizesOf(hostMemoryMb).map((s) => ({
+          memoryMb: s.memoryMb,
+          holdsMb: mostMemory(s) / 1024 ** 2,
+        })),
+        ...h.store.readTx((r) => {
+          const ready = readyWord(r, space)?.memoryMb;
+          return {
+            asked: isAsked(r, h.port('policyChanges')),
+            ...(ready === undefined ? {} : { ready }),
+          };
+        }),
+        ...(proposes === undefined ? {} : { proposes }),
+      };
+    });
+    host.handle('daemon.mac_ask', async ({ space, memoryMb }) => {
+      const { hostMemoryMb } = await own().life.look(spaceIn(space));
+      const choice = { space, memoryMb: memoryMb ?? null };
+      const offers = h.port('policyChanges');
+      const state = h.store.tx((t) => ask(t, { offers, choice, now: h.clock.now(), hostMemoryMb }));
+      return { state };
     });
     host.handle('daemon.mac_make', async ({ space }) =>
       attemptOf(await own().life.reserveForMaking(spaceIn(space))),
