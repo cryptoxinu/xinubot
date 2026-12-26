@@ -141,7 +141,8 @@ test('access.documents: a form that would send itself when it is opened is fille
     });
   const c = await fill('form.pdf');
   assert.match(JSON.stringify(made(c)['notes']), /sending the form: https:\/\/example\.org\/in/);
-  assert.deepEqual(rules(x, c), ['full_access.own']);
+  // Nobody was asked: what is left is a new file like any other.
+  assert.deepEqual(rules(x, c), ['free.file']);
   assert.deepEqual(await waysLeft(x.bytes('form filled.pdf')), []);
   // Nothing may go from under the signature of its publisher, so the owner is asked.
   const asked = await fill('certified.pdf');

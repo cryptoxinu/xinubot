@@ -7,6 +7,7 @@ import { dayOf, ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
+import { placeAttachments } from '../tools/files/attachments.ts';
 import { sha256 } from '../tools/files/hash.ts';
 import { type Seen, saysKept } from '../tools/files/kept.ts';
 import {
@@ -277,6 +278,8 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
 
   async #make(ask: EditAsk, ctx: ToolContext): Promise<Plan> {
     const p = this.#p.files();
+    // This may be the first that a run does with files, and until then it has no workspace.
+    await placeAttachments(p, ctx);
     const context = p.labels(ctx.threadId);
     if (ask.op === 'undo') return this.#planUndo(ask.editId, ctx);
     if (ask.op === 'make') {

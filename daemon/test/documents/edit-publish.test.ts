@@ -395,6 +395,24 @@ test('publish.closed: Undo gives nothing out of a folder that was closed since, 
   assert.deepEqual(x.bytes('prices.xlsx'), PRICES);
 });
 
+test('publish.first: a new file is made also where nothing of the run has touched a file before', async (t) => {
+  const x = await editTools(t);
+  for (const [tool, path, more] of [
+    [
+      'sheet',
+      'clubs.xlsx',
+      { kind: 'xlsx', sheets: [{ name: 'A', columns: [{ name: 'x' }], rows: [['y']] }] },
+    ],
+    ['doc', 'letter.docx', { kind: 'docx', markdown: 'Dear neighbour,' }],
+  ] as [string, string, JsonObject][]) {
+    const w = await x.p.atWork();
+    const answer = made(await x.call(w, tool, { op: 'create', path, ...more }));
+    assert.equal(answer['state'], 'done');
+    assert.ok(readFileSync(x.ws(w, path)).length > 0);
+    await w.end();
+  }
+});
+
 test('publish.closed: what lay in the workspace of an earlier run still comes back as a copy', async (t) => {
   const x = await editTools(t);
   const w = await x.p.atWork();

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PDFDict, PDFDocument, PDFName, type PDFObject, PDFString } from '@cantoo/pdf-lib';
+import { PDFDict, PDFDocument, PDFName, PDFString } from '@cantoo/pdf-lib';
 import { isAway } from '../../src/documents/patch/loads.ts';
 import { waysLeft } from '../../src/documents/pdf/by-itself.ts';
 import { checkFilled } from '../../src/documents/pdf/compare.ts';
@@ -21,7 +21,7 @@ const placeOf = (pdf: PDFDocument, name: string): PDFDict =>
   pdf.getForm().getField(name).acroField.getWidgets()[0]?.dict ?? assert.fail(name);
 type Act = Parameters<PDFDocument['context']['obj']>[0];
 const at = (pdf: PDFDocument, d: PDFDict, key: string, act: object): void =>
-  d.set(N(key), pdf.context.obj(act as Act) as PDFObject);
+  d.set(N(key), pdf.context.obj(act as Act));
 const fill = { op: 'fill', fields: { name: 'Ana Moreau' } } as const;
 const notesOf = (answer: JsonObject): string => JSON.stringify(answer['notes']);
 
