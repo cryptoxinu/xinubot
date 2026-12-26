@@ -746,6 +746,7 @@
         "covers": { "type": "array", "items": { "$ref": "cards.json#/$defs/GrantSwitch" } },
         "earlier": { "type": "array", "items": { "$ref": "cards.json#/$defs/EarlierCopy" } },
         "flags": { "type": "array", "items": { "$ref": "cards.json#/$defs/DraftFlag" } },
+        "warnings": { "type": "array", "items": { "type": "string" } },
         "grant": { "$ref": "signing.json#/$defs/GrantBody" }
       }
     },

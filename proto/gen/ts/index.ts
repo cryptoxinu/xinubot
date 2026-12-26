@@ -295,9 +295,16 @@ export interface MailReplyTo {
   messageId: string;
 }
 
+/** Whose mail it is, as the service of the account says it: what the readers see as the sender. */
+export interface MailFrom {
+  address: string;
+  name?: string;
+}
+
 export interface MailTarget {
   channel: "mail";
   account: string;
+  from?: MailFrom;
   to: string[];
   cc: string[];
   bcc: string[];
@@ -2198,7 +2205,7 @@ export interface MissingThing {
   name: string;
 }
 
-export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cross_space" | "other_language" | "same_person" | "claim_open" | "you_replied" | "thread_moved" | "other_draft" | "rough" | "answers_elsewhere";
+export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cross_space" | "other_language" | "same_person" | "claim_open" | "you_replied" | "thread_moved" | "other_draft" | "rough" | "answers_elsewhere" | "from_outside";
 
 export interface RecipientName {
   handle: string;
@@ -2271,6 +2278,7 @@ export interface DraftCard {
   settles?: Settles;
   canSend?: CanSend;
   notSent?: string;
+  warnings?: string[];
   accountName?: string;
   byHand?: ByHand;
   noGrant?: NoGrant;
@@ -3149,6 +3157,7 @@ export interface PrepareAnswer {
   covers: GrantSwitch[];
   earlier: EarlierCopy[];
   flags: DraftFlag[];
+  warnings?: string[];
   grant?: GrantBody;
 }
 

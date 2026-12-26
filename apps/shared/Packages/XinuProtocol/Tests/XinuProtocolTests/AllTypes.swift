@@ -85,6 +85,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "GrantErrand": GrantErrand.self,
   "SignedAttachment": SignedAttachment.self,
   "MailReplyTo": MailReplyTo.self,
+  "MailFrom": MailFrom.self,
   "MailTarget": MailTarget.self,
   "SlackTarget": SlackTarget.self,
   "TextTarget": TextTarget.self,
