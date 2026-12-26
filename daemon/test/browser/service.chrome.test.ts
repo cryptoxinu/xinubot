@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { availableParallelism, loadavg } from 'node:os';
 import { join } from 'node:path';
 import { after, afterEach, before, describe, test } from 'node:test';
-import type { BrowserContext, Page } from 'playwright-core';
+import { type BrowserContext, type Page, chromium } from 'playwright-core';
 import { macBrowserSystem } from '../../src/browser/chrome/system.ts';
 import { Tab } from '../../src/browser/page/tab.ts';
 import type { OpenTab } from '../../src/browser/tabs.ts';
@@ -287,10 +287,8 @@ describe('the browser service', { skip: noChrome }, () => {
     await w.end();
   });
 
-  test('lifecycle.pause_in_start: a pause ends a Chrome that is only starting, at whatever moment of the start it comes', async () => {
-    // Closer together where the first page is made: the library forgets one that is under way when its Chrome ends.
-    const close = Array.from({ length: 16 }, (_, n) => 260 + 20 * n);
-    for (const ms of [0, 100, 200, ...close, 700, 1000]) {
+  test('lifecycle.pause_in_start: a pause ends a Chrome that is only starting', async () => {
+    for (const ms of [0, 200, 500]) {
       await x.browser.running.close();
       assert.deepEqual(await running(), []);
       const o = await own('work');
@@ -315,6 +313,34 @@ describe('the browser service', { skip: noChrome }, () => {
     const w = await x.p.atWork();
     await x.open(w, `${SHOP}/`);
     await w.end();
+  });
+
+  test('lifecycle.pause_sweep: a pause ends at each moment at which Chrome makes its first pages', async (t) => {
+    // Counted from the step of the start and not from its beginning, or a slower machine would miss the moment.
+    let making = Promise.withResolvers<void>();
+    const real = chromium.launchPersistentContext.bind(chromium);
+    t.after(() => (chromium.launchPersistentContext = real));
+    chromium.launchPersistentContext = async (...a) => {
+      const profile = await real(...a);
+      const browser = profile.browser() ?? assert.fail('no browser');
+      const make = browser.newContext.bind(browser);
+      browser.newContext = (o) => {
+        making.resolve();
+        return make(o);
+      };
+      return profile;
+    };
+    for (let ms = 0; ms <= 300; ms += 15) {
+      await x.browser.running.close();
+      making = Promise.withResolvers<void>();
+      const o = await own('work');
+      const opening = x.browser.visit(o, `${SHOP}/`).catch(() => undefined);
+      await making.promise;
+      await new Promise<void>((ok) => void systemClock.setTimer(ms, ok));
+      const both = Promise.all([opening, x.browser.pause()]);
+      await withDeadline(systemClock, 20_000, both, () => new Error(`a pause after ${ms} ms hangs`));
+      assert.deepEqual([x.browser.tabs.all.length, leases(), await running()], [0, 0, []], `${ms} ms`);
+    }
   });
 
   test('lifecycle.pause_in_page: a pause ends also when the library forgets the page that it was to open', async () => {
