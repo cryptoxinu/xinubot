@@ -118,6 +118,7 @@ import Testing
     let daemon = try String(contentsOf: root.appending(path: "daemon/src/main.ts"), encoding: .utf8)
     #expect(daemon.contains("join(homedir, '\(DataRoot.path.joined(separator: "', '"))')"))
     #expect(daemon.contains("join('\(DataVolume.base)', username, 'data')"))
+    #expect(daemon.contains("existsSync(dirname(own))"))
     let tool = try String(
       contentsOf: root.appending(path: "apps/mac/StopTool/main.swift"), encoding: .utf8)
     #expect(tool.contains("RunFolder(data: DataRoot.folder)"))

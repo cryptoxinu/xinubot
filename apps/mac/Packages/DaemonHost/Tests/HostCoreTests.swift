@@ -206,6 +206,32 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     #expect(row?.state == volume.rawValue && row?.weight == .critical)
   }
 
+  /// Root's folder for this account is there, and the place of its volume is gone. A bot that began in the home folder
+  /// then would have forgotten everything.
+  @Test func whereThePlaceOfTheVolumeIsGoneNothingBeginsAnew() async throws {
+    let scratch = try Scratch()
+    let own = scratch.url.appending(path: NSUserName(), directoryHint: .isDirectory)
+    try scratch.write(
+      "\(NSUserName())/installed.txt", "volume-id\t\(UUID().uuidString)\ncheck\t0\n")
+    let volume = DataVolume(base: scratch.url)
+    let home = DataRoot.folder(nil).path(percentEncoded: false)
+    let wasThere = FileManager.default.fileExists(atPath: home)
+
+    let plan = LaunchPlan(
+      program: "/bin/sh", arguments: ["-c", "exit 1"], data: DataRoot.folder(volume))
+    let b = try HostBench(Launcher(plan: { _ in plan }, log: { _ in }), volume: volume?.state())
+    await b.core.begin()
+    for await now in await b.core.supervisor.conditions() where now != .starting && now != .stopped
+    {
+      #expect(now == .waitsForOwner(DataVolume.State.missing.sentence))
+      break
+    }
+    #expect(!b.run.records().all.contains { $0.role == "daemon" })
+    #expect(try FileManager.default.contentsOfDirectory(atPath: own.path) == ["installed.txt"])
+    #expect(FileManager.default.fileExists(atPath: home) == wasThere)
+    await b.core.end()
+  }
+
   @Test func aGreetingAloneIsNotWorking() async throws {
     let b = try HostBench(daemon([answer(1, status(serving: false)), "nothing"]))
     await b.core.begin()
