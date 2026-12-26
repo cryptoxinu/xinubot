@@ -9,6 +9,7 @@ import { engineModule } from './engine/module.ts';
 import { waysIn } from './gateway/link.ts';
 import type { Address } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
+import { type PushOptions, pushModule } from './gateway/push/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import { connectionsModule } from './connections/module.ts';
 import type { ModuleEntry } from './host.ts';
@@ -56,6 +57,8 @@ export const modules = (o: {
   parts: () => Health[];
   /** Only a test gives it: an internet of its own. */
   web?: Pick<WebOptions, 'net' | 'ca'>;
+  /** Only a test gives it: its stand-in for Apple's push service. */
+  apple?: PushOptions;
   /** Only a test gives it: its server on this Mac stands for one of a vendor. */
   models?: Pick<ModelsOptions, 'vendorHere'>;
   /** Only a test gives it: who proves its made-up releases. */
@@ -154,7 +157,12 @@ export const modules = (o: {
         release: BUILD_KIND === 'release',
         ...(o.waits === undefined ? {} : { only: { routes: OPEN_WHILE_WAITING, why: waitsForWord } }),
       }),
+      // It serves then too, and has the notices begin at once. The trial of a new build waits for them.
+      whenPaused: true,
     },
+    // What waits for the owner is told while paused too. In the copy of a daemon that waits stand notices that went out
+    // long ago, and nobody is told anything twice.
+    ...(o.waits === undefined ? [{ module: pushModule({ apple: o.apple }), whenPaused: true as const }] : []),
   ];
   /**
    * What works during a pause, and in the trial of a new build everything, but for the part that judges, and the house: a

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { join } from 'node:path';
+import { globSync, readFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { buildBundles } from '../../src/build.ts';
+import { FILES, buildBundles } from '../../src/build.ts';
+import { ROOT } from '../../src/lib.ts';
 import { cleanEnv, scratchDir } from '../helpers.ts';
 
 for (const kind of ['development', 'release'] as const) {
@@ -22,3 +24,21 @@ for (const kind of ['development', 'release'] as const) {
     }
   });
 }
+
+test('build.own_files: each text that a program reads beside itself is in the bundle, and it is its own', () => {
+  const names = FILES.map(([, name]) => basename(name));
+  assert.deepEqual(names, [...new Set(names)]);
+  const listed = new Set(FILES.map(([from, name]) => join(from, name)));
+  const read = globSync('{daemon,cli}/src/**/*.ts', { cwd: ROOT }).flatMap((path) =>
+    [
+      ...readFileSync(join(ROOT, path), 'utf8').matchAll(
+        /import\.meta\.dirname, '([\w-]+\.(?:md|yaml|json))'/gu,
+      ),
+    ].map(([, name = '']) => join(dirname(path), name)),
+  );
+  assert.ok(read.length >= 6, 'this finds what it looks for');
+  assert.deepEqual(
+    read.filter((path) => !listed.has(path)),
+    [],
+  );
+});

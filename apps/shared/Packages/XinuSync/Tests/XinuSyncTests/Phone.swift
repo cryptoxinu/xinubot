@@ -127,6 +127,8 @@ struct EndingKeys: KeyVault {
     try end.step("device key")
     return inner.makeDeviceKey(ref)
   }
+  func pushKey(_ ref: KeyRef) -> (any PushKey)? { inner.pushKey(ref) }
+  func makePushKey(_ ref: KeyRef) -> any PushKey { inner.makePushKey(ref) }
   func makeApprovalKey(_ ref: KeyRef) throws -> any ApprovalSigner {
     try end.step("approval key")
     return try inner.makeApprovalKey(ref)
