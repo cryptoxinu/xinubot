@@ -88,6 +88,14 @@
       }
       let renewal = samples.card(samples.renewal())
       try await expectNone(.renewal(renewal), renewal, "a renewal")
+      let term = samples.grant(
+        samples.action(), .wroteFirst(WroteFirstClass(account: Self.account)))
+      let alone = samples.card(
+        samples.mandate([
+          samples.sheet([term], switches: [.tainted], source: Self.account),
+          samples.sheet([term, term], staying: 1, number: 3, why: .renewal),
+        ]))
+      try await expectNone(.mandate(try verify(mandates: alone)), alone, "what is done alone")
       let items = [
         AutomationRef(
           bot: "internationalisation-representative", slug: "confirmreservationsautomatically",
@@ -131,6 +139,42 @@
       }
     }
 
+    /// A model, a company and an account have the names that others gave them.
+    @Test func modelsAndSignInsAddNone() async throws {
+      let name = "Internationalrestaurantreservations"
+      let scene = try await PickerScene("models_out")
+      scene.demo.models.turn { state in
+        (state.now, state.automatic.words) = ("\(name), today", "Small things go to \(name).")
+        for group in state.groups.indices {
+          for at in state.groups[group].models.indices {
+            state.groups[group].models[at].name = name
+          }
+        }
+        for at in state.automatic.families.indices { state.automatic.families[at].name = name }
+        for at in state.signIns.indices {
+          (state.signIns[at].label, state.signIns[at].email) = (name, Self.account)
+          state.signIns[at].text = Self.account
+        }
+      }
+      let picker = await scene.picker(.thread("thr_1"), .everyone)
+      expectNone(PickerPages(model: picker), "the models")
+      picker.show(.bounds)
+      expectNone(PickerPages(model: picker), "the bounds")
+      let everyone = await scene.picker(.everyone)
+      await everyone.choose(try #require(everyone.answer?.groups.first?.models.last))
+      expectNone(PickerPages(model: everyone), "the look at everyone")
+      let answered = AnsweredBy(provider: "x", model: "x", name: name, line: "\(name), hard work")
+      expectNone(
+        AnsweredLine(answered: answered, opens: SignInsSurface.list, stage: scene.stage),
+        "the line under an answer")
+      let flow = await scene.signIn("acc_openai")
+      expectNone(SignInsList(model: flow.model) { _ in }, "the sign-ins")
+      for page in [SignInFlow.Page.start, .allow, .removal] {
+        flow.show(page)
+        expectNone(SignInParts(flow: flow).words, "a sign-in, \(page)")
+      }
+    }
+
     @Test func whatNeedsTheOwnerAddsNone() {
       let stage = Stage(host: HarnessHost(), catalog: Catalog(registrations))
       let question = CardRecord.Body.question(
@@ -138,7 +182,11 @@
           prompt: "Shall I write to \(Self.account)?", options: [Self.account, Self.host],
           allowFreeText: true))
       let account = CardRecord.Body.signIn(SignInCard(accountId: Self.account, reason: "expired"))
-      for body in [signIn, addOn, question, account] {
+      let reminder = Samples.reminder("Write to \(Self.account)", source: Self.host)
+      let alone = samples.mandate([
+        samples.sheet([samples.mailTerm], purpose: "Write to \(Self.account)")
+      ])
+      for body in [signIn, addOn, question, account, reminder, alone] {
         let card = samples.card(body)
         let status = CardStatus(state: .open, now: samples.now)
         expectNone(NeedText(card: card), "the question of \(card.kind)")

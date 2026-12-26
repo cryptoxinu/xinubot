@@ -354,7 +354,9 @@ export async function ownersPart(
     for (const [name, place] of bareDays(items, over))
       if (!owners.has(name)) made.days.set(name, { ...place, part: 'date', page: n });
     for (const [name, words] of besideFields(items, over))
+      // Two places that stand for the same choice, with other words at each: nobody can tell which are meant.
       if (!made.beside.has(name)) made.beside.set(name, words);
+      else if (name.includes('\0') && made.beside.get(name) !== words) made.beside.set(name, '');
   }
   await end();
   made.isToSign ||= [...made.owners.values()].some(({ part }) => part === 'signature');

@@ -263,6 +263,8 @@ class SqliteStore implements OpenedStore {
   readonly #states = new Set<(rows: OwnerStateRow[]) => void>();
   readonly #queue: Pick<Open, 'events' | 'states'>[] = [];
   #telling = false;
+  /** Commits whose hooks run now. What these write is told behind the commit that called them. */
+  #hooking = 0;
   #epoch: string | undefined;
   /** The transaction under way, and the number of reads that are. */
   #open: Open | null = null;
@@ -306,8 +308,14 @@ class SqliteStore implements OpenedStore {
     o.live = false;
     this.#open = null;
     this.#epoch = epoch;
-    this.#each(o.afterCommit, 'store.after_commit');
-    this.#tell(o);
+    if (o.events.length > 0 || o.states.length > 0) this.#queue.push(o);
+    this.#hooking += 1;
+    try {
+      this.#each(o.afterCommit, 'store.after_commit');
+    } finally {
+      this.#hooking -= 1;
+    }
+    this.#tell();
     return result;
   }
 
@@ -322,10 +330,9 @@ class SqliteStore implements OpenedStore {
     }
   }
 
-  /** One commit after another, also when a listener writes and so causes the next one. */
-  #tell(o: Pick<Open, 'events' | 'states'>): void {
-    if (o.events.length > 0 || o.states.length > 0) this.#queue.push(o);
-    if (this.#telling) return;
+  /** One commit after another, also when a hook or a listener writes and so causes the next one. */
+  #tell(): void {
+    if (this.#telling || this.#hooking > 0) return;
     this.#telling = true;
     try {
       for (let next = this.#queue.shift(); next !== undefined; next = this.#queue.shift()) {

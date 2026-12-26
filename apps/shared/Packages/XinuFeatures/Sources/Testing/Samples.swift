@@ -51,11 +51,11 @@
     /// What the house did, with what it left alone.
     public static func house(until: Millis, ask: HouseAsk? = nil) -> CardRecord.Body {
       let parts = [
-        ("Big lamp", HouseKind.light, "Living room"), ("Shelf strip", .light, "Living room"),
-        ("Counter lights", .light, "Kitchen"),
-      ].enumerated().map { index, thing in
+        (3, "Big lamp", "Living room"), (4, "Shelf strip", "Living room"),
+        (7, "Counter lights", "Kitchen"),
+      ].map { number, name, room in
         HouseCardPart(
-          id: housePart(index + 1), name: thing.0, kind: thing.1, icon: "light", room: thing.2,
+          id: housePart(number), name: name, kind: .light, icon: "light", room: room,
           state: HouseSetting(ability: .power, value: .string("off")))
       }
       return .house(
@@ -71,11 +71,12 @@
               }) : nil, ask: ask))
     }
     public static let askWhich = HouseAsk(
-      kind: .which, parts: [housePart(1), housePart(2)],
+      kind: .which, parts: [housePart(3), housePart(4)],
       set: [HouseSetting(ability: .power, value: .string("off"))])
     public static let askDo = HouseAsk(
-      kind: .do, parts: [housePart(1), housePart(2), housePart(3)],
+      kind: .do, parts: [housePart(3), housePart(4), housePart(7)],
       set: [HouseSetting(ability: .power, value: .string("off"))])
+    /// The thing with this number in `SampleHouse.design`.
     public static func housePart(_ number: Int) -> PartId {
       "prt_01JZ000000000000000000000\(number)"
     }
@@ -332,6 +333,7 @@
         choices: [.once, .task, .always, .never, .deny],
         grant: grant(
           content, .account(AccountSubject(account: "me@example.com"))),
+        selection: everyday(content, .account(AccountSubject(account: "me@example.com")), covers),
         covers: covers, expiresIn: minutes)
     }
 
@@ -347,7 +349,8 @@
 
     public func approval(
       _ id: ActionId, _ content: ActionContent, payload: String, rule: String, floor: Bool,
-      choices: [ApprovalDecision], grant: GrantBody? = nil, covers: [GrantSwitch] = [],
+      choices: [ApprovalDecision], grant: GrantBody? = nil, selection: MandateOffer? = nil,
+      covers: [GrantSwitch] = [],
       taint: String? = nil, disclosure: String? = nil, earlier: [EarlierCopy] = [],
       expiresIn minutes: Double
     ) -> CardRecord.Body {
@@ -359,7 +362,8 @@
           machine: content.machine, payload: payload,
           digestInput: (try? canonicalJson(content)) ?? "", expiresAt: at(minutes: minutes),
           epoch: epoch, policyVersion: 3, rule: rule, floor: floor, taintSource: taint,
-          disclosure: disclosure, earlier: earlier, choices: choices, grant: grant, covers: covers))
+          disclosure: disclosure, earlier: earlier, choices: choices, grant: grant,
+          covers: covers, selection: selection))
     }
 
     public func challenge(_ reason: String = "The site wants to know that you are a person")
@@ -395,12 +399,14 @@
         access: "write"),
     ]
     public var grants: [Rules.Grant] {
-      let calendar = grant(
+      var calendar = grant(
         action(tool: "calendar", operation: "create"),
         .account(AccountSubject(account: "me@example.com")))
+      calendar.mandateId = "man_01JZ0000000000000000000009"
       var ended = grant(
         action(tool: "files_write", operation: "write"), .folder(FolderSubject(folderId: "fld_0")))
       ended.grantId = "grt_01JZ0000000000000000000002"
+      ended.mandateId = calendar.mandateId
       return [
         Rules.Grant(id: calendar.grantId, counts: true, body: calendar),
         Rules.Grant(
@@ -478,6 +484,81 @@
           oneLine: oneLine, fullAccess: fullAccess))
     }
 
+    public static func picker(
+      _ title: String = "Which model for this chat?",
+      options: [String] = ["Opus 5.6", "Haiku 5.5"],
+      wish: Int? = nil, change: [String]? = nil
+    ) -> CardRecord.Body {
+      let all = options.map {
+        PickerOption(ref: ModelRef(provider: "claude", model: $0.lowercased()), label: $0)
+      }
+      return .modelPicker(
+        ModelPickerCard(
+          role: .talk, scope: .thread, title: title,
+          current: "Now: Sonnet 5.6, because this is an ordinary question.", options: all,
+          actions: [.automatic, .set, .changeForEveryone], wish: wish.map { all[$0].ref },
+          change: change.map {
+            ModelPickerChange(id: "chg_1", digest: sha256Hex("lines"), lines: $0)
+          }))
+    }
+
+    // MARK: Rows of trackers
+
+    public static let records: [RecordId] = [
+      "rec_01JZ0000000000000000000001", "rec_01JZ0000000000000000000002",
+    ]
+    public static let pipeline = CardRecord.Body.table(
+      TableCard(
+        title: "Deals", columns: ["Firm", "Stage", "Amount"],
+        rows: [["Alder Partners", "Meeting", "€250,000"], ["Lantern Fund", "Lead", "€100,000"]],
+        tracker: "pipeline", records: records))
+
+    /// Values that a list from outside would change, each to tick.
+    public static func offered(_ texts: [String] = offers) -> CardRecord.Body {
+      .proposal(
+        ProposalCard(
+          proposalId: "prp_01JZ0000000000000000000002",
+          diff: texts.map { "+ \($0)" }.joined(separator: "\n"),
+          oneLine: "\(texts.count) values of pipeline that you decide",
+          items: texts.enumerated().map { ProposalItem(id: "rec_\($0):stage", text: $1) }))
+    }
+    public static let offers = [
+      "Alder Partners, stage: Meeting → Passed", "Lantern Fund, stage: Lead → Meeting",
+      "Old Mill, stage: Lead → Contacted",
+    ]
+
+    /// Added by the bot from a mail, then changed in a talk with the owner.
+    public static func history(
+      _ record: RecordId, said thread: ThreadId, at: Millis
+    ) -> RecordHistoryAnswer {
+      func change(_ field: String, _ was: String, _ now: String) -> RecordChange {
+        RecordChange(
+          field: field, before: was.isEmpty ? .null : .string(was), after: .string(now), was: was,
+          now: now)
+      }
+      return RecordHistoryAnswer(
+        id: record, space: "personal", tracker: "pipeline", title: "Alder Partners", rev: 2,
+        removed: false, canUndo: 2,
+        revisions: [
+          RecordRevision(
+            rev: 2, at: at, by: "poppy", origin: .owner, change: .changed,
+            changes: [change("stage", "Contacted", "Meeting"), change("next_step", "", "Send it")],
+            evidence: [
+              RecordEvidence(
+                kind: "owner", ref: "msg_1", says: "Your message", observedAt: at,
+                threadId: thread, messageId: "msg_1")
+            ], undone: false),
+          RecordRevision(
+            rev: 1, at: at - 86_400_000, by: "poppy", origin: .untrusted, change: .added,
+            changes: [change("firm", "", "Alder Partners"), change("stage", "", "Contacted")],
+            evidence: [
+              RecordEvidence(
+                kind: "mail", ref: "mail_1", says: "A mail from alder.example",
+                observedAt: at - 86_400_000)
+            ], undone: false),
+        ])
+    }
+
     public func renewal(_ count: Int = 2) -> CardRecord.Body {
       let subjects: [Subject] = [
         .account(AccountSubject(account: "me@example.com")),
@@ -493,6 +574,107 @@
               replaces: "grt_01JZ000000000000000000000\(index % 10)",
               body: grant(contents[index % 2], subjects[index % 2]))
           }, dueAt: at(minutes: 60 * 24 * 7)))
+    }
+
+    // MARK: Without asking
+
+    /// A sheet that holds its terms: the first `staying` were signed before.
+    public func sheet(
+      _ terms: [GrantBody], staying: Int = 0, switches: [GrantSwitch] = [], number: Int = 1,
+      why: MandateOffer.Why = .new, everyday: Bool = false,
+      purpose: String = "Answer mails about bookings", by writer: MandateBody.PurposeBy = .bot,
+      source: String? = nil, untrusted: Bool? = nil, reach: MandateReach = Self.noReach,
+      changes: [MandateChange] = [], signer: GoneSigner? = nil, warnings: [String]? = nil
+    ) -> MandateOffer {
+      let id = "man_01JZ000000000000000000000\(number)"
+      let pending = "prp_01JZ000000000000000000000\(number)"
+      let base = staying == 0 ? 0 : 1
+      let all = terms.enumerated().map { index, term in
+        var grant = term
+        grant.mandateId = id
+        grant.grantId = "grt_01JZ00000000000000000\(number)\(1000 + index)"
+        let digest = index < staying ? (try? canonicalJson(grant)).map { sha256Hex($0) } : nil
+        return MandateTerm(
+          grant: grant, digest: digest, switches: digest == nil ? switches : nil,
+          usedToday: grant.perDay == nil ? nil : 2)
+      }
+      return MandateOffer(
+        pendingId: pending, why: why, baseRevision: base,
+        sheet: MandateBody(
+          expiresAt: at(minutes: 5), epoch: epoch, deviceId: "", nonce: "", pendingId: pending,
+          mandateId: id, version: 1, baseRevision: base, bot: "poppy", space: "personal",
+          everyday: everyday, purpose: purpose, purposeBy: writer, source: source,
+          grants: all.map { $0.digest ?? "" }, reach: reach,
+          balance: MandateBalance(modelDayMicro: 2_000_000, modelMonthMicro: 20_000_000),
+          report: .brief, awayDays: 3, notAfter: at(minutes: 60 * 24 * 90)),
+        terms: all, changes: changes, bounds: [], source: source, untrusted: untrusted,
+        signer: signer, warnings: warnings)
+    }
+
+    public static let noReach = MandateReach(
+      uses: [], reads: [], writes: [], tools: [], forms: [], diskMb: 0)
+
+    /// The list that "from now on" adds to. Something was on it before.
+    public func everyday(
+      _ content: ActionContent, _ subject: Subject, _ switches: [GrantSwitch]
+    ) -> MandateOffer {
+      let before = grant(
+        action(tool: "browser", operation: "act"),
+        .site(SiteSubject(origin: "https://timetable.example")))
+      return sheet(
+        [before, grant(content, subject)], staying: 1, switches: switches, number: 2,
+        why: .fromNowOn, everyday: true, purpose: "What Poppy may do without asking", by: .owner)
+    }
+
+    public var mailTerm: GrantBody {
+      var term = grant(
+        action(), .wroteFirst(WroteFirstClass(account: "me@example.com")))
+      term.covers = [.firstContact, .invitation]
+      (term.perDay, term.sameText) = (10, 5)
+      return term
+    }
+
+    public func mandate(_ offers: [MandateOffer], due minutes: Double = 60 * 24 * 7)
+      -> CardRecord.Body
+    {
+      .mandate(MandateCard(offers: offers, dueAt: at(minutes: minutes)))
+    }
+
+    /// What a bot asks for, one that goes on, and texts that try something.
+    public var mandates: [CardRecord.Body] {
+      let site = grant(
+        action(tool: "browser", operation: "act"),
+        .site(SiteSubject(origin: "https://xn--pple-43d.example")))
+      let word = String(repeating: "Donau", count: 40)
+      let bot = mandate([
+        sheet([mailTerm, site], switches: [.tainted], source: "Your message of Friday, 14 May")
+      ])
+      let renewal = mandate([
+        sheet([mailTerm], why: .renewal, by: .owner),
+        sheet([site, mailTerm], staying: 1, number: 3, why: .restore, by: .owner),
+      ])
+      let gone = mandate([
+        sheet(
+          [mailTerm], why: .signer, by: .owner,
+          signer: GoneSigner(device: "Old iPhone", removedAt: at(minutes: -60 * 24)))
+      ])
+      let ended = mandate(
+        [
+          sheet(
+            [mailTerm, site], staying: 1, why: .renewal, by: .owner,
+            changes: [
+              MandateChange(
+                field: "notAfter", from: .integer(Int64(at(minutes: -30))),
+                to: .integer(Int64(at(minutes: 60 * 24 * 90))))
+            ])
+        ], due: -30)
+      var forged = sheet([mailTerm, site], staying: 1)
+      forged.terms[0].grant.perDay = 1
+      return [
+        bot, renewal, mandate([sheet([mailTerm], purpose: Self.trickText, untrusted: true)]),
+        mandate([sheet([site], purpose: Self.lookAlike)]), mandate([sheet([site], purpose: word)]),
+        mandate([forged]), mandate([]), gone, ended,
+      ]
     }
 
     /// Mail to one person, a website, and one that is on hold. The words of all of them come from what was signed.
@@ -582,6 +764,15 @@
         opens: NoticePlace(place: .connectionSheet, values: values))
     }
 
+    public static func reminder(
+      _ text: String, late: Bool? = nil, every: String? = nil, source: String? = nil
+    ) -> CardRecord.Body {
+      .reminder(
+        ReminderCard(
+          bot: "poppy", slug: "remind-1", firingId: "poppy/remind-1:t:1", text: text,
+          dueAt: 1_800_000_000_000, late: late, every: every, source: source))
+    }
+
     // MARK: Fixtures
 
     /// Short, long, empty and hostile cards of one kind.
@@ -651,6 +842,13 @@
           .progress(ProgressCard(title: "", steps: [])),
           .progress(ProgressCard(title: trick, steps: [ProgressStep(label: trick, state: .doing)])),
         ]
+      case .reminder:
+        return [
+          Self.reminder("Call the dentist"),
+          Self.reminder(long, late: true, every: "every weekday"),
+          Self.reminder("", source: ""), Self.reminder(trick, source: trick),
+          Self.reminder(Self.lookAlike, source: word), Self.reminder(word),
+        ]
       case .table:
         return [
           Self.table,
@@ -662,6 +860,7 @@
           .table(
             TableCard(
               title: trick, columns: ["Approve", "Deny"], rows: [[trick], [], ["a", "b", "c"]])),
+          Self.pipeline,
         ]
       case .trip:
         return [
@@ -692,8 +891,11 @@
         return [
           Self.proposal(), Self.proposal(long), Self.proposal(""),
           Self.proposal(oneLine: "You prefer an aisle seat"), Self.proposal("+ " + trick),
+          Self.offered(), Self.offered((0..<30).map { "\($0) " + long }),
+          Self.offered([trick, ""]),
         ]
       case .grantRenewal: return [renewal(), renewal(1), renewal(20), renewal(0)]
+      case .mandate: return mandates
       case .house:
         let strange = HouseCardPart(
           id: Self.housePart(1), name: trick, kind: HouseKind(rawValue: "hologram"), icon: word,
@@ -712,6 +914,12 @@
           Self.notice(
             "The phone “Kitchen” can talk to your bots now. It was added on the Mac “Desk”.",
             code: "device_enrolled", [.ack, .notMe]),
+        ]
+      case .modelPicker:
+        return [
+          Self.picker(), Self.picker(wish: 1), Self.picker(long, wish: 0),
+          Self.picker(trick, change: [long, trick, "Poppy: Sonnet 5.6 → Opus 5.6"]),
+          Self.picker("", options: []),
         ]
       default: return []
       }

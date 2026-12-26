@@ -7,14 +7,14 @@ import type { Tool } from '../tools/types.ts';
 import { textTokens, toolTokens } from './estimate.ts';
 import { PREFIX_PARTS, type Prefix, type PrefixPart } from './types.ts';
 
-/** What each part should take, in tokens; together 6,790 (R-072). */
+/** What each part should take, in tokens; together 7,890 (R-072). */
 export const PART_FIGURES: Readonly<Record<PrefixPart, number>> = {
   ...{ tools: 3_200, harness: 840, owner: 650, identity: 900 },
-  ...{ memory: 550, skills: 400, connectors: 150, spaces: 100 },
+  ...{ memory: 550, skills: 1_500, connectors: 150, spaces: 100 },
 };
-export const PREFIX_CAP = 7_000;
+export const PREFIX_CAP = 8_100;
 /** With a vendor's own tool, which only a desktop session loads. */
-export const VENDOR_CAP = 11_500;
+export const VENDOR_CAP = 12_600;
 
 export interface PrefixTexts {
   harness: string;

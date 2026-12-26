@@ -24,6 +24,8 @@ const FUNCTIONS: Readonly<Record<string, readonly [least: number, most: number]>
   ...{ TRUNC: [1, 2], UPPER: [1, 1], VALUE: [1, 1], VAR: [1, 255], VLOOKUP: [3, 4], WEEKDAY: [1, 2] },
   ...{ WORKDAY: [2, 3], YEAR: [1, 1], YEARFRAC: [2, 3] },
 };
+/** Those that take a condition for each range, with the values that stand before the first pair. */
+const PAIRED: Readonly<Record<string, number>> = { COUNTIFS: 0, SUMIFS: 1, AVERAGEIFS: 1 };
 const LONGEST = 4_000;
 const DEEPEST = 60;
 
@@ -122,6 +124,8 @@ class Reading {
       throw wrong(
         `${name} takes ${least === most ? least : `${least} to ${most}`} values, and ${count} are given`,
       );
+    if (Object.hasOwn(PAIRED, name) && (count - (PAIRED[name] ?? 0)) % 2 !== 0)
+      throw wrong(`${name} takes a condition for each range, and one of the two is missing`);
   }
 }
 
@@ -143,6 +147,7 @@ export function checkFormula(
   const known = { sheets: sheets.map((s) => s.name.toLowerCase()), names: new Map(), tables: new Map() };
   try {
     const areas = references(formula, sheet, known).map((r) => placed({ row, down: 0, along: 0 }, r));
+    if (areas.includes(null)) throw wrong(`${at}: the formula names a cell beyond the edge of a sheet`);
     if (areas.some((area) => area !== null && holds(area, sheet, row, column)))
       throw wrong(`${at}: the formula reads its own cell`);
   } catch (e) {

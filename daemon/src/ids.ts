@@ -5,7 +5,7 @@ import type { Clock } from './ports.ts';
 export const ID_PREFIXES = [
   ...(['thr', 'msg', 'run', 'stp', 'act', 'apr', 'crd', 'drf', 'dev', 'occ', 'fct', 'chk', 'ent'] as const),
   ...(['prp', 'tmb', 'sty', 'tsk', 'rec', 'wks', 'wkp', 'wkl', 'lse', 'grt', 'acc', 'fld'] as const),
-  ...(['trn', 'dfl', 'dce', 'fjb', 'itm', 'vw'] as const),
+  ...(['trn', 'dfl', 'dce', 'fjb', 'itm', 'vw', 'mnd'] as const),
   // The house.
   ...(['rm', 'hl', 'prt', 'grp'] as const),
 ] as const;
@@ -24,12 +24,19 @@ function encode(value: bigint, length: number): string {
   return text;
 }
 
+/** The moment that an id of `idMaker` was made at, as far as its order goes. */
+export function timeOfId(id: string): number {
+  let time = 0;
+  for (const digit of id.slice(id.indexOf('_') + 1).slice(0, 10)) time = time * 32 + DIGITS.indexOf(digit);
+  return time;
+}
+
 /**
  * Ids of the form `<prefix>_<ULID>` that sort in the order they were made. Within one millisecond, or when the clock
  * steps back, the random part of the last id is raised by one.
  */
 export function idMaker(
-  clock: Clock,
+  clock: Pick<Clock, 'now'>,
   random: (bytes: number) => Uint8Array = randomBytes,
 ): (p: IdPrefix) => string {
   let time = 0n;

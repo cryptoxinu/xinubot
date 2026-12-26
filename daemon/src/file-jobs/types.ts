@@ -34,6 +34,8 @@ export interface Output {
   sha256: string;
   mediaType: 'application/pdf' | 'image/png';
   pages?: number;
+  /** What in it leads outside by itself as soon as somebody opens it. To save it anywhere asks the owner, who is told. */
+  leadsOut?: string[];
   card?: string;
 }
 export interface JobFault {
@@ -58,6 +60,7 @@ export interface MadeFile {
   sha256: string;
   mediaType: Output['mediaType'];
   pages?: number;
+  leadsOut?: string[];
 }
 export interface Made {
   files: MadeFile[];

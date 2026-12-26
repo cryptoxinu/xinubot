@@ -24,7 +24,7 @@ import { asks } from '../documents/support/hands.ts';
 import { signedForm, signer } from '../documents/support/signed.ts';
 import { line } from './support/desk.ts';
 import { type JobLab, answerOf, failedIn, jobLab } from './support/lab.ts';
-import { encrypted, scanPdf, textPdf } from './support/pdfs.ts';
+import { encrypted, reachingOut, scanPdf, textPdf } from './support/pdfs.ts';
 
 const PAGES = (...take: JsonObject[]): JsonObject => ({ kind: 'pdf.pages', take });
 const FIRST = { input: 1, pages: '1' };
@@ -195,6 +195,22 @@ describe('pdf.ocr', () => {
       x.desk.of('docs.start').filter((s) => (s.params as JsonObject)['op'] === 'ocr').length,
       1,
     );
+  });
+  it('ocr.leads_out: what the scan starts by itself is still in it, so the owner is told before it is saved', async (t) => {
+    const x = await jobLab(t);
+    found(x);
+    const w = await x.p.atWork();
+    await x.addFolder(x.owner, 'write');
+    const old = await reachingOut(await scan(), 'https://example.org/in');
+    const answer = answerOf(await x.job(w, [old], { kind: 'pdf.ocr' }));
+    const leadsOut = ['sending the form: https://example.org/in'];
+    assert.deepEqual((answer['outputs'] as JsonObject[])[0]?.['leadsOut'], leadsOut);
+    const to = join(x.owner, 'searchable.pdf');
+    const asked = await x.call(w, 'file_job', { op: 'save', jobId: answer['jobId'] ?? '', to });
+    assert.equal(asked.wait?.needs, 'approval', words(asked));
+    const card = JSON.stringify(x.p.card(x.actionOf(asked).id).body);
+    assert.match(card, /leads outside by itself.*sending the form/);
+    assert.ok(!existsSync(to));
   });
   it('a page that was left without its words, and one that looks otherwise, are not given out', async (t) => {
     const lost: JobParts['kinds'] = {

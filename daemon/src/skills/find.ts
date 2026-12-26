@@ -4,6 +4,8 @@ import type { About } from './types.ts';
 export interface Findable {
   name: string;
   about: About;
+  /** Of a skill with the words of a stranger: the line that the owner wrote for it, or nothing. */
+  ownersLine?: string;
 }
 export interface Finding {
   name: string;
@@ -222,13 +224,9 @@ const ASKS =
 /**
  * Which skills the words of the owner ask for. It is made of plain rules, costs no request and says nothing when it is
  * not sure: what it names is a hint for the model, which reads the words itself.
- * `similar`: for each skill how near its meaning is, from whoever can tell (`similar.ts`).
+ * `near`: how near its meaning is, from whoever can tell (`similar.ts`). Null: the words alone count.
  */
-export function findSkills(
-  said: string,
-  skills: readonly Findable[],
-  similar: readonly Nearness[] | null = null,
-): Finding[] {
+export function findSkills(said: string, skills: readonly Findable[], near: Near | null = null): Finding[] {
   const text = said.slice(0, MAX_SAID);
   const words = plain(text);
   const named = skills.filter(({ name }) => {
@@ -238,30 +236,111 @@ export function findSkills(
   });
   if (named.length > 0) return named.slice(0, MOST).map(({ name }) => ({ name, named: true }));
 
-  const all = skills.map(knownOf);
-  const scores = scoresOf(wordsIn(text).map(repaired), all, ASKS.test(words) ? ASKED : 1);
-  const found = scores
-    .map((score, i) => ({ name: all[i]?.name ?? '', score: joined(score, similar?.[i]) }))
-    .filter(({ score }) => score >= ENOUGH)
-    .sort((a, b) => b.score - a.score || (a.name < b.name ? -1 : 1));
-  const best = found[0]?.score ?? 0;
-  return found
-    .filter((f) => f.score >= best * NEARLY)
+  const { scores, asks } = wordsOf(text, skills);
+  const [first, ...second] = near === null ? [] : meant(scores, near, asks);
+  // One whose meaning nobody knows, as that of a stranger's skill, is found by its words as before.
+  const byWords = best(
+    scores.map((s, i) => ((near?.skills[i] ?? null) === null ? s : 0)),
+    skills,
+  );
+  return [...(first === undefined ? [] : [first]), ...byWords, ...second]
     .slice(0, MOST)
-    .map(({ name }) => ({ name, named: false }));
+    .flatMap((i) => skills[i]?.name ?? [])
+    .map((name) => ({ name, named: false }));
 }
 
-/** How near two meanings are, from 0 to 1; from `ENOUGH` on, it is the same wish. */
+/** The names of those nearest to a message, the nearest first, whether or not one of them is meant. */
+export function closest(
+  said: string,
+  skills: readonly Findable[],
+  near: Near | null,
+  most: number,
+): string[] {
+  const { scores } = wordsOf(said, skills);
+  return skills
+    .flatMap(({ name }, i) => {
+      const [words, n] = [Math.min(MOST_WORDS, scores[i] ?? 0), near?.skills[i] ?? null];
+      const isFar = n === null || n.to < (near?.everyday ?? 0);
+      if (words < 0 || (words === 0 && isFar) || (n !== null && n.against >= n.to + AGAINST)) return [];
+      return [{ name, sum: (n?.to ?? 0) + WORDS * words }];
+    })
+    .sort((a, b) => b.sum - a.sum || (a.name < b.name ? -1 : 1))
+    .slice(0, most)
+    .map(({ name }) => name);
+}
+
+/** Those with enough of the words, the best first. */
+function best(scores: readonly number[], skills: readonly Findable[]): number[] {
+  const nameOf = (i: number): string => skills[i]?.name ?? '';
+  const found = scores
+    .map((score, i) => ({ score, i }))
+    .filter(({ score }) => score >= ENOUGH)
+    .sort((a, b) => b.score - a.score || (nameOf(a.i) < nameOf(b.i) ? -1 : 1));
+  const top = found[0]?.score ?? 0;
+  return found.filter((f) => f.score >= top * NEARLY).map((f) => f.i);
+}
+
+/** How near a message is in meaning, each from 0 to 1. */
+export interface Near {
+  /** For each skill; null for one of which it is not known. */
+  skills: readonly (Nearness | null)[];
+  /** To the everyday sentences that are nearest to it. */
+  everyday: number;
+}
 export interface Nearness {
   to: number;
   /** To what the skill is not for. */
   against: number;
 }
-/** Each can find a skill alone, both together sooner, and what the skill is not for wins in either. */
-function joined(words: number, near: Nearness | undefined): number {
-  if (near === undefined) return Math.max(0, words);
-  if (words < 0 || (near.against >= ENOUGH && near.against >= near.to)) return 0;
-  return Math.max(words, near.to) + Math.min(words, near.to) / 2;
+
+/**
+ * What the signals below count together; from 0 on a skill is named. The right skill is nearly always the nearest one, so
+ * the question is only whether any is meant. Fitted to the model that ships by logistic regression on the sentences of
+ * `daemon/test/fixtures/skills` that are for tuning (R-574). Another model needs others: `evals/live/skills/meaning.ts` tells.
+ */
+const WEIGHTS = { always: -2.7, to: 11.3, lead: 7, everyday: -10, asks: -2.3 } as const;
+/** What the words add when the skills are put in order. More words than `MOST_WORDS`, and a longer lead, say no more. */
+const WORDS = 0.2;
+const MOST_WORDS = 0.8;
+const MOST_LEAD = 0.25;
+/** What a skill is not for wins when it is nearer by so much: of what it is for only half is the nearest sentence. */
+const AGAINST = 0.12;
+/** A second one is named when it is as near as this to the first. */
+const AS_NEAR = 0.04;
+
+/** The two nearest, and what speaks for the first of them being meant. */
+export function signalsOf(scores: readonly number[], near: Near, asks: boolean) {
+  const nearest = near.skills
+    .flatMap((n, i) => {
+      const words = Math.min(MOST_WORDS, scores[i] ?? 0);
+      if (n === null || words < 0 || n.against >= n.to + AGAINST) return [];
+      return [{ i, to: n.to, sum: n.to + WORDS * words }];
+    })
+    .sort((a, b) => b.sum - a.sum);
+  const [first, second] = nearest;
+  if (first === undefined) return null;
+  const lead = Math.min(MOST_LEAD, first.sum - (second?.sum ?? 0));
+  const signals = { always: 1, to: first.to, lead, everyday: near.everyday, asks: Number(asks) };
+  return { first, second, signals };
+}
+
+function meant(scores: readonly number[], near: Near, asks: boolean): number[] {
+  const found = signalsOf(scores, near, asks);
+  if (found === null) return [];
+  const { first, second, signals } = found;
+  const sum = (Object.keys(WEIGHTS) as (keyof typeof WEIGHTS)[]).reduce(
+    (all, k) => all + WEIGHTS[k] * signals[k],
+    0,
+  );
+  if (sum < 0) return [];
+  return second !== undefined && second.sum > first.sum - AS_NEAR ? [first.i, second.i] : [first.i];
+}
+
+/** For each skill how much its words are asked for, below 0 when they say that it is not meant. `asks`: how something is. */
+export function wordsOf(said: string, skills: readonly Findable[]): { scores: number[]; asks: boolean } {
+  const text = said.slice(0, MAX_SAID);
+  const asks = ASKS.test(plain(text));
+  return { scores: scoresOf(wordsIn(text).map(repaired), skills.map(knownOf), asks ? ASKED : 1), asks };
 }
 
 /** By words alone. Below 0: the words say that this skill is not meant. */
@@ -310,6 +389,9 @@ function isNotFor(
   k: Known,
 ): boolean {
   if (k.notFor === null) return false;
+  const [mine, other] = [nearest(words, k.when), nearest(words, k.against)];
+  // Nearly a sentence of its own: "connect an account" is meant, though "my bank account" is not.
+  if (mine >= 0.5 && mine > other) return false;
   let [to, against] = [0, 0];
   for (const x of said) {
     // Its own name says neither: it is the subject of both.
@@ -318,6 +400,5 @@ function isNotFor(
     if (m >= SURE) against += m * x.worth;
     else to += x.to * x.worth;
   }
-  const near = nearest(words, k.against);
-  return (against > 0.15 && against >= to) || (near >= 0.5 && near > nearest(words, k.when));
+  return (against > 0.15 && against >= to) || (other >= 0.5 && other > mine);
 }

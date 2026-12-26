@@ -52,6 +52,14 @@ export const scanPdf = (pages: readonly (number | string)[], turn = 0): Promise<
       page.setRotation(l.degrees(turn));
     }
   });
+/** The same, and whoever opens it starts something that leads out of it. */
+export async function reachingOut(bytes: Buffer, to: string): Promise<Buffer> {
+  const l = await library();
+  const pdf = await l.PDFDocument.load(bytes, { updateMetadata: false });
+  const F = { FS: 'URL', F: l.PDFString.of(to) };
+  pdf.catalog.set(l.PDFName.of('OpenAction'), pdf.context.obj({ S: 'SubmitForm', F }));
+  return Buffer.from(await pdf.save({ useObjectStreams: false }));
+}
 /** The same, encrypted. Without a password it opens for everybody, and only its maker may change what may be done with it. */
 export async function encrypted(bytes: Buffer, userPassword = ''): Promise<Buffer> {
   const pdf = await (await library()).PDFDocument.load(bytes, { updateMetadata: false });

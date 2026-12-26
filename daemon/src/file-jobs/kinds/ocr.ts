@@ -42,12 +42,14 @@ export async function ocr(job: JobWork<'pdf.ocr'>): Promise<Made> {
     );
   const made = await job.write({ op: 'words', pages: found });
   const sha256 = await job.put(NEXT, made.bytes);
+  const leadsOut = made.answer['leadsOut'] as string[] | undefined;
   const empty = pages.flatMap((p) => (p.lines.length === 0 ? [p.page + 1] : []));
   return {
     files: [
       {
         ...{ name: `${stem(input.name)} searchable.pdf`, file: NEXT, sha256 },
         ...{ mediaType: 'application/pdf', pages: own.length },
+        ...(leadsOut === undefined || leadsOut.length === 0 ? {} : { leadsOut }),
       },
     ],
     checks: await checkOcr(job, {

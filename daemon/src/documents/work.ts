@@ -11,12 +11,16 @@ import type { NewFile } from './make/spec.ts';
 import { makeWord } from './make/word.ts';
 import { Package } from './package.ts';
 import { type Opened, open } from './parse.ts';
+import { loadsIn } from './patch/loads.ts';
 import { patchText } from './patch/text.ts';
+import { waysLeft } from './pdf/by-itself.ts';
 import { type FieldValues, fillPdf } from './pdf/change.ts';
 import { library, loaded } from './pdf/library.ts';
 import { pagesFrom, pagesIn, pagesOf } from './pdf/pages.ts';
 import { checkFilled, checkOnlyPages } from './pdf/compare.ts';
-import { type PagesAsk, checkGone, withoutSigned } from './pdf/signed-pages.ts';
+import { type PagesAsk, checkGone, checkShown, withoutSigned } from './pdf/signed-pages.ts';
+import { choiceIn } from './pdf/captions.ts';
+import { withoutShown } from './pdf/fields.ts';
 import { cutOuts, ownersPart, requirePlain, valuesIn } from './pdf/read.ts';
 import { type WordsOnPage, areaOf, withWords } from './pdf/words.ts';
 import { type Given, type InputName, type Request, SOURCES } from './request.ts';
@@ -154,10 +158,10 @@ async function write(change: Change, read: Read): Promise<Done> {
       // Only where every place for a signature is surely empty.
       const isEmpty = takenOut.length === 0 && doubts.length === 0 && change.onSigned !== 'blank';
       if (isToSign && isEmpty) notes.push(TO_SIGN);
-      const said = fields.map((f) => ({
-        ...f,
-        ...(beside.has(f.name) ? { beside: beside.get(f.name) } : {}),
-      }));
+      const said = fields.map((f) => {
+        const words = beside.get(choiceIn(f.name, f.after)) ?? beside.get(f.name) ?? '';
+        return { ...f, ...(words === '' ? {} : { beside: words }) };
+      });
       const counts = { fields: fields.length };
       const pictures = (await cutOuts(old.bytes, doubts)).map((png) => png.toString('base64'));
       const answer = json({ fields: said, counts, notes, takenOut, pictures });
@@ -245,7 +249,7 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
       const told = await verifyText({
         ...{ old: a, next: b, sides, change: change.change, manifest, gone, texts },
       });
-      return { kind, answer: json(told) };
+      return { kind, answer: json({ ...told, leadsOut: loadsIn(next.bytes) }) };
     }
     case 'fill':
       await checkFields(
@@ -253,10 +257,11 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
         next.bytes,
         await checkFilled(old.bytes, next.bytes, change.fields, stated, change.onSigned),
       );
-      return { kind, answer: {} };
+      return { kind, answer: json({ leadsOut: await waysLeft(next.bytes) }) };
     case 'words':
       await checkWords(old.bytes, next.bytes, docOf(oldFile), docOf(nextFile), change.pages);
-      return { kind, answer: {} };
+      // The file stays as it was, so what it starts by itself is still in it, and the owner is told.
+      return { kind, answer: json({ leadsOut: await waysLeft(next.bytes) }) };
     case 'pages': {
       const from: Part[] = [
         [old, change.keep],
@@ -287,6 +292,7 @@ async function checkParts(
     const numbers = pagesIn(wanted ?? '1-', docOf(await opened(given)).count);
     const { bytes, gone } = await withoutSigned(given.bytes, numbers, ask);
     await checkGone(next, first, numbers, gone);
+    await checkShown(bytes, numbers, next, first);
     for (const [i, n] of numbers.entries())
       for (const { place } of gone)
         if (place?.page === n + 1) places.push({ page: first + i, rect: place.rect });
@@ -383,7 +389,9 @@ async function checkPages(next: Doc, from: readonly (readonly [Doc, string | und
   for (const [doc, wanted] of from)
     for (const i of pagesIn(wanted ?? '1-', doc.count)) {
       const [was, now] = [await doc.unit(i), await next.unit(n++)];
-      if (was.text !== now.text) throw failed(`${was.at} of the source reads otherwise in the new file`);
+      // What a script would show is not in the new file, which has none. The pictures of the fields are compared apart.
+      if (withoutShown(was.text) !== withoutShown(now.text))
+        throw failed(`${was.at} of the source reads otherwise in the new file`);
     }
   if (n !== next.count) throw failed('it has another number of pages');
 }

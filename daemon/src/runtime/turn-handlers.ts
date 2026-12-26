@@ -1,5 +1,6 @@
 import { withDeadline } from '../clock.ts';
-import { LeaseLost, type Run, type RunContext } from '../engine/types.ts';
+import { isOwnersTurn } from '../engine/rows.ts';
+import { LeaseLost, type RunContext } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
@@ -78,7 +79,7 @@ export class TurnHandlers {
   /** True: a handler has answered, and the run has ended. */
   async first(ctx: RunContext): Promise<boolean> {
     const all = inOrder();
-    if (all.length === 0 || !isOwners(ctx.run)) return false;
+    if (all.length === 0 || !isOwnersTurn(ctx.run)) return false;
     const found = this.#p.store().readTx((r) => ownMessage(r, ctx.run));
     if (found === null) return false;
     const { id: runId, threadId, bot, space } = ctx.run;
@@ -136,5 +137,3 @@ const isAnswered = (t: Tx, runId: string): boolean =>
        UNION SELECT 1 FROM messages WHERE run_id = ?1 AND role = 'bot' LIMIT 1`,
     )
     .get([runId]) !== undefined;
-const isOwners = (r: Run): boolean =>
-  r.source === 'owner' && r.attended && r.parentId === undefined && r.automation === undefined;

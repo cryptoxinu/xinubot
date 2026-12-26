@@ -1,4 +1,5 @@
 import type { RowPlace } from '../memory/purge/rows.ts';
+import type { Tx } from '../store/index.ts';
 import { NOTHING_LEFT } from '../store/purge.ts';
 
 const REFS = '(SELECT value FROM json_each(?1))';
@@ -47,6 +48,15 @@ export const ofRunsThatGo = (table: 'doc_edits' | 'file_jobs'): string => `
       SELECT 1 FROM messages m WHERE m.id NOT IN ${REFS} AND m.thread_id NOT IN ${REFS} AND ${NEAR}
         AND m.blocks <> '${NOTHING_LEFT}')`;
 
+/** Forgets files. The entries for the search hold the words of the file, and nobody else takes them out. */
+export function forgetFiles(t: Tx, ids: readonly string[]): void {
+  const entries = t.prepare(
+    "DELETE FROM chunks WHERE path >= ?1 || '#' AND path < ?1 || '$' AND kind IN ('document', 'pending')",
+  );
+  const file = t.prepare('DELETE FROM doc_files WHERE id = ?');
+  for (const id of ids) for (const s of [entries, file]) s.run([id]);
+}
+
 /**
  * What a purge takes out of the documents, also while this module is off (L45, rule 14). While it is on, its own place for
  * `doc_files` takes the turn of this one, as it also stops a file that is being read just then.
@@ -55,14 +65,7 @@ export const documentRows: RowPlace[] = [
   {
     ...{ name: 'doc_files.place doc_files.name', table: 'doc_files', kind: 'document', ids: 'dfl_' },
     ...{ key: 'x.id', at: 'x.created_at', goes: FILES_THAT_GO },
-    // The entries for the search hold the words of the file, and nobody else takes them out.
-    remove: (t, keys) => {
-      const entries = t.prepare(
-        "DELETE FROM chunks WHERE path >= ?1 || '#' AND path < ?1 || '$' AND kind IN ('document', 'pending')",
-      );
-      const file = t.prepare('DELETE FROM doc_files WHERE id = ?');
-      for (const key of keys) for (const s of [entries, file]) s.run([key]);
-    },
+    remove: forgetFiles,
   },
   {
     // The lines of an edit say what stood in a file of the owner, before it and after it.

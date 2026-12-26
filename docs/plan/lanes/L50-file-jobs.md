@@ -105,7 +105,8 @@ interface JobArgs { inputs: FileRef[]; options: JobOptions; app?: 'acrobat' | 'o
 interface JobResult { jobId: string /* fjb_ */;
   state: 'queued' | 'running' | 'review' | 'stopping' | 'done' | 'declined' | 'failed' | 'cancelled' | 'unknown';
   route: 'library' | 'owner'; draft: boolean;
-  outputs?: { blob: string; name: string; pages?: number; sha256: string }[];     // only when every check passed
+  outputs?: { blob: string; name: string; pages?: number; sha256: string;
+    leadsOut?: string[] }[];                                                       // only when every check passed
   checks: { name: string; ok: boolean | null; detail?: string }[];                // null: could not run
   report?: JsonObject; notes?: string[]; code?: ErrorCode; why?: string }
 interface RouteRow { kind: JobKind; route: 'library' | 'app'; app?: string; on: boolean; why?: string;
@@ -186,6 +187,7 @@ left as `unknown` and removes their folders.
 16. **`pdf.ocr`** adds a text layer where a page has none, behind the bytes of the file, which all stay. Checks: each
     page picture equals the source's; each page has the words that were found on it, and one on which none were found is
     named; the text of a page that had text before is unchanged; nothing but words was added. Recognised text is marked as such in `doc.read`.
+    What the file starts by itself when it is opened stays in it too: the result tells it as `leadsOut`, and to save such a file asks the owner (`CHANGES.md` 964).
 17. **`pdf.to_images`** gives one picture for each page asked, at most 20. Check: count and size.
 18. **`pdf.compare`** gives a report: pages added, removed and changed, with the changed text and both pictures. It
     makes no file. It tells of the first 40 changed pages and shows four of them. Its fixture check: a file compared with itself reports nothing, and each planted change is found.

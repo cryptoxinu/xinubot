@@ -272,7 +272,7 @@ import XinuVerify
             .utf8))
     }
     let copied = try change("write", #","place":"copied","copiedBy":"iCloud""#)
-    let body = try #require(OwnerAsk.confirm(copied, version: 1))
+    let body = OwnerAsk.confirm(copied, version: 1)
     guard case .folder(let folder) = body else {
       Issue.record("no folder")
       return
@@ -292,7 +292,7 @@ import XinuVerify
     let rules: WaitingChanges = try await workspace.load("/policy")
     let change = try #require(rules.pending.first)
     #expect(OwnerWords.lines(change) == Samples.ruleWords)
-    let ask = try #require(OwnerAsk.confirm(change, version: rules.policyVersion))
+    let ask = OwnerAsk.confirm(change, version: rules.policyVersion)
     let model = await signed(ask, workspace)
     await model.sign()
     #expect(model.problem == nil)
@@ -300,195 +300,13 @@ import XinuVerify
     #expect(await demo.daemon.settings.policyVersion == 4)
   }
 
-  // MARK: SecretForm
-
-  @Test func aKeyIsHandedOverAndForgotten() async throws {
-    let (demo, workspace) = try await open(.fresh)
-    let model = KeyModel(workspace: workspace)
-    #expect(!model.canAdd)
-    let secret = "not-a-real-key"
-    model.key = " \(secret)\n"
-    model.doesNotTrain = true
-    await model.add()
-    #expect(model.key.isEmpty)
-    #expect(model.problem == nil)
-    #expect(await demo.daemon.settings.secrets == ["provider.anthropic": secret])
-    #expect(model.picked["primary"] == model.models.first)
-
-    model.pick(model.models[1], for: "writing")
-    let ask = try #require(await model.use())
-    // Nothing answers until it is signed, and one signature covers both spaces.
-    #expect(await demo.daemon.settings.answers.isEmpty)
-    let sheet = await signed(ask, workspace)
-    guard case .owner(_, let change?, _, _) = sheet.content else {
-      Issue.record("not shown")
-      return
-    }
-    #expect(change.contains(model.models[1]))
-    #expect(!change.contains(secret))
-    await sheet.sign()
-    #expect(await demo.daemon.settings.answers == ["personal", "work"])
-    #expect(demo.vault.state.withLock { $0.prompts.count } == 1)
-    // The Mac may say twice that the key is in use, and the page is put away once.
-    #expect(model.ends())
-    #expect(!model.ends())
-  }
-
-  /// What was said of the terms of one company is not said of the next one.
-  @Test func anotherKeyBeginsWithoutAWord() async throws {
-    let (demo, workspace) = try await open(.fresh)
-    let model = KeyModel(workspace: workspace)
-    model.key = "not-a-real-key"
-    await model.add()
-    model.doesNotTrain = true
-    model.useAnother()
-    #expect(!model.doesNotTrain)
-    model.doesNotTrain = true
-    model.vendor = .openai
-    #expect(!model.doesNotTrain)
-    model.key = "not-a-real-key-either"
-    await model.add()
-    _ = try #require(await model.use())
-    let change = try #require(await demo.daemon.settings.waiting.last)
-    #expect(change.words.allSatisfy { $0.contains("Nothing private goes to") })
-  }
-
-  /// R-541: until the owner has said on another device that this one is theirs, its key waits, and the page says so.
-  @Test func aKeyThatWaitsForTheOwnerSaysSo() async throws {
-    let (demo, workspace) = try await open(.fresh)
-    await demo.daemon.set { $0.keysWait = true }
-    let model = KeyModel(workspace: workspace)
-    model.key = "not-a-real-key"
-    await model.add()
-    #expect(model.isAside)
-    #expect(model.key.isEmpty)
-    #expect(model.problem == nil)
-    #expect(model.step == .key)
-    #expect(!model.canAdd)
-
-    await demo.daemon.set {
-      $0.keysWait = false
-      $0.secrets["provider.anthropic"] = "not-a-real-key"
-    }
-    await model.goOn()
-    #expect(!model.isAside)
-    #expect(model.step == .models)
-  }
-
-  @Test func aKeyThatIsNotTakenSaysSo() async throws {
-    let (demo, workspace) = try await open(.fresh)
-    await demo.daemon.set { $0.refusedKey = "half-a-key" }
-    let model = KeyModel(workspace: workspace)
-    model.key = "half-a-key"
-    await model.add()
-    #expect(model.problem?.hasPrefix("Anthropic did not take this key.") == true)
-    #expect(model.step == .key)
-    // The same key again would bring the same answer, so it takes another one.
-    #expect(model.key.isEmpty)
-    #expect(!model.canAdd)
-  }
-
-  /// A company shows its key only once, so the owner is never asked to paste it again for something that went wrong here.
-  @Test func aKeyThatTheMacHasIsNotAskedForAgain() async throws {
-    let (demo, workspace) = try await open(.fresh)
-    await demo.daemon.set { $0.silentVendor = true }
-    let model = KeyModel(workspace: workspace)
-    model.key = "shown-once"
-    await model.add()
-    #expect(model.problem?.hasPrefix("Your Mac has the key, but Anthropic did not answer.") == true)
-    #expect(model.key.isEmpty)
-    #expect(model.isKept)
-    #expect(model.canAdd)
-    await demo.daemon.set { $0.silentVendor = false }
-    await model.add()
-    #expect(model.problem == nil)
-    #expect(model.step == .models)
-
-    // Whoever leaves the page here finds it as it was.
-    let again = KeyModel(workspace: workspace)
-    await again.goOn()
-    #expect(again.step == .models)
-    #expect(again.picked == model.picked)
-    again.useAnother()
-    #expect(again.step == .key)
-    #expect(!again.canAdd)
-    // One that was never handed over is not looked for in vain.
-    await demo.daemon.set { $0.secrets = [:] }
-    let first = KeyModel(workspace: workspace)
-    await first.goOn()
-    #expect(first.step == .key)
-    #expect(first.problem == nil)
-  }
-
-  /// The good one stays when a new one could not be tried, and the new one stays in the field.
-  @Test func aKeyThatCouldNotBeTriedStaysInTheField() async throws {
-    let (demo, workspace) = try await open(.fresh)
-    await demo.daemon.set {
-      $0.secrets["provider.anthropic"] = "a-good-key"
-      $0.silentVendor = true
-    }
-    let model = KeyModel(workspace: workspace)
-    model.key = "a-new-key"
-    await model.add()
-    #expect(model.key == "a-new-key")
-    #expect(model.problem?.hasPrefix("Anthropic did not answer, so this key was not tried") == true)
-    #expect(await demo.daemon.settings.secrets == ["provider.anthropic": "a-good-key"])
-  }
-
-  /// Another rule was signed after the first look, before or while the sheet was open, or the owner chose another model.
-  @Test(arguments: [true, false])
-  func aChangeThatWentStaleIsPutDownAnew(isOpen: Bool) async throws {
-    let (demo, workspace) = try await open(.fresh)
-    let model = KeyModel(workspace: workspace)
-    model.key = "not-a-real-key"
-    model.doesNotTrain = true
-    await model.add()
-    let first = try #require(await model.use())
-    var stale = await signed(first, workspace)
-    await demo.daemon.set { $0.policyVersion += 1 }
-    if !isOpen { stale = await signed(first, workspace) }
-    #expect(stale.canSign)
-    await stale.sign()
-    #expect(stale.problem != nil && !stale.isDone, "the Mac did not take it")
-    #expect(await demo.daemon.settings.answers.isEmpty)
-
-    model.pick(model.models[2], for: "primary")
-    let second = try #require(await model.use())
-    #expect(await demo.daemon.settings.waiting.count == 1)
-    let sheet = await signed(second, workspace)
-    guard case .owner(_, let change?, _, _) = sheet.content else {
-      Issue.record("not shown")
-      return
-    }
-    #expect(change.contains("\"model\":\"\(model.models[2])\",\"role\":\"primary\""))
-    // The sentences above it are the daemon's (daemon/src/policy/item-words.ts), with every name as people write it.
-    let words = await demo.daemon.settings.waiting.flatMap(\.words)
-    #expect(words.count == 2)
-    #expect(words.first?.hasPrefix("Anthropic may answer in Personal, with Claude ") == true)
-    #expect(
-      words.allSatisfy {
-        $0.hasSuffix(". You confirm that Anthropic does not train on what you send.")
-          && !$0.contains("anthropic") && !$0.contains("claude")
-      })
-    await sheet.sign()
-    #expect(await demo.daemon.settings.answers == ["personal", "work"])
-  }
+  // MARK: Models and keys
 
   @Test func aModelIsCalledByItsName() {
     #expect(ModelName.words("claude-opus-5-6") == "Claude Opus 5.6")
     #expect(ModelName.words("claude-haiku-5-5-20261001") == "Claude Haiku 5.5 20261001")
     #expect(ModelName.words("gpt-6.3-astra") == "GPT 6.3 Astra")
     #expect(ModelName.words("models/gemini-4-pro") == "Gemini 4 Pro")
-  }
-
-  @Test func aKeyIsForgottenByItself() async throws {
-    let (_, workspace) = try await open(.fresh)
-    let model = KeyModel(workspace: workspace, clock: ShortClock())
-    model.key = "left behind"
-    try await eventually("gone") { model.key.isEmpty }
-    model.key = "in the background"
-    model.drop()
-    #expect(model.key.isEmpty)
   }
 
   /// A message came back without the key that was in it, so the app offers the right place for it.

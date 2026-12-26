@@ -12,6 +12,8 @@ import { type Inventory, type Place, inventory, pathOf } from './places.ts';
  * seeded row is a thing of the past. A lane whose table the general rule below cannot fill adds its line here.
  */
 const SETTLED: Record<string, Record<string, string | number | null>> = {
+  // A talk that began by itself: the first one has no other to point to.
+  threads: { forked_from: null },
   runs: { state: 'succeeded', mode: 'ask', step_limit: 50, inputs: '[]', recoveries: 0, budget_micro: 0 },
   cards: { state: 'open', kind: 'text' },
   steps: { leg: 1, status: 'done' },
@@ -46,7 +48,7 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
 /** Marked as content, and no mark fits in: 16 random bytes that `audit_log` itself makes, and numbers of the house. */
 const UNMARKED = ['audit_log.salt', 'house.lat_tenths', 'house.lon_tenths', 'house_days.meter_sum'];
 /** Filled by the daemon's own code: the log through its chain, the rest by what the owner does (`seedRoutes`). */
-const BY_PRODUCT = ['audit_log', 'events', 'messages', 'client_ops', 'owner_state'];
+const BY_PRODUCT = ['audit_log', 'events', 'messages', 'client_ops', 'owner_state', 'collections'];
 
 export const seedable = (i: Inventory): Inventory => ({
   ...i,
@@ -182,6 +184,17 @@ export async function seedRoutes(i: Installation): Promise<void> {
   const unsent = { text: formOf(mark, 0), ranges: [], attachments: [] };
   await phone.putState(`unsent:${threadId}`, unsent);
   await phone.change('POST', '/secrets/provider.other', { value: `${mark.text}` });
+  // A tracker is what its file says, and a row of one without a file goes at the next start.
+  const said = JSON.stringify(formOf(mark, 1));
+  await phone.change('POST', '/home/file', {
+    ...{ path: 'spaces/personal/trackers/seeded.yaml', baseCommit: '' },
+    text: [
+      `fields: [{ name: topic, type: select, options: [${said}] }]`,
+      'key: [topic]',
+      `views: [{ name: all, columns: [topic], where: [{ field: topic, op: eq, value: ${said} }] }]`,
+      'writers: [primary]\n',
+    ].join('\n'),
+  });
   i.ids = {
     threadId,
     sha: sha256 as string,

@@ -30,16 +30,19 @@ test('joined.order: who uses a part comes after it', async (t) => {
       'web',
       'voices',
       'connections',
+      'cloud-files',
       'mcp',
       'mail',
       'policy',
       'access',
+      'silence',
       'engine',
       'ledger',
       'purge',
       'memory',
       'delegation',
       'backup',
+      'scheduler',
       'vault',
       'views',
       'retention',
@@ -58,6 +61,7 @@ test('joined.flood: a tap on the summary shows what waited behind it', async (t)
       h.provide('identity', identity);
       h.provide('pairingHost', new FakePairingHost(() => h));
     },
+    signed: 'by the gateway',
     more: [gatewayModule({ listener, release: false })],
   });
   const stop = await p.port('gateway').listen();

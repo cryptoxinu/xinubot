@@ -294,9 +294,9 @@ export class FileJobs {
       return (await this.#p.blobs().put(stream, { maxBytes: own.length, mediaType, origin, labels })).sha256;
     };
     const files: Output[] = [];
-    for (const { name, file, sha256, mediaType, pages: count } of made.files) {
+    for (const { file, ...told } of made.files) {
       const blob = await keep(file, mediaType);
-      files.push({ blob, name, sha256, mediaType, ...(count === undefined ? {} : { pages: count }) });
+      files.push({ blob, ...told });
     }
     for (const { file } of made.pictures ?? []) await keep(file, 'image/png');
     FAULT: await faultAt('job_kept');

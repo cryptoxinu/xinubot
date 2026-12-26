@@ -155,9 +155,10 @@ export function fileJobTool(p: ToolParts): Tool {
       ...(outputs.length === 0
         ? {}
         : {
-            outputs: outputs.map(({ blob, name, sha256, pages }) => ({
+            outputs: outputs.map(({ blob, name, sha256, pages, leadsOut }) => ({
               ...{ blob, name, sha256 },
               ...(pages === undefined ? {} : { pages }),
+              ...(leadsOut === undefined ? {} : { leadsOut }),
             })),
           }),
       checks: checks.map((c) => ({ ...c })),
@@ -198,6 +199,7 @@ export function fileJobTool(p: ToolParts): Tool {
       ...{ op: 'given', to, tag: file.sha256, labels, origin: originOf(labels) },
       kind: file.mediaType === 'image/png' ? 'png' : 'pdf',
       isAltered: kind === 'pdf.ocr',
+      ...(file.leadsOut === undefined ? {} : { leadsOut: file.leadsOut }),
       says: [
         `Made by ${WHAT[kind]} of:`,
         ...inputs.map((i) => `- ${i.name}`),

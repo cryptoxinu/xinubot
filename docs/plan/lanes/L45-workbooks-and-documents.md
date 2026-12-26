@@ -120,6 +120,7 @@ interface EditResult { editId: string;
     derived?: 'value_removed' }[];
   counts: { cells: number; derived: number }; notUpdated: string[];   // charts and pivot tables that show old numbers
   stale?: string[]; asText?: string[]; notes?: string[];   // typed numbers that may be wrong now; texts like a formula
+  leadsOut?: string[];                                    // what the file starts or loads by itself when it is opened
   sends?: string[]; first?: true;                          // formulas that call out; the first copy of its kind here
   written?: string[]; notWritten?: string[] }            // partial, online
 interface Workbook { map(): Promise<WorkbookMap>; cells(sheet: string, range: string): Promise<Cell[][]>;

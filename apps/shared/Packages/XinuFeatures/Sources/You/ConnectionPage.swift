@@ -49,6 +49,8 @@ struct ConnectionPage: View {
         }
       }
     }
+    // The figures of the month make no event.
+    .task { await connection.read() }
   }
 
   /// What the proof in `daemon/test/link/sealed.test.ts` found at our relay. The whole of it is in
