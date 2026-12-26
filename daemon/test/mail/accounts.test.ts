@@ -60,7 +60,10 @@ both(
     const view = await x.view(id);
     const words = Object.fromEntries((view.parts ?? []).map((y) => [y.service, y.words]));
     assert.deepEqual(words, { [`${p}_mail`]: 'working', [`${p}_calendar`]: 'needs_you' });
-    assert.deepEqual(view.can, { reads: ['your calendar', 'your mail'], asks: ['changes your calendar'] });
+    assert.deepEqual(view.can, {
+      reads: ['your calendar', 'your mail'],
+      asks: ['changes your calendar', 'sends a mail', 'labels or archives a mail'],
+    });
     const mail = view.parts?.find((y) => y.service === `${p}_mail`)?.id ?? '';
     await inTime(
       x,
@@ -303,28 +306,6 @@ both('mail.labels: each result names its threads, and marks the thread of the ch
   assert.deepEqual(x.port('labels').read(next.run.threadId).labels, now);
 });
 
-both('mail.not_yet: what comes with sending says so, and reaches nobody', async (x, p) => {
-  const id = await x.link(p, sam);
-  x.box(sam).put({ id: 'm-1' });
-  const w = await x.atWork();
-  const n = x.mails.asked.length;
-  const calls: [op: string, more: JsonObject][] = [
-    ['label', { add: ['Later'] }],
-    ['archive', {}],
-  ];
-  for (const [op, more] of calls) {
-    const r = await x.tool(w, op, { ref: refOf(id, 'm-1'), ...more });
-    assert.equal(r.code, 'unsupported');
-    assert.match(textOf(r), /I can read and draft mail\. Labels and archiving come with sending\./);
-    assert.deepEqual([r.unsupported?.kind, r.unsupported?.lane], ['not_built', 'L20b']);
-  }
-  assert.equal(x.mails.asked.length, n);
-  assert.deepEqual(
-    x.read((r) => r.prepare('SELECT * FROM actions').all([])),
-    [],
-  );
-});
-
 test('mail.no_send_path', async (t) => {
   const x = await mailStart(t);
   const tool = x
@@ -333,7 +314,8 @@ test('mail.no_send_path', async (t) => {
     .find((y) => y.name === 'mail');
   assert.deepEqual(Object.keys(tool?.operations ?? {}), ['search', 'read', 'thread', 'label', 'archive']);
   const outside = Object.values(tool?.operations ?? {}).filter((o) => o.effect === 'external_effect');
-  assert.ok(outside.length === 2 && outside.every((o) => o.notYet === 'changes'));
+  // Both stay in the owner's own mailbox, and none of them sends or deletes.
+  assert.ok(outside.length === 2 && outside.every((o) => o.reach === 'own'));
   // Nothing that is given to other parts can write, whatever its name.
   const { connector, threads, targets, people } = x.mailPort;
   for (const o of [connector, Object.getPrototypeOf(connector), threads, targets, people] as object[])

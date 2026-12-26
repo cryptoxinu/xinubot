@@ -228,7 +228,7 @@ export function shellTool(p: ShellParts): Tool {
 
   return {
     name: 'shell',
-    description: `Run a bash command (with ${interpreters(p.developer)}). It writes in your workspace, reads \`folders\` named by id, and has no network. \`npm install\` and \`pip3 install\` ask the owner.`,
+    description: `Run bash (with ${interpreters(p.developer)}). It writes in your workspace, reads \`folders\` by id, and has no network but for npm or pip3 install.`,
     load: 'always',
     // It can hold a secret that no pattern knows. What the owner approved on a card still says it, and the note of the work
     // names what ran in the words of the model.

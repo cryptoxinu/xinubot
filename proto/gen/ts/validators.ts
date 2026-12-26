@@ -90807,7 +90807,7 @@ return errors === 0;
 }
 
 const checkHousePairAnswer = validate2273;
-const schema756 = {"type":"object","additionalProperties":false,"required":["state","words"],"properties":{"state":{"type":"string","enum":["pairing","added","wrong_code","no_room","no_answer","failed"]},"words":{"type":"string","maxLength":300}}};
+const schema756 = {"type":"object","additionalProperties":false,"required":["state","words"],"properties":{"state":{"type":"string","enum":["pairing","added","wrong_code","no_room","no_answer","outside","failed"]},"words":{"type":"string","maxLength":300}}};
 
 function validate2273(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -90836,7 +90836,7 @@ if(typeof data0 !== "string"){
 validate2273.errors = [{instancePath:instancePath+"/state",schemaPath:"#/properties/state/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!((((((data0 === "pairing") || (data0 === "added")) || (data0 === "wrong_code")) || (data0 === "no_room")) || (data0 === "no_answer")) || (data0 === "failed"))){
+if(!(((((((data0 === "pairing") || (data0 === "added")) || (data0 === "wrong_code")) || (data0 === "no_room")) || (data0 === "no_answer")) || (data0 === "outside")) || (data0 === "failed"))){
 validate2273.errors = [{instancePath:instancePath+"/state",schemaPath:"#/properties/state/enum",keyword:"enum",params:{allowedValues: schema756.properties.state.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }

@@ -41,7 +41,10 @@ export function takeUp(e: Engine, t: Tx, runId: string): TakenUp {
 /** Another run has read the talk since, which held this order too; or nothing can be answered here any more. */
 export function hasGoneOn(r: Reader, run: Run): boolean {
   const later = r
-    .prepare('SELECT 1 AS n FROM runs WHERE thread_id = ? AND id > ? AND handled_by IS NULL LIMIT 1')
+    .prepare(
+      `SELECT 1 AS n FROM runs WHERE thread_id = ? AND rowid > (SELECT rowid FROM runs WHERE id = ?)
+         AND handled_by IS NULL LIMIT 1`,
+    )
     .get([run.threadId, run.id]);
   const reset = r
     .prepare('SELECT 1 AS n FROM sessions WHERE thread_id = ? AND from_seq > ? LIMIT 1')
