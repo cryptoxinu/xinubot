@@ -51,7 +51,7 @@ test('house.near.text: the owner reads which thing it is and that its key goes u
   assert.match(text, /never the password or a key of an account/);
   assert.equal(textOfOwn(ownFrom(text)), text);
 
-  const { key: _, ...bare } = LAMP;
+  const bare = Object.fromEntries(Object.entries(LAMP).filter(([k]) => k !== 'key'));
   const open = textOfOwn(ownDescription(bare));
   assert.match(open, /No key is asked for\. All of this goes over your home network unprotected/);
   assert.equal(textOfOwn(ownFrom(open)), open);
@@ -99,7 +99,7 @@ function way(t: TestContext) {
   const s = {
     place: { found: 'here', address: '192.0.2.20', port: 80, interface: 'en0' } as Where,
     /** What comes back, in order; the last one stays. */
-    answers: [] as (Why | string)[],
+    answers: [] as string[],
     looks: 0,
     mark: 'home',
   };
@@ -259,14 +259,15 @@ test('daemon.house_near: a bot describes one lamp at home, the owner signs, type
   const a = app(d.phone);
   const { id } = await a.add('house_maker.own_desk_lamp', 'personal');
   await a.enter(id, 'key', KEY);
-  assert.deepEqual(lamp.asked, [], 'nothing is asked before the owner has tried it');
+  assert.equal(lamp.asked.length, 0, 'nothing is asked before the owner has tried it');
 
   // While a second one says the same of itself, neither gets the key.
   const twin = { ...sign, name: 'other', host: 'other', address: '127.0.0.2' };
   home.others.add(twin);
   await a.check(id).catch(() => undefined);
   assert.notEqual((await a.view(id))?.state, 'connected');
-  assert.deepEqual(lamp.asked, []);
+  assert.equal(lamp.asked.length, 0);
+  // The key that was typed waits: that nothing was asked says nothing of it.
   home.others.vanish(twin);
   assert.equal((await a.check(id))['status'], 'connected', d.lines.slice(-8).join(''));
   await until('it is in the house', () => now(d).parts.length === 1);

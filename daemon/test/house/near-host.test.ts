@@ -74,7 +74,7 @@ class XinuHost {
   }
 }
 
-async function made(t: TestContext) {
+function made(t: TestContext) {
   const run = join(tempRoot(t), 'run');
   mkdirSync(run, { recursive: true, mode: 0o700 });
   const xinu = new XinuHost(t, run);
@@ -98,7 +98,7 @@ const ASKED: Asked = {
 const isAway = (e: unknown): boolean => e instanceof XinuError && e.code === 'house_away';
 
 test('house.near.host: each thing gets a program of its own over a way in of its own, and none stays open', async (t) => {
-  const { run, xinu, nears } = await made(t);
+  const { run, xinu, nears } = made(t);
   const [one, two] = [await thing(t, 'one'), await thing(t, 'two')];
   const said = await Promise.all([
     nears.ask('a', { port: one, mark: HOME }, ASKED),
@@ -123,7 +123,7 @@ test('house.near.host: each thing gets a program of its own over a way in of its
 });
 
 test('house.near.host: who does not say the word gets no way in, and a start that is refused or given up leaves none', async (t) => {
-  const { run, xinu, side } = await made(t);
+  const { run, xinu, side } = made(t);
   const door = join(run, nearDoor(1));
   xinu.refuses = new XinuError('unsupported', 'this build cannot start it');
   await assert.rejects(side.start(1, 80, HOME), /cannot start it/);
@@ -137,13 +137,13 @@ test('house.near.host: who does not say the word gets no way in, and a start tha
   const start = slow.start(1, 80, HOME);
   const refused = assert.rejects(start, isAway);
   while (!existsSync(door)) await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(statSync(door).mode & 0o777, 0o600);
   const stranger = createConnection(door);
   stranger.on('error', () => undefined).resume();
   const isShut = once(stranger, 'close');
   await once(stranger, 'connect');
   stranger.write(`${'x'.repeat(43)}\n`);
   await isShut;
+  assert.equal(statSync(door).mode & 0o777, 0o600);
   const stop = slow.stop(1);
   await refused;
   assert.equal(existsSync(door), false);

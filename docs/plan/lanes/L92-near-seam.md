@@ -78,7 +78,8 @@ alone.
 
 One JSON object a line, one request at a time.
 
-- From the program, once: `{"event":"ready"}`.
+- From the program, once: `{"event":"ready"}`, after the first line on descriptor 4. Without one it never comes, and `xinud` gives
+  the start up after 10 s.
 - `{"id":1,"op":"send","address":"…","interface":"en0","method":"GET","path":"/…","headers":[["name","value"]],"body":null}`.
   `body` is base64 or null. The address is the one that `xinu-house` hears the device announce now (its new question `where`,
   which L92d adds). `interface` is the one on which it was heard.

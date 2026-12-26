@@ -90,8 +90,8 @@ export class ByNear implements NearWay {
     // Asked before the thing is looked for: a network that changes meanwhile makes the answer worth nothing.
     const mark = this.#o.home();
     const w = await this.#o.where(thing);
-    if (w.found === 'none') throw silent();
-    if (w.found === 'twice') throw this.#refused(thing, words.isTwice(nameOf(thing)));
+    if (w.found !== 'here')
+      throw w.found === 'none' ? silent() : this.#refused(thing, words.isTwice(nameOf(thing)));
     const place = { ...w, mark, at: this.#o.clock.elapsed() };
     this.#places.set(thing, place);
     return place;

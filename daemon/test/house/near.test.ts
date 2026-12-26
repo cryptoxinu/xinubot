@@ -152,6 +152,9 @@ async function started(t: TestContext, d: Device, faces: () => Faces = () => HOM
     else answers.get(m.id)?.(m);
   });
   nearProgram({ stream: its, host: itsHost, port: d.port, faces, clock, log });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(isReady, false, 'before the first word of Xinu Host it would refuse every device');
+  sayWaysOut(host, null);
   await until(() => isReady, 'ready');
   let next = 1;
   const write = (line: string): void => void mine.write(`${line}\n`);
@@ -198,7 +201,7 @@ test('house.near.refuses: a router, this Mac at its address of the home and unkn
   const d = await device(t);
   let faces = HOME;
   const p = await started(t, d, () => faces);
-  assert.equal(failed(await p.ask()), 'ways_unknown', 'nobody has said the routers yet');
+  assert.equal(failed(await p.ask()), 'ways_unknown', 'the routers are not known');
   p.routers(['127.0.0.1']);
   assert.equal(failed(await p.ask()), 'router');
   p.routers(['127.0.0.2']);
