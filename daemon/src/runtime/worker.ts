@@ -164,11 +164,16 @@ export class Worker implements RunWorker {
         log().error('runtime.fallback_reload', e);
         return history;
       });
+      // `begins` is true only when the plan lane has already stored this run's step, so the owner's message stands once
+      // in the reloaded history. When the plan lane ended before storing a step (a hung start, a changed account, a hold
+      // before the start), there is no such step, and a hardcoded `begins: true` would make `Inbox.next` skip `leftOver`
+      // and the note that a run was stopped — losing the owner's words. Read the tail fresh, after the reload (LN-38).
+      const storedThisRun = (await contexts.tail(run.threadId))?.runId === run.id;
       const fell = await this.#driveLane(ctx, screen, 'native', {
         ...shared,
         history: reloaded,
         talk,
-        begins: true,
+        begins: storedThisRun,
         fallback: false,
         fellBackFrom: first.fellBack,
       });
@@ -250,8 +255,11 @@ export class Worker implements RunWorker {
             return this.#turnedDown(ctx, screen, err.details['refs'] as unknown as ModelRef[]);
           // On the native fallback, when no model could be asked (nothing reached the owner), the plan's own error is
           // the true cause and carries the limit and its reset in the owner's zone; show it, not the generic native
-          // "this build cannot run it" (LN-6).
-          if (o.fellBackFrom !== undefined && !activity.any) return this.#ended(screen, o.fellBackFrom);
+          // "this build cannot run it" (LN-6). But when the next model itself has a lost sign-in (a revoked key,
+          // `provider_auth`), show THAT instead: hiding it behind the plan's "limit reached" would leave the owner with
+          // a dead second model and no sign-in card for days (LN-36).
+          if (o.fellBackFrom !== undefined && !activity.any)
+            return this.#ended(screen, err.code === 'provider_auth' ? err : o.fellBackFrom);
           return this.#ended(screen, err);
         }
         begun = true;

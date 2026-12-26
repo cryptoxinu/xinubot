@@ -7,6 +7,7 @@ import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';
 import { type DaemonModule, type Host, start } from '../../src/host.ts';
 import { createLogger } from '../../src/log.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
+import type { PushOptions } from '../../src/gateway/push/module.ts';
 import type { Clock } from '../../src/ports.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { placeRestore } from '../../src/restore/place.ts';
@@ -167,6 +168,8 @@ export async function wholeDaemon(
     /** The internet that the module `web` reaches, and the keys of the services on it. */
     web?: Pick<FixtureWeb, 'net' | 'ca'>;
     secrets?: Record<string, string>;
+    /** Who plays Apple's push service. Its key is the secret `push.apns`. */
+    apple?: PushOptions;
     /** The version of Xinu Host, what it does with an update, and how the origin of a release is proven. */
     update?: {
       version: string;
@@ -303,6 +306,7 @@ export async function wholeDaemon(
       ...shipped(
         {
           ...{ dir, redactor, address, ...(web === undefined ? {} : { web }) },
+          ...(o.apple === undefined ? {} : { apple: o.apple }),
           ...(o.update === undefined ? {} : { proves: o.update.proves }),
           ...(o.update?.free === undefined ? {} : { freeForUpdate: o.update.free }),
           ...(o.update?.trialMs === undefined ? {} : { trialMs: o.update.trialMs }),
