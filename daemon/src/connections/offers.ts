@@ -47,7 +47,10 @@ export function settleOffers(t: Tx, clock: Clock): void {
   const open = openOffers(t);
   if (open.length === 0) return;
   const works = new Set(
-    allRows(t).flatMap((a) => (isRoot(a) && a.state === 'ok' ? [`${a.space} ${stateOf(a).service}`] : [])),
+    allRows(t).flatMap((a) =>
+      // A row that another part of the daemon keeps is no connection, here as in the answer of the tool.
+      a.connection !== null && isRoot(a) && a.state === 'ok' ? [`${a.space} ${stateOf(a).service}`] : [],
+    ),
   );
   for (const o of open)
     if (works.has(`${o.space} ${o.service}`)) t.updateCard(o.id, { state: 'resolved', resolvedBy: null });

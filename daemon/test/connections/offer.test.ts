@@ -123,7 +123,7 @@ test('offer.existing: what is connected, waits for a sign-in or is paused is sai
   });
   const waits = await says();
   assert.deepEqual([waits['status'], waits['reason']], ['needs_sign_in', 'expired']);
-  assert.match(String(waits['note']), /^A card asks the owner to sign in again/);
+  assert.match(waits['note'] as string, /^A card asks the owner to sign in again/);
   assert.equal(x.cards('sign_in').filter((c) => c.state === 'open').length, 1);
 
   await x.signIn(id, x.auth.google, samAtWork);
@@ -210,12 +210,17 @@ test('offer.who: an automation, a run without the owner and a run of another one
   for (const set of [
     { source: 'automation' },
     { attended: 0 },
-    { parent_id: first.run.id, link: 'consult' },
+    { parent_id: first.run.id, link: 'spawn', link_tools: '["connections"]' },
   ] as const) {
     const w = await x.atWork(set);
     assert.equal((await offer(x, w, 'Slack'))['kind'], 'not_allowed', JSON.stringify(set));
     await w.end();
   }
+  // A bot that was only asked something does not even come to the tool.
+  const asked = await x.atWork({ parent_id: first.run.id, link: 'consult' });
+  const c = await x.call(asked, 'connections', { service: 'Slack' }, 'offer');
+  assert.match(words(c), /peer_reads_only/);
+  await asked.end();
   assert.deepEqual(offers(x), []);
 });
 
@@ -230,13 +235,23 @@ test('offer.own_words: what was pasted, or was never said by the owner, makes no
   ])
     assert.equal((await asks(x, said, 'Slack'))['status'], 'ask_the_owner');
 
-  // A device that is not theirs, and a command line, where any program could have written it.
+  // A device that is not theirs: its run waits for the owner, and its words do not become theirs in a run of their own.
   const strange = x.device('strange');
   x.tx((tx) => tx.prepare("UPDATE devices SET let_in_by = 'dev_other' WHERE id = ?").run([strange.deviceId]));
-  assert.equal((await asks(x, 'Connect Slack', 'Slack', strange))['status'], 'ask_the_owner');
+  const thread = x.thread();
+  const theirs = await talk(x, 'Connect Slack', { thread, by: strange });
+  assert.match(
+    words(await x.call(theirs, 'connections', { service: 'Slack' }, 'offer')),
+    /^waiting for the owner/,
+  );
+  await theirs.end();
+  const after = await talk(x, 'Yes, go ahead', { thread });
+  assert.equal((await offer(x, after, 'Slack'))['status'], 'ask_the_owner');
+  await after.end();
+  // A command line, where any program could have written it.
   const cli = await asks(x, 'Connect Slack', 'Slack', x.device('cli', { kind: 'cli' }));
   assert.equal(cli['kind'], 'needs_you');
-  assert.match(String(cli['what']), /command line/);
+  assert.match(cli['what'] as string, /command line/);
   assert.deepEqual(offers(x), []);
 });
 

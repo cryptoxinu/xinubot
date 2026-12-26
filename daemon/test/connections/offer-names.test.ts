@@ -15,6 +15,7 @@ const ALL = [
   service('own', 'Own notes', ['files']),
   service('board', 'Monday.com'),
   service('cafe', 'Café Résumé'),
+  service('coast', 'The Bank of the Coast'),
   service('shut', 'Closed Box', ['files'], { available: false, note: 'It takes no new programs.' }),
 ];
 const found = (text: string): string | string[] => {
@@ -43,7 +44,14 @@ test('offer.names: a service is found by its name and its other names, whatever 
       ['own notes', 'own'],
       ['the own notes server', 'own'],
     ],
+    // Small words are a part of some names.
+    ...[
+      ['Bank of the Coast', 'coast'],
+      ['my bank coast account', 'coast'],
+      ['Bank of the Coast for work and slips', 'coast'],
+    ],
     ['Closed Box', 'shut'],
+    ['my work account', 'none'],
   ])
     assert.equal(found(text ?? ''), id, text);
 });

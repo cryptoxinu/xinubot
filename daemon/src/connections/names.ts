@@ -50,7 +50,14 @@ export function plainWords(text: string): string {
     .trim();
 }
 const holds = (words: string, part: string): boolean => part !== '' && ` ${words} `.includes(` ${part} `);
-const callsOf = (n: Nameable): string[] => [n.name, ...n.aliases].map(plainWords).filter((w) => w !== '');
+const callsOf = (n: Nameable): string[] =>
+  [n.name, ...n.aliases].map((w) => plainWords(w).replace(/^(?:an?|the) /, '')).filter((w) => w !== '');
+/** The words that are left once those around a name are gone. Of a name, too: "Bank of America". */
+const coreOf = (words: string): string =>
+  words
+    .split(' ')
+    .filter((w) => !AROUND.has(w))
+    .join(' ');
 const kindsIn = (words: string): string[] =>
   Object.entries(KINDS).flatMap(([kind, said]) => (said.some((w) => holds(words, w)) ? [kind] : []));
 /** The kind that these words mean when they say nothing else. */
@@ -82,12 +89,11 @@ export function serviceCalled(text: string, all: readonly Nameable[]): Match {
   if (isNoName(text)) return { is: 'no_name' };
 
   const whole = plainWords(text);
-  const words = whole
-    .split(' ')
-    .filter((w) => !AROUND.has(w))
-    .join(' ');
+  const words = coreOf(whole);
   const none = (): Match => ({ is: 'none', nearest: nearest(words === '' ? whole : words, all) });
-  const exact = all.filter((n) => callsOf(n).some((w) => w === whole || w === words));
+  const exact = all.filter((n) =>
+    callsOf(n).some((w) => w === whole || (words !== '' && coreOf(w) === words)),
+  );
   if (exact.length > 0) return only(exact, none);
   if (words === '') return none();
   const kind = kindOf(words);
@@ -101,7 +107,7 @@ export function serviceCalled(text: string, all: readonly Nameable[]): Match {
   // "Google for my mail" has a name in it. The longest one counts: "Own notes" is not "Notes".
   const longest = all.map((n) => ({
     n,
-    size: Math.max(0, ...callsOf(n).map((w) => (holds(words, w) ? w.length : 0))),
+    size: Math.max(0, ...callsOf(n).map((w) => (coreOf(w) !== '' && holds(whole, w) ? w.length : 0))),
   }));
   const most = Math.max(0, ...longest.map((x) => x.size));
   return only(
