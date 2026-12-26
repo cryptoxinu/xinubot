@@ -120,9 +120,11 @@ export class Telling {
         return { fact: fact.id, said: (said.length === 0 ? [o.parts] : said).map((s) => s.trim()) };
       });
   }
-  /** The owner has asked for just this to be passed on as it is. */
-  asWished(r: Reader, o: Pick<Saying<string>, 'from' | 'to' | 'parts'>): Whole {
-    const said = this.#says(r, o.from, keptFrom(r, o.from, o.to), o.parts);
+  /** The owner has asked for just this to be passed on as it is. For a fact whose bots they have named that is no yes. */
+  asWished(r: Reader, o: Omit<Saying<string>, 'textOf'>): Whole {
+    const kept = keptFrom(r, o.from, o.to);
+    const said = this.#says(r, o.from, kept, o.parts);
+    if (said.some((x) => x.fact.isStrict)) return this.#whole(r, o, kept);
     return { tells: false, about: [], doubts: [], passed: this.#passed(r, o, said) };
   }
 

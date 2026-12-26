@@ -11,6 +11,8 @@ public struct HealthRow: Sendable, Equatable, Identifiable {
   public let sentence: String
   public let weight: Weight
   public let id: String
+  /// macOS does not give what the owner switched on.
+  public var isPermission: Bool { component.hasPrefix("permission.") }
   /// `key` tells apart rows of one component.
   public init(
     _ component: String, _ state: String, _ sentence: String, _ weight: Weight, key: String = "",
@@ -172,11 +174,13 @@ private func permissionRow(_ row: HelperNamespace, _ i: HealthInputs) -> HealthR
   if let last = i.lastGood[row.name], last != i.version {
     return .init(
       component, "lost_after_update",
-      "\(name) lost its permission with the update. Needs you at the Mac: click Grant.", .fault)
+      "\(name) lost its permission with the update. Needs you at the Mac: open Permissions in Xinu Host.",
+      .fault)
   }
   return .init(
     component, "missing",
-    "\(name) is off, because macOS does not allow it. Needs you at the Mac: click Grant.", .fault)
+    "\(name) is off, because macOS does not allow it. Needs you at the Mac: open Permissions in Xinu Host.",
+    .fault)
 }
 
 func addressRow(_ i: HealthInputs) -> HealthRow {

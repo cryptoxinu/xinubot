@@ -1947,31 +1947,35 @@ public struct LinkPlace: Codable, Sendable, Equatable {
 public struct LinkAdmitParams: Codable, Sendable, Equatable {
   public var devices: [LinkKey]
   public var code: LinkKey?
+  public var offered: [LinkKey]?
   public var gone: [LinkGone]?
   public var off: String?
   public var own: LinkOwn?
 
-  public init(devices: [LinkKey], code: LinkKey? = nil, gone: [LinkGone]? = nil, off: String? = nil, own: LinkOwn? = nil) {
+  public init(devices: [LinkKey], code: LinkKey? = nil, offered: [LinkKey]? = nil, gone: [LinkGone]? = nil, off: String? = nil, own: LinkOwn? = nil) {
     self.devices = devices
     self.code = code
+    self.offered = offered
     self.gone = gone
     self.off = off
     self.own = own
   }
 }
 
-/// The relay of the owner's own, and how many bytes it may send this month before the way over it ends (R-363). bytes is what the daemon knows of this month.
+/// The relay of the owner's own, and how many bytes it may send this month before the way over it ends (R-363). bytes is what the daemon knows of this month. only: the owner has chosen that nothing goes over a free relay, so no new Mac is dialled over one (R-519).
 public struct LinkOwn: Codable, Sendable, Equatable {
   public var url: String
   public var month: Month
   public var bytes: Int
   public var limit: Int
+  public var only: Bool?
 
-  public init(url: String, month: Month, bytes: Int, limit: Int) {
+  public init(url: String, month: Month, bytes: Int, limit: Int, only: Bool? = nil) {
     self.url = url
     self.month = month
     self.bytes = bytes
     self.limit = limit
+    self.only = only
   }
 }
 
@@ -2012,6 +2016,15 @@ public struct LinkChooseParams: Codable, Sendable, Equatable {
   public init(choice: LinkChoice, rev: Int) {
     self.choice = choice
     self.rev = rev
+  }
+}
+
+/// `link`: where the new device finds this Mac from then on. Left out when it could not be reached. The new device is not enrolled by it.
+public struct LinkDialed: Codable, Sendable, Equatable {
+  public var link: LinkPlace?
+
+  public init(link: LinkPlace? = nil) {
+    self.link = link
   }
 }
 
@@ -2096,9 +2109,10 @@ public struct VaultEnvelope: Codable, Sendable, Equatable {
   public var kind: VaultKind
   public var fields: [VaultFieldName]
   public var sealed: String
+  public var held: Bool?
   public var owner: VaultWrap?
 
-  public init(installation: String, item: ItemId, version: Int, space: Slug, kind: VaultKind, fields: [VaultFieldName], sealed: String, owner: VaultWrap? = nil) {
+  public init(installation: String, item: ItemId, version: Int, space: Slug, kind: VaultKind, fields: [VaultFieldName], sealed: String, held: Bool? = nil, owner: VaultWrap? = nil) {
     self.v = 1
     self.installation = installation
     self.item = item
@@ -2107,11 +2121,12 @@ public struct VaultEnvelope: Codable, Sendable, Equatable {
     self.kind = kind
     self.fields = fields
     self.sealed = sealed
+    self.held = held
     self.owner = owner
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, installation, item, version, space, kind, fields, sealed, owner
+    case v, installation, item, version, space, kind, fields, sealed, held, owner
   }
 
   public init(from decoder: any Decoder) throws {
@@ -2125,6 +2140,7 @@ public struct VaultEnvelope: Codable, Sendable, Equatable {
     self.kind = try values.decode(VaultKind.self, forKey: .kind)
     self.fields = try values.decode([VaultFieldName].self, forKey: .fields)
     self.sealed = try values.decode(String.self, forKey: .sealed)
+    self.held = try values.decodeIfPresent(Bool.self, forKey: .held)
     self.owner = try values.decodeIfPresent(VaultWrap.self, forKey: .owner)
   }
 }
@@ -2144,19 +2160,23 @@ public struct VaultKnown: Codable, Sendable, Equatable {
   }
 }
 
-/// `said`: the owner's own words that the item stands for, to put back to the character.
+/// `said`: the owner's own words that the item stands for, to put back to the character. `elsewhere`: the same for each other message that says the value. `held`: words that nobody has read yet, which are an item of their own.
 public struct VaultSealItem: Codable, Sendable, Equatable {
   public var item: ItemId
   public var kind: VaultKind
   public var fields: [VaultField]
   public var said: [String]
+  public var elsewhere: [[String]]?
+  public var held: Bool?
   public var known: [VaultKnown]
 
-  public init(item: ItemId, kind: VaultKind, fields: [VaultField], said: [String], known: [VaultKnown]) {
+  public init(item: ItemId, kind: VaultKind, fields: [VaultField], said: [String], elsewhere: [[String]]? = nil, held: Bool? = nil, known: [VaultKnown]) {
     self.item = item
     self.kind = kind
     self.fields = fields
     self.said = said
+    self.elsewhere = elsewhere
+    self.held = held
     self.known = known
   }
 }
@@ -2182,8 +2202,9 @@ public struct VaultSealed: Codable, Sendable, Equatable {
   public var envelope: VaultEnvelope?
   public var hostWrap: VaultWrap?
   public var said: String
+  public var elsewhere: [String]?
 
-  public init(item: ItemId, version: Int, how: How, ending: String? = nil, envelope: VaultEnvelope? = nil, hostWrap: VaultWrap? = nil, said: String) {
+  public init(item: ItemId, version: Int, how: How, ending: String? = nil, envelope: VaultEnvelope? = nil, hostWrap: VaultWrap? = nil, said: String, elsewhere: [String]? = nil) {
     self.item = item
     self.version = version
     self.how = how
@@ -2191,6 +2212,7 @@ public struct VaultSealed: Codable, Sendable, Equatable {
     self.envelope = envelope
     self.hostWrap = hostWrap
     self.said = said
+    self.elsewhere = elsewhere
   }
 
   public enum How: OpenEnum {
@@ -2232,15 +2254,38 @@ public struct VaultSealResult: Codable, Sendable, Equatable {
   }
 }
 
-/// Works for 10 minutes after the seal, once, from a key the helper holds in memory.
+/// The owner's words in further messages, for a version that was sealed just now: under the key that the helper still holds for it, so nothing is compared.
+public struct VaultSealMoreParams: Codable, Sendable, Equatable {
+  public var item: ItemId
+  public var version: Int
+  public var elsewhere: [[String]]
+
+  public init(item: ItemId, version: Int, elsewhere: [[String]]) {
+    self.item = item
+    self.version = version
+    self.elsewhere = elsewhere
+  }
+}
+
+public struct VaultSealMoreResult: Codable, Sendable, Equatable {
+  public var elsewhere: [String]
+
+  public init(elsewhere: [String]) {
+    self.elsewhere = elsewhere
+  }
+}
+
+/// Works for 10 minutes after the seal, once, from a key the helper holds in memory; for `held` words at any time, with the wrap for this Mac.
 public struct VaultPutBackParams: Codable, Sendable, Equatable {
   public var op: ClientOpId
   public var envelope: VaultEnvelope
+  public var hostWrap: VaultWrap?
   public var said: String
 
-  public init(op: ClientOpId, envelope: VaultEnvelope, said: String) {
+  public init(op: ClientOpId, envelope: VaultEnvelope, hostWrap: VaultWrap? = nil, said: String) {
     self.op = op
     self.envelope = envelope
+    self.hostWrap = hostWrap
     self.said = said
   }
 }
@@ -2559,6 +2604,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemPolicySeen = "system.policy_seen"
   case systemPolicyClosed = "system.policy_closed"
   case vaultSeal = "vault.seal"
+  case vaultSealMore = "vault.seal_more"
   case vaultPutBack = "vault.put_back"
   case vaultForget = "vault.forget"
   case vaultSettle = "vault.settle"
@@ -2608,6 +2654,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case nodeHello = "node.hello"
   case nodeCapabilities = "node.capabilities"
   case systemLinkAdmit = "system.link_admit"
+  case systemLinkDial = "system.link_dial"
   case daemonStatus = "daemon.status"
   case daemonPairingBegin = "daemon.pairing_begin"
   case daemonPairingCancel = "daemon.pairing_cancel"

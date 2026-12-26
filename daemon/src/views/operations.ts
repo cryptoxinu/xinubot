@@ -107,7 +107,7 @@ class BotViews {
   }
 
   async send(given: Json, ctx: ToolContext, asPage: boolean): Promise<ToolResult> {
-    const clean = await this.#clean(given, ctx.runId);
+    const clean = await this.#clean(given, ctx);
     const lacks = asPage ? this.#unsaid(clean, ctx.runId) : [];
     const raw = lacks.length === 0 ? clean : withBlocks(clean, lacks);
     const last = this.#sentBack.has(`view ${ctx.runId}`);
@@ -130,7 +130,7 @@ class BotViews {
   }
 
   async change(given: Json, ctx: ToolContext): Promise<ToolResult> {
-    const asked = await this.#clean(given, ctx.runId);
+    const asked = await this.#clean(given, ctx);
     const before = this.#mine(asked, ctx);
     if ('faults' in before) return said(before, '', true);
     const change = isObject(asked) ? asked : {};
@@ -236,7 +236,7 @@ class BotViews {
    * Without secrets, and with the site of each source that a text names as `[s3]`. The view keeps the name, so that no
    * later run is needed to read it.
    */
-  async #clean(given: Json, runId: string): Promise<Json> {
+  async #clean(given: Json, { runId, threadId }: ToolContext): Promise<Json> {
     const h = this.#p.host();
     const sources = h.optional('citations');
     await sources?.load(runId);
@@ -245,7 +245,7 @@ class BotViews {
       if (Array.isArray(v)) return v.map(named);
       return isObject(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, named(x)])) : v;
     };
-    return h.port('redactor').redactJson(named(given), 'store').value;
+    return h.port('redactor').redactJson(named(given), 'store', { thread: threadId }).value;
   }
 
   async #around(

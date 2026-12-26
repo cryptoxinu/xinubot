@@ -224,13 +224,19 @@ proved it with a carrier in memory and one on a port of the same Mac. From 2026-
 | **How long a dead connection stays on the host:** after 16 of one key the next is refused | the host |
 | **A second endpoint with the same key on the same relay:** a doubted connection stays until the new one answers, and the relay may push the older one out. What is under way on it is then lost sooner | the real relay |
 | **Closing an endpoint during a dial**, 200 times: threads, sockets and memory | this Mac |
-| **The sandbox** with real names, routes, certificates and a change of network, and `::ffff:0.0.0.0` again | this Mac |
+| **The sandbox** with real names, routes, certificates and a change of network, and whether datagrams need a rule like the one for connections | this Mac |
 
 **Owed beyond the library**, so that nobody takes it for done:
 
-- **`::ffff:0.0.0.0`** passes the sandbox of `xinu-link` and leads to what listens on 127.0.0.1 (CHANGES 478, a known issue in
-  `LinkSandboxTests`). To be decided with the real library: without IPv6 the direct way is lost.
-- **A further Mac** (rule 23, R-519): the host dials it, and `link.offered_mac`. Nothing of it exists yet.
+- **`::ffff:0.0.0.0`** is another name for this Mac. The sandbox of `xinu-link` refuses connections to it by the address of
+  this side (`LinkSandboxTests`). Datagrams stay open: the same rule would take the direct way over IPv6 with it. **This is
+  settled with the real library before `RealCarrier.isBuilt` becomes true**, and shown by a test.
+- **A further Mac** (rule 23, R-519, change 834): the daemon, Xinu Host and `xinu-link` are built, with a scripted Mac at the
+  other end over the memory network; the app's side is L35a's. Only the real library shows: finding the Mac on the local
+  network without a relay and without an address, with what the sandbox must open for it; a call through a free relay on
+  which the host does not stand, since that is a second endpoint with the host's key; and a real relay in between. With
+  "Our relay only" `own.only` in the list of `link_admit` keeps the free relay out, and our relay is told the new Mac's
+  key beside those of the devices (`OurRelayTests`).
 - **A dead line in front within 5 s** (rule 15, L88b). Until then a line on which nothing is asked can be dead for up to 50 s
   while the app says "live". Nothing that was written is lost.
 - **Another relay** when the one that was chosen closes: L88b moves it. Until then this Mac cannot be reached from outside.

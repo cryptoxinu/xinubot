@@ -21,6 +21,8 @@ packages:
     path: Packages/HelperCore
   DaemonHost:
     path: Packages/DaemonHost
+  Permissions:
+    path: Packages/Permissions
   Placer:
     path: Packages/Placer
   Backup:
@@ -41,6 +43,8 @@ targets:
     dependencies:
       - package: HelperCore
       - package: DaemonHost
+      - package: Permissions
+        product: PermissionGuide
       - package: Placer
       - package: Backup
       - package: XinuProtocol
@@ -144,6 +148,7 @@ schemes:
         - XinuHostTests
         - package: HelperCore/HelperCoreTests
         - package: DaemonHost/DaemonHostTests
+        - package: Permissions/PermissionGuideTests
         - package: Placer/PlacerTests
         - package: Backup/BackupTests
         - package: LinkProgram/LinkProgramTests

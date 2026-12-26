@@ -32,10 +32,11 @@ public struct Avatar: View {
   }
 
   public var body: some View {
+    let holds = holdStill || reduceMotion
     let moves =
       (state.movesEverywhere || ((isHead || base >= Self.breathes) && state != .asleep))
-      && isSeen && phase != .background && !holdStill && !reduceMotion && !savesPower
-    MovingFigure(look: look, state: state, moves: moves)
+      && isSeen && phase != .background && !holds && !savesPower
+    MovingFigure(look: look, state: state, moves: moves, holds: holds)
       .frame(width: side, height: side)
       .accessibilityHidden(true)
       .onAppear { isSeen = true }
@@ -54,59 +55,77 @@ extension EnvironmentValues {
   @Entry public var avatarsHoldStill = false
 }
 
+/// Where an avatar stands in its state, and between two of them.
+struct Stance {
+  var began = Date.distantPast
+  private(set) var isChanging = false
+  /// The movement of `done` is over.
+  private var isFinished = false
+  private var before: Pose?
+
+  /// A change of pose takes as long as `Motion.move`.
+  static let change = 0.2
+
+  func goesOn(_ state: AvatarState, moves: Bool) -> Bool {
+    moves && !(state == .done && isFinished)
+  }
+
+  /// One that `holds` still, because less movement was asked for, stands in its new pose at once. One that saves power
+  /// or is small does not move by itself, and still goes from pose to pose.
+  mutating func turns(
+    from old: AvatarState, at now: Date, step: Double?, moves: Bool, holds: Bool
+  ) {
+    before = holds ? nil : pose(old, at: now, step: step, moves: moves).settled(step: step)
+    began = now
+    (isChanging, isFinished) = (!holds, false)
+  }
+
+  mutating func starts() { isFinished = false }
+  mutating func ends() { (isChanging, isFinished) = (false, true) }
+
+  func pose(_ state: AvatarState, at date: Date, step: Double?, moves: Bool) -> Pose {
+    let time = date.timeIntervalSince(began)
+    let next = goesOn(state, moves: moves) ? Pose.at(state, step: step, time: time) : .still(state)
+    return before.map { $0.towards(next, time / Self.change) } ?? next
+  }
+}
+
 /// One clock for all parts of one avatar.
 private struct MovingFigure: View {
   let look: BotFace
   let state: AvatarState
   let moves: Bool
-  @State private var began = Date.distantPast
-  @State private var before: Pose?
-  @State private var isChanging = false
-  /// The movement of `done` is over.
-  @State private var isFinished = false
+  let holds: Bool
+  @State private var stance = Stance()
 
-  /// A change of pose takes as long as `Motion.move`.
-  private static let change = 0.2
   /// After this the movement of a finished run is over, and the clock can stop.
   private static let finished = 0.7
   /// Breathing is slow, so half of the frames show the same.
   private static let calmly = 1.0 / 30
 
-  private func goesOn(_ state: AvatarState) -> Bool { moves && !(state == .done && isFinished) }
-
-  private var isCalm: Bool { [.idle, .waiting].contains(state) && !isChanging }
+  private var isCalm: Bool { [.idle, .waiting].contains(state) && !stance.isChanging }
 
   var body: some View {
     TimelineView(
-      .animation(minimumInterval: isCalm ? Self.calmly : nil, paused: !goesOn(state) && !isChanging)
+      .animation(
+        minimumInterval: isCalm ? Self.calmly : nil,
+        paused: !stance.goesOn(state, moves: moves) && !stance.isChanging)
     ) { context in
-      AvatarFigure(look: look, isAsleep: state == .asleep, pose: pose(at: context.date))
+      AvatarFigure(
+        look: look, isAsleep: state == .asleep,
+        pose: stance.pose(state, at: context.date, step: look.shape.step, moves: moves))
     }
-    .onChange(of: state) { old, new in
-      let now = Date()
-      before = pose(old, at: now).settled(step: look.shape.step)
-      began = now
-      (isChanging, isFinished) = (true, false)
+    .onChange(of: state) { old, _ in
+      stance.turns(from: old, at: Date(), step: look.shape.step, moves: moves, holds: holds)
     }
-    .onAppear { if moves { began = Date() } }
-    .onChange(of: moves) { _, moves in if moves, !isChanging { began = Date() } }
+    .onAppear { if moves { stance.began = Date() } }
+    .onChange(of: moves) { _, moves in if moves, !stance.isChanging { stance.began = Date() } }
     .task(id: "\(state) \(moves)") {
-      isFinished = false
+      stance.starts()
       try? await Task.sleep(for: .seconds(Self.finished))
       guard !Task.isCancelled else { return }
-      (isChanging, isFinished) = (false, true)
+      stance.ends()
     }
-  }
-
-  private func pose(at date: Date) -> Pose {
-    let next = pose(state, at: date)
-    guard let before else { return next }
-    return before.towards(next, date.timeIntervalSince(began) / Self.change)
-  }
-
-  private func pose(_ state: AvatarState, at date: Date) -> Pose {
-    goesOn(state)
-      ? .at(state, step: look.shape.step, time: date.timeIntervalSince(began)) : .still(state)
   }
 }
 

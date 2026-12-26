@@ -15,31 +15,46 @@ final class CardUITests: DemoCase {
   }
 
   /// The long card of a kind on a screen of its own, and back.
-  private func openFully(_ kind: String, _ way: String) {
+  private func openFully(_ kind: String, _ way: String, back: String = "card.done") {
     app.terminate()
     start("cards.\(kind)")
     open("poppy")
     for _ in 1...20 where !element(way).isHittable { app.swipeDown(velocity: 700) }
     tap(way)
-    see("card.done").tap()
-    isGone("card.done")
+    see(back).tap()
+    isGone(back)
     see("card.\(kind)")
   }
 
+  /// A short text is all there. A long one ends with the way to the rest.
   func testText() {
     show("text")
+    XCTAssertFalse(element("text.more").exists)
     openFully("text", "text.more")
   }
 
   func testTable() {
     show("table")
     seeText("Pension Alder")
-    openFully("table", "table.all")
+    openFully("table", "kit.act.all", back: "card.back")
   }
 
   func testTrip() {
     show("trip")
     seeText("Example Air")
+  }
+
+  /// A screen that a bot composed opens as a page under the face of the bot and its own title.
+  func testView() {
+    show("view")
+    tap("kit.act.open")
+    see("card.back")
+    seeText("14:05, direct")
+    XCTAssertTrue(element("card.back").isHittable)
+    picture("view-page")
+    tap("card.back")
+    isGone("card.back")
+    see("card.view")
   }
 
   func testQuestion() {

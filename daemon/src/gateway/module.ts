@@ -9,8 +9,10 @@ import { Devices } from './devices.ts';
 import { FileIntake } from './file-intake.ts';
 import { forgetUploads } from './files.ts';
 import { HostCalls } from './host-calls.ts';
+import { LateWords } from './late-words.ts';
 import { Admission, AdmissionFeed } from './link.ts';
 import { ENROLLED, Newcomers } from './newcomers.ts';
+import { Offered } from './offered.ts';
 import { Offers } from './offers.ts';
 import { Owners } from './owners.ts';
 import { OwnerSignedBodies } from './owner-signed.ts';
@@ -45,10 +47,12 @@ export function gatewayModule(o: {
   let devices: Devices;
   let newcomers: Newcomers;
   let offers: Offers;
+  let offered: Offered;
   let admission: Admission;
   let feed: AdmissionFeed;
   let parts: Parts;
   let serving: Serving | null = null;
+  let late: LateWords;
   let server: GatewayServer | null = null;
   const h = (): Host => host;
 
@@ -69,7 +73,9 @@ export function gatewayModule(o: {
       need: (m) => host.need(m),
     });
     const closeSync = parts.sync.open();
+    const closeLate = host.store.onCommit((events) => late.saw(events));
     const closeNewcomers = newcomers.open();
+    const closeOffered = offered.open();
     host.store.tx((t) => forgetUploads(t, host.clock.now()));
     const streams = new Streams({ host, devices, presence: parts.presence });
     serving = { ...parts, mutations, streams };
@@ -79,12 +85,16 @@ export function gatewayModule(o: {
       try {
         tellStatus(null);
         pairing.close();
+        offered.close();
       } finally {
         await made.stop().finally(() => {
           unwatch();
           streams.close();
           closeSync();
+          closeLate();
+          parts.intake.holding.stop();
           closeNewcomers();
+          closeOffered();
         });
       }
     };
@@ -97,6 +107,8 @@ export function gatewayModule(o: {
       tellStatus(o.listener.port);
       devices.watchLate();
       devices.sendHostCalls();
+      // The reader takes its time, and nothing waits for it.
+      late.resume().catch((e: unknown) => host.log.error('vault.late', e));
     } catch (e) {
       await stop();
       throw e;
@@ -135,17 +147,23 @@ export function gatewayModule(o: {
       const link = new LinkSetting(h, linkChanged);
       admission = new Admission(h, linkFault, (r) => link.own(r));
       feed = new AdmissionFeed(h, admission);
-      const codeKey = (key: string | null): Promise<void> => {
-        const door = o.listener.pairing?.(key !== null);
-        admission.setCode(key);
-        return door ?? Promise.resolve();
+      /** Who holds nothing but a code, and a new Mac that was dialled, come in by the same door. */
+      const listed = (change: () => void): Promise<void> => {
+        change();
+        return o.listener.pairing?.(admission.hasGuests) ?? Promise.resolve();
       };
+      const codeKey = (key: string | null): Promise<void> => listed(() => admission.setCode(key));
+      offered = new Offered({
+        ...{ host: h, linkFault, feed: () => feed },
+        list: (keys) => listed(() => admission.setOffered(keys)),
+      });
       pairing = new Pairing({
         ...{ host: h, devices, offers, owners, newDeviceId, address, codeKey, linkFault, release: o.release },
       });
       const intake = new Intake({
         ...{ helper: () => host.optional('helper'), store: () => host.store, clock: host.clock },
         ...{ redactor: () => host.port('redactor'), log: () => host.log },
+        reader: () => host.optional('vaultReader'),
         itemOfTask: (r, at) => host.optional('tasks')?.itemToChange(r, at) ?? null,
         names: (r, thread) => [
           ...(host
@@ -156,14 +174,16 @@ export function gatewayModule(o: {
         ],
         ...(o.recognise === undefined ? {} : { recognise: o.recognise }),
       });
+      late = new LateWords({ host: h, intake });
       const files = new FileIntake({ host: h, intake });
-      const words = new OwnerWords({ host: h, intake, devices });
+      const words = new OwnerWords({ host: h, intake, devices, late });
       parts = {
         ...{
           host: h,
           devices,
           newcomers,
           offers,
+          offered,
           owners,
           ownerSigned,
           pairing,
@@ -171,6 +191,7 @@ export function gatewayModule(o: {
           intake,
           words,
           files,
+          late,
         },
         sync: new Sync({ host: h, owners }),
         ...{ link, linkChanged },
@@ -178,6 +199,7 @@ export function gatewayModule(o: {
       };
 
       host.provide('fileWords', files);
+      host.provide('lateWords', late);
       host.provide('devices', devices);
       host.provide('ownerSigned', ownerSigned);
       host.provide('presence', presence);

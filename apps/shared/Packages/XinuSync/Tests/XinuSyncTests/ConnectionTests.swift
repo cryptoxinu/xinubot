@@ -144,6 +144,22 @@ extension Workspace {
     await later.close()
   }
 
+  @Test("link.switch: the owner's choice holds for the question to an earlier Mac as well")
+  func earlierMac() async throws {
+    let device = try await device()
+    var identity = try #require(try device.identities.identity())
+    var before = identity
+    before.link = link(.own)
+    before.place = .link(LinkPlace(id: host, relays: [free, own]))
+    identity.earlier = EarlierPairing(
+      before, linkSecret: nil, since: Millis(Date().timeIntervalSince1970 * 1000))
+    try device.identities.save(.paired(identity))
+    let workspace = try await device.open()
+    #expect(workspace.earlier != nil)
+    #expect(net.plans.withLock { $0 }.contains(LinkPlan(choice: .own, relays: [free, own])))
+    await workspace.close()
+  }
+
   @Test("link.changed: a choice on one device is the other's within a moment")
   func reachesTheOthers() async throws {
     await daemon.set(link: link())

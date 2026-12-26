@@ -17,6 +17,7 @@ import {
   type Task,
   MOST_ATTEMPTS,
   findTask,
+  hasWords,
   isGivenUp,
   markedWith,
   runsFor,
@@ -90,28 +91,23 @@ export class Board implements LinkHooks {
    * "stop" it is over.
    */
   #afterWords(t: Tx, task: Task | null, run: Run): void {
-    if (task === null || task.state !== 'open' || isGivenUp(task) || task.body.text === '') return;
+    if (task === null || task.state !== 'open' || isGivenUp(task)) return;
     if (run.stateReason === RESTORE) return this.#takenBack(t, task, run);
     if (!wasStopped({ state: run.state, reason: run.stateReason })) return this.wake(t, task);
-    const over: Task = {
-      ...without(task, 'leaseUntil'),
-      ...{
-        state: 'cancelled',
-        body: { ...task.body, report: { state: run.state, runId: run.id, text: '' } },
-      },
-    };
-    writeTask(t, over);
-    this.tellState(t, over);
+    this.#end(t, task, run, run.state);
   }
 
   /** The backup knows nothing of what was done for it since, so nothing of it begins again by itself. */
   #takenBack(t: Tx, task: Task, run: Run): void {
+    this.#end(t, task, run, RESTORE);
+  }
+  #end(t: Tx, task: Task, run: Run, state: string, how?: string): void {
     const over: Task = {
       ...without(task, 'leaseUntil'),
-      ...{ state: 'cancelled', body: { ...task.body, report: { state: RESTORE, runId: run.id, text: '' } } },
+      ...{ state: 'cancelled', body: { ...task.body, report: { state, runId: run.id, text: '' } } },
     };
     writeTask(t, over);
-    this.tellState(t, over);
+    this.tellState(t, over, undefined, how);
   }
 
   works(r: Reader, run: Pick<Run, 'bot' | 'space'>): boolean {
@@ -216,6 +212,8 @@ export class Board implements LinkHooks {
     if (first?.parentId === undefined || task.toBot === undefined || task.threadId === undefined) return;
     const others = `thread_id = ? AND state IN (${ACTIVE_STATES})`;
     if (runsWhere(t, others, [task.threadId]).length > 0) return;
+    // They were purged, or came from a device that was never the owner's. Nobody can do it, and it must not hang either.
+    if (!hasWords(t, task)) return this.#end(t, task, first, 'cancelled', NO_WORDS);
     const { attempts, budgetMicro = 0, requestRef } = task.body;
     this.#p.linked().begin(t, {
       ...{ link: 'handoff', from: first.parentId, stepId: `${first.linkStep ?? task.id}#${attempts}` },
@@ -279,7 +277,7 @@ export class Board implements LinkHooks {
   wakeOpen(): void {
     this.#p.store().tx((t) => {
       for (const task of tasksWhere(t, `state = 'open' AND ${HANDED_ON}`)) {
-        if (isGivenUp(task) || task.body.text === '') continue;
+        if (isGivenUp(task)) continue;
         this.#alone(t, task, () => {
           this.wake(t, task);
         });
@@ -309,6 +307,7 @@ export class Board implements LinkHooks {
   }
 }
 
+const NO_WORDS = 'has ended: what it was about is not there any more';
 function howItIs({ state, body }: Task): string {
   if (state === 'done') return 'is done';
   if (state === 'open') return 'was not finished in two tries. It is still open';

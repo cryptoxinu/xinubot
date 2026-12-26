@@ -5,7 +5,7 @@ import { type TestContext, test } from 'node:test';
 import { parse } from 'yaml';
 import { ROOT } from '../../src/lib.ts';
 import { missing, testTargets, workspace } from '../../src/shared-tests.ts';
-import { scratchDir } from '../helpers.ts';
+import { NO_LANE_FILE, scratchDir } from '../helpers.ts';
 
 /** A tree with these packages, each with the text of its `Package.swift`. */
 function packages(t: TestContext, texts: Record<string, string>): string {
@@ -58,24 +58,28 @@ test('shared: a target or a suite in which no test passed is named', () => {
   assert.deepEqual(missing({}, ['ATests']), ['ATests']);
 });
 
-test('shared: both workflows run the one scheme, try the client against the server and look what ran', () => {
-  for (const file of ['lane.yml', 'mac.yml']) {
-    const flow = parse(readFileSync(join(ROOT, '.github/workflows', file), 'utf8')) as {
-      jobs: { shared: { steps: { run?: string; env?: Record<string, string> }[] } };
-    };
-    const { steps } = flow.jobs.shared;
-    const all = steps.findIndex((s) => s.run?.includes('shared-tests.ts write'));
-    assert.match(
-      steps[all]?.run ?? '',
-      /xcodebuild test [\s\S]*-scheme All[\s\S]*shared-tests\.ts ran "\S+"\n?$/,
-      file,
-    );
-    const server = steps[all + 1];
-    assert.match(
-      server?.run ?? '',
-      /-only-testing:XinuSyncTests\/AgainstAServer[\s\S]*ran "\S+" AgainstAServer/,
-      file,
-    );
-    assert.match(server?.env?.['TEST_RUNNER_XINU_SERVER'] ?? '', /mac-server\.ts$/, file);
-  }
-});
+test(
+  'shared: both workflows run the one scheme, try the client against the server and look what ran',
+  { skip: NO_LANE_FILE },
+  () => {
+    for (const file of ['lane.yml', 'mac.yml']) {
+      const flow = parse(readFileSync(join(ROOT, '.github/workflows', file), 'utf8')) as {
+        jobs: { shared: { steps: { run?: string; env?: Record<string, string> }[] } };
+      };
+      const { steps } = flow.jobs.shared;
+      const all = steps.findIndex((s) => s.run?.includes('shared-tests.ts write'));
+      assert.match(
+        steps[all]?.run ?? '',
+        /xcodebuild test [\s\S]*-scheme All[\s\S]*shared-tests\.ts ran "\S+"\n?$/,
+        file,
+      );
+      const server = steps[all + 1];
+      assert.match(
+        server?.run ?? '',
+        /-only-testing:XinuSyncTests\/AgainstAServer[\s\S]*ran "\S+" AgainstAServer/,
+        file,
+      );
+      assert.match(server?.env?.['TEST_RUNNER_XINU_SERVER'] ?? '', /mac-server\.ts$/, file);
+    }
+  },
+);

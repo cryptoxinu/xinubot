@@ -177,12 +177,17 @@ final class SigningModel {
       guard change.says(policy.diffDigest) else {
         return refuse("The text of this change is not the one that would be signed.")
       }
+      // Its version is the one that the daemon has for it now, and so are the automations that it names.
+      var body = policy
+      body.policyVersion = change.policyVersion ?? policy.policyVersion
+      body.automations = change.automations
       let text = ChangeText(change, digest: policy.diffDigest)
       let isConnector = text?.parts.contains { ConnectorKey($0.item) != nil } == true
+      // Sentences that get signed are read there, and none stands beside them that is not.
+      let words = isConnector || ChangeWords.saysItself(change.diff) ? [] : change.words ?? []
       show(
         .owner(
-          .policy(policy), change: change.diff, words: isConnector ? [] : change.words ?? [],
-          connector: isConnector ? text : nil))
+          .policy(body), change: change.diff, words: words, connector: isConnector ? text : nil))
     } catch {
       guard workspace.link.isLive else {
         waitsForLink = true
@@ -305,18 +310,19 @@ final class SigningModel {
         let counts = try await workspace.submit(
           limits.map(OwnerBody.limit), reason: "Allow these amounts", ifStill: self.isStillAsked)
         if !counts { self.note = Words.countsLater }
-      case .owner(let body, _, _, _):
+      case .owner(let body, let change, _, _):
         let counts = try await workspace.submit(
-          body, reason: OwnerWords.title(body), ifStill: self.isStillAsked)
+          body, reason: OwnerWords.title(body, change), ifStill: self.isStillAsked)
         if !counts { self.note = Words.countsLater }
       case .loading, .refused: return
       }
     }
   }
 
-  /// "Never" is a rule for the time to come, so it is signed. A plain "Deny" is not.
+  /// "Never" is a rule for the time to come, so it is signed, and read before that. A plain "Deny" is neither.
   func never() async {
-    guard let approval, approval.choices.contains(.never), workspace.link.isLive else { return }
+    guard wasReadToTheEnd, let approval, approval.choices.contains(.never), workspace.link.isLive
+    else { return }
     await signing { [workspace, item] in
       try await workspace.decide(
         approval, .never, reason: "Never allow this", thread: item.card?.threadId,

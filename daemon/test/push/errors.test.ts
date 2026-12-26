@@ -122,6 +122,33 @@ test('PushErrors: that there is no push key is known when a phone gives its addr
   assert.equal(x.apple.got.length, 0);
 });
 
+test('PushErrors: an open page hears that the push key is missing, and that it is there', async (t) => {
+  const x = await pushLab(t);
+  x.g.host.store.tx((t2) => t2.prepare('DELETE FROM push_tokens').run([]));
+  x.secret.text = null;
+  await x.g.restart();
+  await x.g.host.need('push');
+  const said = (): unknown[] =>
+    x.g
+      .rows("SELECT payload FROM events WHERE type = 'health.changed' ORDER BY seq")
+      .map((r) => JSON.parse(String(r['payload'])) as { component: string; state: string })
+      .filter((p) => p.component === 'push.key')
+      .map((p) => p.state);
+  // Without a phone nothing is missing. The first one gives its address after the page was read.
+  await x.calm();
+  assert.deepEqual(said(), []);
+  await x.register(x.phone);
+  await x.calm();
+  assert.deepEqual(said(), ['degraded']);
+  await x.g.clock.advance(60 * SECOND);
+  await x.calm();
+  assert.deepEqual(said(), ['degraded'], 'said once');
+  x.secret.text = PUSH_SECRET;
+  await x.g.clock.advance(60 * SECOND);
+  await x.calm();
+  assert.deepEqual(said(), ['degraded', 'ok']);
+});
+
 test('PushErrors: a key that is no point of the curve is no address', async (t) => {
   const x = await pushLab(t);
   for (const pushKey of ['key', Buffer.alloc(65, 4).toString('base64url')])

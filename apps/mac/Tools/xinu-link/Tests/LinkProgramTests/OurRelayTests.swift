@@ -48,6 +48,37 @@ extension Bench {
 }
 
 @Suite("link.our_relay") struct OurRelayTests {
+  @Test("link.offered_mac: let onto our relay, and with that alone never dialled over the free one")
+  func newMac() async throws {
+    let b = Bench(freeRelays: ["one"], clock: HundredTimes())
+    let secret = LinkKeys.newSecret()
+    let mac = LinkKeys.publicKey(of: secret)!
+    var own = b.own
+    own.only = true
+    let list = LinkAdmitParams(devices: [], offered: [mac], own: own)
+    #expect(try await b.give(LinkOrder(start: b.start, allow: list, relays: [b.relay])))
+    try await eventually("on both") { b.state == .init(own: true, free: true) }
+    try await eventually("our relay knows it") { try b.ours.bodies().last?.keys == [mac] }
+
+    let to = OfferedLink(
+      id: mac, relays: [.init(kind: .free, url: b.relay.url), .init(kind: .own, url: own.url)])
+    func answers(_ n: Int) -> Bool? {
+      b.reports.now.compactMap(\.dialled).last { $0.n == n }?.answers
+    }
+    let free = try await b.net.endpoint(secret: secret, relay: b.relay, accepts: true)
+    #expect(try await b.give(LinkOrder(dial: .init(n: 1, to: to))))
+    try await eventually("it stands on the free one alone") { answers(1) == false }
+    free.close()
+
+    let ours = try await b.net.endpoint(
+      secret: secret, relay: LinkRelay(kind: .own, url: own.url), accepts: true)
+    let taken = Task { try await ours.next()?.answer() }
+    #expect(try await b.give(LinkOrder(dial: .init(n: 2, to: to))))
+    try await eventually("over ours") { answers(2) == true }
+    #expect(try await taken.value?.peer == b.id)
+    await b.program.end()
+  }
+
   @Test("relay.keys: our relay gets the signed list at each change, and the time in it only rises")
   func theList() async throws {
     let b = Bench()

@@ -107,6 +107,7 @@ export class LinkSetting {
     return {
       ...{ url: kept.url, month: month.month, bytes: month.bytes },
       limit: Math.min(limitOf(month) + grace, month.most),
+      ...(kept.choice === 'own' ? { only: true } : {}),
     };
   }
 

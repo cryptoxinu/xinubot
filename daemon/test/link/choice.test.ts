@@ -94,10 +94,15 @@ test('link.switch: a choice counts only where this Mac is as well, and the other
   seen(p);
   assert.equal((await choose(p.phone, 'own', 1)).rev, 2);
   assert.equal(events(p).at(-1)?.choice, 'own');
+  await until(() => p.told.at(-1)?.own?.only === true, 'Xinu Host dials nobody over the free one');
   await assert.rejects(choose(p.phone, 'free', 1), refusedAs('conflict'));
   // At the menu of the Mac it is the same switch.
   assert.equal(p.g.host.port('linkSwitch').choose('auto', 2).choice, 'auto');
   assert.equal((await link(p.phone)).rev, 3);
+  await until(
+    () => p.told.at(-1)?.own !== undefined && p.told.at(-1)?.own?.only === undefined,
+    'and may again',
+  );
   // "Our relay only" with a new address would leave everybody without a way until that one works.
   await choose(p.phone, 'own', 3);
   assert.equal((await enter(p.phone, { url: 'https://other.example/' })).choice, 'auto');

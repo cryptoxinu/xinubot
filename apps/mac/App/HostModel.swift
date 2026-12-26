@@ -32,15 +32,14 @@ final class HostModel {
   @ObservationIgnored let core: HostCore
   /// The backups, and a restore.
   @ObservationIgnored let backup: BackupModel
-  /// The namespaces that this build can do something with.
-  @ObservationIgnored let available: Set<String>
   @ObservationIgnored var tell: (String) -> Void = { _ in }
+  /// Ends the app and has it started anew. Set by the part that knows how the app ends.
+  @ObservationIgnored var leaveForNewStart: @MainActor () async -> Void = {}
   @ObservationIgnored private let looks = OneAtATime()
 
-  init(core: HostCore, backup: BackupModel, available: Set<String> = []) {
+  init(core: HostCore, backup: BackupModel) {
     self.core = core
     self.backup = backup
-    self.available = available
     state =
       core.stopMark == .none ? .starting : core.stopMark == .stopped ? .stopped : .stopIncomplete
   }
@@ -169,12 +168,23 @@ final class HostModel {
     }
   }
 
-  /// Off, and for the backups the daemon looks at once, so that each device says it (R-546).
-  func turnOff(_ name: String) async {
-    await attempt {
-      guard try await self.core.service.switches.turnOff(name), name == "backup" else { return }
-      let _: Done? = try? await self.core.daemon().call(.daemonBackupLook, Nothing())
+  /// Ends the app so that launchd starts it anew. Comes back when a Stop was first, or when the daemon did not end.
+  func startAnew(_ hold: @MainActor () async -> Void, _ leave: () -> Void) async {
+    let isOver = await core.endForNewStart()
+    // The question before a Stop may be open. Its answer goes first.
+    await hold()
+    if isOver && core.mayStartAnew && state != .stopping { leave() }
+    if core.mayStartAnew && state != .stopping { await core.supervisor.start() }
+    await refresh()
+  }
+
+  /// Off, and for the backups the daemon looks at once, so that each device says it (R-546). False when it stayed on.
+  func turnOff(_ name: String) async throws -> Bool {
+    guard try await core.service.switches.turnOff(name) else { return false }
+    if name == "backup" {
+      let _: Done? = try? await core.daemon().call(.daemonBackupLook, Nothing())
     }
+    return true
   }
 
   func isolate() async {

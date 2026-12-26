@@ -118,6 +118,9 @@ public final class LinkTransport: RelayedTransport {
     }
   }
 
+  /// How many requests with a body wait for a place.
+  var inLine: Int { turns.inLine }
+
   public func woke() { line.woke() }
   public func rested() { line.rested() }
   public func close() { line.close() }
@@ -126,7 +129,7 @@ public final class LinkTransport: RelayedTransport {
     guard request.body.count > LinkLimits.piece else {
       return try await exchange(request, to: nil)
     }
-    await turns.take()
+    try await turns.take()
     defer { turns.give() }
     try Task.checkCancellation()
     return try await exchange(request, to: nil)
@@ -589,6 +592,8 @@ final class LinkLine: Sendable {
   private func dial(over relays: [LinkRelay], atOnce: Bool, isProven: Bool) async throws -> Way {
     let first = Once<Result<Way, any Error>>()
     let failures = Mutex<[any Error]>([])
+    // Whoever waited for its turn while the line was closed asks only now.
+    guard !now.withLock({ $0.isClosed }) else { throw LinkError.cut }
     guard !relays.isEmpty else { throw LinkError.noAnswer }
     var before: Once<Bool>?
     for relay in relays {

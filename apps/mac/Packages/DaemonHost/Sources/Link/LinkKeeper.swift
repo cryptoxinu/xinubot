@@ -22,6 +22,8 @@ public actor LinkKeeper {
   static let looks = 3
   /// How long a relay that the owner wants to use may take to lead back here.
   static let trial: Double = 25
+  /// For the answer to a dial. The program itself gives up sooner.
+  static let dialling: Double = 8
 
   public struct Parts: Sendable {
     /// The program in the app.
@@ -87,6 +89,9 @@ public actor LinkKeeper {
   private var starts: [Date] = []
   /// Looks without a line of the program that runs.
   private var quiet = 0
+  /// The dials that wait for their answer, by number.
+  private var dials: [Int: Once<Bool>] = [:]
+  private var dialled = 0
   /// Asks again later: for the library, or for a relay that could be written down.
   private var later: [Later: Task<Void, Never>] = [:]
   private enum Later { case look, choice }
@@ -168,13 +173,20 @@ public actor LinkKeeper {
   /// What the code for a new phone says of the way to this Mac. Nil in a build without the library.
   public nonisolated func place() throws -> LinkPlace? {
     guard let health else { return nil }
-    let id = seen.withLock { $0.id }
+    guard health == .on, let known else { throw notYet(health) }
+    return known
+  }
+
+  /// The key of this Mac and its relays, also while none of them can be reached.
+  private nonisolated var known: LinkPlace? {
     let relays = relays
-    guard health == .on, let id, !relays.isEmpty else {
-      // On, and yet without its key or its relay: that lasts for a moment.
-      throw HelperFailure(.conflict, (health == .on ? .starting : health).sentence)
-    }
+    guard let id = seen.withLock({ $0.id }), !relays.isEmpty else { return nil }
     return LinkPlace(id: id, relays: relays)
+  }
+
+  /// On, and yet without its key or its relay: that lasts for a moment.
+  private nonisolated func notYet(_ health: LinkHealth) -> HelperFailure {
+    HelperFailure(.conflict, (health == .on ? .starting : health).sentence)
   }
 
   /// The free one, and ours when there is one.
@@ -249,6 +261,27 @@ public actor LinkKeeper {
     send(LinkOrder(allow: list))
     start()
     tell()
+  }
+
+  /// `system.link_dial`: where a new Mac finds this one from now on, once it has answered there. Nil when it did not. Its
+  /// key is on the list already, for the pairing routes alone. A relay that is out for the moment does not count: they
+  /// have found each other, and a phone that is to scan a code has not.
+  public func dial(_ to: OfferedLink) async throws -> LinkPlace? {
+    guard process != nil else { return nil }
+    dialled += 1
+    let (n, answer) = (dialled, Once<Bool>())
+    dials[n] = answer
+    let late = Task { [clock = parts.clock] in
+      if (try? await clock.sleep(seconds: Self.dialling)) != nil { answer.set(false) }
+    }
+    defer {
+      late.cancel()
+      dials[n] = nil
+    }
+    send(LinkOrder(dial: .init(n: n, to: to)))
+    guard await answer.wait() == true else { return nil }
+    guard let known else { throw notYet(health ?? .starting) }
+    return known
   }
 
   /// Ends the link and keeps it off, over restarts too (SEC-129). Access is cut also when that could not be written down.
@@ -351,6 +384,7 @@ public actor LinkKeeper {
     self.process = nil
     standing = .init()
     for trial in trials.values { trial.set(false) }
+    for answer in dials.values { answer.set(false) }
     tell()
     if let record { parts.run.settle(record, parts.table) }
     return true
@@ -381,6 +415,7 @@ public actor LinkKeeper {
       tell()
     }
     if let probed = report.probed { trials[probed.n]?.set(probed.answers) }
+    if let one = report.dialled { dials[one.n]?.set(one.answers) }
     if let chosen = report.chosen, chosen.kind == .free {
       // Not kept, it would be another one at the next start, and no phone would find this Mac there.
       guard (try? parts.state.change { $0.freeRelay = chosen.url }) != nil else {

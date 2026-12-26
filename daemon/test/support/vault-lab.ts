@@ -14,6 +14,7 @@ import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { vaultModule } from '../../src/vault/module.ts';
 import type { GatewayOptions } from './fake-gateway.ts';
 import { FakeHelper } from './fake-helper.ts';
+import type { FakeReader } from './fake-reader.ts';
 import { fakeModule } from './fake-start.ts';
 import { type Paired, paired } from './paired.ts';
 import type { ScriptedDevice } from './scripted-client.ts';
@@ -52,7 +53,14 @@ export interface VaultLab extends Paired {
 }
 
 /** A gateway with the vault behind it, a paired phone, and Xinu Host as the test plays it. */
-export async function vaultLab(t: TestContext, o: GatewayOptions = {}): Promise<VaultLab> {
+export async function vaultLab(
+  t: TestContext,
+  o: GatewayOptions & {
+    /** Who reads what code could not decide. Without it the build has nobody. */
+    reader?: FakeReader;
+  } = {},
+): Promise<VaultLab> {
+  const { reader } = o;
   const mac = new FakeHelper({ fixtures: {} });
   const lines: string[] = [];
   const log = createLogger({
@@ -64,7 +72,8 @@ export async function vaultLab(t: TestContext, o: GatewayOptions = {}): Promise<
   await client.open();
   t.after(() => client.close());
   const helper = fakeModule('helper', { core: true, wire: (h) => h.provide('helper', client) });
-  const p = await paired(t, { ...o, modules: [...(o.modules ?? []), helper, vaultModule()] });
+  const vault = vaultModule(reader === undefined ? {} : { reader: () => reader });
+  const p = await paired(t, { ...o, modules: [...(o.modules ?? []), helper, vault] });
   const { g } = p;
   const json = (v: unknown): JsonObject => JSON.parse(String(v)) as JsonObject;
   const lab: VaultLab = {

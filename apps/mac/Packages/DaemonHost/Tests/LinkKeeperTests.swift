@@ -343,6 +343,53 @@ private struct Bench {
     await b.stopped()
   }
 
+  @Test("link.offered_mac: a dial has one answer, and no wait outlives its time or the program")
+  func dials() async throws {
+    let b = try await Bench()
+    let to = OfferedLink(id: b.list.devices[0], relays: [])
+    #expect(try await b.keeper.dial(to) == nil, "nothing runs yet")
+    await b.keeper.admit(b.list)
+    await until { b.launcher.count == 1 }
+    let reached = Task { try await b.keeper.dial(to) }
+    #expect(try await b.orders(2).last == LinkOrder(dial: .init(n: 1, to: to)))
+    // The answer to another one is none to this.
+    try b.say(LinkReport(dialled: .init(n: 7, answers: false)))
+    try b.say(LinkReport(dialled: .init(n: 1, answers: true)))
+    // Reached, but with no relay chosen yet there is no way that it could be told.
+    let failure = await #expect(throws: HelperFailure.self) { try await reached.value }
+    #expect(failure?.code == .conflict)
+
+    let slow = Task { try await b.keeper.dial(to) }
+    await b.pass(LinkKeeper.dialling)
+    #expect(try await slow.value == nil)
+
+    let cut = Task { try await b.keeper.dial(to) }
+    await until { b.clock.waits(LinkKeeper.dialling) }
+    b.launcher.last.end(DaemonExit(code: 1))
+    #expect(try await cut.value == nil)
+    await until { b.launcher.count == 2 }
+    await b.stopped()
+  }
+
+  @Test(
+    "link.offered_mac: one that answers on the network here is told the way while the relay is out")
+  func dialsWithoutRelay() async throws {
+    let b = try await Bench()
+    let relay = LinkRelay(kind: .free, url: "https://relay.example")
+    try b.state.change { $0.freeRelay = relay.url }
+    await b.keeper.admit(b.list)
+    await until { b.launcher.count == 1 }
+    let id = b.list.devices[0]
+    try b.say(LinkReport(ready: .init(id: id), state: .init(free: false)))
+    await until { b.keeper.health == .noRelay }
+    #expect(throws: HelperFailure.self) { try b.keeper.place() }
+    let reached = Task { try await b.keeper.dial(OfferedLink(id: id, relays: [])) }
+    _ = try await b.orders(2)
+    try b.say(LinkReport(dialled: .init(n: 1, answers: true)))
+    #expect(try await reached.value == LinkPlace(id: id, relays: [relay]))
+    await b.stopped()
+  }
+
   @Test("SEC-129: isolated stays isolated, over restarts too, until it is taken back")
   func isolation() async throws {
     let memory = Memory()

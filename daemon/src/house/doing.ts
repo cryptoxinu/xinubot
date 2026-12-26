@@ -7,7 +7,7 @@ import type { Cause, Started, Target } from './acts.ts';
 import { type CardParts, type Says, UNDO_MS, houseCard, outcomeLine } from './cards.ts';
 import { classOf } from './classes.ts';
 import type { House } from './house.ts';
-import { LIGHT, asActs, stateOf } from './model.ts';
+import { LIGHT, asActs, isWhatWasAsked, stateOf } from './model.ts';
 import { type CutOff, askedIn } from './results.ts';
 import { type PartRow, readPart } from './rows.ts';
 import { cutOff, isOffNow, together } from './words.ts';
@@ -87,9 +87,11 @@ export class Doings {
     );
     const shown = groups.flatMap((g) => g.mine);
     const moved = new Set(shown.filter((s) => isMoved(s.outcome)).map((s) => s.target.part));
-    // What was off and was switched off is as it was.
-    for (const { target } of shown)
-      if (target.ability === 'power' && before.some((b) => isSameAs(b, target))) moved.delete(target.part);
+    // What was off and was switched off is as it was. A lamp that was on and is on may be darker than it was.
+    for (const part of moved) {
+      const done = shown.filter((s) => s.target.part === part && isMoved(s.outcome)).map((s) => s.target);
+      if (done.some((d) => d.ability === 'power') && done.every((d) => wasSo(before, d))) moved.delete(part);
+    }
     const parts = [...new Set(shown.map((s) => s.target.part))];
     return {
       line: `${[...new Set(lines)].filter((l) => l !== '').join(' ')}${darkOf(all, f.isUndo === true)}${also}`,
@@ -121,8 +123,8 @@ export class Doings {
   }
 }
 
-const isSameAs = (b: HouseBefore, target: Target): boolean =>
-  b.part === target.part && b.ability === target.ability && b.value === target.value;
+const wasSo = (before: readonly HouseBefore[], { part, ability, value }: Target): boolean =>
+  before.some((b) => b.part === part && b.ability === ability && isWhatWasAsked(ability, value, b.value));
 
 /** The space of the talk that a card is in, or null when there is no such card. */
 export function spaceOf(r: Reader, cardId: string): string | null {

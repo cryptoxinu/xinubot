@@ -10,6 +10,16 @@ final class Counter: Sendable {
   func add(_ more: Int) { state.withLock { $0 += more } }
 }
 
+/// A new Mac that answered, and the endpoint that was made for this one call.
+private struct Reached: Sendable {
+  let connection: any LinkConnection
+  let endpoint: (any LinkEndpoint)?
+  func close() {
+    connection.close(.done)
+    endpoint?.close()
+  }
+}
+
 /// Follows the orders of Xinu Host: a place on each relay with the host's one key, and the list of who may call. It tells
 /// our relay that list too. It keeps nothing and writes nothing but its reports.
 public actor LinkProgram {
@@ -55,6 +65,7 @@ public actor LinkProgram {
   private var isWaiting = false
   private var minutes: Task<Void, Never>?
   private var pulse: Task<Void, Never>?
+  private var dials: [Int: Task<Void, Never>] = [:]
   private var hasList = false
   private var isReady = false
   private var last = LinkReport()
@@ -65,6 +76,7 @@ public actor LinkProgram {
     let task: Task<Void, Never>
     let care: Task<Void, Never>
     let isOn: Told<Bool>
+    let standing: Standing
 
     func end() {
       task.cancel()
@@ -118,7 +130,7 @@ public actor LinkProgram {
     if let list = order.allow {
       forwarder.allow(
         AllowList(
-          devices: Set(list.devices), code: list.code,
+          devices: Set(list.devices), code: list.code, offered: Set(list.offered ?? []),
           gone: Dictionary((list.gone ?? []).map { ($0.key, $0.word) }) { first, _ in first }))
       hasList = true
       if self.list?.own?.url != list.own?.url { (month, told, isRefused) = (nil, nil, false) }
@@ -129,6 +141,7 @@ public actor LinkProgram {
     if let relays = order.relays { free = relays }
     move(secret, forwarder)
     if let probe = order.probe { ask(probe, secret) }
+    if let dial = order.dial { reach(dial, secret, forwarder) }
     if order.choose == true { choose() }
     tell()
     return true
@@ -144,6 +157,7 @@ public actor LinkProgram {
     pulse?.cancel()
     minutes?.cancel()
     choice?.cancel()
+    for dial in dials.values { dial.cancel() }
     for place in places { place.end() }
     places = []
     forwarder?.end()
@@ -161,8 +175,7 @@ public actor LinkProgram {
   }
 
   private func stand(on relay: LinkRelay, _ secret: Data, _ forwarder: Forwarder) -> Place {
-    let isOn = Told(false)
-    let held = Held()
+    let (isOn, standing) = (Told(false), Standing())
     let task = Task { [carrier, clock, weak self] in
       while !Task.isCancelled {
         if let endpoint = try? await limited(
@@ -176,13 +189,13 @@ public actor LinkProgram {
             }
           }
           let counted = Counted(endpoint)
-          held.set(counted)
+          standing.set(counted)
           await withTaskCancellationHandler {
             await forwarder.serve(counted)
           } onCancel: {
             endpoint.close()
           }
-          held.set(nil)
+          standing.set(nil)
           watch.cancel()
           endpoint.close()
           isOn.set(false)
@@ -201,14 +214,14 @@ public actor LinkProgram {
         silent += Self.look
         gone += Self.look
         // Somebody may still be on it directly, and stays.
-        if silent >= Self.renewal, held.close() { silent = .zero }
+        if silent >= Self.renewal, standing.close() { silent = .zero }
         if gone >= Self.moving, relay.kind == .free {
           gone = .zero
           await self?.choose()
         }
       }
     }
-    return Place(relay: relay, task: task, care: care, isOn: isOn)
+    return Place(relay: relay, task: task, care: care, isOn: isOn, standing: standing)
   }
 
   private func placed(_ relay: LinkRelay, _ isOn: Bool) {
@@ -256,7 +269,8 @@ public actor LinkProgram {
     isWaiting = false
     guard let secret, let list, let own = list.own else { return false }
     lastAt = max(Int(now().timeIntervalSince1970 * 1000), lastAt + 1)
-    let keys = [guest, list.code].compactMap(\.self) + list.devices
+    // A new Mac that waits to be dialled over our relay has to be let onto it as well.
+    let keys = [guest, list.code].compactMap(\.self) + (list.offered ?? []) + list.devices
     let message = RelayList(
       relay: own.url, at: lastAt, keys: Array(keys.prefix(RelayList.most)), used: used(own))
     guard let request = message.signed(by: secret) else { return false }
@@ -287,6 +301,68 @@ public actor LinkProgram {
     guard isNews else { return }
     told = month
     report(LinkReport(month: month))
+  }
+
+  // MARK: A new Mac
+
+  /// Dials a new Mac once, on every way at the same time, and joins the first that answers to the pairing routes (R-519).
+  /// It names its relays itself, so only those are used on which the host is or that the maker knows. With "Our relay
+  /// only" none of the free ones is, although the host stands on one.
+  private func reach(_ dial: LinkOrder.Dial, _ secret: Data, _ forwarder: Forwarder) {
+    let key = dial.to.id
+    guard forwarder.mayDial(key) else {
+      return report(LinkReport(dialled: .init(n: dial.n, answers: false)))
+    }
+    let isFreeAllowed = list?.own?.only != true && places.contains { $0.relay.kind == .free }
+    // Without a relay: on the network of this Mac.
+    var ways: [(relay: LinkRelay?, standing: Standing?)] = [(nil, nil)]
+    for relay in dial.to.relays.map(LinkRelay.init)
+    where !ways.contains(where: { $0.relay == relay })
+      && (relay.kind != .free || isFreeAllowed)
+    {
+      if let place = places.first(where: { $0.relay == relay }) {
+        ways.append((relay, place.standing))
+      } else if relay.kind == .free, freeRelays.contains(relay.url) {
+        ways.append((relay, nil))
+      }
+    }
+    dials[dial.n] = Task { [ways, carrier, clock, report, weak self] in
+      let first = Once<Reached>()
+      await withTaskGroup(of: Void.self) { group in
+        for way in ways {
+          group.addTask {
+            let answered = try? await limited(
+              LinkLimits.dial, clock, late: { $0.close() },
+              { try await Self.dial(key, on: way.relay, way.standing, secret, carrier) })
+            guard let answered else { return }
+            if answered.connection.peer != key || !first.set(answered) { answered.close() }
+          }
+        }
+        for await _ in group where first.value != nil { group.cancelAll() }
+      }
+      let reached = Task.isCancelled ? nil : first.value
+      report(LinkReport(dialled: .init(n: dial.n, answers: reached != nil)))
+      if let reached { await forwarder.serve(dialled: reached.connection) }
+      first.value?.close()
+      await self?.over(dial.n)
+    }
+  }
+  private func over(_ dial: Int) { dials[dial] = nil }
+
+  /// With the endpoint that stands on this relay, since a key has one place on each.
+  private static func dial(
+    _ key: LinkKey, on relay: LinkRelay?, _ standing: Standing?, _ secret: Data,
+    _ carrier: any LinkCarrier
+  ) async throws -> Reached {
+    if let standing {
+      guard let own = standing.endpoint else { throw LinkError.away }
+      return Reached(connection: try await own.dial(key), endpoint: nil)
+    }
+    let endpoint = try await carrier.endpoint(secret: secret, relay: relay, accepts: false)
+    do { return Reached(connection: try await endpoint.dial(key), endpoint: endpoint) } catch {
+      endpoint.close()
+      throw error
+    }
   }
 
   /// Dials the own key over that relay with a key made for this one call. It is on no list, so being sent away is the
@@ -398,11 +474,7 @@ private final class Counted: LinkEndpoint {
     var claimed: LinkKey? { base.claimed }
     func answer() async throws -> any LinkConnection {
       let connection = try await base.answer()
-      open.add(1)
-      Task { [open] in
-        _ = await connection.ended()
-        open.add(-1)
-      }
+      Counted.count(connection, in: open)
       return connection
     }
     func drop() { base.drop() }
@@ -412,21 +484,34 @@ private final class Counted: LinkEndpoint {
   private let base: any LinkEndpoint
   init(_ base: any LinkEndpoint) { self.base = base }
 
+  private static func count(_ connection: any LinkConnection, in open: Counter) {
+    open.add(1)
+    Task {
+      _ = await connection.ended()
+      open.add(-1)
+    }
+  }
+
   var id: LinkKey { base.id }
   var isOnRelay: Bool { base.isOnRelay }
   func places() -> AsyncStream<Bool> { base.places() }
-  func dial(_ key: LinkKey) async throws -> any LinkConnection { try await base.dial(key) }
+  func dial(_ key: LinkKey) async throws -> any LinkConnection {
+    let connection = try await base.dial(key)
+    Self.count(connection, in: open)
+    return connection
+  }
   func next() async -> (any LinkCall)? { await base.next().map { Call(base: $0, open: open) } }
   func close() { base.close() }
 }
 
-/// The endpoint of a place, which changes when it is taken anew.
-private final class Held: Sendable {
-  private let endpoint = Mutex<Counted?>(nil)
-  func set(_ new: Counted?) { endpoint.withLock { $0 = new } }
+/// The endpoint with which the host stands on a relay, while it has one. It changes when the place is taken anew.
+private final class Standing: Sendable {
+  private let state = Mutex<Counted?>(nil)
+  var endpoint: Counted? { state.withLock { $0 } }
+  func set(_ new: Counted?) { state.withLock { $0 = new } }
   /// False while somebody is on it, or when there is none.
   func close() -> Bool {
-    guard let endpoint = endpoint.withLock({ $0 }), endpoint.open.value <= 0 else { return false }
+    guard let endpoint, endpoint.open.value <= 0 else { return false }
     endpoint.close()
     return true
   }
