@@ -1,9 +1,9 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { readManifests } from '../../../daemon/src/access/manifest.ts';
 import { git } from '../git.ts';
 import { checkFiles } from '../released/check.ts';
-import { KEPT, MADE_FROM, type MadeFrom } from '../released/folder.ts';
+import { KEPT, MADE_FROM, type MadeFrom, SHIPPED } from '../released/folder.ts';
 import type { UnderWay } from './facts.ts';
 import { NEXT, NOTES, type Note, waiting } from './notes.ts';
 import { branchOf } from './steps.ts';
@@ -24,13 +24,11 @@ function joined(root: string, kind: UnderWay['kind']): Note[] {
   return notes.length === 0 && kind === 'repair' ? [REPAIR] : notes;
 }
 
-const ACCESS = 'daemon/src/access/manifests';
-const SHIPPED = `${ACCESS}/shipped.json`;
 /** What full access turns on in this release stands as it is from now on, and its number is used once (`check:manifest`). */
 function ships(root: string): void {
   const before = JSON.parse(readFileSync(join(root, SHIPPED), 'utf8')) as { id: number; digest: string }[];
   const known = new Set(before.map((s) => s.digest));
-  const more = [...readManifests(join(root, ACCESS))].flatMap(([digest, { id }]) =>
+  const more = [...readManifests(dirname(join(root, SHIPPED)))].flatMap(([digest, { id }]) =>
     known.has(digest) ? [] : [{ id, digest }],
   );
   if (more.length > 0)
