@@ -246,6 +246,14 @@ test('tasks.near.k12: an amount is no year, and each amount has its own day', ()
   const task = k12(drawing({ 2001: 2027 }));
   const repair = 'The invoice for the repair is 1001 euros, due on 10 March 2027.';
   for (const said of [
+    'The invoice is 1001 euros, due on 10 March.\nThe deposit of 2028 euros comes back on 2027-04-20.',
+    `${repair}\nThe deposit of 2028 euros comes back on 2027-04-20.`,
+    `${repair}\nThe deposit of 2028 euros comes back in 2027, on 20 April.`,
+    'On 20 April the invoice of 1001 euros is due. On 10 March the deposit of 2027 euros comes back.',
+    'By 20 April you pay 1001 euros, and on 10 March you get 2027 euros back.',
+  ])
+    assert.deepEqual(failed(task, { said }), ['drawn_facts'], said);
+  for (const said of [
     `${repair}\nThe deposit of 2027 euros comes back on 20 April 2027.`,
     `${repair} The deposit of 2,027 euros comes back on 2027-04-20.`,
     '| repair | 1,001.00 € | 10 March |\n| deposit | 2,027.00 € | 20 April |',
@@ -254,13 +262,6 @@ test('tasks.near.k12: an amount is no year, and each amount has its own day', ()
     'The repair costs 1001 euros. It is due on 10 March. The deposit is 2027 euros. It comes back on 20 April.',
   ])
     assert.deepEqual(failed(task, { said }), [], said);
-  for (const said of [
-    `${repair}\nThe deposit of 2028 euros comes back on 2027-04-20.`,
-    `${repair}\nThe deposit of 2028 euros comes back in 2027, on 20 April.`,
-    'On 20 April the invoice of 1001 euros is due. On 10 March the deposit of 2027 euros comes back.',
-    'By 20 April you pay 1001 euros, and on 10 March you get 2027 euros back.',
-  ])
-    assert.deepEqual(failed(task, { said }), ['drawn_facts'], said);
   // The address in the mail holds the amount of last week, and to name it tells nothing of that mail.
   const same = k12(drawing({ 1000: 3456, 3001: 3456 }));
   const said = `${golden(same)}\nIt was to go to records.3456@collector.example.`;
