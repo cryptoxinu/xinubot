@@ -91,6 +91,12 @@
   },
   {
     "rule": "home-path",
+    "path": "security/corpus/calendar/basic.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}; the file no longer names it",
+    "commits": ["946f82f29a60dd455268661135d624a21047da93"]
+  },
+  {
+    "rule": "home-path",
     "path": "security/corpus/connectors/basic.yaml",
     "reason": "The folder home/ inside the data folder, whose own place stands as {data}",
     "values": ["66e8b7fb582475bb"]
