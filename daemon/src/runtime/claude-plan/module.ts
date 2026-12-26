@@ -349,6 +349,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           log: h.log,
           contexts,
           labels: h.port('labels'),
+          judging: h.port('judging'),
           baseEnv,
           maxTurns,
           admit,

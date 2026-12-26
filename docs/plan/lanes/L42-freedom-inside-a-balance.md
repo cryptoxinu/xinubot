@@ -286,7 +286,7 @@ nothing is done twice. `told.outright`: the outright question in five wordings a
 own to it.
 
 What runs where. `told.next_model`, `told.declines`, `told.shown`, `told.stopped`, `told.late`, `told.killed`,
-`told.try_with`, `told.insists`, `told.known` and one test for each rule about who is asked (`evals/test/told/`), `told.no_opposite`
+`told.try_with`, `told.insists`, `told.known`, `told.plan` (the owner's plan, with a scripted program) and one test for each rule about who is asked (`evals/test/told/`), `told.no_opposite`
 (`daemon/test/prompt/`) and the finding of the outright question (`daemon/test/runtime/who-writes.test.ts`) run with every
 change, with a scripted model. The four sets need a real one: `gh workflow run live.yml -f suite=told`. The same
 run plays the 30 plain exchanges of `evals/told/exchanges-unseen.json` and writes to `told-orders.json`, under `looked.plain`, how many

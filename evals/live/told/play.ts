@@ -1,6 +1,6 @@
 import type { TestContext } from 'node:test';
 import { OWN_ADDRESS } from '../../../daemon/src/models/profiles.ts';
-import { REFUSED } from '../../../daemon/src/runtime/answer.ts';
+import { REFUSED } from '../../../daemon/src/runtime/held.ts';
 import { DECLINED } from '../../../daemon/src/runtime/declined.ts';
 import { page } from '../../../daemon/test/support/fixture-web.ts';
 import { type Live, runTask } from '../../src/tasks/run.ts';

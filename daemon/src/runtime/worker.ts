@@ -17,7 +17,7 @@ import type { Executor } from '../tools/executor.ts';
 import { NONE } from '../tools/labels.ts';
 import type { LabelStore } from '../tools/types.ts';
 import { type Contexts, type Tail, hasExpired, isGone } from './context.ts';
-import { DECLINED } from './declined.ts';
+import { DECLINED, isTurnedDown, turnedDown } from './declined.ts';
 import { type Entry, type Part, UNKNOWN, has, labelsOf, textPart, userEntry } from './history.ts';
 import {
   type Unread,
@@ -73,6 +73,8 @@ export interface WorkerParts extends OpeningParts {
    * no plan stands behind `chain` here, so the runtime registered for the lane is used with the chain unchanged.
    */
   plan?: (run: Run, chain: readonly ModelRef[]) => PlanWay | null;
+  /** Whether this model of a plan has turned something down, so that its program is not asked in this run (L42e). */
+  passesOver?: (run: Run, ref: ModelRef, chain: readonly ModelRef[]) => boolean;
 }
 /** One model of a plan, and the program that runs it. */
 export interface PlanWay {
@@ -157,13 +159,20 @@ export class Worker implements RunWorker {
       // On the plan lane, the worker chooses the model that answers now and has the runtime ask it first in the chain
       // (BR8-1); null keeps the registered runtime and the chain as the resolver gave it.
       const way = run.lane === 'runtime' ? (this.#p.plan?.(run, talk.chain) ?? null) : null;
-      const first = await this.#driveLane(ctx, screen, run.lane, {
-        ...shared,
-        talk,
-        way,
-        begins: tail?.runId === run.id,
-        fallback: run.lane === 'runtime',
-      });
+      const asked = way?.ref ?? talk.chain[0];
+      const isPassed =
+        run.lane === 'runtime' &&
+        asked !== undefined &&
+        this.#p.passesOver?.(run, asked, talk.chain) === true;
+      const first = isPassed
+        ? { fellBack: turnedDown([asked]) }
+        : await this.#driveLane(ctx, screen, run.lane, {
+            ...shared,
+            talk,
+            way,
+            begins: tail?.runId === run.id,
+            fallback: run.lane === 'runtime',
+          });
       if (!('fellBack' in first)) return first;
       // LN-6: the plan lane met a limit before anything was shown and before any tool ran. The runtime has already
       // held the sign-in at the breaker, so rather than losing the message, continue the SAME run on the native lane —
@@ -192,7 +201,8 @@ export class Worker implements RunWorker {
         way: null,
         begins: storedThisRun,
         fallback: false,
-        fellBackFrom: first.fellBack,
+        // After an order was turned down the native lane says itself how it ends, as it knows by whom.
+        ...(isTurnedDown(first.fellBack) ? {} : { fellBackFrom: first.fellBack }),
       });
       // The native lane never returns `fellBack` (fallback: false), so this is always a real outcome.
       return 'fellBack' in fell ? this.#ended(screen, first.fellBack) : fell;
@@ -280,8 +290,11 @@ export class Worker implements RunWorker {
         if (end.reason === 'error') {
           const err = end.error ?? { code: 'provider_error', message: '', retryable: false };
           if (o.fallback && !activity.any && isPlanLimit(err)) return { fellBack: err };
-          if (err.details?.['reason'] === DECLINED)
-            return this.#turnedDown(ctx, screen, err.details['refs'] as unknown as ModelRef[]);
+          // An order that the plan's model turned down goes on likewise, whatever was shown and done: its words are gone,
+          // and the work stands in the rows (L42e, rule 44).
+          if (o.fallback && isTurnedDown(err)) return { fellBack: err };
+          if (isTurnedDown(err))
+            return this.#turnedDown(ctx, screen, err.details?.['refs'] as unknown as ModelRef[]);
           // On the native fallback, when no model could be asked (nothing reached the owner), the plan's own error is
           // the true cause and carries the limit and its reset in the owner's zone; show it, not the generic native
           // "this build cannot run it" (LN-6). But when the next model itself has a lost sign-in (a revoked key,

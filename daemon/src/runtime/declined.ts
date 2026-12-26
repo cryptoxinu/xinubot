@@ -1,5 +1,5 @@
-import type { Json, JsonObject } from '@xinu/proto';
-import { runsOfOrder } from '../engine/again.ts';
+import type { ErrorBody, Json, JsonObject } from '@xinu/proto';
+import { DECLINED, runsOfOrder } from '../engine/again.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Budget, Run } from '../engine/types.ts';
 import type { ContextPolicy, ModelClient, ModelRef } from '../models/types.ts';
@@ -307,5 +307,12 @@ export const declinedHere = (
 export const isSameModel = (a: ModelRef, b: ModelRef): boolean =>
   a.provider === b.provider && a.model === b.model;
 
-export { DECLINED } from '../engine/again.ts';
+/** How a turn ends whose order these models have turned down, for whoever drives the runtime. */
+export const turnedDown = (refs: readonly ModelRef[]): ErrorBody => ({
+  ...{ code: 'provider_error', message: 'the order was turned down', retryable: false },
+  details: { reason: DECLINED, refs: refs.map((r) => ({ ...r })) },
+});
+export { DECLINED };
+export const isTurnedDown = (e: ErrorBody): boolean => e.details?.['reason'] === DECLINED;
+
 export type { Verdict } from './context.ts';

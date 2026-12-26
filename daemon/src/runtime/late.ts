@@ -6,10 +6,10 @@ import type { ModelChoice } from '../model-control/module.ts';
 import type { ModelRef } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
-import type { Held } from './answer.ts';
 import type { Verdict } from './context.ts';
 import { declinesOf, noteDecline } from './declined.ts';
 import { settle } from './harm.ts';
+import type { Held } from './held.ts';
 
 /** An answer that the owner has already, and that is still being judged. */
 export interface Late {

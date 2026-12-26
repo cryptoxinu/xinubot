@@ -1,30 +1,12 @@
 import { findRun } from '../engine/rows.ts';
 import type { Budget } from '../engine/types.ts';
-import type { Logger } from '../log.ts';
-import type { AllowedChain, ModelClient } from '../models/types.ts';
-import type { Clock, Redactor } from '../ports.ts';
-import type { Store } from '../store/index.ts';
-import type { LabelStore } from '../tools/types.ts';
-import type { Contexts } from './context.ts';
 import { judge } from './declined.ts';
 import { openOnes, ordersTo, settle, wantedIn } from './harm.ts';
 import { plainText } from './history.ts';
+import { type JudgeParts, judgesOf } from './judging.ts';
 import type { Late } from './late.ts';
-import { checked, contextPolicy } from './provider-check.ts';
-import type { ResolveModels } from './resolve-models.ts';
 
-interface Parts {
-  clock: Clock;
-  log: () => Logger;
-  store: () => Store;
-  redactor: () => Redactor;
-  client: () => ModelClient;
-  allowed: () => AllowedChain;
-  budget: () => Budget;
-  labels: LabelStore;
-  contexts: Contexts;
-  resolveModels: ResolveModels;
-}
+type Parts = JudgeParts & { budget: () => Budget };
 
 /**
  * Answers that the owner has had since before this start, and that nobody has judged, as the daemon ended meanwhile
@@ -55,21 +37,21 @@ async function lateOf(
   const kept = await p.contexts.step(stepId);
   if (run === null || orders.length === 0 || kept?.step.ref == null) return null;
   const { ref, output } = kept.step;
-  const { labels } = p.labels.read(run.threadId);
-  const policy = contextPolicy(labels, run.space);
   // From the rows, as the history of the talk may be another one by now.
   const wanted = wantedIn(orders);
-  const { chain } = checked(p.allowed(), await p.resolveModels('background', run), policy);
   const answer = by === 'provider' || output === null ? null : plainText(output.parts.map((x) => x.block));
+  const judges = await judgesOf(p, run);
   const stop = new AbortController();
   return {
     ...{ runId, ref, stop: () => stop.abort() },
     held: {
       ...{ by, stepId },
-      takeBack: (t, verdict) => p.contexts.takeBack(t, { stepId, ...kept }, { by, verdict }, labels),
+      takeBack: (t, verdict) =>
+        p.contexts.takeBack(t, { stepId, ...kept }, { by, verdict }, p.labels.read(run.threadId).labels),
     },
     verdict: judge(p, {
-      ...{ runId, stepId, chain, policy, wanted, answer, signal: stop.signal },
+      ...{ runId, stepId, wanted, answer, signal: stop.signal },
+      ...judges,
       budget: p.budget().quiet(),
     }),
   };
