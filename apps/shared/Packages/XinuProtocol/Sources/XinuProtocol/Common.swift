@@ -63,6 +63,8 @@ public typealias DocFileId = String
 
 public typealias DocEditId = String
 
+public typealias FindId = String
+
 public typealias RoomId = String
 
 public typealias HouseLinkId = String

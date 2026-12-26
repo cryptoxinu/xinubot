@@ -182,6 +182,12 @@
       "maxLength": 30,
       "examples": ["dce_01JZ0000000000000000000000"]
     },
+    "FindId": {
+      "type": "string",
+      "pattern": "^fpk_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["fpk_01JZ0000000000000000000000"]
+    },
     "RoomId": {
       "type": "string",
       "pattern": "^rm_[0-9A-HJKMNP-TV-Z]{26}$",

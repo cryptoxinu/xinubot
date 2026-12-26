@@ -73,6 +73,7 @@ export class Rows {
     this.#taught();
     this.#edits();
     this.#files();
+    this.#found();
     return { seqs, reworded: [...this.#reworded] };
   }
 
@@ -262,6 +263,18 @@ export class Rows {
       const next = swapped(name, swaps);
       if (swapped(place, swaps) !== place) forgetFiles(this.#t, [id]);
       else if (next !== name) this.#t.prepare('UPDATE doc_files SET name = ? WHERE id = ?').run([next, id]);
+    }
+  }
+
+  /** What was looked for and found. A tap on its card, which is written anew above, says then that it is no longer known. */
+  #found(): void {
+    for (const f of this.#rows(
+      `SELECT id, thread_id, request, words, candidates, picked FROM find_picks WHERE thread_id ${inThreads}`,
+    )) {
+      const swaps = this.#reach.at(String(f['thread_id']), Infinity);
+      const said = [f['request'], ...['words', 'candidates', 'picked'].map((c) => parsed(f[c] ?? 'null'))];
+      if (!isSame(swapped(said as Json, swaps, { whole: 'all' }), said as Json))
+        this.#t.prepare('DELETE FROM find_picks WHERE id = ?').run([String(f['id'])]);
     }
   }
 

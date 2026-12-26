@@ -3,6 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject, MessageBlock } from '@xinu/proto';
 import { findModule } from '../../src/find/module.ts';
 import { purgeOwn } from '../../src/store/purge.ts';
+import { botCards } from '../../src/tools/bot-cards.ts';
 import type { ToolContext, ToolResult } from '../../src/tools/types.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
 import { DEVICE, NO_LABELS } from '../support/temp-store.ts';
@@ -31,6 +32,7 @@ async function finds(x: MemoryTest, threadId: string, query: JsonObject): Promis
     attended: true,
     clock: x.clock,
     signal: new AbortController().signal,
+    cards: botCards({ runId, threadId, labels: () => NO_LABELS, commit: (fn) => x.tx(fn) }),
   };
   const out = await tool.run('search', { query }, ctx as unknown as ToolContext);
   const [first] = out.content;

@@ -23,7 +23,8 @@
         "mandate",
         "house",
         "view",
-        "reminder"
+        "reminder",
+        "files"
       ]
     },
     "CardState": {
@@ -214,7 +215,10 @@
         "handoff": { "$ref": "entities.json#/$defs/Handoff" },
         "settles": { "$ref": "#/$defs/Settles" },
         "canSend": { "$ref": "entities.json#/$defs/CanSend" },
-        "accountName": { "description": "The account it goes out from, as the owner calls it.", "type": "string" },
+        "accountName": {
+          "description": "The account it goes out from, as the owner calls it.",
+          "type": "string"
+        },
         "noGrant": { "$ref": "#/$defs/NoGrant" },
         "notes": { "type": "array", "items": { "$ref": "#/$defs/DraftNote" } },
         "audience": { "$ref": "#/$defs/DraftAudience" },
@@ -441,7 +445,10 @@
           "description": "The service of a connection, as its descriptor names it. With it the card opens that connection in the app.",
           "type": "string"
         },
-        "ahead": { "description": "It still works, and ends at this time.", "$ref": "common.json#/$defs/Millis" }
+        "ahead": {
+          "description": "It still works, and ends at this time.",
+          "$ref": "common.json#/$defs/Millis"
+        }
       }
     },
     "ProposalCard": {
@@ -777,6 +784,120 @@
           "maxLength": 300
         }
       }
+    },
+    "FileWhy": {
+      "description": "Why a file was meant. `picked_before`: the owner chose it for words like these.",
+      "type": "string",
+      "enum": ["name", "content", "kind", "date", "who", "picked_before", "used_before"]
+    },
+    "FileVersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "changedAt", "size", "place"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 20 },
+        "name": { "type": "string", "maxLength": 255 },
+        "changedAt": { "$ref": "common.json#/$defs/Millis" },
+        "size": { "type": "integer", "minimum": 0 },
+        "place": { "type": "string", "maxLength": 600 }
+      }
+    },
+    "FileCandidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "changedAt", "size", "place", "why", "versions"],
+      "properties": {
+        "id": {
+          "description": "Of this card alone, and of no other list that it has shown.",
+          "type": "string",
+          "maxLength": 20
+        },
+        "name": { "type": "string", "maxLength": 255 },
+        "kind": {
+          "type": "string",
+          "enum": ["pdf", "document", "sheet", "slides", "picture", "scan", "archive", "other"]
+        },
+        "changedAt": {
+          "description": "The newest day that its place knows of it. 0: it knows none.",
+          "$ref": "common.json#/$defs/Millis"
+        },
+        "size": { "description": "Bytes. 0: its place does not say.", "type": "integer", "minimum": 0 },
+        "place": { "description": "Where it lies, in words.", "type": "string", "maxLength": 600 },
+        "why": { "type": "array", "items": { "$ref": "#/$defs/FileWhy" }, "maxItems": 8 },
+        "chosenAt": {
+          "description": "When the owner chose this very file for words like these.",
+          "$ref": "common.json#/$defs/Millis"
+        },
+        "sharedBy": {
+          "description": "Somebody else's file that was shared with the owner.",
+          "type": "string",
+          "maxLength": 255
+        },
+        "notDownloaded": { "description": "It is brought here only after the tap.", "type": "boolean" },
+        "versions": {
+          "description": "Other versions and copies of the same paper. Each is a file of its own to choose.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/FileVersion" },
+          "maxItems": 5
+        }
+      }
+    },
+    "LookedPlace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "state", "found"],
+      "properties": {
+        "label": { "type": "string", "maxLength": 300 },
+        "state": {
+          "description": "`other_space`: it belongs to the other space of the owner, and nothing is said of it.",
+          "type": "string",
+          "enum": [
+            "searched",
+            "offline",
+            "no_permission",
+            "needs_sign_in",
+            "not_covered",
+            "timed_out",
+            "other_space"
+          ]
+        },
+        "found": { "type": "integer", "minimum": 0 },
+        "namesOnly": { "description": "It was searched by the names alone.", "type": "boolean" },
+        "cut": { "description": "It had more than it gave.", "type": "boolean" }
+      }
+    },
+    "FilesCard": {
+      "description": "What a search for a file has found, and where it looked. The owner's answers: `{ action: 'pick', candidate }` with the id of a candidate or a version, `{ action: 'more' }`, `{ action: 'none' }`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["findId", "request", "for", "candidates", "more", "looked"],
+      "properties": {
+        "findId": { "$ref": "common.json#/$defs/FindId" },
+        "request": { "description": "What was looked for, in words.", "type": "string", "maxLength": 300 },
+        "for": {
+          "description": "Where a chosen file goes: into this chat, to the work of the run, which waits for it, or into a draft.",
+          "type": "string",
+          "enum": ["chat", "work", "draft"]
+        },
+        "candidates": {
+          "description": "The best first. Empty: nothing was found.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/FileCandidate" },
+          "maxItems": 8
+        },
+        "more": { "description": "How many others `more` shows.", "type": "integer", "minimum": 0 },
+        "looked": { "type": "array", "items": { "$ref": "#/$defs/LookedPlace" }, "maxItems": 100 },
+        "waits": {
+          "description": "The run goes on only with an answer. Without it nothing waits for the owner.",
+          "type": "boolean"
+        },
+        "chosen": { "description": "The id that the owner has tapped.", "type": "string", "maxLength": 20 },
+        "problem": {
+          "description": "Why the file that was tapped could not be had. The card takes another tap.",
+          "type": "string",
+          "maxLength": 300
+        }
+      }
     }
   },
   "cards": {
@@ -798,6 +919,7 @@
     "mandate": { "$ref": "#/$defs/MandateCard" },
     "house": { "$ref": "#/$defs/HouseCard" },
     "view": { "$ref": "#/$defs/ViewCard" },
-    "reminder": { "$ref": "#/$defs/ReminderCard" }
+    "reminder": { "$ref": "#/$defs/ReminderCard" },
+    "files": { "$ref": "#/$defs/FilesCard" }
   }
 }

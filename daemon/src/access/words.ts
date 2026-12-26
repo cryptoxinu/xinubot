@@ -77,6 +77,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'web.fetch': WEB,
   'mail.search': MAIL,
   'find.search': FIND,
+  'find.hand_over': FIND,
   'mail.read': MAIL,
   'mail.thread': MAIL,
   'bots.read': BOTS,

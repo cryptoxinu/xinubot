@@ -29,13 +29,22 @@ export function whereabouts(b: Attached): string {
 
 /**
  * Puts the attachments of the messages that the runs of this thread have taken in where the tools find them, with those of
- * the talk that it goes on from.
+ * the talk that it goes on from, and the files that the owner has chosen on a card of a search (L47).
  */
 export async function placeAttachments(
   o: { store: () => Store; workspaces: Workspace },
   run: { runId: string; threadId: string },
 ): Promise<void> {
   await o.workspaces.open(run.runId);
+  const chosen = o.store().readTx((r) =>
+    r
+      .prepare(
+        `SELECT picked ->> 'blob' AS blob, picked ->> 'name' AS name FROM find_picks
+         WHERE thread_id = ? AND used_at IS NOT NULL AND goal ->> 'kind' <> 'draft' ORDER BY used_at DESC LIMIT ${MOST}`,
+      )
+      .all([run.threadId])
+      .map((x) => ({ blob: String(x['blob']), name: String(x['name']) })),
+  );
   const rows = o.store().readTx((r) =>
     r
       .prepare(
@@ -49,7 +58,7 @@ export async function placeAttachments(
     .filter((b) => b.type === 'attachment')
     .filter((b) => b.lost !== true)
     .slice(0, MOST);
-  for (const f of files)
+  for (const f of [...files, ...chosen])
     // One that the bot has changed, renamed or put away since stays as it is.
     await o.workspaces
       .placeOnce(run.runId, { blob: f.blob, threadId: run.threadId }, placedName(f))

@@ -2,7 +2,7 @@ import type { Attention, AttentionChannel, AttentionItem, GateAnswer, PushGate, 
 import { XinuError } from '../../errors.ts';
 
 /** What cannot go on without the owner. A bot has no say in this, and no tool a parameter for it. */
-const NEEDS_OWNER = new Set(['approval', 'question', 'draft', 'challenge', 'sign_in', 'reminder']);
+const NEEDS_OWNER = new Set(['approval', 'question', 'draft', 'challenge', 'sign_in', 'reminder', 'files']);
 /** What the owner has to know at once: something here is not as they left it. */
 const SAFETY = new Set([
   'approval_flood',

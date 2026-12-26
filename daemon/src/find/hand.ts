@@ -1,0 +1,301 @@
+import type { FileCandidate, FilesCard, Labels } from '@xinu/proto';
+import { ownerZone } from '../engine/zone.ts';
+import { XinuError } from '../errors.ts';
+import type { CardAnswer } from '../gateway/ports.ts';
+import type { Clock } from '../ports.ts';
+import type { Store, Tx } from '../store/index.ts';
+import type { StoredFile } from '../voices/drafts.ts';
+import { cardOf, inWords } from './card.ts';
+import type { Candidates, FileKey, Goal, Picks, Search } from './picks.ts';
+import { sourcesFor } from './sources.ts';
+import type { Asker, FileSource } from './types.ts';
+
+/** A larger file is not brought here (rule 15). */
+export const MOST_BYTES = 50 * 1024 * 1024;
+/** For the check and the bytes of one file. */
+export const FETCH_MS = 110_000;
+
+type Why = 'gone' | 'not_allowed' | 'changed' | 'late' | 'too_large' | 'unreachable' | 'draft_changed';
+const WORDS: Readonly<Record<Why, string>> = {
+  gone: 'That file is no longer there.',
+  not_allowed: 'I may no longer look where that file lies.',
+  changed: 'That file has changed since I looked. Tap it again to take it as it is now.',
+  late: 'That took longer than ten minutes, so please tap the file again.',
+  too_large: 'That file is larger than 50 MB, so it stays where it is.',
+  unreachable: 'The place of that file did not answer. Tap it again to try once more.',
+  draft_changed: 'The draft has changed since, so the file was not attached to it.',
+};
+/** The file that was tapped is not had, and why. `now`: what its place says of it since. */
+export class NotHad extends Error {
+  readonly why: Why;
+  readonly now: Partial<FileKey>;
+
+  constructor(why: Why, now: Partial<FileKey> = {}) {
+    super(WORDS[why]);
+    this.why = why;
+    this.now = now;
+  }
+}
+
+/** What a draft takes of a file that the owner has chosen for it. */
+export interface AttachPort {
+  attach(t: Tx, to: Extract<Goal, { kind: 'draft' }>, file: StoredFile, labels: Labels): { rev: number };
+}
+export interface HandParts {
+  clock: Clock;
+  store: () => Store;
+  picks: Picks;
+  drafts: () => AttachPort | null;
+  askerOf: (runId: string) => Asker;
+  failed: (what: string, error: unknown) => void;
+  /** Only a test gives it. */
+  sources?: (a: Asker) => FileSource[];
+}
+export interface Handed {
+  blob: string;
+  name: string;
+  size: number;
+  labels: Labels;
+  cardId: string;
+  draftRev?: number;
+}
+
+/** Takes a file that the owner has tapped, and nothing else: no function here is given a name, a place or a goal. */
+export class Hands {
+  readonly #p: HandParts;
+  readonly #stop = new AbortController();
+  readonly #under = new Map<string, Promise<void>>();
+
+  constructor(p: HandParts) {
+    this.#p = p;
+  }
+
+  /**
+   * Asks its place once more and brings the bytes here. `settle` runs the one change that makes it a file of this chat, in
+   * the transaction of whoever asked.
+   */
+  async take<R>(s: Search, signal: AbortSignal, settle: (work: (t: Tx) => Handed) => R): Promise<R> {
+    const { store, picks } = this.#p;
+    const { picked: key } = s;
+    if (key === null) throw new XinuError('invalid_argument', 'the owner has not chosen a file on this card');
+    store().readTx((r) => this.#mustHold(r, s));
+    const source = (this.#p.sources ?? sourcesFor)(this.#p.askerOf(s.runId)).find((x) => x.id === key.source);
+    // Its folder, its account or its space is no longer one of this run.
+    if (source === undefined) throw new NotHad('not_allowed');
+    const now = await reached(signal, () => source.check(key.ref, signal));
+    if (typeof now === 'string') throw new NotHad(now);
+    const isOther =
+      now.size !== key.size ||
+      (key.version !== undefined && now.version !== key.version) ||
+      (key.digest !== undefined && now.digest !== undefined && now.digest !== key.digest);
+    if (isOther) throw new NotHad('changed', now);
+    if (now.size > MOST_BYTES) throw new NotHad('too_large');
+    const { blob, labels } = await reached(signal, () =>
+      source.fetch(key.ref, { maxBytes: MOST_BYTES, signal }),
+    );
+    // A digest of the place's own kind says nothing of ours.
+    if (key.digest !== undefined && /^[0-9a-f]{64}$/.test(key.digest) && key.digest !== blob)
+      throw new NotHad('changed', now);
+    signal.throwIfAborted();
+    return settle((t) => {
+      const there = picks.byId(t, s.id);
+      if (there === null) throw new NotHad('gone');
+      this.#mustHold(t, there);
+      const size = Number(
+        t.prepare('SELECT size FROM blobs WHERE sha256 = ?').get([blob])?.['size'] ?? now.size,
+      );
+      const file = { name: key.name, sha256: blob, size };
+      let draftRev: number | undefined;
+      if (there.goal.kind === 'draft') draftRev = this.#attach(t, there.goal, file, labels);
+      const cardId = t.putCard({
+        ...{ threadId: s.threadId, runId: s.runId, createdBy: 'engine', labels, kind: 'file' },
+        body: { blob, name: key.name },
+      });
+      picks.used(t, there, blob);
+      return {
+        ...{ blob, name: key.name, size, labels, cardId },
+        ...(draftRev === undefined ? {} : { draftRev }),
+      };
+    });
+  }
+
+  /** The tap is still one: made by a device that is in use and the owner's, not long ago, and used by nobody. */
+  #mustHold(r: Pick<Tx, 'prepare'>, s: Search): void {
+    if (s.usedAt !== null) throw new XinuError('conflict', 'this file has been handed over already');
+    if (s.until === null || s.until < this.#p.clock.now()) throw new NotHad('late');
+    const by = r
+      .prepare("SELECT 1 FROM devices WHERE id = ? AND state = 'enrolled' AND is_owners IS NOT 0")
+      .get([s.deviceId]);
+    if (by === undefined) throw new NotHad('not_allowed');
+  }
+  #attach(t: Tx, to: Extract<Goal, { kind: 'draft' }>, file: StoredFile, labels: Labels): number {
+    const drafts = this.#p.drafts();
+    if (drafts === null) throw new NotHad('draft_changed');
+    try {
+      return drafts.attach(t, to, file, labels).rev;
+    } catch (e) {
+      if (e instanceof XinuError && ['conflict', 'not_found'].includes(e.code))
+        throw new NotHad('draft_changed');
+      throw e;
+    }
+  }
+
+  /** Everything that the owner does on the card. What it says is an id of this very card, and never a file or a place. */
+  answers(): CardAnswer {
+    const { picks } = this.#p;
+    const wrong = (): never => {
+      throw new XinuError('invalid_argument', 'the answer does not fit the card');
+    };
+    return (t, card, answer, c) => {
+      if (card.kind !== 'files') return wrong();
+      const s = picks.ofCard(t, card.id);
+      if (s === null)
+        throw new XinuError('conflict', 'what was found then is no longer known. Ask for it again');
+      if (typeof answer !== 'object' || answer === null || Array.isArray(answer)) return wrong();
+      const { action, candidate, ...rest } = answer;
+      if (Object.keys(rest).length > 0 || (action !== 'pick') !== (candidate === undefined)) return wrong();
+      if (s.picked !== null) throw new XinuError('conflict', 'a file was chosen on this card already');
+      const zone = ownerZone(t);
+      const show = (body: FilesCard): 'stays' => {
+        t.updateCard(card.id, { body, fallback: inWords(body, zone) });
+        return 'stays';
+      };
+      const { problem: _, ...body } = card.body;
+      if (action === 'more') {
+        const all = s.candidates.shown;
+        return show({ ...body, candidates: all, more: 0 });
+      }
+      if (action === 'none') {
+        const shown = body.candidates.map((f) => f.id);
+        picks.none(t, s, shown, c.deviceId);
+        return 'final';
+      }
+      if (action !== 'pick' || typeof candidate !== 'string') return wrong();
+      const key = s.candidates.keys.find((k) => k.id === candidate);
+      if (key === undefined) throw new XinuError('conflict', 'the card shows other files by now');
+      const chosen = { ...body, chosen: key.id };
+      picks.picked(t, s.id, key, c.deviceId);
+      // A run that waits takes it itself, and only by the id of this tap.
+      if (s.goal.kind !== 'chat') return { final: chosen };
+      this.#p.clock.setTimer(0, () => this.bring(s.id));
+      return show(chosen);
+    };
+  }
+
+  /** Brings a file into its chat, with no run and no model. The card stays open until it is there, or says why not. */
+  bring(id: string): void {
+    if (this.#stop.signal.aborted || this.#under.has(id)) return;
+    const job = this.#bring(id)
+      .catch((e: unknown) => {
+        if (!this.#stop.signal.aborted) this.#p.failed('bring', e);
+      })
+      .finally(() => this.#under.delete(id));
+    this.#under.set(id, job);
+  }
+  async #bring(id: string): Promise<void> {
+    const { clock, store, picks } = this.#p;
+    const s = store().readTx((r) => picks.byId(r, id));
+    if (s === null || s.picked === null || s.usedAt !== null || s.goal.kind !== 'chat') return;
+    const late = new AbortController();
+    const timer = clock.setTimer(FETCH_MS, () => late.abort());
+    try {
+      await this.take(s, AbortSignal.any([this.#stop.signal, late.signal]), (work) =>
+        store().tx((t) => {
+          work(t);
+          if (s.cardId !== null) t.updateCard(s.cardId, { state: 'resolved', resolvedBy: s.deviceId });
+        }),
+      );
+    } catch (e) {
+      // The next start brings it, or says that it was too late.
+      if (this.#stop.signal.aborted) return;
+      const why = late.signal.aborted ? new NotHad('unreachable') : e;
+      if (!(why instanceof NotHad)) this.#p.failed('take', e);
+      this.askAgain(s, why instanceof NotHad ? why : new NotHad('unreachable'));
+    } finally {
+      timer.cancel();
+    }
+  }
+  /** Draws the card again, with what is known of the file now. */
+  askAgain(s: Search, why: NotHad): void {
+    const { store, picks } = this.#p;
+    store().tx((t) => {
+      const there = picks.byId(t, s.id);
+      if (there === null || there.cardId === null || there.usedAt !== null) return;
+      const row = t.prepare('SELECT state, body FROM cards WHERE id = ?').get([there.cardId]);
+      if (row?.['state'] !== 'open') return;
+      const before = JSON.parse(String(row['body'])) as FilesCard;
+      const next = picks.reopen(t, there, withNews(there, why));
+      const { chosen: _, ...rest } = before;
+      const ids = new Set(before.candidates.map((f) => f.id));
+      const candidates = next.candidates.shown.filter((f) => ids.has(f.id));
+      const body: FilesCard = {
+        ...{ ...rest, candidates, more: next.candidates.shown.length - candidates.length },
+        problem: why.message,
+      };
+      t.updateCard(there.cardId, { body, fallback: inWords(body, ownerZone(t)) });
+    });
+  }
+  /** The same for a run that waits: its card is settled, so there is a new one. Null: nothing is left to choose from. */
+  anew(t: Tx, s: Search, why: NotHad): { search: Search; body: FilesCard; fallback: string } | null {
+    const candidates = withNews(s, why);
+    if (candidates.shown.length === 0) return null;
+    const before = JSON.parse(
+      String(t.prepare('SELECT body FROM cards WHERE id = ?').get([s.cardId])?.['body'] ?? '{"looked":[]}'),
+    ) as FilesCard;
+    const search = this.#p.picks.add(t, { ...s, candidates });
+    const body = cardOf(search, { looked: before.looked, problem: why.message });
+    return { search, body, fallback: inWords(body, ownerZone(t)) };
+  }
+
+  /** Files that were on their way when the daemon ended. */
+  resume(): void {
+    const { store, picks } = this.#p;
+    for (const s of store().readTx((r) => picks.unfinished(r))) this.bring(s.id);
+  }
+  async stop(): Promise<void> {
+    this.#stop.abort();
+    await Promise.all(this.#under.values());
+  }
+}
+
+/** One that is gone or closed to us goes from the list. One that changed is known as it is now, so a new tap can mean it. */
+function withNews(s: Search, { why, now }: NotHad): Candidates {
+  const { picked, candidates: c } = s;
+  if (picked === null) return c;
+  if (why === 'gone' || why === 'not_allowed') {
+    return {
+      keys: c.keys.filter((k) => k.id !== picked.id),
+      shown: c.shown.flatMap((f) => without(f, picked.id)),
+    };
+  }
+  if (why !== 'changed') return c;
+  const { version, digest, size = picked.size } = now;
+  const { id, source, ref, name } = picked;
+  const known: FileKey = {
+    ...{ id, source, ref, name, size },
+    ...(version === undefined ? {} : { version }),
+    ...(digest === undefined ? {} : { digest }),
+  };
+  return { ...c, keys: c.keys.map((k) => (k.id === id ? known : k)) };
+}
+/** The other versions of a paper stay when one of them is gone, and the first of them stands for it then. */
+function without(f: FileCandidate, id: string): FileCandidate[] {
+  const versions = f.versions.filter((v) => v.id !== id);
+  if (f.id !== id) return [{ ...f, versions }];
+  const [next, ...rest] = versions;
+  return next === undefined ? [] : [{ ...f, ...next, versions: rest }];
+}
+/** A place that does not answer now is no reason to say that the file is gone. */
+async function reached<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (e) {
+    if (signal.aborted) throw e;
+    if (e instanceof XinuError) {
+      if (e.code === 'not_found') throw new NotHad('gone');
+      if (['policy_blocked', 'needs_sign_in', 'paused'].includes(e.code)) throw new NotHad('not_allowed');
+      if (e.code === 'invalid_argument' && /large/.test(e.message)) throw new NotHad('too_large');
+    }
+    throw new NotHad('unreachable');
+  }
+}

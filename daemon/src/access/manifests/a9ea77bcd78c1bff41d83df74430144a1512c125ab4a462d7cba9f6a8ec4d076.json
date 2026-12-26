@@ -362,6 +362,15 @@
       "lane": "L47a"
     },
     {
+      "rowId": "find.hand_over",
+      "kind": "operation",
+      "tool": "find_file",
+      "operation": "hand_over",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L47a"
+    },
+    {
       "rowId": "skills.load",
       "kind": "operation",
       "tool": "skill",

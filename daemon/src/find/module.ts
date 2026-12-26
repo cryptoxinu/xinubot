@@ -1,34 +1,72 @@
 import type { DaemonModule } from '../host.ts';
+import { idMaker } from '../ids.ts';
+import { onCardAnswer } from '../gateway/mount.ts';
 import { registerFacts } from '../policy/index.ts';
+import { registerBotCard } from '../tools/bot-cards.ts';
 import { FIND_TOOL, findFileTool } from '../tools/find-file/index.ts';
 import { registerLinks } from '../web/address-record.ts';
+import { validateFilesCard } from '@xinu/proto/validators';
 import { Finder } from './finder.ts';
+import { Hands } from './hand.ts';
 import { indexSource } from './index-source.ts';
+import { Picks } from './picks.ts';
 import { registerFileSource } from './sources.ts';
 
 /** Finds a file of the owner over a list of places (L47, R-180). It has no timer, no watcher and no index of its own. */
 export function findModule(): DaemonModule {
+  let hands: Hands | null = null;
   return {
     name: 'find',
     core: false,
     requires: ['toolRegistry', 'spaceContext', 'retriever', 'roster'],
     wire(h) {
       const store = () => h.store;
+      const { clock } = h;
       const contextOf = (runId: string) => h.port('spaceContext').of(runId);
       const nameOf = (bot: string): string =>
         store().readTx((r) => h.port('roster').find(r, bot)?.file?.name) ?? bot;
       registerFileSource('index', (a) => [
-        indexSource({ clock: h.clock, store, retriever: () => h.port('retriever'), contextOf, nameOf }, a),
+        indexSource({ clock, store, retriever: () => h.port('retriever'), contextOf, nameOf }, a),
       ]);
+      const picks = new Picks({ clock, newId: idMaker(clock) });
       const finder = new Finder({
-        ...{ clock: h.clock, store },
-        picks: () => [],
+        ...{ clock, store },
+        picks: (a) => store().readTx((r) => picks.past(r, a)),
         failed: (source, error) => h.log.error('find.source', error, { source }),
       });
-      h.extend('toolRegistry', (r) => r.register(findFileTool({ store, finder: () => finder, contextOf })));
+      const drafts = () => h.optional('drafts');
+      const mine = new Hands({
+        ...{ clock, store, picks, drafts },
+        askerOf(runId) {
+          const { threadId, bot, space, askedBy } = contextOf(runId);
+          return { runId, threadId, bot, space, askedBy };
+        },
+        failed: (what, error) => h.log.error(`find.${what}`, error),
+      });
+      hands = mine;
+      registerBotCard('files', validateFilesCard);
+      onCardAnswer('files', mine.answers());
+      h.extend('toolRegistry', (r) =>
+        r.register(
+          findFileTool({
+            store,
+            finder: () => finder,
+            contextOf,
+            picks: () => picks,
+            hands: () => mine,
+            drafts,
+          }),
+        ),
+      );
       registerFacts(FIND_TOOL, '*', []);
       // A name can hold an address that a stranger chose. None is opened for it, and none is noted.
       registerLinks(FIND_TOOL, () => [], { opens: false });
     },
+    work() {
+      // Once, for a tap whose file was on its way when the daemon ended.
+      hands?.resume();
+      return Promise.resolve();
+    },
+    stop: () => hands?.stop() ?? Promise.resolve(),
   };
 }

@@ -42,6 +42,8 @@ function ofCard(card: CardRecord, name: string): Pick<PushMessage, 'title' | 'bo
       return { title: `${name} needs you to sign in again`, body: 'An account is no longer signed in.' };
     case 'notice':
       return { title: APP, body: card.body.text };
+    case 'files':
+      return { title: `${name} found files for you`, body: 'Which one is it?' };
     case 'reminder':
       return { title: 'A reminder', body: card.body.text };
     // Of work that began by itself, when code wrote what it found.
@@ -117,8 +119,10 @@ export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
     card.kind !== 'reminder' &&
     card.kind !== 'notice' &&
     r.prepare('SELECT 1 AS n FROM deliveries WHERE card_id = ?').get([card.id]) !== undefined;
+  // Found files are a question only when the run waits for one of them. Else they are there to look at, like a file.
+  const kind = card.kind === 'files' && card.body.waits !== true ? 'file' : card.kind;
   return {
-    ...{ id: card.id, kind: isResult ? 'result' : card.kind, subject: `card:${card.id}` },
+    ...{ id: card.id, kind: isResult ? 'result' : kind, subject: `card:${card.id}` },
     ...{
       bot: row === undefined ? null : String(row['bot']),
       space: row === undefined ? null : String(row['space']),

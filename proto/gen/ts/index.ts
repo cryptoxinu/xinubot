@@ -68,6 +68,8 @@ export type DocFileId = string;
 
 export type DocEditId = string;
 
+export type FindId = string;
+
 export type RoomId = string;
 
 export type HouseLinkId = string;
@@ -2139,7 +2141,7 @@ export interface HouseChanged {
   candidates?: string[];
 }
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "view" | "reminder";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "view" | "reminder" | "files";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost";
 
@@ -2585,6 +2587,52 @@ export interface ReminderCard {
   late?: boolean;
   every?: string;
   source?: string;
+}
+
+/** Why a file was meant. `picked_before`: the owner chose it for words like these. */
+export type FileWhy = "name" | "content" | "kind" | "date" | "who" | "picked_before" | "used_before";
+
+export interface FileVersion {
+  id: string;
+  name: string;
+  changedAt: Millis;
+  size: number;
+  place: string;
+}
+
+export interface FileCandidate {
+  id: string;
+  name: string;
+  kind: "pdf" | "document" | "sheet" | "slides" | "picture" | "scan" | "archive" | "other";
+  changedAt: Millis;
+  size: number;
+  place: string;
+  why: FileWhy[];
+  chosenAt?: Millis;
+  sharedBy?: string;
+  notDownloaded?: boolean;
+  versions: FileVersion[];
+}
+
+export interface LookedPlace {
+  label: string;
+  state: "searched" | "offline" | "no_permission" | "needs_sign_in" | "not_covered" | "timed_out" | "other_space";
+  found: number;
+  namesOnly?: boolean;
+  cut?: boolean;
+}
+
+/** What a search for a file has found, and where it looked. The owner's answers: `{ action: 'pick', candidate }` with the id of a candidate or a version, `{ action: 'more' }`, `{ action: 'none' }`. */
+export interface FilesCard {
+  findId: FindId;
+  request: string;
+  for: "chat" | "work" | "draft";
+  candidates: FileCandidate[];
+  more: number;
+  looked: LookedPlace[];
+  waits?: boolean;
+  chosen?: string;
+  problem?: string;
 }
 
 /** A mutation that needs no more than its id. */
@@ -5825,7 +5873,8 @@ export type CardRecord =
   | (CardFields & { kind: "mandate"; body: MandateCard })
   | (CardFields & { kind: "house"; body: HouseCard })
   | (CardFields & { kind: "view"; body: ViewCard })
-  | (CardFields & { kind: "reminder"; body: ReminderCard });
+  | (CardFields & { kind: "reminder"; body: ReminderCard })
+  | (CardFields & { kind: "files"; body: FilesCard });
 
 /** The events that are stored in `events`. */
 export type EventType = keyof EventPayloads;

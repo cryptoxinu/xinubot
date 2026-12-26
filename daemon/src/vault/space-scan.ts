@@ -42,6 +42,11 @@ const TEXTS: readonly Texts[] = [
   { table: 'doc_edits', columns: ['x.path', 'x.diff'], at: 'x.created_at', thread: 'x.thread_id' },
   // Its name is written again whenever the file is read.
   { table: 'doc_files', columns: ['x.place', 'x.name'], at: LATEST, thread: 'x.thread_id' },
+  // Another search of the same request writes it again.
+  {
+    ...{ table: 'find_picks', columns: ['x.request', 'x.words', 'x.candidates', 'x.picked'] },
+    ...{ at: LATEST, thread: 'x.thread_id' },
+  },
 ];
 const PAGE = 500;
 /** So many files are read at once, which is ten times as fast as one after another. */

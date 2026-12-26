@@ -21,9 +21,10 @@ public enum CardKind: OpenEnum {
   case house
   case view
   case reminder
+  case files
   case unknown(String)
 
-  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .mandate, .house, .view, .reminder]
+  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .mandate, .house, .view, .reminder, .files]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -46,6 +47,7 @@ public enum CardKind: OpenEnum {
     case "house": self = .house
     case "view": self = .view
     case "reminder": self = .reminder
+    case "files": self = .files
     default: self = .unknown(rawValue)
     }
   }
@@ -71,6 +73,7 @@ public enum CardKind: OpenEnum {
     case .house: "house"
     case .view: "view"
     case .reminder: "reminder"
+    case .files: "files"
     case .unknown(let value): value
     }
   }
@@ -1532,6 +1535,239 @@ public struct ReminderCard: Codable, Sendable, Equatable {
   }
 }
 
+/// Why a file was meant. `picked_before`: the owner chose it for words like these.
+public enum FileWhy: OpenEnum {
+  case name
+  case content
+  case kind
+  case date
+  case who
+  case pickedBefore
+  case usedBefore
+  case unknown(String)
+
+  public static let known: [Self] = [.name, .content, .kind, .date, .who, .pickedBefore, .usedBefore]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "name": self = .name
+    case "content": self = .content
+    case "kind": self = .kind
+    case "date": self = .date
+    case "who": self = .who
+    case "picked_before": self = .pickedBefore
+    case "used_before": self = .usedBefore
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .name: "name"
+    case .content: "content"
+    case .kind: "kind"
+    case .date: "date"
+    case .who: "who"
+    case .pickedBefore: "picked_before"
+    case .usedBefore: "used_before"
+    case .unknown(let value): value
+    }
+  }
+}
+
+public struct FileVersion: Codable, Sendable, Equatable {
+  public var id: String
+  public var name: String
+  public var changedAt: Millis
+  public var size: Int
+  public var place: String
+
+  public init(id: String, name: String, changedAt: Millis, size: Int, place: String) {
+    self.id = id
+    self.name = name
+    self.changedAt = changedAt
+    self.size = size
+    self.place = place
+  }
+}
+
+public struct FileCandidate: Codable, Sendable, Equatable {
+  public var id: String
+  public var name: String
+  public var kind: Kind
+  public var changedAt: Millis
+  public var size: Int
+  public var place: String
+  public var why: [FileWhy]
+  public var chosenAt: Millis?
+  public var sharedBy: String?
+  public var notDownloaded: Bool?
+  public var versions: [FileVersion]
+
+  public init(id: String, name: String, kind: Kind, changedAt: Millis, size: Int, place: String, why: [FileWhy], chosenAt: Millis? = nil, sharedBy: String? = nil, notDownloaded: Bool? = nil, versions: [FileVersion]) {
+    self.id = id
+    self.name = name
+    self.kind = kind
+    self.changedAt = changedAt
+    self.size = size
+    self.place = place
+    self.why = why
+    self.chosenAt = chosenAt
+    self.sharedBy = sharedBy
+    self.notDownloaded = notDownloaded
+    self.versions = versions
+  }
+
+  public enum Kind: OpenEnum {
+    case pdf
+    case document
+    case sheet
+    case slides
+    case picture
+    case scan
+    case archive
+    case other
+    case unknown(String)
+
+    public static let known: [Self] = [.pdf, .document, .sheet, .slides, .picture, .scan, .archive, .other]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "pdf": self = .pdf
+      case "document": self = .document
+      case "sheet": self = .sheet
+      case "slides": self = .slides
+      case "picture": self = .picture
+      case "scan": self = .scan
+      case "archive": self = .archive
+      case "other": self = .other
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .pdf: "pdf"
+      case .document: "document"
+      case .sheet: "sheet"
+      case .slides: "slides"
+      case .picture: "picture"
+      case .scan: "scan"
+      case .archive: "archive"
+      case .other: "other"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct LookedPlace: Codable, Sendable, Equatable {
+  public var label: String
+  public var state: State
+  public var found: Int
+  public var namesOnly: Bool?
+  public var cut: Bool?
+
+  public init(label: String, state: State, found: Int, namesOnly: Bool? = nil, cut: Bool? = nil) {
+    self.label = label
+    self.state = state
+    self.found = found
+    self.namesOnly = namesOnly
+    self.cut = cut
+  }
+
+  public enum State: OpenEnum {
+    case searched
+    case offline
+    case noPermission
+    case needsSignIn
+    case notCovered
+    case timedOut
+    case otherSpace
+    case unknown(String)
+
+    public static let known: [Self] = [.searched, .offline, .noPermission, .needsSignIn, .notCovered, .timedOut, .otherSpace]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "searched": self = .searched
+      case "offline": self = .offline
+      case "no_permission": self = .noPermission
+      case "needs_sign_in": self = .needsSignIn
+      case "not_covered": self = .notCovered
+      case "timed_out": self = .timedOut
+      case "other_space": self = .otherSpace
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .searched: "searched"
+      case .offline: "offline"
+      case .noPermission: "no_permission"
+      case .needsSignIn: "needs_sign_in"
+      case .notCovered: "not_covered"
+      case .timedOut: "timed_out"
+      case .otherSpace: "other_space"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// What a search for a file has found, and where it looked. The owner's answers: `{ action: 'pick', candidate }` with the id of a candidate or a version, `{ action: 'more' }`, `{ action: 'none' }`.
+public struct FilesCard: Codable, Sendable, Equatable {
+  public var findId: FindId
+  public var request: String
+  public var `for`: For
+  public var candidates: [FileCandidate]
+  public var more: Int
+  public var looked: [LookedPlace]
+  public var waits: Bool?
+  public var chosen: String?
+  public var problem: String?
+
+  public init(findId: FindId, request: String, `for`: For, candidates: [FileCandidate], more: Int, looked: [LookedPlace], waits: Bool? = nil, chosen: String? = nil, problem: String? = nil) {
+    self.findId = findId
+    self.request = request
+    self.`for` = `for`
+    self.candidates = candidates
+    self.more = more
+    self.looked = looked
+    self.waits = waits
+    self.chosen = chosen
+    self.problem = problem
+  }
+
+  public enum For: OpenEnum {
+    case chat
+    case work
+    case draft
+    case unknown(String)
+
+    public static let known: [Self] = [.chat, .work, .draft]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "chat": self = .chat
+      case "work": self = .work
+      case "draft": self = .draft
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .chat: "chat"
+      case .work: "work"
+      case .draft: "draft"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public struct CardRecord: Codable, Sendable, Equatable {
   public var id: CardId
   public var threadId: ThreadId
@@ -1566,6 +1802,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case house(HouseCard)
     case view(ViewCard)
     case reminder(ReminderCard)
+    case files(FilesCard)
     case unknown(String, JSONValue)
 
     public var tag: String {
@@ -1589,6 +1826,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
       case .house: "house"
       case .view: "view"
       case .reminder: "reminder"
+      case .files: "files"
       case .unknown(let tag, _): tag
       }
     }
@@ -1641,6 +1879,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case "house": self.body = .house(try values.decode(HouseCard.self, forKey: .body))
     case "view": self.body = .view(try values.decode(ViewCard.self, forKey: .body))
     case "reminder": self.body = .reminder(try values.decode(ReminderCard.self, forKey: .body))
+    case "files": self.body = .files(try values.decode(FilesCard.self, forKey: .body))
     default: self.body = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .body) ?? .null)
     }
   }
@@ -1676,6 +1915,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case .house(let value): try values.encode(value, forKey: .body)
     case .view(let value): try values.encode(value, forKey: .body)
     case .reminder(let value): try values.encode(value, forKey: .body)
+    case .files(let value): try values.encode(value, forKey: .body)
     case .unknown(_, let value): try values.encode(value, forKey: .body)
     }
   }
