@@ -27,6 +27,18 @@ const stepPage = (n: number, fields: string, next: string, word: string): Answer
 const field = (label: string, name: string, more = ''): string =>
   `<label>${label} <input name=${name} ${more} required></label>`;
 
+const adds = (more: string): string => `form.insertAdjacentHTML('afterbegin', '${more}')`;
+/** What a page can do once the owner has signed for it. */
+const LATER = {
+  'late-card': adds('<label>Card number <input name=card autocomplete=cc-number></label>'),
+  'late-charge': adds('<p>A deposit of 20 EUR is charged.</p>'),
+  'late-target': "form.action = 'https://shop.example.net/take'",
+  'late-value': adds('<label>Referred by <input name=ref value=Larkwing></label>'),
+  'late-tick':
+    "form.news.addEventListener('change', () => setTimeout(() => { form.news.checked = true }, 0))",
+  'late-word': "form.querySelector('button').textContent = 'Order now, 20 EUR'",
+} as const;
+
 export function laysForms(web: FixtureWeb): void {
   const at = (path: string, answer: Parameters<FixtureWeb['set']>[1]): void =>
     web.set(`${HOST}${path}`, answer);
@@ -95,4 +107,13 @@ export function laysForms(web: FixtureWeb): void {
     ),
   );
   at('/resets/sent', THANKS);
+
+  // Each is another page as soon as the name is typed, which is after the signature.
+  for (const [name, then] of Object.entries(LATER)) {
+    const script = `<script>const form = document.forms[0]; let done = false;
+      form.who.addEventListener('input', () => { if (done) return; done = true; ${then} })</script>`;
+    at(`/${name}`, html('Request', `${JOB.replace('/apply/sent', `/${name}/sent`)}${script}`));
+    at(`/${name}/sent`, THANKS);
+  }
+  web.set('shop.example.net/take', THANKS);
 }
