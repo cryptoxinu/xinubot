@@ -4,17 +4,17 @@ import type { Reader } from '../../engine/rows.ts';
 import { dayOf, ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
-import type { Keeper, KeptWrite } from '../../trackers/keeper.ts';
+import type { Keeper, KeptList, KeptWrite, ReadList } from '../../trackers/keeper.ts';
 import { liveRows } from '../../trackers/rows.ts';
 import { askedBy, wordsOf } from '../../trackers/said.ts';
 import { refuse } from '../../trackers/schema.ts';
 import { type Collection, type Values, isEmpty, textOf } from '../../trackers/types.ts';
 import { folded, same, sameKey } from '../../trackers/values.ts';
+import { columnNames, readExport } from './file-import.ts';
 import { SaidWords } from './said.ts';
+import { ACCOUNTS, HOLDINGS, TRANSACTIONS } from './trackers.ts';
 import { type Found, only, rowMeant } from './which-row.ts';
 
-/** The trackers of R-507, rule 27. */
-export const [ACCOUNTS, HOLDINGS, TRANSACTIONS] = ['money-accounts', 'holdings', 'money-transactions'];
 const MONEY_TRACKERS: readonly string[] = [ACCOUNTS, HOLDINGS, TRANSACTIONS];
 /** From this age on a figure is told with its day (rule 31). */
 const OLD_DAYS = 30;
@@ -74,6 +74,18 @@ export class MoneyRows implements Keeper {
     if (day === '') return null;
     const days = dayNumber(this.#today(r)) - dayNumber(day);
     return days > OLD_DAYS ? `as of ${day}, ${days} days ago: say the day with it` : null;
+  }
+
+  names(slug: string): string[] {
+    return columnNames(slug);
+  }
+  list(r: Reader, l: KeptList): ReadList {
+    const { space, slug } = l.collection;
+    const rowsOf = (of: string): Values[] => liveRows(r, { space, slug: of }).map((x) => x.data);
+    return readExport(l, {
+      ...{ today: this.#today(r), there: slug === TRANSACTIONS ? [] : rowsOf(slug) },
+      accounts: slug === TRANSACTIONS ? rowsOf(ACCOUNTS) : [],
+    });
   }
 
   #today(r: Reader): string {

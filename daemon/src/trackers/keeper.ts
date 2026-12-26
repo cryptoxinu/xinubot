@@ -1,5 +1,7 @@
 import type { Reader } from '../engine/rows.ts';
 import { switchedOff } from '../routes.ts';
+import type { WholeTable } from '../documents/query/whole.ts';
+import type { List } from './fill.ts';
 import type { Collection, Values } from './types.ts';
 
 /**
@@ -20,6 +22,26 @@ export interface KeptWrite {
   said?: string;
 }
 
+/** A table out of a file of the owner, for a tracker that a part keeps. */
+export interface KeptList {
+  collection: Collection;
+  table: WholeTable;
+  /** Column to field, as the bot has said it. */
+  columns: Readonly<Record<string, string>>;
+  /** What the bot says of every line, because the file does not. */
+  every: Values;
+  /** The words of the owner in the messages that this run answers. */
+  words: string;
+}
+export interface ReadList extends List {
+  /** Columns that went into no field. */
+  unmapped: string[];
+  /** Rows of other trackers of this part that the same file gives. */
+  also: { collection: string; list: List }[];
+  /** What was read, in one sentence for the owner. */
+  says: string;
+}
+
 /** What another part of the daemon knows of a tracker that ships with it: what may stand in its rows. */
 export interface Keeper {
   /** The write as it is made. Throws `policy_blocked` for what may not be written. */
@@ -28,6 +50,10 @@ export interface Keeper {
   isOlder(now: Values, next: Values): boolean;
   /** What has to be said with a row, because it is old. */
   age(r: Reader, data: Values): string | null;
+  /** What the columns of an exported file can be called. */
+  names(slug: string): string[];
+  /** The rows of such a file. Throws `invalid_argument` with the check that it fails: then nothing of it is written. */
+  list(r: Reader, l: KeptList): ReadList;
 }
 
 /** The parts that keep a tracker, by the name that its template has for them. */
