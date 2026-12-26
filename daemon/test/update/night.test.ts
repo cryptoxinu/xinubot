@@ -130,6 +130,8 @@ test('tonight: the owner takes it back, or signs for now instead', async (t) => 
   await goesTo(u, 3);
   await looks(u);
   assert.deepEqual(u.asked, ['order, 0 fetched']);
+  // By day again: what is signed for tonight in the night itself may begin at once.
+  await goesTo(u, 12);
   await signsForTonight(u);
   await signsForNow(u);
   await u.asksToInstall();

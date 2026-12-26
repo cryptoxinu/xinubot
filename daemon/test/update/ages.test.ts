@@ -17,7 +17,7 @@ test('ages.rows: each thing that ends is said once, 14 days ahead, and stands on
     listsRead: 0,
     builtAt: 0,
   };
-  const u = await updating(t, [{ text: 'Here I am.' }], { ages: () => k });
+  const u = await updating(t, [{ events: [{ text: 'Here I am.' }, { stop: 'end' }] }], { ages: () => k });
   const { d } = u;
   await d.ask(await d.thread(), 'Are you there?');
   const model = String(d.rows('SELECT model FROM usage')[0]?.['model']);
