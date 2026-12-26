@@ -299,9 +299,9 @@ import XinuVerify
   @Test("another signing key of the same Mac is said before the yes")
   func newSigningKey() async throws {
     defer { clean() }
-    let phone = Phone([mac], folder: folder)
+    let phone = Phone([mac, new], folder: folder)
     await phone.client.start()
-    func code(_ key: P256.Signing.PrivateKey) throws -> String {
+    func code(_ key: P256.Signing.PrivateKey, of mac: FakeDaemon) throws -> String {
       let own = try #require(PairingCode(scanned: mac.qr))
       return try canonicalJson(
         PairingCode(
@@ -313,11 +313,20 @@ import XinuVerify
       await mac.showCode()
       phone.client.beginPairing(phone.identity == nil ? .first : .newKeys)
       let pairing = try #require(phone.client.pairing)
-      await pairing.scanned(try code(key), deviceName: "Test phone")
+      await pairing.scanned(try code(key, of: mac), deviceName: "Test phone")
       #expect(pairing.hasNewSigningKey == isNew)
       await pairing.answer(match: true)
       #expect(phone.identity?.hostSignPub == base64url(key.publicKey.x963Representation))
     }
+    // Another Mac has a key of its own, and that is no news.
+    phone.client.beginPairing(.newKeys)
+    let pairing = try #require(phone.client.pairing)
+    await pairing.scanned(try code(first, of: new), deviceName: "Test phone")
+    #expect(pairing.step == .unproven)
+    await pairing.goOnAsNewDevice()
+    guard case .match = pairing.step else { throw CancellationError() }
+    #expect(!pairing.hasNewSigningKey)
+    await phone.client.endPairing()
     if case .open(let workspace) = phone.client.phase { await workspace.close() }
   }
 
@@ -343,7 +352,7 @@ import XinuVerify
       }
     }
     let pairing = try await scan(new, phone)
-    #expect(pairing.step == .failed(.notTheSameMac))
+    #expect(pairing.step == .unproven)
     #expect(pairing.waiting == 1 && pairing.unsent == 1, "what unpairing would take along")
     let heard = await new.seen
     #expect(heard.map(\.path) == ["/pair/successor"])
@@ -374,7 +383,7 @@ import XinuVerify
     }
     #expect(phone.identity?.gaveSecret == nil)
     let pairing = try await scan(new, phone)
-    #expect(pairing.step == .failed(.notTheSameMac))
+    #expect(pairing.step == .unproven)
     #expect(await new.greetings == 0)
     #expect(await new.seen.isEmpty)
     await workspace.close()

@@ -105,6 +105,16 @@ enum LocalTime {
     return "\(day(from)) – \(day(to))"
   }
 
+  /// One time with its year, and with the zone that it is written in. Nil when it cannot be read.
+  static func whole(_ value: JSONValue) -> String? {
+    guard let moment = read(value) else { return nil }
+    let year = moment.date.formatted(Date.FormatStyle(timeZone: zone).year())
+    let words = "\(day(moment)), \(year)"
+    guard case .object(let fields) = value, case .string(let place)? = fields["timeZone"]
+    else { return words }
+    return "\(words) (\(place))"
+  }
+
   private struct Moment {
     let date: Date
     let hasTime: Bool
@@ -131,7 +141,8 @@ enum LocalTime {
       return (try? Date(String(text.prefix(10)), strategy: day)).map {
         Moment(date: $0, hasTime: false)
       }
-    case .object(let fields): return (fields["local"] ?? fields["at"]).flatMap(read)
+    case .object(let fields):
+      return (fields["local"] ?? fields["at"] ?? fields["date"]).flatMap(read)
     default: return nil
     }
   }

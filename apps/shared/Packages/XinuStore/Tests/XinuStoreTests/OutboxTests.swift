@@ -255,6 +255,37 @@ private let hour: Millis = 3_600_000
     #expect(try await store.leftOvers().isEmpty, "its talk is there")
   }
 
+  /// R-544. For a Mac that proved nothing only the owner's unsent words stay, and nothing sends them.
+  @Test func aStoreBringsAnotherMacOnlyTheUnsentWords() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let first = try Store(StoreLocation(folder: folder), of: "one")
+    try await first.speak(as: "dev_1", at: 0)
+    try await first.replace(with: snapshot())
+    var ids: [String] = []
+    for kind in [Mutation.Kind.message, .message, .decision] {
+      let id = UUID()
+      ids.append(id.uuidString.lowercased())
+      try await first.enqueue(Mutation(kind: kind, route: route, threadId: thread), id: id, at: 0)
+    }
+    try await first.settle(ids[0], .accepted)
+    try await first.type(unsent("canary draft"), in: thread)
+    try first.close()
+
+    let second = try Store(
+      StoreLocation(folder: folder), of: "two",
+      moving: .init(from: "one", device: "dev_2", epoch: 5, isProven: false))
+    try await second.speak(as: "dev_2", at: 1)
+    for id in ids { try await second.resend(id, at: 1) }
+    let left = try await second.outbox()
+    #expect(left.map(\.state) == [.kept, .kept], "what was not sent, and the draft")
+    #expect(left.first?.id == ids[1])
+    #expect(try await second.composer(thread).text.text.isEmpty)
+    #expect(try await second.link().needsLedger == false)
+    #expect(try await second.link().epoch == 5)
+    try second.close()
+  }
+
   @Test func aNewDeviceIdCountsOnceAndNeedsNoRoom() async throws {
     let store = try Store(.memory, of: "one")
     try await store.speak(as: "dev_1", at: 0)
