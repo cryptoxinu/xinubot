@@ -20,7 +20,7 @@ export function ownMessages(r: Reader, runId: string): OwnMessage[] {
     .prepare(
       `SELECT m.blocks, m.created_at FROM messages m JOIN devices d ON d.id = m.device_id
        WHERE m.run_id = ? AND m.role = 'owner' AND m.origin = 'owner' AND d.kind <> 'cli'
-         AND d.is_owners = 1 ORDER BY m.id`,
+         AND d.is_owners = 1 ORDER BY m.n`,
     )
     .all([runId])
     .map((m) => ({

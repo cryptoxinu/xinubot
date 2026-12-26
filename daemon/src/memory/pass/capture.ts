@@ -325,8 +325,7 @@ export class Capture {
     const { ledger } = this.#p;
     const words = g.messages.map((m) => m.words).join('\n');
     const first = g.messages[0];
-    const previous = first === undefined ? null : lastOfBot(r, g.threadId, first.at);
-    const at = first?.at ?? this.#p.clock.now();
+    const previous = first === undefined ? null : lastOfBot(r, g.threadId, first.id);
     const days = g.messages.map((m) => ledger.dayOf(r, m.at));
     const today = days.at(-1) ?? ledger.today(r);
     const parts = g.messages.map((m, i) => {
@@ -336,7 +335,7 @@ export class Capture {
     // A row ends only when the reading names it, so it is shown what the owner's words touch. What code kept of these
     // same words is no news to them.
     const shown = shownTo(r, g, [
-      ...justKept(r, g.threadId, at, 2, ledger),
+      ...justKept(r, g.threadId, first?.id ?? null, 2, ledger),
       ...near(r, g, words, this.#p.stems),
       ...recalled(r, ledger, g.threadId, 2),
     ]);
@@ -427,7 +426,7 @@ export class Capture {
       store().readTx((r) => {
         const row = d.ref === null ? null : ledger.read(r, d.ref);
         return row === null
-          ? pointedAt(r, ledger, { threadId: g.threadId, at: last.at, rest: d.words })
+          ? pointedAt(r, ledger, { threadId: g.threadId, before: last.id, rest: d.words })
           : [row].filter((f) => f.validTo === null);
       });
     const saying = (name: Phrase['class']): { ref: null; words: string }[] =>
@@ -436,7 +435,7 @@ export class Capture {
     // A row kept from this message has who knows it from the start.
     // "Just between us" alone is said of the whole message before it.
     const before = isAsideAlone(last.words, phrases)
-      ? store().readTx((r) => justKept(r, g.threadId, last.at, 1, ledger, last.at - ASIDE_MS))
+      ? store().readTx((r) => justKept(r, g.threadId, last.id, 1, ledger, last.at - ASIDE_MS))
       : [];
     if (before.length > 0)
       store().tx((t) => {

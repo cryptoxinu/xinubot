@@ -132,7 +132,7 @@ export class Places {
         `SELECT c.choice FROM model_choices c JOIN messages m
            ON m.device_id = substr(c.scope_id, 1, 30) AND m.client_op_id = substr(c.scope_id, 32)
          WHERE c.scope_kind = 'message' AND c.role = ? AND m.thread_id = ? AND m.role = 'owner'
-           AND (m.run_id IS NULL OR m.run_id = ?) ORDER BY m.id DESC LIMIT 1`,
+           AND (m.run_id IS NULL OR m.run_id = ?) ORDER BY m.n DESC LIMIT 1`,
       )
       .get([role, threadId, runId]);
     return row === undefined ? null : (JSON.parse(String(row['choice'])) as Selection);

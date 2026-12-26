@@ -6,7 +6,7 @@ import { onSpaceOpened } from '../engine/registry.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { AutomationWork, Run } from '../engine/types.ts';
 import { registerWritten } from '../engine/wrong-clock.ts';
-import { onCardAnswer } from '../gateway/mount.ts';
+import { onCardAnswer, registerAnswerRef } from '../gateway/mount.ts';
 import { onClockRight, onOwnerBack } from '../gateway/owner-act.ts';
 import { ownerGate } from '../attention/gate.ts';
 import { Decisions } from '../attention/log.ts';
@@ -17,7 +17,7 @@ import { developerTools } from '../tools/shell/developer.ts';
 import { type AutomationId, accountsOf } from './automation.ts';
 import { morningCard, tellHeld, workBehind } from './attention.ts';
 import { ownerBack } from './away.ts';
-import { answerDigest, askSections, composeBrief, registerBriefGate } from './brief.ts';
+import { REPLY, askSections, composeBrief, digestAnswer, registerBriefGate } from './brief.ts';
 import { convert, offerCode } from './convert-offer.ts';
 import { AutomationFiles } from './digest.ts';
 import { takeBackAutomations } from './disowned.ts';
@@ -140,7 +140,9 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       onClockRight((t) => {
         if (setTimesRight(p, t)) queueMicrotask(pulse);
       });
-      onCardAnswer('digest', answerDigest);
+      // Its port comes with the way out (L13b).
+      onCardAnswer('digest', digestAnswer({ start: () => null }));
+      registerAnswerRef(REPLY, (_t, threadId) => ({ threadId }));
       h.provide('reminders', reminders);
       h.provide('fire', (t, id, f) => {
         const a = inForce(p, t, id);

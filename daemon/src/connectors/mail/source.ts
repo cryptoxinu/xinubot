@@ -130,8 +130,10 @@ export class MailSource implements TriggerSource<ByMessage> {
       wholes
         // What the account sent itself is no news for its owner, nor is what lies in the bin by now.
         .filter((m) => !m.sent && !m.draft && !m.away)
-        // Known by its id, its time and its size together, and only when all have new names (rule 10).
-        .filter((m) => !news.isAnew || m.sameAs === undefined || !seen.has(short(m.sameAs)))
+        // Moved here by the owner, or put back by an Undo: a server may give it a new id, and it is no new mail. Its line,
+        // its time and its size have to be the same together, as a sender chooses the first of them (rule 10).
+        .filter((m) => m.sameAs === undefined || !seen.has(short(m.sameAs)))
+        .filter((m) => m.date >= known.at - SEEN_MS)
         .map((m) => ({ item: this.#itemOf(r, a, m), isOwn: isFromSelf(a, m) }))
         .filter(({ item, isOwn }) => matches(filter, item.facts, isOwn))
         .map(({ item }) => firingOf(a, item)),

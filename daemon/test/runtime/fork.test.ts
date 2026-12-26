@@ -174,6 +174,31 @@ test('fork.labels: it has what the old talk had read by then, and nothing that c
   assert.deepEqual([labels(after.id).untrusted, labels(after.id).privateSources], [true, ['acc_mail']]);
 });
 
+test('fork.labels: it has them as well when the clock was put back before the answer was there', async (t) => {
+  const mail: Labels = { ...NO_LABELS, private: true, untrusted: true, privateSources: ['acc_mail'] };
+  const post = fakeTool('post', {
+    read: { does: () => words('The ferry is late.', { origin: 'untrusted', labels: mail }) },
+  });
+  const turns = [says('Hello.'), calls('post', { op: 'read' }), says('It is late.')];
+  let asked = 0;
+  const d: WholeDaemon = await wholeDaemon(
+    t,
+    () => {
+      // The last step has begun by now, and its answer is written down an hour earlier.
+      if (asked === 2) d.setClock(-60 * MINUTE);
+      return turns[asked++];
+    },
+    { tools: [post] },
+  );
+  // No request may be older than the daemon.
+  d.setClock(3 * 60 * MINUTE);
+  const old = await d.thread();
+  await ask(d, old, 'Good morning');
+  await ask(d, old, 'Read my mail');
+  const { labels } = await fork(d, messages(d, old).at(-1));
+  assert.deepEqual([labels.untrusted, labels.private, labels.privateSources], [true, true, ['acc_mail']]);
+});
+
 test('fork.purge: what is removed from the old talk is gone from the new one, with what was made of it there', async (t) => {
   const atlas = fakeTool('atlas', { find: {} });
   const d = await wholeDaemon(

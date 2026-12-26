@@ -165,7 +165,7 @@ function heldBack(r: Reader, view: StoredView, now: number): ViewHeld | undefine
       .prepare(
         `SELECT m.created_at AS at, r.state AS state FROM messages m LEFT JOIN runs r ON r.id = m.run_id
          WHERE m.thread_id = ? AND m.role = 'owner' AND m.source = 'system' AND m.created_at > ?
-           AND json_extract(m.blocks, '$[0].view') = ? ORDER BY m.created_at DESC, m.id DESC LIMIT ?`,
+           AND json_extract(m.blocks, '$[0].view') = ? ORDER BY m.n DESC LIMIT ?`,
       )
       .all([view.threadId, since, view.id, most]);
   // A run may wait for the owner for longer than an hour.

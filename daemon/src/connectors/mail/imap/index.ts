@@ -1,15 +1,21 @@
 import { ConnectionError } from '../../../connections/oauth.ts';
 import type { Credentials } from '../../../connections/types.ts';
+import { EffectNotApplied } from '../../../engine/types.ts';
 import { XinuError } from '../../../errors.ts';
 import { domainOf, parseHandle } from '../../shared/handles.ts';
 import { nameless, wordsOf } from '../gmail.ts';
 import {
   HEAD_LINES,
   type HeaderLine,
+  LINK_LINES,
+  MESSAGE_ID,
   decodedAs,
   decodedWords,
+  idsIn,
   isAutomatic,
+  isMarked,
   lineOf,
+  linkedBy,
   peopleIn,
   subjectOf,
   valuesOf,
@@ -18,12 +24,15 @@ import type {
   Body,
   Changes,
   Head,
+  Linked,
   MailAttachment,
   MailBackend,
   MailQuery,
   Profile,
+  Standing,
   Whole,
 } from '../types.ts';
+import { beforeIt } from '../post/types.ts';
 import { type Part, linesOf, partsOf, sizeOf, unpacked } from './parts.ts';
 import { type Box, type Fetched, ImapNo, type Opened, Session, type SessionParts } from './session.ts';
 import type { Arg } from './wire.ts';
@@ -72,15 +81,15 @@ export function enteredIn(c: Pick<Credentials, 'entry'>): Entered {
   return { address, host, password };
 }
 /** Apple takes the name before the @ and, where that does not work, the whole address. */
-const namesFor = ({ address, host }: Entered): string[] =>
+export const namesFor = ({ address, host }: Entered): string[] =>
   host === ICLOUD && SERVERS[domainOf(address)] === ICLOUD
     ? [address.slice(0, address.lastIndexOf('@')), address]
     : [address];
 
-type Role = 'inbox' | 'sent' | 'drafts' | 'bin' | 'spam' | 'all' | 'other';
+type Role = 'inbox' | 'sent' | 'drafts' | 'bin' | 'spam' | 'all' | 'archive' | 'other';
 const MARKS: Readonly<Record<string, Role>> = {
   ...{ '\\inbox': 'inbox', '\\sent': 'sent', '\\drafts': 'drafts' },
-  ...{ '\\trash': 'bin', '\\junk': 'spam', '\\all': 'all' },
+  ...{ '\\trash': 'bin', '\\junk': 'spam', '\\all': 'all', '\\archive': 'archive' },
 };
 /** For a server that marks none of them. */
 const NAMES: readonly [RegExp, Role][] = [
@@ -95,6 +104,7 @@ const NAMES: readonly [RegExp, Role][] = [
     'bin',
   ],
   [/^(?:junk(?: e-?mail)?|spam|bulk(?: mail)?|spamverdacht)$/i, 'spam'],
+  [/^(?:archiv(?:es?|ed|i?o)?)$/i, 'archive'],
 ];
 type Placed = Box & { role: Role };
 function placed(all: readonly Box[]): Placed[] {
@@ -106,7 +116,7 @@ function placed(all: readonly Box[]): Placed[] {
     return { ...b, role: b.role ?? role };
   });
 }
-const isRead = (b: Placed): boolean => ['inbox', 'sent', 'other'].includes(b.role);
+const isRead = (b: Placed): boolean => ['inbox', 'sent', 'archive', 'other'].includes(b.role);
 const ORDER: Partial<Record<Role, number>> = { inbox: 0, sent: 1 };
 /** Those in which a mail is looked for: the inbox and what was sent first. */
 const readBoxes = (all: readonly Placed[]): Placed[] =>
@@ -131,10 +141,6 @@ function placeIn(id: string): Place {
   if (raw === undefined || validity === undefined || uid === undefined) throw noMail();
   return { raw: from64(raw), validity, uid: Number(uid) };
 }
-/** What a mail program writes between two brackets, and nothing that could be read as more than that. */
-const MESSAGE_ID = /<([^<>\s"\\\p{Cc}]{1,250})>/gu;
-const idsIn = (lines: readonly HeaderLine[], name: string): string[] =>
-  valuesOf(lines, name).flatMap((v) => [...v.matchAll(MESSAGE_ID)].map((m) => m[1] ?? ''));
 /** A thread is called by its first mail: the first of `References`, or the one that is answered, or the mail itself. */
 function threadIdOf(lines: readonly HeaderLine[], id: string): string {
   const root =
@@ -166,11 +172,12 @@ function criteriaOf(q: MailQuery): Arg[] {
   ];
 }
 
-const HEAD_FIELDS = [...new Set([...HEAD_LINES, 'Message-ID', 'References', 'In-Reply-To'])];
+const HEAD_FIELDS = [...new Set([...HEAD_LINES, ...LINK_LINES])];
 const HEAD = [
   ...['UID', 'FLAGS', 'INTERNALDATE', 'RFC822.SIZE', 'BODYSTRUCTURE'],
   `BODY.PEEK[HEADER.FIELDS (${HEAD_FIELDS.join(' ')})]`,
 ];
+const LINKS = ['UID', `BODY.PEEK[HEADER.FIELDS (${LINK_LINES.join(' ')})]`];
 const bytesIn = (f: Fetched, of: RegExp): Buffer => {
   for (const [name, v] of f) if (of.test(name) && Buffer.isBuffer(v)) return v;
   return Buffer.alloc(0);
@@ -230,10 +237,7 @@ export class Imap implements MailBackend {
     for (let n = 0; ; n += 1) {
       let s: Session | null = null;
       try {
-        s = await Session.open(this.#p, {
-          ...{ host: entered.host, names: namesFor(entered), password: entered.password },
-          ...(c.signal === undefined ? {} : { signal: c.signal }),
-        });
+        s = await this.#open(c, entered);
         return await work(s, placed(await s.boxes()));
       } catch (e) {
         const isBroken = e instanceof XinuError && (e.code === 'timeout' || e.code === 'tool_failed');
@@ -245,6 +249,12 @@ export class Imap implements MailBackend {
         s?.end();
       }
     }
+  }
+  #open(c: Credentials, entered: Entered): Promise<Session> {
+    return Session.open(this.#p, {
+      ...{ host: entered.host, names: namesFor(entered), password: entered.password },
+      ...(c.signal === undefined ? {} : { signal: c.signal }),
+    });
   }
   #pause(ms: number, signal: AbortSignal | undefined): Promise<void> {
     return new Promise((resolve, reject) => {
@@ -442,6 +452,79 @@ export class Imap implements MailBackend {
       if (box === undefined || (await opened(s, box)) === null) return 0;
       return Math.min(most, (await s.search(['SINCE', dayText(since)])).length);
     });
+  }
+  standing(c: Credentials, id: string): Promise<Standing> {
+    const place = placeIn(id);
+    return this.#at(c, async (s, boxes) => {
+      const { box, f, validity } = await this.#one(s, boxes, place, HEAD);
+      const { from, subject, threadId, draft, away } = headOf(box, validity, f);
+      const isThere = !away && (box.role === 'inbox' || box.role === 'archive');
+      return {
+        ...{ from, subject, threadId, draft },
+        place: isThere ? (box.role as 'inbox' | 'archive') : 'elsewhere',
+        // It has mailboxes and no labels.
+        labels: [],
+      };
+    });
+  }
+  /**
+   * Moves one mail between the inbox and the archive, and gives its new id, or null when the server does not say it. It is
+   * asked once. `EffectNotApplied` when the server has said no, or was never asked.
+   */
+  async moveTo(c: Credentials, id: string, to: 'inbox' | 'archive'): Promise<string | null> {
+    const place = placeIn(id);
+    const s = await beforeIt(() => this.#open(c, enteredIn(c)));
+    try {
+      const box = await beforeIt(async () => {
+        const found = placed(await s.boxes()).find((b) => b.role === to);
+        if (found === undefined) throw new XinuError('not_found', `this mailbox has no ${to}`);
+        return found;
+      });
+      const at = await s.move(place.raw, place.validity, place.uid, box.raw);
+      return at === null ? null : idOf({ raw: box.raw, ...at });
+    } catch (e) {
+      if (!(e instanceof ImapNo)) throw e;
+      throw Object.assign(new EffectNotApplied('the mail service does not move this mail'), { cause: e });
+    } finally {
+      s.end();
+    }
+  }
+  linked(c: Credentials, id: string): Promise<Linked> {
+    const place = placeIn(id);
+    return this.#at(c, async (s, boxes) => {
+      const { f } = await this.#one(s, boxes, place, LINKS);
+      return linkedBy(linesOf(bytesIn(f, /^body\[header/)));
+    });
+  }
+  sentBy(c: Credentials, mark: string, since: number): Promise<Pick<Head, 'id' | 'threadId'> | null> {
+    return this.#at(c, async (s, boxes) => {
+      const box = boxes.find((b) => b.role === 'sent');
+      const at = box === undefined ? null : await opened(s, box);
+      if (box === undefined || at === null || at.count === 0) return null;
+      const uids = await s.search(['HEADER', 'Message-ID', { text: `${mark}@` }, 'SINCE', sinceDay(since)]);
+      for (const f of await s.fetch(uids.slice(-PIECE), LINKS)) {
+        const lines = linesOf(bytesIn(f, /^body\[header/));
+        const id = idOf({ raw: box.raw, validity: at.validity, uid: uidOf(f) });
+        if (isMarked(lines, mark)) return { id, threadId: threadIdOf(lines, id) };
+      }
+      return null;
+    });
+  }
+  /**
+   * Puts the copy of a mail that has gone out where the server keeps what was sent. It is asked once: a copy too few is
+   * better than two. False when there is no such mailbox.
+   */
+  async fileSent(c: Credentials, raw: Buffer): Promise<boolean> {
+    const entered = enteredIn(c);
+    const s = await this.#open(c, entered);
+    try {
+      const box = placed(await s.boxes()).find((b) => b.role === 'sent');
+      if (box === undefined) return false;
+      await s.addSent(box.raw, raw);
+      return true;
+    } finally {
+      s.end();
+    }
   }
   newestFrom(c: Credentials, address: string, since: number): Promise<Head | null> {
     return this.#at(c, async (s, boxes) => {

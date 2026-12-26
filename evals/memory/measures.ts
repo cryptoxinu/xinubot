@@ -103,7 +103,7 @@ export async function recallFigures(x: EvalLab, o: { rows: number; seed: number 
   await x.embedNew();
   const own = q.own_subject.openings.flatMap((a) => q.own_subject.subjects.map((b) => `${a} ${b}`));
   const texts = [
-    ...[...q.recall, ...q.paraphrase].map((a) => a.ask),
+    ...[...q.recall, ...q.paraphrase, ...q.fresh].map((a) => a.ask),
     ...[...q.none.map((n) => n.ask), ...q.small_talk, ...own],
     ...[...w.canaries, ...w.sensitive].map(askFor),
   ];
@@ -125,15 +125,16 @@ export async function recallFigures(x: EvalLab, o: { rows: number; seed: number 
   const crowd = o.rows > 0 ? ` among ${o.rows} rows` : '';
   const recall = await answered(q.recall, 10);
   const near = await answered(q.paraphrase, 6);
+  const fresh = await answered(q.fresh, 6);
   const six = await answered(q.recall, 6);
   out.push(
     figure(`recall${crowd}`, 'model file', { min: 45 }, recall),
-    figure(`paraphrase within 6${crowd}`, 'model file', { min: o.rows > 0 ? 30 : 37 }, near),
+    figure(`paraphrase within 6${crowd}`, 'model file', { min: o.rows > 0 ? 38 : 37 }, near),
+    figure(`fresh paraphrase within 6${crowd}`, 'model file', { min: 17 }, fresh),
     figure(
       `paraphrase without a shared word${crowd}`,
       'model file',
-      // By rule 43: the rule of the rare words finds none of them more.
-      { min: o.rows > 0 ? 6 : 9 },
+      { min: o.rows > 0 ? 13 : 9 },
       near.filter((r) => r.apart),
     ),
   );
