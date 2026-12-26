@@ -181,11 +181,15 @@ export class Tabs {
     act: (page: PageView) => Promise<T>,
     { opens = false, holder = false, signal = new AbortController().signal } = {},
   ): Promise<T> {
+    const isHeld = (): boolean => o.hold !== null && !holder;
+    const held = (): XinuError =>
+      new XinuError('lease_limit', 'something else works in this tab now', { reason: o.hold });
+    // Whoever holds it is not waited for: that could last for as long as the owner looks for a code.
+    if (isHeld()) return Promise.reject(held());
     const work = o.queue.then(async () => {
       signal.throwIfAborted();
       if (this.#all.get(o.id) !== o) this.get(o.id);
-      if (o.hold !== null && !holder)
-        throw new XinuError('lease_limit', 'something else works in this tab now', { reason: o.hold });
+      if (isHeld()) throw held();
       const done = this.#keepAlive(o);
       try {
         if (!this.line.holds(o.id)) await this.line.enter(wantOf(o), { wait: true, signal });

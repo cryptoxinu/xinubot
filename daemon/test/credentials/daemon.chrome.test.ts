@@ -74,7 +74,8 @@ test(
     );
     assert.equal(await d.host.need('credentials'), 'ready');
     const { phone } = d;
-    assert.equal(await d.ask(await d.thread(), `Sign in to ${SHOP} please.`), 'needs_owner');
+    const asked = await d.ask(await d.thread(), `Sign in to ${SHOP} please.`);
+    assert.equal(asked, 'needs_owner', textOf(d.script.seen.at(-1)).slice(-800));
     const card = String(cards(d, 'sign_in')[0]?.['id']);
     const account = String(d.rows("SELECT id FROM accounts WHERE kind = 'site'")[0]?.['id']);
     const change = async <T>(method: string, path: string, body: JsonObject = {}): Promise<T> =>

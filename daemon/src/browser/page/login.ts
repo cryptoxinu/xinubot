@@ -96,7 +96,8 @@ export class LoginPage {
     const { step } = seen;
     if (step === null || this.#world === null || (await this.#top()).origin !== origin)
       return { ...seen, why: 'unsafe_page' };
-    await this.#after(true);
+    // Another document came: nothing was typed into it.
+    if ((await this.#after(true).catch(() => null)) === null) return { ...seen, why: 'unsafe_page' };
     const ask: LoginAsk = { origin, path: seen.path, type: { step, names: seen.names, values } };
     return this.#call(loginStep, ask).catch(() => ({ ...seen, sent: true }));
   }

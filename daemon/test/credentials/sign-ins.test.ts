@@ -103,7 +103,7 @@ function bench(t: TestContext) {
     result: { ok: false, reason: 'needs_code' },
     code: (release) => {
       x.page = () => (more > 0 ? asksCode(more - 1) : (light(), ok));
-      return take(release as never);
+      return take(release);
     },
     giveUp: () => {
       x.gaveUp += 1;

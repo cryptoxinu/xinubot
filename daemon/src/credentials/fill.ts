@@ -88,7 +88,7 @@ export class Fill {
   async open(
     tab: OpenTab,
     site: Site,
-  ): Promise<{ why: SignInFailure } | { dark: Dark; address: string; close(): void }> {
+  ): Promise<{ why: SignInFailure } | { dark: Dark; address: string; close: () => void }> {
     const { browser } = this.#p;
     const dark = await this.#darken(tab);
     if (dark === null) return { why: 'unsafe_page' };

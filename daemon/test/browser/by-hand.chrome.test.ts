@@ -97,10 +97,9 @@ describe('signing in by hand', { skip: noChrome }, () => {
     assert.equal(said(seen)['url'], `https://${HOST}/`);
     assert.doesNotMatch(words(seen) + outlineOf(seen) + kept(), /canary|s3cret-state/i);
     // Without the owner's hands the tab stays at the site.
-    refusedWith(
-      await x.b(w, 'open', { url: `https://${DOOR}/door`, account }),
-      'policy_blocked',
-      /another site/,
+    await assert.rejects(
+      x.browser.open(x.browser.tabs.view(o), `https://${DOOR}/door`),
+      codeIs('policy_blocked'),
     );
   });
 

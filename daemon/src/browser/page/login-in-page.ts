@@ -240,9 +240,9 @@ export async function loginStep(ask: LoginAsk): Promise<LoginRead> {
   if (type.step !== found.step || JSON.stringify(type.names) !== JSON.stringify(said.names))
     return { ...said, why: 'unsafe_page' };
 
-  const setter = Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value')?.set;
+  const setter = Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value');
   const put = (e: El, value: string): void => {
-    setter?.call(e, value);
+    setter?.set?.call(e, value);
     for (const name of ['input', 'change'])
       e.dispatchEvent(new w.Event(name, { bubbles: true, composed: true }));
   };
@@ -331,13 +331,13 @@ export function clearLogin(): boolean {
   const find = Object.getOwnPropertyDescriptor(w.Document.prototype, 'querySelectorAll')?.value as (
     s: string,
   ) => ArrayLike<El>;
-  const setter = Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value')?.set;
+  const setter = Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value');
   const all = [
     ...(w.xinuTyped ?? []),
     ...(Array.prototype.slice.call(find.call(w.document, 'input[type=password]')) as El[]),
   ];
   for (const e of all.filter((x) => x.value !== '')) {
-    setter?.call(e, '');
+    setter?.set?.call(e, '');
     for (const name of ['input', 'change'])
       e.dispatchEvent(new w.Event(name, { bubbles: true, composed: true }));
   }

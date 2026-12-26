@@ -10,6 +10,7 @@ import {
   type FlowStep,
   type Released,
 } from '../../src/credentials/fill.ts';
+import { systemClock } from '../../src/clock.ts';
 import { SignIns } from '../../src/credentials/sign-ins.ts';
 import type { Helper } from '../../src/helper/client.ts';
 import type { ComputerId } from '../../src/computers/types.ts';
@@ -52,7 +53,7 @@ describe('typing a login', { skip: noChrome }, () => {
   after(() => ends.run());
   before(async () => {
     x = await browserLab(ends, { ads: [] });
-    fill = new Fill({ browser: x.browser, clock: x.p.clock });
+    fill = new Fill({ browser: x.browser, clock: systemClock });
     x.connections.onSignedIn = (id) => {
       x.p.tx((t) => t.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([id]));
     };

@@ -84,8 +84,8 @@ export class SignIns {
   }
 
   async #begin(account: string, card: string, from: From, device: string): Promise<StageAnswer> {
-    const { store, clock, fill } = this.#p;
-    const link = store().readTx((r) => {
+    const { clock } = this.#p;
+    const link = this.#p.store().readTx((r) => {
       if (isPaused(r)) throw new XinuError('paused', 'Xinu Bot is paused');
       return linkOf(r, account);
     });
@@ -93,7 +93,7 @@ export class SignIns {
     const site = tab === null ? null : this.#p.siteOf(tab);
     if (tab?.hold !== 'owner_sign_in' || site?.account !== account)
       throw new XinuError('conflict', wordsOf('challenge_lost'), { reason: 'challenge_lost' });
-    const opened = await fill.open(tab, site);
+    const opened = await this.#p.fill.open(tab, site);
     if ('why' in opened) throw refusal(opened.why);
     const { address, dark, close } = opened;
     const a: Attempt = {
@@ -169,18 +169,19 @@ export class SignIns {
     if (body.account !== account || body.address !== a.address || body.token !== (a.stage?.token ?? ''))
       throw new XinuError('approval_mismatch', 'the signature is for another sign-in');
     if (a.state !== 'typing') throw busy();
-    const { store, audit, fill } = this.#p;
-    store().tx((t) => {
+    this.#p.store().tx((t) => {
       if (isPaused(t)) throw new XinuError('paused', 'Xinu Bot is paused');
       if (linkOf(t, account).binding !== a.binding)
         throw new XinuError('superseded', 'the account is another one since');
-      audit().append(t, { kind: 'sign_in', body: { account, deviceId: device, origin: a.site.origin } });
+      this.#p
+        .audit()
+        .append(t, { kind: 'sign_in', body: { account, deviceId: device, origin: a.site.origin } });
     });
     a.timer.cancel();
     [a.state, a.signed] = ['filling', signed];
     const { tab, site, address, dark } = a;
     const order = { tab, site, address, dark, flow: null, release: () => this.#release(a) };
-    return this.#settle(a, () => fill.run(order), body.keep);
+    return this.#settle(a, () => this.#p.fill.run(order), body.keep);
   }
 
   #code(a: Attempt): Promise<FillAnswer> {
@@ -200,7 +201,7 @@ export class SignIns {
         ...{ stageId: stage.id, authority: signed },
       });
       const given = fields.map(({ name, value }) => ({
-        ...{ name: name as LoginField, value: new TextEncoder().encode(value) },
+        ...{ name, value: new TextEncoder().encode(value) },
       }));
       return {
         fields: given,
