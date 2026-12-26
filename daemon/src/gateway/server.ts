@@ -216,6 +216,11 @@ export class GatewayServer {
 
   /** What a device that is known may do. Its refusals are signed. */
   #admit({ device, match }: Caller): void {
+    try {
+      this.#p.devices.called(device);
+    } catch (e) {
+      this.#h.log.error('gateway.called', e);
+    }
     if (device.revoked) throw new XinuError('device_revoked', 'this device was revoked');
     if (!mayCall(device.kind, match.id)) {
       throw new XinuError('policy_blocked', `a device of the kind ${device.kind} may not do this`);

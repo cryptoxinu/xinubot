@@ -61894,7 +61894,7 @@ return errors === 0;
 }
 
 const checkConnectionView = validate1620;
-const schema514 = {"type":"object","additionalProperties":false,"required":["id","service","space","label","rev","words","paused","deadlines","bots","can"],"properties":{"id":{"$ref":"#/$defs/AccountId"},"service":{"type":"string"},"space":{"$ref":"#/$defs/Slug"},"label":{"type":"string"},"rev":{"type":"integer","minimum":0,"maximum":9007199254740991},"words":{"type":"string","enum":["working","needs_you","paused","not_finished","removing"]},"reason":{"type":"string"},"leadsTo":{"type":"string"},"address":{"type":"string"},"paused":{"type":"boolean"},"step":{"$ref":"#/$defs/ConnectionStep"},"next":{"type":"string","enum":["guide","sign_in","key","code","mac","live_view","signature","choose","resume"]},"pendingId":{"$ref":"#/$defs/ProposalId"},"own":{"$ref":"#/$defs/ServiceView"},"settings":{"type":"string"},"deadlines":{"type":"array","items":{"$ref":"#/$defs/ConnectionDeadline"}},"lastSync":{"$ref":"#/$defs/Millis"},"bots":{"type":"array","items":{"type":"string"}},"can":{"$ref":"#/$defs/ConnectionCan"},"canAdd":{"type":"array","items":{"type":"string"}},"parts":{"type":"array","items":{"$ref":"#/$defs/ConnectionPart"}},"on":{"type":"string"},"note":{"type":"string"},"noteWhere":{"type":"string"}}};
+const schema514 = {"type":"object","additionalProperties":false,"required":["id","service","space","label","rev","words","paused","deadlines","bots","can"],"properties":{"id":{"$ref":"#/$defs/AccountId"},"service":{"type":"string"},"space":{"$ref":"#/$defs/Slug"},"label":{"type":"string"},"rev":{"type":"integer","minimum":0,"maximum":9007199254740991},"words":{"type":"string","enum":["working","needs_you","paused","not_finished","removing"]},"reason":{"type":"string"},"leadsTo":{"type":"string"},"address":{"type":"string"},"paused":{"type":"boolean"},"step":{"$ref":"#/$defs/ConnectionStep"},"next":{"type":"string","enum":["guide","sign_in","key","code","mac","live_view","signature","choose","resume"]},"pendingId":{"$ref":"#/$defs/ProposalId"},"own":{"$ref":"#/$defs/ServiceView"},"settings":{"type":"string"},"deadlines":{"type":"array","items":{"$ref":"#/$defs/ConnectionDeadline"}},"lastSync":{"$ref":"#/$defs/Millis"},"bots":{"type":"array","items":{"type":"string"}},"can":{"$ref":"#/$defs/ConnectionCan"},"canAdd":{"type":"array","items":{"type":"string"}},"parts":{"type":"array","items":{"$ref":"#/$defs/ConnectionPart"}},"on":{"type":"string"},"note":{"type":"string"},"noteWhere":{"type":"string"},"stays":{"type":"string"}}};
 const schema515 = {"type":"object","additionalProperties":false,"required":["id","name","aliases","group","route","setup","available"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"aliases":{"type":"array","items":{"type":"string"}},"group":{"type":"string"},"route":{"type":"string"},"setup":{"type":"string","enum":["none","once","done"]},"minutes":{"type":"integer","minimum":0,"maximum":9007199254740991},"place":{"type":"string"},"signInLasts":{"type":"integer","minimum":0,"maximum":9007199254740991},"available":{"type":"boolean"},"note":{"type":"string"},"workNote":{"type":"string"},"signIn":{"type":"string","enum":["oauth","key","code","mac_permission","live_view","none"]},"redirect":{"type":"string","enum":["app_scheme","loopback"]},"can":{"$ref":"#/$defs/ConnectionCan"},"parts":{"type":"array","items":{"$ref":"#/$defs/ServicePart"}},"entries":{"type":"array","items":{"$ref":"#/$defs/ServiceEntry"}},"keyPage":{"type":"string"},"guide":{"$ref":"#/$defs/ServiceGuide"}}};
 const schema516 = {"type":"object","additionalProperties":false,"required":["id","name","can"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"can":{"$ref":"#/$defs/ConnectionCan"}}};
 
@@ -63098,6 +63098,19 @@ var valid0 = _errs47 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.stays !== undefined){
+const _errs49 = errors;
+if(typeof data.stays !== "string"){
+validate1620.errors = [{instancePath:instancePath+"/stays",schemaPath:"#/properties/stays/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+var valid0 = _errs49 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

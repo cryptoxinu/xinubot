@@ -31,6 +31,7 @@ struct PhoneShell: View {
   @State private var showsYou = false
   #if DEBUG
     @Environment(\.opensAtStart) private var opensAtStart
+    @Environment(\.scenePhase) private var scenePhase
   #endif
 
   var body: some View {
@@ -59,7 +60,10 @@ struct PhoneShell: View {
     #if DEBUG
       .task(id: roster.threads.count) {
         if let place = asked { go(place) }
-        await signAtStart()
+      }
+      // Asked for like an owner can: only when the app is in front. The system may lose a sheet that comes earlier.
+      .task(id: SignsAtStart(threads: roster.threads.count, isInFront: scenePhase == .active)) {
+        if scenePhase == .active { await signAtStart() }
       }
     #endif
   }
@@ -79,6 +83,11 @@ struct PhoneShell: View {
         let action = stage.catalog.actions(card, CardStatus()).first(where: { $0.id == "review" })
       else { return }
       await stage.perform(action.effect, card: card)
+    }
+
+    private struct SignsAtStart: Equatable {
+      let threads: Int
+      let isInFront: Bool
     }
 
     private static func signs(_ name: String) -> Slug? {
