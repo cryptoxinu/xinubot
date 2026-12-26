@@ -3,6 +3,7 @@ import { type TestContext, test } from 'node:test';
 import { browserModule } from '../../src/browser/module.ts';
 import type { Browser } from '../../src/browser/service.ts';
 import type { OpenTab, PageView } from '../../src/browser/tabs.ts';
+import type { Helper } from '../../src/helper/client.ts';
 import { words } from '../support/core-tools.ts';
 import { rest } from '../support/engine-start.ts';
 import { codeIs } from '../support/temp-store.ts';
@@ -13,10 +14,14 @@ const { signal } = new AbortController();
 
 /** The real engine, its leases and the module of the browser, on a clock that a test moves. No Chrome is started. */
 async function lab(t: TestContext) {
+  const asked: string[] = [];
+  const call = (what: string): Promise<null> => Promise.resolve(asked.push(what)).then(() => null);
   const x = await webLab(t, {
+    wire: (h) => h.provide('helper', { call } as unknown as Helper),
     more: (root, web) => [browserModule({ folder: root, ca: web.ca, app: () => null })],
   });
-  const { tabs } = x.p.port('browser') as Browser;
+  const browser = x.p.port('browser') as Browser;
+  const { tabs } = browser;
   const w = await x.p.atWork();
   const closed: string[] = [];
   /** A tab of the run, with a page that says when it is closed. */
@@ -26,6 +31,7 @@ async function lab(t: TestContext) {
     const page = {
       isClosed: () => closed.includes(o.id),
       close: () => Promise.resolve(void closed.push(o.id)),
+      bringToFront: () => Promise.resolve(),
     };
     o.page = { page, url: 'https://shop.example.com/tents' } as unknown as PageView;
     return o;
@@ -35,7 +41,7 @@ async function lab(t: TestContext) {
     await rest();
   };
   const rows = () => x.p.read((r) => r.prepare("SELECT id FROM leases WHERE kind = 'tab'").all()).length;
-  return { p: x.p, tools: () => x.tools.all(), tabs, w, closed, lease, pass, rows };
+  return { p: x.p, tools: () => x.tools.all(), browser, asked, tabs, w, closed, lease, pass, rows };
 }
 
 test('lifecycle.idle: a tab that nobody uses closes under a run that goes on, and the next one gets its place', async (t) => {
@@ -72,6 +78,26 @@ test('lifecycle.idle: a tab that nobody uses closes under a run that goes on, an
   assert.throws(() => x.tabs.get(c.id), codeIs('not_found'));
   assert.deepEqual([x.closed, x.rows(), x.tabs.inUse], [[a.id, c.id], 0, false]);
   assert.equal(x.p.run(x.w.run.id).state, 'running');
+  await x.w.end();
+});
+
+test('lifecycle.awake: a check that waits for the owner keeps no computer awake, and work in a tab does', async (t) => {
+  const x = await lab(t);
+  const o = await x.lease(false);
+  let looks = 0;
+  const snapshot = () => {
+    looks += 1;
+    return Promise.resolve({ challenge: { kind: 'wall', solved: false } });
+  };
+  Object.assign(o.page ?? {}, { snapshot, isUnsolved: () => Promise.resolve(true) });
+  await x.browser.byOwner(o);
+  const awake = () => x.asked.filter((a) => a === 'system.keep_awake').length;
+  x.asked.length = 0;
+  await x.pass(5 * MINUTE);
+  assert.ok(looks > 10, `${looks} looks`);
+  assert.equal(awake(), 0);
+  await x.browser.isStillUnsolved(o);
+  assert.equal(awake(), 1);
   await x.w.end();
 });
 

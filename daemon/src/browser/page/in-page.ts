@@ -25,6 +25,8 @@ export interface RawForm {
   submits: string[];
   passwordFields: number;
   fields: RawValue[];
+  /** The names of what goes with it and stands nowhere on the page. */
+  hidden: string[];
 }
 export interface RawControl {
   tag: string;
@@ -221,6 +223,7 @@ export function readControl(el: Dom): RawControl {
       hasTypedSecret: typed.some(secret),
       submits: buttons.map(nameOf),
       passwordFields: all.filter((e) => e.type === 'password').length,
+      hidden: all.filter((e) => e.type === 'hidden').map((e) => cut(e.name, 60)),
       fields: shown.slice(0, 100).map((e) => {
         const isChoice = ['checkbox', 'radio'].includes(e.type ?? '');
         const chosen = e.options === undefined ? null : list(e.options);

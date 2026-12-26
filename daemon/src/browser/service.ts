@@ -149,7 +149,7 @@ export class Browser implements BrowserService {
       siteRule: (o, origin) => this.#ruleOf(o, origin),
       adopt: (from, make) => this.tabs.adopt(from, make),
       lost: (o) => this.#lost(o),
-      born: (page) => this.files.watch(page),
+      born: (page, opener) => this.files.watch(page, opener),
     });
     this.tabs = new Tabs({
       ...{ clock, leases: () => p.leases(), pages: this.#pages },
@@ -242,7 +242,7 @@ export class Browser implements BrowserService {
   }
   async #mayWork(): Promise<void> {
     if (this.#read(isPaused)) throw new XinuError('paused', 'Xinu Bot is paused');
-    const { why } = this.running;
+    const why = await this.running.whyNow();
     if (why !== null) throw new XinuError('tool_failed', why);
     this.#p.quotas().assertRoom('browser');
     if (!this.#isReady) {
@@ -310,7 +310,8 @@ export class Browser implements BrowserService {
 
   /** Does something in a tab, after what has to hold for it. An account is looked at again after an hour (rule 40). */
   #in<T>(o: OpenTab, act: (page: PageView) => Promise<T>, more: InTab = {}): Promise<T> {
-    this.#stayAwake(o);
+    // A look at a check for which only the owner can do something is no work of a run (rule 3).
+    if (more.asOwner !== true) this.#stayAwake(o);
     this.usedAt = this.#p.clock.now();
     return this.tabs.use(
       o,

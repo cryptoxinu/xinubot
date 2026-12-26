@@ -16,6 +16,9 @@ export interface Shown {
 }
 
 const one = (s: string): string => s.replace(/\s+/g, ' ').trim();
+/** A text of somebody else keeps its lines, and none of them can look like one of ours. */
+const quoted = (s: string): string => `“${s.replace(/\r\n|[\n\v\f\r\u0085\u2028\u2029]/g, '\n    ')}”`;
+const MOST_NAMES = 20;
 const VERBS: Readonly<Record<BrowserAct['kind'], string>> = {
   ...{ click: 'Press', hover: 'Point at', type: 'Type into', select: 'Choose in', key: 'Press a key in' },
   ...{ scroll: 'Scroll', upload: 'Upload to' },
@@ -32,20 +35,33 @@ export function shownAct({ act, now, url, files, downloads }: Shown): Uint8Array
   ];
   if (seen !== '' && seen !== name) lines.push(`It reads: “${seen}”`);
   if (act.kind === 'key') lines.push(`Key: ${act.key}`);
-  if (act.kind === 'type') lines.push(`Text: ${act.text}`);
-  if (act.kind === 'select') lines.push(`Choice: ${act.values.join(', ')}`);
+  if (act.kind === 'type') lines.push(`Text: ${quoted(act.text)}`);
+  if (act.kind === 'select') lines.push(`Choice: ${act.values.map((v) => quoted(one(v))).join(', ')}`);
   if (now.url !== null) lines.push(`Leads to: ${now.url}`);
   const form = facts?.form;
   if (form !== undefined && raw?.form != null) {
     if (form.actionOrigin !== now.origin) lines.push(`Sends to another site: ${form.actionOrigin}`);
     for (const f of raw.form.fields) {
-      const value = f.value === null ? (f.isFilled ? '(a secret, filled)' : '(a secret, empty)') : f.value;
-      if (f.isFilled || f.value === null) lines.push(`${one(f.label)}: ${value}`);
+      const value =
+        f.value === null ? (f.isFilled ? '(a secret, filled)' : '(a secret, empty)') : quoted(f.value);
+      if (f.isFilled || f.value === null) lines.push(`${quoted(one(f.label))}: ${value}`);
     }
+    const { hidden } = raw.form;
+    if (hidden.length > 0)
+      lines.push(
+        `and ${hidden.length} hidden ${hidden.length === 1 ? 'field' : 'fields'}: ${namesOf(hidden)}`,
+      );
   }
-  for (const f of files) lines.push(`File: ${f.name}, ${f.size} bytes, ${f.sha256}`);
+  for (const f of files) lines.push(`File: ${quoted(one(f.name))}, ${f.size} bytes, ${f.sha256}`);
   return new TextEncoder().encode(lines.join('\n'));
 }
+
+const namesOf = (all: readonly string[]): string =>
+  all
+    .slice(0, MOST_NAMES)
+    .map((n) => (n === '' ? 'one without a name' : quoted(one(n))))
+    .concat(all.length > MOST_NAMES ? ['…'] : [])
+    .join(', ');
 
 const RISKS: Readonly<Record<ControlClass, readonly Risk[]>> = {
   ...{ read: [], write: [], order: ['purchase'], sign: ['sign'], password_change: ['password_change'] },

@@ -22,8 +22,8 @@ export interface ChromePagesParts extends PageRules {
   adopt(from: OpenTab, make: (o: OpenTab) => Promise<PageView>): Promise<boolean>;
   /** Every page is gone with the Chrome that was replaced on the disk while it ran. `o` gets the first of the new one. */
   lost(o: OpenTab): void;
-  /** Every page there is, before anything is loaded in it. */
-  born(page: Page): void;
+  /** Every page there is, before anything is loaded in it. `opener`: the page of ours that it belongs to, if it is a window. */
+  born(page: Page, opener: Promise<Page | null>): void;
 }
 
 /** The pages of the real Chrome, each with its rules on it before it goes anywhere. */
@@ -35,7 +35,7 @@ export class ChromePages implements Pages {
   readonly #stood = new WeakMap<Chrome, Promise<void>>();
   readonly #watched = new WeakSet<BrowserContext>();
   /** What we ourselves are opening in a context: until it is there, nobody knows whose a new page is. */
-  readonly #making = new Map<BrowserContext, Promise<unknown>>();
+  readonly #making = new WeakMap<BrowserContext, Promise<void>>();
 
   constructor(p: ChromePagesParts) {
     this.#p = p;
@@ -133,7 +133,11 @@ export class ChromePages implements Pages {
   #own<T>(context: BrowserContext, make: () => Promise<T>): Promise<T> {
     const before = this.#making.get(context) ?? Promise.resolve();
     const work = before.then(make);
-    const quiet = work.catch(() => undefined);
+    // What was made is not kept with it, or the last page of a context would stay for good.
+    const quiet = work.then(
+      () => undefined,
+      () => undefined,
+    );
     this.#making.set(context, quiet);
     return work;
   }
@@ -143,15 +147,22 @@ export class ChromePages implements Pages {
     if (this.#watched.has(context)) return;
     this.#watched.add(context);
     context.on('page', (page) => {
-      this.#p.born(page);
-      void this.#met(context, page).catch(() => undefined);
+      const opener = this.#openerOf(context, page).catch(() => null);
+      this.#p.born(page, opener);
+      void this.#met(page, opener).catch(() => undefined);
     });
   }
-  async #met(context: BrowserContext, page: Page): Promise<void> {
+  /** Null for one that we opened. A window that names no opener belongs to the tab that was used last. */
+  async #openerOf(context: BrowserContext, page: Page): Promise<Page | null> {
     await this.#making.get(context);
-    if (page.isClosed() || this.#tabs.has(page)) return;
+    if (this.#tabs.has(page)) return null;
     const opener = await page.opener().catch(() => null);
-    const from = (opener === null ? undefined : this.#tabs.get(opener)) ?? this.#lastIn(context);
+    return opener !== null && this.#tabs.has(opener) ? opener : this.#lastIn(context);
+  }
+  async #met(page: Page, opened: Promise<Page | null>): Promise<void> {
+    const opener = await opened;
+    if (page.isClosed() || this.#tabs.has(page)) return;
+    const from = opener === null ? undefined : this.#tabs.get(opener);
     const { chrome } = this.#p.running;
     const stays =
       from !== undefined &&
@@ -168,11 +179,11 @@ export class ChromePages implements Pages {
       }));
     if (!stays) await page.close().catch(() => undefined);
   }
-  #lastIn(context: BrowserContext): OpenTab | undefined {
-    return [...this.#tabs]
+  #lastIn(context: BrowserContext): Page | null {
+    const [last] = [...this.#tabs]
       .filter(([page]) => page.context() === context)
-      .map(([, o]) => o)
-      .toSorted((a, b) => b.usedAt - a.usedAt)[0];
+      .toSorted(([, a], [, b]) => b.usedAt - a.usedAt);
+    return last?.[0] ?? null;
   }
 
   async close(v: PageView): Promise<void> {

@@ -19,6 +19,7 @@ const MOST_STOPS = 3;
 /** The check of a version that was not started before (rule 42). */
 const CHECK_MS = [5000, 30_000] as const;
 const CALM_MS = 60_000;
+const UPDATE_MS = 15 * 60_000;
 
 export interface RunningParts {
   clock: Clock;
@@ -90,6 +91,17 @@ export class Running {
     const { until, calm } = this.#off;
     if (until !== undefined && until <= this.#p.clock.now()) return null;
     return calm === true && this.#p.isCalm() ? null : this.#off.say;
+  }
+
+  /** The same, after a look at the version: Chrome updates itself, and the new one may be good again. */
+  async whyNow(): Promise<string | null> {
+    const off = this.#off;
+    const app = this.#p.app();
+    if (off?.version !== undefined && app !== null) {
+      const now = await this.#p.system.version(app).catch(() => '');
+      if (now !== '' && now !== off.version && this.#off === off) this.#off = null;
+    }
+    return this.why;
   }
 
   /** The Chrome of this profile, started if need be. Another one that is open is closed before. */
@@ -214,7 +226,16 @@ export class Running {
   #broken(version: string): never {
     const say = `Chrome updated to ${version}. The browser waits for an update of Xinu Host.`;
     this.#switchOff({ say, version }, 'degraded');
+    this.#waitForUpdate();
     throw new XinuError('tool_failed', say);
+  }
+  /** So that a good one is found also when nobody asks for a tab: what is told to the owner ends then too. */
+  #waitForUpdate(): void {
+    this.#calm?.cancel();
+    this.#calm = this.#p.clock.setTimer(UPDATE_MS, () => {
+      if (this.#off?.version === undefined) return;
+      void this.whyNow().then((why) => (why === null ? this.#p.tell('ok', '') : this.#waitForUpdate()));
+    });
   }
   /** Says that all is well again without an act of the owner; the next use then tries. */
   #waitForCalm(): void {

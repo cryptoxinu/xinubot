@@ -55,6 +55,8 @@ const TELL_MS = 3000;
 const MOST_CONTROLS = 600;
 const OPEN_MS = 30_000;
 const ACT_MS = 15_000;
+/** With less than this left nothing is given to the page any more: it could not say what became of it. */
+const LEAST_MS = 2000;
 /** Until then what a page loads by itself after it has opened counts to it. */
 const SETTLE_MS = 5000;
 /** On the longest side of a picture. The window has fewer. */
@@ -556,15 +558,19 @@ export class Tab {
     this.#dialog = null;
     this.#guard.take();
     if (a.kind === 'click' || a.kind === 'key') this.#sent = null;
+    const end = this.#p.clock.elapsed() + ACT_MS;
+    // Zero would be no limit at all for the library.
+    const left = (): number => Math.max(1, end - this.#p.clock.elapsed());
     try {
-      await this.#reach(a, target, look);
+      await this.#reach(a, target, look, left);
       if (CHANGES.has(a.kind)) await again();
+      if (left() < LEAST_MS) throw new XinuError('tool_failed', NOT_USABLE);
     } catch (e) {
       throw notGiven(e, this.page.isClosed());
     }
     this.#isPressing = a.kind === 'click' || a.kind === 'key';
     try {
-      await this.#do(a, target, look, files);
+      await this.#do(a, target, look, files, left);
     } catch (e) {
       this.#isPressing = false;
       if (e instanceof XinuError) throw e;
@@ -583,7 +589,8 @@ export class Tab {
       a.kind === 'hover' ||
       (a.kind === 'click' && FIELDS.has(look.known.get(a.ref)?.line.role ?? ''));
     return {
-      outcome: changed === 'no_change' && (moves || dialog !== null) ? 'done' : changed,
+      // A question that was answered with "no" for them has done nothing.
+      outcome: changed === 'no_change' && (moves || dialog?.type === 'alert') ? 'done' : changed,
       ...(dialog === null ? {} : { dialog: { ...dialog, answered: 'dismissed' as const } }),
     };
   }
@@ -606,8 +613,7 @@ export class Tab {
    * Until the element can take what comes to it. Nothing is pressed or typed here, so what ends here was not given to
    * the page. The library's own trial press is not used: its events can be heard by a page that listens early enough.
    */
-  async #reach(a: BrowserAct, target: Locator | null, look: Look): Promise<void> {
-    const timeout = ACT_MS;
+  async #reach(a: BrowserAct, target: Locator | null, look: Look, left: () => number): Promise<void> {
     if (a.kind === 'key' && target === null) {
       // Nobody can say where the next field is, and it could be the one of the check.
       if ((a.key === 'Tab' && this.#checks().length > 0) || (await this.#isInCheck())) throw ofTheCheck();
@@ -619,71 +625,83 @@ export class Tab {
     const raw = 'ref' in a && a.ref !== undefined ? (look.known.get(a.ref)?.raw ?? null) : null;
     if (a.kind === 'type' && raw?.takesText !== true) throw noField();
     const points = a.kind === 'click' || (a.kind === 'upload' && raw?.inputType !== 'file');
-    if (points || a.kind === 'hover' || a.kind === 'scroll') await target.hover({ timeout, trial: true });
-    else await target.waitFor({ state: a.kind === 'upload' ? 'attached' : 'visible', timeout });
+    if (points || a.kind === 'hover' || a.kind === 'scroll')
+      await target.hover({ timeout: left(), trial: true });
+    else await target.waitFor({ state: a.kind === 'upload' ? 'attached' : 'visible', timeout: left() });
     if (a.kind === 'hover' || a.kind === 'scroll') return;
-    if (!(await target.isEnabled({ timeout }))) throw new XinuError('tool_failed', NOT_USABLE);
+    if (!(await target.isEnabled({ timeout: left() }))) throw new XinuError('tool_failed', NOT_USABLE);
     if (a.kind === 'select' && raw?.tag !== 'select')
       throw new XinuError('unsupported', 'this is no list of the page: click it, then click a choice');
     if (a.kind === 'type') {
       if (raw?.isSecret === true)
         throw new XinuError('policy_blocked', 'this field is for a secret, and those the owner types');
       const isField = raw?.tag === 'input' || raw?.tag === 'textarea';
-      if (isField && !(await target.isEditable({ timeout }))) throw new XinuError('tool_failed', NOT_USABLE);
+      if (isField && !(await target.isEditable({ timeout: left() })))
+        throw new XinuError('tool_failed', NOT_USABLE);
     }
     // The pointer arrives for real, so that whatever the page makes of that is there before the last look.
-    if (points) await target.hover({ timeout });
+    if (points) await target.hover({ timeout: left() });
   }
 
-  async #do(a: BrowserAct, target: Locator | null, look: Look, files: readonly string[]): Promise<void> {
-    const timeout = ACT_MS;
+  async #do(
+    a: BrowserAct,
+    target: Locator | null,
+    look: Look,
+    files: readonly string[],
+    left: () => number,
+  ): Promise<void> {
     const { keyboard, mouse } = this.page;
     if (a.kind === 'scroll') {
       const down = a.direction === 'down' ? 1 : -1;
       // The mouse could be above the check, which would take the movement for that of a person.
       if (target === null && this.#checks().length > 0)
         return void (await this.page.evaluate(`scrollBy(0, innerHeight * ${0.85 * (a.pages ?? 1) * down})`));
-      if (target !== null) await target.hover({ timeout });
+      if (target !== null) await target.hover({ timeout: left() });
       else await mouse.move(400, 400);
       const height = Number(await this.page.evaluate('innerHeight'));
       const by = Math.round(height * 0.85) * (a.pages ?? 1);
       return mouse.wheel(0, by * down);
     }
     if (a.kind === 'key') {
-      return target === null ? keyboard.press(a.key) : target.press(a.key, { timeout });
+      return target === null ? keyboard.press(a.key) : target.press(a.key, { timeout: left() });
     }
     if (target === null) throw stale();
     const raw = look.known.get(a.ref)?.raw ?? null;
     switch (a.kind) {
       case 'click':
-        return target.click({ timeout });
+        return target.click({ timeout: left() });
       case 'hover':
-        return target.hover({ timeout });
+        return target.hover({ timeout: left() });
       case 'select':
-        return void (await target.selectOption(a.values, { timeout }));
+        return void (await target.selectOption(a.values, { timeout: left() }));
       case 'type':
-        return this.#type(a.text, a.replace === true, target, raw);
+        return this.#type(a.text, a.replace === true, target, raw, left);
       case 'upload': {
-        if (raw?.inputType === 'file') return target.setInputFiles([...files], { timeout });
+        if (raw?.inputType === 'file') return target.setInputFiles([...files], { timeout: left() });
         const [chooser] = await Promise.all([
-          this.page.waitForEvent('filechooser', { timeout }),
-          target.click({ timeout }),
+          this.page.waitForEvent('filechooser', { timeout: left() }),
+          target.click({ timeout: left() }),
         ]);
-        return chooser.setFiles([...files], { timeout });
+        return chooser.setFiles([...files], { timeout: left() });
       }
     }
   }
 
-  async #type(text: string, replaces: boolean, target: Locator, raw: RawControl | null): Promise<void> {
-    const timeout = ACT_MS;
+  async #type(
+    text: string,
+    replaces: boolean,
+    target: Locator,
+    raw: RawControl | null,
+    left: () => number,
+  ): Promise<void> {
     const whole = ['date', 'time', 'month', 'week', 'datetime-local', 'color', 'range', 'number'];
-    if (whole.includes(raw?.inputType ?? '')) return target.fill(text, { timeout });
-    if (replaces) await target.fill('', { timeout });
-    else await target.press('End', { timeout });
+    if (whole.includes(raw?.inputType ?? '')) return target.fill(text, { timeout: left() });
+    if (replaces) await target.fill('', { timeout: left() });
+    else await target.press('End', { timeout: left() });
     // Key by key, as a field with suggestions wants it. A new line typed so would be the Enter key, which sends.
     if (text.length <= TYPED_LIKE_A_PERSON && !/[\r\n]/.test(text))
-      return target.pressSequentially(text, { timeout });
-    await target.focus({ timeout });
+      return target.pressSequentially(text, { timeout: left() });
+    await target.focus({ timeout: left() });
     return this.page.keyboard.insertText(text);
   }
 
@@ -721,6 +739,8 @@ export class Tab {
     const money = look.money;
     await Promise.all(
       [...look.known].map(async ([ref, k]) => {
+        // On a very long page only the first ones were read, and the others are read when they are used.
+        if (k.raw === null) return;
         const raw = await this.#rawOf(ref);
         const form = k.facts?.form;
         if (raw === null) return void look.known.delete(ref);

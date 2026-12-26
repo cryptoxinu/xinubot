@@ -32,7 +32,12 @@ describe('the browser service', { skip: noChrome }, () => {
   const own = (space: string, wait = true): Promise<OpenTab> =>
     x.browser.take({ runId: null, space, as: 'public' }, { wait });
   const profiles = (): string => join(x.p.f.dir.root, 'profiles');
-  const running = () => macBrowserSystem.processesOf(profiles());
+  const of = (key: string) => macBrowserSystem.processesOf(join(profiles(), key));
+  /** Every process of a Chrome of this test, that of a try of the version too. */
+  const running = async () => {
+    const all = await Promise.all(['work', 'personal', '.check-0', '.check-1'].map(of));
+    return all.flat();
+  };
   const leases = (): number =>
     x.p.read((r) => r.prepare("SELECT id FROM leases WHERE kind = 'tab'").all()).length;
   const memory = async (): Promise<number> => (await x.browser.running.need('work')).memory();
@@ -127,11 +132,8 @@ describe('the browser service', { skip: noChrome }, () => {
       await tab.goto(`${SHOP}/kept`);
       if (leaves !== '') await tab.evaluate(`document.cookie = 'who=${leaves}; max-age=9999; secure'`);
       await tab.close();
-      assert.deepEqual(
-        (await running()).filter((p) => !p.command.includes(join(profiles(), space))).length,
-        0,
-        'one Chrome at a time',
-      );
+      assert.ok((await of(space)).length > 0, 'it is found');
+      assert.deepEqual(await of(space === 'work' ? 'personal' : 'work'), [], 'one Chrome at a time');
       return seen.at(-1);
     };
     assert.equal(await visit('work', 'work'), '');
@@ -212,6 +214,7 @@ describe('the browser service', { skip: noChrome }, () => {
     await assert.rejects(pcs.stop(id), codeIs('conflict'));
     await w.end();
     over();
+    assert.ok((await running()).length > 0);
     await pcs.stop(id);
     assert.deepEqual([state(), await running()], ['asleep', []]);
     assert.ok(told.includes('awake') && told.at(-1) === 'asleep', told.join());
@@ -221,6 +224,7 @@ describe('the browser service', { skip: noChrome }, () => {
   test('a pause closes everything within two seconds, and afterwards it works again', async (t) => {
     const w = await x.p.atWork();
     await x.open(w, `${SHOP}/`);
+    assert.ok((await running()).length > 0);
     const from = systemClock.elapsed();
     await x.browser.pause();
     const took = systemClock.elapsed() - from;
@@ -234,15 +238,21 @@ describe('the browser service', { skip: noChrome }, () => {
   });
 
   test('lifecycle.pause_in_start: a pause ends a Chrome that is only starting', async () => {
-    for (const ms of [50, 400, 900]) {
+    for (const ms of [0, 200, 500]) {
       await x.browser.running.close();
-      const opening = own('work').then(
+      assert.deepEqual(await running(), []);
+      const o = await own('work');
+      const opening = x.browser.visit(o, `${SHOP}/`).then(
         () => 'open',
         () => 'ended',
       );
+      // Its first process is there, and the page is not.
+      while ((await running()).length === 0)
+        await new Promise((ok) => void systemClock.setTimer(5, () => ok(null)));
       await new Promise<void>((ok) => void systemClock.setTimer(ms, ok));
       await x.browser.pause();
-      await opening;
+      const how = await opening;
+      if (ms === 0) assert.equal(how, 'ended');
       assert.deepEqual([x.browser.running.state('work'), await running()], ['stopped', []], `${ms} ms`);
     }
     const w = await x.p.atWork();
@@ -274,6 +284,7 @@ describe('the browser service', { skip: noChrome }, () => {
     const end = await memory();
     t.diagnostic(`${(start / GB).toFixed(2)} GB before, ${(end / GB).toFixed(2)} GB after`);
     assert.ok(end < 0.5 * GB, `${(end / GB).toFixed(2)} GB without a tab`);
+    assert.ok((await running()).length > 0);
     await x.browser.running.close();
     assert.deepEqual(await running(), []);
   });

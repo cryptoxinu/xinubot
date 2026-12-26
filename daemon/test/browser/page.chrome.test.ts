@@ -385,7 +385,7 @@ describe('a page in Chrome', { skip: noChrome }, () => {
       `<form role=search action="/found"><input aria-label=Where oninput="document.title=this.value">
       <select aria-label=Rooms><option>1<option>2</select><button>Search</button></form>
       <textarea aria-label=Note onkeydown="if(event.key==='Enter')document.title='sent'"></textarea>
-      <button onclick="alert('Careful')">Ask</button><button type=button>Nothing</button><div style="height:4000px"></div>`,
+      <button onclick="alert('Careful')">Ask</button><button type=button onclick="if(confirm('Sure?'))document.title='left'">Leave</button><button type=button>Nothing</button><div style="height:4000px"></div>`,
     );
     const { snapshotId: id } = await t.snapshot();
     const where = refOf(t, 'textbox', 'Where');
@@ -401,12 +401,33 @@ describe('a page in Chrome', { skip: noChrome }, () => {
     assert.equal(await t.title(), 'Zurich West');
     const asked = await act(t, id, { kind: 'click', ref: refOf(t, 'button', 'Ask') });
     assert.deepEqual(asked.dialog, { type: 'alert', message: 'Careful', answered: 'dismissed' });
+    // A question that was answered with "no" for them is told, and it is no success.
+    const sure = await act(t, id, { kind: 'click', ref: refOf(t, 'button', 'Leave') });
+    assert.deepEqual(
+      [sure.dialog?.type, sure.outcome, await t.title()],
+      ['confirm', 'no_change', 'Zurich West'],
+    );
     const nothing = await t.act(id, { kind: 'click', ref: refOf(t, 'button', 'Nothing') });
     assert.equal(nothing.outcome, 'no_change');
     assert.equal((await act(t, id, { kind: 'scroll', direction: 'down' })).outcome, 'done');
     const sent = await act(t, id, { kind: 'key', key: 'Enter', ref: where });
     assert.deepEqual([sent.class, sent.outcome], ['read', 'navigated']);
     assert.match(t.url, /\/found\?/);
+  });
+
+  test('act.one_limit: all steps of an act share its fifteen seconds', async () => {
+    const lid = `document.body.insertAdjacentHTML('beforeend','<div id=lid style=&quot;position:fixed;inset:0&quot;></div>')`;
+    const t = await tab(
+      '/late',
+      `<button onpointerover="${lid}" onclick="document.title='pressed'">Go on</button>
+      <div id=lid style="position:fixed;inset:0"></div><script>setTimeout(()=>lid.remove(),8000)</script>`,
+    );
+    const { snapshotId: id } = await t.snapshot();
+    const from = systemClock.elapsed();
+    await assert.rejects(t.act(id, { kind: 'click', ref: refOf(t, 'button', 'Go on') }));
+    const took = systemClock.elapsed() - from;
+    assert.ok(took > 7000 && took < 19_000, `${Math.round(took)} ms`);
+    assert.equal(await t.title(), '');
   });
 
   test('act.field_only: letters go to a field and press nothing', async () => {

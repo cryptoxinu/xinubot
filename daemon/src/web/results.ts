@@ -28,10 +28,15 @@ const factsIn = (r: Pick<StoredResult, 'content'>): JsonObject => {
 const rows = (v: Json | undefined): JsonObject[] => (Array.isArray(v) ? v : []).filter(isObject);
 const textIn = (o: JsonObject, k: string): string => (typeof o[k] === 'string' ? o[k] : '');
 
+/** The browser puts it first into the text of the page, which begins with a mark of our own. */
+const titleOfPage = (b: StoredResult['content'][number] | undefined): string =>
+  b?.type === 'text' ? (/^\[page [0-9a-f]+: [^\n]*\]\ntitle: (.*)/.exec(b.text)?.[1] ?? '') : '';
+
 /** The sources that a call has given, with their marks. The browser gives one page at a time. */
 export function citedIn(r: Pick<StoredResult, 'content'>, retrievedAt: number): Citation[] {
   const f = factsIn(r);
-  const seen = textIn(f, 'source') === '' ? [] : [{ ...f, ref: textIn(f, 'source') }];
+  const seen =
+    textIn(f, 'source') === '' ? [] : [{ ...f, ref: textIn(f, 'source'), title: titleOfPage(r.content[1]) }];
   return [...rows(f['results']), ...rows(f['posts']), ...rows(f['pages']), ...seen].flatMap((x) => {
     const [ref, url] = [textIn(x, 'ref'), textIn(x, 'url')];
     const title = textIn(x, 'title') || textIn(x, 'author');
