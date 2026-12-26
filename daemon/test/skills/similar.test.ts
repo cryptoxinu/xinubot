@@ -127,14 +127,15 @@ test('similar: the port of another module is asked for each message of the owner
 
 /** Says that every text is near, and notes what it is told and asked. */
 function eager() {
-  const seen = { asked: [] as string[], known: [] as string[], soon: [] as boolean[] };
+  const seen = { asked: [] as string[], known: [] as string[], soon: [] as boolean[], talk: [] as string[] };
   const similar: Similar = {
     near(_, texts) {
       seen.asked.push(...texts);
       return Promise.resolve(texts.map(() => 1));
     },
-    know(texts, { soon }) {
+    know(texts, { soon, talk }) {
       seen.known = [...texts];
+      seen.talk = [...talk];
       seen.soon.push(soon);
     },
   };
@@ -145,7 +146,9 @@ test('similar: what a skill says is handed over at the start and when it is save
   const { seen, similar } = eager();
   const shipped = { 'shipped-one': { 'SKILL.md': skillText('shipped-one', 'Comes with the app.') } };
   const x = await skillsStart(t, { similar, shipped });
-  assert.deepEqual([seen.known, seen.soon], [[...EVERYDAY, 'shipped one. Comes with the app'], [false]]);
+  const said = ['shipped one. Comes with the app', 'shipped one', 'Comes with the app'];
+  assert.deepEqual([seen.known, seen.soon], [[...EVERYDAY, ...said], [false]]);
+  assert.deepEqual(seen.talk, EVERYDAY);
   await x.save('bots/primary/skills', 'green-friends', {
     'SKILL.md': skillText(
       'green-friends',
@@ -191,7 +194,7 @@ test('similar: a skill from outside gains nothing by being near; only the line o
   ]);
   assert.deepEqual(
     seen.asked.filter((text) => !EVERYDAY.includes(text)),
-    ['Waters the plants.'],
+    ['Waters the plants'],
   );
-  assert.ok(seen.known.includes('Waters the plants.'));
+  assert.ok(seen.known.includes('Waters the plants'));
 });

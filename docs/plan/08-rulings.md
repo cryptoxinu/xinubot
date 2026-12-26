@@ -7404,10 +7404,11 @@ that entry 380 left open. The rule for words stays as it is and is what counts w
    model wakes. A message waits at most 50 ms. The model that is missing, asleep, late or failing leaves the words alone, and
    says so only where memory already does. The vectors are held in memory: no table, no migration.
 3. **What is hard is to tell whether any skill is meant,** and less which one: in our own sets the right one is mostly the
-   nearest. Five signals are weighed
-   together: how near the whole of what the skill says is, how far it leads the second, its words, how near the message is
-   to everyday talk (`skills/everyday.ts`), and whether it asks how something is. The weights are fitted to the model that
-   ships. Another model needs a new fit, measured with `evals/live/skills/meaning.ts`.
+   nearest. All is seen from the middle of everyday talk (`skills/everyday.ts`), so that what all sentences have in common
+   counts for nothing. Four signals are weighed together: how near the skill is, half as a whole and half by its nearest
+   sentence; how far it leads the second; how near the message is to everyday talk; and whether it asks how something is.
+   The words count when the skills are put in order. The weights are fitted to the model that ships, and so that a hint is
+   rather missing than wrong (entry 938). Another model needs a new fit, measured with `evals/live/skills/meaning.ts`.
 4. **What a skill is not for** wins when it is clearly nearer than what it is for, or when the words say so.
 5. **A skill from outside gains nothing by being near.** Its name, description and sentences are the words of a stranger and
    are never compared. Only the line that the owner signed for it is. Without one it is found by its words as before.

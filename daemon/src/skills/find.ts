@@ -278,13 +278,13 @@ export interface Nearness {
  * the question is only whether any is meant. Fitted to the model that ships by logistic regression on the sentences of
  * `daemon/test/fixtures/skills` that are for tuning (R-574). Another model needs others: `evals/live/skills/meaning.ts` tells.
  */
-const WEIGHTS = { always: -2.3, to: 13.6, lead: 9.3, words: 0.4, everyday: -10.1, asks: -1.8 } as const;
+const WEIGHTS = { always: -2.7, to: 11.3, lead: 7, everyday: -10, asks: -2.3 } as const;
 /** What the words add when the skills are put in order. More words than `MOST_WORDS`, and a longer lead, say no more. */
-const WORDS = 0.25;
+const WORDS = 0.2;
 const MOST_WORDS = 0.8;
-const MOST_LEAD = 0.2;
-/** What a skill is not for wins when it is nearer by so much: one short sentence is nearer than a whole description. */
-const AGAINST = 0.05;
+const MOST_LEAD = 0.25;
+/** What a skill is not for wins when it is nearer by so much: of what it is for only half is the nearest sentence. */
+const AGAINST = 0.12;
 /** A second one is named when it is as near as this to the first. */
 const AS_NEAR = 0.04;
 
@@ -294,20 +294,13 @@ export function signalsOf(scores: readonly number[], near: Near, asks: boolean) 
     .flatMap((n, i) => {
       const words = Math.min(MOST_WORDS, scores[i] ?? 0);
       if (n === null || words < 0 || n.against >= n.to + AGAINST) return [];
-      return [{ i, to: n.to, words, sum: n.to + WORDS * words }];
+      return [{ i, to: n.to, sum: n.to + WORDS * words }];
     })
     .sort((a, b) => b.sum - a.sum);
   const [first, second] = nearest;
   if (first === undefined) return null;
   const lead = Math.min(MOST_LEAD, first.sum - (second?.sum ?? 0));
-  const signals = {
-    always: 1,
-    to: first.to,
-    lead,
-    words: first.words,
-    everyday: near.everyday,
-    asks: Number(asks),
-  };
+  const signals = { always: 1, to: first.to, lead, everyday: near.everyday, asks: Number(asks) };
   return { first, second, signals };
 }
 

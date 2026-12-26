@@ -9,9 +9,9 @@ import type { Findable, Near } from './find.ts';
  */
 export interface Similar {
   /**
-   * For each text a number from 0, nothing in common, to 1, the same: the cosine of the two vectors. What counts as near
-   * is fitted to the model that ships (`WEIGHTS` in `find.ts`). Null for a text that it does not know yet, and in the
-   * place of all when it cannot tell now.
+   * For each text a number from 0 to 1: how near it is, seen from the middle of `talk`. All sentences of one person have
+   * much in common, and from there only the rest counts. What is near enough is fitted to the model that ships (`WEIGHTS`
+   * in `find.ts`). Null for a text that it does not know yet, and in the place of all when it cannot tell now.
    */
   near(
     said: string,
@@ -20,9 +20,10 @@ export interface Similar {
   ): Promise<readonly (number | null)[] | null>;
   /**
    * All sentences by which a skill can be found, so that nothing of a skill is made at a question. What is not among them
-   * any more is forgotten. `soon`: one was just saved, and they are made now instead of when the model wakes next.
+   * any more is forgotten. `talk`: those of them that ask for nothing in particular. `soon`: one was just saved, and they
+   * are made now instead of when the model wakes next.
    */
-  know(texts: readonly string[], o: { soon: boolean }): void;
+  know(texts: readonly string[], o: { soon: boolean; talk: readonly string[] }): void;
 }
 declare module '../host.ts' {
   interface PortMap {
@@ -34,19 +35,25 @@ declare module '../host.ts' {
 export const SIMILAR_MS = 50;
 
 /**
- * What a skill is for, in one text, and each sentence of what it is not for. Of one that a stranger wrote only the owner's
- * own line counts: its author chose its name, and could choose one that is near to everything.
+ * Each sentence of what a skill is for, and of what it is not for. Of one that a stranger wrote only the owner's own line
+ * counts: its author chose its name, and could choose one that is near to everything.
  */
-function sentencesOf({ name, about, ownersLine }: Findable): { to: string; against: readonly string[] } {
-  if (ownersLine !== undefined) return { to: ownersLine, against: [] };
-  const all = [about.title || name.replaceAll('-', ' '), about.description, ...about.when];
-  const whole = all.map((x) => x.trim().replace(/\.$/, '')).filter((x) => x !== '');
-  return { to: whole.join('. '), against: about.notFor };
+function sentencesOf({ name, about, ownersLine }: Findable): { to: string[]; against: string[] } {
+  const clean = (all: readonly string[]): string[] =>
+    all.map((x) => x.trim().replace(/\.$/, '')).filter((x) => x !== '');
+  if (ownersLine !== undefined) return { to: clean([ownersLine]), against: [] };
+  return {
+    to: clean([about.title || name.replaceAll('-', ' '), about.description, ...about.when]),
+    against: clean(about.notFor),
+  };
 }
+const wholeOf = (sentences: readonly string[]): string => sentences.join('. ');
 
 /** All that a message is compared with when these are the skills. */
 export function textsOf(skills: readonly Findable[]): string[] {
-  const own = skills.map(sentencesOf).flatMap((s) => (s.to === '' ? [] : [s.to, ...s.against]));
+  const own = skills
+    .map(sentencesOf)
+    .flatMap((s) => (s.to.length === 0 ? [] : [wholeOf(s.to), ...s.to, ...s.against]));
   return own.length === 0 ? [] : [...new Set([...EVERYDAY, ...own])];
 }
 
@@ -84,12 +91,12 @@ export async function nearness(
   return {
     everyday: everyday.slice(0, NEAREST).reduce((sum, n) => sum + n, 0) / NEAREST,
     skills: skills.map(sentencesOf).map((s) => {
-      const [to] = known([s.to]);
-      const against = known(s.against);
+      const [whole] = known([wholeOf(s.to)]);
+      const [to, against] = [known(s.to), known(s.against)];
       // Half of what a skill says could be the half that it is not for.
-      return to === undefined || against.length < s.against.length
-        ? null
-        : { to, against: Math.max(0, ...against) };
+      if (whole === undefined || to.length < s.to.length || against.length < s.against.length) return null;
+      // As a whole it says best what it is; one sentence of it can be what the owner says.
+      return { to: (whole + Math.max(...to)) / 2, against: Math.max(0, ...against) };
     }),
   };
 }

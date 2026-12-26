@@ -32,7 +32,7 @@ function lab() {
 
 test('meanings: what a skill says is made behind the question, and only the question is made at it', async () => {
   const { embedder, m, quiet } = lab();
-  m.know([VET, HEAT], { soon: false });
+  m.know([VET, HEAT], { soon: false, talk: [] });
   assert.equal(embedder.woken, 0, 'a start wakes nothing');
   assert.equal(await m.near('the animal is ill', [VET, HEAT], signal), null, 'asleep');
   m.woken();
@@ -45,9 +45,29 @@ test('meanings: what a skill says is made behind the question, and only the ques
   assert.ok(near?.every((n) => n !== null && n >= 0 && n <= 1));
 });
 
+test('meanings: what all talk has in common counts for nothing, and before all of it is known nothing is said', async () => {
+  const { m, quiet } = lab();
+  const talk = ['garden winter biscuit', 'garden winter weather'];
+  const other = 'garden winter dog';
+  const ask = async (): Promise<number[] | null> =>
+    (await m.near('garden winter boiler', [other, HEAT], signal))?.map((n) => n ?? -1) ?? null;
+  m.know([other, HEAT], { soon: false, talk: [] });
+  m.woken();
+  await quiet();
+  const [before = 0, heatBefore = 1] = (await ask()) ?? [];
+  assert.ok(before > heatBefore, 'they share most of their words');
+
+  m.know([...talk, other, HEAT], { soon: false, talk });
+  assert.equal(await ask(), null, 'the middle is not known yet');
+  await quiet();
+  const [now = 1, heat = 0] = (await ask()) ?? [];
+  assert.ok(now >= 0 && now < before / 2, `${now} of ${before}`);
+  assert.ok(heat > now, 'what is left tells them apart');
+});
+
 test('meanings: a text that is new to it is not made at the question, and is there for the next one', async () => {
   const { embedder, m, quiet } = lab();
-  m.know([VET], { soon: false });
+  m.know([VET], { soon: false, talk: [] });
   m.woken();
   await quiet();
   embedder.asked = [];
@@ -61,14 +81,14 @@ test('meanings: a text that is new to it is not made at the question, and is the
 
 test('meanings: a saved skill wakes the model, once, and what no skill says any more is forgotten', async () => {
   const { embedder, m, quiet } = lab();
-  m.know([VET], { soon: false });
-  m.know([VET, HEAT], { soon: true });
+  m.know([VET], { soon: false, talk: [] });
+  m.know([VET, HEAT], { soon: true, talk: [] });
   assert.equal(embedder.woken, 1);
   m.woken();
   await quiet();
-  m.know([VET, HEAT], { soon: true });
+  m.know([VET, HEAT], { soon: true, talk: [] });
   assert.equal(embedder.woken, 1, 'nothing is missing');
-  m.know([VET], { soon: true });
+  m.know([VET], { soon: true, talk: [] });
   assert.equal(m.size, 1);
 });
 
@@ -83,7 +103,7 @@ test('meanings: a question stops what is being made, and that goes on when it is
         no(new Error('stopped'));
       });
     });
-  m.know([VET], { soon: false });
+  m.know([VET], { soon: false, talk: [] });
   m.woken();
   await rest();
   await clock.advance(2_000);
@@ -104,7 +124,7 @@ test('meanings: one text that the model refuses keeps nothing else out, and a mo
   const answer = embedder.answer;
   embedder.answer = (texts, s) =>
     texts.includes(HEAT) ? Promise.reject(new Error('refused')) : answer(texts, s);
-  m.know([HEAT, VET], { soon: false });
+  m.know([HEAT, VET], { soon: false, talk: [] });
   m.woken();
   await quiet();
   const near = await m.near('my dog', [HEAT, VET], signal);

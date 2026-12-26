@@ -2,7 +2,7 @@
 name: adding-a-connector
 description: Connecting an account or a service to Xinu Bot, and what to say when a connection fails.
 metadata:
-  xinu-when: 'connect an account; add an account; link an account; hook up a service; let you read my mail, my calendar or another app; an app stopped syncing with you; a connection does not work any more'
+  xinu-when: 'connect an account; add an account; link an account; hook up a service; give you access to another app of mine; an app stopped syncing with you; a connection does not work any more'
   xinu-not-for: 'how much money is on my account; my bank account; a phone or an internet connection; who can I connect with; a train connection; send me a link; join two sentences'
 ---
 

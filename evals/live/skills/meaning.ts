@@ -15,6 +15,7 @@ import { Meanings } from '../../../daemon/src/memory/embed/meanings.ts';
 import { OneQuestion } from '../../../daemon/src/memory/embed/one-question.ts';
 import type { Embedder } from '../../../daemon/src/memory/types.ts';
 import { builtinSkills } from '../../../daemon/src/skills/disk-source.ts';
+import { EVERYDAY } from '../../../daemon/src/skills/everyday.ts';
 import { type Findable, findSkills } from '../../../daemon/src/skills/find.ts';
 import { listed } from '../../../daemon/src/skills/listed.ts';
 import { type Similar, nearness, textsOf } from '../../../daemon/src/skills/similar.ts';
@@ -114,6 +115,8 @@ export async function ownParts(): Promise<Part[]> {
     { name: 'held-out.json', skills: all, said: said('held-out.json') },
     unseen('unseen-tuned.json'),
     unseen('unseen-tuned-2.json'),
+    unseen('unseen-tuned-3.json'),
+    { name: 'shipped-tuned.json', skills: all, said: said('shipped-tuned.json') },
     unseen('unseen-held-out.json'),
     { name: 'everyday.json', skills: all, said: everyday },
   ];
@@ -166,7 +169,10 @@ async function ready(embedder: Embedder, parts: readonly Part[]): Promise<Meanin
   const question = new OneQuestion({ clock: systemClock, embedder: () => embedder });
   const log = (): Logger => ({ error: (_: string, e: unknown) => console.error(e) }) as unknown as Logger;
   const similar = new Meanings({ clock: systemClock, log, embedder: () => embedder, question });
-  similar.know([...new Set(parts.flatMap((p) => textsOf(p.skills)))], { soon: false });
+  similar.know([...new Set(parts.flatMap((p) => textsOf(p.skills)))], {
+    soon: false,
+    talk: EVERYDAY,
+  });
   const from = performance.now();
   similar.woken();
   while (similar.missing > 0) await new Promise((go) => setTimeout(go, 20));
