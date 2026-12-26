@@ -5761,6 +5761,8 @@ a lamp behind a busy bridge) is named with its own median and does not count aga
 1. A message of his own that the **command grammar** reads in full is carried out by a turn handler (R-445) with
    no model request: on, off, a level, a colour by name, a temperature, a scene, with names resolved by R-470 and
    with "everything", "all the", "but" and "except". "Turn everything off but the hall" is such a sentence.
+   An hour is never read as the position of a blind: "close the blinds at 7" goes to the model, as does any bare number
+   up to 24 behind "at". "To 7" and "at 7 percent" are positions, and "at 20" is a temperature for a thermostat.
 2. What the grammar does not account for in full goes to the model, which calls the tool with ids.
 3. "Everything" means every part of class `open` that is on. A lock, a garage door and an alarm are never part of
    "everything", and neither is a part he marked "leave alone" (the fish tank). The answer says what was left out.
@@ -7394,6 +7396,26 @@ L42e builds and measures it; every lane holds it.
    such words: it cannot stop a bot either.
 
 Tests: `told.*` (L42e), `sites.owner_named` (L89d), `watch.owner_named` (L19a), `support.as_owner` (L46b).
+
+**R-564. After a restore the owner reads what it changed before anything goes on.** A set can be old, and a phone may have
+seen things that it does not hold. The owner has to know that before their bots work again. Lane L34 builds it.
+
+1. **A phone that is not paired is told nothing of a set.** The time of the set, and how many entries of the audit log
+   came after it, stand on the page `put-back`, which opens right after pairing. The page of rule 32 of L34 shows neither.
+2. **Until it was read, no way to go on does.** `POST /resume`, `daemon.resume` and every later way are refused with
+   `conflict` and the reason `restore_unread`, with which an app opens the page. The daemon refuses, not the app.
+3. **To say so is one act,** of a paired phone or Mac that the owner is not still asked about, or of Xinu Host when the
+   owner accepts the report. A command line cannot. It names the restore by its epoch, stands after a restart and counts
+   for that restore only: the next one asks again. It is written to the audit log, and it lets nothing go on by itself.
+4. **Nobody is locked out.** An owner without a phone reads the report in Xinu Host and goes on there.
+5. **Only a device of the owner's is told.** A device that is not paired, was revoked, or about which the owner is still
+   asked gets nothing from `GET /restore`.
+6. **The way back of an update is no restore of a backup** (R-542, point 20). It uses the same journal and asks for
+   nothing: `GET /restore` says `rollback` and `seen`, no resume is refused, no card speaks of a backup, and Xinu Host shows
+   no report. Only where Xinu Host could not take the new epoch by itself does it ask, as nothing could be signed there any
+   more. A restore of a backup from before it that nobody has read is still asked about.
+
+Tests: `restore.unread` and `rollback.connections` (L34), `PutBackTests`, `PutBackUITests` and `RestoreFlowTests` (Swift).
 
 **R-578. A removed device takes its powers with it, at once.** From the moment a device is removed, nothing that rested on
 it alone allows anything.

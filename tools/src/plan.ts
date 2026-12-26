@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { git } from './git.ts';
 import type { Finding } from './lib.ts';
 
 export const PROGRESS_HEADER = [
@@ -107,4 +108,22 @@ export function checkProseIn(dir: string): Finding[] {
     .filter((e) => e.isFile())
     .map((e) => join(e.parentPath, e.name))
     .flatMap((f) => checkProse(readFileSync(f, 'utf8'), relative(dir, f)));
+}
+
+const RULINGS = 'docs/plan/08-rulings.md';
+
+/**
+ * Every ruling that a tracked file names has its entry in the rulings. The tests of the tools are left out, since they
+ * make numbers up, and so is a range that a line says stays free.
+ */
+export function checkRulings(root: string): Finding[] {
+  const entries = readFileSync(join(root, RULINGS), 'utf8').matchAll(/^\*\*R-(\d{3})\. /gm);
+  const written = new Set([...entries].map(([, number]) => number));
+  const lines = git(root, ['grep', '-nzIE', 'R-[0-9]{3}', '--', '.', ':!tools/test']).split('\n');
+  return lines.flatMap((row) => {
+    const [file = '', line, text = ''] = row.split('\0');
+    const named = text.replace(/\bR-\d{3} to R-\d{3} stay free\b/g, '').matchAll(/\bR-(\d{3})\b/g);
+    const missing = new Set([...named].flatMap(([, n = '']) => (written.has(n) ? [] : [n])));
+    return [...missing].map((n) => ({ rule: 'ruling-missing', file, line: Number(line), note: `R-${n}` }));
+  });
 }
