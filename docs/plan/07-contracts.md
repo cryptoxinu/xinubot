@@ -1282,7 +1282,7 @@ installation's account. A volume made by `scripts/home-setup.sh` (R-561) opens a
 | `claude/logins/<account>/` | One plan sign-in's own login folder (the vendor's login state, keyed by the account). Never copied into a set; a restore or a way-back signs the account out (its row needs signing in again) and a purge takes it with the account, so after any of the three the owner signs in again (L39, L86) | content | no |
 | `runtimes/` | Vendor programs, their sessions (which hold conversation text) and container images | content | no |
 | `vm/` | Virtual machine disk images | content | no |
-| `run/` | Sockets and the writer's lock file | metadata | no |
+| `run/` | Sockets (`web.sock`: the proxy's door for a bot's Mac, section 13.15) and the writer's lock file | metadata | no |
 | `previous/` | The last good build of Xinu Host and, where installed on the same Mac, of the chat app, and, until its time is up, `snapshot/` from before an update; a purge deletes the snapshot at once, or when the update that still needs it is over. `aside/<id>/` is what a way back took the place of, which only the owner deletes (R-542) | content | no |
 | `update/` | The journal of an update, the downloaded image until it is in place, and the working copy of the listener that waits for the owner's word (L86) | content | no |
 | `backup/`, `restore/` | Staging files of a running backup or restore, emptied after every run and at every start; the L34 brief lists them and the journal and report among them that are `metadata` | content | no |

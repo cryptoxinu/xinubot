@@ -21,7 +21,7 @@ reaches only the filtering proxy, and can be set back to how it was.
 
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
-| L60a, the machine | 5 | E11, L03, L06, L08, L16 | 1 to 23 | `apps/mac/Packages/OwnMac/`, `apps/mac/XinuVM/`, the small helper of the guest, the page in Xinu Host, `daemon/src/desk/{types,size,precheck,room,lifecycle,module}.ts` | the first table | the first list |
+| L60a, the machine | 5 | E11, L03, L06, L08, L16 | 1 to 23 | `apps/mac/Packages/OwnMac/`, `apps/mac/XinuVM/`, the small helper of the guest, the page in Xinu Host, `daemon/src/desk/{size,precheck,room,lifecycle,ready,inside,health,kept-places,way-out,settings,module}.ts` | the first table | the first list |
 | L60c, a shell and foreign code | 6 | L60a, L07, L16 | R-586, points 10 to 13 | `apps/mac/XinuVM/` (the guest's helper), `daemon/src/desk/shell.ts`, `daemon/src/tools/shell/` | `shell.guest_*`, `relay.by_account` | the row of `05-build-plan.md` |
 | L60b, its screen and hands | 6 | the view: L60a, L54; the hands: E4 and L29's part for the guest | 24 to 34 | the rest of the guest role in `apps/mac`, `daemon/src/desk/{source,guest-node,files}.ts` | the second table | the second list |
 
@@ -131,6 +131,8 @@ route. The other names wait in `07-contracts.md`, section 13.15, and join sectio
 | `key` | `value` |
 |---|---|
 | `mac:<space>:enabled` | `false` by default; set by the page in Xinu Host when the guest exists |
+| `mac:<space>:always_ready` | `false` by default, else `{ memoryMb, quietHour }` with 4096 or 8192 (R-586, points 1, 2 and 6) |
+| `mac:kept_places` | names that the owner adds to the banks and mail services, at most 200 (R-586, point 14) |
 | `mac:licence_confirmed` | the date, and the sentence of Apple's terms that was shown (D72) |
 
 **Leases.** `kind = vm`, `resource = vm:<space>`. A desktop session in the guest also holds L29's `desktop` lease.
@@ -141,7 +143,7 @@ no backup set.
 
 **Module** (R-101): `mac`, not core. Provides `ownMac`; registers a `ComputerSource` with `Computers` (L54) and a
 `DesktopMachine` with `MachineDirectory` (L29). Requires `leases` (L03), `policy` (L06), the helper client (L08),
-`egress` (L16) and, for L60b, `machines` (L29) and `computers` (L54). In `work` it asks `vm.status`,
+`egressProxy` (L16; without it no guest starts), `ports.bigPieces` (L03, R-560) and, for L60b, `machines` (L29) and `computers` (L54). In `work` it asks `vm.status`,
 marks a guest that a crash left running as `off` after stopping it, and ends its leases.
 
 **Errors.** `host_busy` (retryable: the host's memory keeps the Mac off), `disk_low`, `unsupported` (no guest on this
@@ -177,10 +179,10 @@ host or for this installation), `policy_blocked` (another space), `not_found`, `
 | 5 | **Size.** 4 GB of memory and 2 cores on a host of 24 GB or more; under that no guest. 3 GB is under the minimum that Apple states for the image. 8 GB and 4 cores come with "always ready", as a size the owner signs; the same guest takes either (R-586, points 1 and 2). One guest for an installation, one awake. The disk is a sparse file of 50 GiB, 53,687,091,200 bytes. |
 | 6 | **Set-up in a window.** After the first start the page shows the guest in a window of Xinu Host. The owner opens the read-only disk and runs its installer once, in the window at the Mac. Doing it without a click is not part of this version. The page sees from outside, by the hello on the link, that the helper stands. Then the guest is shut down and the copy `setup` is taken. Picture and input ask the owner for nothing inside the guest. |
 | 7 | **The link** is the framework's socket device between `xinu-vm` and the guest's helper, and the only way in or out. Beside it the guest has a network card with a fixed address, only because macOS lets no app ask the proxy without one: `xinu-vm` counts its frames, throws them away and never answers one. The framework's shared network is never configured. If this cannot be built, the check `link` fails and no guest exists. |
-| 8 | **The relay.** The guest's system proxy points at a port on its own loopback, which the guest's helper serves and passes down the link. `xinu-vm` hands each connection to the daemon's proxy, over a Unix socket and no port of the host (R-586, point 5), with the credential issued for this start (L16), revoked at stop. Names are resolved by the proxy. Of all ports of the socket device only the relay's answers. For the proxy a guest is a client of its own, `machine`: every public address on ports 80 and 443, no address of this Mac or the home network, no local model. The credential goes to `xinu-vm` in a message, never as an argument, and never into the guest. It is taken back when the guest is off, a start failed, the link to `xinu-vm` was lost, or at a Pause. |
+| 8 | **The relay.** The guest's system proxy points at a port on its own loopback, which the guest's helper serves and passes down the link. `xinu-vm` hands each connection to the daemon's proxy, over a Unix socket and no port of the host (R-586, point 5), with the credential issued for this start (L16), revoked at stop. Names are resolved by the proxy. Of all ports of the socket device only the relay's answers. For the proxy a guest is a client of its own, `machine`: every public name on ports 80 and 443, no address given as a number, no address of this Mac or the home network, no local model, and no bank or mail service (R-586, point 14). Its credential is good at the socket alone. The credential goes to `xinu-vm` in a message, never as an argument, and never into the guest. It is taken back when the guest is off, a start failed, the link to `xinu-vm` was lost, or at a Pause. |
 | 9 | **Start.** Only for a lease of a run or for the owner's tap (R-222). `start` is the same call for both and a second call while starting is the same start. It runs `precheck('start')` and starts the guest. `vm.start` and `vm.stop` answer at once with the number of the attempt; how far it is stands in `vm.status`: `started`, `hello`, `desktop`, `ready`, `off` or `failed`. `ready` means that somebody is signed in inside, the desktop stands and the relay answered once. What comes for an older attempt changes nothing. After 180 seconds without `ready` the attempt has failed and the guest is ended. |
 | 10 | **Busy host.** The answer is `host_busy` or `disk_low` with the reason, nothing was started, and the owner may tap again. (L60b:) a run that needs the Mac waits by R-560, point 7: a wait of its own kind that costs no worker and no deadline, looked at every 60 seconds, without a card and without an end; a message or a Stop of the owner ends it. Nothing else on the host is stopped to make room. |
-| 11 | **Stop.** 10 minutes after the last lease and the last open subscription; on pause and on stop. When `guestMayRun` turns false, because a second installation on the host is in use, the guest stops too: at once with no lease, otherwise when the act in flight has ended, and the run waits with `host_busy`. The guest is asked to shut down and is powered off after 60 seconds. At `tight` a guest at work goes after the act in flight, at once when idle (R-560, point 3). While the guest is awake its volume is looked at every 10 seconds; under 2 GB free it is told to shut down like at `tight`. |
+| 11 | **Stop,** in spare hours; one that is always ready follows R-586, points 3 to 8. 10 minutes after the last lease and the last open subscription; on pause and on stop. When `guestMayRun` turns false, because a second installation on the host is in use, the guest stops too: at once with no lease, otherwise when the act in flight has ended, and the run waits with `host_busy`. The guest is asked to shut down and is powered off after 60 seconds. At `tight` a guest at work goes after the act in flight, at once when idle (R-560, point 3). While the guest is awake its volume is looked at every 10 seconds; under 2 GB free it is told to shut down like at `tight`. |
 | 12 | **Pause** (SEC-127) does not wait for leases. When the switch is written, the module calls `vm.pause` for every guest that starts or runs, as the way out to the web does. `xinu-vm` closes the relay and the input, lifts every key, and halts the processors, all within the 2 seconds; if the halt is not confirmed, it ends the guest by force. Then, with relay and input still closed, the guest goes on only to shut down, and is ended by force after 60 seconds. A guest that was starting is ended by force. Nothing opens the relay again but a new start. **Stop** (SEC-128): Xinu Host writes `xinu-vm` into its run folder as `machine` before the guest boots, and ends it at once when that cannot be written; so Stop ends it without the daemon. When the daemon's channel closes, the guest is shut down the same way. |
 | 13 | **Copies.** `xinu-vm` keeps the state at the end of set-up (`setup`) and, once runs work in the guest (L60b), the state before the run (`before_run`), which replaces the one before and is taken while the guest stands still for a moment. All copies together may hold 8 GB beyond the disk. Above that `before_run` goes first; if it is still too much, no start happens, the answer is `disk_low`, and the page at the Mac offers to make the guest anew. A copy is the whole set that starts together: the disk, the start storage, the model and the identity, made under a new name and renamed when it is whole. Going back replaces the whole set. A copy is like the disk after a power cut; what an app had not saved is not in it. |
 | 14 | **Going back** to `setup` is a page in Xinu Host: local authentication, a guest that is off, and a sheet that names what is lost: everything in the guest since then, sign-ins included. It keeps the copy. Deleting the guest with its copies is the same page. Copies under a name of the owner's come later. |
@@ -225,7 +227,8 @@ apps/mac/XinuVM/                     the xinu-vm executable, and the small helpe
 apps/mac/Packages/DaemonHost/Sources/Machine/   MachineKeeper: starts, records and ends xinu-vm
 apps/mac/App/                        the page, the set-up window, the checks
 apps/mac/XinuHost/GuestRole/         L60b: screen, input, guestfiles
-daemon/src/desk/{types,size,precheck,room,lifecycle,module}.ts        L60b: {source,guest-node,files}.ts
+daemon/src/desk/{size,precheck,room,lifecycle,ready,inside,health,kept-places,way-out,settings,module}.ts
+                                                                     L60b: {source,guest-node,files}.ts
 daemon/test/desk/   security/corpus/guest/   evals/live/mac/
 ```
 
@@ -236,14 +239,16 @@ L60a:
 | Test | Level | Proves |
 |---|---|---|
 | `precheck_table` | unit | Each failing check alone refuses create and start, with its message and no file left |
-| `size_by_host` | unit | 16 GB give no guest; 24, 32, 48 and 64 GB give 4 GB and 2 cores |
+| `size_by_host` | unit | 16 GB give no guest; 24, 32, 48 and 64 GB give 4 GB and 2 cores; 8 GB and 4 cores are there from 32 GB, for a guest that is always ready |
 | `room.first_start`, `room.copies_over` | unit | A new guest starts on its volume of 64 GB; copies over 8 GB lose `before_run` first, and still over is `disk_low` |
 | `start.lost_answer`, `start.no_desktop`, `start.disabled`, `create.reserves` | integration, simulated guest and clock | One process for one attempt; a hello is no desktop; three attempts without `ready` are `failed`; a setting that is off starts nothing; making a guest takes the reservation too |
 | `pause.no_lease`, `pause.slow_cancel`, `pause.while_starting` | integration, simulated | The guest stands still within 2 seconds whoever started it, also when a run holds on for all of them, and one that starts is ended |
 | `stop.late_hello`, `lifecycle` | integration, simulated | What an older attempt says changes nothing; idle stop at 10 minutes; `tight`; a crash; the reservation is given back at the end of the process |
 | `shares.none`, `card.answers_nothing`, `relay.only_one_port`, `copies.whole_set` | unit, macOS | Each of the six kinds of sharing alone refuses the configuration; the card answers no frame; one port answers; a copy cut after any file leaves the old one standing |
 | `machine.recorded`, `stop.ends_machine` | unit, macOS | No record, no guest; Stop ends it with a daemon that hangs |
-| `machine.ports`, `machine.private`, `credential.ends` | unit, integration | Rule 8, and the credential after each of its five ends |
+| `machine.ports`, `machine.private`, `credential.ends`, `relay.no_port` | unit, integration | Rule 8, and the credential after each of its five ends; it is good at the socket and at no port, and the socket is there only while one is out |
+| `machine.kept_places` | integration | R-586, point 14: refused from each of the four sources, and the line once |
+| `ready.*`, `setup.proposes_ready`, `memory.kept` | unit, integration, simulated guest and clock | R-586, points 1 to 8 and 16 |
 | `own_mac.volume`, `purge.names_the_mac` | integration | A closed volume starts nothing and holds up no purge |
 | `never_elsewhere` | integration | With the guest missing, failed or refused, a `computer` call that named it reaches no helper of the host, no node and no browser |
 | `hosted_none` | integration | An installation with the role `hosted` answers `unsupported` to every call and shows no page |
