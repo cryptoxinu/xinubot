@@ -40,10 +40,14 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   wiki_sources: ['ref', 'title', 'text'],
   wiki_lines: ['text'],
   watches: ['state'],
+  mandate_drafts: ['draft', 'source'],
+  audit_log: ['body', 'salt'],
 };
 
 const VAULT = 'the vault itself: sealed, or only what may be shown of an item';
 const DEVICE = 'what a device tells of itself, and no words of anybody';
+const SIGNED =
+  'the owner signed it, so it stays word for word, and they are told where the value still stands';
 /** Nothing is taken out of these, and why that is right. */
 const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   vault_items: { title: VAULT, person: VAULT, places: VAULT, hint: VAULT, plain: VAULT },
@@ -61,6 +65,12 @@ const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   },
   wiki_sources: { blob: 'the bytes of a file that the owner added, which stays as it is' },
   vectors: { v: 'worked out from chunks and facts, and made anew with them' },
+  denials: { reason: 'the word `never`, or the signature that ends the refusal' },
+  grants: { subject: SIGNED, body: SIGNED, errand: SIGNED },
+  mandates: { purpose: SIGNED, source: SIGNED, reach: SIGNED, body: SIGNED },
+  policy_items: { value: SIGNED, signature: SIGNED },
+  rule_changes: { before: 'the row of a signed rule as it was, with its signature', after: SIGNED },
+  folders: { label: 'the name of what was signed, by which it is found', path: SIGNED, body: SIGNED },
   cursors: { position: 'a place in what a service sends' },
   house: { lat_tenths: DEVICE, lon_tenths: DEVICE, tz: DEVICE },
   house_devices: { maker: DEVICE, model: DEVICE },
@@ -73,18 +83,11 @@ const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
 /** Not looked through yet. Whoever adds the step moves the column up into the first list. */
 const NOT_YET: Readonly<Record<string, readonly string[]>> = {
   sessions: ['prefix_blob'],
-  denials: ['reason'],
   proposals: ['diff_blob'],
   leases: ['resource'],
-  grants: ['subject', 'body', 'errand'],
-  mandates: ['purpose', 'source', 'reach', 'body'],
-  mandate_drafts: ['draft', 'source'],
   automations: ['addresses'],
   collections: ['schema', 'views'],
-  rule_changes: ['before', 'after'],
-  policy_items: ['value', 'signature'],
   outward_text: ['origin', 'learned_from'],
-  audit_log: ['body', 'salt'],
   entities: ['name', 'handles'],
   contacts_sent: ['handle'],
   home_paths: ['path'],
@@ -98,7 +101,6 @@ const NOT_YET: Readonly<Record<string, readonly string[]>> = {
   sheet_base: ['key', 'data', 'was'],
   accounts: ['label', 'config'],
   telegram_messages: ['sender', 'chat_title', 'text', 'attachment'],
-  folders: ['label', 'path', 'body'],
   cache: ['blob'],
   model_changes: ['steps'],
   house: ['name', 'place_label'],
