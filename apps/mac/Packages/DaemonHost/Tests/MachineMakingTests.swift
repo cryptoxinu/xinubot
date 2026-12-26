@@ -9,7 +9,7 @@ import XinuProtocol
 
 @testable import DaemonHost
 
-extension Bench {
+extension MachineBench {
   fileprivate func report(_ report: Report) throws {
     launcher.last.far.send(try JSONEncoder().encode(report))
   }
@@ -26,7 +26,7 @@ extension Bench {
 @Suite("machine.made_at_the_mac", .timeLimit(.minutes(1))) struct MachineMakingTests {
   @Test("it is made for one space, under a record, and its password is kept here")
   func isMade() async throws {
-    let b = try Bench(hasGuest: false)
+    let b = try MachineBench(hasGuest: false)
     let making = b.making()
     await b.begun()
     let orders = try await b.orders()
@@ -63,7 +63,7 @@ extension Bench {
   @Test("when nothing comes of it, no file and no password stays, also when it was killed")
   func comesToNothing() async throws {
     for isKilled in [false, true] {
-      let b = try Bench(hasGuest: false)
+      let b = try MachineBench(hasGuest: false)
       let making = b.making()
       await b.begun()
       try FileManager.default.createDirectory(at: b.guest.fresh, withIntermediateDirectories: true)
@@ -78,7 +78,7 @@ extension Bench {
 
   @Test("the owner, a Pause and the end of the daemon each end it")
   func ends() async throws {
-    let b = try Bench(hasGuest: false)
+    let b = try MachineBench(hasGuest: false)
     let making = b.making()
     await b.begun()
     await b.keeper.stopMaking()
@@ -107,7 +107,7 @@ extension Bench {
   @Test(
     "no second one, none without the disk of its helper, and none under a name with a path in it")
   func refusals() async throws {
-    let b = try Bench()
+    let b = try MachineBench()
     #expect(await code { _ = try await b.making().value } == .conflict)
     for name in ["", "..", "a/b", ".x", String(repeating: "a", count: 65)] {
       #expect(
@@ -115,7 +115,7 @@ extension Bench {
           _ = try await b.keeper.make(space: name, attempt: 1, memoryMb: 4096, cpus: 2)
         } == .invalidArgument, "\(name)")
     }
-    let empty = try Bench(hasGuest: false)
+    let empty = try MachineBench(hasGuest: false)
     empty.around.kit.withLock { $0 = nil }
     #expect(await code { _ = try await empty.making().value } == .toolFailed)
     #expect(b.launcher.count == 0 && empty.launcher.count == 0)
@@ -123,7 +123,7 @@ extension Bench {
 
   @Test("set back and deleted only while it is off")
   func changes() async throws {
-    let b = try Bench()
+    let b = try MachineBench()
     try b.guest.take(.setup)
     let disk = b.guest.live.appending(path: GuestFolder.disk)
     try Data("later".utf8).write(to: disk)
@@ -143,7 +143,7 @@ extension Bench {
 
   @Test("Apple is asked once an hour, and only for the page")
   func image() async throws {
-    let b = try Bench(hasGuest: false)
+    let b = try MachineBench(hasGuest: false)
     #expect(try await b.facts().imageOs == nil && b.launcher.count == 0)
     let look = Task { await b.keeper.lookForImage() }
     await b.begun()

@@ -35,7 +35,7 @@ final class Around: Sendable {
   init(_ place: MachinePlace) { self.place = Mutex(place) }
 }
 
-struct Bench {
+struct MachineBench {
   let clock = TestClock()
   let launcher = StubLauncher()
   let scratch: Scratch
@@ -133,7 +133,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
 @Suite("machine.recorded", .timeLimit(.minutes(1))) struct MachineRecordedTests {
   @Test("it is written down before it gets its order, and forgotten when it has ended")
   func isWrittenDown() async throws {
-    let b = try Bench()
+    let b = try MachineBench()
     let before = try await b.status()
     #expect(before.attempt == nil && before.stage == .off && (before.volumeFree ?? 0) > 0)
     try await b.start()
@@ -156,7 +156,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
 
   @Test("without its record it gets no order and is ended at once")
   func withoutARecord() async throws {
-    let b = try Bench()
+    let b = try MachineBench()
     // A file stands where the records lie, so none can be written.
     try b.scratch.write("run/processes", "")
     #expect(await code { try await b.start() } == .toolFailed)
@@ -169,7 +169,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
 
   @Test("one start, one process, also when its answer was lost")
   func oneProcess() async throws {
-    let b = try Bench()
+    let b = try MachineBench()
     try await b.start()
     try await b.start()
     #expect(b.launcher.count == 1)
@@ -185,7 +185,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
 
   @Test("one that an earlier Xinu Host left keeps the disk until it has ended")
   func leftRunning() async throws {
-    let b = try Bench()
+    let b = try MachineBench()
     b.launcher.table.rows.withLock { $0[77] = .init(start: 1, group: 77, obeys: []) }
     try b.run.add(
       ProcessRecord(
@@ -200,7 +200,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
 
   @Test("nothing starts that is not ours, has no guest, is of another space, or after a Stop")
   func refusals() async throws {
-    let b = try Bench()
+    let b = try MachineBench()
     #expect(await code { try await b.start(space: "work") } == .policyBlocked)
     b.around.place.withLock { $0 = MachinePlace(kind: .closed, disk: nil) }
     #expect(await code { try await b.start() } == .unsupported)
@@ -220,7 +220,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
 @Suite("stop.ends_machine", .timeLimit(.minutes(1))) struct MachineEndsTests {
   @Test("what the daemon asks for goes to the program, and the answer waits for what it says")
   func orders() async throws {
-    let b = try Bench()
+    let b = try MachineBench()
     try await b.start()
     try b.say(.ready, Inside(level: .warn, swap: 5, diskFree: 6))
     try await b.reaches(.ready)
@@ -252,7 +252,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
 
   @Test("it is off once its process has ended, and by force when that takes too long")
   func takesTooLong() async throws {
-    let b = try Bench()
+    let b = try MachineBench()
     try await b.start()
     try b.say(.ready)
     try await b.reaches(.ready)
@@ -268,7 +268,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
 
   @Test("a stop by force waits for nothing")
   func byForce() async throws {
-    let b = try Bench()
+    let b = try MachineBench()
     try await b.start()
     try await b.call(.vmStop, VmStopParams(attempt: 1, force: true))
     #expect(b.launcher.last.signals == [SIGKILL])
@@ -277,7 +277,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
 
   @Test("a Pause is answered when the guest stands still, or is gone")
   func pause() async throws {
-    let b = try Bench()
+    let b = try MachineBench()
     try await b.call(.vmPause, VmAttempt(attempt: 1))
     for isGone in [false, true] {
       try await b.start(isGone ? 2 : 1)
@@ -300,7 +300,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
 
   @Test("when the daemon has ended the guest is shut down, and a late start is none")
   func withTheDaemon() async throws {
-    let b = try Bench()
+    let b = try MachineBench()
     try await b.start()
     _ = try await b.orders()
     await b.keeper.left()
@@ -327,7 +327,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
 
   @Test("before a daemon has spoken nothing starts")
   func beforeTheDaemon() async throws {
-    let b = try Bench(meets: false)
+    let b = try MachineBench(meets: false)
     #expect(await code { try await b.start() } == .conflict)
     #expect(b.launcher.count == 0)
   }
@@ -336,7 +336,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
 @Suite("own_mac.place", .timeLimit(.minutes(1))) struct MachinePlaceTests {
   @Test("the facts are those of the guest and its volume")
   func facts() async throws {
-    let b = try Bench()
+    let b = try MachineBench()
     try b.guest.take(.setup)
     let facts = try await b.facts()
     #expect(facts.place == .data && facts.volume == nil && facts.guestSpace == "personal")

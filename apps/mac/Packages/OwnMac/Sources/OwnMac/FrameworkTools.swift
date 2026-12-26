@@ -9,7 +9,9 @@ import Virtualization
   /// The length of the guest's disk, 50 GiB. It is a sparse file (R-222, L60 rule 5).
   static let diskBytes = 53_687_091_200
   /// Seconds before a download is taken up again, longer each time.
-  private static func pause(before attempt: Int) -> Double { min(pow(2, Double(attempt)), 60) }
+  private nonisolated static func pause(before attempt: Int) -> Double {
+    min(pow(2, Double(attempt)), 60)
+  }
 
   private let clock: any HostClock
   private var window: SetUpWindow?

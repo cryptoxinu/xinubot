@@ -1,3 +1,4 @@
+import DaemonHost
 import HelperCore
 import MacCore
 import SwiftUI
@@ -116,22 +117,25 @@ struct OwnMacWindow: View {
 
   private func making(_ progress: MakingView) -> some View {
     Section("Making the Bot’s Mac") {
-      ForEach(MakingStep.allCases, id: \.self) { step in
-        LabeledContent(step.words) {
-          if step == progress.step {
-            if let percent = progress.percent {
-              Text("\(percent) %").monospacedDigit()
-            } else {
-              Text("Now")
-            }
-          } else if step.isBefore(progress.step) {
-            Image(systemName: "checkmark").accessibilityLabel("Done")
-          }
-        }
-        .foregroundStyle(step == progress.step ? .primary : .secondary)
-      }
+      ForEach(MakingStep.allCases, id: \.self) { line(of: $0, progress) }
       Button("Stop and Delete", role: .destructive) { Task { await model.stopMaking() } }
     }
+  }
+
+  private func line(of step: MakingStep, _ progress: MakingView) -> some View {
+    let isNow = step == progress.step
+    return LabeledContent(step.words) {
+      if isNow {
+        if let percent = progress.percent {
+          Text("\(percent) %").monospacedDigit()
+        } else {
+          Text("Now")
+        }
+      } else if step.isBefore(progress.step) {
+        Image(systemName: "checkmark").accessibilityLabel("Done")
+      }
+    }
+    .foregroundStyle(isNow ? Color.primary : Color.secondary)
   }
 
   // MARK: It stands

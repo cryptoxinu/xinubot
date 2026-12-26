@@ -49,7 +49,7 @@ final class Download: NSObject, URLSessionDataDelegate {
 
   /// `wait` is called before each new try with the number of those that brought nothing.
   func run(
-    _ settings: URLSessionConfiguration = .ephemeral, wait: (Int) async throws -> Void
+    _ settings: URLSessionConfiguration = .ephemeral, wait: @Sendable (Int) async throws -> Void
   ) async throws {
     let session = URLSession(configuration: settings, delegate: self, delegateQueue: nil)
     defer { session.invalidateAndCancel() }

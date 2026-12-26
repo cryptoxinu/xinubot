@@ -22,7 +22,7 @@ import XinuProtocol
   var progress: MakingView?
   var done: [String] = []
   /// Is called while it is made.
-  var within: () async -> Void = {}
+  var within: @MainActor () async -> Void = {}
 
   func model() -> OwnMacModel {
     OwnMacModel(
