@@ -43,6 +43,11 @@ private struct Bench {
     await keeper.serves(getpid())
   }
 
+  /// The network says something new, and the keeper is told that it did.
+  func network(_ now: NetworkNow) async {
+    self.now.network.withLock { $0 = now }
+    await keeper.moved()
+  }
   func start(_ slot: Int, _ port: Int = 80, in mark: String = Self.mark) async throws {
     let asked = NearStartParams(slot: slot, port: port, word: Self.word, mark: mark)
     let done = try await keeper.handle(.nearStart, jsonValue(asked))
@@ -186,14 +191,14 @@ private func value(_ line: Data?) throws -> JSONValue {
     // It asks for a key as `xinu-house` does, and gets no answer: the next line is of the network again.
     b.made[0].far.send(Data(#"{"id":1,"op":"read","name":"house.fabric"}"#.utf8))
     let all = ["192.0.2.1", "fe80::1%en0"]
-    await b.keeper.leaves(by: all)
+    await b.network(NetworkNow(mark: Bench.mark, waysOut: all))
     #expect(try value(await first.next()) == waysOut(all))
     try await b.start(2)
     var second = b.made[1].far.lines.makeAsyncIterator()
     #expect(try value(await second.next()) == waysOut(all))
     // The same again is no news.
-    await b.keeper.leaves(by: all)
-    await b.keeper.leaves(by: [])
+    await b.network(NetworkNow(mark: Bench.mark, waysOut: all))
+    await b.network(NetworkNow(mark: Bench.mark, waysOut: []))
     #expect(try value(await first.next()) == waysOut([]))
     #expect(try value(await second.next()) == waysOut([]))
     await b.keeper.stop()
@@ -203,22 +208,33 @@ private func value(_ line: Data?) throws -> JSONValue {
     let b = try await Bench()
     #expect(await b.fault { try await b.start(1, in: Bench.other) } == .conflict)
     #expect(b.launcher.count == 0)
-    await b.keeper.leaves(by: ["192.0.2.1"])
+    let own = NetworkNow(mark: Bench.mark, waysOut: ["192.0.2.1"])
+    await b.network(own)
     try await b.start(1)
     var lines = b.made[0].far.lines.makeAsyncIterator()
     #expect(try value(await lines.next()) == waysOut(["192.0.2.1"]))
     // Nobody can say for a moment which network it is: it reaches nobody and stays. That this is over, nobody tells.
-    b.now.network.withLock { $0 = NetworkNow(isUnsure: true) }
-    await b.keeper.leaves(by: ["192.0.2.1"])
+    await b.network(NetworkNow(isUnsure: true, waysOut: ["192.0.2.1"]))
     #expect(try value(await lines.next()) == waysOut(nil))
-    b.now.network.withLock { $0 = NetworkNow(mark: Bench.mark) }
+    b.now.network.withLock { $0 = own }
     await until { b.clock.waits(NearKeeper.looks) }
     b.clock.advance(NearKeeper.looks)
     #expect(try value(await lines.next()) == waysOut(["192.0.2.1"]))
     #expect(b.made[0].signals.isEmpty)
     // Another one, with routers of its own, of which this program hears nothing.
-    b.now.network.withLock { $0 = NetworkNow(mark: Bench.other) }
-    await b.keeper.leaves(by: ["198.51.100.1"])
+    await b.network(NetworkNow(mark: Bench.other, waysOut: ["198.51.100.1"]))
+    #expect(try value(await lines.next()) == waysOut(nil))
+    await until { b.roles.isEmpty }
+    #expect(b.made[0].signals == [SIGTERM])
+  }
+
+  /// The network changes between the last look and the first word, and nobody has said so yet.
+  @Test func theFirstWordIsOfTheNetworkThatWasAskedFor() async throws {
+    let b = try await Bench()
+    let other = NetworkNow(mark: Bench.other, waysOut: ["198.51.100.1"])
+    b.launcher.whenMade.withLock { $0 = { b.now.network.withLock { $0 = other } } }
+    try await b.start(1)
+    var lines = b.made[0].far.lines.makeAsyncIterator()
     #expect(try value(await lines.next()) == waysOut(nil))
     await until { b.roles.isEmpty }
     #expect(b.made[0].signals == [SIGTERM])

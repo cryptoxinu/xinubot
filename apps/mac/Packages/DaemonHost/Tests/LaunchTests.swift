@@ -234,6 +234,21 @@ import Testing
 }
 
 @Suite("daemon-log") struct DaemonLogTests {
+  /// What a device at home says must not push out what the daemon wrote.
+  @Test func aProgramForOneDeviceWritesOnlySoMuch() {
+    let lines = Lines()
+    let launcher = HouseLauncher(log: { lines.add($0) }, most: 8)
+    let one = launcher.first(8)
+    one(Data("first\n".utf8))
+    #expect(lines.text == "first\n")
+    for _ in 0..<3 { one(Data("second\n".utf8)) }
+    let whole = "first\nse\n{\"event\":\"log.too_much\"}\n"
+    #expect(lines.text == whole)
+    // The next program has its own measure.
+    launcher.first(8)(Data("third\n".utf8))
+    #expect(lines.text == whole + "third\n")
+  }
+
   @Test func itKeepsTheFileAndTheOneBefore() throws {
     let scratch = try Scratch()
     let log = DaemonLog(folder: scratch.url, largest: 10)

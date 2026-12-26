@@ -113,4 +113,5 @@ has said yes three times (`spikes/E25/near-sitting.sh`):
 
 - The key and the answer go over the home network unprotected, and another program there can pose as the device. The sheet
   says so before the owner signs.
+- What a program writes about itself goes to the log of the daemon, 256 KB of each at most, and one line says that there was more.
 - A router can have an address that is no way out, such as one for guests. Such a one is not in `waysOut`.

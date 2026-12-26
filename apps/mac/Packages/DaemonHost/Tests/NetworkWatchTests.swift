@@ -170,7 +170,7 @@ private func changed(_ change: (inout NetworkFacts) -> Void) -> NetworkFacts {
     network.now.withLock { $0 = facts }
     let watch = NetworkWatch(network, key: { [key] in key }, clock: TestClock())
     let mark = NetworkWatch.mark(of: facts, key: key)
-    #expect(watch.now() == NetworkNow(mark: mark, home: place))
+    #expect(watch.now() == NetworkNow(mark: mark, home: place, waysOut: facts.waysOut))
   }
 
   /// A daemon of another version, or one that only says what is wrong: the same word every five seconds helps nobody.

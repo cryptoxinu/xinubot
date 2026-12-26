@@ -12,6 +12,8 @@ public actor NearKeeper: NamespaceHandling {
   static let afterKill: Double = 2
   /// How often the network is looked at while nobody says that it has changed.
   static let looks: Double = 30
+  /// What one may write to the log, in bytes. It repeats what a device at home says, and the log of the daemon has an end.
+  static let mostLogged = 256 * 1024
 
   public struct Parts: Sendable {
     /// How it is started for a port. Nil in a build that may not start it.
@@ -38,7 +40,7 @@ public actor NearKeeper: NamespaceHandling {
       self.table = table
       self.clock = clock
       self.network = network
-      launcher = HouseLauncher(log: log)
+      launcher = HouseLauncher(log: log, most: NearKeeper.mostLogged)
     }
 
     /// The daemon listens here while it waits for the program of this slot.
@@ -65,8 +67,6 @@ public actor NearKeeper: NamespaceHandling {
   private var earlier: Task<Bool, Never>?
   /// The start or the end that was asked for last in a slot. The next one there waits for it.
   private var last: [Int: Task<Void, Never>] = [:]
-  /// The routers of this network, or nil when they are not known. A program hears of them before anything else.
-  private var waysOut: [String]?
 
   public init(_ parts: Parts) { self.parts = parts }
 
@@ -84,17 +84,15 @@ public actor NearKeeper: NamespaceHandling {
   /// This is the daemon that runs from now on.
   func serves(_ daemon: Int32) { self.daemon = daemon }
 
-  /// From now on these are the ways out of this network. Only the programs hear of it: no log and no daemon.
-  func leaves(by waysOut: [String]?) {
-    self.waysOut = waysOut
-    for slot in running.keys { look(slot) }
-  }
+  /// Something about the network is another now.
+  func moved() { for slot in running.keys { look(slot) } }
   /// A program reaches nobody while the ways out are not known. So in any other network than its own that is what it hears,
   /// and it ends. While nobody can tell which one it is, it stays.
   private func look(_ slot: Int) {
     guard let here = running[slot] else { return }
-    let mark = parts.network().mark
-    let all = mark == here.mark ? waysOut : nil
+    // Of one look, so no program ever hears of the routers of another network than its own.
+    let now = parts.network()
+    let (mark, all) = (now.mark, now.mark == here.mark ? now.waysOut : nil)
     if all != here.told {
       say(all, to: here.process)
       running[slot]?.told = all
@@ -189,8 +187,12 @@ public actor NearKeeper: NamespaceHandling {
     // Without its record Stop would not find it.
     if record == nil { process.signal(SIGKILL) }
     // The first line comes at once, also when it says that nothing is known: the program waits for it.
+    let now = parts.network()
+    let waysOut = now.mark == mark ? now.waysOut : nil
     running[slot] = Here(process: process, mark: mark, told: waysOut)
     say(waysOut, to: process)
+    // It may have become another one while the program was started.
+    look(slot)
     Task { await self.attend(process, slot, record) }
     if record == nil {
       throw HelperFailure(.toolFailed, "Xinu Host could not write down what it runs")

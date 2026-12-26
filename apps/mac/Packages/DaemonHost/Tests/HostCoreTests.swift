@@ -472,7 +472,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
         var parts = NearKeeper.Parts(
           plan: { _ in LaunchPlan(near: ["/bin/x"], profile: "(version 1)", data: data) },
           isOurs: { true }, run: run, table: programs.table, clock: clock,
-          network: { NetworkNow(mark: mark) }, log: { _ in })
+          network: { NetworkNow(mark: mark, waysOut: ["192.0.2.1"]) }, log: { _ in })
         parts.launcher = programs
         let made = NearKeeper(parts)
         keeper.withLock { $0 = made }

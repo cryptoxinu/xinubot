@@ -237,8 +237,26 @@ protocol HouseLaunching: Sendable {
 struct HouseLauncher: HouseLaunching {
   /// Gets what the program writes. It names no device by the rules of the daemon's log.
   let log: @Sendable (Data) -> Void
+  /// So many bytes of each program. Nil: all of it.
+  var most: Int?
   func launch(_ plan: LaunchPlan, daemon: Int32) throws -> any RunningDaemon {
-    try Launcher.start(plan, given: daemon, log: log)
+    try Launcher.start(plan, given: daemon, log: most.map(first) ?? log)
+  }
+
+  /// The log for one program, which takes this much and says once that there was more.
+  func first(_ most: Int) -> @Sendable (Data) -> Void {
+    let state = Mutex((left: most, isOver: false))
+    let log = log
+    return { data in
+      let (part, isNews) = state.withLock { state in
+        let part = data.prefix(state.left)
+        let isNews = !state.isOver && part.count < data.count
+        state = (state.left - part.count, state.isOver || isNews)
+        return (part, isNews)
+      }
+      if !part.isEmpty { log(part) }
+      if isNews { log(Data("\n{\"event\":\"log.too_much\"}\n".utf8)) }
+    }
   }
 }
 

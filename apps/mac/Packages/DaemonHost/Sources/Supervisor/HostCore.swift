@@ -216,7 +216,7 @@ public final class HostCore: Sendable {
     let (house, near) = (parts.house, parts.near)
     await parts.network?.leaves {
       await house?.leaves(by: $0)
-      await near?.leaves(by: $0)
+      await near?.moved()
     }
     await parts.network?.begin { seen in
       guard let peer = line.peer else { return false }
